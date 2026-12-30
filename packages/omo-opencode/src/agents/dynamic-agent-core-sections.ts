@@ -52,9 +52,6 @@ export function buildToolSelectionTable(
     rows.push(`- \`${agent.name}\` agent - **${agent.metadata.cost}** - ${shortDescription}`)
   }
 
-  rows.push("")
-  rows.push("**Default flow**: explore/librarian (background) + tools → oracle (if required)")
-
   return rows.join("\n")
 }
 
@@ -67,36 +64,11 @@ export function buildExploreSection(agents: AvailableAgent[]): string {
   const useWhen = exploreAgent.metadata.useWhen || []
   const avoidWhen = exploreAgent.metadata.avoidWhen || []
 
-  return `### Explore Agent = Contextual Grep
+  return `### Background research
 
-Use it as a **peer tool**, not a fallback. Fire liberally for discovery, not for files you already know.
-
-**Delegation Trust Rule:** Once you fire an explore agent for a search, do **not** manually perform that same search yourself. Use direct tools only for non-overlapping work or when you intentionally skipped delegation.
-
-**Use Direct Tools when:**
-${avoidWhen.map((entry) => `- ${entry}`).join("\n")}
-
-**Use Explore Agent when:**
-${useWhen.map((entry) => `- ${entry}`).join("\n")}`
-}
-
-export function buildLibrarianSection(agents: AvailableAgent[]): string {
-  const librarianAgent = agents.find((agent) => agent.name === "librarian")
-  if (!librarianAgent) {
-    return ""
-  }
-
-  const useWhen = librarianAgent.metadata.useWhen || []
-
-  return `### Librarian Agent = Reference Grep
-
-Search **external references** (docs, OSS, web). Fire proactively when unfamiliar libraries are involved.
-
-**Contextual Grep (Internal)** - search OUR codebase, find patterns in THIS repo, project-specific logic.
-**Reference Grep (External)** - search EXTERNAL resources, official API docs, library best practices, OSS implementation examples.
-
-**Trigger phrases** (fire librarian immediately):
-${useWhen.map((entry) => `- "${entry}"`).join("\n")}`
+Direct tools: ${avoidWhen.join("; ")}.
+Explore: ${useWhen.join("; ")}. Preserve authoritative citations in your answer.
+task(subagent_type="explore", run_in_background=true, load_skills=[], description="Trace retries", prompt="Compare our retry code with the installed SDK defaults. Cite local lines and official sources.")`
 }
 
 export function buildDelegationTable(agents: AvailableAgent[]): string {

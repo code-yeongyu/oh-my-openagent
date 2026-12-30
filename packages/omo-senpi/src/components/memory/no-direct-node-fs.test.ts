@@ -17,6 +17,11 @@ function collectSourceFiles(root: string): string[] {
     if (!entry.name.endsWith(".ts")) continue
     if (entry.name.endsWith(".test.ts")) continue
     if (entry.name.includes("test-support")) continue
+    // Carries the reflection/dream child's materialized `--extension` script as an embedded source
+    // string (CONFINEMENT_MODULE). That standalone child file loads outside this package's module
+    // graph and must stay dependency-free, so its `node:fs` import lives inside the template
+    // literal; host imports before CONFINEMENT_MODULE are still checked separately below.
+    if (entry.name === "child-write-confinement.ts") continue
     files.push(entryPath)
   }
   return files
@@ -46,6 +51,11 @@ describe("memory component fs boundary", () => {
     const offenders = collectSourceFiles(COMPONENT_ROOT)
       .filter((file) => DIRECT_NODE_FS.test(readFileSync(file, "utf8")))
       .map((file) => path.relative(COMPONENT_ROOT, file))
+    const confinementHostSource = readFileSync(
+      path.join(COMPONENT_ROOT, "worker", "child-write-confinement.ts"),
+      "utf8",
+    ).split("const CONFINEMENT_MODULE =")[0]
+    if (DIRECT_NODE_FS.test(confinementHostSource ?? "")) offenders.push("worker/child-write-confinement.ts")
     expect(offenders).toEqual([])
   })
 })

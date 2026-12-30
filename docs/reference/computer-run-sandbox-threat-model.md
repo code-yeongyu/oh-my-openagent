@@ -78,7 +78,7 @@ Out of scope (stated so nobody relies on the sandbox for them):
 
 Candidates the design names: `quickjs-emscripten` (MIT) or a QuickJS wasm build Bun can load directly.
 
-Decision: **`quickjs-wasi` (MIT), exact-pinned to the version the distribution already ships (3.6.2), run
+Decision: **`quickjs-wasi` (MIT), exact-pinned to 3.6.4 for the desktop service, run
 in a `node:worker_threads` worker, one fresh VM per run.**
 
 Reasons:
@@ -86,8 +86,9 @@ Reasons:
 1. It is already proven in the shipped runtime. Senpi's eval sandbox cell (`@code-yeongyu/senpi-codemode`,
    `src/kernels/sandbox/`) depends on `quickjs-wasi` 3.6.2, and omo stages it and its `quickjs.wasm`
    (637,405 bytes) as required sidecars of the omo-ai distribution, nested under senpi-codemode
-   (`script/engine-sidecar-sources.ts:110-157`, `script/engine-sidecar-sources.test.ts:213-220`). Using the
-   same pin means the same engine build and the same behaviour, not zero weight (see the resolution below).
+   (`script/engine-sidecar-sources.ts:110-157`, `script/engine-sidecar-sources.test.ts:213-220`). The
+   desktop service ships its own engine. Its memory-exhaustion test must report `memory` and the next run
+   must still succeed. Versions 3.7.0, 3.7.1, 3.8.0, 3.9.0 and 3.10.0 reported `crashed` instead.
 2. It already does what section 6 needs and it is proven on Bun: `QuickJS.create({ memoryLimit,
    maxStackSize, interruptHandler })`, where the interrupt handler reads a `SharedArrayBuffer` flag the host
    sets, so a spinning script stops without the host thread being blocked. omo's native eval smoke asserts the
@@ -99,7 +100,7 @@ Reasons:
    way out of the VM is the bridge function we register.
 
 Resolution (decided here for row 22): `senpi-desktop-service` takes `quickjs-wasi` as its own exact-pinned
-dependency (3.6.2, matching senpi-codemode's) and writes its own small worker. The service runtime ships inside
+dependency (3.6.4, independent of senpi-codemode) and writes its own small worker. The service runtime ships inside
 the bundle `packages/omo-senpi/plugin/extensions/omo-computer-use.js` (163,697 bytes today, no QuickJS in it), so
 the bundle keeps `quickjs-wasi` external and the sidecar list gains an entry for the service's own copy with its
 `.wasm`. The sidecar rule stages the whole dependency directory

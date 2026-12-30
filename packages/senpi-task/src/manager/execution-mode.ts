@@ -88,6 +88,8 @@ export function createExecutionModeGate(
   }
   const settle = (): Promise<ExecutionMode> => {
     if (settled !== undefined) return settled
+    // A pre-warm may have started while this spawn awaited store admission.
+    if (warming !== undefined) return warming.then((mode) => mode ?? settle())
     settled = resolve()
       .catch((error: unknown): ExecutionMode => {
         hooks.onEnsureFailure?.(error)

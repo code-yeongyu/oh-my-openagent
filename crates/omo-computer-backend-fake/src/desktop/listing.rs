@@ -38,7 +38,12 @@ impl FakeBackend {
                 .unwrap_or_default(),
             focused: window.focused,
             is_on_screen: true,
-            space: None,
+            space: state
+                .scenario
+                .foreground
+                .window_spaces
+                .get(&window.id)
+                .cloned(),
             placement: window.placement,
             in_use: false,
             minimized: false,

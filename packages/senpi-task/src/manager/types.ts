@@ -52,12 +52,14 @@ export type ManagedStartSpec = {
   // The canonical resolved model (provider + model_id) chosen at plan time. Resume-time resolution
   // matches on this pair - never on the human display string, which need not be a registry id.
   readonly resolvedModel?: ResolvedModelRecord
+  // The child's thinking level. `variant` is its older spelling and counts only without `reasoning`.
+  readonly reasoning?: string
   readonly variant?: string
   readonly agentType?: string
   readonly instructions?: string
   readonly toolAllowlist?: readonly string[]
-  // Names of tools the child must NOT get (the agent definition's disallowedTools), applied through
-  // senpi's excludeTools so a resumed child never comes back with a wider tool surface.
+  // Names of tools the child must NOT get (the agent's disallowedTools or the category's `false` tools),
+  // applied through senpi's excludeTools so a resumed child never comes back with a wider tool surface.
   readonly toolDenylist?: readonly string[]
   readonly includeTaskTools?: boolean
   // Names of the member-scoped ToolDefinitions, persisted on spawn_spec so a respawn can re-resolve
@@ -135,7 +137,7 @@ export type ResolvedChildPlan = {
   readonly category?: string
   readonly instructions?: string
   readonly toolAllowlist?: readonly string[]
-  // The resolved agent's disallowedTools, threaded onto the record as tool_deny.
+  // The resolved agent's disallowedTools or the category's `false` tools, threaded onto the record as tool_deny.
   readonly toolDenylist?: readonly string[]
   readonly promptAppend?: string
   readonly allowedSubagents?: readonly string[]

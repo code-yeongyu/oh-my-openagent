@@ -29,7 +29,7 @@ import {
   staleEngineFindings,
 } from "./engine-processes.js"
 import { keychainHelperFindings } from "./keychain-helper-doctor.js"
-import { launchSpecFindings } from "./launch-spec-mode.js"
+import { launchSpecFindings } from "./launch-spec-doctor.js"
 import { memoryIdentityFindings } from "./memory-identities.js"
 import { packageRoot, updateTarget } from "./package-paths.js"
 import { processAccess } from "./process-list.js"

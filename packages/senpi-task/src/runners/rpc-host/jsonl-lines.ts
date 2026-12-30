@@ -16,25 +16,42 @@ export function parseJsonObjectLine(line: string): RpcObject | undefined {
 }
 
 /**
- * Strict LF framing of a JSONL byte stream (senpi docs/rpc.md "Framing"): only `\n` ends a record, a trailing `\r` is
- * dropped, blank lines are skipped, and a multi-byte character split across chunks is decoded whole. Each call takes
- * the next chunk and returns the lines it completed; an unterminated tail waits for the next chunk.
+ * Strict LF framing of a JSONL byte stream (senpi docs/rpc.md "Framing"): only `\n` ends a record, and a multi-byte
+ * character split across chunks is decoded whole. `write` takes the next chunk and returns the records it completed as
+ * sent, blank ones and a trailing `\r` included; an unterminated tail waits for the next chunk. Only the new text is
+ * searched for `\n`, so a record costs time in proportion to its size however many chunks carry it (#17911).
  */
-export function createJsonlLines(): (chunk: string | Uint8Array) => string[] {
+export function createJsonlRecords(): {
+  readonly write: (chunk: string | Uint8Array) => string[]
+  /** Characters of the unterminated tail received so far. */
+  readonly tailLength: () => number
+} {
   const decoder = new StringDecoder("utf8")
-  let pending = ""
-  return (chunk) => {
-    pending +=
-      typeof chunk === "string" ? chunk : decoder.write(Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength))
-    const lines: string[] = []
-    let start = 0
-    for (let newline = pending.indexOf("\n", start); newline >= 0; newline = pending.indexOf("\n", start)) {
-      const raw = pending.slice(start, newline)
-      start = newline + 1
-      const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw
-      if (line.trim() !== "") lines.push(line)
-    }
-    if (start > 0) pending = pending.slice(start)
-    return lines
+  let tail = ""
+  return {
+    write: (chunk) => {
+      const text =
+        typeof chunk === "string" ? chunk : decoder.write(Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength))
+      const records: string[] = []
+      let start = 0
+      for (let newline = text.indexOf("\n"); newline >= 0; newline = text.indexOf("\n", start)) {
+        records.push(tail + text.slice(start, newline))
+        tail = ""
+        start = newline + 1
+      }
+      tail += text.slice(start)
+      return records
+    },
+    tailLength: () => tail.length,
   }
+}
+
+/** The records of {@link createJsonlRecords} a reader parses: a trailing `\r` is dropped and blank lines are skipped. */
+export function createJsonlLines(): (chunk: string | Uint8Array) => string[] {
+  const records = createJsonlRecords()
+  return (chunk) =>
+    records
+      .write(chunk)
+      .map((record) => (record.endsWith("\r") ? record.slice(0, -1) : record))
+      .filter((line) => line.trim() !== "")
 }

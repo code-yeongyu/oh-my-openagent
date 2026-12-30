@@ -1,6 +1,6 @@
 ---
 name: browser
-description: "Drives a real browser through the omowright library from the js eval kernel: sites the user is already signed into, forms and clicks, JS-rendered pages, screenshots, web QA, extension popups, a human handoff for login, CAPTCHA or OTP, and a browser you own for scraping, bot-scored targets, network capture and QA traces. Use for any interactive browser task; not for a plain search or an unblocked static fetch."
+description: "Drives a real browser through the omowright library from the js eval kernel: sites the user is already signed into, forms and clicks, JS-rendered pages, screenshots, web QA, extension popups, solving CAPTCHAs, a human handoff as the last resort, and a browser you own for scraping, bot-scored targets, network capture and QA traces. Use for any interactive browser task; not for a plain search or an unblocked static fetch."
 ---
 
 # Browser
@@ -120,9 +120,28 @@ const shot = await session.screenshot()                                         
 
 Every method, its options, the gated list and the failure codes: [references/commands.md](references/commands.md).
 
-## When a human is the only way through
+## CAPTCHA
 
-Login, CAPTCHA, OTP, a payment confirmation, a consent dialog:
+**Solve it yourself and go on with the task.** Owned: `createCaptcha(page)`, in
+[ladder.md](references/owned-engine/ladder.md). Attached: `observe()` lists the controls inside the
+widget's frame, so use their refs. A checkbox, tile or slider with no ref is a point in a
+`screenshot()`, pressed by its offset from the frame's center:
+
+```js
+// given: frame (the widget iframe's selector), x, y (offset from its center) and distance, in CSS pixels
+const at = { selector: frame, offset: { x, y } }
+await session.drag(at, { delta: { x: 1, y: 0 }, context: await sync() })          // press a checkbox or tile
+await session.drag(at, { delta: { x: distance, y: 0 }, context: await sync() })   // slide
+```
+
+Read the page after each attempt. Hand it over only after two different approaches fail.
+
+## Last-resort handoff
+
+Run every step you can first: reload an expired page, read the code or link from a mailbox you can
+open, dismiss the overlay, retry, or switch routes. Ask the user only when none of them advances,
+once, on a fresh page that is ready for them, and quote the exact error if the site refused. A
+payment and a consent dialog still need their yes.
 
 ```js
 const flag = `${(await import("node:os")).tmpdir()}/help-${Date.now()}.flag`

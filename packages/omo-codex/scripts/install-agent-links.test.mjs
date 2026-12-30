@@ -33,7 +33,7 @@ test(
     })
     await writePluginAt(pluginRoot, "omo", "0.1.0")
     await mkdir(agentsRoot, { recursive: true })
-    for (const agentName of ["explorer", "librarian", "plan"]) {
+    for (const agentName of ["explorer", "plan"]) {
       await writeFile(join(agentsRoot, `${agentName}.toml`), `name = "${agentName}"\n`)
     }
     await mkdir(join(codexHome, "agents"), { recursive: true })
@@ -65,7 +65,7 @@ test(
 
     assert.equal(result.installed.length, 1)
     const snapshotPluginPath = join(codexHome, ".tmp", "marketplaces", "sisyphuslabs", "plugins", "omo")
-    for (const agentName of ["explorer", "librarian", "plan"]) {
+    for (const agentName of ["explorer", "plan"]) {
       const agentPath = join(codexHome, "agents", `${agentName}.toml`)
       const agentStat = await lstat(agentPath)
       assert.equal(agentStat.isSymbolicLink(), false)
@@ -76,7 +76,6 @@ test(
     const installedAgents = JSON.parse(await readFile(join(snapshotPluginPath, ".installed-agents.json"), "utf8"))
     assert.deepEqual(installedAgents.agents.sort(), [
       join(codexHome, "agents", "explorer.toml"),
-      join(codexHome, "agents", "librarian.toml"),
       join(codexHome, "agents", "plan.toml"),
     ])
   },

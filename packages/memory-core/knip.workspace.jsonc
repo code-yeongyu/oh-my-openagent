@@ -21,6 +21,8 @@
         "src/sync/space/test-support.ts",
         // run by path by src/sync/account/phrase-notice.test.ts (Bun.spawn) to crash a phrase genesis mid-way (A3 #13335)
         "src/sync/account/testing/phrase-crash.fixture.ts",
+        // run by path by src/facts/recovery-swap-debris.test.ts (Bun.spawn) to SIGKILL a facts writer mid-swap (#17563)
+        "src/concurrency/facts-swap-kill-child.ts",
       ],
       "ignoreFiles": [
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs

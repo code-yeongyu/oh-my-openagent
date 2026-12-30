@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { z } from "zod"
-import { trustedRunner } from "./ci-trusted-runner"
+import { releaseRunner } from "./ci-trusted-runner"
 
 const stepSchema = z.object({
   id: z.string().optional(),
@@ -106,6 +106,12 @@ describe("combined macOS CI execution contract (#9974)", () => {
     expect(macosJobIds.flatMap((id) => job(id).steps).filter((step) => step.run === "npm test")).toHaveLength(1)
   })
 
+  test("#given Macs whose image has no PowerShell #when the Codex smoke runs #then the step right before it provides pwsh in the same job", () => {
+    const steps = job("macos-combined-1").steps
+    const smoke = steps.findIndex((step) => step.id === "codex-platform-tests")
+    expect(steps[smoke - 1]?.run).toBe("bash .github/scripts/ensure-pwsh.sh")
+  })
+
   test("#given all former macOS suites #when the two jobs run #then they execute every suite and shared prerequisite", () => {
     const steps = macosJobIds.flatMap((id) => job(id).steps)
     expect(steps.find((step) => step.id === "lsp-daemon-tests")).toMatchObject({
@@ -153,6 +159,7 @@ describe("combined macOS CI execution contract (#9974)", () => {
       "packages/omo-codex/plugin/test/install-time-build-runtime.test.mjs",
       "packages/omo-codex/plugin/test/node-dispatch.windows.test.mjs",
       "packages/omo-codex/plugin/test/node-dispatch-discovery.windows.test.mjs",
+      "packages/omo-codex/plugin/test/bootstrap-ps-guard.test.mjs",
     ])
   })
 
@@ -174,7 +181,7 @@ describe("combined macOS CI execution contract (#9974)", () => {
       const status = job(id)
       expect(status.name).toBe(name)
       // A Linux runner judges the macOS parts: InstaBox for a trusted event, hosted Ubuntu otherwise (#16412).
-      expect(status["runs-on"]).toBe(trustedRunner("small"))
+      expect(status["runs-on"]).toBe(releaseRunner("small"))
       expect(status.needs).toEqual(["ci-mode", ...sources])
       expect(status.if).toBe("${{ always() && !cancelled() }}")
       const judge = status.steps.find((step) => step.run?.endsWith("bash .github/scripts/ci-macos-status.sh"))

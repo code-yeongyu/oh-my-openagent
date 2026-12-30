@@ -4,12 +4,12 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { buildIdentityPaths, RecallLedger } from "@oh-my-opencode/memory-core"
-import type { OmoMemorySettings } from "@oh-my-opencode/omo-config-core"
+import type { OmoConfig, OmoMemorySettings } from "@oh-my-opencode/omo-config-core"
 import type { ChildSpec, SenpiModelPort } from "@oh-my-opencode/senpi-task"
 import { createMemoryBinding } from "../binding"
 import { createMemoryIdentityContext, type MemoryIdentityContext } from "../context"
 import { loadedMemoryConfig, MemoryFakeExtensionAPI, memorySettings } from "../memory.test-support"
-import { readSession } from "../recall-session-read"
+import { readSessionWindow } from "../session-window"
 import type { CollectedRecallCandidates } from "../recall-wiring"
 import { createKibitzerComposition, type KibitzerComposition } from "./index"
 import { candidate, fakeChild, withinMs, type FakeChild } from "./sidecar.test-support"
@@ -45,11 +45,41 @@ interface Harness {
   holdNextCollection(): () => void
   nextChild(): Promise<FakeChild>
   /** A host event context that throws on every read once `disposed` is set, like senpi's `assertActive`. */
-  eventCtx(sessionId: string, branchLength: number): { readonly ctx: Record<string, unknown>; dispose(): void }
-  dispatch(event: string, payload: unknown, sessionId: string, branchLength: number): Promise<unknown[]>
+  eventCtx(
+    sessionId: string,
+    branchLength: number,
+    options?: { readonly projectTrusted?: boolean },
+  ): { readonly ctx: Record<string, unknown>; dispose(): void }
+  dispatch(
+    event: string,
+    payload: unknown,
+    sessionId: string,
+    branchLength: number,
+    options?: { readonly projectTrusted?: boolean },
+  ): Promise<unknown[]>
 }
 
-export async function harness(overrides: Partial<OmoMemorySettings> = {}): Promise<Harness> {
+export async function harness(
+  overrides: Partial<OmoMemorySettings> = {},
+  setup: {
+    readonly categories: OmoConfig["categories"]
+    readonly sessionModel?: SenpiModelPort
+    readonly activeTools?: readonly string[]
+    readonly permissionPreset?: string | undefined
+    readonly session?: { readonly grants?: ReadonlySet<string> } | undefined
+    /** Starts the sidecar's real child in the engine instead of the recording fake. */
+    readonly realChild?: boolean
+    /** Leaves the transcripts' folder out of what the engine tells. */
+    readonly hidesSessionDir?: boolean
+    readonly directories?: (root: string) => {
+      readonly cwd?: string
+      readonly agentDir?: string
+      readonly sessionDir?: string
+    }
+  } = {
+    categories: { quick: { model: "omo-mock/mock-1" } },
+  },
+): Promise<Harness> {
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-kibitzer-composition-")))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const identityPaths = buildIdentityPaths(join(root, "memory"), IDENTITY)
@@ -76,15 +106,17 @@ export async function harness(overrides: Partial<OmoMemorySettings> = {}): Promi
   const composition = createKibitzerComposition({
     env: {},
     cwd: () => root,
+    activeTools: () => setup.activeTools ?? ["read", "eval"],
+    permissionPreset: () => ("permissionPreset" in setup ? setup.permissionPreset : "full-access"),
     loadConfig: () => ({
       ...loadedMemoryConfig(memory),
-      config: { memory, categories: { quick: { model: "omo-mock/mock-1" } } },
+      config: { memory, categories: setup.categories },
     }),
     resolveContext,
     recall: {
       snapshotSession: async (eventCtx) => {
         try {
-          return await readSession(eventCtx)
+          return await readSessionWindow(eventCtx)
         } catch {
           return undefined
         }
@@ -111,31 +143,34 @@ export async function harness(overrides: Partial<OmoMemorySettings> = {}): Promi
     },
     sendMessage: (message, sendOptions) => pi.sendMessage(message, sendOptions),
     appendEntry: (customType, data) => pi.appendEntry(customType, data),
-    childStarter: {
-      createRunner: () => ({
-        start: async (spec) => {
-          specs.push(spec)
-          const generation = specs.filter((entry) => entry.parentSessionId === spec.parentSessionId).length
-          const child = fakeChild({
-            sessionId: spec.parentSessionId,
-            generation,
-            prompt: spec.prompt,
-            tools: (spec.memberScopedTools ?? []) as readonly AnyKibitzerSidecarTool[],
-            maxItems: 2,
-          })
-          children.push(child)
-          for (const waiter of childWaiters.splice(0)) waiter(child)
-          // The fake handle's methods close over the fake, not `this`, so a wrapped copy is safe.
-          return {
-            ...child.handle,
-            async followUp(text) {
-              await child.handle.followUp(text)
-              for (const waiter of followUpWaiters.splice(0)) waiter()
-            },
-          }
-        },
-      }),
-    },
+    childStarter:
+      setup.realChild === true
+        ? {}
+        : {
+            createRunner: () => ({
+              start: async (spec) => {
+                specs.push(spec)
+                const generation = specs.filter((entry) => entry.parentSessionId === spec.parentSessionId).length
+                const child = fakeChild({
+                  sessionId: spec.parentSessionId,
+                  generation,
+                  prompt: spec.prompt,
+                  tools: (spec.memberScopedTools ?? []) as readonly AnyKibitzerSidecarTool[],
+                  maxItems: 2,
+                })
+                children.push(child)
+                for (const waiter of childWaiters.splice(0)) waiter(child)
+                // The fake handle's methods close over the fake, not `this`, so a wrapped copy is safe.
+                return {
+                  ...child.handle,
+                  async followUp(text) {
+                    await child.handle.followUp(text)
+                    for (const waiter of followUpWaiters.splice(0)) waiter()
+                  },
+                }
+              },
+            }),
+          },
     logger: {
       info: () => {},
       warn: (message, details) => {
@@ -149,6 +184,7 @@ export async function harness(overrides: Partial<OmoMemorySettings> = {}): Promi
   function eventCtx(
     sessionId: string,
     branchLength: number,
+    ctxOptions?: { readonly projectTrusted?: boolean },
   ): { readonly ctx: Record<string, unknown>; dispose(): void } {
     let disposed = false
     const guard = <T>(value: T): T => {
@@ -163,14 +199,21 @@ export async function harness(overrides: Partial<OmoMemorySettings> = {}): Promi
     const ctx = {
       sessionManager: {
         getSessionId: () => guard(sessionId),
+        ...(setup.hidesSessionDir === true ? {} : { getSessionDir: () => guard(join(root, "sessions")) }),
         getBranch: async () => guard(branch),
         getEntries: async () => guard(branch),
       },
       get modelRegistry(): unknown {
         return guard(registry)
       },
+      get model(): unknown {
+        return guard(setup.sessionModel)
+      },
+      session: "session" in setup ? setup.session : { grants: undefined },
+      ...(setup.directories?.(root) ?? { cwd: root, agentDir: join(root, "agent") }),
       hasPendingMessages: () => guard(false),
       isIdle: () => guard(false),
+      ...(ctxOptions?.projectTrusted === undefined ? {} : { isProjectTrusted: () => guard(ctxOptions.projectTrusted) }),
     }
     return {
       ctx,
@@ -207,8 +250,8 @@ export async function harness(overrides: Partial<OmoMemorySettings> = {}): Promi
       withinMs(new Promise<FakeChild>((resolve) => childWaiters.push(resolve)), "the next resident child"),
     nextFollowUp: () => withinMs(new Promise<void>((resolve) => followUpWaiters.push(resolve)), "the next followUp"),
     eventCtx,
-    async dispatch(event, payload, sessionId, branchLength) {
-      const host = eventCtx(sessionId, branchLength)
+    async dispatch(event, payload, sessionId, branchLength, ctxOptions) {
+      const host = eventCtx(sessionId, branchLength, ctxOptions)
       const results = await pi.dispatch(event, payload, host.ctx)
       host.dispose()
       return results

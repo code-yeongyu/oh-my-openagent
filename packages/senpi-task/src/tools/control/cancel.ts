@@ -50,9 +50,17 @@ export async function runTaskCancel(
   switch (outcome.kind) {
     case "cancelled": {
       const status = manager.get(outcome.task_id)?.status ?? ("cancelled" satisfies TaskStatus)
+      const left = outcome.unproved_child
+      const survived = outcome.survived_child
+      const notice =
+        left !== undefined
+          ? ` The process at pid ${left.pid} could not be proved to be this task's child and was left alone; end it yourself if it is yours.`
+          : survived !== undefined
+            ? ` The process at pid ${survived.pid} survived SIGKILL and may still be running; end it yourself if it is yours.`
+            : ""
       return toolResult(
         withDroppedSteeringNotice(
-          `Cancelled ${outcome.task_id} (was ${outcome.previous_status}, now ${status}).`,
+          `Cancelled ${outcome.task_id} (was ${outcome.previous_status}, now ${status}).${notice}`,
           outcome.undelivered_messages ?? 0,
         ),
         {
@@ -61,13 +69,15 @@ export async function runTaskCancel(
           previous_status: outcome.previous_status,
           status,
           ...(outcome.undelivered_messages === undefined ? {} : { undelivered_messages: outcome.undelivered_messages }),
+          ...(left === undefined ? {} : { unproved_child: left }),
+          ...(survived === undefined ? {} : { survived_child: survived }),
         },
       )
     }
     case "cancel_pending":
       return toolResult(
         withDroppedSteeringNotice(
-          `Cancel requested for ${outcome.task_id}, but the child is unreachable: its connection to the task host dropped. It is stopped on its host before it runs anything else once reachable, or ends when the connection does not come back; its lane is released then. task_output shows the pending cancel.`,
+          `Cancel requested for ${outcome.task_id}, but the task host has not confirmed that the child stopped. The child may still be running. Check task_output for the pending cancel or retry task_cancel.`,
           outcome.undelivered_messages ?? 0,
         ),
         {

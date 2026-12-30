@@ -1,30 +1,18 @@
-# skills-loader-core — Skill Loading + Matching (Core)
+# skills-loader-core - Skill Loading and Matching (Core)
 
-**Generated:** 2026-08-24 (f3642fcda)
+Skill discovery, built-in skills and skill matching for the OpenCode edition. `omo-opencode` reaches it through re-exports in `src/features/builtin-skills/`, `src/features/opencode-skill-loader/`, `src/features/opencode-runtime-skills/`, `src/tools/skill/` and `src/hooks/auto-slash-command/`.
 
-## OVERVIEW
+| Area in `src/` | Purpose |
+|----------------|---------|
+| [`features/opencode-skill-loader/`](src/features/opencode-skill-loader/AGENTS.md) | Discovery, parsing, containment checks, merging |
+| [`features/builtin-skills/`](src/features/builtin-skills/AGENTS.md) | Built-in skill catalog |
+| `features/opencode-runtime-skills/` | Serves the security skills to OpenCode from a loopback HTTP server |
+| `tools/skill/` | Matching a requested name to a skill or command |
+| `hooks/auto-slash-command/` | Slash command detection and the processed-command store |
+| `shared/`, `config/` | Project and config directory discovery, shell env, skills config schema |
 
-Harness-neutral skill loading, builtin skill, runtime skill, and skill matching primitives.
-Package `@oh-my-opencode/skills-loader-core`.
-Confirmed by grep: consumed by `omo-opencode` skill features in ~70 files across `src/features/builtin-skills`, `src/features/opencode-skill-loader`, `src/features/opencode-runtime-skills`, `src/tools/skill`, and `src/hooks/auto-slash-command`.
+## Notes
 
-## SUBSYSTEMS
-
-| Area | Purpose | Sub-AGENTS.md |
-|------|---------|---------------|
-| `features/opencode-skill-loader/` | Multi-source SKILL.md discovery, parse, merge, deduplication | [src/features/opencode-skill-loader/AGENTS.md](src/features/opencode-skill-loader/AGENTS.md) |
-| `features/builtin-skills/` | Built-in skill catalog (git, browser variants, frontend, debugging, visual-qa, security, review-work, team-mode) | [src/features/builtin-skills/AGENTS.md](src/features/builtin-skills/AGENTS.md) |
-| `features/opencode-runtime-skills/` | Runtime security skill source (security-research, security-review) | — |
-| `tools/skill/` | Skill name matching and scope priority sorting | — |
-| `hooks/auto-slash-command/` | Slash command detection and processed command store | — |
-| `shared/` | Skill path resolver, config dir discovery, plugin identity, shell env | — |
-| `config/` | Git env prefix and skills config schema | — |
-
-## NOTES
-
-- **Exports:** barrel root plus subpath exports for `./opencode-skill-loader`, `./builtin-skills`, `./opencode-runtime-skills`, `./skill`, `./auto-slash-command`, `./shared/*`, and `./config/*`.
-- **Skill matching:** `tools/skill/skill-matcher.ts` provides `matchSkillByName()`, `matchCommandByName()`, and `findPartialMatches()`; ambiguous short-name matches refuse to resolve.
-- **Runtime skill source:** `features/opencode-runtime-skills/` exports `selectRuntimeSecuritySkills()` and `createRuntimeSkillSourceServer()`; dual-runtime (Bun.serve preferred, Node http fallback), loopback-only, `cache-control: no-store`, 404 on unknown paths.
-- **123 TypeScript files** under `src/` (86 non-test). Barrel entry `src/index.ts`.
-
-Parent: [packages/AGENTS.md](../AGENTS.md)
+- `matchSkillByName()` tries the exact name, then a retired-name alias, then the last segment of a namespaced name. An ambiguous short name resolves to nothing.
+- The runtime skill server must stay on loopback with `cache-control: no-store`. It uses `Bun.serve` under Bun and `node:http` otherwise.
+- `src/hot-import-graph.test.ts` guards the startup import graph. Load heavy modules lazily, as `config/lazy-zod.ts` does.

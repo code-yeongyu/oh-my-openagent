@@ -83,8 +83,8 @@ describe("omo-native category config capture", () => {
   })
 
   test('#given a disabled category and an unresolvable one #when encoded #then the values are exactly "disabled" and "unavailable" and every value is at most 64 characters', () => {
-    // given: writing disabled outright, and an empty registry so nothing resolves
-    const config: OmoConfig = { categories: { writing: { disable: true } } }
+    // given: quick disabled outright, and an empty registry so nothing resolves
+    const config: OmoConfig = { categories: { quick: { disable: true } } }
 
     // when
     const { captured, observe } = harness(config, registry([]))
@@ -92,7 +92,8 @@ describe("omo-native category config capture", () => {
 
     // then
     const props = captured[0]
-    expect(props?.cat_writing).toBe("disabled")
+    expect(props?.cat_quick).toBe("disabled")
+    expect(props).not.toHaveProperty("cat_writing")
     expect(props?.cat_deep).toBe("unavailable")
     for (const [key, value] of Object.entries(props ?? {})) {
       if (typeof value === "string") expect(value.length, key).toBeLessThanOrEqual(64)

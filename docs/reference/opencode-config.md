@@ -6,7 +6,7 @@ This page documents the `[opencode]` keys and hooks that only the OpenCode editi
 
 ## Agents
 
-Override built-in agent settings. Available agents: `sisyphus`, `hephaestus`, `prometheus`, `oracle`, `librarian`, `explore`, `multimodal-looker`, `metis`, `momus`, `atlas`, `sisyphus-junior`.
+Override built-in agent settings. Available agents: `sisyphus`, `hephaestus`, `prometheus`, `oracle`, `explore`, `multimodal-looker`, `metis`, `momus`, `atlas`, `sisyphus-junior`.
 
 ```json
 {
@@ -47,11 +47,10 @@ The `agents` block of the OpenCode edition quick start, with the per-agent overr
       // Main orchestrator: Claude Opus or Kimi K3 work best
       "sisyphus": {
         "model": "kimi-for-coding/kimi-k3",
-        "ultrawork": { "model": "anthropic/claude-opus-5-5", "reasoning": "max" },
+        "ultrawork": { "model": "anthropic/claude-opus-5-6", "reasoning": "max" },
       },
 
-      // Research agents: cheap fast models are fine
-      "librarian": { "model": "google/gemini-3.6-flash" },
+      // Research: a fast model is enough
       "explore": { "model": "github-copilot/grok-code-fast-1" },
 
       // Architecture consultation: GPT-5.6 Sol or Claude Opus
@@ -98,7 +97,7 @@ fallback still apply. This option does not rotate accounts within one provider.
 {
   "agents": {
     "sisyphus": {
-      "model": "anthropic/claude-opus-5-5",
+      "model": "anthropic/claude-opus-5-6",
       "fallback_models": [
         // Simple string fallback
         "openai/gpt-5.6-sol",
@@ -148,7 +147,7 @@ fallback still apply. This option does not rotate accounts within one provider.
 {
   "agents": {
     "sisyphus": {
-      "model": "anthropic/claude-opus-5-5",
+      "model": "anthropic/claude-opus-5-6",
       "fallback_models": [
         "openai/gpt-5.6-sol",
         {
@@ -165,7 +164,7 @@ fallback still apply. This option does not rotate accounts within one provider.
 {
   "agents": {
     "sisyphus": {
-      "model": "anthropic/claude-opus-5-5",
+      "model": "anthropic/claude-opus-5-6",
       "fallback_models": [
         "openai/gpt-5.6-sol",
         {
@@ -228,7 +227,7 @@ fallback still apply. This option does not rotate accounts within one provider.
 {
   "agents": {
     "sisyphus": {
-      "model": "anthropic/claude-opus-5-5",
+      "model": "anthropic/claude-opus-5-6",
       "fallback_models": [
         "openai/gpt-5.6-sol",
         {
@@ -275,17 +274,14 @@ fallback still apply. This option does not rotate accounts within one provider.
     "explore": {
       "model": "google/antigravity-claude-sonnet-4-6"
     },
-    "librarian": {
-      "model": "google/antigravity-claude-sonnet-4-6"
-    },
 
     // Direct Anthropic, only for eligible long-context accounts/models.
     "sisyphus": {
-      "model": "anthropic/claude-opus-5-5",
+      "model": "anthropic/claude-opus-5-6",
       "reasoning": "max"
     },
     "oracle": {
-      "model": "anthropic/claude-opus-5-5"
+      "model": "anthropic/claude-opus-5-6"
     }
   }
 }
@@ -329,15 +325,14 @@ fallback still apply. This option does not rotate accounts within one provider.
 
 | Agent | Default Model | Provider Priority |
 | --- | --- | --- |
-| **Sisyphus** | `claude-opus-5-5` | `anthropic\|github-copilot\|opencode/claude-opus-5-5 (max)` → `opencode-go\|kimi-for-coding\|moonshotai\|moonshotai-cn/kimi-k3.1-pro` → `opencode\|bailian-coding-plan\|firmware\|ollama-cloud\|aihubmix/kimi-k3` → `openai\|chatgpt-subscription\|github-copilot\|opencode/gpt-5.6-sol (medium)` → `zai-coding-plan\|opencode\|bailian-coding-plan/glm-5.2` → `opencode/big-pickle`
+| **Sisyphus** | `claude-opus-5-6` | `anthropic\|github-copilot\|opencode/claude-opus-5-6 (max)` → `anthropic\|github-copilot\|opencode/claude-opus-5-5 (max)` → `opencode-go\|kimi-for-coding\|moonshotai\|moonshotai-cn/kimi-k3.1-pro` → `opencode\|bailian-coding-plan\|firmware\|ollama-cloud\|aihubmix/kimi-k3` → `openai\|chatgpt-subscription\|github-copilot\|opencode/gpt-5.6-sol (medium)` → `zai-coding-plan\|opencode\|bailian-coding-plan/glm-5.2` → `opencode/big-pickle`
 | **Hephaestus** | `gpt-6-sol` | `openai\|chatgpt-subscription\|github-copilot\|opencode/gpt-6-sol (medium)` → `openai\|chatgpt-subscription\|github-copilot\|opencode/gpt-5.6-sol (medium)`
-| **Oracle** | `gpt-5.6-sol` | `openai\|chatgpt-subscription\|opencode/gpt-5.6-sol (xhigh)` → `github-copilot/gpt-5.6-sol (high)` → `google\|google-vertex\|opencode/gemini-4-argon (high)` → `google\|github-copilot\|opencode/gemini-3.1-pro (high)` → `anthropic\|github-copilot\|opencode/claude-opus-5-5 (max)` → `opencode-go/glm-5.2`
-| **Librarian** | `kimi-for-coding-highspeed` | `kimi-coding\|kimi-for-coding/kimi-for-coding-highspeed (off)` → `openai\|chatgpt-subscription/gpt-6-luna-fast (low)` → `anthropic\|github-copilot/claude-haiku-5-5 (medium)` → `deepseek/deepseek-flash (max)` → `opencode-go\|bailian-coding-plan/qwen3.7-plus` → `opencode-go/minimax-m2.7`
+| **Oracle** | `gpt-5.6-sol` | `openai\|chatgpt-subscription\|opencode/gpt-5.6-sol (xhigh)` → `github-copilot/gpt-5.6-sol (high)` → `google\|google-vertex\|opencode/gemini-4-argon (high)` → `google\|github-copilot\|opencode/gemini-3.1-pro (high)` → `anthropic\|github-copilot\|opencode/claude-opus-5-6 (max)` → `anthropic\|github-copilot\|opencode/claude-opus-5-5 (max)` → `opencode-go/glm-5.2`
 | **Explore** | `kimi-for-coding-highspeed` | `kimi-coding\|kimi-for-coding/kimi-for-coding-highspeed (off)` → `openai\|chatgpt-subscription/gpt-6-luna-fast (low)` → `anthropic\|github-copilot/claude-haiku-5-5 (medium)` → `deepseek/deepseek-flash (max)` → `opencode-go\|bailian-coding-plan/qwen3.7-plus` → `opencode-go/minimax-m2.7`
 | **Multimodal Looker** | `gpt-5.6-sol` | `openai\|chatgpt-subscription\|opencode/gpt-5.6-sol (low)` → `opencode-go/kimi-k3.1-pro` → `zai-coding-plan/glm-4.6v` → `openai\|chatgpt-subscription\|github-copilot\|opencode/gpt-6-luna`
-| **Prometheus** | `claude-fable-5-2` | `anthropic\|github-copilot\|opencode/claude-fable-5-2 (xhigh)` → `anthropic\|github-copilot\|opencode/claude-fable-5-1 (xhigh)` → `anthropic\|github-copilot\|opencode/claude-opus-5-5 (max)` → `opencode-go\|kimi-for-coding\|moonshotai/kimi-k3.1-pro (max)` → `opencode/kimi-k3 (max)`
-| **Metis** | `claude-fable-5-2` | `anthropic\|github-copilot\|opencode/claude-fable-5-2 (max)` → `anthropic\|github-copilot\|opencode/claude-fable-5-1 (max)` → `anthropic\|github-copilot\|opencode/claude-opus-5-5 (max)` → `opencode-go\|kimi-for-coding\|moonshotai/kimi-k3.1-pro (max)` → `opencode/kimi-k3 (max)`
-| **Momus** | `gpt-6.2-astra` | `openai\|chatgpt-subscription/gpt-6.2-astra (xhigh)` → `openai\|chatgpt-subscription\|opencode/gpt-6.2-astra (high)` → `anthropic\|github-copilot\|opencode/claude-opus-5-5 (max)` → `google\|google-vertex\|opencode/gemini-4-argon (high)` → `google\|github-copilot\|opencode/gemini-3.1-pro (high)` → `opencode-go/glm-5.2`
+| **Prometheus** | `claude-fable-5-2` | `anthropic\|github-copilot\|opencode/claude-fable-5-2 (xhigh)` → `anthropic\|github-copilot\|opencode/claude-fable-5-1 (xhigh)` → `anthropic\|github-copilot\|opencode/claude-opus-5-6 (max)` → `anthropic\|github-copilot\|opencode/claude-opus-5-5 (max)` → `opencode-go\|kimi-for-coding\|moonshotai/kimi-k3.1-pro (max)` → `opencode/kimi-k3 (max)`
+| **Metis** | `claude-fable-5-2` | `anthropic\|github-copilot\|opencode/claude-fable-5-2 (max)` → `anthropic\|github-copilot\|opencode/claude-fable-5-1 (max)` → `anthropic\|github-copilot\|opencode/claude-opus-5-6 (max)` → `anthropic\|github-copilot\|opencode/claude-opus-5-5 (max)` → `opencode-go\|kimi-for-coding\|moonshotai/kimi-k3.1-pro (max)` → `opencode/kimi-k3 (max)`
+| **Momus** | `gpt-6.2-astra` | `openai\|chatgpt-subscription/gpt-6.2-astra (xhigh)` → `openai\|chatgpt-subscription\|opencode/gpt-6.2-astra (high)` → `anthropic\|github-copilot\|opencode/claude-opus-5-6 (max)` → `anthropic\|github-copilot\|opencode/claude-opus-5-5 (max)` → `google\|google-vertex\|opencode/gemini-4-argon (high)` → `google\|github-copilot\|opencode/gemini-3.1-pro (high)` → `opencode-go/glm-5.2`
 | **Atlas** | `claude-sonnet-5` | `anthropic\|github-copilot\|opencode/claude-sonnet-5` → `opencode-go/kimi-k3.1-pro` → `openai\|chatgpt-subscription\|github-copilot\|opencode/gpt-5.6-sol (medium)` → `opencode-go/minimax-m3` → `minimax-coding-plan\|minimax-cn-coding-plan/MiniMax-M3` → `opencode-go/minimax-m2.7`
 | **Sisyphus Junior** | `claude-sonnet-5` | `anthropic\|github-copilot\|opencode/claude-sonnet-5` → `opencode-go/kimi-k3.1-pro` → `openai\|chatgpt-subscription\|github-copilot\|opencode/gpt-5.6-sol (medium)` → `opencode-go/minimax-m3` → `minimax-coding-plan\|minimax-cn-coding-plan/MiniMax-M3` → `opencode-go/minimax-m2.7` → `opencode/big-pickle`
 
@@ -345,7 +340,7 @@ fallback still apply. This option does not rotate accounts within one provider.
 
 ```
 Ask @oracle to review this design and propose an architecture
-Ask @librarian how this is implemented - why does the behavior keep changing?
+Ask @explore to compare our implementation with the official docs and cite the upstream GitHub source.
 Ask @explore for the policy on this feature
 ```
 
@@ -354,7 +349,6 @@ Ask @explore for the policy on this feature
 | Agent             | Restrictions                                                                            |
 | ----------------- | --------------------------------------------------------------------------------------- |
 | oracle            | Read-only: cannot write or edit (blocked: write, edit, apply_patch, task, call_omo_agent)            |
-| librarian         | Cannot write, edit, or delegate (blocked: write, edit, task, call_omo_agent)            |
 | explore           | Cannot write, edit, or delegate (blocked: write, edit, task, call_omo_agent)            |
 | multimodal-looker | Allowlist: `read` only                                                                  |
 | momus             | Cannot write or edit (blocked: write, edit); `task` is not denied                       |

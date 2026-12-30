@@ -1,16 +1,23 @@
 import { join } from "path"
 import { lstatSync } from "node:fs"
-import * as yaml from "js-yaml"
+import { createRequire } from "node:module"
+import type * as YamlNS from "js-yaml"
+const requireYaml = createRequire(import.meta.url)
+let cachedYaml: typeof YamlNS | undefined
+function getYaml(): typeof YamlNS {
+  if (cachedYaml === undefined) cachedYaml = requireYaml("js-yaml") as typeof YamlNS
+  return cachedYaml
+}
 import type { SkillMcpConfig } from "../../types"
 import { readSkillFileChecked } from "./checked-skill-read"
 import { reportSkillLoadError, type SkillProvenance, type SkillDiagnosticSink } from "./skill-provenance"
 
 export function parseSkillMcpConfigFromFrontmatter(content: string): SkillMcpConfig | undefined {
   const frontmatterMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---/)
-  if (!frontmatterMatch) return undefined
+  if (!frontmatterMatch || !frontmatterMatch[1].includes("mcp")) return undefined
 
   try {
-    const parsed = yaml.load(frontmatterMatch[1]) as Record<string, unknown>
+    const parsed = getYaml().load(frontmatterMatch[1]) as Record<string, unknown>
     if (parsed && typeof parsed === "object" && "mcp" in parsed && parsed.mcp) {
       return parsed.mcp as SkillMcpConfig
     }

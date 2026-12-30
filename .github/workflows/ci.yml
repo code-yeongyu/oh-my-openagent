@@ -57,18 +57,18 @@ jobs:
   # when the rest of CI takes a docs/web/release fast path.
   lint-ratchet:
     name: Lint ratchet
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-medium' || 'ubuntu-26.04' }}
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-medium' || 'ubuntu-26.04' }}
     timeout-minutes: 11
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -94,7 +94,7 @@ jobs:
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   ci-mode:
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -105,6 +105,11 @@ jobs:
       web_only: ${{ steps.classify.outputs.web_only }}
       run_heavy: ${{ steps.classify.outputs.run_heavy }}
       full_matrix: ${{ steps.classify.outputs.full_matrix }}
+      # The selected flags include related tests. The matrix flags start the complete suites.
+      macos_selected: ${{ steps.classify.outputs.macos_selected }}
+      windows_selected: ${{ steps.classify.outputs.windows_selected }}
+      macos_tests: ${{ steps.classify.outputs.macos_tests }}
+      windows_tests: ${{ steps.classify.outputs.windows_tests }}
       # The OS legs separately (#16737): a pull request runs macOS only for a change that can behave differently there,
       # and Windows only for one that can behave differently there (script/ci-platform-rules.mjs). Every push and
       # dispatch that runs the full matrix sets both.
@@ -114,33 +119,30 @@ jobs:
       run_tests: ${{ steps.classify.outputs.run_tests }}
       web_doc_tests: ${{ steps.classify.outputs.web_doc_tests }}
       shard_timings_key: ${{ steps.shard-timings.outputs.cache-matched-key }}
-      # Runners (#16412): dedicated InstaBox runners for every trusted event of this repository (a push, a dispatch such as
-      # a release's own CI run on release-ci/<sha>-<run>-<attempt> (#16569), dev's platform run, and a pull request whose
-      # head branch lives in this repository). A fork pull request, and a fork's own runs, stay GitHub-hosted, so fork code
-      # never reaches a dedicated runner; the InstaBox dispatcher refuses a fork head too (#15580).
-      # ci-mode, lint-ratchet and the status jobs inline the same predicate (a job cannot read its own outputs);
-      # script/ci-runner-placement.test.ts holds every copy to it.
-      linux_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '"instabox-large"' || '"ubuntu-26.04"' }}
+      # Only the release workflow dispatch on a release-ci/ ref needs dedicated Linux capacity.
+      # Ordinary CI, including same-repository PRs, stays on pinned GitHub-hosted Ubuntu.
+      linux_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && '"instabox-large"' || '"ubuntu-26.04"' }}
       # macOS and Windows legs (#16412, #16742): the repository variables OMO_MACOS_RUNNER / OMO_WINDOWS_RUNNER switch them
       # to a dedicated runner for runs we start (a push, dispatch or schedule here, or a same-repository pull request opened
       # by a trusted author; script/ci-trusted-runner.ts). Unset, or set to a label off the allow-list, they stay hosted, and
       # every other pull request, forks included, stays hosted. Outside a pull request, macos-start-watchdog cancels a run
       # whose macOS leg has no runner within its start deadline: 10 minutes on instabox-macos (the vendor's macOS capacity
-      # is the known cause; a re-run of all jobs, run_attempt > 1, routes macOS to hosted), 30 minutes on a hosted or
+      # is the known cause; a re-run of all jobs, run_attempt > 1, routes macOS to hosted), 60 minutes on a hosted or
       # Blacksmith label (#16806). A release's own CI keeps instabox-macos (#16569) and is watched too.
-      # instabox-macos also has an automatic spend cap (#16672, #16742): the macos_cap step below keeps it only while this
+      # Outside release CI, instabox-macos is only available to trusted same-repository PRs on their first attempt.
+      # The automatic spend cap (#16672, #16742) in the macos_cap step below keeps it only while this
       # month's InstaBox macOS spend is under $3,000 and today's use under 24 Mac-hours, both measured from GitHub's own
       # job history; past either, or with the spend unknown, the legs go to hosted macOS.
-      macos_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-macos' || github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(fromJSON('["code-yeongyu","sisyphus-dev-ai","doribot-ai"]'), github.event.pull_request.user.login)) && contains(fromJSON('["instabox-macos","blacksmith-6vcpu-macos-15"]'), vars.OMO_MACOS_RUNNER) && (vars.OMO_MACOS_RUNNER != 'instabox-macos' || github.run_attempt == '1' && steps.macos_cap.outputs.within_cap == 'true') && vars.OMO_MACOS_RUNNER || 'macos-latest' }}
+      macos_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-macos' || github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(fromJSON('["code-yeongyu","sisyphus-dev-ai","doribot-ai"]'), github.event.pull_request.user.login)) && contains(fromJSON('["instabox-macos","blacksmith-6vcpu-macos-15"]'), vars.OMO_MACOS_RUNNER) && (vars.OMO_MACOS_RUNNER != 'instabox-macos' || github.event_name == 'pull_request' && github.run_attempt == '1' && steps.macos_cap.outputs.within_cap == 'true') && vars.OMO_MACOS_RUNNER || 'macos-latest' }}
       # #17318 (2026-12-20): release-ci must use the same InstaBox exception as macos_runner;
       # hosted macos-15 starvation otherwise trips macos-start-watchdog before native parity starts.
-      macos_15_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-macos' || github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(fromJSON('["code-yeongyu","sisyphus-dev-ai","doribot-ai"]'), github.event.pull_request.user.login)) && contains(fromJSON('["instabox-macos","blacksmith-6vcpu-macos-15"]'), vars.OMO_MACOS_RUNNER) && (vars.OMO_MACOS_RUNNER != 'instabox-macos' || github.run_attempt == '1' && steps.macos_cap.outputs.within_cap == 'true') && vars.OMO_MACOS_RUNNER || 'macos-15' }}
+      macos_15_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-macos' || github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(fromJSON('["code-yeongyu","sisyphus-dev-ai","doribot-ai"]'), github.event.pull_request.user.login)) && contains(fromJSON('["instabox-macos","blacksmith-6vcpu-macos-15"]'), vars.OMO_MACOS_RUNNER) && (vars.OMO_MACOS_RUNNER != 'instabox-macos' || github.event_name == 'pull_request' && github.run_attempt == '1' && steps.macos_cap.outputs.within_cap == 'true') && vars.OMO_MACOS_RUNNER || 'macos-15' }}
       windows_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(fromJSON('["code-yeongyu","sisyphus-dev-ai","doribot-ai"]'), github.event.pull_request.user.login)) && contains(fromJSON('["blacksmith-4vcpu-windows-2025","blacksmith-8vcpu-windows-2025"]'), vars.OMO_WINDOWS_RUNNER) && vars.OMO_WINDOWS_RUNNER || 'windows-latest' }}
     steps:
       # Full history for the base diff and merge-base, but no historical file contents: a full clone (~1 GB) took 65 s
       # (median of 12 runs, 2026-12-14) on the serial path every other job waits on. The diff reads trees; the few
       # blobs a step reads at an old commit (the temp-leak list at the merge base) are fetched on demand (#16412).
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           filter: blob:none
@@ -167,6 +169,7 @@ jobs:
 
           MERGE_PARENTS="$(git show -s --format=%P "$GITHUB_SHA" | wc -w)"
           MODE_JSON="$(node script/ci-fast-path.mjs \
+            --related-tests true \
             --event "$GITHUB_EVENT_NAME" \
             --ref "$GITHUB_REF" \
             --platform-run "$PLATFORM_RUN" \
@@ -179,8 +182,12 @@ jobs:
           jq -r '"web_only=\(.webOnly)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"run_heavy=\(.runHeavy)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"full_matrix=\(.fullMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
-          jq -r '"macos_matrix=\(.macosMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
-          jq -r '"windows_matrix=\(.windowsMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"macos_selected=\(.macosMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"macos_matrix=\(.macosMatrix and (.platformTests.macos == null))"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"macos_tests=\(.platformTests.macos|tojson)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"windows_selected=\(.windowsMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"windows_matrix=\(.windowsMatrix and (.platformTests.windows == null))"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"windows_tests=\(.platformTests.windows|tojson)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"run_tests=\(.runTests)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"runtime_touching=\(.runtimeTouching)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"web_doc_tests=\(.webDocTests)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
@@ -191,7 +198,7 @@ jobs:
       # branch's caches) decides from that copy without an API call. A re-run (run_attempt > 1) is hosted anyway.
       - name: Restore the InstaBox macOS spend ledger
         if: vars.OMO_MACOS_RUNNER == 'instabox-macos' && github.run_attempt == '1'
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/macos-ledger.json
           key: ci-macos-ledger-${{ github.run_id }}
@@ -208,7 +215,7 @@ jobs:
 
       - name: Save the InstaBox macOS spend ledger
         if: steps.macos_cap.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/dev'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/macos-ledger.json
           key: ci-macos-ledger-${{ github.run_id }}
@@ -217,7 +224,7 @@ jobs:
       - name: Select shard timing snapshot
         id: shard-timings
         if: steps.classify.outputs.run_heavy == 'true'
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ci-test-timings.json
           key: ci-test-timings-${{ github.run_id }}
@@ -243,15 +250,16 @@ jobs:
             - Root tests that read docs or web files, run alone: `${{ steps.classify.outputs.web_doc_tests || 'unknown' }}` (a web-only pull request, #16739).
             - Run heavy validation: `${{ steps.classify.outputs.run_heavy || 'unknown' }}`.
             - Shard timing snapshot: `${{ steps.shard-timings.outputs.cache-matched-key || 'committed fallback' }}`.
-            - Runtime-touching change: `${{ steps.classify.outputs.runtime_touching || 'unknown' }}` (informational; the OS matrix follows the full-matrix flag below).
-            - Full 3-OS matrix: `${{ steps.classify.outputs.full_matrix || 'unknown' }}` (true for a dispatch, a master push and a ci-platform.yml run; a dev push runs the Linux legs per commit, #10362; a pull request runs the Linux legs, #16077, unless it touches platform-sensitive code, #16456).
-            - macOS legs: `${{ steps.classify.outputs.macos_matrix || 'unknown' }}`; Windows legs: `${{ steps.classify.outputs.windows_matrix || 'unknown' }}` (a pull request runs each only for a change that can behave differently on that OS, #16737).
-          JOB_SUMMARY_NEXT: Classification failures default to heavy validation (every OS on push, Linux on a pull request); inspect the changed-path diff and event metadata.
+            - Runtime-touching change: `${{ steps.classify.outputs.runtime_touching || 'unknown' }}`.
+            - Schedule `test-linux`: `${{ steps.classify.outputs.run_tests || 'unknown' }}`. The Linux test contexts report the actual result and shard coverage.
+            - Any non-Linux legs: `${{ steps.classify.outputs.full_matrix || 'unknown' }}` (master pushes, dispatches, ci-platform.yml and platform-sensitive pull requests).
+            - macOS legs: `${{ steps.classify.outputs.macos_selected || 'unknown' }}`; Windows legs: `${{ steps.classify.outputs.windows_selected || 'unknown' }}` (a pull request runs each only for a change that can behave differently on that OS, #16737).
+          JOB_SUMMARY_NEXT: If classification fails, inspect the changed-path diff and event metadata.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   # Block PRs targeting master branch (comment + auto-close, then fail the check)
   block-master-pr:
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 10
     if: github.event_name == 'pull_request'
     permissions:
@@ -330,9 +338,9 @@ jobs:
       matrix:
         part: [a, b]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -342,7 +350,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -389,6 +397,42 @@ jobs:
         if: matrix.part == 'a'
         run: bun script/qa/python-kernel-warmup.mjs
 
+      # Two script tests compile Rust. Inside the four parallel workers that kept rustc on the CPU for two to three
+      # minutes, and each run's hermetic HOME made rustup install a second toolchain (#17710). Build both targets here
+      # with the runner's own toolchain, so the tests find them up to date.
+      - name: Build the Rust targets the script tests use
+        if: matrix.part == 'a'
+        shell: pwsh
+        run: |
+          $env:RUSTUP_HOME = (rustup show home).Trim()
+          $env:CARGO_HOME = Join-Path $env:USERPROFILE ".cargo"
+          "RUSTUP_HOME=$env:RUSTUP_HOME" >> $env:GITHUB_ENV
+          "CARGO_HOME=$env:CARGO_HOME" >> $env:GITHUB_ENV
+          cargo test --locked -p omo-computer-session --lib --no-run
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --locked -p omo-computer-engine
+          exit $LASTEXITCODE
+
+      # bundled-shell-binary.windows.test.ts drives this binary (#17368). Its build takes minutes of every core, so it
+      # runs here and not in a worker beside the parallel tests of shard 2b.
+      - name: Build the binary for the bundled shell test
+        if: matrix.part == 'b'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $toolchain = [regex]::Match((Get-Content -Raw rust-toolchain.toml), 'channel *= *"(.*)"').Groups[1].Value
+          rustup toolchain install $toolchain --profile minimal
+          rustup target add x86_64-pc-windows-msvc --toolchain $toolchain
+          # The same four calls as native-binary-parity: the binary embeds these executables and does not build without them.
+          cargo build --release -p senpi-desktop-engine --locked --target x86_64-pc-windows-msvc
+          cargo build --release -p omo-engine-trust-helper --locked --target x86_64-pc-windows-msvc
+          $env:RUSTFLAGS = "-C target-feature=+crt-static"
+          cargo build --release -p omo-git-job-helper --locked --target x86_64-pc-windows-msvc
+          cargo build --release -p omo-memory-file-helper --locked --target x86_64-pc-windows-msvc
+          $out = Join-Path $env:RUNNER_TEMP "bundled-shell-binary"
+          bun script/build-omo-binary.ts --target windows-x64 --omo-version 0.0.0-test --omo-ai-version 0.0.0-test --out-dir $out
+          "OMO_SHELL_TEST_BINARY=$(Join-Path $out "omo-windows-x64.exe")" >> $env:GITHUB_ENV
+
       # Git Bash sets SHELL/MSYSTEM on Windows, which makes process-platform tests observe sh instead of the native
       # PowerShell/cmd execution path, so both parts run under pwsh.
       - name: Run root test shard 2a with Windows telemetry
@@ -397,6 +441,10 @@ jobs:
         shell: pwsh
         env:
           WINDOWS_TEST_SHARD: 2/2
+          # Drive C: jams for up to a minute when Windows maintenance reads it, and a 4 KB write then takes over a
+          # second (#17710). The tests keep their temporary files on the runner's work drive instead.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: |
           $telemetryDirectory = Join-Path $env:RUNNER_TEMP "windows-root-test-telemetry"
           # Bun 1.4.2 and 1.4.3-canary.1 intermittently segfault a test worker in the rpc-host suite
@@ -422,6 +470,10 @@ jobs:
         shell: pwsh
         env:
           WINDOWS_TEST_SHARD: 2/2
+          # As in part a. Here a stall of drive C: held one compile in omob-refresh.test.ts for 16 s; on the work drive the
+          # slowest of 676 took 0.8 s (#12918).
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: |
           $telemetryDirectory = Join-Path $env:RUNNER_TEMP "windows-root-test-telemetry"
           & .github/scripts/windows-ci-telemetry.ps1 `
@@ -440,7 +492,7 @@ jobs:
       - name: Upload Windows post-test telemetry
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-root-test-telemetry-${{ github.run_id }}-${{ github.run_attempt }}-shard-2${{ matrix.part }}
           path: |
@@ -451,7 +503,7 @@ jobs:
 
       # The coverage record, apart from the per-attempt telemetry: a re-run of one failed part overwrites only its own.
       - name: Upload Windows shard record
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-shard-record-root-2${{ matrix.part }}
           path: ${{ runner.temp }}/windows-root-test-telemetry/*.timings.json
@@ -489,7 +541,7 @@ jobs:
     name: test
     needs: [ci-mode, test-windows-2]
     if: ${{ always() && !cancelled() }}
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 10
     strategy:
       matrix:
@@ -497,17 +549,17 @@ jobs:
           - os: windows-latest
             shard: "2/2"
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.test-windows-2.result == 'success'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - name: Download Windows shard 2 records
         if: needs.test-windows-2.result == 'success'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: windows-shard-record-root-2*
           path: ${{ runner.temp }}/windows-shard-records
@@ -541,20 +593,20 @@ jobs:
       matrix:
         part: [omo-opencode, memory-core, remainder-1, remainder-2]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       # The full install runs the root `prepare` (`bun run build`), whose `build:lsp-daemon` step already runs
       # `npm ci && npm run build` in packages/lsp-daemon, so its node_modules and dist exist before the tests.
@@ -620,7 +672,7 @@ jobs:
       - name: Restore selected shard timing snapshot
         id: shard-timings
         if: startsWith(matrix.part, 'remainder-') && needs.ci-mode.outputs.shard_timings_key != ''
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ci-test-timings.json
           key: ${{ needs.ci-mode.outputs.shard_timings_key }}
@@ -645,7 +697,7 @@ jobs:
 
       - name: Upload root shard record
         if: startsWith(matrix.part, 'remainder-')
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-shard-root-${{ matrix.part }}
           path: .omo/ci-shard-record.json
@@ -666,13 +718,12 @@ jobs:
           JOB_SUMMARY_NEXT: Open the first failing test; `test (ubuntu-latest, 1/2)` and `2/2` report this job's combined result.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
-  # The required Linux root contexts. Each passes only when every test-linux part passed, and fails closed when the
-  # parts did not run although the classifier asked for heavy validation.
+  # Required Linux root contexts: runtime changes need both a passing matrix and verified shard coverage.
   linux-test-status:
     name: test
     needs: [ci-mode, test-linux, web-doc-tests, web-doc-guard]
     if: ${{ always() && !cancelled() }}
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 10
     strategy:
       matrix:
@@ -682,17 +733,17 @@ jobs:
           - os: ubuntu-latest
             shard: "2/2"
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.test-linux.result == 'success'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - name: Download root shard records
         if: needs.test-linux.result == 'success'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: ci-shard-root-*
           path: ${{ runner.temp }}/ci-shard-records
@@ -726,11 +777,14 @@ jobs:
           LEG_OS: ${{ matrix.os }}
           LEG_JOB_STATUS: ${{ needs.test-linux.result }}
           TEST_OUTCOMES: ${{ needs.test-linux.result }} ${{ steps.coverage.outcome || 'missing' }}
-          # A light dev push runs no Linux test job on purpose (#16412); the guard reads that as an intended skip.
-          RUN_HEAVY: ${{ needs.ci-mode.outputs.run_tests }}
+          ROOT_COVERAGE: ${{ steps.coverage.outcome || 'missing' }}
+          # A scheduling error must not turn a skipped runtime matrix green (#17376).
+          RUN_HEAVY: ${{ needs.ci-mode.outputs.run_tests != 'false' || needs.ci-mode.outputs.runtime_touching != 'false' }}
           FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
           RUNTIME_TOUCHING: ${{ needs.ci-mode.outputs.runtime_touching }}
-        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/ci-macos-status.sh
+        run: |
+          printf 'test-linux: %s; root shard coverage: %s\n\n' "$LEG_JOB_STATUS" "$ROOT_COVERAGE" >> "$GITHUB_STEP_SUMMARY"
+          bash .github/scripts/ci-macos-status.sh
 
   # timeout-minutes counts only once a job has started, so a macOS leg still waiting for a runner can hold the run for
   # GitHub's 24-hour queue limit, and with it the ci-platform concurrency group: every newer platform run is cancelled
@@ -738,7 +792,7 @@ jobs:
   # watcher watches every macOS leg of the run on the labels macos_runner and macos_15_runner resolved to, and cancels
   # the run when one has had no runner past its label's start deadline (instabox-start-watch.mjs, shared with
   # publish-platform.yml): 10 minutes on instabox-macos, where a re-run of all jobs then routes macOS to hosted
-  # (run_attempt > 1); 30 minutes on a hosted or Blacksmith label. The error and the job summary name the legs that never
+  # (run_attempt > 1); 60 minutes on a hosted or Blacksmith label. The error and the job summary name the legs that never
   # started. A cancelled run is neither red nor green to auto-revert. A release's own CI (release-ci/*, instabox-macos by
   # #16569) is watched like any other run; publish-platform.yml's own watcher covers only its darwin build jobs. Pull
   # requests are not watched on purpose: their hosted legs wait in the ci-pr-macos-slot-N groups (#16737), so a queue
@@ -746,13 +800,16 @@ jobs:
   macos-start-watchdog:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.run_heavy == 'true' && (needs.ci-mode.outputs.macos_matrix == 'true' || needs.ci-mode.outputs.full_matrix == 'true') && github.event_name != 'pull_request'
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
-    timeout-minutes: 90
+    # GitHub-hosted on purpose: the job only waits, up to 180 minutes, which a paid runner should not do (#17721).
+    runs-on: ubuntu-26.04
+    # Two hosted start deadlines (60 each) around macos-combined-3's own 42 minutes: native-binary-parity is queued only
+    # after that job (#17721). ci-macos-start-watchdog.test.ts checks the sum; the rest covers failed requests and setup.
+    timeout-minutes: 180
     permissions:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             .github/scripts/instabox-start-watch.mjs
@@ -782,7 +839,7 @@ jobs:
           JOB_SUMMARY_TITLE: macOS start watch
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Watches this run's macOS legs on `${{ needs.ci-mode.outputs.macos_runner }}` and `${{ needs.ci-mode.outputs.macos_15_runner }}` and cancels the run, releasing its concurrency group, when one has no runner past its start deadline: 10 minutes on instabox-macos, 30 minutes on any other label.
+            - Watches this run's macOS legs on `${{ needs.ci-mode.outputs.macos_runner }}` and `${{ needs.ci-mode.outputs.macos_15_runner }}` and cancels the run, releasing its concurrency group, when one has no runner past its start deadline: 10 minutes on instabox-macos, 60 minutes on any other label.
             - When it cancels, the list above names each leg that never started and its label.
           JOB_SUMMARY_NEXT: If this cancelled an instabox-macos run, use "Re-run all jobs" (the re-run routes macOS to hosted) or unset OMO_MACOS_RUNNER. If it cancelled a hosted run, the shared macOS runners were saturated; the next push or platform run retries.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
@@ -799,12 +856,14 @@ jobs:
   # 869/897. Native binary parity remains independent. Each job's full install runs prepare and provides the LSP
   # daemon/runtime artifacts its suites need. ci-macos-partition.test.ts proves the jobs run every root test file
   # exactly once; ci-macos-combined.test.ts pins each part to one job and each job budget to its part budgets.
-  # PR macOS slots (#16737): the account has five hosted macOS runners for every repository, and a release's darwin
-  # builds queue behind whatever holds them. Every pull request's macOS legs share three repository-wide concurrency
-  # groups (combined-1 -> slot 1, combined-2 -> slot 2, combined-3 and the darwin parity leg -> slot 3), so pull
-  # requests hold at most three macOS runners (running or queued for one) at any time. `queue: max` keeps up to 100
-  # legs pending per slot in arrival order instead of cancelling the older pending one; a pending leg takes no place
-  # in the runner queue. A superseded run's pending legs go with the run (ci.yml's per-ref cancel-in-progress). Pushes,
+  # PR macOS slots (#16737, #17413): the account has five hosted macOS runners for every repository, and a release's
+  # darwin builds queue behind whatever holds them. Every pull request's macOS legs share three repository-wide
+  # concurrency groups (combined-1 -> slot 1, combined-2 -> slot 2, combined-3 then native-binary-parity darwin ->
+  # slot 3), so pull requests hold at most three macOS runners (running or queued for one) at any time. `queue: max`
+  # keeps up to 100 legs pending per slot in arrival order instead of cancelling the older pending one (removing
+  # `queue: max` reverts to single-pending admission and cancels overlapping PRs before start). A superseded run's
+  # pending legs go with the run (ci.yml's per-ref cancel-in-progress), and pr-ci-cleanup.yml cancels pending/active PR
+  # runs immediately on PR close/merge so closed PRs never saturate `queue: max` or the hosted Windows pool. Pushes,
   # dispatches (release CI) and dev's platform run get a group of their own per job (a literal job name: github.job is
   # empty when a job-level concurrency expression is evaluated), so nothing holds them. The slots ration hosted macOS
   # only: a leg that OMO_MACOS_RUNNER switched to a dedicated runner takes a group of its own (#16742).
@@ -825,19 +884,19 @@ jobs:
       shard2b: ${{ steps.root-tests-posix-2b.outcome }}
       codex: ${{ steps.codex-platform-tests.outcome }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
-      - uses: actions/cache@v6
+          bun-version: "1.5.0"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
       - name: Install dependencies
         id: install
         run: |
@@ -874,6 +933,11 @@ jobs:
         env:
           CI_JUNIT_DIR: ${{ runner.temp }}/junit
         run: bash .github/scripts/ci-root-shard-2.sh light
+      # The Codex smoke runs bootstrap.ps1; release CI's dedicated Macs have no PowerShell.
+      - name: Ensure PowerShell
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 3
+        run: bash .github/scripts/ensure-pwsh.sh
       - name: Run Codex platform smoke
         id: codex-platform-tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -887,7 +951,7 @@ jobs:
       - name: Upload macOS JUnit reports
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-junit-1-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/junit/*.xml
@@ -922,17 +986,17 @@ jobs:
       shard1b: ${{ steps.root-tests-posix-1b.outcome }}
       shard2a: ${{ steps.root-tests-posix-2a.outcome }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
-      - uses: actions/cache@v6
+          bun-version: "1.5.0"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
       - name: Install dependencies
         id: install
         run: |
@@ -961,7 +1025,7 @@ jobs:
       - name: Upload macOS JUnit reports
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-junit-2-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/junit/*.xml
@@ -992,17 +1056,17 @@ jobs:
     outputs:
       senpi: ${{ steps.senpi-tests-posix.outcome }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
-      - uses: actions/cache@v6
+          bun-version: "1.5.0"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
       - name: Install dependencies
         id: install
         run: |
@@ -1021,7 +1085,7 @@ jobs:
       - name: Upload macOS JUnit reports
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-junit-3-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/junit/*.xml
@@ -1047,7 +1111,7 @@ jobs:
     name: test
     needs: [ci-mode, macos-combined-1, macos-combined-2]
     if: ${{ always() && !cancelled() }}
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 10
     strategy:
       matrix:
@@ -1055,8 +1119,8 @@ jobs:
           - os: macos-latest
             shard: "1/2"
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - name: Write job summary
@@ -1073,7 +1137,7 @@ jobs:
     name: test
     needs: [ci-mode, macos-combined-1, macos-combined-2]
     if: ${{ always() && !cancelled() }}
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 10
     strategy:
       matrix:
@@ -1081,8 +1145,8 @@ jobs:
           - os: macos-latest
             shard: "2/2"
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - name: Write job summary
@@ -1099,7 +1163,7 @@ jobs:
     name: codex-compatibility
     needs: [ci-mode, macos-combined-1]
     if: ${{ always() && !cancelled() }}
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 10
     strategy:
       matrix:
@@ -1107,8 +1171,8 @@ jobs:
           - os: macos-latest
             suite: platform
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - name: Write job summary
@@ -1125,14 +1189,14 @@ jobs:
     name: senpi-compatibility
     needs: [ci-mode, macos-combined-3]
     if: ${{ always() && !cancelled() }}
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 10
     strategy:
       matrix:
         os: [macos-latest]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - name: Write job summary
@@ -1162,15 +1226,15 @@ jobs:
       matrix:
         part: [a, b]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -1219,7 +1283,7 @@ jobs:
       - name: Upload Windows post-test telemetry
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-root-test-telemetry-${{ github.run_id }}-${{ github.run_attempt }}-shard-1${{ matrix.part }}
           path: |
@@ -1230,7 +1294,7 @@ jobs:
 
       # The coverage record, apart from the per-attempt telemetry: a re-run of one failed part overwrites only its own.
       - name: Upload Windows shard record
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-shard-record-root-1${{ matrix.part }}
           path: ${{ runner.temp }}/windows-root-test-telemetry/*.timings.json
@@ -1266,7 +1330,7 @@ jobs:
       - name: Upload timed-out git evidence
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-git-timeout-evidence-${{ github.run_id }}-${{ github.run_attempt }}-shard-1${{ matrix.part }}
           path: ${{ runner.temp }}/git-timeout-diagnostics
@@ -1303,7 +1367,7 @@ jobs:
     name: test
     needs: [ci-mode, test-windows-1]
     if: ${{ always() && !cancelled() }}
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 10
     strategy:
       matrix:
@@ -1311,17 +1375,17 @@ jobs:
           - os: windows-latest
             shard: "1/2"
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.test-windows-1.result == 'success'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - name: Download Windows shard 1 records
         if: needs.test-windows-1.result == 'success'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: windows-shard-record-root-1*
           path: ${{ runner.temp }}/windows-shard-records
@@ -1347,20 +1411,20 @@ jobs:
     # Lint (copy, format, oxlint) and knip cover packages/web, so they run on every event, web-only pull requests
     # included; only the full type check follows run_heavy (#16318).
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -1424,20 +1488,20 @@ jobs:
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       # The full install runs the root `prepare` build: some selected tests read its outputs (dist, synced skills).
       - name: Install dependencies
@@ -1469,17 +1533,17 @@ jobs:
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: List changed root tests outside the web-only selection
         id: candidates
@@ -1487,11 +1551,11 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: bun script/ci-web-doc-guard.ts list "$BASE_SHA"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.candidates.outputs.candidates != '0'
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         if: steps.candidates.outputs.candidates != '0'
@@ -1531,9 +1595,9 @@ jobs:
           - os: windows-latest
             suite: platform
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true')
         with:
           node-version: "24"
@@ -1541,13 +1605,13 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true')
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true')
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true')
@@ -1638,20 +1702,20 @@ jobs:
       matrix:
         part: [one, two, three]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -1718,7 +1782,7 @@ jobs:
       - name: Upload Windows Senpi telemetry
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-senpi-compatibility-telemetry-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.part }}
           path: |
@@ -1730,7 +1794,7 @@ jobs:
 
       # The coverage record, apart from the per-attempt telemetry: a re-run of one failed part overwrites only its own.
       - name: Upload Windows shard record
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-shard-record-senpi-${{ matrix.part }}
           path: ${{ runner.temp }}/windows-senpi-compatibility-telemetry/*.timings.json
@@ -1768,23 +1832,23 @@ jobs:
     name: senpi-compatibility
     needs: [ci-mode, senpi-tests-windows]
     if: ${{ always() && !cancelled() }}
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 10
     strategy:
       matrix:
         os: [windows-latest]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.senpi-tests-windows.result == 'success'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - name: Download Windows Senpi records
         if: needs.senpi-tests-windows.result == 'success'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: windows-shard-record-senpi-*
           path: ${{ runner.temp }}/windows-shard-records
@@ -1810,20 +1874,20 @@ jobs:
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -1864,29 +1928,26 @@ jobs:
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
 
-      # A pull request skips the #9903 set a feature branch carries from dev; a dev push checks every artifact.
       - name: Regenerate every generated artifact and fail on any diff
-        env:
-          SCOPE: ${{ github.event_name == 'pull_request' && 'pr' || 'push' }}
-        run: bun script/regenerate-generated.ts "--scope=${SCOPE}"
+        run: bun script/regenerate-generated.ts
 
       - name: Write job summary
         if: always()
@@ -1905,20 +1966,20 @@ jobs:
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -1969,20 +2030,20 @@ jobs:
       matrix:
         part: [one, two]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -1993,7 +2054,7 @@ jobs:
       - name: Restore selected shard timing snapshot
         id: shard-timings
         if: needs.ci-mode.outputs.shard_timings_key != ''
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ci-test-timings.json
           key: ${{ needs.ci-mode.outputs.shard_timings_key }}
@@ -2010,7 +2071,7 @@ jobs:
         run: bash .github/scripts/ci-senpi-posix.sh "${{ matrix.part }}"
 
       - name: Upload Senpi shard record
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-shard-senpi-${{ matrix.part }}
           path: .omo/ci-shard-record.json
@@ -2036,23 +2097,23 @@ jobs:
     name: senpi-compatibility
     needs: [ci-mode, senpi-bundle-check, senpi-eq, senpi-tests-linux]
     if: ${{ always() && !cancelled() }}
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 10
     strategy:
       matrix:
         os: [ubuntu-latest]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.senpi-tests-linux.result == 'success'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - name: Download Senpi shard records
         if: needs.senpi-tests-linux.result == 'success'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: ci-shard-senpi-*
           path: ${{ runner.temp }}/ci-shard-records
@@ -2075,22 +2136,22 @@ jobs:
   save-shard-timings:
     needs: [test-linux, senpi-tests-linux]
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - name: Download both groups' shard records
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: ci-shard-*
           path: ${{ runner.temp }}/ci-shard-records
       - name: Verify and merge shard timings
         run: bun script/ci-shard-coverage.ts merge "$RUNNER_TEMP/ci-shard-records" "$RUNNER_TEMP/ci-test-timings.json"
       - name: Save shard timing snapshot
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ci-test-timings.json
           key: ci-test-timings-${{ github.run_id }}
@@ -2111,11 +2172,11 @@ jobs:
   lazycodex-published-smoke:
     needs: [ci-mode]
     if: github.event_name == 'push'
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 10
     continue-on-error: true
     steps:
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           node-version: "24"
@@ -2123,7 +2184,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Run published lazycodex-ai smoke commands
         if: needs.ci-mode.outputs.run_heavy == 'true'
@@ -2154,7 +2215,7 @@ jobs:
             echo "::warning::lazycodex-ai doctor dry-run output changed: $npx_doctor_output"
           fi
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.ci-mode.outputs.run_heavy == 'true'
 
       - name: Install published payloads into an isolated CODEX_HOME
@@ -2206,7 +2267,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           # The merge ref and its two parents: verify-release-written-schemas.ts diffs the PR and builds at its head.
@@ -2215,13 +2276,13 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         if: needs.ci-mode.outputs.run_heavy == 'true'
@@ -2281,9 +2342,9 @@ jobs:
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 11
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           node-version: "24"
@@ -2291,13 +2352,13 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         if: needs.ci-mode.outputs.run_heavy == 'true'
@@ -2362,16 +2423,22 @@ jobs:
   # Both legs start the binary copied alone into an empty download folder (#7485). macOS compares it
   # with the npm launcher; Windows has no npm leg here and runs the binary twice (first run provisions,
   # second reuses the runtime), requiring its eval and pty steps to succeed.
-  # Both legs run when either OS leg does (full_matrix): the release proof models only a static include matrix, so a leg
-  # cannot be dropped per OS here. On a pull request the darwin leg shares PR macOS slot 3 with macos-combined-3 (see
-  # macos-combined-1).
+  # Release proof requires a static matrix. Like codex-compatibility, a row for an unselected
+  # platform just reports its status on Linux. Only an actual macOS job takes slot 3, after
+  # macos-combined-3 (#17413). Cancellation stops both rows.
+  # A scoped PR reuses its selected row for related tests. Global inputs, unavailable
+  # coverage and non-PR runs retain the full suites and the standalone binary checks.
   native-binary-parity:
-    needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
-    runs-on: ${{ matrix.os == 'macos-15' && needs.ci-mode.outputs.macos_15_runner || matrix.os == 'windows-latest' && needs.ci-mode.outputs.windows_runner || matrix.os }}
+    needs: [ci-mode, macos-combined-3]
+    if: >-
+      ${{ always() && !cancelled() &&
+      needs.ci-mode.outputs.run_heavy == 'true' &&
+      needs.ci-mode.outputs.full_matrix == 'true' &&
+      needs.macos-combined-3.result != 'cancelled' }}
+    runs-on: ${{ (matrix.os == 'macos-15' && needs.ci-mode.outputs.macos_selected == 'false' || matrix.os == 'windows-latest' && needs.ci-mode.outputs.windows_selected == 'false') && fromJSON(needs.ci-mode.outputs.linux_runner) || matrix.os == 'macos-15' && needs.ci-mode.outputs.macos_15_runner || matrix.os == 'windows-latest' && needs.ci-mode.outputs.windows_runner || matrix.os }}
     timeout-minutes: 60
     concurrency:
-      group: ${{ github.event_name == 'pull_request' && matrix.target == 'darwin-arm64' && needs.ci-mode.outputs.macos_15_runner == 'macos-15' && 'ci-pr-macos-slot-3' || format('ci-{0}-{1}-native-binary-parity-{2}', github.run_id, github.run_attempt, matrix.target) }}
+      group: ${{ github.event_name == 'pull_request' && matrix.target == 'darwin-arm64' && needs.ci-mode.outputs.macos_selected != 'false' && needs.ci-mode.outputs.macos_15_runner == 'macos-15' && 'ci-pr-macos-slot-3' || format('ci-{0}-{1}-native-binary-parity-{2}', github.run_id, github.run_attempt, matrix.target) }}
       queue: max
     strategy:
       fail-fast: false
@@ -2387,36 +2454,58 @@ jobs:
             rust-target: x86_64-pc-windows-msvc
             binary: omo-windows-x64.exe
             compare-npm: false
-    defaults:
-      run:
-        shell: bash
+    env:
+      PLATFORM_TESTS: ${{ needs.ci-mode.outputs[matrix.os == 'macos-15' && 'macos_tests' || 'windows_tests'] }}
+      FULL_SUITE: ${{ matrix.os == 'macos-15' && needs.ci-mode.outputs.macos_matrix == 'true' || matrix.os == 'windows-latest' && needs.ci-mode.outputs.windows_matrix == 'true' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
-        if: needs.ci-mode.outputs.run_heavy == 'true'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: runner.os != 'Linux'
         with:
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        if: needs.ci-mode.outputs.run_heavy == 'true'
+        if: runner.os != 'Linux'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
-      - uses: actions/cache@v6
-        if: needs.ci-mode.outputs.run_heavy == 'true'
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: runner.os != 'Linux'
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
-        if: needs.ci-mode.outputs.run_heavy == 'true'
+        if: runner.os != 'Linux'
+        # Root prepare builds the plugin payloads used by tests outside their packages too.
         run: bun install --frozen-lockfile
 
+      - name: Check platform scope
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            [[ "$GITHUB_EVENT_NAME" == pull_request && "$FULL_SUITE" == false && "$PLATFORM_TESTS" == null ]]
+          elif [[ "$FULL_SUITE" == true ]]; then
+            [[ "$PLATFORM_TESTS" == null ]]
+          else
+            [[ "$GITHUB_EVENT_NAME" == pull_request && "$FULL_SUITE" == false && -n "$PLATFORM_TESTS" && "$PLATFORM_TESTS" != null ]]
+            bun run script/remove-stale-self-package-tests.ts
+          fi
+
+      # Use the default shell (PowerShell on Windows) so native tar handles drive letters as in the full shards.
+      - name: Run related PR tests
+        if: runner.os != 'Linux' && env.FULL_SUITE == 'false'
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: node script/ci-fast-path.mjs run-related
+
       - name: Build the desktop engine the binary embeds
-        if: needs.ci-mode.outputs.run_heavy == 'true'
+        if: env.FULL_SUITE == 'true'
         env:
           MACOSX_DEPLOYMENT_TARGET: "11.0"
+        shell: bash
         run: |
           toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
           rustup toolchain install "$toolchain" --profile minimal
@@ -2428,23 +2517,28 @@ jobs:
           # It stages the git job helper on Windows only (omo#10391); its own call, static CRT as released.
           if [[ "${{ matrix.target }}" == windows-* ]]; then
             RUSTFLAGS="-C target-feature=+crt-static" cargo build --release -p omo-git-job-helper --locked --target ${{ matrix.rust-target }}
+            export RUSTFLAGS="-C target-feature=+crt-static"
           fi
+          # The memory file helper ships on every target (omo#16293), on Windows with a static CRT as released.
+          cargo build --release -p omo-memory-file-helper --locked --target ${{ matrix.rust-target }}
 
       # build-omo-binary embeds the keychain helper into darwin binaries (#11262); the release lane
       # signs it, this parity leg embeds an unsigned build.
       - name: Build the keychain helper the binary embeds
-        if: needs.ci-mode.outputs.run_heavy == 'true' && startsWith(matrix.target, 'darwin-')
+        if: env.FULL_SUITE == 'true' && startsWith(matrix.target, 'darwin-')
         run: bun packages/omo-native/keychain-helper/build.ts --out packages/omo-native/bin/darwin/omo-keychain
 
       - name: Build the standalone binary and the npm launcher payload
-        if: needs.ci-mode.outputs.run_heavy == 'true'
+        if: env.FULL_SUITE == 'true'
+        shell: bash
         run: |
           version=$(jq -r .version packages/omo-native/package.json)
           bun script/build-omo-binary.ts --target ${{ matrix.target }} --omo-version "$version" --omo-ai-version "$version" --out-dir .omo/parity-binary
           if [ "${{ matrix.compare-npm }}" = "true" ]; then bun run build:omo-native; fi
 
       - name: Compare the binary with the npm launcher
-        if: needs.ci-mode.outputs.run_heavy == 'true' && matrix.compare-npm
+        if: env.FULL_SUITE == 'true' && matrix.compare-npm
+        shell: bash
         run: |
           bun script/qa/omo-native-parity-smoke.mjs \
             --binary .omo/parity-binary/${{ matrix.binary }} \
@@ -2452,15 +2546,16 @@ jobs:
             --evidence-dir .omo/parity-evidence
 
       - name: Run the binary from an empty download folder twice
-        if: needs.ci-mode.outputs.run_heavy == 'true' && !matrix.compare-npm
+        if: env.FULL_SUITE == 'true' && !matrix.compare-npm
+        shell: bash
         run: |
           bun script/qa/omo-native-parity-smoke.mjs \
             --binary .omo/parity-binary/${{ matrix.binary }} \
             --evidence-dir .omo/parity-evidence
 
       - name: Upload parity runs
-        if: failure() && needs.ci-mode.outputs.run_heavy == 'true'
-        uses: actions/upload-artifact@v7
+        if: failure() && env.FULL_SUITE == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-binary-parity-runs-${{ matrix.target }}
           path: .omo/parity-evidence
@@ -2478,7 +2573,16 @@ jobs:
             - macOS: drives it and the omo-ai launcher through the same scripted session (eval JS/Python, grep, pty, tool search, webfetch, read, LSP, apply_patch, memory, task), omo doctor and omo setup --dry-run, and fails on any difference that is not a documented distribution line.
             - Windows: runs that session twice (the first run provisions the runtime, the second reuses it) and fails unless the eval and pty steps succeed with no extension load failure.
           JOB_SUMMARY_NEXT: Read the listed differences or failures; the uploaded parity-runs.json or binary-runs.json holds the runs.
-        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            JOB_SUMMARY_DETAILS="Platform not selected for this pull request."
+            JOB_SUMMARY_NEXT="See the ci-mode summary for the selected platforms."
+          elif [[ "$FULL_SUITE" != true ]]; then
+            JOB_SUMMARY_TITLE="Related tests ($RUNNER_OS)"
+            JOB_SUMMARY_DETAILS="Selected test files: $PLATFORM_TESTS"
+            JOB_SUMMARY_NEXT="See the test output for the selected files and any failures."
+          fi
+          GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   draft-release:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9948.
@@ -2495,7 +2599,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -2503,7 +2607,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       # The notes travel as a file: passed through a step output into env, a long range exceeded the
       # per-string exec limit and failed the job with "Argument list too long" (#8894).

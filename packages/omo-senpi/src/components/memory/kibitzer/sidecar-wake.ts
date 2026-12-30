@@ -9,8 +9,9 @@ import type { ChildHandle, RunnerOutcome } from "@oh-my-opencode/senpi-task"
 
 import type { SidecarAdmission } from "./sidecar-admission"
 import type { KibitzerOfferResult } from "./sidecar-contract"
-import { describe, type Child, type Envelope, type Payload, type SidecarCore, type Turn } from "./sidecar-core"
-import { envelopeInput, merge, payloadOf } from "./sidecar-envelope"
+import { describe } from "./describe-error"
+import type { Child, Envelope, Payload, SidecarCore, Turn } from "./sidecar-core"
+import { envelopeInput, merge, payloadOf, hasFileTools } from "./sidecar-envelope"
 import { kibitzerConfigurationFailure } from "./sidecar-model"
 import { classifyWakeEnd, startFailureEnd } from "./sidecar-outcome"
 import { renderKibitzerReseedPrompt, renderKibitzerSeedPrompt, renderKibitzerWakePrompt } from "./sidecar-prompt"
@@ -101,7 +102,7 @@ export function createWakeTransitions(
     const prompt =
       core.pendingReseed === undefined
         ? wakeText
-        : `${renderKibitzerReseedPrompt({ ...core.pendingReseed, maxItems, toolBudget: core.toolBudget })}${wakeText}`
+        : `${renderKibitzerReseedPrompt({ ...core.pendingReseed, maxItems, toolBudget: core.toolBudget, fileAccess: hasFileTools(core) })}${wakeText}`
     const generation = core.generations + 1
     const turn = turns.newTurn(generation, maxItems, payload.candidates.length)
     turn.lease = admitted.lease

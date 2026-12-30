@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
-import { appendFile, readFile, rename, writeFile } from "node:fs/promises"
+import { appendFile, readFile, rename, unlink, writeFile } from "node:fs/promises"
+import { setTimeout as delay } from "node:timers/promises"
 import type { CustodyRecord } from "./custody-log"
 import { processScope, processState } from "./process-scope"
 
@@ -18,6 +19,42 @@ import { processScope, processState } from "./process-scope"
 const RETENTION_MS = 90 * 24 * 60 * 60 * 1000
 /** For a `started` record that names no process: past this, nothing is waiting on it. */
 const OPERATION_DEADLINE_MS = 60 * 60 * 1000
+const WINDOWS_SHARING_CODES = new Set(["EPERM", "EACCES", "EBUSY"])
+const WINDOWS_SHARING_RETRY_MS = [5, 10, 20, 40, 80, 150, 250, 450, 500] as const
+
+const errorCode = (error: unknown): string | undefined => {
+  if (typeof error !== "object" || error === null || !("code" in error)) return undefined
+  return typeof error.code === "string" ? error.code : undefined
+}
+
+async function retryOnWindowsSharing<T>(operation: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await operation()
+    } catch (error) {
+      const pause = WINDOWS_SHARING_RETRY_MS[attempt]
+      const code = errorCode(error)
+      if (
+        process.platform !== "win32" ||
+        pause === undefined ||
+        code === undefined ||
+        !WINDOWS_SHARING_CODES.has(code)
+      ) {
+        throw error
+      }
+      await delay(pause)
+    }
+  }
+}
+
+async function readLog(path: string): Promise<string> {
+  try {
+    return await retryOnWindowsSharing(() => readFile(path, "utf8"))
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return ""
+    throw error
+  }
+}
 
 function parse(line: string): CustodyRecord | undefined {
   try {
@@ -61,7 +98,7 @@ const expired = (record: CustodyRecord | undefined, now: number, closed: Readonl
 }
 
 export async function recoverCustodyLog(path: string, now: number): Promise<void> {
-  const text = await readFile(path, "utf8").catch(() => "")
+  const text = await readLog(path)
   const lines = text.split("\n").filter(Boolean)
   const closed = new Set(
     lines
@@ -71,9 +108,14 @@ export async function recoverCustodyLog(path: string, now: number): Promise<void
   )
   const kept = lines.filter((line) => !expired(parse(line), now, closed))
   if (kept.length !== lines.length) {
-    const staging = `${path}.${process.pid}.tmp`
+    const staging = `${path}.${process.pid}.${randomUUID()}.tmp`
     await writeFile(staging, kept.map((line) => `${line}\n`).join(""), { mode: 0o600 })
-    await rename(staging, path)
+    try {
+      await retryOnWindowsSharing(() => rename(staging, path))
+    } catch (error) {
+      await unlink(staging).catch(() => undefined)
+      throw error
+    }
   }
   const records = kept.map(parse).filter((record) => record !== undefined)
   const ended = new Set(records.filter((record) => record.phase === "terminal").map((record) => record.operation_id))

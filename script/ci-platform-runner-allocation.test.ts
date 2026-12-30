@@ -240,7 +240,15 @@ describe("#given the platform jobs that have no ubuntu leg (native binary parity
     ["senpi-tests-windows", "windows_matrix"],
   ])("#then %s is skipped outside heavy validation and its %s flag (#16737)", (name, flag) => {
     const condition = String(job("ci.yml", name)["if"])
-    expect(condition).toBe(`needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.${flag} == 'true'`)
+    if (name === "native-binary-parity") {
+      expect(condition).toContain("always()")
+      expect(condition).toContain("!cancelled()")
+      expect(condition).toContain("needs.ci-mode.outputs.run_heavy == 'true'")
+      expect(condition).toContain("needs.ci-mode.outputs.full_matrix == 'true'")
+      expect(condition).toContain("needs.macos-combined-3.result != 'cancelled'")
+    } else {
+      expect(condition).toBe(`needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.${flag} == 'true'`)
+    }
   })
 })
 
@@ -293,9 +301,7 @@ describe("#given the path-filtered workflows that also run macOS/Windows on dev 
   })
 })
 
-// #16412: every trusted event of this repository (a push, a dispatch, a pull request from one of its branches) runs the
-// Linux legs on InstaBox; a fork pull request, and a fork's own push runs, stay GitHub-hosted. Security contract: fork code
-// must never reach a dedicated runner. ci-runner-placement.test.ts holds every workflow to the same predicate.
+// Routine Linux checks always use pinned hosted Ubuntu; the release dispatch is tested separately.
 describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
   const testLinux = (github: Record<string, unknown>) =>
     scheduledRunners("ci.yml", github, "false").filter((runner) => runner.startsWith("test-linux:"))
@@ -305,8 +311,8 @@ describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
     ["a dev push", push],
     ["a master push", { ...push, ref: "refs/heads/master" }],
     ["a dispatch on dev", { ...push, event_name: "workflow_dispatch" }],
-  ])("#then %s runs them on InstaBox", (_name, github) => {
-    expect(new Set(testLinux(github))).toEqual(new Set(["test-linux: instabox-large"]))
+  ])("#then %s runs them on GitHub-hosted Ubuntu", (_name, github) => {
+    expect(new Set(testLinux(github))).toEqual(new Set(["test-linux: ubuntu-26.04"]))
   })
 
   test.each([
@@ -341,7 +347,7 @@ describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
 
 describe("#given production Cloudflare Workers and R2 deploys", () => {
   const repositoryGuard = `github.repository == '${REPOSITORY}'`
-  // #16412: a Worker is built on InstaBox without the key; only the deploy, from the build's archive by sha256, holds it,
+  // #16412: a Worker is built on hosted Ubuntu without the key; only the deploy, from the build's archive by sha256, holds it,
   // on a hosted job. `inputs.dry_run` proves that path without the token and must keep the keyed job from running.
   const worker = {
     environment: "omo-production",
@@ -581,9 +587,61 @@ describe("#given ci.yml's runner routing for a release's own CI run", () => {
     ["a dev push", push],
     ["a master push", { ...push, ref: "refs/heads/master" }],
     ["a dispatch on dev", { ...push, event_name: "workflow_dispatch" }],
-  ])("#then %s schedules only InstaBox Linux, never InstaBox macOS", (_name, github) => {
+  ])("#then %s uses no dedicated runner by default", (_name, github) => {
     const runners = dedicated(github)
-    expect(runners.length).toBeGreaterThan(0)
-    expect(runners.filter((runner) => !/: instabox-(?:small|medium|large)$/.test(runner))).toEqual([])
+    expect(runners).toEqual([])
   })
+})
+
+describe("single-platform PR parity rows", () => {
+  test.each(["macos-15", "windows-latest"])("#given only %s #then the other row only reports on Linux", (selected) => {
+    const parity = job("ci.yml", "native-binary-parity")
+    const outputs = {
+      macos_matrix: String(selected === "macos-15"),
+      windows_matrix: String(selected === "windows-latest"),
+      macos_selected: String(selected === "macos-15"),
+      windows_selected: String(selected === "windows-latest"),
+      macos_15_runner: "macos-15",
+      windows_runner: "windows-latest",
+      linux_runner: '"ubuntu-26.04"',
+    }
+    const needs = { "ci-mode": { outputs } }
+    for (const matrix of matrixLegs(parity, { github: pullRequest(), needs })) {
+      const label = evaluate(parity["runs-on"], { github: pullRequest(), needs, matrix })
+      expect(label).toBe(matrix["os"] === selected ? selected : "ubuntu-26.04")
+      const env = parity["env"]
+      if (!isRecord(env)) throw new Error("missing parity scope")
+      const scope = (full: boolean) => {
+        const input = {
+          ...outputs,
+          macos_matrix: String(full && selected === "macos-15"),
+          windows_matrix: String(full && selected === "windows-latest"),
+        }
+        return evaluate(env["FULL_SUITE"], { github: pullRequest(), needs: { "ci-mode": { outputs: input } }, matrix })
+      }
+      const steps = parity["steps"]
+      if (!Array.isArray(steps)) throw new Error("missing parity steps")
+      const build = steps.filter(isRecord).find((step) => step["name"] === "Build the desktop engine the binary embeds")
+      for (const full of [true, false]) {
+        const shouldBuild = full && matrix["os"] === selected
+        expect(scope(full)).toBe(shouldBuild)
+        const condition = String(build?.["if"]).replace("env.FULL_SUITE", "'" + String(scope(full)) + "'")
+        expect(evaluate(condition, { github: pullRequest(), needs, matrix })).toBe(shouldBuild)
+      }
+    }
+  })
+})
+
+test("related PR tests run after prepare and use the native Windows shell and temp directory", () => {
+  const parity = job("ci.yml", "native-binary-parity")
+  const steps = parity["steps"]
+  if (!Array.isArray(steps)) throw new Error("missing parity steps")
+  const runs = steps.filter(isRecord)
+  const install = runs.findIndex((step) => step["run"] === "bun install --frozen-lockfile")
+  const related = runs.findIndex((step) => step["run"] === "node script/ci-fast-path.mjs run-related")
+  expect(install).toBeGreaterThanOrEqual(0)
+  expect(related).toBeGreaterThan(install)
+  expect(parity["defaults"]).toBeUndefined()
+  expect(runs[related]?.["shell"]).toBeUndefined()
+  expect(runs[related]?.["env"]).toEqual({ TEMP: "${{ runner.temp }}", TMP: "${{ runner.temp }}" })
 })

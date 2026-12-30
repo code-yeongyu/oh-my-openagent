@@ -10,7 +10,7 @@ import {
 } from "./index"
 import { BUILTIN_AGENT_NAMES } from "./names"
 
-const CURATED_AGENT_NAMES = ["explore", "librarian", "plan-consultant", "plan-reviewer"] as const
+const CURATED_AGENT_NAMES = ["explore", "plan-consultant", "plan-reviewer"] as const
 const REVIEWER_AGENT_NAMES = ["omo-native-code-reviewer", "omo-native-gate-reviewer", "omo-native-qa-executor"] as const
 const ALL_BUILTIN_NAMES = [...CURATED_AGENT_NAMES, ...REVIEWER_AGENT_NAMES].sort()
 
@@ -25,12 +25,20 @@ const EXPECTED_TOOL_ALLOWLIST = [
   "lsp_find_references",
   "lsp_symbols",
 ] as const
-const EXPECTED_LIBRARIAN_TOOL_ALLOWLIST = [...EXPECTED_TOOL_ALLOWLIST, "x_search"] as const
+const EXPECTED_EXPLORE_TOOL_ALLOWLIST = [
+  ...EXPECTED_TOOL_ALLOWLIST,
+  "x_search",
+  "web_search",
+  "webfetch",
+  "web_fetch",
+  "mcp_context7_resolve-library-id",
+  "mcp_context7_query-docs",
+] as const
 
 const EXPECTED_REVIEWER_TOOL_ALLOWLIST = [...EXPECTED_TOOL_ALLOWLIST, "write", "eval"] as const
 
 describe("builtin curated agents", () => {
-  test("#given the builtin defaults #when listing names sorted #then the 4 curated and 3 reviewer agents are present", () => {
+  test("#given the builtin defaults #when listing names sorted #then the curated and reviewer agents are present", () => {
     const names = BUILTIN_AGENT_DEFAULTS.map((definition) => definition.name).sort()
     expect(names).toEqual([...ALL_BUILTIN_NAMES])
   })
@@ -46,8 +54,8 @@ describe("builtin curated agents", () => {
     }
   })
 
-  test("#given the curated name set #when checking membership #then it contains exactly the 4 curated names", () => {
-    expect(CURATED_READONLY_AGENT_NAMES.size).toBe(4)
+  test("#given the curated name set #when checking membership #then it contains exactly the curated names", () => {
+    expect(CURATED_READONLY_AGENT_NAMES.size).toBe(CURATED_AGENT_NAMES.length)
     for (const name of CURATED_AGENT_NAMES) {
       expect(CURATED_READONLY_AGENT_NAMES.has(name)).toBe(true)
     }
@@ -70,17 +78,14 @@ describe("builtin curated agents", () => {
 
   test("#given every curated definition #when inspecting tool rules #then the expected literal allow-true rules are present", () => {
     for (const definition of CURATED_READONLY_AGENT_DEFAULTS) {
-      const expected = definition.name === "librarian" ? EXPECTED_LIBRARIAN_TOOL_ALLOWLIST : EXPECTED_TOOL_ALLOWLIST
-      const expectedDenied = definition.name === "explore" ? ["x_search"] : []
-      expect(definition.tools).toHaveLength(expected.length + expectedDenied.length)
+      const expected = definition.name === "explore" ? EXPECTED_EXPLORE_TOOL_ALLOWLIST : EXPECTED_TOOL_ALLOWLIST
+      expect(definition.tools).toHaveLength(expected.length)
       const patterns = (definition.tools ?? []).map((rule) => rule.pattern)
-      expect([...patterns].sort()).toEqual([...expected, ...expectedDenied].sort())
+      expect([...patterns].sort()).toEqual([...expected].sort())
       for (const rule of definition.tools ?? []) {
-        expect(rule.allow).toBe(!expectedDenied.includes(rule.pattern))
+        expect(rule.allow).toBe(true)
       }
     }
-    const explore = CURATED_READONLY_AGENT_DEFAULTS.find((definition) => definition.name === "explore")
-    expect(explore?.tools?.some((rule) => rule.pattern === "x_search" && rule.allow === false)).toBe(true)
   })
 
   test("#given every reviewer definition #when inspecting tool rules #then the reviewer command and artifact tools are present", () => {

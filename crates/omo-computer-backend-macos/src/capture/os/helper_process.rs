@@ -30,6 +30,13 @@ fn path() -> Option<PathBuf> {
 }
 
 impl HelperProcess {
+    pub(super) fn live_pid(&mut self) -> std::io::Result<Option<u32>> {
+        let Some((child, _)) = &mut self.running else {
+            return Ok(None);
+        };
+        Ok(child.try_wait()?.is_none().then(|| child.id()))
+    }
+
     /// The helper's pipe, (re)starting it when needed.
     ///
     /// # Errors

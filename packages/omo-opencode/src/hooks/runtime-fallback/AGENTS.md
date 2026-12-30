@@ -1,106 +1,16 @@
-# src/hooks/runtime-fallback/ (Reactive Provider Error Recovery)
+# OpenCode runtime fallback
 
-**Generated:** 2026-07-17 (7d664b96b)
+`../../plugin/hooks/create-session-hooks.ts` wires `createRuntimeFallbackHook` from `hook.ts`. Runtime fallback is off by default. When enabled, it handles recovery instead of the model-fallback event path (`../../plugin/event-model-fallback.ts`). `../../plugin/chat-message.ts` also checks the runtime setting before applying model fallback.
 
-## OVERVIEW
+## Trace a retry
 
-~60 files (~14k LOC incl. tests). Session Tier hook that **reactively** switches to fallback models when API providers return errors at runtime (429, 503, quota exhausted, cooldown signals). Distinct from `model-fallback` (which applies preemptively at chat.params).
+1. `event-handler.ts` routes session errors and status updates. Check `session-status-handler.ts` for retry signals and `message-update-handler.ts` for assistant errors. `error-classifier.ts` uses `model-core` for classification and retry eligibility. The default HTTP codes in `constants.ts` are 429, 500, 502, 503 and 504.
+2. `fallback-models.ts` uses the delegated bootstrap chain for round-robin routing when available. Otherwise it checks the session category, then the agent and its category, with a session ID match as a fallback. A replaced `plan` can inherit from `prometheus` unless explicitly configured. The resulting chain is filtered by allowed providers.
+3. `fallback-retry-dispatcher.ts` snapshots `FallbackState` (`types.ts`) before calling `prepareFallback` in `fallback-state.ts`. `failedModels` stores failure times, not expiry times. Defaults: 3 fallback attempts and a 60-second cooldown per session.
+4. `auto-retry-dispatch.ts` handles prompt reservations and dispatch. A refusal restores the snapshot. A superseded dispatch must not clear the live retry's flags or timer. Keep `pendingFallbackPromptMayHaveBeenAccepted` distinct from a definite rejection.
 
-## RUNTIME-FALLBACK vs MODEL-FALLBACK
+## Timers and disposal
 
-| Aspect | runtime-fallback | model-fallback |
-|--------|-----------------|----------------|
-| **Trigger** | Reactive (after error occurs) | Proactive (at request time) |
-| **Event** | session.error, message.updated, session.status | chat.params |
-| **Config source** | `categories[].fallback_models`, `agents[].fallback_models` | `AGENT_MODEL_REQUIREMENTS` hardcoded chains |
-| **State** | Per-session FallbackState + cooldown tracking | Module-global pendingModelFallbacks |
-| **Use case** | Provider errors during execution | Pre-configured agent fallback chains |
-
-They operate **independently**; no direct integration.
-
-## ERROR DETECTION
-
-### HTTP Status Codes (configurable)
-Default retry codes: `429, 500, 502, 503, 504`
-
-### Error Message Patterns (constants.ts)
-```
-/rate.?limit/i, /too.?many.?requests/i, /quota.*reset.*after/i,
-/exhausted.*capacity/i, /all.*credentials.*for.*model/i,
-/cool(?:ing)?.?down/i, /model.*not.*supported/i,
-/service.?unavailable/i, /overloaded/i, /temporarily.?unavailable/i
-```
-
-### Error Type Classification (error-classifier.ts)
-- `missing_api_key`: provider rejects auth
-- `model_not_found`: model unavailable
-- `quota_exceeded`: billing/quota hit
-- Auto-retry signal detection via `auto-retry-signal.ts`: extracts "retrying in ~2 weeks" style signals, triggers immediate fallback
-
-## FALLBACK STATE MACHINE
-
-```typescript
-interface FallbackState {
-  originalModel: string
-  currentModel: string
-  fallbackIndex: number
-  failedModels: Map<string, number>  // model → cooldown-until timestamp
-  attemptCount: number
-  pendingFallbackModel?: string
-}
-```
-
-## FALLBACK CHAIN RESOLUTION (fallback-models.ts)
-
-Priority order (`getRawFallbackModelsForSession`):
-1. **Session category** `fallback_models` (via SessionCategoryRegistry)
-2. **Agent config** `fallback_models`, then the agent's own category `fallback_models` (`tryGetFallbackFromAgent`)
-3. **Session ID pattern match** (detect agent from session ID, then step 2 logic)
-
-When the resolved agent is `plan` and `sisyphus_agent` is enabled (`disabled !== true`, `planner_enabled !== false`, `replace_plan !== false`), it inherits `prometheus`'s fallback models after steps 2 and 3. Explicit `plan` `fallback_models` (even `[]`) takes precedence and suppresses inheritance.
-
-## RETRY FLOW
-
-```
-session.error / message.updated (with error) / session.status (retry signal)
-  → isRetryableError(error)?
-  → getFallbackModelsForSession(sessionID, agent)
-  → findNextAvailableFallback(): skip cooldown models
-  → prepareFallback(): update state, mark current failed
-  → dispatchFallbackRetry(): toast notification + promptAsync with new model
-  → 30s timeout: abort and try next if exceeded
-```
-
-## COOLDOWN MECHANISM
-
-Failed models enter 60s cooldown. `findNextAvailableFallback()` skips models in cooldown, preventing thrashing on persistently failing models.
-
-## KEY FILES
-
-| File | Purpose |
-|------|---------|
-| `hook.ts` | `createRuntimeFallbackHook()`: composes all handlers |
-| `event-handler.ts` | Route session lifecycle (created, error, stop, idle) |
-| `message-update-handler.ts` | Handle error parts in `message.updated` |
-| `session-status-handler.ts` | Handle provider retry signals in session.status |
-| `chat-message-handler.ts` | Apply fallback model override on chat.message |
-| `error-classifier.ts` | `isRetryableError()`, `classifyErrorType()` |
-| `auto-retry-signal.ts` | Extract "retrying in..." signals |
-| `fallback-state.ts` | State machine: createFallbackState, prepareFallback, findNextAvailableFallback, isModelInCooldown |
-| `fallback-models.ts` | Resolve chain from config hierarchy (strings + raw objects) |
-| `fallback-bootstrap-model.ts` | Derive initial model when state missing |
-| `fallback-retry-dispatcher.ts` | Toast + dispatch retry orchestration |
-| `auto-retry-dispatch.ts` | Prompt-gate reservation, marker preservation, bounded reservation backoff, stale-generation rollback |
-| `first-prompt-watchdog.ts` | Timeout fallback when a session never produces its first prompt response (`first_prompt_timeout_seconds`, 300s default, 0 disables) |
-| `stale-session-cleanup.ts` | Lazily clears fallback state for dead sessions |
-| `auto-retry.ts` | Abort, timeout scheduling, cleanup |
-| `agent-resolver.ts` | Session → agent name normalization |
-| `retry-model-payload.ts` | Build model payload (providerID/modelID/variant/reasoningEffort) |
-| `visible-assistant-response.ts` | Detect if assistant produced real output vs just errors |
-| `last-user-retry-parts.ts` | Extract last user message parts for retry |
-
-## NOTES
-
-- Cooldown and failure tracking are **per-session**; concurrent sessions don't share state
-- `visible-assistant-response.ts` prevents retry if the assistant already produced a partial valid response
-- Runtime-fallback is registered in the Session Tier via `create-session-hooks.ts`
+- `auto-retry.ts` connects abort, dispatch, timeout and cleanup helpers. `auto-retry-timeout.ts` owns the fallback timeout (30 seconds by default). Progress can rearm it; compaction can defer it. `first-prompt-watchdog.ts` monitors initial progress separately (300 seconds by default, 0 disables it).
+- The first event calls `ensureInterval` in `hook.ts`. It starts one sweep every 5 minutes, even if no further events arrive. `auto-retry-cleanup.ts` expires retry state when the last recorded access is **more than 12 hours** old. This is separate from explicit `session.deleted` handling in `event-handler.ts`.
+- `dispose` clears the interval and session timeouts, disposes the first-prompt watchdog, releases recovery ownership and clears hook state. Exercise cleanup with controlled time rather than waiting on real timers.

@@ -12,11 +12,11 @@ import { createKibitzerGrepTool, KIBITZER_GREP_TOOL_NAME } from "./grep"
 import { createKibitzerMemoryTool, KIBITZER_MEMORY_TOOL_NAME } from "./memory"
 import { createKibitzerSidecarNudgeTool, KIBITZER_NUDGE_TOOL_NAME } from "./nudge"
 import { createKibitzerReadTool, KIBITZER_READ_TOOL_NAME } from "./read"
-import type { AnyKibitzerSidecarTool } from "./result"
+import { type AnyKibitzerSidecarTool, okText, rejection, type SidecarToolContext } from "./result"
 import {
   createKibitzerSessionEntriesTool,
   KIBITZER_SESSION_ENTRIES_TOOL_NAME,
-  type SessionBranchSnapshot,
+  type SessionEntrySource,
 } from "./session-read"
 
 export { createWakeToolBudget, type WakeToolBudget } from "./budget"
@@ -29,7 +29,7 @@ export type {
   KibitzerSidecarTool,
   KibitzerToolResult,
 } from "./result"
-export { createSessionBranchSnapshot, HIDDEN_SESSION_CUSTOM_TYPES, type SessionBranchSnapshot } from "./session-read"
+export { HIDDEN_SESSION_CUSTOM_TYPES, type SessionEntrySource } from "./session-read"
 
 export const KIBITZER_SIDECAR_TOOL_NAMES = [
   KIBITZER_READ_TOOL_NAME,
@@ -44,8 +44,12 @@ export type KibitzerSidecarToolName = (typeof KIBITZER_SIDECAR_TOOL_NAMES)[numbe
 export interface KibitzerSidecarToolsInput {
   /** The primary agent's working directory; `read` and `grep` never leave it. */
   readonly workspaceRoot: string
-  /** Parent-maintained branch snapshot, refreshed synchronously at every hook. */
-  readonly session: Pick<SessionBranchSnapshot, "entries">
+  /** Whether the parent session itself may read files. Without it the sidecar has no `read` and no `grep`. */
+  readonly fileAccess: () => boolean
+  /** The session's own file rules, asked for every file the sidecar opens. */
+  readonly mayRead: (canonicalPath: string) => boolean
+  /** The parent's branch entries, read on demand by `session_entries`. */
+  readonly session: SessionEntrySource
   readonly memory: {
     readonly repo: GitMemoryRepo
     readonly cache?: RecallCorpusCache
@@ -65,18 +69,57 @@ export interface KibitzerSidecarToolsInput {
 }
 
 export interface KibitzerSidecarTools {
-  /** Exactly KIBITZER_SIDECAR_TOOL_NAMES, in that order, for ChildSpec.memberScopedTools. */
+  /** KIBITZER_SIDECAR_TOOL_NAMES in that order, less the file tools of a session without file access. */
   readonly tools: readonly AnyKibitzerSidecarTool[]
   /** Corpus-verified paths returned by memory search this lifetime (nudge-eligible). */
   readonly searchedPaths: ReadonlySet<string>
 }
 
+/** The parent can lose its file access while the sidecar lives; the tool then refuses. */
+function whileAllowed(tool: AnyKibitzerSidecarTool, allowed: () => boolean): AnyKibitzerSidecarTool {
+  return {
+    ...tool,
+    execute: async (...call) =>
+      allowed() ? tool.execute(...call) : rejection("unsupported_operation", "This session has no file access."),
+  }
+}
+
 export function createKibitzerSidecarTools(input: KibitzerSidecarToolsInput): KibitzerSidecarTools {
   const caps = resolveKibitzerToolCaps(input.caps)
   const searchedPaths = new Set<string>()
+  // `grep` asks for a file by running `read` on it: the session's rules decide, and this answers without content or budget.
+  const asked = new Set<string>()
+  const read = createKibitzerReadTool({
+    workspaceRoot: input.workspaceRoot,
+    mayRead: input.mayRead,
+    caps,
+    budget: input.budget,
+  })
+  const allowedToRead = async (path: string, ctx: SidecarToolContext | undefined): Promise<boolean> => {
+    if (ctx === undefined) return false
+    asked.add(path)
+    try {
+      return !(await ctx.executeTool(KIBITZER_READ_TOOL_NAME, { path })).isError
+    } finally {
+      asked.delete(path)
+    }
+  }
+  const fileTools: readonly AnyKibitzerSidecarTool[] = [
+    {
+      ...read,
+      execute: async (...call: Parameters<typeof read.execute>) =>
+        asked.has(call[1].path) ? okText("") : read.execute(...call),
+    },
+    createKibitzerGrepTool({
+      workspaceRoot: input.workspaceRoot,
+      mayRead: input.mayRead,
+      allowedToRead,
+      caps,
+      budget: input.budget,
+    }),
+  ]
   const tools: readonly AnyKibitzerSidecarTool[] = [
-    createKibitzerReadTool({ workspaceRoot: input.workspaceRoot, caps, budget: input.budget }),
-    createKibitzerGrepTool({ workspaceRoot: input.workspaceRoot, caps, budget: input.budget }),
+    ...(input.fileAccess() ? fileTools.map((tool) => whileAllowed(tool, input.fileAccess)) : []),
     createKibitzerSessionEntriesTool({ session: input.session, caps, budget: input.budget }),
     createKibitzerMemoryTool({
       repo: input.memory.repo,

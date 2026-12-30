@@ -99,13 +99,21 @@ describe("omo daemon rollback coverage options", () => {
     expect(requests.some((request) => request.storeDir === storeDir && !request.planOnly)).toBe(true)
   })
 
-  test("#given unreadable endpoint status #when rollback preflights #then it fails closed before writes", () => {
+  test.each([
+    { reason: "invalid JSON", exitCode: 3, stdout: "not-json" },
+    { reason: "null report", exitCode: 0, stdout: "null" },
+    { reason: "command failed", exitCode: 5, stdout: '{"generations":[],"claims_live":0}' },
+    { reason: "missing liveness", exitCode: 3, stdout: '{"generations":[{}],"claims_live":0}' },
+    { reason: "null generation", exitCode: 0, stdout: '{"generations":[null],"claims_live":0}' },
+    { reason: "negative claims", exitCode: 3, stdout: '{"generations":[],"claims_live":-1}' },
+    { reason: "fractional claims", exitCode: 0, stdout: '{"generations":[],"claims_live":0.5}' },
+  ])("#given $reason #when rollback preflights #then it fails closed before writes", (reply) => {
     const { pluginRoot, agentDir, storeDir, socket } = fixture()
     const { migration, requests } = migrationFixture(socket)
     const engine = scriptedEngine((args) =>
       args.includes("--all")
         ? { exitCode: 3, stdout: JSON.stringify({ endpoints: [] }) }
-        : { exitCode: 3, stdout: "not-json" },
+        : { exitCode: reply.exitCode, stdout: reply.stdout },
     )
     const stderr = capture()
 

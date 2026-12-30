@@ -1,6 +1,6 @@
-import { afterEach, beforeAll, describe, expect, test } from "bun:test"
+import { afterEach, beforeAll, describe, expect, onTestFinished, spyOn, test } from "bun:test"
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -67,6 +67,37 @@ function childProjectPackages(source: CallerSettingsSource, settings: SettingsMa
 }
 
 describe("createRuntimeFallbackSettings", () => {
+  test("#given no saved yes for the child's folder #when settings are created #then the engine is told so and asked for no default of its own", () => {
+    const create = spyOn(senpiBarrel().SettingsManager, "create")
+    onTestFinished(() => create.mockRestore())
+
+    createRuntimeFallbackSettings({ ...caller({}), projectTrusted: "saved" }, "vendor/primary", undefined)
+
+    expect(create.mock.calls.map(([, , options]) => options)).toEqual([{ projectTrusted: false }])
+  })
+
+  test("#given the saved decision is to count #when settings are created #then only a yes nearest to the folder is trust", () => {
+    const { projectTrusted: _, ...folder } = caller({}, { packages: [projectPackage()] })
+    const own = realpathSync.native(folder.cwd)
+    const above = realpathSync.native(join(folder.cwd, ".."))
+    const packagesWith = (saved: string) => {
+      writeFileSync(join(folder.agentDir, "trust.json"), saved)
+      const settings = createRuntimeFallbackSettings(
+        { ...folder, projectTrusted: "saved" },
+        "vendor/primary",
+        undefined,
+      )
+      const packages = childProjectPackages({ ...folder, projectTrusted: "saved" }, settings).length
+      return [settings.isProjectTrusted(), packages]
+    }
+
+    expect(packagesWith(JSON.stringify({ [own]: true }))).toEqual([true, 1])
+    expect(packagesWith(JSON.stringify({ [above]: true }))).toEqual([true, 1])
+    expect(packagesWith(JSON.stringify({ [above]: true, [own]: false }))).toEqual([false, 0])
+    expect(packagesWith("{}")).toEqual([false, 0])
+    expect(packagesWith("{ broken")).toEqual([false, 0])
+  })
+
   test("#given no child fallback chain #when settings are created #then global model fallback is disabled", () => {
     // given / when
     const settings = createRuntimeFallbackSettings(caller({}), "vendor/primary", undefined)

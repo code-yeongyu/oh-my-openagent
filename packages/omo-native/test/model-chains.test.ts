@@ -42,31 +42,31 @@ async function view(omoJson: Record<string, unknown>) {
 }
 
 describe("omo doctor --models", () => {
-  test("#given an Anthropic login and an artistry override plus an exclude list #when --json is asked #then the chain, sources and exclusion come from the resolver", async () => {
+  test("#given an Anthropic login and a visual-engineering override plus an exclude list #when --json is asked #then the chain, sources and exclusion come from the resolver", async () => {
     // when
     const report = await view({
-      categories: { artistry: { model: "anthropic/claude-opus-5-5" } },
+      categories: { "visual-engineering": { model: "anthropic/claude-opus-5-5" } },
       exclude_models: ["claude-fable-*"],
     })
-    const artistry = report.categories.find((entry: { name: string }) => entry.name === "artistry")
+    const visual = report.categories.find((entry: { name: string }) => entry.name === "visual-engineering")
 
     // then
     expect(report.excludeModels).toEqual(["claude-fable-*"])
-    expect(artistry.primary).toBe("anthropic/claude-opus-5-5")
-    expect(artistry.rungs[0]).toEqual({ model: "anthropic/claude-opus-5-5", source: "omo.json", state: "primary" })
-    expect(artistry.rungs[1]).toMatchObject({
+    expect(visual.primary).toBe("anthropic/claude-opus-5-5")
+    expect(visual.rungs[0]).toEqual({ model: "anthropic/claude-opus-5-5", source: "omo.json", state: "primary" })
+    expect(visual.rungs[1]).toMatchObject({
       model: "anthropic/claude-fable-5-2",
       source: "built-in",
       state: "excluded",
       excludedBy: "claude-fable-*",
     })
-    expect(artistry.rungs[2]).toMatchObject({
+    expect(visual.rungs[2]).toMatchObject({
       model: "anthropic/claude-fable-5-1",
       state: "excluded",
       excludedBy: "claude-fable-*",
     })
     expect(report.modelProfile.selection).toBe("default")
-    expect(report.modelProfile.applied).toBe("anthropic/claude-opus-5-5")
+    expect(report.modelProfile.applied).toBe("anthropic/claude-opus-5-6")
   })
 
   test("#given the same config #when the text report is asked #then the excluded rung and its entry are printed", async () => {
@@ -84,6 +84,19 @@ describe("omo doctor --models", () => {
         /anthropic\/claude-fable-5-1\s+built-in\s+excluded by exclude_models "claude-fable-\*"/.test(line),
       ),
     ).toBe(true)
+  })
+
+  test("#given a category and a failure reason with control characters #when the text report is asked #then each is shown on its own line", async () => {
+    const name = "\u001b[2Jname\r\nforged"
+    const { home, agentDir } = sandbox({ categories: { [name]: { model: `anthropic/${name}`, description: "x" } } })
+    const options = { agentDir, cwd: home, env: { HOME: home }, json: false }
+
+    const report = await doctorModelChains({ ...options, loadRuntime })
+    const failed = await doctorModelChains({ ...options, loadRuntime: () => Promise.reject(new Error(name)) })
+
+    expect(report.output).toContain("\\u001b[2Jname\\u000d\\u000aforged")
+    expect(report.output.replaceAll("\n", "")).not.toMatch(/\p{Cc}/u)
+    expect(failed).toEqual({ output: "FAIL models: \\u001b[2Jname\\u000d\\u000aforged", failed: true })
   })
 
   test("#given a runtime that cannot load #when asked #then the command fails instead of printing nothing", async () => {

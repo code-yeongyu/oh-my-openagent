@@ -4,11 +4,12 @@ import { describe, expect, it } from "bun:test"
 import * as fs from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { clearSkillCache } from "../../../features/opencode-skill-loader/skill-content"
 import { createMockSkill, createSkillTool, mockContext } from "./test-support"
 
 describe("skill tool - dynamic discovery", () => {
   it("caches discovered skills across tool instances until the shared cache resets", async () => {
+    // test-support reloads the skill cache before each test, so read the same instance as the tool.
+    const { clearSkillCache } = await import("../../../features/opencode-skill-loader/skill-content")
     clearSkillCache()
     const originalDirectory = process.cwd()
     const temporaryDirectory = fs.mkdtempSync(join(tmpdir(), "skill-tool-cache-"))
@@ -82,6 +83,8 @@ describe("skill tool - dynamic description cache invalidation", () => {
   })
 
   it("picks up new disk skills only after the shared skill cache resets", async () => {
+    // test-support reloads the skill cache before each test, so read the same instance as the tool.
+    const { clearSkillCache } = await import("../../../features/opencode-skill-loader/skill-content")
     clearSkillCache()
     const originalDirectory = process.cwd()
     const temporaryDirectory = fs.mkdtempSync(join(tmpdir(), "skill-tool-refresh-"))

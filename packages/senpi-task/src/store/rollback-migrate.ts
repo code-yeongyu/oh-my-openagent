@@ -69,10 +69,11 @@ export function migrateHostSessionSockets(
   },
 ): HostSessionMigrationResult {
   const plan = planHostSessionSocketMigration(storeDir, options.to)
-  for (const socket of plan.sockets) {
+  function requireDead(socket: string) {
     if (!options.deadEndpoints.has(socket))
       throw new Error(`rollback migration refused live or unverified endpoint ${socket}`)
   }
+  for (const socket of plan.sockets) requireDead(socket)
   if (options.dryRun) return { ...plan, migrated: 0 }
   for (const warning of plan.warnings ?? []) {
     log(warning.message, {
@@ -85,11 +86,16 @@ export function migrateHostSessionSockets(
   const store = createTaskRecordStore({ project_dir: storeDir, task: { state_dir: storeDir } })
   let migrated = 0
   for (const record of store.list().records) {
-    const from = record.host_session?.socket
     if (!needsMigration(record, options.to)) continue
-    const next = store.mutate(record.task_id, (current) => {
+    let from: string | undefined
+    store.mutate(record.task_id, (current) => {
       if (!needsMigration(current, options.to)) return current
       const moveSocket = current.host_session !== undefined && current.host_session.socket !== options.to
+      if (moveSocket) {
+        from = current.host_session.socket
+        requireDead(from)
+      }
+      migrated += 1
       return {
         ...current,
         ...(moveSocket ? { host_session: { ...current.host_session, socket: options.to } } : {}),
@@ -111,14 +117,12 @@ export function migrateHostSessionSockets(
           : {}),
       }
     })
-    if (next === null) continue
-    if (from !== undefined && from !== options.to) {
+    if (from !== undefined) {
       store.appendEvent(record.task_id, {
         type: "host_session_migrated",
         payload: { from, to: options.to, reason: "rollback" },
       })
     }
-    migrated += 1
   }
   return { ...plan, migrated }
 }

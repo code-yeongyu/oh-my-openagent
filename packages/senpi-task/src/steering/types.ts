@@ -1,5 +1,6 @@
 import type { ManagedChildHandle } from "../manager/child-handle"
 import type { ColdRevivalFailureCode, DetachedRevivalResult, DetachedRevivalRollbackResult } from "../lifecycle/port"
+import type { ChildStopOutcome } from "../lifecycle/child-identity"
 import type { HostSessionCancelPort } from "../lifecycle/host-session"
 import type { TeardownStepDeadline } from "../lifecycle/teardown-budget"
 import type { HostSessionIdentity, TaskRecord, TaskRunStats, TaskStatus } from "../state"
@@ -15,7 +16,7 @@ export type DestructionCause =
 // Structural port implemented by lifecycle (todo 12). Steering delegates ALL child destruction here
 // and NEVER calls dispose()/terminate()/SIGTERM itself (the dispose single-writer rule). Idempotent.
 export type DestructionPort = {
-  destroyResidentTask(taskId: string, cause: DestructionCause): Promise<void>
+  destroyResidentTask(taskId: string, cause: DestructionCause): Promise<ChildStopOutcome | void>
   // Releases a finished child still resident here; false when there is none (omo#9785).
   parkTerminalResident?(taskId: string): Promise<boolean>
   // Ends a daemon-hosted child this process holds no handle for, and re-drives it; absent, such a cancel
@@ -37,6 +38,8 @@ export type SteeringPort = {
   isLaunching?(taskId: string): boolean
   // The child's run admission is stopped: the send is held in the child (no turn). Undefined: send normally.
   sendWhileRunHeld?(record: TaskRecord, message: string): Promise<SendOutcome> | undefined
+  // True while an isolated child's changes are captured and merged: the task still counts as running then.
+  isSettlingIsolation?(taskId: string): boolean
   liveHandle(taskId: string): ManagedChildHandle | undefined
   prepareRevival?(record: TaskRecord, handle: ManagedChildHandle): Promise<PreparedLimitRevival>
   dequeuePending(taskId: string): boolean
@@ -55,7 +58,7 @@ export type SteeringPort = {
   // A cancel that must wait for the child's lost connection: until `stopSettled`, only the cancel ends
   // that run, so no failure the stop itself causes is written over it.
   stopRequested?(taskId: string): void
-  stopSettled?(taskId: string): void
+  stopSettled?(taskId: string, confirmedOwner: string | undefined): void
   // A reopened child handed back parked runs nowhere: no epoch of it keeps a lane slot.
   releaseTaskLeases?(taskId: string): void
   // How long a running child's abort may hold a cancel or interrupt before it moves on (omo#9791).
@@ -146,12 +149,17 @@ export type CancelOptions = {
   readonly caller?: CallerScope
 }
 
+export type UnprovedChild = { readonly pid: number; readonly reason: string }
+export type SurvivedChild = { readonly pid: number; readonly reason: string }
+
 export type CancelOutcome =
   | {
       readonly kind: "cancelled"
       readonly task_id: string
       readonly previous_status: TaskStatus
       readonly undelivered_messages?: number
+      readonly unproved_child?: UnprovedChild
+      readonly survived_child?: SurvivedChild
     }
   // The child is unreachable right now: the cancel runs on its host before anything else once it is
   // reachable (or the child ends when its connection does not come back), and only then is it cancelled.

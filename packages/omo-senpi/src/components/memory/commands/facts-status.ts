@@ -7,6 +7,7 @@ import {
   FactsFailuresCorruptError,
   FactsFailureStore,
   factsQueuePaths,
+  isFactsQueueBatchFile,
   type FactsFailureRecord,
   type MemoryIdentityPaths,
 } from "@oh-my-opencode/memory-core"
@@ -131,11 +132,11 @@ export function formatFactsStatus(identity: string, state: FactsOverview): strin
   return lines.join("\n")
 }
 
-/** Counts retained queue files; `consumed.json`/`failures.json` are state, not batches. */
+/** Count retained batches by filename without opening their payloads. */
 async function countPending(queueDir: string): Promise<number> {
   try {
     const names = await readdir(queueDir)
-    return names.filter((name) => name.endsWith(".json") && name !== "consumed.json" && name !== "failures.json").length
+    return names.filter(isFactsQueueBatchFile).length
   } catch {
     return 0
   }

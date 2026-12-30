@@ -7,6 +7,7 @@ import { removeTestRootBestEffort, skippedTestRoots } from "./test-support/held-
 import reportOnlyPrefixesByOwner from "./test-temp-leak-report-only.json"
 import { createTempLeakHistory } from "./test-temp-leak-history"
 import { isOsCreatedTempEntry, reportOnlyOwner as ownerIn } from "./test-temp-leak-match"
+import { unsettledShortTempDirs } from "./packages/omo-senpi/test-support/short-tmp"
 
 // Every test process gets its own temp root, and the OS temp dir variables point at it for the rest
 // of the process (#9766). os.tmpdir() re-reads them on each call, so every mkdtemp a test makes, and
@@ -239,18 +240,30 @@ export function runTestTempRootTeardown(): void {
 function checkRunRootLeaks(): void {
   removeRegisteredPaths()
   const leftovers = leftoverEntries()
+  // shortTempDir directories live OUTSIDE the run root (a darwin-shaped socket path), so the scan above
+  // cannot see them; the helper registers what it creates and here each unsettled one is removed and
+  // reported with its owner (#15106).
+  const shortTempLeftovers = unsettledShortTempDirs()
   const known = leftovers.filter((entry) => reportOnlyOwner(entry) !== undefined)
   const unexpected = leftovers.filter((entry) => reportOnlyOwner(entry) === undefined)
   // Read before the root is renamed aside: the report names each leftover's writer by its history and contents.
   const reports = unexpected.map((entry) => [entry, ...leakHistory.describe(entry).map((line) => `  ${line}`)])
   if (known.length > 0) reportKnownLeaks(known)
-  if (unexpected.length === 0) return
+  if (unexpected.length === 0 && shortTempLeftovers.length === 0) return
   throw new Error(
-    `Tests left ${unexpected.length} temp entr${unexpected.length === 1 ? "y" : "ies"} behind (#9766). ` +
-      "Remove every temp dir a test creates in afterEach/afterAll, onTestFinished, or a finally block:\n" +
-      reports
-        .flat()
-        .map((line) => `  ${line}`)
-        .join("\n"),
+    (unexpected.length > 0
+      ? `Tests left ${unexpected.length} temp entr${unexpected.length === 1 ? "y" : "ies"} behind (#9766). ` +
+        "Remove every temp dir a test creates in afterEach/afterAll, onTestFinished, or a finally block:\n" +
+        reports
+          .flat()
+          .map((line) => `  ${line}`)
+          .join("\n") +
+        (shortTempLeftovers.length > 0 ? "\n" : "")
+      : "") +
+      (shortTempLeftovers.length > 0
+        ? `Tests left ${shortTempLeftovers.length} shortTempDir entr${shortTempLeftovers.length === 1 ? "y" : "ies"} behind (#15106). ` +
+          "Remove what shortTempDir created in afterEach/afterAll, or a finally block:\n" +
+          shortTempLeftovers.map((leftover) => `  ${leftover.path} (${leftover.file})`).join("\n")
+        : ""),
   )
 }

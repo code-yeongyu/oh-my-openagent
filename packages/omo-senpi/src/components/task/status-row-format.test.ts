@@ -25,7 +25,7 @@ function longActiveRecord(): TaskRecord {
     task_id: "st_01active0123456789",
     name: "active-child",
     status: "running",
-    category: "ultrabrain",
+    category: "deep",
     resolved_model: {
       provider: "omo-mock",
       model_id: "mock-1",
@@ -86,7 +86,7 @@ describe("buildWidgetRows", () => {
     const row = buildWidgetRows([longActiveRecord()])[0] ?? ""
     expect(row).not.toContain("\n")
     for (const columns of [70, 72, 120]) expect(rendererVisibleWidth(row)).toBeLessThanOrEqual(columns)
-    expect(row).toContain("category:ultrabrain")
+    expect(row).toContain("category:deep")
     expect(row).toContain("omo-mock/mock-1")
     expect(row).toContain("xhigh")
     expect(row).toContain("in-process")
@@ -189,6 +189,26 @@ describe("backgroundWidgetRows", () => {
     expect(row).toContain("category:unspec")
     expect(row).toContain("running")
     expect(row).toEndWith("1m 0s")
+  })
+
+  it("#given a child that waited in the queue #when the live row renders #then its clock counts from the start", () => {
+    // given a child created a minute ago that left the queue 3 s ago, and one whose record has no start time
+    const queued = record({ task_id: "st_queued", status: "running", started_at: "2026-07-07T00:00:57.000Z" })
+    const unstarted = record({ task_id: "st_unstarted", status: "running" })
+
+    // when both rows render
+    const rows = backgroundWidgetRows([queued, unstarted], new Map(), now, undefined, 220)
+
+    // then queue time is not run time, and a record without a start time still counts from its creation
+    expect(rows.map((row) => row.split(" · ").at(-1))).toEqual(["3s", "1m 0s"])
+  })
+
+  it("#given a child still waiting for a slot #when the live row renders #then it reads queued with the time it has waited", () => {
+    const waiting = record({ task_id: "st_waiting", status: "pending" })
+
+    const row = backgroundWidgetRows([waiting], new Map(), now, undefined, 220)[0] ?? ""
+
+    expect(row).toEndWith(" · queued · 1m 0s")
   })
 })
 
@@ -499,7 +519,7 @@ describe("formatTaskRow", () => {
       task_id: "st_resolved",
       name: "planner",
       status: "running",
-      category: "ultrabrain",
+      category: "deep",
       execution_mode: "rpc",
       model: "category/raw-fallback",
       resolved_model: {
@@ -512,7 +532,7 @@ describe("formatTaskRow", () => {
       },
     })
     expect(formatTaskRow(task)).toBe(
-      "planner (st_resolved) category:ultrabrain(openai/gpt-5.6-sol:xhigh) mode:rpc status:running",
+      "planner (st_resolved) category:deep(openai/gpt-5.6-sol:xhigh) mode:rpc status:running",
     )
   })
 
@@ -546,7 +566,7 @@ describe("formatTaskRow", () => {
       record({
         task_id: "st_empty",
         status: "running",
-        category: "ultrabrain",
+        category: "deep",
         model: "category/raw-fallback",
         resolved_model: {
           provider: "google",
@@ -558,12 +578,12 @@ describe("formatTaskRow", () => {
         },
       }),
     )
-    expect(row).toBe("st_empty category:ultrabrain(google/gemini-3.1-pro) mode:in-process status:running")
+    expect(row).toBe("st_empty category:deep(google/gemini-3.1-pro) mode:in-process status:running")
   })
 
   it("#given matching reasoning and variant #when formatting #then the effort renders once inside the target", () => {
     const row = formatTaskRow(longActiveRecord())
-    expect(row).toContain("category:ultrabrain(omo-mock/mock-1:xhigh)")
+    expect(row).toContain("category:deep(omo-mock/mock-1:xhigh)")
     expect(row).not.toContain("variant:")
     expect(row).not.toContain("reasoning:")
   })

@@ -212,6 +212,7 @@ export async function withStrandedGitLockRecovery<T>(
       if (report.kept.length > 0) throw new StrandedGitLockError(report.kept)
       throw error
     }
-    return run()
+    // Keep the transient-contention budget on the retry that follows the sweep.
+    return withGitLockRetry(run)
   }
 }

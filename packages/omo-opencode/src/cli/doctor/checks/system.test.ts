@@ -177,6 +177,54 @@ describe("system check", () => {
       const commands = outdatedIssue?.fix?.split("\n").map((line) => line.split(" && ")[1])
       expect(commands).toEqual(["bun add oh-my-opencode@canary", "bun pm untrusted", "bun pm trust oh-my-opencode"])
     })
+
+    it("prints safe sandbox refresh guidance instead of in-place bun add for OpenCode-managed sandboxes (#17606)", async () => {
+      //#given
+      const sandboxDir = "/home/user/.cache/opencode/packages/oh-my-openagent@latest"
+      mockGetLoadedPluginVersion.mockReturnValue({
+        cacheDir: sandboxDir,
+        cachePackagePath: `${sandboxDir}/package.json`,
+        installedPackagePath: `${sandboxDir}/node_modules/oh-my-openagent/package.json`,
+        expectedVersion: "5.1.120",
+        loadedVersion: "5.1.120",
+      })
+      mockGetLatestPluginVersion.mockResolvedValue("5.1.164")
+      mockGetSuggestedInstallTag.mockReturnValue("latest")
+      mockCompareVersions.mockImplementationOnce(() => true).mockImplementationOnce(() => false)
+
+      //#when
+      const result = await checkSystem(createSystemDeps())
+
+      //#then
+      const outdatedIssue = result.issues.find((issue) => issue.title === "Loaded plugin is outdated")
+      expect(outdatedIssue?.fix).toBeDefined()
+      expect(outdatedIssue?.fix).not.toContain("bun add")
+      expect(outdatedIssue?.fix).toContain(sandboxDir)
+      expect(outdatedIssue?.fix).toContain("oh-my-openagent")
+    })
+
+    it("prints safe sandbox refresh guidance instead of in-place bun install for version mismatch inside a managed sandbox (#17606)", async () => {
+      //#given
+      const sandboxDir = "/home/user/.cache/opencode/packages/oh-my-openagent@latest"
+      mockGetLoadedPluginVersion.mockReturnValue({
+        cacheDir: sandboxDir,
+        cachePackagePath: `${sandboxDir}/package.json`,
+        installedPackagePath: `${sandboxDir}/node_modules/oh-my-openagent/package.json`,
+        expectedVersion: "5.1.120",
+        loadedVersion: "5.1.119",
+      })
+      mockGetLatestPluginVersion.mockResolvedValue(null)
+      mockGetSuggestedInstallTag.mockReturnValue("latest")
+
+      //#when
+      const result = await checkSystem(createSystemDeps())
+
+      //#then
+      const mismatchIssue = result.issues.find((issue) => issue.title === "Loaded plugin version mismatch")
+      expect(mismatchIssue?.fix).toBeDefined()
+      expect(mismatchIssue?.fix).not.toContain("bun install")
+      expect(mismatchIssue?.fix).toContain(sandboxDir)
+    })
   })
 
   describe("#given OpenCode plugin entry uses legacy package name", () => {

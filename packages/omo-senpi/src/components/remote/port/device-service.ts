@@ -45,6 +45,22 @@ export type DeviceServiceSessionsOptions = {
   readonly now?: () => number
 }
 
+/** A cancellable backoff that cannot miss an abort racing listener installation. */
+export function abortableRetryDelay(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const done = () => {
+      if (timer !== undefined) clearTimeout(timer)
+      signal?.removeEventListener("abort", done)
+      resolve()
+    }
+    timer = setTimeout(done, ms)
+    timer.unref?.()
+    signal?.addEventListener("abort", done, { once: true })
+    if (signal?.aborted) done()
+  })
+}
+
 // A device lists a session it just created only after its next listing change, and session.attach resolves against
 // that listing: live runs saw 2.5 s to 6.6 s (2026-11-06). Past this bound the create still names the session's key.
 const CREATED_ATTACH_WAIT_MS = 20_000
@@ -198,21 +214,7 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
     (async () => ({ conn: await connectDeviceService({ version: options.version }), owned: true as const }))
   const dialEndpoint = options.dialEndpoint ?? connect
   const listingConnection = listingConnections(dialEndpoint)
-  const retryDelay =
-    options.retryDelay ??
-    ((ms: number, signal?: AbortSignal) =>
-      signal?.aborted
-        ? Promise.resolve()
-        : new Promise<void>((resolve) => {
-            const done = () => {
-              clearTimeout(timer)
-              signal?.removeEventListener("abort", done)
-              resolve()
-            }
-            const timer = setTimeout(done, ms)
-            timer.unref?.()
-            signal?.addEventListener("abort", done, { once: true })
-          }))
+  const retryDelay = options.retryDelay ?? abortableRetryDelay
   const svc = (): Promise<DeviceService> => {
     if (service === undefined) {
       const opening = connect().then(

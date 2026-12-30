@@ -5,6 +5,7 @@ import {
   getOpenCodeCacheDir,
   getPluginSandboxDir,
   hasOtherLivePluginSandboxLease,
+  isPluginSandboxSymlink,
   log,
   markPluginSandboxStale,
   parseJsonc,
@@ -77,7 +78,11 @@ export function refreshOpenCodePluginSandboxes(
     const sandboxDir = getPluginSandboxDir(cacheDir, entry)
     if (!sandboxDir) continue
     try {
-      if (hasOtherLivePluginSandboxLease(sandboxDir) && markPluginSandboxStale(sandboxDir, cacheDir)) {
+      if (
+        !isPluginSandboxSymlink(sandboxDir) &&
+        hasOtherLivePluginSandboxLease(sandboxDir) &&
+        markPluginSandboxStale(sandboxDir, cacheDir)
+      ) {
         deferred.push(sandboxDir)
         log(`[install] OpenCode is running from ${sandboxDir}; marked it for refresh when OpenCode exits`)
         continue

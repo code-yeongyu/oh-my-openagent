@@ -56,6 +56,18 @@ pub struct WindowOwner {
     pub bundle: Option<String>,
 }
 
+/// What an app's `AXWindows` says of one window. The attribute omits windows on other Spaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Listed {
+    Found(Element),
+    /// The list was read and does not hold the window.
+    Absent,
+    /// The app or the grant offers no window list.
+    Unsupported,
+    /// The app did not answer inside the slice.
+    Hung,
+}
+
 /// One observer callback, attributed to its window through an `AXParent` walk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notified {
@@ -90,12 +102,14 @@ pub trait AxServer: Send {
     /// Monotonic milliseconds.
     fn now_ms(&self) -> u64;
     fn window_owner(&mut self, number: u32) -> Option<WindowOwner>;
-    /// The `AXWindow` element of `number` in `pid`'s tree.
-    fn window(&mut self, pid: u32, number: u32) -> Option<Element>;
+    /// Window `number` in `pid`'s `AXWindows`.
+    fn window(&mut self, pid: u32, number: u32, slice_ms: u64) -> Listed;
     /// The application element of `pid`.
     fn app(&mut self, pid: u32) -> Option<Element>;
     /// `kAXMenuBarAttribute` of the application.
     fn menu_bar(&mut self, pid: u32) -> Option<Element>;
+    /// `kAXFocusedUIElementAttribute` of the application.
+    fn focused(&mut self, pid: u32, slice_ms: u64) -> Option<Element>;
     /// ONE IPC: the node's attribute set; `Read(None)` when the element is gone.
     fn read(&mut self, element: Element, slice_ms: u64) -> Slice<Option<Attributes>>;
     /// `AXUIElementCopyActionNames`: a second IPC, made only for an unlabelled container
@@ -119,6 +133,9 @@ pub trait AxServer: Send {
     fn wait_notification(&mut self, until_ms: u64) -> Option<Notified>;
     fn perform(&mut self, element: Element, action: &str) -> AxStatus;
     fn set(&mut self, element: Element, attribute: &str, value: AxValue) -> AxStatus;
+    /// Whether `element` lies in a web area; `None` when the way up to its window could not be
+    /// read.
+    fn is_in_page(&mut self, element: Element, slice_ms: u64) -> Option<bool>;
     /// The process of a running app by bundle id.
     fn process_of_bundle(&mut self, bundle: &str) -> Option<u32>;
     /// `Contents/Frameworks/Electron Framework.framework` beside `pid`'s executable.
@@ -131,4 +148,9 @@ pub trait AxServer: Send {
 pub trait RemoteToken: Send {
     fn token(&mut self, element: Element) -> Option<Vec<u8>>;
     fn resolve(&mut self, token: &[u8]) -> Option<Element>;
+    /// `_AXUIElementGetWindow` of the element `token` names: the number of the window it is or
+    /// sits in, `None` when the token names no element. Retains nothing.
+    fn window_number(&mut self, token: &[u8], slice_ms: u64) -> Slice<Option<u32>>;
+    /// `AXRole` of the element `token` names. Retains nothing.
+    fn role(&mut self, token: &[u8], slice_ms: u64) -> Slice<Option<String>>;
 }

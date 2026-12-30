@@ -1,17 +1,15 @@
 import { log } from "@oh-my-opencode/utils"
 
 import type { TaskRecord } from "../state"
-import { TERMINAL_STATUSES, type LifecycleContext } from "./context"
-import { retriesDisposed, retriesStopped } from "./deferred-revival"
-import type { HostSessionCancelSink, HostSessionEnd } from "./host-session"
+import type { LifecycleContext } from "./context"
+import { retriesDisposed } from "./deferred-revival"
+import { ownsPendingStop, type HostSessionCancelSink, type HostSessionEnd } from "./host-session"
 import { endHostSessionChild, inFlightHostSessionEnd } from "./host-session-end"
 
 /**
- * Re-drives a no-handle host-session cancel that did not end on its first pass (omo#11765): nothing else
- * would in a live parent - the pending-cancel finish runs only at session start, and the omo#9403 deferred
- * stop resolves on a handle's connection, which this child has none of. Each backoff wait races an
- * in-flight close, so a close that never settles cannot hold the loop. Every exit but an engine dispose
- * settles the stop exactly once; a close confirmed after the loop gave up still finishes the cancel here.
+ * Re-drive an unconfirmed stop, including a stop whose attachment could not end the session.
+ * A late success can finish the cancel early; a refusal still observes the whole backoff (#11793).
+ * The durable obligation survives exhaustion. A driver never publishes after its owner shuts down.
  */
 export function driveHostSessionCancel(
   context: LifecycleContext,
@@ -24,34 +22,61 @@ export function driveHostSessionCancel(
 }
 
 async function runDriver(context: LifecycleContext, record: TaskRecord, sink: HostSessionCancelSink): Promise<void> {
-  let settleOnExit = true
+  const stillOurs = () => sink.active() && ownsPendingStop(record, context.store.load(record.task_id))
+  // Monotonic confirmation latch across the whole driver (#17468): tracks any in-flight handle
+  // close AND every pending close returned by retry passes so a late confirmation arriving after
+  // retry #1 starts is never overwritten or lost.
+  const lateConfirmed = Promise.withResolvers<boolean>()
+  let hasPending = false
+  let confirmedLate = false
+  const watchPending = (settled: Promise<boolean>): void => {
+    hasPending = true
+    void settled.then(
+      (closed) => {
+        if (!closed) return
+        confirmedLate = true
+        lateConfirmed.resolve(true)
+      },
+      () => undefined,
+    )
+  }
+  if (sink.pendingConfirm !== undefined) watchPending(sink.pendingConfirm)
   try {
     // The caller just ran a pass: start by waiting, joining only a close it left in flight.
-    let end = (await inFlightHostSessionEnd(context, record)?.catch(() => NOT_STARTED)) ?? NOT_STARTED
+    const existing = inFlightHostSessionEnd(context, record)
+    let end: HostSessionEnd =
+      existing === undefined
+        ? NOT_STARTED
+        : await Promise.race([existing.catch(() => NOT_STARTED), lateConfirmed.promise.then(() => LATE_ENDED)])
+    if (end.kind === "pending") watchPending(end.settled)
     for (const backoffMs of context.hostRetry.deferredRetryBackoffMs) {
-      if (end.kind === "ended") return await sink.ended()
-      if (end.kind === "pending" && (await settledFirst(end.settled, context.hostRetry.wait(backoffMs))))
-        return await sink.ended()
-      if (end.kind !== "pending") await context.hostRetry.wait(backoffMs)
-      if (retriesDisposed(context)) {
-        settleOnExit = false
+      if (!stillOurs()) return
+      if (confirmedLate || end.kind === "ended") return await sink.ended()
+      const wait = context.hostRetry.wait(backoffMs)
+      if (hasPending && (await settledFirst(lateConfirmed.promise, wait))) {
+        if (stillOurs()) await sink.ended()
         return
       }
-      if (retriesStopped(context, record.parent_session_id) || !stillOurs(context, record)) return
-      end = await endOnce(context, record)
+      await wait
+      if (!stillOurs()) return
+      if (confirmedLate) return await sink.ended()
+      end = await Promise.race([endOnce(context, record, sink.active), lateConfirmed.promise.then(() => LATE_ENDED)])
+      if (end.kind === "pending") watchPending(end.settled)
     }
-    if (end.kind === "ended") return await sink.ended()
-    if (end.kind === "pending") finishOnLateClose(context, record, end.settled, sink)
+    if (!stillOurs()) return
+    if (confirmedLate || end.kind === "ended") return await sink.ended()
+    if (hasPending) finishOnLateClose(record, lateConfirmed.promise, sink, stillOurs)
   } finally {
-    if (settleOnExit) sink.settle()
+    if (!retriesDisposed(context)) sink.settle()
   }
 }
 
 const NOT_STARTED: HostSessionEnd = { kind: "not_ended", reason: "driver_start" }
+const LATE_ENDED: HostSessionEnd = { kind: "ended", via: "close_session" }
 
-async function endOnce(context: LifecycleContext, record: TaskRecord): Promise<HostSessionEnd> {
+async function endOnce(context: LifecycleContext, record: TaskRecord, active: () => boolean): Promise<HostSessionEnd> {
   try {
-    return await endHostSessionChild(context, record)
+    return await endHostSessionChild(context, record, active)
   } catch (error) {
     log("senpi-task host session end pass failed", { taskId: record.task_id, error: String(error) })
     return { kind: "not_ended", reason: "end_failed" }
@@ -62,23 +87,15 @@ function settledFirst(settled: Promise<boolean>, waited: Promise<void>): Promise
   return Promise.race([settled.catch(() => false), waited.then(() => false)])
 }
 
-function stillOurs(context: LifecycleContext, record: TaskRecord): boolean {
-  const fresh = context.store.load(record.task_id)
-  if (fresh === null || TERMINAL_STATUSES.has(fresh.status) || fresh.killed === true) return false
-  return (
-    fresh.notification.run_epoch === record.notification.run_epoch && fresh.residency_claim === record.residency_claim
-  )
-}
-
 function finishOnLateClose(
-  context: LifecycleContext,
   record: TaskRecord,
   settled: Promise<boolean>,
   sink: HostSessionCancelSink,
+  stillOurs: () => boolean,
 ): void {
   void settled
     .then(async (closed) => {
-      if (!closed || retriesDisposed(context) || !stillOurs(context, record)) return
+      if (!closed || !stillOurs()) return
       await sink.ended()
     })
     .catch((error: unknown) => {

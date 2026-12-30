@@ -240,9 +240,11 @@ const cases = [
       ],
     }),
     async drive(run, options) {
-      prepareCaseSandbox(run, {
-        computer: { engine_path: options.desktopEngine, allow_host_relay_only_stop: true },
-      })
+      prepareCaseSandbox(
+        run,
+        {},
+        { computer: { engine_path: options.desktopEngine, allow_host_relay_only_stop: true } },
+      )
       run.env.SENPI_DESKTOP_BACKEND = `fake:${fakeDesktop}`
       await openSettled(run)
       answerUiRequests(run)

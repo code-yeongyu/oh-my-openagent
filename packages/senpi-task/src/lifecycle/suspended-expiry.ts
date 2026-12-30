@@ -5,7 +5,7 @@ import { type LifecycleContext, nowIso } from "./context"
 import { destroyResidentTask } from "./destroy"
 import { endClosingFallbackChild } from "./fallback-closing-child"
 import { DEFAULT_HOST_SESSION_RETRY_POLICY, isHostSessionRecord } from "./host-session"
-import { terminateOldRpc } from "./revive-rollback"
+import { terminateClaimedChild } from "./revive-rollback"
 import { recoveryFailureNotice } from "../completion/recovery-failure-notice"
 import { withDroppedSteeringNotice } from "../state/queued-steering"
 
@@ -230,7 +230,11 @@ async function expireOnce(context: LifecycleContext, observed: TaskRecord, paren
 
 async function stopLocalChild(context: LifecycleContext, record: TaskRecord): Promise<boolean> {
   if (context.failedTeardowns.has(record.task_id)) return false
-  if (record.execution_mode === "process" && !(await terminateOldRpc(context, record))) return false
+  if (
+    record.execution_mode === "process" &&
+    !(await terminateClaimedChild(context, record, () => context.hostRetry.wait(context.orphanKillDelayMs)))
+  )
+    return false
   // Expiry owns the queue and the terminal result after the stop. Teardown must not publish a
   // separate lost result through forget(end) before that result includes the undelivered count.
   await destroyResidentTask(context, record.task_id, "revive_failure")

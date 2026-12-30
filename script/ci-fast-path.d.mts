@@ -10,7 +10,7 @@ export type CiMode = {
   readonly windowsMatrix: boolean
   /** The deciding path and rule for each OS, printed in the job summary. */
   readonly osReasons: { readonly macos: string; readonly windows: string }
-  /** The Linux test jobs run: false on a light dev push (#16412) and a web-only pull request. */
+  /** The Linux test jobs run: false on a plain non-runtime dev push or a light web-only pull request. */
   readonly runTests: boolean
   readonly runtimeTouching: boolean
   /** The root tests that read docs/** or packages/web/** run alone: a web-only pull request (#16739). */

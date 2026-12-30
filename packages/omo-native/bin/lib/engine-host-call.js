@@ -1,19 +1,7 @@
 import { spawnSync } from "node:child_process"
-import { join } from "node:path"
 import { senpiEnvironment } from "./engine-environment.js"
-import { ensureEnginePrepared, preparePluginLaunchSpec } from "./engine-prepare.js"
-import { packageManifest, packageRoot, resolveSenpi, updateTarget } from "./package-paths.js"
-
-export function preparedSenpi() {
-  preparePluginLaunchSpec({ pluginRoot: join(packageRoot, "plugin") })
-  const senpi = resolveSenpi()
-  ensureEnginePrepared({
-    senpiRoot: senpi.packageRoot,
-    omoVersion: packageManifest().version,
-    reinstallCommand: updateTarget().command,
-  })
-  return senpi
-}
+import { preparedSenpi } from "./prepared-senpi.js"
+import { ownRuntimeArgs } from "./own-runtime.js"
 
 /**
  * One call into the engine's host CLI. It prints a single JSON line and exits, so the output is
@@ -22,7 +10,7 @@ export function preparedSenpi() {
  */
 export function engineHostCall(engineArgs, options) {
   const senpi = preparedSenpi()
-  const result = spawnSync(process.execPath, [senpi.cliPath, ...engineArgs], {
+  const result = spawnSync(process.execPath, [...ownRuntimeArgs(), senpi.cliPath, ...engineArgs], {
     encoding: "utf8",
     env: senpiEnvironment(senpi.packageRoot, options.env),
     windowsHide: true,

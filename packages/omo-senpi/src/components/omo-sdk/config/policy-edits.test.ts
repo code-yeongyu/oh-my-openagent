@@ -17,7 +17,7 @@ describe("config.check writes nothing", () => {
       await sandbox.config().check({
         edits: [
           { path: "categories.quick.model", value: "openai/gpt-5.5" },
-          { path: "categories.writing.model", value: OPUS_55, scope: "project" },
+          { path: "categories.visual-engineering.model", value: OPUS_55, scope: "project" },
           { path: "engine:compaction.enabled", value: false },
           { path: "engine:compaction.speculativeFraction", value: 0.5, scope: "project" },
         ],

@@ -406,6 +406,39 @@ describe("hashline edit operations", () => {
     expect(result).toEqual(["const a = 10;", "const b = 20;"])
   })
 
+  it("keeps the indentation of a line split off a merged replacement", () => {
+    //#given
+    const lines = ["const ready = loaded &&", "  visible"]
+
+    //#when
+    const result = applyReplaceLines(lines, anchorFor(lines, 1), anchorFor(lines, 2), "const ready = loaded || visible")
+
+    //#then
+    expect(result).toEqual(["const ready = loaded ||", "  visible"])
+  })
+
+  it.each([
+    { was: "a();\nb();", now: "if (ok) { a(); b(); }" },
+    { was: "a();\nb();", now: "// a(); b();" },
+    { was: "a();\nb();", now: "a(); // b();" },
+    { was: "color: red;\nmargin: 0;", now: "@apply base; color: red; margin: 0;" },
+    { was: "x = load()\ny = save()", now: "if ready: x = load(); y = save()" },
+    { was: "one()\ntwo()", now: "one() if ready else two()" },
+    { was: "log('a')\nlog('b')", now: "log('a; b')" },
+    { was: "query = first;\nquery += second;", now: 'query = "SET x = 1; SELECT 2";' },
+    { was: "run(first);\nrun(second);", now: "// run this; then that" },
+    { was: "s += 1;\ns += 2;\ns += 3;", now: "for (let i = 1; i < 4; i++) s += i;" },
+  ])("writes the one-line replacement $now as sent", ({ was, now }) => {
+    //#given
+    const lines = was.split("\n")
+
+    //#when
+    const result = applyReplaceLines(lines, anchorFor(lines, 1), anchorFor(lines, lines.length), now)
+
+    //#then
+    expect(result).toEqual([now])
+  })
+
   it("throws on overlapping range edits", () => {
     //#given
     const content = "line 1\nline 2\nline 3\nline 4\nline 5"
@@ -417,6 +450,56 @@ describe("hashline edit operations", () => {
 
     //#when / #then
     expect(() => applyHashlineEdits(content, edits)).toThrow(/overlapping/i)
+  })
+
+  it.each([
+    ["a single-line replace inside a range", { op: "replace", line: 3 }],
+    ["a single-line replace on the first line of a range", { op: "replace", line: 2 }],
+    ["a single-line replace on the last line of a range", { op: "replace", line: 4 }],
+    ["an append after a line inside a range", { op: "append", line: 3 }],
+    ["a prepend before the last line of a range", { op: "prepend", line: 4 }],
+  ] as const)("throws on %s", (_name, { op, line }) => {
+    //#given
+    const content = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6"
+    const lines = content.split("\n")
+    const edits: HashlineEdit[] = [
+      { op: "replace", pos: anchorFor(lines, 2), end: anchorFor(lines, 4), lines: "range" },
+      { op, pos: anchorFor(lines, line), lines: "other" },
+    ]
+
+    //#when / #then
+    expect(() => applyHashlineEdits(content, edits)).toThrow(/overlapping/i)
+  })
+
+  it("throws on two different replacements of the same line", () => {
+    //#given
+    const content = "line 1\nline 2\nline 3"
+    const lines = content.split("\n")
+    const edits: HashlineEdit[] = [
+      { op: "replace", pos: anchorFor(lines, 2), lines: ["first a", "first b"] },
+      { op: "replace", pos: anchorFor(lines, 2), lines: "second" },
+    ]
+
+    //#when / #then
+    expect(() => applyHashlineEdits(content, edits)).toThrow(/overlapping/i)
+  })
+
+  it("allows edits that touch a range from outside", () => {
+    //#given
+    const content = "line 1\nline 2\nline 3\nline 4\nline 5"
+    const lines = content.split("\n")
+    const edits: HashlineEdit[] = [
+      { op: "replace", pos: anchorFor(lines, 2), end: anchorFor(lines, 4), lines: "range" },
+      { op: "prepend", pos: anchorFor(lines, 2), lines: "before" },
+      { op: "append", pos: anchorFor(lines, 4), lines: "after" },
+      { op: "replace", pos: anchorFor(lines, 5), lines: "single" },
+    ]
+
+    //#when
+    const result = applyHashlineEdits(content, edits)
+
+    //#then
+    expect(result).toEqual("line 1\nbefore\nrange\nafter\nsingle")
   })
 
   it("allows non-overlapping range edits", () => {

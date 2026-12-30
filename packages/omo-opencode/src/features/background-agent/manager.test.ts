@@ -7293,6 +7293,44 @@ describe("BackgroundManager.pruneStaleTasksAndNotifications - removes pruned tas
     manager.shutdown()
   })
 
+  test("ends the running attempt of a pruned stale task with the task's error", () => {
+    //#given
+    const manager = createBackgroundManager()
+    const startedAt = new Date(Date.now() - 31 * 60 * 1000)
+    const staleTask = createMockTask({
+      id: "task-stale-attempt",
+      sessionId: "session-stale-attempt",
+      parentSessionId: "parent-session",
+      status: "running",
+      startedAt,
+      currentAttemptID: "att_stale",
+      attempts: [
+        {
+          attemptId: "att_stale",
+          attemptNumber: 1,
+          sessionId: "session-stale-attempt",
+          status: "running",
+          startedAt,
+        },
+      ],
+    })
+    getTaskMap(manager).set(staleTask.id, staleTask)
+
+    //#when
+    pruneStaleTasksAndNotificationsForTest(manager)
+
+    //#then
+    const attempt = staleTask.attempts?.[0]
+    expect(attempt?.status).toBe("error")
+    expect(attempt?.completedAt).toBeInstanceOf(Date)
+    expect(attempt?.error).toContain("timed out")
+    expect(staleTask.status).toBe("error")
+    expect(staleTask.error).toBe(attempt?.error)
+    expect(staleTask.completedAt).toBe(attempt?.completedAt)
+
+    manager.shutdown()
+  })
+
   test("removes stale task from toast manager", async () => {
     //#given
     const { removeTaskCalls, resetToastManager } = createToastRemoveTaskTracker()

@@ -51,14 +51,14 @@ async function runShell(script: string, env: NodeJS.ProcessEnv): Promise<ShellRe
 
 describe("package.json", () => {
 	it("declares ESM + npm + Node >=20", async () => {
-		const pkg = await readJson("package.json") as Record<string, unknown>;
+		const pkg = (await readJson("package.json")) as Record<string, unknown>;
 		expect(pkg["type"]).toBe("module");
 		expect(pkg["packageManager"]).toBe("npm@11.12.1");
 		expect((pkg["engines"] as Record<string, unknown>)["node"]).toBe(">=20.0.0");
 	});
 
 	it("#given package metadata #when bin is inspected #then exposes the ULW loop binaries pointing at dist/cli.js", async () => {
-		const pkg = await readJson("package.json") as Record<string, unknown>;
+		const pkg = (await readJson("package.json")) as Record<string, unknown>;
 		const bin = pkg["bin"] as Record<string, string>;
 		expect(bin["omo-ulw-loop"]).toBe("./dist/cli.js");
 		expect(bin["ulw"]).toBe("./dist/cli.js");
@@ -66,7 +66,7 @@ describe("package.json", () => {
 	});
 
 	it("ships the expected files for npm publish", async () => {
-		const pkg = await readJson("package.json") as Record<string, unknown>;
+		const pkg = (await readJson("package.json")) as Record<string, unknown>;
 		const files = pkg["files"] as readonly string[];
 		expect(files).toContain("dist");
 		expect(files).toContain("directive.md");
@@ -84,8 +84,11 @@ describe("component plugin identity", () => {
 
 describe("hooks/hooks.json", () => {
 	it("registers UserPromptSubmit with PLUGIN_ROOT interpolation", async () => {
-		const hooks = await readJson("hooks/hooks.json") as Record<string, unknown>;
-		const events = (hooks["hooks"] as Record<string, unknown>)["UserPromptSubmit"] as readonly Record<string, unknown>[];
+		const hooks = (await readJson("hooks/hooks.json")) as Record<string, unknown>;
+		const events = (hooks["hooks"] as Record<string, unknown>)["UserPromptSubmit"] as readonly Record<
+			string,
+			unknown
+		>[];
 		expect(events.length).toBeGreaterThan(0);
 		const command = (events[0]?.["hooks"] as readonly Record<string, unknown>[] | undefined)?.[0]?.["command"];
 		expect(command).toEqual(expect.any(String));
@@ -139,46 +142,60 @@ describe("skills/ulw-loop/SKILL.md", () => {
 	it.skipIf(process.platform === "win32")(
 		"#given PATH omo-agent-toolkit lacks ulw-loop #when bootstrap runs #then falls back to cached ulw-loop CLI",
 		async () => {
-		const text = await readText("skills/ulw-loop/references/full-workflow.md");
-		const bootstrap = bootstrapScriptFrom(text);
-		const root = await mkdtemp(join(tmpdir(), "omo-ulw-loop-bootstrap-"));
-		try {
-			const badBin = join(root, "bad-bin");
-			const home = join(root, "home");
-			const codexHome = join(home, ".codex");
-			const cachedCli = join(codexHome, "plugins", "cache", "sisyphuslabs", "omo", "0.1.0", "components", "ulw-loop", "dist", "cli.js");
-			await mkdir(badBin, { recursive: true });
-			await mkdir(dirname(cachedCli), { recursive: true });
-			await writeFile(join(badBin, "omo-agent-toolkit"), "#!/bin/sh\nprintf '%s\\n' \"error: unknown command 'ulw-loop'\" >&2\nexit 1\n");
-			await chmod(join(badBin, "omo-agent-toolkit"), 0o755);
-			await writeFile(
-				cachedCli,
-				[
-					"#!/usr/bin/env node",
-					"const args = process.argv.slice(2);",
-					"if (args[0] === 'ulw-loop' && args[1] === 'help') process.exit(0);",
-					"if (args[0] === 'ulw-loop' && args[1] === 'status' && args.includes('--json')) {",
-					"  console.log(JSON.stringify({ ok: true, source: 'cached-ulw-loop' }));",
-					"  process.exit(0);",
-					"}",
-					"console.error('unexpected args: ' + args.join(' '));",
-					"process.exit(1);",
-					"",
-				].join("\n"),
-			);
+			const text = await readText("skills/ulw-loop/references/full-workflow.md");
+			const bootstrap = bootstrapScriptFrom(text);
+			const root = await mkdtemp(join(tmpdir(), "omo-ulw-loop-bootstrap-"));
+			try {
+				const badBin = join(root, "bad-bin");
+				const home = join(root, "home");
+				const codexHome = join(home, ".codex");
+				const cachedCli = join(
+					codexHome,
+					"plugins",
+					"cache",
+					"sisyphuslabs",
+					"omo",
+					"0.1.0",
+					"components",
+					"ulw-loop",
+					"dist",
+					"cli.js",
+				);
+				await mkdir(badBin, { recursive: true });
+				await mkdir(dirname(cachedCli), { recursive: true });
+				await writeFile(
+					join(badBin, "omo-agent-toolkit"),
+					"#!/bin/sh\nprintf '%s\\n' \"error: unknown command 'ulw-loop'\" >&2\nexit 1\n",
+				);
+				await chmod(join(badBin, "omo-agent-toolkit"), 0o755);
+				await writeFile(
+					cachedCli,
+					[
+						"#!/usr/bin/env node",
+						"const args = process.argv.slice(2);",
+						"if (args[0] === 'ulw-loop' && args[1] === 'help') process.exit(0);",
+						"if (args[0] === 'ulw-loop' && args[1] === 'status' && args.includes('--json')) {",
+						"  console.log(JSON.stringify({ ok: true, source: 'cached-ulw-loop' }));",
+						"  process.exit(0);",
+						"}",
+						"console.error('unexpected args: ' + args.join(' '));",
+						"process.exit(1);",
+						"",
+					].join("\n"),
+				);
 
-			const result = await runShell(`${bootstrap}\n"$ULW_LOOP_NODE" "$ULW_LOOP_CLI" ulw-loop status --json`, {
-				...process.env,
-				CODEX_HOME: codexHome,
-				HOME: home,
-				PATH: `${badBin}:${process.env["PATH"] ?? ""}`,
-			});
+				const result = await runShell(`${bootstrap}\n"$ULW_LOOP_NODE" "$ULW_LOOP_CLI" ulw-loop status --json`, {
+					...process.env,
+					CODEX_HOME: codexHome,
+					HOME: home,
+					PATH: `${badBin}:${process.env["PATH"] ?? ""}`,
+				});
 
-			expect(result.code).toBe(0);
-			expect(result.stdout).toContain('"source":"cached-ulw-loop"');
-		} finally {
-			await rm(root, { recursive: true, force: true });
-		}
-	});
-
+				expect(result.code).toBe(0);
+				expect(result.stdout).toContain('"source":"cached-ulw-loop"');
+			} finally {
+				await rm(root, { recursive: true, force: true });
+			}
+		},
+	);
 });

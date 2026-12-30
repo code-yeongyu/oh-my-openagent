@@ -3,6 +3,9 @@
 import { execFileSync } from "node:child_process"
 import { appendFileSync, readFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
+import { runPlatformTests } from "./ci-platform-tests.mjs"
+import { relatedTests } from "./ci-platform-related.mjs"
+import { bunLock, packageManifest } from "./ci-platform-lock.mjs"
 import { isPlatformSensitivePath, platformsOfChange } from "./ci-platform-rules.mjs"
 
 export { isPlatformSensitivePath }
@@ -56,13 +59,14 @@ function readWorkingTreeFile(path) {
 }
 
 // Hosted CI, the scope canary and the whole-run planner must probe the same literal file as raw text.
-// An unavailable or empty per-file diff tells the classifier to inspect the whole file instead.
+// An unavailable or empty per-file diff runs both platforms.
 export function diffReader(baseSha, headSha, cwd = process.cwd()) {
   if (!baseSha || !headSha) return () => undefined
-  const args = ["--literal-pathspecs", "diff", "--no-color", "--text", "--no-textconv", "--no-ext-diff", "-U3"]
+  const args = ["--literal-pathspecs", "diff", "--no-color", "--text", "--no-textconv", "--no-ext-diff", "--no-renames"]
   return (path) => {
     try {
-      const diff = execFileSync("git", [...args, baseSha, headSha, "--", path], {
+      const context = bunLock.test(path) || packageManifest.test(path) ? "-U1000000" : "-U3"
+      const diff = execFileSync("git", [...args, context, baseSha, headSha, "--", path], {
         cwd,
         encoding: "utf8",
         maxBuffer: 64 * 1024 * 1024,
@@ -101,20 +105,14 @@ function isProsePath(path) {
   return proseBasename.test(path.slice(path.lastIndexOf("/") + 1))
 }
 
-// A runtime-touching path can change what a test observes. It is reported in
-// the CI summary; it never selects the OS matrix.
+// Runtime changes require Linux tests on dev without selecting additional platforms.
 export function isRuntimePath(path) {
   if (isWebPath(path) || isProsePath(path)) return false
   return !repositoryMetadata.some((pattern) => pattern.test(path))
 }
 
-// One rule for every event (#16077): a pull request runs the Linux legs; a push (dev, master) and a dispatched run
-// (publish.yml pins the release source that way, #15094) run Linux, macOS and Windows. The one exception (#16456): a
-// pull request runs the macOS legs, the Windows legs or both when its diff touches code that can behave differently
-// there (script/ci-platform-rules.mjs, #16737), and both when its diff is unavailable.
-// No label or branch name changes the matrix. A red push run on dev is answered by auto-revert.yml.
-// A push to dev runs the Linux legs on every commit (#10362); ci-platform.yml calls this workflow as a platform run on
-// the newest dev commit, which runs all three platforms and covers every commit since the last one it judged.
+// ci-platform.yml runs every OS on the newest dev commit, as do master pushes and release dispatches.
+// Pull requests select macOS and Windows independently, running both if the diff is unavailable.
 export function classifyCiMode({
   eventName,
   ref = "",
@@ -123,6 +121,7 @@ export function classifyCiMode({
   changedPaths,
   diffAvailable,
   mergeParentCount,
+  collect,
   readChangedFile = () => undefined,
   readChangedDiff = () => undefined,
 }) {
@@ -137,17 +136,19 @@ export function classifyCiMode({
   const runtimeTouching = !diffAvailable || changedPaths.some(isRuntimePath)
 
   const everyOs = platformRun || (classificationEvent === "push" && !(eventName === "push" && ref === "refs/heads/dev"))
-  const eventReason = everyOs ? `every OS on ${platformRun ? "dev's platform run" : eventName}` : "a light dev push"
+  const eventReason = everyOs
+    ? `every OS on ${platformRun ? "dev's platform run" : eventName}`
+    : "a per-commit dev push"
   const platforms =
     classificationEvent === "push"
       ? { macos: everyOs, windows: everyOs, reasons: { macos: eventReason, windows: eventReason } }
-      : !diffAvailable
+      : !diffAvailable || changedPaths.length === 0
         ? {
             macos: true,
             windows: true,
             reasons: { macos: "diff unavailable (fail open)", windows: "diff unavailable (fail open)" },
           }
-        : platformsOfChange(changedPaths, readChangedFile, readChangedDiff)
+        : platformsOfChange(changedPaths, readChangedFile, readChangedDiff, collect)
   const macosMatrix = everyOs || platforms.macos
   const windowsMatrix = everyOs || platforms.windows
   // The deciding path and rule per OS, for the job summary (#16737); a skipped leg says no path needed it.
@@ -155,14 +156,13 @@ export function classifyCiMode({
     macos: platforms.reasons.macos ?? "no changed path needs macOS",
     windows: platforms.reasons.windows ?? "no changed path needs Windows",
   }
-  // Any non-Linux leg: a dev push's light set and a pull request's Linux-only run are the two false cases.
+  // Any non-Linux leg: a plain dev push and a pull request's Linux-only run are the two false cases.
   const fullMatrix = macosMatrix || windowsMatrix
   // A web dependency change can still require platform jobs (#16781). Their guards
   // require actual test results, so the web fast path cannot suppress those jobs.
   const runHeavy = classificationEvent === "push" || !webOnly || fullMatrix
-  // A dev push runs the light set (lint, typecheck, build, bundle and payload checks) on every commit; the Linux test
-  // jobs run with the platform matrix on the newest commit, in ci-platform.yml (#16412). Every other heavy run tests.
-  const runTests = runHeavy && (classificationEvent !== "push" || fullMatrix)
+  // The newest platform run can supersede earlier commits. Test each runtime revision on Linux (#17376).
+  const runTests = runHeavy && (classificationEvent !== "push" || fullMatrix || runtimeTouching)
   // Only a light web pull request needs the separate root reader suite (#16739).
   const webDocTests = !runHeavy
 
@@ -180,8 +180,8 @@ export function classifyCiMode({
   }
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const args = parseArguments(process.argv.slice(2))
+function classifyFromArgs(argv) {
+  const args = parseArguments(argv)
   const eventName = args.get("event")
   const headCommitMessage = args.get("message")
   const diffAvailable = args.get("diff-available")
@@ -198,9 +198,12 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
   const baseSha = process.env["BASE_SHA"]
   const headSha = process.env["GITHUB_SHA"]
   const readDiff = diffReader(baseSha, headSha)
-  // Which input the platform probe used, so a silent fallback to whole files shows on every run (#16412).
-  const probe = { hunks: 0, wholeFile: 0 }
+  // Which input the platform probe used, so a missing diff shows on every run (#16412).
+  const probe = { hunks: 0, unavailable: 0 }
+  const inputs = { macos: [], windows: [] }
+  const plan = parseBoolean(args.get("related-tests") ?? "false")
   const mode = classifyCiMode({
+    collect: plan && eventName === "pull_request" ? (os, path) => inputs[os].push(path) : undefined,
     eventName,
     ref: args.get("ref") ?? "",
     platformRun: parseBoolean(args.get("platform-run") ?? "false"),
@@ -211,20 +214,33 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     readChangedFile: readWorkingTreeFile,
     readChangedDiff: (path) => {
       const diff = readDiff(path)
-      if (diff === undefined) probe.wholeFile += 1
+      if (diff === undefined) probe.unavailable += 1
       else probe.hunks += 1
       return diff
     },
   })
+  if (plan) mode.platformTests = relatedTests(inputs)
   const range = baseSha && headSha ? `${baseSha.slice(0, 10)}..${headSha.slice(0, 10)}` : "none"
-  const probeLine = `Platform probe: ${probe.hunks} changed source file(s) read from their hunks, ${probe.wholeFile} from the whole file (diff range ${range}).`
+  const probeLine = `Platform probe: ${probe.hunks} changed source file(s) read from their hunks, ${probe.unavailable} with an unavailable diff (diff range ${range}).`
   process.stderr.write(`${probeLine}\n`)
   const summary = process.env["GITHUB_STEP_SUMMARY"]
   const osLines = [
     `macOS legs: ${mode.macosMatrix ? "run" : "skipped"}: ${mode.osReasons.macos}.`,
     `Windows legs: ${mode.windowsMatrix ? "run" : "skipped"}: ${mode.osReasons.windows}.`,
   ]
-  process.stderr.write(`${osLines.join("\n")}\n`)
+  if (plan)
+    for (const os of ["macos", "windows"]) {
+      if (!mode[os + "Matrix"]) continue
+      const tests = mode.platformTests[os]
+      osLines.push(os + " test scope: " + (tests ? tests.length + " related files" : "full suite"))
+    }
+  process.stderr.write(osLines.join("\n") + "\n")
   if (summary) appendFileSync(summary, `- ${probeLine}\n${osLines.map((line) => `- ${line}\n`).join("")}`)
   process.stdout.write(`${JSON.stringify(mode)}\n`)
+}
+
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const argv = process.argv.slice(2)
+  if (argv.length === 1 && argv[0] === "run-related") runPlatformTests(JSON.parse(process.env.PLATFORM_TESTS))
+  else classifyFromArgs(argv)
 }

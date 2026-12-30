@@ -19,14 +19,9 @@ type Page = { total_count: number; jobs: Job[] }
 
 const passedPages = (): Page[] => JSON.parse(ciJobs("passed"))
 
-// The names the Jobs API reports for ci.yml's jobs when ci-platform.yml calls it: "<caller> / <job>", cut to 100
-// characters ending in "...". A job name ci.yml already reports cut is the first 97 characters of its full name, so
-// its called name is the caller plus its first 86 characters.
-const MAX_JOB_NAME = 100
-function calledName(own: string): string {
-  const full = CALLER + (own.endsWith("...") && own.length === MAX_JOB_NAME ? own.slice(0, -3) : own)
-  return full.length > MAX_JOB_NAME ? `${full.slice(0, MAX_JOB_NAME - 3)}...` : full
-}
+// The names the Jobs API reports for ci.yml's jobs when ci-platform.yml calls it: "<caller> / <job>". Only the job's own
+// name is cut to 100 characters, the caller comes on top: run 51951659900 reports names of 102 and 111 characters.
+const calledName = (own: string): string => CALLER + own
 
 function asPlatformRun(pages: Page[]): Page[] {
   return pages.map((page) => ({ ...page, jobs: page.jobs.map((job) => ({ ...job, name: calledName(job.name) })) }))
@@ -56,6 +51,21 @@ describe("#given the unpinned release route after per-commit dev CI", () => {
     expect(problems.some((problem) => /^job .*(macos|windows|darwin).* is completed\/skipped$/.test(problem))).toBe(
       true,
     )
+  })
+
+  // The two names exactly as run 51951659900 reported them: the job's own name is cut to 100 characters, not the whole.
+  test("#when GitHub reports a long job name under its caller #then exactly that name is expected", () => {
+    const reported = [
+      "platform / native-binary-parity (macos-15, darwin-arm64, aarch64-apple-darwin, omo-darwin-arm64, true)",
+      "platform / native-binary-parity (windows-latest, windows-x64, x86_64-pc-windows-msvc, omo-windows-x64.exe, f...",
+    ]
+    const pages = asPlatformRun(passedPages())
+    const names = pages.flatMap((page) => page.jobs.map((job) => job.name))
+    for (const name of reported) expect(names).toContain(name)
+    expect(judge(pages, CALLER)).toEqual([])
+    for (const page of pages)
+      for (const job of page.jobs) if (job.name === reported[0]) job.name = `${job.name.slice(0, 97)}...`
+    expect(judge(pages, CALLER).length).toBeGreaterThan(0)
   })
 
   test("#when a ci-platform.yml run reports a job it did not call #then the proof refuses it", () => {

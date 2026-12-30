@@ -43,38 +43,38 @@ function args(category: string): DelegateTaskArgs {
 
 describe("builtin categories follow the newest family member (#16240)", () => {
   test("#given the shipped Opus and a newer GA Opus #when unspecified-high is spawned #then it runs the newer Opus", async () => {
-    stubProviderCache({ anthropic: ["claude-opus-5-5", "claude-opus-5-6"] })
+    stubProviderCache({ anthropic: ["claude-opus-5-6", "claude-opus-5-7"] })
 
     const result = await resolveCategoryExecution(args("unspecified-high"), executorContext(), undefined, undefined)
 
     expect(result.error).toBeUndefined()
-    expect(result.actualModel).toBe("anthropic/claude-opus-5-6")
+    expect(result.actualModel).toBe("anthropic/claude-opus-5-7")
   })
 
-  test("#given only a newer GA Astra #when ultrabrain config resolves #then the gate opens", () => {
-    expect(resolveCategoryConfig("ultrabrain", { availableModels: new Set(["openai/gpt-6.3-astra"]) })).not.toBeNull()
+  test("#given only a newer GA Astra #when deep config resolves #then the gate opens", () => {
+    expect(resolveCategoryConfig("deep", { availableModels: new Set(["openai/gpt-6.4-astra"]) })).not.toBeNull()
   })
 
-  test("#given the shipped and a newer GA Astra #when ultrabrain is spawned #then it runs the newer Astra", async () => {
-    stubProviderCache({ openai: ["gpt-6.2-astra", "gpt-6.3-astra"] })
+  test("#given the shipped and a newer GA Astra #when deep is spawned #then it runs the newer Astra", async () => {
+    stubProviderCache({ openai: ["gpt-6.3-astra", "gpt-6.4-astra"] })
 
-    const result = await resolveCategoryExecution(args("ultrabrain"), executorContext(), undefined, undefined)
+    const result = await resolveCategoryExecution(args("deep"), executorContext(), undefined, undefined)
 
     expect(result.error).toBeUndefined()
-    expect(result.actualModel).toBe("openai/gpt-6.3-astra")
+    expect(result.actualModel).toBe("openai/gpt-6.4-astra")
   })
 
   test("#given a user category model naming the shipped Opus #when a newer Opus is listed #then the user's model stays", async () => {
-    stubProviderCache({ anthropic: ["claude-opus-5-5", "claude-opus-5-6"] })
+    stubProviderCache({ anthropic: ["claude-opus-5-6", "claude-opus-5-7"] })
 
     const result = await resolveCategoryExecution(
       args("unspecified-high"),
-      executorContext({ "unspecified-high": { model: "anthropic/claude-opus-5-5" } }),
+      executorContext({ "unspecified-high": { model: "anthropic/claude-opus-5-6" } }),
       undefined,
       undefined,
     )
 
     expect(result.error).toBeUndefined()
-    expect(result.actualModel).toBe("anthropic/claude-opus-5-5")
+    expect(result.actualModel).toBe("anthropic/claude-opus-5-6")
   })
 })

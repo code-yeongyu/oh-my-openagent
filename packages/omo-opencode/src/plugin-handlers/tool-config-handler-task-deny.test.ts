@@ -9,7 +9,7 @@ type TestAgent = {
   permission?: Record<string, unknown>
 }
 
-const TASK_DENIED_SUBAGENTS = ["librarian", "explore", "oracle", "multimodal-looker", "metis", "momus"] as const
+const TASK_DENIED_SUBAGENTS = ["explore", "oracle", "multimodal-looker", "metis", "momus"] as const
 
 const TASK_ALLOWED_AGENT_NAMES = ["sisyphus", "atlas", "hephaestus", "prometheus"] as const
 
@@ -54,16 +54,26 @@ describe("applyToolConfig task permission hard denials", () => {
     })
   })
 
-  describe("#given librarian search permissions", () => {
+  describe("#given explore search permissions", () => {
     describe("#when applying tool config", () => {
       it("#then should keep grep_app allowed while task is denied", () => {
-        const params = createParams(["librarian"])
+        const params = createParams(["explore", "librarian"])
 
         applyToolConfig(params)
 
-        const permission = requirePermission(params.agentResult, "librarian")
+        const permission = requirePermission(params.agentResult, "explore")
         expect(permission["grep_app_*"]).toBe("allow")
         expect(permission.task).toBe("deny")
+        expect(requirePermission(params.agentResult, "librarian")["grep_app_*"]).toBeUndefined()
+      })
+
+      it("#then respects an explicit search denial", () => {
+        const params = createParams(["explore"])
+        params.agentResult.explore.permission = { "grep_app_*": "deny" }
+
+        applyToolConfig(params)
+
+        expect(requirePermission(params.agentResult, "explore")["grep_app_*"]).toBe("deny")
       })
     })
   })

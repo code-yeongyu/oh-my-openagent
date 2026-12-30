@@ -137,3 +137,133 @@ fn ta6_the_route_names_the_window_the_call_aims_at() {
         "nor a background target"
     );
 }
+
+#[test]
+fn window_hover_needs_a_live_human_grant_even_under_full_access() {
+    let run = Run::new();
+    let mut scenario: Value = serde_json::from_str(super::SCENARIO).unwrap();
+    scenario["full_access_preset"] = json!(true);
+    scenario["consent"] = json!({"stopHotkey":null});
+    let fake = run.fake_of(&scenario.to_string(), super::Persona::host());
+    let mut session = run.session(Box::new(fake));
+    let hover = || params(json!({"target":"101", "x":10, "y":20}));
+    let explicit = params(json!({"target":"101", "x":10, "y":20, "delivery":"foreground"}));
+    assert_eq!(
+        wire(&session.move_pointer(explicit).unwrap_err()).0,
+        "ControlRequired"
+    );
+    let refused = session.move_pointer(hover()).unwrap_err();
+    assert_eq!(
+        wire(&refused),
+        ("BackgroundUnavailable", Some("pointer_hw"))
+    );
+    assert_eq!(
+        refused.detail.unwrap()["nextCall"],
+        "computer.control.acquire({ reason })"
+    );
+    assert!(!session.holds_lease());
+    assert!(run.sink.is_empty());
+
+    session.control_grant(params(json!({"reason":"approved", "confirmationId":"ok"})));
+    let pinned = params(json!({"target":"101", "x":10, "y":20, "delivery":"background"}));
+    assert_eq!(
+        wire(&session.move_pointer(pinned).unwrap_err()),
+        ("BackgroundUnavailable", Some("pointer_hw"))
+    );
+    assert!(!session.holds_lease());
+    assert!(run.sink.is_empty());
+    session.move_pointer(hover()).expect("authorized hover");
+    assert!(session.holds_lease());
+    session.control_revoke();
+    assert_eq!(
+        wire(&session.move_pointer(hover()).unwrap_err()),
+        ("BackgroundUnavailable", Some("pointer_hw"))
+    );
+    assert!(!session.holds_lease());
+    let inputs: Vec<_> = run
+        .sink
+        .lines()
+        .into_iter()
+        .filter(|l| l.starts_with("post_input"))
+        .collect();
+    assert_eq!(inputs.len(), 1);
+    assert!(inputs[0].contains("route=foregroundhid"));
+}
+
+#[test]
+fn display_and_desktop_never_take_a_background_route() {
+    for target in ["display:1", "desktop", "Desktop"] {
+        for delivery in [None, Some(Delivery::Foreground)] {
+            assert_eq!(route_for(Some(target), delivery), Ok(Route::ForegroundHid));
+        }
+        assert!(route_for(Some(target), Some(Delivery::Background)).is_err());
+    }
+}
+
+#[test]
+fn sibling_activity_requires_authorization_and_pauses_before_delivery() {
+    let mut scenario: Value = serde_json::from_str(super::SCENARIO).unwrap();
+    let mut sibling = scenario["windows"][0].clone();
+    sibling["id"] = json!("202");
+    scenario["windows"][0]["focused"] = json!(false);
+    scenario["windows"].as_array_mut().unwrap().push(sibling);
+    scenario["user_input_timeline"] =
+        json!([{"t_ms":0,"pid":scenario["windows"][0]["pid"],"kind":"key"}]);
+    // A refusal can latch the cell. Start both trials at the same input age.
+    for authorized in [false, true] {
+        let run = Run::new();
+        let fake = run.fake_of(&scenario.to_string(), super::Persona::host());
+        let mut session = Session::for_roots(Box::new(fake), &run.roots());
+        session
+            .open(params(json!({"reportMode":"object"})))
+            .unwrap();
+        session.stop_path_start(params(json!({})));
+        session.capture_frame("101", true, None).unwrap();
+        if !authorized {
+            assert_eq!(
+                wire(&session.click(super::click("before")).unwrap_err()),
+                ("BackgroundUnavailable", Some("user_active_in_target"))
+            );
+            assert!(run.sink.is_empty());
+            assert!(!session.holds_lease());
+            continue;
+        }
+        session.control_grant(params(json!({"reason":"approved"})));
+        let report = session.click(super::click("after")).unwrap().0.unwrap();
+        assert!(session.holds_lease());
+        assert_eq!(
+            serde_json::to_value(&report).unwrap()["escalation"]["reason"],
+            "user_active_in_target"
+        );
+        assert_eq!(report.paused()[0].ms, 1500);
+        assert_eq!(
+            report.route(),
+            omo_computer_core::report::Route::ForegroundHid
+        );
+        assert_eq!(
+            run.sink
+                .lines()
+                .iter()
+                .filter(|l| l.starts_with("post_input"))
+                .count(),
+            3
+        );
+    }
+}
+
+#[test]
+fn raising_or_opening_a_surface_is_refused_at_the_mapped_click_point() {
+    for role in ["titlebar", "toolbar", "menu", "popup"] {
+        let run = Run::new();
+        let mut scenario: Value = serde_json::from_str(super::SCENARIO).unwrap();
+        scenario["hit_at"] = json!([{"x":110, "y":130, "role":role}]);
+        let fake = run.fake_of(&scenario.to_string(), super::Persona::host());
+        let mut session = run.session(Box::new(fake));
+        let refused = session.click(super::click(role)).unwrap_err();
+        assert_eq!(
+            wire(&refused),
+            ("BackgroundUnavailable", Some("provider_self_activates"))
+        );
+        assert!(run.sink.is_empty());
+    }
+}

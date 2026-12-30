@@ -26,7 +26,6 @@ const BUNDLES = [
       "-c",
       "bun run build:senpi-plugin && git add -A packages/omo-senpi/plugin && bun run bundle-inputs",
     ],
-    releaseTrainOnly: true,
   },
   {
     bundle: /^packages\/omo-native\/bin\/lib\/(?:omo-sdk|remote-sdk)\.generated\.(?:js|d\.ts)$/,
@@ -34,7 +33,6 @@ const BUNDLES = [
     sources: [/^script\/build-remote-sdk(?:-bundle)?\.ts$/, anyPackageSource],
     check: "script/build-remote-sdk.test.ts and `build-remote-sdk.ts --check` (test-linux)",
     regenerate: ["bun", "script/build-remote-sdk.ts"],
-    releaseTrainOnly: true,
   },
   {
     bundle: /^packages\/omo-native\/bin\/lib\/service-auth\.generated\.js$/,
@@ -42,7 +40,6 @@ const BUNDLES = [
     sources: [/^script\/build-service-auth\.ts$/, /^script\/service-auth-release-key\.ts$/, anyPackageSource],
     check: "script/build-service-auth.test.ts (test-linux)",
     regenerate: ["bun", "script/build-service-auth.ts"],
-    releaseTrainOnly: true,
   },
   {
     bundle: /^packages\/omo-native\/bin\/lib\/reflection-lock\.generated\.js$/,
@@ -75,7 +72,6 @@ const BUNDLES = [
     sources: [/^script\/build-codex-install\.ts$/, /^packages\/omo-codex\/src\/install\//],
     check: "script/codex-install-bundle-freshness.test.ts (test-linux)",
     regenerate: ["bun", "script/build-codex-install.ts"],
-    releaseTrainOnly: true,
   },
   {
     bundle: /^script\/sdk-parity\/goldens\.json$/,
@@ -106,11 +102,37 @@ const BUNDLES = [
     regenerate: ["bun", "run", "--cwd", "packages/omo-computer-tool", "generate"],
   },
   {
+    bundle: /^packages\/omo-computer-prelude\/src\/generated\/kernel-source\.ts$/,
+    producer: "packages/omo-computer-prelude/scripts/generate-kernel-source.ts",
+    sources: [/^packages\/omo-computer-prelude\//],
+    check: "packages/omo-computer-prelude/test/kernel-source.test.ts",
+    regenerate: ["bun", "run", "--cwd", "packages/omo-computer-prelude", "generate"],
+  },
+  {
+    bundle: /^packages\/omo-senpi\/skills\/computer-use\/SKILL\.md$/,
+    producer: "packages/omo-computer-prelude/scripts/generate-skill.ts",
+    sources: [/^packages\/omo-computer-prelude\//],
+    check: "packages/omo-computer-prelude/test/skill.test.ts",
+    regenerate: ["bun", "run", "--cwd", "packages/omo-computer-prelude", "generate:skill"],
+  },
+  {
     bundle: /^packages\/senpi-desktop-prelude\/src\/assets\.generated\.json$/,
     producer: "packages/senpi-desktop-prelude/scripts/generate-assets.ts",
     sources: [/^packages\/senpi-desktop-prelude\//],
     check: "packages/senpi-desktop-prelude/test/assets-byte-identity.test.ts",
     regenerate: ["bun", "run", "--cwd", "packages/senpi-desktop-prelude", "generate"],
+  },
+  {
+    bundle: /^packages\/omo-senpi\/src\/components\/builtin-mcps\/seed-catalogs\.generated\.json$/,
+    producer: "script/refresh-mcp-seed-catalogs.ts (live MCP tools/list capture)",
+    sources: [
+      /^script\/refresh-mcp-seed-catalogs\.ts$/,
+      /^script\/mcp-seed-catalog\.ts$/,
+      /^script\/mcp-seed-catalog-live\.ts$/,
+    ],
+    check: "script/check-mcp-seed-catalogs.ts in publish.yml release-metadata",
+    unreproducible:
+      "a live MCP tools/list capture from the context7 and grep_app servers; refresh with bun script/refresh-mcp-seed-catalogs.ts",
   },
   {
     bundle: /^packages\/omo-opencode\/src\/generated\/model-capabilities\.generated\.json$/,
@@ -121,19 +143,13 @@ const BUNDLES = [
   },
 ]
 
-/**
- * Every producer, for script/regenerate-generated.ts: the paths it writes and how to run it. releaseTrainOnly marks the
- * #9903 set a feature branch carries from dev; it is checked on dev pushes only until #13192 stops tracking it.
- */
-export const GENERATED_PRODUCERS = BUNDLES.map(
-  ({ bundle, producer, regenerate, unreproducible, releaseTrainOnly }) => ({
-    name: producer,
-    outputs: [bundle],
-    regenerate,
-    unreproducible,
-    releaseTrainOnly: releaseTrainOnly === true,
-  }),
-)
+/** Every producer, for script/regenerate-generated.ts: the paths it writes and how to run it. */
+export const GENERATED_PRODUCERS = BUNDLES.map(({ bundle, producer, regenerate, unreproducible }) => ({
+  name: producer,
+  outputs: [bundle],
+  regenerate,
+  unreproducible,
+}))
 
 /**
  * The producer of a tracked path: null when the path is not generated, undefined when it is generated but no
