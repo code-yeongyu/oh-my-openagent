@@ -192,7 +192,7 @@ Turns prompt keywords off. `disabled_keywords` lists the keyword types that must
 
 ### `github_cli_reminder` (Native harness)
 
-When an agent runs the `gh` CLI (a `bash` command or an eval cell's shell string whose segment runs `gh`, such as `gh pr view`, `cd repo && gh api ...`, or `... | gh api --input -`), OmO Native appends one short reminder to that tool result: use the built-in `github` skill instead, and report anything the skill lacks or gets wrong to omo. The command itself still runs. The reminder appears at most once per agent run, and never for a line that runs the `github` skill's own scripts. Set `enabled` to `false` to turn it off; the `--omo-senpi-github-cli-reminder-disabled` launch flag turns it off for one launch.
+When an agent runs the `gh` CLI (a `bash` command or an eval cell's shell string whose segment runs `gh`, such as `gh pr view`, `cd repo && gh api ...`, or `... | gh api --input -`), OmO Native sends the agent one short hidden message naming the built-in `github` skill operation to use instead. The command still runs and its result is unchanged. The reminder repeats for each such tool call, and never appears for a line that runs the `github` skill's own scripts. Set `enabled` to `false` to turn it off; the `--omo-senpi-github-cli-reminder-disabled` launch flag turns it off for one launch.
 
 ```jsonc
 // ~/.omo/omo.jsonc

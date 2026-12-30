@@ -212,7 +212,7 @@
   "devDependencies": {
     "@actions/expressions": "^0.3.62",
     "@clack/prompts": "^1.9.0",
-    "@code-yeongyu/senpi": "2026.12.29-3",
+    "@code-yeongyu/senpi": "2026.12.29-5",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@oh-my-opencode/account-core": "workspace:*",
     "@oh-my-opencode/agents-md-core": "workspace:*",
@@ -276,7 +276,7 @@
     "knip": "6.43.0",
     "libsodium-wrappers": "^0.8.4",
     "node-pty": "^1.1.0",
-    "omowright": "0.5.5",
+    "omowright": "0.6.0",
     "oxc-parser": "0.164.0",
     "picocolors": "^1.1.1",
     "picomatch": "^4.0.7",
