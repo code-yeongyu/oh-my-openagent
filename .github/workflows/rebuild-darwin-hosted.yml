@@ -142,7 +142,11 @@ jobs:
             .github/scripts/install-rcodesign.sh
             .github/scripts/rcodesign-sign-and-notarize.sh
             .github/scripts/darwin-signature-verify.ts
-            .github/workflows/operator-darwin-*.ts
+            .github/workflows/operator-darwin-anchors.ts
+            .github/workflows/operator-darwin-cms.ts
+            .github/workflows/operator-darwin-macho.ts
+            .github/workflows/operator-darwin-services.ts
+            .github/workflows/operator-darwin-verify.ts
       - *bun
       - &rcodesign
         run: bash .github/scripts/install-rcodesign.sh

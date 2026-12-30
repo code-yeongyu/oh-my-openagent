@@ -21,6 +21,7 @@ const workflow = z
   .looseObject({ jobs: z.record(z.string(), job) })
   .parse(Bun.YAML.parse(readWorkflow("rebuild-darwin-hosted.yml")))
 const { jobs } = workflow
+const posixBashTest = test.skipIf(process.platform === "win32")
 
 function runGate(cwd: string, jobName: string, id: string, env: Record<string, string>) {
   const gate = jobs[jobName].steps.find((step) => step.id === id)
@@ -66,6 +67,10 @@ describe("#given the hosted Darwin rebuild", () => {
     const [first] = jobs.validate.steps
     expect(first.env).toEqual({ RUNNER_KIND: "${{ runner.environment }}" })
     for (const [name, job] of Object.entries(jobs)) expect(job.steps[0], name).toEqual(first)
+  })
+
+  posixBashTest("#when that first step runs #then only a GitHub-hosted runner passes", () => {
+    const [first] = jobs.validate.steps
     for (const [kind, status] of [
       ["github-hosted", 0],
       ["self-hosted", 1],
