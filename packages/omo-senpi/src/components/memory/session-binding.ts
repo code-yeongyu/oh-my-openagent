@@ -11,12 +11,12 @@ import {
   type InFlightReads,
 } from "@oh-my-opencode/memory-core"
 
+import { sessionFold } from "../../extension/session-fold"
 import type { ComponentContext } from "../../extension/types"
 import type { SenpiOmoConfigResult } from "../config-resolution"
 import {
   MEMORY_BINDING_CUSTOM_TYPE,
   createMemoryBinding,
-  isMemorySessionBinding,
   latestMemoryBinding,
   type MemorySessionBinding,
 } from "./binding"
@@ -183,6 +183,12 @@ export function releaseSession(state: SessionState | undefined, syncRunner?: Syn
   state.syncRepo = undefined
 }
 
+const readRecordedBinding = sessionFold({
+  initial: latestMemoryBinding.initial,
+  add: (latest: MemorySessionBinding | undefined, entry: unknown) =>
+    isRecord(entry) ? latestMemoryBinding.add(latest, entry) : latest,
+})
+
 export function readSessionSurface(value: unknown): SessionSurface {
   if (!isRecord(value)) return { readLatestBinding: async () => undefined, id: "unknown-session" }
   const manager = isRecord(value.sessionManager) ? value.sessionManager : undefined
@@ -190,9 +196,8 @@ export function readSessionSurface(value: unknown): SessionSurface {
   const reduceHistory = manager?.reduceHistory
   const id = typeof getSessionId === "function" ? Reflect.apply(getSessionId, manager, []) : "unknown-session"
   const readLatestBinding = async (): Promise<MemorySessionBinding | undefined> => {
-    if (typeof reduceHistory !== "function") return undefined
-    const latest: unknown = await Reflect.apply(reduceHistory, manager, [latestMemoryBinding])
-    return isMemorySessionBinding(latest) ? latest : undefined
+    if (manager === undefined || typeof reduceHistory !== "function") return undefined
+    return readRecordedBinding(manager)
   }
   const ui = isSessionUi(value.ui) ? value.ui : undefined
   return {

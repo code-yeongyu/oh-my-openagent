@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { sessionFold } from "./session-fold"
 import type { ComponentLogger, SenpiExtensionAPI } from "./types"
 import { createSettleObservers } from "./settle-observers"
 
@@ -25,11 +26,10 @@ interface PrewarmHistory {
   skipped?: string
 }
 
-// Module-level, so the engine memoizes its fold per session: the history is read once per load and every later
+// A part of the plugin's shared history fold: the history is read once per load and every later
 // lifecycle edge folds only the entries appended since (#15434). Most sessions never get a prewarm entry, so a
 // scan that re-read the history until it found one re-parsed the whole transcript on every turn.
-const prewarmHistory = {
-  withoutImages: true,
+const readPrewarmHistory = sessionFold({
   initial: (): PrewarmHistory => ({ count: 0, last: -1 }),
   add: (state: PrewarmHistory, entry: unknown): PrewarmHistory => {
     const position = state.count++
@@ -38,7 +38,7 @@ const prewarmHistory = {
     state.skipped ??= skippedEntry.safeParse(entry).data?.data.reason
     return state
   },
-}
+})
 
 /** Per-composition ownership survives late registrations through each component's retained API. */
 export function createPrewarmDiagnostics(pi: SenpiExtensionAPI, logger: ComponentLogger) {
@@ -56,9 +56,9 @@ export function createPrewarmDiagnostics(pi: SenpiExtensionAPI, logger: Componen
     // A host without the memoized fold gets no diagnostic: reading the whole history instead is the cost it avoids.
     if (typeof session.reduceHistory !== "function") return
     const startCount = startCounts.get(session.id) ?? 0
-    let history: PrewarmHistory
+    let history: PrewarmHistory | undefined
     try {
-      history = await Reflect.apply(session.reduceHistory, session.manager, [prewarmHistory])
+      history = await readPrewarmHistory(session.manager)
     } catch (error: unknown) {
       // A diagnostic never fails the lifecycle event it observes; the next edge reads again.
       logger.debug?.("omo-senpi prompt-cache prewarm diagnostic read failed", {
@@ -67,6 +67,7 @@ export function createPrewarmDiagnostics(pi: SenpiExtensionAPI, logger: Componen
       })
       return
     }
+    if (history === undefined) return
     if (history.skipped !== undefined) {
       warnedSessions.add(session.id)
       logger.warn(`omo-senpi prompt-cache prewarm skipped. ${hint}`, {

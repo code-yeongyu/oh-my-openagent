@@ -27,11 +27,10 @@ export function createMemoryBinding(input: {
 }
 
 /**
- * The latest binding as an engine history fold: the session's history is read once per load and later reads fold only
- * the entries appended since (#15434). Module-level, because the engine memoizes a fold per reducer object.
+ * The latest binding as a fold over the session's history. session-binding.ts reads it as a part of the plugin's shared
+ * history fold, so the history is read once per load and later reads fold only the entries appended since (#15434).
  */
 export const latestMemoryBinding = {
-  withoutImages: true,
   initial: (): MemorySessionBinding | undefined => undefined,
   add: (latest: MemorySessionBinding | undefined, entry: SessionEntryLike): MemorySessionBinding | undefined =>
     entry.type === "custom" && entry.customType === MEMORY_BINDING_CUSTOM_TYPE && isMemorySessionBinding(entry.data)

@@ -836,6 +836,16 @@
         "packages/memory-core/src/journal/lock-directory-guard.test.ts"
       ],
       "description": "Memory journal lock: directory flock guard keeps two new writers exclusive, crash releases the guard, and stale reclaim never removes a live new lock even beside an old contender"
+    },
+    {
+      "id": "session-history-fold",
+      "spec": "specs/tla/session-history-fold.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/extension/session-fold.ts",
+        "packages/omo-senpi/src/extension/session-fold.test.ts",
+        "packages/omo-senpi/src/extension/session-open-reads.test.ts"
+      ],
+      "description": "One shared session history fold answers every component with all of its records, also after an append, a reload or a component that starts after the fold"
     }
   ]
 }

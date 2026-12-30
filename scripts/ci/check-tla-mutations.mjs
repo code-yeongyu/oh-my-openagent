@@ -554,6 +554,11 @@ const faults = {
     ],
   ],
   "memory-journal-lock": memoryJournalLockMutations,
+  "session-history-fold": [
+    ["answeredLate = foldHasLate ? foldLate : late", "answeredLate = foldLate", "everyReadSeesAllRecords", "readLate"],
+    ["  foldEarly = early\n", "  if (foldEarly === 0) foldEarly = early\n", "everyReadSeesAllRecords", "readEarly"],
+    ["    foldHasLate = lateCreated\n", "    foldHasLate = true\n", "lateIsNeverFoldedBeforeItExists", "readEarly"],
+  ],
   "post-mutation-formatter": postMutationFormatterMutations,
   "config-migration-lock": configMigrationLockMutations,
   "ulw-loop-continuation-steer": continuationSteerMutations,
