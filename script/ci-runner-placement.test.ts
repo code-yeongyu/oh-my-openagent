@@ -330,6 +330,7 @@ const MACOS =
   "macOS: hosted; the OMO_MACOS_RUNNER switch covers ci.yml's compute legs only, where the start watchdog runs (#16412)"
 const RELEASE_LANE =
   "release path: placed by the omo-release lane (#16569); hosted keeps npm provenance (OIDC) and publish keys"
+const DARWIN_REBUILD = "Darwin provenance requires GitHub-hosted runners throughout the rebuild"
 const RELEASE_KEYLESS =
   "keyless half of a release job split from its key job (#16569): publish.yml also runs on workflow_run, which a fork's CI run can start, so the file names no dedicated runner"
 const PR_EVENT_SIGNAL =
@@ -502,6 +503,11 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "publish.yml/tag-prepared-source ubuntu-24.04": RELEASE_LANE,
   "publish.yml/unpin-ci ubuntu-24.04": RELEASE_LANE,
   "publish.yml/verify-exact-pinned-stamp ubuntu-24.04": RELEASE_LANE,
+  "rebuild-darwin-hosted.yml/attest ubuntu-24.04": DARWIN_REBUILD,
+  "rebuild-darwin-hosted.yml/build ubuntu-24.04": DARWIN_REBUILD,
+  "rebuild-darwin-hosted.yml/engine macos-26": DARWIN_REBUILD,
+  "rebuild-darwin-hosted.yml/helpers macos-26": DARWIN_REBUILD,
+  "rebuild-darwin-hosted.yml/validate ubuntu-24.04": DARWIN_REBUILD,
   "windows-flake-soak.yml/soak windows-latest": WINDOWS,
 }
 

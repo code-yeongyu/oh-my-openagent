@@ -1,0 +1,413 @@
+# Remove this workflow once the release workflow attests its macOS programs.
+name: Rebuild and attest omo for darwin-arm64
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+  npm_config_fetch_timeout: "60000"
+  npm_config_fetch_retries: "3"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - &checkout
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Require a release tag matching the checked-out packages
+        id: tag
+        shell: python3 -I {0}
+        env:
+          CHECKOUT_SHA: ${{ steps.checkout.outputs.commit }}
+        run: |
+          import json, os, re
+          from pathlib import Path
+
+          if os.environ["GITHUB_REPOSITORY"] != "code-yeongyu/oh-my-openagent":
+              raise SystemExit("Expected the release repository")
+          if os.environ["CHECKOUT_SHA"] != os.environ["GITHUB_SHA"]:
+              raise SystemExit("Checkout does not match the dispatch commit")
+          tag = re.fullmatch(r"refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)", os.environ["GITHUB_REF"])
+          if not tag:
+              raise SystemExit("Expected refs/tags/vX.Y.Z")
+          version = tag[1]
+          for path in ("package.json", "packages/omo-native/package.json"):
+              if json.loads(Path(path).read_text())["version"] != version:
+                  raise SystemExit(f"Tag version does not match {path}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"version={version}", file=output)
+
+      - name: Write job summary
+        if: always()
+        run: echo "Release tag validation (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
+
+  helpers:
+    needs: validate
+    runs-on: macos-26
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env: &xcode
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    outputs:
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    steps:
+      - *checkout
+      - &bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5.0"
+          no-cache: true
+      - &check-xcode
+        run: xcodebuild -version | grep -Fx 'Xcode 26.6'
+      - &install
+        run: bun install --frozen-lockfile --ignore-scripts --no-cache
+
+      - name: Collect Darwin add-ons and build the capture and universal keychain helpers
+        run: |
+          bun .github/scripts/rebuild-darwin-addons.ts collect
+          /usr/bin/clang -arch arm64 -x objective-c -std=c11 -fobjc-arc -O2 -Wall \
+            -mmacosx-version-min=13.0 -framework AppKit -framework ScreenCaptureKit -framework CoreVideo \
+            crates/senpi-desktop-backend-macos/native/senpi-desktop-capture-helper.m \
+            -o helpers/senpi-desktop-capture-helper
+          bun packages/omo-native/keychain-helper/build.ts --out helpers/omo-keychain
+
+      - &pack-helpers
+        name: Pack helpers and add-ons
+        id: pack
+        env:
+          BUNDLE: helpers
+        run: &pack |
+          COPYFILE_DISABLE=1 tar -cf "$BUNDLE.tar" -C "$BUNDLE" .
+          echo "sha256=$(shasum -a 256 "$BUNDLE.tar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unsigned-helpers
+          path: helpers.tar
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Write job summary
+        if: always()
+        run: echo "Darwin helpers and add-ons (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
+
+  sign-helpers:
+    needs: helpers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    steps:
+      - &sign-checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            .github/scripts/install-rcodesign.sh
+            .github/scripts/rcodesign-sign-and-notarize.sh
+            .github/scripts/darwin-signature-verify.ts
+            .github/workflows/operator-darwin-*.ts
+      - *bun
+      - &rcodesign
+        run: bash .github/scripts/install-rcodesign.sh
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-helpers
+      - name: Check the helper build digest
+        env:
+          BUNDLE: helpers
+          EXPECTED: ${{ needs.helpers.outputs.sha256 }}
+        run: &unpack |
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          echo "$EXPECTED  $BUNDLE.tar" | shasum -a 256 -c -
+          mkdir "$BUNDLE"
+          tar -xpf "$BUNDLE.tar" -C "$BUNDLE"
+
+      - name: Sign both architectures of each add-on and the helpers
+        env: &signing
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          MACOS_SIGNING_REQUIRED: "true"
+        run: |
+          sign=(bash .github/scripts/rcodesign-sign-and-notarize.sh --sign-only --identifier)
+          "${sign[@]}" ai.sisyphuslabs.omo.senpi-grep helpers/native/prebuilds/*/senpi_grep.*.node
+          "${sign[@]}" ai.sisyphuslabs.omo.senpi-pty helpers/native/prebuilds/*/senpi_pty.*.node
+          "${sign[@]}" ai.sisyphuslabs.omo.darwin-platform helpers/native/darwin/prebuilds/*/darwin-platform.node
+          "${sign[@]}" ai.sisyphuslabs.senpi-desktop-engine helpers/senpi-desktop-capture-helper
+          bash .github/scripts/rcodesign-sign-and-notarize.sh --identifier com.mengmota.omo-keychain-helper helpers/omo-keychain
+
+      - name: Verify Developer ID, hardened runtime and the keychain ticket
+        run: |
+          verify=(bun .github/scripts/darwin-signature-verify.ts --summary "$GITHUB_STEP_SUMMARY" --identifier)
+          "${verify[@]}" ai.sisyphuslabs.omo.senpi-grep helpers/native/prebuilds/*/senpi_grep.*.node
+          "${verify[@]}" ai.sisyphuslabs.omo.senpi-pty helpers/native/prebuilds/*/senpi_pty.*.node
+          "${verify[@]}" ai.sisyphuslabs.omo.darwin-platform helpers/native/darwin/prebuilds/*/darwin-platform.node
+          "${verify[@]}" ai.sisyphuslabs.senpi-desktop-engine helpers/senpi-desktop-capture-helper
+          "${verify[@]}" com.mengmota.omo-keychain-helper --notarized --keychain-helper helpers/omo-keychain
+
+      - *pack-helpers
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: signed-helpers
+          path: helpers.tar
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Write job summary
+        if: always()
+        run: echo "Sign Darwin helpers and add-ons (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
+
+  engine:
+    needs: sign-helpers
+    runs-on: macos-26
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env: *xcode
+    outputs:
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    steps:
+      - *checkout
+      - *bun
+      - *check-xcode
+      - &download-helpers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-helpers
+      - &check-helpers
+        name: Check the signed helper digest
+        env:
+          BUNDLE: helpers
+          EXPECTED: ${{ needs.sign-helpers.outputs.sha256 }}
+        run: *unpack
+
+      - name: Build the arm64 engine with the signed capture helper
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+          SENPI_DESKTOP_CAPTURE_HELPER_SIGNED: ${{ github.workspace }}/helpers
+        run: |
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal
+          rustup default "$toolchain"
+          rustup target add aarch64-apple-darwin
+          cargo build --release --locked --target aarch64-apple-darwin \
+            -p senpi-desktop-engine -p omo-engine-trust-helper -p omo-memory-file-helper
+          out=target/aarch64-apple-darwin/release
+          bun script/desktop-engine-release.ts stage darwin-arm64 "$out/senpi-desktop-engine" engine
+          install -m 0755 "$out/omo-engine-trust-helper" "$out/omo-memory-file-helper" engine/
+
+      - &pack-engine
+        name: Pack the engine and its helpers
+        id: pack
+        env:
+          BUNDLE: engine
+        run: *pack
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unsigned-engine
+          path: engine.tar
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Write job summary
+        if: always()
+        run: echo "Darwin arm64 engine build (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
+
+  sign-engine:
+    needs: engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    steps:
+      - *sign-checkout
+      - *bun
+      - *rcodesign
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-engine
+      - name: Check the engine build digest
+        env:
+          BUNDLE: engine
+          EXPECTED: ${{ needs.engine.outputs.sha256 }}
+        run: *unpack
+
+      - name: Sign the trust and memory helpers and notarize the signed engine
+        env: *signing
+        run: |
+          sign=(bash .github/scripts/rcodesign-sign-and-notarize.sh --identifier)
+          "${sign[@]}" ai.sisyphuslabs.omo-engine-trust-helper --sign-only engine/omo-engine-trust-helper
+          "${sign[@]}" ai.sisyphuslabs.omo-memory-file-helper --sign-only engine/omo-memory-file-helper
+          "${sign[@]}" ai.sisyphuslabs.senpi-desktop-engine engine/senpi-desktop-engine-darwin-arm64
+
+      - name: Verify Developer ID, hardened runtime and the engine ticket
+        run: |
+          verify=(bun .github/scripts/darwin-signature-verify.ts --summary "$GITHUB_STEP_SUMMARY" --identifier)
+          "${verify[@]}" ai.sisyphuslabs.omo-engine-trust-helper engine/omo-engine-trust-helper
+          "${verify[@]}" ai.sisyphuslabs.omo-memory-file-helper engine/omo-memory-file-helper
+          "${verify[@]}" ai.sisyphuslabs.senpi-desktop-engine --notarized engine/senpi-desktop-engine-darwin-arm64
+
+      - *pack-engine
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: signed-engine
+          path: engine.tar
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Write job summary
+        if: always()
+        run: echo "Sign the Darwin engine and its helpers (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: [validate, sign-helpers, sign-engine]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.digest.outputs.sha256 }}
+    steps:
+      - *checkout
+      - *bun
+      - *install
+      - *download-helpers
+      - *check-helpers
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-engine
+      - name: Check the signed engine digest
+        env:
+          BUNDLE: engine
+          EXPECTED: ${{ needs.sign-engine.outputs.sha256 }}
+        run: *unpack
+
+      - name: Stage signed inputs at the release builder's paths
+        run: |
+          bun .github/scripts/rebuild-darwin-addons.ts stage
+          install -D -m 0755 helpers/omo-keychain packages/omo-native/bin/darwin/omo-keychain
+          for kind in --target --trust-helper-target --memory-file-helper-target; do
+            info=$(bun script/release-desktop-engine-target.ts "$kind" darwin-arm64)
+            install -D -m 0755 "engine/$(jq -er '.asset | split("/") | last' <<<"$info")" "$(jq -er .source <<<"$info")"
+          done
+
+      - name: Build the unsigned darwin-arm64 program
+        env:
+          OMO_VERSION: ${{ needs.validate.outputs.version }}
+          OMO_AI_VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --exit-code HEAD --
+          bun run script/build-omo-binary.ts \
+            --target darwin-arm64 \
+            --omo-version "$OMO_VERSION" \
+            --omo-ai-version "$OMO_AI_VERSION"
+          bun .github/scripts/rebuild-darwin-addons.ts verify
+
+      - name: Record the program digest
+        id: digest
+        run: echo "sha256=$(sha256sum .omo/release-binaries/omo-darwin-arm64 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: omo-darwin-arm64
+          path: .omo/release-binaries/omo-darwin-arm64
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Write job summary
+        if: always()
+        run: echo "Unsigned darwin-arm64 build (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
+
+  attest:
+    needs: [validate, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: omo-darwin-arm64
+          path: program
+
+      - name: Verify the exact program and the build job digest
+        id: checked
+        shell: python3 -I {0}
+        env:
+          EXPECTED: ${{ needs.build.outputs.sha256 }}
+        run: |
+          import hashlib, os
+          from pathlib import Path
+
+          root = Path("program")
+          program = root / "omo-darwin-arm64"
+          if root.is_symlink() or list(root.iterdir()) != [program] or program.is_symlink() or not program.is_file():
+              raise SystemExit("Expected only the regular file omo-darwin-arm64")
+          sha256 = hashlib.sha256()
+          with program.open("rb") as stream:
+              for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                  sha256.update(chunk)
+          digest = sha256.hexdigest()
+          if digest != os.environ["EXPECTED"]:
+              raise SystemExit("Program SHA-256 differs from the build output")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"sha256={digest}", f"size={program.stat().st_size}", sep="\n", file=output)
+
+      - name: Attest the verified program
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: program/omo-darwin-arm64
+          create-storage-record: false
+
+      - name: Write job summary
+        if: always()
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          SHA256: ${{ steps.checked.outputs.sha256 }}
+          SIZE: ${{ steps.checked.outputs.size }}
+          RESULT: ${{ job.status }}
+        run: |
+          {
+            echo "## omo-darwin-arm64 attestation ($RESULT)"
+            echo "Version $VERSION at $GITHUB_SHA"
+            if [[ "$RESULT" == success ]]; then
+              echo
+              echo "SHA-256 $SHA256 ($SIZE bytes)"
+              echo
+              echo '~~~sh'
+              echo "gh attestation verify ./omo-darwin-arm64 --repo $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/rebuild-darwin-hosted.yml --source-ref $GITHUB_REF --source-digest $GITHUB_SHA --deny-self-hosted-runners"
+              echo '~~~'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
