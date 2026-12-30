@@ -1,3 +1,4 @@
+export { signInHint } from "./accounts-gate"
 export { accountHome, credentialLockPaths, withCredentialLock } from "./credential-lock"
 export { type GrantSpendBody, type InviteMintBody, signWithDeviceKey } from "./device-invite"
 export {

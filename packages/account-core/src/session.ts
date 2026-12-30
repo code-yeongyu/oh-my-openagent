@@ -164,6 +164,9 @@ export function createSession(options: {
       options.home,
     )
   }
+  // #18141: a token the service already refused is never sent again, not even to name the
+  // account for a pin retirement while its sign-in is being discarded.
+  let refusedAccessToken: string | undefined
   const request = (path: string, init: RequestInit) => requestApi(api, path, init, signal)
   /** The request that turns an approval into a granted device: once sent it is not cancelled, so its grant is kept. */
   const exchange = (path: string, init: RequestInit) => requestApi(api, path, init)
@@ -190,6 +193,7 @@ export function createSession(options: {
    */
   const unstampedAccount = async (current: Credentials, access: string): Promise<string | undefined> => {
     if (current.accountId !== undefined || current.owner !== undefined) return undefined
+    if (access === refusedAccessToken) return undefined
     if ((await beforeKeysDiscarded.wantsAccount?.()) !== true) return undefined
     // It runs under the credential lock, so it gets the fix-up's short budget, not the 30 s request timeout: a stalled
     // service keeps the pin (and the hook reports it) instead of holding up the sign-out.
@@ -207,9 +211,9 @@ export function createSession(options: {
         : undefined
     await beforeKeysDiscarded(discardedOf(account === undefined ? current : { ...current, accountId: account }, cause))
   }
-  async function refreshed(current: Credentials): Promise<Credentials> {
+  async function refreshed(current: Credentials, force = false): Promise<Credentials> {
     const recovering = current.refreshState === "uncertain" || current.refreshAttempt !== undefined
-    if (!recovering && Date.parse(current.accessTokenExpiresAt) > now() + 30_000) return current
+    if (!force && !recovering && Date.parse(current.accessTokenExpiresAt) > now() + 30_000) return current
     const expired = () =>
       new SessionEnded(
         `Refresh recovery can no longer be proved safe. ${signInHint("again")}`,
@@ -322,15 +326,28 @@ export function createSession(options: {
    */
   async function renewed(
     read: (view: LockedStore<Credentials> | null) => Promise<Credentials | null>,
+    refusedToken?: string,
+    reconcileAfter = true,
   ): Promise<Credentials | null> {
     const outcome = await locked(async (view) => {
       const current = await read(view)
       if (current === null) return null
-      const next = await refreshed(current)
+      // A token the service refused (#18141) is refreshed once even before its expiry; a stored
+      // token that already differs from the refused one was rotated by someone else and is used
+      // as-is, so one refusal never spends two refreshes.
+      const next =
+        refusedToken === undefined
+          ? await refreshed(current)
+          : current.accessToken !== refusedToken
+            ? current
+            : await refreshed(current, true)
       return { next, rotated: next !== current }
     })
     if (outcome === null) return null
-    if (outcome.rotated) await reconcile(outcome.next)
+    // A forced refresh answering a 401 (#18141) skips the fix-up: its device read would ask the
+    // service again before the caller learns whether the new token works at all, and the bind it
+    // owes is retried by the next ordinary refresh.
+    if (outcome.rotated && reconcileAfter) await reconcile(outcome.next)
     return outcome.next
   }
   // The fix-up has one overall budget: its requests abort when it runs out, and the caller gets its token then
@@ -403,6 +420,32 @@ export function createSession(options: {
       await view?.settle()
       return current
     })
+    if (renewedCredentials === null) throw new SignInError(notSignedInMessage())
+    return renewedCredentials.accessToken
+  }
+  /**
+   * One refresh answering a 401 on `refusedAccessToken` (#18141): the same rotation, discard and
+   * device-service forget rules as an expiry refresh, so a refresh the service ends throws
+   * SessionEnded with the store already cleared. A stored token that no longer equals the
+   * refused one is returned without refreshing again.
+   */
+  async function refreshAccessTokenImpl(
+    expect: ((current: Credentials) => boolean) | undefined,
+    refusedAccessToken: string,
+  ): Promise<string> {
+    signal?.throwIfAborted()
+    refusedAccessToken = refusedAccessToken
+    const renewedCredentials = await renewed(
+      async (view) => {
+        const current = await store.readAuthoritative()
+        if (current === null) throw new SignInError(notSignedInMessage())
+        if (expect !== undefined && !expect(current)) throw new CredentialIdentityChanged()
+        await view?.settle()
+        return current
+      },
+      refusedAccessToken,
+      false,
+    )
     if (renewedCredentials === null) throw new SignInError(notSignedInMessage())
     return renewedCredentials.accessToken
   }
@@ -611,6 +654,8 @@ export function createSession(options: {
     },
     /** `expect` rejects a stored credential that is no longer the caller's captured identity before any refresh. */
     accessToken: (expect?: (current: Credentials) => boolean) => accessTokenImpl(expect),
+    refreshAccessToken: (expect: ((current: Credentials) => boolean) | undefined, refusedAccessToken: string) =>
+      refreshAccessTokenImpl(expect, refusedAccessToken),
     async removeForLimit(error: unknown, choose: ChooseDevice): Promise<boolean> {
       if (!(error instanceof ApiRefusal) || error.detail === undefined) throw error
       const headers = syncRequestHeaders(error.detail.managementToken)
