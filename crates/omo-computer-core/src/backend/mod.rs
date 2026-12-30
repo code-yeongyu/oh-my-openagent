@@ -3,7 +3,10 @@
 //! answers a typed refusal with nothing sent. The session calls `post_input` only from
 //! `mutate()`: it is the one side-effect sink.
 
+pub mod cancel;
+pub mod cursor;
 pub mod foreground;
+pub mod holds;
 pub mod input_guard;
 pub mod launcher;
 mod refusal;
@@ -12,6 +15,7 @@ mod settle_source;
 mod sources;
 mod types;
 
+pub use holds::{Holds, NoHolds};
 pub use refusal::{BackendResult, Refusal};
 pub use refusing::{refusing_capabilities, unknown_session_state};
 pub use settle_source::{NotificationFingerprint, SettleSource, NO_NOTIFICATION_SURFACE};
@@ -27,7 +31,7 @@ pub use types::{
 
 use crate::capabilities::Capabilities;
 use crate::error::{EngineCode, Reason};
-use crate::results::{DisplayInfo, PermissionState};
+use crate::results::{Diagnosis, DisplayInfo, PermissionState};
 
 /// The desktop backend of one OS (or the fake).
 pub trait Backend: Send {
@@ -111,6 +115,17 @@ pub trait Backend: Send {
     /// The presence surface; `None` reads `ControlRequired{no_presence_surface}` (`COMPUTER_PRESENCE_UNAVAILABLE`).
     fn presence(&mut self) -> Option<Box<dyn Presence>> {
         None
+    }
+
+    /// The overlay the agent's cursor is drawn on; `None` (the default) when there is none.
+    fn cursor(&mut self) -> Option<&mut dyn cursor::CursorSurface> {
+        None
+    }
+
+    /// The input still held down (keys, buttons) that a stop has to release first. The default
+    /// holds nothing.
+    fn holds(&mut self) -> Box<dyn Holds> {
+        Box::new(NoHolds)
     }
 
     /// The reads the takeover gate, the mid-send watch and target liveness take; `None` (the
@@ -207,12 +222,17 @@ pub trait Backend: Send {
     /// `StopPathUnavailable{deaf}` by default for any other chord, nothing armed (A-IS-62).
     fn set_stop_chord(&mut self, chord: Option<&str>) -> BackendResult<()> {
         match chord {
-            Some(chord) if !chord.eq_ignore_ascii_case(DEFAULT_STOP_CHORD) => Err(Refusal::new(
-                EngineCode::StopPathUnavailable,
-                Reason::Deaf,
-            )),
+            Some(chord) if !chord.eq_ignore_ascii_case(DEFAULT_STOP_CHORD) => {
+                Err(Refusal::new(EngineCode::StopPathUnavailable, Reason::Deaf))
+            }
             _ => Ok(()),
         }
+    }
+
+    /// The handle that says the host cancelled the running call. A backend whose own waits can
+    /// outlast a moment looks at it; the default waits for nothing.
+    fn watch_cancel(&mut self, cancel: cancel::Cancel) {
+        let _ = cancel;
     }
 
     /// The backend's monotonic clock and its wait; `None` (the default) when it has none,
@@ -240,6 +260,12 @@ pub trait Backend: Send {
         WindowRouteFacts::default()
     }
 
+    /// What the user has to grant before this backend can work, read without prompting. `None`: the
+    /// backend has nothing to say of its host.
+    fn diagnose(&self) -> Option<Diagnosis> {
+        None
+    }
+
     /// The last input hit a childless suspect viewport with no redraw or other change.
     fn quiet_suspect(&self, _window: &str) -> bool {
         false
@@ -254,6 +280,9 @@ pub struct WindowRouteFacts {
     pub raises_window: bool,
     pub opens_surface: bool,
     pub cross_window: bool,
+    /// The backend can turn the wheel over this window without the user's pointer. A backend that
+    /// does not say so is never asked to: the move before the wheel would already be sent.
+    pub wheel: bool,
     /// The backend can establish the exact key window as part of background delivery.
     pub key_primeable: bool,
     /// Confirmed within the app, even if another app is frontmost.
@@ -326,7 +355,10 @@ mod stop_chord_tests {
         );
         assert_eq!(
             backend.stop_listener().err(),
-            Some(Refusal::new(EngineCode::StopPathUnavailable, Reason::NoListener)),
+            Some(Refusal::new(
+                EngineCode::StopPathUnavailable,
+                Reason::NoListener
+            )),
             "no listener is armed for the refused chord"
         );
         assert_eq!(backend.set_stop_chord(Some(DEFAULT_STOP_CHORD)), Ok(()));

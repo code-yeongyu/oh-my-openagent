@@ -18,7 +18,15 @@ const hello = {
 
 if (mode === "ignores-eof") setInterval(() => {}, 1 << 30)
 
+let revokes = 0
+let messages = 0
+const refuse = (id, data) => send({ id, error: { code: -32017, message: "Cancelled", data: { code: "Cancelled", ...data } } })
 const text = {
+  "not-back": (id) => refuse(id, { spaceRestoration: "failed" }),
+  "key-down": (id) => refuse(id, { inputStillDown: true }),
+  background: (id) => send({ id, result: { ...report, route: "background_window" } }),
+  revokes: (id) => send({ id, result: { ...report, route: "background_window", note: String(revokes) } }),
+  messages: (id) => send({ id, result: { ...report, note: String(messages) } }),
   hang() {},
   exit() {
     process.stderr.write("rogue gave up", () => process.exit(3))
@@ -53,6 +61,14 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (method === "observe" || method.startsWith("ax.")) {
     return send({ id, result: JSON.parse(params.target ?? params.ref) })
   }
+  if (method === "control.revoke") {
+    revokes += 1
+    if (mode === "keeps-desktop") return
+    if (mode === "holds-key") return refuse(id, { code: "InputFailed" })
+    if (mode === "loses-desktop") return send({ id, error: { code: -32000, message: "FocusRestoreFailed", data: {} } })
+  }
+  if (method === "control.userMessage") messages += 1
+  if (method === "stopPath.status") return send({ id, result: { suspended: mode === "stopped" } })
   if (method !== "typeText") return id === undefined || send({ id, result: null })
   const act = text[params.text]
   if (act) act(id)

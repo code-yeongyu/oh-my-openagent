@@ -7,6 +7,7 @@
 //! emits exactly one content-free telemetry observation here, because only a shown surface
 //! proves a lease was actually held.
 
+mod glide;
 pub mod look;
 pub mod motion;
 mod palette;
@@ -15,10 +16,11 @@ mod session_reports;
 mod trace;
 pub mod units;
 
-use omo_computer_core::backend::{Backend, Presence};
+use omo_computer_core::backend::{Backend, Colour, Presence};
 use omo_computer_safety::gate::verdicts::LeaseRefusal;
 
 use crate::telemetry::{Observation, Telemetry};
+pub(crate) use glide::{Glide, FRAME_MS};
 
 /// Why a lease ended without the session releasing it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +34,8 @@ pub enum LeaseEnd {
     Stop,
     Escape,
     Takeover,
+    /// The host cancelled the call that was running.
+    Cancelled,
     Idle,
     Deadline,
     GuardBlind,
@@ -40,6 +44,8 @@ pub enum LeaseEnd {
 /// The surface shown for the live lease, and the end the next report must state.
 #[derive(Default)]
 pub struct PresenceState {
+    /// The open session's colour, for every surface it shows.
+    pub(crate) colour: Option<Colour>,
     shown: Option<Box<dyn Presence>>,
     ended: Option<LeaseEnd>,
     telemetry: Telemetry,
@@ -68,6 +74,9 @@ impl PresenceState {
     /// it cannot be shown.
     pub fn begin(&mut self, backend: &mut dyn Backend) -> Result<(), LeaseRefusal> {
         let mut surface = backend.presence().ok_or(LeaseRefusal::NoPresenceSurface)?;
+        if let Some(colour) = self.colour {
+            surface.set_colour(colour);
+        }
         surface
             .show()
             .map_err(|_| LeaseRefusal::NoPresenceSurface)?;
@@ -78,6 +87,11 @@ impl PresenceState {
     #[must_use]
     pub const fn is_shown(&self) -> bool {
         self.shown.is_some()
+    }
+
+    /// The surface of the live lease went away on its own.
+    pub(crate) fn is_lost(&mut self) -> bool {
+        self.shown.as_mut().is_some_and(|surface| !surface.is_up())
     }
 
     /// The lease ended by the session's own release: the surface goes, nothing to report.
@@ -93,7 +107,10 @@ impl PresenceState {
             self.release();
             self.telemetry
                 .record(Observation::LeaseEnd { reason: why.into() });
-            if !matches!(why, LeaseEnd::Release | LeaseEnd::Idle | LeaseEnd::Deadline) {
+            if !matches!(
+                why,
+                LeaseEnd::Release | LeaseEnd::Cancelled | LeaseEnd::Idle | LeaseEnd::Deadline
+            ) {
                 self.ended = Some(why);
             }
         }

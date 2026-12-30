@@ -1,11 +1,16 @@
 /// <reference types="bun-types" />
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { COMMENT_CHECKER_RELEASE_VERSION, COMMENT_CHECKER_VERSION_MARKER } from "@oh-my-opencode/comment-checker-core"
+import {
+  COMMENT_CHECKER_RELEASE_VERSION,
+  COMMENT_CHECKER_VERSION_MARKER,
+  type CommentCheckerReleaseAsset,
+  resolveCommentCheckerReleaseAsset,
+} from "@oh-my-opencode/comment-checker-core"
 
 import { ensureCommentCheckerBinary, getCacheDir, getCachedBinaryPath } from "./downloader"
 
@@ -39,7 +44,7 @@ function plantCachedBinary(marker?: string): string {
   return binaryPath
 }
 
-async function serveReleaseThroughFetch(): Promise<() => number> {
+async function serveReleaseThroughFetch(): Promise<{ requests: () => number; asset: CommentCheckerReleaseAsset }> {
   const stage = mkdtempSync(join(root, "stage-"))
   writeFileSync(join(stage, "comment-checker"), FRESH_BINARY, { mode: 0o755 })
   const archive = join(root, "release.tar.gz")
@@ -54,7 +59,12 @@ async function serveReleaseThroughFetch(): Promise<() => number> {
     requests += 1
     return new Response(bytes, { headers: { "content-type": "application/gzip" } })
   }) as unknown as typeof fetch
-  return () => requests
+  const pinned = resolveCommentCheckerReleaseAsset("linux", "x64")
+  if (pinned === null) throw new Error("no pinned release for linux-x64")
+  return {
+    requests: () => requests,
+    asset: { ...pinned, sha256: new Bun.CryptoHasher("sha256").update(bytes).digest("hex") },
+  }
 }
 
 describe.skipIf(process.platform === "win32")(
@@ -78,10 +88,10 @@ describe.skipIf(process.platform === "win32")(
       it(`#given a cached checker with ${label} #when ensuring the binary #then the pinned release replaces it and is recorded`, async () => {
         // given
         const binaryPath = plantCachedBinary(marker)
-        const requests = await serveReleaseThroughFetch()
+        const { requests, asset } = await serveReleaseThroughFetch()
 
         // when
-        const ensured = await ensureCommentCheckerBinary()
+        const ensured = await ensureCommentCheckerBinary(asset)
 
         // then
         expect(ensured).toBe(binaryPath)
@@ -94,13 +104,26 @@ describe.skipIf(process.platform === "win32")(
       })
     }
 
-    it("#given a cached checker recorded at the pinned release #when ensuring the binary #then the cache answers without a request", async () => {
+    it("#given an archive that is not the pinned one #when ensuring the binary #then nothing is installed or left behind", async () => {
       // given
-      const binaryPath = plantCachedBinary(COMMENT_CHECKER_RELEASE_VERSION)
-      const requests = await serveReleaseThroughFetch()
+      const { requests } = await serveReleaseThroughFetch()
 
       // when
       const ensured = await ensureCommentCheckerBinary()
+
+      // then
+      expect(ensured).toBeNull()
+      expect(requests()).toBe(1)
+      expect(existsSync(getCacheDir()) ? readdirSync(getCacheDir()) : []).toEqual([])
+    })
+
+    it("#given a cached checker recorded at the pinned release #when ensuring the binary #then the cache answers without a request", async () => {
+      // given
+      const binaryPath = plantCachedBinary(COMMENT_CHECKER_RELEASE_VERSION)
+      const { requests, asset } = await serveReleaseThroughFetch()
+
+      // when
+      const ensured = await ensureCommentCheckerBinary(asset)
 
       // then
       expect(ensured).toBe(binaryPath)

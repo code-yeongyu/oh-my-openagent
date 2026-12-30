@@ -1,6 +1,7 @@
 use std::sync::{Arc, OnceLock};
 
 use omo_computer_backend_fake::{FakeBackend, FakeClock, FakeScenario, Persona, StopPathScript};
+use omo_computer_core::backend::cursor::CursorSurface;
 use omo_computer_core::backend::{Backend, BackendClock};
 use omo_computer_core::params::Point;
 use serde_json::json;
@@ -10,15 +11,15 @@ use crate::presence::look::Action;
 use crate::presence::reports::{CursorPlacement, CursorReports};
 use crate::Session;
 
-const VISIBLE: &str =
+pub(super) const VISIBLE: &str =
     include_str!("../../../../omo-computer-backend-fake/fixtures/v3-c6-visible-click-waits.json");
-const FROM: Point = Point { x: 110.0, y: 130.0 };
+pub(super) const FROM: Point = Point { x: 110.0, y: 130.0 };
 
 #[derive(Default)]
-struct Times {
+pub(super) struct Times {
     feed: OnceLock<CursorReports>,
     report: OnceLock<u64>,
-    input: OnceLock<u64>,
+    pub(super) input: OnceLock<u64>,
 }
 
 struct ObservedClock {
@@ -43,6 +44,16 @@ impl BackendClock for ObservedClock {
 }
 
 fn setup(run: &Run, fixture: &str) -> (Session, Arc<Times>) {
+    setup_on(run, fixture, json!({}), |_| None)
+}
+
+/// `settings` opens the session and `screen` makes the overlay, given the desktop whose clock it reads.
+pub(super) fn setup_on(
+    run: &Run,
+    fixture: &str,
+    settings: serde_json::Value,
+    screen: impl FnOnce(FakeBackend) -> Option<Box<dyn CursorSurface + Send>>,
+) -> (Session, Arc<Times>) {
     let times = Arc::new(Times::default());
     let sent = times.clone();
     let fake = FakeBackend::with_parts(
@@ -52,6 +63,7 @@ fn setup(run: &Run, fixture: &str) -> (Session, Arc<Times>) {
     )
     .with_persona(Persona::Macos)
     .with_stop_path(StopPathScript::Live);
+    let screen = screen(fake.handle());
     let clock = ObservedClock {
         fake: fake.handle(),
         times: times.clone(),
@@ -64,10 +76,11 @@ fn setup(run: &Run, fixture: &str) -> (Session, Arc<Times>) {
         }),
     );
     backend.clock = Some(Box::new(clock));
+    backend.cursor = screen;
     let mut session = Session::for_roots(Box::new(backend), &run.roots());
-    session
-        .open(params(json!({"reportMode":"object"})))
-        .expect("open");
+    let mut opening = settings;
+    opening["reportMode"] = json!("object");
+    session.open(params(opening)).expect("open");
     session.stop_path_start(params(json!({})));
     session.capture_frame("101", true, None).expect("frame");
     // Seed an existing aim without sending a prior click or creating a marker.
@@ -84,7 +97,7 @@ fn setup(run: &Run, fixture: &str) -> (Session, Arc<Times>) {
     (session, times)
 }
 
-fn click_at(x: u32) -> omo_computer_core::params::ClickParams {
+pub(super) fn click_at(x: u32) -> omo_computer_core::params::ClickParams {
     params(json!({"target":"101","x":x,"y":10,"callId":"landing"}))
 }
 
