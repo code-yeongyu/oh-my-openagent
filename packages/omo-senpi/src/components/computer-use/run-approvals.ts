@@ -102,9 +102,13 @@ export class RunApprovals {
         throw new ComputerNotAllowed("denied_by_rule")
       case "ask": {
         const { read, exec } = this.#questions
-        // Never two questions at once: a look waits for the open one, and asks itself only after a no.
-        if (tier === "read" && exec.isOpen && (await exec.answer(signal)) === "approved") return
-        const answer = await (tier === "read" ? read : exec).answer(signal)
+        const [own, other] = tier === "read" ? [read, exec] : [exec, read]
+        // Never two questions at once. The answer to the open one, or what changed meanwhile, may settle this call too.
+        if (!own.isOpen && other.isOpen) {
+          await other.answer(signal)
+          return this.admit(tier, signal)
+        }
+        const answer = await own.answer(signal)
         if (answer !== "approved") throw new ComputerNotAllowed(answer)
         return
       }

@@ -85,6 +85,8 @@ function endingWork(admit: ComputerEvalAdmissionProvider, endWork: () => void): 
  * session opened while stopped is stopped. Only the user's resume clears it.
  */
 let stopped = false
+/** How often the user said stop. */
+let stops = 0
 /** Ends every live session's engine in this process; a session that closes leaves. */
 const sessionEngines = new Set<() => Promise<void>>()
 
@@ -105,6 +107,7 @@ export function registerComputerEval(options: {
   const { pi, settings } = options
   let context: ComputerHostContext | undefined
   let on = true
+  let offs = 0
   let runtime: ComputerEvalRuntime | undefined
   const closeEngine = async (): Promise<void> => {
     await runtime?.close()
@@ -134,7 +137,7 @@ export function registerComputerEval(options: {
     options.host,
     { load },
     () => context,
-    () => on && !stopped,
+    () => on && !stopped && `${stops}.${offs}`,
     options.admission && endingWork(options.admission, () => void runtime?.endWork()),
   )
 
@@ -200,10 +203,12 @@ export function registerComputerEval(options: {
         }
         case "off":
           on = false
+          offs += 1
           await closeEngine()
           return status()
         case "stop":
           stopped = true
+          stops += 1
           await Promise.all([...sessionEngines].map((close) => close()))
           return status()
         case "resume":

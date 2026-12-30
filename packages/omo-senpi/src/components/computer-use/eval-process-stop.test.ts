@@ -90,6 +90,24 @@ describe("a stop of computer use holds for the whole process", () => {
     }
   })
 
+  test.each([
+    ["stop", "resume"],
+    ["off", "on"],
+  ])(
+    "#given a session that still loads its runtime #when the user says %s and %s #then the call from before stays refused",
+    async (end, again) => {
+      const loading = Promise.withResolvers<void>()
+      const session = sessionOf("session-1", { loading: loading.promise })
+      await session.start()
+      const pending = session.call()
+      await session.entered()
+      await session.command(end)
+      await session.command(again)
+      loading.resolve()
+      await expect(awaitWithinTestBudget(pending, "the refused call")).rejects.toThrow("Computer use is off")
+    },
+  )
+
   test("#given a call under way in one session #when another session stops #then the call stops and the next call is refused", async () => {
     const first = sessionOf("session-1", { held: true })
     const second = sessionOf("session-2")
