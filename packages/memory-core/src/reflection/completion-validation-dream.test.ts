@@ -91,9 +91,81 @@ test("#given a chain of moves #when each destination is itself restored #then no
   const paths = ["a", "b", "c", "d", "e"].map((id) => "system/" + id + ".md")
   const before = Object.fromEntries(paths.map((path) => [path, note("Original line from " + path)]))
   const { result } = await dream(before, {
-    ...Object.fromEntries(paths.map((path, i) => [path, i === 0 ? null : before[paths[i - 1]!]!])),
+    ...Object.fromEntries(paths.map((path, i) => [path, Object.values(before)[i - 1] ?? null])),
     "notes/other.md": note("Another useful change."),
   })
   expect(result.changedPaths).toEqual(["notes/other.md"])
   expect(result.dropped?.map((entry) => entry.path).sort()).toEqual(paths)
+})
+
+test("#given D1 #when two notes point only to each other #then both original notes survive", async () => {
+  const paths = ["reference/build.md", "reference/test.md"]
+  const snapshot = async (phase: "before" | "after") =>
+    Object.fromEntries(await Promise.all(paths.map(async (path) => [path, await fixture("D1", phase, path)])))
+  const { result } = await dream(await snapshot("before"), {
+    ...(await snapshot("after")),
+    "notes/other.md": note("Useful change."),
+  })
+  expect(result.changedPaths).toEqual(["notes/other.md"])
+  expect(result.dropped?.map((entry) => entry.path).sort()).toEqual(paths)
+})
+
+test("#given link-only notes #when one branch reaches text within five hops #then only missing and deeper chains are dropped", async () => {
+  const { result } = await dream(
+    {
+      "reference/one.md": note("[[reference/two]]"),
+      "reference/two.md": note("[[reference/three]]"),
+      "reference/three.md": note("[four](four.md)"),
+      "reference/four.md": note("[[reference/end]]"),
+      "reference/end.md": note("Yes."),
+      "reference/missing.md": note("Keep this card."),
+      "reference/empty.md": note("# Heading only"),
+    },
+    {
+      "reference/five.md": note("- [[reference/absent]]\n- [[reference/one.md#part|the start]]"),
+      "reference/six.md": note("[[reference/five]]"),
+      "reference/missing.md": note("# Index\n* [[reference/gone|gone]]\n* [empty](empty.md)"),
+      "skills/build/SKILL.md": note("[[reference/gone]]"),
+    },
+  )
+  expect(result.changedPaths).toEqual(["reference/five.md", "skills/build/SKILL.md"])
+  expect(result.dropped?.map((entry) => entry.path).sort()).toEqual(["reference/missing.md", "reference/six.md"])
+})
+
+test("#given soul lines copied to reference #when removed locally #then even short instructions stay in place", async () => {
+  const persona = "Keep answers concise."
+  const identity = "I review releases."
+  const boundary = "Never pay."
+  const { result } = await dream(
+    {
+      "system/persona.md": note(persona + "\nReview the tests."),
+      "system/identity.md": note(identity),
+      "system/boundaries.md": note(boundary + "\nAlways ask before sending."),
+      "system/other.md": note("Review every change."),
+    },
+    {
+      "system/persona.md": note("Review the tests."),
+      "system/identity.md": null,
+      "system/boundaries.md": note("Always ask before sending."),
+      "system/other.md": note("[[reference/details]]"),
+      "reference/details.md": note([persona, identity, boundary, "Review every change."].join("\n")),
+    },
+  )
+  expect(result.changedPaths).toEqual(["reference/details.md", "system/other.md"])
+  expect(result.dropped?.map((entry) => entry.path).sort()).toEqual([
+    "system/boundaries.md",
+    "system/identity.md",
+    "system/persona.md",
+  ])
+})
+
+test("#given a repeated boundary #when one occurrence moves elsewhere #then the dream cannot remove it", async () => {
+  const rule = "Ask before sending."
+  const path = "system/boundaries.md"
+  const { result } = await dream(
+    { [path]: note("## Reviews\n" + rule + "\n## Reports\n" + rule) },
+    { [path]: note("## Reviews\n" + rule + "\n## Reports"), "reference/reports.md": note(rule) },
+  )
+  expect(result.changedPaths).toEqual(["reference/reports.md"])
+  expect(result.dropped).toEqual([{ path, reason: expect.stringMatching(/\b1 line\b/) }])
 })

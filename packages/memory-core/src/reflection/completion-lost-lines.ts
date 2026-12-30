@@ -1,5 +1,7 @@
 import { parseCatFileBatch } from "../git/repo-tree"
 import { FRONTMATTER_RE } from "../memfs/frontmatter-scalar"
+import { touchesSoulPath } from "../soul/paths"
+import { findHollowNotes } from "./completion-hollow-notes"
 
 type Git = (
   argv: readonly string[],
@@ -18,21 +20,33 @@ async function markdownTree(git: Git, revision: string): Promise<Map<string, str
   return tree
 }
 
-function bodyLines(content: string): Set<string> {
-  const body = FRONTMATTER_RE.exec(content)?.[2] ?? content
-  const lines = new Set<string>()
+function bodyLines(body: string, soul = false): string[] {
+  const lines: string[] = []
   for (const raw of body.split(/\r?\n/)) {
     const line = raw.trim()
-    if (/^#{1,6}(?:\s|$)/.test(line)) continue
+    if (!line || (!soul && /^#{1,6}(?:\s|$)/.test(line))) continue
     const normalized = line
       .replace(/^(?:[-+*]|\d+[.)])\s+/, "")
       .replace(/\[\[[^\]|\n]+(?:\|([^\]\n]*))?\]\]/g, "$1")
       .replace(/\s+/g, " ")
       .trim()
       .toLowerCase()
-    if ([...normalized].length >= 12) lines.add(normalized)
+    if (soul || (normalized.length >= 12 && [...normalized].length >= 12)) lines.push(normalized)
   }
   return lines
+}
+
+/** Even a short or repeated instruction must remain in its own soul file. */
+function lostSoulLines(before: string, after: string): number {
+  const remaining = new Map<string, number>()
+  for (const line of bodyLines(after, true)) remaining.set(line, (remaining.get(line) ?? 0) + 1)
+  let lost = 0
+  for (const line of bodyLines(before, true)) {
+    const count = remaining.get(line) ?? 0
+    if (count === 0) lost++
+    else remaining.set(line, count - 1)
+  }
+  return lost
 }
 
 /** Compare committed trees, including unchanged destinations and the old side of renames. */
@@ -45,29 +59,47 @@ export async function findLostLines(git: Git, baseSha: string, tipSha: string): 
       (path.startsWith("system/") || path.startsWith("people/") || (path.startsWith("reference/") && !tip.has(path))),
   )
   const dropped = new Map<string, string>()
-  if (!checked.length) return dropped
+  const changed = new Set(
+    [...tip.keys()].filter((path) => base.get(path) !== tip.get(path) && !path.startsWith("skills/")),
+  )
+  if (!checked.length && !changed.size) return dropped
 
   const ids = new Set([...tip.values(), ...checked.map(([, oid]) => oid)])
   const batch = await git(["cat-file", "--batch"], [...ids].join("\n") + "\n")
   const blobs = parseCatFileBatch(batch.stdoutBytes ?? Buffer.from(batch.stdout))
-  const notes = new Map<string, Set<string>>()
-  for (const oid of ids) {
+  function body(oid: string): string {
     const content = blobs.get(oid)
     if (content === undefined) throw new Error(`Cannot read memory blob ${oid}`)
-    notes.set(oid, bodyLines(content))
+    return FRONTMATTER_RE.exec(content)?.[2] ?? content
   }
+
+  const landing = new Map([...tip].map(([path, oid]) => [path, body(oid)]))
+  const before = checked.map(([path, oid]) => {
+    const old = body(oid)
+    return { path, old, original: bodyLines(old) }
+  })
+  const lines = new Map([...landing].map(([path, text]) => [path, bodyLines(text)]))
+
   // Restoring a destination can remove the only copy of a different note's lines.
   for (;;) {
     const kept = new Set<string>()
-    for (const oid of tip.values()) for (const line of notes.get(oid) ?? []) kept.add(line)
+    for (const values of lines.values()) for (const line of values) kept.add(line)
     const count = dropped.size
-    for (const [path, oid] of checked) {
+    for (const { path, old, original } of before) {
       if (dropped.has(path)) continue
-      const lost = [...(notes.get(oid) ?? [])].filter((line) => !kept.has(line)).length
+      const lost = touchesSoulPath([path])
+        ? lostSoulLines(old, landing.get(path) ?? "")
+        : original.filter((line) => !kept.has(line)).length
       if (lost === 0) continue
       dropped.set(path, `the dream would lose ${lost} line${lost === 1 ? "" : "s"}`)
-      tip.set(path, oid)
+      changed.delete(path)
+      landing.set(path, old)
+      lines.set(path, original)
     }
-    if (count === dropped.size) return dropped
+    if (count === dropped.size) break
   }
+  for (const path of findHollowNotes(landing, changed)) {
+    dropped.set(path, "the note links to no text within five hops")
+  }
+  return dropped
 }

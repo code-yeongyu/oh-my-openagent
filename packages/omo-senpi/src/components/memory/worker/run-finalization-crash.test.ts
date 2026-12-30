@@ -322,7 +322,7 @@ describe("reflection finalization crash recovery", () => {
       const expires = "2026-08-11T10:02Z"
       const body = "P".repeat(400)
       const item = await fixture(false, {
-        targetDoc: path,
+        kind: "reflection",
         seedFiles: { [path]: renderMemoryFile({ description: "Before", extra: { expires } }, body) },
         commit: async (dir) => {
           await writeFile(
@@ -337,10 +337,6 @@ describe("reflection finalization crash recovery", () => {
       })
       const ledger: ReservationRunLedger = {
         ...item.ledger,
-        kind: "reflection",
-        trigger: "step-count",
-        origin: undefined,
-        targetDoc: undefined,
         systemTokenBudget: 100,
         systemTokenTarget: 80,
       }

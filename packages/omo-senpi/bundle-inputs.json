@@ -475,6 +475,7 @@
     "packages/memory-core/src/reflection/assets/assets.ts",
     "packages/memory-core/src/reflection/assets/dream-persona.md",
     "packages/memory-core/src/reflection/assets/reflection-persona.md",
+    "packages/memory-core/src/reflection/completion-hollow-notes.ts",
     "packages/memory-core/src/reflection/completion-links.ts",
     "packages/memory-core/src/reflection/completion-lost-lines.ts",
     "packages/memory-core/src/reflection/completion-protected.ts",
