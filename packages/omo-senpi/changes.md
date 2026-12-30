@@ -1,3 +1,27 @@
+## 2026-12-29 - Reflection and dream runs use their own files (#18172)
+
+The child's guard (`worker/child-write-confinement.ts`) covers reading as well as writing, the task text names the job's inputs, and the parent keeps a job's edits only when the guard was in force.
+
+## 2026-12-29 - The remote SDK leaves trust to the person (#18172)
+
+An attach's `command` and `answer` return `sender_not_allowed` for `set_project_trust`, `set_project_setting` and any answer but a cancel to a question that offers "Do not trust". Nothing is sent. `omo remote attach` in a terminal is unchanged.
+
+## 2026-12-29 - A project's omo.jsonc stays within the user's (#18145)
+
+`dropUserOnlyKeys` and `keepUserLimits` in `omo-config-core` apply while the settings are loaded, for both editions. Helpers start in a folder of omo's own; a process started with runtime options passes them on through `inheritedRuntimeArgs`.
+
+## 2026-12-28 - A waiting goal hears which child tasks wait for input or are silent (#18106)
+
+The task component publishes the lists `stalled` and `silent` with every change of its child tasks, also when they are empty: senpi takes a source that reports `stalled` as watched and only then uses the long schedule (senpi#3877, senpi#9919). A child counts as silent after two hours without output; it still counts as working. A run that a goal waited for before a restart is reported again when the session comes back. An older senpi ignores both lists.
+
+## 2026-12-28 - Ship the shared prompt prefix for in-process children (#18111)
+
+The bundled task extension now sends the shared portion of the initial child prompt before the first per-task difference. Each child retains its own request and tool permissions.
+
+## 2026-12-28 - Startup work starts after the first request has left (#18098)
+
+Deferred startup work opens on the request-left path (`before_provider_request`, one macrotask later) or after a 750 ms quiet wait restarted by submitted input; a 5000 ms hard ceiling is not restarted by input and an answer never opens it. On fresh homes, the first prompt right after the start went from 342.7 to 161.0 ms, CPU 700 to 230 ms and written characters 4.3M to 0.8M; the slow group (more than 2 MB written while waiting) went from 11 of 12 runs to 0 of 12. The preparation still happens after the request has left, with up to 1.9 MB in an early Enter in 2 of 12 runs.
+
 ## 2026-12-28 - Startup loads the thread client only when a session tool is used (#18094)
 
 The extension session tools are built from the store first; the thread client sidecar (`#omo-thread-session-runtime`) is imported only when a session tool is actually declared. Listing threads and sending a message to another session work as before, with the first such call loading the client. On a fresh install or update, preparing `omo-thread-client.js` used to write 2.44 MB and hit the first Enter in about half of fresh starts; a plain session no longer loads it.

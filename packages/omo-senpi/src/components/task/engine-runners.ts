@@ -101,7 +101,7 @@ function buildInProcessRunner(build: RunnerBuildContext): ManagedRunner {
   })
   const context = createParentRegistrySessionContext(
     () => build.runtime.modelRegistry(),
-    () => build.runtime.projectTrusted(),
+    (childFolder) => build.runtime.projectTrustFor(childFolder),
     () => build.excludeModels?.(),
   )
   return withoutExcludedFallbacks(

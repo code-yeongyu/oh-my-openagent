@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs"
 import { availableParallelism } from "node:os"
 import { Worker } from "node:worker_threads"
 import { autoModeMutations } from "./auto-mode-mutations.mjs"
+import { childIdentityMutations } from "./child-identity-mutations.mjs"
 import { sessionLossMutations } from "./bundled-shell-session-loss-mutations.mjs"
 import { computerSessionMutations } from "./computer-session-mutations.mjs"
 import { configMigrationLockMutations } from "./config-migration-lock-mutations.mjs"
@@ -19,6 +20,7 @@ import { continuationSteerMutations } from "./ulw-loop-continuation-steer-mutati
 const faults = {
   "omo-native-bundled-shell": bundledShellMutations,
   "bundled-shell-session-loss": sessionLossMutations,
+  "child-identity": childIdentityMutations,
   ...computerSessionMutations,
   "recall-text-store": [
     ["  if (lock === (second ? 2 : 1)) return\n", "", "writeEmptiesHeap", "release"],

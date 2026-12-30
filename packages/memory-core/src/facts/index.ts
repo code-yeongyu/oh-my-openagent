@@ -73,6 +73,7 @@ export {
   canonicalPosition,
   factsQueuePaths,
   initialCursor,
+  isFactsQueueBatchFile,
   parseConsumed,
   parseCursor,
   parseQueueEntry,

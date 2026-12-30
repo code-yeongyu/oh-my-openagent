@@ -124,7 +124,7 @@ func postTaggedGlobalClick(at point: CGPoint, tag: Int64) {
   for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
     let event = makeMouse(source, type, point, tag: tag)
     if type != .mouseMoved { event.setIntegerValueField(.mouseEventClickState, value: 1) }
-    event.post(tap: .cghidEventTap)
+    ConsoleInput.post(event, "pointer", down: type == .mouseMoved ? nil : type == .leftMouseDown)
     usleep(type == .mouseMoved ? 150_000 : 80_000)
   }
 }

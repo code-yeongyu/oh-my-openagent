@@ -6,7 +6,7 @@
 
 import { existsSync, readdirSync } from "node:fs"
 import { basename, join } from "node:path"
-import { finding, renderFixEntries } from "./diagnostics-findings.js"
+import { finding, renderFindings, renderFixEntries } from "./diagnostics-findings.js"
 import { fixReflectionLock } from "./diagnostics-repairs.js"
 import {
   classifyReflectionLockHolder,
@@ -87,6 +87,7 @@ export async function reflectionLockReport(options = {}) {
 export async function reflectionLockFix(options = {}) {
   const { dryRun, ...ports } = options
   const result = await fixReflectionLock({ dry_run: dryRun === true }, ports)
-  if (result.kind === "error") return { lines: [`FAIL ${result.error.message}`], failed: true }
+  if (result.kind === "error")
+    return { lines: renderFindings([{ level: "fail", message: result.error.message }]), failed: true }
   return { lines: renderFixEntries(result.value.entries), failed: result.value.failed }
 }

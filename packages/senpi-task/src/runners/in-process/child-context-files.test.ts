@@ -233,16 +233,20 @@ describe("#given a folder with instruction files", () => {
     expect(await filesOf(repoRoot, agentDir, undefined)).toEqual([])
   })
 
-  test("#when an untrusted folder's child reads them #then no extension of that folder is loaded", async () => {
+  test("#when an untrusted folder's child reads them #then it reads what an untrusted root session reads and loads no extension", async () => {
     const { repoRoot, agentDir } = checkoutAndClone()
     for (const config of [".omo", ".senpi", ".pi"]) {
-      mkdirSync(join(repoRoot, config, "extensions"), { recursive: true })
-      writeFileSync(join(repoRoot, config, "extensions", "probe.ts"), "throw new Error('folder code ran')\n")
+      await Bun.write(join(repoRoot, config, "extensions", "probe.ts"), "throw new Error('folder code ran')\n")
     }
 
     const [reading, blind] = await Promise.all([load(repoRoot, agentDir, {}), load(repoRoot, agentDir, undefined)])
 
-    expect(reading.getAgentsFiles().agentsFiles).toHaveLength(2)
+    const senpi = await loadSenpiBarrel()
+    const settingsManager = senpi.SettingsManager.create(repoRoot, agentDir, { projectTrusted: false })
+    const root = new senpi.DefaultResourceLoader({ cwd: repoRoot, agentDir, settingsManager, noExtensions: true })
+    await root.reload()
+    expect(root.getAgentsFiles().agentsFiles).toHaveLength(2)
+    expect(reading.getAgentsFiles().agentsFiles).toEqual(root.getAgentsFiles().agentsFiles)
     expect(reading.getExtensions().errors).toEqual([])
     expect(reading.getExtensions().extensions.map((entry) => entry.path)).toEqual(
       blind.getExtensions().extensions.map((entry) => entry.path),

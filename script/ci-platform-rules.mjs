@@ -1,126 +1,124 @@
-// Which non-Linux OS legs a pull request runs (#16456, #16737), with the deciding path and rule for each OS so the
-// job summary can say why (ci-fast-path.mjs prints them). Fail open: a path runs both OS legs unless it is OS-neutral
-// (web, docs, prose, metadata), code or data whose content shows no platform signal, or a bundle that follows a source
-// changed with it. macOS is at least as wide as dev's single full-matrix rule before #16737, and Windows is never
-// narrowed; the one narrowing is a changed platform branch that names only win32, which runs Windows alone.
-import { readFileSync, statSync } from "node:fs"
-import { dirname, join, normalize } from "node:path"
+// Select each platform from known inputs and changed lines. Imports only inform test selection.
 import { fileURLToPath } from "node:url"
 import { bundleVerdict } from "./ci-platform-bundles.mjs"
-import { buildImportGraph, reachedSignals } from "./ci-platform-reach.mjs"
+import { bunLock, inspectLock, packageManifest, inspectManifest, lockReader } from "./ci-platform-lock.mjs"
 import {
-  branchesOnWin32Only,
+  changedLines,
   codeFile,
   dataFile,
   GLOBAL_PATHS,
   hasDivergentFs,
-  hunkLines,
-  isOsNeutralPath,
+  MAC_PATH,
   MAC_TOKENS,
   OS_PATHS,
   PLATFORM_BRANCH,
   SPAWN,
-  toolConfigPath,
+  WIN_PATH,
   WIN_TOKENS,
 } from "./ci-platform-signals.mjs"
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url))
-
-// The test preload (bunfig.toml `preload`) and every file it reaches by relative import: every root test loads them,
-// so a change to one runs every OS.
-let preloadClosure
-function testPreloadClosure() {
-  if (preloadClosure !== undefined) return preloadClosure
-  preloadClosure = new Set()
-  let bunfig = ""
-  try {
-    bunfig = readFileSync(join(repoRoot, "bunfig.toml"), "utf8")
-  } catch {
-    return preloadClosure
-  }
-  const list = /preload\s*=\s*\[([^\]]*)\]/.exec(bunfig)?.[1] ?? ""
-  const stack = [...list.matchAll(/["']([^"']+)["']/g)].map((match) => normalize(match[1]).split("\\").join("/"))
-  const resolve = (base) =>
-    [base, ...[".ts", ".tsx", ".mts", ".js", ".mjs"].map((ext) => base + ext), `${base}/index.ts`].find(
-      (candidate) => statSync(join(repoRoot, candidate), { throwIfNoEntry: false })?.isFile() === true,
-    )
-  while (stack.length > 0) {
-    const file = resolve(stack.pop().replace(/\.(?:m?js)$/, ""))
-    if (file === undefined || preloadClosure.has(file)) continue
-    preloadClosure.add(file)
-    const text = readFileSync(join(repoRoot, file), "utf8")
-    for (const match of text.matchAll(/(?:\bfrom\s+|\bimport\s*\(\s*|^\s*import\s+)["'](\.{1,2}\/[^"']+)["']/gm))
-      stack.push(
-        normalize(join(dirname(file), match[1]))
-          .split("\\")
-          .join("/"),
-      )
-  }
-  return preloadClosure
-}
-
 const both = (reason) => ({ macos: reason, windows: reason })
+const platform = { macos: "macOS path", windows: "Windows path" }
 
-let importGraph
-function reachThroughImports(path) {
-  importGraph ??= buildImportGraph(repoRoot)
-  return importGraph.forward.has(path) ? reachedSignals(importGraph, path) : {}
+function pathSignals(path) {
+  if (OS_PATHS.some((pattern) => pattern.test(path))) return both("platform path")
+  const result = {}
+  if (MAC_PATH.test(path)) result.macos = platform.macos
+  if (WIN_PATH.test(path)) result.windows = platform.windows
+  return result
 }
 
-/** The reason each OS leg is needed for one changed path; an absent key means the path does not need that leg. */
-function decidePath(path, changedPaths, readChangedFile, readChangedDiff) {
+function lineSignals(text, code, testFile) {
+  if (code && /^\s*(?:\/\/|\/\*|\* )/.test(text)) return {}
+  if (code && SPAWN.test(text)) return both("process invocation")
+  // Draining a test's temporary directory list is routine cleanup. Keep individual deletions,
+  // permission changes and link operations, which exercise different OS semantics.
+  const cleanup =
+    testFile &&
+    /^\s*(?:for \([^;{}]+\)\s*)?(?:await )?(?:fs\.)?rm(?:Sync)?\(\w+,\s*\{\s*recursive:\s*true,\s*force:\s*true\s*\}\);?\s*$/.test(
+      text,
+    )
+  if (code && !cleanup && hasDivergentFs(text)) return both("platform-dependent filesystem call")
+  const result = {}
+  if (MAC_TOKENS.test(text)) result.macos = "macOS token"
+  if (WIN_TOKENS.test(text)) result.windows = "Windows token"
+  if (code && PLATFORM_BRANCH.test(text) && ((!result.macos && !result.windows) || /["']linux["']/.test(text)))
+    return both("platform branch")
+  return result
+}
+
+const automation = /^(?:scripts\/|script\/(?!.*\.test\.)|\.agents\/skills\/[^/]+\/scripts\/)/
+const windowsScript =
+  /^(?:bunfig\.(?:win2\.parallel\.windows(?:-rest)?|windows-senpi-(?:rest|memory))\.toml|\.github\/scripts\/windows-ci-telemetry\.ps1|script\/(?:bun-panic-retry\.ts|qa\/(?:npm-invocation\.integration|python-kernel-warmup)\.mjs))$/
+const macScript =
+  /^(?:bunfig\.win2\.parallel\.rest\.toml|\.github\/scripts\/(?:ci-keychain-upgrade|ensure-pwsh|ci-root-shard-2|ci-senpi-(?:posix|pair))\.sh)$/
+const ignored = /^(?:docs\/|packages\/web\/|changes\/|\.github\/)|\.mdx?$/i
+const manifest =
+  /(?:^|\/)(?:manifest\.json|package(?:-lock)?\.json|Cargo\.(?:toml|lock)|tsconfig[^/]*\.json|bunfig[^/]*\.toml)$/
+function manifestSignals(text) {
+  if (
+    /(?:["']?\b(?:os|cpu|(?:pre|post)?install|gypfile|binary)["']?\s*[:=]|target_(?:os|arch)|\bnode-gyp\b)/.test(text)
+  )
+    return both("platform manifest entry")
+  return /(?:\b(?:command(?:Windows)?|script|target|dependencies|bin)\b["']?\s*[:=]|\[target\.|(?:darwin|win32|windows)-(?:arm64|x64))/i.test(
+    text,
+  )
+    ? lineSignals(text, false)
+    : {}
+}
+
+function decidePath(path, changedPaths, readLock, readChangedDiff) {
   if (GLOBAL_PATHS.some((pattern) => pattern.test(path))) return both("global input")
-  if (testPreloadClosure().has(path)) return both("test preload")
+  const ciInput = windowsScript.test(path) || macScript.test(path)
   const bundle = bundleVerdict(path, changedPaths, repoRoot)
   if (bundle === "follows") return {}
   if (bundle === "orphan") return both("bundle changed without any mapped source")
   if (bundle === "unmapped") return both("generated file no producer maps")
-  if (OS_PATHS.some((pattern) => pattern.test(path))) return both("platform path")
-  if (isOsNeutralPath(path)) return {}
-  if (toolConfigPath.test(path)) return both("tool configuration (fail open)")
-  if (/\.mdx?$/i.test(path)) return both("markdown a skill or test may load (fail open)")
-  if (!codeFile.test(path) && !dataFile.test(path)) return both("unmapped path (fail open)")
+  const isManifest = manifest.test(path)
+  if (!ciInput && (ignored.test(path) || automation.test(path)) && !isManifest && !bunLock.test(path)) return {}
   const diff = readChangedDiff(path)
-  const hunks = diff === undefined ? undefined : hunkLines(diff)
-  const content = readChangedFile(path) ?? hunks
-  if (content === undefined) return both("content unreadable (fail open)")
-  const result = {}
-  if (!codeFile.test(path)) {
-    // Data (manifests, configs, fixtures): the changed hunks carry the platform signal, e.g. a hook's commandWindows.
-    const changed = hunks ?? content
-    if (MAC_TOKENS.test(changed)) result.macos = "macOS-specific token in data"
-    if (WIN_TOKENS.test(changed)) result.windows = "Windows-specific token in data"
-    return result
+  if (bunLock.test(path)) return inspectLock(diff)
+  if (!diff) return both("file diff unavailable")
+  if (packageManifest.test(path)) return inspectManifest(path, diff, readLock)
+  if (ciInput) {
+    if (changedLines(diff).next().done) return both("file diff unavailable")
+    return windowsScript.test(path) ? { windows: "Windows CI input" } : { macos: "macOS CI input" }
   }
-  if (MAC_TOKENS.test(content)) result.macos = "macOS-specific token"
-  if (WIN_TOKENS.test(content)) result.windows = "Windows-specific token"
-  // Test files included: a test that spawns or renames behaves per OS like the code it tests.
-  if (SPAWN.test(content) || hasDivergentFs(content))
-    return { ...both("spawns a process or calls a divergent fs op"), ...result }
-  const branch = hunks ?? content
-  if (PLATFORM_BRANCH.test(branch)) {
-    result.windows ??= "platform branch"
-    if (!branchesOnWin32Only(branch)) result.macos ??= "platform branch"
+  const result = isManifest ? {} : pathSignals(path)
+  const testFile = /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(path)
+  const code = codeFile.test(path)
+  let sawLine = false
+  for (const { text, location } of changedLines(diff)) {
+    sawLine = true
+    const signals = isManifest
+      ? manifestSignals(text)
+      : code || dataFile.test(path)
+        ? lineSignals(text, code, testFile)
+        : {}
+    for (const os of ["macos", "windows"]) if (signals[os]) result[os] ??= `${signals[os]} at ${location}`
+    if (result.macos && result.windows) break
   }
-  // A neutral edit still runs an OS whose behaviour it can change through what it loads or what loads it.
-  if (!(result.macos && result.windows)) return { ...reachThroughImports(path), ...result }
-  return result
+  return sawLine ? { ...result, scoped: code } : both("file diff unavailable")
 }
 
-/**
- * The OS legs a pull request's changed paths select, each with the first deciding path and rule:
- * `{ macos, windows, reasons: { macos?: string, windows?: string } }`.
- */
-export function platformsOfChange(changedPaths, readChangedFile, readChangedDiff) {
+export function platformsOfChange(changedPaths, readChangedFile, readChangedDiff, collect) {
   const reasons = {}
+  const readLock = lockReader(readChangedFile)
   for (const path of changedPaths) {
-    const decided = decidePath(path, changedPaths, readChangedFile, readChangedDiff)
-    for (const os of ["macos", "windows"]) if (decided[os] && !reasons[os]) reasons[os] = `${path} (${decided[os]})`
-    if (reasons.macos && reasons.windows) break
+    const decided = decidePath(path, changedPaths, readLock, readChangedDiff)
+    for (const os of ["macos", "windows"]) {
+      if (!decided[os]) continue
+      reasons[os] ??= path + " (" + decided[os] + ")"
+      collect?.(os, decided.scoped ? path : null)
+    }
+    if (!collect && reasons.macos && reasons.windows) break
   }
   return { macos: Boolean(reasons.macos), windows: Boolean(reasons.windows), reasons }
 }
 
 export function isPlatformSensitivePath(path) {
-  return OS_PATHS.some((pattern) => pattern.test(path))
+  return (
+    !manifest.test(path) && !ignored.test(path) && !automation.test(path) && Object.keys(pathSignals(path)).length > 0
+  )
 }
