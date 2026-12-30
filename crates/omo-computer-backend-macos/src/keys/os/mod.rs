@@ -13,7 +13,7 @@ use super::records;
 use super::seam::{FocusRead, KeyDesk, KeyEvent, KeyTarget};
 use super::subscriptions::Subscriptions;
 use crate::ax::os::observer::ObserverThread;
-use crate::capture::os::cf::Owned;
+use crate::capture::os::cf::{CfRef, Owned};
 use crate::capture::os::listing;
 use crate::capture::types::CgWindow;
 use crate::guard::GuardView;
@@ -28,6 +28,7 @@ const CLICKS: [u32; 3] = [1, 3, 25];
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
+    fn CGSessionCopyCurrentDictionary() -> CfRef;
 }
 
 /// The live desktop of one session.
@@ -82,6 +83,9 @@ pub(crate) fn user_click_age() -> Option<Duration> {
 }
 
 fn hardware_age(event_type: u32) -> Option<Duration> {
+    // Without a login session, as over ssh, macOS 27.2 never returns from the read below.
+    // SAFETY: plain call; +1 dictionary, or null outside a login session.
+    Owned::new(unsafe { CGSessionCopyCurrentDictionary() })?;
     // SAFETY: a plain read of the hardware event state.
     let age = unsafe { CGEventSourceSecondsSinceLastEventType(HID_SYSTEM_STATE, event_type) };
     Duration::try_from_secs_f64(age).ok()
