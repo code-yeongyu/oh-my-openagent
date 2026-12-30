@@ -146,11 +146,38 @@ export function runDaemonCommand(args, options) {
     stderr.write(`omo daemon: unknown subcommand '${subcommand}'\n${removed}${USAGE}\n`)
     return DAEMON_EXIT.usage
   }
-  // A named pipe is per-process on win32: there is no socket for a second client to attach to,
-  // so refusing here is honest, where pretending would strand the caller on a host it cannot reach.
-  if (platform === "win32") {
-    stderr.write("omo daemon: a task host needs a unix socket, which win32 does not provide\n")
+  // Inventory and confirmed hard stop use the engine's named pipes. Neither
+  // needs a launch spec, a thread SDK, or a new host.
+  const windows = platform === "win32"
+  if (windows && subcommand !== "status" && subcommand !== "stop") {
+    stderr.write("omo daemon: a task host needs a unix socket; win32 supports status and stop --all --force only\n")
     return DAEMON_EXIT.unsupported
+  }
+  if (subcommand === "stop" && (windows || args.includes("--force"))) {
+    if (!confirmedStopArgs(args)) {
+      stderr.write("usage: omo daemon stop --all --force [--wait [--timeout <seconds>]] [--json]\n")
+      return DAEMON_EXIT.usage
+    }
+    return runStopAll({
+      engine,
+      agentDir,
+      env,
+      stdout,
+      stderr,
+      force: true,
+      wait: args.includes("--wait"),
+      json: args.includes("--json"),
+      timeoutSeconds: readTimeoutSeconds(args),
+      now: options.now ?? Date.now,
+      pause: options.pause ?? blockingPause,
+    })
+  }
+  if (windows) {
+    if (args.slice(1).some((arg) => arg !== "--json" && arg !== "--include-workers")) {
+      stderr.write("usage: omo daemon status [--include-workers] [--json]\n")
+      return DAEMON_EXIT.usage
+    }
+    return runStatus({ engine, agentDir, env, json: args.includes("--json"), stdout, stderr, windows }).exitCode
   }
   if (args.includes("--foreground")) {
     stderr.write("omo daemon: --foreground is unsupported; the engine host always detaches\n")
@@ -285,6 +312,21 @@ export function runDaemonCommand(args, options) {
   return subcommand === "run" && options.observe
     ? observedLaunch(result, { args: engineArgs, agentDir, pluginRoot, observe: options.observe }).then(finish)
     : finish(result)
+}
+
+function confirmedStopArgs(args) {
+  if (!args.includes("--all") || !args.includes("--force")) return false
+  const seen = new Set()
+  for (let i = 1; i < args.length; i++) {
+    const flag = args[i]
+    if (seen.has(flag)) return false
+    seen.add(flag)
+    if (["--all", "--force", "--json", "--wait"].includes(flag)) continue
+    if (flag !== "--timeout" || !args.includes("--wait")) return false
+    const seconds = args[++i]
+    if (!/^\d+$/.test(seconds ?? "") || !Number.isSafeInteger(Number(seconds) * 1000)) return false
+  }
+  return true
 }
 
 /**

@@ -10,8 +10,8 @@ const daemon = {
   ],
   status: ["[--include-workers] [--json]", "report who is serving and which sessions exist"],
   stop: [
-    "[--drain] [--all] [--wait] [--timeout <seconds>] [--json]",
-    "end the daemon; --drain lets in-flight work finish first",
+    "[--drain] [--all [--force]] [--wait] [--timeout <seconds>] [--json]",
+    "end the daemon; --all --force can interrupt other clients' work across all local host endpoints",
   ],
   handoff: ["[--no-upgrade] [--json]", "hand the socket to this build, keeping live sessions"],
   gc: [
@@ -28,7 +28,7 @@ const host = {
   handoff:
     "[--socket <path>] [--launch-spec <file>] [--when idle --operation <id> --if-instance <id> --if-generation <n> --target-build <id>]",
   status: "[--socket <path>] [--all] [--include-workers]",
-  stop: "[--socket <path>] [--drain] [--force]",
+  stop: "[--socket <path>] [--drain | --all] [--force] [--json]",
   "shard-path": "--kind <p|i> --owner <id> [--root <dir>]",
   gc: "[--agent-dir <dir>]",
   session: "<open|close|unload|model|prompt|steer|abort|read|state|list|wait> [options]",
@@ -53,8 +53,10 @@ export const daemonUsage = [
   "  --no-upgrade      never hand off, even from an older build",
   "  --pinned          with run, the host it starts never idle-exits (the always-on session host unit)",
   "  --include-workers include subagent sessions in status",
-  "  --all             apply stop to every discovered endpoint",
-  "  --wait            with stop --drain --all, wait for generations and claims to end",
+  "  --all             apply stop to discovered hosts in this agent directory, not terminals",
+  "  --force           with stop --all, confirm stopping even busy generations; unproven owners stay",
+  "  --wait            with stop --all, wait for generations and claims to end",
+  "  Windows: status --include-workers and stop --all --force [--wait]. Clients can restart work.",
 ].join("\n")
 
 export function hostHelp(args) {
@@ -66,6 +68,25 @@ export function hostHelp(args) {
   if (!options.includes("--help") && !options.includes("-h")) return undefined
   const table = family === "daemon" ? daemon : host
   const verb = options.find((arg) => Object.hasOwn(table, arg))
+  if (verb === "stop") {
+    const scope =
+      family === "host"
+        ? [
+            usage(family, host, verb),
+            "host stop --all --force targets all proven generations of ONE endpoint (default or --socket).",
+            "It does not walk other endpoints. Use omo daemon status --include-workers to list them.",
+          ]
+        : [
+            `usage: omo daemon stop ${daemon.stop[0]}`,
+            "Windows: omo daemon stop --all --force [--wait] [--json] confirms a hard stop across this agent directory.",
+            "Without --wait, signalled does not mean exited. Terminal endpoints are never targeted.",
+            "On POSIX, --drain lets work finish and cannot be combined with --force.",
+          ]
+    return [
+      ...scope,
+      "Force can interrupt other clients' work. Unproven owners remain. Clients can restart work.",
+    ].join("\n")
+  }
   if (family === "daemon")
     return verb === undefined ? daemonUsage : `usage: omo daemon ${verb} ${daemon[verb].join("  ")}`
   return usage(family, host, verb)

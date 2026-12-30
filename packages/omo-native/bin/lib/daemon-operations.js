@@ -29,8 +29,19 @@ export function readAllEndpoints(engine, agentDir, env) {
   return { kind: "all", result, endpoints }
 }
 
-export function runStatus({ engine, agentDir, env, json, stdout, stderr, _test }) {
-  const all = readAllEndpoints(engine, agentDir, env)
+export function runStatus({ engine, agentDir, env, json, stdout, stderr, windows = false, _test }) {
+  const all = windows ? readWaitInventory(engine, agentDir, env, true) : readAllEndpoints(engine, agentDir, env)
+  if (all.kind === "refused") {
+    stderr.write(`omo daemon status: ${all.reason}\n`)
+    if (json) stdout.write(`${JSON.stringify({ error: all.reason })}\n`)
+    return { legacy: false, exitCode: DAEMON_EXIT.notRunning }
+  }
+  if (windows) {
+    all.endpoints = decorateEndpoints(all.endpoints, agentDir).map((row) => ({
+      ...row,
+      ownership: endpointOwnership(row),
+    }))
+  }
   if (all.kind === "legacy") return { legacy: true, result: all.result }
   if (all.result.stderr) stderr.write(all.result.stderr)
   _test?.afterRead?.({ agentDir, endpoints: all.endpoints })
@@ -57,6 +68,24 @@ function liveEndpoints(endpoints) {
 
 function hasOwners(endpoint) {
   return (endpoint.generations ?? []).some((row) => row.alive) || (endpoint.claims_live ?? 0) > 0
+}
+
+// Inventory is a snapshot, not permission to signal. Only host stop can
+// recheck the OS start clock of every generation under the engine lock.
+function endpointOwnership(row) {
+  if (!operable(row)) return "terminal"
+  if (!row.reachable && !hasOwners(row) && row.reason !== "live_unresponsive" && !row.alive) return "stale"
+  if (
+    !row.socket ||
+    !Number.isSafeInteger(row.pid) ||
+    row.pid <= 0 ||
+    typeof row.processStartTime !== "string" ||
+    !row.processStartTime.trim() ||
+    row.refusal ||
+    !row.generations.some((g) => g.alive && g.pid === row.pid && g.instanceId === row.instanceId)
+  )
+    return "unproven"
+  return "registered"
 }
 
 function ownedEndpoints(endpoints) {
@@ -173,7 +202,7 @@ export function hostCommandEnvironment(env, agentDir, config) {
 }
 
 // Validate the entire inventory before stopping even one host. A single-daemon fallback cannot honor --wait.
-function readWaitInventory(engine, agentDir, env) {
+function readWaitInventory(engine, agentDir, env, allowUnaddressable = false) {
   const { result, parsed } = queryEndpoints(engine, agentDir, env)
   if (!isStatusExit(result.exitCode) || !Array.isArray(parsed?.endpoints))
     return { kind: "refused", reason: "host inventory unavailable" }
@@ -182,15 +211,29 @@ function readWaitInventory(engine, agentDir, env) {
     if (typeof row?.reachable !== "boolean" || !hasOwnershipEvidence(row)) {
       return { kind: "refused", reason: "incomplete host inventory" }
     }
+    if (allowUnaddressable && row.socket === null) continue
     if (row.socket === null && !row.reachable && !hasOwners(row)) continue
     if (typeof row.socket !== "string" || !row.socket.trim()) {
       return { kind: "refused", reason: "host inventory contains an endpoint without a usable socket" }
     }
   }
-  return { kind: "all", endpoints: parsed.endpoints }
+  return { kind: "all", endpoints: parsed.endpoints, result }
 }
 
-export function runStopAll({ engine, agentDir, env, drain, wait, timeoutSeconds, stdout, stderr, now, pause }) {
+export function runStopAll(options) {
+  const { engine, agentDir, env, drain, wait, timeoutSeconds, stdout, stderr, now, pause } = options
+  if (options.force) {
+    return import("./daemon-force-stop.js").then(({ stopConfirmed }) =>
+      stopConfirmed({
+        ...options,
+        inventory: readWaitInventory(engine, agentDir, env, true),
+        ownership: endpointOwnership,
+        stop: (socket) =>
+          endpointCall(engine, ["host", "stop", "--json", "--socket", socket, "--all", "--force"], agentDir, env),
+        status: (socket) => readEndpointOwnership(engine, socket, agentDir, env),
+      }),
+    )
+  }
   const all = wait ? readWaitInventory(engine, agentDir, env) : readAllEndpoints(engine, agentDir, env)
   if (all.kind === "refused") {
     stderr.write(`stop refused: ${all.reason}; inspect omo daemon status --json before retrying\n`)
@@ -204,8 +247,10 @@ export function runStopAll({ engine, agentDir, env, drain, wait, timeoutSeconds,
     const call = endpointCall(engine, args, agentDir, env)
     if (call.result.stderr) stderr.write(call.result.stderr)
     if (!wait) {
-      if (call.result.exitCode !== 0) failed = true
-      stdout.write(`${endpoint.socket}: requested (not awaited)\n`)
+      if (call.result.exitCode !== 0 || call.parsed?.action === "refuse") {
+        failed = true
+        stdout.write(`${endpoint.socket}: refused (${call.parsed?.reason ?? "stop failed"})\n`)
+      } else stdout.write(`${endpoint.socket}: requested (not awaited)\n`)
       continue
     }
     const action = call.parsed?.action

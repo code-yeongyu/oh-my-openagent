@@ -638,6 +638,23 @@
           },
           "positionals": {},
           "values": []
+        },
+        {
+          "edition": "native",
+          "via": "launcher",
+          "route": [
+            "daemon",
+            "stop"
+          ],
+          "flags": {
+            "--all": "when",
+            "--force": "when",
+            "--wait": "wait=true",
+            "--timeout": "deadline_ms",
+            "--json": "render"
+          },
+          "positionals": {},
+          "values": []
         }
       ],
       "tool": [],
@@ -765,7 +782,7 @@
       ],
       "cells": [
         "`daemon.stopAll({ drain?, wait?, deadline_ms? })`",
-        "`omo daemon stop --all [--drain] [--wait [--timeout]]`",
+        "`omo daemon stop --all [--drain] [--wait [--timeout]]`; confirmed CLI hard stop: `omo daemon stop --all --force [--wait [--timeout]] [--json]`",
         "none",
         "**no**",
         "Same reason",

@@ -113,6 +113,7 @@ function runningDetails(endpoint, includeGeneration = true) {
 }
 
 function generationLine(generation, endpoint) {
+  if (generation.alive === false) return `  gen ${generation.generation} (stale) pid ${metric(generation.pid)}`
   const state = generation.current ? "current" : "draining"
   const sessions = generation.sessions ?? endpoint.sessions?.total ?? 0
   return `  gen ${generation.generation} (${state}) pid ${metric(generation.pid)} · engine ${generation.engineVersion ?? "?"} · ${sessions} session(s) · rss ${metric(generation.rss_mb)} MB (host ${metric(generation.host_rss_mb)} MB)`
@@ -125,6 +126,7 @@ function terminalLine(endpoint) {
     typeof endpoint.socket === "string" ? basename(endpoint.socket, ".sock") : basename(endpoint.dir ?? "unknown")
   const line = `tui ${owner.session?.name ?? socketName} pid ${metric(owner.pid)} cwd ${owner.cwd ?? "?"}`
   if (endpoint.alive !== false && endpoint.reachable) return line
+  if (endpoint.ownership === "terminal") return `${line}: not responding (owned by its terminal)`
   return `${line}: not responding (${endpoint.reason ?? "unreachable"}; omo daemon gc reaps it once its process is gone)`
 }
 
@@ -139,7 +141,22 @@ function endpointRows(endpoints) {
       continue
     }
     const name = endpointName(endpoint)
-    if (!endpoint.reachable) {
+    const counts = `${metric(endpoint.sessions?.worker)} worker(s), ${metric(endpoint.sessions?.retained)} retained`
+    const proof =
+      endpoint.ownership === "unproven"
+        ? ` · unproven (${endpoint.processStartTime ? "owner unknown" : "missing process start time"})`
+        : ""
+    if (endpoint.ownership === "stale") {
+      rows.push({ row: "unreachable", kind, name, text: `${name}: stale (retained state)` })
+      continue
+    }
+    if (
+      !endpoint.reachable &&
+      !endpoint.ownership &&
+      !endpoint.generations?.some((g) => g.alive) &&
+      !(endpoint.claims_live > 0) &&
+      endpoint.reason !== "live_unresponsive"
+    ) {
       rows.push({
         row: "unreachable",
         kind,
@@ -150,8 +167,16 @@ function endpointRows(endpoints) {
     }
     const primary = kind === "daemon"
     const profile = primary ? ` · product plugin: ${productPluginState(endpoint.launchProfile)}` : ""
-    rows.push({ row: "running", kind, name, text: `${name}: ${runningDetails(endpoint, !primary)}${profile}` })
-    if ((endpoint.generations?.length ?? 0) > 1) {
+    const details = endpoint.reachable
+      ? `${runningDetails(endpoint, !primary)}${profile}`
+      : `unreachable · pid ${metric(endpoint.pid)} · ${metric(endpoint.claims_live)} live claim(s)`
+    rows.push({
+      row: endpoint.reachable ? "running" : "unreachable",
+      kind,
+      name,
+      text: `${name}: ${details}${endpoint.ownership ? ` · ${counts}${proof}` : ""}`,
+    })
+    if (endpoint.generations?.length && (endpoint.ownership || endpoint.generations.length > 1)) {
       for (const generation of endpoint.generations)
         rows.push({
           row: "generation",

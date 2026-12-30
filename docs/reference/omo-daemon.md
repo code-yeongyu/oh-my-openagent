@@ -22,6 +22,7 @@ omo daemon status [--json] [--include-workers]   # every endpoint, then a machin
 omo daemon gc [--json] [--prune-store-index]     # remove dead endpoint state and its owner sidecars
 omo daemon stop [--drain]      # the operator endpoint only
 omo daemon stop --all          # every discovered endpoint
+omo daemon stop --all --force --wait  # interrupt busy hosts across this agent directory
 omo daemon stop --drain --all --wait --timeout 600
 omo daemon handoff             # upgrade-gated handoff across every live endpoint
 omo daemon rollback-prepare [--store <dir>]... [--allow-missing-index] [--dry-run] [--json]
@@ -42,6 +43,45 @@ by default, on the first prompt, at session start or only at the first spawn per
 never built. `--persistent` is still accepted and does nothing; `--foreground` exits 2,
 because the engine host always detaches. There is no `attach` subcommand any more: a terminal
 no longer runs its session on a host, so to continue a host session in a terminal, adopt it.
+
+## When OmO Desktop cannot connect on Windows
+
+Use the same account and agent directory as OmO Desktop. Neither command needs
+the app, opens a thread or starts a host. First inspect what is running:
+
+```powershell
+omo daemon status --include-workers
+```
+
+Add `--json` to see endpoint addresses, generations, worker and retained session
+counts, and live claims. A stale entry is retained state, not a running process.
+An unreachable host may still have live processes. `unproven` means the owner
+could not be identified, for example because its process start time is missing.
+`registered` is a snapshot, not authorization to signal a process.
+
+**This can interrupt other clients' work.** Close clients that might restart it.
+If you intend to stop even busy hosts across this agent directory, confirm with
+both `--all` and `--force`:
+
+```powershell
+omo daemon stop --all --force --wait
+```
+
+The engine checks the registered identity and process start time for each
+generation at each endpoint. It skips unproven generations. Terminal endpoints
+and unrelated applications are not targets. Without `--wait`, `signalled` does
+not mean the processes exited. `--wait` checks that the endpoint no longer
+answers and that no live generations or claims remain. A refusal, partial stop
+or unconfirmed exit returns a nonzero code. Add `--json` for per-endpoint results.
+Check inventory again for unproven or denied processes. Do not kill by PID alone.
+Stopping a host does not delete retained sessions or prevent another client from
+starting a host and resuming work.
+
+In contrast, `omo host stop --all --force` covers all proven generations of
+**one** endpoint, the default or the one selected by `--socket`. It does not
+enumerate the others. On Windows the daemon commands above are the supported
+inventory and stop paths; `run`, `handoff`, `adopt`, `gc` and `rollback-prepare`
+remain unavailable.
 
 ## Per-session hosts
 
@@ -554,7 +594,7 @@ error), its output passes through untouched.
 | 0 | done — the engine's `action` says which of start / reuse / handoff |
 | 2 | usage: no subcommand, an unknown one, or `--foreground` (the engine is not called) |
 | 3 | `adopt`: no running host holds the session; `status`: no endpoint answers (`daemon: not running`); `stop --all`: an endpoint refused or, with `--wait`, the inventory check failed or a host was still live or unknown at the timeout; `handoff`: an endpoint refused; `rollback-prepare`: refused before writing |
-| 4 | unsupported platform: win32 has no unix socket to share (the engine is not called); `adopt`: the host refused the hand-over (`turn_active`, `attached`, `session_busy`, ...) or the session is already a terminal session |
+| 4 | unsupported daemon operation on Windows; `adopt`: the host refused the hand-over (`turn_active`, `attached`, `session_busy`, ...) or the session is already a terminal session |
 | 5 | the engine refused — read its line; the launch spec may be missing; `adopt`: the host could not write the hand-over (`release_failed`) |
 
 ## Troubleshooting
