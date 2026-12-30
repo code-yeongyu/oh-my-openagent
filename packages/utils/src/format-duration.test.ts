@@ -21,3 +21,10 @@ describe("formatDurationHuman", () => {
     })
   }
 })
+
+it("uses the native archive tool on Windows and macOS", () => {
+  const tar = Bun.which("tar")
+  console.log("Archive tool", tar)
+  expect(tar).toBeTruthy()
+  if (process.platform === "win32") expect(tar?.toLowerCase()).toEndWith("\\system32\\tar.exe")
+})
