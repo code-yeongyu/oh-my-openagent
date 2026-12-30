@@ -8,6 +8,7 @@ import { SessionManager } from "../../senpi-test-runtime"
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import { registerKibitzerHooks } from "./kibitzer/hooks"
 import { newestAssistant } from "./recall-session-read.test-support"
+import { excludedPathsByWindowScan } from "./recall-transcript-mentions"
 import { readSessionWindow, sessionBranchReader, sessionWindowOf, type SessionWindow } from "./session-window"
 import { assistantMessage, toolResultMessage, userMessage } from "./session-window.test-support"
 
@@ -239,5 +240,59 @@ describe("session window bounds", () => {
     expect(window.judgeTranscript).toHaveLength(6)
     expect(window.newestAssistant).toEqual({ index: 239, text: "answer 239" })
     expect(JSON.parse(JSON.stringify(window.mentionWindow[0]))).toEqual(JSON.parse(JSON.stringify(entries[40])))
+  })
+  test("#given picture entries #when the window is built #then stored copies carry no image data and picture bytes are no mention", () => {
+    // given
+    const picture = (id: string, data: string) => ({
+      type: "message",
+      id,
+      parentId: null,
+      message: {
+        role: "user",
+        content: [
+          { type: "text", text: "look at this" },
+          { type: "image", data, mimeType: "image/png" },
+        ],
+      },
+    })
+    const text = (id: string, value: string) => ({
+      type: "message",
+      id,
+      parentId: null,
+      message: { role: "assistant", content: [{ type: "text", text: value }] },
+    })
+    const imagePart = (entry: unknown) => {
+      if (!isRecord(entry) || !isRecord(entry.message) || !Array.isArray(entry.message.content)) {
+        throw new Error("expected a message entry")
+      }
+      const part = entry.message.content.find((block) => isRecord(block) && block.type === "image")
+      if (!isRecord(part)) throw new Error("expected an image part")
+      return part
+    }
+    const settled = picture("e-picture", "aGVsbG8README")
+    const entries = [settled, text("e-answer", "done")]
+    const newest = picture("e-newest", "d29ybGQ=")
+    const tailEntries = [text("e-before", "before"), newest]
+    const documents = [{ path: "README" }]
+
+    // when
+    const window = sessionWindowOf("session-picture", entries)
+    const tailWindow = sessionWindowOf("session-picture-tail", tailEntries)
+    const textWindow = sessionWindowOf("session-text", [
+      {
+        ...text("e-text", "see README please"),
+        message: { role: "user", content: [{ type: "text", text: "see README please" }] },
+      },
+      text("e-after", "after"),
+    ])
+
+    // then
+    expect(imagePart(window.mentionWindow[0])).toEqual({ type: "image", mimeType: "image/png" })
+    expect(imagePart(tailWindow.mentionWindow.at(-1))).toEqual({ type: "image", mimeType: "image/png" })
+    expect(imagePart(settled).data).toBe("aGVsbG8README")
+    expect(imagePart(newest).data).toBe("d29ybGQ=")
+    expect(excludedPathsByWindowScan(entries, documents)).toEqual(new Set(["README"]))
+    expect(excludedPathsByWindowScan(window.mentionWindow, documents)).toEqual(new Set())
+    expect(excludedPathsByWindowScan(textWindow.mentionWindow, documents)).toEqual(new Set(["README"]))
   })
 })

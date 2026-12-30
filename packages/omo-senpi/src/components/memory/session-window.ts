@@ -31,7 +31,7 @@ export interface SessionWindow extends BranchPosition {
   readonly userTexts: readonly string[]
   /** Oldest-first user and assistant turns, at most RECALL_TEXT_WINDOW. */
   readonly judgeTranscript: readonly RecallTranscriptTurn[]
-  /** The last RECALL_PATH_ENTRY_WINDOW branch entries, oldest first; the newest entry is always fresh. */
+  /** The last RECALL_PATH_ENTRY_WINDOW branch entries, oldest first, image data dropped; the newest entry is always fresh. */
   readonly mentionWindow: readonly unknown[]
 }
 
@@ -159,7 +159,7 @@ async function incrementalAnswer(
     settled = foldEntry(settled, finalTail, settled.folded)
   }
   for (const entry of appended.slice(0, -1)) settled = foldEntry(settled, entry, settled.folded)
-  return { position, settled, tail: appended.at(-1) }
+  return { position, settled, tail: withoutPictureData(appended.at(-1)) }
 }
 
 /** The entries between a remembered leaf and now, or undefined when the branch is not that one plus them. */
@@ -191,7 +191,7 @@ async function leafEntry(reader: IncrementalReader, leafId: string | null): Prom
 function foldBranch(position: Position, entries: readonly unknown[]): Known {
   let settled = EMPTY_SETTLED
   for (let index = 0; index < entries.length - 1; index += 1) settled = foldEntry(settled, entries[index], index)
-  return { position, settled, tail: entries.at(-1) }
+  return { position, settled, tail: withoutPictureData(entries.at(-1)) }
 }
 
 function foldEntry(settled: Settled, entry: unknown, index: number): Settled {
@@ -204,7 +204,7 @@ function foldEntry(settled: Settled, entry: unknown, index: number): Settled {
     userTexts: user === undefined ? settled.userTexts : [user, ...settled.userTexts].slice(0, RECALL_TEXT_WINDOW),
     judgeTranscript:
       turn === undefined ? settled.judgeTranscript : [...settled.judgeTranscript, turn].slice(-RECALL_TEXT_WINDOW),
-    mentionWindow: [...settled.mentionWindow, entry].slice(-RECALL_PATH_ENTRY_WINDOW),
+    mentionWindow: [...settled.mentionWindow, withoutPictureData(entry)].slice(-RECALL_PATH_ENTRY_WINDOW),
   }
 }
 
@@ -273,6 +273,27 @@ function sessionSourceOf(eventCtx: unknown): SessionSource | undefined {
       return Array.isArray(entries) ? entries : []
     },
     incremental,
+  }
+}
+
+// The mention search needs an entry's text, never its picture bytes: a stored copy drops the
+// `data` of every image part in the message content, so the bytes neither sit in the window nor
+// spell a corpus file name the search would count as a mention. The session's own entry is left
+// untouched, and an entry with no image data is kept as it is.
+function withoutPictureData(entry: unknown): unknown {
+  if (!isRecord(entry) || !isRecord(entry.message) || !Array.isArray(entry.message.content)) return entry
+  const content = entry.message.content
+  if (!content.some((part) => isRecord(part) && part.type === "image" && "data" in part)) return entry
+  return {
+    ...entry,
+    message: {
+      ...entry.message,
+      content: content.map((part) => {
+        if (!isRecord(part) || part.type !== "image" || !("data" in part)) return part
+        const { data: _data, ...rest } = part
+        return rest
+      }),
+    },
   }
 }
 
