@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:08657e4af11cd0708193a5a4a5b42f50dcc221f30a2dbe196fe5df566bd9f0aa:fbd4337a86129ff58bcc1521d6c9b877781000aa5902e8b16442082591a7e7ae
+// omo-codex-install:5fa04c90c1680bb7470c978e0442e5885b3b8987cb32b18a4fbbafbb5f82d32e:e6097dcabdb356e8846fb66279bc91e86742d37932b84a4803a1f24f2c2bf3b8
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -6528,8 +6528,7 @@ var init_computer = __esm(() => {
     run_sandbox: _enum(["vm", "quickjs"]).describe("Where `run` code executes (default: vm; reserved: every run uses vm until the QuickJS cell lands)"),
     intervention: _enum(["continue", "pause"]).describe("What a background action does while the user uses the target app (default: continue)"),
     macos_key_priming: _enum(["on", "off"]).describe("macOS background keys first make the target window key (default: off)"),
-    trace: boolean2().describe("Per-request timing traces (default: false)"),
-    previous_tool: boolean2().describe("Use the computer tool where this release would use computer use in eval cells (default: false; takes effect in a new session)")
+    trace: boolean2().describe("Per-request timing traces (default: false)")
   }).partial().strict().describe("Experimental computer use in OmO Native: screenshots, windows, accessibility trees and native mouse and keyboard input. Every key is optional; defaults depend on the host.");
   OmoComputerSettingsSchema = OmoComputerSettingsLayerSchema;
   COMPUTER_HARNESS_SUPPORT = {
@@ -6549,8 +6548,7 @@ var init_computer = __esm(() => {
     "computer.run_sandbox": ["native"],
     "computer.intervention": ["native"],
     "computer.macos_key_priming": ["native"],
-    "computer.trace": ["native"],
-    "computer.previous_tool": ["native"]
+    "computer.trace": ["native"]
   };
 });
 
@@ -22781,7 +22779,7 @@ var package_default;
 var init_package = __esm(() => {
   package_default = {
     name: "@oh-my-opencode/omo-codex",
-    version: "5.1.203",
+    version: "5.1.205",
     type: "module",
     private: true,
     description: "Codex harness adapter for oh-my-openagent. Vendored Codex plugin namespace (omo) + TypeScript installer + telemetry.",
