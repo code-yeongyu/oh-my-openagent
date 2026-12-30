@@ -13,7 +13,9 @@ mod probes;
 mod signals;
 mod timeline;
 
-use desktop::{bring_to_front, chord, front, pointer, put_pointer, until, Fixture};
+use std::time::Duration;
+
+use desktop::{bring_to_front, chord, front, pointer, put_pointer, until, within, Fixture};
 use hooks::{Hooks, Seen};
 use omo_computer_backend_win32::desktop::{PlacementReader, WindowsPlacementReader};
 use omo_computer_backend_win32::foreground::Win32Foreground;
@@ -183,6 +185,8 @@ fn a_lease_visits_another_desktop_and_comes_back() {
     const CONTROL: u16 = 0x11;
     const D: u16 = 0x44;
     const LEFT: u16 = 0x25;
+    const RIGHT: u16 = 0x27;
+    const SWITCHES_WITHIN: Duration = Duration::from_secs(2);
     const WINDOWS: u16 = 0x5B;
     on_a_disposable_desktop();
     let origin = Fixture::start(ORIGIN_LEFT);
@@ -194,6 +198,10 @@ fn a_lease_visits_another_desktop_and_comes_back() {
             .expect("the window's placement")
     };
     chord(&[WINDOWS, CONTROL, D]);
+    // Windows Server 2022 opens the desktop and stays where it is.
+    if !within(SWITCHES_WITHIN, || !is_here(&origin)) {
+        chord(&[WINDOWS, CONTROL, RIGHT]);
+    }
     until("a second desktop opened", || !is_here(&origin));
     let target = Fixture::start(TARGET_LEFT);
     until("the target opened on the second desktop", || {
