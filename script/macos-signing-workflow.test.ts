@@ -22,6 +22,7 @@ import { runBlock } from "./release-workflow-test-steps"
 
 const workflowPath = new URL("../.github/workflows/publish-platform.yml", import.meta.url)
 const signingScript = new URL("../.github/scripts/macos-sign-and-notarize.sh", import.meta.url)
+const hostedSigningScript = new URL("../.github/scripts/rcodesign-sign-and-notarize.sh", import.meta.url)
 const entitlements = new URL("../.github/scripts/omo-bun-executable.entitlements", import.meta.url)
 const signingMaterial = ["CSC_LINK", "CSC_KEY_PASSWORD", "APPLE_API_KEY", "APPLE_API_KEY_ID", "APPLE_API_ISSUER"]
 // Two gates, each with its reason. Tests that run the signing script against a stubbed macOS toolchain need POSIX bash:
@@ -66,6 +67,7 @@ function sandbox(): { root: string; calls: string; env: NodeJS.ProcessEnv } {
   const root = mkdtempSync(join(tmpdir(), "omo-macos-signing-"))
   mkdirSync(join(root, ".github", "scripts"), { recursive: true })
   copyFileSync(signingScript, join(root, ".github", "scripts", "macos-sign-and-notarize.sh"))
+  copyFileSync(hostedSigningScript, join(root, ".github", "scripts", "rcodesign-sign-and-notarize.sh"))
   copyFileSync(entitlements, join(root, ".github", "scripts", "omo-bun-executable.entitlements"))
   const bin = join(root, "bin")
   mkdirSync(bin)
@@ -75,6 +77,8 @@ function sandbox(): { root: string; calls: string; env: NodeJS.ProcessEnv } {
     `#!/bin/bash\necho "$*" >> "${calls}"\nif [ "$1" = --force ]; then printf 'signature' >> "\${@: -1}"; fi\n`,
   )
   chmodSync(join(bin, "codesign"), 0o755)
+  writeFileSync(join(bin, "rcodesign"), "#!/bin/bash\nexit 0\n")
+  chmodSync(join(bin, "rcodesign"), 0o755)
   const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` }
   for (const name of [...signingMaterial, "MACOS_SIGNING_REQUIRED"]) delete env[name]
   return { root, calls, env }
@@ -158,6 +162,12 @@ if [ "$1" = sign ]; then printf 'signature' >> "\${@: -1}"; fi
           env: { ...env, DARWIN_ARM64: sha, DARWIN_X64: "", DARWIN_X64_BASELINE: "", GITHUB_OUTPUT: inputs },
           encoding: "utf8",
         })
+      rmSync(join(binaries, "omo-darwin-arm64"))
+      const empty = checkBuild("")
+      expect(empty.status, empty.stderr).toBe(0)
+      expect(readFileSync(inputs, "utf8")).toBe("files=\n")
+      rmSync(inputs)
+      writeFileSync(join(binaries, "omo-darwin-arm64"), "unsigned build output")
       expect(checkBuild("0".repeat(64)).status).toBe(1)
       expect(existsSync(inputs)).toBe(false)
       const checked = checkBuild(createHash("sha256").update("unsigned build output").digest("hex"))
@@ -215,6 +225,26 @@ if [ "$1" = sign ]; then printf 'signature' >> "\${@: -1}"; fi
       expect(readFileSync(binary, "utf8")).toBe("unsigned build output")
     } finally {
       rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  posixBashTest("every required platform signer fails with missing signing material", () => {
+    for (const job of ["sign-capture-helpers", "sign-keychain-helper", "sign-desktop-engine-darwin", "sign-darwin"]) {
+      const { root, env } = sandbox()
+      try {
+        const binary = join(root, `${job}-darwin`)
+        writeFileSync(binary, "unsigned build output")
+        const result = spawnSync(
+          "bash",
+          [join(root, ".github", "scripts", "rcodesign-sign-and-notarize.sh"), "--sign-only", "--identifier", "x.y", binary],
+          { cwd: root, env: { ...env, MACOS_SIGNING_REQUIRED: "true" }, encoding: "utf8" },
+        )
+        expect(result.status, job).toBe(1)
+        expect(result.stderr, job).toContain("CSC_LINK")
+        expect(readFileSync(binary, "utf8"), job).toBe("unsigned build output")
+      } finally {
+        rmSync(root, { recursive: true, force: true })
+      }
     }
   })
 })

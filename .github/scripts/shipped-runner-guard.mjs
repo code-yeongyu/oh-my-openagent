@@ -20,6 +20,7 @@ const signers = [
   "sign-keychain-helper",
   "sign-desktop-engine-darwin",
   "sign-darwin",
+  "sign-darwin-addons",
 ]
 const mode = process.argv[2]
 const attempt = Number(process.env.GITHUB_RUN_ATTEMPT)
@@ -47,6 +48,7 @@ const shipped = new Set([
   "generate-release-state",
   "release-notes",
   "shipped-runner-guard",
+  "attest-darwin",
 ])
 
 function jobs(pages) {

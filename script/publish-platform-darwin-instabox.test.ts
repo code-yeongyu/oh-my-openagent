@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs"
 import { load } from "js-yaml"
 import { z } from "zod"
 
+import { evaluate } from "../test-support/github-expression"
+
 /**
  * #16569 contract for publish-platform's darwin chain: hosted builds (macOS only where a native compile or run is
  * required, keyless), every Developer ID signature and notarization on a minimal hosted Ubuntu job (rcodesign), each
@@ -164,6 +166,8 @@ describe("publish-platform darwin chain (#16569)", () => {
     const entry = job("attest-darwin")
     expect(entry["runs-on"]).toBe("ubuntu-24.04")
     expect(entry.permissions).toEqual({ contents: "read", "id-token": "write", attestations: "write" })
+    expect(entry.if).toContain("needs.shipped-runner-guard.result == 'success'")
+    expect(entry.needs).toContain("shipped-runner-guard")
     expect(JSON.stringify(entry)).not.toMatch(/secrets|checkout|github.workspace|\.github\//i)
     expect(entry.steps.flatMap((step) => step.uses ?? [])).toEqual([
       "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
@@ -179,7 +183,8 @@ describe("publish-platform darwin chain (#16569)", () => {
       "sign-desktop-engine-darwin",
       "sign-darwin",
     ]
-    expect(needsOf(entry).sort()).toEqual(producers.sort())
+    expect(needsOf(entry)).toContain("shipped-runner-guard")
+    expect(needsOf(entry).sort()).toEqual([...producers, "shipped-runner-guard"].sort())
     for (const name of producers) {
       expect(job(name).permissions).toEqual({ contents: "read" })
       // The digests of the programs themselves. Artifact ids and npm payload digests belong to other hand-overs.
@@ -207,6 +212,70 @@ describe("publish-platform darwin chain (#16569)", () => {
     expect(needsOf(job("publish"))).toContain("attest-darwin")
     const pack = job("pack-platform").steps.find((step) => step.name === "Pack smoked platform packages")
     expect(pack?.env?.DARWIN_ATTEST_RESULT).toBe("${{ needs.attest-darwin.result }}")
+  })
+
+  test("#given a failed, skipped or cancelled runner guard #then Darwin attestation cannot run", () => {
+    const github = { repository: "code-yeongyu/oh-my-openagent", event_name: "workflow_dispatch" }
+    const inputs = { operator_darwin_artifacts: "", dry_run: false }
+    const needs = {
+      "shipped-runner-guard": { result: "success" },
+      "darwin-helpers": { result: "success" },
+      "desktop-engine-darwin": { result: "success" },
+      "build-darwin": { result: "success" },
+      "sign-keychain-helper": { result: "success" },
+      "sign-desktop-engine-darwin": { result: "success" },
+      "sign-darwin": { result: "success" },
+    }
+    for (const result of ["success", "failure", "skipped", "cancelled"]) {
+      expect(
+        evaluate(job("attest-darwin").if, {
+          github,
+          inputs,
+          needs: { ...needs, "shipped-runner-guard": { result } },
+        }),
+        `attest-darwin with guard ${result}`,
+      ).toBe(result === "success")
+    }
+  })
+
+  test("#given signing material is missing #then every Darwin signer fails closed and verifies unconditionally", () => {
+    for (const name of ["sign-capture-helpers", "sign-keychain-helper", "sign-desktop-engine-darwin", "sign-darwin"]) {
+      const entry = job(name)
+      const signing = entry.steps.find((step) => step.name?.startsWith("Sign"))
+      expect(signing?.env?.MACOS_SIGNING_REQUIRED, name).toBe("true")
+      const verification = entry.steps.find((step) => step.name?.startsWith("Verify"))
+      expect(verification?.if, name).toBe(name === "sign-darwin" ? "steps.inputs.outputs.files != ''" : undefined)
+    }
+  })
+
+  test("#given Darwin attestation failed, skipped or cancelled #then platform publishing is held back", () => {
+    const github = { repository: "code-yeongyu/oh-my-openagent", event_name: "workflow_dispatch" }
+    const needs = {
+      "shipped-runner-guard": { result: "success" },
+      "pack-platform": { result: "success" },
+      "darwin-smoke": { result: "success" },
+      "attest-darwin": { result: "success" },
+    }
+    for (const result of ["success", "failure", "skipped", "cancelled"]) {
+      expect(
+        evaluate(job("publish").if, {
+          github,
+          inputs: { operator_darwin_artifacts: "", dry_run: false },
+          needs: { ...needs, "attest-darwin": { result } },
+        }),
+        `publish with attestation ${result}`,
+      ).toBe(result === "success")
+    }
+    for (const result of ["success", "failure", "skipped", "cancelled"]) {
+      expect(
+        evaluate(job("publish").if, {
+          github,
+          inputs: { operator_darwin_artifacts: "operator-darwin-source", dry_run: false },
+          needs: { ...needs, "attest-darwin": { result } },
+        }),
+        `operator publish with attestation ${result}`,
+      ).toBe(true)
+    }
   })
 
   test("#then the native addon handoff is mandatory before the Darwin release binary build", () => {

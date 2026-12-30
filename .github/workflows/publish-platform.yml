@@ -55,7 +55,7 @@ on:
         required: false
         type: string
         default: ""
-    # The callers pass only these (#9919). Missing material ad-hoc signs unless vars.MACOS_SIGNING_REQUIRED is true.
+    # The callers pass only these (#9919). Missing signing material fails the release signing jobs.
     secrets:
       CSC_LINK:
         required: false
@@ -99,7 +99,7 @@ env:
 
 jobs:
   shipped-runner-guard:
-    needs: [desktop-engine, darwin-helpers, sign-capture-helpers, sign-keychain-helper, desktop-engine-darwin, sign-desktop-engine-darwin, build, build-darwin, sign-darwin, operator-darwin]
+    needs: [desktop-engine, darwin-helpers, sign-capture-helpers, sign-keychain-helper, desktop-engine-darwin, sign-desktop-engine-darwin, build, build-darwin, sign-darwin, sign-darwin-addons, operator-darwin]
     if: >-
       always() && !cancelled() &&
       github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch'
@@ -491,7 +491,7 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          MACOS_SIGNING_REQUIRED: ${{ vars.MACOS_SIGNING_REQUIRED }}
+          MACOS_SIGNING_REQUIRED: "true"
         run: |
           set -euo pipefail
           bash .github/scripts/rcodesign-sign-and-notarize.sh --sign-only \
@@ -500,7 +500,6 @@ jobs:
             .omo/helpers/capture-helper-darwin-x64/senpi-desktop-capture-helper
 
       - name: Verify capture helper signatures
-        if: vars.MACOS_SIGNING_REQUIRED == 'true'
         run: |
           bun .github/scripts/darwin-signature-verify.ts --summary "$GITHUB_STEP_SUMMARY" \
             --identifier ai.sisyphuslabs.senpi-desktop-engine .omo/helpers/capture-helper-darwin-*/senpi-desktop-capture-helper
@@ -858,7 +857,7 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          MACOS_SIGNING_REQUIRED: ${{ vars.MACOS_SIGNING_REQUIRED }}
+          MACOS_SIGNING_REQUIRED: "true"
         run: |
           set -euo pipefail
           cd .omo/desktop-engine-assets
@@ -873,7 +872,6 @@ jobs:
             senpi-desktop-engine-darwin-arm64 senpi-desktop-engine-darwin-x64
 
       - name: Verify engine signatures and notarization
-        if: vars.MACOS_SIGNING_REQUIRED == 'true'
         run: |
           set -euo pipefail
           cd .omo/desktop-engine-assets
@@ -1937,7 +1935,7 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          MACOS_SIGNING_REQUIRED: ${{ vars.MACOS_SIGNING_REQUIRED }}
+          MACOS_SIGNING_REQUIRED: "true"
           FILES: ${{ steps.inputs.outputs.files }}
         run: |
           set -euo pipefail
@@ -1949,7 +1947,7 @@ jobs:
             "${files[@]}"
 
       - name: Verify darwin release binary signatures and notarization
-        if: steps.inputs.outputs.files != '' && vars.MACOS_SIGNING_REQUIRED == 'true'
+        if: steps.inputs.outputs.files != ''
         env:
           FILES: ${{ steps.inputs.outputs.files }}
         run: |
@@ -2028,9 +2026,10 @@ jobs:
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   attest-darwin:
-    needs: [darwin-helpers, desktop-engine-darwin, build-darwin, sign-keychain-helper, sign-desktop-engine-darwin, sign-darwin]
+    needs: [shipped-runner-guard, darwin-helpers, desktop-engine-darwin, build-darwin, sign-keychain-helper, sign-desktop-engine-darwin, sign-darwin]
     if: >-
       always() && !cancelled() &&
+      needs.shipped-runner-guard.result == 'success' &&
       github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' &&
       inputs.operator_darwin_artifacts == '' && needs.sign-darwin.result == 'success' &&
       needs.sign-keychain-helper.result == 'success' && needs.sign-desktop-engine-darwin.result == 'success' &&
@@ -2233,7 +2232,7 @@ jobs:
             fi
           done
         env:
-          MACOS_SIGNING_REQUIRED: ${{ vars.MACOS_SIGNING_REQUIRED }}
+          MACOS_SIGNING_REQUIRED: "true"
 
       # The selftests of the signed engines and memory file helpers, and the signed engine trust helpers under their Developer ID hardened runtime,
       # decoded by the production decoder (natively on arm64, under Rosetta on x64).
@@ -2476,7 +2475,8 @@ jobs:
       always() && !cancelled() &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
       github.event_name == 'workflow_dispatch' && !inputs.dry_run &&
-      (needs.pack-platform.result == 'success' || needs.pack-platform.outputs.manifest != '')
+      (needs.pack-platform.result == 'success' || needs.pack-platform.outputs.manifest != '') &&
+      (inputs.operator_darwin_artifacts != '' || needs.attest-darwin.result == 'success')
     permissions:
       id-token: write
     runs-on: ubuntu-24.04

@@ -39,6 +39,7 @@ const signers = [
   "sign-keychain-helper",
   "sign-desktop-engine-darwin",
   "sign-darwin",
+  "sign-darwin-addons",
 ]
 const dedicated = { runner_group_id: 1, runner_group_name: "Default", runner_name: "other", labels: ["ubuntu-latest"] }
 function guard(names: string[], changes: Record<string, unknown> = {}, operator = false) {

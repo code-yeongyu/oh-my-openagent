@@ -131,7 +131,7 @@ describe("Darwin engine trust helper signing", () => {
     const run = runBlock(signEngine, signMarker, verifyMarker)
 
     for (const name of material) expect(step).toContain(`${name}: \${{ secrets.${name} }}`)
-    expect(step).toContain(`MACOS_SIGNING_REQUIRED: \${{ vars.MACOS_SIGNING_REQUIRED }}`)
+    expect(step).toContain(`MACOS_SIGNING_REQUIRED: "true"`)
     expect(signEngine).toContain("    runs-on: ubuntu-24.04\n")
     expect(run).toContain("set -euo pipefail")
     expect(run).toMatch(

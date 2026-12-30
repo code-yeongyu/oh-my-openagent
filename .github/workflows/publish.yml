@@ -2623,7 +2623,7 @@ jobs:
           # release commit already stamped them).
           node packages/omo-codex/plugin/scripts/sync-version.mjs
           node packages/omo-codex/plugin/scripts/sync-hook-status-messages.mjs
-          npm --prefix packages/omo-codex/plugin ci
+          npm --prefix packages/omo-codex/plugin ci --ignore-scripts
           bun run --cwd packages/omo-codex/plugin build
 
       # Payload containment gate: publishes below run with --ignore-scripts, so this is the
@@ -3239,7 +3239,7 @@ jobs:
           mv tmp.json packages/omo-codex/plugin/package.json
           node packages/omo-codex/plugin/scripts/sync-version.mjs
           node packages/omo-codex/plugin/scripts/sync-hook-status-messages.mjs
-          npm --prefix packages/omo-codex/plugin ci
+          npm --prefix packages/omo-codex/plugin ci --ignore-scripts
           bun run build:git-bash-mcp
           bun run build:lsp-tools-mcp
           bun run build:lsp-daemon

@@ -71,7 +71,7 @@ describe("embedded macOS capture helper release workflow", () => {
 
     expect(signHelpers).toContain("    runs-on: ubuntu-24.04\n")
     for (const name of material) expect(step).toContain(`${name}: \${{ secrets.${name} }}`)
-    expect(step).toContain("MACOS_SIGNING_REQUIRED: ${{ vars.MACOS_SIGNING_REQUIRED }}")
+    expect(step).toContain(`MACOS_SIGNING_REQUIRED: "true"`)
     expect(run).toContain("set -euo pipefail")
     expect(run).toMatch(
       /rcodesign-sign-and-notarize\.sh --sign-only \\\n\s*--identifier ai\.sisyphuslabs\.senpi-desktop-engine \\\n/,
