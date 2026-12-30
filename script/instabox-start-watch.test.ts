@@ -334,9 +334,9 @@ describe("publish-platform.yml wiring (#16569)", () => {
   })
 
   test("#then it expects exactly the instabox-macos jobs this workflow starts", () => {
-    // The darwin chain's macOS jobs have no matrix: each is one instabox-macos job, started one after another.
+    // Only the smoke job uses this label.
     const macosJobs = Object.entries(jobs).filter(([, job]) => job["runs-on"] === "instabox-macos")
-    expect(macosJobs.map(([name]) => name).sort()).toEqual(["darwin-helpers", "darwin-smoke", "desktop-engine-darwin"])
+    expect(macosJobs.map(([name]) => name).sort()).toEqual(["darwin-smoke"])
     expect(JSON.stringify(jobs)).not.toMatch(/"runner":"instabox-macos"/)
     const run = (watcher?.steps ?? []).map((step) => step.run ?? "").join("\n")
     expect(run).toContain(`--expect=${macosJobs.length}`)

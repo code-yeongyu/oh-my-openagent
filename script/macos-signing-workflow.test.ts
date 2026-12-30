@@ -143,6 +143,27 @@ if [ "$1" = sign ]; then printf 'signature' >> "\${@: -1}"; fi
       const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` }
       for (const name of [...signingMaterial, "MACOS_SIGNING_REQUIRED"]) delete env[name]
       const workflow = readFileSync(workflowPath, "utf8")
+      const check = runBlock(
+        workflow,
+        "      - name: Refuse binaries that differ from what build-darwin built\n",
+        "      - name: Sign and notarize darwin release binaries\n",
+      )
+      if (!Bun.which("sha256sum")) {
+        writeFileSync(join(bin, "sha256sum"), '#!/bin/bash\nexec shasum -a 256 "$@"\n', { mode: 0o755 })
+      }
+      const inputs = join(root, "github-inputs")
+      const checkBuild = (sha: string) =>
+        spawnSync("bash", ["-c", check], {
+          cwd: root,
+          env: { ...env, DARWIN_ARM64: sha, DARWIN_X64: "", DARWIN_X64_BASELINE: "", GITHUB_OUTPUT: inputs },
+          encoding: "utf8",
+        })
+      expect(checkBuild("0".repeat(64)).status).toBe(1)
+      expect(existsSync(inputs)).toBe(false)
+      const checked = checkBuild(createHash("sha256").update("unsigned build output").digest("hex"))
+      expect(checked.status, checked.stderr).toBe(0)
+      const file = ".omo/release-binaries/omo-darwin-arm64"
+      expect(readFileSync(inputs, "utf8")).toBe(`files=${file}\n`)
       const sign = runBlock(
         workflow,
         "      - name: Sign and notarize darwin release binaries\n",

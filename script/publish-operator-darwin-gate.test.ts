@@ -210,9 +210,11 @@ describe("operator darwin wiring", () => {
       "darwin-helpers",
       "sign-capture-helpers",
       "sign-keychain-helper",
+      "sign-darwin-addons",
       "desktop-engine-darwin",
       "sign-desktop-engine-darwin",
       "sign-darwin",
+      "attest-darwin",
       "darwin-smoke",
     ])
       expect({ name, if: job(platform, name).if }).toEqual({
@@ -228,13 +230,19 @@ describe("operator darwin wiring", () => {
   test("build-darwin waits for the verified operator artifacts or the signed darwin chain, never a Mac", () => {
     const build = job(platform, "build-darwin")
     expect(build.needs).toEqual(
-      expect.arrayContaining(["release-pool", "sign-desktop-engine-darwin", "sign-keychain-helper", "operator-darwin"]),
+      expect.arrayContaining([
+        "release-pool",
+        "sign-desktop-engine-darwin",
+        "sign-keychain-helper",
+        "sign-darwin-addons",
+        "operator-darwin",
+      ]),
     )
     expect(build.if).toContain("inputs.operator_darwin_artifacts != '' && needs.operator-darwin.result == 'success'")
     expect(build.if).toContain(
       "inputs.operator_darwin_artifacts == '' && needs.sign-desktop-engine-darwin.result == 'success'",
     )
-    expect(build["runs-on"]).toBe(`\${{ needs.release-pool.outputs.large }}`)
+    expect(build["runs-on"]).toBe("ubuntu-24.04")
     expect(job(platform, "build").needs).toEqual(["release-pool", "desktop-engine"])
   })
 

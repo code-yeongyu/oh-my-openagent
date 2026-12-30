@@ -24,6 +24,7 @@ import { tmpdir } from "node:os"
 import { dirname, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { z } from "zod"
+import { stageAddons, verifyStagedAddons } from "../.github/scripts/darwin-addons"
 import { engineSidecarSources, resolvePackageDir, senpiPackageDir, type SidecarSource } from "./engine-sidecar-sources"
 import {
   bundledShellRelPaths,
@@ -692,6 +693,13 @@ export async function buildReleaseBinary(
     const engine = { buildInfo: options.buildInfo, senpiPackage: readSenpiPackageJson(senpiPackageDir) }
     const stamp = resolveEngineBuildStamp(engine)
     const engineDefines = compileDefinesForOmoBinary(engine)
+    const signedAddons = target.target.startsWith("darwin-") && process.env.OMO_SIGNED_DARWIN_ADDONS
+    if (signedAddons) {
+      const pty = resolveNativePackageDir("@code-yeongyu/senpi-pty")
+      const tui = resolvePackageDir("@earendil-works/pi-tui")
+      if (!pty || !tui) throw new Error("Missing Darwin addon packages for senpi-pty or senpi-tui")
+      stageAddons(signedAddons, { senpi: senpiPackageDir, "senpi-pty": pty, "senpi-tui": tui })
+    }
     stageSidecarPayload(target, stageDir, options.omoAiVersion, options.buildInfo)
 
     const manifest = await buildRuntimeManifest(stageDir, {
@@ -700,6 +708,9 @@ export async function buildReleaseBinary(
       buildInfo: options.buildInfo,
       engineBuild: releaseEngineBuildStamp(stamp),
     })
+    if (signedAddons) {
+      verifyStagedAddons(signedAddons, manifest.entries, target.nativePrebuilds.map(nativePrebuildRelPath))
+    }
     writeFileSync(
       join(stageDir, RUNTIME_MANIFEST_REL_PATH),
       runtimeManifestFileContent(manifest, target.target),

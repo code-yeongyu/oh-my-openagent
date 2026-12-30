@@ -59,6 +59,7 @@ function runStep(env: Record<string, string>, cwd: string): StepOutcome {
       REGISTRY_STATUS: "404",
       ARM64_SMOKE_RESULT: "success",
       DARWIN_SMOKE_RESULT: "success",
+      DARWIN_ATTEST_RESULT: "success",
       OPERATOR_DARWIN: "",
       ...env,
     }),
@@ -178,10 +179,28 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("arm64 publish legs wait on the linux-arm64
     expect(outcome.output.match(/^packed .+$/gm)).toEqual(["packed oh-my-opencode-windows-x64@9.9.9"])
   })
 
+  test.each(["failure", "skipped", "cancelled", ""])(
+    "#given Darwin attestation result %j #then even smoked Darwin packages stay out of a partial upload",
+    (result) => {
+      const outcome = runStep(
+        { PLATFORMS: "darwin-arm64 linux-x64", DARWIN_ATTEST_RESULT: result },
+        scratchDir("binary-darwin-arm64.tar.gz", "binary-linux-x64.tar.gz"),
+      )
+      expect(outcome.exitCode).not.toBe(0)
+      expect(outcome.output).toContain("darwin-arm64 is not published")
+      expect(outcome.output.match(/^packed .+$/gm)).toEqual(["packed oh-my-opencode-linux-x64@9.9.9"])
+    },
+  )
+
   test("#given verified operator artifacts #when darwin-smoke is skipped #then the darwin package enters the manifest", () => {
     const dir = scratchDir("binary-darwin-arm64.tar.gz")
     const outcome = runStep(
-      { PLATFORMS: "darwin-arm64", OPERATOR_DARWIN: "v9.9.9", DARWIN_SMOKE_RESULT: "skipped" },
+      {
+        PLATFORMS: "darwin-arm64",
+        OPERATOR_DARWIN: "v9.9.9",
+        DARWIN_SMOKE_RESULT: "skipped",
+        DARWIN_ATTEST_RESULT: "skipped",
+      },
       dir,
     )
     expect(outcome.exitCode).toBe(0)

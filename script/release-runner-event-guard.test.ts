@@ -96,6 +96,32 @@ describe("dedicated release runners (#16569)", () => {
     expect(canRequestOidc(workflow, workflow.jobs[name])).toBe(true)
   })
 
+  test("#then release jobs that can request OIDC cannot install, build, sign or use Apple material", () => {
+    const holders: string[] = []
+    for (const { name, workflow } of workflows) {
+      if (!["publish.yml", "publish-platform.yml"].includes(name)) continue
+      for (const [id, job] of Object.entries(workflow.jobs)) {
+        // A reusable call only delegates permissions. Its runner jobs are checked in the called workflow.
+        if (job.uses || !canRequestOidc(workflow, job)) continue
+        holders.push(name + "/" + id)
+        expect(JSON.stringify([workflow.env, job]), id).not.toMatch(/\b(?:CSC|APPLE)_|secrets\s*\[/i)
+        for (const step of z.array(z.object({ run: z.string().optional() })).parse(job.steps)) {
+          expect(step.run ?? "", id).not.toMatch(
+            /\b(?:bun|npm|pnpm|yarn|cargo|pip|apt(?:-get)?|brew)\s+(?:run\s+)?(?:install|ci|i|build)\b|\b(?:rcodesign|codesign)\b|sign-and-notarize|install-rcodesign|build-omo-binary/,
+          )
+        }
+      }
+    }
+    expect(holders.sort()).toEqual([
+      "publish-platform.yml/attest-darwin",
+      "publish-platform.yml/publish",
+      "publish.yml/preflight-trust",
+      "publish.yml/promote",
+      "publish.yml/publish-main",
+      "publish.yml/publish-wrapper",
+    ])
+  })
+
   test("#then no dedicated release job can push to this repository or load a release secret", () => {
     for (const { file, job, workflow } of allDedicated) {
       if (!["publish.yml", "publish-platform.yml"].includes(file)) continue
@@ -114,14 +140,25 @@ describe("dedicated release runners (#16569)", () => {
     expectNoReleaseCredentials(workflow, name)
   })
 
+  test.each(["darwin-helpers", "desktop-engine-darwin", "build-darwin"])(
+    "#then the hosted %s build stays dispatch-only and cannot request OIDC or access release credentials",
+    (name) => {
+      const workflow = workflows.find((entry) => entry.name === "publish-platform.yml")?.workflow
+      if (!workflow) throw new Error("publish-platform.yml missing")
+      const job = workflow.jobs[name]
+      expect(job.if).toContain("github.event_name == 'workflow_dispatch'")
+      expect(job.if).toContain("github.repository == 'code-yeongyu/oh-my-openagent'")
+      expect(job.permissions).toEqual({ contents: "read" })
+      expect(canRequestOidc(workflow, job)).toBe(false)
+      expectNoReleaseCredentials(workflow, name)
+    },
+  )
+
   test("#then only keyless release work and the signing canary ask for dedicated runners", () => {
     expect(dedicated.map(({ file, job }) => `${file}/${job}`).sort()).toEqual([
       "macos-signing-canary.yml/verify-macos",
       "publish-platform.yml/build",
-      "publish-platform.yml/build-darwin",
-      "publish-platform.yml/darwin-helpers",
       "publish-platform.yml/darwin-smoke",
-      "publish-platform.yml/desktop-engine-darwin",
       "publish-platform.yml/instabox-start-watch",
       "publish-platform.yml/release-pool",
       "publish-platform.yml/release-probe",
