@@ -142,9 +142,7 @@ the extension's automation settings.
 ## Rules
 
 - **Never read credentials through the page.** No `evaluate` that extracts a password, token,
-  cookie or recovery code. **Exception:** when a user-requested product skill (e.g. 1Password) moves
-  a sign-in into a vault or manager without printing it, you may drive that flow. The value of the
-  attached engine is that the browser is already signed in.
+  cookie or recovery code. The value of the attached engine is that the browser is already signed in.
 - **Never clear cookies, cache or site data.** It is the user's real profile; clearing it logs them
   out everywhere. No flow here needs it.
 - **Bot-scored or WAF targets never go through the attached engine** — route them to the
