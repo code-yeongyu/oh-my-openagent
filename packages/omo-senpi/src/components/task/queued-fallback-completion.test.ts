@@ -38,15 +38,17 @@ for (const buffered of [false, true]) {
       wasBackground: () => true,
       currentSessionId: () => "parent-1",
     })
-    const alive = new Set([3333])
+    // A pid the real process reader can identify; signals reach only the fixture's signaller, never the OS.
+    const pid = process.pid
+    const alive = new Set([pid])
     const starts: string[] = []
     let first: ReturnType<typeof makeHandle> | undefined
     const runner: ManagedRunner = {
       start: async (spec) => {
         starts.push(spec.model ?? "")
-        first = makeHandle(spec.taskId, 3333)
+        first = makeHandle(spec.taskId, pid)
         return {
-          ...stubbornChild(spec.taskId, 3333),
+          ...stubbornChild(spec.taskId, pid),
           waitForOutcome: first.handle.waitForOutcome,
           subscribe: first.handle.subscribe,
         }

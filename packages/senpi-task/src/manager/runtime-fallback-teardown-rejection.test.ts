@@ -104,19 +104,21 @@ describe("runtime fallback: a child whose cleanup rejects is handed to orphan te
   test("#given a stale next-rung child whose discard rejects #when the task was cancelled mid-start #then its pid is recorded and the orphan path signals it", async () => {
     const project = tempProject()
     const store = createTaskRecordStore(ownedTaskState(project))
-    const alive = new Set([2_222])
+    const firstPid = process.pid
+    const nextPid = process.ppid > 0 ? process.ppid : firstPid
+    const alive = new Set([nextPid])
     const entered = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
     let first: ReturnType<typeof makeHandle> | undefined
     const runner: ManagedRunner = {
       start: async (spec) => {
         if (first === undefined) {
-          first = makeHandle(spec.taskId, 1_111)
+          first = makeHandle(spec.taskId, firstPid)
           return Object.assign(first.handle, { kind: "rpc" as const, terminate: async () => {} })
         }
         entered.resolve()
         await release.promise
-        return stubbornChild(spec.taskId, 2_222)
+        return stubbornChild(spec.taskId, nextPid)
       },
     }
     const { manager, signals, terminated, orphaned } = managerWithLifecycle(store, runner, project, alive)
@@ -128,9 +130,9 @@ describe("runtime fallback: a child whose cleanup rejects is handed to orphan te
 
     release.resolve()
 
-    expect(await terminated).toBe(2_222)
+    expect(await terminated).toBe(nextPid)
     await orphaned
-    expect(signals[0]).toBe("SIGTERM:2222")
+    expect(signals[0]).toBe("SIGTERM:" + nextPid)
     expect(store.load(started.task_id)?.status).toBe("cancelled")
     expect(store.load(started.task_id)?.pid).toBeUndefined()
     expect(manager.getResidentHandle(started.task_id)).toBeUndefined()
@@ -140,14 +142,15 @@ describe("runtime fallback: a child whose cleanup rejects is handed to orphan te
   test("#given the failed rung's teardown rejects and its child stays alive #when the task is failed #then the failed rung's pid is restored and the orphan path signals it", async () => {
     const project = tempProject()
     const store = createTaskRecordStore(ownedTaskState(project))
-    const alive = new Set([3_333])
+    const pid = process.pid
+    const alive = new Set([pid])
     const starts: string[] = []
     let first: ReturnType<typeof makeHandle> | undefined
     const runner: ManagedRunner = {
       start: async (spec) => {
         starts.push(spec.model ?? "")
-        first = makeHandle(spec.taskId, 3_333)
-        return Object.assign(first.handle, stubbornChild(spec.taskId, 3_333), {
+        first = makeHandle(spec.taskId, pid)
+        return Object.assign(first.handle, stubbornChild(spec.taskId, pid), {
           waitForOutcome: first.handle.waitForOutcome,
           subscribe: first.handle.subscribe,
         })
@@ -161,9 +164,9 @@ describe("runtime fallback: a child whose cleanup rejects is handed to orphan te
     first.settle({ status: "error", failure: { kind: "child-turn-failed", message: "500: upstream overloaded" } })
 
     expect((await ended).status).toBe("error")
-    expect(await terminated).toBe(3_333)
+    expect(await terminated).toBe(pid)
     await orphaned
-    expect(signals[0]).toBe("SIGTERM:3333")
+    expect(signals[0]).toBe("SIGTERM:" + pid)
     expect(store.load(started.task_id)?.status).toBe("error")
     expect(store.load(started.task_id)?.pid).toBeUndefined()
     expect(store.load(started.task_id)?.fallback_handoff_epoch).toBeUndefined()
