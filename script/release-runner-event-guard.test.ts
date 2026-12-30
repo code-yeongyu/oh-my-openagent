@@ -151,3 +151,78 @@ describe("dedicated release runners (#16569)", () => {
     }
   })
 })
+
+const publishers = ["publish.yml", "publish-platform.yml"]
+const releaseWorkflows = new Map<string, z.infer<typeof Workflow>>()
+function visitRelease(file: string) {
+  if (releaseWorkflows.has(file)) return
+  const workflow = workflows.find(({ name }) => name === file)?.workflow
+  if (!workflow) throw new Error(`Missing release workflow ${file}`)
+  releaseWorkflows.set(file, workflow)
+  const local = "./.github/workflows/"
+  for (const job of Object.values(workflow.jobs)) {
+    if (job.uses?.startsWith(local)) visitRelease(job.uses.slice(local.length))
+  }
+}
+publishers.forEach(visitRelease)
+
+describe("release job permissions and caches", () => {
+  test.each(publishers)("#then %s grants permissions only at job level", (file) => {
+    const workflow = releaseWorkflows.get(file)
+    expect(workflow?.permissions).toEqual({})
+    for (const [name, job] of Object.entries(workflow?.jobs ?? {})) {
+      expect({ name, permissions: job.permissions }).toEqual({ name, permissions: expect.any(Object) })
+    }
+  })
+
+  test("#then only trusted publishing, promotion and preflight receive OIDC", () => {
+    const recipients: string[] = []
+    for (const [file, workflow] of releaseWorkflows) {
+      for (const [name, job] of Object.entries(workflow.jobs)) {
+        if (canRequestOidc(workflow, job)) recipients.push(`${file}/${name}`)
+      }
+    }
+    expect(recipients.sort()).toEqual([
+      "publish-platform.yml/publish",
+      "publish.yml/preflight-trust",
+      "publish.yml/promote",
+      "publish.yml/publish-main",
+      "publish.yml/publish-platform",
+      "publish.yml/publish-wrapper",
+    ])
+    expect(releaseWorkflows.get("publish.yml")?.jobs["publish-platform"].uses).toBe(
+      "./.github/workflows/publish-platform.yml",
+    )
+  })
+
+  test("#then release asset writes, note verification and arm64 smoke use only contents", () => {
+    const jobs = releaseWorkflows.get("publish.yml")?.jobs
+    expect(jobs?.release.permissions).toEqual({ contents: "write" })
+    expect(jobs?.["verify-release-notes"].permissions).toEqual({ contents: "read" })
+    expect(releaseWorkflows.get("publish-platform.yml")?.jobs["smoke-linux-arm64"].permissions).toEqual({
+      contents: "read",
+    })
+  })
+
+  test("#then release workflows and their local callees disable action caches", () => {
+    const steps = z.array(z.object({ uses: z.string().optional(), with: z.record(z.string(), z.unknown()).optional() }))
+    const cached: string[] = []
+    for (const [file, workflow] of releaseWorkflows) {
+      for (const [name, job] of Object.entries(workflow.jobs)) {
+        for (const step of steps.parse(job.steps ?? [])) {
+          const action = step.uses?.split("@")[0].toLowerCase()
+          if (!action) continue
+          const inputs = step.with ?? {}
+          if (
+            /^actions\/cache(?:\/|$)|\/rust-cache(?:\/|$)/.test(action) ||
+            (action === "oven-sh/setup-bun" && inputs["no-cache"] !== true) ||
+            (action === "actions/setup-node" && inputs["package-manager-cache"] !== false) ||
+            (/^actions\/setup-(node|python|go)$/.test(action) && "cache" in inputs)
+          )
+            cached.push(`${file}/${name}: ${action}`)
+        }
+      }
+    }
+    expect(cached).toEqual([])
+  })
+})
