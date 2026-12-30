@@ -7,6 +7,10 @@ type CfRef = *const c_void;
 
 const HID_TAP: u32 = 0;
 const SOURCE_USER_DATA: u32 = 42;
+const IS_REPEAT: u32 = 8;
+const HID_STATE: i32 = 1;
+pub const LEFT_DOWN: u32 = 1;
+pub const KEY_DOWN: u32 = 10;
 const UTF8: u32 = 0x0800_0100;
 
 #[repr(C)]
@@ -24,6 +28,8 @@ unsafe extern "C" {
     fn CGEventSetFlags(event: CfRef, flags: u64);
     fn CGEventSetIntegerValueField(event: CfRef, field: u32, value: i64);
     fn CGEventPost(tap: u32, event: CfRef);
+    fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
+    fn CGEventSourceKeyState(state: i32, keycode: u16) -> bool;
 }
 
 unsafe extern "C" {
@@ -116,22 +122,46 @@ pub fn stroke(keycode: u16, tag: i64, flags: u64) -> Result<(), String> {
     Ok(())
 }
 
+/// Posts one event of a key that is held from this very process: its press, a repeat of it or its release.
+pub fn hold(keycode: u16, down: bool, is_repeat: bool) -> Result<(), String> {
+    // SAFETY: the default source; the field is set on a live event and `send` takes the +1.
+    let event = unsafe {
+        let event = CGEventCreateKeyboardEvent(std::ptr::null(), keycode, down);
+        if !event.is_null() {
+            CGEventSetIntegerValueField(event, IS_REPEAT, i64::from(is_repeat));
+        }
+        event
+    };
+    send(event, 0)
+}
+
+/// Posts one left click from this very process.
+pub fn click_here((x, y): (f64, f64)) -> Result<(), String> {
+    for kind in [1, 2] {
+        // SAFETY: as above.
+        let event = unsafe { CGEventCreateMouseEvent(std::ptr::null(), kind, CgPoint { x, y }, 0) };
+        send(event, 0)?;
+    }
+    Ok(())
+}
+
+/// How long ago macOS last counted a hardware event of this type, in milliseconds.
+pub fn hardware_age_ms(event_type: u32) -> f64 {
+    // SAFETY: a plain read of the hardware event state.
+    unsafe { CGEventSourceSecondsSinceLastEventType(HID_STATE, event_type) * 1_000.0 }
+}
+
+pub fn is_held_down(keycode: u16) -> bool {
+    // SAFETY: as above.
+    unsafe { CGEventSourceKeyState(HID_STATE, keycode) }
+}
+
 /// Posts one stroke, down and up, and prints when it began.
 pub fn serve(what: &[&str]) -> Result<(), String> {
     let began = now_ns();
     match what {
         ["key", keycode, tag, flags] => stroke(number(keycode)?, number(tag)?, number(flags)?)?,
-        ["click", x, y] => {
-            let at = CgPoint {
-                x: number(x)?,
-                y: number(y)?,
-            };
-            for kind in [1, 2] {
-                // SAFETY: as above.
-                let event = unsafe { CGEventCreateMouseEvent(std::ptr::null(), kind, at, 0) };
-                send(event, 0)?;
-            }
-        }
+        ["click", x, y] => click_here((number(x)?, number(y)?))?,
         _ => return Err("usage: post key <keycode> <tag> <flags> | post click <x> <y>".into()),
     }
     println!("{began}");

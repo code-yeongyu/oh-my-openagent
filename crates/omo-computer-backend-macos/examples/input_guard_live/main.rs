@@ -10,15 +10,30 @@ mod app;
 #[cfg(target_os = "macos")]
 mod cases;
 #[cfg(target_os = "macos")]
+mod click_age;
+#[cfg(target_os = "macos")]
+mod end_cases;
+#[cfg(target_os = "macos")]
+mod entry_cases;
+#[cfg(target_os = "macos")]
+mod escape_once;
+#[cfg(target_os = "macos")]
 mod guard_process;
 #[cfg(target_os = "macos")]
+mod guarded_entry;
+#[cfg(target_os = "macos")]
 mod lease;
+#[cfg(target_os = "macos")]
+#[path = "../live_session/open.rs"]
+mod live;
 #[cfg(target_os = "macos")]
 mod post;
 #[cfg(target_os = "macos")]
 mod stop_cases;
 #[cfg(target_os = "macos")]
 mod stop_process;
+#[cfg(target_os = "macos")]
+mod windows;
 
 #[cfg(target_os = "macos")]
 fn main() -> Result<(), String> {
@@ -36,10 +51,28 @@ fn main() -> Result<(), String> {
         ["listen-only-control", fixture] => cases::listen_only_control(fixture),
         ["stop-chord", fixture] => stop_cases::run(fixture),
         ["stop-chord-ungranted"] => stop_cases::ungranted(),
+        ["stop-chord-by-person", fixture, seconds] => stop_cases::by_person(fixture, seconds),
+        ["escape-around-end", fixture, times] => end_cases::escape_around_the_end(fixture, times),
+        ["escape-by-person", fixture, seconds] => end_cases::escape_by_person(fixture, seconds),
+        [case @ ("escape-once" | "escape-once-posted"), fixture, seconds] => {
+            escape_once::run(case, fixture, seconds)
+        }
+        ["held-key", fixture] => end_cases::held_key(fixture),
+        ["held-key-by-person", fixture, seconds] => end_cases::held_key_by_person(fixture, seconds),
+        ["click-under-guard", scene @ ..] => guarded_entry::click_under_guard(scene),
+        ["click-during-entry", how, by, seconds, scene @ ..] => {
+            entry_cases::click_during_entry(how, by, seconds, scene)
+        }
+        ["click-age", by, seconds, scene @ ..] => click_age::run(by, seconds, scene),
+        ["entry-times", count, scene @ ..] => click_age::times(count, scene),
         ["stop"] => stop_process::serve(),
         ["guard", policy] => guard_process::serve(*policy == "hold"),
         ["post", what @ ..] => post::serve(what),
-        _ => Err("usage: input_guard_live run|listen-only-control|stop-chord <fixture> | stop-chord-ungranted".into()),
+        _ => Err("usage: input_guard_live run|listen-only-control|stop-chord|held-key <fixture> | \
+                  escape-around-end <fixture> <times> | <case>-by-person <fixture> <seconds> | \
+                  escape-once|escape-once-posted <fixture> <seconds> | \
+                  click-under-guard|click-during-entry|click-age|entry-times ... <scene> | stop-chord-ungranted"
+            .into()),
     }
 }
 

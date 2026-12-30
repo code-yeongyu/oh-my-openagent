@@ -50,6 +50,10 @@ impl App {
         Ok(app)
     }
 
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
     pub fn next(&self, within: Duration) -> Option<(u64, String)> {
         self.lines.recv_timeout(within).ok()
     }

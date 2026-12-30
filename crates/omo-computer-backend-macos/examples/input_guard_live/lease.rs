@@ -25,8 +25,8 @@ fn params<T: DeserializeOwned>(value: Value) -> Result<T, String> {
     serde_json::from_value(value).map_err(|error| error.to_string())
 }
 
-/// Takes a lease, has a second process press `keycode` and waits as the engine's loop does.
-pub fn end_by(keycode: u16, hold: bool) -> Result<Ended, String> {
+/// A session with a grant, a live stop path and the real guard, before it takes a lease.
+pub fn session(hold: bool) -> Result<Session, String> {
     let scenario = json!({"consent": {"foregroundInputLock": hold, "stopHotkey": null}});
     let scenario = FakeScenario::from_value(&scenario).map_err(|error| format!("{error:?}"))?;
     let backend = FakeBackend::new(scenario).with_stop_path(StopPathScript::Live);
@@ -37,23 +37,19 @@ pub fn end_by(keycode: u16, hold: bool) -> Result<Ended, String> {
         .map_err(|refusal| format!("{refusal:?}"))?;
     session.stop_path_start(params(json!({}))?);
     session.control_grant(params(json!({"reason": "hosted acceptance"}))?);
+    Ok(session)
+}
+
+/// Takes a lease, has a second process press `keycode` and waits as the engine's loop does.
+pub fn end_by(keycode: u16, hold: bool) -> Result<Ended, String> {
+    let mut session = session(hold)?;
     session
         .control_acquire()
         .map_err(|refused| format!("{refused:?}"))?;
 
     let poster = std::thread::spawn(move || post::key(keycode, 0));
-    // The engine's loop waits on an inbox; no request comes in, so only the lease's own wake ends
-    // a wait.
-    let (_requests, inbox) = channel::<()>();
-    let give_up = Instant::now() + GIVES_UP;
-    while let Some(wait) = session.expire_idle_lease() {
-        if Instant::now() >= give_up {
-            return Err("the lease outlived the key".into());
-        }
-        match inbox.recv_timeout(wait) {
-            Err(RecvTimeoutError::Timeout) => {}
-            Ok(()) | Err(RecvTimeoutError::Disconnected) => return Err("no request".into()),
-        }
+    if !wait_for_end(&mut session, Instant::now() + GIVES_UP)? {
+        return Err("the lease outlived the key".into());
     }
     let ended = now_ns();
     let posted = poster.join().map_err(|_| "the poster panicked")??;
@@ -70,6 +66,23 @@ pub fn end_by(keycode: u16, hold: bool) -> Result<Ended, String> {
         after_ms: ms(posted, ended),
         may_retake,
     })
+}
+
+/// False if the caller must release a lease that is still running.
+pub fn wait_for_end(session: &mut Session, give_up: Instant) -> Result<bool, String> {
+    // The engine's loop waits on an inbox; no request comes in, so only the lease's own wake ends
+    // a wait.
+    let (_requests, inbox) = channel::<()>();
+    while let Some(wait) = session.expire_idle_lease() {
+        let Some(left) = give_up.checked_duration_since(Instant::now()) else {
+            return Ok(false);
+        };
+        match inbox.recv_timeout(wait.min(left)) {
+            Err(RecvTimeoutError::Timeout) => {}
+            Ok(()) | Err(RecvTimeoutError::Disconnected) => return Err("no request".into()),
+        }
+    }
+    Ok(true)
 }
 
 pub fn ms(from: u64, to: u64) -> f64 {
