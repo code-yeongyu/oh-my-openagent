@@ -333,6 +333,20 @@ describe("release job permissions and caches", () => {
     expect(installs.sort()).toEqual(["publish.yml/publish-main", "publish.yml/release-build"])
   })
 
+  test("#then a job with a publishing identity that builds packages turns lifecycle scripts off for all of it", () => {
+    const builders: string[] = []
+    for (const [file, workflow] of releaseWorkflows) {
+      for (const [name, job] of Object.entries(workflow.jobs)) {
+        if (!canRequestOidc(workflow, job)) continue
+        const commands = releaseSteps.parse(job.steps ?? []).flatMap((step) => commandsOf(step.run ?? ""))
+        if (!commands.some(({ bare }) => /^bun\s+run\b.*\bbuild\b/.test(bare))) continue
+        builders.push(file + "/" + name)
+        expect(job.env, file + "/" + name).toMatchObject({ npm_config_ignore_scripts: "true" })
+      }
+    }
+    expect(builders).toEqual(["publish.yml/publish-main"])
+  })
+
   test("#then every npm upload with a publishing identity disables lifecycle scripts", () => {
     const uploads: string[] = []
     for (const [file, workflow] of releaseWorkflows) {

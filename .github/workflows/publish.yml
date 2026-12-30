@@ -2211,6 +2211,9 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    # For every npm install in this job, also those inside "bun run build".
+    env:
+      npm_config_ignore_scripts: "true"
     # post-publish-verify runs the published-package probes in a job that cannot block the release, so the
     # lazycodex publish decision has to cross the job boundary as an output.
     outputs:
