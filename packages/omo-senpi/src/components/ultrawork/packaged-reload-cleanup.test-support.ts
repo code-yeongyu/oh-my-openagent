@@ -1,10 +1,9 @@
-import { readdirSync } from "node:fs"
+import { readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, sep } from "node:path"
 
 import { shardSocketPathForKey, validateBindPath } from "../../../../senpi-task/src/runners/rpc-host/shard-socket"
 import { shortSocketParent } from "../../../../senpi-task/src/runners/rpc-host/short-socket-dir.test-support"
-import { removeTree } from "../../../../../test-support/remove-tree"
 
 export type ReloadHost = {
   readonly child: {
@@ -142,8 +141,8 @@ export async function cleanUpReloadRun(run: ReloadCleanup): Promise<void> {
     errors.push(error)
   }
   try {
-    // 8 retries wait 3.6 s in all, inside the 5 s the hook timeout leaves after the budget.
-    await removeTree(run.root, { maxRetries: 8 })
+    // No retry: a child that still holds the root has to fail here.
+    rmSync(run.root, { recursive: true, force: true })
   } catch (error) {
     errors.push(error)
   }
