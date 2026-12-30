@@ -479,6 +479,7 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "publish-platform.yml/desktop-engine ubuntu-22.04-arm": ARM64,
   "publish-platform.yml/desktop-engine windows-11-arm": WINDOWS,
   "publish-platform.yml/desktop-engine windows-latest": WINDOWS,
+  "publish-platform.yml/instabox-start-watch ubuntu-24.04": RELEASE_LANE,
   "publish-platform.yml/operator-darwin ubuntu-24.04": RELEASE_LANE,
   "publish-platform.yml/publish ubuntu-24.04": RELEASE_LANE,
   "publish-platform.yml/smoke-linux-arm64 ubuntu-24.04-arm": ARM64,
