@@ -136,38 +136,12 @@ env:
   GIT_HTTP_LOW_SPEED_TIME: "60"
 
 jobs:
-  # Probe and selector queue together. No package, checkout or credential ever reaches a late probe.
-  release-probe:
-    if: github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && inputs.promote_version == ''
-    runs-on: instabox-small
-    permissions: {}
-    timeout-minutes: 10
-    steps:
-      - name: Write job summary
-        run: echo 'Linux release runner started' >> "$GITHUB_STEP_SUMMARY"
-
   release-pool:
     if: github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && inputs.promote_version == ''
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
     permissions:
       contents: read
-      actions: read
-    outputs:
-      small: ${{ steps.choose.outputs.small }}
-      large: ${{ steps.choose.outputs.large }}
-      pool: ${{ steps.choose.outputs.pool }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts/instabox-start-watch.mjs
-          sparse-checkout-cone-mode: false
-      - name: Write job summary
-        id: choose
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" node .github/scripts/instabox-start-watch.mjs --release-pool
+      actions: write
+    uses: ./.github/workflows/release-pool.yml
 
   # A branch dry run exercises all three handoffs. Neither job can request an identity token.
   dry-pack:
@@ -412,7 +386,7 @@ jobs:
           runs='[]'
           for status in queued in_progress waiting pending requested; do
             page="$(gh api "repos/${GH_REPO}/actions/workflows/publish.yml/runs?status=${status}&per_page=100" \
-              --jq '[.workflow_runs[] | {id, status, conclusion, event, display_title, html_url}]')" || {
+              --jq '[.workflow_runs[] | {id, path, status, conclusion, event, display_title, html_url}]')" || {
               echo "::error::Could not list ${status} publish.yml runs; no beta is dispatched while a release may be in flight."
               exit 1
             }

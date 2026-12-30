@@ -173,37 +173,75 @@ export async function github(
   throw new Error(`GitHub ${init.method ?? "GET"} ${path}: retry budget exhausted`)
 }
 
-// A release queues one harmless probe alongside its selector. Only the selector schedules work.
-// Use first-step time, even if the selector itself spent more than three minutes queued on GitHub.
-export async function releasePool({ inherited = "", now, sleep, listJobs, writeOutput, writeSummary }) {
-  if (!["", "hosted", "instabox"].includes(inherited)) throw new Error("Invalid release pool")
-  let pool = inherited || "hosted"
-  let reason = "inherited from publish"
-  let deadline = now() + 180_000
-  while (!inherited) {
-    let jobs
-    try {
-      jobs = await listJobs()
-    } catch {
-      reason = "could not read the probe status"
-      break
-    }
-    const probe = jobs.find((job) => job.name === "release-probe")
-    if (probe) {
-      deadline = Math.min(deadline, Date.parse(probe.created_at) + 180_000)
-      if (hasStarted(probe) && Date.parse(probe.steps[0].started_at) <= deadline) {
-        pool = "instabox"
-        reason = "probe started within three minutes"
-        break
-      }
-    }
-    const remaining = deadline - now()
-    if (!(remaining > 0) || probe?.status === "completed") {
-      reason = "no probe start within three minutes"
-      break
-    }
-    await sleep(Math.min(5000, remaining))
+// Dispatch once. A queued job has no execution timeout, so it must live outside the release run.
+async function selectReleasePool({ env, fetchImpl, now, sleep }) {
+  const windowMs = 180_000
+  const deadline = now() + windowMs
+  const hosted = (reason) => ({ pool: "hosted", reason })
+  const request = async (path, method, body, budget = 10_000) => {
+    const response = await fetchImpl(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/actions/${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${env.GITHUB_TOKEN}`,
+        accept: "application/vnd.github+json",
+        "content-type": "application/json",
+        "x-github-api-version": "2022-11-28",
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(Math.max(1, Math.min(10_000, budget))),
+    })
+    if (!response.ok) throw new Error(`Probe API returned HTTP ${response.status}`)
+    if (response.status !== 202 && response.status !== 204) return response.json()
   }
+
+  let id
+  try {
+    const run = await request("workflows/release-probe.yml/dispatches", "POST", {
+      ref: env.GITHUB_REF_NAME,
+      return_run_details: true,
+    })
+    id = run?.workflow_run_id
+  } catch {
+    return hosted("probe dispatch unavailable")
+  }
+  if (!Number.isSafeInteger(id) || id <= 0 || String(id) === env.GITHUB_RUN_ID) return hosted("no usable probe run ID")
+
+  let reason = `probe ${id} did not start within three minutes`
+  try {
+    while (now() < deadline) {
+      const { jobs } = await request(`runs/${id}/jobs`, "GET", undefined, deadline - now())
+      if (now() > deadline) break
+      const probe = jobs.find((job) => job.name === "release-probe")
+      if (probe) {
+        const startLimit = Math.min(deadline, Date.parse(probe.created_at) + windowMs)
+        if (probe.status === "completed" && probe.conclusion !== "success") return hosted(`probe ${id} did not succeed`)
+        if (hasStarted(probe) && Date.parse(probe.steps[0].started_at) <= startLimit)
+          return { pool: "instabox", reason: `probe ${id} started within three minutes` }
+        if (probe.status === "completed") return hosted(reason)
+      }
+      const remaining = deadline - now()
+      if (remaining > 0) await sleep(Math.min(5000, remaining))
+    }
+  } catch {
+    reason = `could not read probe ${id}`
+  }
+  try {
+    await request(`runs/${id}/cancel`, "POST")
+  } catch {
+    reason += ", cancellation unconfirmed"
+  }
+  return hosted(reason)
+}
+
+export async function releasePool({
+  env = process.env,
+  fetchImpl = (url, init) => fetch(url, init),
+  now,
+  sleep,
+  writeOutput,
+  writeSummary,
+}) {
+  const { pool, reason } = await selectReleasePool({ env, fetchImpl, now, sleep })
   writeOutput(`pool=${pool}`)
   for (const size of ["small", "large"])
     writeOutput(`${size}=${pool === "instabox" ? "instabox-" + size : "ubuntu-24.04"}`)
@@ -232,7 +270,7 @@ async function main() {
     },
   }
   if (process.argv[2] === "--release-pool") {
-    await releasePool({ ...effects, inherited: process.env.RELEASE_POOL })
+    await releasePool(effects)
     return
   }
   process.exitCode = await watch({ ...effects, ...parseArgs(process.argv.slice(2)), self: process.env.RUNNER_NAME })

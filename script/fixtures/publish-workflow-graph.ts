@@ -53,7 +53,7 @@ export interface Publishers {
 export interface PreTagWriter {
   /** Why writing before tag-prepared-source is safe for this job. */
   readonly reason: string
-  /** The condition, in the job's or each writing step's `if`, that keeps every write off the child run. */
+  /** The condition that restricts each pre-tag write to its intended release path. */
   readonly guard: string
 }
 
@@ -89,6 +89,10 @@ export const PRE_TAG_WRITERS: Readonly<Record<string, PreTagWriter>> = {
   "promote-finish": {
     reason: "gives the promoted release the Latest badge, mirrors its existing tag to master and announces it (#16562)",
     guard: "inputs.promote_version != ''",
+  },
+  "release-pool": {
+    reason: "dispatches only the isolated runner probe and cancels only its own probe ID (#18204)",
+    guard: "github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && inputs.promote_version == ''",
   },
   "unpin-ci": {
     reason: "cancels the run and deletes the ref pin-ci created once gate-reuse is done; it publishes nothing",

@@ -123,8 +123,6 @@ describe("dedicated release runners (#16569)", () => {
       "publish-platform.yml/darwin-smoke",
       "publish-platform.yml/desktop-engine-darwin",
       "publish-platform.yml/instabox-start-watch",
-      "publish-platform.yml/release-pool",
-      "publish-platform.yml/release-probe",
       "publish-platform.yml/standalone-ready",
       "publish.yml/gate-reuse",
       "publish.yml/omo-ai-readiness",
@@ -132,10 +130,50 @@ describe("dedicated release runners (#16569)", () => {
       "publish.yml/post-publish-verify",
       "publish.yml/registry-wait",
       "publish.yml/release-metadata",
-      "publish.yml/release-probe",
       "publish.yml/verify-exact-pinned-stamp",
       "publish.yml/wrapper-ready",
+      "release-probe.yml/release-probe",
     ])
+  })
+
+  test("#then only release dispatches can start the shared hosted selector and its isolated no-op", () => {
+    const probe = workflows.find(({ name }) => name === "release-probe.yml")?.workflow
+    const selector = workflows.find(({ name }) => name === "release-pool.yml")?.workflow
+    if (!probe || !selector) throw new Error("Missing release runner workflows")
+    expect(Object.keys(triggers(probe.on))).toEqual(["workflow_dispatch"])
+    expect(probe.permissions).toEqual({})
+    expect(probe.concurrency).toEqual({ group: `release-probe-\${{ github.run_id }}`, "cancel-in-progress": false })
+    expect(Object.keys(probe.jobs)).toEqual(["release-probe"])
+    expect(probe.jobs["release-probe"].permissions).toEqual({})
+    expect(probe.jobs["release-probe"]["runs-on"]).toBe("instabox-small")
+    expect(probe.jobs["release-probe"].steps).toEqual([
+      { name: "Write job summary", run: `echo 'Linux release runner started' >> "$GITHUB_STEP_SUMMARY"` },
+    ])
+    expect(probe.jobs["release-probe"].concurrency).toBeUndefined()
+    expect(selector.concurrency).toBeUndefined()
+    expect(Object.keys(selector.jobs)).toEqual(["select"])
+    expect(selector.jobs.select["runs-on"]).toBe("ubuntu-24.04")
+    expect(selector.jobs.select.permissions).toEqual({ contents: "read", actions: "write" })
+    expect(selector.jobs.select.if).toContain("github.event_name == 'workflow_dispatch'")
+    expect(selector.jobs.select.if).toContain("github.repository == 'code-yeongyu/oh-my-openagent'")
+    const call = triggers(selector.on)
+    expect(Object.keys(call)).toEqual(["workflow_call"])
+    const outputs = z
+      .object({ outputs: z.record(z.string(), z.object({ value: z.string() })) })
+      .parse(call.workflow_call).outputs
+    for (const name of ["small", "large", "pool"])
+      expect(outputs[name].value).toBe("$" + "{{ jobs.select.outputs." + name + " }}")
+    const callers = workflows.flatMap(({ name, workflow }) =>
+      Object.entries(workflow.jobs)
+        .filter(([, job]) => job.uses === "./.github/workflows/release-pool.yml")
+        .map(([id, job]) => {
+          expect(job.permissions).toEqual(selector.jobs.select.permissions)
+          expect(job.if).toContain("github.event_name == 'workflow_dispatch'")
+          expect(job.if).toContain("github.repository == 'code-yeongyu/oh-my-openagent'")
+          return name + "/" + id
+        }),
+    )
+    expect(callers.sort()).toEqual(["publish-platform.yml/release-pool", "publish.yml/release-pool"])
   })
 
   test("#then dedicated jobs run only on dispatch, reviewed reusable calls or trusted branch pushes", () => {

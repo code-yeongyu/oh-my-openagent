@@ -234,7 +234,9 @@ describe("operator darwin wiring", () => {
     expect(build.if).toContain(
       "inputs.operator_darwin_artifacts == '' && needs.sign-desktop-engine-darwin.result == 'success'",
     )
-    expect(build["runs-on"]).toBe(`\${{ needs.release-pool.outputs.large }}`)
+    expect(build["runs-on"]).toBe(
+      `\${{ needs.release-pool.outputs.large || (inputs.release_pool == 'instabox' && 'instabox-large' || 'ubuntu-24.04') }}`,
+    )
     expect(job(platform, "build").needs).toEqual(["release-pool", "desktop-engine"])
   })
 

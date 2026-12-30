@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { load } from "js-yaml"
 import { z } from "zod"
+import { evaluate } from "../test-support/github-expression"
 
 import {
   hasStarted,
@@ -324,7 +325,9 @@ describe("publish-platform.yml wiring (#16569)", () => {
   const watcher = jobs["instabox-start-watch"]
 
   test("#then a watcher on the selected Linux runner fails the release when a darwin leg does not start", () => {
-    expect(watcher?.["runs-on"]).toBe(`\${{ needs.release-pool.outputs.small }}`)
+    expect(watcher?.["runs-on"]).toBe(
+      `\${{ needs.release-pool.outputs.small || (inputs.release_pool == 'instabox' && 'instabox-small' || 'ubuntu-24.04') }}`,
+    )
     expect(watcher?.needs).toEqual(["release-pool"])
     expect(watcher?.if ?? "").toContain("inputs.operator_darwin_artifacts == ''")
     expect(watcher?.permissions).toEqual({ contents: "read", actions: "write" })
@@ -343,31 +346,107 @@ describe("publish-platform.yml wiring (#16569)", () => {
   })
 })
 
+function releaseWorkflow(file: string) {
+  return z
+    .object({
+      jobs: z.record(
+        z.string(),
+        z
+          .object({ if: z.string().optional(), uses: z.string().optional(), "runs-on": z.string().optional() })
+          .passthrough(),
+      ),
+    })
+    .parse(load(readFileSync(new URL("../.github/workflows/" + file, import.meta.url), "utf8")))
+}
+
 describe("release Linux pool", () => {
-  async function choose(start: number, selector = T0, inherited = "") {
+  const github = { repository: "code-yeongyu/oh-my-openagent", event_name: "workflow_dispatch" }
+  const env = { GITHUB_REPOSITORY: github.repository, GITHUB_RUN_ID: "123", GITHUB_REF_NAME: "v1.2.3" }
+  const url = "https://api.github.com/repos/" + github.repository + "/actions/"
+  const dispatch = "POST workflows/release-probe.yml/dispatches"
+  const cancel = "POST runs/456/cancel"
+  async function choose(
+    start: number,
+    selector = T0,
+    options: { cancelFails?: boolean; id?: number; lateResponse?: boolean; dispatchFails?: boolean } = {},
+  ) {
     let clock = selector
     let reads = 0
+    const requests: string[] = []
     const outputs: string[] = []
     const summaries: string[] = []
+    const bodies: unknown[] = []
     await releasePool({
-      inherited,
+      env,
       now: () => clock,
       sleep: async (ms: number) => {
         clock += ms
       },
-      listJobs: async () => {
+      fetchImpl: async (path: string, init: RequestInit) => {
+        const request = (init.method ?? "GET") + " " + path.replace(url, "")
+        requests.push(request)
+        if (request === dispatch) {
+          bodies.push(JSON.parse(String(init.body)))
+          if (options.dispatchFails) return new Response(null, { status: 503 })
+          return Response.json({ workflow_run_id: options.id ?? 456 })
+        }
+        if (request === cancel) return new Response(null, { status: options.cancelFails ? 403 : 202 })
+        if (request !== "GET runs/456/jobs") throw new Error("Unexpected request " + request)
         reads++
         if (Number.isNaN(start)) throw new Error("jobs unavailable")
+        if (options.lateResponse) clock += 3 * MINUTE + 1
         const probe = queued("release-probe", T0, "instabox-small")
-        if (clock < start) return [{ ...probe, started_at: at(T0) }]
-        return [{ ...probe, runner_name: "probe", steps: [{ started_at: at(start) }] }]
+        return Response.json({
+          jobs:
+            clock < start
+              ? [{ ...probe, started_at: at(T0) }]
+              : [
+                  {
+                    ...probe,
+                    runner_name: "probe",
+                    status: "completed",
+                    conclusion: "success",
+                    steps: [{ started_at: at(start) }],
+                  },
+                ],
+        })
       },
       writeOutput: (line: string) => outputs.push(line),
       writeSummary: (line: string) => summaries.push(line),
     })
     expect(summaries).toHaveLength(1)
     expect(summaries[0]).toContain(outputs[0].slice(5))
-    return { reads, outputs, clock }
+    expect(bodies).toEqual([{ ref: env.GITHUB_REF_NAME, return_run_details: true }])
+    return { reads, outputs, clock, requests, summary: summaries[0] }
+  }
+
+  for (const file of ["publish.yml", "publish-platform.yml"]) {
+    test.each([
+      { name: "probe answers", start: T0 + 5000, expected: "instabox", cancelFails: false },
+      { name: "probe late", start: T0 + 3 * MINUTE + 1, expected: "hosted", cancelFails: false },
+      { name: "probe never starts", start: Infinity, expected: "hosted", cancelFails: false },
+      { name: "cancel fails", start: Infinity, expected: "hosted", cancelFails: true },
+    ])(
+      file + " #given $name #then nothing of a release run is left waiting after the pool is chosen",
+      async ({ start, expected, cancelFails }) => {
+        const { jobs } = releaseWorkflow(file)
+        expect(jobs["release-probe"]).toBeUndefined()
+        const selector = jobs["release-pool"]
+        expect(selector.uses).toBe("./.github/workflows/release-pool.yml")
+        expect(evaluate(selector.if, { github, inputs: { release_pool: "", promote_version: "" } })).toBe(true)
+        const result = await choose(start, T0, { cancelFails })
+        expect(result.outputs).toEqual(
+          expected === "hosted"
+            ? ["pool=hosted", "small=ubuntu-24.04", "large=ubuntu-24.04"]
+            : ["pool=instabox", "small=instabox-small", "large=instabox-large"],
+        )
+        expect(result.clock).toBe(expected === "hosted" ? T0 + 3 * MINUTE : start)
+        expect(result.requests.filter((request) => request.startsWith("POST"))).toEqual(
+          expected === "hosted" ? [dispatch, cancel] : [dispatch],
+        )
+        if (cancelFails) expect(result.summary).toContain("cancellation unconfirmed")
+      },
+    )
   }
 
   test("#when no runner arrives #then the selector emits one hosted route at three minutes", async () => {
@@ -385,14 +464,40 @@ describe("release Linux pool", () => {
   })
 
   test("#when the reusable workflow inherits a pool #then it makes no second decision", async () => {
-    const result = await choose(Infinity, T0, "instabox")
-    expect(result.reads).toBe(0)
-    expect(result.outputs).toEqual(["pool=instabox", "small=instabox-small", "large=instabox-large"])
-    expect((await choose(T0, T0, "hosted")).outputs[0]).toBe("pool=hosted")
-    await expect(choose(T0, T0, "untrusted")).rejects.toThrow("Invalid release pool")
+    const { jobs } = releaseWorkflow("publish-platform.yml")
+    for (const pool of ["hosted", "instabox", "untrusted"]) {
+      const inputs = { release_pool: pool, operator_darwin_artifacts: "" }
+      const needs = { "release-pool": { result: "skipped", outputs: {} }, "desktop-engine": { result: "success" } }
+      const ctx = { github, inputs, needs, matrix: { platform: "linux-x64" } }
+      expect(evaluate(jobs["release-pool"].if, ctx)).toBe(false)
+      for (const name of ["instabox-start-watch", "build", "pack-platform"])
+        expect(evaluate(jobs[name].if, ctx)).toBe(pool !== "untrusted")
+      if (pool !== "untrusted") {
+        for (const name of ["instabox-start-watch", "build", "build-darwin"]) {
+          const size = name === "instabox-start-watch" ? "small" : "large"
+          expect(evaluate(jobs[name]["runs-on"], ctx)).toBe(pool === "instabox" ? "instabox-" + size : "ubuntu-24.04")
+        }
+      }
+    }
+  })
+
+  test("#given no usable dispatch ID #then no other run is read or cancelled", async () => {
+    for (const options of [{ id: 0 }, { id: 123 }, { id: -1 }, { dispatchFails: true }]) {
+      const result = await choose(Infinity, T0, options)
+      expect(result.requests).toEqual([dispatch])
+      expect(result.outputs[0]).toBe("pool=hosted")
+    }
+  })
+
+  test("#given a status response after the deadline #then it cannot change the fallback", async () => {
+    const result = await choose(T0, T0, { lateResponse: true })
+    expect(result.outputs[0]).toBe("pool=hosted")
+    expect(result.requests).toEqual([dispatch, "GET runs/456/jobs", cancel])
   })
 
   test("#when the jobs API fails #then no release job is left waiting on it", async () => {
-    expect((await choose(NaN)).outputs[0]).toBe("pool=hosted")
+    const result = await choose(NaN)
+    expect(result.outputs[0]).toBe("pool=hosted")
+    expect(result.requests).toEqual([dispatch, "GET runs/456/jobs", cancel])
   })
 })

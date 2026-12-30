@@ -363,7 +363,7 @@ describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
   })
 
   const publicPaths = publicEventWorkflows()
-  test.each(["publish.yml", "publish-platform.yml"])(
+  test.each(["publish.yml", "publish-platform.yml", "release-pool.yml", "release-probe.yml"])(
     "#then %s never runs for a pull request, so fork code cannot reach InstaBox",
     (file) => {
       expect(pullRequestWorkflows()).not.toContain(file)

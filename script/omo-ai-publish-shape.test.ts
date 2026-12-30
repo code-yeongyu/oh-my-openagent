@@ -374,7 +374,8 @@ describe("beta follows latest on a stable release (#12987)", () => {
     expect(key("workflow_dispatch", "stable", undefined, true, stamp?.group)).toBe("publish-dry-cut-to-tag")
     expect(job("dispatch-provenance-safe-publish").concurrency?.group).toBe("publish-cut-to-tag")
     expect(job("dispatch-provenance-safe-publish").if).toContain("inputs.dry_run != true")
-    for (const name of ["release-probe", "release-pool", "dry-pack", "dry-verify"]) {
+    expect(workflow.jobs?.["release-probe"]).toBeUndefined()
+    for (const name of ["release-pool", "dry-pack", "dry-verify"]) {
       expect(job(name).concurrency).toBeUndefined()
     }
   })

@@ -162,7 +162,9 @@ describe("publish-platform darwin chain (#16569)", () => {
     const build = job("build")
     const darwin = job("build-darwin")
     expect(darwin.steps).toEqual(build.steps)
-    expect(darwin["runs-on"]).toBe(`\${{ needs.release-pool.outputs.large }}`)
+    expect(darwin["runs-on"]).toBe(
+      `\${{ needs.release-pool.outputs.large || (inputs.release_pool == 'instabox' && 'instabox-large' || 'ubuntu-24.04') }}`,
+    )
     expect(darwin.strategy?.matrix?.platform).toEqual(["darwin-arm64", "darwin-x64", "darwin-x64-baseline"])
     expect(JSON.stringify(build.strategy?.matrix?.platform)).not.toContain("darwin-")
     expect(needsOf(darwin).sort()).toEqual([

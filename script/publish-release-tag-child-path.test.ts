@@ -291,7 +291,7 @@ describe("publish.yml child path release tag", () => {
     for (const where of [TAG_STEP, RELEASE_STEP]) {
       expect({ ...where, sha: step(where).env?.RELEASE_SHA }).toEqual({
         ...where,
-        sha: "${{ inputs.prepared_release_sha }}",
+        sha: `\${{ inputs.prepared_release_sha }}`,
       })
     }
   })
@@ -434,7 +434,7 @@ describe("publish.yml child path release tag", () => {
   )
 
   test.each(Object.keys(PRE_TAG_WRITERS))(
-    "#given the pre-tag writer %s #then its guard keeps every write off the child run",
+    "#given the pre-tag writer %s #then its guard restricts every write to the intended release path",
     (name) => {
       const guard = PRE_TAG_WRITERS[name]?.guard
       expect({ name, guard: typeof guard }).toEqual({ name, guard: "string" })

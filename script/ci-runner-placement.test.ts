@@ -214,7 +214,11 @@ function needsVariants(workflow: Workflow, github: Json, vars: Json = {}, steps:
       },
     }
     const outputs = (name: string) => {
-      const declared = workflow.jobs?.[name]?.["outputs"]
+      const job = workflow.jobs?.[name]
+      const declared =
+        job?.uses === "./.github/workflows/release-pool.yml"
+          ? workflows.get("release-pool.yml")?.jobs?.select?.outputs
+          : job?.outputs
       const values: Json = {}
       if (isRecord(declared))
         for (const [key, expression] of Object.entries(declared)) {
@@ -332,7 +336,9 @@ function placements(workflows: Map<string, Workflow>, vars: Json = {}): Placemen
     for (const [name, job] of Object.entries(workflow.jobs ?? {})) {
       if (job["uses"] !== undefined) continue
       for (const trigger of triggers(workflow))
-        for (const event of events(trigger))
+        for (const event of events(
+          file === "release-pool.yml" && trigger === "workflow_call" ? "workflow_dispatch" : trigger,
+        ))
           for (const label of resolve(workflow, job, event.github, event.trusted, vars))
             out.push({ id: `${file}/${name}`, event, label })
     }
@@ -506,7 +512,7 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "publish-platform.yml/instabox-start-watch ubuntu-24.04": RELEASE_FALLBACK,
   "publish-platform.yml/pack-platform ubuntu-24.04": RELEASE_PACK,
   "publish-platform.yml/standalone-ready ubuntu-24.04": RELEASE_FALLBACK,
-  "publish-platform.yml/release-pool ubuntu-24.04": RELEASE_SELECTOR,
+  "release-pool.yml/select ubuntu-24.04": RELEASE_SELECTOR,
   "publish-platform.yml/verify-platform-upload ubuntu-24.04": RELEASE_DRY_RUN,
   "publish-platform.yml/desktop-engine ubuntu-22.04": PINNED_UBUNTU_2204,
   "publish-platform.yml/desktop-engine ubuntu-22.04-arm": ARM64,
@@ -526,7 +532,6 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "publish.yml/pack-main ubuntu-24.04": RELEASE_PACK,
   "publish.yml/platform-ready ubuntu-24.04": RELEASE_FALLBACK,
   "publish.yml/wrapper-ready ubuntu-24.04": RELEASE_FALLBACK,
-  "publish.yml/release-pool ubuntu-24.04": RELEASE_SELECTOR,
   "publish.yml/gate-reuse ubuntu-24.04": RELEASE_FALLBACK,
   "publish.yml/generate-release-state ubuntu-24.04": RELEASE_PACK,
   "publish.yml/release-build ubuntu-24.04": RELEASE_PACK,
@@ -633,7 +638,7 @@ describe("runner placement (#16412)", () => {
       ({ id, event, label }) =>
         /^instabox-(small|medium|large)$/.test(label) &&
         !(
-          /^publish(?:-platform)?\.yml\//.test(id) &&
+          (/^publish(?:-platform)?\.yml\//.test(id) || id === "release-probe.yml/release-probe") &&
           event.github.repository === REPOSITORY &&
           event.github.event_name === "workflow_dispatch"
         ) &&
@@ -664,7 +669,7 @@ describe("runner placement (#16412)", () => {
   })
 
   test("#then release jobs can select dedicated runners only on a dispatch in this repository", () => {
-    for (const file of ["publish.yml", "publish-platform.yml"]) {
+    for (const file of ["publish.yml", "publish-platform.yml", "release-probe.yml"]) {
       const workflow = workflows.get(file)
       if (!workflow) throw new Error(file + " missing")
       for (const [name, job] of Object.entries(workflow.jobs ?? {})) {

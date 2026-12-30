@@ -89,40 +89,12 @@ env:
   GIT_HTTP_LOW_SPEED_TIME: "60"
 
 jobs:
-  # Probe and selector queue together. No package, checkout or credential ever reaches a late probe.
-  release-probe:
-    if: github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && inputs.release_pool == ''
-    runs-on: instabox-small
-    permissions: {}
-    timeout-minutes: 10
-    steps:
-      - name: Write job summary
-        run: echo 'Linux release runner started' >> "$GITHUB_STEP_SUMMARY"
-
   release-pool:
-    if: github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch'
-    runs-on: ${{ inputs.release_pool == 'instabox' && 'instabox-small' || 'ubuntu-24.04' }}
-    timeout-minutes: 10
+    if: github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && inputs.release_pool == ''
     permissions:
       contents: read
-      actions: read
-    outputs:
-      small: ${{ steps.choose.outputs.small }}
-      large: ${{ steps.choose.outputs.large }}
-      pool: ${{ steps.choose.outputs.pool }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts/instabox-start-watch.mjs
-          sparse-checkout-cone-mode: false
-      - name: Write job summary
-        id: choose
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          RELEASE_POOL: ${{ inputs.release_pool }}
-        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" node .github/scripts/instabox-start-watch.mjs --release-pool
-
+      actions: write
+    uses: ./.github/workflows/release-pool.yml
 
   desktop-engine:
     if: github.repository == 'code-yeongyu/oh-my-openagent'
@@ -262,8 +234,12 @@ jobs:
   # desktop-engine-darwin, darwin-smoke) has not started within INSTABOX_START_TIMEOUT_MINUTES. A refusal, not a fallback.
   instabox-start-watch:
     needs: [release-pool]
-    if: github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && inputs.operator_darwin_artifacts == ''
-    runs-on: ${{ needs.release-pool.outputs.small }}
+    if: >-
+      !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent' &&
+      github.event_name == 'workflow_dispatch' && inputs.operator_darwin_artifacts == '' &&
+      (needs.release-pool.result == 'success' ||
+       (needs.release-pool.result == 'skipped' && (inputs.release_pool == 'instabox' || inputs.release_pool == 'hosted')))
+    runs-on: ${{ needs.release-pool.outputs.small || (inputs.release_pool == 'instabox' && 'instabox-small' || 'ubuntu-24.04') }}
     timeout-minutes: 240
     permissions:
       contents: read
@@ -1017,7 +993,8 @@ jobs:
   build:
     needs: [release-pool, desktop-engine]
     if: >-
-      needs.release-pool.result == 'success' &&
+      (needs.release-pool.result == 'success' ||
+       (needs.release-pool.result == 'skipped' && (inputs.release_pool == 'instabox' || inputs.release_pool == 'hosted'))) &&
       github.event_name == 'workflow_dispatch' &&
       always() && !cancelled() &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
@@ -1032,7 +1009,7 @@ jobs:
     # windows-arm64 is cross-compiled like the darwin legs (bun --compile --target=bun-windows-arm64; prebuilds come from
     # npm pack) and has no runner that can exec it, so it builds on InstaBox too: it was the hosted tail of the run
     # (8.2 min queue in dry run 49262690442, #16412). The x64 Windows legs exec their binary, so they stay hosted.
-    runs-on: ${{ (matrix.platform == 'windows-x64' || matrix.platform == 'windows-x64-baseline') && 'windows-latest' || needs.release-pool.outputs.large }}
+    runs-on: ${{ (matrix.platform == 'windows-x64' || matrix.platform == 'windows-x64-baseline') && 'windows-latest' || needs.release-pool.outputs.large || (inputs.release_pool == 'instabox' && 'instabox-large' || 'ubuntu-24.04') }}
     timeout-minutes: 90
     defaults:
       run:
@@ -1556,7 +1533,8 @@ jobs:
     needs: [release-pool, sign-desktop-engine-darwin, sign-keychain-helper, operator-darwin]
     # With operator-built darwin artifacts (#13921) the signing chain is skipped and operator-darwin must pass.
     if: >-
-      needs.release-pool.result == 'success' &&
+      (needs.release-pool.result == 'success' ||
+       (needs.release-pool.result == 'skipped' && (inputs.release_pool == 'instabox' || inputs.release_pool == 'hosted'))) &&
       github.event_name == 'workflow_dispatch' &&
       always() && !cancelled() &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
@@ -1565,7 +1543,7 @@ jobs:
        (inputs.operator_darwin_artifacts != '' && needs.operator-darwin.result == 'success'))
     permissions:
       contents: read
-    runs-on: ${{ needs.release-pool.outputs.large }}
+    runs-on: ${{ needs.release-pool.outputs.large || (inputs.release_pool == 'instabox' && 'instabox-large' || 'ubuntu-24.04') }}
     timeout-minutes: 90
     # One output per leg (distinct keys, so matrix legs do not overwrite each other): the sha256 of the unsigned
     # release binary that sign-darwin must receive. Empty when the leg built none (the asset already exists).
@@ -1861,7 +1839,8 @@ jobs:
       always() && !cancelled() &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
       github.event_name == 'workflow_dispatch' &&
-      needs.release-pool.result == 'success'
+      (needs.release-pool.result == 'success' ||
+       (needs.release-pool.result == 'skipped' && (inputs.release_pool == 'instabox' || inputs.release_pool == 'hosted')))
     permissions:
       contents: read
     runs-on: ubuntu-24.04

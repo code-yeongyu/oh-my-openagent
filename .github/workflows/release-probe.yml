@@ -1,0 +1,20 @@
+name: Release Linux runner probe
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-probe-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  release-probe:
+    if: github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch'
+    runs-on: instabox-small
+    permissions: {}
+    timeout-minutes: 10
+    steps:
+      - name: Write job summary
+        run: echo 'Linux release runner started' >> "$GITHUB_STEP_SUMMARY"
