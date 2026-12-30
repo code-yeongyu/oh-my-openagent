@@ -58,6 +58,7 @@ function createResumeFixture(busy = false) {
   const internals = unsafeTestValue<Internals>(manager)
   const task: BackgroundTask = {
     id: "resume-review",
+    rootSessionId: "root",
     sessionId: "child",
     agent: "explore",
     status: "completed",
@@ -89,6 +90,7 @@ async function queueResume(parentSessionId = "new-parent", busy = false) {
     parentSessionId,
     parentMessageId: "new-message",
   })
+  expect(fixture.manager["liveDescendantsByRoot"].get("root")).toEqual(new Set([fixture.task.id]))
   return fixture
 }
 
@@ -115,6 +117,7 @@ describe("queued resume review regressions", () => {
     internals.concurrencyManager.release("explore")
     await settleAdmission()
     // then
+    expect(manager["liveDescendantsByRoot"].size).toBe(0)
     expect(manager.taskHistory.getByParentSession("old-parent").map((entry) => entry.status)).toEqual(["completed"])
     expect(manager.taskHistory.getByParentSession("new-parent")).toEqual([])
   })
@@ -126,6 +129,7 @@ describe("queued resume review regressions", () => {
     await manager.shutdown()
     await settleAdmission()
     // then
+    expect(manager["liveDescendantsByRoot"].size).toBe(0)
     expect(internals.completionTimers.size).toBe(0)
     expect(internals.tasksByParentSession.size).toBe(0)
     expect(task.pendingResume).toBeUndefined()
@@ -155,9 +159,20 @@ describe("queued resume review regressions", () => {
     expect(readContinuationMarker(directory, "new-parent")?.sources["background-task"]?.state).toBe("idle")
   })
 
+  test("a rejected admission restores the completed child and releases the root slot", async () => {
+    // given
+    const { manager, internals, task } = await queueResume()
+    // when
+    internals.concurrencyManager.cancelWaiters("explore")
+    await settleAdmission()
+    // then
+    expect(task.status).toBe("completed")
+    expect(manager["liveDescendantsByRoot"].size).toBe(0)
+  })
+
   test("logs an admission failure even after the resume token was consumed", async () => {
     // given
-    const { internals, task, log } = await queueResume()
+    const { manager, internals, task, log } = await queueResume()
     spyOn(internals, "startResumedTask").mockImplementation(async () => {
       task.pendingResume = undefined
       throw new Error("admission-dispatch-failure")
@@ -166,6 +181,7 @@ describe("queued resume review regressions", () => {
     internals.concurrencyManager.release("explore")
     await settleAdmission()
     // then
+    expect(manager["liveDescendantsByRoot"].size).toBe(0)
     expect(log.mock.calls.some((call) => JSON.stringify(call).includes("admission-dispatch-failure"))).toBe(true)
   })
 
@@ -192,6 +208,7 @@ describe("queued resume review regressions", () => {
     await settleAdmission()
     // then
     expect(task.status).toBe("cancelled")
+    expect(manager["liveDescendantsByRoot"].size).toBe(0)
     expect(promptAsync).not.toHaveBeenCalled()
     expect(internals.pendingByParent.has("new-parent")).toBe(false)
     expect(manager.taskHistory.getByParentSession("new-parent").map((entry) => entry.status)).toEqual(["cancelled"])
@@ -209,6 +226,7 @@ describe("queued resume review regressions", () => {
     await settleAdmission()
     // then
     expect(task.status).toBe("cancelled")
+    expect(manager["liveDescendantsByRoot"].size).toBe(0)
     expect(promptAsync).not.toHaveBeenCalled()
     expect(internals.pendingByParent.has("new-parent")).toBe(false)
     expect(manager.taskHistory.getByParentSession("new-parent").map((entry) => entry.status)).toEqual(["cancelled"])
@@ -239,6 +257,7 @@ describe("queued resume review regressions", () => {
     // then
     expect(promptAsync).toHaveBeenCalledTimes(1)
     expect(task.status).toBe("interrupt")
+    expect(manager["liveDescendantsByRoot"].size).toBe(0)
     expect(manager.taskHistory.getByParentSession("new-parent").map((entry) => entry.status)).toEqual(["interrupt"])
   })
 
