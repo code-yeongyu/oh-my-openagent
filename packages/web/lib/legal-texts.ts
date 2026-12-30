@@ -65,7 +65,7 @@ You give us a perpetual, irrevocable, worldwide right to use and sublicense your
 
 ## 7. Connections, sync and hosting
 
-Local tools can send Content to models and services you connect. Their terms, fees, limits and data practices apply. Follow their rules. We don’t control those services. Any limit, charge, suspension or loss from using them is solely between you and them. Hosted features use third-party model providers we select and may change. We remain responsible for our own obligations.
+Local tools can send Content to models and services you connect. Their terms, fees, limits and data practices apply. Follow their rules. We don’t control those services. Any limit, charge, suspension, termination or loss from using them is solely between you and them. Hosted features use third-party model providers we select and may change. We remain responsible for our own obligations.
 
 The contents of synced memory and relayed sessions are end-to-end encrypted. This protection does not extend to connection metadata, session aliases, published activity details, hosted sessions, model requests or reports. Keep secrets out of names and reports. Losing your devices and recovery keys may permanently lock you out of synced data. Keep independent backups.
 
