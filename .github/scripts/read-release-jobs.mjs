@@ -24,23 +24,27 @@ function normalize(payload) {
 
 const pause = Number(process.env.RELEASE_JOBS_RETRY_PAUSE_SECONDS ?? 2)
 let last = ""
-for (let attempt = 1; attempt <= 3; attempt += 1) {
-  const result = spawnSync("gh", ["api", "--paginate", "--slurp", endpoint], { encoding: "utf8" })
-  last = result.stderr || "gh api failed"
+let complete = false
+for (let attempt = 1; attempt <= 3 && !complete; attempt += 1) {
+  // One attempt of a release is about 150 kB, and the history holds every attempt: Node's default of 1 MiB is too small.
+  const result = spawnSync("gh", ["api", "--paginate", "--slurp", endpoint], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 })
+  last = result.error?.message || result.stderr || "gh api failed"
   if (result.status === 0) {
     try {
       const payload = JSON.parse(result.stdout)
       const normalized = normalize(payload)
       if (normalized) {
+        // The guard reads this through a pipe. process.exit() would drop whatever the pipe has not taken yet.
         process.stdout.write(JSON.stringify(normalized))
-        process.exit(0)
-      }
-      last = "incomplete or inconsistent job list"
+        complete = true
+      } else last = "incomplete or inconsistent job list"
     } catch {
       last = "unreadable job list"
     }
   }
-  if (attempt < 3 && pause > 0) spawnSync("sleep", [String(pause)])
+  if (!complete && attempt < 3 && pause > 0) spawnSync("sleep", [String(pause)])
 }
-console.error(`Unable to read a complete job list after 3 attempts: ${last}`)
-process.exit(1)
+if (!complete) {
+  console.error(`Unable to read a complete job list after 3 attempts: ${last}`)
+  process.exitCode = 1
+}

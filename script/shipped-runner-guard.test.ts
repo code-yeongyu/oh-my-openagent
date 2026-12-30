@@ -242,3 +242,36 @@ sed -n "${"${count}"}p" "${root}/responses"
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test.skipIf(process.platform === "win32")("#given a list larger than a pipe or Node's default buffer #then the guard receives all of it", () => {
+  const root = mkdtempSync(join(tmpdir(), "release-jobs-large-"))
+  try {
+    const scripts = join(import.meta.dir, "../.github/scripts")
+    const guardJob = { ...hosted, id: 1, name: "shipped-runner-guard", status: "in_progress", conclusion: null }
+    const runPipe = (bytes: number) => {
+      const jobs = [guardJob, { ...hosted, id: 2, name: "other", steps: "x".repeat(bytes) }]
+      writeFileSync(join(root, "answer"), JSON.stringify([{ total_count: jobs.length, jobs }]))
+      writeFileSync(join(root, "gh"), `#!/bin/sh\ncat "${root}/answer"\n`)
+      chmodSync(join(root, "gh"), 0o755)
+      // The pipe of publish.yml and publish-platform.yml, not a file.
+      const pipe = 'set -o pipefail; node "$1/read-release-jobs.mjs" jobs | node "$1/shipped-runner-guard.mjs" main'
+      return spawnSync("bash", ["-c", pipe, "bash", scripts], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${root}:${process.env.PATH ?? ""}`,
+          GITHUB_RUN_ID: "123",
+          GITHUB_RUN_ATTEMPT: "2",
+          RELEASE_JOBS_RETRY_PAUSE_SECONDS: "0",
+        },
+      })
+    }
+    for (const bytes of [512 * 1024, 3 * 1024 * 1024]) {
+      const result = runPipe(bytes)
+      expect(result.status, result.stderr).toBe(0)
+      expect(result.stdout).toContain("Verified")
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
