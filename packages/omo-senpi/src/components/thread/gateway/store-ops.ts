@@ -1375,7 +1375,10 @@ export async function reconcile(ctx: StoreContext, request: ReconcileRequest): P
     const emitted = new Set(request.ledger.emitted)
     const transitions: { delivery_id: string; from: DeliveryState; to: DeliveryState }[] = []
     const dual: string[] = []
-    const openRows = selectRows(ctx, `target_durable_id = ? AND state IN ${OPEN_STATES}`, [target], "seq")
+    // `+seq` as in listDeliveries: plain `seq` lets SQLite take the order from UNIQUE (target_durable_id, seq) and
+    // walk every delivery the session ever got to find the open ones; `+seq` drives the lookup through
+    // deliveries_target_state_seq and sorts only the open rows (#18164).
+    const openRows = selectRows(ctx, `target_durable_id = ? AND state IN ${OPEN_STATES}`, [target], "+seq")
     for (const row of openRows) {
       let to: DeliveryState = row.state
       if (row.state === "queued") {
