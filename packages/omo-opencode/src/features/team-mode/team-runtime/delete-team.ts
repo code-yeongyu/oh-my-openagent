@@ -1,3 +1,6 @@
+import { rm } from "node:fs/promises"
+
+import { removeMemberWorktrees } from "@oh-my-opencode/team-core/team-state-store/member-worktrees"
 import type { TeamModeConfig } from "../../../config/schema/team-mode"
 import { log } from "../../../shared/logger"
 import type { BackgroundManager } from "../../background-agent/manager"
@@ -8,7 +11,7 @@ import { getRuntimeStateDir, resolveBaseDir } from "../team-registry/paths"
 import { unregisterTeamSessionsByTeam } from "../team-session-registry"
 import { listActiveTeams, loadRuntimeState, saveRuntimeState, transitionRuntimeState } from "../team-state-store/store"
 import type { RuntimeState } from "../types"
-import { DELETABLE_MEMBER_STATUSES, removeWorktrees } from "./shutdown-helpers"
+import { DELETABLE_MEMBER_STATUSES } from "./shutdown-helpers"
 import { unregisterTeamRunForSessionCleanup } from "./session-team-run-registry"
 
 export type DeleteTeamDeps = {
@@ -180,7 +183,7 @@ async function deleteTeamResources(
   }
 
   // Only directories team creation made; a member worktreePath that already existed is left alone (#11072).
-  const removedWorktrees = await removeWorktrees(runtimeState.members.map((member) => member.worktreeCreated))
+  const removedWorktrees = await removeMemberWorktrees(runtimeState.members)
 
   if (runtimeState.status !== "deleted") {
     await transitionRuntimeState(
@@ -191,7 +194,7 @@ async function deleteTeamResources(
     )
   }
 
-  await removeWorktrees([getRuntimeStateDir(resolveBaseDir(config), teamRunId)])
+  await rm(getRuntimeStateDir(resolveBaseDir(config), teamRunId), { recursive: true, force: true })
 
   unregisterTeamSessionsByTeam(teamRunId)
   unregisterTeamRunForSessionCleanup(teamRunId)

@@ -1,10 +1,11 @@
 import type { TeamModeConfig } from "../config"
 import type { RuntimeState } from "../types"
-import { cleanupMemberWorktrees, removeRuntimeDirectory } from "./runtime-cleanup"
+import { removeMemberWorktrees } from "./member-worktrees"
+import { removeRuntimeDirectory } from "./runtime-cleanup"
 import { transitionRuntimeState } from "./store"
 
 export async function finishDeletingTeam(runtimeState: RuntimeState, config: TeamModeConfig): Promise<boolean> {
-  await cleanupMemberWorktrees(runtimeState)
+  await removeMemberWorktrees(runtimeState.members)
   await transitionRuntimeState(
     runtimeState.teamRunId,
     (currentRuntimeState) => ({

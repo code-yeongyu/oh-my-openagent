@@ -1,5 +1,4 @@
-import { rm } from "node:fs/promises"
-
+import { removeMemberWorktrees } from "@oh-my-opencode/team-core/team-state-store/member-worktrees"
 import type { TeamModeConfig } from "../../../config/schema/team-mode"
 import type { BackgroundManager } from "../../background-agent/manager"
 import type { TmuxSessionManager } from "../../tmux-subagent/manager"
@@ -65,8 +64,7 @@ export async function cleanupTeamRunResources(args: {
     // Only what creation made: a worktreePath that already existed is the user's, never ours to remove (#11072).
     if (resource.worktreeCreated) {
       try {
-        await rm(resource.worktreeCreated, { recursive: true, force: true })
-        cleanupReport.removedWorktrees.push(resource.worktreeCreated)
+        cleanupReport.removedWorktrees.push(...(await removeMemberWorktrees([resource])))
       } catch (cleanupError) {
         cleanupReport.errors.push(`worktree ${resource.worktreeCreated}: ${normalizeError(cleanupError).message}`)
       }
