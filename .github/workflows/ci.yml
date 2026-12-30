@@ -69,10 +69,12 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
 
       - name: Install dependencies
@@ -191,7 +193,7 @@ jobs:
       # GitHub's job history and saves the ledger to dev's cache; every other run (a pull request may read its base
       # branch's caches) decides from that copy without an API call. A re-run (run_attempt > 1) is hosted anyway.
       - name: Restore the InstaBox macOS spend ledger
-        if: vars.OMO_MACOS_RUNNER == 'instabox-macos' && github.run_attempt == '1'
+        if: github.event_name != 'workflow_dispatch' && (vars.OMO_MACOS_RUNNER == 'instabox-macos' && github.run_attempt == '1')
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/macos-ledger.json
@@ -208,7 +210,7 @@ jobs:
         run: node script/ci-macos-runner.mjs
 
       - name: Save the InstaBox macOS spend ledger
-        if: steps.macos_cap.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        if: github.event_name != 'workflow_dispatch' && (steps.macos_cap.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/dev')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/macos-ledger.json
@@ -217,7 +219,7 @@ jobs:
       # Resolve the prefix once. Independent prefix lookups could see different dev snapshots mid-run.
       - name: Select shard timing snapshot
         id: shard-timings
-        if: steps.classify.outputs.run_heavy == 'true'
+        if: github.event_name != 'workflow_dispatch' && (steps.classify.outputs.run_heavy == 'true')
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ci-test-timings.json
@@ -336,6 +338,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
 
       - name: Verify npm resolution and pack output on Windows
@@ -344,6 +347,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
 
       - name: Install dependencies
@@ -546,10 +550,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.test-windows-2.result == 'success'
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
       - name: Download Windows shard 2 records
         if: needs.test-windows-2.result == 'success'
@@ -591,13 +597,16 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name != 'workflow_dispatch'
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -665,7 +674,7 @@ jobs:
 
       - name: Restore selected shard timing snapshot
         id: shard-timings
-        if: startsWith(matrix.part, 'remainder-') && needs.ci-mode.outputs.shard_timings_key != ''
+        if: github.event_name != 'workflow_dispatch' && (startsWith(matrix.part, 'remainder-') && needs.ci-mode.outputs.shard_timings_key != '')
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ci-test-timings.json
@@ -730,10 +739,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.test-linux.result == 'success'
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
       - name: Download root shard records
         if: needs.test-linux.result == 'success'
@@ -882,11 +893,14 @@ jobs:
           fetch-depth: 2
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name != 'workflow_dispatch'
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -982,11 +996,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name != 'workflow_dispatch'
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -1052,11 +1069,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name != 'workflow_dispatch'
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -1115,6 +1135,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
       - name: Write job summary
         env:
@@ -1141,6 +1162,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
       - name: Write job summary
         env:
@@ -1167,6 +1189,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
       - name: Write job summary
         env:
@@ -1191,6 +1214,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
       - name: Write job summary
         env:
@@ -1223,10 +1247,12 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
 
       - name: Install dependencies
@@ -1371,10 +1397,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.test-windows-1.result == 'success'
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
       - name: Download Windows shard 1 records
         if: needs.test-windows-1.result == 'success'
@@ -1408,13 +1436,16 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name != 'workflow_dispatch'
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -1485,13 +1516,16 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name != 'workflow_dispatch'
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -1532,10 +1566,12 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
 
       - name: List changed root tests outside the web-only selection
@@ -1545,7 +1581,7 @@ jobs:
         run: bun script/ci-web-doc-guard.ts list "$BASE_SHA"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: steps.candidates.outputs.candidates != '0'
+        if: github.event_name != 'workflow_dispatch' && (steps.candidates.outputs.candidates != '0')
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -1593,15 +1629,17 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true')
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true')
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true')
+        if: github.event_name != 'workflow_dispatch' && ((matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true'))
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -1699,13 +1737,16 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name != 'workflow_dispatch'
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -1834,10 +1875,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.senpi-tests-windows.result == 'success'
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
       - name: Download Windows Senpi records
         if: needs.senpi-tests-windows.result == 'success'
@@ -1871,13 +1914,16 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name != 'workflow_dispatch'
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -1925,13 +1971,16 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name != 'workflow_dispatch'
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -1963,13 +2012,16 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name != 'workflow_dispatch'
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -2027,13 +2079,16 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name != 'workflow_dispatch'
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -2046,7 +2101,7 @@ jobs:
 
       - name: Restore selected shard timing snapshot
         id: shard-timings
-        if: needs.ci-mode.outputs.shard_timings_key != ''
+        if: github.event_name != 'workflow_dispatch' && (needs.ci-mode.outputs.shard_timings_key != '')
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ci-test-timings.json
@@ -2099,10 +2154,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.senpi-tests-linux.result == 'success'
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
       - name: Download Senpi shard records
         if: needs.senpi-tests-linux.result == 'success'
@@ -2135,6 +2192,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
       - name: Download both groups' shard records
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -2145,6 +2203,7 @@ jobs:
         run: bun script/ci-shard-coverage.ts merge "$RUNNER_TEMP/ci-shard-records" "$RUNNER_TEMP/ci-test-timings.json"
       - name: Save shard timing snapshot
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name != 'workflow_dispatch'
         with:
           path: ${{ runner.temp }}/ci-test-timings.json
           key: ci-test-timings-${{ github.run_id }}
@@ -2172,11 +2231,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
 
       - name: Run published lazycodex-ai smoke commands
@@ -2269,10 +2330,11 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: needs.ci-mode.outputs.run_heavy == 'true'
+        if: github.event_name != 'workflow_dispatch' && (needs.ci-mode.outputs.run_heavy == 'true')
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -2340,15 +2402,17 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: needs.ci-mode.outputs.run_heavy == 'true'
+        if: github.event_name != 'workflow_dispatch' && (needs.ci-mode.outputs.run_heavy == 'true')
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -2459,15 +2523,17 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: runner.os != 'Linux'
         with:
+          package-manager-cache: ${{ github.event_name != 'workflow_dispatch' }}
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: runner.os != 'Linux'
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: runner.os != 'Linux'
+        if: github.event_name != 'workflow_dispatch' && (runner.os != 'Linux')
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
@@ -2596,6 +2662,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
+          no-cache: ${{ github.event_name == 'workflow_dispatch' }}
           bun-version: "1.5.0"
 
       # The notes travel as a file: passed through a step output into env, a long range exceeded the

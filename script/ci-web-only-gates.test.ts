@@ -22,6 +22,8 @@ function readRecord(path: URL, parse: (text: string) => unknown): Record<string,
 
 function stepRuns(condition: unknown, mode: CiMode): boolean {
   if (condition === undefined || condition === "always()") return true
+  if (condition === "github.event_name != 'workflow_dispatch'")
+    return evaluate(condition, { github: { event_name: "pull_request" } }) === true
   if (condition === "needs.ci-mode.outputs.run_heavy == 'true'") return mode.runHeavy
   throw new Error(`unmodeled typecheck step condition: ${String(condition)}`)
 }

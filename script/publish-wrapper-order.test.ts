@@ -54,6 +54,7 @@ describe("oh-my-openagent wrapper publish order", () => {
       const github = { repository: "code-yeongyu/oh-my-openagent", event_name: "workflow_dispatch" }
       const inputs = { lazycodex_only, dry_run, prepared_release_sha: "a".repeat(40) }
       const needs = {
+        "shipped-runner-guard": { result: "success" },
         "release-pool": { result: "success" },
         "release-metadata": { result: "success" },
         "publish-main": { result: mainResult },

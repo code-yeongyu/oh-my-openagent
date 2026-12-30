@@ -3,9 +3,9 @@
 
 export const TERMS_MARKDOWN = `# Terms of Service
 
-**Sisyphus Labs, Inc. · Effective December 19, 2026**
+**Sisyphus Labs, Inc. · Effective December 30, 2026**
 
-These Terms cover omo.dev, OmO accounts, OmO CLI (OmO Native), OmO Desktop, the OpenCode plugin, the Codex adapter, memory sync, device relay, hosted sessions, Dori, model credits and related services (the “Services”). Sisyphus Labs, Inc., a Delaware corporation (“we” or “us”), provides the Services.
+These Terms cover omo.dev, OmO accounts, OmO CLI (OmO Native), OmO Desktop, the OpenCode plugin, the Codex adapter, memory sync, device relay, hosted sessions, model credits and related services (the “Services”). Sisyphus Labs, Inc., a Delaware corporation (“we” or “us”), provides the Services.
 
 ## 1. Agreement and eligibility
 
@@ -27,11 +27,15 @@ We and our licensors retain all rights in the Services, including our software, 
 
 The [Sustainable Use License 1.0](https://github.com/code-yeongyu/oh-my-openagent/blob/dev/LICENSE.md) governs the repository code it covers. The applicable [contributor license agreement (CLA)](https://github.com/code-yeongyu/oh-my-openagent/blob/dev/CLA.md) governs repository contributions. Third-party components keep their own licenses. These separate terms control for the materials they cover, including after termination. They grant no access to our accounts, infrastructure or credits.
 
+**Third-party tools.** Third-party skills, extensions, command-line tools and open-source software are governed by their own licenses and terms. We neither warrant nor endorse them, and you use them at your own discretion and risk.
+
 ## 4. AI and automation
+
+**Your agents’ actions are your actions.** Agents are software tools you operate. Anything they do through your devices, accounts, credentials, permissions or instructions is your action and your responsibility, including automated, unexpected or unintended actions.
 
 When you connect a tool, account or device, you authorize the Services to access it within the permissions you grant to carry out your instructions.
 
-**Agents can act before you review their work.** Depending on the installation and permissions, they can read screens, run commands, change or delete files, deploy code, send data or messages, make purchases, incur fees and delegate tasks. They can work locally, remotely or in the background, including through Dori, an AI assistant. Some installations can change another tool’s permissions and enable broad access without further prompts.
+**Agents can act before you review their work.** Depending on the installation and permissions, they can read screens, run commands, change or delete files, deploy code, send data or messages, make purchases, incur fees and delegate tasks. They can work locally, remotely or in the background. Some installations can change another tool’s permissions and enable broad access without further prompts.
 
 Instructions hidden in files, websites or tool results can mislead an agent. Actions can be unintended or irreversible. Check permissions before installation and use. Limit access and spending, isolate untrusted work, keep backups and require human approval for consequential actions. Don’t grant access if you can’t safely supervise it.
 
@@ -61,7 +65,7 @@ You give us a perpetual, irrevocable, worldwide right to use and sublicense your
 
 ## 7. Connections, sync and hosting
 
-Local tools can send Content to models and services you connect. Their terms, fees, limits and data practices apply. Follow their rules. We don’t control those services. Hosted features use third-party model providers we select and may change. We remain responsible for our own obligations.
+Local tools can send Content to models and services you connect. Their terms, fees, limits and data practices apply. Follow their rules. We don’t control those services. Any limit, charge, suspension, termination or loss from using them is solely between you and them. Hosted features use third-party model providers we select and may change. We remain responsible for our own obligations.
 
 The contents of synced memory and relayed sessions are end-to-end encrypted. This protection does not extend to connection metadata, session aliases, published activity details, hosted sessions, model requests or reports. Keep secrets out of names and reports. Losing your devices and recovery keys may permanently lock you out of synced data. Keep independent backups.
 
@@ -85,7 +89,7 @@ We may change or retire features to improve performance, address security or leg
 
 We may limit or suspend access, remove material or close an account when we reasonably suspect a breach, nonpayment, fraud or a security risk. We can also act to comply with law or discontinue a service. Restrictions may be immediate where appropriate and lawful. Contact support to challenge a restriction.
 
-You can stop using the Services at any time. Export what you need before deleting your account. Deletion can be irreversible. Our Privacy Policy explains what we retain. Accrued payment obligations, ownership, permitted retention, feedback rights and Sections 10–13 survive termination to the extent relevant.
+You can stop using the Services at any time. Export what you need before deleting your account. Deletion can be irreversible. Our Privacy Policy explains what we retain. Accrued payment obligations, ownership, permitted retention, feedback rights and Sections 3, 4, 7 and 10–13 survive termination to the extent relevant.
 
 ## 10. Warranties and liability
 
@@ -103,9 +107,11 @@ We’ll give prompt notice and reasonable cooperation at your expense. Delayed n
 
 ## 12. Disputes
 
-Please contact [hello@sisyphuslabs.ai](mailto:hello@sisyphuslabs.ai) to try to resolve concerns. This is optional. Delaware law governs without regard to conflict-of-laws rules. For business disputes, both parties submit to the exclusive jurisdiction of the state and federal courts in Delaware. Either party may seek urgent provisional relief or bring an eligible small claim in any court with jurisdiction.
+Please contact [hello@sisyphuslabs.ai](mailto:hello@sisyphuslabs.ai) to try to resolve concerns. This is optional. Delaware law governs without regard to conflict-of-laws rules. For business disputes not subject to arbitration, both parties submit to the exclusive jurisdiction of the state and federal courts in Delaware. Either party may seek urgent provisional relief in any court with jurisdiction or bring an eligible claim in small claims court.
 
-Consumers retain mandatory protections where they live and may use any court with jurisdiction. Nothing restricts complaints to authorities or rights to seek public injunctive relief.
+**Arbitration in the United States. If you live or are based in the United States, you and we will resolve all other disputes arising from or relating to these Terms or the Services by binding individual arbitration, not in court, and you and we waive jury trials and class, collective and representative actions.** The American Arbitration Association administers the arbitration under its applicable rules, and the Federal Arbitration Act applies. If the class waiver is unenforceable for a claim, only that claim goes to court. You may opt out of this paragraph by emailing [hello@sisyphuslabs.ai](mailto:hello@sisyphuslabs.ai) from your account address within 30 days after first accepting it.
+
+Consumers retain mandatory protections where they live and may bring disputes not subject to arbitration in any court with jurisdiction. Nothing restricts complaints to authorities or rights to seek public injunctive relief.
 
 ## 13. General terms
 

@@ -109,7 +109,7 @@ type ReleaseJob = {
   if?: string
   needs?: string[]
   permissions: Record<string, string>
-  steps: { id?: string; if?: string; uses?: string; run?: string; env?: Record<string, string> }[]
+  steps: { name?: string; id?: string; if?: string; uses?: string; run?: string; env?: Record<string, string> }[]
 }
 
 const jobs = (Bun.YAML.parse(workflow) as { jobs: Record<string, ReleaseJob> }).jobs
@@ -124,7 +124,7 @@ describe("release npm handoffs", () => {
       expect(job.if).toContain("inputs.dry_run != true")
       expect(job.if).toContain("needs.pack-main.result == 'success'")
       expect(job.if).toContain("needs." + (group === "wrapper" ? "wrapper" : "platform") + "-ready.result == 'success'")
-      expect(job.permissions).toEqual({ contents: "read", "id-token": "write" })
+      expect(job.permissions).toEqual({ "id-token": "write" })
       expect(job.steps.flatMap((step) => (step.uses ? [step.uses.split("@")[0]] : []))).toEqual([
         "actions/setup-node",
         "actions/download-artifact",
@@ -146,6 +146,7 @@ describe("release npm handoffs", () => {
               'release_npm_publish --packed omo-ai "$OMO_AI_VERSION" "$OMO_AI_DIST_TAG"',
             ]
           : [`release_npm_publish --packed oh-my-openagent "$VERSION" "\${DIST_TAG:-latest}"`]),
+        "release_finish_upload",
       ])
     },
   )
@@ -169,25 +170,23 @@ describe("release npm handoffs", () => {
       const job = jobs[name]
       const step = job.steps.find((candidate) => candidate.id === "readback")
       expect(job["runs-on"]).toBe("ubuntu-24.04")
-      expect(job.needs).toEqual(
-        expect.arrayContaining(["registry-wait", "publish-main", "publish-wrapper", "publish-platform"]),
-      )
+      expect(job.needs).toEqual(expect.arrayContaining(["publish-main", "publish-wrapper", "publish-platform"]))
       expect(step?.run).toContain(digest)
       expect(step?.run).toContain("release_readback")
       const needs = {
-        "registry-wait": { result: "success" },
+        "registry-wait": { result: "failure" },
         "publish-main": { outputs: { integrity: "main" } },
         "publish-wrapper": { outputs: { integrity: "wrapper" } },
         "publish-platform": { outputs: { integrity: "platform" } },
       }
-      const context = { github: { job: name }, inputs: { channel }, needs }
+      const context = { github: { job: name }, inputs: { channel, prepared_release_sha: "abc" }, needs }
       expect(evaluate(step?.if, context)).toBe(true)
       expect(evaluate(step?.env?.MAIN_INTEGRITY, context)).toBe("main")
       expect(evaluate(step?.env?.PLATFORM_INTEGRITY, context)).toBe("platform")
       expect(evaluate(step?.env?.WRAPPER_INTEGRITY, context)).toBe("wrapper")
       expect(evaluate(step?.env?.PLATFORM_INTEGRITY, { ...context, inputs: { skip_platform: true } })).toBe("[]")
       if (name === "land-release-state")
-        expect(evaluate(step?.if, { ...context, inputs: { channel: "beta" } })).toBe(false)
+        expect(evaluate(step?.if, { ...context, inputs: { channel: "beta", prepared_release_sha: "abc" } })).toBe(false)
     }
     expect(platform.jobs["verify-platform-upload"].needs).toContain("standalone-ready")
     expect(platform.jobs["verify-platform-upload"].steps.some((step) => step.run?.includes("release_readback"))).toBe(
@@ -201,7 +200,7 @@ describe("release npm handoffs", () => {
         "inputs.dry_run != true || github.ref_type != 'branch' || github.ref_name == 'dev'",
       )
     for (const key of ["dry-pack", "dry-verify"]) {
-      expect(jobs[key].permissions).toEqual({ contents: "read" })
+      expect(jobs[key].permissions).toEqual(key === "dry-pack" ? { contents: "read" } : {})
       expect(JSON.stringify(jobs[key])).not.toMatch(/secrets\.|release_npm_publish|npm publish|git push|gh release/)
     }
     expect(jobs["dry-verify"].needs).toEqual(["dry-pack"])
@@ -262,6 +261,7 @@ ${readback}
           ? "oh-my-opencode-1.2.3.tgz lazycodex-ai-1.2.3.tgz omo-ai-1.2.3-0.beta.1.tgz"
           : "oh-my-openagent-1.2.3.tgz",
       UPLOAD_GROUP: group,
+      READBACK_GROUPS: group,
       VERSION: "1.2.3",
       DIST_TAG: "latest",
       OMO_AI_VERSION: "1.2.3-0.beta.1",
@@ -393,6 +393,80 @@ NODE_OPTIONS="--require=./mock.cjs" release_readback`
   ])("#when the handoff changes (%s) #then nothing is uploaded", (mutation) => {
     const result = transfer("main", mutation)
     expect(result.status).not.toBe(0)
+    expect(result.calls).toEqual([])
+  })
+})
+
+describe("hosted release decisions", () => {
+  test("#then pack-main resolves omo-ai locally before deciding whether to pack", () => {
+    const pack = jobs["pack-main"]
+    expect(JSON.stringify(pack)).not.toContain("release-metadata.outputs.already_published")
+    const lookup = pack.steps.find((s) => s.id === "check-omo-ai")
+    expect(lookup?.env?.OMO_AI_VERSION).toBe(`\${{ needs.release-metadata.outputs.omo_ai_version }}`)
+    for (const name of ["Build omo-ai payload", "Pack omo-ai", "Verify omo-ai payload"])
+      expect(pack.steps.find((s) => s.name === name)?.if).toContain("steps.check-omo-ai.outputs.skip")
+  })
+
+  test("#then both hosted readbacks are independent of the polling job and stable fails closed", () => {
+    for (const name of ["land-release-state", "beta-alert"]) {
+      expect(jobs[name].needs).not.toContain("registry-wait")
+      expect(jobs[name].steps.find((s) => s.id === "readback")?.if).not.toContain("registry-wait")
+    }
+    const required = jobs["land-release-state"].steps.find(
+      (s) => s.run?.includes("exit 1") && s.if?.includes("steps.readback.outcome"),
+    )
+    expect(required?.if).toContain("inputs.channel != 'beta'")
+  })
+})
+
+describe.skipIf(POSIX_WORKFLOW_ONLY)("registry decisions on hosted jobs", () => {
+  test.each(["200", "404", "403", "503", "000"])(
+    "#given HTTP %s #then only definite omo-ai results enable packing or skipping",
+    (code) => {
+      const step = jobs["pack-main"].steps.find((s) => s.id === "check-omo-ai")
+      if (!step?.run) throw Error("missing registry check in pack-main")
+      const root = mkdtempSync(join(tmpdir(), "omo-check-"))
+      roots.push(root)
+      const path = join(root, "step.sh")
+      writeFileSync(path, `curl() { [[ "$*" == *"/omo-ai/1.2.3"* ]] || exit 1; echo ${code}; }\n${step.run}`)
+      const output = join(root, "out")
+      const result = runWorkflowBash(root, path, {
+        cwd: root,
+        encoding: "utf8",
+        env: hermeticBashEnv(join(root, "tmp"), { OMO_AI_VERSION: "1.2.3", GITHUB_OUTPUT: output }),
+      })
+      if (code === "200" || code === "404") {
+        expect(result.status).toBe(0)
+        expect(readFileSync(output, "utf8").trim()).toBe("skip=" + String(code === "200"))
+      } else expect(result.status).not.toBe(0)
+    },
+  )
+
+  test.each(["registry", "tag", "provenance", "ignore-scripts"])(
+    "#given publishConfig.%s #then no package uploads",
+    (key) => {
+      const change = `echo '{"name":"omo-ai","version":"1.2.3-0.beta.1","publishConfig":{"${key}":"other"}}' > package/package.json
+tar -czf "$RUNNER_TEMP/npm-upload/omo-ai-1.2.3-0.beta.1.tgz" package/package.json`
+      const result = transfer("main", "", "", change)
+      expect(result.status).not.toBe(0)
+      expect(result.stderr).toContain("publishConfig")
+      expect(result.calls).toEqual([])
+    },
+  )
+  test.each(["404", "500"])("#given a missing expected tarball and HTTP %s #then the upload fails", (code) => {
+    const result = transfer("wrapper", `curl() { echo ${code}; }`, "", 'rm "$RUNNER_TEMP/npm-upload/"*.tgz')
+    expect(result.status).not.toBe(0)
+    expect(result.calls).toEqual([])
+  })
+  test("#then an earlier upload still has an integrity record for hosted readback", () => {
+    const change = `rm "$RUNNER_TEMP/npm-upload/"*.tgz
+curl() {
+  while [ "$1" != -o ]; do shift; done
+  echo '{"name":"oh-my-openagent","version":"1.2.3","dist":{"integrity":"sha512-${Buffer.alloc(64).toString("base64")}"}}' > "$2"
+  echo 200
+}`
+    const result = transfer("wrapper", "", "", change, 'grep -q \'"name":"oh-my-openagent"\' "$GITHUB_OUTPUT"')
+    expect(result.status, result.stderr).toBe(0)
     expect(result.calls).toEqual([])
   })
 })

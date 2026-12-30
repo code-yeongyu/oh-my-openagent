@@ -19,7 +19,9 @@ describe("standalone binary eval release gate", () => {
     expect(stepIndex).toBeGreaterThan(-1)
     expect(step).toContain("BIN=.omo/release-binaries/omo-darwin-arm64")
     expect(step).toContain('bun script/qa/omo-native-eval-smoke.mjs --binary "$BIN"')
-    expect(pack).toContain("    needs: [release-pool, build, build-darwin, smoke-linux-arm64, darwin-smoke]\n")
-    expect(publish).toContain("    needs: [pack-platform, darwin-smoke]\n")
+    expect(pack).toContain(
+      "    needs: [shipped-runner-guard, sign-keychain-helper, operator-darwin, release-pool, build, build-darwin, smoke-linux-arm64, darwin-smoke]\n",
+    )
+    expect(publish).toContain("    needs: [shipped-runner-guard, pack-platform, darwin-smoke]\n")
   })
 })

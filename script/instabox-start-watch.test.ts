@@ -324,10 +324,8 @@ describe("publish-platform.yml wiring (#16569)", () => {
   const jobs = z.object({ jobs: z.record(z.string(), Job.passthrough()) }).parse(load(text)).jobs
   const watcher = jobs["instabox-start-watch"]
 
-  test("#then a watcher on the selected Linux runner fails the release when a darwin leg does not start", () => {
-    expect(watcher?.["runs-on"]).toBe(
-      `\${{ needs.release-pool.outputs.small || (inputs.release_pool == 'instabox' && 'instabox-small' || 'ubuntu-24.04') }}`,
-    )
+  test("#then a watcher on hosted Linux fails the release when a darwin leg does not start", () => {
+    expect(watcher?.["runs-on"]).toBe("ubuntu-24.04")
     expect(watcher?.needs).toEqual(["release-pool"])
     expect(watcher?.if ?? "").toContain("inputs.operator_darwin_artifacts == ''")
     expect(watcher?.permissions).toEqual({ contents: "read", actions: "write" })
@@ -368,15 +366,25 @@ describe("release Linux pool", () => {
   async function choose(
     start: number,
     selector = T0,
-    options: { cancelFails?: boolean; id?: number; lateResponse?: boolean; dispatchFails?: boolean } = {},
+    options: {
+      incomplete?: boolean
+      firstStatus?: number
+      status?: number
+      cancelFails?: boolean
+      id?: number
+      lateResponse?: boolean
+      dispatchFails?: boolean
+    } = {},
   ) {
     let clock = selector
     let reads = 0
     const requests: string[] = []
     const outputs: string[] = []
     const summaries: string[] = []
+    const logs: string[] = []
     const bodies: unknown[] = []
     await releasePool({
+      log: (line: string) => logs.push(line),
       env,
       now: () => clock,
       sleep: async (ms: number) => {
@@ -393,6 +401,8 @@ describe("release Linux pool", () => {
         if (request === cancel) return new Response(null, { status: options.cancelFails ? 403 : 202 })
         if (request !== "GET runs/456/jobs") throw new Error("Unexpected request " + request)
         reads++
+        const status = options.status ?? (reads === 1 ? options.firstStatus : undefined)
+        if (status) return new Response("unreadable probe details", { status })
         if (Number.isNaN(start)) throw new Error("jobs unavailable")
         if (options.lateResponse) clock += 3 * MINUTE + 1
         const probe = queued("release-probe", T0, "instabox-small")
@@ -405,7 +415,7 @@ describe("release Linux pool", () => {
                     ...probe,
                     runner_name: "probe",
                     status: "completed",
-                    conclusion: "success",
+                    conclusion: options.incomplete && reads === 1 ? null : "success",
                     steps: [{ started_at: at(start) }],
                   },
                 ],
@@ -417,7 +427,7 @@ describe("release Linux pool", () => {
     expect(summaries).toHaveLength(1)
     expect(summaries[0]).toContain(outputs[0].slice(5))
     expect(bodies).toEqual([{ ref: env.GITHUB_REF_NAME, return_run_details: true }])
-    return { reads, outputs, clock, requests, summary: summaries[0] }
+    return { logs, reads, outputs, clock, requests, summary: summaries[0] }
   }
 
   for (const file of ["publish.yml", "publish-platform.yml"]) {
@@ -467,14 +477,18 @@ describe("release Linux pool", () => {
     const { jobs } = releaseWorkflow("publish-platform.yml")
     for (const pool of ["hosted", "instabox", "untrusted"]) {
       const inputs = { release_pool: pool, operator_darwin_artifacts: "" }
-      const needs = { "release-pool": { result: "skipped", outputs: {} }, "desktop-engine": { result: "success" } }
+      const needs = {
+        "release-pool": { result: "skipped", outputs: {} },
+        "desktop-engine": { result: "success" },
+        "shipped-runner-guard": { result: "success" },
+      }
       const ctx = { github, inputs, needs, matrix: { platform: "linux-x64" } }
       expect(evaluate(jobs["release-pool"].if, ctx)).toBe(false)
       for (const name of ["instabox-start-watch", "build", "pack-platform"])
         expect(evaluate(jobs[name].if, ctx)).toBe(pool !== "untrusted")
       if (pool !== "untrusted") {
-        for (const name of ["instabox-start-watch", "build", "build-darwin"]) {
-          const size = name === "instabox-start-watch" ? "small" : "large"
+        for (const name of ["build", "build-darwin"]) {
+          const size = "large"
           expect(evaluate(jobs[name]["runs-on"], ctx)).toBe(pool === "instabox" ? "instabox-" + size : "ubuntu-24.04")
         }
       }
@@ -495,9 +509,33 @@ describe("release Linux pool", () => {
     expect(result.requests).toEqual([dispatch, "GET runs/456/jobs", cancel])
   })
 
-  test("#when the jobs API fails #then no release job is left waiting on it", async () => {
-    const result = await choose(NaN)
-    expect(result.outputs[0]).toBe("pool=hosted")
-    expect(result.requests).toEqual([dispatch, "GET runs/456/jobs", cancel])
+  test("#when the first completed response lacks a verdict #then wait for a readable status", async () => {
+    const result = await choose(T0, T0, { incomplete: true })
+    expect(result.outputs[0]).toBe("pool=instabox")
+    expect(result.reads).toBe(2)
   })
+
+  test.each([404, 503, 200])("#given %i first, then success #then wait for the same probe", async (firstStatus) => {
+    const result = await choose(T0 + 8000, T0, { firstStatus })
+    expect(result.outputs[0]).toBe("pool=instabox")
+    expect(result.requests).toEqual([dispatch, ...Array(3).fill("GET runs/456/jobs")])
+    expect(result.logs).toEqual([
+      "Release Linux pool: instabox (probe 456 started within three minutes, last HTTP 200).",
+    ])
+  })
+
+  test.each([undefined, 404, 200])(
+    "#when the jobs API stays unreadable (%s) #then wait three minutes and cancel only the selected probe",
+    async (status) => {
+      const result = await choose(NaN, T0, { status })
+      expect(result.outputs[0]).toBe("pool=hosted")
+      expect(result.clock).toBe(T0 + 3 * MINUTE)
+      expect(result.requests).toEqual([dispatch, ...Array(36).fill("GET runs/456/jobs"), cancel])
+      expect(result.logs).toEqual([
+        "Release Linux pool: hosted (could not read probe 456 within three minutes, last HTTP " +
+          (status ?? "unavailable") +
+          ").",
+      ])
+    },
+  )
 })

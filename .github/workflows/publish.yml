@@ -123,10 +123,7 @@ on:
 # Dry runs must not evict a waiting release on the same ref or a pending cut-to-tag writer.
 concurrency: ${{ github.workflow }}-${{ inputs.dry_run && 'dry-' || '' }}${{ github.event_name == 'workflow_dispatch' && github.ref || 'beta-select' }}
 
-permissions:
-  contents: write
-  id-token: write
-  actions: write
+permissions: {}
 
 env:
   # A stalled git transfer fails within a minute and the caller's retry runs, instead of holding the job until its
@@ -136,6 +133,42 @@ env:
   GIT_HTTP_LOW_SPEED_TIME: "60"
 
 jobs:
+  shipped-runner-guard:
+    needs: [generate-release-state, release-notes]
+    if: >-
+      !cancelled() &&
+      (inputs.prepared_release_sha != '' || inputs.promote_version != '' || inputs.dry_run) &&
+      github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts/shipped-runner-guard.mjs
+          sparse-checkout-cone-mode: false
+      - name: Check release runner assignments
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAMP_RESULT: ${{ needs.generate-release-state.result }}
+          NOTES_RESULT: ${{ needs.release-notes.result }}
+        run: |
+          set -euo pipefail
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          prior=()
+          if (( GITHUB_RUN_ATTEMPT > 1 )); then
+            gh api --paginate --slurp "$run/jobs?filter=all&per_page=100" > "$RUNNER_TEMP/attempts.json"
+            prior=("$RUNNER_TEMP/attempts.json")
+          fi
+          gh api --paginate --slurp "$run/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" |
+            node .github/scripts/shipped-runner-guard.mjs main "${prior[@]}"
+      - name: Write job summary
+        if: always()
+        run: echo "## Hosted release runners (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
+
   release-pool:
     if: github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && inputs.promote_version == ''
     permissions:
@@ -146,10 +179,11 @@ jobs:
   # A branch dry run exercises all three handoffs. Neither job can request an identity token.
   dry-pack:
     if: >-
+      !cancelled() && needs.release-pool.result == 'success' && needs.shipped-runner-guard.result == 'success' &&
       github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' &&
       inputs.dry_run == true && github.ref_type == 'branch' && github.ref_name != 'dev' &&
       inputs.prepared_release_sha == '' && inputs.promote_version == ''
-    needs: [release-pool]
+    needs: [shipped-runner-guard, release-pool]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -160,6 +194,8 @@ jobs:
       main: ${{ steps.pack.outputs.main_manifest }}
       wrapper: ${{ steps.pack.outputs.wrapper_manifest }}
     steps:
+      - name: Require a GitHub-hosted runner
+        run: test "${{ runner.environment }}" = github-hosted
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -167,6 +203,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+          no-cache: true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
@@ -212,11 +249,11 @@ jobs:
         run: echo "Dry pack and checksum release packages (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
 
   dry-verify:
-    if: inputs.dry_run == true
+    if: >-
+      !cancelled() && needs.dry-pack.result == 'success' && inputs.dry_run == true
     needs: [dry-pack]
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
+    permissions: {}
     timeout-minutes: 10
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -237,7 +274,7 @@ jobs:
             (
               cd "$group"
               key=${group^^}
-              echo '8bbaf6ba3f1b44bb0d7b5d3bb5a02f22bb59875915071c49b4310230f96081fc  upload/release-npm-publish.sh' | sha256sum -c -
+              echo '1f98767d5325278bf7b7c22bc96d3ad6d2d09ed43934a6d1c8ca58483204fca2  upload/release-npm-publish.sh' | sha256sum -c -
               source 'upload/release-npm-publish.sh'
               MANIFEST="${!key}" UPLOAD_GROUP="$group" release_verify
             )
@@ -586,7 +623,7 @@ jobs:
     needs: [release-pool, pin-ci]
     # pin-ci is skipped for every release that is not a pinned parent run; that must not skip this gate.
     if: ${{ !failure() && !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && (inputs.dry_run != true || github.ref_type != 'branch' || github.ref_name == 'dev') && inputs.promote_version == '' }}
-    runs-on: ${{ needs.release-pool.outputs.small }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 270
     outputs:
       exact_stamp_ci: ${{ steps.source_ci.outputs.exact_stamp_ci }}
@@ -951,7 +988,7 @@ jobs:
                   echo "::error::The release's own CI run ${owned} for ${sha} concluded ${owned_conclusion}."
                   return 1
                 fi
-                RED="$(retry_gh "Read the release's own CI run jobs" gh api "repos/${REPOSITORY}/actions/runs/${owned}/jobs?filter=latest&per_page=100" \
+                RED="$(retry_gh "Read the release's own CI run jobs" gh api "repos/${REPOSITORY}/actions/runs/${owned}/jobs?filter=all&per_page=100" \
                   --jq '[.jobs[] | select(.status == "completed" and (.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure")) | "\(.name)=\(.conclusion)"] | join("\n")')"
                 RED="$(release_ci_deciding_reds "$RED")"
                 if [ -n "$RED" ]; then
@@ -1221,7 +1258,7 @@ jobs:
       contents: read
     needs: [release-pool]
     if: github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && (inputs.dry_run != true || github.ref_type != 'branch' || github.ref_name == 'dev') && inputs.promote_version == ''
-    runs-on: ${{ needs.release-pool.outputs.small }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -1277,6 +1314,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       - name: Log and guard the shipped Senpi pin
         env:
@@ -1400,8 +1438,11 @@ jobs:
           STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/omo-ai/${OMO_AI_VERSION}")
           if [ "$STATUS" = "200" ]; then
             echo "already_published=true" >> "$GITHUB_OUTPUT"
-          else
+          elif [ "$STATUS" = 404 ]; then
             echo "already_published=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Registry lookup failed for omo-ai (HTTP $STATUS)"
+            exit 1
           fi
           echo "omo-ai version: $OMO_AI_VERSION (registry HTTP $STATUS)"
 
@@ -1456,6 +1497,8 @@ jobs:
       SOURCE_SHA: ${{ inputs.source_sha }}
       RELEASE_REF: ${{ inputs.source_sha && 'dev' || github.ref_name }}
     steps:
+      - name: Require a GitHub-hosted runner
+        run: test "${{ runner.environment }}" = github-hosted
       # No release credential reaches this job (#16569); the checkout uses the job's read-only token and keeps it out of
       # git config, so the repo-controlled generation below has nothing to read.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1469,6 +1512,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       # build-extension.mjs derives its --external list from the runner's builtinModules;
       # the senpi-compatibility freshness check runs it on node 24, so this job must too, or
@@ -1970,7 +2014,7 @@ jobs:
       inputs.dry_run != true &&
       needs.prepare-release-state.result == 'success' &&
       needs.release-metadata.result == 'success'
-    runs-on: ${{ needs.release-pool.outputs.small }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -1989,6 +2033,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+          no-cache: true
       - name: Reproduce release bytes on the exact stamp
         id: verify
         env:
@@ -2333,8 +2378,7 @@ jobs:
   platform-ready:
     runs-on: ${{ needs.release-pool.outputs.small }}
     timeout-minutes: 40
-    permissions:
-      contents: read
+    permissions: {}
     needs: [release-pool, gate-reuse, preflight-trust, release-metadata, prepare-release-state, tag-prepared-source, publish-platform]
     if: >-
       github.repository == 'code-yeongyu/oh-my-openagent' &&
@@ -2421,8 +2465,9 @@ jobs:
       wrapper_manifest: ${{ steps.wrapper_manifest.outputs.manifest }}
       wrapper_skip: ${{ steps.wrapper_check.outputs.skip }}
       lazycodex_publish_skipped: ${{ steps.check-lazycodex.outputs.skip }}
-    needs: [release-pool, gate-reuse, preflight-trust, release-metadata, prepare-release-state, tag-prepared-source, publish-platform]
+    needs: [shipped-runner-guard, release-pool, gate-reuse, preflight-trust, release-metadata, prepare-release-state, tag-prepared-source, publish-platform]
     if: >-
+      needs.shipped-runner-guard.result == 'success' &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
       github.event_name == 'workflow_dispatch' &&
       !cancelled() && inputs.dry_run != true &&
@@ -2435,6 +2480,8 @@ jobs:
       needs.tag-prepared-source.result == 'success' &&
       (inputs.skip_platform == true || inputs.lazycodex_only == true || needs.publish-platform.result == 'success')
     steps:
+      - name: Require a GitHub-hosted runner
+        run: test "${{ runner.environment }}" = github-hosted
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -2447,6 +2494,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -2498,8 +2546,24 @@ jobs:
             exit 1
           fi
 
+      - name: Check if omo-ai already published
+        id: check-omo-ai
+        if: inputs.lazycodex_only != true && inputs.skip_omo_ai != true
+        env:
+          OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
+        run: |
+          set -euo pipefail
+          status=$(curl -sS --max-time 30 -H 'Cache-Control: no-cache, no-store' -o /dev/null -w '%{http_code}' \
+            "https://registry.npmjs.org/omo-ai/$OMO_AI_VERSION")
+          case "$status" in
+            200) echo "skip=true" >> "$GITHUB_OUTPUT" ;;
+            404) echo "skip=false" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::Registry lookup failed for omo-ai@$OMO_AI_VERSION (HTTP $status)"; exit 1 ;;
+          esac
+
       - name: Update version
         if: >-
+          steps.check-omo-ai.outputs.skip == 'false' ||
           steps.check.outputs.skip != 'true' ||
           (inputs.publish_lazycodex == true && steps.check-lazycodex.outputs.skip != 'true')
         env:
@@ -2562,23 +2626,28 @@ jobs:
         run: node script/verify-npm-payload.mjs
 
       - name: Build omo-ai payload
-        if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true && inputs.skip_omo_ai != true
+        if: steps.check-omo-ai.outputs.skip == 'false' && inputs.lazycodex_only != true && inputs.skip_omo_ai != true
         run: bun run build:omo-native
 
       # omo-ai ships the signed keychain helper (#11262) as bin/darwin/omo-keychain. A normal run takes
       # it from this run's keychain-helper job (the tarball keeps its mode); a skip_platform run has no
       # such job and restores the same asset from the existing release by digest instead.
       - name: Download keychain helper
-        if: inputs.skip_platform != true && inputs.lazycodex_only != true && inputs.skip_omo_ai != true && needs.release-metadata.outputs.already_published != 'true'
+        if: inputs.skip_platform != true && inputs.lazycodex_only != true && inputs.skip_omo_ai != true && steps.check-omo-ai.outputs.skip == 'false'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: keychain-helper
+          artifact-ids: ${{ needs.publish-platform.outputs.keychain_id || '0' }}
+          merge-multiple: true
           path: .omo/keychain-helper
 
       - name: Stage keychain helper into the omo-ai payload
-        if: inputs.skip_platform != true && inputs.lazycodex_only != true && inputs.skip_omo_ai != true && needs.release-metadata.outputs.already_published != 'true'
+        if: inputs.skip_platform != true && inputs.lazycodex_only != true && inputs.skip_omo_ai != true && steps.check-omo-ai.outputs.skip == 'false'
+        env:
+          KEYCHAIN_SHA256: ${{ needs.publish-platform.outputs.keychain_sha256 }}
         run: |
           set -euo pipefail
+          [[ "$KEYCHAIN_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  %s\n' "$KEYCHAIN_SHA256" .omo/keychain-helper/omo-keychain.tar.gz | shasum -a 256 -c -
           mkdir -p packages/omo-native/bin/darwin
           tar -xzpf .omo/keychain-helper/omo-keychain.tar.gz -C packages/omo-native/bin/darwin
           test -x packages/omo-native/bin/darwin/omo-keychain
@@ -2586,7 +2655,7 @@ jobs:
       # Digest-verified, not requirement-verified: this job runs on ubuntu, and the requirement gate ran
       # in the keychain-helper job that produced the asset. A release without the asset fails here.
       - name: Restore keychain helper from the existing release
-        if: inputs.skip_platform == true && inputs.lazycodex_only != true && inputs.skip_omo_ai != true && needs.release-metadata.outputs.already_published != 'true'
+        if: inputs.skip_platform == true && inputs.lazycodex_only != true && inputs.skip_omo_ai != true && steps.check-omo-ai.outputs.skip == 'false'
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
           GH_TOKEN: ${{ github.token }}
@@ -2601,7 +2670,7 @@ jobs:
           install -m 0755 "$dir/omo-keychain-darwin-universal" packages/omo-native/bin/darwin/omo-keychain
 
       - name: Verify omo-ai payload
-        if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true && inputs.skip_omo_ai != true
+        if: steps.check-omo-ai.outputs.skip == 'false' && inputs.lazycodex_only != true && inputs.skip_omo_ai != true
         run: node script/verify-omo-ai-payload.mjs --release
 
       - name: Pack oh-my-opencode
@@ -2635,7 +2704,7 @@ jobs:
           release_pack lazycodex-ai "$OMO_VERSION"
 
       - name: Pack omo-ai
-        if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true && inputs.skip_omo_ai != true
+        if: steps.check-omo-ai.outputs.skip == 'false' && inputs.lazycodex_only != true && inputs.skip_omo_ai != true
         working-directory: packages/omo-native
         env:
           OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
@@ -2728,10 +2797,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      contents: read
       id-token: write
-    needs: [release-metadata, pack-main, platform-ready]
+    needs: [shipped-runner-guard, release-metadata, pack-main, platform-ready]
     if: >-
+      needs.shipped-runner-guard.result == 'success' &&
       !cancelled() && needs.pack-main.result == 'success' && needs.platform-ready.result == 'success' && inputs.dry_run != true &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
       github.event_name == 'workflow_dispatch' &&
@@ -2765,12 +2834,13 @@ jobs:
           PUBLISH_LAZYCODEX: ${{ inputs.publish_lazycodex }}
         run: |
           set -euo pipefail
-          echo '8bbaf6ba3f1b44bb0d7b5d3bb5a02f22bb59875915071c49b4310230f96081fc  upload/release-npm-publish.sh' | sha256sum -c -
+          echo '1f98767d5325278bf7b7c22bc96d3ad6d2d09ed43934a6d1c8ca58483204fca2  upload/release-npm-publish.sh' | sha256sum -c -
           source 'upload/release-npm-publish.sh'
           release_prepare_upload
           release_npm_publish --packed oh-my-opencode "$VERSION" "${DIST_TAG:-latest}"
           release_npm_publish --packed lazycodex-ai "$VERSION" "${DIST_TAG:-latest}"
           release_npm_publish --packed omo-ai "$OMO_AI_VERSION" "$OMO_AI_DIST_TAG"
+          release_finish_upload
 
       - name: Write job summary
         if: always()
@@ -2836,10 +2906,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      contents: read
       id-token: write
-    needs: [release-metadata, pack-main, wrapper-ready]
+    needs: [shipped-runner-guard, release-metadata, pack-main, wrapper-ready]
     if: >-
+      needs.shipped-runner-guard.result == 'success' &&
       !cancelled() && needs.pack-main.result == 'success' && needs.wrapper-ready.result == 'success' && inputs.dry_run != true &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
       github.event_name == 'workflow_dispatch' &&
@@ -2865,10 +2935,11 @@ jobs:
           DIST_TAG: ${{ needs.release-metadata.outputs.dist_tag }}
         run: |
           set -euo pipefail
-          echo '8bbaf6ba3f1b44bb0d7b5d3bb5a02f22bb59875915071c49b4310230f96081fc  upload/release-npm-publish.sh' | sha256sum -c -
+          echo '1f98767d5325278bf7b7c22bc96d3ad6d2d09ed43934a6d1c8ca58483204fca2  upload/release-npm-publish.sh' | sha256sum -c -
           source 'upload/release-npm-publish.sh'
           release_prepare_upload
           release_npm_publish --packed oh-my-openagent "$VERSION" "${DIST_TAG:-latest}"
+          release_finish_upload
 
       - name: Write job summary
         if: always()
@@ -2889,6 +2960,8 @@ jobs:
       (inputs.dry_run != true || needs.prepare-release-state.outputs.release_sha != '') &&
       needs.release-metadata.result == 'success' &&
       needs.prepare-release-state.result == 'success'
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -2896,6 +2969,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+          no-cache: true
       # Fail before the platform builds rather than after them: the release body is extracted
       # from this commit's CHANGELOG section, so a source prepared without one can never publish.
       - name: Verify the release notes exist on the prepared source
@@ -2926,6 +3000,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     needs: [release-metadata, prepare-release-state]
+    outputs:
+      sha256: ${{ steps.notes.outputs.sha256 }}
+      artifact_id: ${{ steps.artifact.outputs.artifact-id }}
     permissions:
       contents: read
     if: >-
@@ -2935,6 +3012,8 @@ jobs:
       needs.release-metadata.result == 'success' &&
       needs.prepare-release-state.result == 'success'
     steps:
+      - name: Require a GitHub-hosted runner
+        run: test "${{ runner.environment }}" = github-hosted
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -2946,8 +3025,10 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       - name: Render the release notes
+        id: notes
         env:
           SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -2964,7 +3045,10 @@ jobs:
           bun run script/print-release-notes.ts "$VERSION" /tmp/contributors.md > "$RUNNER_TEMP/release-notes/changelog.md"
           cat "$RUNNER_TEMP/release-notes/changelog.md"
 
+          echo "sha256=$(sha256sum "$RUNNER_TEMP/release-notes/changelog.md" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
       - name: Upload the release notes
+        id: artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-notes
@@ -2986,8 +3070,9 @@ jobs:
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   publish-platform:
-    needs: [release-pool, gate-reuse, preflight-trust, release-metadata, prepare-release-state, tag-prepared-source, verify-release-notes]
+    needs: [shipped-runner-guard, release-pool, gate-reuse, preflight-trust, release-metadata, prepare-release-state, tag-prepared-source, verify-release-notes]
     if: >-
+      needs.shipped-runner-guard.result == 'success' &&
       github.event_name == 'workflow_dispatch' && always() && inputs.dry_run != true && needs.release-pool.result == 'success' &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
       inputs.prepared_release_sha != '' &&
@@ -2998,6 +3083,10 @@ jobs:
       needs.release-metadata.result == 'success' &&
       needs.prepare-release-state.result == 'success' &&
       needs.tag-prepared-source.result == 'success'
+    permissions:
+      contents: write
+      actions: write
+      id-token: write
     uses: ./.github/workflows/publish-platform.yml
     with:
       release_pool: ${{ needs.release-pool.outputs.pool }}
@@ -3022,7 +3111,7 @@ jobs:
   release-build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    needs: [release-pool, release-metadata, prepare-release-state, tag-prepared-source, publish-platform, gate-reuse, release-notes]
+    needs: [shipped-runner-guard, release-pool, release-metadata, prepare-release-state, tag-prepared-source, publish-platform, gate-reuse, release-notes]
     permissions:
       contents: read
     outputs:
@@ -3032,6 +3121,7 @@ jobs:
       previous_lazycodex_version: ${{ steps.lazycodex-release-state.outputs.previous_lazycodex_version }}
       handoff_sha256: ${{ steps.handoff.outputs.sha256 }}
     if: >-
+      needs.shipped-runner-guard.result == 'success' &&
       needs.release-pool.result == 'success' &&
       github.event_name == 'workflow_dispatch' &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
@@ -3045,6 +3135,8 @@ jobs:
       (inputs.skip_platform == true || inputs.lazycodex_only == true || needs.publish-platform.result == 'success') &&
       (inputs.lazycodex_only == true || needs.release-notes.result == 'success')
     steps:
+      - name: Require a GitHub-hosted runner
+        run: test "${{ runner.environment }}" = github-hosted
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -3056,6 +3148,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -3065,8 +3158,19 @@ jobs:
         if: inputs.lazycodex_only != true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-notes
+          artifact-ids: ${{ needs.release-notes.outputs.artifact_id }}
+          merge-multiple: true
           path: ${{ runner.temp }}/release-handoff
+      - name: Verify the release notes
+        if: inputs.lazycodex_only != true
+        env:
+          NOTES_SHA256: ${{ needs.release-notes.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release-handoff"
+          test "$(find . -mindepth 1)" = ./changelog.md
+          [[ "$NOTES_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          echo "$NOTES_SHA256  changelog.md" | sha256sum -c -
 
 
 
@@ -3198,10 +3302,11 @@ jobs:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9939.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    needs: [release-metadata, prepare-release-state, publish-main, publish-platform, gate-reuse, release-build]
+    needs: [shipped-runner-guard, release-metadata, prepare-release-state, publish-main, publish-platform, gate-reuse, release-build]
     outputs:
       created: ${{ steps.github-release.outputs.created }}
     if: >-
+      needs.shipped-runner-guard.result == 'success' &&
       always() &&
       inputs.prepared_release_sha != '' &&
       needs.release-metadata.result == 'success' &&
@@ -3209,6 +3314,8 @@ jobs:
       needs.publish-main.result == 'success' &&
       (inputs.skip_platform == true || inputs.lazycodex_only == true || needs.publish-platform.result == 'success')
       && needs.release-build.result == 'success'
+    permissions:
+      contents: write
     steps:
       # Blobless: the steps below read tags and the release scripts, and push only commits the remote already has.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -3223,6 +3330,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       - name: Download the release hand-off
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -3368,23 +3476,19 @@ jobs:
           fi
 
 
-      - name: Download release-binary artifacts
+      - name: Download release-binary and desktop-engine artifacts
         if: inputs.skip_platform != true && inputs.lazycodex_only != true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: release-binary-*
-          path: .omo/release-binaries
-          merge-multiple: true
+          artifact-ids: ${{ needs.publish-platform.outputs.asset_ids || '0' }}
+          path: .omo/release-downloads
+          merge-multiple: false
 
-
-      - name: Download desktop-engine artifacts
+      - name: Verify and stage release assets
         if: inputs.skip_platform != true && inputs.lazycodex_only != true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: desktop-engine-*
-          path: .omo/release-binaries
-          merge-multiple: true
-
+        env:
+          RECORDS: ${{ needs.publish-platform.outputs.asset_records }}
+        run: node .github/scripts/release-artifacts.mjs stage .omo/release-downloads .omo/release-binaries
 
       - name: Upload release assets
         # Runs for both stable and dist-tagged releases: the compiled binaries
@@ -3396,31 +3500,39 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          declare -A allowed=([omo-keychain-darwin-universal]=1 [omo-runtime-capabilities.json]=1)
           # Partial reruns skip binaries already present on the release. Restore
           # those original bytes before rebuilding the complete checksum set.
           for TARGET in darwin-arm64 darwin-x64 darwin-x64-baseline linux-x64 linux-x64-baseline linux-arm64 linux-x64-musl linux-x64-musl-baseline linux-arm64-musl windows-x64 windows-x64-baseline windows-arm64; do
             NAME="omo-${TARGET}"
             if [[ "$TARGET" == windows-* ]]; then NAME="${NAME}.exe"; fi
-            if [ ! -f ".omo/release-binaries/$NAME" ]; then
-              gh release download "v${VERSION}" --pattern "$NAME" --dir .omo/release-binaries
-            fi
+            allowed[$NAME]=1
           done
-          if [ ! -f .omo/release-binaries/omo-keychain-darwin-universal ]; then
-            gh release download "v${VERSION}" --pattern omo-keychain-darwin-universal --dir .omo/release-binaries
-          fi
           # Any other asset an earlier run built (e.g. omo-runtime-capabilities.json) is known only from
           # what that run published: restore every SHA256SUMS entry this run did not build (RULING-77).
           PRIOR="$(mktemp -d)"
           trap 'rm -rf "$PRIOR"' EXIT
           if gh release download "v${VERSION}" --pattern SHA256SUMS --dir "$PRIOR"; then
-            while read -r _ NAME; do
+            while read -r SUM NAME; do
+              [[ "$SUM" =~ ^[0-9a-f]{64}$ && "$NAME" =~ ^omo-[a-zA-Z0-9.-]+$ ]] && [[ -v "allowed[$NAME]" ]] || exit 1
               if [ ! -f ".omo/release-binaries/$NAME" ]; then
                 gh release download "v${VERSION}" --pattern "$NAME" --dir .omo/release-binaries
+                echo "$SUM  .omo/release-binaries/$NAME" | shasum -a 256 -c -
               fi
             done < "$PRIOR/SHA256SUMS"
           else
             echo "v${VERSION} has no SHA256SUMS yet: nothing beyond the canonical assets to restore"
           fi
+          if [ ! -f .omo/release-binaries/omo-keychain-darwin-universal ]; then
+            [ ! -f "$PRIOR/SHA256SUMS" ] || { echo "::error::Missing prior checksum for the keychain helper"; exit 1; }
+            gh release download "v${VERSION}" --pattern omo-keychain-darwin-universal --dir .omo/release-binaries
+          fi
+          for NAME in "${!allowed[@]}"; do
+            if [ "$NAME" != omo-runtime-capabilities.json ] && [ ! -f ".omo/release-binaries/$NAME" ]; then
+              [ ! -f "$PRIOR/SHA256SUMS" ] || { echo "::error::Missing prior checksum for $NAME"; exit 1; }
+              gh release download "v${VERSION}" --pattern "$NAME" --dir .omo/release-binaries
+            fi
+          done
           ls -la .omo/release-binaries/
           # The release owns two checksum assets: one for 12 omo launchers plus the
           # keychain helper, and one for the six separately downloadable desktop engines.
@@ -3572,16 +3684,19 @@ jobs:
           printf 'Release announcement `%s` was skipped or cancelled. Once assets, verification, and the installer mirror are ready and no post exists, recover with `%s`.\n' "$RELEASE_TAG" "$recovery" >> "$GITHUB_STEP_SUMMARY"
 
   installer-mirror-assets:
-    needs: [release-metadata, release]
+    needs: [shipped-runner-guard, release-metadata, release]
     # Mirror the published assets into R2 behind get.omo.dev as soon as the GitHub release exists, moving no channel,
     # so the upload runs beside post-publish-verify instead of after it. The channel jobs below then find every object
     # already mirrored and only re-verify it before moving their pointer.
     if: >-
+      needs.shipped-runner-guard.result == 'success' &&
       always() &&
       inputs.prepared_release_sha != '' &&
       inputs.lazycodex_only != true &&
       inputs.skip_platform != true &&
       needs.release.result == 'success'
+    permissions:
+      contents: read
     uses: ./.github/workflows/installer-mirror.yml
     with:
       tag: v${{ needs.release-metadata.outputs.version }}
@@ -3594,12 +3709,13 @@ jobs:
       R2_RELEASES_SECRET_ACCESS_KEY: ${{ secrets.R2_RELEASES_SECRET_ACCESS_KEY }}
 
   installer-mirror:
-    needs: [release-metadata, release, installer-mirror-assets, post-publish-verify]
+    needs: [shipped-runner-guard, release-metadata, release, installer-mirror-assets, post-publish-verify]
     # Last release step: move the installer channel to the mirrored release. It waits for post-publish-verify so the
     # channel only follows npm packages that are already live. The binaries do not come from omo-ai, so skip_omo_ai does
     # not hold the channel back (#17766). A failure leaves the GitHub release and npm untouched and keeps get.omo.dev on
     # the previous version; re-run installer-mirror.yml for this tag to finish it.
     if: >-
+      needs.shipped-runner-guard.result == 'success' &&
       always() &&
       inputs.prepared_release_sha != '' &&
       inputs.lazycodex_only != true &&
@@ -3607,6 +3723,8 @@ jobs:
       needs.release.result == 'success' &&
       needs.installer-mirror-assets.result == 'success' &&
       needs.post-publish-verify.result == 'success'
+    permissions:
+      contents: read
     uses: ./.github/workflows/installer-mirror.yml
     with:
       tag: v${{ needs.release-metadata.outputs.version }}
@@ -3619,12 +3737,13 @@ jobs:
       R2_RELEASES_SECRET_ACCESS_KEY: ${{ secrets.R2_RELEASES_SECRET_ACCESS_KEY }}
 
   installer-mirror-beta:
-    needs: [release-metadata, installer-mirror-assets, post-publish-verify]
+    needs: [shipped-runner-guard, release-metadata, installer-mirror-assets, post-publish-verify]
     # beta is the newer of the latest stable release and the newest prerelease (#12987): a stable release moves
     # channels/beta to the same version, beside the channels/latest move (each channel has its own concurrency group, and
     # beta may lead latest but never trail it). The mirror never moves a channel backwards, so a newer beta prerelease
     # is kept. The assets are already mirrored; this run re-verifies them and moves the pointer.
     if: >-
+      needs.shipped-runner-guard.result == 'success' &&
       always() &&
       inputs.prepared_release_sha != '' &&
       inputs.skip_omo_ai != true &&
@@ -3633,6 +3752,8 @@ jobs:
       needs.installer-mirror-assets.result == 'success' &&
       needs.post-publish-verify.result == 'success' &&
       needs.release-metadata.outputs.omo_ai_dist_tag == 'latest'
+    permissions:
+      contents: read
     uses: ./.github/workflows/installer-mirror.yml
     with:
       tag: v${{ needs.release-metadata.outputs.version }}
@@ -3653,7 +3774,7 @@ jobs:
     timeout-minutes: 105
     needs: [release-pool, release-metadata, prepare-release-state, publish-main, publish-wrapper]
     # A pure registry read that needs only the publish jobs, so it runs beside the release job instead of after it.
-    # Announcement and final integrity checks wait on it. The release and installer channel do not, so a
+    # Announcement waits on it. The release and installer channel do not, so a
     # slow wrapper package on npm (#15400) no longer holds back get.omo.dev.
     if: >-
       needs.release-pool.result == 'success' &&
@@ -3719,13 +3840,12 @@ jobs:
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
             - Reads every main and platform package of this release back from the registry at its exact version.
-            - Runs beside the release job and post-publish-verify; the announcement and final integrity check wait for it.
+            - Runs beside the release job and post-publish-verify; the announcement waits for it.
           JOB_SUMMARY_NEXT: Check the named package on npm; the publish already succeeded, so this is registry propagation.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   omo-ai-readiness:
-    permissions:
-      contents: read
+    permissions: {}
     runs-on: ${{ needs.release-pool.outputs.small }}
     # The readiness loop below is 360 x (15 s sleep + two npm views + a curl HEAD); bound the job so a stuck
     # probe can't hold a runner for GitHub's 6 h default (#9492).
@@ -3805,8 +3925,9 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-    needs: [omo-ai-readiness, release-metadata, prepare-release-state, publish-main, release]
+    needs: [shipped-runner-guard, omo-ai-readiness, release-metadata, prepare-release-state, publish-main, release]
     if: >-
+      needs.shipped-runner-guard.result == 'success' &&
       always() && needs.omo-ai-readiness.result == 'success' &&
       inputs.prepared_release_sha != '' &&
       inputs.skip_omo_ai != true &&
@@ -4246,7 +4367,7 @@ jobs:
 
   # A release only wakes the reconciler. Never race another cut or a dev push for a landing branch (#17304).
   land-release-state:
-    needs: [release-metadata, release, publish-main, publish-wrapper, publish-platform, registry-wait]
+    needs: [release-metadata, release, publish-main, publish-wrapper, publish-platform]
     if: >-
       always() &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
@@ -4262,7 +4383,7 @@ jobs:
       - &download-readback
         name: Download the hosted verification helper
         if: &readback-condition >-
-          !cancelled() && needs.registry-wait.result == 'success' &&
+          !cancelled() && inputs.prepared_release_sha != '' &&
           (github.job == 'beta-alert' || inputs.channel != 'beta')
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -4273,14 +4394,25 @@ jobs:
         id: readback
         if: *readback-condition
         env:
+          READBACK_GROUPS: ${{ inputs.lazycodex_only && 'main' || (inputs.skip_platform && 'main wrapper' || 'main wrapper platform') }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
+          LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
+          PUBLISH_LAZYCODEX: ${{ inputs.publish_lazycodex }}
+          SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
           MAIN_INTEGRITY: ${{ needs.publish-main.outputs.integrity }}
           WRAPPER_INTEGRITY: ${{ inputs.lazycodex_only && '[]' || needs.publish-wrapper.outputs.integrity }}
           PLATFORM_INTEGRITY: ${{ (inputs.skip_platform || inputs.lazycodex_only) && '[]' || needs.publish-platform.outputs.integrity }}
         run: |
           set -euo pipefail
-          echo '8bbaf6ba3f1b44bb0d7b5d3bb5a02f22bb59875915071c49b4310230f96081fc  readback/release-npm-publish.sh' | sha256sum -c -
+          echo '1f98767d5325278bf7b7c22bc96d3ad6d2d09ed43934a6d1c8ca58483204fca2  readback/release-npm-publish.sh' | sha256sum -c -
           source 'readback/release-npm-publish.sh'
           release_readback
+      - name: Require the stable registry check
+        if: always() && inputs.channel != 'beta' && steps.readback.outcome != 'success'
+        run: |
+          echo "::error::Stable publication requires successful npm integrity verification"
+          exit 1
       - name: Wake the release-state reconciler
         if: inputs.lazycodex_only != true && (inputs.channel == 'beta' || steps.readback.outcome == 'success')
         id: wake
@@ -4409,7 +4541,9 @@ jobs:
   # #16562: promotion of a published beta to latest. Nothing is built: every package's latest dist-tag moves to the beta's
   # exact version through the same checked move npm-dist-tag-rollback.yml uses, which reads every moved tag back.
   promote:
-    if: github.event_name == 'workflow_dispatch' && inputs.promote_version != '' && github.repository == 'code-yeongyu/oh-my-openagent'
+    needs: [shipped-runner-guard]
+    if: >-
+      !cancelled() && needs.shipped-runner-guard.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.promote_version != '' && github.repository == 'code-yeongyu/oh-my-openagent'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -4493,8 +4627,11 @@ jobs:
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   promote-installer:
-    needs: [promote]
-    if: inputs.promote_version != ''
+    needs: [shipped-runner-guard, promote]
+    if: >-
+      !cancelled() && needs.promote.result == 'success' && needs.shipped-runner-guard.result == 'success' && inputs.promote_version != ''
+    permissions:
+      contents: read
     uses: ./.github/workflows/installer-mirror.yml
     with:
       tag: v${{ inputs.promote_version }}
@@ -4507,7 +4644,8 @@ jobs:
 
   promote-finish:
     needs: [promote, promote-installer]
-    if: inputs.promote_version != ''
+    if: >-
+      !cancelled() && needs.promote.result == 'success' && needs.promote-installer.result == 'success' && inputs.promote_version != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -4550,7 +4688,7 @@ jobs:
   # #16984: a parent reports only when it failed or was cancelled before dispatch-provenance-safe-publish handed off to
   # its child; once that job succeeded, the child owns the outcome.
   beta-alert:
-    needs: [registry-wait, publish-main, publish-platform, release-metadata, prepare-release-state, dispatch-provenance-safe-publish, release, publish-wrapper, post-publish-verify, installer-mirror-assets, installer-mirror, installer-mirror-beta]
+    needs: [publish-main, publish-platform, release-metadata, prepare-release-state, dispatch-provenance-safe-publish, release, publish-wrapper, post-publish-verify, installer-mirror-assets, installer-mirror, installer-mirror-beta]
     if: >-
       always() && github.event_name == 'workflow_dispatch' && inputs.channel == 'beta' && inputs.dry_run != true &&
       (inputs.prepared_release_sha != '' || ((failure() || cancelled()) && needs.dispatch-provenance-safe-publish.result != 'success'))

@@ -77,7 +77,13 @@ function prepareFixture(root: string, published = false) {
   const download = publishSteps("pack-platform").find((step) => step.uses?.startsWith("actions/download-artifact"))
   const checkout = publishSteps("pack-platform").find((step) => step.uses?.startsWith("actions/checkout"))
   expect(checkout?.with?.["sparse-checkout"]).toBe(
-    [helper, "script/build-binaries.ts", "packages/oh-my-opencode-*/package.json", ""].join("\n"),
+    [
+      helper,
+      "script/build-binaries.ts",
+      "packages/oh-my-opencode-*/package.json",
+      "packages/oh-my-opencode-*/bin/.gitkeep",
+      "",
+    ].join("\n"),
   )
   expect(download?.with).toMatchObject({ pattern: "binary-*", "merge-multiple": false, path: "payloads" })
   mkdirSync(join(dir, ".github/scripts"), { recursive: true })
@@ -161,9 +167,17 @@ function setup(
   writeFileSync(
     join(bin, "curl"),
     `#!/usr/bin/env bash
-[[ "$*" == *"Cache-Control: no-cache"* && "$*" == *"/oh-my-opencode-${PLATFORM}/${VERSION}" ]] || exit 1
-echo lookup >> "${root}/lookups"
-if [ "${registryHasVersion}" = true ] && [ -s "${root}/calls" ]; then echo 200; else echo 404; fi
+[[ "$*" == *"Cache-Control: no-cache"* && "$*" == *"/oh-my-opencode-"*"/${VERSION}" ]] || exit 1
+while [ "$1" != -o ]; do shift; done
+out=$2
+url=\${!#}
+name=$(basename "$(dirname "$url")")
+if [[ "$name" == oh-my-opencode-${PLATFORM} && "${published}" == false ]]; then
+  echo lookup >> "${root}/lookups"
+  if [ "${registryHasVersion}" != true ] || [ ! -s "${root}/calls" ]; then echo 404; exit 0; fi
+fi
+printf '{"name":"%s","version":"${VERSION}","dist":{"integrity":"sha512-${Buffer.alloc(64).toString("base64")}"}}' "$name" > "$out"
+echo 200
 `,
     { mode: 0o755 },
   )

@@ -314,6 +314,21 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("partial-rerun restore uses what the earlie
   )
 
   test(
+    "refuses a restored launcher whose digest differs from the original checksum set",
+    () => {
+      const published = withCapabilities()
+      const built: Files = { ...published }
+      delete built["omo-linux-x64"]
+      delete built.SHA256SUMS
+      published["omo-linux-x64"] = "different"
+      const run = runStep(restoreStep, published, built)
+      expect(run.status, run.stderr).not.toBe(0)
+      expect(run.stdout).toContain("FAILED")
+    },
+    TEST_TIMEOUT_MS,
+  )
+
+  test(
     "a first run (no SHA256SUMS on the release yet) restores only canonical assets",
     () => {
       const published = release()

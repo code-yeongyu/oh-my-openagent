@@ -33,7 +33,7 @@ import {
 
 describe("omo-ai keychain helper in pack-main (#11262)", () => {
   const steps = jobSteps(publishWorkflow, "pack-main")
-  const notPublished = "needs.release-metadata.outputs.already_published != 'true'"
+  const notPublished = "steps.check-omo-ai.outputs.skip == 'false'"
 
   test("stages the helper between the payload build and the release-mode payload verify", () => {
     const build = stepAt(steps, "Build omo-ai payload")
@@ -74,7 +74,11 @@ describe("omo-ai keychain helper in pack-main (#11262)", () => {
           "      - name: Stage keychain helper into the omo-ai payload\n",
           "      - name: Restore keychain helper from the existing release\n",
         )
-        const result = bash(script, root, {})
+        const result = bash(script, root, {
+          KEYCHAIN_SHA256: createHash("sha256")
+            .update(readFileSync(join(root, ".omo/keychain-helper/omo-keychain.tar.gz")))
+            .digest("hex"),
+        })
         expect(result.status, String(result.stderr)).toBe(0)
         expect(mode(join(root, KEYCHAIN_HELPER_SOURCE))).toBe(0o755)
       })
@@ -180,15 +184,33 @@ describe("omo-ai keychain helper in pack-main (#11262)", () => {
 
   test("the release job uploads, restores and checksums the helper with the launchers", () => {
     const steps = jobSteps(publishWorkflow, "release")
-    expect(stepAt(steps, "Download release-binary artifacts").value.with).toMatchObject({
-      pattern: "release-binary-*",
-      path: ".omo/release-binaries",
+    const download = stepAt(steps, "Download release-binary and desktop-engine artifacts")
+    expect(download.value.with).toEqual({
+      "artifact-ids": `\${{ needs.publish-platform.outputs.asset_ids || '0' }}`,
+      "merge-multiple": false,
+      path: ".omo/release-downloads",
     })
+    const stage = stepAt(steps, "Verify and stage release assets")
+    expect(stage.index).toBeGreaterThan(download.index)
+    expect(stage.index).toBeLessThan(stepAt(steps, "Upload release assets").index)
+    expect(stage.value.env?.RECORDS).toBe(`\${{ needs.publish-platform.outputs.asset_records }}`)
+    expect(stage.value.run).toContain("release-artifacts.mjs stage .omo/release-downloads .omo/release-binaries")
     const upload = stepAt(steps, "Upload release assets").value.run ?? ""
     expect(upload).toContain(
       `gh release download "v\${VERSION}" --pattern ${KEYCHAIN_HELPER_RELEASE_ASSET} --dir .omo/release-binaries`,
     )
     expect(upload).toContain("(cd .omo/release-binaries && shasum -a 256 omo-* > SHA256SUMS)")
     expect(upload).toContain(`gh release upload "v\${VERSION}" .omo/release-binaries/omo-*`)
+  })
+})
+
+test.skipIf(POSIX_WORKFLOW_ONLY)("#given a different archive digest #then pack-main stages nothing", () => {
+  withRoot("omo-keychain-check-", (root) => {
+    helperTarball(root)
+    const script = stepAt(jobSteps(publishWorkflow, "pack-main"), "Stage keychain helper into the omo-ai payload").value
+      .run
+    if (!script) throw Error("no helper staging")
+    expect(bash(script, root, { KEYCHAIN_SHA256: "0".repeat(64) }).status).not.toBe(0)
+    expect(existsSync(join(root, KEYCHAIN_HELPER_SOURCE))).toBe(false)
   })
 })

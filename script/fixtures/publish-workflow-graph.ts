@@ -153,7 +153,7 @@ interface Command {
  * The simple commands of a `run:` script. It splits at newlines, `;`, `&`, `|` (so `&&` and `||`), backticks and `$(...)`
  * outside quotes, and a `$(...)` inside double quotes is a command of its own. Comments are dropped.
  */
-function commandsOf(run: string): Command[] {
+export function commandsOf(run: string): Command[] {
   const commands: Command[] = []
   const contexts: string[] = []
   let text = ""

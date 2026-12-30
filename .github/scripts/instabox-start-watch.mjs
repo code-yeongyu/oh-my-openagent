@@ -177,8 +177,11 @@ export async function github(
 async function selectReleasePool({ env, fetchImpl, now, sleep }) {
   const windowMs = 180_000
   const deadline = now() + windowMs
-  const hosted = (reason) => ({ pool: "hosted", reason })
+  let status = "unavailable"
+  const hosted = (reason) => ({ pool: "hosted", reason, status })
   const request = async (path, method, body, budget = 10_000) => {
+    const observe = !path.endsWith("/cancel")
+    if (observe) status = "unavailable"
     const response = await fetchImpl(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/actions/${path}`, {
       method,
       headers: {
@@ -190,6 +193,7 @@ async function selectReleasePool({ env, fetchImpl, now, sleep }) {
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(Math.max(1, Math.min(10_000, budget))),
     })
+    if (observe) status = response.status
     if (!response.ok) throw new Error(`Probe API returned HTTP ${response.status}`)
     if (response.status !== 202 && response.status !== 204) return response.json()
   }
@@ -206,24 +210,34 @@ async function selectReleasePool({ env, fetchImpl, now, sleep }) {
   }
   if (!Number.isSafeInteger(id) || id <= 0 || String(id) === env.GITHUB_RUN_ID) return hosted("no usable probe run ID")
 
-  let reason = `probe ${id} did not start within three minutes`
-  try {
-    while (now() < deadline) {
+  const expired = `probe ${id} did not start within three minutes`
+  let reason = expired
+  while (now() < deadline) {
+    try {
       const { jobs } = await request(`runs/${id}/jobs`, "GET", undefined, deadline - now())
       if (now() > deadline) break
       const probe = jobs.find((job) => job.name === "release-probe")
+      reason = expired
       if (probe) {
         const startLimit = Math.min(deadline, Date.parse(probe.created_at) + windowMs)
-        if (probe.status === "completed" && probe.conclusion !== "success") return hosted(`probe ${id} did not succeed`)
-        if (hasStarted(probe) && Date.parse(probe.steps[0].started_at) <= startLimit)
-          return { pool: "instabox", reason: `probe ${id} started within three minutes` }
-        if (probe.status === "completed") return hosted(reason)
+        if (
+          (probe.status === "in_progress" || (probe.status === "completed" && probe.conclusion)) &&
+          hasStarted(probe) &&
+          Number.isFinite(startLimit) &&
+          Number.isFinite(Date.parse(probe.steps[0].started_at))
+        ) {
+          if (probe.status === "completed" && probe.conclusion !== "success")
+            return hosted(`probe ${id} did not succeed`)
+          if (Date.parse(probe.steps[0].started_at) <= startLimit)
+            return { pool: "instabox", reason: `probe ${id} started within three minutes`, status }
+          if (probe.status === "completed") return hosted(reason)
+        }
       }
-      const remaining = deadline - now()
-      if (remaining > 0) await sleep(Math.min(5000, remaining))
+    } catch {
+      reason = `could not read probe ${id} within three minutes`
     }
-  } catch {
-    reason = `could not read probe ${id}`
+    const remaining = deadline - now()
+    if (remaining > 0) await sleep(Math.min(5000, remaining))
   }
   try {
     await request(`runs/${id}/cancel`, "POST")
@@ -240,11 +254,13 @@ export async function releasePool({
   sleep,
   writeOutput,
   writeSummary,
+  log = console.log,
 }) {
-  const { pool, reason } = await selectReleasePool({ env, fetchImpl, now, sleep })
+  const { pool, reason, status } = await selectReleasePool({ env, fetchImpl, now, sleep })
   writeOutput(`pool=${pool}`)
   for (const size of ["small", "large"])
     writeOutput(`${size}=${pool === "instabox" ? "instabox-" + size : "ubuntu-24.04"}`)
+  log(`Release Linux pool: ${pool} (${reason}, last HTTP ${status}).`)
   writeSummary(`Release Linux pool: **${pool}** (${reason}).`)
 }
 

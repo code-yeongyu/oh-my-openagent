@@ -1,6 +1,7 @@
 /// <reference types="bun-types" />
 
 import { describe, expect, test } from "bun:test"
+import { createHash } from "node:crypto"
 import { spawnSync } from "node:child_process"
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -100,7 +101,7 @@ describe("keychain helper release workflows (#11262)", () => {
           runBlock(
             platformWorkflow,
             "      - name: Package keychain helper artifacts\n",
-            "      - name: Upload keychain helper artifact\n",
+            "      - name: Record keychain archive digest\n",
           ),
           root,
           {},
@@ -139,7 +140,17 @@ describe("keychain helper release workflows (#11262)", () => {
       expect(stage.index).toBeLessThan(compress.index)
       expect(download.value.if).toBe(darwinGate)
       expect(stage.value.if).toBe(darwinGate)
-      expect(download.value.with).toEqual({ name: "keychain-helper", path: ".omo/keychain-helper" })
+      expect(platformWorkflow).toContain(
+        `KEYCHAIN_ID: \${{ needs.sign-keychain-helper.outputs.keychain_id || needs.operator-darwin.outputs.keychain_id }}`,
+      )
+      expect(platformWorkflow).toContain(
+        `KEYCHAIN_SHA256: \${{ needs.sign-keychain-helper.outputs.keychain_sha256 || needs.operator-darwin.outputs.keychain_sha256 }}`,
+      )
+      expect(download.value.with).toEqual({
+        "artifact-ids": `\${{ env.KEYCHAIN_ID || '0' }}`,
+        "merge-multiple": true,
+        path: ".omo/keychain-helper",
+      })
 
       const script = runBlock(
         platformWorkflow,
@@ -149,7 +160,13 @@ describe("keychain helper release workflows (#11262)", () => {
       for (const packageSkip of ["false", "true"]) {
         withRoot("omo-keychain-stage-", (root) => {
           helperTarball(root)
-          const result = bash(script, root, { PLATFORM: "darwin-arm64", PACKAGE_SKIP: packageSkip })
+          const result = bash(script, root, {
+            PLATFORM: "darwin-arm64",
+            PACKAGE_SKIP: packageSkip,
+            KEYCHAIN_SHA256: createHash("sha256")
+              .update(readFileSync(join(root, ".omo/keychain-helper/omo-keychain.tar.gz")))
+              .digest("hex"),
+          })
           expect(result.status, String(result.stderr)).toBe(0)
           expect(mode(join(root, KEYCHAIN_HELPER_SOURCE))).toBe(0o755)
           const packaged = join(root, "packages/oh-my-opencode-darwin-arm64/bin/omo-keychain")

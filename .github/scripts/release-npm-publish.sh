@@ -18,9 +18,14 @@ release_npm_on_registry() {
 release_npm_publish() {
   if [ "$1" = --packed ]; then
     local upload_name=$2 upload_version=$3 tag=$4
-    # Only pending packages were packed. A failed-job rerun can also reuse an artifact
-    # packed before an earlier upload landed.
-    [ -f "./$upload_name-$upload_version.tgz" ] || return 0
+    # Dispatch flags define the expected batch, including versions published on a prior attempt.
+    if [ "$UPLOAD_GROUP" = main ]; then
+      case "$upload_name" in
+        oh-my-opencode) if [ "$LAZYCODEX_ONLY" = true ]; then return 0; fi ;;
+        lazycodex-ai) if [ "$PUBLISH_LAZYCODEX" != true ]; then return 0; fi ;;
+        omo-ai) if [ "$SKIP_OMO_AI" = true ] || [ "$LAZYCODEX_ONLY" = true ]; then return 0; fi ;;
+      esac
+    fi
     set -- --ignore-scripts --access public --provenance --tag "$tag" "./$upload_name-$upload_version.tgz"
   fi
   local delays="${RELEASE_NPM_PUBLISH_RETRY_DELAYS-15 45 120}" log status=1 delay tries=0 tlog=false
@@ -32,11 +37,27 @@ release_npm_publish() {
     fi
     if [ -n "${upload_name:-}" ]; then
       local code
-      code=$(curl -sS --max-time 30 -H 'Cache-Control: no-cache, no-store' -o /dev/null -w '%{http_code}' \
+      code=$(curl -sS --max-time 30 -H 'Cache-Control: no-cache, no-store' -o "$log" -w '%{http_code}' \
         "https://registry.npmjs.org/$upload_name/$upload_version") || code=000
       case "$code" in
-        200) echo "$upload_name@$upload_version already published"; rm -f "$log"; return 0 ;;
-        404) ;;
+        200)
+          if [ ! -f "./$upload_name-$upload_version.tgz" ]; then
+            # Retain the exact registry record for the independent hosted readback.
+            node -e '
+              const pkg = JSON.parse(require("node:fs").readFileSync(0,"utf8"))
+              const integrity = pkg.dist?.integrity
+              if (pkg.name !== process.argv[1] || pkg.version !== process.argv[2] || !/^sha512-[A-Za-z0-9+/]{86}==$/.test(integrity))
+                throw Error("Missing published version or integrity")
+              console.log(JSON.stringify({name:pkg.name, version:pkg.version, integrity}))
+            ' "$upload_name" "$upload_version" < "$log" >> "$RELEASE_RECORDS" || { rm -f "$log"; return 1; }
+          fi
+          echo "$upload_name@$upload_version already published"; rm -f "$log"; return 0 ;;
+        404)
+          if [ ! -f "./$upload_name-$upload_version.tgz" ]; then
+            echo "::error::Missing tarball for $upload_name@$upload_version"
+            rm -f "$log"
+            return 42
+          fi ;;
         *) echo "::error::Registry lookup failed for $upload_name@$upload_version (HTTP $code)"; rm -f "$log"; return 1 ;;
       esac
     fi
@@ -75,6 +96,9 @@ release_pack() {
 release_identity() {
   tar -xOf "$1" package/package.json | node -e '
     const pkg = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
+    if ("publishConfig" in pkg && (!pkg.publishConfig || typeof pkg.publishConfig !== "object" ||
+        Array.isArray(pkg.publishConfig) || Object.keys(pkg.publishConfig).some(key => key !== "access")))
+      throw Error("Unexpected publishConfig")
     if (pkg.name !== process.argv[1] || pkg.version !== process.argv[2]) throw Error("Unexpected package identity")
   ' "$2" "$3"
 }
@@ -151,33 +175,51 @@ release_verify() (
 release_prepare_upload() {
   release_verify
   cd upload
-  # The final hosted check compares npm's dist.integrity with the bytes about to be uploaded.
-  if [ -n "${GITHUB_OUTPUT:-}" ]; then
-    node -e '
-      const fs = require("node:fs")
-      const { createHash } = require("node:crypto")
-      const records = fs.readdirSync(".").filter(f => f.endsWith(".tgz")).map(file => {
-        const [, name, version] = /^(.+?)-(\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?)\.tgz$/.exec(file)
-        const integrity = "sha512-" + createHash("sha512").update(fs.readFileSync(file)).digest("base64")
-        return { name, version, integrity }
-      })
-      console.log("integrity=" + JSON.stringify(records))
-    ' >> "$GITHUB_OUTPUT"
-  fi
+  RELEASE_RECORDS=$(mktemp)
+  node -e '
+    const fs = require("node:fs")
+    const { createHash } = require("node:crypto")
+    for (const file of fs.readdirSync(".").filter(f => f.endsWith(".tgz"))) {
+      const [, name, version] = /^(.+?)-(\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?)\.tgz$/.exec(file)
+      const integrity = "sha512-" + createHash("sha512").update(fs.readFileSync(file)).digest("base64")
+      console.log(JSON.stringify({name, version, integrity}))
+    }
+  ' > "$RELEASE_RECORDS"
   export NPM_CONFIG_PROVENANCE=true
   node -e 'const [major,minor,patch]=process.argv[1].split(".").map(Number)
     if (!(major>11 || (major===11 && (minor>5 || (minor===5 && patch>=1))))) throw Error("npm trusted publishing requires npm >=11.5.1")' "$(npm --version)"
 }
 
-# After propagation, retry only missing records within the hosted job budget. A rerun only reads.
+release_finish_upload() {
+  node -e '
+    const records = require("node:fs").readFileSync(0,"utf8").trim().split("\n").map(line => JSON.parse(line))
+    if (!records.length) throw Error("Empty release batch")
+    console.log("integrity=" + JSON.stringify(records))
+  ' < "$RELEASE_RECORDS" >> "$GITHUB_OUTPUT"
+  rm -f "$RELEASE_RECORDS"
+}
+
+# After propagation, retry missing records within the hosted job budget. A rerun only reads.
 release_readback() {
-  node --input-type=module -e '
+  local group names expected=""
+  for group in ${READBACK_GROUPS:?Missing expected package groups}; do
+    names=$(UPLOAD_GROUP=$group release_packages) || return 1
+    expected="$expected $names"
+  done
+  EXPECTED_PACKAGES="$expected" node --input-type=module -e '
     const batches = [process.env.MAIN_INTEGRITY, process.env.WRAPPER_INTEGRITY, process.env.PLATFORM_INTEGRITY]
     const entries = batches.flatMap(batch => {
       const records = JSON.parse(batch)
       if (!Array.isArray(records)) throw Error("Missing integrity records")
       return records
     })
+    const expected = process.env.EXPECTED_PACKAGES.trim().split(/\s+/).map(name => {
+      const version = name === "omo-ai" ? process.env.OMO_AI_VERSION : process.env.VERSION
+      if (!name || !version) throw Error("Missing expected release identity")
+      return name + "@" + version
+    })
+    const actual = entries.map(record => record.name + "@" + record.version)
+    if (JSON.stringify(expected.sort()) !== JSON.stringify(actual.sort())) throw Error("Incomplete release integrity records")
     await Promise.all(entries.map(async ({ name, version, integrity }) => {
       const spec = name + "@" + version
       const url = "https://registry.npmjs.org/" + encodeURIComponent(name) + "/" + encodeURIComponent(version)

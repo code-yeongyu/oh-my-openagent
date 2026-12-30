@@ -679,7 +679,8 @@ describe("release package allocation", () => {
     expect(producer.permissions).toEqual({ contents: "read" })
     const steps = producer.steps
     if (!Array.isArray(steps)) throw new Error("missing producer steps")
-    expect(steps[0]).toMatchObject({
+    expect(steps[0]).toMatchObject({ run: `test "\${{ runner.environment }}" = github-hosted` })
+    expect(steps[1]).toMatchObject({
       uses: expect.stringMatching(/^actions\/checkout@/),
       with: { ref, "persist-credentials": false },
     })

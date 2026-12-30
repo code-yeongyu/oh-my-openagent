@@ -50,7 +50,7 @@ const verifyMarker = "      - name: Verify engine signatures and notarization\n"
 const smokeMarker = "      - name: Smoke the signed engines and their helpers\n"
 const afterSmokeMarker = "      - name: Smoke the signed darwin-arm64 release binary\n"
 const resolveMarker = "      - name: Resolve engine trust helper availability\n"
-const afterResolveMarker = "      - name: Download desktop engine for compiled payload\n"
+const afterResolveMarker = "      - name: Select the desktop engine record\n"
 const stageMarker = "      - name: Stage engine trust helper for compiled payload\n"
 const afterStageMarker = "      - name: Stage target-specific Rust engine for compiled payload\n"
 const identifier = "ai.sisyphuslabs.omo-engine-trust-helper"
@@ -70,7 +70,7 @@ describe("engine trust helper release build", () => {
     const run = runBlock(engine, buildMarker, uploadMarker)
 
     expect(step).toContain("if: startsWith(matrix.host, 'win32-')\n")
-    expect(step).toContain("RUST_TARGET: ${{ matrix.rust_target }}")
+    expect(step).toContain(`RUST_TARGET: \${{ matrix.rust_target }}`)
     expect(run).toContain('cargo build --release -p omo-engine-trust-helper --locked --target "$RUST_TARGET"')
     // Windows is unsigned by ruling: the build step never sees signing material or a signer.
     for (const name of material) expect(step).not.toContain(name)
@@ -79,7 +79,7 @@ describe("engine trust helper release build", () => {
     const darwinRun = runBlock(darwinEngine, darwinBuildMarker, darwinSmokeMarker)
     expect(darwinRun).toContain("for pair in darwin-arm64:aarch64-apple-darwin darwin-x64:x86_64-apple-darwin; do")
     expect(darwinRun).toContain('cargo build --release -p omo-engine-trust-helper --locked --target "$target"')
-    expect(darwinRun).toContain('".omo/desktop-engine-assets/engine-trust-helper-${host}/omo-engine-trust-helper"')
+    expect(darwinRun).toContain(`".omo/desktop-engine-assets/engine-trust-helper-\${host}/omo-engine-trust-helper"`)
     expect(darwinEngine).not.toMatch(/secrets\./)
   })
 
@@ -131,7 +131,7 @@ describe("Darwin engine trust helper signing", () => {
     const run = runBlock(signEngine, signMarker, verifyMarker)
 
     for (const name of material) expect(step).toContain(`${name}: \${{ secrets.${name} }}`)
-    expect(step).toContain("MACOS_SIGNING_REQUIRED: ${{ vars.MACOS_SIGNING_REQUIRED }}")
+    expect(step).toContain(`MACOS_SIGNING_REQUIRED: \${{ vars.MACOS_SIGNING_REQUIRED }}`)
     expect(signEngine).toContain("    runs-on: ubuntu-24.04\n")
     expect(run).toContain("set -euo pipefail")
     expect(run).toMatch(
@@ -208,7 +208,7 @@ describe("signed Darwin engine trust helper smoke", () => {
     expect(unsigned).toContain(
       'codesign --force --sign - --options runtime --identifier ai.sisyphuslabs.omo-engine-trust-helper "$copy"',
     )
-    expect(unsigned).toContain('bun script/engine-trust-helper-smoke.ts < "${RUNNER_TEMP}/trust-helper-${host}.json"')
+    expect(unsigned).toContain(`bun script/engine-trust-helper-smoke.ts < "\${RUNNER_TEMP}/trust-helper-\${host}.json"`)
   })
 
   /** Runs the real darwin-smoke step in a scratch root that sees the repo's decoder, with the helpers, engines and `arch` stubbed. */
@@ -279,7 +279,7 @@ describe("engine trust helper transport into the compiled payload", () => {
   test("uploads the helper in the desktop-engine artifact under a host directory, outside the release asset globs", () => {
     const upload = sliceWorkflowSection(engine, uploadMarker, "      - name: Write job summary\n")
 
-    expect(upload).toContain("name: desktop-engine-${{ matrix.host }}")
+    expect(upload).toContain(`name: desktop-engine-\${{ matrix.host }}`)
     expect(upload).toContain(".omo/desktop-engine-assets/senpi-desktop-engine-*\n")
     expect(upload).toContain(".omo/desktop-engine-assets/engine-trust-helper-*/omo-engine-trust-helper*\n")
   })
@@ -359,10 +359,10 @@ describe("native binary parity job", () => {
   test("builds the engine trust helper for the parity binary in a separate cargo call", () => {
     const run = runBlock(parity, parityEngineMarker, parityBinaryMarker)
     const engine = run.indexOf(
-      "cargo build --release -p senpi-desktop-engine --locked --target ${{ matrix.rust-target }}",
+      `cargo build --release -p senpi-desktop-engine --locked --target \${{ matrix.rust-target }}`,
     )
     const helper = run.indexOf(
-      "cargo build --release -p omo-engine-trust-helper --locked --target ${{ matrix.rust-target }}",
+      `cargo build --release -p omo-engine-trust-helper --locked --target \${{ matrix.rust-target }}`,
     )
 
     expect(engine).toBeGreaterThanOrEqual(0)
