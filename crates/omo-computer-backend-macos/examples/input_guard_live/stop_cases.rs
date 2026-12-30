@@ -1,6 +1,8 @@
 //! The stop chord on a real keyboard stream: over an app in front and one in full screen, with a lease
 //! and without, and every way the listener goes deaf. Rows are printed as the guard's cases print them.
 
+use std::time::{Duration, Instant};
+
 use super::app::App;
 use super::cases::{ensure, input_is_back, received, row, run_all, settle, Case};
 use super::guard_process::GuardProcess;
