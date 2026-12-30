@@ -532,6 +532,7 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "publish.yml/emergency-verify ubuntu-24.04": RELEASE_LANE,
   "publish.yml/omo-ai-readiness ubuntu-24.04": RELEASE_FALLBACK,
   "publish.yml/pack-main ubuntu-24.04": RELEASE_PACK,
+  "publish.yml/pack-main-early ubuntu-24.04": RELEASE_PACK,
   "publish.yml/platform-ready ubuntu-24.04": RELEASE_FALLBACK,
   "publish.yml/wrapper-ready ubuntu-24.04": RELEASE_FALLBACK,
   "publish.yml/gate-reuse ubuntu-24.04": RELEASE_LANE,

@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { evaluate as evaluateCondition } from "../test-support/github-expression"
 import { CI_YML_PATH, ciJobs, type Validation, YQ_TO_JSON } from "./fixtures/publish-ci-validation"
 import { type CommitName, createGitOrigin, type GitOrigin, runReleaseBash } from "./fixtures/publish-gate-reuse-origin"
 import { hermeticBashEnv, POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
@@ -453,15 +454,80 @@ describe("publish.yml child path release tag", () => {
     },
   )
 
+  test("#given a prepared child #then only the parent takes the stamp writer slot", () => {
+    const github = { repository: "code-yeongyu/oh-my-openagent", event_name: "workflow_dispatch" }
+    const needs = Object.fromEntries(Object.keys(workflow.jobs).map((name) => [name, { result: "success" }]))
+    const inputs = {
+      prepared_release_sha: "a".repeat(40),
+      source_sha: "b".repeat(40),
+      lazycodex_only: false,
+      dry_run: false,
+      promote_version: "",
+    }
+    for (const name of ["generate-release-state", "prepare-release-state"]) {
+      const condition = workflow.jobs[name]?.if
+      expect(evaluateCondition(condition, { github, needs, inputs })).toBe(false)
+      expect(evaluateCondition(condition, { github, needs, inputs: { ...inputs, prepared_release_sha: "" } })).toBe(
+        true,
+      )
+    }
+    for (const name of ["generate-release-state", "prepare-release-state"]) needs[name] = { result: "skipped" }
+    for (const name of ["verify-exact-pinned-stamp", "verify-release-notes", "release-notes", TAG_JOB]) {
+      const condition = workflow.jobs[name]?.if
+      expect(evaluateCondition(condition, { github, needs, inputs })).toBe(true)
+      for (const failed of ["gate-reuse", "preflight-trust", "release-metadata"]) {
+        expect(needsOf(workflow, name)).toContain(failed)
+        expect(
+          evaluateCondition(condition, { github, inputs, needs: { ...needs, [failed]: { result: "failure" } } }),
+        ).toBe(false)
+      }
+    }
+    expect(
+      evaluateCondition(workflow.jobs["verify-exact-pinned-stamp"]?.if, {
+        github,
+        needs,
+        inputs: { ...inputs, prepared_release_sha: "" },
+      }),
+    ).toBe(false)
+  })
+
+  test("#then trust preflight can run alongside pool selection only on a release dispatch", () => {
+    const github = {
+      repository: "code-yeongyu/oh-my-openagent",
+      event_name: "workflow_dispatch",
+      ref_type: "branch",
+      ref_name: "dev",
+    }
+    const inputs = { promote_version: "", dry_run: false, prepared_release_sha: "" }
+    expect(needsOf(workflow, "preflight-trust")).toEqual([])
+    const condition = workflow.jobs["preflight-trust"]?.if
+    expect(evaluateCondition(condition, { github, inputs })).toBe(true)
+    expect(evaluateCondition(condition, { github: { ...github, event_name: "workflow_run" }, inputs })).toBe(false)
+    expect(evaluateCondition(condition, { github: { ...github, repository: "fork/repo" }, inputs })).toBe(false)
+    expect(evaluateCondition(condition, { github, inputs: { ...inputs, promote_version: "1.2.3" } })).toBe(false)
+    expect(
+      evaluateCondition(condition, {
+        github: { ...github, ref_name: "feature" },
+        inputs: { ...inputs, dry_run: true },
+      }),
+    ).toBe(false)
+    expect(
+      evaluateCondition(condition, { github, inputs: { ...inputs, prepared_release_sha: "abc", dry_run: true } }),
+    ).toBe(false)
+  })
+
   test.skipIf(POSIX_WORKFLOW_ONLY)(
-    "#given a child run #when prepare-release-state generates #then it hands back the prepared SHA and pushes nothing",
+    "#given a child run #when the prepared source is admitted #then it hands back the prepared SHA and pushes nothing",
     () => {
       const root = mkdtempSync(join(tmpdir(), "publish-prepare-child-"))
       scratch.push(root)
       const output = join(root, "output")
       writeFileSync(output, "")
       const sha = "0123456789abcdef0123456789abcdef01234567"
-      const run = step({ job: "generate-release-state", name: "Prepare release state (generation)" }).run
+      const guard = step({ job: "gate-reuse", name: "Check the prepared commit" })
+      expect(guard.env?.PREPARED_RELEASE_SHA).toBe(`\${{ inputs.prepared_release_sha }}`)
+      expect(evaluateCondition(guard.if, { github: {}, inputs: { prepared_release_sha: sha } })).toBe(true)
+      const run = guard.run
       const result = spawnSync("bash", ["-eo", "pipefail", "-c", run], {
         cwd: root,
         encoding: "utf8",
@@ -473,9 +539,20 @@ describe("publish.yml child path release tag", () => {
         }),
       })
       expect(result.status).toBe(0)
-      expect(readFileSync(output, "utf8").split("\n")).toEqual(
-        expect.arrayContaining([`release_sha=${sha}`, "needs_push=false"]),
-      )
+      const admitted = readFileSync(output, "utf8")
+      expect(admitted.split("\n")).toEqual(expect.arrayContaining([`release_sha=${sha}`, "needs_push=false"]))
+      const refused = spawnSync("bash", ["-eo", "pipefail", "-c", run], {
+        cwd: root,
+        encoding: "utf8",
+        env: hermeticBashEnv(join(root, "tmp"), {
+          GITHUB_OUTPUT: output,
+          GITHUB_SHA: sha,
+          PREPARED_RELEASE_SHA: "f".repeat(40),
+        }),
+      })
+      expect(refused.status).toBe(1)
+      expect(refused.stdout).toContain("does not match dispatch SHA")
+      expect(readFileSync(output, "utf8")).toBe(admitted)
     },
   )
 

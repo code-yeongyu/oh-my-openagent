@@ -131,8 +131,8 @@ describe("release npm handoffs", () => {
       ])
       expect(upload(group)?.env?.MANIFEST).toBe(
         group === "main"
-          ? `\${{ needs.pack-main.outputs.manifest }}`
-          : `\${{ needs.pack-main.outputs.wrapper_manifest }}`,
+          ? `\${{ needs.pack-main.outputs.manifest || needs.pack-main-early.outputs.manifest }}`
+          : `\${{ needs.pack-main.outputs.wrapper_manifest || needs.pack-main-early.outputs.wrapper_manifest }}`,
       )
       expect(upload(group)?.run?.trim().split("\n")).toEqual([
         "set -euo pipefail",

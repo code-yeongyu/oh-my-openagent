@@ -124,7 +124,7 @@ describe("omo-ai publish workflow shape", () => {
     expect(packOmoAi.run).toContain('release_pack omo-ai "$OMO_AI_VERSION"')
     expect(job("publish-main").if).toContain("needs.pack-main.result == 'success'")
     expect(namedStep("publish-main", "Upload main packages").env).toMatchObject({
-      MANIFEST: `\${{ needs.pack-main.outputs.manifest }}`,
+      MANIFEST: `\${{ needs.pack-main.outputs.manifest || needs.pack-main-early.outputs.manifest }}`,
       SKIP_OMO_AI: `\${{ inputs.skip_omo_ai }}`,
       OMO_AI_DIST_TAG: `\${{ needs.release-metadata.outputs.omo_ai_dist_tag }}`,
     })

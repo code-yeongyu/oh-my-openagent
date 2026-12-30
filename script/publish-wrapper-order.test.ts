@@ -49,6 +49,69 @@ describe("oh-my-openagent wrapper publish order", () => {
     expect(workflow.jobs["publish-wrapper"]?.if).toContain("needs.wrapper-ready.result == 'success'")
   })
 
+  test("#given a prepared release #then only the packer needing the signed helper waits for platform builds", () => {
+    const github = { repository: "code-yeongyu/oh-my-openagent", event_name: "workflow_dispatch" }
+    const inputs = { prepared_release_sha: "a".repeat(40), dry_run: false, lazycodex_only: false, skip_platform: false }
+    const needs = Object.fromEntries(Object.keys(workflow.jobs).map((name) => [name, { result: "success" }]))
+    const packers = ["pack-main", "pack-main-early"]
+    expect(steps("pack-main-early")).toEqual(steps("pack-main"))
+    expect(upstreamOf(workflow, "pack-main").has("publish-platform")).toBe(true)
+    for (const job of ["pack-main-early", "release-build"]) {
+      expect(upstreamOf(workflow, job).has("publish-platform")).toBe(false)
+      expect(upstreamOf(workflow, job).has("tag-prepared-source")).toBe(true)
+    }
+    for (const skip_omo_ai of [false, true]) {
+      const context = { github, inputs: { ...inputs, skip_omo_ai }, needs }
+      const selected = (overrides: Record<string, { result: string }>) =>
+        packers.filter((name) => evaluate(workflow.jobs[name]?.if, { ...context, needs: { ...needs, ...overrides } }))
+      expect(selected({ "shipped-runner-guard": { result: "failure" } })).toEqual([])
+      expect(selected({})).toEqual([skip_omo_ai ? "pack-main-early" : "pack-main"])
+      expect(selected({ "publish-platform": { result: "failure" } })).toEqual(skip_omo_ai ? ["pack-main-early"] : [])
+      expect(selected({ "tag-prepared-source": { result: "failure" } })).toEqual([])
+      for (const name of packers)
+        expect(evaluate(workflow.jobs[name]?.if, { ...context, inputs: { ...context.inputs, dry_run: true } })).toBe(
+          false,
+        )
+      expect(
+        evaluate(workflow.jobs["publish-platform"]?.if, {
+          ...context,
+          needs: { ...needs, "verify-release-notes": { result: "failure" } },
+        }),
+      ).toBe(false)
+      expect(
+        evaluate(workflow.jobs["platform-ready"]?.if, {
+          ...context,
+          needs: { ...needs, "publish-platform": { result: "failure" } },
+        }),
+      ).toBe(false)
+    }
+  })
+
+  test("#then both uploads require one successful packer, one skipped packer and a successful readiness check", () => {
+    const github = { repository: "code-yeongyu/oh-my-openagent", event_name: "workflow_dispatch" }
+    const inputs = { prepared_release_sha: "a".repeat(40), dry_run: false }
+    const results = ["skipped", "success", "failure", "cancelled"]
+    for (const [job, ready] of [
+      ["publish-main", "platform-ready"],
+      ["publish-wrapper", "wrapper-ready"],
+    ]) {
+      for (const normal of results)
+        for (const early of results)
+          for (const result of results) {
+            const needs = {
+              "release-metadata": { result: "success" },
+              "shipped-runner-guard": { result: "success" },
+              "pack-main": { result: normal },
+              "pack-main-early": { result: early },
+              [ready]: { result },
+            }
+            expect(evaluate(workflow.jobs[job]?.if, { github, inputs, needs })).toBe(
+              result === "success" && [normal, early].sort().join(",") === "skipped,success",
+            )
+          }
+    }
+  })
+
   test("#given a prepared release #when the mode changes #then only a live payload release can publish its wrapper", () => {
     const allowed = (lazycodex_only: boolean, dry_run: boolean, mainResult: string) => {
       const github = { repository: "code-yeongyu/oh-my-openagent", event_name: "workflow_dispatch" }
@@ -59,6 +122,7 @@ describe("oh-my-openagent wrapper publish order", () => {
         "release-metadata": { result: "success" },
         "publish-main": { result: mainResult },
         "pack-main": { result: "success" },
+        "pack-main-early": { result: "skipped" },
       }
       const pack = evaluate(workflow.jobs["wrapper-ready"]?.if, { github, inputs, needs })
       return evaluate(workflow.jobs["publish-wrapper"]?.if, {
@@ -91,7 +155,9 @@ describe("oh-my-openagent wrapper publish order", () => {
     expect(upstreamOf(workflow, "wrapper-ready").has("pack-main")).toBe(true)
     expect(pack).toBeGreaterThan(shape)
     expect(job[pack]?.["working-directory"]).toBe("packages/oh-my-openagent-wrapper")
-    expect(ready[wait]?.if).toBe("needs.pack-main.outputs.wrapper_skip != 'true'")
+    expect(ready[wait]?.if).toBe(
+      "(needs.pack-main.outputs.wrapper_skip || needs.pack-main-early.outputs.wrapper_skip) != 'true'",
+    )
     expect(job[shape]?.if).toBe("steps.wrapper_check.outputs.skip == 'false'")
     expect(job[pack]?.if).toBe(job[shape]?.if)
     expect(checksum).toBeGreaterThan(pack)
@@ -104,7 +170,9 @@ describe("oh-my-openagent wrapper publish order", () => {
     expect(download).toBeGreaterThan(-1)
     expect(hosted[download]?.with?.name).toBe(job[upload]?.with?.name)
     expect(publish).toBeGreaterThan(download)
-    expect(hosted[publish]?.env?.MANIFEST).toBe(`\${{ needs.pack-main.outputs.wrapper_manifest }}`)
+    expect(hosted[publish]?.env?.MANIFEST).toBe(
+      `\${{ needs.pack-main.outputs.wrapper_manifest || needs.pack-main-early.outputs.wrapper_manifest }}`,
+    )
   })
 
   test("#given publish-wrapper #when the payload is staged #then it is read as the verified tarball after the wait, never through npm pack", () => {

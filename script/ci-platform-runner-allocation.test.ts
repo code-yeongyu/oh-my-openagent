@@ -670,9 +670,10 @@ describe("single-platform PR parity rows", () => {
 describe("release package allocation", () => {
   test.each([
     ["publish.yml", "dry-pack", `\${{ github.sha }}`],
-    ["publish.yml", "pack-main", `\${{ needs.prepare-release-state.outputs.release_sha }}`],
+    ["publish.yml", "pack-main-early", `\${{ inputs.prepared_release_sha }}`],
+    ["publish.yml", "pack-main", `\${{ inputs.prepared_release_sha }}`],
     ["publish-platform.yml", "pack-platform", `\${{ inputs.prepared_release_sha || github.sha }}`],
-    ["publish.yml", "release-build", `\${{ needs.prepare-release-state.outputs.release_sha }}`],
+    ["publish.yml", "release-build", `\${{ inputs.prepared_release_sha }}`],
   ])("#given %s/%s #then a hosted checkout at the release revision prepares the handoff", (file, name, ref) => {
     const producer = job(file, name)
     expect(producer["runs-on"]).toBe("ubuntu-24.04")
@@ -700,7 +701,7 @@ describe("release package allocation", () => {
         }
       }
     }
-    expect(packers.sort()).toEqual(["dry-pack", "pack-main", "pack-platform"])
+    expect(packers.sort()).toEqual(["dry-pack", "pack-main", "pack-main-early", "pack-platform"])
     for (const name of ["platform-ready", "wrapper-ready", "registry-wait", "post-publish-verify"]) {
       expect(job("publish.yml", name)["runs-on"]).toMatch(/needs\.release-pool\.outputs\./)
     }

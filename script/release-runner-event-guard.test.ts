@@ -391,6 +391,7 @@ describe("release job permissions and caches", () => {
         "dry-verify": {},
         "platform-ready": {},
         "pack-main": read,
+        "pack-main-early": read,
         "wrapper-ready": read,
         "omo-ai-readiness": {},
         "beta-pick": { ...read, actions: "read", statuses: "read" },
@@ -614,6 +615,7 @@ describe("release inputs and shipped files", () => {
       [
         "dry-pack",
         "pack-main",
+        "pack-main-early",
         "publish-main",
         "publish-wrapper",
         "release",
@@ -644,6 +646,11 @@ describe("release inputs and shipped files", () => {
         keychain_sha256: expect.stringContaining("sha256"),
       })
     }
+    expect(main["pack-main"].env).toMatchObject({
+      KEYCHAIN_ID: `\${{ needs.publish-platform.outputs.keychain_id }}`,
+      KEYCHAIN_SHA256: `\${{ needs.publish-platform.outputs.keychain_sha256 }}`,
+    })
+    expect(main["pack-main-early"].needs).not.toContain("publish-platform")
     for (const job of [platform["pack-platform"], main["pack-main"], platform["build-darwin"]]) {
       const steps = z
         .array(z.object({ with: z.record(z.string(), z.unknown()).optional(), run: z.string().optional() }))
