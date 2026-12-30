@@ -88,6 +88,8 @@ export async function executePostToolUseHooks(
 
     const messages: string[] = []
     const warnings: string[] = []
+    const additionalContexts: string[] = []
+    const nonBlocking: Pick<PostToolUseResult, "continue" | "stopReason" | "suppressOutput" | "systemMessage"> = {}
     let firstHookName: string | undefined
 
     const startTime = Date.now()
@@ -128,34 +130,22 @@ export async function executePostToolUseHooks(
                 elapsedMs: Date.now() - startTime,
                 hookName: firstHookName,
                 toolName: transformedToolName,
-                additionalContext,
+                additionalContext: joinedMessages([
+                  ...additionalContexts,
+                  ...(additionalContext ? [additionalContext] : []),
+                ]),
                 continue: output.continue,
                 stopReason: normalizeHookText(output.stopReason),
                 suppressOutput: output.suppressOutput,
                 systemMessage: normalizeHookText(output.systemMessage),
               }
             }
-            if (
-              additionalContext ||
-              output.continue !== undefined ||
-              output.systemMessage ||
-              output.suppressOutput === true ||
-              output.stopReason !== undefined
-            ) {
-              return {
-                block: false,
-                message: joinedMessages(messages),
-                warnings: warnings.length > 0 ? warnings : undefined,
-                elapsedMs: Date.now() - startTime,
-                hookName: firstHookName,
-                toolName: transformedToolName,
-                additionalContext,
-                continue: output.continue,
-                stopReason: normalizeHookText(output.stopReason),
-                suppressOutput: output.suppressOutput,
-                systemMessage: normalizeHookText(output.systemMessage),
-              }
-            }
+            // Only a block ends the chain; anything else is collected so later hooks still run.
+            if (additionalContext !== undefined) additionalContexts.push(additionalContext)
+            if (output.continue !== undefined) nonBlocking.continue = nonBlocking.continue !== false && output.continue
+            if (output.suppressOutput) nonBlocking.suppressOutput = true
+            nonBlocking.stopReason ??= normalizeHookText(output.stopReason)
+            nonBlocking.systemMessage ??= normalizeHookText(output.systemMessage)
           } catch (error) {
             if (!(error instanceof Error)) {
               throw error
@@ -178,7 +168,10 @@ export async function executePostToolUseHooks(
                 elapsedMs: Date.now() - startTime,
                 hookName: firstHookName,
                 toolName: transformedToolName,
-                additionalContext,
+                additionalContext: joinedMessages([
+                  ...additionalContexts,
+                  ...(additionalContext ? [additionalContext] : []),
+                ]),
                 continue: output.continue,
                 stopReason: normalizeHookText(output.stopReason),
                 suppressOutput: output.suppressOutput,
@@ -207,6 +200,8 @@ export async function executePostToolUseHooks(
       elapsedMs,
       hookName: firstHookName,
       toolName: transformedToolName,
+      additionalContext: joinedMessages(additionalContexts),
+      ...nonBlocking,
     }
   } finally {
     // PORT FROM DISABLED: Cleanup temp file to avoid disk accumulation
