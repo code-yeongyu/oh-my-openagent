@@ -1,5 +1,6 @@
 import { log } from "@oh-my-opencode/utils"
 import type { HostSessionIdentity, TaskRecord } from "../state"
+import { stopRecordedChild } from "./child-identity"
 import { delay, type LifecycleContext } from "./context"
 import { forgetClosedChild } from "./fallback-handoff"
 import { closeHostSession, closeHostSessionConfirmed } from "./host-session-close"
@@ -67,7 +68,7 @@ export async function endClosingFallbackChild(
   }
   const ended =
     closing.host_session === undefined
-      ? await signalClosingProcess(context, record.task_id, closing.pid)
+      ? await signalClosingProcess(context, record.task_id, closing)
       : await closeClosingSession(context, record, closing.host_session, options.waitForLateClose === true)
   if (!ended) return false
   context.store.mutate(record.task_id, (fresh) => forgetClosedChild(fresh, closing))
@@ -93,17 +94,15 @@ async function withinHandoffGrace(context: LifecycleContext, late: Promise<boole
 async function signalClosingProcess(
   context: LifecycleContext,
   taskId: string,
-  pid: number | undefined,
+  closing: NonNullable<TaskRecord["fallback_closing_child"]>,
 ): Promise<boolean> {
-  if (pid === undefined || !context.signaller.isAlive(pid)) return true
-  context.signaller.signal(pid, "SIGTERM")
-  context.store.appendEvent(taskId, { type: "reconcile_terminated", payload: { pid, signal: "SIGTERM" } })
-  await delay(context.orphanKillDelayMs)
-  if (context.signaller.isAlive(pid)) {
-    context.signaller.signal(pid, "SIGKILL")
-    context.store.appendEvent(taskId, { type: "reconcile_terminated", payload: { pid, signal: "SIGKILL" } })
-  }
-  return !context.signaller.isAlive(pid)
+  if (closing.pid === undefined) return true
+  const pid = closing.pid
+  const outcome = await stopRecordedChild(context, closing, {
+    wait: () => delay(context.orphanKillDelayMs),
+    onSignal: (signal) => context.store.appendEvent(taskId, { type: "reconcile_terminated", payload: { pid, signal } }),
+  })
+  return outcome === "ended"
 }
 
 async function closeClosingSession(

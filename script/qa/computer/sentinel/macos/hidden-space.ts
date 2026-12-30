@@ -13,7 +13,7 @@ type ControlSession = Pick<MacSession, "segment"> & {
   readonly planter: Pick<Helper, "next" | "send"> | undefined
 }
 
-type DisplayPower = { readonly sleep: () => Promise<void>; readonly wake: () => Promise<void> }
+export type DisplayPower = { readonly sleep: () => Promise<void>; readonly wake: () => Promise<void> }
 
 async function run(command: readonly string[]): Promise<void> {
   const child = Bun.spawn([...command], { stdout: "ignore", stderr: "pipe" })
@@ -25,6 +25,23 @@ const MAIN_DISPLAY: DisplayPower = {
   sleep: () => run(["/usr/bin/pmset", "displaysleepnow"]),
   // Declares a user, which is what wakes a display, for one second.
   wake: () => run(["/usr/bin/caffeinate", "-u", "-t", "1"]),
+}
+
+/** A display whose `wake` does nothing until it was put to sleep, and waits for a sleep still under way. */
+export function restingDisplay(power: DisplayPower = MAIN_DISPLAY): DisplayPower {
+  let resting: Promise<void> | undefined
+  return {
+    sleep: () => {
+      resting = power.sleep()
+      return resting
+    },
+    wake: async () => {
+      if (resting === undefined) return
+      await resting.catch(() => undefined)
+      await power.wake()
+      resting = undefined
+    },
+  }
 }
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "unreadable")
@@ -56,7 +73,7 @@ async function switchUnseen(planter: Pick<Helper, "next" | "send">, display: Dis
 export async function hiddenSpaceControl(
   session: ControlSession,
   windowMs: number,
-  display: DisplayPower = MAIN_DISPLAY,
+  display: DisplayPower,
 ): Promise<HiddenDisplaySpaceControl | undefined> {
   const { planter } = session
   if (planter === undefined) return undefined

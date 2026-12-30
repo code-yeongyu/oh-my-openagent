@@ -123,6 +123,35 @@ describe("KibitzerSidecar lifecycle", () => {
     expect(outcome).toMatchObject({ wake: 2, generation: 1, status: "completed", steered: 0 })
   })
 
+  test.each([
+    { atStart: false, later: true },
+    { atStart: true, later: false },
+  ])(
+    "#given file access $atStart at the start and $later afterwards #when an idle child is woken #then its contract names no file tool it cannot use",
+    async ({ atStart, later }) => {
+      let allowed = atStart
+      const h = sidecarHarness({
+        fileAccess: () => allowed,
+        createTools: () => ({ tools: allowed ? [{ name: "read" } as never] : [], searchedPaths: new Set() }),
+      })
+      const wake = h.nextWake()
+      h.prompt(1, "deploy to kubernetes")
+      await h.offer([candidate(K8S)])
+      const [child] = h.children
+      if (child === undefined) throw new Error("no child")
+      expect(child.input.prompt.includes('<tool name="read"')).toBe(atStart)
+      child.settle(completed)
+      await wake
+
+      allowed = later
+      h.toolCall(2)
+      await h.offer([candidate(HELM)])
+
+      expect(child.followUps).toHaveLength(1)
+      expect(child.followUps[0]).not.toContain('<tool name="read"')
+    },
+  )
+
   test("#given events without a new candidate #when offered #then no model turn happens and the events keep buffering", async () => {
     const harness = sidecarHarness()
     const child = await seeded(harness)

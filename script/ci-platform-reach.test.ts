@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { buildImportGraph, reachedSignals } from "./ci-platform-reach.mjs"
+import { relatedTests } from "./ci-platform-related.mjs"
 import { platformsOfChange } from "./ci-platform-rules.mjs"
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url))
@@ -61,4 +62,94 @@ describe("#16738 review: reachability through relative imports", () => {
     expect({ macos: decided.macos, windows: decided.windows }).toEqual({ macos: false, windows: false })
     expect(reached.macos).toContain("loads packages/telemetry-core/src/otlp-spool-dir.ts")
   })
+})
+
+describe("related platform test files", () => {
+  const files = {
+    "a.ts": "export const x=1",
+    "index.ts": 'export {x} from "./a"',
+    "one.test.ts": 'import {x} from "./index.js"',
+    "a.windows.test.ts": "test()",
+    "two.test.ts": "test()",
+    "uncovered/orphan.ts": "export {}",
+  }
+  test("#given overlapping reverse imports, peers and a changed test #then plan each platform once", () => {
+    let builds = 0
+    const graph = () => {
+      builds++
+      return graphOf(files)
+    }
+    expect(relatedTests({ macos: ["two.test.ts"], windows: ["a.ts", "one.test.ts"] }, graph)).toEqual({
+      macos: ["two.test.ts"],
+      windows: ["a.windows.test.ts", "one.test.ts"],
+    })
+    expect(builds).toBe(1)
+  })
+  test("#given a CLI invoked by filename and a bundled entry #then select neighboring integration tests", () => {
+    const graph = graphOf({
+      "pkg/scripts/install.mjs": "run()",
+      "pkg/test/install.test.mjs": "spawn()",
+      "pkg/test/other.test.mjs": "test()",
+      "src/worker/bootstrap.ts": "run()",
+      "src/worker/process.integration.test.ts": "test()",
+    })
+    expect(
+      relatedTests({ macos: ["pkg/scripts/install.mjs"], windows: ["src/worker/bootstrap.ts"] }, () => graph),
+    ).toEqual({
+      macos: ["pkg/test/install.test.mjs"],
+      windows: ["src/worker/process.integration.test.ts"],
+    })
+  })
+  test.each([null, "missing.ts", "uncovered/orphan.ts"])(
+    "#given one input without mapped tests %p #then retain the full leg",
+    (input) => {
+      expect(relatedTests({ macos: ["a.ts", input], windows: [] }, () => graphOf(files))).toEqual({
+        macos: null,
+        windows: null,
+      })
+    },
+  )
+})
+
+test("#18210: runtime pruning reaches the native binary build on both platforms", () => {
+  // Given the changed files and platform-sensitive lines from #18210.
+  const changes: Record<string, string> = {
+    "changes/unreleased/18210.md": "### Fixed",
+    "packages/omo-native/runtime-prune.ts": "rmSync(directory, { recursive: true, force: true })",
+    "packages/omo-native/test/runtime-prune.test.ts": 'import { spawn } from "node:child_process"',
+  }
+  const inputs: Record<"macos" | "windows", (string | null)[]> = { macos: [], windows: [] }
+  // When the classifier collects sources for the real import graph.
+  platformsOfChange(
+    Object.keys(changes),
+    () => undefined,
+    (path) => `@@ -0,0 +1 @@\n+${changes[path]}\n`,
+    (os, path) => inputs[os].push(path),
+  )
+  // Then both legs must run with their full build setup.
+  const sources = Object.keys(changes).slice(1)
+  expect(inputs).toEqual({ macos: sources, windows: sources })
+  expect(relatedTests(inputs, () => buildImportGraph(repoRoot))).toEqual({ macos: null, windows: null })
+})
+
+test("a transitive build dependency requires the full suite only on the affected OS", () => {
+  const graph = graphOf({
+    "script/build-widget.ts": "export const widget = 1",
+    "support.ts": 'export { widget } from "./script/build-widget"',
+    "widget.test.ts": 'import { widget } from "./support"',
+    "pure.test.ts": "// See script/build-widget.ts for the build recipe.\ntest()",
+  })
+  expect(relatedTests({ macos: ["pure.test.ts"], windows: ["pure.test.ts", "widget.test.ts"] }, () => graph)).toEqual({
+    macos: ["pure.test.ts"],
+    windows: null,
+  })
+})
+
+test.each([
+  'spawn("bun", [join(root, "script", "build-widget.ts")])',
+  'spawn("target/x86_64-pc-windows-msvc/release/widget.exe")',
+  "spawn(process.env.OMO_WIDGET_TEST_BINARY)",
+])("a fixture can consume a compiled binary without importing its builder: %s", (command) => {
+  const graph = graphOf({ "consumer.test.ts": 'import "./fixture"', "fixture.ts": command })
+  expect(relatedTests({ windows: ["consumer.test.ts"] }, () => graph).windows).toBeNull()
 })

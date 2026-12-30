@@ -15,7 +15,7 @@ The algorithm is in `packages/hashline-core`: hashing, validation, ordering, ded
 
 - `replace` needs `pos` or `end` and replaces one line or the inclusive range. `append` and `prepend` insert at an anchor, or at the end or start of the file without one.
 - `lines` is required for every op. With `replace`, `null` or `[]` deletes the lines.
-- All edits in one call refer to the original file. They are validated together and applied from the bottom up. Overlapping ranges are rejected.
+- All edits in one call refer to the original file. They are validated together and applied from the bottom up. Two replaces of the same line, and an insert inside a replaced range, are rejected.
 - `delete: true` needs an empty `edits` array and cannot be combined with `rename`.
 - A missing file is created only when every edit is an unanchored `append` or `prepend`.
 - An edit that changes nothing returns an error, unless it is a rename.

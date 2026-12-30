@@ -86,6 +86,19 @@ describe("omo doctor --models", () => {
     ).toBe(true)
   })
 
+  test("#given a category and a failure reason with control characters #when the text report is asked #then each is shown on its own line", async () => {
+    const name = "\u001b[2Jname\r\nforged"
+    const { home, agentDir } = sandbox({ categories: { [name]: { model: `anthropic/${name}`, description: "x" } } })
+    const options = { agentDir, cwd: home, env: { HOME: home }, json: false }
+
+    const report = await doctorModelChains({ ...options, loadRuntime })
+    const failed = await doctorModelChains({ ...options, loadRuntime: () => Promise.reject(new Error(name)) })
+
+    expect(report.output).toContain("\\u001b[2Jname\\u000d\\u000aforged")
+    expect(report.output.replaceAll("\n", "")).not.toMatch(/\p{Cc}/u)
+    expect(failed).toEqual({ output: "FAIL models: \\u001b[2Jname\\u000d\\u000aforged", failed: true })
+  })
+
   test("#given a runtime that cannot load #when asked #then the command fails instead of printing nothing", async () => {
     // when
     const result = await doctorModelChains({

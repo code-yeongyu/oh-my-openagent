@@ -686,6 +686,12 @@ describe("checkExtensionCurrent", () => {
     expect(await readFile(claudeCodeOutputPath, "utf8")).toContain("registry.npmjs.org")
   })
 
+  test("#given the split extension build #when the main inputs are inspected #then the OpenCode model conversion is not among them", async () => {
+    const { mainInputs } = await sharedOutputs()
+    const suffix = "packages/omo-native/bin/lib/setup-opencode-models.js"
+    expect(mainInputs.some((input) => toPortableBuildPath(input).endsWith(suffix))).toBe(false)
+  })
+
   test("#given the split extension build #when onboarding inputs are inspected #then the session-history scan loads only from its lazy entry", async () => {
     const { mainInputs, sessionHistoryInputs, sessionHistoryOutputPath } = await sharedOutputs()
     for (const suffix of [

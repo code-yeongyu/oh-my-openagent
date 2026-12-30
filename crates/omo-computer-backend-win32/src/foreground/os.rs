@@ -13,8 +13,9 @@ use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONULL};
 use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId,
-    IsIconic, IsWindowVisible, SetForegroundWindow, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SM_SWAPBUTTON, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    IsIconic, IsWindowVisible, SetForegroundWindow, SetWindowPos, SM_CXVIRTUALSCREEN,
+    SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_ASYNCWINDOWPOS,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
 };
 
 use super::desk::{Desk, Pixel, Place, Screen, Window};
@@ -208,6 +209,15 @@ impl Desk for LiveDesk<'_> {
 
     fn windows(&mut self) -> Vec<Window> {
         visible_windows()
+    }
+
+    fn put_behind(&mut self, window: Window, above: Window) {
+        // Asynchronous: an application that hangs must not hold the engine.
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+        // SAFETY: Win32 validates both handles.
+        let asked = unsafe { SetWindowPos(handle(window), Some(handle(above)), 0, 0, 0, 0, flags) };
+        // Whether it worked is read from the order.
+        drop(asked);
     }
 
     fn activate(&mut self, window: Window) -> bool {

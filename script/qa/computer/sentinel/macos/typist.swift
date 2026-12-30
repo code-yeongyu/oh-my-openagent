@@ -99,7 +99,7 @@ final class Typist: NSObject {
     for down in [true, false] {
       let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
       event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: &units)
-      ConsoleInput.post(event, "key")
+      ConsoleInput.post(event, "key", down: down)
     }
   }
 

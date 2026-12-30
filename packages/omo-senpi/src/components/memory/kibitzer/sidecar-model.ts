@@ -36,7 +36,6 @@ import {
 import type { KibitzerSidecarChildInput } from "./sidecar"
 import { orderKibitzerCandidatesByConnection } from "./sidecar-connected-order"
 import type { KibitzerWakeConfiguration } from "./sidecar-outcome"
-import { KIBITZER_SIDECAR_TOOL_NAMES } from "./sidecar-prompt"
 import { kibitzerStartLadder } from "./sidecar-start-ladder"
 import { loadKibitzerTaskRuntime, type KibitzerTaskRuntime } from "./task-runtime"
 import type { AnyKibitzerSidecarTool } from "./tools/result"
@@ -173,7 +172,7 @@ export interface KibitzerSidecarSpecInput {
   readonly thinkingLevel?: ChildSpec["thinkingLevel"]
   /** The persona text, read by the caller so a missing asset is reported as itself. */
   readonly systemPrompt: string
-  /** The five member-scoped closures, in registry order. */
+  /** The member-scoped closures, in registry order; the child may call these and nothing else. */
   readonly tools: readonly AnyKibitzerSidecarTool[]
   /** The seed (or reseed + wake) envelope: the child's first user message, verbatim. */
   readonly prompt: string
@@ -190,7 +189,7 @@ export function buildKibitzerSidecarSpec(input: KibitzerSidecarSpecInput): Child
     ...(input.model === undefined ? {} : { model: input.model }),
     ...input.chain,
     ...(input.thinkingLevel === undefined ? {} : { thinkingLevel: input.thinkingLevel }),
-    toolAllowlist: [...KIBITZER_SIDECAR_TOOL_NAMES],
+    toolAllowlist: input.tools.map((tool) => tool.name),
     memberScopedToolNames: input.tools.map((tool) => tool.name),
     memberScopedTools: input.tools as ChildSpec["memberScopedTools"],
     depth: 1,
@@ -252,7 +251,8 @@ export function kibitzerConfigurationFailure(error: unknown): KibitzerWakeConfig
 export interface KibitzerSidecarChildStarterOptions {
   readonly cwd: string
   readonly sessionDir: string
-  readonly agentDir: string
+  /** The parent session's agent directory, read when a child starts. */
+  readonly agentDir: () => string
   readonly category?: string
   readonly loadConfig: () => OmoConfig
   /** The newest registry snapshot the hooks captured; read at start time, never cached here. */
@@ -337,7 +337,7 @@ export function createKibitzerSidecarChildStarter(
         generation: input.generation,
         cwd: options.cwd,
         sessionDir: options.sessionDir,
-        agentDir: options.agentDir,
+        agentDir: options.agentDir(),
         ...(projectTrusted === undefined ? {} : { projectTrusted }),
         modelRegistry: registry,
         model:
