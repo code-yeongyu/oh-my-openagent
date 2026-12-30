@@ -11,8 +11,7 @@ on:
   pull_request:
     types: [closed]
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   delete:
@@ -20,6 +19,8 @@ jobs:
     if: >-
       github.event.pull_request.merged == false &&
       github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    permissions:
+      contents: write
     runs-on: ubuntu-26.04
     # One API call; the floor covers runner start.
     timeout-minutes: 10

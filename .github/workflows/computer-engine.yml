@@ -31,6 +31,9 @@ on:
   # failure can be proved on that platform before it merges (pull requests run Linux, #16077).
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

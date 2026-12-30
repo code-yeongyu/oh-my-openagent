@@ -6,12 +6,7 @@ on:
   issue_comment:
     types: [created]
 
-permissions:
-  actions: write
-  contents: write
-  pull-requests: write
-  statuses: write
-  checks: write
+permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-run-${{ github.run_id }}
@@ -23,6 +18,12 @@ jobs:
       github.event_name == 'issue_comment' && github.event.issue.pull_request &&
         (startsWith(github.event.comment.body, 'recheck') ||
           startsWith(github.event.comment.body, 'I have read the CLA Document and I hereby sign the CLA'))
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+      statuses: write
+      checks: write
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

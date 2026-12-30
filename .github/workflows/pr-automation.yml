@@ -16,12 +16,7 @@ on:
         required: true
         type: string
 
-permissions:
-  actions: read
-  contents: read
-  pull-requests: write
-  issues: write
-  checks: write
+permissions: {}
 
 env:
   OPENCODE_LABEL: opencode
@@ -44,6 +39,12 @@ jobs:
         github.event.workflow_run.conclusion != 'cancelled' &&
         github.event.workflow_run.conclusion != 'skipped') ||
       github.event_name == 'workflow_dispatch'
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+      issues: write
+      checks: write
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:

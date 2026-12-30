@@ -14,9 +14,7 @@ on:
     - cron: "*/15 * * * *"
   workflow_dispatch:
 
-permissions:
-  actions: write
-  pull-requests: read
+permissions: {}
 
 concurrency:
   group: pr-ci-cleanup
@@ -29,6 +27,9 @@ jobs:
       github.repository == 'code-yeongyu/oh-my-openagent' &&
       (github.event_name != 'pull_request' ||
       (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'))
+    permissions:
+      actions: write
+      pull-requests: read
     runs-on: ubuntu-26.04
     # A few API calls; the 10-minute floor covers runner start.
     timeout-minutes: 10
