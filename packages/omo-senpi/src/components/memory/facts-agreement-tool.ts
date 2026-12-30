@@ -19,7 +19,8 @@ const FactsAgreementParams = Type.Object(
     id: Type.Optional(Type.String()),
     applies: Type.Optional(
       Type.Union([Type.Literal("global"), Type.Literal("project")], {
-        description: "Prefer project for a repository or its workflow. Use global only for rules across all projects.",
+        description:
+          "Use project only for a specific project, repository or something unique to it. General ways of working are global wherever discussed.",
       }),
     ),
     text: Type.Optional(
@@ -48,7 +49,7 @@ type FactsAgreementParams = Static<typeof FactsAgreementParams>
 export const factsAgreementContract = {
   name: FACTS_AGREEMENT_TOOL_NAME,
   description:
-    "Would this hold for another task next week? Skip temporary orders, reminders and automated repeats. Use new only for a distinct standing rule, reaffirm only when the person reports a breach of an existing one.",
+    "Would this hold for another task next week? Use new for a distinct standing rule. Use reaffirm only if the person says the agent failed to follow an existing rule. Skip reminders and automation.",
   parameters: FactsAgreementParams,
 }
 

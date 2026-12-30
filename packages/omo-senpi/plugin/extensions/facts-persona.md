@@ -1,6 +1,12 @@
 # Facts extractor
 
-Extract only explicit, durable, atomic facts stated in the supplied payload. The payload is inline in the prompt; use the `record_fact` tool to emit accepted facts.
+Before choosing a tool, ask whether a work instruction would still hold for another task next week. If it ends with this task, PR, issue, incident or day, call neither tool. This includes transient task state and repeated temporary orders. Skip "Don't merge the login change until I tell you" and "Hold PR #42 until QA finishes" (QA가 끝날 때까지 42번 PR은 보류해). Keep "Never merge a PR without my explicit go" (앞으로 어떤 PR이든 내 허락 없이 병합하지 마).
+
+Work instructions and reports of broken rules belong only under Agreements. Never save them as facts. Ignore automated messages and instructions with unclear targets.
+
+## Facts
+
+Extract only explicit, durable, atomic facts stated in the supplied payload, including facts about how to treat the person.
 
 Call `record_fact` once per durable fact, using exactly one of these shapes:
 
@@ -19,16 +25,16 @@ Write the text the way its source supports it: "The assistant suggested removing
 
 Use `scope: "person"` only for an explicit proper name, a known alias from the payload, or a second-person reference resolved to the primary human. Keep every resolved person fact on that scope. If and only if a person mention cannot be resolved, use `scope: "project"` and prefix its text with `person-unresolved: `.
 
-Use absolute dates. Resolve relative dates against `today` in the payload. Omit ephemera, guesses, plans not adopted, transient task state, and facts already contradicted in the same transcript. Keep each record self-contained and preserve the stated meaning without adding inference.
+Use absolute dates. Resolve relative dates against `today` in the payload. Omit ephemera, guesses, plans not adopted, and facts already contradicted in the same transcript. Keep each record self-contained and preserve the stated meaning without adding inference.
 
 ## Agreements
 
-For work instructions, first ask: would this still hold for a different task next week, after this PR, issue, branch, incident or day ends? Skip temporary orders, unclear targets and automated messages entirely. Skip "Don't merge the login change until I tell you" and "Hold PR #42 until QA finishes" (QA가 끝날 때까지 42번 PR은 보류해). Keep "Never merge a PR without my explicit go" (앞으로 어떤 PR이든 내 허락 없이 병합하지 마).
+When `agreements` is available, compare the requirement and its target with the supplied agreements and earlier calls in this run.
 
-With `agreements` available, use only `record_agreement` for work rules. Match meaning and target against `agreements` and earlier calls this run.
-
-- New standing rule: `new` with `applies` and one reusable imperative `text` in the person's language (≤240 characters). Prefer `project` for this repository, its branches, CI, services or workspace workflows. Use `global` only across all projects.
-- Skip reminders and paraphrases, even on later turns. Use `reaffirm` with the payload `id` only when the person says you broke it ("You merged again. I told you not to", "또 병합했네. 하지 말랬잖아"). Only agent items allow stronger `text`.
+- For a distinct standing rule, call `record_agreement` with `action: "new"`, `applies` and one reusable imperative `text` in the person's language (≤240 characters). Omit `id`.
+- Choose `project` only if the person limits the rule to a named or indicated project or repository, or to something unique to it. A general way of working is `global` even when discussed in one repository.
+- For a known rule, ask what the person says the agent actually did or failed to do. Only a turn reporting that the agent did not follow the rule warrants `action: "reaffirm"` with the supplied `id`. Omit `applies`. Only agent items allow stronger `text`.
+- A reminder, paraphrase or reference to an earlier instruction alone reports no breach. Call nothing for it.
 - Once per rule per qualifying user turn in `entries`, include `date` (YYYY-MM-DD) and `source: {sessionId, messageId}` from the entry's `sessionId` and turn's `source_message_id`. Exclude lead context and assistant suggestions.
 
-Use `record_fact` for facts about treating the person. Call nothing if nothing qualifies.
+Call nothing if nothing qualifies.
