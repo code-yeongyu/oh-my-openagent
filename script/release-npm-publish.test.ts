@@ -1,6 +1,7 @@
 /// <reference types="bun-types" />
 
 import { afterEach, describe, expect, test } from "bun:test"
+import { createHash } from "node:crypto"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -62,7 +63,8 @@ describe("publish.yml npm publish steps", () => {
   test("#then every npm publish in publish.yml goes through release_npm_publish", () => {
     const direct = workflow.split("\n").filter((line) => /^\s+(run: )?npm publish\b/.test(line))
     expect(direct).toEqual([])
-    expect(workflow.match(/release_npm_publish /g)?.length ?? 0).toBeGreaterThanOrEqual(4)
+    expect(workflow.match(/release_upload$/gm)).toHaveLength(2)
+    expect(readFileSync(script, "utf8")).toContain("release_npm_publish --ignore-scripts --access public --provenance")
   })
 })
 
@@ -96,5 +98,140 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("release_npm_publish", () => {
     const result = publish(["tlog", "ok"], "5.1.106")
     expect(result.status, result.text).toBe(0)
     expect(result.calls).toHaveLength(1)
+  })
+})
+
+type ReleaseJob = {
+  if?: string
+  needs?: string[]
+  permissions: Record<string, string>
+  steps: { uses?: string; run?: string; env?: Record<string, string> }[]
+}
+
+const jobs = (Bun.YAML.parse(workflow) as { jobs: Record<string, ReleaseJob> }).jobs
+const digest = createHash("sha256").update(readFileSync(script)).digest("hex")
+const upload = (name: string) => jobs["publish-" + name].steps.find((step) => step.env?.UPLOAD_GROUP === name)
+
+describe("release npm handoffs", () => {
+  test.each(["main", "wrapper"])(
+    "#then the hosted %s uploader accepts only the pinned helper and producer manifest",
+    (group) => {
+      const job = jobs["publish-" + group]
+      expect(job.if).toContain("inputs.dry_run != true")
+      expect(job.if).toContain("needs.pack-" + group + ".result == 'success'")
+      expect(job.permissions).toEqual({ contents: "read", "id-token": "write" })
+      expect(job.steps.flatMap((step) => (step.uses ? [step.uses.split("@")[0]] : []))).toEqual([
+        "actions/setup-node",
+        "actions/download-artifact",
+      ])
+      expect(upload(group)?.env?.MANIFEST).toBe("${{ needs.pack-" + group + ".outputs.manifest }}")
+      expect(upload(group)?.run?.trim().split("\n")).toEqual([
+        "set -euo pipefail",
+        "echo '" + digest + "  upload/release-npm-publish.sh' | sha256sum -c -",
+        "source 'upload/release-npm-publish.sh'",
+        "release_upload",
+      ])
+    },
+  )
+
+  test("#then the branch rehearsal cannot start the release or request a publishing token", () => {
+    for (const key of ["pin-ci", "gate-reuse", "release-metadata"])
+      expect(jobs[key].if).toContain(
+        "inputs.dry_run != true || github.ref_type != 'branch' || github.ref_name == 'dev'",
+      )
+    for (const key of ["dry-pack", "dry-verify"]) {
+      expect(jobs[key].permissions).toEqual({ contents: "read" })
+      expect(JSON.stringify(jobs[key])).not.toMatch(/secrets\.|release_upload|npm publish|git push|gh release/)
+    }
+    expect(jobs["dry-verify"].needs).toEqual(["dry-pack"])
+    expect(JSON.stringify(jobs["dry-verify"])).toContain(digest)
+  })
+})
+
+function transfer(group: string, mutation = "", existing = "") {
+  const root = mkdtempSync(join(tmpdir(), "release-transfer-"))
+  roots.push(root)
+  const step = join(root, "step.sh")
+  const body = upload(group)?.run
+  if (!body) throw new Error("no upload step")
+  writeFileSync(join(root, "calls"), "")
+  writeFileSync(
+    step,
+    `
+set -euo pipefail
+if ! command -v sha256sum >/dev/null; then sha256sum() { shasum -a 256 "$@"; }; fi
+npm() {
+  case "$1" in
+    --version) echo 11.18.0 ;;
+    view) if [ "$2" = "$EXISTING" ]; then echo "$VERSION"; fi ;;
+    publish) echo "$*" >> "$RECORD" ;;
+    *) exit 1 ;;
+  esac
+}
+source "${script}"
+mkdir "$RUNNER_TEMP/npm-upload"
+for file in $FIXTURES; do echo fixture > "$RUNNER_TEMP/npm-upload/$file"; done
+release_manifest
+MANIFEST=$(cut -d= -f2- "$GITHUB_OUTPUT")
+mv "$RUNNER_TEMP/npm-upload" upload
+${mutation}
+${body}
+`,
+  )
+  const result = runWorkflowBash(root, step, {
+    cwd: root,
+    encoding: "utf8",
+    env: hermeticBashEnv(join(root, "tmp"), {
+      RECORD: join(root, "calls"),
+      GITHUB_OUTPUT: join(root, "out"),
+      FIXTURES:
+        group === "main"
+          ? "oh-my-opencode-1.2.3.tgz lazycodex-ai-1.2.3.tgz omo-ai-1.2.3-0.beta.1.tgz"
+          : "oh-my-openagent-1.2.3.tgz",
+      UPLOAD_GROUP: group,
+      VERSION: "1.2.3",
+      DIST_TAG: "latest",
+      OMO_AI_VERSION: "1.2.3-0.beta.1",
+      OMO_AI_DIST_TAG: "beta",
+      LAZYCODEX_ONLY: "false",
+      PUBLISH_LAZYCODEX: "true",
+      SKIP_OMO_AI: "false",
+      EXISTING: existing,
+    }),
+  })
+  return {
+    status: result.status,
+    stderr: result.stderr,
+    calls: readFileSync(join(root, "calls"), "utf8").split("\n").filter(Boolean),
+  }
+}
+
+describe.skipIf(POSIX_WORKFLOW_ONLY)("packed release groups", () => {
+  test("#when publishing both groups #then the four packages retain order, tags and provenance", () => {
+    const main = transfer("main")
+    const wrapper = transfer("wrapper")
+    expect(main.status, main.stderr).toBe(0)
+    expect(wrapper.status, wrapper.stderr).toBe(0)
+    const prefix = "publish --ignore-scripts --access public --provenance --tag "
+    expect([...main.calls, ...wrapper.calls]).toEqual([
+      prefix + "latest ./oh-my-opencode-1.2.3.tgz",
+      prefix + "latest ./lazycodex-ai-1.2.3.tgz",
+      prefix + "beta ./omo-ai-1.2.3-0.beta.1.tgz",
+      prefix + "latest ./oh-my-openagent-1.2.3.tgz",
+    ])
+    expect(transfer("main", "", "oh-my-opencode@1.2.3").calls).toEqual(main.calls.slice(1))
+  })
+
+  test.each([
+    "echo bad >> upload/omo-ai-1.2.3-0.beta.1.tgz",
+    "rm upload/lazycodex-ai-1.2.3.tgz",
+    "touch upload/extra",
+    "echo bad >> upload/release-npm-publish.sh",
+    "SKIP_OMO_AI=true",
+    "VERSION=1.2.4",
+  ])("#when the handoff changes (%s) #then nothing is uploaded", (mutation) => {
+    const result = transfer("main", mutation)
+    expect(result.status).not.toBe(0)
+    expect(result.calls).toEqual([])
   })
 })
