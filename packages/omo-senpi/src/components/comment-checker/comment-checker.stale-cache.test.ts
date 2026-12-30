@@ -16,7 +16,7 @@ afterEach(() => {
   while (servers.length > 0) servers.pop()?.stop(true)
 })
 
-async function serveRelease(): Promise<{ url: string; requests: () => number }> {
+async function serveRelease(): Promise<{ source: { url: string; sha256: string }; requests: () => number }> {
   const stage = createTempCwd()
   writeFileSync(join(stage, "comment-checker"), FRESH_BINARY, { mode: 0o755 })
   const archive = join(createTempCwd(), "release.tar.gz")
@@ -35,7 +35,8 @@ async function serveRelease(): Promise<{ url: string; requests: () => number }> 
     },
   })
   servers.push(server)
-  return { url: `http://127.0.0.1:${server.port}/release.tar.gz`, requests: () => requests }
+  const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex")
+  return { source: { url: `http://127.0.0.1:${server.port}/release.tar.gz`, sha256 }, requests: () => requests }
 }
 
 function cacheWithBinary(marker?: string): string {
@@ -76,7 +77,7 @@ describe("omo-senpi comment-checker shared cache is pinned to the release (#8850
     it(`#given a cached checker with ${label} #when downloading #then the pinned release replaces it and is recorded`, async () => {
       // given
       const cacheDir = cacheWithBinary(marker)
-      const { url, requests } = await serveRelease()
+      const { source, requests } = await serveRelease()
 
       // when
       const binaryPath = await downloadSenpiCommentCheckerBinary({
@@ -84,7 +85,7 @@ describe("omo-senpi comment-checker shared cache is pinned to the release (#8850
         platform: "linux",
         arch: "x64",
         cacheDir,
-        resolveAssetUrl: () => url,
+        resolveSource: () => source,
       })
 
       // then
