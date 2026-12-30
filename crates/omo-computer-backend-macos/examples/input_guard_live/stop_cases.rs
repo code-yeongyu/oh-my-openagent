@@ -110,14 +110,26 @@ fn frozen(app: &App) -> Result<String, String> {
 }
 
 /// A chord pressed while the whole engine stood still is heard afterwards, or the listener reads deaf:
-/// it never says that nothing happened.
+/// within moments, for the first answer may come before the listener's thread ran again.
 fn stopped(app: &App) -> Result<String, String> {
+    over_a_pause(app, Duration::ZERO)
+}
+
+/// As [`stopped`], for longer than the listener's thread may be silent.
+fn stopped_long(app: &App) -> Result<String, String> {
+    over_a_pause(app, Duration::from_millis(700))
+}
+
+fn over_a_pause(app: &App, at_least: Duration) -> Result<String, String> {
     let mut engine = listen()?;
     engine.stop()?;
+    let since = Instant::now();
     post::key_with(ESCAPE, 0, CHORD_FLAGS)?;
     let got = received(app, 0)?;
+    std::thread::sleep(at_least.saturating_sub(since.elapsed()));
     engine.resume()?;
-    let poll = engine.ask("poll")?;
+    // The press waits at the tap, and the woken threads read it in no fixed order.
+    let poll = engine.ended_by()?;
     ensure(
         poll != QUIET && got == [GOT_CHORD],
         format!("poll={poll} fixture_got={got:?}"),
@@ -145,7 +157,7 @@ fn hidden(_app: &App) -> Result<String, String> {
 }
 
 pub fn run(fixture: &str) -> Result<(), String> {
-    let window: [(&str, Case); 8] = [
+    let window: [(&str, Case); 9] = [
         ("stop-chord-front-app", heard),
         ("stop-chord-engines-own", engines_own),
         ("stop-chord-under-lease", under_a_lease),
@@ -153,6 +165,7 @@ pub fn run(fixture: &str) -> Result<(), String> {
         ("stop-chord-over-restart", over_a_new_start),
         ("stop-listener-frozen", frozen),
         ("stop-listener-stopped", stopped),
+        ("stop-listener-stopped-long", stopped_long),
         ("stop-listener-killed", killed),
     ];
     let full_screen: [(&str, Case); 2] = [
