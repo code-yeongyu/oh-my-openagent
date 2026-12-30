@@ -62,6 +62,9 @@ describe("release notes are checked on the stamp (#16569)", () => {
         "verify-release-notes": { result },
       }
       expect(evaluate(job("publish-platform").if, { github, inputs, needs }), result).toBe(result === "success")
+      expect(
+        evaluate(job("publish-platform").if, { github, inputs: { ...inputs, prepared_release_sha: "" }, needs }),
+      ).toBe(false)
     }
     expect(job("publish-main").if).toContain("needs.publish-platform.result == 'success'")
   })
