@@ -1,12 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { hermeticBashEnv, POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
-// Runs the publish job's own decision steps exactly as shipped (their `run` bodies take every
-// input from env, so they execute locally unchanged) and checks what they decide.
+// Execute the full pack loop with local archive, registry and npm fixtures. Only release_pack may admit a payload.
 
 interface WorkflowStep {
   readonly name?: string
@@ -17,16 +16,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null
 }
 
-function publishStepRun(stepName: string): string {
+function packStepRun(): string {
   const parsed: unknown = Bun.YAML.parse(
     readFileSync(new URL("../.github/workflows/publish-platform.yml", import.meta.url), "utf8"),
   )
   const jobs = isRecord(parsed) ? parsed.jobs : undefined
-  const publish = isRecord(jobs) ? jobs.publish : undefined
+  const publish = isRecord(jobs) ? jobs["pack-platform"] : undefined
   const steps = isRecord(publish) && Array.isArray(publish.steps) ? publish.steps : []
-  const step = steps.find((candidate: WorkflowStep) => isRecord(candidate) && candidate.name === stepName)
+  const step = steps.find(
+    (candidate: WorkflowStep) => isRecord(candidate) && candidate.name === "Pack smoked platform packages",
+  )
   if (!isRecord(step) || typeof step.run !== "string") {
-    throw new Error(`publish job has no runnable step named ${stepName}`)
+    throw new Error("missing platform pack step")
   }
   return step.run
 }
@@ -36,31 +37,55 @@ interface StepOutcome {
   readonly output: string
 }
 
-function runStep(stepName: string, env: Record<string, string>, cwd: string): StepOutcome {
-  const result = spawnSync("bash", ["-eo", "pipefail", "-c", publishStepRun(stepName)], {
+function runStep(env: Record<string, string>, cwd: string): StepOutcome {
+  const helper = join(cwd, ".github/scripts")
+  mkdirSync(helper, { recursive: true })
+  writeFileSync(
+    join(helper, "release-npm-publish.sh"),
+    [
+      'curl() { printf "%s" "$REGISTRY_STATUS"; }',
+      'tar() { test -f "$2" && test -d "$4" && touch "$4/package.json"; }',
+      'unzip() { test -f "$2" && test -d "$4" && touch "$4/package.json"; }',
+      'release_pack() { test -f package.json && echo "packed $1@$2"; }',
+      'release_manifest() { mkdir "$RUNNER_TEMP/npm-upload"; }',
+    ].join("\n"),
+  )
+  const result = spawnSync("bash", ["-eo", "pipefail", "-c", packStepRun()], {
     cwd,
-    env: hermeticBashEnv(join(cwd, ".tmp"), env),
+    env: hermeticBashEnv(join(cwd, ".tmp"), {
+      RUNNER_TEMP: join(cwd, ".tmp"),
+      VERSION: "9.9.9",
+      DRY_RUN: "false",
+      REGISTRY_STATUS: "404",
+      ARM64_SMOKE_RESULT: "success",
+      DARWIN_SMOKE_RESULT: "success",
+      OPERATOR_DARWIN: "",
+      ...env,
+    }),
     encoding: "utf8",
   })
   return { exitCode: result.status ?? -1, output: `${result.stdout}${result.stderr}` }
 }
 
 const scratchDirs: string[] = []
-function scratchDir(): string {
+function scratchDir(...payloads: string[]): string {
   const dir = mkdtempSync(join(tmpdir(), "publish-gate-"))
   scratchDirs.push(dir)
+  mkdirSync(join(dir, "payloads"))
+  for (const file of payloads) {
+    const artifact = join(dir, "payloads", file.replace(/\.(tar\.gz|zip)$/, ""))
+    mkdirSync(artifact)
+    writeFileSync(join(artifact, file), "payload")
+  }
   return dir
 }
 afterEach(() => {
   for (const dir of scratchDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
-const PAYLOAD_CHECK = "Require this platform's smoked payload"
-const ARM64_GATE = "Require the linux-arm64 smoke for arm64 legs"
-
 describe.skipIf(POSIX_WORKFLOW_ONLY)("publish leg refuses a platform whose smoke did not pass", () => {
   test("#given the build leg's smoke failed so no payload was uploaded #when the publish leg checks its download #then it fails and names the reason", () => {
-    const outcome = runStep(PAYLOAD_CHECK, { PLATFORM: "windows-x64" }, scratchDir())
+    const outcome = runStep({ PLATFORMS: "windows-x64" }, scratchDir())
 
     expect(outcome.exitCode).not.toBe(0)
     expect(outcome.output).toContain("windows-x64 is not published")
@@ -68,30 +93,31 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish leg refuses a platform whose smoke
   })
 
   test("#given a smoked unix payload was downloaded #when the publish leg checks it #then publishing proceeds", () => {
-    const dir = scratchDir()
-    writeFileSync(join(dir, "binary-linux-x64.tar.gz"), "payload")
+    const dir = scratchDir("binary-linux-x64.tar.gz")
 
-    expect(runStep(PAYLOAD_CHECK, { PLATFORM: "linux-x64" }, dir).exitCode).toBe(0)
+    expect(runStep({ PLATFORMS: "linux-x64" }, dir).exitCode).toBe(0)
   })
 
   test("#given a smoked windows payload was downloaded #when the publish leg checks it #then publishing proceeds", () => {
-    const dir = scratchDir()
-    writeFileSync(join(dir, "binary-windows-x64.zip"), "payload")
+    const dir = scratchDir("binary-windows-x64.zip")
 
-    expect(runStep(PAYLOAD_CHECK, { PLATFORM: "windows-x64" }, dir).exitCode).toBe(0)
+    expect(runStep({ PLATFORMS: "windows-x64" }, dir).exitCode).toBe(0)
   })
 
   test("#given only another platform's payload is present #when this platform's publish leg checks #then it still refuses", () => {
-    const dir = scratchDir()
-    writeFileSync(join(dir, "binary-linux-x64.tar.gz"), "payload")
+    const dir = scratchDir("binary-linux-x64.tar.gz")
+    writeFileSync(join(dir, "payloads/binary-linux-x64/binary-linux-x64-baseline.tar.gz"), "wrong artifact")
 
-    expect(runStep(PAYLOAD_CHECK, { PLATFORM: "linux-x64-baseline" }, dir).exitCode).not.toBe(0)
+    expect(runStep({ PLATFORMS: "linux-x64-baseline" }, dir).exitCode).not.toBe(0)
   })
 })
 
 describe.skipIf(POSIX_WORKFLOW_ONLY)("arm64 publish legs wait on the linux-arm64 smoke", () => {
   test("#given the linux-arm64 smoke failed #when an arm64 leg publishes #then it refuses and reports the smoke result", () => {
-    const outcome = runStep(ARM64_GATE, { PLATFORM: "linux-arm64", ARM64_SMOKE_RESULT: "failure" }, scratchDir())
+    const outcome = runStep(
+      { PLATFORMS: "linux-arm64", ARM64_SMOKE_RESULT: "failure" },
+      scratchDir("binary-linux-arm64.tar.gz"),
+    )
 
     expect(outcome.exitCode).not.toBe(0)
     expect(outcome.output).toContain("linux-arm64 is not published")
@@ -99,20 +125,69 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("arm64 publish legs wait on the linux-arm64
   })
 
   test("#given the linux-arm64 smoke was skipped #when the musl arm64 leg publishes #then it refuses", () => {
-    const outcome = runStep(ARM64_GATE, { PLATFORM: "linux-arm64-musl", ARM64_SMOKE_RESULT: "skipped" }, scratchDir())
+    const outcome = runStep(
+      { PLATFORMS: "linux-arm64-musl", ARM64_SMOKE_RESULT: "skipped" },
+      scratchDir("binary-linux-arm64-musl.tar.gz"),
+    )
 
     expect(outcome.exitCode).not.toBe(0)
   })
 
   test("#given the linux-arm64 smoke passed #when an arm64 leg publishes #then it proceeds", () => {
-    expect(runStep(ARM64_GATE, { PLATFORM: "linux-arm64", ARM64_SMOKE_RESULT: "success" }, scratchDir()).exitCode).toBe(
-      0,
-    )
+    expect(
+      runStep({ PLATFORMS: "linux-arm64", ARM64_SMOKE_RESULT: "success" }, scratchDir("binary-linux-arm64.tar.gz"))
+        .exitCode,
+    ).toBe(0)
   })
 
   test("#given the linux-arm64 smoke failed #when a non-arm64 leg publishes #then that leg is unaffected", () => {
-    expect(runStep(ARM64_GATE, { PLATFORM: "windows-x64", ARM64_SMOKE_RESULT: "failure" }, scratchDir()).exitCode).toBe(
-      0,
+    expect(
+      runStep({ PLATFORMS: "windows-x64", ARM64_SMOKE_RESULT: "failure" }, scratchDir("binary-windows-x64.zip"))
+        .exitCode,
+    ).toBe(0)
+  })
+
+  test("#given one failed smoke #when other platforms passed #then the manifest only receives healthy packages and the job fails", () => {
+    const dir = scratchDir("binary-linux-arm64.tar.gz", "binary-windows-x64.zip", "binary-darwin-arm64.tar.gz")
+    const outcome = runStep(
+      {
+        PLATFORMS: "darwin-arm64 windows-x64 linux-arm64",
+        DARWIN_SMOKE_RESULT: "skipped",
+        ARM64_SMOKE_RESULT: "failure",
+      },
+      dir,
     )
+    expect(outcome.exitCode).not.toBe(0)
+    expect(outcome.output).toContain("darwin-arm64 is not published")
+    expect(outcome.output).toContain("linux-arm64 is not published")
+    expect(outcome.output.match(/^packed .+$/gm)).toEqual(["packed oh-my-opencode-windows-x64@9.9.9"])
+  })
+
+  test("#given verified operator artifacts #when darwin-smoke is skipped #then the darwin package enters the manifest", () => {
+    const dir = scratchDir("binary-darwin-arm64.tar.gz")
+    const outcome = runStep(
+      { PLATFORMS: "darwin-arm64", OPERATOR_DARWIN: "v9.9.9", DARWIN_SMOKE_RESULT: "skipped" },
+      dir,
+    )
+    expect(outcome.exitCode).toBe(0)
+    expect(outcome.output).toContain("packed oh-my-opencode-darwin-arm64@9.9.9")
+  })
+
+  test("#given a live package #when repeating a release #then only a dry run packs it again", () => {
+    const env = { PLATFORMS: "linux-x64", REGISTRY_STATUS: "200" }
+    const live = runStep(env, scratchDir())
+    expect(live.exitCode).toBe(0)
+    expect(live.output).toContain("already published")
+    expect(live.output).not.toContain("packed ")
+    const dry = runStep({ ...env, DRY_RUN: "true" }, scratchDir("binary-linux-x64.tar.gz"))
+    expect(dry.exitCode).toBe(0)
+    expect(dry.output).toContain("packed oh-my-opencode-linux-x64@9.9.9")
+  })
+
+  test("#given an inconclusive registry response #when packing #then fail before handing off the package", () => {
+    const result = runStep({ PLATFORMS: "linux-x64", REGISTRY_STATUS: "503" }, scratchDir("binary-linux-x64.tar.gz"))
+    expect(result.exitCode).not.toBe(0)
+    expect(result.output).toContain("HTTP 503")
+    expect(result.output).not.toContain("packed ")
   })
 })

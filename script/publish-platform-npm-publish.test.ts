@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterAll, afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
+import { hermeticBashEnv, POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 // Runs the publish job's own publish step exactly as shipped (it sources release_npm_publish) against a fake npm.
 // #16572: a transparency-log 5xx is retried within a bound, a 409 keeps its fresh-signature retry, nothing is
@@ -12,6 +12,7 @@ import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 interface WorkflowStep {
   readonly name?: string
   readonly uses?: string
+  readonly env?: Record<string, string>
   readonly with?: Record<string, unknown>
   readonly run?: string
   readonly "continue-on-error"?: unknown
@@ -21,17 +22,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null
 }
 
-function publishSteps(): WorkflowStep[] {
+function publishSteps(job = "publish"): WorkflowStep[] {
   const parsed: unknown = Bun.YAML.parse(
     readFileSync(new URL("../.github/workflows/publish-platform.yml", import.meta.url), "utf8"),
   )
   const jobs = isRecord(parsed) ? parsed.jobs : undefined
-  const publish = isRecord(jobs) ? jobs.publish : undefined
+  const publish = isRecord(jobs) ? jobs[job] : undefined
   return isRecord(publish) && Array.isArray(publish.steps) ? publish.steps.filter(isRecord) : []
 }
 
-function stepRun(name: string): string {
-  const step = publishSteps().find((candidate) => candidate.name === name)
+function stepRun(job: string, name: string): string {
+  const step = publishSteps(job).find((candidate) => candidate.name === name)
   if (step === undefined || typeof step.run !== "string")
     throw new Error(`publish job has no runnable step named ${name}`)
   return step.run
@@ -54,66 +55,109 @@ afterEach(() => {
 })
 
 const PLATFORM = "linux-x64-musl-baseline"
-const forPlatform = (text: string) => text.replaceAll("${{ matrix.platform }}", PLATFORM)
+const PUBLISH = "Publish oh-my-opencode platform packages"
+const helper = ".github/scripts/release-npm-publish.sh"
+const VERSION = "9.9.9"
 
-// The publish job's workspace as its own steps build it on a fresh runner (#16572 review): actions/checkout delivers
-// exactly its sparse paths at this commit, actions/download-artifact delivers the binary archive, plain shell setup
-// steps run as written. Steps that call GitHub or the registry and setup-node are not modelled.
-function buildJobWorkspace(work: string): void {
-  const steps = publishSteps()
-  const publishIndex = steps.findIndex((step) => step.name === "Publish oh-my-opencode-${{ matrix.platform }}")
-  if (publishIndex < 0) throw new Error("publish job has no platform publish step")
-  for (const step of steps.slice(0, publishIndex)) {
-    const uses = step.uses ?? ""
-    if (uses.startsWith("actions/checkout")) {
-      const sparse = String(step.with?.["sparse-checkout"] ?? "")
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(Boolean)
-      if (sparse.length === 0)
-        throw new Error("the publish job's checkout must be sparse, or it lands on the package directory")
-      const archive = spawnSync("bash", ["-c", 'git archive HEAD -- "$@" | tar -x -C "$0"', work, ...sparse], {
-        cwd: workspace,
-        encoding: "utf8",
-      })
-      if (archive.status !== 0) throw new Error(`checkout of ${sparse.join(", ")} failed: ${archive.stderr}`)
-    } else if (uses.startsWith("actions/download-artifact")) {
-      const payload = mkdtempSync(join(tmpdir(), "npm-publish-payload-"))
-      roots.push(payload)
-      spawnSync("mkdir", ["-p", join(payload, "bin")])
-      writeFileSync(join(payload, "bin", "omo"), "#!/bin/sh\n")
-      writeFileSync(
-        join(payload, "package.json"),
-        JSON.stringify({ name: `oh-my-opencode-${PLATFORM}`, version: "9.9.9" }),
-      )
-      const tar = spawnSync("tar", ["-czf", join(work, `binary-${PLATFORM}.tar.gz`), "-C", payload, "."], {
-        encoding: "utf8",
-      })
-      if (tar.status !== 0) throw new Error(`artifact archive failed: ${tar.stderr}`)
-    } else if (step.name === "Extract artifact" && typeof step.run === "string") {
-      const extract = spawnSync("bash", ["-eo", "pipefail", "-c", forPlatform(step.run)], {
-        cwd: work,
-        encoding: "utf8",
-      })
-      if (extract.status !== 0) throw new Error(`Extract artifact failed: ${extract.stderr}`)
-    }
+function fixtureEnv(root: string) {
+  return hermeticBashEnv(join(root, "temp"), {
+    HOME: root,
+    PATH: `${root}/bin:${process.env.PATH}`,
+    npm_config_offline: "true",
+    RUNNER_TEMP: join(root, "temp"),
+    GITHUB_OUTPUT: join(root, "output"),
+    VERSION,
+  })
+}
+
+function prepareFixture(root: string, published = false) {
+  const dir = join(root, "prepare")
+  const payload = join(dir, "payload")
+  const download = publishSteps("pack-platform").find((step) => step.uses?.startsWith("actions/download-artifact"))
+  const checkout = publishSteps("pack-platform").find((step) => step.uses?.startsWith("actions/checkout"))
+  expect(checkout?.with?.["sparse-checkout"]).toBe(helper)
+  expect(download?.with).toMatchObject({ pattern: "binary-*", "merge-multiple": false, path: "payloads" })
+  mkdirSync(join(dir, ".github/scripts"), { recursive: true })
+  copyFileSync(join(workspace, helper), join(dir, helper))
+  const archive = join(dir, "payloads", `binary-${PLATFORM}`)
+  mkdirSync(archive, { recursive: true })
+  mkdirSync(join(payload, "bin"), { recursive: true })
+  writeFileSync(join(payload, "bin", "omo"), "#!/bin/sh\n")
+  writeFileSync(join(payload, "package.json"), JSON.stringify({ name: `oh-my-opencode-${PLATFORM}`, version: VERSION }))
+  const tar = spawnSync("tar", ["-czf", join(archive, `binary-${PLATFORM}.tar.gz`), "-C", payload, "."], {
+    encoding: "utf8",
+  })
+  if (tar.status !== 0) throw new Error(`artifact archive failed: ${tar.stderr}`)
+  const pack = stepRun("pack-platform", "Pack smoked platform packages")
+  const result = spawnSync("bash", ["-eo", "pipefail", "-c", pack], {
+    cwd: dir,
+    env: {
+      ...fixtureEnv(root),
+      DRY_RUN: String(!published),
+      PLATFORMS: PLATFORM,
+      DARWIN_SMOKE_RESULT: "success",
+      ARM64_SMOKE_RESULT: "success",
+      OPERATOR_DARWIN: "",
+    },
+    encoding: "utf8",
+  })
+  if (result.status !== 0) throw new Error(`pack failed: ${result.stdout}${result.stderr}`)
+  return {
+    artifact: join(dir, "platform-upload"),
+    manifest: readFileSync(join(root, "output"), "utf8")
+      .trim()
+      .replace(/^manifest=/, ""),
   }
 }
 
-function setup(outcomes: readonly ("tlog500" | "tlog409" | "other" | "ok")[], registryHasVersion = false) {
+// A real npm pack runs once offline. The hosted step receives a fresh copy and only a fake npm.
+let fixture: ReturnType<typeof prepareFixture> | undefined
+let fixtureRoot: string | undefined
+if (!POSIX_WORKFLOW_ONLY) {
+  afterAll(() => {
+    if (fixtureRoot) rmSync(fixtureRoot, { recursive: true, force: true })
+  })
+}
+
+function scratchRoot() {
   const root = mkdtempSync(join(tmpdir(), "npm-publish-step-"))
+  const bin = join(root, "bin")
+  mkdirSync(bin)
+  writeFileSync(join(bin, "curl"), "#!/bin/sh\necho 200\n", { mode: 0o755 })
+  if (spawnSync("bash", ["-c", "command -v sha256sum"]).status !== 0)
+    writeFileSync(join(bin, "sha256sum"), '#!/bin/sh\nexec shasum -a 256 "$@"\n', { mode: 0o755 })
+  return root
+}
+
+function setup(
+  outcomes: readonly ("tlog500" | "tlog409" | "other" | "ok")[],
+  registryHasVersion = false,
+  published = false,
+) {
+  const root = scratchRoot()
   roots.push(root)
   const bin = join(root, "bin")
   const work = join(root, "work")
-  spawnSync("mkdir", ["-p", bin, work])
-  buildJobWorkspace(work)
+  if (!fixture) {
+    fixtureRoot = scratchRoot()
+    fixture = prepareFixture(fixtureRoot)
+  }
+  const input = published ? prepareFixture(root, true) : fixture
+  const download = publishSteps().find((step) => step.uses?.startsWith("actions/download-artifact"))
+  expect(download?.with).toMatchObject({ name: "npm-platform-upload", path: "./upload" })
+  cpSync(input.artifact, join(work, "upload"), { recursive: true })
   writeFileSync(join(root, "outcomes"), `${outcomes.join("\n")}\n`)
   writeFileSync(join(root, "calls"), "")
   const npm = join(bin, "npm")
   writeFileSync(
     npm,
     `#!/usr/bin/env bash
-if [ "$1" = view ]; then ${registryHasVersion ? 'echo "9.9.9"' : "exit 1"}; exit 0; fi
+if [ "$1" = --version ]; then echo 11.18.0; exit 0; fi
+if [ "$1" = view ]; then
+  [ "$2" = "oh-my-opencode-${PLATFORM}@${VERSION}" ] && [ "$3" = version ] || exit 1
+  if [ "${registryHasVersion}" = true ] && [ -s "${root}/calls" ]; then echo "${VERSION}"; exit 0; fi
+  exit 1
+fi
 echo "$* | provenance=\${NPM_CONFIG_PROVENANCE:-unset}" >> "${root}/calls"
 outcome="$(head -n 1 "${root}/outcomes")"; sed -i.bak 1d "${root}/outcomes"
 case "$outcome" in
@@ -125,24 +169,34 @@ esac
 `,
   )
   chmodSync(npm, 0o755)
-  const run = forPlatform(stepRun("Publish oh-my-opencode-${{ matrix.platform }}"))
-  const publish = (distTag: string) =>
-    spawnSync("bash", ["-eo", "pipefail", "-c", run], {
-      cwd: work,
-      env: {
-        ...process.env,
-        PATH: `${bin}:${process.env.PATH}`,
-        GITHUB_WORKSPACE: work,
-        DIST_TAG: distTag,
-        RELEASE_NPM_PUBLISH_RETRY_DELAYS: "0 0 0",
+  const publish = (distTag: string, dry = false, manifest = input.manifest) =>
+    spawnSync(
+      "bash",
+      [
+        "-eo",
+        "pipefail",
+        "-c",
+        dry
+          ? stepRun("verify-platform-upload", "Verify platform packages without publishing")
+          : stepRun("publish", PUBLISH),
+      ],
+      {
+        cwd: work,
+        env: {
+          ...fixtureEnv(root),
+          MANIFEST: manifest,
+          UPLOAD_GROUP: "platform",
+          DIST_TAG: distTag,
+          RELEASE_NPM_PUBLISH_RETRY_DELAYS: "0 0 0",
+        },
+        encoding: "utf8",
       },
-      encoding: "utf8",
-    })
+    )
   const calls = () => readFileSync(join(root, "calls"), "utf8").trim().split("\n").filter(Boolean)
   return { publish, calls }
 }
 
-const SIGNED = "publish --access public --loglevel verbose --provenance --tag latest | provenance=true"
+const SIGNED = `publish --ignore-scripts --access public --provenance --tag latest ./oh-my-opencode-${PLATFORM}-${VERSION}.tgz | provenance=true`
 
 describe("platform publish step", () => {
   test.skipIf(POSIX_WORKFLOW_ONLY)(
@@ -209,10 +263,57 @@ describe("platform publish step", () => {
     },
   )
 
+  test.skipIf(POSIX_WORKFLOW_ONLY)("#given a dry run #when the artifact is verified #then no upload occurs", () => {
+    const { publish, calls } = setup([])
+    const result = publish("beta", true)
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stdout).toContain("Verified 1 package(s) in platform")
+    expect(calls()).toEqual([])
+  })
+
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "#given a missing or mismatched job output #then neither verification nor upload accepts the artifact",
+    () => {
+      const { publish, calls } = setup(["ok"])
+      for (const dry of [false, true]) {
+        const missing = publish("beta", dry, "")
+        expect(missing.status).not.toBe(0)
+        expect(missing.stderr).toContain("Missing checksum output")
+        const mismatch = publish("beta", dry, Buffer.from("wrong digest").toString("base64"))
+        expect(mismatch.status).not.toBe(0)
+      }
+      expect(calls()).toEqual([])
+    },
+  )
+
+  test.skipIf(POSIX_WORKFLOW_ONLY)("#given an all-published rerun #then a verified empty handoff succeeds", () => {
+    const { publish, calls } = setup([], false, true)
+    const result = publish("beta")
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stdout).toContain("Verified 0 package(s) in platform")
+    expect(calls()).toEqual([])
+  })
+
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "#given an artifact reused for a partial rerun #then the original dist tag is preserved and the upload occurs only once",
+    () => {
+      const { publish, calls } = setup(["ok"], true)
+      expect(publish("beta").status).toBe(0)
+      expect(publish("beta").status).toBe(0)
+      expect(calls()).toEqual([SIGNED.replace("--tag latest", "--tag beta")])
+    },
+  )
+
   test("#given the platform publish step #when the workflow is read #then it may not continue on error and publishes only through release_npm_publish", () => {
-    const step = publishSteps().find((candidate) => candidate.name === "Publish oh-my-opencode-${{ matrix.platform }}")
+    const step = publishSteps().find((candidate) => candidate.name === PUBLISH)
     expect(step?.["continue-on-error"]).toBeUndefined()
-    expect(step?.run).toContain("release_npm_publish ")
+    expect(step?.run).toContain("release_upload")
+    expect(readFileSync(join(workspace, helper), "utf8")).toContain(
+      "release_npm_publish --ignore-scripts --access public --provenance",
+    )
+    expect(step?.env?.UPLOAD_GROUP).toBe("platform")
+    expect(step?.env?.MANIFEST).toBe(`\${{ needs.pack-platform.outputs.manifest }}`)
+    expect(publishSteps().some((candidate) => candidate.uses?.startsWith("actions/checkout"))).toBe(false)
     expect(step?.run).not.toMatch(/\bnpm publish\b/)
     expect(step?.run).not.toContain("provenance=false")
     expect(publishSteps().some((candidate) => candidate.name === "Write npm publish helper")).toBe(false)
@@ -222,8 +323,6 @@ describe("platform publish step", () => {
   // oh-my-openagent-<platform> family gets no new versions (old versions stay published).
   test("#given the publish job #when the workflow is read #then only the oh-my-opencode platform family is published", () => {
     const names = publishSteps().map((step) => step.name)
-    expect(names.filter((name) => typeof name === "string" && name.startsWith("Publish "))).toEqual([
-      "Publish oh-my-opencode-${{ matrix.platform }}",
-    ])
+    expect(names.filter((name) => typeof name === "string" && name.startsWith("Publish "))).toEqual([PUBLISH])
   })
 })

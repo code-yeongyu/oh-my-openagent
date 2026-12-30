@@ -49,11 +49,14 @@ describe("keychain helper release workflows (#11262)", () => {
     expect(job?.["runs-on"]).toBe("ubuntu-24.04")
     expect(job?.needs).toBe("darwin-helpers")
     // Skipped only when verified operator-built darwin artifacts replace it (#13921).
-    for (const gated of [helpers, job])
-      expect(gated?.if).toBe(
-        "github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''",
-      )
+    expect(helpers?.if).toBe(
+      "github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && inputs.operator_darwin_artifacts == ''",
+    )
+    expect(job?.if).toBe(
+      "github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''",
+    )
     expect(workflow.jobs["build-darwin"]?.needs).toEqual([
+      "release-pool",
       "sign-desktop-engine-darwin",
       "sign-keychain-helper",
       "operator-darwin",
@@ -164,8 +167,8 @@ describe("keychain helper release workflows (#11262)", () => {
   test("darwin-smoke checks the signed binary's provisioned helper against its requirement", () => {
     const smoke =
       stepAt(jobSteps(platformWorkflow, "darwin-smoke"), "Smoke the signed darwin-arm64 release binary").value.run ?? ""
-    const provisioned = smoke.indexOf('test -f "${HOME}/.omo/binary-runtime/${OMO_AI_VERSION}/omo"')
-    const helper = smoke.indexOf('helper="${HOME}/.omo/binary-runtime/${OMO_AI_VERSION}/omo-keychain"')
+    const provisioned = smoke.indexOf(`test -f "\${HOME}/.omo/binary-runtime/\${OMO_AI_VERSION}/omo"`)
+    const helper = smoke.indexOf(`helper="\${HOME}/.omo/binary-runtime/\${OMO_AI_VERSION}/omo-keychain"`)
     const verify = smoke.indexOf('bun script/keychain-helper-release.ts verify "$helper"')
     expect(provisioned).toBeGreaterThan(smoke.indexOf('actual="$("$BIN" --version)"'))
     expect(helper).toBeGreaterThan(provisioned)

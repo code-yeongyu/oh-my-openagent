@@ -4,6 +4,14 @@ run-name: "platform packages ${{ inputs.version }}"
 on:
   workflow_call:
     inputs:
+      release_pool:
+        required: false
+        type: string
+        default: ""
+      dry_run:
+        required: false
+        type: boolean
+        default: false
       version:
         required: true
         type: string
@@ -77,6 +85,40 @@ env:
   GIT_HTTP_LOW_SPEED_TIME: "60"
 
 jobs:
+  # Probe and selector queue together. No package, checkout or credential ever reaches a late probe.
+  release-probe:
+    if: github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && inputs.release_pool == ''
+    runs-on: instabox-small
+    permissions: {}
+    timeout-minutes: 10
+    steps:
+      - name: Write job summary
+        run: echo 'Linux release runner started' >> "$GITHUB_STEP_SUMMARY"
+
+  release-pool:
+    if: github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch'
+    runs-on: ${{ inputs.release_pool == 'instabox' && 'instabox-small' || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      small: ${{ steps.choose.outputs.small }}
+      large: ${{ steps.choose.outputs.large }}
+      pool: ${{ steps.choose.outputs.pool }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts/instabox-start-watch.mjs
+          sparse-checkout-cone-mode: false
+      - name: Write job summary
+        id: choose
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_POOL: ${{ inputs.release_pool }}
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" node .github/scripts/instabox-start-watch.mjs --release-pool
+
 
   desktop-engine:
     if: github.repository == 'code-yeongyu/oh-my-openagent'
@@ -215,8 +257,9 @@ jobs:
   # Linux queues too, fails the run loudly when one of the darwin chain's three keyless macOS jobs (darwin-helpers,
   # desktop-engine-darwin, darwin-smoke) has not started within INSTABOX_START_TIMEOUT_MINUTES. A refusal, not a fallback.
   instabox-start-watch:
-    if: github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''
-    runs-on: instabox-small
+    needs: [release-pool]
+    if: github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && inputs.operator_darwin_artifacts == ''
+    runs-on: ${{ needs.release-pool.outputs.small }}
     timeout-minutes: 240
     permissions:
       contents: read
@@ -224,6 +267,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           sparse-checkout: |
             .github/scripts/instabox-start-watch.mjs
             .github/scripts/write-job-summary.sh
@@ -257,7 +301,7 @@ jobs:
   # The macOS jobs run one after another, so a release holds at most one InstaBox macOS VM at a time.
   # =============================================================================
   darwin-helpers:
-    if: github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''
+    if: github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && inputs.operator_darwin_artifacts == ''
     # Keyless: compiles the two Darwin helpers that later builds embed, and nothing else. workflow_call/dispatch only.
     runs-on: instabox-macos
     timeout-minutes: 30
@@ -506,7 +550,7 @@ jobs:
 
   desktop-engine-darwin:
     needs: sign-capture-helpers
-    if: github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''
+    if: github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && inputs.operator_darwin_artifacts == ''
     # Keyless: builds both Darwin engines (arm64 natively, x86_64 cross-compiled and run under Rosetta) and both engine
     # trust helpers on one InstaBox macOS VM, embedding the signed capture helper.
     runs-on: instabox-macos
@@ -967,8 +1011,10 @@ jobs:
   # - Uploads compressed artifacts for the publish job
   # =============================================================================
   build:
-    needs: [desktop-engine]
+    needs: [release-pool, desktop-engine]
     if: >-
+      needs.release-pool.result == 'success' &&
+      github.event_name == 'workflow_dispatch' &&
       always() && !cancelled() &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
       needs.desktop-engine.result == 'success'
@@ -982,7 +1028,7 @@ jobs:
     # windows-arm64 is cross-compiled like the darwin legs (bun --compile --target=bun-windows-arm64; prebuilds come from
     # npm pack) and has no runner that can exec it, so it builds on InstaBox too: it was the hosted tail of the run
     # (8.2 min queue in dry run 49262690442, #16412). The x64 Windows legs exec their binary, so they stay hosted.
-    runs-on: ${{ (matrix.platform == 'windows-x64' || matrix.platform == 'windows-x64-baseline') && 'windows-latest' || 'instabox-large' }}
+    runs-on: ${{ (matrix.platform == 'windows-x64' || matrix.platform == 'windows-x64-baseline') && 'windows-latest' || needs.release-pool.outputs.large }}
     timeout-minutes: 90
     defaults:
       run:
@@ -994,6 +1040,8 @@ jobs:
         platform: [linux-x64, linux-x64-baseline, linux-arm64, linux-x64-musl, linux-x64-musl-baseline, linux-arm64-musl, windows-x64, windows-x64-baseline, windows-arm64]
     steps: &build-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python for packaged eval
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -1007,7 +1055,8 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
 
-      - name: Validate release inputs
+      - &validate-release-inputs
+        name: Validate release inputs
         id: validate
         env:
           INPUT_VERSION: ${{ inputs.version }}
@@ -1032,6 +1081,7 @@ jobs:
       - name: Check if already published
         id: check
         env:
+          DRY_RUN: ${{ inputs.dry_run }}
           VERSION: ${{ steps.validate.outputs.version }}
         run: |
           # Only the oh-my-opencode-<platform> family is published: the oh-my-openagent wrapper resolves its
@@ -1039,7 +1089,7 @@ jobs:
           OC_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/oh-my-opencode-${{ matrix.platform }}/${VERSION}")
           echo "oh-my-opencode-${{ matrix.platform }}@${VERSION}: ${OC_STATUS}"
 
-          if [ "$OC_STATUS" = "200" ]; then
+          if [ "$OC_STATUS" = "200" ] && [ "$DRY_RUN" != true ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "✓ oh-my-opencode-${{ matrix.platform }}@${VERSION} already published"
           else
@@ -1499,9 +1549,11 @@ jobs:
   # their signed engines and keychain helper exist and sign-darwin starts as soon as they finish, never waiting for
   # the hosted Windows legs. Bun cross-compiles them on InstaBox Linux, as it does linux-arm64.
   build-darwin:
-    needs: [sign-desktop-engine-darwin, sign-keychain-helper, operator-darwin]
+    needs: [release-pool, sign-desktop-engine-darwin, sign-keychain-helper, operator-darwin]
     # With operator-built darwin artifacts (#13921) the signing chain is skipped and operator-darwin must pass.
     if: >-
+      needs.release-pool.result == 'success' &&
+      github.event_name == 'workflow_dispatch' &&
       always() && !cancelled() &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
       ((inputs.operator_darwin_artifacts == '' && needs.sign-desktop-engine-darwin.result == 'success' &&
@@ -1509,7 +1561,7 @@ jobs:
        (inputs.operator_darwin_artifacts != '' && needs.operator-darwin.result == 'success'))
     permissions:
       contents: read
-    runs-on: instabox-large
+    runs-on: ${{ needs.release-pool.outputs.large }}
     timeout-minutes: 90
     # One output per leg (distinct keys, so matrix legs do not overwrite each other): the sha256 of the unsigned
     # release binary that sign-darwin must receive. Empty when the leg built none (the asset already exists).
@@ -1666,7 +1718,7 @@ jobs:
     needs: [sign-darwin, sign-desktop-engine-darwin]
     if: >-
       always() && !cancelled() &&
-      github.repository == 'code-yeongyu/oh-my-openagent' &&
+      github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' &&
       inputs.operator_darwin_artifacts == '' &&
       needs.sign-darwin.result == 'success' && needs.sign-desktop-engine-darwin.result == 'success'
     runs-on: instabox-macos
@@ -1798,202 +1850,175 @@ jobs:
           JOB_SUMMARY_NEXT: A codesign or Gatekeeper failure points at sign-darwin or sign-desktop-engine-darwin; a smoke failure at the build.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
-  publish:
-    needs: [build, build-darwin, smoke-linux-arm64, darwin-smoke]
-    # A dispatch with dry_run proves the build on its runners without publishing anything; a workflow_call has no
-    # dry_run input, so publish.yml's call always publishes.
-    if: always() && !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent' && !inputs.dry_run
-    # Pin until this release/deploy path is proven on Ubuntu 26.04: #9946.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      # Each matrix leg is an independent OIDC-provenance npm publish with no shared
-      # state; the build matrix above already runs all 12 legs concurrently. All 12 publish
-      # at once (#15779): at 6 the publish matrix alone spanned 6.2 min of the 5.1.88 release,
-      # and twelve single-package publishes are far below npm's publish rate limits.
-      max-parallel: 12
-      matrix:
-        platform: [darwin-arm64, darwin-x64, darwin-x64-baseline, linux-x64, linux-x64-baseline, linux-arm64, linux-x64-musl, linux-x64-musl-baseline, linux-arm64-musl, windows-x64, windows-x64-baseline, windows-arm64]
+  # Keep independent smoke gates. Only packages whose payload and smoke are ready enter the manifest.
+  pack-platform:
+    needs: [release-pool, build, build-darwin, smoke-linux-arm64, darwin-smoke]
+    if: >-
+      always() && !cancelled() &&
+      github.repository == 'code-yeongyu/oh-my-openagent' &&
+      github.event_name == 'workflow_dispatch' &&
+      needs.release-pool.result == 'success'
+    permissions:
+      contents: read
+    runs-on: ${{ needs.release-pool.outputs.large }}
+    timeout-minutes: 20
+    outputs:
+      manifest: ${{ steps.artifact.outcome == 'success' && steps.pack.outputs.manifest || '' }}
     steps:
-      # Only the helper this job runs (non-cone, so no root files), pinned to the release commit; this runner has nothing else from the
-      # repository (#16572 review). Runs first so it cannot clean a downloaded artifact.
-      - name: Check out the release helper scripts
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.prepared_release_sha || github.sha }}
           persist-credentials: false
           sparse-checkout: .github/scripts/release-npm-publish.sh
           sparse-checkout-cone-mode: false
-
-      - name: Require the linux-arm64 smoke for arm64 legs
-        env:
-          ARM64_SMOKE_RESULT: ${{ needs.smoke-linux-arm64.result }}
-          PLATFORM: ${{ matrix.platform }}
-        run: |
-          case "$PLATFORM" in
-            linux-arm64*)
-              if [ "$ARM64_SMOKE_RESULT" != "success" ]; then
-                echo "::error::$PLATFORM is not published: the linux-arm64 release-binary smoke finished with '$ARM64_SMOKE_RESULT'"
-                exit 1
-              fi
-              echo "$PLATFORM: linux-arm64 release-binary smoke passed"
-              ;;
-            *)
-              echo "$PLATFORM: smoked in its own build leg"
-              ;;
-          esac
-
-      # darwin binaries are built on InstaBox and signed on a hosted job; only darwin-smoke runs them on a Mac, so a
-      # darwin leg publishes only when that smoke passed (#16569). An operator-supplied darwin set skips the build.
-      - name: Require the darwin smoke for darwin legs
-        if: startsWith(matrix.platform, 'darwin-') && inputs.operator_darwin_artifacts == ''
-        env:
-          DARWIN_SMOKE_RESULT: ${{ needs.darwin-smoke.result }}
-          PLATFORM: ${{ matrix.platform }}
-        run: |
-          if [ "$DARWIN_SMOKE_RESULT" != "success" ]; then
-            echo "::error::$PLATFORM is not published: the signed darwin smoke finished with '$DARWIN_SMOKE_RESULT'"
-            exit 1
-          fi
-          echo "$PLATFORM: signed darwin smoke passed"
-
-      - name: Validate release inputs
-        id: validate
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-          INPUT_DIST_TAG: ${{ inputs.dist_tag }}
-        run: |
-          VERSION="$INPUT_VERSION"
-          DIST_TAG="$INPUT_DIST_TAG"
-
-          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]; then
-            echo "::error::Invalid version: $VERSION"
-            exit 1
-          fi
-
-          if [ -n "$DIST_TAG" ] && ! [[ "$DIST_TAG" =~ ^[a-z][a-z0-9-]*$ ]]; then
-            echo "::error::Invalid dist_tag: $DIST_TAG"
-            exit 1
-          fi
-
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "dist_tag=$DIST_TAG" >> "$GITHUB_OUTPUT"
-
-      - name: Check if already published
-        id: check
-        env:
-          VERSION: ${{ steps.validate.outputs.version }}
-        run: |
-          OC_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/oh-my-opencode-${{ matrix.platform }}/${VERSION}")
-
-          if [ "$OC_STATUS" = "200" ]; then
-            echo "skip_all=true" >> "$GITHUB_OUTPUT"
-            echo "✓ oh-my-opencode-${{ matrix.platform }}@${VERSION} already published"
-          else
-            echo "skip_all=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Download artifact
-        id: download
-        if: steps.check.outputs.skip_all != 'true'
-        # A missing payload is decided by the next step with a clear reason, not by an opaque download error.
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: binary-${{ matrix.platform }}
-          path: .
-
-      - name: Require this platform's smoked payload
-        if: steps.check.outputs.skip_all != 'true'
-        env:
-          PLATFORM: ${{ matrix.platform }}
-        run: |
-          if [ -f "binary-$PLATFORM.tar.gz" ] || [ -f "binary-$PLATFORM.zip" ]; then
-            echo "$PLATFORM: payload present, its release-binary smoke passed in this run"
-          else
-            echo "::error::$PLATFORM is not published: its npm payload was never uploaded, because this platform's release-binary smoke did not pass in this run"
-            exit 1
-          fi
-
-      - name: Extract artifact
-        if: steps.check.outputs.skip_all != 'true' && steps.download.outcome == 'success'
-        run: |
-          PLATFORM="${{ matrix.platform }}"
-          PACKAGE_DIR="packages/oh-my-opencode-${PLATFORM}"
-          mkdir -p "$PACKAGE_DIR"
-          
-          if [[ "$PLATFORM" == windows-* ]]; then
-            unzip binary-${PLATFORM}.zip -d "$PACKAGE_DIR/"
-          else
-            tar -xzvf binary-${PLATFORM}.tar.gz -C "$PACKAGE_DIR/"
-          fi
-          
-          echo "Extracted contents:"
-          ls -la "$PACKAGE_DIR/"
-          ls -la "$PACKAGE_DIR/bin/"
-
+      - *validate-release-inputs
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.check.outputs.skip_all != 'true' && steps.download.outcome == 'success'
         with:
           node-version: "24"
-          registry-url: "https://registry.npmjs.org"
-
-      - name: Upgrade npm for trusted publishing (>=11.5.1)
-        if: steps.check.outputs.skip_all != 'true' && steps.download.outcome == 'success'
-        run: npm install -g npm@11.18.0
-
-      - name: Strip token auth from .npmrc to force OIDC
-        if: steps.check.outputs.skip_all != 'true' && steps.download.outcome == 'success'
-        run: |
-          for f in .npmrc "$HOME/.npmrc"; do
-            if [ -f "$f" ]; then
-              sed -i.bak '/_authToken/d' "$f"
-              rm -f "$f.bak"
-              echo "Cleaned $f"
-            fi
-          done
-
-      # A failed publish must fail the job (no continue-on-error), or `gh run rerun --failed` never retries it and
-      # publish-main only finds the gap at its registry check. release_npm_publish retries a Sigstore transparency-log
-      # failure (a 5xx, or the 409 of a re-sent entry) with a fresh provenance signature; nothing is ever published
-      # unsigned (#16573).
-      - name: Publish oh-my-opencode-${{ matrix.platform }}
-        if: steps.check.outputs.skip_all != 'true' && steps.download.outcome == 'success'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: binary-*
+          merge-multiple: false
+          path: payloads
+      - name: Pack smoked platform packages
+        id: pack
         env:
-          DIST_TAG: ${{ steps.validate.outputs.dist_tag }}
+          PLATFORMS: darwin-arm64 darwin-x64 darwin-x64-baseline linux-x64 linux-x64-baseline linux-arm64 linux-x64-musl linux-x64-musl-baseline linux-arm64-musl windows-x64 windows-x64-baseline windows-arm64
+          VERSION: ${{ steps.validate.outputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          ARM64_SMOKE_RESULT: ${{ needs.smoke-linux-arm64.result }}
+          DARWIN_SMOKE_RESULT: ${{ needs.darwin-smoke.result }}
+          OPERATOR_DARWIN: ${{ inputs.operator_darwin_artifacts }}
         run: |
-          cd "packages/oh-my-opencode-${{ matrix.platform }}"
-          source "$GITHUB_WORKSPACE/.github/scripts/release-npm-publish.sh"
-          export NPM_CONFIG_PROVENANCE=true
-          release_npm_publish --access public --loglevel verbose --provenance --tag "${DIST_TAG:-latest}"
-        timeout-minutes: 15
+          set -euo pipefail
+          source .github/scripts/release-npm-publish.sh
+          blocked=false
+          for platform in $PLATFORMS; do
+            name="oh-my-opencode-$platform"
+            if [ "$DRY_RUN" != true ]; then
+              status=$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/$name/$VERSION")
+              case "$status" in
+                200) echo "$name@$VERSION already published"; continue ;;
+                404) ;;
+                *) echo "::error::Registry lookup failed for $name@$VERSION (HTTP $status)"; exit 1 ;;
+              esac
+            fi
+            if [[ "$platform" == linux-arm64* && "$ARM64_SMOKE_RESULT" != success ]]; then
+              echo "::error::$platform is not published: the linux-arm64 release-binary smoke finished with '$ARM64_SMOKE_RESULT'"
+              blocked=true
+              continue
+            fi
+            if [[ "$platform" == darwin-* && -z "$OPERATOR_DARWIN" && "$DARWIN_SMOKE_RESULT" != success ]]; then
+              echo "::error::$platform is not published: the signed darwin smoke finished with '$DARWIN_SMOKE_RESULT'"
+              blocked=true
+              continue
+            fi
+            archive="payloads/binary-$platform/binary-$platform.tar.gz"
+            if [[ "$platform" == windows-* ]]; then archive="payloads/binary-$platform/binary-$platform.zip"; fi
+            if [ ! -f "$archive" ]; then
+              echo "::error::$platform is not published: its payload is missing or its release-binary smoke did not pass in this run"
+              blocked=true
+              continue
+            fi
+            mkdir "$name"
+            if [[ "$platform" == windows-* ]]; then
+              unzip -q "$archive" -d "$name"
+            else
+              tar -xzf "$archive" -C "$name"
+            fi
+            (cd "$name" && release_pack "$name" "$VERSION")
+          done
+          release_manifest
+          mv "$RUNNER_TEMP/npm-upload" platform-upload
+          # A partial manifest still reaches the uploader. Fail this job too so reruns rebuild the missing legs.
+          test "$blocked" = false
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: artifact
+        if: ${{ !cancelled() && steps.pack.outputs.manifest != '' }}
+        with:
+          name: npm-platform-upload
+          path: platform-upload
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+      - name: Write job summary
+        if: always()
+        run: |
+          echo "## Platform package preparation (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "Only smoked payloads enter the SHA-256 manifest. Check any missing platform in the pack log." >> "$GITHUB_STEP_SUMMARY"
 
+  publish:
+    needs: [pack-platform, darwin-smoke]
+    if: >-
+      always() && !cancelled() &&
+      github.repository == 'code-yeongyu/oh-my-openagent' &&
+      github.event_name == 'workflow_dispatch' && !inputs.dry_run &&
+      (needs.pack-platform.result == 'success' || needs.pack-platform.outputs.manifest != '')
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - &upload-node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - &download-platform
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-platform-upload
+          path: ./upload
+      - name: Publish oh-my-opencode platform packages
+        env: &platform-upload-env
+          MANIFEST: ${{ needs.pack-platform.outputs.manifest }}
+          DIST_TAG: ${{ inputs.dist_tag }}
+          VERSION: ${{ inputs.version }}
+          UPLOAD_GROUP: platform
+        run: |
+          set -euo pipefail
+          echo '88fe9a1f506ef1cf38d51f6e6b67a683df61a9d4760aae9df0e358fff780e76e  upload/release-npm-publish.sh' | sha256sum -c -
+          source 'upload/release-npm-publish.sh'
+          release_upload
       - name: Write job summary
         if: always()
         env:
           JOB_SUMMARY_DIST_TAG: ${{ inputs.dist_tag || 'latest' }}
         run: |
           {
-            echo "## Platform publish (${{ matrix.platform }})"
-            echo
-            echo "| Field | Value |"
-            echo "| --- | --- |"
-            echo "| Result | \`${{ job.status }}\` |"
-            echo "| Workflow | \`${{ github.workflow }}\` |"
-            echo "| Platform | \`${{ matrix.platform }}\` |"
-            echo "| Dist tag | \`$JOB_SUMMARY_DIST_TAG\` |"
-            echo
-            echo "### What this job checks"
-            echo
-            echo "- Rechecks whether platform packages are already published."
-            echo "- Downloads the matching build artifact only when needed."
-            echo "- Publishes the oh-my-opencode platform package with trusted publishing."
-            echo
-            echo "### If this fails"
-            echo
-            echo "Check artifact download status, npm trusted publishing, and the package-specific publish log."
+            echo "## Platform publish (${{ job.status }})"
+            echo "Dist tag: \`$JOB_SUMMARY_DIST_TAG\`"
+            echo "Check the checksum and npm provenance logs for the failed package."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  verify-platform-upload:
+    needs: [pack-platform, darwin-smoke]
+    if: >-
+      always() && !cancelled() &&
+      github.repository == 'code-yeongyu/oh-my-openagent' &&
+      github.event_name == 'workflow_dispatch' && inputs.dry_run &&
+      (needs.pack-platform.result == 'success' || needs.pack-platform.outputs.manifest != '')
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *upload-node
+      - *download-platform
+      - name: Verify platform packages without publishing
+        env: *platform-upload-env
+        run: |
+          set -euo pipefail
+          echo '88fe9a1f506ef1cf38d51f6e6b67a683df61a9d4760aae9df0e358fff780e76e  upload/release-npm-publish.sh' | sha256sum -c -
+          source 'upload/release-npm-publish.sh'
+          release_verify
+      - name: Write job summary
+        if: always()
+        run: |
+          echo "## Platform upload dry run (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "Verified the platform handoff without a publishing identity." >> "$GITHUB_STEP_SUMMARY"
 
   # =============================================================================
   # Job 3: Smoke linux-arm64 release binaries on a native arm64 runner

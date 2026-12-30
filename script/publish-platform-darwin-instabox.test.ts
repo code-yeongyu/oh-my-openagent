@@ -12,7 +12,7 @@ import { z } from "zod"
  * the signed bytes. js-yaml resolves the workflow's anchors, so each job is read as Actions runs it.
  */
 
-const Step = z
+const StepSchema = z
   .object({
     name: z.string().optional(),
     if: z.string().optional(),
@@ -22,7 +22,7 @@ const Step = z
     with: z.record(z.string(), z.unknown()).optional(),
   })
   .passthrough()
-const Job = z
+const JobSchema = z
   .object({
     if: z.string().optional(),
     needs: z.union([z.string(), z.array(z.string())]).optional(),
@@ -32,14 +32,14 @@ const Job = z
       .object({ matrix: z.record(z.string(), z.unknown()) })
       .partial()
       .optional(),
-    steps: z.array(Step).default([]),
+    steps: z.array(StepSchema).default([]),
   })
   .passthrough()
-type Job = z.infer<typeof Job>
-type Step = z.infer<typeof Step>
+type Job = z.infer<typeof JobSchema>
+type Step = z.infer<typeof StepSchema>
 
 const text = readFileSync(new URL("../.github/workflows/publish-platform.yml", import.meta.url), "utf8")
-const jobs = z.object({ jobs: z.record(z.string(), Job) }).parse(load(text)).jobs
+const jobs = z.object({ jobs: z.record(z.string(), JobSchema) }).parse(load(text)).jobs
 
 function job(name: string): Job {
   const found = jobs[name]
@@ -162,13 +162,18 @@ describe("publish-platform darwin chain (#16569)", () => {
     const build = job("build")
     const darwin = job("build-darwin")
     expect(darwin.steps).toEqual(build.steps)
-    expect(darwin["runs-on"]).toBe("instabox-large")
+    expect(darwin["runs-on"]).toBe(`\${{ needs.release-pool.outputs.large }}`)
     expect(darwin.strategy?.matrix?.platform).toEqual(["darwin-arm64", "darwin-x64", "darwin-x64-baseline"])
     expect(JSON.stringify(build.strategy?.matrix?.platform)).not.toContain("darwin-")
-    expect(needsOf(darwin).sort()).toEqual(["operator-darwin", "sign-desktop-engine-darwin", "sign-keychain-helper"])
+    expect(needsOf(darwin).sort()).toEqual([
+      "operator-darwin",
+      "release-pool",
+      "sign-desktop-engine-darwin",
+      "sign-keychain-helper",
+    ])
     const upload = uploads(build).find((step) => String(step.with?.name).includes("release-binary-"))
     expect(String(upload?.with?.name)).toBe(
-      "${{ startsWith(matrix.platform, 'darwin-') && 'unsigned-' || '' }}release-binary-${{ matrix.platform }}",
+      `\${{ startsWith(matrix.platform, 'darwin-') && 'unsigned-' || '' }}release-binary-\${{ matrix.platform }}`,
     )
     for (const platform of ["darwin-arm64", "darwin-x64", "darwin-x64-baseline"])
       expect(darwin.outputs?.[platform]).toBe(`\${{ steps.unsigned-digest.outputs.${platform} }}`)
@@ -211,9 +216,13 @@ describe("publish-platform darwin chain (#16569)", () => {
 
     const publish = job("publish")
     expect(needsOf(publish)).toContain("darwin-smoke")
-    const gate = publish.steps.find((step) => step.name === "Require the darwin smoke for darwin legs")
-    expect(gate?.if).toBe("startsWith(matrix.platform, 'darwin-') && inputs.operator_darwin_artifacts == ''")
-    expect(gate?.env?.DARWIN_SMOKE_RESULT).toBe("${{ needs.darwin-smoke.result }}")
+    expect(needsOf(publish)).toContain("pack-platform")
+    expect(needsOf(job("verify-platform-upload"))).toContain("pack-platform")
+    const pack = job("pack-platform")
+    expect(needsOf(pack)).toContain("darwin-smoke")
+    const gate = pack.steps.find((step) => step.name === "Pack smoked platform packages")
+    expect(gate?.env?.OPERATOR_DARWIN).toBe(`\${{ inputs.operator_darwin_artifacts }}`)
+    expect(gate?.env?.DARWIN_SMOKE_RESULT).toBe(`\${{ needs.darwin-smoke.result }}`)
   })
 
   test("#then operator-built darwin artifacts skip the whole chain", () => {

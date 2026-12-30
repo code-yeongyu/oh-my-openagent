@@ -6,7 +6,8 @@ const workflow = readFileSync(new URL("../.github/workflows/publish-platform.yml
 describe("standalone binary eval release gate", () => {
   test("#given the platform release workflow #when darwin-arm64 is freshly built and signed #then the signed binary runs the eval smoke before publish", () => {
     // given: darwin binaries are cross-compiled on Linux and signed on a hosted job (#16569); darwin-smoke runs them on a Mac.
-    const smoke = workflow.slice(workflow.indexOf("  darwin-smoke:\n"), workflow.indexOf("  publish:\n"))
+    const smoke = workflow.slice(workflow.indexOf("  darwin-smoke:\n"), workflow.indexOf("  pack-platform:\n"))
+    const pack = workflow.slice(workflow.indexOf("  pack-platform:\n"), workflow.indexOf("  publish:\n"))
     const publish = workflow.slice(workflow.indexOf("  publish:\n"))
 
     // when
@@ -18,6 +19,7 @@ describe("standalone binary eval release gate", () => {
     expect(stepIndex).toBeGreaterThan(-1)
     expect(step).toContain("BIN=.omo/release-binaries/omo-darwin-arm64")
     expect(step).toContain('bun script/qa/omo-native-eval-smoke.mjs --binary "$BIN"')
-    expect(publish).toContain("    needs: [build, build-darwin, smoke-linux-arm64, darwin-smoke]\n")
+    expect(pack).toContain("    needs: [release-pool, build, build-darwin, smoke-linux-arm64, darwin-smoke]\n")
+    expect(publish).toContain("    needs: [pack-platform, darwin-smoke]\n")
   })
 })
