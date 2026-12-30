@@ -43,10 +43,10 @@ describe("oh-my-openagent wrapper publish order", () => {
     )
     expect(payloadPublisher).toBe("publish-main")
     expect(upstreamOf(workflow, "publish-wrapper").has("publish-main")).toBe(true)
-    expect(upstreamOf(workflow, "pack-wrapper").has("publish-main")).toBe(true)
-    expect(workflow.jobs["pack-wrapper"]?.if).toContain("needs.publish-main.result == 'success'")
-    expect(upstreamOf(workflow, "publish-wrapper").has("pack-wrapper")).toBe(true)
-    expect(workflow.jobs["publish-wrapper"]?.if).toContain("needs.pack-wrapper.result == 'success'")
+    expect(upstreamOf(workflow, "wrapper-ready").has("publish-main")).toBe(true)
+    expect(workflow.jobs["wrapper-ready"]?.if).toContain("needs.publish-main.result == 'success'")
+    expect(upstreamOf(workflow, "publish-wrapper").has("wrapper-ready")).toBe(true)
+    expect(workflow.jobs["publish-wrapper"]?.if).toContain("needs.wrapper-ready.result == 'success'")
   })
 
   test("#given a prepared release #when the mode changes #then only a live payload release can publish its wrapper", () => {
@@ -57,12 +57,13 @@ describe("oh-my-openagent wrapper publish order", () => {
         "release-pool": { result: "success" },
         "release-metadata": { result: "success" },
         "publish-main": { result: mainResult },
+        "pack-main": { result: "success" },
       }
-      const pack = evaluate(workflow.jobs["pack-wrapper"]?.if, { github, inputs, needs })
+      const pack = evaluate(workflow.jobs["wrapper-ready"]?.if, { github, inputs, needs })
       return evaluate(workflow.jobs["publish-wrapper"]?.if, {
         github,
         inputs,
-        needs: { ...needs, "pack-wrapper": { result: pack ? "success" : "skipped" } },
+        needs: { ...needs, "wrapper-ready": { result: pack ? "success" : "skipped" } },
       })
     }
 
@@ -73,19 +74,25 @@ describe("oh-my-openagent wrapper publish order", () => {
   })
 
   test("#given publish-wrapper #when its steps are read #then the payload wait and the shape check precede the publish", () => {
-    const job = steps("pack-wrapper")
-    const wait = job.findIndex((step) => runs(step, 'node script/wait-registry-versions.mjs "oh-my-opencode@$VERSION"'))
+    const job = steps("pack-main")
+    const ready = steps("wrapper-ready")
+    const wait = ready.findIndex((step) =>
+      runs(step, 'node script/wait-registry-versions.mjs "oh-my-opencode@$VERSION"'),
+    )
     const shape = job.findIndex((step) => runs(step, "node script/verify-openagent-wrapper.mjs"))
     const pack = job.findIndex((step) => runs(step, 'release_pack oh-my-openagent "$VERSION"'))
-    const checksum = job.findIndex((step) => runs(step, "release_manifest"))
-    const upload = job.findIndex((step) => step.uses?.startsWith("actions/upload-artifact@"))
+    const checksum = job.findIndex((step) => step.name === "Checksum packed wrapper" && runs(step, "release_manifest"))
+    const upload = job.findIndex(
+      (step) => step.uses?.startsWith("actions/upload-artifact@") && step.with?.name === "npm-wrapper",
+    )
     expect(wait).toBeGreaterThan(-1)
-    expect(shape).toBeGreaterThan(wait)
+    expect(shape).toBeGreaterThan(-1)
+    expect(upstreamOf(workflow, "wrapper-ready").has("pack-main")).toBe(true)
     expect(pack).toBeGreaterThan(shape)
     expect(job[pack]?.["working-directory"]).toBe("packages/oh-my-openagent-wrapper")
-    expect(job[wait]?.if).toBe("steps.check.outputs.skip != 'true'")
-    expect(job[shape]?.if).toBe(job[wait]?.if)
-    expect(job[pack]?.if).toBe(job[wait]?.if)
+    expect(ready[wait]?.if).toBe("needs.pack-main.outputs.wrapper_skip != 'true'")
+    expect(job[shape]?.if).toBe("steps.wrapper_check.outputs.skip == 'false'")
+    expect(job[pack]?.if).toBe(job[shape]?.if)
     expect(checksum).toBeGreaterThan(pack)
     expect(upload).toBeGreaterThan(checksum)
     expect(job[upload]?.with?.name).toBe("npm-wrapper")
@@ -96,18 +103,23 @@ describe("oh-my-openagent wrapper publish order", () => {
     expect(download).toBeGreaterThan(-1)
     expect(hosted[download]?.with?.name).toBe(job[upload]?.with?.name)
     expect(publish).toBeGreaterThan(download)
-    expect(hosted[publish]?.env?.MANIFEST).toBe(`\${{ needs.pack-wrapper.outputs.manifest }}`)
+    expect(hosted[publish]?.env?.MANIFEST).toBe(`\${{ needs.pack-main.outputs.wrapper_manifest }}`)
   })
 
   test("#given publish-wrapper #when the payload is staged #then it is read as the verified tarball after the wait, never through npm pack", () => {
-    const job = steps("pack-wrapper")
+    const job = steps("wrapper-ready")
     const wait = job.findIndex((step) => runs(step, 'node script/wait-registry-versions.mjs "oh-my-opencode@$VERSION"'))
     const fetch = job.findIndex((step) =>
       runs(step, 'node script/fetch-registry-tarball.mjs "oh-my-opencode@$VERSION"'),
     )
-    const shape = job.findIndex((step) => runs(step, "node script/verify-openagent-wrapper.mjs"))
+    const compare = job.findIndex((step) => runs(step, 'cmp - "$RUNNER_TEMP/published.schema.json"'))
+    expect(wait).toBeGreaterThan(-1)
     expect(fetch).toBeGreaterThan(wait)
-    expect(shape).toBeGreaterThanOrEqual(fetch)
+    expect(compare).toBeGreaterThanOrEqual(fetch)
+    expect(job[compare]?.if).toBe(job[wait]?.if)
+    expect(job[compare]?.run).toContain("package/dist/oh-my-opencode.schema.json")
+    expect(job[compare]?.run).toContain("package/oh-my-opencode.schema.json")
+    expect(job[compare]?.run).toContain("set -euo pipefail")
     expect(job.filter((step) => runs(step, "npm pack"))).toEqual([])
   })
 

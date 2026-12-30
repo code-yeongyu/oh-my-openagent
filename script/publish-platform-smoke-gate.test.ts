@@ -44,8 +44,8 @@ function runStep(env: Record<string, string>, cwd: string): StepOutcome {
     join(helper, "release-npm-publish.sh"),
     [
       'curl() { printf "%s" "$REGISTRY_STATUS"; }',
-      'tar() { test -f "$2" && test -d "$4" && touch "$4/package.json"; }',
-      'unzip() { test -f "$2" && test -d "$4" && touch "$4/package.json"; }',
+      'tar() { test -f "$2" && cat "$2"; }',
+      'unzip() { test -f "$2" && cat "$2"; }',
       'release_pack() { test -f package.json && echo "packed $1@$2"; }',
       'release_manifest() { mkdir "$RUNNER_TEMP/npm-upload"; }',
     ].join("\n"),
@@ -72,7 +72,14 @@ function scratchDir(...payloads: string[]): string {
   const dir = mkdtempSync(join(tmpdir(), "publish-gate-"))
   scratchDirs.push(dir)
   mkdirSync(join(dir, "payloads"))
+  mkdirSync(join(dir, "signed"))
+  writeFileSync(join(dir, "signed/omo-keychain.tar.gz"), "payload")
   for (const file of payloads) {
+    const platform = file.replace(/^binary-/, "").replace(/\.(tar\.gz|zip)$/, "")
+    const pkg = join(dir, "packages", "oh-my-opencode-" + platform)
+    mkdirSync(join(pkg, "bin"), { recursive: true })
+    writeFileSync(join(pkg, "bin/oh-my-opencode.js"), "payload")
+    writeFileSync(join(pkg, "package.json"), "{}")
     const artifact = join(dir, "payloads", file.replace(/\.(tar\.gz|zip)$/, ""))
     mkdirSync(artifact)
     writeFileSync(join(artifact, file), "payload")
@@ -102,6 +109,14 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish leg refuses a platform whose smoke
     const dir = scratchDir("binary-windows-x64.zip")
 
     expect(runStep({ PLATFORMS: "windows-x64" }, dir).exitCode).toBe(0)
+  })
+
+  test("#given a different launcher in the smoke archive #then preparation fails before packing", () => {
+    const dir = scratchDir("binary-linux-x64.tar.gz")
+    writeFileSync(join(dir, "payloads/binary-linux-x64/binary-linux-x64.tar.gz"), "different")
+    const outcome = runStep({ PLATFORMS: "linux-x64" }, dir)
+    expect(outcome.exitCode).not.toBe(0)
+    expect(outcome.output).not.toContain("packed ")
   })
 
   test("#given only another platform's payload is present #when this platform's publish leg checks #then it still refuses", () => {

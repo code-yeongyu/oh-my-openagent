@@ -354,6 +354,7 @@ const MACOS =
   "macOS: hosted; the OMO_MACOS_RUNNER switch covers ci.yml's compute legs only, where the start watchdog runs (#16412)"
 const RELEASE_LANE =
   "release path: placed by the omo-release lane (#16569); hosted keeps npm provenance (OIDC) and publish keys"
+const RELEASE_PACK = "release builds, npm packaging and checksums run on fresh GitHub-hosted runners (#18204)"
 const RELEASE_FALLBACK = "keyless release work uses hosted Ubuntu if the InstaBox probe misses its deadline (#18204)"
 const RELEASE_SELECTOR = "the hosted selector can choose fallback even when no InstaBox runner starts (#18204)"
 const RELEASE_DRY_RUN = "exercise the hosted upload checks without publishing credentials (#18204)"
@@ -503,7 +504,7 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "publish-platform.yml/build ubuntu-24.04": RELEASE_FALLBACK,
   "publish-platform.yml/build-darwin ubuntu-24.04": RELEASE_FALLBACK,
   "publish-platform.yml/instabox-start-watch ubuntu-24.04": RELEASE_FALLBACK,
-  "publish-platform.yml/pack-platform ubuntu-24.04": RELEASE_FALLBACK,
+  "publish-platform.yml/pack-platform ubuntu-24.04": RELEASE_PACK,
   "publish-platform.yml/release-pool ubuntu-24.04": RELEASE_SELECTOR,
   "publish-platform.yml/verify-platform-upload ubuntu-24.04": RELEASE_DRY_RUN,
   "publish-platform.yml/desktop-engine ubuntu-22.04": PINNED_UBUNTU_2204,
@@ -517,16 +518,17 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "publish.yml/beta-from-green-dev ubuntu-24.04": RELEASE_LANE,
   "publish.yml/beta-pick ubuntu-24.04": RELEASE_LANE,
   "publish.yml/dispatch-provenance-safe-publish ubuntu-24.04": RELEASE_LANE,
-  "publish.yml/dry-pack ubuntu-24.04": RELEASE_FALLBACK,
+  "publish.yml/dry-pack ubuntu-24.04": RELEASE_PACK,
   "publish.yml/dry-verify ubuntu-24.04": RELEASE_DRY_RUN,
   "publish.yml/emergency-verify ubuntu-24.04": RELEASE_LANE,
   "publish.yml/omo-ai-readiness ubuntu-24.04": RELEASE_FALLBACK,
-  "publish.yml/pack-main ubuntu-24.04": RELEASE_FALLBACK,
-  "publish.yml/pack-wrapper ubuntu-24.04": RELEASE_FALLBACK,
+  "publish.yml/pack-main ubuntu-24.04": RELEASE_PACK,
+  "publish.yml/platform-ready ubuntu-24.04": RELEASE_FALLBACK,
+  "publish.yml/wrapper-ready ubuntu-24.04": RELEASE_FALLBACK,
   "publish.yml/release-pool ubuntu-24.04": RELEASE_SELECTOR,
   "publish.yml/gate-reuse ubuntu-24.04": RELEASE_FALLBACK,
-  "publish.yml/generate-release-state ubuntu-24.04": RELEASE_FALLBACK,
-  "publish.yml/release-build ubuntu-24.04": RELEASE_FALLBACK,
+  "publish.yml/generate-release-state ubuntu-24.04": RELEASE_PACK,
+  "publish.yml/release-build ubuntu-24.04": RELEASE_PACK,
   "publish.yml/land-release-state ubuntu-24.04": RELEASE_LANE,
   "publish.yml/landing-alert ubuntu-24.04": RELEASE_LANE,
   "publish.yml/pin-ci ubuntu-24.04": RELEASE_LANE,

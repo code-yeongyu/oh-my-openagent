@@ -76,18 +76,27 @@ function prepareFixture(root: string, published = false) {
   const payload = join(dir, "payload")
   const download = publishSteps("pack-platform").find((step) => step.uses?.startsWith("actions/download-artifact"))
   const checkout = publishSteps("pack-platform").find((step) => step.uses?.startsWith("actions/checkout"))
-  expect(checkout?.with?.["sparse-checkout"]).toBe(helper)
+  expect(checkout?.with?.["sparse-checkout"]).toBe(
+    [helper, "script/build-binaries.ts", "packages/oh-my-opencode-*/package.json", ""].join("\n"),
+  )
   expect(download?.with).toMatchObject({ pattern: "binary-*", "merge-multiple": false, path: "payloads" })
   mkdirSync(join(dir, ".github/scripts"), { recursive: true })
   copyFileSync(join(workspace, helper), join(dir, helper))
   const archive = join(dir, "payloads", `binary-${PLATFORM}`)
   mkdirSync(archive, { recursive: true })
   mkdirSync(join(payload, "bin"), { recursive: true })
-  writeFileSync(join(payload, "bin", "omo"), "#!/bin/sh\n")
+  writeFileSync(join(payload, "bin", "oh-my-opencode.js"), "#!/usr/bin/env node\n")
   writeFileSync(join(payload, "package.json"), JSON.stringify({ name: `oh-my-opencode-${PLATFORM}`, version: VERSION }))
-  const tar = spawnSync("tar", ["-czf", join(archive, `binary-${PLATFORM}.tar.gz`), "-C", payload, "."], {
-    encoding: "utf8",
-  })
+  const checkoutDir = join(dir, "packages", "oh-my-opencode-" + PLATFORM)
+  cpSync(payload, checkoutDir, { recursive: true })
+  writeFileSync(join(payload, "package.json"), JSON.stringify({ name: "archive-only" }))
+  const tar = spawnSync(
+    "tar",
+    ["-czf", join(archive, `binary-${PLATFORM}.tar.gz`), "-C", payload, "bin", "package.json"],
+    {
+      encoding: "utf8",
+    },
+  )
   if (tar.status !== 0) throw new Error(`artifact archive failed: ${tar.stderr}`)
   const pack = stepRun("pack-platform", "Pack smoked platform packages")
   const result = spawnSync("bash", ["-eo", "pipefail", "-c", pack], {

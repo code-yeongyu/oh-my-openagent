@@ -123,21 +123,17 @@ describe("dedicated release runners (#16569)", () => {
       "publish-platform.yml/darwin-smoke",
       "publish-platform.yml/desktop-engine-darwin",
       "publish-platform.yml/instabox-start-watch",
-      "publish-platform.yml/pack-platform",
       "publish-platform.yml/release-pool",
       "publish-platform.yml/release-probe",
-      "publish.yml/dry-pack",
       "publish.yml/gate-reuse",
-      "publish.yml/generate-release-state",
       "publish.yml/omo-ai-readiness",
-      "publish.yml/pack-main",
-      "publish.yml/pack-wrapper",
+      "publish.yml/platform-ready",
       "publish.yml/post-publish-verify",
       "publish.yml/registry-wait",
-      "publish.yml/release-build",
       "publish.yml/release-metadata",
       "publish.yml/release-probe",
       "publish.yml/verify-exact-pinned-stamp",
+      "publish.yml/wrapper-ready",
     ])
   })
 

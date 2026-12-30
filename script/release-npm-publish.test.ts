@@ -119,13 +119,18 @@ describe("release npm handoffs", () => {
     (group) => {
       const job = jobs["publish-" + group]
       expect(job.if).toContain("inputs.dry_run != true")
-      expect(job.if).toContain("needs.pack-" + group + ".result == 'success'")
+      expect(job.if).toContain("needs.pack-main.result == 'success'")
+      expect(job.if).toContain("needs." + (group === "wrapper" ? "wrapper" : "platform") + "-ready.result == 'success'")
       expect(job.permissions).toEqual({ contents: "read", "id-token": "write" })
       expect(job.steps.flatMap((step) => (step.uses ? [step.uses.split("@")[0]] : []))).toEqual([
         "actions/setup-node",
         "actions/download-artifact",
       ])
-      expect(upload(group)?.env?.MANIFEST).toBe("${{ needs.pack-" + group + ".outputs.manifest }}")
+      expect(upload(group)?.env?.MANIFEST).toBe(
+        group === "main"
+          ? `\${{ needs.pack-main.outputs.manifest }}`
+          : `\${{ needs.pack-main.outputs.wrapper_manifest }}`,
+      )
       expect(upload(group)?.run?.trim().split("\n")).toEqual([
         "set -euo pipefail",
         "echo '" + digest + "  upload/release-npm-publish.sh' | sha256sum -c -",

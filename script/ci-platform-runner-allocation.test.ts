@@ -666,3 +666,42 @@ describe("single-platform PR parity rows", () => {
     }
   })
 })
+
+describe("release package allocation", () => {
+  test.each([
+    ["publish.yml", "dry-pack", `\${{ github.sha }}`],
+    ["publish.yml", "pack-main", `\${{ needs.prepare-release-state.outputs.release_sha }}`],
+    ["publish-platform.yml", "pack-platform", `\${{ inputs.prepared_release_sha || github.sha }}`],
+    ["publish.yml", "release-build", `\${{ needs.prepare-release-state.outputs.release_sha }}`],
+  ])("#given %s/%s #then a hosted checkout at the release revision prepares the handoff", (file, name, ref) => {
+    const producer = job(file, name)
+    expect(producer["runs-on"]).toBe("ubuntu-24.04")
+    expect(producer.permissions).toEqual({ contents: "read" })
+    const steps = producer.steps
+    if (!Array.isArray(steps)) throw new Error("missing producer steps")
+    expect(steps[0]).toMatchObject({
+      uses: expect.stringMatching(/^actions\/checkout@/),
+      with: { ref, "persist-credentials": false },
+    })
+  })
+
+  test("#then only hosted producers pack npm tarballs and neither release workflow shares build caches", () => {
+    const packers: string[] = []
+    for (const file of ["publish.yml", "publish-platform.yml"]) {
+      for (const [name, config] of Object.entries(jobs(file))) {
+        if (!isRecord(config) || !Array.isArray(config.steps)) continue
+        const steps = config.steps.filter(isRecord)
+        if (steps.some((step) => /\brelease_(pack|manifest)\b/.test(String(step.run)))) packers.push(name)
+        for (const step of steps) {
+          expect(String(step.uses)).not.toMatch(/^actions\/cache/)
+          if (String(step.uses).startsWith("actions/setup-node@"))
+            expect(step.with).toMatchObject({ "package-manager-cache": false })
+        }
+      }
+    }
+    expect(packers.sort()).toEqual(["dry-pack", "pack-main", "pack-platform"])
+    for (const name of ["platform-ready", "wrapper-ready", "registry-wait", "post-publish-verify"]) {
+      expect(job("publish.yml", name)["runs-on"]).toMatch(/needs\.release-pool\.outputs\./)
+    }
+  })
+})

@@ -1860,7 +1860,7 @@ jobs:
       needs.release-pool.result == 'success'
     permissions:
       contents: read
-    runs-on: ${{ needs.release-pool.outputs.large }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
       manifest: ${{ steps.artifact.outcome == 'success' && steps.pack.outputs.manifest || '' }}
@@ -1869,8 +1869,16 @@ jobs:
         with:
           ref: ${{ inputs.prepared_release_sha || github.sha }}
           persist-credentials: false
-          sparse-checkout: .github/scripts/release-npm-publish.sh
+          sparse-checkout: |
+            .github/scripts/release-npm-publish.sh
+            script/build-binaries.ts
+            packages/oh-my-opencode-*/package.json
           sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5.0"
+      - name: Generate platform launchers from the release checkout
+        run: bun script/build-binaries.ts
       - *validate-release-inputs
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -1881,6 +1889,11 @@ jobs:
           pattern: binary-*
           merge-multiple: false
           path: payloads
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: keychain-helper
+          path: signed
+          merge-multiple: true
       - name: Pack smoked platform packages
         id: pack
         env:
@@ -1921,13 +1934,23 @@ jobs:
               blocked=true
               continue
             fi
-            mkdir "$name"
+            dir="packages/$name"
+            launcher="bin/oh-my-opencode.js"
+            test -s "$dir/$launcher"
             if [[ "$platform" == windows-* ]]; then
-              unzip -q "$archive" -d "$name"
+              unzip -p "$archive" "$launcher" | cmp - "$dir/$launcher"
             else
-              tar -xzf "$archive" -C "$name"
+              tar -xOf "$archive" "$launcher" | cmp - "$dir/$launcher"
             fi
-            (cd "$name" && release_pack "$name" "$VERSION")
+            if [[ "$platform" == darwin-* ]]; then
+              tar -xOf signed/omo-keychain.tar.gz omo-keychain > "$dir/bin/omo-keychain"
+              test -s "$dir/bin/omo-keychain"
+              chmod 755 "$dir/bin/omo-keychain"
+              tar -xOf "$archive" bin/omo-keychain | cmp - "$dir/bin/omo-keychain"
+            fi
+            jq --arg v "$VERSION" '.version = $v' "$dir/package.json" > stamped.json
+            mv stamped.json "$dir/package.json"
+            (cd "$dir" && release_pack "$name" "$VERSION")
           done
           release_manifest
           mv "$RUNNER_TEMP/npm-upload" platform-upload
