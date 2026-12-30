@@ -33,10 +33,7 @@ interface Scenario {
 	readonly plan: UlwLoopPlan;
 	readonly method: string;
 	readonly args:
-		| CreateGoalsArgs
-		| RecordEvidenceArgs
-		| CheckpointArgs
-		| Omit<RecordReviewBlockersArgs, "codexGoalJson">;
+		CreateGoalsArgs | RecordEvidenceArgs | CheckpointArgs | Omit<RecordReviewBlockersArgs, "codexGoalJson">;
 	readonly cli: string;
 }
 

@@ -16,10 +16,7 @@ afterEach(async () => {
 describe("checkpointAndContinue", () => {
 	it("#given a completed non-final goal #when advance is enabled #then starts the next pending goal", async () => {
 		repo = await repoWith(
-			plan([
-				goal({ id: "G001", status: "in_progress" }),
-				goal({ id: "G002", status: "pending", attempt: 0 }),
-			]),
+			plan([goal({ id: "G001", status: "in_progress" }), goal({ id: "G002", status: "pending", attempt: 0 })]),
 		);
 
 		const result = await checkpointAndContinue(repo, {
@@ -36,10 +33,7 @@ describe("checkpointAndContinue", () => {
 
 	it("#given advance disabled #when a non-final goal completes #then preserves the old two-call state", async () => {
 		repo = await repoWith(
-			plan([
-				goal({ id: "G001", status: "in_progress" }),
-				goal({ id: "G002", status: "pending", attempt: 0 }),
-			]),
+			plan([goal({ id: "G001", status: "in_progress" }), goal({ id: "G002", status: "pending", attempt: 0 })]),
 		);
 
 		const result = await checkpointAndContinue(repo, {
@@ -56,10 +50,7 @@ describe("checkpointAndContinue", () => {
 
 	it("#given a failed checkpoint #when advance is enabled #then it does not start the next goal", async () => {
 		repo = await repoWith(
-			plan([
-				goal({ id: "G001", status: "in_progress" }),
-				goal({ id: "G002", status: "pending", attempt: 0 }),
-			]),
+			plan([goal({ id: "G001", status: "in_progress" }), goal({ id: "G002", status: "pending", attempt: 0 })]),
 		);
 
 		const result = await checkpointAndContinue(repo, {

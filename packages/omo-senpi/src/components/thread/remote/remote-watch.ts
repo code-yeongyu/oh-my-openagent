@@ -43,6 +43,24 @@ const SETTLED_KEPT = 256
 
 const codeOf = (error: unknown): string | undefined => (error instanceof LocalApiError ? error.code : undefined)
 
+type EndListener = (reason: string) => void
+const detachSignals = new WeakMap<RemoteAttach["detached"], Set<EndListener> | string>()
+
+// The pool can reuse a pending attach even after its last watch stops. Its one promise reaction must retain
+// only the current listeners, never the first subscriber's closure. A hold can also arrive after settlement.
+function detachSignal(detached: RemoteAttach["detached"]): Set<EndListener> | string {
+  const existing = detachSignals.get(detached)
+  if (existing !== undefined) return existing
+  const listeners = new Set<EndListener>()
+  detachSignals.set(detached, listeners)
+  void detached.then((reason) => {
+    detachSignals.set(detached, reason)
+    for (const listener of listeners) listener(reason)
+    listeners.clear()
+  })
+  return listeners
+}
+
 class SessionWatch {
   #key: string
   #held: HeldAttach | undefined
@@ -111,11 +129,19 @@ class SessionWatch {
     let replaying = true
     this.#unsubscribe = held.session.attached.onEvent((event) => this.#accept(event, replaying))
     replaying = false
-    void held.session.attached.detached.then((reason) => {
+    const onEnd = (reason: string) => {
       if (this.#held !== held) return
       this.#pendingEnd = "queued"
       this.#queue.push({ kind: "ended", reason })
-    })
+    }
+    const signal = detachSignal(held.session.attached.detached)
+    if (typeof signal === "string") return queueMicrotask(() => onEnd(signal))
+    signal.add(onEnd)
+    const unsubscribe = this.#unsubscribe
+    this.#unsubscribe = () => {
+      signal.delete(onEnd)
+      unsubscribe()
+    }
   }
 
   #accept(event: AttachEvent, replaying: boolean): void {

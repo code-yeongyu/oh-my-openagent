@@ -16,6 +16,8 @@ export interface StopPathStatus {
 
 export type LogLevel = "error" | "warn" | "info" | "debug"
 
+export type ScreenLockState = "locked" | "unlocked" | "unknown"
+
 /** The `engine.log` notification payload. */
 export interface EngineLog {
   readonly level: LogLevel
@@ -79,6 +81,8 @@ export interface DesktopCapabilities {
   /** Windows mandatory integrity level of the engine process. */
   readonly integrityLevel?: string | null
   readonly screenLocked: boolean
+  /** Explicit lock probe result; absent on older engines. */
+  readonly screenLockState?: ScreenLockState
   /** Captures run through the legacy `screencapture` path, not the ScreenCaptureKit worker (B9). */
   readonly legacyCapture?: boolean
   /**

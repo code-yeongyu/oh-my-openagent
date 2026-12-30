@@ -103,7 +103,6 @@ async function runInSandbox(
   const transform = buildSandboxTransform({
     policy: "required",
     worktreeDir: setup.worktree,
-    gitCommonDir: setup.gitCommonDir,
     payloadPaths: [setup.payload],
     command: process.execPath,
     env,
@@ -254,7 +253,6 @@ test("#given a stale inherited attestation #when the Linux transform wraps the c
   const transform = buildSandboxTransform({
     policy: "required",
     worktreeDir: setup.worktree,
-    gitCommonDir: setup.gitCommonDir,
     payloadPaths: [setup.payload],
     command: "/bin/sh",
     env,
@@ -290,7 +288,6 @@ test("#given the macOS sandbox #when it wraps the child #then it never writes th
   const transform = buildSandboxTransform({
     policy: "required",
     worktreeDir: setup.worktree,
-    gitCommonDir: setup.gitCommonDir,
     payloadPaths: [setup.payload],
     command: "/bin/sh",
     env,

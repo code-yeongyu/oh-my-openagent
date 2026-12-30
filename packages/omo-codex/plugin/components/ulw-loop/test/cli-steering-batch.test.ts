@@ -14,7 +14,15 @@ import { CLI_TEST_SCOPE } from "./fixtures/cli-session.js";
 const NOW = "2026-05-23T00:00:00.000Z";
 
 function plan(): UlwLoopPlan {
-	return { version: 1, createdAt: NOW, updatedAt: NOW, briefPath: ".omo/ulw-loop/brief.md", goalsPath: ".omo/ulw-loop/goals.json", ledgerPath: ".omo/ulw-loop/ledger.jsonl", goals: [] };
+	return {
+		version: 1,
+		createdAt: NOW,
+		updatedAt: NOW,
+		briefPath: ".omo/ulw-loop/brief.md",
+		goalsPath: ".omo/ulw-loop/goals.json",
+		ledgerPath: ".omo/ulw-loop/ledger.jsonl",
+		goals: [],
+	};
 }
 
 describe("parseSteeringProposals", () => {
@@ -35,7 +43,11 @@ describe("parseSteeringProposals", () => {
 	it("#given proposals-json path #when parsing steer args #then reads proposals from the file", async () => {
 		const repo = await mkdtemp(join(tmpdir(), "ug-cli-steer-batch-"));
 		const file = join(repo, "batch.json");
-		await writeFile(file, JSON.stringify([{ kind: "annotate_ledger", source: "cli", evidence: "file", rationale: "because file" }]), "utf8");
+		await writeFile(
+			file,
+			JSON.stringify([{ kind: "annotate_ledger", source: "cli", evidence: "file", rationale: "because file" }]),
+			"utf8",
+		);
 
 		const proposals = await parseSteeringProposals(["--proposals-json", file]);
 
@@ -58,7 +70,20 @@ describe("parseSteeringProposals", () => {
 			});
 			vi.spyOn(process.stderr, "write").mockImplementation((): boolean => true);
 
-			expect(await ulwLoopCommand(["steer", "--kind", "annotate_ledger", "--evidence", "flag", "--rationale", "flag", "--proposals-json", '[{"kind":"annotate_ledger","evidence":"batch","rationale":"batch"}]', "--json"])).toBe(1);
+			expect(
+				await ulwLoopCommand([
+					"steer",
+					"--kind",
+					"annotate_ledger",
+					"--evidence",
+					"flag",
+					"--rationale",
+					"flag",
+					"--proposals-json",
+					'[{"kind":"annotate_ledger","evidence":"batch","rationale":"batch"}]',
+					"--json",
+				]),
+			).toBe(1);
 
 			expect(JSON.parse(out.join(""))).toHaveProperty("error.code", "ULW_LOOP_STEERING_BATCH_CONFLICT");
 			expect(await readFile(ulwLoopGoalsPath(repo, CLI_TEST_SCOPE), "utf8")).toBe(before);

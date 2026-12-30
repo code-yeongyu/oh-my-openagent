@@ -3,6 +3,7 @@ import { join } from "node:path"
 import { isSpawnSpecV1, type BackgroundMode, type SpawnSpecV1, type TaskRecord, type TaskRecordInput } from "../state"
 import type { ResolvedModelRecord } from "../state"
 import { resolvedReasoningFields } from "../state/resolved-reasoning"
+import { childStartFields } from "../lifecycle/child-identity"
 import type { ManagedChildHandle } from "./child-handle"
 import type { ManagedStartSpec, ManagerStartSpec, ResolvedChildPlan, StartResult } from "./types"
 import type { ExecutionMode } from "./execution-mode"
@@ -140,7 +141,7 @@ export function buildManagedSpec(input: {
     ...(plan.requested_model !== undefined ? { requestedModel: plan.requested_model } : {}),
     ...(plan.fallback_models !== undefined ? { fallbackModels: plan.fallback_models } : {}),
     ...(plan.resolved_model !== undefined ? { resolvedModel: plan.resolved_model } : {}),
-    ...(plan.variant !== undefined ? { variant: plan.variant } : {}),
+    ...(plan.variant !== undefined ? { reasoning: plan.variant, variant: plan.variant } : {}),
     ...(record.agent_type !== undefined ? { agentType: record.agent_type } : {}),
     ...(instructions !== undefined ? { instructions } : {}),
     ...(record.tool_allow !== undefined ? { toolAllowlist: launchToolAllowlist(record) } : {}),
@@ -201,9 +202,7 @@ export function buildRespawnManagedSpec(record: TaskRecord, stateDir: string): B
       ...(record.requested_model !== undefined ? { requestedModel: record.requested_model } : {}),
       ...(record.fallback_models !== undefined ? { fallbackModels: record.fallback_models } : {}),
       ...(record.resolved_model !== undefined ? { resolvedModel: record.resolved_model } : {}),
-      // The persisted variant mirror carries the child's thinking level; recover it exactly like the
-      // existing rpc respawn path does, or a rebuilt child silently loses its reasoning effort.
-      ...(record.resolved_model?.variant === undefined ? {} : { variant: record.resolved_model.variant }),
+      ...resolvedReasoningFields(record.resolved_model),
       ...(record.agent_type !== undefined ? { agentType: record.agent_type } : {}),
       ...(spawnSpec.instructions !== undefined ? { instructions: spawnSpec.instructions } : {}),
       ...(record.tool_allow !== undefined ? { toolAllowlist: launchToolAllowlist(record) } : {}),
@@ -227,7 +226,7 @@ export function inSession(record: TaskRecord, sessionId: string): boolean {
 // is never resurrected and an in-process record stays byte-identical.
 export function recordSpawnedPid(record: TaskRecord, pid: number | undefined): TaskRecord | undefined {
   if (pid === undefined || isTerminalRecord(record)) return undefined
-  return { ...record, pid }
+  return { ...record, ...childStartFields(pid) }
 }
 
 // Fold a DAEMON SESSION child's identity onto its record: the socket, routing id and session path a
@@ -266,18 +265,22 @@ function hostSessionFacts(
  * What reaches a child from outside this process: its OS pid, or its daemon session. An in-process
  * child has neither - it ends with this process - so its identity is empty.
  */
-export type ChildIdentity = Pick<TaskRecord, "pid" | "runner_kind" | "host_session">
+export type ChildIdentity = Pick<TaskRecord, "pid" | "child_start" | "child_boot" | "runner_kind" | "host_session">
 
 export function childIdentityOf(source: TaskRecord | ManagedChildHandle): ChildIdentity {
   if ("notification" in source) {
     return {
       ...(source.pid === undefined ? {} : { pid: source.pid }),
+      ...(source.child_start === undefined ? {} : { child_start: source.child_start }),
+      ...(source.child_boot === undefined ? {} : { child_boot: source.child_boot }),
       ...(source.runner_kind === undefined ? {} : { runner_kind: source.runner_kind }),
       ...(source.host_session === undefined ? {} : { host_session: source.host_session }),
     }
   }
+  const started = source.hasExited?.() === true ? {} : childStartFields(source.pid)
   return {
     ...(source.pid === undefined ? {} : { pid: source.pid }),
+    ...started,
     ...(source.kind !== "host-session" || source.hostSession === undefined
       ? {}
       : { runner_kind: "host-session" as const, host_session: hostSessionFacts(source.hostSession) }),

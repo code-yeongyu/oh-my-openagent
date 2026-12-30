@@ -14,9 +14,9 @@ function visibleText(html: string): string {
 }
 
 describe("omo.dev legal pages (/terms and /privacy)", () => {
-  test("terms render the final December 19, 2026 text through its last section", () => {
+  test("terms render the final December 30, 2026 text through its last section", () => {
     const text = visibleText(renderLegalHtml(TERMS_DOCUMENT.markdown))
-    expect(text).toContain("Sisyphus Labs, Inc. · Effective December 19, 2026")
+    expect(text).toContain("Sisyphus Labs, Inc. · Effective December 30, 2026")
     expect(text).toContain("2261 Market Street, STE 81175, San Francisco, CA 94114, United States")
     expect(text).toContain("14. Copyright and contact")
   })

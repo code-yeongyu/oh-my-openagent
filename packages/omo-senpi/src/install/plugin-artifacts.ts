@@ -40,7 +40,13 @@ export const REQUIRED_PLUGIN_ARTIFACTS: readonly string[] = [
   join("extensions", "omo-feedback.js"),
   join("extensions", "omo-desktop-toolkit.js"),
   join("extensions", "omo-claim-receipt.js"),
+  join("extensions", "omo-builtin-mcps.js"),
+  join("extensions", "omo-init-deep-advisor.js"),
+  join("extensions", "omo-onboarding-scan.js"),
+  join("extensions", "omo-side-panel.js"),
   join("extensions", "assets.generated.json"),
+  // The built-in MCP seed lists the extension reads beside omo.js.
+  join("extensions", "mcp-seed-catalogs.json"),
   join("extensions", "omo-member.js"),
   join("extensions", "memory-run-supervisor.mjs"),
   // The thread gateway store worker: the inbox drain cannot open its store without it.

@@ -43,12 +43,12 @@ function args(category: string): DelegateTaskArgs {
 
 describe("builtin categories follow the newest family member (#16240)", () => {
   test("#given the shipped Opus and a newer GA Opus #when unspecified-high is spawned #then it runs the newer Opus", async () => {
-    stubProviderCache({ anthropic: ["claude-opus-5-5", "claude-opus-5-6"] })
+    stubProviderCache({ anthropic: ["claude-opus-5-6", "claude-opus-5-7"] })
 
     const result = await resolveCategoryExecution(args("unspecified-high"), executorContext(), undefined, undefined)
 
     expect(result.error).toBeUndefined()
-    expect(result.actualModel).toBe("anthropic/claude-opus-5-6")
+    expect(result.actualModel).toBe("anthropic/claude-opus-5-7")
   })
 
   test("#given only a newer GA Astra #when deep config resolves #then the gate opens", () => {
@@ -65,16 +65,16 @@ describe("builtin categories follow the newest family member (#16240)", () => {
   })
 
   test("#given a user category model naming the shipped Opus #when a newer Opus is listed #then the user's model stays", async () => {
-    stubProviderCache({ anthropic: ["claude-opus-5-5", "claude-opus-5-6"] })
+    stubProviderCache({ anthropic: ["claude-opus-5-6", "claude-opus-5-7"] })
 
     const result = await resolveCategoryExecution(
       args("unspecified-high"),
-      executorContext({ "unspecified-high": { model: "anthropic/claude-opus-5-5" } }),
+      executorContext({ "unspecified-high": { model: "anthropic/claude-opus-5-6" } }),
       undefined,
       undefined,
     )
 
     expect(result.error).toBeUndefined()
-    expect(result.actualModel).toBe("anthropic/claude-opus-5-5")
+    expect(result.actualModel).toBe("anthropic/claude-opus-5-6")
   })
 })

@@ -32,12 +32,11 @@ export function detectOverlappingRanges(edits: HashlineEdit[]): string | null {
   const ranges: { start: number; end: number; idx: number }[] = []
   for (let i = 0; i < edits.length; i++) {
     const edit = edits[i]
-    if (edit.op !== "replace" || !edit.end) continue
+    if (edit.op !== "replace") continue
     const start = parseLineRef(edit.pos).line
-    const end = parseLineRef(edit.end).line
+    const end = edit.end ? parseLineRef(edit.end).line : start
     ranges.push({ start, end, idx: i })
   }
-  if (ranges.length < 2) return null
 
   ranges.sort((a, b) => a.start - b.start || a.end - b.end)
   for (let i = 1; i < ranges.length; i++) {
@@ -48,7 +47,23 @@ export function detectOverlappingRanges(edits: HashlineEdit[]): string | null {
         `Overlapping range edits detected: ` +
         `edit ${prev.idx + 1} (lines ${prev.start}-${prev.end}) overlaps with ` +
         `edit ${curr.idx + 1} (lines ${curr.start}-${curr.end}). ` +
-        `Use pos-only replace for single-line edits.`
+        `Merge them into one replace.`
+      )
+    }
+  }
+
+  for (let i = 0; i < edits.length; i++) {
+    const edit = edits[i]
+    if (edit.op === "replace" || !edit.pos) continue
+    const line = parseLineRef(edit.pos).line
+    const lineAbove = edit.op === "append" ? line : line - 1
+    const range = ranges.find(({ start, end }) => start <= lineAbove && lineAbove < end)
+    if (range) {
+      return (
+        `Overlapping range edits detected: ` +
+        `edit ${i + 1} (${edit.op} at line ${line}) inserts inside ` +
+        `edit ${range.idx + 1} (lines ${range.start}-${range.end}). ` +
+        `Put the inserted lines into that replace.`
       )
     }
   }

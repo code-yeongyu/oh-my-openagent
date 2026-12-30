@@ -90,7 +90,7 @@ Plan mode is sticky. "do X", "fix X", "just do it" all mean "plan X".
 
 ### The interview
 
-The planner starts with parallel read-only research through `explore` and asks `architect` and `unspecified-high` for design advice when available. Only then does it decide how to talk to you:
+The planner starts with parallel read-only research through `explore` and asks `architect` and `deep` for design advice when available. Only then does it decide how to talk to you:
 
 - **CLEAR intent** (you know the outcome; only preferences remain): it asks the surviving owner-decisions, with the reason for each, and nothing the repo could have answered.
 - **UNCLEAR intent** (the outcome itself is fuzzy): it adopts and announces best-practice defaults instead of interviewing you, and turns high-accuracy review on automatically.
@@ -254,7 +254,7 @@ Team mode is for overlapping lanes that need to exchange discoveries mid-flight.
 {
   "agents": {
     "plan-consultant": {
-      "models": ["anthropic/claude-opus-5-5"]
+      "models": ["anthropic/claude-opus-5-6"]
     },
     "plan-reviewer": {
       "models": ["openai/gpt-5.6-sol"],
@@ -269,13 +269,13 @@ Team mode is for overlapping lanes that need to exchange discoveries mid-flight.
       "models": ["anthropic/claude-haiku-5-5"]
     },
     "unspecified-low": {
-      "models": ["anthropic/claude-opus-5-5"]
+      "models": ["anthropic/claude-opus-5-6"]
     }
   }
 }
 ```
 
-Agent entries accept `model`, `models` (ordered fallback chain), `reasoning`, `tools`, `allowed_subagents`, `disallowed_tools`, `max_turns`, `temperature`, and `disable`. Category entries carry the `models` chain the category worker is built from. The full schema is in the [omo.json reference](../reference/omo-json.md).
+Agent entries accept `model`, `models` (ordered fallback chain), `reasoning`, `tools`, `allowed_subagents`, `disallowed_tools`, `max_turns`, `temperature`, and `disable`. Category entries carry the `models` chain the category worker is built from, and a tool set to `false` under a category's `tools` is withheld from that worker. The full schema is in the [omo.json reference](../reference/omo-json.md).
 
 ---
 

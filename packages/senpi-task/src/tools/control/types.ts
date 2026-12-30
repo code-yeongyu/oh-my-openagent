@@ -5,6 +5,7 @@ import type { ToolExecutionResult } from "./tool-result"
 import type { TaskManager } from "../../manager"
 import type { TaskStatus } from "../../state"
 import type { ColdRevivalFailureCode } from "../../lifecycle/port"
+import type { SurvivedChild, UnprovedChild } from "../../steering/types"
 import type { SenpiShutdownErrorCode } from "../../team"
 import type { TeamSendDetails } from "../team/messaging"
 
@@ -86,6 +87,8 @@ export type CancelResultDetails =
       readonly previous_status: TaskStatus
       readonly status: TaskStatus
       readonly undelivered_messages?: number
+      readonly unproved_child?: UnprovedChild
+      readonly survived_child?: SurvivedChild
     }
   | {
       readonly kind: "cancel_pending"

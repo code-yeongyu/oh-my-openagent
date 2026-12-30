@@ -1,7 +1,9 @@
 import { execFile } from "node:child_process"
-import { appendFile, mkdir, writeFile } from "node:fs/promises"
-import { join } from "node:path"
+import { appendFile, mkdir, rm, writeFile } from "node:fs/promises"
+import { dirname, join } from "node:path"
 import { promisify } from "node:util"
+
+import { CHILD_CONFINEMENT_LOADED_FILENAME } from "../child-write-confinement"
 
 const execFileAsync = promisify(execFile)
 
@@ -19,6 +21,11 @@ const worktree = process.env.MEMORY_DIR
 if (!worktree) throw new Error("MEMORY_DIR is required")
 if (!process.env.TRANSCRIPT_PATH) throw new Error("TRANSCRIPT_PATH is required")
 if (process.env.SENPI_MEMORY_REFLECTION !== "1") throw new Error("reflection sentinel is required")
+
+// A real child's guard leaves this once it is in force.
+if (process.env.COMMIT_MESSAGE_PATH !== undefined) {
+  await writeFile(join(dirname(process.env.COMMIT_MESSAGE_PATH), CHILD_CONFINEMENT_LOADED_FILENAME), "")
+}
 
 if (mode === "commit" || mode === "commit-fail" || mode === "commit-hang" || mode === "commit-late-ok") {
   await mkdir(join(worktree, "system"), { recursive: true })
@@ -42,8 +49,8 @@ if (mode === "commit" || mode === "commit-fail" || mode === "commit-hang" || mod
     })
   }
 } else if (mode === "edit") {
-  // The least-privilege child (#16172): file tools only, no shell and no git. It writes one note, empties
-  // another to delete it, and leaves its commit message for the parent, which stages and commits.
+  // The least-privilege child (#16172): file tools only, no shell and no git. It writes one note, deletes
+  // another, and leaves its commit message for the parent, which stages and commits.
   const messagePath = process.env.COMMIT_MESSAGE_PATH
   if (!messagePath) throw new Error("COMMIT_MESSAGE_PATH is required")
   await mkdir(join(worktree, "system"), { recursive: true })
@@ -51,7 +58,7 @@ if (mode === "commit" || mode === "commit-fail" || mode === "commit-hang" || mod
     join(worktree, "system", "reflected.md"),
     "---\ndescription: A fact learned by the reflection stub\n---\nThe reflection stub merged this fact.\n",
   )
-  await writeFile(join(worktree, "system", "base.md"), "")
+  await rm(join(worktree, "system", "base.md"))
   await writeFile(messagePath, "feat(reflection): record the stub fact\n\nUpdates:\n- add the reflected fact\n")
 } else if (mode === "noop") {
   process.exitCode = 0

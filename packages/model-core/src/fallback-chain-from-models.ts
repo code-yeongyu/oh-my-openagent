@@ -4,7 +4,7 @@ import { normalizeFallbackModels } from "./model-resolver"
 import { splitReasoningSuffix } from "./reasoning-level"
 
 function parseVariantFromModel(rawModel: string): { modelID: string; variant?: string } {
-  const parsed = splitReasoningSuffix(rawModel)
+  const parsed = splitReasoningSuffix(rawModel, { allowMaxSuffix: true })
   if (parsed.level) {
     return { modelID: parsed.base, variant: parsed.level }
   }

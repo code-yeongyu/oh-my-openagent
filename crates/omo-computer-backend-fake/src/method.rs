@@ -27,6 +27,7 @@ pub enum FakeMethod {
     ClipboardWrite,
     SetFrame,
     FocusRecord,
+    OpenApp,
 }
 
 impl FakeMethod {
@@ -52,6 +53,7 @@ impl FakeMethod {
             Self::ClipboardWrite => "clipboard_write",
             Self::SetFrame => "set_frame",
             Self::FocusRecord => "focus_record",
+            Self::OpenApp => "open_app",
         }
     }
 

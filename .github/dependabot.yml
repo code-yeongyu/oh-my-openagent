@@ -1,0 +1,18 @@
+# Moves the pinned action commits and their version comments forward (#12169). One grouped pull request a week.
+# A pull request that changes ci.yml also needs: bun script/update-release-proof-contract.ts
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    target-branch: dev
+    directories:
+      - /
+      - /packages/lsp-tools-mcp
+      - /packages/omo-codex/plugin/components/comment-checker
+      - /packages/omo-codex/plugin/components/lsp
+      - /packages/omo-codex/plugin/components/rules
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 1
+    groups:
+      actions:
+        patterns: ["*"]

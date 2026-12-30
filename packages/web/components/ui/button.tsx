@@ -9,15 +9,15 @@ import { cn } from "@/lib/utils"
  * `outline` is a compatibility alias of `secondary` for sections not yet migrated.
  */
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 rounded-[2px] font-medium whitespace-nowrap transition-[color,background-color,border-color,transform] duration-[var(--dur-micro)] ease-standard select-none focus-ring active:translate-y-px disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "ease-standard focus-ring inline-flex items-center justify-center gap-2 rounded-[2px] font-medium whitespace-nowrap transition-[color,background-color,border-color,transform] duration-[var(--dur-micro)] select-none active:translate-y-px disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
         primary: "bg-accent text-ink-0 hover:bg-accent-dim",
         secondary:
-          "border border-line-strong bg-ink-1 text-text-hi hover:border-accent-32 hover:text-accent",
+          "border-line-strong bg-ink-1 text-text-hi hover:border-accent-32 hover:text-accent border",
         ghost: "text-text-mid hover:text-text-hi",
-        link: "underline-grow h-auto rounded-none px-0 font-mono text-xs tracking-nav text-text-mid uppercase hover:text-text-hi",
+        link: "underline-grow tracking-nav text-text-mid hover:text-text-hi h-auto rounded-none px-0 font-mono text-xs uppercase",
       },
       size: {
         sm: "h-9 px-3 text-sm",

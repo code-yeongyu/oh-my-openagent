@@ -1,7 +1,6 @@
 use super::MacosBackend;
 use crate::{ax::is_trusted, input::CANARY_STOP_REASON};
-use senpi_desktop_core::backend::ScreenProbe;
-use senpi_desktop_core::types::DesktopCapabilities;
+use senpi_desktop_core::types::{DesktopCapabilities, ScreenLockState};
 
 impl MacosBackend {
     /// Runtime truth from the TCC preflights and the SkyLight probe; never
@@ -17,6 +16,7 @@ impl MacosBackend {
             0
         };
         let canary_failed = self.input.canary_failed();
+        let screen_lock_state = self.screen.screen_lock_state();
         DesktopCapabilities {
             backend: "quartz".to_string(),
             display_server: Some("Quartz WindowServer".to_string()),
@@ -32,7 +32,9 @@ impl MacosBackend {
             display_count,
             focus_guard: true,
             stop_reason: canary_failed.then(|| CANARY_STOP_REASON.to_string()),
-            display_asleep: self.screen.screen_state(None).display_asleep,
+            screen_locked: matches!(screen_lock_state, ScreenLockState::Locked),
+            screen_lock_state: Some(screen_lock_state),
+            display_asleep: self.screen.display_asleep(),
             legacy_capture: self.capture.legacy_capture(),
             intervention_watch: Some(self.user_input.state()),
             ..DesktopCapabilities::unavailable()

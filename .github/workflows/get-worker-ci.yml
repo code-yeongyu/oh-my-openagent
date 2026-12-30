@@ -35,14 +35,14 @@ env:
 
 jobs:
   worker:
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-medium' || 'ubuntu-26.04' }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     defaults:
       run:
         working-directory: packages/get-worker
     steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
       - run: bun install --frozen-lockfile
@@ -86,10 +86,10 @@ jobs:
           ${{ fromJSON(github.event_name == 'pull_request' && '[{"os": "ubuntu-latest", "name": "linux-glibc"},
           {"os": "ubuntu-24.04-arm", "name": "linux-arm64"}]' || '[{"os": "ubuntu-latest", "name": "linux-glibc"},
           {"os": "ubuntu-24.04-arm", "name": "linux-arm64"}, {"os": "macos-latest", "name": "macos-arm64"}]') }}
-    runs-on: ${{ matrix.os == 'ubuntu-latest' && (github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04') || matrix.os }}
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-26.04' || matrix.os }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install into an isolated HOME, twice
         shell: bash
         run: |
@@ -129,10 +129,10 @@ jobs:
 
   install-alpine:
     needs: worker
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install on Alpine (musl) as a non-root user
         run: |
           docker run --rm -v "$PWD/packages/get-worker/scripts:/scripts:ro" alpine:3.21 sh -euc '
@@ -171,8 +171,8 @@ jobs:
       # windows-latest runners are elevated; the installer refuses that unless told otherwise.
       OMO_INSTALL_ALLOW_SUDO: "1"
     steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: matrix.shell == 'powershell'
         with:
           bun-version: "1.5.0"

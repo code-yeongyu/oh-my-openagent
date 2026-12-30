@@ -10,6 +10,11 @@ export const AGENT_MODEL_REQUIREMENTS: Record<string, ModelRequirement> = {
         variant: "max",
       },
       {
+        providers: ["anthropic", "github-copilot", "opencode"],
+        model: "claude-opus-5-5",
+        variant: "max",
+      },
+      {
         providers: ["opencode-go", "kimi-for-coding", "moonshotai", "moonshotai-cn"],
         model: LATEST_MODEL_BY_FAMILY.kimi,
       },
@@ -62,6 +67,11 @@ export const AGENT_MODEL_REQUIREMENTS: Record<string, ModelRequirement> = {
         model: LATEST_MODEL_BY_FAMILY.claudeOpus,
         variant: "max",
       },
+      {
+        providers: ["anthropic", "github-copilot", "opencode"],
+        model: "claude-opus-5-5",
+        variant: "max",
+      },
       { providers: ["opencode-go"], model: "glm-5.2" },
     ],
   },
@@ -101,6 +111,11 @@ export const AGENT_MODEL_REQUIREMENTS: Record<string, ModelRequirement> = {
         variant: "max",
       },
       {
+        providers: ["anthropic", "github-copilot", "opencode"],
+        model: "claude-opus-5-5",
+        variant: "max",
+      },
+      {
         providers: ["opencode-go", "kimi-for-coding", "moonshotai"],
         model: LATEST_MODEL_BY_FAMILY.kimi,
         variant: "max",
@@ -126,6 +141,11 @@ export const AGENT_MODEL_REQUIREMENTS: Record<string, ModelRequirement> = {
         variant: "max",
       },
       {
+        providers: ["anthropic", "github-copilot", "opencode"],
+        model: "claude-opus-5-5",
+        variant: "max",
+      },
+      {
         providers: ["opencode-go", "kimi-for-coding", "moonshotai"],
         model: LATEST_MODEL_BY_FAMILY.kimi,
         variant: "max",
@@ -144,6 +164,11 @@ export const AGENT_MODEL_REQUIREMENTS: Record<string, ModelRequirement> = {
       {
         providers: ["anthropic", "github-copilot", "opencode"],
         model: LATEST_MODEL_BY_FAMILY.claudeOpus,
+        variant: "max",
+      },
+      {
+        providers: ["anthropic", "github-copilot", "opencode"],
+        model: "claude-opus-5-5",
         variant: "max",
       },
       {

@@ -5,7 +5,7 @@ import { join } from "node:path"
 
 import { type ColdWakeHost, readColdWake } from "../../src/cold-wake/index.ts"
 import { SessionHostLaunch } from "../../src/cold-wake/session-host-unit.ts"
-import type { RunCommand } from "../../src/install.ts"
+import type { RunCommand } from "../../src/run-command.ts"
 import { DEFAULT_UNITS } from "./cold-wake-fakes.ts"
 
 // omo#13594: `omo remote status` reads both units back from the service manager itself (not from what omo last wrote),

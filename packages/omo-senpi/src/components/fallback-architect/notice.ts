@@ -25,6 +25,7 @@ const FRIENDLY_MODEL_NAMES: readonly (readonly [RegExp, string])[] = [
   [/k3[.-]1(?!\d)/i, "Kimi K3.1 Pro (max)"],
   [/kimi-k3/i, "Kimi K3 (max)"],
   [/claude-fable-5/i, "Fable 5"],
+  [/claude-opus-5[-.]6/i, "Opus 5.6"],
   [/claude-opus-5[-.]5/i, "Opus 5.5"],
   [/claude-opus-5/i, "Opus 5"],
   [/glm-5/i, "GLM 5.2"],

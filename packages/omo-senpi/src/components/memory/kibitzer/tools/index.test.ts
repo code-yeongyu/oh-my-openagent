@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test"
-import { mkdir, writeFile } from "node:fs/promises"
+import { mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
+import { createNodeGitExec } from "@oh-my-opencode/memory-core"
 import type { ChildSpec } from "@oh-my-opencode/senpi-task"
 
 import { KIBITZER_SIDECAR_TOOL_NAMES, MemoryToolOperations } from "./index"
-import { commitMemory, harness, jsonOf, memoryRepo, message, sessionContext, tempRoot, textOf } from "./test-support"
+import { commitMemory, harness, jsonOf, memoryRepo, message, tempRoot, textOf } from "./test-support"
 
 async function workspace(): Promise<string> {
   const root = await tempRoot("omo-kibitzer-ws-")
@@ -31,6 +32,68 @@ describe("createKibitzerSidecarTools registry", () => {
     for (const forbidden of ["bash", "find", "ls", "edit", "write"]) expect(names).not.toContain(forbidden)
   })
 
+  test("#given a session without file access #when the tools are created #then read and grep are missing and the rest stays", async () => {
+    const h = harness({ workspaceRoot: await workspace(), repo: await memoryRepo(), fileAccess: () => false })
+    expect(h.tools.map((tool) => tool.name)).toEqual(["session_entries", "memory", "nudge"])
+  })
+
+  test("#given tracked folders that are links by now #when the sidecar searches #then nothing comes from outside or from where the rules refuse", async () => {
+    const root = await workspace()
+    const outside = await tempRoot("omo-kibitzer-outside-")
+    const git = createNodeGitExec()
+    for (const [folder, target] of [
+      ["one", join(outside, "one")],
+      ["two", join(root, "refused")],
+    ] as const) {
+      await mkdir(join(root, folder), { recursive: true })
+      await writeFile(join(root, folder, "a.txt"), "tracked")
+      await mkdir(target, { recursive: true })
+      await writeFile(join(target, "a.txt"), "PLANTED")
+    }
+    for (const args of [["init", "-q"], ["add", "one", "two"]])
+      expect((await git.run(args, { cwd: root, timeoutMs: 30_000 })).code).toBe(0)
+    for (const [folder, target] of [
+      ["one", join(outside, "one")],
+      ["two", join(root, "refused")],
+    ] as const) {
+      await rm(join(root, folder), { recursive: true })
+      await symlink(target, join(root, folder), "junction")
+    }
+    const refused = join(await realpath(root), "refused")
+    const h = harness({ workspaceRoot: root, repo: await memoryRepo(), mayRead: (path) => !path.startsWith(refused) })
+
+    const found = JSON.stringify((await h.call("grep", { pattern: "PLANTED" })).content)
+
+    expect(found).toContain("matches")
+    expect(found).not.toContain("PLANTED")
+  })
+
+  test("#given a file the session's own rules refuse #when the sidecar reads or searches #then it gets nothing of it", async () => {
+    const root = await workspace()
+    const h = harness({ workspaceRoot: root, repo: await memoryRepo(), mayRead: (path) => !path.endsWith("app.ts") })
+
+    expect((await h.call("read", { path: "src/app.ts" })).isError).toBe(true)
+    expect((await h.call("grep", { pattern: ".", path: "src/app.ts" })).isError).toBe(true)
+    const all = JSON.stringify((await h.call("grep", { pattern: "." })).content)
+    expect(all).toContain("matches")
+    expect(all).not.toContain("app.ts")
+  })
+
+  test("#given a session that loses its file access later #when the sidecar reads or searches #then it gets nothing", async () => {
+    let allowed = true
+    const h = harness({ workspaceRoot: await workspace(), repo: await memoryRepo(), fileAccess: () => allowed })
+    expect((await h.call("read", { path: "src/app.ts" })).isError).not.toBe(true)
+    allowed = false
+    for (const [name, params] of [
+      ["read", { path: "src/app.ts" }],
+      ["grep", { pattern: "." }],
+    ] as const) {
+      const result = await h.call(name, params)
+      expect(result.isError).toBe(true)
+      expect(JSON.stringify(result.content)).toContain("This session has no file access.")
+    }
+  })
+
   test("#given the memory tool #when its schema is inspected #then only search and read operations exist", async () => {
     const root = await workspace()
     const repo = await memoryRepo()
@@ -51,7 +114,7 @@ describe("createKibitzerSidecarTools registry", () => {
     const repo = await memoryRepo()
     await commitMemory(repo, "notes/deploy.md", "Deploy with bun build before tagging.")
     const h = harness({ workspaceRoot: root, repo, budgetLimit: 8 })
-    h.snapshot.refresh(sessionContext([message("user", "hello", "e1")]))
+    h.session.set([message("user", "hello", "e1")])
     h.offered.add("notes/deploy.md")
 
     await h.call("read", { path: "src/app.ts" })

@@ -43,6 +43,11 @@ export const AGENT_FALLBACK_CHAINS: Readonly<Record<string, readonly DelegateFal
       variant: "max",
     },
     {
+      providers: ["anthropic-subscription", "anthropic", "github-copilot", "opencode"],
+      model: "claude-opus-5-5",
+      variant: "max",
+    },
+    {
       providers: ["opencode-go", "kimi-for-coding", "moonshotai"],
       model: LATEST_MODEL_BY_FAMILY.kimi,
       variant: "max",
@@ -59,6 +64,11 @@ export const AGENT_FALLBACK_CHAINS: Readonly<Record<string, readonly DelegateFal
     {
       providers: ["anthropic-subscription", "anthropic", "github-copilot", "opencode"],
       model: LATEST_MODEL_BY_FAMILY.claudeOpus,
+      variant: "max",
+    },
+    {
+      providers: ["anthropic-subscription", "anthropic", "github-copilot", "opencode"],
+      model: "claude-opus-5-5",
       variant: "max",
     },
     {

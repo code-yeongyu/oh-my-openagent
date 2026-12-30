@@ -2,6 +2,8 @@
 
 mod addressed;
 mod batch;
+mod cell;
+mod cell_recovery;
 mod cursor_presence;
 mod landing;
 mod lockless;
@@ -9,9 +11,12 @@ mod logged;
 mod marker;
 mod poison;
 mod recovery;
+mod returned;
 mod secure;
 mod standalone;
 mod swallowed;
+mod unanswered;
+mod valued;
 
 use omo_computer_core::error::Reason;
 use std::fs;
@@ -225,6 +230,12 @@ impl Backend for Probe {
 
     fn stop_listener(&mut self) -> BackendResult<Box<dyn StopListener>> {
         self.inner.stop_listener()
+    }
+
+    fn foreground(
+        &mut self,
+    ) -> Option<&mut dyn omo_computer_core::backend::foreground::Foreground> {
+        self.inner.foreground()
     }
 
     fn probe_permissions(&self) -> PermissionProbe {

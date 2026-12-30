@@ -207,13 +207,13 @@ describe("sisyphus-task", () => {
       expect(DEFAULT_CATEGORIES["deep-high"]).toBeUndefined()
     })
 
-    test("unspecified-high category uses Claude Opus 5.5 medium as primary", () => {
+    test("unspecified-high category uses Claude Opus 5.6 medium as primary", () => {
       // given
       const category = DEFAULT_CATEGORIES["unspecified-high"]
 
       // when / #then
       expect(category).toBeDefined()
-      expect(category.model).toBe("anthropic/claude-opus-5-5")
+      expect(category.model).toBe("anthropic/claude-opus-5-6")
       expect(category.variant).toBe("medium")
     })
   })
@@ -892,7 +892,7 @@ describe("sisyphus-task", () => {
     test("allows visual-engineering to use its fallback chain when Fable is missing", () => {
       // given
       const categoryName = "visual-engineering"
-      const availableModels = new Set<string>(["anthropic/claude-opus-5-5"])
+      const availableModels = new Set<string>(["anthropic/claude-opus-5-6"])
 
       // when
       const result = resolveCategoryConfig(categoryName, {

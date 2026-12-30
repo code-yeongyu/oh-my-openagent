@@ -10,7 +10,7 @@ use crate::Session;
 /// A gate refusal with the plan's wire members (review L3): the Consent stage carries the plan's
 /// consent detail (`{app, identity}`), the Lease stage its lease detail (`{window, holder,
 /// retryAfterMs}`); the first pass and every re-admit answer the same shape.
-pub(super) fn gate_refused(refused: GateRefusal, plan: &Plan) -> (String, Refused) {
+pub(crate) fn gate_refused(refused: GateRefusal, plan: &Plan) -> (String, Refused) {
     let detail = match refused.gate {
         Gate::Consent => plan.consent_detail.clone(),
         Gate::Lease => plan.lease_detail.clone(),
@@ -34,6 +34,8 @@ impl Session {
         route: &Route,
     ) -> Result<(Plan, u64), Box<(String, Refused)>> {
         self.reconcile_stop();
+        self.recheck_bound_handle()
+            .map_err(|refused| Box::new(("Handle".to_owned(), refused)))?;
         let epoch = self.guard.supervisor().stop_epoch();
         let call = (mutation.method, &mutation.call.target, route.clone());
         let plan = self.funnel.control.plan(self.backend.as_mut(), call, epoch);
@@ -41,7 +43,14 @@ impl Session {
             .guard
             .admit_on_with(self.backend.as_mut(), &mutation.call, plan.stages)
         {
-            Ok(_) => Ok((plan, epoch)),
+            Ok(_) => {
+                // The call is active and passed the gate: work done for it (a plan, a gate
+                // read) must not let the idle window end the foreground lease under it.
+                if plan.foreground {
+                    self.funnel.control.renew(self.backend.as_ref());
+                }
+                Ok((plan, epoch))
+            }
             Err(refused) => Err(Box::new(gate_refused(refused, &plan))),
         }
     }

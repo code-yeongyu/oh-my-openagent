@@ -1,5 +1,6 @@
 //! The mutate funnel, pre-input marker, audit, refs registry, settle, frames, consent and verbs.
 
+mod apps;
 pub mod attribution;
 pub mod audit;
 pub mod batch;
@@ -7,6 +8,7 @@ pub mod budget;
 pub mod consent;
 pub mod diff;
 mod displays;
+mod elements;
 pub mod epoch;
 pub mod frames;
 pub mod grant;
@@ -26,6 +28,7 @@ pub mod reservation;
 mod session;
 pub mod session_state;
 pub mod settle;
+pub mod telemetry;
 #[cfg(test)]
 mod test_process;
 pub mod trace;

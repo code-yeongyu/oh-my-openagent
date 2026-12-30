@@ -21,7 +21,7 @@ concurrency:
 permissions:
   contents: read
 
-# Key placement (#16412): the build runs on InstaBox with no key; only `wrangler deploy` runs with the token, on a
+# Key placement (#16412): the build runs on hosted Ubuntu with no key; only `wrangler deploy` runs with the token, on a
 # minimal GitHub-hosted job that receives the bundle by name and sha256 and refuses a mismatch.
 env:
   # A stalled download fails within a minute and the caller's retry runs, instead of holding the job until its
@@ -35,7 +35,7 @@ env:
 jobs:
   build:
     if: github.repository == 'code-yeongyu/oh-my-openagent'
-    runs-on: instabox-small
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     outputs:
       archive_sha256: ${{ steps.pack.outputs.archive_sha256 }}
@@ -44,8 +44,8 @@ jobs:
       run:
         working-directory: packages/get-worker
     steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
       - run: bun install --frozen-lockfile
@@ -55,7 +55,7 @@ jobs:
         id: pack
         working-directory: .
         run: bash .github/scripts/cloudflare-worker-bundle.sh pack packages/get-worker "$RUNNER_TEMP/get-worker.tgz" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: get-worker-bundle
           path: ${{ runner.temp }}/get-worker.tgz
@@ -160,10 +160,10 @@ jobs:
 
   smoke:
     needs: deploy
-    runs-on: instabox-small
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             .github/scripts/write-job-summary.sh

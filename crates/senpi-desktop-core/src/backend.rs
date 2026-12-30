@@ -15,7 +15,7 @@ use crate::protocol_results::EpochReason;
 use crate::report::ReportMode;
 use crate::types::{
     CaptureCaps, DesktopCapabilities, DesktopDisplay, DesktopPoint, DesktopWindow, DisplaySelector, FrontWindow,
-    KeyPriming, ScreenState, Target,
+    KeyPriming, ScreenLockState, ScreenState, Target,
 };
 use crate::user_input::{UserInputFeed, UserPresses};
 
@@ -350,6 +350,12 @@ pub trait ScreenProbe: Send + Sync {
     /// A backend without a positive live privacy check must never authorize showing a picture.
     fn picture_state(&self) -> crate::protocol_results::PictureState {
         crate::protocol_results::PictureState::Unknown
+    }
+
+    /// The live lock probe, preserving an unavailable result instead of
+    /// treating a failed read as unlocked.
+    fn display_status(&self) -> (Option<ScreenLockState>, bool) {
+        (None, self.screen_state(None).display_asleep)
     }
 
     /// `display` names the display a request aims at; `None` means every

@@ -34,7 +34,11 @@ describe("installer category defaults", () => {
       "Claude Max",
       { hasClaude: true, isMax20: true },
       "unspecified-high",
-      { model: "anthropic/claude-opus-5-5", variant: "medium" },
+      {
+        model: "anthropic/claude-opus-5-6",
+        variant: "medium",
+        fallback_models: [{ model: "anthropic/claude-opus-5-5", variant: "medium" }],
+      },
     ],
     ["Kimi", { hasKimiForCoding: true }, "quick", { model: "opencode/gpt-6-luna" }],
     ["OpenAI", { hasOpenAI: true }, "quick", { model: "openai/gpt-6-luna-fast" }],

@@ -39,7 +39,7 @@ Want more control? Run `/ulw-plan` for interview-based planning, then `/ulw-exec
 
 You don't have to know model names to get a good main agent. Pick a profile by intent and omo picks the model:
 
-- **Capable**: the strongest generalist you have. Claude Fable 5.2, then Claude Fable 5.1, then Claude Opus 5.5, then Kimi K3, then GLM 5.3.
+- **Capable**: the strongest generalist you have. Claude Fable 5.2, then Claude Fable 5.1, then Claude Opus 5.6, then Kimi K3, then GLM 5.3.
 - **Deep work**: GPT-6.3 Astra runs `deep` at medium effort for tasks that require tracing how a system works.
 
 Set one key in `omo.json`:
@@ -50,7 +50,7 @@ Set one key in `omo.json`:
 
 At session start omo walks the chain and applies the first model your connected providers serve, then prints a notice naming the pick and the rungs it skipped. The switch is session-scoped: nothing is written to `settings.json`. Mid-session failures follow Senpi's own retry chains, not the profile.
 
-Want one exact model instead? Put it in the same key: `"model_profile": "anthropic/claude-opus-5-5"`. Anything with a `/` is a pin. The precedence is simple: a `--model` flag or scoped model wins, then a pinned model, then a profile, then Senpi's own default. Leave the key unset and omo doesn't touch the session model at all. Profiles pick the main session model only; categories and curated agents keep their own chains. Full detail in the [omo.json reference](../reference/omo-json.md#model-profiles-native-harness).
+Want one exact model instead? Put it in the same key: `"model_profile": "anthropic/claude-opus-5-6"`. Anything with a `/` is a pin. The precedence is simple: a `--model` flag or scoped model wins, then a pinned model, then a profile, then Senpi's own default. Leave the key unset and omo doesn't touch the session model at all. Profiles pick the main session model only; categories and curated agents keep their own chains. Full detail in the [omo.json reference](../reference/omo-json.md#model-profiles-native-harness).
 
 ---
 
@@ -60,7 +60,7 @@ We used to call this "Claude Code on steroids." That was wrong.
 
 This isn't about making Claude Code better. It's about breaking free from the idea that one model, one provider, one way of working is enough. Anthropic wants you locked in. OpenAI wants you locked in. Everyone wants you locked in.
 
-Oh My OpenAgent doesn't play that game. It orchestrates across models, picking the right brain for the right job. Your session model for orchestration. Visual work uses `claude-fable-5-2` max, then `claude-fable-5-1` max, then `claude-opus-5-5` max, then `kimi-k3` max. GPT-6.3 Astra for deep reasoning. GPT-6 Luna Fast for quick tasks, Kimi high-speed for codebase search. All working together, automatically.
+Oh My OpenAgent doesn't play that game. It orchestrates across models, picking the right brain for the right job. Your session model for orchestration. Visual work uses `claude-fable-5-2` max, then `claude-fable-5-1` max, then `claude-opus-5-6` max, then `kimi-k3` max. GPT-6.3 Astra for deep reasoning. GPT-6 Luna Fast for quick tasks, Kimi high-speed for codebase search. All working together, automatically.
 
 ---
 
@@ -100,10 +100,10 @@ The main agent is your session. It runs on your session model (a profile, a pin,
 
 Recommended models, named plainly:
 
-- **Claude Opus 5.5** (or Claude Fable 5.1). The reference configuration. The orchestration prompt was built against Claude's habit of following long, mechanics-driven instructions.
+- **Claude Opus 5.6** (or Claude Fable 5.1). The reference configuration. The orchestration prompt was built against Claude's habit of following long, mechanics-driven instructions.
 - **GPT-6.2 Astra, GPT-6.1 Sol or GPT-6 Sol**. The GPT-recommended configuration. It gets the GPT-native `gpt-6-astra` prompt preset built for autonomous, principle-driven work: give it a goal, not a recipe. Over-orchestration on small bounded tasks is a known risk.
 
-Kimi K3 and GLM 5.3 are on the Recommended list too, lower down and with lighter validation. Models outside it aren't supported as the main agent. You don't have to choose: with no `model_profile`, a fresh session runs **Recommended** (Opus 5.5, Fable 5.1, Kimi K3, GPT-6.2 Astra, GPT-6.1 Sol, GPT-6 Sol, GLM 5.3) and takes the first one you have connected. The Daily lanes lead with Claude; Obsessive · Normal and Heavy try GPT-6.3 Astra and then GPT-6.2 Astra at medium and high effort respectively. Details in the [Agent-Model Matching Guide](./agent-model-matching.md).
+Kimi K3 and GLM 5.3 are on the Recommended list too, lower down and with lighter validation. Models outside it aren't supported as the main agent. You don't have to choose: with no `model_profile`, a fresh session runs **Recommended** (Opus 5.6, Fable 5.1, Kimi K3, GPT-6.2 Astra, GPT-6.1 Sol, GPT-6 Sol, GLM 5.3) and takes the first one you have connected. The Daily lanes lead with Claude; Obsessive · Normal and Heavy try GPT-6.3 Astra and then GPT-6.2 Astra at medium and high effort respectively. Details in the [Agent-Model Matching Guide](./agent-model-matching.md).
 
 ### The category worker
 
@@ -159,7 +159,7 @@ Override specific categories or curated agents in `omo.json`. The `$schema` URL 
 
   "agents": {
     // Planning helpers: Claude for the gap analysis, GPT for the review
-    "plan-consultant": { "model": "anthropic/claude-opus-5-5", "reasoning": "high" },
+    "plan-consultant": { "model": "anthropic/claude-opus-5-6", "reasoning": "high" },
     "plan-reviewer": { "model": "openai/gpt-6.2-astra", "reasoning": "xhigh" },
 
     // Research: cheap and fast is the point
@@ -170,7 +170,7 @@ Override specific categories or curated agents in `omo.json`. The `$schema` URL 
     // Design consultation: Fable 5 xhigh
     "architect": { "model": "anthropic/claude-fable-5-2", "reasoning": "xhigh" },
 
-    // Frontend/UI work: Fable 5 max, then Opus 5 max, then Kimi K3.1 Pro max
+    // Frontend/UI work: Fable 5.2 max, then Fable 5.1 max, then Opus 5.6 max, then Kimi K3.1 Pro max
     "visual-engineering": { "model": "anthropic/claude-fable-5-2", "reasoning": "max" },
 
     // Hard logic: GPT-6.3 Astra max
@@ -186,8 +186,8 @@ Override specific categories or curated agents in `omo.json`. The `$schema` URL 
     // Low-effort fallback: Claude Sonnet 5.5 medium, then MiMo V2.6 Pro and Grok 4.7
     "unspecified-low": { "model": "anthropic/claude-sonnet-5-5", "reasoning": "medium" },
 
-    // High-effort fallback: Opus 5, then GLM 5.3 and Kimi K3.1 Pro
-    "unspecified-high": { "model": "anthropic/claude-opus-5-5", "reasoning": "medium" },
+    // High-effort fallback: Opus 5.6, then Opus 5.5, GLM 5.3 and Kimi K3.1 Pro
+    "unspecified-high": { "model": "anthropic/claude-opus-5-6", "reasoning": "medium" },
 
     // Prose and documentation
   }
@@ -198,7 +198,7 @@ Override specific categories or curated agents in `omo.json`. The `$schema` URL 
 
 **Claude-like models** (instruction-following, structured output):
 
-- Claude Fable 5, Claude Opus 5.5, Claude Sonnet 5.5, Claude Sonnet 5, Claude Haiku 5.5
+- Claude Fable 5, Claude Opus 5.6, Claude Sonnet 5.5, Claude Sonnet 5, Claude Haiku 5.5
 - Kimi K3: behaves very similarly to Claude
 - GLM 5.2 / 5.3: Claude-like behavior, good for broad tasks
 

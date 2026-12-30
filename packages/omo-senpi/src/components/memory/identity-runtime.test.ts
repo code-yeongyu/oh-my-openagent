@@ -11,10 +11,13 @@ import { createMemoryIdentityContext } from "./context"
 import { createIdentityRuntime } from "./identity-runtime"
 import { currentLaunchScope, withLaunchScope, type LaunchScope } from "./launch-facts"
 import { componentContext, loadedMemoryConfig, memorySettings } from "./memory.test-support"
+import { probeBwrapUsability } from "./sandbox-bwrap-probe"
 import type { ReflectionSandbox, ReflectionSpawnArgs } from "./worker"
 
 const roots: string[] = []
 afterEach(async () => Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))))
+const realBwrap = process.platform === "linux" ? Bun.which("bwrap") : null
+const realBwrapUsable = realBwrap !== null && (await probeBwrapUsability(realBwrap)).usable
 
 describe("memory identity runtime", () => {
   const kinds = ["manual", "different", "aborted", "shared", "success", "failure"] as const
@@ -429,6 +432,7 @@ async function renderReflectionSandboxAgentDir(envShape: {
   readonly inheritedChildEnv?: NodeJS.ProcessEnv
 }): Promise<{
   readonly fakeHome: string
+  readonly paths: ReturnType<typeof buildIdentityPaths>
   readonly renderedArgs: readonly string[]
   readonly childEnv: NodeJS.ProcessEnv
 }> {
@@ -507,7 +511,7 @@ async function renderReflectionSandboxAgentDir(envShape: {
         commitMessage: join(paths.reflectionSessions, "commit-message.txt"),
       },
     })
-    return { fakeHome, renderedArgs: transformed.args, childEnv: transformed.env }
+    return { fakeHome, paths, renderedArgs: transformed.args, childEnv: transformed.env }
   } finally {
     for (const [key, value] of Object.entries(snapshot)) {
       if (value === undefined) delete process.env[key]
@@ -516,7 +520,7 @@ async function renderReflectionSandboxAgentDir(envShape: {
   }
 }
 
-function sandboxGrantsAgentDir(renderedArgs: readonly string[], agentDirReal: string): boolean {
+function sandboxGrantsWrite(renderedArgs: readonly string[], agentDirReal: string): boolean {
   if (process.platform === "darwin") {
     const profile = renderedArgs[1]
     return (
@@ -653,6 +657,278 @@ describe("memory identity runtime backfills runtime dirs of existing identities 
   )
 })
 
+describe("memory identity runtime parent repository containment (#17576)", () => {
+  test.skipIf(process.platform !== "darwin")(
+    "#given the identity runtime's Darwin sandbox #when the Seatbelt profile is rendered #then only the active worktree and run session are writable",
+    async () => {
+      // given
+      const root = await mkdtemp(join(tmpdir(), "omo-memory-parent-repo-sandbox-"))
+      roots.push(root)
+      const paths = buildIdentityPaths(root, "agent-parent-repo")
+      const activeWorktree = join(paths.worktrees, "reflection-run-parent-repo")
+      const sessionDir = join(paths.reflectionSessions, "reflection-run-parent-repo")
+      await Promise.all(
+        [
+          paths.repo,
+          paths.transcripts,
+          paths.reflection,
+          paths.reflectionSessions,
+          paths.worktrees,
+          activeWorktree,
+          sessionDir,
+        ].map((path) => mkdir(path, { recursive: true })),
+      )
+      const binDir = join(root, "bin")
+      await mkdir(binDir)
+      for (const name of ["sandbox-exec", "senpi-fake"]) {
+        const exe = join(binDir, name)
+        await writeFile(exe, "#!/bin/sh\nexit 0\n")
+        await chmod(exe, 0o755)
+      }
+      const identity = createMemoryIdentityContext({
+        identity: "agent-parent-repo",
+        identityPaths: paths,
+        binding: { identity: "agent-parent-repo", repoPathHash: "hash", boundAt: 1 },
+      })
+      const previousPath = process.env.PATH
+      process.env.PATH = `${binDir}:${previousPath ?? ""}`
+
+      try {
+        const runtime = createIdentityRuntime(identity, {
+          loadConfig: () => loadedMemoryConfig(memorySettings()),
+          cwd: () => root,
+          resolveModelRegistry: () => undefined,
+          resolveAgentDir: () => join(root, "agent-dir"),
+        })
+        const sandbox = (runtime.runner as unknown as { options: { sandbox: ReflectionSandbox } }).options.sandbox
+
+        // when
+        const transformed = await sandbox({
+          runId: "reflection-run-parent-repo",
+          attempt: 1,
+          hardDeadlineAt: Date.now() + 10_000,
+          category: "quick",
+          conversationIds: ["conversation-a"],
+          model: "fixture/model",
+          command: join(binDir, "senpi-fake"),
+          args: [],
+          cwd: activeWorktree,
+          env: { PATH: "" },
+          detached: true,
+          paths: {
+            sessionDir,
+            worktree: activeWorktree,
+            gitCommonDir: paths.repo,
+            transcript: join(paths.transcripts, "transcript.json"),
+            persona: join(sessionDir, "persona.md"),
+            prompt: join(sessionDir, "prompt.md"),
+            commitMessage: join(sessionDir, "commit-message.txt"),
+          },
+        })
+
+        // then
+        expect(sandboxGrantsWrite(transformed.args, realpathSync(activeWorktree))).toBe(true)
+        expect(sandboxGrantsWrite(transformed.args, realpathSync(sessionDir))).toBe(true)
+        for (const denied of [paths.repo, paths.worktrees, paths.reflectionSessions, paths.reflection]) {
+          expect(sandboxGrantsWrite(transformed.args, realpathSync(denied))).toBe(false)
+        }
+      } finally {
+        if (previousPath === undefined) delete process.env.PATH
+        else process.env.PATH = previousPath
+      }
+    },
+  )
+
+  test.skipIf(process.platform !== "linux")(
+    "#given the identity runtime's Linux sandbox #when bwrap arguments are rendered #then only the active worktree and run session are writable",
+    async () => {
+      // given
+      const root = realpathSync(await mkdtemp(join(process.cwd(), ".omo-memory-identity-runtime-linux-")))
+      roots.push(root)
+      const paths = buildIdentityPaths(root, "agent-linux")
+      const activeWorktree = join(paths.worktrees, "reflection-run-linux")
+      const sessionDir = join(paths.reflectionSessions, "reflection-run-linux")
+      const agentDir = join(root, "agent-dir")
+      await Promise.all(
+        [
+          paths.repo,
+          paths.transcripts,
+          paths.reflection,
+          paths.reflectionSessions,
+          paths.worktrees,
+          activeWorktree,
+          sessionDir,
+          agentDir,
+        ].map((path) => mkdir(path, { recursive: true })),
+      )
+      const binDir = join(root, "bin")
+      await mkdir(binDir)
+      const bwrap = join(binDir, "bwrap")
+      const innerCommand = join(binDir, "senpi-fake")
+      await writeFile(bwrap, "#!/bin/sh\nexit 0\n")
+      await writeFile(innerCommand, "#!/bin/sh\nexit 0\n")
+      await Promise.all([chmod(bwrap, 0o755), chmod(innerCommand, 0o755)])
+      const identity = createMemoryIdentityContext({
+        identity: "agent-linux",
+        identityPaths: paths,
+        binding: { identity: "agent-linux", repoPathHash: "hash", boundAt: 1 },
+      })
+      const previousPath = process.env.PATH
+      const previousXdgConfigHome = process.env.XDG_CONFIG_HOME
+      process.env.PATH = `${binDir}:${previousPath ?? ""}`
+      delete process.env.XDG_CONFIG_HOME
+
+      try {
+        const runtime = createIdentityRuntime(identity, {
+          loadConfig: () => loadedMemoryConfig(memorySettings()),
+          cwd: () => root,
+          resolveModelRegistry: () => undefined,
+          resolveAgentDir: () => agentDir,
+        })
+        const sandbox = (runtime.runner as unknown as { options: { sandbox: ReflectionSandbox } }).options.sandbox
+
+        // when
+        const transformed = await sandbox({
+          runId: "reflection-run-linux",
+          attempt: 1,
+          hardDeadlineAt: Date.now() + 10_000,
+          category: "quick",
+          conversationIds: ["conversation-a"],
+          model: "fixture/model",
+          command: innerCommand,
+          args: [],
+          cwd: activeWorktree,
+          env: { PATH: binDir },
+          detached: true,
+          paths: {
+            sessionDir,
+            worktree: activeWorktree,
+            gitCommonDir: paths.repo,
+            transcript: join(paths.transcripts, "transcript.json"),
+            persona: join(sessionDir, "persona.md"),
+            prompt: join(sessionDir, "prompt.md"),
+            commitMessage: join(sessionDir, "commit-message.txt"),
+          },
+        })
+        const bindTargets = new Set<string>()
+        for (let index = 0; index + 2 < transformed.args.length; index += 1) {
+          if (transformed.args[index] === "--bind") bindTargets.add(transformed.args[index + 2] ?? "")
+        }
+
+        // then
+        expect(bindTargets).toEqual(
+          new Set([realpathSync(activeWorktree), realpathSync(sessionDir), realpathSync(agentDir)]),
+        )
+        for (const denied of [paths.repo, paths.worktrees, paths.reflectionSessions, paths.reflection]) {
+          expect(bindTargets.has(realpathSync(denied))).toBe(false)
+        }
+      } finally {
+        if (previousPath === undefined) delete process.env.PATH
+        else process.env.PATH = previousPath
+        if (previousXdgConfigHome === undefined) delete process.env.XDG_CONFIG_HOME
+        else process.env.XDG_CONFIG_HOME = previousXdgConfigHome
+      }
+    },
+  )
+
+  const liveSandboxAvailable =
+    (process.platform === "darwin" && existsSync("/usr/bin/sandbox-exec")) ||
+    (process.platform === "linux" && realBwrapUsable)
+  test.skipIf(!liveSandboxAvailable)(
+    "#given the identity runtime's live OS sandbox #when a child writes the parent repo and active worktree #then the repo write fails with EPERM/EROFS and the worktree write succeeds",
+    async () => {
+      // given
+      const root = realpathSync(
+        await mkdtemp(
+          join(process.platform === "linux" ? process.cwd() : tmpdir(), "omo-memory-identity-runtime-live-"),
+        ),
+      )
+      roots.push(root)
+      const paths = buildIdentityPaths(root, "agent-live")
+      const activeWorktree = join(paths.worktrees, "reflection-run-live")
+      const sessionDir = join(paths.reflectionSessions, "reflection-run-live")
+      const agentDir = join(root, "agent-dir")
+      await Promise.all(
+        [
+          paths.repo,
+          paths.transcripts,
+          paths.reflection,
+          paths.reflectionSessions,
+          paths.worktrees,
+          activeWorktree,
+          sessionDir,
+          agentDir,
+        ].map((path) => mkdir(path, { recursive: true })),
+      )
+      const identity = createMemoryIdentityContext({
+        identity: "agent-live",
+        identityPaths: paths,
+        binding: { identity: "agent-live", repoPathHash: "hash", boundAt: 1 },
+      })
+      const settings = memorySettings()
+      const runtime = createIdentityRuntime(identity, {
+        loadConfig: () =>
+          loadedMemoryConfig(memorySettings({ reflection: { ...settings.reflection, sandbox: "required" } })),
+        cwd: () => root,
+        resolveModelRegistry: () => undefined,
+        resolveAgentDir: () => agentDir,
+      })
+      const sandbox = (runtime.runner as unknown as { options: { sandbox: ReflectionSandbox } }).options.sandbox
+      const baseArgs: Omit<ReflectionSpawnArgs, "args"> = {
+        runId: "reflection-run-live",
+        attempt: 1,
+        hardDeadlineAt: Date.now() + 10_000,
+        category: "quick",
+        conversationIds: ["conversation-a"],
+        model: "fixture/model",
+        command: "/bin/sh",
+        cwd: activeWorktree,
+        env: { PATH: process.env.PATH ?? "" },
+        detached: true,
+        paths: {
+          sessionDir,
+          worktree: activeWorktree,
+          gitCommonDir: paths.repo,
+          transcript: join(paths.transcripts, "transcript.json"),
+          persona: join(sessionDir, "persona.md"),
+          prompt: join(sessionDir, "prompt.md"),
+          commitMessage: join(sessionDir, "commit-message.txt"),
+        },
+      }
+      const runWrite = async (target: string): Promise<{ readonly code: number; readonly stderr: string }> => {
+        const transformed = await sandbox({
+          ...baseArgs,
+          args: ["-c", 'printf "written" > "$1"', "sh", target],
+        })
+        const child = Bun.spawn([transformed.command, ...transformed.args], {
+          cwd: transformed.cwd,
+          env: transformed.env,
+          stdout: "pipe",
+          stderr: "pipe",
+        })
+        const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()])
+        return { code, stderr }
+      }
+
+      // when
+      const deniedPath = join(paths.repo, "denied.txt")
+      const allowedPath = join(activeWorktree, "allowed.txt")
+      const denied = await runWrite(deniedPath)
+      const allowed = await runWrite(allowedPath)
+
+      // then
+      expect(denied.code).not.toBe(0)
+      expect(denied.stderr).toContain(
+        process.platform === "darwin" ? "Operation not permitted" : "Read-only file system",
+      )
+      expect(existsSync(deniedPath)).toBe(false)
+      expect(allowed.code).toBe(0)
+      expect(allowed.stderr).toBe("")
+      expect(existsSync(allowedPath)).toBe(true)
+    },
+  )
+})
+
 describe("memory identity runtime agent-dir resolution", () => {
   test.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
     "#given a rendered reflection sandbox #when OMO_CODING_AGENT_DIR is set #then the agent-dir runtimeWrites grant equals the resolved agent dir",
@@ -664,7 +940,7 @@ describe("memory identity runtime agent-dir resolution", () => {
       const { renderedArgs } = await renderReflectionSandboxAgentDir({ omo: omoAgentDir })
       // then: assert the LITERAL injected dir. The stale expression ignores
       // OMO_CODING_AGENT_DIR, so it can never grant this dir on any host.
-      expect(sandboxGrantsAgentDir(renderedArgs, realpathSync(omoAgentDir))).toBe(true)
+      expect(sandboxGrantsWrite(renderedArgs, realpathSync(omoAgentDir))).toBe(true)
     },
     30_000,
   )
@@ -679,7 +955,7 @@ describe("memory identity runtime agent-dir resolution", () => {
       // stale expression's process.env.SENPI_CODING_AGENT_DIR read cannot mimic it.
       const { renderedArgs } = await renderReflectionSandboxAgentDir({ senpi: senpiAgentDir })
       // then
-      expect(sandboxGrantsAgentDir(renderedArgs, realpathSync(senpiAgentDir))).toBe(true)
+      expect(sandboxGrantsWrite(renderedArgs, realpathSync(senpiAgentDir))).toBe(true)
     },
     30_000,
   )
@@ -692,7 +968,7 @@ describe("memory identity runtime agent-dir resolution", () => {
       // then: assert the LITERAL join(fakeHome, ".omo"). The stale expression resolves
       // join(realHome, ".senpi", "agent"), which a fresh fakeHome can never equal on any host,
       // sentinel present or absent - so this discriminates on CI runners too, not just here.
-      expect(sandboxGrantsAgentDir(renderedArgs, realpathSync(join(fakeHome, ".omo")))).toBe(true)
+      expect(sandboxGrantsWrite(renderedArgs, realpathSync(join(fakeHome, ".omo")))).toBe(true)
     },
     30_000,
   )
@@ -710,7 +986,7 @@ describe("memory identity runtime agent-dir resolution", () => {
       // then: the child cannot re-resolve its agent dir from the reflection worktree cwd, and the
       // pin names the SAME directory the sandbox granted - a pin outside the grant is the EPERM
       // the credential lock reported.
-      expect(sandboxGrantsAgentDir(renderedArgs, realpathSync(omoAgentDir))).toBe(true)
+      expect(sandboxGrantsWrite(renderedArgs, realpathSync(omoAgentDir))).toBe(true)
       expect(childEnv.OMO_CODING_AGENT_DIR).toBe(omoAgentDir)
       expect(childEnv.SENPI_CODING_AGENT_DIR).toBe(omoAgentDir)
       expect(childEnv.PI_CODING_AGENT_DIR).toBe(omoAgentDir)
@@ -741,8 +1017,8 @@ describe("memory identity runtime agent-dir resolution", () => {
       expect(childEnv.OMO_CODING_AGENT_DIR).toBe(grantedAgentDir)
       expect(childEnv.SENPI_CODING_AGENT_DIR).toBe(grantedAgentDir)
       expect(childEnv.PI_CODING_AGENT_DIR).toBe(grantedAgentDir)
-      expect(sandboxGrantsAgentDir(renderedArgs, realpathSync(grantedAgentDir))).toBe(true)
-      expect(sandboxGrantsAgentDir(renderedArgs, realpathSync(staleAgentDir))).toBe(false)
+      expect(sandboxGrantsWrite(renderedArgs, realpathSync(grantedAgentDir))).toBe(true)
+      expect(sandboxGrantsWrite(renderedArgs, realpathSync(staleAgentDir))).toBe(false)
     },
     30_000,
   )

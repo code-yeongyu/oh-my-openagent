@@ -1,3 +1,61 @@
+## 2026-12-28 - The compiled start prints its banner first (#18095)
+
+`showStartupBanner` in `startup-banner.ts` prints the banner, and the loading line of an interactive start, as soon as the embedded manifest is read: before provisioning, the trust stage and the re-execs. `OMO_STARTUP_BANNER_SHOWN` keeps the re-executed processes silent, and `takeStartupBannerShown` removes it before the engine starts. A start whose first argument is a single bare word may be a command, so its banner is still printed once no command has answered.
+
+## 2026-12-25 - Provisioning leaves nothing partial under a final name (#17910)
+
+`materializeProvisionedExecutable` moved to `provisioned-executable.ts`. On Windows it copies to a temporary file and renames it, compares an existing file byte for byte once (`omo.exe.verified` keeps the answer), moves a wrong file that is in use aside and retries a refused rename for about 3 seconds. `provisionEmbeddedRuntime` writes main files through `installFile` in `provisioned-file.ts`, as the shell pass does, and withdraws another build's marker first. The sweep of temporary files runs at every start, entry by entry, and never through a link. `bundled_shell_removed_again` is now `bundled_shell_missing_or_changed_again` and is printed once per build.
+
+## 2026-12-22 - Optional bundled shell pass in runtime provisioning (#17368)
+
+`provisionBundledShell` unpacks `native/shell/**` as the last step of `provisionLauncher`, after the main payload, the
+copy of the executable and the install receipts. Each file is written to a temporary name and renamed, and
+`native/shell/<host>/.provisioned` appears only when every file is in place. A start skips the pass when that marker matches
+and every shell file still has its size. A file lost under a valid marker is put back once per build, recorded in
+`.restored`; a later loss is only reported until the folder is deleted (#17717). A pass first removes the temporary files
+that ended processes left in that folder. A manifest entry may name a zstd-compressed `stored` asset; both the stored and the unpacked bytes are
+checked. Bytes that differ from the manifest still stop the start.
+
+## 2026-12-20 - Refresh remote conversation clients (#17412)
+
+Regenerated the bundled clients so they release stopped watches on reused connections.
+
+## 2026-12-20 - Retry invalid flat settings after repair (#17453)
+
+When the destination is missing, adoption checks that settings contain a JSON object before copying them. Other eligible files still transfer on the first launch.
+
+## 2026-12-20 - Check socket ownership before rollback (#17446)
+
+Rollback exits 3 before writes unless each planned socket reports no live generations or claims. An unreachable endpoint can still confirm that it has no owners.
+
+## 2026-12-20 - Keep setup progress local to each call (#17441)
+
+The SDK tracks each apply independently and preserves the original error for `omo setup`. A failed plan no longer inherits progress from an earlier apply.
+
+## 2026-12-20 - Keep distinct rejected builds on versioned updates (#17437)
+
+The versioned installer assigns each rejected build a numeric suffix later than the last retained failure. Cleanup keeps the two newest rejections even when the clock repeats.
+
+## 2026-12-20 - Check all hosts before a waited stop (#17434)
+
+The launcher checks ownership and reachability before sending a stop. If the inventory check fails, the command exits 3 instead of stopping only one daemon or silently skipping a live host.
+
+## 2026-12-20 - Wait for explicit host drain evidence (#17429)
+
+The launcher retries unreadable status polls until it sees no live generations or claims. If the last poll cannot establish ownership by the deadline, the command reports `TIMEOUT: status unknown` and exits 3.
+
+## 2026-12-20 - Pin Senpi 2026.12.20-7 (#17371)
+
+The native package uses the engine with separate model and account reset windows. Service auth was rebuilt against that version.
+
+## 2026-12-20 - Pin Senpi 2026.12.20-4 (#17340)
+
+The native package installs the release that retries temporary provider errors. The service auth bundle was rebuilt against the same engine.
+
+## 2026-12-20 - Resolve remote targets in a cold launcher (#17335)
+
+Remote session commands and attach now pass the standalone launcher's provisioned runtime directory to the thread client. The npm launcher continues to use its package import map. Cold-launch tests exercise both distributions against an isolated device service.
+
 ## 2026-12-20 - Pin Senpi 2026.12.20-3 (#17334)
 
 The native package now installs the release with the model-scoped failover persistence fix. The service auth bundle was rebuilt against the same engine.

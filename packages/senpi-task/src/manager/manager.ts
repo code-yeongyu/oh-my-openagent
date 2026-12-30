@@ -90,6 +90,7 @@ import {
   recordSpawnedRunner,
   nextRungManagedSpec,
 } from "./manager-helpers"
+import { inheritReasoning } from "../state/resolved-reasoning"
 import { createIsolationWiring, type IsolationWiring } from "./isolation-wiring"
 import type { IsolationPreparation } from "../isolation"
 import { createOutcomeTracker, type OutcomeTracker } from "./manager-outcome"
@@ -318,6 +319,7 @@ class TaskManagerImpl implements TaskManager {
       endSend: (taskId) => this.endSend(taskId),
       isEvicting: (taskId) => this.isEvicting(taskId),
       isLaunching: (taskId) => this.#launching.has(taskId),
+      isSettlingIsolation: (taskId) => this.#isolation.settling(taskId),
       sendWhileRunHeld: createHeldSend(options.admissionBarrier, {
         liveHandle: (taskId) => this.#live.get(taskId)?.handle,
         pauseTask: (taskId, owner) => this.#runPause.pauseTask(taskId, owner),
@@ -345,8 +347,9 @@ class TaskManagerImpl implements TaskManager {
         prepareLimitRevival(record, handle, {
           limits: this.#limits,
           store: options.store,
-          close: () =>
-            (options.destruction ?? NOOP_DESTRUCTION).destroyResidentTask(record.task_id, "fallback_handoff"),
+          close: async () => {
+            await (options.destruction ?? NOOP_DESTRUCTION).destroyResidentTask(record.task_id, "fallback_handoff")
+          },
           forget: () => this.forget(record.task_id, { path: "evict" }),
           respawn: (fresh, path) => this.respawn(fresh, path),
           reattach: (fresh, child) => this.reattach(fresh, child),
@@ -1292,8 +1295,9 @@ class TaskManagerImpl implements TaskManager {
         unsubscribe()
         if (this.#live.get(taskId)?.handle === attachedHandle) this.#live.delete(taskId)
       },
-      destroyAttached: (taskId: string) =>
-        (this.#options.destruction ?? NOOP_DESTRUCTION).destroyResidentTask(taskId, "revive_failure"),
+      destroyAttached: async (taskId: string) => {
+        await (this.#options.destruction ?? NOOP_DESTRUCTION).destroyResidentTask(taskId, "revive_failure")
+      },
       armOutcome: (fresh, attachedHandle, epoch) => {
         this.#outcome.trackOutcome(fresh.task_id, attachedHandle, fresh.model, epoch)
         void this.#steering.notifyStarted(fresh.task_id)
@@ -1567,8 +1571,8 @@ class TaskManagerImpl implements TaskManager {
     const chain =
       credentials === undefined ? (record.fallback_models ?? []) : chainWithoutRefusingProvider(record, credentials)
     const remainingModels = chain.filter((model) => !this.#limits.familySpent(model.provider, model.model_id))
-    const nextModel = remainingModels[0]
-    if (nextModel === undefined) return undefined
+    if (remainingModels[0] === undefined) return undefined
+    const nextModel = inheritReasoning(remainingModels[0], record.resolved_model)
 
     this.#releaseSlot(record.task_id, context.model, record.notification.run_epoch)
 
@@ -1822,7 +1826,8 @@ class TaskManagerImpl implements TaskManager {
 
     const candidates =
       record == null ? undefined : runtimeFallbackCandidates(record, input.outcome.failure.message, this.#limits)
-    const nextModel = candidates?.remaining[0]
+    const nextCandidate = candidates?.remaining[0]
+    const nextModel = nextCandidate && inheritReasoning(nextCandidate, record?.resolved_model)
     const live = this.#live.get(input.taskId)
     const fallbackExhausted =
       record !== null &&

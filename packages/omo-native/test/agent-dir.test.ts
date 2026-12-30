@@ -172,6 +172,28 @@ describe("omo agent directory", () => {
         expect(second.adopted).toBe(false)
         expect(readJson(join(canonical, "settings.json"))).toEqual({ favoriteModels: [] })
       })
+
+      test.each(["{ not json", "null", "[]"])(
+        "#then invalid settings (%s) wait for repair without blocking other files",
+        (invalid) => {
+          const home = createHome()
+          const env = { OMO_HOME: join(home, "profile") }
+          const flat = join(env.OMO_HOME, "settings.json")
+          const canonical = join(env.OMO_HOME, "agent")
+          write(flat, invalid)
+          write(join(env.OMO_HOME, "models.json"), "{}")
+
+          expect(adoptLegacyFlatState(env, home).copied).toEqual(["models.json"])
+          expect(readFileSync(flat, "utf8")).toBe(invalid)
+          expect(existsSync(join(canonical, "settings.json"))).toBe(false)
+          expect(existsSync(join(canonical, ADOPTION_MARKER))).toBe(false)
+
+          write(flat, FLAT_SETTINGS)
+          expect(adoptLegacyFlatState(env, home).copied).toEqual(["settings.json"])
+          expect(readFileSync(join(canonical, "settings.json"), "utf8")).toBe(FLAT_SETTINGS)
+          expect(existsSync(join(canonical, ADOPTION_MARKER))).toBe(true)
+        },
+      )
     })
   })
 

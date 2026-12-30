@@ -1,6 +1,6 @@
 import {
   GitMemoryRepo,
-  RecallCorpusCache,
+  type RecallCorpusCache,
   createProjectIdentityResolver,
   parseProjectMemoryPath,
   redactSecretLikeMaterial,
@@ -97,13 +97,12 @@ export function createProjectMemoryScope(options: ProjectMemoryNudgeOptions): Pr
     return created
   }
 
-  async function corpusOf(project: ProjectIdentity) {
-    const dir = project.identity.paths.repo
-    return await options.corpusCache.load(new GitMemoryRepo({ dir, agentId: project.identity.id }))
+  function repoOf(project: ProjectIdentity): GitMemoryRepo {
+    return new GitMemoryRepo({ dir: project.identity.paths.repo, agentId: project.identity.id })
   }
 
   async function notesOf(project: ProjectIdentity): Promise<readonly RecallDocument[]> {
-    return (await corpusOf(project)).documents
+    return (await options.corpusCache.load(repoOf(project))).documents
   }
 
   // Rank the original cached arrays: persistence seeds and observes terms on these exact documents.
@@ -113,7 +112,7 @@ export function createProjectMemoryScope(options: ProjectMemoryNudgeOptions): Pr
     const projects = scope.touched.slice(0, PROJECT_MEMORY_RECALL_MAX_PROJECTS)
     const list = await Promise.all(
       projects.map(async (project) => {
-        const corpus = await corpusOf(project)
+        const corpus = await options.corpusCache.loadForRanking(repoOf(project))
         const touchedPath = scope.touchedPaths.get(project.identity.id)
         return {
           identityId: project.identity.id,

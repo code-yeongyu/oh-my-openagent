@@ -35,9 +35,10 @@ const isBoolean = (value: unknown): value is boolean => typeof value === "boolea
 const isAbsent = (value: unknown): value is null | undefined => value === null || value === undefined
 const isStringList = (value: unknown): value is readonly string[] => Array.isArray(value) && value.every(isString)
 
-function optional<T>(value: unknown, guard: (value: unknown) => value is T): T | null | false {
+/** An absent field is `null`; a malformed one is `undefined`, never `false`, which is a valid value of a boolean field. */
+function optional<T>(value: unknown, guard: (value: unknown) => value is T): T | null | undefined {
   if (isAbsent(value)) return null
-  return guard(value) ? value : false
+  return guard(value) ? value : undefined
 }
 
 /** Parses each item; one malformed item makes the whole list malformed. */
@@ -61,7 +62,7 @@ export function parseIdentity(value: unknown): WindowIdentity | null | undefined
   if (isAbsent(value)) return null
   if (!isRecord(value) || !isString(value.windowNumber) || !isNumber(value.pid)) return undefined
   const processStart = optional(value.processStart, isNumber)
-  if (processStart === false) return undefined
+  if (processStart === undefined) return undefined
   return { windowNumber: value.windowNumber, pid: value.pid, processStart }
 }
 
@@ -70,7 +71,7 @@ export function parseWindow(value: unknown): WindowSummary | undefined {
   const box = bounds(value)
   const pid = optional(value.pid, isNumber)
   const identity = parseIdentity(value.identity)
-  if (box === undefined || pid === false || identity === undefined || !isBoolean(value.focused)) return undefined
+  if (box === undefined || pid === undefined || identity === undefined || !isBoolean(value.focused)) return undefined
   return { id: value.id, app: value.app, title: value.title, pid, bounds: box, focused: value.focused, identity }
 }
 
@@ -113,12 +114,18 @@ export function parseAxNode(value: unknown): AxNode | undefined {
   if (box === undefined || (box === null && !coordinates.every((field) => isAbsent(field) || isNumber(field)))) {
     return undefined
   }
-  if (title === false || text === false || description === false || actions === false || evidence === undefined) {
+  if (
+    title === undefined ||
+    text === undefined ||
+    description === undefined ||
+    actions === undefined ||
+    evidence === undefined
+  ) {
     return undefined
   }
   const subtreeTruncated = optional(value.subtreeTruncated, isBoolean)
   const secure = optional(value.secure, isBoolean)
-  if (subtreeTruncated === false || secure === false) return undefined
+  if (subtreeTruncated === undefined || secure === undefined) return undefined
   return {
     ref: value.ref,
     role: value.role,
@@ -153,7 +160,13 @@ export function parseAxSnapshot(value: unknown, textField = "text"): AxSnapshot 
   const complete = optional(value.complete, isBoolean)
   const nodesObserved = optional(value.nodesObserved, isNumber)
   const cuts = isAbsent(value.cuts) ? [] : parseList(value.cuts, parseCut)
-  if (generation === false || parent === false || complete === false || nodesObserved === false || cuts === undefined) {
+  if (
+    generation === undefined ||
+    parent === undefined ||
+    complete === undefined ||
+    nodesObserved === undefined ||
+    cuts === undefined
+  ) {
     return undefined
   }
   return {
@@ -172,7 +185,7 @@ export function parseMenuItem(value: unknown): MenuItem | undefined {
   if (!isRecord(value) || !isString(value.title) || !isStringList(value.path)) return undefined
   if (!isBoolean(value.enabled) || !isBoolean(value.checked) || !isBoolean(value.hasSubmenu)) return undefined
   const shortcut = optional(value.shortcut, isString)
-  if (shortcut === false) return undefined
+  if (shortcut === undefined) return undefined
   return {
     title: value.title,
     path: value.path,
@@ -209,7 +222,7 @@ function parseSurface(value: unknown): OpenedSurface | undefined {
   const title = optional(value.title, isString)
   const windowId = optional(value.windowId, isString)
   const ref = optional(value.ref, isString)
-  if (title === false || windowId === false || ref === false) return undefined
+  if (title === undefined || windowId === undefined || ref === undefined) return undefined
   return { kind: value.kind, title, windowId, ref }
 }
 
@@ -231,10 +244,10 @@ export function parseActionReport(value: unknown): ActionReport | undefined {
     : isRecord(value.delivered) && isNumber(value.delivered.count) && isNumber(value.delivered.of)
       ? { count: value.delivered.count, of: value.delivered.of }
       : undefined
-  const hitLabel = isRecord(value.hit) ? optional(value.hit.label, isString) : false
+  const hitLabel = isRecord(value.hit) ? optional(value.hit.label, isString) : undefined
   const hit = isAbsent(value.hit)
     ? null
-    : isRecord(value.hit) && isString(value.hit.role) && hitLabel !== false
+    : isRecord(value.hit) && isString(value.hit.role) && hitLabel !== undefined
       ? { role: value.hit.role, label: hitLabel }
       : undefined
   const openedSurfaces = isAbsent(value.openedSurfaces) ? [] : parseList(value.openedSurfaces, parseSurface)
@@ -248,7 +261,7 @@ export function parseActionReport(value: unknown): ActionReport | undefined {
   if (delivered === undefined || hit === undefined || openedSurfaces === undefined || nextCall === undefined) {
     return undefined
   }
-  if (note === false || warning === false) return undefined
+  if (note === undefined || warning === undefined) return undefined
   return {
     disposition,
     delivered,
@@ -311,7 +324,7 @@ export function parseControlState(value: unknown): ControlStateResult | undefine
   if (!isRecord(value) || !isBoolean(value.active)) return undefined
   const reason = optional(value.reason, isString)
   const grantedAt = optional(value.grantedAt, isString)
-  if (reason === false || grantedAt === false) return undefined
+  if (reason === undefined || grantedAt === undefined) return undefined
   return { active: value.active, reason, grantedAt }
 }
 

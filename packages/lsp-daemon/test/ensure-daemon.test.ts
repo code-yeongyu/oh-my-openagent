@@ -1,7 +1,7 @@
 import type { ChildProcess, SpawnOptions } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -76,6 +76,7 @@ describe("spawnDaemonProcess", () => {
 
 		expect(observed).toHaveLength(1);
 		expect(observed[0]?.executable).toBe("/opt/omo/payload/omo");
+		expect(observed[0]?.options.cwd).toBe(dirname(paths.log));
 		expect(observed[0]?.args).toEqual([paths.cliPath, "daemon"]);
 		expect(observed[0]?.options.env).toEqual({ ...process.env, BUN_BE_BUN: "1" });
 	});

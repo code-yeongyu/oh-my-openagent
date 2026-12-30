@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-":" //; if [ "$OMO_RUNTIME" != node ]; then for b in "${BUN_INSTALL:-$HOME/.bun}/bin/bun" "$HOME/.bun/bin/bun"; do if [ -x "$b" ]; then exec "$b" "$0" "$@"; fi; done; if command -v bun >/dev/null 2>&1; then exec bun "$0" "$@"; fi; fi; if command -v node >/dev/null 2>&1; then exec node "$0" "$@"; fi; echo "omo: no JavaScript runtime found: put Node.js (>= 24) or Bun (>= 1.4) on PATH, or install the standalone omo: curl -fsSL https://get.omo.dev/install.sh | bash" >&2; exit 127
+":" //; if [ "$OMO_RUNTIME" != node ]; then for b in "${BUN_INSTALL:-$HOME/.bun}/bin/bun" "$HOME/.bun/bin/bun"; do if [ -x "$b" ]; then exec "$b" --config=/dev/null --no-env-file --tsconfig-override=/dev/null "$0" "$@"; fi; done; if command -v bun >/dev/null 2>&1; then exec bun --config=/dev/null --no-env-file --tsconfig-override=/dev/null "$0" "$@"; fi; fi; if command -v node >/dev/null 2>&1; then exec node "$0" "$@"; fi; echo "omo: no JavaScript runtime found: put Node.js (>= 24) or Bun (>= 1.4) on PATH, or install the standalone omo: curl -fsSL https://get.omo.dev/install.sh | bash" >&2; exit 127
 import "./lib/private-fds.js"
 import { fileURLToPath } from "node:url"
 import { ensureBunBinShim } from "./lib/bun-bin-shim.js"

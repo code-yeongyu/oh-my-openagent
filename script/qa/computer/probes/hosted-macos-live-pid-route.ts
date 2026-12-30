@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { type Json, run, short, until } from "./hosted-macos-live-host.ts"
-import { type Cell, type Control, decidePidRow, echoed } from "./hosted-macos-live-pid-route-rule.ts"
+import { type Cell, decidePidRow, echoed } from "./hosted-macos-live-pid-route-rule.ts"
 import type { Answer, Fixture, Invoke } from "./hosted-macos-live-questions.ts"
 
 // P2: the pid-routed click, re-measured with the shipped recipe (window-stamped fields, window-local location, the
@@ -39,12 +39,17 @@ async function bringFront(invoke: Invoke, pid: number, titleBar?: readonly numbe
   return read.frontmost === true
 }
 
-async function prepare(rig: PidRouteRig, focus: Focus): Promise<string> {
-  if (focus === "front") return `fixture front=${await bringFront(rig.invoke, rig.fixture.pid, titleBar(rig))}`
-  if (rig.otherPid === null) return "no other app to bring front"
+async function prepare(rig: PidRouteRig, focus: Focus) {
+  if (focus === "front") {
+    const ready = await bringFront(rig.invoke, rig.fixture.pid, titleBar(rig))
+    return { ready, note: `fixture front=${ready}` }
+  }
+  if (rig.otherPid === null) return { ready: false, note: "no other app to bring front" }
   const front = await bringFront(rig.invoke, rig.otherPid)
-  if (focus === "back") return `other app front=${front}`
-  return `other app front=${front}; prime ${short(rig.invoke(["prime", String(rig.fixture.pid), String(rig.fixture.windowNumber)]))}`
+  const note = `other app front=${front}`
+  if (!front || focus === "back") return { ready: front, note }
+  const prime = rig.invoke(["prime", String(rig.fixture.pid), String(rig.fixture.windowNumber)])
+  return { ready: prime.primed === true, note: `${note}; prime ${short(prime)}` }
 }
 
 async function newLines(file: string, before: number, tag: number): Promise<string[]> {
@@ -63,6 +68,7 @@ function titleBar(rig: PidRouteRig): readonly number[] {
 
 async function runCell(rig: PidRouteRig, recipe: string, focus: Focus, tag: number): Promise<Cell> {
   const setup = await prepare(rig, focus)
+  if (!setup.ready) return { recipe, focus, tag, measured: false, lines: [], note: setup.note }
   const { fixture, frame } = rig
   const before = lines(fixture.eventFile).length
   const [left = 0, top = 0] = frame
@@ -79,10 +85,21 @@ async function runCell(rig: PidRouteRig, recipe: string, focus: Focus, tag: numb
   ])
   const fresh = await newLines(fixture.eventFile, before, tag)
   const alive = run("/bin/kill", ["-0", String(fixture.pid)]).code === 0
-  return { recipe, focus, tag, lines: fresh, note: `${setup}; post ${short(post)}; fixture alive=${alive}` }
+  const authenticated =
+    recipe !== "stamped-auth" ||
+    (Array.isArray(post.auth) && post.auth.length === 5 && post.auth.every((status) => status === "attached"))
+  const measured = alive && authenticated && post.posted === true && post.recipe === recipe && post.tag === tag
+  return {
+    recipe,
+    focus,
+    tag,
+    measured,
+    lines: fresh,
+    note: `${setup.note}; post ${short(post)}; fixture alive=${alive}`,
+  }
 }
 
-async function globalControl(rig: PidRouteRig, tag: number): Promise<Control> {
+async function globalControl(rig: PidRouteRig, tag: number) {
   const front = await bringFront(rig.invoke, rig.fixture.pid, titleBar(rig))
   const before = lines(rig.fixture.eventFile).length
   rig.invoke(["hid-tagged", String(rig.fixture.x), String(rig.fixture.y), String(tag)])
@@ -90,6 +107,8 @@ async function globalControl(rig: PidRouteRig, tag: number): Promise<Control> {
   const reached = echoed(fresh, tag)
   return {
     reached,
+    tag,
+    lines: fresh,
     note: `global click tag=${tag} fixture front=${front}: ${reached ? "reached" : "did not reach"} (${fresh.join(" | ") || "nothing"})`,
   }
 }
@@ -109,13 +128,13 @@ async function matrix(rig: PidRouteRig, focuses: readonly Focus[], firstTag: num
   return cells
 }
 
-export async function askPidRouteEcho(rig: PidRouteRig): Promise<{ answer: Answer; cells: Cell[]; control: Control }> {
+export async function askPidRouteEcho(rig: PidRouteRig) {
   const control = await globalControl(rig, 7_302_000)
-  const cells = await matrix(rig, ON_SPACE_FOCUS, 7_310_000)
+  const cells = control.reached ? await matrix(rig, ON_SPACE_FOCUS, 7_310_000) : []
   return { answer: decidePidRow(cells, control, { offSpace: null }), cells, control }
 }
 
-async function spaceOrder(spaceFile: string, order: "off" | "on"): Promise<Json> {
+export async function spaceOrder(spaceFile: string, order: "off" | "on"): Promise<Json> {
   writeFileSync(spaceFile, order)
   const done = `${spaceFile}.done.${order}`
   const text = await until(
@@ -124,6 +143,22 @@ async function spaceOrder(spaceFile: string, order: "off" | "on"): Promise<Json>
     10_000,
   )
   return text === "" ? { moved: false, why: `no answer to "${order}" in 10 s` } : JSON.parse(text)
+}
+
+export function restoredSpaceProof(read: Json): { proven: boolean; note: string } {
+  const { activeSpace, createdSpace, windowSpaces } = read
+  const valid = (value: unknown): value is number =>
+    typeof value === "number" && Number.isSafeInteger(value) && value > 0
+  const proven =
+    read.moved === true &&
+    read.onScreen === true &&
+    valid(activeSpace) &&
+    valid(createdSpace) &&
+    Array.isArray(windowSpaces) &&
+    windowSpaces.every(valid) &&
+    windowSpaces.includes(activeSpace) &&
+    !windowSpaces.includes(createdSpace)
+  return { proven, note: short(read) }
 }
 
 function validSpace(id: unknown): id is number {
@@ -148,6 +183,10 @@ export function offSpaceProof(read: Json): { proven: boolean; note: string } {
 
 export async function askPidRouteOffSpace(rig: PidRouteRig, spaceFile: string) {
   const control = await globalControl(rig, 7_402_000)
+  if (!control.reached) {
+    const placement = { offSpace: { proven: false, note: control.note } }
+    return { answer: decidePidRow([], control, placement), cells: [], control }
+  }
   const moved = await spaceOrder(spaceFile, "off")
   const proof = offSpaceProof(moved)
   const cells = proof.proven ? await matrix(rig, OFF_SPACE_FOCUS, 7_410_000) : []

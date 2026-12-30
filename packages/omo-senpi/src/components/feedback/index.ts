@@ -200,7 +200,13 @@ export function createFeedbackComponent(options: FeedbackComponentOptions = {}):
           env,
           credentialStore: options.credentialStore,
           prepare: async () => (await coreOf()).prepare(ctx as SessionLike, input, redact),
-          submit,
+          submit: async (input, capture) => (await coreOf()).submit(input, redact, capture),
+          replay: {
+            stateDir: stateDir(),
+            redact,
+            transport: options.transport ?? ((url, init) => fetch(url, init)),
+            ...(typeof (ctx as SessionLike).cwd === "string" ? { cwd: (ctx as { cwd: string }).cwd } : {}),
+          },
         })
       }
 
@@ -212,6 +218,7 @@ export function createFeedbackComponent(options: FeedbackComponentOptions = {}):
       }
 
       const reportBug = (args: string, ctx: unknown): Promise<void> => {
+        if (/^retry(?:\s|$)/.test(args.trim())) return runCommand("bug", args, ctx)
         const exits = unreportedExits
         unreportedExits = []
         if (exits.length === 0) return runCommand("bug", args, ctx)

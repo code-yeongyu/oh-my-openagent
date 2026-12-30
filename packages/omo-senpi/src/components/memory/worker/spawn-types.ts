@@ -80,6 +80,8 @@ export interface PrepareReflectionSpawnInput {
   readonly memoryUsageSource: string
   readonly dreamStateSource: string
   readonly peoplePolicy: DreamPeoplePolicy
+  /** Why the memory checks refused the run before this one, when they did. */
+  readonly previousRefusal?: string
   readonly systemTokenBudget?: number
   readonly systemTokenTarget?: number
   readonly senpiCommand?: string

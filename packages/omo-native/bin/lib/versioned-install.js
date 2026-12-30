@@ -14,7 +14,7 @@ import { userHomeDir } from "./agent-dir.js"
 import { basename, dirname, isAbsolute, join } from "node:path"
 import { findBunBinary } from "./bun-runtime.js"
 import { findOmoOnPath, readLauncherVersion, realpathOrSelf, reportsVersion } from "./path-omo.js"
-import { liveForeignStages, pruneLeftovers } from "./versioned-leftovers.js"
+import { liveForeignStages, nextFailedPath, pruneLeftovers } from "./versioned-leftovers.js"
 
 // A side-by-side install (#12022): `<versions>/<version>/` holds a package.json pinning omo-ai, the bun
 // install of it, and optionally an `omo` wrapper naming that dir; `<versions>/current` links the live
@@ -60,7 +60,7 @@ function launcherIn(dir) {
 }
 
 function setAside(versionsDir, dir, target, now) {
-  if (existsSync(dir)) renameSync(dir, join(versionsDir, `.failed-${target}-${now()}`))
+  if (existsSync(dir)) renameSync(dir, nextFailedPath(versionsDir, target, now()))
 }
 
 function wrapperFor(dir, bun) {
