@@ -75,7 +75,7 @@ Pull requests run Linux only unless they touch platform-sensitive code (#16456);
 
 ### Darwin release binaries
 
-The hosted macOS builds use Xcode 27.2 for the helpers and desktop engines. Hosted Ubuntu builds the three Darwin CLI targets. Build jobs have read access to the source and cannot request an OIDC token. A separate signing job checks the three engine archives against `bun.lock` and signs the native addons for both architectures. The CLI build checks the signed archive digest and each signature, then compares the staged files with the signed copies. The macOS smoke job checks every Mach-O in each unpacked runtime against the Developer ID team.
+The hosted macOS builds use Xcode 26.6 for the helpers and desktop engines. Hosted Ubuntu builds the three Darwin CLI targets. Build jobs have read access to the source and cannot request an OIDC token. A separate signing job checks the three engine archives against `bun.lock` and signs the native addons for both architectures. The CLI build checks the signed archive digest and each signature, then compares the staged files with the signed copies. The macOS smoke job checks every Mach-O in each unpacked runtime against the Developer ID team.
 
 The hosted `attest-darwin` job checks the unsigned programs and signed downloads against SHA-256 digests supplied directly by their build and signing jobs. It attests both sets before Darwin publication. Only signing jobs receive Apple credentials. They cannot request OIDC tokens. If attestation fails, use **Re-run failed jobs** while the artifacts are retained. Successful builds and signatures can be reused. Operator-supplied and previously released files receive no new build attestation.
 

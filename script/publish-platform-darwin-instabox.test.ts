@@ -107,7 +107,7 @@ describe("publish-platform darwin chain (#16569)", () => {
       MACOS_JOBS.map((name) => [name, name === "darwin-smoke" ? "instabox-macos" : "macos-26"]),
     )
     for (const name of ["darwin-helpers", "desktop-engine-darwin"]) {
-      expect(job(name).env).toEqual({ DEVELOPER_DIR: "/Applications/Xcode_27.2.app/Contents/Developer" })
+      expect(job(name).env).toEqual({ DEVELOPER_DIR: "/Applications/Xcode_26.6.app/Contents/Developer" })
       expect(job(name).steps.some(runIncludes("xcodebuild -version"))).toBe(true)
     }
     for (const name of MACOS_JOBS) expect(job(name).strategy?.matrix).toBeUndefined()

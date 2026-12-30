@@ -345,7 +345,7 @@ jobs:
     # Keyless: compiles the two Darwin helpers that later builds embed, and nothing else. workflow_call/dispatch only.
     runs-on: macos-26
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     timeout-minutes: 30
     permissions:
       contents: read
@@ -369,7 +369,7 @@ jobs:
         name: Check the Darwin toolchain
         run: |
           set -euo pipefail
-          xcodebuild -version | grep -Fx 'Xcode 27.2'
+          xcodebuild -version | grep -Fx 'Xcode 26.6'
 
       # The capture helper is embedded into the engine by include_bytes!, so it must be signed before the engine is
       # built (build.rs, B9/#9651). One thin binary per engine host, compiled as the release always has.
@@ -689,7 +689,7 @@ jobs:
     # trust helpers on one hosted macOS runner, embedding the signed capture helper.
     runs-on: macos-26
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     timeout-minutes: 60
     permissions:
       contents: read
