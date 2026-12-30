@@ -12,10 +12,19 @@ cite a different user turn that is present in the payload. The journal prevents
 that pair from counting twice, but cannot establish which turn actually supplied
 a correction; that remaining attribution decision belongs to the extractor.
 
-For each agreement, one source session/message pair counts once, regardless of
-the number of tool calls, runs or batches that emit it. Distinct user turns on
-the same date count separately. The date remains display metadata, not modern
-event identity. Source IDs are never derived from agreement text or a tool call.
+A `new` record creates an active rule at `n: 0`. If it matches an existing
+rule, the journal keeps the receipt and the rule stays unchanged. The extractor
+should emit nothing for a reminder or an automated repeat. It emits `reaffirm`
+only when the person says the agent broke a known rule. Only that action
+increments `n` and can trigger `needs-human`.
+
+Each agreement accepts a session/message pair once across calls, runs and
+batches. Distinct reports on the same date count separately. Source IDs come
+from the payload, independently of the wording or tool call.
+
+Old counts and flags stay in place. Receipts cannot tell which earlier turns
+reported a breach. A person can reset the count and flag while keeping the
+rule and receipts with `/agreements ack <id>`.
 
 ## Durable journal
 
@@ -62,8 +71,8 @@ keys. Accepted identityless records still write their own agreement/date keys.
 There is no durable migration-complete marker or artifact-retirement protocol.
 An identityless record arriving after a modern event on the same date is therefore
 a separate identity unless its legacy-date key was already seeded or recorded.
-It can increment once independently of the modern event; its own replay cannot
-increment again. Without a source identity the system cannot prove whether those
+A legacy `reaffirm` can increment once independently of the modern event.
+Replaying it cannot increment again. Without a source identity the system cannot prove whether those
 two records describe the same correction. It does not infer that from the date.
 This is an explicit boundary of the source-only modern policy.
 
@@ -77,8 +86,8 @@ Only active agreement count is bounded by the existing `maxItems` policy.
 
 ## Pre-upgrade artifacts
 
-An identityless record is accepted only as legacy input and counts at most once
-per agreement/date. Before the first journal exists, existing `last` dates seed
+The ledger accepts identityless records only as legacy input and deduplicates
+them by agreement and date. Before the first journal exists, existing `last` dates seed
 legacy receipts, including when that first write is an acknowledgement. Unknown historical dates cannot be recovered
 from an old ledger. Distinct old corrections on one date cannot be distinguished
 and collapse; distinct modern source turns never collapse.

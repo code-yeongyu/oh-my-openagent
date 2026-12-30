@@ -26,6 +26,13 @@ const record = (messageId: string, sessionId = "session-a") => ({
   source: { sessionId, messageId },
 })
 
+const correction = (messageId: string, sessionId = "session-a") => ({
+  action: "reaffirm" as const,
+  id: agreementId(TEXT),
+  date: DATE,
+  source: { sessionId, messageId },
+})
+
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "agreement-replay-"))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
@@ -41,25 +48,29 @@ async function fixture() {
 
 test("one source event counts once within and across persisted extractions", async () => {
   const { apply, path } = await fixture()
-  expect((await apply([record("turn-1"), record("turn-1")]))[0]?.n).toBe(1)
+  expect((await apply([record("initial"), record("initial")]))[0]?.n).toBe(0)
+  expect((await apply([correction("turn-1"), correction("turn-1")]))[0]?.n).toBe(1)
   const before = await readFile(path, "utf8")
-  expect((await apply([record("turn-1")]))[0]?.n).toBe(1)
-  expect((await apply([{ ...record("turn-1"), date: "2026-10-02" }]))[0]?.n).toBe(1)
+  expect((await apply([correction("turn-1")]))[0]?.n).toBe(1)
+  expect((await apply([{ ...correction("turn-1"), date: "2026-10-02" }]))[0]?.n).toBe(1)
   expect(await readFile(path, "utf8")).toBe(before)
 })
 
-test("distinct turns on one date and equal message ids in separate sessions each count", async () => {
+test("distinct complaints on one date and equal message ids in separate sessions each count", async () => {
   const { apply } = await fixture()
-  expect((await apply([record("turn-1"), record("turn-2")]))[0]?.n).toBe(2)
-  expect((await apply([record("turn-1", "session-b")]))[0]?.n).toBe(3)
+  expect((await apply([record("initial"), record("reminder")]))[0]?.n).toBe(0)
+  expect((await apply([correction("turn-1"), correction("turn-2")]))[0]).toMatchObject({ n: 2, status: "active" })
+  expect((await apply([correction("turn-1", "session-b")]))[0]).toMatchObject({ n: 3, status: "needs-human" })
 })
 
-test("legacy identityless records count at most once per agreement and date", async () => {
+test("legacy identityless corrections count at most once per agreement and date", async () => {
   const { source: _source, ...legacy } = record("unused")
   const { apply } = await fixture()
-  expect((await apply([legacy]))[0]?.n).toBe(1)
-  expect((await apply([legacy, legacy]))[0]?.n).toBe(1)
-  expect((await apply([{ ...legacy, date: "2026-10-02" }]))[0]?.n).toBe(2)
+  expect((await apply([legacy]))[0]?.n).toBe(0)
+  const breach = { action: "reaffirm", id: agreementId(TEXT), date: "2026-10-02" } as const
+  expect((await apply([breach, breach]))[0]?.n).toBe(1)
+  expect((await apply([breach]))[0]?.n).toBe(1)
+  expect((await apply([{ ...breach, date: "2026-10-03" }]))[0]?.n).toBe(2)
 })
 
 test("a legacy last-date seed survives a modern correction before pending legacy replay", async () => {
@@ -81,7 +92,8 @@ test("a legacy last-date seed survives a modern correction before pending legacy
     ]),
   )
 
-  expect((await apply([{ ...record("modern"), date: "2026-10-02" }]))[0]?.n).toBe(2)
+  expect((await apply([record("reminder")]))[0]?.n).toBe(1)
+  expect((await apply([{ ...correction("modern"), date: "2026-10-02" }]))[0]?.n).toBe(2)
   expect((await apply([{ action: "reaffirm", id, date: DATE }]))[0]?.n).toBe(2)
 })
 
@@ -113,7 +125,8 @@ test("a reworded new record adds two source keys rather than four source and dat
 
 test("an unsourced date does not alias a modern event after migration", async () => {
   const { apply } = await fixture()
-  const modern = record("turn-1")
+  expect((await apply([record("initial")]))[0]?.n).toBe(0)
+  const modern = correction("turn-1")
   expect((await apply([modern]))[0]?.n).toBe(1)
   const { source: _source, ...legacy } = modern
   expect((await apply([legacy]))[0]?.n).toBe(2)
@@ -122,18 +135,20 @@ test("an unsourced date does not alias a modern event after migration", async ()
 
 test("acknowledge and drop retain history without suppressing a distinct future turn", async () => {
   const { apply, path } = await fixture()
-  const items = await apply([record("turn-1")])
+  const items = await apply([record("turn-1"), correction("complaint")])
+  expect(items[0]?.n).toBe(1)
   const id = items[0]?.id
   if (id === undefined) throw new Error("missing agreement")
   const acknowledged = ackAgreement(items, id)
   if (acknowledged === undefined) throw new Error("ack failed")
   await writeFile(path, renderAgreementsFile(await readFile(path, "utf8"), acknowledged))
-  expect((await apply([record("turn-1")]))[0]?.n).toBe(0)
+  expect((await apply([record("turn-1"), correction("complaint")]))[0]?.n).toBe(0)
   const dropped = dropAgreement(acknowledged, id)
   if (dropped === undefined) throw new Error("drop failed")
   await writeFile(path, renderAgreementsFile(await readFile(path, "utf8"), dropped))
   expect(await apply([record("turn-1")])).toEqual([])
-  expect((await apply([record("turn-2")]))[0]?.n).toBe(1)
+  expect((await apply([record("turn-2")]))[0]?.n).toBe(0)
+  expect((await apply([correction("next")]))[0]?.n).toBe(1)
 })
 
 test("source identity survives the extraction parser", () => {
@@ -175,7 +190,7 @@ test("a new record matched by reworded text remains deduplicated after drop", as
   const text = "Run every relevant test before reporting completion"
   await apply([{ action: "reaffirm", id, text, date: DATE, source: { sessionId: "session-a", messageId: "turn-2" } }])
   const replay = { ...record("turn-3"), text }
-  expect((await apply([replay]))[0]?.n).toBe(3)
+  expect((await apply([replay]))[0]?.n).toBe(1)
   await writeFile(path, renderAgreementsFile(await readFile(path, "utf8"), []))
   expect(await apply([replay])).toEqual([])
 })
@@ -209,7 +224,10 @@ test("independent committed batches replay one event without a second increment"
   const { root } = await fixture()
   const repo = new GitMemoryRepo({ dir: root, agentId: "fixture" })
   await repo.init({ seedFiles: [{ relativePath: "system/persona.md", content: "---\ndescription: Fixture\n---\n" }] })
-  const batch = () => ({ batchId: randomUUID(), records: [], agreements: [record("turn-1")] })
+  const initial = { batchId: randomUUID(), records: [], agreements: [record("initial")] }
+  expect((await applyFactsBatch(repo, initial, AUTHOR)).outcome).toBe("committed")
+  expect(agreementItemsOf(await readFile(join(root, AGREEMENTS_PATH), "utf8"))[0]?.n).toBe(0)
+  const batch = () => ({ batchId: randomUUID(), records: [], agreements: [correction("turn-1")] })
   expect((await applyFactsBatch(repo, batch(), AUTHOR)).outcome).toBe("committed")
   const head = await repo.head()
   expect((await applyFactsBatch(repo, batch(), AUTHOR)).outcome).toBe("no_facts")

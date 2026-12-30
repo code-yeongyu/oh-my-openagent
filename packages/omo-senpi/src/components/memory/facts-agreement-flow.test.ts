@@ -87,7 +87,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     30_000,
   )
 
-  test("the runner deduplicates repeated emission and independently re-extracted source turns", async () => {
+  test("the runner journals distinct declarations without counting them and deduplicates replay", async () => {
     const { root, identity, queue } = await fixture()
     await enqueue(queue, identity, "session-1", "m2", "Use the fixture convention")
     let messageId = "m2"
@@ -136,7 +136,9 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
     const head = await repo.head()
     if (head === null) throw new Error("missing HEAD")
-    expect(agreementItemsOf(await readAgreementsAt(repo, head))[0]?.n).toBe(2)
+    expect(agreementItemsOf(await readAgreementsAt(repo, head))).toMatchObject([
+      { text: "Use the fixture convention", n: 0, status: "active" },
+    ])
   }, 30_000)
 
   test("#given an agreement corrected twice and a third correction in the transcript #when the extractor reaffirms it through the real tool #then the committed ledger reads n 3 needs-human, an unknown id is refused, and the flag is announced once", async () => {

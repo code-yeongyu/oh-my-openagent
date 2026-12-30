@@ -40,9 +40,38 @@ describe("applyAgreementRecords: counting and the needs-human threshold", () => 
     expect(fourth.newlyFlagged).toEqual([])
   })
 
-  test("#given a correction the extractor reports as new #when its text matches an existing item #then the existing item is counted instead of duplicated", () => {
+  test("#given a threshold of one #when a new rule is repeated #then only the first reported breach flags it", () => {
     // given
-    const monitor = item("Never filter the message monitor output", { n: 1 })
+    const policy = { ...POLICY, needsHumanThreshold: 1 }
+    const text = "Ask before merging"
+    const id = agreementId(text)
+    const date = "2026-10-21"
+    const source = (messageId: string) => ({ sessionId: "s", messageId })
+
+    // when
+    const declared = applyAgreementRecords(
+      [],
+      [
+        { action: "new", applies: "global", text, date, source: source("first") },
+        { action: "new", applies: "global", text, date, source: source("repeat") },
+      ],
+      policy,
+    )
+    const complaint = { action: "reaffirm", id, date, source: source("complaint") } as const
+    const corrected = applyAgreementRecords(declared.items, [complaint, complaint], policy, declared.receipts)
+
+    // then
+    expect(declared.items).toEqual([item(text, { n: 0, since: date, last: date })])
+    expect(declared.newlyFlagged).toEqual([])
+    expect(declared.receipts).toHaveLength(2)
+    expect(corrected.items).toEqual([item(text, { n: 1, since: date, last: date, status: "needs-human" })])
+    expect(corrected.newlyFlagged).toEqual([id])
+    expect(corrected.receipts).toHaveLength(3)
+  })
+
+  test("#given an existing count #when a normalized match arrives as new #then only its receipt changes", () => {
+    // given
+    const monitor = item("Never filter the message monitor output", { n: 2 })
 
     // when
     const result = applyAgreementRecords(
@@ -52,8 +81,9 @@ describe("applyAgreementRecords: counting and the needs-human threshold", () => 
     )
 
     // then
-    expect(result.items).toHaveLength(1)
-    expect(result.items[0]?.n).toBe(2)
+    expect(result.items).toEqual([monitor])
+    expect(result.newlyFlagged).toEqual([])
+    expect(result.receipts).toHaveLength(2)
   })
 
   test("#given an agent item #when reaffirmed with stronger wording #then the text changes but the id and count history stay", () => {
