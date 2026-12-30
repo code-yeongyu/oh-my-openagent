@@ -5,7 +5,7 @@ export const TERMS_MARKDOWN = `# Terms of Service
 
 **Sisyphus Labs, Inc. · Effective December 30, 2026**
 
-These Terms cover omo.dev, OmO accounts, OmO CLI (OmO Native), OmO Desktop, the OpenCode plugin, the Codex adapter, memory sync, device relay, hosted sessions, Dori, model credits and related services (the “Services”). Sisyphus Labs, Inc., a Delaware corporation (“we” or “us”), provides the Services.
+These Terms cover omo.dev, OmO accounts, OmO CLI (OmO Native), OmO Desktop, the OpenCode plugin, the Codex adapter, memory sync, device relay, hosted sessions, model credits and related services (the “Services”). Sisyphus Labs, Inc., a Delaware corporation (“we” or “us”), provides the Services.
 
 ## 1. Agreement and eligibility
 
@@ -31,11 +31,11 @@ The [Sustainable Use License 1.0](https://github.com/code-yeongyu/oh-my-openagen
 
 ## 4. AI and automation
 
-**Your agents’ actions are your actions.** Agents, including Dori, are software tools you operate. Anything they do through your devices, accounts, credentials, permissions or instructions is your action and your responsibility, including automated, unexpected or unintended actions.
+**Your agents’ actions are your actions.** Agents are software tools you operate. Anything they do through your devices, accounts, credentials, permissions or instructions is your action and your responsibility, including automated, unexpected or unintended actions.
 
 When you connect a tool, account or device, you authorize the Services to access it within the permissions you grant to carry out your instructions.
 
-**Agents can act before you review their work.** Depending on the installation and permissions, they can read screens, run commands, change or delete files, deploy code, send data or messages, make purchases, incur fees and delegate tasks. They can work locally, remotely or in the background, including through Dori, an AI assistant. Some installations can change another tool’s permissions and enable broad access without further prompts.
+**Agents can act before you review their work.** Depending on the installation and permissions, they can read screens, run commands, change or delete files, deploy code, send data or messages, make purchases, incur fees and delegate tasks. They can work locally, remotely or in the background. Some installations can change another tool’s permissions and enable broad access without further prompts.
 
 Instructions hidden in files, websites or tool results can mislead an agent. Actions can be unintended or irreversible. Check permissions before installation and use. Limit access and spending, isolate untrusted work, keep backups and require human approval for consequential actions. Don’t grant access if you can’t safely supervise it.
 
@@ -115,7 +115,7 @@ Consumers retain mandatory protections where they live and may bring disputes no
 
 ## 13. General terms
 
-These Terms, including the [Dori service rules](https://app.dori.bot/legal/terms) for Dori, and your order are our entire agreement for the Services they cover, subject to Section 3. A separate signed agreement controls within its scope, including a data processing agreement for privacy matters. Otherwise, your order controls plan and billing details.
+These Terms and your order are our entire agreement for the Services they cover, subject to Section 3. A separate signed agreement controls within its scope, including a data processing agreement for privacy matters. Otherwise, your order controls plan and billing details.
 
 We may revise these [Terms](https://omo.dev/terms) prospectively. We’ll give advance notice of material changes by email or in the Services and seek acceptance where required. Changes do not alter accrued claims or prior dispute opt-outs. If you disagree, you can cancel and stop using the Services. We use any additional notice methods required by law.
 
