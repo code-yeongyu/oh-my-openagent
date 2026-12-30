@@ -73,6 +73,27 @@ While npm holds `omo-ai` (#17310), add `-f skip_omo_ai=true`: the promotion leav
 
 Pull requests run Linux only unless they touch platform-sensitive code (#16456); every push to `dev` runs the full matrix (Linux, macOS, Windows). A pinned release (`source_sha`) dispatches its own full-matrix `ci.yml` run on the pin and judges only that run (or a green push run at the pin) against the release proof contract. There is no waiver: a red push run means fixing or reverting the change on `dev`, then releasing a green commit.
 
+### Darwin release binaries
+
+The hosted macOS builds use Xcode 27.2 for the helpers and desktop engines. Hosted Ubuntu builds the three Darwin CLI targets. Build jobs have read access to the source and cannot request an OIDC token. A separate signing job checks the three engine archives against `bun.lock` and signs the native addons for both architectures. The CLI build checks the signed archive digest and each signature, then compares the staged files with the signed copies. The macOS smoke job checks every Mach-O in each unpacked runtime against the Developer ID team.
+
+The hosted `attest-darwin` job checks the unsigned programs and signed downloads against SHA-256 digests supplied directly by their build and signing jobs. It attests both sets before Darwin publication. Only signing jobs receive Apple credentials. They cannot request OIDC tokens. If attestation fails, use **Re-run failed jobs** while the artifacts are retained. Successful builds and signatures can be reused. Operator-supplied and previously released files receive no new build attestation.
+
+To verify a download, set `RELEASE_SHA` to the full, independently reviewed commit of the release tag and run this command from the download directory. For a rehearsal, use the dispatch commit instead.
+
+```bash
+gh attestation verify ./omo-darwin-arm64 \
+  --repo code-yeongyu/oh-my-openagent \
+  --signer-workflow code-yeongyu/oh-my-openagent/.github/workflows/publish-platform.yml \
+  --signer-digest "${RELEASE_SHA:?Set RELEASE_SHA to the reviewed commit}" \
+  --source-digest "$RELEASE_SHA" \
+  --deny-self-hosted-runners
+```
+
+`--deny-self-hosted-runners` checks only the machine that ran `attest-darwin`. It cannot tell you where the program was built or signed. Inspect `runs-on` for the build and signing jobs in `.github/workflows/publish-platform.yml` at that commit and the digest checks in `attest-darwin`. A compromised build could supply both altered bytes and a matching digest.
+
+To rehearse, run `publish-platform.yml` directly with `dry_run=true` and an unused version for both `version` and `omo_ai_version`. This runs signing, notarization, attestation and smoke checks without publishing npm packages or creating a release. Download the workflow artifacts and verify each program with the command above.
+
 ## Emergency release
 
 Use it when the published release is broken for users and the fix is already merged to `dev`. It publishes **the last release tag plus the merged fix PRs**, so a red, flaky or moving `dev` does not hold it (#15779). Admin or maintain only.

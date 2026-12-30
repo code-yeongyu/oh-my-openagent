@@ -97,6 +97,32 @@ describe("dedicated release runners (#16569)", () => {
     expect(canRequestOidc(workflow, workflow.jobs[name])).toBe(true)
   })
 
+  test("#then release jobs that can request OIDC cannot install, build, sign or use Apple material", () => {
+    const holders: string[] = []
+    for (const { name, workflow } of workflows) {
+      if (!["publish.yml", "publish-platform.yml"].includes(name)) continue
+      for (const [id, job] of Object.entries(workflow.jobs)) {
+        // A reusable call only delegates permissions. Its runner jobs are checked in the called workflow.
+        if (job.uses || !canRequestOidc(workflow, job)) continue
+        holders.push(name + "/" + id)
+        expect(JSON.stringify([workflow.env, job]), id).not.toMatch(/\b(?:CSC|APPLE)_|secrets\s*\[/i)
+        for (const step of z.array(z.object({ run: z.string().optional() })).parse(job.steps)) {
+          expect(step.run ?? "", id).not.toMatch(
+            /\b(?:bun|npm|pnpm|yarn|cargo|pip|apt(?:-get)?|brew)\s+(?:run\s+)?(?:install|ci|i|build)\b|\b(?:rcodesign|codesign)\b|sign-and-notarize|install-rcodesign|build-omo-binary/,
+          )
+        }
+      }
+    }
+    expect(holders.sort()).toEqual([
+      "publish-platform.yml/attest-darwin",
+      "publish-platform.yml/publish",
+      "publish.yml/preflight-trust",
+      "publish.yml/promote",
+      "publish.yml/publish-main",
+      "publish.yml/publish-wrapper",
+    ])
+  })
+
   test("#then no dedicated release job can push to this repository or load a release secret", () => {
     for (const { file, job, workflow } of allDedicated) {
       if (!["publish.yml", "publish-platform.yml"].includes(file)) continue

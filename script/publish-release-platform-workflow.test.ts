@@ -242,7 +242,7 @@ describe("release binary asset lane in the platform publish workflow", () => {
         const stage = runBlock(
           workflow,
           "      - name: Stage target-specific Rust engine for compiled payload\n",
-          "      - name: Download keychain helper\n",
+          "      - name: Download signed Darwin addons\n",
         )
         const source = "target/x86_64-apple-darwin/release/senpi-desktop-engine"
         const asset = "senpi-desktop-engine-darwin-x64"

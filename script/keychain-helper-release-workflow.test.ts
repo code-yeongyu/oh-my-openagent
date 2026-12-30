@@ -45,7 +45,7 @@ describe("keychain helper release workflows (#11262)", () => {
     const tarball = stepAt(steps, "Upload keychain helper artifact")
     const asset = stepAt(steps, "Upload keychain helper release asset artifact")
 
-    expect(helpers?.["runs-on"]).toBe("instabox-macos")
+    expect(helpers?.["runs-on"]).toBe("macos-26")
     expect(JSON.stringify(helpers)).not.toContain("secrets.")
     expect(job?.["runs-on"]).toBe("ubuntu-24.04")
     expect(job?.needs).toBe("darwin-helpers")
@@ -60,6 +60,7 @@ describe("keychain helper release workflows (#11262)", () => {
       "release-pool",
       "sign-desktop-engine-darwin",
       "sign-keychain-helper",
+      "sign-darwin-addons",
       "operator-darwin",
     ])
     expect([check.index, sign.index, verify.index, pack.index, tarball.index, asset.index]).toEqual(

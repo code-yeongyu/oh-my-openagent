@@ -3127,6 +3127,7 @@ jobs:
       contents: write
       actions: write
       id-token: write
+      attestations: write
     uses: ./.github/workflows/publish-platform.yml
     with:
       release_pool: ${{ needs.release-pool.outputs.pool }}
@@ -3350,6 +3351,8 @@ jobs:
       needs.release-metadata.result == 'success' &&
       needs.publish-main.result == 'success' &&
       (inputs.skip_platform == true || inputs.lazycodex_only == true || needs.publish-platform.result == 'success')
+      && (inputs.skip_platform == true || inputs.lazycodex_only == true || inputs.operator_darwin_artifacts != '' ||
+          needs.publish-platform.outputs.darwin_attested == 'success')
       && needs.release-build.result == 'success'
     permissions:
       contents: write
