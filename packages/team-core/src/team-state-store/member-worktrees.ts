@@ -23,14 +23,15 @@ function madeDirectories(own: string, top: string): string[] {
   }
 }
 
-/** Whether none of them was replaced by a link, behind which other directories lie. */
+/** Whether each is still a directory or gone. A file or a link in the place of one is somebody else's. */
 async function areDirectories(directories: readonly string[]): Promise<boolean> {
   for (const directory of directories) {
     const stats = await lstat(directory).catch((error: unknown) => {
       if (codeOf(error) === "ENOENT") return undefined
+      if (codeOf(error) === "ENOTDIR") return "below a file"
       throw error
     })
-    if (stats !== undefined && !stats.isDirectory()) return false
+    if (stats === "below a file" || stats?.isDirectory() === false) return false
   }
   return true
 }
@@ -38,38 +39,46 @@ async function areDirectories(directories: readonly string[]): Promise<boolean> 
 /**
  * Removes what team creation made for these members. A directory goes with its contents only when it is exactly the one
  * that was made. When parents were made with it, somebody else can work in them by now (#18263), so then only empty
- * directories go and the rest stays for the user. A path that already existed is never removed (#11072).
+ * directories go and the rest stays for the user. Without a record nobody knows who made the path, so it stays (#11072).
  * `kept` names the members' directories that were made but are still there, so that nobody takes them for removed.
+ * A member that fails goes to `errors` and doesn't stop the others.
  */
 export async function removeMemberWorktrees(
   members: readonly MemberWorktree[],
-): Promise<{ removed: string[]; kept: string[] }> {
+): Promise<{ removed: string[]; kept: string[]; errors: Error[] }> {
   const removed: string[] = []
   const kept: string[] = []
+  const errors: Error[] = []
   const parents = new Set<string>()
   for (const { worktreePath, worktreeCreated } of members) {
     if (!worktreePath || !worktreeCreated) continue
-    const isPlain = isPlainAbsolute(worktreePath) && isPlainAbsolute(worktreeCreated)
-    // A record from before is trusted only when both paths are the same text; `rm` then runs on it as it always did.
-    if (worktreePath === worktreeCreated || (isPlain && spelling(worktreePath) === spelling(worktreeCreated))) {
-      if (!path.isAbsolute(worktreeCreated)) {
+    try {
+      const isPlain = isPlainAbsolute(worktreePath) && isPlainAbsolute(worktreeCreated)
+      // A record from before is trusted only when both paths are the same text; `rm` then runs on it as it always did.
+      if (worktreePath === worktreeCreated || (isPlain && spelling(worktreePath) === spelling(worktreeCreated))) {
+        if (!path.isAbsolute(worktreeCreated) || !(await areDirectories([worktreeCreated]))) {
+          kept.push(worktreePath)
+          continue
+        }
+        await rm(worktreeCreated, { recursive: true, force: true })
+        removed.push(worktreePath)
+        continue
+      }
+      const [own, ...above] = isPlain ? madeDirectories(worktreePath, worktreeCreated) : []
+      if (own === undefined || !(await areDirectories([own, ...above])) || !(await removeEmpty(own))) {
         kept.push(worktreePath)
         continue
       }
-      await rm(worktreeCreated, { recursive: true, force: true })
       removed.push(worktreePath)
-      continue
+      for (const parent of above) parents.add(parent)
+    } catch (error) {
+      errors.push(asError(error))
     }
-    const [own, ...above] = isPlain ? madeDirectories(worktreePath, worktreeCreated) : []
-    if (own === undefined || !(await areDirectories([own, ...above])) || !(await removeEmpty(own))) {
-      kept.push(worktreePath)
-      continue
-    }
-    removed.push(worktreePath)
-    for (const parent of above) parents.add(parent)
   }
-  for (const parent of [...parents].sort((a, b) => b.length - a.length)) await removeEmpty(parent)
-  return { removed, kept }
+  for (const parent of [...parents].sort((a, b) => b.length - a.length)) {
+    await removeEmpty(parent).catch((error: unknown) => errors.push(asError(error)))
+  }
+  return { removed, kept, errors }
 }
 
 /** `rmdir` refuses a directory that is not empty, and a link. */
@@ -84,5 +93,7 @@ async function removeEmpty(directory: string): Promise<boolean> {
     throw error
   }
 }
+
+const asError = (error: unknown): Error => (error instanceof Error ? error : new Error(String(error)))
 
 const codeOf = (error: unknown): string => (error instanceof Error && "code" in error ? String(error.code) : "")

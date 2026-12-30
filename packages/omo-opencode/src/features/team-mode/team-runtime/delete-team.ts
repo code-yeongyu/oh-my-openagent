@@ -192,6 +192,8 @@ async function deleteTeamResources(
   // Only directories team creation made; a member worktreePath that already existed is left alone (#11072).
   const worktrees = await removeMemberWorktrees(runtimeState.members)
   if (worktrees.kept.length > 0) deps.log("team delete kept member directories", { teamRunId, kept: worktrees.kept })
+  // The state stays, so that a later delete can finish.
+  if (worktrees.errors[0]) throw worktrees.errors[0]
 
   if (runtimeState.status !== "deleted") {
     await transitionRuntimeState(

@@ -63,16 +63,10 @@ export async function cleanupTeamRunResources(args: {
     }
   }
 
-  // One member at a time, so that a failure neither hides what happened to the others nor stops them.
-  for (const resource of [...args.resources].reverse()) {
-    try {
-      const { removed, kept } = await removeMemberWorktrees([resource])
-      cleanupReport.removedWorktrees.push(...removed)
-      cleanupReport.keptWorktrees.push(...kept)
-    } catch (cleanupError) {
-      cleanupReport.errors.push(`worktree ${resource.worktreePath}: ${normalizeError(cleanupError).message}`)
-    }
-  }
+  const worktrees = await removeMemberWorktrees(args.resources)
+  cleanupReport.removedWorktrees.push(...worktrees.removed)
+  cleanupReport.keptWorktrees.push(...worktrees.kept)
+  cleanupReport.errors.push(...worktrees.errors.map((error) => `worktree: ${error.message}`))
 
   if (args.createdLayout && args.tmuxMgr) {
     try {

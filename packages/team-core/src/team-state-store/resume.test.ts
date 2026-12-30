@@ -206,6 +206,39 @@ describe("resumeAllTeams", () => {
     expect(await readFile(path.join(own, "work.txt"), "utf8")).toBe("unpushed work")
   })
 
+  test("#given a file took the place of a member's directory #when teams are recovered #then the file stays", async () => {
+    // given
+    const baseDir = await createTemporaryBaseDir()
+    temporaryDirectories.push(baseDir)
+    const config = createConfig(baseDir)
+    for (const status of ["creating", "deleting"] as const) {
+      const worktreePath = path.join(baseDir, status) + path.sep + "."
+      const worktreeCreated = await mkdir(worktreePath, { recursive: true })
+      await rm(path.join(baseDir, status), { recursive: true })
+      await writeFile(path.join(baseDir, status), "somebody's file")
+      const runtimeState = await createRuntimeState(createSpec(), "ses_lead", "user", config)
+      await saveRuntimeState(
+        {
+          ...runtimeState,
+          status,
+          createdAt: Date.now() - 40 * 60 * 1000,
+          members: runtimeState.members.map((member) =>
+            member.name === "worker" ? { ...member, worktreePath, worktreeCreated } : member,
+          ),
+        },
+        config,
+      )
+    }
+
+    // when
+    const report = await resumeAllTeams(createTeamSessionContext(baseDir), config)
+
+    // then
+    expect(report).toMatchObject({ marked_failed: 1, cleaned: 1, errors: [] })
+    for (const status of ["creating", "deleting"])
+      expect(await readFile(path.join(baseDir, status), "utf8")).toBe("somebody's file")
+  })
+
   test("leaves fresh creating teams pending during reload recovery", async () => {
     // given
     const baseDir = await createTemporaryBaseDir()

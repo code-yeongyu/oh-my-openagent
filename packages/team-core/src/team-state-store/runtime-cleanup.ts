@@ -28,6 +28,7 @@ export async function removeRuntimeDirectory(teamRunId: string, config: TeamMode
 
 /** Recovery has nobody to answer to, so the directories it leaves are named in the log. */
 export async function removeRecoveredWorktrees({ teamRunId, members }: RuntimeState): Promise<void> {
-  const { kept } = await removeMemberWorktrees(members)
+  const { kept, errors } = await removeMemberWorktrees(members)
   if (kept.length > 0) log("team recovery kept member directories", { teamRunId, kept })
+  if (errors[0]) throw errors[0]
 }
