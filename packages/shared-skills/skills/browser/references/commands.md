@@ -128,7 +128,7 @@ Every call here except `waitForElement()` and `waitForNavigation()` is gated: ad
 | Key | `session.press("Enter", { target, modifiers, holdMs })` |
 | Hover | `session.hover(target, { settleMs })` |
 | Scroll into view | `session.scrollTo(target)` |
-| Drag | `session.drag(source, { target, delta: { x, y }, mode })` |
+| Drag | `session.drag(source, { target, delta: { x, y }, mode })`; `source` and `target` also take `{ selector, offset: { x, y } }`, an offset from the element's center in CSS pixels. Give `target` or a nonzero `delta` |
 | Wheel | `session.wheel({ deltaY: 600, target })` |
 | Focus / blur | `session.focus(target)` / `session.blur(target)` |
 | Navigate | `session.navigate(url, { waitUntil: "load" \| "domcontentloaded" \| "networkidle" \| "commit", timeoutMs })`, `back()`, `forward()`, `reload({ hard })`, `waitForNavigation()` |

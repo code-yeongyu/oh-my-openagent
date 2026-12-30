@@ -59,7 +59,13 @@ export class Helper {
     }
   }
 
-  /** Throws when the helper no longer reads. A write that fails later fails every reply waited for, now or afterwards. */
+  /** From here on every command is refused with `error`, and so is every reply waited for, now or afterwards. */
+  refuse(error: Error): void {
+    this.unsent ??= error
+    for (const waiter of [...this.waiters]) waiter.fail(this.unsent)
+  }
+
+  /** Throws when the helper no longer reads or was told to refuse. A write that fails later refuses all that follows. */
   send(command: string): void {
     if (this.unsent !== undefined) throw this.unsent
     const failed = (cause: unknown): Error => {
@@ -70,11 +76,7 @@ export class Helper {
     try {
       this.process.stdin.write(`${command}\n`)
       const flushed = this.process.stdin.flush()
-      if (flushed instanceof Promise)
-        flushed.catch((cause) => {
-          this.unsent = failed(cause)
-          for (const waiter of [...this.waiters]) waiter.fail(this.unsent)
-        })
+      if (flushed instanceof Promise) flushed.catch((cause) => this.refuse(failed(cause)))
     } catch (cause) {
       throw failed(cause)
     }

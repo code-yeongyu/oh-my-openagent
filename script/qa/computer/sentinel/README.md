@@ -7,7 +7,9 @@ engine binary, and it refuses to run outside a disposable QA desktop session (`O
 
 On macOS it also needs that session to hold the console. Input posted at the HID level may reach whichever login
 session holds it, so `macos/console.swift` checks before every post and is the only file that posts such input. Off the
-console the self-test exits 2 without posting; when the console is lost midway the run stops at once, also with 2.
+console the self-test exits 2 without posting; when the console is lost midway the run stops at once, also with 2. A
+release is refused too, since it would reach the other session, so the loss names each key or button that may still be
+down.
 
 - `sentinel.ts`: the driver (`--self-test --os <os> [--sabotage drop-detector=<signal>]`) and `recordsOn(os)`.
 - `with-sentinel.ts`: `withSentinel(scenario, fn, { session, windowMs })` for scenario sets.

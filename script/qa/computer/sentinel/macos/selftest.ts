@@ -14,7 +14,7 @@ import {
 } from "../selftest-judge.ts"
 import { dialogHits, SIGNALS, type Signal } from "../summary.ts"
 import { withSentinel } from "../with-sentinel.ts"
-import { hiddenSpaceControl } from "./hidden-space.ts"
+import { type DisplayPower, hiddenSpaceControl } from "./hidden-space.ts"
 import { plant } from "./plants.ts"
 import { type HelperPaths, MacSession, receiptsOf } from "./session.ts"
 
@@ -25,6 +25,8 @@ type SelfTestOptions = {
   readonly latencyFile: string
   readonly drop?: Signal
   readonly setUpSpaces: (session: MacSession) => Promise<string>
+  /** Woken before the run ends, whatever ended it: a loss leaves the control that put it to sleep behind. */
+  readonly display: DisplayPower
 }
 
 async function trial(
@@ -122,7 +124,7 @@ async function judge(session: MacSession, options: SelfTestOptions): Promise<num
   for (const line of observerFailureLines(session.events)) console.log(line)
   const retries = observerRetryProblems(session.events)
   for (const line of retries) console.log(`SENTINEL_OBSERVER_RETRY ${line}`)
-  const hidden = await hiddenSpaceControl(session, options.windowMs)
+  const hidden = await hiddenSpaceControl(session, options.windowMs, options.display)
   const result = judgeSelfTest(trials, control.observed.signals, hidden)
   for (const line of result.lines) console.log(line)
   if (uncalibrated.length > 0) console.log(`SENTINEL_UNCALIBRATED ${uncalibrated.join(", ")}`)
@@ -140,6 +142,7 @@ export async function runSelfTest(options: SelfTestOptions): Promise<{ exitCode:
       beforeTypist: async (opened) => {
         const spaces = await options.setUpSpaces(opened)
         console.log(`SENTINEL_SETUP spaces=${spaces}`)
+        return undefined
       },
     })
     return { exitCode: await judge(session, options), receipts: await session.close() }
@@ -150,5 +153,8 @@ export async function runSelfTest(options: SelfTestOptions): Promise<{ exitCode:
       return { exitCode: 2, receipts: receiptsOf(error) }
     }
     throw error
+  } finally {
+    // Like every cleanup here, one that fails is reported next to the outcome, never instead of it.
+    await options.display.wake().catch((error: unknown) => console.error("sentinel: display NOT WOKEN:", error))
   }
 }

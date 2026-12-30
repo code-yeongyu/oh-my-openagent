@@ -1,9 +1,21 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { pathToFileURL } from "node:url"
 
 // Regression for lazycodex#111: the script must resolve `typescript` from the
 // caller project (cwd), not from the script's own location, so it works when
@@ -25,6 +37,115 @@ function runNoExcuse(cwd: string, target: string) {
     encoding: "utf8",
     timeout: 60_000,
   })
+}
+
+const standInCompilerSource = `import { spawn } from "node:child_process"
+import fs from "node:fs"
+const real = process.env.NO_EXCUSE_STANDIN_REAL, release = process.env.NO_EXCUSE_STANDIN_RELEASE, pidFile = process.env.NO_EXCUSE_STANDIN_PID
+if (real === undefined || release === undefined || pidFile === undefined) { process.stderr.write("stand-in compiler needs NO_EXCUSE_STANDIN_REAL, NO_EXCUSE_STANDIN_RELEASE and NO_EXCUSE_STANDIN_PID\\n"); process.exit(2) }
+fs.writeFileSync(pidFile, String(process.pid)); process.stderr.write("stand-in compiler started\\n")
+const child = spawn(real, process.argv.slice(2), { stdio: "inherit", windowsHide: true })
+child.on("error", (error) => { process.stderr.write(error.message + "\\n"); process.exit(1) })
+child.on("exit", (code) => { setInterval(() => { if (fs.existsSync(release)) process.exit(code ?? 1) }, 10) })
+`
+
+// Bun on Windows ends non-detached children with their parent. Run the stand-in
+// outside that job so it can answer the API call and still wait for our release.
+// Inherit all three streams: the regression must still catch a leaked caller pipe.
+const windowsCompilerSource = `import { spawn } from "node:child_process"
+if (process.env.NO_EXCUSE_STANDIN_WORKER === "1") {
+  await import("./stand-in-compiler.mjs")
+} else {
+  const worker = spawn(process.execPath, process.argv.slice(2), {
+    detached: true, windowsHide: true, stdio: "inherit",
+    env: { ...process.env, NO_EXCUSE_STANDIN_WORKER: "1" },
+  })
+  worker.on("error", (error) => { process.stderr.write(error.message + "\\n"); process.exit(1) })
+  worker.on("exit", (code) => process.exit(code ?? 1))
+}`
+
+function createStandInCompiler(root: string): string {
+  const callerDir = join(root, "caller")
+  const modulesDir = join(callerDir, "node_modules")
+  mkdirSync(modulesDir, { recursive: true })
+  cpSync(typescriptPackageDir, join(modulesDir, "typescript"), { recursive: true })
+  const platformName = `typescript-${process.platform}-${process.arch}`
+  const platformDir = join(modulesDir, "@typescript", platformName)
+  const libDir = join(platformDir, "lib")
+  mkdirSync(libDir, { recursive: true })
+  writeFileSync(
+    join(platformDir, "package.json"),
+    JSON.stringify({ name: `@typescript/${platformName}`, version: "7.1.2" }),
+  )
+  writeFileSync(join(callerDir, "clean.ts"), "export const answer: number = 42\n")
+  const sourcePath = join(root, "stand-in-compiler.mjs")
+  writeFileSync(sourcePath, standInCompilerSource)
+  if (process.platform === "win32") {
+    const launcherPath = join(root, "compiler-launcher.mjs")
+    writeFileSync(launcherPath, windowsCompilerSource)
+    const exePath = join(libDir, "tsc.exe")
+    const built = spawnSync(process.execPath, ["build", "--compile", `--outfile=${exePath}`, launcherPath], {
+      encoding: "utf8",
+    })
+    if (built.status !== 0) throw new Error(`failed to build stand-in compiler: ${built.stderr || built.stdout}`)
+    return callerDir
+  }
+  const exePath = join(libDir, "tsc")
+  writeFileSync(exePath, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(sourcePath)} "$@"\n`)
+  chmodSync(exePath, 0o755)
+  return callerDir
+}
+
+function createCallerWithoutCompilerHelpers(root: string): string {
+  const callerDir = join(root, "legacy-caller")
+  const packageDir = join(callerDir, "node_modules", "typescript")
+  mkdirSync(packageDir, { recursive: true })
+  const asyncSource = pathToFileURL(join(typescriptPackageDir, "dist/api/async/api.js")).href
+  const astSource = pathToFileURL(join(typescriptPackageDir, "dist/ast/index.js")).href
+  writeFileSync(
+    join(packageDir, "package.json"),
+    JSON.stringify({
+      name: "typescript",
+      type: "module",
+      exports: { "./package.json": "./package.json", "./async": "./async.mjs", "./ast": "./ast.mjs" },
+    }),
+  )
+  writeFileSync(join(packageDir, "async.mjs"), `export * from ${JSON.stringify(asyncSource)}\n`)
+  writeFileSync(join(packageDir, "ast.mjs"), `export * from ${JSON.stringify(astSource)}\n`)
+  writeFileSync(join(callerDir, "clean.ts"), "export const answer: number = 42\n")
+  writeFileSync(join(callerDir, "violating.ts"), "const x = foo as any\nexport default x\n")
+  return callerDir
+}
+
+async function resolveRealCompilerExe(): Promise<string> {
+  const modulePath = join(typescriptPackageDir, "dist/api/nodeProcess.js")
+  const module: unknown = await import(pathToFileURL(modulePath).href)
+  if (
+    typeof module !== "object" ||
+    module === null ||
+    !("getDefaultExePath" in module) ||
+    typeof module.getDefaultExePath !== "function"
+  ) {
+    throw new Error("cannot resolve the TypeScript compiler executable")
+  }
+  const exe: unknown = module.getDefaultExePath()
+  if (typeof exe !== "string") throw new Error("cannot resolve the TypeScript compiler executable")
+  return exe
+}
+
+function processIsAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function waitForProcessExit(pid: number): Promise<void> {
+  for (let attempt = 0; attempt < 500 && processIsAlive(pid); attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
 }
 
 describe("#given the no-excuse script is executed from an installed ~/.codex-style skill cache", () => {
@@ -122,5 +243,69 @@ describe("#given the no-excuse script is executed from an installed ~/.codex-sty
     const failing = runNoExcuse(sizeDir, "251.ts")
     expect(failing.status).toBe(1)
     expect(failing.stderr).toContain("[oversized-file]")
+  })
+
+  test("#when the compiler waits for a release file #then the caller returns while the compiler is still alive", async () => {
+    const standInRoot = join(tempRoot, "stand-in")
+    mkdirSync(standInRoot, { recursive: true })
+    const callerDir = createStandInCompiler(standInRoot)
+    const releaseFile = join(standInRoot, "release")
+    const pidFile = join(standInRoot, "compiler.pid")
+    const realCompiler = await resolveRealCompilerExe()
+    const result = spawnSync(process.execPath, ["--no-install", cachedScript, "clean.ts"], {
+      cwd: callerDir,
+      encoding: "utf8",
+      timeout: 60_000,
+      env: {
+        ...process.env,
+        NO_EXCUSE_STANDIN_REAL: realCompiler,
+        NO_EXCUSE_STANDIN_RELEASE: releaseFile,
+        NO_EXCUSE_STANDIN_PID: pidFile,
+      },
+    })
+    try {
+      expect(result.error).toBeUndefined()
+      expect(result.status).toBe(0)
+      expect(result.stdout).toContain("No violations in 1 file(s).")
+      expect(result.stderr).toContain("stand-in compiler started")
+      const pid = Number(readFileSync(pidFile, "utf8"))
+      expect(Number.isInteger(pid) && pid > 0).toBe(true)
+      expect(processIsAlive(pid)).toBe(true)
+      expect(existsSync(releaseFile)).toBe(false)
+    } finally {
+      if (existsSync(pidFile)) {
+        writeFileSync(releaseFile, "")
+        await waitForProcessExit(Number(readFileSync(pidFile, "utf8")))
+      }
+    }
+  })
+
+  test("#when a caller's typescript has no compiler helpers #then the check still answers", () => {
+    const legacyCallerDir = createCallerWithoutCompilerHelpers(join(tempRoot, "legacy"))
+    const passing = runNoExcuse(legacyCallerDir, "clean.ts")
+    expect(passing.error).toBeUndefined()
+    expect(passing.status).toBe(0)
+    expect(passing.stdout).toContain("No violations in 1 file(s).")
+
+    const failing = runNoExcuse(legacyCallerDir, "violating.ts")
+    expect(failing.error).toBeUndefined()
+    expect(failing.status).toBe(1)
+    expect(failing.stderr).toContain("[no-any-assertion]")
+  })
+
+  test("#when TMPDIR is too long for a Unix socket #then the check still answers", () => {
+    const padding = Math.max(1, 120 - Buffer.byteLength(tempRoot) - 1)
+    const longTmpdir = join(tempRoot, "t".repeat(padding))
+    expect(Buffer.byteLength(longTmpdir)).toBeGreaterThan(103)
+    mkdirSync(longTmpdir, { recursive: true })
+    const result = spawnSync(process.execPath, ["--no-install", cachedScript, "clean.ts"], {
+      cwd: callerDir,
+      encoding: "utf8",
+      timeout: 60_000,
+      env: { ...process.env, TMPDIR: longTmpdir },
+    })
+    expect(result.error).toBeUndefined()
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("No violations in 1 file(s).")
   })
 })

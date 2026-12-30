@@ -15,6 +15,7 @@ use crate::{
     TARGET_LEFT,
 };
 
+const BETWEEN_LEFT: i32 = 350;
 /// How long the origin's own window may take to have its focus back after a restore.
 const SETTLE: Duration = Duration::from_secs(2);
 
@@ -60,6 +61,8 @@ fn leased_cells_leave_the_desktop_as_it_was() {
     on_a_disposable_desktop();
     require_a_readable_clipboard();
     let target = Fixture::start(TARGET_LEFT);
+    // Between the two, so that a target left right behind the origin shows.
+    let _between = Fixture::start(BETWEEN_LEFT);
     let origin = Fixture::start(ORIGIN_LEFT);
     let mut desktops = WindowsPlacementReader::new().expect("virtual desktops");
     let mut read = || {

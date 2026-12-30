@@ -171,6 +171,9 @@ impl Desk for Stage {
         self.fake.windows()
     }
 
+    /// The model has no order of windows.
+    fn put_behind(&mut self, _: Window, _: Window) {}
+
     fn activate(&mut self, window: Window) -> bool {
         self.others_act();
         if self.is_users_input_last {
