@@ -1,4 +1,5 @@
 import { hostname } from "node:os"
+import { startIdentitiesConflict } from "@oh-my-opencode/memory-core/process-identity"
 
 import { pidLiveness } from "../lifecycle/pid-liveness"
 import { readProcessStartIdentity } from "../platform/native-process"
@@ -81,12 +82,4 @@ export function isLockOwnerProvenDead(owner: LockOwner): boolean {
   if (liveness === "unknown" || owner.startIdentity === UNAVAILABLE) return false
   const actual = readProcessStartIdentity(owner.pid)
   return actual !== null && startIdentitiesConflict(owner.startIdentity, actual)
-}
-
-// Identities from different readers (schemes) are never compared: a mismatch proves death, so an
-// incomparable pair must read as "no conflict" and the owner keeps its lock.
-function startIdentitiesConflict(recorded: string, actual: string): boolean {
-  const scheme = (identity: string): string => identity.slice(0, Math.max(0, identity.indexOf(":")))
-  const recordedScheme = scheme(recorded)
-  return recordedScheme.length > 0 && recordedScheme === scheme(actual) && recorded !== actual
 }

@@ -2,6 +2,7 @@ import { log } from "@oh-my-opencode/utils"
 
 import type { TaskRecord } from "../state"
 import { delay, nowIso, type LifecycleContext } from "./context"
+import { stopRecordedChild, type ChildIdentityFields, type ChildStopOutcome } from "./child-identity"
 import { endClosingFallbackChild } from "./fallback-closing-child"
 import { clearHostSessionEnd, endHostSessionChild } from "./host-session-end"
 import { isHostSessionRecord } from "./host-session"
@@ -25,6 +26,8 @@ import { newestSessionPath } from "./session-path"
  */
 export type OrphanTarget = {
   readonly pid?: number
+  readonly child_start?: string
+  readonly child_boot?: string
   readonly record?: TaskRecord
 }
 
@@ -33,7 +36,8 @@ export async function destroyResidentTask(
   taskId: string,
   cause: DestroyCause,
   orphan?: OrphanTarget,
-): Promise<void> {
+): Promise<ChildStopOutcome | void> {
+  let stopOutcome: ChildStopOutcome | undefined
   if (cause === "recovery_detach") {
     // A typed pre-delivery refusal says nothing about the daemon's running turn. dispose drops
     // only our protocol connection; abort/terminate would close the session we intend to reattach.
@@ -119,13 +123,17 @@ export async function destroyResidentTask(
       }
       if (cause !== "revive_failure") context.registry.forget(taskId, { path: "end", reason: "target_gone" })
     } else if (cause === "cancel") {
-      if (!(await closeParkedSession(context, taskId))) return
+      const record = context.store.load(taskId)
+      if (record?.execution_mode === "process" && record.child_start !== undefined && !isHostSessionRecord(record)) {
+        stopOutcome = await terminateOrphan(context, taskId)
+      } else if (!(await closeParkedSession(context, taskId))) return
       context.registry.forget(taskId, { path: "end" })
     }
     // Runtime fallback starts the next model only once the failed rung's child is confirmed gone: the
     // handle's own teardown is best-effort and bounded, so it cannot tell a refused close from a done one.
     if (cause === "fallback_handoff") await confirmClosingChildGone(context, taskId)
     if (cause !== "fallback_handoff" && cause !== "revive_failure") recordResidency(context, taskId, cause)
+    return stopOutcome
   } finally {
     if (claimedEviction) context.registry.releaseEviction?.(taskId)
     clearHostSessionEnd(context, taskId)
@@ -187,7 +195,11 @@ async function bestEffort(taskId: string, step: "abort" | "terminate", run: () =
 // must not survive reconciliation or TTL expunge. Breadcrumbs are already persisted on the `lost`
 // record by the caller BEFORE this runs. For TTL the record is already tombstoned (invisible to
 // load), so the sweep passes the committed record's pid explicitly as orphanPid.
-async function terminateOrphan(context: LifecycleContext, taskId: string, orphan?: OrphanTarget): Promise<void> {
+async function terminateOrphan(
+  context: LifecycleContext,
+  taskId: string,
+  orphan?: OrphanTarget,
+): Promise<ChildStopOutcome> {
   const record = context.store.load(taskId) ?? orphan?.record ?? null
   // A stopped runtime-fallback handoff can still name its failed rung's child; it is an orphan too.
   if (record !== null) await endClosingFallbackChild(context, record)
@@ -195,22 +207,19 @@ async function terminateOrphan(context: LifecycleContext, taskId: string, orphan
   // other end is the machine-wide daemon's, which belongs to no child (invariant I1).
   if (isHostSessionRecord(record)) {
     await endHostSessionChild(context, record)
-    return
+    return "ended"
   }
-  const pid = record === null ? orphan?.pid : record.execution_mode === "process" ? record.pid : undefined
-  if (pid === undefined) return
-  if (context.signaller.isAlive(pid)) {
-    context.signaller.signal(pid, "SIGTERM")
-    context.store.appendEvent(taskId, { type: "reconcile_terminated", payload: { pid, signal: "SIGTERM" } })
-    await delay(context.orphanKillDelayMs)
-    if (context.signaller.isAlive(pid)) {
-      context.signaller.signal(pid, "SIGKILL")
-      context.store.appendEvent(taskId, { type: "reconcile_terminated", payload: { pid, signal: "SIGKILL" } })
-    }
-  }
-  // The pid is consumed: its process is gone or was just killed, and the OS may hand the number to an
-  // unrelated process. A later sweep (TTL) must not find it on the record and signal that process.
-  if (record !== null) forgetConsumedPid(context, taskId, pid)
+  const child: ChildIdentityFields = record?.execution_mode === "process" ? record : (orphan ?? {})
+  if (child.pid === undefined) return "ended"
+  const pid = child.pid
+  const outcome = await stopRecordedChild(context, child, {
+    wait: () => delay(context.orphanKillDelayMs),
+    onSignal: (signal) => context.store.appendEvent(taskId, { type: "reconcile_terminated", payload: { pid, signal } }),
+  })
+  if (outcome === "unreadable") return outcome
+  if (record !== null && (child.child_start === undefined || outcome === "ended"))
+    forgetConsumedPid(context, taskId, pid)
+  return outcome
 }
 
 // A `lost` record keeps its pid: TTL reads it as the pid-dead proof and never signals it, only retains
@@ -218,7 +227,7 @@ async function terminateOrphan(context: LifecycleContext, taskId: string, orphan
 function forgetConsumedPid(context: LifecycleContext, taskId: string, pid: number): void {
   context.store.mutate(taskId, (fresh) => {
     if (fresh.pid !== pid || fresh.status === "lost") return fresh
-    const { pid: _consumed, ...rest } = fresh
+    const { pid: _consumed, child_start: _start, child_boot: _boot, ...rest } = fresh
     return rest
   })
 }

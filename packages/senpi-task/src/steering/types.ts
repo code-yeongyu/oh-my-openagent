@@ -1,5 +1,6 @@
 import type { ManagedChildHandle } from "../manager/child-handle"
 import type { ColdRevivalFailureCode, DetachedRevivalResult, DetachedRevivalRollbackResult } from "../lifecycle/port"
+import type { ChildStopOutcome } from "../lifecycle/child-identity"
 import type { HostSessionCancelPort } from "../lifecycle/host-session"
 import type { TeardownStepDeadline } from "../lifecycle/teardown-budget"
 import type { HostSessionIdentity, TaskRecord, TaskRunStats, TaskStatus } from "../state"
@@ -15,7 +16,7 @@ export type DestructionCause =
 // Structural port implemented by lifecycle (todo 12). Steering delegates ALL child destruction here
 // and NEVER calls dispose()/terminate()/SIGTERM itself (the dispose single-writer rule). Idempotent.
 export type DestructionPort = {
-  destroyResidentTask(taskId: string, cause: DestructionCause): Promise<void>
+  destroyResidentTask(taskId: string, cause: DestructionCause): Promise<ChildStopOutcome | void>
   // Releases a finished child still resident here; false when there is none (omo#9785).
   parkTerminalResident?(taskId: string): Promise<boolean>
   // Ends a daemon-hosted child this process holds no handle for, and re-drives it; absent, such a cancel
@@ -148,12 +149,17 @@ export type CancelOptions = {
   readonly caller?: CallerScope
 }
 
+export type UnprovedChild = { readonly pid: number; readonly reason: string }
+export type SurvivedChild = { readonly pid: number; readonly reason: string }
+
 export type CancelOutcome =
   | {
       readonly kind: "cancelled"
       readonly task_id: string
       readonly previous_status: TaskStatus
       readonly undelivered_messages?: number
+      readonly unproved_child?: UnprovedChild
+      readonly survived_child?: SurvivedChild
     }
   // The child is unreachable right now: the cancel runs on its host before anything else once it is
   // reachable (or the child ends when its connection does not come back), and only then is it cancelled.
