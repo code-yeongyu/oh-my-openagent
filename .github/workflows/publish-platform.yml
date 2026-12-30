@@ -2224,12 +2224,8 @@ jobs:
           for file in .omo/release-binaries/omo-darwin-* .omo/desktop-engine-assets/senpi-desktop-engine-*; do
             codesign --verify --strict --verbose=2 "$file"
             codesign -dv --verbose=2 "$file" 2>&1 | grep -E '^(Identifier|TeamIdentifier|Timestamp|Runtime Version)='
-            if [ "${MACOS_SIGNING_REQUIRED:-}" = true ]; then
-              assessment="$(spctl --assess -vvv --type open --context context:primary-signature "$file" 2>&1 || true)"
-              echo "$assessment"
-              grep -q "source=Notarized Developer ID" <<<"$assessment" \
-                || { echo "::error::Gatekeeper does not accept ${file} as notarized Developer ID" >&2; exit 1; }
-            fi
+            # The notarization ticket can reach Gatekeeper minutes after the signing job.
+            if [ "${MACOS_SIGNING_REQUIRED:-}" = true ]; then bash .github/scripts/await-gatekeeper.sh "$file"; fi
           done
         env:
           MACOS_SIGNING_REQUIRED: "true"

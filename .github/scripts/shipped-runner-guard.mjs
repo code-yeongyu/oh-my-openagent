@@ -63,7 +63,8 @@ function key(job) {
   return job.name
     .split(" / ")
     .at(-1)
-    .replace(/^desktop-engine \(([^,]+), .+\)$/, "desktop-engine ($1)")
+    // GitHub names a matrix job by every value of its row; the first one is the target.
+    .replace(/^(build|desktop-engine) \(([^,]+), .+\)$/, "$1 ($2)")
 }
 
 function check(job, previous) {

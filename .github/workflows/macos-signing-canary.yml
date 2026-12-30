@@ -172,10 +172,7 @@ jobs:
             codesign -d -r- "$file" 2>&1 | grep '^designated =>'
             # A downloaded copy is quarantined; Gatekeeper must accept it from Apple's ticket alone.
             xattr -w com.apple.quarantine "0081;$(printf '%x' "$(date +%s)");canary;" "$file"
-            assessment="$(spctl --assess -vvv --type open --context context:primary-signature "$file" 2>&1 || true)"
-            echo "$assessment"
-            grep -q "source=Notarized Developer ID" <<<"$assessment" \
-              || { echo "::error::Gatekeeper does not accept ${file} as notarized Developer ID" >&2; exit 1; }
+            bash .github/scripts/await-gatekeeper.sh "$file"
           done
           codesign -d --entitlements - --xml .omo/canary/omo-darwin-arm64 | plutil -p - | grep -q 'com.apple.security.cs.allow-jit' \
             || { echo "::error::omo-darwin-arm64 lost its entitlements" >&2; exit 1; }

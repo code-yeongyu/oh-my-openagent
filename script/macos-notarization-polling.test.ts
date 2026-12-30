@@ -7,6 +7,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 const signingScript = new URL("../.github/scripts/macos-sign-and-notarize.sh", import.meta.url)
+const gatekeeperScript = new URL("../.github/scripts/await-gatekeeper.sh", import.meta.url)
 const signingMaterial = ["CSC_LINK", "CSC_KEY_PASSWORD", "APPLE_API_KEY", "APPLE_API_KEY_ID", "APPLE_API_ISSUER"]
 // The signing script only runs on macOS runners; under Windows bash the PATH stubs cannot shadow the real tools.
 const bashRuns = process.platform !== "win32" && spawnSync("bash", ["-c", "exit 0"]).status === 0
@@ -14,12 +15,16 @@ const posixBashTest = test.skipIf(process.platform === "win32" || !bashRuns)
 
 const NOTARIZED = "accepted source=Notarized Developer ID"
 const NOT_YET = "rejected source=Unnotarized Developer ID"
+const CDHASH = "6e41c30d3ce63a9635ec3463cd8790101d9caabd"
+const TICKET = `{"records":[{"recordName":"2/2/${CDHASH}","created":{"timestamp":1798630944481}}]}`
+const NO_TICKET = `{"records":[{"recordName":"2/2/${CDHASH}","serverErrorCode":"NOT_FOUND"}]}`
 
 /** A repo-shaped sandbox with the signing script, a stub bin dir, and no signing material in the environment. */
 function sandbox(): { root: string; env: NodeJS.ProcessEnv } {
   const root = mkdtempSync(join(tmpdir(), "omo-macos-notarize-"))
   mkdirSync(join(root, ".github", "scripts"), { recursive: true })
   copyFileSync(signingScript, join(root, ".github", "scripts", "macos-sign-and-notarize.sh"))
+  copyFileSync(gatekeeperScript, join(root, ".github", "scripts", "await-gatekeeper.sh"))
   mkdirSync(join(root, "bin"))
   const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH ?? ""}` }
   for (const name of [...signingMaterial, "MACOS_SIGNING_REQUIRED"]) delete env[name]
@@ -30,6 +35,7 @@ function sandbox(): { root: string; env: NodeJS.ProcessEnv } {
 function notarySandbox(
   infoAnswers: readonly string[],
   spctlAnswers: readonly string[] = [NOTARIZED],
+  ticketAnswers: readonly string[] = [TICKET],
 ): { root: string; env: NodeJS.ProcessEnv; binary: string } {
   const { root, env } = sandbox()
   const bin = join(root, "bin")
@@ -51,6 +57,7 @@ exit 0
     join(bin, "codesign"),
     `#!/bin/bash
 if [ "$1" = -dv ]; then echo "flags=0x10000(runtime) TeamIdentifier=TEAM123456" >&2; fi
+if [ "$1" = -dvvv ]; then echo "CDHash=${CDHASH}" >&2; fi
 exit 0
 `,
   )
@@ -84,7 +91,19 @@ find "\${@: -2:1}" -type f -exec cat {} \\; -exec echo \\; > "${root}/archived-f
 touch "\${@: -1}"
 `,
   )
-  for (const tool of ["security", "codesign", "xcrun", "spctl", "ditto"]) chmodSync(join(bin, tool), 0o755)
+  const tickets = join(root, "ticket-answers")
+  writeFileSync(tickets, `${ticketAnswers.join("\n")}\n`)
+  writeFileSync(
+    join(bin, "curl"),
+    `#!/bin/bash
+echo "$*" >> "${root}/ticket-calls"
+line=$(head -n 1 "${tickets}")
+[ "$(wc -l < "${tickets}")" -gt 1 ] && sed -i.bak 1d "${tickets}"
+[ "$line" = DOWN ] && exit 22
+echo "$line"
+`,
+  )
+  for (const tool of ["security", "codesign", "xcrun", "spctl", "ditto", "curl"]) chmodSync(join(bin, tool), 0o755)
   const binary = join(root, "omo-darwin-arm64")
   writeFileSync(binary, "binary")
   const material = {
@@ -227,5 +246,45 @@ if [ "$1" = "+%s" ]; then now=$(cat "${clock}"); echo $((now + 1)) > "${clock}";
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
+  })
+})
+
+// The release checks its signed files on another Mac, minutes after the signing job (run 52735590950).
+describe("await-gatekeeper.sh on its own", () => {
+  function run(spctlAnswers: readonly string[], ticketAnswers: readonly string[], more: NodeJS.ProcessEnv = {}) {
+    const { root, env, binary } = notarySandbox([], spctlAnswers, ticketAnswers)
+    try {
+      const script = join(root, ".github", "scripts", "await-gatekeeper.sh")
+      const result = spawnSync("bash", [script, binary], { cwd: root, env: { ...env, ...more }, encoding: "utf8" })
+      return { status: result.status, stdout: result.stdout, stderr: result.stderr, asked: spctlCalls(root) }
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+
+  posixBashTest("waits out a late Gatekeeper once Apple shows the ticket for this file", () => {
+    const result = run([NOT_YET, NOT_YET, NOTARIZED], [TICKET])
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.asked).toBe(3)
+    expect(result.stdout).toContain("(attempt 3)")
+  })
+
+  for (const [name, spctlAnswers, ticketAnswers] of [
+    ["Apple has no ticket", [NOT_YET, NOTARIZED], [NO_TICKET]],
+    ["the ticket is for another file", [NOT_YET, NOTARIZED], [TICKET.replace(CDHASH, "0".repeat(40))]],
+    ["the ticket service doesn't answer", [NOT_YET, NOTARIZED], ["DOWN"]],
+    ["Gatekeeper gives any other answer", ["rejected source=no usable signature", NOTARIZED], [TICKET]],
+  ] as const)
+    posixBashTest(`fails at once when ${name}`, () => {
+      const result = run(spctlAnswers, ticketAnswers)
+      expect(result.status).toBe(1)
+      expect(result.asked).toBe(1)
+      expect(result.stderr).toContain("Gatekeeper does not accept")
+    })
+
+  posixBashTest("fails when the window is over", () => {
+    const result = run([NOT_YET], [TICKET], { GATEKEEPER_TIMEOUT_SECONDS: "0" })
+    expect(result.status).toBe(1)
+    expect(result.asked).toBe(1)
   })
 })
