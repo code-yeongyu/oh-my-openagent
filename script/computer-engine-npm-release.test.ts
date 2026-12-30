@@ -35,6 +35,7 @@ beforeEach(() => {
     mkdirSync(join(root, dir), { recursive: true })
   }
   for (const host of HOSTS) writeFileSync(join(root, ".omo/release-binaries", archive(host)), `rebuilt ${host}`)
+  stub("curl", 'printf "%s" "${NPM_STATUS}"')
   stub("npm", `tar -czf omo-ai-5.0.0.tgz -C "${root}/published" package`)
   stub("gh", `[ -f "${root}/released/$5" ] && cp "${root}/released/$5" "$7/"`)
   stub("shasum", '[ "$1" = -a ] && [ "$2" = 256 ] || exit 2; shift 2; exec sha256sum "$@"')
@@ -52,7 +53,7 @@ function published(content: (host: string) => string): void {
   writeFileSync(join(root, "published/package/bin/computer-engine.json"), JSON.stringify({ release: "5.0.0", hosts }))
 }
 
-function rerun() {
+function rerun(npmStatus = "200") {
   const { status, stdout } = spawnSync("bash", ["-e", "-c", keep], {
     cwd: root,
     env: {
@@ -61,6 +62,7 @@ function rerun() {
       TMPDIR: join(root, "tmp"),
       VERSION: "5.0.0",
       OMO_AI_VERSION: "5.0.0",
+      NPM_STATUS: npmStatus,
     },
     encoding: "utf8",
   })
@@ -92,4 +94,18 @@ test.skipIf(POSIX_WORKFLOW_ONLY)("matching archives and a package that names non
 
   published((host) => `rebuilt ${host}`)
   expect(rerun()).toMatchObject({ status: 0, uploads: ["rebuilt darwin-arm64", "rebuilt darwin-x64"] })
+})
+
+test.skipIf(POSIX_WORKFLOW_ONLY)("a version npm does not have keeps the build, and no answer stops the release", () => {
+  published((host) => `first ${host}`)
+  expect(rerun("404")).toMatchObject({ status: 0, uploads: ["rebuilt darwin-arm64", "rebuilt darwin-x64"] })
+  expect(rerun("503")).toMatchObject({ status: 1, stdout: expect.stringContaining("HTTP 503") })
+  expect(rerun("000").status).toBe(1)
+})
+
+test("the archives are compared in every run that uploads them, whatever the probe at its start said", () => {
+  const step = workflow.slice(workflow.indexOf("      - name: Keep the computer engine archives"))
+  const upload = workflow.slice(workflow.indexOf("      - name: Upload release assets\n"))
+  const condition = (text: string) => /^ {8}if: (.*)$/m.exec(text)?.[1]
+  expect(condition(step)).toBe(condition(upload))
 })

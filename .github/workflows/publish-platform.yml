@@ -615,8 +615,8 @@ jobs:
           tar -cf desktop-engine-darwin-unsigned.tar -C .omo/desktop-engine-assets \
             senpi-desktop-engine-darwin-arm64 senpi-desktop-engine-darwin-x64 \
             engine-trust-helper-darwin-arm64 engine-trust-helper-darwin-x64 \
-            memory-file-helper-darwin-arm64 memory-file-helper-darwin-x64 \
-            computer-engine-darwin-arm64 computer-engine-darwin-x64
+            computer-engine-darwin-arm64 computer-engine-darwin-x64 \
+            memory-file-helper-darwin-arm64 memory-file-helper-darwin-x64
           echo "sha256=$(shasum -a 256 desktop-engine-darwin-unsigned.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Upload unsigned engines
@@ -757,7 +757,8 @@ jobs:
         with:
           name: desktop-engine-darwin-arm64
           path: .omo/out/desktop-engine-darwin-arm64/
-          retention-days: 1
+          # npm goes out before the release has the archive that omo-ai names; a rerun of the release needs these bytes.
+          retention-days: 14
           if-no-files-found: error
 
       - name: Upload desktop-engine-darwin-x64
@@ -765,7 +766,8 @@ jobs:
         with:
           name: desktop-engine-darwin-x64
           path: .omo/out/desktop-engine-darwin-x64/
-          retention-days: 1
+          # npm goes out before the release has the archive that omo-ai names; a rerun of the release needs these bytes.
+          retention-days: 14
           if-no-files-found: error
 
       - name: Write job summary

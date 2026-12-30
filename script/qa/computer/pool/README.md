@@ -102,7 +102,9 @@ the command line, the `SET` line ends in `cut=<command>`, and every leg after it
 - **Owed legs.** A leg this commit or the runner cannot carry is `OWED` with its reason. Where the engine must refuse it,
   the leg fails unless exactly that refusal was seen and nothing reached the fixture. Counting it as a pass refuses the
   set. When a leg becomes possible its refusal is no longer seen, so the leg fails until it gets a real judge.
-- **One engine.** Every leg drives the binary that ships. A leg that sends input launches it with a consent file, written
+- **One engine.** Every engine leg drives one debug build of this checkout, laid out as it ships with its helpers. The
+  legs `background-open` and `input-guard` run example programs of the macOS crate instead, and nothing here is signed. A
+  leg that sends input launches the engine with a consent file, written
   by the host's own writer (`packages/omo-senpi/src/components/computer-use/consent-file.ts`). `shipped-engine-input` also
   clicks without a file and after a withdrawal, and both have to be refused.
 - **Leases** end at the user's first key, so their legs are recorded with an idle user. The front application, the times

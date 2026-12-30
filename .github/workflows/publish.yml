@@ -3162,15 +3162,22 @@ jobs:
 
 
       # The published omo-ai trusts one archive per host. A rerun signs again and gets other bytes, which every npm
-      # install of this version would refuse, so the archive it names is kept, or the release stops here.
+      # install of this version would refuse, so the archive it names is kept, or the release stops here. npm is asked now: the
+      # probe at the start misses a version that this run did not publish, and a duplicate publish counts as done.
       - name: Keep the computer engine archives the published omo-ai names
-        if: inputs.skip_platform != true && inputs.lazycodex_only != true && needs.release-metadata.outputs.already_published == 'true'
+        if: inputs.skip_platform != true && inputs.lazycodex_only != true
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
           OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          STATUS="$(curl -s -o /dev/null -w "%{http_code}" --retry 5 "https://registry.npmjs.org/omo-ai/${OMO_AI_VERSION}" || true)"
+          if [ "$STATUS" = 404 ]; then echo "omo-ai@${OMO_AI_VERSION} is not on npm"; exit 0; fi
+          if [ "$STATUS" != 200 ]; then
+            echo "::error::npm answered HTTP $STATUS for omo-ai@${OMO_AI_VERSION}, so nothing shows which computer engine archives it names; rerun this job."
+            exit 1
+          fi
           DIR="$(mktemp -d)"
           trap 'rm -rf "$DIR"' EXIT
           (cd "$DIR" && npm pack "omo-ai@${OMO_AI_VERSION}" --silent >/dev/null && tar -xzf omo-ai-*.tgz)
