@@ -1,0 +1,20 @@
+name: Check what hosted runners report about themselves
+on:
+  push:
+    branches: [qa/hosted-check]
+permissions: {}
+jobs:
+  report:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - shell: bash
+        env:
+          RUNNER_KIND: ${{ runner.environment }}
+        run: |
+          echo "HCK $RUNNER_KIND"
+          if [[ "$RUNNER_KIND" != github-hosted ]]; then exit 1; fi
