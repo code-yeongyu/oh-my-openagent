@@ -9,6 +9,7 @@ import {
   agreementItemsOf,
   buildDefaultSeedFiles,
   consumeAgreementsNoticeDelta,
+  loadFactsPersona,
   readAgreementsAt,
 } from "@oh-my-opencode/memory-core"
 import { OmoConfigSchema } from "@oh-my-opencode/omo-config-core"
@@ -144,10 +145,17 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     await enqueue(queue, identity, "session-1", "m2", "또 모니터 필터링했네, 하지 말라고 했잖아")
     const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
     await repo.init({ seedFiles: [...buildDefaultSeedFiles(), { relativePath: AGREEMENTS_PATH, content: LEDGER }] })
-    const seen: { allowlist?: readonly string[]; payloadIds?: readonly string[]; unknown?: boolean } = {}
+    const seen: {
+      allowlist?: readonly string[]
+      payloadIds?: readonly string[]
+      unknown?: boolean
+      tool?: AgreementToolLike
+      persona?: string
+    } = {}
     const createRunner = (): InProcessRunnerLike => ({
       start: async (spec: ChildSpec): Promise<ChildHandle> => {
         seen.allowlist = spec.toolAllowlist
+        seen.persona = spec.systemPrompt
         const payload = JSON.parse(spec.prompt.slice(spec.prompt.indexOf("\n\n") + 2)) as {
           readonly agreements?: readonly { readonly id: string }[]
         }
@@ -156,6 +164,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
           (candidate) => candidate.name === FACTS_AGREEMENT_TOOL_NAME,
         )
         if (tool === undefined) throw new Error("record_agreement was not offered to the facts child")
+        seen.tool = tool
         seen.unknown =
           (
             await tool.execute("a-0", {
@@ -184,6 +193,16 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     expect(seen.allowlist).toContain(FACTS_AGREEMENT_TOOL_NAME)
     expect(seen.payloadIds).toEqual([MONITOR_ID])
     expect(seen.unknown).toBe(true)
+    expect(seen.persona).toBe(loadFactsPersona())
+    expect(seen.tool).toMatchObject({
+      description: expect.any(String),
+      parameters: {
+        properties: {
+          applies: { description: expect.any(String) },
+          text: { description: expect.any(String) },
+        },
+      },
+    })
     const head = await repo.head()
     if (head === null) throw new Error("no HEAD after the facts commit")
     expect(agreementItemsOf(await readAgreementsAt(repo, head))).toEqual([

@@ -12,12 +12,22 @@ const FactsAgreementParams = Type.Object(
   {
     action: Type.Union([Type.Literal("new"), Type.Literal("reaffirm")]),
     id: Type.Optional(Type.String()),
-    applies: Type.Optional(Type.Union([Type.Literal("global"), Type.Literal("project")])),
-    text: Type.Optional(Type.String()),
+    applies: Type.Optional(
+      Type.Union([Type.Literal("global"), Type.Literal("project")], {
+        description: "Prefer project for a repository or its workflow. Use global only for rules across all projects.",
+      }),
+    ),
+    text: Type.Optional(
+      Type.String({
+        description: "One reusable imperative in the person's language. Exclude single-task or PR orders.",
+      }),
+    ),
     date: Type.String(),
     source: Type.Object(
       {
-        sessionId: Type.String({ description: "sessionId of the payload entry containing the user's correction." }),
+        sessionId: Type.String({
+          description: "sessionId of the payload entry containing the user's rule or correction.",
+        }),
         messageId: Type.String({
           description: "source_message_id of that user message, from entries, never lead context.",
         }),
@@ -33,7 +43,7 @@ type FactsAgreementParams = Static<typeof FactsAgreementParams>
 export const factsAgreementContract = {
   name: FACTS_AGREEMENT_TOOL_NAME,
   description:
-    "Record that the person stated a new standing agreement, or repeated a correction an existing agreement already covers.",
+    "Would this hold for another task next week? Skip temporary orders, reminders and automated repeats. Use new only for a distinct standing rule, reaffirm only when the person reports a breach of an existing one.",
   parameters: FactsAgreementParams,
 }
 

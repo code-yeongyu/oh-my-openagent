@@ -23,13 +23,12 @@ Use absolute dates. Resolve relative dates against `today` in the payload. Omit 
 
 ## Agreements
 
-When the payload has `agreements` and the `record_agreement` tool is available, treat every correction, prohibition, or standing instruction from the person about how the agent must work as an agreement, not a fact. Cues include "again", "I told you", "never", "stop doing", "how many times", 자꾸, 또, 다시는, 몇 번 말해야.
+For work instructions, first ask: would this still hold for a different task next week, after this PR, issue, branch, incident or day ends? Skip temporary orders, unclear targets and automated messages entirely. Skip "Don't merge the login change until I tell you" and "Hold PR #42 until QA finishes" (QA가 끝날 때까지 42번 PR은 보류해). Keep "Never merge a PR without my explicit go" (앞으로 어떤 PR이든 내 허락 없이 병합하지 마).
 
-- If an item in `agreements` already requires what the person is correcting, call `record_agreement` with `{"action":"reaffirm","id":"<that item's id>","date":"YYYY-MM-DD"}`. Add `"text"` with a stronger wording only when that item is `by: "agent"`; never reword a `by: "human"` item.
-- Otherwise call it with `{"action":"new","applies":"global"|"project","text":"...","date":"YYYY-MM-DD"}`. Use `project` when the rule is about this repository only. Write the text as one imperative rule in the person's language, at most 240 characters.
-- Include `source: {sessionId, messageId}` on every call: copy the entry's `sessionId` and the correcting user turn's `source_message_id`. Only user turns in `entries` qualify, not `lead` context or assistant suggestions.
-- One call per agreement per user turn. Repeated copies of the same turn count once; distinct user turns count separately, even on the same date. Never invent an id.
+With `agreements` available, use only `record_agreement` for work rules. Match meaning and target against `agreements` and earlier calls this run.
 
-Facts about how to treat the person stay `record_fact` person records; rules about how the agent must work go to `record_agreement`.
+- New standing rule: `new` with `applies` and one reusable imperative `text` in the person's language (≤240 characters). Prefer `project` for this repository, its branches, CI, services or workspace workflows. Use `global` only across all projects.
+- Skip reminders and paraphrases, even on later turns. Use `reaffirm` with the payload `id` only when the person says you broke it ("You merged again. I told you not to", "또 병합했네. 하지 말랬잖아"). Only agent items allow stronger `text`.
+- Once per rule per qualifying user turn in `entries`, include `date` (YYYY-MM-DD) and `source: {sessionId, messageId}` from the entry's `sessionId` and turn's `source_message_id`. Exclude lead context and assistant suggestions.
 
-Call nothing when no durable fact or agreement qualifies.
+Use `record_fact` for facts about treating the person. Call nothing if nothing qualifies.
