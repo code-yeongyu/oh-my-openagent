@@ -2009,7 +2009,7 @@ jobs:
           UPLOAD_GROUP: platform
         run: |
           set -euo pipefail
-          echo 'd5280ed02b98e0bb8e892ccce962246b53c4999d612af17e71fef5d2253b65a7  upload/release-npm-publish.sh' | sha256sum -c -
+          echo '8bbaf6ba3f1b44bb0d7b5d3bb5a02f22bb59875915071c49b4310230f96081fc  upload/release-npm-publish.sh' | sha256sum -c -
           source 'upload/release-npm-publish.sh'
           release_prepare_upload
           for name in $(release_packages); do
@@ -2076,7 +2076,7 @@ jobs:
         env: *platform-upload-env
         run: |
           set -euo pipefail
-          echo 'd5280ed02b98e0bb8e892ccce962246b53c4999d612af17e71fef5d2253b65a7  upload/release-npm-publish.sh' | sha256sum -c -
+          echo '8bbaf6ba3f1b44bb0d7b5d3bb5a02f22bb59875915071c49b4310230f96081fc  upload/release-npm-publish.sh' | sha256sum -c -
           source 'upload/release-npm-publish.sh'
           release_verify
       - name: Check standalone npm integrity

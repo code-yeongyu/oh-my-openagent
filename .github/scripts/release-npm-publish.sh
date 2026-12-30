@@ -32,7 +32,7 @@ release_npm_publish() {
     fi
     if [ -n "${upload_name:-}" ]; then
       local code
-      code=$(curl -sS --max-time 30 -H 'Cache-Control: no-cache' -o /dev/null -w '%{http_code}' \
+      code=$(curl -sS --max-time 30 -H 'Cache-Control: no-cache, no-store' -o /dev/null -w '%{http_code}' \
         "https://registry.npmjs.org/$upload_name/$upload_version") || code=000
       case "$code" in
         200) echo "$upload_name@$upload_version already published"; rm -f "$log"; return 0 ;;
@@ -169,7 +169,7 @@ release_prepare_upload() {
     if (!(major>11 || (major===11 && (minor>5 || (minor===5 && patch>=1))))) throw Error("npm trusted publishing requires npm >=11.5.1")' "$(npm --version)"
 }
 
-# A single exact-version read per package, after registry propagation.
+# After propagation, retry only missing records within the hosted job budget. A rerun only reads.
 release_readback() {
   node --input-type=module -e '
     const batches = [process.env.MAIN_INTEGRITY, process.env.WRAPPER_INTEGRITY, process.env.PLATFORM_INTEGRITY]
@@ -180,13 +180,32 @@ release_readback() {
     })
     await Promise.all(entries.map(async ({ name, version, integrity }) => {
       const spec = name + "@" + version
-      const response = await fetch("https://registry.npmjs.org/" + encodeURIComponent(name) + "/" + encodeURIComponent(version),
-        { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(30000) })
-      if (!response.ok) throw Error(spec + " registry HTTP " + response.status)
-      const pkg = await response.json()
-      if (pkg.name !== name || pkg.version !== version || !integrity?.startsWith("sha512-") || pkg.dist?.integrity !== integrity)
-        throw Error(spec + " registry integrity mismatch")
-      console.log(spec + " integrity verified")
+      const url = "https://registry.npmjs.org/" + encodeURIComponent(name) + "/" + encodeURIComponent(version)
+      if (!integrity?.startsWith("sha512-")) throw Error(spec + " missing packed integrity")
+      const deadline = Date.now() + 180000
+      let reason = "missing version or integrity"
+      while (Date.now() < deadline) {
+        let pkg
+        try {
+          const response = await fetch(url + "?readback=" + crypto.randomUUID(), {
+            headers: { "Cache-Control": "no-cache, no-store" },
+            cache: "no-store", redirect: "error",
+            signal: AbortSignal.timeout(Math.max(1, Math.min(15000, deadline - Date.now())))
+          })
+          if (response.ok) pkg = await response.json()
+          reason = response.ok ? "missing version or integrity" : "HTTP " + response.status
+        } catch (error) {
+          reason = error.message
+        }
+        if (pkg?.name === name && pkg.version === version && pkg.dist?.integrity) {
+          if (pkg.dist.integrity !== integrity) throw Error(spec + " registry integrity mismatch")
+          console.log(spec + " integrity verified")
+          return
+        }
+        const remaining = deadline - Date.now()
+        if (remaining > 0) await new Promise(resolve => setTimeout(resolve, Math.min(15000, remaining)))
+      }
+      throw Error(spec + " registry readback timed out: " + reason + ". Rerun the failed verification job.")
     }))
   '
 }

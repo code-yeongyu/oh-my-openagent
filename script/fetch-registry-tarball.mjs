@@ -4,7 +4,7 @@
 // instead: on 5.1.99, 5.1.108 and 5.1.111 that packument (or the tarball) was not yet on the edge seconds after the
 // version document was, `npm pack --silent` exited 1 with no message, and the wrapper went unpublished (#16224). This
 // reads the same version document the wait read, fetches its `dist.tarball`, and accepts the bytes only when they match
-// `dist.integrity`; every miss is retried within one budget and a final miss names the URL and the registry's answer.
+// `dist.integrity`; missing data is retried within one budget and a final miss names the URL and the registry's answer.
 
 import { createHash } from "node:crypto"
 import { writeFileSync } from "node:fs"
@@ -42,7 +42,7 @@ async function probeTarball(spec, fetchImpl = fetch) {
     const bytes = new Uint8Array(await tarball.arrayBuffer())
     const actual = `sha512-${createHash("sha512").update(bytes).digest("base64")}`
     if (actual !== integrity)
-      return { url: tarballUrl, reason: `tarball integrity ${actual} differs from ${integrity}` }
+      return { mismatch: true, url: tarballUrl, reason: `tarball integrity ${actual} differs from ${integrity}` }
     return { url: tarballUrl, bytes }
   } catch (error) {
     return { url: documentUrl, reason: `probe failed: ${error instanceof Error ? error.message : String(error)}` }
@@ -64,7 +64,8 @@ export async function fetchRegistryTarball({
     const waitedMs = now() - start
     if (outcome.bytes !== undefined) return { ok: true, url: outcome.url, bytes: outcome.bytes, probes, waitedMs }
     const remaining = budgetMs - waitedMs
-    if (remaining <= 0) return { ok: false, url: outcome.url, reason: outcome.reason, probes, waitedMs }
+    if (outcome.mismatch || remaining <= 0)
+      return { ok: false, url: outcome.url, reason: outcome.reason, probes, waitedMs }
     await sleep(Math.min(delayMs, remaining))
   }
 }

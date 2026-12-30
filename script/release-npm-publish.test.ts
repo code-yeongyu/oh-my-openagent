@@ -313,6 +313,50 @@ tar -czf "$RUNNER_TEMP/npm-upload/omo-ai-1.2.3-0.beta.1.tgz" package/package.jso
     expect(result.calls).toEqual([])
   })
 
+  test.each([false, true])(
+    "#given several registry misses #then readback resumes without publishing again, expired=%s",
+    (expired) => {
+      const verify = `
+export MAIN_INTEGRITY=$(sed -n 's/^integrity=//p' "$GITHUB_OUTPUT")
+export WRAPPER_INTEGRITY='[]' PLATFORM_INTEGRITY='[]'
+cat > delayed.cjs <<'JS'
+const records = JSON.parse(process.env.MAIN_INTEGRITY)
+let now = 0
+Date.now = () => now
+global.setTimeout = (resolve, ms) => {
+  now += ms
+  if (now > 180000) throw Error("unbounded wait")
+  resolve()
+}
+const urls = new Set()
+let probes = 0
+global.fetch = async (url, options) => {
+  const [,name,version] = new URL(url).pathname.split("/")
+  if (urls.has(url) || options.cache !== "no-store" || !options.headers?.["Cache-Control"]?.includes("no-cache"))
+    throw Error("cached probe")
+  urls.add(url)
+  if (name === "omo-ai") {
+    probes++
+    if (probes === 1) throw Error("connection reset")
+    if (probes === 2) return { ok: false, status: 503 }
+    if (process.env.EXPIRE === "true" || probes <= 5) return { ok: false, status: 404 }
+  }
+  return { ok: true, status: 200, json: () => ({ name, version, dist: records.find(entry => entry.name === name) }) }
+}
+process.on("exit", () => {
+  if (urls.size !== probes + 2 || (process.env.EXPIRE === "true" ? now !== 180000 : probes !== 6))
+    process.exitCode = 2
+})
+JS
+export NODE_OPTIONS="--require=./delayed.cjs"
+${expired ? 'rc=0; EXPIRE=true release_readback 2> failure || rc=$?; test "$rc" = 1; grep -q "omo-ai.*HTTP 404" failure' : ""}
+release_readback`
+      const result = transfer("main", "", "", "", verify)
+      expect(result.status, result.stderr).toBe(0)
+      expect(result.calls).toHaveLength(3)
+    },
+  )
+
   test.each([false, true])("#then readback checks every tarball once, mismatch=%s", (mismatch) => {
     const verify = `
 export MAIN_INTEGRITY=$(sed -n 's/^integrity=//p' "$GITHUB_OUTPUT")

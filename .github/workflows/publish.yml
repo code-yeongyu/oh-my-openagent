@@ -263,7 +263,7 @@ jobs:
             (
               cd "$group"
               key=${group^^}
-              echo 'd5280ed02b98e0bb8e892ccce962246b53c4999d612af17e71fef5d2253b65a7  upload/release-npm-publish.sh' | sha256sum -c -
+              echo '8bbaf6ba3f1b44bb0d7b5d3bb5a02f22bb59875915071c49b4310230f96081fc  upload/release-npm-publish.sh' | sha256sum -c -
               source 'upload/release-npm-publish.sh'
               MANIFEST="${!key}" UPLOAD_GROUP="$group" release_verify
             )
@@ -2402,7 +2402,7 @@ jobs:
           for attempt in $(seq 1 "$ATTEMPTS"); do
             STILL_PENDING=()
             for pkg in "${PENDING[@]}"; do
-              STATUS="$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/${pkg}/${VERSION}" || echo 000)"
+              STATUS="$(curl -sS --max-time 15 -H 'Cache-Control: no-cache, no-store' -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/${pkg}/${VERSION}" || echo 000)"
               if [ "$STATUS" = "200" ]; then
                 echo "OK   ${pkg}@${VERSION}"
               else
@@ -2714,9 +2714,9 @@ jobs:
           jq --arg v "$VERSION" '.version = $v | .dependencies["oh-my-opencode"] = $v' packages/oh-my-openagent-wrapper/package.json > tmp.json && mv tmp.json packages/oh-my-openagent-wrapper/package.json
           payload="$RUNNER_TEMP/main-upload/oh-my-opencode-$VERSION.tgz"
           if [ ! -f "$payload" ]; then
-            # Resuming an already published payload. Read the exact version once.
+            # Resuming an already published payload. Bound any delay reading the exact version.
             payload="$RUNNER_TEMP/published.tgz"
-            REGISTRY_TARBALL_BUDGET_SECONDS=0 node script/fetch-registry-tarball.mjs "oh-my-opencode@$VERSION" "$payload"
+            REGISTRY_TARBALL_BUDGET_SECONDS=180 node script/fetch-registry-tarball.mjs "oh-my-opencode@$VERSION" "$payload"
           fi
           tar -xOf "$payload" package/dist/oh-my-opencode.schema.json > packages/oh-my-openagent-wrapper/oh-my-opencode.schema.json
           node script/verify-openagent-wrapper.mjs
@@ -2791,7 +2791,7 @@ jobs:
           PUBLISH_LAZYCODEX: ${{ inputs.publish_lazycodex }}
         run: |
           set -euo pipefail
-          echo 'd5280ed02b98e0bb8e892ccce962246b53c4999d612af17e71fef5d2253b65a7  upload/release-npm-publish.sh' | sha256sum -c -
+          echo '8bbaf6ba3f1b44bb0d7b5d3bb5a02f22bb59875915071c49b4310230f96081fc  upload/release-npm-publish.sh' | sha256sum -c -
           source 'upload/release-npm-publish.sh'
           release_prepare_upload
           release_npm_publish --packed oh-my-opencode "$VERSION" "${DIST_TAG:-latest}"
@@ -2891,7 +2891,7 @@ jobs:
           DIST_TAG: ${{ needs.release-metadata.outputs.dist_tag }}
         run: |
           set -euo pipefail
-          echo 'd5280ed02b98e0bb8e892ccce962246b53c4999d612af17e71fef5d2253b65a7  upload/release-npm-publish.sh' | sha256sum -c -
+          echo '8bbaf6ba3f1b44bb0d7b5d3bb5a02f22bb59875915071c49b4310230f96081fc  upload/release-npm-publish.sh' | sha256sum -c -
           source 'upload/release-npm-publish.sh'
           release_prepare_upload
           release_npm_publish --packed oh-my-openagent "$VERSION" "${DIST_TAG:-latest}"
@@ -4304,7 +4304,7 @@ jobs:
           PLATFORM_INTEGRITY: ${{ (inputs.skip_platform || inputs.lazycodex_only) && '[]' || needs.publish-platform.outputs.integrity }}
         run: |
           set -euo pipefail
-          echo 'd5280ed02b98e0bb8e892ccce962246b53c4999d612af17e71fef5d2253b65a7  readback/release-npm-publish.sh' | sha256sum -c -
+          echo '8bbaf6ba3f1b44bb0d7b5d3bb5a02f22bb59875915071c49b4310230f96081fc  readback/release-npm-publish.sh' | sha256sum -c -
           source 'readback/release-npm-publish.sh'
           release_readback
       - name: Wake the release-state reconciler
