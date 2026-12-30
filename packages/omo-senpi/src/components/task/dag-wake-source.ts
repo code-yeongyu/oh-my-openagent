@@ -38,6 +38,8 @@ export interface DagWakeSourceChannel {
 }
 
 export interface DagWakeSource {
+  // The runs of the attached session are known: a goal that waited for one before the restart hears that it is still there.
+  onAttached(): void
   // A run entering the live set: republish so continuation starts waiting on it.
   onRunStart(runId: string): void
   // A run leaving the live set: republish so continuation stops waiting on it, clearing at zero.
@@ -79,12 +81,18 @@ export function createDagWakeSource(deps: DagWakeSourceDeps): DagWakeSource {
   function publish(channels: readonly DagWakeSourceChannel[]): void {
     deps.pi.events?.emit(DAG_WAKE_SOURCE_STATE_EVENT, {
       source: DAG_WAKE_SOURCE,
+      // senpi#3864: a live workflow run is children's work, not a background job.
+      kind: "children",
       activeCount: channels.length,
       channels,
+      // No stalled/silent lists: this source only knows live run summaries, not whether a node's
+      // child waits for input or is silent. Those children are background task records with
+      // parent_session_id = the run's parent, so the senpi-task source reports them and their lists.
     })
   }
 
   return {
+    onAttached: () => publish(liveChannels()),
     onRunStart: () => publish(liveChannels()),
     onRunTerminal: () => publish(liveChannels()),
     emitShutdown: () => publish([]),

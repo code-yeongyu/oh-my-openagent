@@ -52,6 +52,13 @@ function runBuild(args: readonly string[]): BuildResult {
   }
 }
 
+function packageStatus(): string {
+  return spawnSync("git", ["status", "--porcelain", "--", "packages/omo-native"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  }).stdout
+}
+
 function listRelativeFiles(root: string, prefix = ""): string[] {
   return readdirSync(join(root, prefix), { withFileTypes: true }).flatMap((entry) => {
     const relative = prefix === "" ? entry.name : `${prefix}/${entry.name}`
@@ -74,24 +81,26 @@ describe("build:omo-native staged payload", () => {
   describe("#given a full plugin build", () => {
     describe("#when the payload is staged to a temp output dir", () => {
       test(
-        "#then every required artifact is present with preserved modes and no dev clutter",
+        "#then every required artifact is present with preserved modes, no dev clutter, and the package tree untouched",
         () => {
           const outputDir = join(makeTempDir(), "plugin")
+          const statusBefore = packageStatus()
           const result = runBuild(["--output", outputDir])
           expect(result.exitCode, `build failed:\n${result.output.slice(-2000)}`).toBe(0)
+          // A build staged outside the package must not write into packages/omo-native (plugin staging isolation).
+          expect(packageStatus()).toBe(statusBefore)
 
           const required = [
             join("extensions", "omo.js"),
             join("extensions", "reflection-persona.md"),
             join("extensions", "dream-persona.md"),
             join("extensions", "facts-persona.md"),
+            join("extensions", "kibitzer-persona.md"),
             join("runtime", "ast-grep-mcp", "cli.js"),
-            join("runtime", "agent-toolkit", "cli.js"),
-            join("runtime", "agent-toolkit", "ulw-loop", "cli.js"),
-            join("runtime", "agent-toolkit", "omo-agent-toolkit"),
-            join("runtime", "agent-toolkit", "omo-agent-toolkit.cmd"),
-            join("runtime", "agent-toolkit", "directive.md"),
             join("runtime", "lsp-daemon", "dist", "cli.js"),
+            join("runtime", "category-coverage", "index.js"),
+            join("runtime", "category-coverage", "assets.generated.json"),
+            join("runtime", "task-config", "index.js"),
             join("scripts", "install.mjs"),
             "package.json",
           ]
@@ -99,43 +108,42 @@ describe("build:omo-native staged payload", () => {
             expect(existsSync(join(outputDir, artifact))).toBe(true)
           }
 
+          // The doctor runtime and the computer-use extension read the same prelude assets (#9193).
+          expect(readFileSync(join(outputDir, "runtime", "category-coverage", "assets.generated.json"), "utf8")).toBe(
+            readFileSync(join(outputDir, "extensions", "assets.generated.json"), "utf8"),
+          )
+
           const manifest = JSON.parse(readFileSync(join(outputDir, "package.json"), "utf8")) as {
             name?: string
           }
           expect(manifest.name).toBe("@code-yeongyu/omo-senpi")
 
-          const posixShim = join(outputDir, "runtime", "agent-toolkit", "omo-agent-toolkit")
-          const windowsShim = join(outputDir, "runtime", "agent-toolkit", "omo-agent-toolkit.cmd")
-          if (process.platform === "win32") {
-            expect(existsSync(windowsShim)).toBe(true)
-            expect(statSync(windowsShim).mode & 0o400).toBe(0o400)
-            expect(isWindowsAgentToolkitLauncher(readFileSync(windowsShim, "utf8"))).toBe(true)
-          } else {
-            const shimMode = statSync(posixShim).mode & 0o777
-            expect(isLaunchablePosixShim(shimMode)).toBe(true)
-          }
+          // The toolkit CLI is deliberately absent from the Native payload: the loop runs in-process
+          // behind the eval SDK (OMO_AGENT_TOOLKIT_SDK_ROOT), and Codex keeps its own staged copy.
+          expect(existsSync(join(outputDir, "runtime", "agent-toolkit"))).toBe(false)
 
           const skillCount = readdirSync(join(outputDir, "skills"), {
             withFileTypes: true,
           }).filter(
-            (entry) =>
-              entry.isDirectory() && existsSync(join(outputDir, "skills", entry.name, "SKILL.md")),
+            (entry) => entry.isDirectory() && existsSync(join(outputDir, "skills", entry.name, "SKILL.md")),
           ).length
           expect(skillCount).toBeGreaterThanOrEqual(18)
 
           const files = listRelativeFiles(outputDir)
           expect(files.filter((file) => file.includes(".test."))).toEqual([])
           expect(files.filter((file) => file.split("/").includes("node_modules"))).toEqual([])
-          expect(files.filter((file) => file.startsWith("scripts/"))).toEqual([
-            "scripts/install.mjs",
-          ])
+          expect(files.filter((file) => file.startsWith("scripts/"))).toEqual(["scripts/install.mjs"])
 
           expect(
-            readFileSync(join(repoRoot, "packages", "omo-native", ".gitignore"), "utf8").replaceAll(
-              "\r\n",
-              "\n",
-            ),
+            readFileSync(join(repoRoot, "packages", "omo-native", ".gitignore"), "utf8").replaceAll("\r\n", "\n"),
           ).toBe("/plugin/\n")
+
+          rmSync(join(outputDir, "extensions", "kibitzer-persona.md"))
+          const missingGatePersona = runBuild(["--output", outputDir, "--check-only"])
+          expect(missingGatePersona.exitCode).toBe(1)
+          expect(missingGatePersona.output).toContain(
+            `missing required artifact: ${join("extensions", "kibitzer-persona.md")}`,
+          )
 
           rmSync(join(outputDir, "extensions", "dream-persona.md"))
           const missingPersona = runBuild(["--output", outputDir, "--check-only"])

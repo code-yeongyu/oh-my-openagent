@@ -1,11 +1,23 @@
 import { parse, printParseErrorCode } from "jsonc-parser/lib/esm/main.js"
 
-import { OmoCodegraphSettingsSchema, OmoConfigLayerSchema, OmoConfigSchema, resolveOmoTaskSettings, type OmoConfig } from "../schema"
+import {
+  canonicalizeLegacyCategoryNames,
+  canonicalizeLegacyHarnessBlocks,
+  OmoConfigSchema,
+  resolveOmoTaskSettings,
+  type LegacyCategoryRename,
+  type LegacyHarnessRename,
+  type OmoConfig,
+} from "../schema"
+import { collectAllowedProviders, collectExcludedModels } from "./disabled-skills"
+import { invalidValueDiagnostics, validateConfigLayer, validationDiagnostic } from "./layer-validation"
 import { mergeOmoConfigRecords } from "./merge"
 import { resolveOmoConfigPaths } from "./paths"
+import { pruneInvalidConfigPaths } from "./prune-invalid-leaves"
 import { resolveOmoConfigView, resolveOmoProfileName } from "./resolution"
 import {
   DEFAULT_READ_FILE_SYSTEM,
+  MERGED_OMO_CONFIG_PATH,
   type LoadOmoConfigOptions,
   type LoadOmoConfigResult,
   type OmoConfigDiagnostic,
@@ -13,6 +25,8 @@ import {
   type OmoConfigReadFileSystem,
   type OmoConfigSource,
 } from "./types"
+import { keepUserLimits } from "./user-limits"
+import { dropUserOnlyKeys } from "./user-only-keys"
 
 type JsoncParseResult<T> = {
   readonly data: T | null
@@ -35,17 +49,23 @@ function parseJsoncSafe<T>(content: string): JsoncParseResult<T> {
   }
 }
 
-const DEFAULT_RAW_CONFIG: Record<string, unknown> = {
-  agents: {},
-  categories: {},
-  codegraph: OmoCodegraphSettingsSchema.parse({}),
-  task: resolveOmoTaskSettings({}),
-  teams: {},
+let cachedDefaultRawConfig: Record<string, unknown> | undefined
+function getDefaultRawConfig(): Record<string, unknown> {
+  if (cachedDefaultRawConfig === undefined) {
+    cachedDefaultRawConfig = {
+      agents: {},
+      categories: {},
+      task: resolveOmoTaskSettings({}),
+      teams: {},
+    }
+  }
+  return cachedDefaultRawConfig
 }
 
 function stripResolutionControlKeys(config: OmoConfig): OmoConfig {
   const {
     "[codex]": _codex,
+    "[native]": _native,
     "[opencode]": _opencode,
     "[senpi]": _senpi,
     profiles: _profiles,
@@ -54,36 +74,17 @@ function stripResolutionControlKeys(config: OmoConfig): OmoConfig {
   return resolved
 }
 
-function validationDiagnostic(path: string, issues: readonly { readonly path: readonly PropertyKey[] }[]): OmoConfigDiagnostic {
-  const issuePaths = issues.map((issue) => issue.path.map((segment) => String(segment)).join("."))
-  return {
-    kind: "validation",
-    message: `Invalid omo config at ${path}: ${issuePaths.join(", ")}`,
-    path,
-    issuePaths,
-  }
-}
-
-function toRecord(value: unknown): Record<string, unknown> | null {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return null
-  const record: Record<string, unknown> = {}
-  for (const [key, entry] of Object.entries(value)) {
-    record[key] = entry
-  }
-  return record
-}
-
 function readConfigSource(
   path: string,
   scope: "project" | "user",
   fileSystem: OmoConfigReadFileSystem,
 ): {
-  readonly diagnostic?: OmoConfigDiagnostic
+  readonly diagnostics: readonly OmoConfigDiagnostic[]
   readonly source: OmoConfigSource
   readonly value?: Record<string, unknown>
 } {
   if (!fileSystem.existsSync(path)) {
-    return { source: { exists: false, loaded: false, path, scope } }
+    return { diagnostics: [], source: { exists: false, loaded: false, path, scope } }
   }
 
   let content: string
@@ -92,7 +93,7 @@ function readConfigSource(
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     return {
-      diagnostic: { kind: "read", message: `Failed to read ${path}: ${message}`, path },
+      diagnostics: [{ kind: "read", message: `Failed to read ${path}: ${message}`, path }],
       source: { exists: true, loaded: false, path, scope },
     }
   }
@@ -100,33 +101,63 @@ function readConfigSource(
   const parsed = parseJsoncSafe<unknown>(content)
   if (parsed.errors.length > 0) {
     return {
-      diagnostic: {
-        kind: "parse",
-        message: `JSONC parse error in ${path}: ${parsed.errors.map((error) => error.message).join(", ")}`,
-        path,
-      },
+      diagnostics: [
+        {
+          kind: "parse",
+          message: `JSONC parse error in ${path}: ${parsed.errors.map((error) => error.message).join(", ")}`,
+          path,
+        },
+      ],
       source: { exists: true, loaded: false, path, scope },
     }
   }
 
-  const validation = OmoConfigLayerSchema.safeParse(parsed.data)
-  if (!validation.success) {
-    return {
-      diagnostic: validationDiagnostic(path, validation.error.issues),
-      source: { exists: true, loaded: false, path, scope },
-    }
-  }
-  const parsedRecord = toRecord(parsed.data)
-  if (parsedRecord === null) {
-    return {
-      diagnostic: { kind: "validation", message: `Invalid omo config at ${path}: root must be an object`, path },
-      source: { exists: true, loaded: false, path, scope },
-    }
-  }
+  const layer = validateConfigLayer(path, parsed.data)
+  return layer.loaded
+    ? { diagnostics: layer.diagnostics, source: { exists: true, loaded: true, path, scope }, value: layer.value }
+    : { diagnostics: layer.diagnostics, source: { exists: true, loaded: false, path, scope } }
+}
 
+function legacyCategoryDiagnostic(path: string, renames: readonly LegacyCategoryRename[]): OmoConfigDiagnostic {
+  const detail = renames
+    .map((rename) =>
+      rename.dropped
+        ? `${rename.path} ignored because ${rename.canonical} is also configured`
+        : `${rename.path} renamed to ${rename.canonical}`,
+    )
+    .join(", ")
   return {
-    source: { exists: true, loaded: true, path, scope },
-    value: parsedRecord,
+    kind: "deprecated-keys",
+    message: `Deprecated category name in ${path}: ${detail}. Rename it; the alias is removed in a future release.`,
+    path,
+    issuePaths: renames.map((rename) => rename.path),
+  }
+}
+
+function legacyHarnessDiagnostic(path: string, renames: readonly LegacyHarnessRename[]): OmoConfigDiagnostic {
+  const detail = renames
+    .map((rename) =>
+      rename.dropped
+        ? `${rename.path} ignored because ${rename.canonical} is also configured`
+        : `${rename.path} renamed to ${rename.canonical}`,
+    )
+    .join(", ")
+  return {
+    kind: "deprecated-keys",
+    message: `Deprecated harness block in ${path}: ${detail}. Rename it; the alias is removed in a future release.`,
+    path,
+    issuePaths: renames.map((rename) => rename.path),
+  }
+}
+
+function userOnlyDiagnostic(path: string, issuePaths: readonly string[]): OmoConfigDiagnostic {
+  const reason = "only your own settings can set it"
+  return {
+    kind: "invalid-value",
+    message: `${issuePaths.join(", ")} ignored in ${path}: ${reason}`,
+    path,
+    issuePaths,
+    reason,
   }
 }
 
@@ -146,10 +177,26 @@ export function loadOmoConfig(options: LoadOmoConfigOptions = {}): LoadOmoConfig
   })) {
     const loaded = readConfigSource(candidate.path, candidate.scope, fileSystem)
     sources.push(loaded.source)
-    if (loaded.diagnostic !== undefined) diagnostics.push(loaded.diagnostic)
+    diagnostics.push(...loaded.diagnostics)
     if (loaded.value !== undefined) {
-      layers.push({ config: loaded.value, source: loaded.source })
-      merged = mergeOmoConfigRecords(merged, loaded.value)
+      // A retired category key or harness block still resolves, so a config the startup migration
+      // could not rewrite (locked run, read-only project file) keeps applying its override instead
+      // of being ignored.
+      const canonicalized = canonicalizeLegacyCategoryNames(loaded.value)
+      if (canonicalized.renames.length > 0) {
+        diagnostics.push(legacyCategoryDiagnostic(candidate.path, canonicalized.renames))
+      }
+      const harnessCanonicalized = canonicalizeLegacyHarnessBlocks(canonicalized.document)
+      if (harnessCanonicalized.renames.length > 0) {
+        diagnostics.push(legacyHarnessDiagnostic(candidate.path, harnessCanonicalized.renames))
+      }
+      const { document, dropped } =
+        candidate.scope === "project"
+          ? dropUserOnlyKeys(harnessCanonicalized.document)
+          : { document: harnessCanonicalized.document, dropped: [] }
+      if (dropped.length > 0) diagnostics.push(userOnlyDiagnostic(candidate.path, dropped))
+      layers.push({ config: document, source: loaded.source })
+      merged = mergeOmoConfigRecords(merged, document)
     }
   }
 
@@ -162,10 +209,39 @@ export function loadOmoConfig(options: LoadOmoConfigOptions = {}): LoadOmoConfig
     ...(options.harness === undefined ? {} : { harness: options.harness }),
     ...(requestedProfile === undefined ? {} : { profile: requestedProfile }),
   })
-  const finalConfig = OmoConfigSchema.safeParse(mergeOmoConfigRecords(DEFAULT_RAW_CONFIG, resolved.config))
+  const ownSettings = resolveOmoConfigView({
+    config: layers
+      .filter((layer) => layer.source.scope === "user")
+      .reduce<Record<string, unknown>>((own, layer) => mergeOmoConfigRecords(own, layer.config), {}),
+    ...(options.harness === undefined ? {} : { harness: options.harness }),
+    ...(requestedProfile === undefined ? {} : { profile: requestedProfile }),
+  })
+  const finalInput = mergeOmoConfigRecords(getDefaultRawConfig(), keepUserLimits(ownSettings.config, resolved.config))
+  const finalConfig = OmoConfigSchema.safeParse(finalInput)
+  // The generic merge lets a later array replace an earlier one; the model denylist is a union.
+  const excludeModels = collectExcludedModels({
+    layers,
+    ...(options.harness === undefined ? {} : { harness: options.harness }),
+    ...(resolved.profile === undefined ? {} : { profile: resolved.profile }),
+  })
+  // task.allowedProviders (omo#10378) only narrows across layers, and a malformed one allows nothing (fail closed).
+  const allowedProviders = collectAllowedProviders({
+    layers,
+    ...(options.harness === undefined ? {} : { harness: options.harness }),
+    ...(resolved.profile === undefined ? {} : { profile: resolved.profile }),
+  })
+  const withExcludedModels = (config: OmoConfig): OmoConfig => {
+    const excluded = excludeModels.length === 0 ? config : { ...config, exclude_models: [...excludeModels] }
+    return allowedProviders === undefined
+      ? excluded
+      : {
+          ...excluded,
+          task: { ...(excluded.task ?? resolveOmoTaskSettings({})), allowedProviders: [...allowedProviders] },
+        }
+  }
   if (finalConfig.success) {
     return {
-      config: stripResolutionControlKeys(finalConfig.data),
+      config: withExcludedModels(stripResolutionControlKeys(finalConfig.data)),
       diagnostics: [...diagnostics, ...resolved.diagnostics],
       layers,
       ...(resolved.profile === undefined ? {} : { profile: resolved.profile }),
@@ -173,9 +249,35 @@ export function loadOmoConfig(options: LoadOmoConfigOptions = {}): LoadOmoConfig
     }
   }
 
+  // Every layer already validated on its own; a merged value that still fails the full schema (a
+  // partial team spec, say) is dropped like any other invalid value instead of resetting the config.
+  const pruned = pruneInvalidConfigPaths(finalInput, finalConfig.error.issues, (record) => {
+    const parsed = OmoConfigSchema.safeParse(record)
+    return parsed.success ? { success: true } : { success: false, issues: parsed.error.issues }
+  })
+  if (pruned.ok) {
+    return {
+      config: withExcludedModels(stripResolutionControlKeys(OmoConfigSchema.parse(pruned.config))),
+      diagnostics: [
+        ...diagnostics,
+        ...resolved.diagnostics,
+        ...invalidValueDiagnostics(MERGED_OMO_CONFIG_PATH, pruned.dropped),
+      ],
+      layers,
+      ...(resolved.profile === undefined ? {} : { profile: resolved.profile }),
+      sources,
+    }
+  }
+
   return {
-    config: stripResolutionControlKeys(OmoConfigSchema.parse(DEFAULT_RAW_CONFIG)) satisfies OmoConfig,
-    diagnostics: [...diagnostics, ...resolved.diagnostics, validationDiagnostic("(merged omo config)", finalConfig.error.issues)],
+    config: withExcludedModels(
+      stripResolutionControlKeys(OmoConfigSchema.parse(getDefaultRawConfig())) satisfies OmoConfig,
+    ),
+    diagnostics: [
+      ...diagnostics,
+      ...resolved.diagnostics,
+      validationDiagnostic(MERGED_OMO_CONFIG_PATH, finalConfig.error.issues),
+    ],
     layers,
     ...(resolved.profile === undefined ? {} : { profile: resolved.profile }),
     sources,

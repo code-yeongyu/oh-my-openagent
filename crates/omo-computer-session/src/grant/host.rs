@@ -1,0 +1,440 @@
+//! The host-only verbs of the grant and the lease: `control.grant` / `control.revoke` /
+//! `control.acquire` / `control.release` / `control.userMessage`, `display.release` / `display.resume`,
+//! `preview.subscribe`, and the host's consent events (a denied prompt, the per-app stop, a newer
+//! user message, a re-approval). None of them is model-callable.
+
+use std::time::Duration;
+
+use omo_computer_core::backend::Refusal;
+use omo_computer_core::methods::Method;
+use omo_computer_core::params::ControlGrantParams;
+use omo_computer_core::results::{ControlState, StopPathStatus};
+use omo_computer_safety::gate::verdicts::{ConsentRefusal, LeaseRefusal};
+
+use super::state::{holder_detail, MachineClock};
+use omo_computer_safety::protected::Os;
+
+use crate::consent::{AppTarget, Consent, ConsentView, Part};
+use crate::lease::{Holder, SessionToken};
+use crate::mutate::Refused;
+use crate::mutate::LOCAL_HAND;
+use crate::presence::LeaseEnd;
+use crate::{Session, NOT_OPEN};
+
+impl Session {
+    /// Every session of a test machine reads `clock` for reservations.
+    #[must_use]
+    pub fn with_clock(mut self, clock: MachineClock) -> Self {
+        self.funnel.control.clock = clock;
+        self
+    }
+
+    #[must_use]
+    pub const fn consent(&self) -> &Consent {
+        &self.funnel.control.consent
+    }
+
+    /// The host's prompt for `part` was denied: not asked again until a newer user message.
+    pub fn record_denial(&mut self, part: Part, app: Option<&AppTarget>) {
+        self.funnel.control.consent.record_denial(part, app);
+    }
+
+    /// "Stop computer use in <app>": that app leaves the scope; nothing is latched.
+    pub fn stop_app(&mut self, app: &AppTarget) {
+        self.funnel.control.consent.stop_app(app);
+    }
+
+    pub fn approve_app(&mut self, app: &AppTarget) {
+        self.funnel.control.consent.approve_app(app);
+    }
+
+    /// `control.userMessage`: the user wrote to the agent. What they stopped or denied may be asked again.
+    pub fn user_message(&mut self) {
+        self.funnel.control.consent.user_message();
+        self.funnel.control.grant.resume();
+    }
+
+    /// `control.grant{reason, confirmationId}`: the human grant under the current stop epoch.
+    pub fn control_grant(&mut self, params: ControlGrantParams) -> ControlState {
+        let ControlGrantParams {
+            reason,
+            confirmation_id,
+        } = params;
+        let epoch = self.guard.supervisor().stop_epoch();
+        self.funnel.control.grant.grant(confirmation_id, epoch);
+        ControlState {
+            active: true,
+            reason: Some(reason),
+            granted_at: None,
+        }
+    }
+
+    /// `control.acquire`: takes the machine's foreground lease under the live grant.
+    ///
+    /// # Errors
+    /// [`NOT_OPEN`]; `ControlRequired` with no grant; `InputBusy{holder}` while any session (this
+    /// one included) holds the slot; `PresenceUnavailable` with no presence surface;
+    /// `StopPathUnavailable{no_listener}` on a host with no input guard; `user_stopped` after an
+    /// Escape that named no app.
+    pub fn control_acquire(&mut self) -> Result<ControlState, Refused> {
+        if self.opened.is_none() {
+            return Err(NOT_OPEN.into());
+        }
+        self.reconcile_stop();
+        let epoch = self.guard.supervisor().stop_epoch();
+        // A latched stop refuses every input; the lease is not taken for input that cannot run.
+        if let Some(latch) = self.guard.supervisor().latch() {
+            return Err(latch.refusal().into());
+        }
+        // Review L7: the hand's consent as the exec path checks it - a tampered hand, a view that
+        // does not carry its stop chord (R6-1: no consent file read) or computer use off never
+        // takes the foreground slot.
+        self.funnel
+            .control
+            .consent
+            .admit_exec(None)
+            .map_err(|denial| Refused::from(denial.refusal.refusal()))?;
+        if self.funnel.control.consent.is_foreground_stopped() {
+            return Err(ConsentRefusal::UserStopped.refusal().into());
+        }
+        // As for a foreground call: the user is not asked for what cannot happen here.
+        let control = &self.funnel.control;
+        if let Some(refusal) = control.no_lease_here(self.backend.as_mut()) {
+            return Err(refusal.refusal().into());
+        }
+        // The grant's own checks, as a foreground call runs them: `foreground: never`, a remote
+        // hand (`headless_host`), then a live grant.
+        control
+            .grant
+            .admit(
+                control.consent.view(),
+                (Method::ControlAcquire, None),
+                control.consent.hand(),
+            )
+            .map_err(|refusal| Refused::from(refusal.refusal()))?;
+        let busy = |holder: &Holder| Refused {
+            detail: Some(Box::new(holder_detail(holder))),
+            ..Refused::from(LeaseRefusal::InputBusy.refusal())
+        };
+        if let Some(holder) = self.funnel.control.slot.holder(&self.funnel.control.token) {
+            return Err(busy(&holder));
+        }
+        self.funnel
+            .control
+            .begin_lease(self.backend.as_mut(), epoch, None)?;
+        Ok(ControlState {
+            active: true,
+            reason: None,
+            granted_at: None,
+        })
+    }
+
+    /// `control.release`: this session's lease ends; the grant stays.
+    pub fn control_release(&mut self) {
+        self.end_lease(LeaseEnd::Release);
+    }
+
+    /// A stop the gate's listener poll latched (the hotkey path, never through `stop_control`):
+    /// a lease taken under an earlier stop epoch ends through [`Self::end_lease`], once.
+    pub(crate) fn reconcile_stop(&mut self) {
+        // Review L5: the armed listener is polled FIRST, so a press queued in it is never dropped
+        // when a changed chord replaces it; the re-arm follows.
+        let backend = &mut self.backend;
+        let mut holds = backend.holds();
+        self.guard
+            .observe(&mut || backend.stop_listener(), holds.as_mut());
+        self.follow_consent();
+        self.rearm_on_changed_chord();
+        let epoch = self.guard.supervisor().stop_epoch();
+        self.funnel.control.grant.reconcile(epoch);
+        if self
+            .funnel
+            .control
+            .lease
+            .as_ref()
+            .is_some_and(|lease| lease.epoch != epoch)
+        {
+            self.end_lease(LeaseEnd::Stop);
+        } else {
+            self.expire_idle_lease();
+        }
+    }
+
+    /// Ends what the session keeps up only for so long, a lease and the agent's cursor, and returns the
+    /// maximum wait until the next check, if any.
+    pub fn expire_idle(&mut self) -> Option<Duration> {
+        let lease = self.expire_idle_lease();
+        // Asked between two calls: a lease that ended here is none of the next one's.
+        self.funnel.control.grant.call_over(false);
+        let cursor = self.expire_cursor();
+        lease.into_iter().chain(cursor).min()
+    }
+
+    /// End a due lease, or one its input guard ended, and return the maximum wait until the next
+    /// check, if any.
+    pub fn expire_idle_lease(&mut self) -> Option<Duration> {
+        self.poll_guard();
+        let remaining = self.funnel.control.idle_remaining(self.backend.as_ref())?;
+        if remaining.is_zero() {
+            self.end_lease(LeaseEnd::Idle);
+            return None;
+        }
+        Some(self.lease_wake(remaining))
+    }
+
+    pub(crate) fn end_lease(&mut self, why: LeaseEnd) {
+        self.funnel.control.finish_lease(self.backend.as_mut(), why);
+    }
+
+    /// Installs the lease-end hook a later row's state lives in (R45).
+    pub fn set_lease_hook(&mut self, hook: Box<dyn super::LeaseHook>) {
+        self.funnel.control.lease_hook = hook;
+    }
+
+    /// `display.release`: ends the lease and lets the display sleep; the run continues.
+    pub fn display_release(&mut self) {
+        self.funnel.control.display_released = true;
+        self.end_lease(LeaseEnd::DisplayRelease);
+    }
+
+    /// `display.resume`: re-arms the display-awake hold only; it restores no lease.
+    pub fn display_resume(&mut self) {
+        self.funnel.control.display_released = false;
+        self.funnel
+            .control
+            .lease_hook
+            .display_resumed(self.backend.as_mut());
+    }
+
+    #[must_use]
+    pub const fn display_released(&self) -> bool {
+        self.funnel.control.display_released
+    }
+
+    /// Whether this session holds the machine's foreground lease.
+    #[must_use]
+    pub fn holds_lease(&mut self) -> bool {
+        self.expire_idle_lease();
+        self.funnel.control.slot.is_mine(&self.funnel.control.token)
+    }
+
+    /// A per-uid session token, under the RUNTIME root when the session has one.
+    pub(crate) fn mint_token(&mut self, session_id: &str) -> Result<(), Refusal> {
+        let holder = Holder {
+            session_id: session_id.to_owned(),
+            agent: self.funnel_issuer(),
+        };
+        self.funnel.control.token = match &self.funnel.control.runtime {
+            None => SessionToken::in_memory(holder),
+            Some(runtime) => SessionToken::under(runtime, holder).map_err(|_| {
+                Refusal::bare(omo_computer_core::error::EngineCode::TransactionFailed)
+            })?,
+        };
+        Ok(())
+    }
+
+    /// `session.open`: the host's consent view (narrowed only), its scope bound to app keys, the
+    /// allowed denied apps handed to the gate. A scope name that binds to nothing refuses.
+    pub(crate) fn open_consent(&mut self) -> Result<(), Refusal> {
+        let handed = self.read_consent();
+        let view = self.bind_view(&handed)?;
+        self.guard.set_allowed_apps(view.allowed_keys());
+        self.close_control();
+        self.funnel.control.grant.revoke();
+        self.funnel.control.grant.resume();
+        // R70al(2): the backend's OS (the fake's persona), never the host's.
+        let os = backend_os(self.backend.as_ref());
+        self.funnel.control.consent = Consent::new(view, LOCAL_HAND, os);
+        Ok(())
+    }
+
+    /// `session.open` after the gate: the session id, the consent view and the session token.
+    pub(crate) fn open_control(
+        &mut self,
+        session_id: &str,
+        stop_hotkey: Option<&str>,
+    ) -> Result<(), Refusal> {
+        self.funnel.set_session_id(session_id.to_owned());
+        self.open_consent()?;
+        self.refuse_carried_chord(stop_hotkey, "session.open")?;
+        self.mint_token(session_id)
+    }
+
+    /// R70as(3): where the engine cannot read the configured chord nothing is compared or armed;
+    /// the call is refused (the deaf chord-unarmable reading is row 50's or the LEAD's).
+    ///
+    /// # Errors
+    /// `ControlRequired{tampered}` when the view did not carry stopHotkey.
+    pub(crate) fn refuse_unreadable_chord(&mut self) -> Result<(), Refusal> {
+        if self.configured_chord().is_some() {
+            return Ok(());
+        }
+        // R70au(3): the listener arms no chord and reads deaf; the call answers StopPathUnavailable{deaf}.
+        self.arm_configured_chord();
+        Err(Refusal::new(
+            omo_computer_core::error::EngineCode::StopPathUnavailable,
+            omo_computer_core::error::Reason::Deaf,
+        ))
+    }
+
+    /// A-IS-62 rev 5: a chord carried by `session.open{settings}` or `stopPath.start` is compared
+    /// with the configured one through the one parser; a differing or unparseable chord refuses the
+    /// call (one audit line naming both chords) and leaves the hand tampered (R70an C).
+    pub(crate) fn refuse_carried_chord(
+        &mut self,
+        stop_hotkey: Option<&str>,
+        call: &str,
+    ) -> Result<(), Refusal> {
+        let os = backend_os(self.backend.as_ref());
+        let view = self.funnel.control.consent.view();
+        let configured = match view.stop_chord(os) {
+            crate::consent::StopChord::Chord(chord)
+            | crate::consent::StopChord::Unparseable(chord) => chord,
+            crate::consent::StopChord::Unreadable => "unreadable".to_owned(),
+        };
+        if let Err(refusal) = check_stop_hotkey(view, os, stop_hotkey) {
+            // One audit line for the refused call, naming both chords; the hand then reads
+            // tampered at once (A-IS-62 rev 5, R70an C, reversing R70aj). The peer's pid and executable
+            // are owed by row 29's peer check.
+            let _ = self.funnel.audit().append(crate::audit::AuditEvent {
+                action: call.to_owned(),
+                target: "stop_hotkey".to_owned(),
+                gate: crate::audit::Gate {
+                    outcome: crate::audit::GateOutcome::Refused,
+                    stage: Some("Consent".to_owned()),
+                    code: Some(refusal.code.wire().to_owned()),
+                    reason: refusal.reason.map(|reason| reason.wire().to_owned()),
+                },
+                status: crate::audit::Status::Refused,
+                primary_error: Some(refusal.code.wire().to_owned()),
+                evidence: vec![
+                    format!("configured={}", cut_chord(&configured)),
+                    format!("carried={}", cut_chord(stop_hotkey.unwrap_or_default())),
+                ],
+                ..crate::audit::AuditEvent::default()
+            });
+            // The hand now reads tampered until the consent is re-saved (A-IS-62 rev 5, R70an C).
+            let handed = self.read_consent();
+            self.funnel
+                .control
+                .chord_tamper
+                .refused(handed.raw.as_ref());
+            self.open_consent()?;
+            return Err(refusal);
+        }
+        Ok(())
+    }
+
+    /// `stopPath.stop`: the grant is revoked and the lease ends (`user_moved_on`, nothing more).
+    pub(crate) fn stop_control(&mut self, source: Option<&str>) -> StopPathStatus {
+        let mut holds = self.backend.holds();
+        let status = self.guard.stop(source, holds.as_mut()).1;
+        self.funnel.control.grant.revoke();
+        self.end_lease(LeaseEnd::Stop);
+        status
+    }
+
+    /// Session close: the lease, the reservations and the presence surface end.
+    pub(crate) fn close_control(&mut self) {
+        self.control_release();
+        self.preview_unsubscribe();
+        if !self.funnel.control.restoration.has_failed() {
+            self.funnel.control.restoration = super::Restoration::default();
+        }
+        self.funnel.control.presence.take_ended();
+        self.funnel
+            .control
+            .reservations
+            .release_all(&self.funnel.control.token);
+    }
+}
+
+/// A-IS-62: the stop chord has ONE source, the consent file's `stopHotkey`. A `stop_hotkey` in
+/// `session.open{settings}` that differs from it is refused before anything is armed.
+///
+/// # Errors
+/// The pin's `ControlRequired{permission_changed, tampered}` (d-sdk-skill.md:516, d-safety.md:335),
+/// encoded as the tampered-file refusal is today: `ControlRequired{reason:"tampered"}` (R70aj; the
+/// `permission_changed` marker rides the wire with row 27's data member). An unparseable file chord
+/// equals nothing, so any requested chord differs.
+fn check_stop_hotkey(view: &ConsentView, os: Os, requested: Option<&str>) -> Result<(), Refusal> {
+    let Some(requested) = requested else {
+        return Ok(());
+    };
+    // A-IS-62 rev 7: a carried chord longer than 256 bytes differs; it is never cut and compared.
+    if requested.len() <= MAX_CHORD_BYTES && view.same_stop_chord(os, requested) {
+        Ok(())
+    } else {
+        Err(Refusal::new(
+            omo_computer_core::error::EngineCode::ControlRequired,
+            omo_computer_core::error::Reason::Tampered,
+        ))
+    }
+}
+
+/// The OS whose documented defaults apply: the backend's platform, else the host's (R70an A).
+pub(crate) fn backend_os(backend: &dyn omo_computer_core::backend::Backend) -> Os {
+    use omo_computer_core::report::Platform;
+    match backend.platform() {
+        Some(Platform::Macos) => Os::Macos,
+        Some(Platform::X11 | Platform::Wayland) => Os::Linux,
+        Some(Platform::Windows) => Os::Windows,
+        None => Os::host(),
+    }
+}
+
+/// The view a session runs under. A backend that hands NO consent view is a real backend whose
+/// engine read no consent file (A-IS-62 rev 6, R6-1): the view is NOT carried - computer:read
+/// only, no exec admitted and no chord armed. The fake always hands a view (the code-built default
+/// stays for tests and the fake only).
+pub(crate) fn view_of(raw: Option<serde_json::Value>) -> ConsentView {
+    raw.map_or_else(
+        || ConsentView {
+            stop_hotkey: None,
+            grants: vec!["computer:read".to_owned()],
+            ..ConsentView::default()
+        },
+        ConsentView::from_host,
+    )
+}
+
+/// A-IS-62 rev 7: the longest chord compared or written; a peer-supplied chord cannot grow the line.
+const MAX_CHORD_BYTES: usize = 256;
+
+/// The first 256 bytes of a chord for the audit line (on a char boundary).
+fn cut_chord(chord: &str) -> &str {
+    let mut end = chord.len().min(MAX_CHORD_BYTES);
+    while !chord.is_char_boundary(end) {
+        end -= 1;
+    }
+    &chord[..end]
+}
+
+#[cfg(test)]
+mod view_of_tests {
+    /// R6-1: no consent file read means read-only, no exec and no chord.
+    #[test]
+    fn a_session_with_no_consent_file_is_read_only_and_arms_no_chord() {
+        use omo_computer_safety::protected::Os;
+        let view = super::view_of(None);
+        assert_eq!(
+            view.stop_chord(Os::Linux),
+            crate::consent::StopChord::Unreadable,
+            "no chord is armed"
+        );
+        assert_eq!(
+            view.grants,
+            vec!["computer:read".to_owned()],
+            "computer:read only"
+        );
+        let consent = crate::consent::Consent::new(view, crate::mutate::LOCAL_HAND, Os::Linux);
+        assert!(consent.admit_exec(None).is_err(), "no exec is admitted");
+        assert_eq!(
+            super::view_of(Some(serde_json::json!({ "stopHotkey": null })))
+                .grants
+                .len(),
+            2,
+            "a handed view is read as written"
+        );
+    }
+}

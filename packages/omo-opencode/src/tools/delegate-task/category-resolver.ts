@@ -2,10 +2,13 @@ import type { ModelFallbackInfo } from "../../features/task-toast-manager/types"
 import type { DelegateTaskArgs } from "./types"
 import type { ExecutorContext } from "./executor-types"
 import type { FallbackEntry } from "../../shared/model-requirements"
+import { canonicalCategoryName } from "@oh-my-opencode/omo-config-core"
 import { mergeCategories } from "../../shared/merge-categories"
 import { SISYPHUS_JUNIOR_AGENT } from "./sisyphus-junior-agent"
 import { resolveCategoryConfig } from "./categories"
-import { BUILTIN_CATEGORY_REQUIRES_MODEL, CATEGORY_PROMPT_APPEND_RESOLVERS } from "./constants"
+import { builtinCategoryGateModels, categoryGateServedModels } from "./constants"
+import { categoryResolutionError, type CategoryResolutionResult } from "./category-resolution-result"
+import { resolveCategoryPromptAppendForModel } from "./category-prompt-append"
 import { parseModelString } from "../../shared/model-string-parser"
 import { CATEGORY_MODEL_REQUIREMENTS } from "../../shared/model-requirements"
 import { normalizeFallbackModels, flattenToFallbackModelStrings } from "../../shared/model-resolver"
@@ -15,68 +18,46 @@ import { resolveModelForDelegateTask } from "./model-selection"
 import type { DelegatedModelConfig } from "./types"
 import { applyCategoryParams } from "./delegated-model-config"
 import { applyFallbackEntrySettings } from "./fallback-entry-settings"
+import { lowerReasoningForModel } from "../../shared/agent-variant"
+import { distributeTaskModels } from "./models-distribution"
 
 function getConfiguredModel(entry: string | { model: string } | undefined): string | undefined {
   return typeof entry === "string" ? entry : entry?.model
 }
 
-function resolveCategoryPromptAppendForModel(
-  categoryName: string,
-  actualModel: string | undefined,
-  staticPromptAppend: string,
-  userPromptAppend: string | undefined,
-): string | undefined {
-  const dynamicResolver = CATEGORY_PROMPT_APPEND_RESOLVERS[categoryName]
-  if (!dynamicResolver) {
-    return staticPromptAppend || undefined
-  }
-  const dynamicBase = dynamicResolver(actualModel)
-  if (!userPromptAppend) {
-    return dynamicBase || undefined
-  }
-  return dynamicBase ? `${dynamicBase}\n\n${userPromptAppend}` : userPromptAppend
-}
-
-export interface CategoryResolutionResult {
-  agentToUse: string
-  categoryModel: DelegatedModelConfig | undefined
-  categoryPromptAppend: string | undefined
-  maxPromptTokens?: number
-  modelInfo: ModelFallbackInfo | undefined
-  actualModel: string | undefined
-  isUnstableAgent: boolean
-  fallbackChain?: FallbackEntry[]  // For runtime retry on model errors
-  error?: string
-}
-
-function categoryResolutionError(error: string): CategoryResolutionResult {
-  return {
-    agentToUse: "",
-    categoryModel: undefined,
-    categoryPromptAppend: undefined,
-    maxPromptTokens: undefined,
-    modelInfo: undefined,
-    actualModel: undefined,
-    isUnstableAgent: false,
-    error,
-  }
-}
-
 export async function resolveCategoryExecution(
-  args: DelegateTaskArgs,
-  executorCtx: ExecutorContext,
+  args: DelegateTaskArgs | { category: string },
+  executorCtx: ExecutorContext | Partial<Pick<ExecutorContext, "client" | "userCategories" | "sisyphusJuniorModel">>,
   inheritedModel: string | undefined,
-  systemDefaultModel: string | undefined
+  systemDefaultModel: string | undefined,
 ): Promise<CategoryResolutionResult> {
-  const { client, userCategories, sisyphusJuniorModel } = executorCtx
+  const { client, sisyphusJuniorModel } = executorCtx
+  let userCategories = executorCtx.userCategories
 
-  const categoryName = args.category!
+  // A retired builtin name resolves to its replacement so third-party skills and AGENTS.md text
+  // spawning the old category keep working; a user category of that name still wins over the alias.
   const enabledCategories = mergeCategories(userCategories)
+  const requestedCategoryName = args.category!
+  const categoryName =
+    enabledCategories[requestedCategoryName] !== undefined
+      ? requestedCategoryName
+      : canonicalCategoryName(requestedCategoryName)
   const categoryExists = enabledCategories[categoryName] !== undefined
 
   if (!categoryExists) {
     const allCategoryNames = Object.keys(enabledCategories).join(", ")
     return categoryResolutionError(`Unknown category: "${categoryName}". Available: ${allCategoryNames}`)
+  }
+
+  const configuredCategory = userCategories?.[categoryName]
+  if (configuredCategory?.models_distribution === "round_robin" && configuredCategory.models?.length) {
+    userCategories = {
+      ...userCategories,
+      [categoryName]: {
+        ...configuredCategory,
+        models: [...distributeTaskModels(`category:${categoryName}`, configuredCategory.models, "round_robin")],
+      },
+    }
   }
 
   const availableModels = await getAvailableModelsForDelegateTask(client)
@@ -86,17 +67,21 @@ export async function resolveCategoryExecution(
     inheritedModel,
     systemDefaultModel,
     availableModels,
+    modelOverride: sisyphusJuniorModel,
   })
 
   if (!resolved) {
     const requirement = CATEGORY_MODEL_REQUIREMENTS[categoryName]
-    const requiredModel = requirement?.requiresModel ?? BUILTIN_CATEGORY_REQUIRES_MODEL[categoryName]
+    const requiredModels = builtinCategoryGateModels(categoryName, requirement?.requiresModel)
+    const requiredModel = requiredModels.length > 0 ? requiredModels.join('" or "') : undefined
     const allCategoryNames = Object.keys(enabledCategories).join(", ")
     const configuredModels = userCategories?.[categoryName]?.models
 
     if (configuredModels && availableModels.size > 0) {
       const configuredChain = configuredModels.map((entry) => getConfiguredModel(entry)).join(" -> ")
-      return categoryResolutionError(`Configured model chain is unavailable for category "${categoryName}": ${configuredChain}`)
+      return categoryResolutionError(
+        `Configured model chain is unavailable for category "${categoryName}": ${configuredChain}`,
+      )
     }
 
     if (categoryExists && requiredModel) {
@@ -109,10 +94,21 @@ To use this category:
 Available categories: ${allCategoryNames}`)
     }
 
+    if (categoryExists && requirement?.requiresAnyModel && userCategories?.[categoryName] === undefined) {
+      const chainModels = [...new Set(requirement.fallbackChain.map((entry) => entry.model))].join(", ")
+      return categoryResolutionError(`Category "${categoryName}" has no available model: none of its fallback-chain models (${chainModels}) is available.
+
+To use this category:
+1. Connect a provider that serves one of: ${chainModels}
+2. Or configure a model for this category in your .omo/omo.jsonc
+
+Available categories: ${allCategoryNames}`)
+    }
+
     return categoryResolutionError(`Unknown category: "${categoryName}". Available: ${allCategoryNames}`)
   }
 
-  const requirement = CATEGORY_MODEL_REQUIREMENTS[args.category!]
+  const requirement = CATEGORY_MODEL_REQUIREMENTS[categoryName]
   const hasCanonicalModels = resolved.config.models !== undefined
   const canonicalPrimaryEntry = resolved.config.models?.[0]
   const configuredPrimaryModel = getConfiguredModel(canonicalPrimaryEntry)
@@ -128,9 +124,7 @@ Available categories: ${allCategoryNames}`)
   let matchedFallback = false
 
   const overrideModel = sisyphusJuniorModel
-  const explicitCategoryModel = hasCanonicalModels
-    ? configuredPrimaryModel
-    : userCategories?.[args.category!]?.model
+  const explicitCategoryModel = hasCanonicalModels ? configuredPrimaryModel : userCategories?.[categoryName]?.model
 
   if (!requirement) {
     // Precedence: explicit category model > sisyphus-junior default > category resolved model
@@ -138,16 +132,26 @@ Available categories: ${allCategoryNames}`)
     // per-category overrides via `categories[category].model`.
     actualModel = explicitCategoryModel ?? overrideModel ?? categoryResolvedModel
     if (actualModel) {
-      modelInfo = explicitCategoryModel || overrideModel
-        ? { model: actualModel, type: "user-defined", source: "override" }
-        : { model: actualModel, type: "system-default", source: "system-default" }
+      modelInfo =
+        explicitCategoryModel || overrideModel
+          ? { model: actualModel, type: "user-defined", source: "override" }
+          : { model: actualModel, type: "system-default", source: "system-default" }
       const parsedModel = parseModelString(actualModel)
-      const variantToUse = userCategories?.[args.category!]?.variant ?? resolved.config.variant
+      const variantToUse = userCategories?.[categoryName]?.variant ?? resolved.config.variant
       categoryModel = parsedModel
         ? applyCategoryParams({ ...parsedModel, variant: variantToUse ?? parsedModel.variant }, resolved.config)
         : undefined
     }
   } else {
+    // With no user model or fallback list, a gated category resolves from its builtin default and chain
+    // alone, so it sees only the registry models that serve its gate exactly. A user override keeps the
+    // whole registry: the user's own spelling of a model stays theirs.
+    const builtinOnlyModels =
+      explicitCategoryModel === undefined &&
+      overrideModel === undefined &&
+      (normalizedConfiguredFallbackModels?.length ?? 0) === 0
+        ? categoryGateServedModels(categoryName, availableModels)
+        : undefined
     const resolution = resolveModelForDelegateTask({
       userModel: explicitCategoryModel ?? overrideModel,
       userFallbackModels: flattenToFallbackModelStrings(normalizedConfiguredFallbackModels),
@@ -156,7 +160,7 @@ Available categories: ${allCategoryNames}`)
         ? configuredPrimaryModel !== undefined
         : resolved.isUserConfiguredModel,
       fallbackChain: requirement.fallbackChain,
-      availableModels,
+      availableModels: builtinOnlyModels ?? availableModels,
       systemDefaultModel,
     })
 
@@ -166,7 +170,7 @@ Available categories: ${allCategoryNames}`)
       if (userModelOverride) {
         actualModel = userModelOverride
         const parsedModel = parseModelString(userModelOverride)
-        const variantToUse = userCategories?.[args.category!]?.variant ?? resolved.config.variant
+        const variantToUse = userCategories?.[categoryName]?.variant ?? resolved.config.variant
         categoryModel = parsedModel
           ? applyCategoryParams({ ...parsedModel, variant: variantToUse ?? parsedModel.variant }, resolved.config)
           : undefined
@@ -184,27 +188,25 @@ Available categories: ${allCategoryNames}`)
       actualModel = resolvedModel
 
       if (!parseModelString(actualModel)) {
-        return categoryResolutionError(`Invalid model format "${actualModel}". Expected "provider/model" format (e.g., "anthropic/claude-sonnet-4-6").`)
+        return categoryResolutionError(
+          `Invalid model format "${actualModel}". Expected "provider/model" format (e.g., "anthropic/claude-sonnet-4-6").`,
+        )
       }
 
       const type: "user-defined" | "inherited" | "category-default" | "system-default" =
-        (explicitCategoryModel || overrideModel)
+        explicitCategoryModel || overrideModel
           ? "user-defined"
-          : (systemDefaultModel && actualModel === systemDefaultModel)
-              ? "system-default"
-              : "category-default"
+          : systemDefaultModel && actualModel === systemDefaultModel
+            ? "system-default"
+            : "category-default"
 
       const source: "override" | "category-default" | "system-default" =
-        type === "user-defined"
-          ? "override"
-          : type === "system-default"
-              ? "system-default"
-              : "category-default"
+        type === "user-defined" ? "override" : type === "system-default" ? "system-default" : "category-default"
 
       modelInfo = { model: actualModel, type, source }
 
       const parsedModel = parseModelString(actualModel)
-      const variantToUse = userCategories?.[args.category!]?.variant ?? resolvedVariant ?? resolved.config.variant
+      const variantToUse = userCategories?.[categoryName]?.variant ?? resolvedVariant ?? resolved.config.variant
       categoryModel = parsedModel
         ? applyCategoryParams({ ...parsedModel, variant: variantToUse ?? parsedModel.variant }, resolved.config)
         : undefined
@@ -216,35 +218,32 @@ Available categories: ${allCategoryNames}`)
     categoryModel = parsedModel ?? undefined
   }
   const categoryPromptAppend = resolveCategoryPromptAppendForModel(
-    args.category!,
+    categoryName,
     actualModel,
     resolved.promptAppend,
-    userCategories?.[args.category!]?.prompt_append,
+    userCategories?.[categoryName]?.prompt_append,
   )
 
   if (!categoryModel && !actualModel && !isModelResolutionSkipped) {
     const categoryNames = Object.keys(enabledCategories)
-    return categoryResolutionError(`Model not configured for category "${args.category}".
+    return categoryResolutionError(`Model not configured for category "${categoryName}".
 
 Configure in one of:
 1. OpenCode: Set "model" in opencode.json
 2. Oh-My-OpenCode: Set category model in .omo/omo.jsonc
 3. Provider: Connect a provider with available models
 
-Current category: ${args.category}
+Current category: ${categoryName}
 Available categories: ${categoryNames.join(", ")}`)
   }
 
   const resolvedModel = actualModel?.toLowerCase()
-  const isUnstableAgent = resolved.config.is_unstable_agent ?? (resolvedModel ? resolvedModel.includes("gemini") || resolvedModel.includes("minimax") : false)
+  const isUnstableAgent =
+    resolved.config.is_unstable_agent ??
+    (resolvedModel ? resolvedModel.includes("gemini") || resolvedModel.includes("minimax") : false)
 
-  const defaultProviderID = categoryModel?.providerID
-    ?? parseModelString(actualModel ?? "")?.providerID
-    ?? "opencode"
-  const configuredFallbackChain = buildFallbackChainFromModels(
-    normalizedConfiguredFallbackModels,
-    defaultProviderID,
-  )
+  const defaultProviderID = categoryModel?.providerID ?? parseModelString(actualModel ?? "")?.providerID ?? "opencode"
+  const configuredFallbackChain = buildFallbackChainFromModels(normalizedConfiguredFallbackModels, defaultProviderID)
   const canonicalModelChain = hasCanonicalModels
     ? buildFallbackChainFromModels(resolved.config.models, defaultProviderID)
     : undefined
@@ -253,16 +252,14 @@ Available categories: ${categoryNames.join(", ")}`)
   // Legacy fallback-only settings are promoted only when resolution selected a fallback.
   const effectiveEntry = categoryModel
     ? hasCanonicalModels
-      ? (canonicalModelChain
-          ? findMostSpecificFallbackEntry(categoryModel.providerID, categoryModel.modelID, canonicalModelChain)
-          : undefined)
+      ? canonicalModelChain
+        ? findMostSpecificFallbackEntry(categoryModel.providerID, categoryModel.modelID, canonicalModelChain)
+        : undefined
       : matchedFallback
-        ? (
-            fallbackEntry
-            ?? (configuredFallbackChain
-              ? findMostSpecificFallbackEntry(categoryModel.providerID, categoryModel.modelID, configuredFallbackChain)
-              : undefined)
-          )
+        ? (fallbackEntry ??
+          (configuredFallbackChain
+            ? findMostSpecificFallbackEntry(categoryModel.providerID, categoryModel.modelID, configuredFallbackChain)
+            : undefined))
         : undefined
     : undefined
 
@@ -270,8 +267,19 @@ Available categories: ${categoryNames.join(", ")}`)
     categoryModel = applyFallbackEntrySettings({
       categoryModel,
       effectiveEntry,
-      variantOverride: userCategories?.[args.category!]?.variant,
+      variantOverride: userCategories?.[categoryName]?.variant,
     })
+  }
+
+  if (categoryModel) {
+    if (categoryModel.reasoning !== undefined) {
+      categoryModel = {
+        ...categoryModel,
+        variant: lowerReasoningForModel(categoryModel.reasoning, categoryModel).variant,
+      }
+    } else if (effectiveEntry && (hasCanonicalModels || resolved.isUserConfiguredModel)) {
+      categoryModel = { ...categoryModel, variant: effectiveEntry.variant }
+    }
   }
 
   return {
@@ -283,6 +291,8 @@ Available categories: ${categoryNames.join(", ")}`)
     actualModel,
     isUnstableAgent,
     // Don't use hardcoded fallback chain when resolution was skipped (cold cache)
-    fallbackChain: configuredFallbackChain ?? ((isModelResolutionSkipped || explicitCategoryModel || overrideModel) ? undefined : requirement?.fallbackChain),
+    fallbackChain:
+      configuredFallbackChain ??
+      (isModelResolutionSkipped || explicitCategoryModel || overrideModel ? undefined : requirement?.fallbackChain),
   }
 }

@@ -5,10 +5,12 @@ import { join } from "node:path"
 import type { ManagedChildHandle } from "../../manager/child-handle"
 import { createTaskRecord } from "../../state"
 import type { TaskRecord, TaskRecordInput } from "../../state"
+import type { HostLivenessStatus } from "../../state/host-liveness"
 import { createTaskRecordStore } from "../../store"
 import type { TaskRecordStore } from "../../store"
 import { createSteeringEngine } from "../engine"
 import type { DestructionCause, DestructionPort, SteeringEngine, SteeringPort } from "../types"
+import { ownedTaskState } from "../../store/__fixtures__/owned-task-state"
 
 const cleanupRoots: string[] = []
 
@@ -26,6 +28,8 @@ export type FakeHandle = {
   readonly handle: ManagedChildHandle
   readonly steerCalls: string[]
   readonly followUpCalls: string[]
+  /** The id each steer or follow-up was sent under, in call order; `undefined` where none was given. */
+  readonly inputIds: Array<string | undefined>
   readonly abortCalls: number[]
   setLastAssistantText(text: string | undefined): void
 }
@@ -39,6 +43,8 @@ export type FakeHandleOptions = {
   readonly followUpGate?: Promise<void>
   readonly followUpGates?: readonly Promise<void>[]
   readonly onFollowUpStart?: () => void
+  // When set, the handle reports this host liveness to send (the unresponsive reply wording, #11347).
+  readonly liveness?: () => HostLivenessStatus
 }
 
 // Both runner adapters normalize onto ManagedChildHandle, so the two flavors differ only in the
@@ -46,6 +52,7 @@ export type FakeHandleOptions = {
 export function makeFakeHandle(taskId: string, flavor: RunnerFlavor, options: FakeHandleOptions = {}): FakeHandle {
   const steerCalls: string[] = []
   const followUpCalls: string[] = []
+  const inputIds: Array<string | undefined> = []
   const abortCalls: number[] = []
   let lastText: string | undefined
   let followUpIndex = 0
@@ -53,11 +60,14 @@ export function makeFakeHandle(taskId: string, flavor: RunnerFlavor, options: Fa
     task_id: taskId,
     sessionId: `sess-${taskId}`,
     pid: flavor === "rpc" ? 4321 : undefined,
-    steer: async (text) => {
+    ...(options.liveness === undefined ? {} : { liveness: options.liveness }),
+    steer: async (text, identity) => {
       steerCalls.push(text)
+      inputIds.push(identity?.clientMessageId)
     },
-    followUp: async (text) => {
+    followUp: async (text, identity) => {
       followUpCalls.push(text)
+      inputIds.push(identity?.clientMessageId)
       options.onFollowUpStart?.()
       const gate = options.followUpGates?.[followUpIndex++] ?? options.followUpGate
       await gate
@@ -75,6 +85,7 @@ export function makeFakeHandle(taskId: string, flavor: RunnerFlavor, options: Fa
     handle,
     steerCalls,
     followUpCalls,
+    inputIds,
     abortCalls,
     setLastAssistantText: (text) => {
       lastText = text
@@ -110,7 +121,7 @@ export type SteeringHarness = {
 }
 
 export function makeHarness(): SteeringHarness {
-  const store = createTaskRecordStore({ project_dir: tempProject() })
+  const store = createTaskRecordStore(ownedTaskState(tempProject()))
   const live = new Map<string, ManagedChildHandle>()
   const destruction = makeFakeDestruction()
   const reviveCalls: string[] = []
@@ -135,7 +146,9 @@ export function makeHarness(): SteeringHarness {
     reserveForRevive: (taskId) => ({
       ok: true,
       release: () => undefined,
-      commit: () => { reviveCalls.push(taskId) },
+      commit: () => {
+        reviveCalls.push(taskId)
+      },
     }),
     dequeuePending: (taskId) => {
       dequeueCalls.push(taskId)

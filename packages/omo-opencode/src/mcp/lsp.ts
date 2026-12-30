@@ -5,7 +5,11 @@ import { z } from "zod"
 import { getOpenCodeConfigDir } from "../shared/opencode-config-dir"
 import { hasCliSuffix } from "./cli-suffix"
 import { resolveRuntimeExecutable, type RuntimeExecutableResolver } from "./runtime-executable"
-import { createAncestorCliCandidates, resolveJavaScriptRuntime, type AncestorCliCandidate } from "./shared/ancestor-cli-resolver"
+import {
+  createAncestorCliCandidates,
+  resolveJavaScriptRuntime,
+  type AncestorCliCandidate,
+} from "./shared/ancestor-cli-resolver"
 
 const PACKAGE_REL = "packages/lsp-daemon"
 const LSP_TOOLS_PACKAGE_REL = "packages/lsp-tools-mcp"
@@ -86,13 +90,13 @@ function createBootstrapCandidate(
   pathExists: (path: string) => boolean,
   resolveExecutable: RuntimeExecutableResolver,
 ): AncestorCliCandidate {
-  const runtime = resolveJavaScriptRuntime(resolveExecutable)
+  const runtime = resolveJavaScriptRuntime(resolveExecutable, resolve(root, PACKAGE_REL))
   const bun = resolveExecutable("bun")
   const npm = resolveExecutable("npm")
   const packageManifestPath = resolve(root, PACKAGE_REL, "package.json")
 
   return {
-    command: [runtime.command, "-e", LSP_BOOTSTRAP_SCRIPT, root, npm.command, bun.command],
+    command: [runtime.command, ...runtime.args, "-e", LSP_BOOTSTRAP_SCRIPT, root, npm.command, bun.command],
     root,
     path: resolve(root, PACKAGE_REL, DIST_CLI_REL),
     exists: runtime.available && npm.available && pathExists(packageManifestPath),
@@ -137,7 +141,9 @@ export function createLspMcpConfig(options: LspMcpConfigOptions = {}): LocalMcpC
   const resolvedCommand = resolveLspCommand(options)
   const cwd = resolve(options.cwd ?? process.cwd())
   const configDir = getOpenCodeConfigDir({ binary: "opencode" })
-  const sourceVersion = hasCliSuffix(resolvedCommand.path, SOURCE_CLI_REL) ? readDaemonPackageVersion(resolvedCommand.root) : null
+  const sourceVersion = hasCliSuffix(resolvedCommand.path, SOURCE_CLI_REL)
+    ? readDaemonPackageVersion(resolvedCommand.root)
+    : null
 
   return {
     type: "local",

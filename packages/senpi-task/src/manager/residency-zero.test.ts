@@ -13,6 +13,8 @@ import {
 } from "./__fixtures__/manager-fakes"
 import { createTaskManager } from "./manager"
 import type { SpawnAdmission, TaskManager } from "./types"
+import { NO_HOST_ENDPOINT } from "../lifecycle/host-session"
+import { ownedTaskState } from "../store/__fixtures__/owned-task-state"
 
 afterEach(cleanupProjects)
 
@@ -33,7 +35,7 @@ function toResidentHandle(handle: ManagedChildHandle | undefined): ResidentHandl
 // residency-unlimited.test.ts, only the cap value differs.
 function makeZeroCapManager(): TaskManager {
   const project = tempProject()
-  const store = createTaskRecordStore({ project_dir: project })
+  const store = createTaskRecordStore(ownedTaskState(project))
   const runner = new FakeRunner()
   const config = settings({
     default_concurrency: 16,
@@ -47,14 +49,17 @@ function makeZeroCapManager(): TaskManager {
   }
   const registry: ResidencyRegistry = {
     get: (taskId) => toResidentHandle(manager().getResidentHandle(taskId)),
-    entries: () => manager().residentTaskIds().flatMap((taskId) => {
-      const handle = toResidentHandle(manager().getResidentHandle(taskId))
-      return handle === undefined ? [] : [handle]
-    }),
-    forget: (taskId) => manager().forget(taskId),
+    entries: () =>
+      manager()
+        .residentTaskIds()
+        .flatMap((taskId) => {
+          const handle = toResidentHandle(manager().getResidentHandle(taskId))
+          return handle === undefined ? [] : [handle]
+        }),
+    forget: (taskId, options) => manager().forget(taskId, options),
     hasPendingSends: () => false,
   }
-  const lifecycle = createTaskLifecycle({ store, registry, config })
+  const lifecycle = createTaskLifecycle({ hostEndpoint: NO_HOST_ENDPOINT, store, registry, config })
   managerRef = createTaskManager({
     store,
     runners: { "in-process": runner, process: runner },
@@ -73,10 +78,9 @@ function makeZeroCapManager(): TaskManager {
 }
 
 describe("TaskManager zero residency cap", () => {
-  test("#given a zero residency cap #when sixteen children start #then admits more than the default residency cap", async () => {
+  test("#given a zero residency cap #when sixteen children start #then every child is admitted", async () => {
     // given
     const manager = makeZeroCapManager()
-    expect(settings().residency_max_children).toBe(8)
 
     // when
     const results = await Promise.all(

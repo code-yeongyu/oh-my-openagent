@@ -30,17 +30,18 @@ mock.module("node:fs", () => ({
 }))
 
 const { FileHookStateStorage } = await import(
-  "../../node_modules/@code-yeongyu/senpi/dist/core/extensions/builtin/hooks/trust-storage.js"
+  "@code-yeongyu/senpi/hook-state"
 )
 const root = actualFs.mkdtempSync(join(tmpdir(), "omo-hooks-errors-"))
 const cwd = join(root, "project")
 const agentDir = join(root, "agent")
-const statePath = join(cwd, ".senpi", "hooks-state.json")
+const storage = new FileHookStateStorage({ cwd, agentDir })
+const statePath = storage.projectStatePath
 actualFs.mkdirSync(dirname(statePath), { recursive: true })
 
 let thrown: unknown
 try {
-  new FileHookStateStorage({ cwd, agentDir }).update("project", (current) => current)
+  storage.update("project", (current) => current)
 } catch (error) {
   thrown = error
 }

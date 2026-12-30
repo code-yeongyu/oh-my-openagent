@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { createRequire } from "node:module"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { resolveSymlink } from "../../../shared/file-utils"
@@ -35,9 +35,9 @@ export interface LoadedVersionInfo {
 }
 
 function getPlatformDefaultCacheDir(platform: NodeJS.Platform = process.platform): string {
-  if (platform === "darwin") return join(homedir(), "Library", "Caches")
-  if (platform === "win32") return process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local")
-  return join(homedir(), ".cache")
+  if (platform === "darwin") return join(userHomeDir(), "Library", "Caches")
+  if (platform === "win32") return process.env.LOCALAPPDATA ?? join(userHomeDir(), "AppData", "Local")
+  return join(userHomeDir(), ".cache")
 }
 
 function resolveOpenCodeCacheDir(): string {
@@ -106,13 +106,17 @@ function createTaggedInstallCandidates(rootDir: string): InstallCandidate[] {
 }
 
 function selectInstalledPackage(candidate: InstallCandidate): PackageCandidate {
-  return candidate.packageCandidates.find((packageCandidate) => existsSync(packageCandidate.installedPackagePath))
-    ?? candidate.packageCandidates[0]
+  return (
+    candidate.packageCandidates.find((packageCandidate) => existsSync(packageCandidate.installedPackagePath)) ??
+    candidate.packageCandidates[0]
+  )
 }
 
 function getExpectedVersion(cachePackage: PackageJsonShape | null, packageName: string): string | null {
-  return normalizeVersion(cachePackage?.dependencies?.[packageName])
-    ?? normalizeVersion(cachePackage?.dependencies?.[PACKAGE_NAME])
+  return (
+    normalizeVersion(cachePackage?.dependencies?.[packageName]) ??
+    normalizeVersion(cachePackage?.dependencies?.[PACKAGE_NAME])
+  )
 }
 
 function resolveInstalledPackageJsonPath(): { packageName: string; packageJsonPath: string } | null {
@@ -160,8 +164,10 @@ export function getLoadedPluginVersion(): LoadedVersionInfo {
     ...createTaggedInstallCandidates(cacheDir),
   ]
 
-  const selectedCandidate = candidates.find((candidate) => candidate.packageCandidates.some((packageCandidate) => existsSync(packageCandidate.installedPackagePath)))
-    ?? candidates[0]
+  const selectedCandidate =
+    candidates.find((candidate) =>
+      candidate.packageCandidates.some((packageCandidate) => existsSync(packageCandidate.installedPackagePath)),
+    ) ?? candidates[0]
 
   const { cacheDir: selectedDir, cachePackagePath } = selectedCandidate
   const selectedPackage = selectInstalledPackage(selectedCandidate)

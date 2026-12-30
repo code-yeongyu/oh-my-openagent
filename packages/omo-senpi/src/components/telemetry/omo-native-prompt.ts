@@ -1,11 +1,9 @@
+import { readSessionRole } from "@oh-my-opencode/senpi-task"
+
 import type { EventTelemetryClient, EventTelemetryProperties } from "@oh-my-opencode/telemetry-core"
 
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
-import {
-  armingSnapshot,
-  classifyUltraworkInput,
-  type UltraworkClassification,
-} from "../ultrawork/index"
+import { armingSnapshot, classifyUltraworkInput, type UltraworkClassification } from "../ultrawork/index"
 import { hashSessionId, OMO_NATIVE_PROPERTY_ALLOWLISTS } from "./product-identity"
 
 type InputSource = "interactive" | "rpc" | "extension"
@@ -33,19 +31,23 @@ export function createOmoNativePromptComponent(options: OmoNativePromptComponent
     name: "telemetry",
     register(pi: SenpiExtensionAPI, _ctx: ComponentContext): void {
       const pending = new Map<string, PendingPrompt>()
-      const completed = new Set<string>()
       const realPromptOrdinals = new Map<string, number>()
       const hash = options.hashSessionId ?? hashSessionId
 
       pi.on("input", (payload: unknown, eventCtx: unknown): { action: "continue" } => {
         const input = parseInput(payload)
-        if (input === undefined || completed.has(input.inputId) || pending.has(input.inputId)) {
+        // Senpi mints a fresh inputId for every input event, so an emitted prompt's id never returns: `pending`
+        // alone dedupes, and nothing outlives the prompt's first disposition.
+        if (input === undefined || pending.has(input.inputId)) {
           return { action: "continue" }
         }
 
         const sessionId = extractSessionId(eventCtx) ?? "anonymous"
         const snapshot = armingSnapshot(sessionId)
-        const classification = classifyUltraworkInput({ text: input.text, source: input.source }, snapshot)
+        const classification = classifyUltraworkInput(
+          { text: input.text, source: input.source, sessionRole: readSessionRole(pi) },
+          snapshot,
+        )
         const ordinal = nextRealPromptOrdinal(realPromptOrdinals, sessionId, input.source)
         pending.set(input.inputId, {
           classification,
@@ -70,9 +72,8 @@ export function createOmoNativePromptComponent(options: OmoNativePromptComponent
 
       const emit = (inputId: string, disposition: Disposition | undefined): void => {
         const prompt = pending.get(inputId)
-        if (prompt === undefined || completed.has(inputId)) return
+        if (prompt === undefined) return
         pending.delete(inputId)
-        completed.add(inputId)
         options.client.captureEvent("prompt_submitted", properties(prompt, disposition))
       }
     },
@@ -100,17 +101,20 @@ function properties(prompt: PendingPrompt, disposition: Disposition | undefined)
   } satisfies Record<PromptProperty, string | boolean>
 }
 
-function parseInput(value: unknown): {
-  inputId: string
-  text: string
-  source: InputSource
-  streamingBehavior?: StreamingBehavior
-} | undefined {
+function parseInput(value: unknown):
+  | {
+      inputId: string
+      text: string
+      source: InputSource
+      streamingBehavior?: StreamingBehavior
+    }
+  | undefined {
   if (!isRecord(value) || value["type"] !== "input") return undefined
   const inputId = value["inputId"]
   const text = value["text"]
   const source = value["source"]
-  if (typeof inputId !== "string" || inputId.length === 0 || typeof text !== "string" || !isInputSource(source)) return undefined
+  if (typeof inputId !== "string" || inputId.length === 0 || typeof text !== "string" || !isInputSource(source))
+    return undefined
   const streamingBehavior = value["streamingBehavior"]
   return {
     inputId,

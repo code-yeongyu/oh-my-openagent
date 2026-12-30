@@ -4,20 +4,52 @@
   "type": "module",
   "private": true,
   "description": "Harness-neutral telemetry primitives for oh-my-opencode products.",
+  "imports": {
+    "#telemetry-immediate-send": "./src/posthog-immediate-send.ts"
+  },
   "exports": {
+    "./injected": {
+      "types": "./injected.d.ts",
+      "import": "./src/injected.ts"
+    },
+    "./posthog-transport": {
+      "types": "./posthog-transport.d.ts",
+      "import": "./src/posthog-transport.ts"
+    },
     ".": {
       "types": "./index.d.ts",
       "import": "./src/index.ts"
+    },
+    "./immediate-send": {
+      "types": "./immediate-send.d.ts",
+      "import": "./src/posthog-immediate-send.ts"
+    },
+    "./install-disclosure": {
+      "types": "./src/install-disclosure.ts",
+      "import": "./src/install-disclosure.ts"
+    },
+    "./otlp-opt-out": {
+      "types": "./src/otlp-spool-purge.ts",
+      "import": "./src/otlp-spool-purge.ts"
+    },
+    "./otlp": {
+      "types": "./src/otlp-entry.ts",
+      "import": "./src/otlp-entry.ts"
     }
   },
   "types": "./index.d.ts",
   "scripts": {
-    "typecheck": "tsgo --noEmit -p tsconfig.json",
+    "typecheck": "bun check --no-script --all -p tsconfig.json",
     "test": "bun test src/*.test.ts"
   },
   "dependencies": {
+    "@bufbuild/protobuf": "2.17.0",
     "@oh-my-opencode/utils": "workspace:*",
-    "posthog-node": "^5.51.1"
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/api-logs": "0.223.0",
+    "@opentelemetry/context-async-hooks": "3.2.0",
+    "@opentelemetry/core": "3.2.0",
+    "posthog-node": "5.68.2"
   },
   "sideEffects": false
 }

@@ -8,25 +8,27 @@
  */
 
 import { mkdirSync, renameSync, writeFileSync } from "node:fs"
-import { homedir } from "node:os"
 import { dirname, join } from "node:path"
-import { canonicalAgentDir } from "./agent-dir.js"
+import { canonicalAgentDir, userHomeDir } from "./agent-dir.js"
 import { CACHE_FILENAME, CACHE_VERSION, setupDetectInputStats } from "./setup-detect-cache.js"
 import { detectHarnesses, needsSetupSuggestion } from "./setup-detect.js"
 
 try {
-  const home = homedir()
+  const home = userHomeDir()
   const env = process.env
   const inventory = await detectHarnesses({ home, env })
   const path = join(canonicalAgentDir(env, home), CACHE_FILENAME)
   const temporary = `${path}.tmp-${process.pid}`
   mkdirSync(dirname(path), { recursive: true })
-  writeFileSync(temporary, `${JSON.stringify({
-    version: CACHE_VERSION,
-    writtenAt: Date.now(),
-    inputs: setupDetectInputStats(env, home),
-    suggestion: needsSetupSuggestion(inventory),
-  })}\n`)
+  writeFileSync(
+    temporary,
+    `${JSON.stringify({
+      version: CACHE_VERSION,
+      writtenAt: Date.now(),
+      inputs: setupDetectInputStats(env, home),
+      suggestion: needsSetupSuggestion(inventory),
+    })}\n`,
+  )
   renameSync(temporary, path)
 } catch {
   // Fail-open by contract: see the module comment.

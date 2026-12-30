@@ -1,4 +1,5 @@
 import { existsSync, statSync } from "node:fs"
+import { dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
@@ -47,9 +48,15 @@ export function createAstGrepComponent(options: AstGrepComponentOptions = {}): O
         type: "stdio",
         command: nodeExecutable,
         args: [entry, "mcp"],
+        // The runtime reads its own configuration from the folder it starts in; the project comes in the environment.
+        cwd: dirname(entry),
         env: { [PROJECT_CWD_ENV]: env[PROJECT_CWD_ENV] ?? resolveCwd(), [BUN_BE_BUN_ENV]: "1" },
         enabled: true,
         lifecycle: "lazy",
+        // The three tools cost ~2K prompt tokens per request and ~1.6% of sessions call them. Search
+        // exposure keeps them out of the resident tool list; the ast-grep skill names them so a
+        // by-name call activates them on first use.
+        exposure: "search",
       })
     },
   }

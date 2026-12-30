@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { appendFile, mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises"
+import { appendFile, mkdtemp, mkdir, readFile, stat, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { realpathSync } from "node:fs"
@@ -25,15 +25,14 @@ const NOW = new Date("2026-08-10T12:00:00.000Z")
 const tempDirs: string[] = []
 
 afterEach(async () => {
-  await Promise.all(tempDirs.splice(0).map((dir) => rmEfaultTolerant(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })))
+  await Promise.all(
+    tempDirs
+      .splice(0)
+      .map((dir) => rmEfaultTolerant(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })),
+  )
 })
 
-function textEntry(
-  conversationId: string,
-  index: number,
-  text: string,
-  capturedAt: string,
-): TranscriptEntry {
+function textEntry(conversationId: string, index: number, text: string, capturedAt: string): TranscriptEntry {
   return {
     kind: index % 2 === 0 ? "user" : "assistant",
     text,
@@ -144,11 +143,7 @@ describe("dream conversation scoring", () => {
 
   test("#given three equal scores #when ranked #then unreflected steps recency and conversation id break ties in order", () => {
     // given
-    const candidates = [
-      scored("zeta", 7, 0.8, 1),
-      scored("beta", 7, 0.7, 2),
-      scored("alpha", 7, 0.7, 2),
-    ]
+    const candidates = [scored("zeta", 7, 0.8, 1), scored("beta", 7, 0.7, 2), scored("alpha", 7, 0.7, 2)]
 
     // when
     const ranked = rankDreamCandidates(candidates)
@@ -189,12 +184,15 @@ describe("dream journal selection", () => {
       ])
 
       // when
-      const result = await selectRecentDreamConversations({
-        transcriptsDir,
-        autoSelectMax: 1,
-        autoSelectMaxBytes: 10_000,
-        now: () => NOW,
-      }, 1)
+      const result = await selectRecentDreamConversations(
+        {
+          transcriptsDir,
+          autoSelectMax: 1,
+          autoSelectMaxBytes: 10_000,
+          now: () => NOW,
+        },
+        1,
+      )
 
       // then
       expect(result.conversationIds).toEqual(["actually-recent"])
@@ -246,12 +244,7 @@ describe("dream journal selection", () => {
     const gamma = [textEntry("gamma", 0, "focus later", "2026-08-10T09:00:00.000Z")]
     await writeJournal(transcriptsDir, "gamma", gamma, state({ steps_since_last_successful_reflection: 10 }))
     await writeJournal(transcriptsDir, "alpha", alpha, state({ steps_since_last_successful_reflection: 20 }))
-    await writeJournal(
-      transcriptsDir,
-      "beta",
-      beta,
-      state({ reflected_through_message_id: "beta:message:0" }),
-    )
+    await writeJournal(transcriptsDir, "beta", beta, state({ reflected_through_message_id: "beta:message:0" }))
     const options = {
       transcriptsDir,
       currentConversationId: "gamma",
@@ -271,6 +264,60 @@ describe("dream journal selection", () => {
     expect(volume).toBe(alphaBytes + gammaBytes)
     expect(first).toEqual({ conversationIds: ["gamma", "alpha"], totalBytes: alphaBytes + gammaBytes })
     expect(JSON.stringify(second)).toBe(JSON.stringify(first))
+  })
+
+  async function writeOrderedJournals(transcriptsDir: string, count: number, pendingIndex: number | undefined) {
+    // Journal 0 is the newest; every journal but `pendingIndex` has a cursor at its last byte.
+    for (let index = 0; index < count; index += 1) {
+      const conversationId = `journal-${String(index).padStart(2, "0")}`
+      const entries = [textEntry(conversationId, 0, `note ${index}`, "2026-08-10T09:00:00.000Z")]
+      await writeJournal(transcriptsDir, conversationId, entries)
+      const transcriptPath = join(transcriptsDir, conversationId, "transcript.jsonl")
+      if (index !== pendingIndex) {
+        const reflected = state({
+          reflected_through_message_id: `${conversationId}:message:0`,
+          reflected_through_byte_offset: (await stat(transcriptPath)).size,
+        })
+        await writeFile(join(transcriptsDir, conversationId, "state.json"), `${JSON.stringify(reflected)}\n`)
+      }
+      const mtime = new Date(NOW.getTime() - (index + 1) * 60_000)
+      await utimes(transcriptPath, mtime, mtime)
+    }
+  }
+
+  test("#given the only pending journal is older than a window of fully reflected journals #when automatic selection runs #then it is still selected", async () => {
+    // given
+    const root = realpathSync.native(await mkdtemp(join(tmpdir(), "dream-selector-backlog-")))
+    tempDirs.push(root)
+    const transcriptsDir = join(root, "transcripts")
+    await writeOrderedJournals(transcriptsDir, 21, 20)
+    const options = { transcriptsDir, autoSelectMax: 5, autoSelectMaxBytes: 10_000, now: () => NOW }
+
+    // when
+    const result = await selectDreamConversations(options)
+
+    // then
+    expect(result.conversationIds).toEqual(["journal-20"])
+    expect(result.totalBytes).toBe(Buffer.byteLength("note 20", "utf8"))
+  })
+
+  test("#given every journal is fully reflected #when automatic selection runs #then nothing is selected", async () => {
+    // given
+    const root = realpathSync.native(await mkdtemp(join(tmpdir(), "dream-selector-exhausted-")))
+    tempDirs.push(root)
+    const transcriptsDir = join(root, "transcripts")
+    await writeOrderedJournals(transcriptsDir, 21, undefined)
+
+    // when
+    const result = await selectDreamConversations({
+      transcriptsDir,
+      autoSelectMax: 5,
+      autoSelectMaxBytes: 10_000,
+      now: () => NOW,
+    })
+
+    // then
+    expect(result).toEqual({ conversationIds: [], totalBytes: 0 })
   })
 })
 
@@ -304,9 +351,7 @@ describe("dream journal scan contention", () => {
     const root = realpathSync.native(await mkdtemp(join(tmpdir(), "dream-selector-torn-")))
     tempDirs.push(root)
     const transcriptsDir = join(root, "transcripts")
-    await writeJournal(transcriptsDir, "torn", [
-      textEntry("torn", 0, "intact row", "2026-08-10T11:00:00.000Z"),
-    ])
+    await writeJournal(transcriptsDir, "torn", [textEntry("torn", 0, "intact row", "2026-08-10T11:00:00.000Z")])
     await appendFile(join(transcriptsDir, "torn", "transcript.jsonl"), '{"kind":"assistant","text":"torn', "utf8")
 
     // when

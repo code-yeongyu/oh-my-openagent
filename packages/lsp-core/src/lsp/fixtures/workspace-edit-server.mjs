@@ -8,6 +8,7 @@ let nextServerRequestId = 10_000;
 let renameIndex = 0;
 let diagnosticIndex = 0;
 const pendingServerRequests = new Map();
+const releasedDiagnosticResponses = [];
 
 function record(event) {
 	appendFileSync(eventsPath, `${JSON.stringify(event)}\n`, "utf-8");
@@ -51,6 +52,14 @@ function finishRename(context) {
 	}, delay);
 }
 
+function sendServerRequest(method, params) {
+	const id = nextServerRequestId;
+	nextServerRequestId += 1;
+	pendingServerRequests.set(String(id), { kind: "serverRequest", method });
+	record({ type: "serverRequest", method, id });
+	send({ jsonrpc: "2.0", id, method, params });
+}
+
 function sendPublishDeliveryBarrier() {
 	const id = nextServerRequestId;
 	nextServerRequestId += 1;
@@ -92,7 +101,7 @@ function handleClientResponse(message) {
 		result: message.result ?? null,
 		error: message.error ?? null,
 	});
-	if (context.kind === "publishDeliveryBarrier" || context.kind === "unscoped") return;
+	if (context.kind === "publishDeliveryBarrier" || context.kind === "unscoped" || context.kind === "serverRequest") return;
 	if (typeof context.pendingApplyResponses === "number") {
 		context.pendingApplyResponses -= 1;
 		if (context.pendingApplyResponses > 0) return;
@@ -146,8 +155,7 @@ function handleRequest(message) {
 			setTimeout(() => process.exit(0), delay);
 			return;
 		}
-		const delay = Number(step?.delayMs ?? 0);
-		setTimeout(() => {
+		const sendDiagnosticResponse = () => {
 			if (step?.error) {
 				record({ type: "serverError", method: "textDocument/diagnostic", error: step.error });
 				sendError(message.id, step.error.code, step.error.message);
@@ -156,7 +164,26 @@ function handleRequest(message) {
 			const result = step?.report ?? { items: scenario.diagnostics ?? [] };
 			record({ type: "serverResponse", method: "textDocument/diagnostic", result });
 			sendResponse(message.id, result);
-		}, delay);
+		};
+		if (step?.releaseOnDidChange === true) {
+			releasedDiagnosticResponses.push(sendDiagnosticResponse);
+		} else {
+			const delay = Number(step?.delayMs ?? 0);
+			setTimeout(sendDiagnosticResponse, delay);
+		}
+		return;
+	}
+	if (message.method === "workspace/executeCommand" && scenario.typeScriptDiagnostics) {
+		record({ type: "clientRequest", method: message.method, id: message.id, params: message.params });
+		const command = message.params?.arguments?.[0];
+		const diagnostics = scenario.typeScriptDiagnostics[command] ?? [];
+		applyPublishSteps("typeScriptDiagnosticRequest", message.params?.arguments?.[1]?.file, undefined);
+		if (diagnostics === "hang") return;
+		if (diagnostics === "releaseOnDidChange") {
+			releasedDiagnosticResponses.push(() => sendResponse(message.id, { type: "response", command, success: true, body: [] }));
+			return;
+		}
+		sendResponse(message.id, { type: "response", command, success: true, body: diagnostics });
 		return;
 	}
 	if (message.method === "shutdown") {
@@ -173,9 +200,13 @@ function handleNotification(message) {
 	}
 	if (message.method === "initialized") {
 		applyPublishSteps("initialized", undefined, undefined);
+		for (const request of scenario.serverRequestsOnInitialized ?? []) sendServerRequest(request.method, request.params);
 	}
 	if (message.method === "textDocument/didOpen") {
 		applyPublishSteps("didOpen", message.params.textDocument.uri, message.params.textDocument.version);
+		if (scenario.unscopedApplyEditOnDidOpen) {
+			sendApplyEdit(scenario.unscopedApplyEditOnDidOpen, { kind: "unscoped" });
+		}
 	}
 	if (message.method === "textDocument/didChange" && Array.isArray(scenario.diagnostics)) {
 		send({
@@ -189,7 +220,10 @@ function handleNotification(message) {
 		});
 	}
 	if (message.method === "textDocument/didChange") {
-		applyPublishSteps("didChange", message.params.textDocument.uri, message.params.textDocument.version);
+		const { uri, version } = message.params.textDocument;
+		applyPublishSteps("didChange", uri, version);
+		applyPublishSteps(`didChange:${version}`, uri, version);
+		for (const release of releasedDiagnosticResponses.splice(0)) release();
 	}
 	if (message.method === "exit") process.exit(0);
 }

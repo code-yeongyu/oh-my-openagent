@@ -4,7 +4,9 @@
 // (`MOCKROLE=<role>`), resolves `__TEAM_RUN_ID__` / `__TASK_ID__` placeholders from the live message
 // thread so a static script can address the run team-core minted, and writes observation files so the
 // driver can assert cross-session delivery (lead->member envelope, member->lead custom message) without
-// scraping a background child's transcript.
+// scraping a background child's transcript. Keep zero relative repo imports so seedDaemonMockProvider
+// can copy this file into an isolated sandbox plugin directory outside the repository.
+
 declare const process: {
   argv: string[]
   cwd(): string
@@ -16,12 +18,19 @@ interface FsModule {
   existsSync(path: string): boolean
   readFileSync(path: string, encoding: string): string
   readdirSync(path: string): string[]
+  realpathSync: { native(path: string): string }
   mkdirSync(path: string, options?: { recursive?: boolean }): void
   writeFileSync(path: string, data: string): void
 }
 
 interface PathModule {
+  basename(path: string): string
   join(...paths: string[]): string
+  resolve(...paths: string[]): string
+}
+
+interface OsModule {
+  homedir(): string
 }
 
 interface UrlModule {
@@ -29,13 +38,16 @@ interface UrlModule {
 }
 
 interface CryptoModule {
+  createHash(algorithm: string): { update(data: string): { digest(encoding: "hex"): string } }
   randomUUID(): string
 }
 
-const { existsSync, readFileSync, readdirSync, mkdirSync, writeFileSync } = process.getBuiltinModule<FsModule>("fs")
-const { join } = process.getBuiltinModule<PathModule>("path")
+const { existsSync, readFileSync, readdirSync, realpathSync, mkdirSync, writeFileSync } =
+  process.getBuiltinModule<FsModule>("fs")
+const { basename, join, resolve } = process.getBuiltinModule<PathModule>("path")
+const { homedir } = process.getBuiltinModule<OsModule>("os")
 const { pathToFileURL } = process.getBuiltinModule<UrlModule>("url")
-const { randomUUID } = process.getBuiltinModule<CryptoModule>("crypto")
+const { createHash, randomUUID } = process.getBuiltinModule<CryptoModule>("crypto")
 
 type MockStep =
   | { type: "text"; text: string }
@@ -73,7 +85,8 @@ interface SimpleStreamOptions {
   signal?: AbortSignal
 }
 
-type AssistantContent = { type: "text"; text: string } | { type: "toolCall"; id: string; name: string; arguments: Record<string, unknown> }
+type AssistantContent =
+  { type: "text"; text: string } | { type: "toolCall"; id: string; name: string; arguments: Record<string, unknown> }
 
 interface AssistantMessage {
   role: "assistant"
@@ -91,8 +104,20 @@ interface MockProvider {
   baseUrl: string
   apiKey: string
   api: Api
-  models: Array<{ id: string; name: string; reasoning: boolean; input: Array<"text" | "image">; cost: { input: number; output: number; cacheRead: number; cacheWrite: number }; contextWindow: number; maxTokens: number }>
-  streamSimple(model: Model<Api>, context: Context, options?: SimpleStreamOptions): AsyncIterable<unknown> & { result(): Promise<AssistantMessage> }
+  models: Array<{
+    id: string
+    name: string
+    reasoning: boolean
+    input: Array<"text" | "image">
+    cost: { input: number; output: number; cacheRead: number; cacheWrite: number }
+    contextWindow: number
+    maxTokens: number
+  }>
+  streamSimple(
+    model: Model<Api>,
+    context: Context,
+    options?: SimpleStreamOptions,
+  ): AsyncIterable<unknown> & { result(): Promise<AssistantMessage> }
 }
 
 interface ExtensionAPI {
@@ -105,7 +130,15 @@ interface LocalAssistantMessageEventStream extends AsyncIterable<unknown> {
   result(): Promise<AssistantMessage>
 }
 
-const model = { id: "mock-1", name: "Mock 1", reasoning: false, input: ["text" as const], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 200_000, maxTokens: 4096 }
+const model = {
+  id: "mock-1",
+  name: "Mock 1",
+  reasoning: false,
+  input: ["text" as const],
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  contextWindow: 200_000,
+  maxTokens: 4096,
+}
 
 const ROLE_MARKERS: ReadonlyArray<readonly [string, string]> = [
   ["MOCKROLE=quick", "quick"],
@@ -124,10 +157,11 @@ export default function registerMockProvider(pi: ExtensionAPI): void {
   })
 }
 
-function loadMockScript(cwd: string): MockScript {
+function loadMockScriptWithRaw(cwd: string): { raw: string; script: MockScript } {
   const scriptPath = join(cwd, "mock-script.json")
-  if (!existsSync(scriptPath)) return { lead: [{ type: "text", text: "no script" }] }
-  return JSON.parse(readFileSync(scriptPath, "utf8")) as MockScript
+  if (!existsSync(scriptPath)) return { raw: "", script: { lead: [{ type: "text", text: "no script" }] } }
+  const raw = readFileSync(scriptPath, "utf8")
+  return { raw, script: JSON.parse(raw) as MockScript }
 }
 
 function messageText(context: Context): string {
@@ -154,12 +188,15 @@ function firstMatch(text: string, pattern: RegExp): string | undefined {
 
 function resolvePlaceholders(step: MockStep, text: string): MockStep {
   if (step.type !== "tool_call") return step
-  const teamRunId = firstMatch(text, /team_run_id"\s*:\s*"([^"]+)"/) ?? firstMatch(text, /Created team '[^']*' \(([^)]+)\)/)
+  const teamRunId =
+    firstMatch(text, /team_run_id"\s*:\s*"([^"]+)"/) ?? firstMatch(text, /Created team '[^']*' \(([^)]+)\)/)
   const taskId = firstMatch(text, /Created task (\d+)/) ?? firstMatch(text, /"id"\s*:\s*"(\d+)"/)
   const raw = JSON.stringify(step.arguments)
   const substituted = raw
-    .split("__TEAM_RUN_ID__").join(teamRunId ?? "__TEAM_RUN_ID__")
-    .split("__TASK_ID__").join(taskId ?? "__TASK_ID__")
+    .split("__TEAM_RUN_ID__")
+    .join(teamRunId ?? "__TEAM_RUN_ID__")
+    .split("__TASK_ID__")
+    .join(taskId ?? "__TASK_ID__")
   return { ...step, arguments: JSON.parse(substituted) as Record<string, unknown> }
 }
 
@@ -172,7 +209,10 @@ function recordObservation(role: string, text: string): void {
   }
   if (role === "lead" && text.includes("QUICK2LEAD")) {
     const carriesCustomType = text.includes("senpi-task.team-message") || text.includes("peer_message")
-    writeFileSync(join(obsDir, "lead-received.txt"), `${carriesCustomType ? "custom-message" : "plain"}\n${extractLine(text, "QUICK2LEAD")}`)
+    writeFileSync(
+      join(obsDir, "lead-received.txt"),
+      `${carriesCustomType ? "custom-message" : "plain"}\n${extractLine(text, "QUICK2LEAD")}`,
+    )
   }
 }
 
@@ -185,16 +225,46 @@ function extractLine(text: string, needle: string): string {
 // message into its own live inbox, standing in for a prior live delivery that failed and released its
 // message back to unread. The lead's later live send then drives the revive-unread-injection path,
 // which must drain this backlog to zero. The inbox is located from OUR run's runtime tree so the seed
-// lands in the exact inbox team-core minted (never a guessed path).
+// lands in the exact inbox team-core minted (never a guessed path). This runs inside the member, whose
+// engine resolved the task state dir from this same process env.
+function resolveSandboxTaskStateDir(cwd: string): string {
+  const inProject = join(resolve(cwd), ".omo", "senpi-task")
+  if (existsSync(inProject) && readdirSync(inProject).length > 0) return inProject
+  const agentDir =
+    process.env.OMO_CODING_AGENT_DIR?.trim() ||
+    process.env.SENPI_CODING_AGENT_DIR?.trim() ||
+    process.env.PI_CODING_AGENT_DIR?.trim() ||
+    join(process.env.HOME ?? process.env.USERPROFILE ?? homedir(), ".omo", "agent")
+  const absolute = resolve(cwd)
+  let canonical = absolute
+  try {
+    canonical = realpathSync.native(absolute)
+  } catch (error) {
+    const code = error instanceof Error && "code" in error ? (error as { code?: unknown }).code : undefined
+    if (code !== "ENOENT" && code !== "ENOTDIR") throw error
+  }
+  const hash = createHash("sha256").update(canonical).digest("hex").slice(0, 12)
+  const name = basename(canonical).replace(/[^\p{L}\p{N}._-]/gu, "_") || "root"
+  return join(resolve(agentDir), "projects", `${name}-${hash}`, "senpi-task")
+}
+
 function seedDuraBacklog(cwd: string): void {
   const obsDir = process.env.OMO_TEAM_E2E_OBS
-  const runtimeRoot = join(cwd, ".omo", "senpi-task", "teams", "runtime")
+  const runtimeRoot = join(resolveSandboxTaskStateDir(cwd), "teams", "runtime")
   if (!existsSync(runtimeRoot)) return
   for (const runId of readdirSync(runtimeRoot)) {
     const inboxDir = join(runtimeRoot, runId, "inboxes", "dura")
     if (!existsSync(inboxDir)) continue
     const messageId = randomUUID()
-    const message = { version: 1, messageId, from: "teammate", to: "dura", kind: "message", body: "DURA-BACKLOG redeliver me", timestamp: Date.now() }
+    const message = {
+      version: 1,
+      messageId,
+      from: "teammate",
+      to: "dura",
+      kind: "message",
+      body: "DURA-BACKLOG redeliver me",
+      timestamp: Date.now(),
+    }
     writeFileSync(join(inboxDir, `${messageId}.json`), `${JSON.stringify(message, null, 2)}\n`)
     if (obsDir !== undefined && obsDir.length > 0) {
       mkdirSync(obsDir, { recursive: true })
@@ -210,9 +280,10 @@ function stepToAssistantMessage(
   step: Exclude<MockStep, { type: "hang" } | { type: "wait_for_liveness" }>,
   callCount: number,
 ): AssistantMessage {
-  const content: AssistantContent[] = step.type === "text"
-    ? [{ type: "text", text: step.text }]
-    : [{ type: "toolCall", id: step.id ?? `omo-mock-tool-${callCount}`, name: step.name, arguments: step.arguments }]
+  const content: AssistantContent[] =
+    step.type === "text"
+      ? [{ type: "text", text: step.text }]
+      : [{ type: "toolCall", id: step.id ?? `omo-mock-tool-${callCount}`, name: step.name, arguments: step.arguments }]
   return {
     role: "assistant",
     content,
@@ -231,10 +302,11 @@ function streamMockResponse(_model: Model<Api>, context: Context, options?: Simp
   const text = messageText(context)
   const role = detectRole(text)
   recordObservation(role, text)
-  const script = loadMockScript(cwd)
+  const { raw: scriptRaw, script } = loadMockScriptWithRaw(cwd)
   const steps = script[role] ?? [{ type: "text", text: `no ${role} script` }]
-  const index = roleCallCounts.get(role) ?? 0
-  roleCallCounts.set(role, index + 1)
+  const counterKey = `${role}\0${scriptRaw}`
+  const index = roleCallCounts.get(counterKey) ?? 0
+  roleCallCounts.set(counterKey, index + 1)
   if (role === "dura" && index === 0) seedDuraBacklog(cwd)
   const step = resolvePlaceholders(steps[Math.min(index, steps.length - 1)], text)
   if (step.type === "hang") return streamHangingResponse(index + 1, options)
@@ -255,7 +327,7 @@ function streamMockResponse(_model: Model<Api>, context: Context, options?: Simp
       stream.push({ type: "text_end", contentIndex: 0, content: step.text, partial: message })
     } else {
       const toolCall = message.content[0]
-      stream.push({ type: "toolcall_start", contentIndex: 0, partial: { ...message, content: [] } })
+      stream.push({ type: "toolcall_start", contentIndex: 0, partial: { ...message, content: [toolCall] } })
       stream.push({ type: "toolcall_delta", contentIndex: 0, delta: JSON.stringify(step.arguments), partial: message })
       stream.push({ type: "toolcall_end", contentIndex: 0, toolCall, partial: message })
     }
@@ -358,7 +430,9 @@ function createLocalAssistantMessageEventStream(): LocalAssistantMessageEventStr
   }
 }
 
-function isTerminalAssistantMessageEvent(event: unknown): event is { type: "done"; message: AssistantMessage } | { type: "error"; error: AssistantMessage } {
+function isTerminalAssistantMessageEvent(
+  event: unknown,
+): event is { type: "done"; message: AssistantMessage } | { type: "error"; error: AssistantMessage } {
   if (typeof event !== "object" || event === null) return false
   const candidate = event as { type?: unknown; message?: unknown; error?: unknown }
   if (candidate.type === "done") return isAssistantMessage(candidate.message)
@@ -366,7 +440,9 @@ function isTerminalAssistantMessageEvent(event: unknown): event is { type: "done
   return false
 }
 
-function extractAssistantMessageResult(event: { type: "done"; message: AssistantMessage } | { type: "error"; error: AssistantMessage }): AssistantMessage {
+function extractAssistantMessageResult(
+  event: { type: "done"; message: AssistantMessage } | { type: "error"; error: AssistantMessage },
+): AssistantMessage {
   return event.type === "done" ? event.message : event.error
 }
 
@@ -381,19 +457,22 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     if (detectRole("prompt with MOCKROLE=quick here") !== "quick") throw new Error("quick role detection failed")
     if (detectRole("plain lead prompt") !== "lead") throw new Error("lead role detection failed")
     const resolved = resolvePlaceholders(
-      { type: "tool_call", name: "task_send", arguments: { team_run_id: "__TEAM_RUN_ID__", to: "quick", message: "hello" } },
+      {
+        type: "tool_call",
+        name: "task_send",
+        arguments: { team_run_id: "__TEAM_RUN_ID__", to: "quick", message: "hello" },
+      },
       'foo "team_run_id":"run-xyz" bar',
     )
-    if (resolved.type !== "tool_call" || resolved.arguments.team_run_id !== "run-xyz") throw new Error("placeholder resolution failed")
+    if (resolved.type !== "tool_call" || resolved.arguments.team_run_id !== "run-xyz")
+      throw new Error("placeholder resolution failed")
     const withTask = resolvePlaceholders(
       { type: "tool_call", name: "task_update", arguments: { task_id: "__TASK_ID__" } },
       "Created task 7.",
     )
-    if (withTask.type !== "tool_call" || withTask.arguments.task_id !== "7") throw new Error("task id resolution failed")
-    const waiting = resolveEventWait(
-      { type: "wait_for_liveness" },
-      "Created team 'crashteam' (run-xyz).",
-    )
+    if (withTask.type !== "tool_call" || withTask.arguments.task_id !== "7")
+      throw new Error("task id resolution failed")
+    const waiting = resolveEventWait({ type: "wait_for_liveness" }, "Created team 'crashteam' (run-xyz).")
     if (waiting.type !== "tool_call" || waiting.arguments.team_run_id !== "run-xyz") {
       throw new Error("liveness wait should create a real tool boundary")
     }

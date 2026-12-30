@@ -1,3 +1,5 @@
+import { resolveSkillAlias } from "./skill-name-aliases"
+
 export type SkillDisableConfig = {
   readonly disabled_skills?: readonly string[]
   readonly skills?: unknown
@@ -9,7 +11,7 @@ type SkillsConfigRecord = {
 }
 
 export function normalizeSkillAliasName(name: string): string {
-  return name.toLowerCase()
+  return resolveSkillAlias(name.toLowerCase())
 }
 
 function isSkillsConfigRecord(value: unknown): value is SkillsConfigRecord {
@@ -24,9 +26,7 @@ function isDisabledSkillConfigEntry(entry: unknown): boolean {
 }
 
 export function collectDisabledSkillAliases(config: SkillDisableConfig): Set<string> {
-  const disabledSkills = new Set<string>(
-    (config.disabled_skills ?? []).map(normalizeSkillAliasName),
-  )
+  const disabledSkills = new Set<string>((config.disabled_skills ?? []).map(normalizeSkillAliasName))
   const skillsConfig = config.skills
   if (!isSkillsConfigRecord(skillsConfig)) return disabledSkills
 
@@ -59,9 +59,6 @@ function isDisabledAlias(name: string, disabledSkills: ReadonlySet<string>): boo
   return false
 }
 
-export function isDisabledSkillName(
-  name: string,
-  disabledSkills: ReadonlySet<string>,
-): boolean {
+export function isDisabledSkillName(name: string, disabledSkills: ReadonlySet<string>): boolean {
   return isDisabledAlias(normalizeSkillAliasName(name), disabledSkills)
 }

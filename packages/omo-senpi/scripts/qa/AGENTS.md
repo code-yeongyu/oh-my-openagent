@@ -1,58 +1,115 @@
 # scripts/qa
 
-Live Senpi QA harness: E2E drivers, continuation probes, scenario fixtures, and mock providers that drive the REAL `senpi` binary against built plugin artifacts. ~80 files. Unit tests prove wiring; these drivers are the harness proof the root AGENTS.md QA mandate demands. Earned by score: largest and most referenced directory in the package.
+Drivers that test the built plugin against the real `senpi` binary. Unit tests check wiring; these record what happens in a session. Most drivers document their scenarios, flags and exit codes in the file header, so read that first. This file covers how to choose a driver and the rules they share.
 
 ## Lanes
 
 | Lane | Drivers |
 |------|---------|
-| Task | `task-e2e.mjs` (single/batch lifecycles), `task-lane-spill-e2e.mjs`, `task-fallback-notification.mjs`, `task-category-unavailable-e2e.mjs`, `task-id-race-qa.mjs`, `task-parent-restart-e2e.mjs`, `task-summary-e2e.mjs`, `task-load-skills-e2e.mjs`, `task-13.test.ts` (engine wiring) |
-| Team | `team-e2e.mjs`, `team-resume-e2e.mjs`, `team-delete-6413-qa.mjs`, `team-e2e-crash.mjs`/`-crash-state.mjs`, support modules `team-e2e-{support,runtime,process,scripts,analysis}.mjs`, `team-e2e-mock-provider.ts` |
-| RPC | `task-rpc-e2e.mjs`, `-helpers.mjs`, `-scenarios.mjs` (+`.test.mjs`), `task-rpc-e2e.windows.test.ts` |
-| Resume | `task-resume-e2e.mjs`, `task-resume-failure-e2e.mjs`, `task-resume-e2e-scenarios.mjs`, `resume-e2e-runtime.mjs` |
-| Memory | `memory-e2e.mjs`, `memory-model-fallback-e2e.mjs`, `memory-skill-startup-e2e.mjs`, `facts-backlog-e2e.mjs`, `memory-write-visual-qa.mjs [--keep-sandbox]` |
-| Components | `fallback-architect-e2e.mjs`, `git-master-attribution-e2e.mjs`, `skill-pointers-e2e.mjs`, `mass-ulw-prompts-e2e.mjs`, `ulw-prompts-e2e.mjs`, `ulw-goal-footer-tui.mjs`, `todo-fanout-reminder-e2e.mjs`, `no-todo-continuity-e2e.mjs`, `variant-thinking-e2e.mjs`, `task-tui-{e2e,scenarios}.mjs`, `task-stats-renderer.mjs` |
-| Runtimes | `lsp-e2e.mjs` (largest, ~1.4k LOC: staged runtime, extension loading, tool behavior, post-edit flows), `ast-grep-mcp-e2e.mjs`, `curated-agents-e2e.mjs`, `parallelism-eval-e2e.mjs`, `plan-gated-agents-e2e.mjs`, `dag-gate-proof.ts`, `dag-wait-detach-qa.ts`, `probe-continuation.mjs`, `probe-cross-session.mjs` |
-| Thread | `thread-tools/` cross-surface suite: `cli-surface.mjs` (CLI session drives create/send/steer on a peer), `desktop-client.mjs` (same ops through the REAL desktop provider client), `terminal-to-ui.mjs` and `desktop-to-cli.mjs` (each surface's sessions addressable from the other), `run-all.mjs`, shared `lib/harness.mjs` |
-| Resilience | `task-14/` fault injections against a real socket host: `kill-mid-turn.mjs`, `version-capability.mjs` (incompatible unmanaged host is refused, never adopted or replaced), `queued-resume.mjs`, `uncertain-operation.mjs`, `run-all.mjs`, shared `common.mjs` |
-| Infra | `drive.mjs`, `task-e2e-{analysis,process}.mjs`, `mock-completions-server.mjs`, `mock-provider/` |
+| Harness check | `drive.mjs`; run `--self-test` first. |
+| Task | `task-e2e.mjs`, `task-load-skills-e2e.mjs`, `task-depth-e2e.mjs`, `task-runtime-fallback-e2e.mjs`, `task-openai-lane-e2e.mjs`, `task-terminal-provider-error-qa.mjs`, `isolation-e2e.mjs` (isolated checkout and merge-back), `task-13.test.ts` (engine wiring) |
+| Team | `team-e2e.mjs`, `team-resume-e2e.mjs`, `team-e2e-crash.mjs`, `team-delete-6413-qa.mjs` |
+| RPC and resume | `task-rpc-e2e.mjs`, `task-resume-e2e.mjs`, `task-resume-failure-e2e.mjs`, `task-parent-restart-e2e.mjs` |
+| Daemon host | `task-host-e2e.mjs`, `task-host-e2e-shards.mjs` (faults), `task-host-e2e-shard-cost.mjs` (cost) |
+| Workflow | `dag-*.ts`, `dag-owner-scope.mjs`, `session-dag-resume-qa.mjs`, `mass-ulw-prompts-e2e.mjs` |
+| Continuation | `policy-continuation-e2e.mjs`, `probe-continuation.mjs`, `probe-cross-session.mjs` |
+| Memory | `memory-e2e.mjs`, `memory-model-fallback-e2e.mjs`, `memory-skill-startup-e2e.mjs`, `reflection-recap-e2e.mjs`, `memory-write-visual-qa.mjs`, `recall-*-bench.mjs` |
+| Kibitzer | `kibitzer-*.mjs`; see [Kibitzer packaging lane](#kibitzer-packaging-lane). |
+| Computer use | `computer-eval-e2e.mjs` (eval binding, both kernels, real compaction), `computer-use-e2e.mjs`, `computer-control-rpc-e2e.mjs`, `computer-control-live-macos.mjs`, `cu-eval/` |
+| Prompts and input | `ultrawork-receiver-e2e.mjs`, `ulw-prompts-e2e.mjs`, `skill-pointers-e2e.mjs`, `todo-fanout-reminder-e2e.mjs`, `fallback-architect-e2e.mjs`, `git-master-attribution-e2e.mjs` |
+| Agents and models | `curated-agents-e2e.mjs`, `plan-gated-agents-e2e.mjs`, `model-profile-e2e.mjs`, `variant-thinking-e2e.mjs`, `parallelism-eval-e2e.mjs` |
+| Runtimes and SDKs | `lsp-e2e.mjs`, `ast-grep-mcp-e2e.mjs`, `agent-toolkit-eval-sdk-qa.mjs`, `bunshin-ts-eval-sdk-qa.mjs`, `kernel-tools-python-e2e.mjs` |
+| Other components | `claim-receipt-e2e.mjs`, `claim-receipt-replay.mjs`, `desktop-toolkit-rpc-e2e.mjs`, `onboarding-e2e.mjs`, `telemetry-*-e2e.mjs`, `x-search-live-e2e.mjs` |
+| Thread | `thread-tools/run-all.mjs`; see [Thread suites](#thread-suites). |
+| Resilience | `task-14/run-all.mjs`: fault injection against a real socket host. |
+| Equivalence goldens | `fused-equivalence-e2e.mjs` compares against `fused-equivalence-golden/`. CI runs it. |
+| Supply chain | `dependency-diff-check.mjs --base <rev> --head <rev>` fails when any manifest or lockfile gains a dependency. |
 
-## Shared hubs
+`*-mock-provider.ts` files belong to the driver they are named after. Do not share one between lanes.
 
-- `drive.mjs`: `createSandbox`/`seedSandbox`/`digestDirectory`/`credentialDigest` (+ `--self-test`). The isolation seam every driver imports.
-- `task-e2e-analysis.mjs`: JSONL event parsing, `jsonlSignature`, ordered-subsequence matching, filesystem snapshot diffing, `classifyRealSenpiChanges`.
-- `resume-e2e-runtime.mjs`: bounded `pollUntil`, task-record readers, kill-group cleanup.
-- `mock-provider/index.ts`: `registerMockProvider`, `selfTest`, `loadMockScript`, `stepToAssistantMessage`, stream/result guards. The `*-mock-provider.ts` files default-export senpi extension registrations and are loaded via `senpi -e`.
-- `mock-completions-server.mjs`: local HTTP mock provider. A child in-process MUST ALWAYS exit through a real HTTP client, never an in-process shortcut.
-- `thread-tools/lib/harness.mjs`: the ONE harness for the thread lanes - scratch dirs, fake model and child tracking come from the sanctioned `qa-app-server/lib/*` modules, assertions read target state (`get_messages`, `getShellSnapshot()`) rather than logs, and `verifyCleanup` proves no survivor matched this run's own scratch path.
-- Cross-checkout roots are env-overridable, never hard-coded: `THREAD_QA_SENPI_ROOT` and `THREAD_QA_DESKTOP_ROOT` (harness), `THREAD_QA_SENPI_ROOT` and `THREAD_QA_EVIDENCE_ROOT` (`task-14/common.mjs`). Specifiers into another checkout MUST be dynamic `import()` of an env-resolved path, or the suite fails module resolution on every other machine.
+## Rules
 
-## CONVENTIONS
+- Never run QA against the real `~/.senpi/agent` or `~/.omo`. Sandbox isolation and its proof are mandatory.
+- Never treat output text or a living process alone as proof of a spawn or revival. Require structured events, a PID plus the child session JSONL, mailbox state, or exact transcript markers.
+- Never accept an in-process fallback as proof of process execution. Require process mode with a PID and child session JSONL, or a named spawn failure.
+- Never wait without a bound. Wait on an event, a file change or a process exit with a deadline, never on a fixed sleep.
+- Clean up on success, failure and interrupt: leave no orphaned process, and stop only processes this run started.
+- A missing `senpi` binary, or a skipped scenario, is never a pass.
+- The final output is machine-readable JSON with PASS or FAIL per check.
+- Pass every child environment through `withTelemetryOptOut` (`telemetry-opt-out-env.mjs`) or `isolatedChildEnv`, so QA traffic never reaches production analytics. A test fails on a driver that starts the runtime without it.
+- Report `isolationCertified` for controlled roots separately from `realHomeIsolationCertified`, `realSenpiUntouched`, `realOmoUntouched` and the changed-path lists. Empty lists or equal digests cannot certify a truncated observation.
+- Secret-bearing files are compared by mode and size only. Never read their contents (#15311).
+- Keep `TOKEN`, `SECRET`, `PASSWORD`, `COOKIE`, `CREDENTIAL` and `API_KEY` variables out of environment snapshots.
+- In ultrawork QA, `update_plan`, `multi_agent` and `spawn_agent` are forbidden markers, and the directive must be a hidden message, never user transcript text.
+- Start `computer-control-live-macos.mjs` from Terminal or the app that holds the Accessibility permission, never from a disclaimed spawn.
+- A child provider must never consume the parent's scripted sequence. Do not leak parent or child selectors into the other's text.
+- An interactive session also requests a title from the provider in the background. Answer that request on its own lane, or it consumes a step of the parent's script.
+- Seed memory through an RPC session. A `-p` run writes to `transient-runs/`, so the session under test never sees what it stored.
 
-- ESM `.mjs` drivers with `import.meta.url` entry guards and `node:*` built-ins; scenario and provider modules duplicate named token markers deliberately, and tests pin marker equality plus structured event/state evidence.
-- Sandboxes own HOME/XDG dirs and `SENPI_CODING_AGENT_DIR`; drivers build their own isolated agent dir and IGNORE a caller-provided one; credential digests prove the real agent dir stayed untouched.
-- Final output is machine-readable JSON with PASS/FAIL checks; a missing `senpi` binary yields SKIP/FAIL, never a pass.
-- Process QA is defensive: owned process registries, process-group/tree termination, bounded polling and deadlines, PID liveness checks, Windows shim/native executable resolution.
+## Shared helpers
 
-## ANTI-PATTERNS
+- `drive.mjs`: `createSandbox`, `seedSandbox`, `cleanupSandbox`. It ignores a caller-provided agent directory.
+- `isolation-state.mjs`: snapshots and the isolation verdict. `task-e2e-analysis.mjs`: event parsing and change classification.
+- `resume-e2e-runtime.mjs`: `pollUntil`, task-record readers and process-group cleanup.
+- `mock-provider/index.ts`: the scripted in-session provider, loaded with `senpi -e`.
+- `mock-completions-server.mjs`: the HTTP mock. An in-process child must always leave through a real HTTP client, because Senpi rebuilds a child request from the provider config. It serves one step per request from a single global cursor, so a `steps(body)` function must place its step at that index.
 
-- NEVER run QA against the real `~/.senpi/agent` or `~/.omo`; sandbox isolation and digest proof are mandatory.
-- NEVER treat output text or process residency alone as proof of spawn/revival: require structured events, PID plus child-session JSONL, mailbox state, or exact transcript markers.
-- NEVER accept in-process fallback as proof of RPC process execution: process mode plus PID/child-session JSONL (or a named spawn-path failure).
-- Ultrawork QA: `update_plan`, `multi_agent`, `spawn_agent` are forbidden transcript/tool markers; the directive must be a hidden custom message, never user transcript text. Secrets (`TOKEN|SECRET|PASSWORD|COOKIE|CREDENTIAL|API_KEY`) are filtered from env snapshots.
-- No unbounded waits, no orphaned children, no leaking parent/child selectors, and task/team child providers never consume the parent's scripted sequence.
+## Daemon-host drivers
 
-## COMMANDS
+These need a compiled `omo` binary.
+
+- Point all three of `OMO_CODING_AGENT_DIR`, `SENPI_CODING_AGENT_DIR` and `PI_CODING_AGENT_DIR` at the sandbox; the binary reads `OMO_` first.
+- Sandbox `HOME` before the first call, because the runtime is provisioned under `$HOME/.omo/binary-runtime/`.
+- Use `createRunRoot` from `task-host-e2e-sandbox.mjs`. Its short path keeps the socket inside the platform's path limit.
+- The daemon loads extensions only from its launch spec, so copy the mock provider into the sandbox's provisioned plugin.
+
+`task-host-e2e-shards.mjs --bin <omo> --older-bin <omo> --before-bin <omo> --out <dir> [--control] [--only <groups>] [--keep-sandbox]`:
+
+- `--older-bin` must carry the same version of omo as `--bin` with a lower engine ordinal, because the runtime directory and launch profile are keyed by version. `--before-bin` is the build from before sharding.
+- `--only` takes the groups in `task-host-e2e-shards-eval.mjs`. The `contracts` gate can fail a run but never replaces a live row.
+- `--control` must reproduce the shared-host cascade on the `--before-bin` build.
+
+`task-host-e2e-shard-cost.mjs --bin <omo> --before-bin <omo> --out <dir> [--samples 20] [--target id=value] [--skip <section>] [--control] [--keep-sandbox]`:
+
+- Exit 0 means all targets passed, 2 a measured target failure, 1 incomplete evidence or failed cleanup. `--reevaluate <shard-cost.json>` judges saved results again.
+- Keep at least 20 samples per latency scenario.
+- When checking an idle host, test process liveness, not socket connectivity: a connection restarts the idle window.
+
+## Kibitzer packaging lane
+
+Run these in order against the built bundle. Each later step proves that it judged the same bytes as the manifest.
 
 ```bash
-node scripts/qa/drive.mjs --self-test
-node scripts/qa/task-rpc-e2e.mjs --self-test
-node scripts/qa/task-load-skills-e2e.mjs --self-test
-SENPI_BIN="$(command -v senpi)" node scripts/qa/task-e2e.mjs   # live mode; same for team-e2e.mjs
-bun test scripts/qa/task-e2e-analysis.test.mjs scripts/qa/resume-e2e-runtime.test.mjs
-bun packages/omo-senpi/scripts/qa/thread-tools/run-all.mjs        # cross-surface thread tools
-bun packages/omo-senpi/scripts/qa/task-14/run-all.mjs             # resilience fault injections
-bun run test:senpi                                             # gate: build + stage + typecheck + test
+qa() { script="$1"; shift; env -u OMO_PACKAGE_DIR -u SENPI_PACKAGE_DIR -u PI_PACKAGE_DIR bun "packages/omo-senpi/scripts/qa/$script" "$@"; }
+qa package-dir-hygiene-probe.mjs --mode clean --evidence-dir <d>/package-dir
+qa kibitzer-sidecar-manifest-check.mjs --evidence-dir <d>
+qa kibitzer-sidecar-package-probe.mjs --manifest <d>/manifest.json --evidence-dir <d>/package-probe
+qa kibitzer-sidecar-recovery-probe.mjs --manifest <d>/manifest.json --command-file <d>/package-probe/omo-command.txt --evidence-dir <d>/recovery
+qa kibitzer-sidecar-e2e.mjs --scenario all --evidence-dir <d>
+qa kibitzer-sidecar-tui-qa.mjs --command-file <d>/package-probe/omo-command.txt --evidence-dir <d>/tui   # needs Chrome
 ```
 
-LSP and ast-grep lanes need staged runtimes first (`bun run build:senpi-plugin`). Evidence goes under `.omo/evidence/omo-senpi-adapter/` via the `senpi-qa` skill's resolver; see the package and root AGENTS.md.
+A leaked `*_PACKAGE_DIR` makes Senpi load assets from another tree, so the hygiene probe must pass first. Its control, `--mode contaminated --set SENPI_PACKAGE_DIR=/tmp/x`, must exit 1. Exit 2 means the probe itself is broken, so its clean result proves nothing.
+
+## Thread suites
+
+- `gateway` drives real terminals and hosts on a released engine. `THREAD_QA_SENPI_VERSION` is required.
+- `legacy` drives the components from source and needs `THREAD_QA_SENPI_ROOT` and `THREAD_QA_DESKTOP_ROOT`; without them its scenarios report `SKIP`.
+- Scenarios run one at a time, because each owns its ports, sockets and terminals.
+- Import modules from another checkout with a dynamic `import()` of a path read from the environment, never with a hard-coded path.
+- Set `THREAD_QA_SENPI_ROOT` and `THREAD_QA_EVIDENCE_ROOT` for `task-14/`. Its built-in defaults fit one developer's machine only.
+
+## Commands
+
+From the repository root:
+
+```bash
+node packages/omo-senpi/scripts/qa/drive.mjs --self-test
+SENPI_BIN="$(command -v senpi)" node packages/omo-senpi/scripts/qa/task-e2e.mjs
+BUN_BIN="$(command -v bun)" node packages/omo-senpi/scripts/qa/policy-continuation-e2e.mjs   # needs the staged agent toolkit
+THREAD_QA_SENPI_VERSION=<engine> bun packages/omo-senpi/scripts/qa/thread-tools/run-all.mjs --suite gateway
+bun run build:senpi-plugin   # first, for every lane that uses the built plugin or staged runtimes
+bun run test:senpi           # package gate
+```
+
+Evidence goes under `.omo/evidence/omo-senpi-adapter/<slug>/`, resolved with the `senpi-qa` skill's script; see the package and root AGENTS.md.

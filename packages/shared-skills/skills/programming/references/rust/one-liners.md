@@ -124,21 +124,19 @@ rust-script --build-only --base-path . ./script.rs
 
 This drops a `target/` next to the script with the prebuilt binary.
 
-## `cargo-script` (RFC 3424, stable since Rust 1.85)
+## `cargo-script` (RFC 3424, nightly-only)
 
-The official replacement that landed in cargo proper. Same idea, slightly different syntax:
+The official replacement being built into cargo. Same idea, slightly different syntax:
 
 ```rust
 #!/usr/bin/env -S cargo +nightly -Zscript
 ---
-package:
-  name = "fetch"
-  edition = "2024"
-
-dependencies:
-  anyhow = "1"
-  reqwest = { version = "0.12", features = ["blocking"] }
+[dependencies]
+anyhow = "1"
+reqwest = { version = "0.13", features = ["blocking"] }
 ---
+
+use anyhow::Context as _;
 
 fn main() -> anyhow::Result<()> {
     let url = std::env::args().nth(1).context("url required")?;
@@ -147,7 +145,8 @@ fn main() -> anyhow::Result<()> {
 }
 ```
 
-Status as of 2026-05: stabilization in progress. Use `rust-script` for production now, migrate when `cargo script` is stable everywhere your tools live.
+Cargo `-Zscript` remains nightly-only as of Rust 1.100. Use `rust-script` until
+it reaches the stable channel of every toolchain your scripts run on.
 
 ## Strict mode for scripts
 

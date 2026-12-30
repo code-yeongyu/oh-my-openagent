@@ -1,11 +1,9 @@
+import type { RefreshableModelCatalog } from "@oh-my-opencode/senpi-task"
+
 import type { ReflectionChildResult } from "./spawn"
-import {
-  runMemoryModelAttempts,
-  type MemoryModelAttempt,
-  type MemoryModelChain,
-} from "./memory-model-attempts"
+import { runMemoryModelAttempts, type MemoryModelAttempt, type MemoryModelChain } from "./memory-model-attempts"
 import { preflightMemoryModels } from "./model-preflight"
-import { resolveSenpiLaunch } from "./senpi-command"
+import { resolveSenpiLaunch, withoutForeignPackageDirEnv } from "./senpi-command"
 import type { ReflectionModelCandidate } from "./resolve-model"
 import type { RunAttempt } from "./run-artifacts"
 
@@ -18,6 +16,7 @@ export type ResolveAndPreflightMemoryLaunchInput = {
   readonly env: NodeJS.ProcessEnv
   readonly envFlag: "SENPI_MEMORY_REFLECTION" | "SENPI_MEMORY_FACTS"
   readonly configSources: readonly { readonly path: string; readonly exists: boolean }[]
+  readonly catalog?: RefreshableModelCatalog
   readonly warn?: (message: string, details?: unknown) => void
   readonly surfaceName: MemoryLaunchSurface
   readonly attempt: (
@@ -32,22 +31,21 @@ export type ResolveAndPreflightMemoryLaunch = (
 ) => Promise<MemoryModelAttempt>
 
 export const resolveAndPreflightMemoryLaunch: ResolveAndPreflightMemoryLaunch = async (input) => {
-  const launch = input.senpiCommand === undefined
-    ? resolveSenpiLaunch(input.env)
-    : { command: input.senpiCommand, prefixArgs: input.senpiPrefixArgs ?? [] }
+  const launch =
+    input.senpiCommand === undefined
+      ? resolveSenpiLaunch(input.env)
+      : { command: input.senpiCommand, prefixArgs: input.senpiPrefixArgs ?? [] }
   const preflight = await preflightMemoryModels({
     candidates: input.candidates,
     launch,
     env: {
-      ...input.env,
+      ...withoutForeignPackageDirEnv(input.env, launch),
       [input.envFlag]: "1",
       SENPI_PTY_FORCE_PIPE: "1",
     },
     configSources: input.configSources,
+    ...(input.catalog === undefined ? {} : { catalog: input.catalog }),
     warn: input.warn,
   })
-  if (preflight.kind === "none_visible") {
-    throw new Error(`No ${input.surfaceName} model candidate is visible to the discovery-disabled child: ${preflight.rejected.map((item) => `${item.model} (${item.cause})`).join(", ")}`)
-  }
   return runMemoryModelAttempts(preflight.candidates, input.attempt)
 }

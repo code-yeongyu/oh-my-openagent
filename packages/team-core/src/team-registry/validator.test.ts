@@ -5,12 +5,7 @@ import { describe, expect, test } from "bun:test"
 import { TeamSpecSchema } from "../types"
 
 import type { Member, TeamSpec } from "../types"
-import {
-  TeamSpecValidationError,
-  validateDualSupport,
-  validateMemberEligibility,
-  validateSpec,
-} from "./validator"
+import { TeamSpecValidationError, validateDualSupport, validateMemberEligibility, validateSpec } from "./validator"
 
 const PROMETHEUS_REJECTION_MESSAGE =
   "Agent 'prometheus' is plan-mode-only; can only write to .omo/*.md (enforced by prometheusMdOnly hook). Cannot write to team mailbox. Use delegate-task with subagent_type: 'plan' instead."
@@ -172,7 +167,8 @@ describe("team-registry validator", () => {
     expect(act).not.toThrow()
   })
 
-  test("rejects hyperplan teams that omit required adversarial categories", () => {
+  const requiredCategories = ["unspecified-low", "unspecified-high", "visual-engineering"]
+  test.each(requiredCategories)("rejects hyperplan teams missing %s even with deep", (missing) => {
     // given
     const teamSpec: TeamSpec = {
       version: 1,
@@ -180,8 +176,8 @@ describe("team-registry validator", () => {
       createdAt: 1,
       leadAgentId: "architect",
       members: [
-        createHyperplanMember("researcher", "deep"),
-        createHyperplanMember("architect", "ultrabrain"),
+        createHyperplanMember("architect", "deep"),
+        ...requiredCategories.filter((name) => name !== missing).map((name) => createHyperplanMember(name, name)),
       ],
     }
 
@@ -189,10 +185,10 @@ describe("team-registry validator", () => {
     const act = () => validateSpec(teamSpec)
 
     // then
-    expect(act).toThrow("Hyperplan team must include category 'unspecified-low'.")
+    expect(act).toThrow(`Hyperplan team must include category '${missing}'.`)
   })
 
-  test("accepts hyperplan teams with required adversarial categories and optional deep", () => {
+  test("accepts hyperplan teams with only the required adversarial categories", () => {
     // given
     const teamSpec: TeamSpec = {
       version: 1,
@@ -201,9 +197,8 @@ describe("team-registry validator", () => {
       leadAgentId: "architect",
       members: [
         createHyperplanMember("skeptic", "unspecified-low"),
-        createHyperplanMember("validator", "unspecified-high"),
-        createHyperplanMember("architect", "ultrabrain"),
-        createHyperplanMember("creative", "artistry"),
+        createHyperplanMember("architect", "unspecified-high"),
+        createHyperplanMember("creative", "visual-engineering"),
       ],
     }
 

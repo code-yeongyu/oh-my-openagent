@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test"
+import type { OpenCodeStartupMigrationResult } from "./startup-migration"
+import { isolateTelemetryEnv } from "../../../test-support/telemetry-env.test-helpers"
 import type { TelemetryCaptureMessage, TelemetryTransportFactory } from "@oh-my-opencode/telemetry-core"
 import { createPluginModule, type PluginModuleDeps } from "./testing/create-plugin-module"
 import * as posthogModule from "./shared/posthog"
@@ -7,12 +9,15 @@ const mockInitConfigContext = mock(() => {})
 const mockInjectServerAuthIntoClient = mock(() => {})
 const mockLogLegacyPluginStartupWarning = mock(() => {})
 const mockMigrateLegacyWorkspaceDirectory = mock(() => ({ migrated: false, skipped: [] }))
-const mockRunOpenCodeStartupMigration = mock(() => ({
+const mockRunOpenCodeStartupMigration = mock((): OpenCodeStartupMigrationResult => ({
   journalResumed: false,
+  legacyBackupPaths: [],
   migratedFrom: [],
+  notImportedKeys: [],
   reloadRequired: false,
   results: [],
   skippedConflictCount: 0,
+  targetBackupPaths: [],
 }))
 const mockLoadPluginConfig = mock(() => ({}))
 const mockLoadConfigChain = mock((directory: string) => ({
@@ -48,6 +53,7 @@ const mockCreateHooks = mock(() => ({
 }))
 const mockCreatePluginInterface = mock(() => ({}))
 const mockLog = mock(() => {})
+let restoreTelemetryEnv: () => void
 
 function enableTelemetryEnv(): void {
   process.env.OMO_DISABLE_POSTHOG = "0"
@@ -112,6 +118,7 @@ function createTestPluginModule(overrides: Partial<PluginModuleDeps> = {}): Retu
 
 describe("oh-my-openagent telemetry isolation", () => {
   beforeEach(() => {
+    restoreTelemetryEnv = isolateTelemetryEnv()
     clearTelemetryEnv()
     posthogModule.__resetActivityStateProviderForTesting()
     posthogModule.__resetOsProviderForTesting()
@@ -135,6 +142,7 @@ describe("oh-my-openagent telemetry isolation", () => {
     posthogModule.__resetActivityStateProviderForTesting()
     posthogModule.__resetOsProviderForTesting()
     posthogModule.__resetTransportFactoryForTesting()
+    restoreTelemetryEnv()
   })
 
   it("does not crash plugin load when telemetry throws", async () => {

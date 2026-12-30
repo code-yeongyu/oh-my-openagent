@@ -1,9 +1,9 @@
-import { OmoReasoningSchema } from "@oh-my-opencode/omo-config-core"
+import { OmoReasoningSchema, unwrapLazySchema } from "@oh-my-opencode/omo-config-core"
 import { z } from "zod"
 
 export const FallbackModelObjectSchema = z.object({
   model: z.string(),
-  reasoning: OmoReasoningSchema.optional(),
+  reasoning: unwrapLazySchema(OmoReasoningSchema).optional(),
   /** @deprecated Use `reasoning` instead. */
   variant: z.string().optional(),
   /** @deprecated Use `reasoning` instead. */
@@ -21,9 +21,9 @@ export const FallbackModelObjectSchema = z.object({
 
 export type FallbackModelObject = z.infer<typeof FallbackModelObjectSchema>
 
-export const FallbackModelStringArraySchema = z.array(z.string())
-export const FallbackModelObjectArraySchema = z.array(FallbackModelObjectSchema)
-export const FallbackModelMixedArraySchema = z.array(z.union([z.string(), FallbackModelObjectSchema]))
+const FallbackModelStringArraySchema = z.array(z.string())
+const FallbackModelObjectArraySchema = z.array(FallbackModelObjectSchema)
+const FallbackModelMixedArraySchema = z.array(z.union([z.string(), FallbackModelObjectSchema]))
 
 export const FallbackModelsSchema = z.union([
   z.string(),

@@ -1,101 +1,95 @@
 # thread component
 
-Cross-session thread tools: six agent-callable tools that address PEER sessions (terminal, desktop, or tool-created) through the shared `senpi --mode rpc --multi-session` socket host. The host, its ensure/handshake, and the lifecycle supervisor live in senpi (`packages/coding-agent/src/modes/rpc/`); this directory owns the tool contracts, addressing, the address book, the transcript reader, durable receipts, the ordered-delivery mailbox, prompt routing, and the tool-search discovery metadata.
+Cross-session tools that address peer sessions: terminals, desktop threads, task children and daemon sessions on this device, and sessions on the account's other devices. The family is the `thread_*` tools plus FAP's `harnesses` and `devices`. The senpi host, its supervisor and its lifecycle live in the senpi repository (`packages/coding-agent/src/modes/rpc/`); this directory is a client of it.
 
-Assembly status: `index.ts` re-exports contracts and errors only. No assembled `thread_*` tool handler exists yet; the components are driven directly, which is exactly what the QA suites do.
+User-facing behavior, CLI exit codes and script examples are in `docs/reference/omo-thread.md`. Host lifecycle commands are in `docs/reference/omo-daemon.md`.
 
-## Anatomy
+## Where things are
 
-| Path | Purpose |
-|------|---------|
-| `contracts.ts` | TypeBox param schemas for the six tools, shared byte limits (`THREAD_MESSAGE_MAX_BYTES` 32 KiB, read default 128 KiB / cap 1 MiB), the discriminated result unions, and `parseThreadParams` (invalid input returns `invalid_arguments` as data, never throws). |
-| `errors.ts` | The 26-code failure taxonomy and `threadToolFailure`. Every failure is `{ code, message, next_action, details? }`; `next_action` names the recovery step for the model. |
-| `addressing.ts` | `resolveTarget` (id-then-name ladder), `fuzzyMatch` (trigram Dice), `checkNameConflict`, `normalizeThreadName` (NFKC + trim + lowercase + whitespace collapse). Workspace scope is git-worktree equality, realpath equality outside git. |
-| `address-book.ts` | `assembleAddressBook`: merges live `list_sessions` results from every reachable host with resumable sessions scanned from disk JSONL (`scanDiskSessions`). Stateless per call; a dead host degrades its sessions to disk truth plus an `error_note`. |
-| `reader.ts` | Bounded synchronous transcript reader for `thread_read`. Names its source (`live_host` vs `session_jsonl`); on the jsonl path `source_incomplete` is true exactly when no live host holds the session. An empty file is an empty transcript, never an error. |
-| `receipts.ts` | Durable idempotency receipts under `receipts/` in the component state dir. `begin`/`complete`/`execute` over fsynced atomic writes with a lock dir; 30-day retention (`RECEIPT_RETENTION_MS`), `prune()` removes expired receipts. |
-| `mailbox.ts` | `createOrderedDeliveryMailbox`: per-target FIFO with durable on-disk state, delivery modes auto/steer/follow_up, bounds of 128 messages and 1 MiB per queue, and a 50 ms retry timer per target. |
-| `prompt-routing.ts` | `PromptRouter` over senpi's existing `extension_ui_request` frames: routes each prompt per policy (`answer-here`, `leave-to-own-client`, `auto-cancel`), authorizes the answerer, and cancels with a recorded reason on timeout or `close()`. |
-| `metadata.ts` | Tool-search entries (`exposure: "search"`, group `threads`, verb-led labels, unique keywords) plus the single family-wide `promptGuidelines` string. No indexed field carries a negated-use sentence because BM25 indexes negated words positively. |
-| `discovery.test.ts` and the other `*.test.ts` | Pure-seam unit tests; live-socket behavior is proven by the QA harnesses below instead. |
+| Path | Owns |
+|------|------|
+| `component.ts` | Registration, the one gateway store of the session, turn and reply bookkeeping, wake start-up. Its options are test seams. |
+| `tools.ts`, `metadata.ts` | Thin tool definitions: parse the arguments, then call the session-bound SDK. No operation logic belongs here. |
+| `contracts/` | Parameter schemas, field aliases, result types and byte limits. Read the schema for a tool's fields; do not restate it in docs. |
+| `sdk-core/` | The operations behind the tools, the omo SDK root and `sdk.ts`. Own AGENTS.md. |
+| `address/`, `addressing.ts`, `address-book.ts` | Turning an address into one thread. See `address/AGENTS.md`. |
+| `control/` | Create, close, restart, rename, model and reasoning bodies, and tool receipts. Own AGENTS.md. |
+| `gateway/` | The send path, the SQLite store, the receiver's drain and store extensions. Own AGENTS.md. |
+| `remote/` | Other devices of the account. Own AGENTS.md. The device service port itself is `../remote/port/`. |
+| `tools/`, `reader.ts`, `paged-reader.ts` | Listing rows, transcript reads, rendering, extension tools. See `tools/AGENTS.md`. |
+| `live-surface*.ts`, `endpoint-registry.ts`, `endpoint-controls.ts`, `attachment-fence.ts` | The RPC client for this device's endpoints. |
+| `wake/`, `consumer/` | Starting a session that is not running so it can take a delivery, and taking deliveries from the device service. |
+| `worktree/` | `thread_create`'s `worktree` option, here and on another device. |
+| `rpc-session/` | `attachRpcSession`: a raw pi-RPC stream to one session on a running host, exported by the shipped thread SDK. |
+| `run-alerts/` | Error-streak operator alerts. |
+| `prompt-routing.ts` | `PromptRouter`, exported but not wired to any production caller in this package. Losing the host cancels pending prompts with a reason; it must never synthesize an answer. |
 
-## The six tools
+## Family rules
 
-All six return discriminated unions: `{ kind: "ok", ... }` or `{ kind: "error", error: ThreadToolFailure }`. Errors are data, never exceptions.
+- Return every expected failure as data through `threadToolFailure` or `refusal()`, with a code from `errors.ts` and a `next_action` that names the recovery. Do not throw for an expected failure.
+- `THREAD_OPERATION_ERROR_CODES` (`operation-errors.ts`) are the codes new code may produce. `THREAD_ERROR_CODES` is wider because peers and stored receipts can carry retired codes; use it only when reading.
+- One field names a session: `thread`, in every input, result, error detail and candidate. Routing ids, sockets, session paths and endpoint kinds stay internal. `thread-field.test.ts` scans the schemas and real answers and fails on a violation.
+- A thread link is built only by `thread-link.ts` and carries the durable id only, never a path, socket or token. It also escapes the title, which peers can set.
+- The tools are eval-only (`THREAD_TOOL_EXPOSURE`): hidden from the direct tool list while an eval tool exists. Guidance text must therefore name the eval form, such as `tool.thread_list()`.
+- Family policy lives in the single `THREAD_FAMILY_PROMPT_GUIDELINES` string. Keep policy prose and negated-use sentences out of the per-tool descriptions.
+- Bound every read, queue, candidate list and scan. A truncated read returns one payload and an opaque cursor.
+- Write durable files atomically, with 0700 directories and 0600 files.
+- Do not claim exactly-once delivery. Receipts make a repeat safe within their retention; `idempotency_uncertain` and `delivered_unconfirmed` mean the effect may have landed, so read the thread before sending again. Keep deduplication in the receipt layer instead of adding another one.
+- The desktop mirror of host sessions is read-only. Do not send into sessions from it or write desktop data back into the host.
+- An unexpected exception's text goes to the local log only (`onUnexpected`), never into a tool answer.
 
-- `thread_create` `{ name?, cwd?, fork_from?, idempotency_key? }` -> `{ thread, deduplicated }`. A normalized name collision is `name_conflict`; there is no auto-suffix anywhere in the family.
-- `thread_list` `{ all_scope? }` -> `{ threads, scope: "workspace" | "all" }`.
-- `thread_read` `{ thread, cursor?, max_bytes?, all_scope? }` -> `{ thread_id, items, truncated, next_cursor?, source }`. A cursor the transcript revision moved past is `cursor_stale`.
-- `thread_send` `{ thread, message, delivery?, expected_turn_id?, summary?, idempotency_key?, all_scope? }` -> `{ thread_id, delivery, message_seq, deduplicated }`. Delivery outcome is one of `steered`/`started` (with `turn_id`) or `queued` (with `queue_position`).
-- `thread_interrupt` `{ thread, turn_id?, all_scope? }` -> `{ thread_id, turn_id?, interrupted }`. Interrupting an idle thread succeeds with `interrupted: false`.
-- `thread_handoff` `{ thread, match?, message, delivery?, ... }` -> `{ thread, resolved_by, delivery, message_seq, deduplicated }`. The only tool with fuzzy resolution (`match: "fuzzy"`).
+## Endpoints
 
-`ThreadDeliveryMode` is an enum, not a boolean: `auto` steers a running turn and otherwise starts one; `steer` requires `expected_turn_id` and becomes `turn_conflict` when the active turn changed; `follow_up` queues behind the running turn.
+- `rpc_host` is a multi-session host: the operator socket `rpc.sock`, a `p-*` task host or an `i-*` desktop thread host. A session is addressed by its routing id, and routing ids repeat across hosts, so always call the endpoint that listed the session.
+- `tui` is one interactive terminal holding exactly one session, on a `t-<16hex>.sock` socket with a `<socket>.secret` sent before every request. It takes `LEGACY_TUI_COMMANDS` plus whatever its `get_protocol_info` lists; any other command is refused `unsupported` before it is sent. Never send `prompt`, `steer`, `follow_up`, `open_session` or `release_session` to a terminal.
+- `endpoint-registry.ts` is a read-only mirror of senpi's on-disk registry. It writes and connects nothing.
+- `live-surface.ts` never starts or replaces a host. The tools' live view first runs `ensureHost`, which asks the engine to start the operator host only when nothing serves its socket (`wake/runtime.ts` `processHostEnsure`).
+- Do not run the engine's `host status --all` on a tool path. It inspects every process and takes seconds on a busy machine; enumerate from the registry.
+- Open a host's unix socket through `authenticateRpcHost`. A host that sends no proof is accepted only when no key record names its endpoint; do not retry an identity refusal unauthenticated. A Windows pipe is reached with its `<socket>.secret` instead.
+- Listing requests carry `observe: true`, so that looking does not reset a host's idle window. A request that acts on a session must not carry it.
+- On hosts that support it, each session mutation runs inside `attach_session` and `release_attachment` (`attachment-fence.ts`), selected by routing id and durable id.
+- A listing's `error_note` is one of the closed `EndpointNote` values. Never put the raw connection error there, because it names local socket paths.
+- When no endpoint answers, a live call is `device_unavailable`. A send instead takes the offline view and answers `queued_offline`. The exception is a thread whose claiming host did not answer: that send is refused and nothing is stored (`tools/unknown-send.ts`).
 
-## Addressing rules
+## Session lifecycle
 
-Address entries carry both identities: the `routing_id` (the live host's `sessionId`, used to reach the session on its host) and the durable id, which is `thread_id`, the address every tool accepts. Resolution ladder in `resolveTarget`:
+- The component uses one gateway store for its tools and control endpoint. The process-wide wake opens its own store, because a session's shutdown disposes the first one.
+- On `session_shutdown`, dispose the control endpoint before the store: senpi's clean exit asks `isSessionReferenced` during that step. Close the remote surface too, or its connection keeps the engine process alive.
+- Do not touch the gateway store from an edge every session runs (`agent_end`, `agent_settled`) unless this session has work there, and never hold such an edge on a store call. Other processes share the write lock.
+- The reply allowance belongs to a consumed delivery (`noteInput`). It survives a settle and engine-started turns, and ends when a person's message or another delivery starts work after a final answer. A delivery without a string `delivery_id` approves nobody. Input typed over a session's RPC socket is never a delivery and grants no reply.
+- The allowance does not check the account itself. It relies on the engine admitting only same-account deliveries, so do not feed it from another source.
+- A session opened by `thread_create` applies its initial skills from its own registry (`initial-skills.ts`). The creator checks only the shape of each name, because it cannot know the new session's skill roots or trust.
+- Alert settings (`operator_alerts.error_streak`) are read from the user configuration layer only, so a cloned repository cannot choose recipients or the webhook variable. Alerts carry metadata only, and the webhook URL is never logged.
 
-1. An exact durable-id match wins immediately over every entry. Under default scope, an id hit outside the caller's workspace is `scope_denied`, never `not_found`, because the id already names one thread.
-2. Otherwise NFKC-normalized name match over the visible entries: one hit resolves, two or more are `ambiguous_target` with up to ten candidates, zero is `not_found`.
+## Waking
 
-Scope: two paths share a workspace when they sit in the same canonical git work tree (linked worktrees of one repo count as separate workspaces); outside git, realpath equality. `all_scope: true` widens to every entry the daemon knows. A scoped call with no known caller workspace root is `caller_context_missing`.
+- The wake runs in `tui` and `rpc` engines, never in task children or CI, once per agent directory per process, and only on an engine at or above `MIN_WAKE_ENGINE_VERSION`.
+- A wake is limited by measured host memory (`wake/memory-headroom.ts`). A missing memory reading does not defer a wake. The required headroom must not go below `WAKE_SESSION_COST_BYTES`, the measured cost of one woken session. A deferred row stays requested and the sweep retries it.
+- A retired thread is never woken, and its queued rows are refused. See `control/AGENTS.md`.
+- Run the carrier inside the process scope captured at module load by `component.ts`. Otherwise senpi attributes its sockets and timers to the first session and reclaims them when that session ends.
 
-Fuzzy (`thread_handoff` only): trigram Dice over name (weight 1.0), preview (0.85), and workspace basename (0.70). A leader is accepted only at score >= 0.72 with a >= 0.08 margin over the runner-up. Note the consequence of the weights: an exact workspace-basename match tops out at 0.70, BELOW the 0.72 accept floor, so a cwd-basename fuzzy match alone never auto-accepts. The basename signal can only reinforce or disambiguate; it cannot select on its own. This is conservative by design.
+## Bundles
 
-## Host lifecycle (senpi side)
+- `omo.js` has a byte budget. The RPC client, resolvers, relay transport, close and create-time code load on first use from the thread client sidecar (`#omo-thread-client-runtime` and `#omo-thread-session-runtime`, both `extensions/omo-thread-client.js` when built), and the wake from `#omo-wake-runtime`. Reach them through the lazy shells (`remote/lazy-ops.ts`, `address/lazy.ts`, `wake/lazy-same-device-wake.ts`), not a static import from the tool side.
+- A failed sidecar load is not cached, so the next call loads again. Report it with the fixed `THREAD_CLIENT_UNAVAILABLE` text, because the import error names files.
+- A new or renamed sidecar must also be added to the build outputs (`plugin/scripts/build-extension-outputs.mjs`), the required install artifacts (`src/install/plugin-artifacts.ts`) and `src/bundle-purity.test.ts`, all in `packages/omo-senpi/`.
+- Each bundle has its own copy of a shared module, so `instanceof` fails across them. `ControlRefusal` is matched through a global symbol for this reason.
+- `refusal()` and `guidance()` render from tables held in the client sidecar. A path outside it must await `loadRefusalTexts()` first.
 
-`ensureHost()` starts the shared socket host on demand, probes an occupying server's version and capability set (`multi_session`, `extension_events`), and REPLACES it on mismatch. Every ensured host gets the pinned installation-wide client-capability profile, independent of who ensured it first. The host runs under a lifecycle supervisor (`host-lifecycle.ts`) that byte-proxies the public socket:
+## Checks
 
-- Cold start `transient` (default) idle-exits after a continuous window (default 15 minutes) with zero attached connections and zero active turns; `persistent` never idle-exits. Env overrides: `SENPI_RPC_HOST_COLD_START`, `SENPI_RPC_HOST_IDLE_EXIT_MS`.
-- Orphan-proofing is kernel-level: the supervisor spawns the host with an inherited pipe on fd 3 and holds the write end without writing. When the supervisor dies for ANY reason (SIGKILL, OOM kill, crash), the kernel closes the pipe, the host reads EOF, and shuts down cleanly. Verified on darwin/arm64. On Windows the fd is not inherited and the host falls back to ppid polling at a ~2000 ms cadence (`HOST_WATCH_PPID_INTERVAL_MS`); that path is coded but untested.
-- Event visibility (pinned task-2 semantics): the multi-session host broadcasts session lifecycle and agent events to ALL session clients; correlated command responses go to the requester only.
-- Zero-turn resume edge: a session killed before its FIRST turn gets a NEW durable id on reopen, because the upstream engine never flushes a zero-turn session to disk. This is correct CLI behavior and user-visible.
+From the repository root:
 
-## Delivery, receipts, prompt routing
-
-Receipts and the mailbox compose at-least-once, not exactly-once. The mailbox may redeliver a message across its own crash; the receipt layer upstream dedupes on the effective key, so the caller sees `deduplicated: true` instead of a repeat. Exactly-once is deliberately NOT claimed: the engine does not dedupe on the correlation id. Two routes surface honestly as `idempotency_uncertain`: a crash between native accept and receipt commit, and a side effect that THROWS inside `execute()` (the prepared receipt is transitioned to `uncertain` carrying an `error_note`, never deleted - deletion would license a silent double delivery when the throw followed a partial landing). Neither is ever auto-retried. Receipts live 30 days; orphaned `.tmp` files from interrupted atomic writes are not garbage-collected (harmless, known).
-
-Mailbox retry is rate-bounded (one 50 ms timer per target) and count-unbounded by design: every armed retry holds a durably retained message whose only delivery path is that loop, so capping attempts would strand it. `streamingBehavior` hints (`"steer"`/`"followUp"`) are plumbed through `MailboxTargetPort`, but no product importer relays them to the wire yet; that integration is pending.
-
-Prompt routing: the policy of an in-flight prompt is immutable; `changePolicy` to a different policy returns `prompt_route_locked`. Host loss cancels every pending prompt with a plumbed reason (`close(reason)`), never a synthesized answer. Two senpi-side constraints to respect when wiring: an inline `await ctx.ui.confirm()` inside a `session_start` handler deadlocks the bind, so detach the confirm; and multi-session inbound responses need the `sessionId` envelope so the router can authorize the answerer.
-
-## Error taxonomy
-
-Thread tool codes (`THREAD_ERROR_CODES`): `invalid_arguments`, `caller_context_missing`, `not_found`, `ambiguous_target`, `scope_denied`, `name_conflict`, `not_resumable`, `orphaned`, `foreign_live_owner`, `no_active_turn`, `turn_conflict`, `not_steerable`, `message_too_large`, `queue_full`, `cursor_invalid`, `cursor_stale`, `idempotency_conflict`, `idempotency_in_progress`, `idempotency_uncertain`, `approval_unavailable`, `approval_route_locked`, `partial_commit`, `unsupported`, `overloaded`, `transport_closed`, `internal_error`.
-
-Prompt-route codes (separate union in `prompt-routing.ts`): `prompt_route_locked`, `prompt_response_not_authorized`, `prompt_not_found`.
-
-Common mappings: an oversized message is `message_too_large` (32 KiB tool cap, 1 MiB mailbox cap); a full per-target queue (128 messages or 1 MiB) is `queue_full`; a changed active turn under steer is `turn_conflict` with the message held undelivered; reusing an idempotency key with different arguments is `idempotency_conflict`; a concurrent in-flight operation on the same key is `idempotency_in_progress`; a delivery target with no live owner is `not_resumable`.
-
-## Desktop mirror
-
-The mirror service (desktop side, task 17) reflects host sessions into the desktop thread list read-only, through the existing `thread.create` / `thread.meta.update` / subscribeShell pipeline. Title ownership: host-side rename TRANSITIONS propagate to the shell row; a desktop-side user rename survives host updates; a host rename that happened during mirror downtime is adopted as the new baseline on restart (the dual of the guard, resolved in the user's favor). A `project.create` failure warns once per session and drops that session from mirroring for the rest of the run.
-
-## QA
-
-From the repo root:
-
-```
+```bash
 bun test packages/omo-senpi/src/components/thread
-bun packages/omo-senpi/scripts/qa/thread-tools/run-all.mjs
+bun test packages/omo-native/test/thread.test.ts packages/omo-native/test/daemon-adopt.test.ts packages/omo-native/test/daemon-status.test.ts packages/omo-native/test/daemon-operations.test.ts
+(cd packages/omo-senpi && bun test plugin/scripts/build-extension-runtimes.test.mjs)
+THREAD_QA_SENPI_VERSION=<engine under test> bun packages/omo-senpi/scripts/qa/thread-tools/run-all.mjs
 bun packages/omo-senpi/scripts/qa/task-14/run-all.mjs
 ```
 
-The first runs the pure-seam unit tests. The second runs the four cross-surface scenarios (cli-surface, desktop-client, terminal-to-ui, desktop-to-cli) sequentially, one at a time on purpose: each owns a QA port and a unix socket. The third runs the resilience injections (kill-mid-turn, version-capability, queued-resume, uncertain-operation) and writes evidence plus cleanup receipts. All three drive the components directly against a real socket host; none depends on an assembled tool handler.
-
-## Conventions
-
-- Every entry point returns its outcome as data; the error branch carries a taxonomy code and a `next_action` that names the recovery, so a runner hands the failure straight to the model.
-- Bounded everything: read budgets, queue sizes, candidate lists, fuzzy scan caps. Nothing streams into a caller; a truncated read hands back one payload plus an opaque cursor.
-- Durable state is written atomically (temp file, fsync, rename, directory fsync) with 0700/0600 modes.
-- Discovery metadata keeps policy prose out of per-tool entries; the family policy lives in exactly one `promptGuidelines` string.
-
-## Anti-patterns
-
-- Don't throw for an expected failure anywhere in this family; construct the failure through `threadToolFailure` so the code stays taxonomy-validated.
-- Don't claim exactly-once delivery, and don't add dedupe to the engine on the correlation id here; the receipt layer is the dedupe seam.
-- Don't cap mailbox retry attempts; classify-as-terminal on a live-but-busy host strands a message that must not be dropped.
-- Don't describe cwd-basename fuzzy matching as auto-accepting; at weight 0.70 it can never clear the 0.72 floor alone.
-- Don't put negated-use sentences in any indexed metadata field, and don't repeat a keyword string across the six tools.
-- Don't send into sessions from the mirror, and don't write desktop data back into the host.
+- The runtimes test builds its own fixture and imports the built thread SDK under plain node, which proves the store worker sidecar resolves.
+- `run-all.mjs` exits 2 without `THREAD_QA_SENPI_VERSION`, unless you pass `--suite legacy`. Its `gateway` suite drives released engines, real terminals and the CLI in a scratch home, never `~/.omo`, and patches a copy of the built plugin, never the checkout. Its `legacy` suite needs `THREAD_QA_SENPI_ROOT` and `THREAD_QA_DESKTOP_ROOT`; a `SKIP` there is not a pass, and a `DEFECT` line is a product defect.
+- `--with-mutant` also runs the loop-guard mutant, which must fail. Scenarios run one at a time because each owns its ports, sockets and terminals. Each script's header states what it proves.
+- `route-parity.test.ts` and `peer-reply.test.ts` run the same table against this device and another one. A rule that depends on the transport fails one of them.
+- `script/address-purity-rules.ts` allows address lookups only in the listed core modules, and `.github/workflows/sdk-parity.yml` gates changes to shipped SDK answers.

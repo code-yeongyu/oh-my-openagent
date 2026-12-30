@@ -21,8 +21,10 @@ First off, thanks for taking the time to contribute! This document provides guid
   - [Adding a New Hook](#adding-a-new-hook)
   - [Adding a New Tool](#adding-a-new-tool)
   - [Adding a New MCP Server](#adding-a-new-mcp-server)
+- [Security](#security)
 - [QA Discipline](#qa-discipline)
 - [Pull Request Process](#pull-request-process)
+  - [Contributor license agreement](#contributor-license-agreement)
   - [PR Checklist](#pr-checklist)
 - [Publishing](#publishing)
 - [Getting Help](#getting-help)
@@ -60,7 +62,7 @@ If English isn't your first language, don't worry! We value your contributions r
 
 ### Prerequisites
 
-- **Bun** 1.4.0 (CI-pinned) - The only package manager for the workspace itself
+- **Bun** 1.5.0 (CI-pinned) - The only package manager for the workspace itself
 - **Node** 24 - Required for vendored packages (lsp-tools-mcp, lsp-daemon, git-bash-mcp) and the Codex plugin build via npm
 - **git** - Version control
 - **tmux** (optional) - Enables the `interactive_bash` tool and Team Mode visualization
@@ -132,7 +134,7 @@ All harnesses delegate to these scripts:
 
 | Harness | Wiring |
 | ------- | ------ |
-| GitHub Codespaces / VS Code Dev Containers | `.devcontainer/devcontainer.json` runs `postCreateCommand: script/agent/setup.sh` on `.devcontainer/Dockerfile` (Node 24 + Bun 1.4.0 + tmux) |
+| GitHub Codespaces / VS Code Dev Containers | `.devcontainer/devcontainer.json` runs `postCreateCommand: script/agent/setup.sh` on `.devcontainer/Dockerfile` (Node 24 + Bun 1.5.0 + tmux) |
 | Plain Docker | `script/agent/docker-dev.sh` builds the Dockerfile and opens a shell |
 | Cursor cloud agents | `.cursor/environment.json` `install` runs setup on environment creation |
 | Claude Code | `.claude/settings.json` `SessionStart` hook runs setup; `SessionEnd` hook launches cleanup |
@@ -175,7 +177,7 @@ oh-my-opencode/
 │   │       ├── agents/          # agent factories (Sisyphus, Hephaestus, Oracle, ...)
 │   │       ├── hooks/           # lifecycle hooks, 5-tier composition (see AGENTS.md for current counts)
 │   │       ├── tools/           # native tool dirs, config-gated (LSP via MCP, ast-grep via skill)
-│   │       ├── mcp/             # built-in MCPs: remote (websearch, context7, grep_app) + local stdio (lsp, codegraph)
+│   │       ├── mcp/             # built-in MCPs: remote (websearch, context7, grep_app) + local stdio (lsp)
 │   │       ├── features/        # feature modules (background-agent, skill-loader, tmux, MCP-OAuth, boulder-state, monitor, ...)
 │   │       ├── config/          # Zod v4 schema system
 │   │       ├── shared/          # Cross-cutting utilities
@@ -228,7 +230,8 @@ bun run clean
 # Rebuild from scratch
 bun run clean && bun run build
 
-# Build schema only (after modifying packages/omo-opencode/src/config/schema/)
+# Build the config schemas into dist/ (after modifying a config schema). Never commit assets/*.schema.json:
+# only the release writes them (#13256).
 bun run build:schema
 
 # Run the root Bun test suite
@@ -270,7 +273,7 @@ Tests are co-located as `*.test.ts` files and follow a given/when/then style.
 3. Set the static `.mode` property on the factory to `"primary"`, `"subagent"`, or `"all"`
 4. Add the factory to the `agentSources` record in `packages/omo-opencode/src/agents/builtin-agents.ts`
 5. Add the new name to the `BuiltinAgentName` union in `packages/omo-opencode/src/agents/types.ts` AND to `BuiltinAgentNameSchema` (plus `OverridableAgentNameSchema` if it should be user-overridable) in `packages/omo-opencode/src/config/schema/agent-names.ts`. The schema enum is what `build:schema` emits, so updating only `types.ts` will not change the published JSON schema.
-6. Run `bun run build:schema` to regenerate the JSON schema
+6. Run `bun run build:schema` to check the generated JSON schema in `dist/`; do not commit `assets/*.schema.json`, the next release regenerates it (#13256)
 7. Special agents (Sisyphus, Hephaestus, Atlas, Prometheus) have dedicated wiring under `packages/omo-opencode/src/agents/builtin-agents/`; a plain subagent only needs the `agentSources` entry from step 4
 
 ```typescript
@@ -325,9 +328,13 @@ export function createMyHook(deps: { logger: Logger }) {
 3. Add the MCP name to `McpNameSchema` in `packages/omo-opencode/src/mcp/types.ts`
 4. Document in README if it requires external setup
 
+## Security
+
+Report suspected vulnerabilities privately, as described in [`SECURITY.md`](SECURITY.md), never in a public issue or pull request. If your change touches a trust boundary (credentials, config loading, tool permissions, the installer or update path, or the engine's RPC endpoints), say in the PR body what it could weaken and how you checked it.
+
 ## QA Discipline
 
-Any change to `packages/omo-opencode` (the OpenCode side) must be QA'd with the `opencode-qa` skill. Any change to `packages/omo-codex` (the Codex Light side) must be QA'd with the `codex-qa` skill. Any change to `packages/omo-senpi` or `packages/senpi-task` (the Senpi side) must be QA'd with the `senpi-qa` skill. Record QA evidence under `.omo/evidence/<date>-<slug>/`; live Senpi QA records it under `.omo/evidence/omo-senpi-adapter/<slug>/`, resolved by `.agents/skills/senpi-qa/scripts/resolve-evidence-dir.mjs`.
+Any change to `packages/omo-opencode` (the OpenCode side) must be QA'd with the `opencode-qa` skill. Any change to `packages/omo-codex` (the Codex Light side) must be QA'd with the `codex-qa` skill. Any change to `packages/omo-senpi` or `packages/senpi-task` (the Senpi side) must be QA'd with the `senpi-qa` skill. Record QA evidence under `.omo/evidence/<date>-<slug>/`; live Senpi QA records it under `.omo/evidence/omo-senpi-adapter/<slug>/`, resolved by `.agents/skills/senpi-qa/scripts/resolve-evidence-dir.mjs`. Evidence stays local: `.omo/evidence/` is gitignored and `script/tracked-evidence-paths-audit.test.ts` fails when any evidence path is tracked, so summarize the captures in the PR's QA & Evidence section instead of committing them.
 
 "It typechecks" or "`bun test` is green" is not QA. You must drive the real harness and record the observed behavior.
 
@@ -349,6 +356,12 @@ Any change to `packages/omo-opencode` (the OpenCode side) must be QA'd with the 
 6. **Push** to your fork and create a Pull Request
 7. **Describe** your changes clearly in the PR description
 
+### Contributor license agreement
+
+The `cla` check matches [CLA](CLA.md) signatures to linked GitHub commit authors. When the CLA Assistant posts its instructions, review the agreement and use the exact signing comment it provides from the GitHub account linked to your commits.
+
+If you posted the signing comment before the assistant's instructions arrived, comment `recheck` on the same pull request after those instructions appear. The assistant checks the existing signing comment. Look for the `cla` check to pass.
+
 ### PR Checklist
 
 - [ ] Code follows project conventions
@@ -357,9 +370,13 @@ Any change to `packages/omo-opencode` (the OpenCode side) must be QA'd with the 
 - [ ] `bun test` passes
 - [ ] `bun run test:codex` passes (if Codex-side changed)
 - [ ] Tested locally with OpenCode
-- [ ] QA evidence recorded under `.omo/evidence/` (if harness-connected changes)
+- [ ] QA evidence recorded under `.omo/evidence/` and summarized in the PR body, not committed (if harness-connected changes)
 - [ ] Updated documentation if needed (README, AGENTS.md)
 - [ ] No version changes in `package.json`
+
+### CI: Linux on pull requests, every OS after merge
+
+Pull request CI runs the light Linux checks: lint ratchet, typecheck, build, the Linux test parts and the Linux Codex/Senpi compatibility suites. A pull request merges once they are green. A pull request also runs the macOS legs, the Windows legs or both when its change can behave differently there (#16456, #16737): platform paths and tokens, process spawning, divergent fs calls, a platform branch in the changed lines, and every global input (`package.json`, lockfiles, bunfig, tsconfig, CI files, the test preload). A path the rules do not map runs both. The rules live in `script/ci-platform-rules.mjs`, and `ci-mode`'s job summary names the path and rule that decided each OS. Pull requests hold at most three of the account's hosted macOS runners at once (one queued concurrency group per slot), so a release never queues behind them; a red full run on `dev` names every pull request in its range that skipped the failing OS (`script/ci-scope-canary.ts`). Every push to `dev` runs the full matrix (Linux, macOS, Windows). If that run goes red, the `Auto-revert` workflow opens a pull request that reverts the merge that turned `dev` red, comments on the original pull request, and merges the revert once its own CI is green. Land the change again in a new pull request that carries the fix.
 
 ## Publishing
 

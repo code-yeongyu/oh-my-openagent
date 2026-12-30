@@ -2,120 +2,37 @@ import { describe, expect, it } from "bun:test"
 import { addResourceToParams, getResourceIndicator } from "./resource-indicator"
 
 describe("getResourceIndicator", () => {
-  it("returns URL unchanged when already normalized", () => {
-    // given
-    const url = "https://mcp.example.com"
+  it("normalizes resource URLs by stripping trailing slashes, query, and fragment while preserving path and port", () => {
+    const cases: readonly (readonly [input: string, expected: string])[] = [
+      ["https://mcp.example.com", "https://mcp.example.com"],
+      ["https://mcp.example.com/", "https://mcp.example.com"],
+      ["https://mcp.example.com/v1?token=abc&debug=true", "https://mcp.example.com/v1"],
+      ["https://mcp.example.com/v1#section", "https://mcp.example.com/v1"],
+      ["https://mcp.example.com/api/?key=val", "https://mcp.example.com/api"],
+      ["https://mcp.example.com/org/project/v2", "https://mcp.example.com/org/project/v2"],
+      ["https://mcp.example.com:8443/api/", "https://mcp.example.com:8443/api"],
+    ]
 
-    // when
-    const result = getResourceIndicator(url)
-
-    // then
-    expect(result).toBe("https://mcp.example.com")
-  })
-
-  it("strips trailing slash", () => {
-    // given
-    const url = "https://mcp.example.com/"
-
-    // when
-    const result = getResourceIndicator(url)
-
-    // then
-    expect(result).toBe("https://mcp.example.com")
-  })
-
-  it("strips query parameters", () => {
-    // given
-    const url = "https://mcp.example.com/v1?token=abc&debug=true"
-
-    // when
-    const result = getResourceIndicator(url)
-
-    // then
-    expect(result).toBe("https://mcp.example.com/v1")
-  })
-
-  it("strips fragment", () => {
-    // given
-    const url = "https://mcp.example.com/v1#section"
-
-    // when
-    const result = getResourceIndicator(url)
-
-    // then
-    expect(result).toBe("https://mcp.example.com/v1")
-  })
-
-  it("strips query and trailing slash together", () => {
-    // given
-    const url = "https://mcp.example.com/api/?key=val"
-
-    // when
-    const result = getResourceIndicator(url)
-
-    // then
-    expect(result).toBe("https://mcp.example.com/api")
-  })
-
-  it("preserves path segments", () => {
-    // given
-    const url = "https://mcp.example.com/org/project/v2"
-
-    // when
-    const result = getResourceIndicator(url)
-
-    // then
-    expect(result).toBe("https://mcp.example.com/org/project/v2")
-  })
-
-  it("preserves port number", () => {
-    // given
-    const url = "https://mcp.example.com:8443/api/"
-
-    // when
-    const result = getResourceIndicator(url)
-
-    // then
-    expect(result).toBe("https://mcp.example.com:8443/api")
+    for (const [input, expected] of cases) {
+      expect(getResourceIndicator(input)).toBe(expected)
+    }
   })
 })
 
 describe("addResourceToParams", () => {
-  it("sets resource parameter on empty params", () => {
-    // given
-    const params = new URLSearchParams()
-    const resource = "https://mcp.example.com"
+  it("sets, appends, and overwrites the resource parameter cleanly", () => {
+    const empty = new URLSearchParams()
+    addResourceToParams(empty, "https://mcp.example.com")
+    expect(empty.get("resource")).toBe("https://mcp.example.com")
 
-    // when
-    addResourceToParams(params, resource)
+    const withOther = new URLSearchParams({ grant_type: "authorization_code" })
+    addResourceToParams(withOther, "https://mcp.example.com/v1")
+    expect(withOther.get("grant_type")).toBe("authorization_code")
+    expect(withOther.get("resource")).toBe("https://mcp.example.com/v1")
 
-    // then
-    expect(params.get("resource")).toBe("https://mcp.example.com")
-  })
-
-  it("adds resource alongside existing parameters", () => {
-    // given
-    const params = new URLSearchParams({ grant_type: "authorization_code" })
-    const resource = "https://mcp.example.com/v1"
-
-    // when
-    addResourceToParams(params, resource)
-
-    // then
-    expect(params.get("grant_type")).toBe("authorization_code")
-    expect(params.get("resource")).toBe("https://mcp.example.com/v1")
-  })
-
-  it("overwrites existing resource parameter", () => {
-    // given
-    const params = new URLSearchParams({ resource: "https://old.example.com" })
-    const resource = "https://new.example.com"
-
-    // when
-    addResourceToParams(params, resource)
-
-    // then
-    expect(params.get("resource")).toBe("https://new.example.com")
-    expect(params.getAll("resource")).toHaveLength(1)
+    const withExisting = new URLSearchParams({ resource: "https://old.example.com" })
+    addResourceToParams(withExisting, "https://new.example.com")
+    expect(withExisting.get("resource")).toBe("https://new.example.com")
+    expect(withExisting.getAll("resource")).toHaveLength(1)
   })
 })

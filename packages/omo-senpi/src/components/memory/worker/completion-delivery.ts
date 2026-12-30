@@ -1,8 +1,6 @@
 import { readdir } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
-import type { ReflectionOutcome } from "@oh-my-opencode/memory-core"
-
 import {
   REFLECTION_COMPLETION_ENTRY_TYPE,
   REFLECTION_SUMMARY_ENTRY_TYPE,
@@ -11,6 +9,9 @@ import {
   type ReflectionLiveSession,
 } from "./completion-contracts"
 import { readCompletionRecord, writeCompletionRecord } from "./completion-records"
+import { failureFingerprint } from "./failure-detail"
+import { readCachedRecords } from "./health"
+import { readReflectionRecap } from "./reflection-recap"
 
 const DETAILED_DRAIN_LIMIT = 5
 const COMPLETION_MAX_AGE_MS = 7 * 24 * 60 * 60_000
@@ -30,7 +31,10 @@ export async function consumePendingReflectionCompletions(
   }
 
   const pending: ReflectionCompletionRecord[] = []
-  for (const name of names) {
+  const scanned = await readCachedRecords(completionsDir, names)
+  for (const [index, name] of names.entries()) {
+    // One the health reader cannot read is still tried here, such as an outcome a newer version wrote.
+    if (scanned[index]?.record?.pending === false) continue
     const record = await readCompletionRecord(join(completionsDir, name))
     if (record?.identity === identity && record.delivery.status === "pending") pending.push(record)
   }
@@ -40,20 +44,20 @@ export async function consumePendingReflectionCompletions(
   const fresh = pending.filter((record) => Date.parse(record.finishedAt) >= cutoff)
   const stale = pending.filter((record) => Date.parse(record.finishedAt) < cutoff)
   const consumed: ReflectionCompletionRecord[] = []
-  for (const record of fresh.slice(0, DETAILED_DRAIN_LIMIT)) {
-    consumed.push(await deliverReflectionCompletion(completionsDir, record, live, false))
+  const collapsed: ReflectionCompletionRecord[] = []
+  for (const [index, record] of fresh.entries()) {
+    if (index < DETAILED_DRAIN_LIMIT || (record.droppedCount ?? 0) > 0) {
+      consumed.push(await deliverReflectionCompletion(completionsDir, record, live))
+    } else {
+      collapsed.push(record)
+    }
   }
 
-  const collapsed = fresh.slice(DETAILED_DRAIN_LIMIT)
   if (collapsed.length > 0) {
     live.api.appendEntry(REFLECTION_SUMMARY_ENTRY_TYPE, summarize(collapsed))
     for (const record of collapsed) consumed.push(await markDelivered(completionsDir, record, live.sessionId))
   }
   for (const record of stale) consumed.push(await markDelivered(completionsDir, record, live.sessionId))
-
-  if (fresh.length > 0) {
-    safeNotify(live, drainMessage(fresh), fresh.some(isUnsuccessful) ? "warning" : "info")
-  }
   return consumed
 }
 
@@ -61,11 +65,11 @@ export async function deliverReflectionCompletion(
   completionsDir: string,
   record: ReflectionCompletionRecord,
   live: ReflectionLiveSession,
-  notify = true,
 ): Promise<ReflectionCompletionRecord> {
   const delivered = await markDelivered(completionsDir, record, live.sessionId)
-  live.api.appendEntry(REFLECTION_COMPLETION_ENTRY_TYPE, delivered)
-  if (notify) safeNotify(live, completionMessage(delivered), completionLevel(delivered.outcome))
+  const recap =
+    live.identityContext === undefined ? undefined : await readReflectionRecap(live.identityContext, delivered)
+  live.api.appendEntry(REFLECTION_COMPLETION_ENTRY_TYPE, recap === undefined ? delivered : { ...delivered, recap })
   return delivered
 }
 
@@ -98,47 +102,26 @@ function summarize(records: readonly ReflectionCompletionRecord[]): ReflectionCo
     failedCount: records.filter(isUnsuccessful).length,
     oldestISO: records.at(-1)?.finishedAt ?? "",
     newestISO: records[0]?.finishedAt ?? "",
-    dominantFingerprint: [...fingerprints].sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))[0]?.[0] ?? "",
+    dominantFingerprint:
+      [...fingerprints].sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))[0]?.[0] ?? "",
   }
 }
 
-function drainMessage(records: readonly ReflectionCompletionRecord[]): string {
-  const failures = records.filter(isUnsuccessful).length
-  return failures === 0
-    ? `Delivered ${records.length} memory reflection completion${records.length === 1 ? "" : "s"}.`
-    : `Delivered ${records.length} memory reflection completions; ${failures} need attention.`
-}
-
 function completionFingerprint(record: ReflectionCompletionRecord): string {
-  return `${record.reason ?? record.outcome}:${(record.detail ?? "").slice(0, 60)}`
+  return failureFingerprint(record.reason ?? record.outcome, record.detail)
 }
 
 function isUnsuccessful(record: ReflectionCompletionRecord): boolean {
   return record.outcome !== "merged" && record.outcome !== "no_changes"
 }
 
-export function safeNotify(
-  live: ReflectionLiveSession,
-  message: string,
-  level: "info" | "warning" | "error",
-): void {
+export function safeNotify(live: ReflectionLiveSession, message: string, level: "info" | "warning" | "error"): void {
   if (!live.ui) return
   try {
     live.ui.notify(message, level)
   } catch (error) {
     live.logger?.warn("memory reflection notification failed", { error: describe(error) })
   }
-}
-
-function completionMessage(record: ReflectionCompletionRecord): string {
-  if (record.outcome === "merged") return `Memory reflection ${record.runId} merged.`
-  if (record.outcome === "no_changes") return `Memory reflection ${record.runId} completed with no changes.`
-  if (record.outcome === "timed_out") return `Memory reflection ${record.runId} timed out; its transcript cursor was not advanced.`
-  return `Memory reflection ${record.runId} ended with ${record.outcome}; its transcript cursor was not advanced.`
-}
-
-function completionLevel(outcome: ReflectionOutcome): "info" | "warning" {
-  return outcome === "merged" || outcome === "no_changes" ? "info" : "warning"
 }
 
 function describe(error: unknown): string {

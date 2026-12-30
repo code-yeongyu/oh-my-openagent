@@ -3,15 +3,17 @@ import { cva, type VariantProps } from "class-variance-authority"
 
 import { cn } from "@/lib/utils"
 
-const badgeVariants = cva(
-  "inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2",
+/**
+ * DESIGN.md §5 Chip: mono Meta text, `--ink-2` fill, `--line` border, 2px radius, 24px tall.
+ * `accent` fills `--accent-8` with `--accent` text and is reserved for live/selected state.
+ */
+const chipVariants = cva(
+  "text-meta tracking-meta ease-standard inline-flex h-6 items-center gap-1.5 rounded-[2px] border px-2 font-mono whitespace-nowrap transition-colors duration-[var(--dur-micro)]",
   {
     variants: {
       variant: {
-        default: "border-transparent bg-primary text-primary-foreground shadow",
-        secondary: "border-transparent bg-secondary text-secondary-foreground",
-        destructive: "border-transparent bg-destructive text-destructive-foreground shadow",
-        outline: "text-foreground",
+        default: "border-line bg-ink-2 text-text-mid",
+        accent: "border-accent-32 bg-accent-8 text-accent",
       },
     },
     defaultVariants: {
@@ -20,11 +22,11 @@ const badgeVariants = cva(
   },
 )
 
-export interface BadgeProps
-  extends React.HTMLAttributes<HTMLSpanElement>, VariantProps<typeof badgeVariants> {}
+export interface ChipProps
+  extends React.HTMLAttributes<HTMLSpanElement>, VariantProps<typeof chipVariants> {}
 
-function Badge({ className, variant, ...props }: BadgeProps) {
-  return <span className={cn(badgeVariants({ variant }), className)} {...props} />
+function Chip({ className, variant, ...props }: ChipProps) {
+  return <span className={cn(chipVariants({ variant }), className)} {...props} />
 }
 
-export { Badge, badgeVariants }
+export { Chip, chipVariants }

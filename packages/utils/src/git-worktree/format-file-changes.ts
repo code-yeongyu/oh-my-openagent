@@ -1,7 +1,15 @@
+import { escapeForDisplay } from "../escape-for-display"
 import type { GitFileStat } from "./types"
 
 function normalizePath(path: string): string {
   return path.replaceAll("\\", "/")
+}
+
+// `git ... -z` never quotes paths, so a name holding a newline, another control character or a format character
+// would otherwise print as extra lines or reordered text inside a summary that is injected into an LLM prompt.
+function displayPath(path: string): string {
+  const escaped = escapeForDisplay(path)
+  return escaped === path ? path : escapeForDisplay(JSON.stringify(path))
 }
 
 export function formatFileChanges(stats: GitFileStat[], notepadPath?: string): string {
@@ -16,7 +24,7 @@ export function formatFileChanges(stats: GitFileStat[], notepadPath?: string): s
   if (modified.length > 0) {
     lines.push("Modified files:")
     for (const f of modified) {
-      lines.push(`  ${f.path}  (+${f.added}, -${f.removed})`)
+      lines.push(`  ${displayPath(f.path)}  (+${f.added}, -${f.removed})`)
     }
     lines.push("")
   }
@@ -24,7 +32,7 @@ export function formatFileChanges(stats: GitFileStat[], notepadPath?: string): s
   if (added.length > 0) {
     lines.push("Created files:")
     for (const f of added) {
-      lines.push(`  ${f.path}  (+${f.added})`)
+      lines.push(`  ${displayPath(f.path)}  (+${f.added})`)
     }
     lines.push("")
   }
@@ -32,7 +40,7 @@ export function formatFileChanges(stats: GitFileStat[], notepadPath?: string): s
   if (deleted.length > 0) {
     lines.push("Deleted files:")
     for (const f of deleted) {
-      lines.push(`  ${f.path}  (-${f.removed})`)
+      lines.push(`  ${displayPath(f.path)}  (-${f.removed})`)
     }
     lines.push("")
   }
@@ -45,7 +53,7 @@ export function formatFileChanges(stats: GitFileStat[], notepadPath?: string): s
     })
     if (notepadStat) {
       lines.push("[NOTEPAD UPDATED]")
-      lines.push(`  ${notepadStat.path}  (+${notepadStat.added})`)
+      lines.push(`  ${displayPath(notepadStat.path)}  (+${notepadStat.added})`)
       lines.push("")
     }
   }

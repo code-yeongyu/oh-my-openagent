@@ -4,7 +4,7 @@ import { normalizeFallbackModels } from "./model-resolver"
 import { splitReasoningSuffix } from "./reasoning-level"
 
 function parseVariantFromModel(rawModel: string): { modelID: string; variant?: string } {
-  const parsed = splitReasoningSuffix(rawModel)
+  const parsed = splitReasoningSuffix(rawModel, { allowMaxSuffix: true })
   if (parsed.level) {
     return { modelID: parsed.base, variant: parsed.level }
   }
@@ -46,8 +46,7 @@ export function parseFallbackModelEntry(
   if (!trimmed) return undefined
 
   const parts = trimmed.split("/")
-  const providerID =
-    parts.length >= 2 ? parts[0].trim() : (contextProviderID?.trim() || defaultProviderID)
+  const providerID = parts.length >= 2 ? parts[0].trim() : contextProviderID?.trim() || defaultProviderID
   const rawModelID = parts.length >= 2 ? parts.slice(1).join("/").trim() : trimmed
   if (!providerID || !rawModelID) return undefined
 

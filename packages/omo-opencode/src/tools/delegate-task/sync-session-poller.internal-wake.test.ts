@@ -3,6 +3,7 @@ import { unsafeTestValue } from "../../../../../test-support/unsafe-test-value"
 import { pollSyncSession } from "./sync-session-poller"
 import { __resetTimingConfig, __setTimingConfig } from "./timing"
 import type { OpencodeClient, ToolContextWithMetadata } from "./types"
+import { createVirtualClock } from "../../../../../test-support/virtual-clock"
 
 const toolContext: ToolContextWithMetadata = {
   sessionID: "ses_parent",
@@ -58,12 +59,18 @@ describe("pollSyncSession internal all-complete wakes", () => {
     ])
 
     // when
-    const result = await pollSyncSession(toolContext, client, {
-      sessionID: "ses_test",
-      agentToUse: "sisyphus",
-      toastManager: null,
-      taskId: undefined,
-    }, 50)
+    const result = await pollSyncSession(
+      toolContext,
+      client,
+      {
+        sessionID: "ses_test",
+        agentToUse: "sisyphus",
+        ...createVirtualClock(),
+        toastManager: null,
+        taskId: undefined,
+      },
+      50,
+    )
 
     // then
     expect(result).toBeNull()
@@ -94,12 +101,18 @@ describe("pollSyncSession internal all-complete wakes", () => {
     ])
 
     // when
-    const result = await pollSyncSession(toolContext, client, {
-      sessionID: "ses_test",
-      agentToUse: "sisyphus",
-      toastManager: null,
-      taskId: undefined,
-    }, 50)
+    const result = await pollSyncSession(
+      toolContext,
+      client,
+      {
+        sessionID: "ses_test",
+        agentToUse: "sisyphus",
+        ...createVirtualClock(),
+        toastManager: null,
+        taskId: undefined,
+      },
+      50,
+    )
 
     // then
     expect(result).toBe("child failed after stale output")
@@ -124,15 +137,23 @@ describe("pollSyncSession internal all-complete wakes", () => {
     ])
 
     // when
-    const result = await pollSyncSession(toolContext, client, {
-      sessionID: "ses_test",
-      agentToUse: "sisyphus",
-      toastManager: null,
-      taskId: undefined,
-    }, 50)
+    const result = await pollSyncSession(
+      toolContext,
+      client,
+      {
+        sessionID: "ses_test",
+        agentToUse: "sisyphus",
+        ...createVirtualClock(),
+        toastManager: null,
+        taskId: undefined,
+      },
+      50,
+    )
 
     // then
-    expect(result).toBe("Poll inactivity timeout reached after 50ms without active OpenCode status for session ses_test")
+    expect(result).toBe(
+      "Poll inactivity timeout reached after 50ms without active OpenCode status for session ses_test",
+    )
   })
 
   test("#given user task text collides with internal markers before terminal assistant turn #when polling #then the sync task completes", async () => {
@@ -153,12 +174,18 @@ describe("pollSyncSession internal all-complete wakes", () => {
     ])
 
     // when
-    const result = await pollSyncSession(toolContext, client, {
-      sessionID: "ses_test",
-      agentToUse: "sisyphus",
-      toastManager: null,
-      taskId: undefined,
-    }, 50)
+    const result = await pollSyncSession(
+      toolContext,
+      client,
+      {
+        sessionID: "ses_test",
+        agentToUse: "sisyphus",
+        ...createVirtualClock(),
+        toastManager: null,
+        taskId: undefined,
+      },
+      50,
+    )
 
     // then
     expect(result).toBeNull()
@@ -183,14 +210,22 @@ describe("pollSyncSession internal all-complete wakes", () => {
     ])
 
     // when
-    const result = await pollSyncSession(toolContext, client, {
-      sessionID: "ses_test",
-      agentToUse: "sisyphus",
-      toastManager: null,
-      taskId: undefined,
-    }, 50)
+    const result = await pollSyncSession(
+      toolContext,
+      client,
+      {
+        sessionID: "ses_test",
+        agentToUse: "sisyphus",
+        ...createVirtualClock(),
+        toastManager: null,
+        taskId: undefined,
+      },
+      50,
+    )
 
     // then
-    expect(result).toBe("Poll inactivity timeout reached after 50ms without active OpenCode status for session ses_test")
+    expect(result).toBe(
+      "Poll inactivity timeout reached after 50ms without active OpenCode status for session ses_test",
+    )
   })
 })

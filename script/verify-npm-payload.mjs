@@ -2,6 +2,10 @@
 
 import { execFileSync } from "node:child_process"
 
+import { findMissingPayloadPaths, requiredCodexInstallPaths } from "./npm-payload-required-paths.mjs"
+import { npmSpawnOptions } from "./npm-invocation.mjs"
+import { parseNpmPackPaths } from "./npm-pack-paths.mjs"
+
 const FORBIDDEN_RULES = [
   { name: "nested node_modules", matches: (path) => path.includes("node_modules/") },
   { name: "senpi payload", matches: (path) => path.startsWith("packages/omo-senpi/") },
@@ -15,9 +19,9 @@ function packedPaths() {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
     stdio: ["ignore", "pipe", "inherit"],
+    ...npmSpawnOptions(),
   })
-  const [result] = JSON.parse(raw)
-  return result.files.map((file) => file.path)
+  return parseNpmPackPaths(raw)
 }
 
 const paths = packedPaths()
@@ -25,6 +29,13 @@ const offenders = paths.flatMap((path) => {
   const rule = FORBIDDEN_RULES.find((candidate) => candidate.matches(path))
   return rule ? [`${rule.name}: ${path}`] : []
 })
+
+const missing = findMissingPayloadPaths(paths, requiredCodexInstallPaths())
+if (missing.length > 0) {
+  console.error(`npm payload is missing runtime paths the Codex plugin install reads (${missing.length}):`)
+  for (const line of missing) console.error(`  ${line}`)
+  process.exit(1)
+}
 
 if (offenders.length > 0) {
   console.error(`npm payload containment violation (${offenders.length} offending path(s)):`)

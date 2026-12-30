@@ -32,11 +32,6 @@ export interface BunInstallResult {
   error?: string
 }
 
-export async function runBunInstall(): Promise<boolean> {
-  const result = await runBunInstallWithDetails()
-  return result.success
-}
-
 function getDefaultWorkspaceDir(): string {
   return join(getOpenCodeCacheDir(), "packages")
 }
@@ -87,7 +82,7 @@ export async function runBunInstallWithDetails(options?: RunBunInstallOptions): 
     })
 
     const outputPromise = Promise.all([readProcessOutput(proc.stdout), readProcessOutput(proc.stderr)]).then(
-      ([stdout, stderr]) => ({ stdout, stderr })
+      ([stdout, stderr]) => ({ stdout, stderr }),
     )
 
     let timeoutId: ReturnType<typeof setTimeout> | undefined

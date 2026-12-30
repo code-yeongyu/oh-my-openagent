@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { omoHomeDir, userHomeDir } from "../home-directory"
 import { join } from "node:path"
 
 import { AST_GREP_BIN_DIR_ENV_KEY } from "./install-script"
@@ -42,7 +42,7 @@ function omoRuntimeCandidates(options: {
   if (options.runtimeDir !== undefined) paths.push(join(options.runtimeDir, binaryName))
   const codexHome = nonEmptyValue(options.env["CODEX_HOME"])
   if (codexHome !== null) paths.push(join(codexHome, "runtime", "ast-grep", slug, binaryName))
-  paths.push(join(options.homeDir, ".omo", "runtime", "ast-grep", slug, binaryName))
+  paths.push(join(omoHomeDir(options.env, options.homeDir), "runtime", "ast-grep", slug, binaryName))
   return paths.map((path) => candidate("omo-runtime", path))
 }
 
@@ -63,7 +63,8 @@ function skillBinCandidates(options: {
 }
 
 function homebrewCandidates(platform: NodeJS.Platform): readonly SgCandidate[] {
-  const prefixes = platform === "darwin" || platform === "linux" || platform === "win32" ? HOMEBREW_PREFIXES[platform] : []
+  const prefixes =
+    platform === "darwin" || platform === "linux" || platform === "win32" ? HOMEBREW_PREFIXES[platform] : []
   const names = [astGrepBinaryName(platform), sgBinaryName(platform)]
   return prefixes.flatMap((prefix) => names.map((name) => candidate("homebrew", join(prefix, name))))
 }
@@ -78,7 +79,7 @@ export function planSgCandidates(options: SgResolverOptions): SgCandidatePlan {
   const env = options.env ?? process.env
   const platform = options.platform ?? process.platform
   const arch = options.arch ?? process.arch
-  const homeDir = options.homeDir ?? homedir()
+  const homeDir = options.homeDir ?? userHomeDir()
   return {
     afterPath: homebrewCandidates(platform),
     beforePath: [

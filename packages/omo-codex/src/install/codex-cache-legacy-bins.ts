@@ -1,6 +1,7 @@
-import { lstat, readFile, readlink, rm } from "node:fs/promises"
+import { lstat, readlink, rm } from "node:fs/promises"
 import { join } from "node:path"
-import { COMMAND_SHIM_MARKER } from "./codex-cache-command-shim"
+import { hasCommandShimHeader } from "./codex-cache-command-shim"
+import { readGeneratedFileHead } from "./codex-generated-file"
 
 type LinkPlatform = NodeJS.Platform
 
@@ -35,7 +36,11 @@ export async function removeLegacyCodexComponentBins(binDir: string, platform: L
   }
 }
 
-async function removeLegacyCodexComponentBin(linkPath: string, component: LegacyCodexComponent, platform: LinkPlatform): Promise<void> {
+async function removeLegacyCodexComponentBin(
+  linkPath: string,
+  component: LegacyCodexComponent,
+  platform: LinkPlatform,
+): Promise<void> {
   try {
     const stat = await lstat(linkPath)
     if (platform !== "win32") {
@@ -45,8 +50,8 @@ async function removeLegacyCodexComponentBin(linkPath: string, component: Legacy
       return
     }
     if (!stat.isFile()) return
-    const content = await readFile(linkPath, "utf8")
-    if (content.includes(COMMAND_SHIM_MARKER)) await rm(linkPath, { force: true })
+    const head = await readGeneratedFileHead(linkPath)
+    if (head !== undefined && hasCommandShimHeader(head)) await rm(linkPath, { force: true })
   } catch (error) {
     if (isNodeErrorWithCode(error) && error.code === "ENOENT") return
     throw error

@@ -21,52 +21,12 @@ interface SDKToolPart {
   }
 }
 
-interface SDKMessage {
-  info?: { id?: string }
-  parts?: SDKToolPart[]
-}
-
-export async function findToolResultsBySizeFromSDK(
-  client: OpencodeClient,
-  sessionID: string
-): Promise<ToolResultInfo[]> {
-  try {
-    const response = await client.session.messages({ path: { id: sessionID } })
-    const messages = normalizeSDKResponse(response, [] as SDKMessage[], { preferResponseOnMissingData: true })
-    const results: ToolResultInfo[] = []
-
-    for (const msg of messages) {
-      const messageID = msg.info?.id
-      if (!messageID || !msg.parts) continue
-
-      for (const part of msg.parts) {
-        if (part.type === "tool" && part.state?.output && !part.state?.time?.compacted && part.tool) {
-          results.push({
-            partPath: "",
-            partId: part.id,
-            messageID,
-            toolName: part.tool,
-            outputSize: part.state.output.length,
-          })
-        }
-      }
-    }
-
-    return results.sort((a, b) => b.outputSize - a.outputSize)
-  } catch (error) {
-    if (!(error instanceof Error)) {
-      throw error
-    }
-    return []
-  }
-}
-
 export async function truncateToolResultAsync(
   client: OpencodeClient,
   sessionID: string,
   messageID: string,
   partId: string,
-  part: SDKToolPart
+  part: SDKToolPart,
 ): Promise<{ success: boolean; toolName?: string; originalSize?: number }> {
   if (!part.state?.output) return { success: false }
 
@@ -94,37 +54,4 @@ export async function truncateToolResultAsync(
     log("[context-window-recovery] truncateToolResultAsync failed", { error: errorMessage })
     return { success: false }
   }
-}
-
-export async function countTruncatedResultsFromSDK(
-  client: OpencodeClient,
-  sessionID: string
-): Promise<number> {
-  try {
-    const response = await client.session.messages({ path: { id: sessionID } })
-    const messages = normalizeSDKResponse(response, [] as SDKMessage[], { preferResponseOnMissingData: true })
-    let count = 0
-
-    for (const msg of messages) {
-      if (!msg.parts) continue
-      for (const part of msg.parts) {
-        if (part.type === "tool" && part.state?.time?.compacted) count++
-      }
-    }
-
-    return count
-  } catch (error) {
-    if (!(error instanceof Error)) {
-      throw error
-    }
-    return 0
-  }
-}
-
-export async function getTotalToolOutputSizeFromSDK(
-  client: OpencodeClient,
-  sessionID: string
-): Promise<number> {
-  const results = await findToolResultsBySizeFromSDK(client, sessionID)
-  return results.reduce((sum, result) => sum + result.outputSize, 0)
 }

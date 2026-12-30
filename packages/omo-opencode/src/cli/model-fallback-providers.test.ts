@@ -38,22 +38,36 @@ describe("generateModelConfig provider routes", () => {
       // when the generated model config is resolved
       const result = generateModelConfig(config)
 
-      // then Hephaestus uses the native Sol route
-      expect(result.agents?.hephaestus?.model).toBe("openai/gpt-5.6-sol")
-      expect(result.agents?.hephaestus?.variant).toBe("medium")
+      // then Hephaestus uses the native Sol route and keeps its predecessor as fallback
+      expect(result.agents?.hephaestus).toEqual({
+        model: "openai/gpt-6-sol",
+        variant: "medium",
+        fallback_models: [
+          {
+            model: "openai/gpt-5.6-sol",
+            variant: "medium",
+          },
+        ],
+      })
     })
 
-    test("Hephaestus uses its merged Copilot GPT-5.6 Sol medium rung", () => {
+    test("Hephaestus uses its merged Copilot GPT-6 Sol medium rung", () => {
       // given only GitHub Copilot is available
       const config = createConfig({ hasCopilot: true })
 
       // when the generated model config is resolved
       const result = generateModelConfig(config)
 
-      // then Hephaestus uses the supported Copilot effort
+      // then Hephaestus uses the supported Copilot effort and keeps its predecessor as fallback
       expect(result.agents?.hephaestus).toEqual({
-        model: "github-copilot/gpt-5.6-sol",
+        model: "github-copilot/gpt-6-sol",
         variant: "medium",
+        fallback_models: [
+          {
+            model: "github-copilot/gpt-5.6-sol",
+            variant: "medium",
+          },
+        ],
       })
     })
 
@@ -65,7 +79,7 @@ describe("generateModelConfig provider routes", () => {
       const result = generateModelConfig(config)
 
       // then Hephaestus uses the OpenCode Sol route
-      expect(result.agents?.hephaestus?.model).toBe("opencode/gpt-5.6-sol")
+      expect(result.agents?.hephaestus?.model).toBe("opencode/gpt-6-sol")
       expect(result.agents?.hephaestus?.variant).toBe("medium")
     })
 
@@ -103,28 +117,31 @@ describe("generateModelConfig provider routes", () => {
     })
   })
 
-  describe("librarian agent special cases", () => {
-    test("librarian uses Claude fallback when ZAI is available with Claude", () => {
+  describe("research agent selection", () => {
+    test("explore uses Haiku 5.5 medium when ZAI is available with Claude", () => {
       // given Claude and ZAI are available
       const config = createConfig({ hasClaude: true, hasZaiCodingPlan: true })
 
       // when the generated model config is resolved
       const result = generateModelConfig(config)
 
-      // then Librarian uses the current Claude fallback
-      expect(result.agents?.librarian?.model).toBe("anthropic/claude-haiku-4-5")
+      // then
+      expect(result.agents?.explore?.model).toBe("anthropic/claude-haiku-5-5")
+      expect(result.agents?.explore?.variant).toBe("medium")
       expect(JSON.stringify(result)).not.toContain("zai-coding-plan/glm-4.7")
     })
 
-    test("librarian uses Claude fallback when Claude is available", () => {
+    test("Claude config contains explore without a second research agent", () => {
       // given only Claude is available
       const config = createConfig({ hasClaude: true })
 
       // when the generated model config is resolved
       const result = generateModelConfig(config)
 
-      // then Librarian uses the shared Claude fallback
-      expect(result.agents?.librarian?.model).toBe("anthropic/claude-haiku-4-5")
+      // then
+      expect(result.agents?.librarian).toBeUndefined()
+      expect(result.agents?.explore?.model).toBe("anthropic/claude-haiku-5-5")
+      expect(result.agents?.explore?.variant).toBe("medium")
     })
   })
 
@@ -137,7 +154,7 @@ describe("generateModelConfig provider routes", () => {
       const result = generateModelConfig(config)
 
       // then Explore includes its remaining fallbacks
-      expect(result.agents?.explore?.model).toBe("openai/gpt-5.6-luna-fast")
+      expect(result.agents?.explore?.model).toBe("openai/gpt-6-luna-fast")
       expect(result.agents?.explore?.variant).toBe("low")
       expect(result.agents?.explore?.fallback_models).toBeDefined()
       expect(result.agents?.explore?.fallback_models?.length).toBeGreaterThan(0)
@@ -151,7 +168,8 @@ describe("generateModelConfig provider routes", () => {
       const result = generateModelConfig(config)
 
       // then Explore has no remaining fallback
-      expect(result.agents?.explore?.model).toBe("anthropic/claude-haiku-4-5")
+      expect(result.agents?.explore?.model).toBe("anthropic/claude-haiku-5-5")
+      expect(result.agents?.explore?.variant).toBe("medium")
       expect(result.agents?.explore?.fallback_models).toBeUndefined()
     })
 
@@ -163,7 +181,7 @@ describe("generateModelConfig provider routes", () => {
       const result = generateModelConfig(config)
 
       // then Explore avoids retired OpenCode identifiers
-      expect(result.agents?.explore?.model).toBe("opencode/gpt-5-nano")
+      expect(result.agents?.explore?.model).toBe("opencode/gpt-6-luna")
       expect(JSON.stringify(result)).not.toContain("opencode/claude-haiku-4-5")
       expect(JSON.stringify(result)).not.toContain("opencode/gpt-5.4-nano")
     })
@@ -189,30 +207,18 @@ describe("generateModelConfig provider routes", () => {
       expect(JSON.stringify(result)).not.toContain("opencode/gpt-5.4-nano")
     })
 
-    test("librarian includes fallback_models when OpenAI and opencode-go are both available", () => {
+    test("explore includes fallback_models when OpenAI and opencode-go are both available", () => {
       // given OpenAI and OpenCode Go are available
       const config = createConfig({ hasOpenAI: true, hasOpencodeGo: true })
 
       // when the generated model config is resolved
       const result = generateModelConfig(config)
 
-      // then Librarian includes its remaining fallbacks
-      expect(result.agents?.librarian?.model).toBe("openai/gpt-5.6-luna-fast")
-      expect(result.agents?.librarian?.variant).toBe("low")
-      expect(result.agents?.librarian?.fallback_models).toBeDefined()
-      expect(result.agents?.librarian?.fallback_models?.length).toBeGreaterThan(0)
-    })
-
-    test("librarian is omitted when only ZAI is available", () => {
-      // given only ZAI is available
-      const config = createConfig({ hasZaiCodingPlan: true })
-
-      // when the generated model config is resolved
-      const result = generateModelConfig(config)
-
-      // then Librarian has no current compatible route
-      expect(result.agents?.librarian).toBeUndefined()
-      expect(JSON.stringify(result)).not.toContain("zai-coding-plan/glm-4.7")
+      // then
+      expect(result.agents?.explore?.model).toBe("openai/gpt-6-luna-fast")
+      expect(result.agents?.explore?.variant).toBe("low")
+      expect(result.agents?.explore?.fallback_models).toBeDefined()
+      expect(result.agents?.explore?.fallback_models?.length).toBeGreaterThan(0)
     })
   })
 
@@ -243,7 +249,7 @@ describe("generateModelConfig provider routes", () => {
       const result = generateModelConfig(config)
 
       // then Explore keeps the built-in nano default instead of a gateway lane
-      expect(result.agents?.explore?.model).toBe("opencode/gpt-5-nano")
+      expect(result.agents?.explore?.model).toBe("opencode/gpt-6-luna")
       expect(result.agents?.explore?.model).not.toContain("vercel/")
     })
 
@@ -254,7 +260,7 @@ describe("generateModelConfig provider routes", () => {
       // when the generated model config is resolved
       const result = generateModelConfig(config)
 
-      // then Librarian has no eligible lane now that vercel left the default lanes
+      // then
       expect(result.agents?.librarian).toBeUndefined()
     })
 
@@ -277,7 +283,7 @@ describe("generateModelConfig provider routes", () => {
       const result = generateModelConfig(config)
 
       // then the native provider stays primary
-      expect(result.agents?.sisyphus?.model).toBe("anthropic/claude-opus-5")
+      expect(result.agents?.sisyphus?.model).toBe("anthropic/claude-opus-5-6")
     })
   })
 
@@ -289,9 +295,9 @@ describe("generateModelConfig provider routes", () => {
       // when the generated model config is resolved
       const result = generateModelConfig(config)
 
-      // then utility agents use the global MiniMax provider
-      expect(result.agents?.librarian?.model).toBe("minimax-coding-plan/MiniMax-M3")
-      expect(result.agents?.explore?.model).toBe("minimax-coding-plan/MiniMax-M3")
+      // then explore takes the ultimate fallback
+      expect(result.agents?.librarian).toBeUndefined()
+      expect(result.agents?.explore?.model).toBe("opencode/gpt-6-luna")
       expect(result.agents?.atlas?.model).toBe("minimax-coding-plan/MiniMax-M3")
       expect(result.agents?.["sisyphus-junior"]?.model).toBe("minimax-coding-plan/MiniMax-M3")
     })
@@ -304,7 +310,7 @@ describe("generateModelConfig provider routes", () => {
       const result = generateModelConfig(config)
 
       // then OpenCode Go remains ahead of the Coding Plan fallback
-      expect(result.agents?.atlas?.model).toBe("opencode-go/kimi-k3")
+      expect(result.agents?.atlas?.model).toBe("opencode-go/kimi-k3.1-pro")
       expect(result.agents?.atlas?.fallback_models?.[0]?.model).toBe("opencode-go/minimax-m3")
       expect(result.agents?.atlas?.fallback_models?.[1]?.model).toBe("minimax-coding-plan/MiniMax-M3")
       expect(result.agents?.atlas?.fallback_models?.[2]?.model).toBe("opencode-go/minimax-m2.7")
@@ -317,9 +323,9 @@ describe("generateModelConfig provider routes", () => {
       // when the generated model config is resolved
       const result = generateModelConfig(config)
 
-      // then utility agents use the regional MiniMax provider
-      expect(result.agents?.librarian?.model).toBe("minimax-cn-coding-plan/MiniMax-M3")
-      expect(result.agents?.explore?.model).toBe("minimax-cn-coding-plan/MiniMax-M3")
+      // then explore takes the ultimate fallback
+      expect(result.agents?.librarian).toBeUndefined()
+      expect(result.agents?.explore?.model).toBe("opencode/gpt-6-luna")
       expect(result.agents?.atlas?.model).toBe("minimax-cn-coding-plan/MiniMax-M3")
       expect(result.agents?.["sisyphus-junior"]?.model).toBe("minimax-cn-coding-plan/MiniMax-M3")
     })
@@ -334,7 +340,7 @@ describe("generateModelConfig provider routes", () => {
 
     // then it uses the canonical schema URL
     expect(result.$schema).toBe(
-      "https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json"
+      "https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json",
     )
   })
 })

@@ -1,10 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 
+import { disposeChaosProcessHelpers } from "./chaos-engine"
 import { flushMicrotasks } from "./chaos-actions"
 import { runIteration } from "./chaos-drive"
 import { buildHarness } from "./chaos-harness"
 import type { InvariantId } from "./chaos-invariants"
 import { deriveSeed, hashSeed } from "./prng"
+import { useOwnedAgentDir } from "../store/__fixtures__/owned-agent-dir"
+
+useOwnedAgentDir()
 
 // Seeded adversarial interleaving bench. Each iteration scripts fake runners through a randomized
 // mix of start/queue, completion, steer, interrupt, running/pending cancel, abortable parent waits,
@@ -43,6 +47,7 @@ describe("W1-V chaos bench", () => {
 
   afterAll(() => {
     process.off("unhandledRejection", onUnhandledRejection)
+    disposeChaosProcessHelpers()
   })
 
   test(

@@ -1,16 +1,20 @@
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs"
-import type { OmoConfig, OmoHarnessId } from "../schema"
+import type { OmoConfig, OmoHarnessId, OmoLegacyHarnessId } from "../schema"
+import type { OmoConfigDiagnosticKind, OmoConfigSourceScope } from "./report-kinds"
 
-export type OmoConfigDiagnosticKind = "parse" | "profile" | "read" | "validation"
+export type { OmoConfigDiagnosticKind, OmoConfigSourceScope }
+
+/** The `path` of a diagnostic about the merged config rather than one file. */
+export const MERGED_OMO_CONFIG_PATH = "(merged omo config)"
 
 export type OmoConfigDiagnostic = {
   readonly kind: OmoConfigDiagnosticKind
   readonly path: string
   readonly message: string
   readonly issuePaths?: readonly string[]
+  /** Why the keys were ignored, when it is not their value. */
+  readonly reason?: string
 }
-
-export type OmoConfigSourceScope = "project" | "user"
 
 export type OmoConfigSource = {
   readonly exists: boolean
@@ -41,7 +45,7 @@ export type LoadOmoConfigOptions = {
   readonly cwd?: string
   readonly env?: OmoConfigEnv
   readonly fileSystem?: OmoConfigReadFileSystem
-  readonly harness?: OmoHarnessId
+  readonly harness?: OmoHarnessId | OmoLegacyHarnessId
   readonly platform?: NodeJS.Platform
   readonly profile?: string
 }

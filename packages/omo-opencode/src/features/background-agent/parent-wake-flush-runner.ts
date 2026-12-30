@@ -1,5 +1,8 @@
 import { log } from "../../shared"
-import { isSessionActive as isOpenCodeSessionActive, settleAfterSessionIdle } from "../../hooks/shared/session-idle-settle"
+import {
+  isSessionActive as isOpenCodeSessionActive,
+  settleAfterSessionIdle,
+} from "../../hooks/shared/session-idle-settle"
 import { isFailureParentWake, isRedundantParentWake, type PendingParentWake } from "./parent-wake-dedupe"
 import type { ParentWakeDispatchedTracker } from "./parent-wake-dispatched-tracker"
 import type { ParentWakePendingQueue } from "./parent-wake-pending-queue"
@@ -112,11 +115,7 @@ export class ParentWakeFlushRunner {
       return
     }
 
-    const finalToolWaitDecision = await this.confirmParentWakeStillSafeForReply(
-      sessionID,
-      latestWake,
-      toolWaitDecision,
-    )
+    const finalToolWaitDecision = await this.confirmParentWakeStillSafeForReply(sessionID, latestWake, toolWaitDecision)
     if (finalToolWaitDecision.defer) {
       if (this.deferReplyWakeWhileUnsafe(sessionID, latestWake)) {
         return
@@ -154,13 +153,17 @@ export class ParentWakeFlushRunner {
   }
 
   schedulePendingParentWakeFlush(sessionID: string, delayMs?: number): void {
-    this.deps.pendingQueue.scheduleFlush(sessionID, async () => {
-      try {
-        await this.flushPendingParentWake(sessionID)
-      } finally {
-        this.deps.notifierDeps.onScheduledFlushSettled?.(sessionID)
-      }
-    }, delayMs)
+    this.deps.pendingQueue.scheduleFlush(
+      sessionID,
+      async () => {
+        try {
+          await this.flushPendingParentWake(sessionID)
+        } finally {
+          this.deps.notifierDeps.onScheduledFlushSettled?.(sessionID)
+        }
+      },
+      delayMs,
+    )
   }
 
   // Reply-required wakes must never be consumed by an admit-only noReply
@@ -175,7 +178,9 @@ export class ParentWakeFlushRunner {
     }
     if (latestWake.shouldReply && latestWake.noReplyAdmittedAt !== undefined) {
       this.schedulePendingParentWakeFlush(sessionID)
-      log("[background-agent] Deferred retained reply-required parent wake until parent session is safe:", { sessionID })
+      log("[background-agent] Deferred retained reply-required parent wake until parent session is safe:", {
+        sessionID,
+      })
       return true
     }
     return false
@@ -240,7 +245,8 @@ export class ParentWakeFlushRunner {
         getDispatchedWake: () => this.deps.dispatchedTracker.getWake(sessionID),
         hasRecordedPromptAfterDispatch: (wake) =>
           this.deps.sessionInspector.hasRecordedPromptMessageAfterDispatchedWake(sessionID, wake),
-        trackDispatchedWake: (wake, dispatchedAt) => this.deps.dispatchedTracker.trackWake(sessionID, wake, dispatchedAt),
+        trackDispatchedWake: (wake, dispatchedAt) =>
+          this.deps.dispatchedTracker.trackWake(sessionID, wake, dispatchedAt),
         requeueWake: (wake) => this.requeueWake(sessionID, wake),
         scheduleFlush: (delayMs) => this.schedulePendingParentWakeFlush(sessionID, delayMs),
       })
@@ -254,6 +260,15 @@ export class ParentWakeFlushRunner {
   }
 
   private shouldForceDispatchAfterActiveDefer(wake: PendingParentWake): boolean {
+    // A noReply admission already deposited the reminder into the live turn.
+    // Forcing a reply-producing wake while that session is still active forks a
+    // second assistant loop (duplicate [ALL BACKGROUND TASKS COMPLETE] parent
+    // message, cache-busting dual chain). Resume only after the session goes
+    // idle; dropAdmittedWakeConsumedByParent drops the follow-up if the live
+    // turn already consumed the deposit.
+    if (wake.noReplyAdmittedAt !== undefined) {
+      return false
+    }
     return wake.shouldReply && this.getQueuedAgeMs(wake) >= PENDING_PARENT_WAKE_MAX_ACTIVE_DEFER_MS
   }
 

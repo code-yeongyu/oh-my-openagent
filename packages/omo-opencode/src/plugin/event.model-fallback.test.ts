@@ -73,7 +73,7 @@ describe("createEventHandler - model fallback", () => {
           session: sessionClient,
         },
       }),
-      pluginConfig: unsafeTestValue((args?.pluginConfig ?? {})),
+      pluginConfig: unsafeTestValue(args?.pluginConfig ?? {}),
       firstMessageVariantGate: {
         markSessionCreated: () => {},
         clear: () => {},
@@ -147,8 +147,7 @@ describe("createEventHandler - model fallback", () => {
             error: {
               name: "APIError",
               data: {
-                message:
-                  "Bad Gateway: {\"error\":{\"message\":\"unknown provider for model claude-opus-4-8-thinking\"}}",
+                message: 'Bad Gateway: {"error":{"message":"unknown provider for model claude-opus-4-8-thinking"}}',
                 isRetryable: true,
               },
             },
@@ -170,7 +169,7 @@ describe("createEventHandler - model fallback", () => {
     expect(promptCalls).toEqual([sessionID])
   })
 
-  test("#given message.updated omits model metadata after Opus 5 fails #when fallback applies #then it skips Opus 5 and advances to Kimi", async () => {
+  test("#given message.updated omits model metadata after Opus 5.6 fails #when fallback applies #then it skips Opus 5.6 and advances to Opus 5.5", async () => {
     //#given
     const sessionID = "ses_message_updated_missing_model_opus5"
     const modelFallback = createModelFallbackHook()
@@ -205,7 +204,7 @@ describe("createEventHandler - model fallback", () => {
       {
         sessionID,
         agent: "sisyphus",
-        model: { providerID: "anthropic", modelID: "claude-opus-5" },
+        model: { providerID: "anthropic", modelID: "claude-opus-5-6" },
       },
       output,
     )
@@ -214,10 +213,10 @@ describe("createEventHandler - model fallback", () => {
     expect(abortCalls).toEqual([sessionID])
     expect(promptCalls).toEqual([sessionID])
     expect(output.message["model"]).toEqual({
-      providerID: "opencode-go",
-      modelID: "kimi-k3",
+      providerID: "anthropic",
+      modelID: "claude-opus-5-5",
     })
-    expect(output.message["variant"]).toBeUndefined()
+    expect(output.message["variant"]).toBe("max")
   })
 
   test("#given model-fallback promptAsync may have been accepted before EOF #when the same assistant error repeats after the gate hold #then fallback continue is not duplicated", async () => {
@@ -242,8 +241,7 @@ describe("createEventHandler - model fallback", () => {
             error: {
               name: "APIError",
               data: {
-                message:
-                  "Bad Gateway: {\"error\":{\"message\":\"unknown provider for model claude-opus-4-8-thinking\"}}",
+                message: 'Bad Gateway: {"error":{"message":"unknown provider for model claude-opus-4-8-thinking"}}',
                 isRetryable: true,
               },
             },
@@ -287,8 +285,7 @@ describe("createEventHandler - model fallback", () => {
             name: "UnknownError",
             data: {
               error: {
-                message:
-                  "Bad Gateway: {\"error\":{\"message\":\"unknown provider for model claude-opus-4-8-thinking\"}}",
+                message: 'Bad Gateway: {"error":{"message":"unknown provider for model claude-opus-4-8-thinking"}}',
               },
             },
           },
@@ -335,8 +332,7 @@ describe("createEventHandler - model fallback", () => {
     const assistantError = {
       name: "APIError",
       data: {
-        message:
-          "Bad Gateway: {\"error\":{\"message\":\"unknown provider for model claude-opus-4-8-thinking\"}}",
+        message: 'Bad Gateway: {"error":{"message":"unknown provider for model claude-opus-4-8-thinking"}}',
         isRetryable: true,
       },
     }
@@ -400,8 +396,7 @@ describe("createEventHandler - model fallback", () => {
     const assistantError = {
       name: "APIError",
       data: {
-        message:
-          "Bad Gateway: {\"error\":{\"message\":\"unknown provider for model claude-opus-4-8-thinking\"}}",
+        message: 'Bad Gateway: {"error":{"message":"unknown provider for model claude-opus-4-8-thinking"}}',
         isRetryable: true,
       },
     }
@@ -462,8 +457,7 @@ describe("createEventHandler - model fallback", () => {
     const assistantError = {
       name: "APIError",
       data: {
-        message:
-          "Bad Gateway: {\"error\":{\"message\":\"unknown provider for model claude-opus-4-8-thinking\"}}",
+        message: 'Bad Gateway: {"error":{"message":"unknown provider for model claude-opus-4-8-thinking"}}',
         isRetryable: true,
       },
     }
@@ -512,8 +506,7 @@ describe("createEventHandler - model fallback", () => {
     const assistantError = {
       name: "APIError",
       data: {
-        message:
-          "Bad Gateway: {\"error\":{\"message\":\"unknown provider for model claude-opus-4-8-thinking\"}}",
+        message: 'Bad Gateway: {"error":{"message":"unknown provider for model claude-opus-4-8-thinking"}}',
         isRetryable: true,
       },
     }
@@ -615,8 +608,7 @@ describe("createEventHandler - model fallback", () => {
           status: {
             type: "retry",
             attempt: 1,
-            message:
-              "Bad Gateway: {\"error\":{\"message\":\"unknown provider for model claude-opus-4-8-thinking\"}}",
+            message: 'Bad Gateway: {"error":{"message":"unknown provider for model claude-opus-4-8-thinking"}}',
             next: 1234,
           },
         },
@@ -638,12 +630,12 @@ describe("createEventHandler - model fallback", () => {
     expect(promptCalls).toEqual([sessionID])
     expect(output.message["model"]).toMatchObject({
       providerID: "anthropic",
-      modelID: "claude-opus-5",
+      modelID: "claude-opus-5-6",
     })
     expect(output.message["variant"]).toBe("max")
   })
 
-  test("#given session.status retry omits model metadata after Opus 5 was selected #when fallback applies #then it skips Opus 5 and advances to Kimi", async () => {
+  test("#given session.status retry omits model metadata after Opus 5.6 was selected #when fallback applies #then it skips Opus 5.6 and advances to Opus 5.5", async () => {
     //#given
     const sessionID = "ses_status_missing_model_opus5"
     setMainSession(sessionID)
@@ -652,7 +644,7 @@ describe("createEventHandler - model fallback", () => {
     const { handler, abortCalls, promptCalls } = createHandler({ hooks: { modelFallback } })
     const chatMessageHandler = createChatFallbackMessageHandler(modelFallback)
 
-    setSessionModel(sessionID, { providerID: "anthropic", modelID: "claude-opus-5" })
+    setSessionModel(sessionID, { providerID: "anthropic", modelID: "claude-opus-5-6" })
 
     //#when
     await handler({
@@ -675,7 +667,7 @@ describe("createEventHandler - model fallback", () => {
       {
         sessionID,
         agent: "sisyphus",
-        model: { providerID: "anthropic", modelID: "claude-opus-5" },
+        model: { providerID: "anthropic", modelID: "claude-opus-5-6" },
       },
       output,
     )
@@ -684,10 +676,10 @@ describe("createEventHandler - model fallback", () => {
     expect(abortCalls).toEqual([sessionID])
     expect(promptCalls).toEqual([sessionID])
     expect(output.message["model"]).toEqual({
-      providerID: "opencode-go",
-      modelID: "kimi-k3",
+      providerID: "anthropic",
+      modelID: "claude-opus-5-5",
     })
-    expect(output.message["variant"]).toBeUndefined()
+    expect(output.message["variant"]).toBe("max")
   })
 
   test("does not spam abort/prompt when session.status retry countdown updates", async () => {
@@ -835,7 +827,7 @@ describe("createEventHandler - model fallback", () => {
             id: "msg_user_status_idle_reset_opus5",
             sessionID,
             role: "user",
-            modelID: "claude-opus-5",
+            modelID: "claude-opus-5-6",
             providerID: "anthropic",
             agent: "Sisyphus - Ultraworker",
           },
@@ -849,8 +841,7 @@ describe("createEventHandler - model fallback", () => {
           ...retryStatus.properties,
           status: {
             ...retryStatus.properties.status,
-            message:
-              "All credentials for model claude-opus-5 are cooling down [retrying in ~5 days attempt #1]",
+            message: "All credentials for model claude-opus-5-6 are cooling down [retrying in ~5 days attempt #1]",
           },
         },
       },
@@ -903,8 +894,7 @@ describe("createEventHandler - model fallback", () => {
             error: {
               name: "APIError",
               data: {
-                message:
-                  "Bad Gateway: {\"error\":{\"message\":\"unknown provider for model claude-opus-4-8-thinking\"}}",
+                message: 'Bad Gateway: {"error":{"message":"unknown provider for model claude-opus-4-8-thinking"}}',
                 isRetryable: true,
               },
             },
@@ -936,8 +926,7 @@ describe("createEventHandler - model fallback", () => {
             name: "UnknownError",
             data: {
               error: {
-                message:
-                  "Bad Gateway: {\"error\":{\"message\":\"unknown provider for model claude-opus-4-8-thinking\"}}",
+                message: 'Bad Gateway: {"error":{"message":"unknown provider for model claude-opus-4-8-thinking"}}',
               },
             },
           },
@@ -1002,8 +991,7 @@ describe("createEventHandler - model fallback", () => {
           status: {
             type: "retry",
             attempt: 1,
-            message:
-              "All credentials for model claude-opus-4-8 are cooling down [retrying in 7m 56s attempt #1]",
+            message: "All credentials for model claude-opus-4-8 are cooling down [retrying in 7m 56s attempt #1]",
             next: 476,
           },
         },
@@ -1115,7 +1103,6 @@ describe("createEventHandler - model fallback", () => {
     //#given
     const abortCalls: string[] = []
     const promptCalls: string[] = []
-    const toastCalls: string[] = []
     const sessionID = "ses_main_fallback_chain"
     setMainSession(sessionID)
     const modelFallback = createModelFallbackHook()
@@ -1161,10 +1148,7 @@ describe("createEventHandler - model fallback", () => {
       ctx: unsafeTestValue({
         client: {
           tui: {
-            showToast: async ({ body }: { body: { title?: string } }) => {
-              if (body?.title) toastCalls.push(body.title)
-              return {}
-            },
+            showToast: async () => ({}),
           },
         },
       }),
@@ -1185,25 +1169,26 @@ describe("createEventHandler - model fallback", () => {
     })
 
     const triggerRetryCycle = async (providerID: string, modelID: string) => {
-      await eventHandler(asEventHandlerInput({
-        event: {
-          type: "session.error",
-          properties: {
-            sessionID,
-            providerID,
-            modelID,
-            error: {
-              name: "UnknownError",
-              data: {
-                error: {
-                  message:
-                    `Bad Gateway: {"error":{"message":"unknown provider for model ${modelID}"}}`,
+      await eventHandler(
+        asEventHandlerInput({
+          event: {
+            type: "session.error",
+            properties: {
+              sessionID,
+              providerID,
+              modelID,
+              error: {
+                name: "UnknownError",
+                data: {
+                  error: {
+                    message: `Bad Gateway: {"error":{"message":"unknown provider for model ${modelID}"}}`,
+                  },
                 },
               },
             },
           },
-        },
-      }))
+        }),
+      )
 
       const output: ChatMessageOutput = { message: {}, parts: [] }
       await chatMessageHandler(
@@ -1221,28 +1206,40 @@ describe("createEventHandler - model fallback", () => {
     const first = await triggerRetryCycle("anthropic", "claude-opus-4-8-thinking")
 
     //#then - first Opus 5 fallback entry is applied to the legacy Opus 4.8 input
-    expect(first.message["model"]).toMatchObject({ providerID: "anthropic", modelID: "claude-opus-5" })
+    expect(first.message["model"]).toMatchObject({ providerID: "anthropic", modelID: "claude-opus-5-6" })
     expect(first.message["variant"]).toBe("max")
 
-    //#when - second retry cycle
-    const second = await triggerRetryCycle("opencode-go", "kimi-k3")
+    //#when - Opus 5.6 fails too
+    const opus55 = await triggerRetryCycle("anthropic", "claude-opus-5-6")
 
-    //#then - restored Sol entry applied after the consolidated Kimi rung
-    expect(second.message["model"]).toMatchObject({ providerID: "openai", modelID: "gpt-5.6-sol" })
-    expect(second.message["variant"]).toBe("medium")
+    //#then - the Opus 5.5 rung follows it
+    expect(opus55.message["model"]).toMatchObject({ providerID: "anthropic", modelID: "claude-opus-5-5" })
+    expect(opus55.message["variant"]).toBe("max")
+
+    //#when - second retry cycle
+    const second = await triggerRetryCycle("opencode-go", "kimi-k3.1-pro")
+
+    //#then - the Kimi K3 rung for providers without K3.1 Pro follows the K3.1 Pro rung
+    expect(second.message["model"]).toMatchObject({ providerID: "opencode", modelID: "kimi-k3" })
 
     //#when - third retry cycle
-    const third = await triggerRetryCycle("openai", "gpt-5.6-sol")
+    const third = await triggerRetryCycle("opencode", "kimi-k3")
+
+    //#then - restored Sol entry applied after the Kimi rungs
+    expect(third.message["model"]).toMatchObject({ providerID: "openai", modelID: "gpt-5.6-sol" })
+    expect(third.message["variant"]).toBe("medium")
+
+    //#when - fourth retry cycle
+    const fourth = await triggerRetryCycle("openai", "gpt-5.6-sol")
 
     //#then - fallback continues to GLM after the restored Sol rung
-    expect(third.message["model"]).toMatchObject({ providerID: "zai-coding-plan", modelID: "glm-5.2" })
-    expect(third.message["variant"]).toBeUndefined()
-    expect(abortCalls).toEqual([sessionID, sessionID, sessionID])
-    expect(promptCalls).toEqual([sessionID, sessionID, sessionID])
-    expect(toastCalls.length).toBeGreaterThanOrEqual(0)
+    expect(fourth.message["model"]).toMatchObject({ providerID: "zai-coding-plan", modelID: "glm-5.2" })
+    expect(fourth.message["variant"]).toBeUndefined()
+    expect(abortCalls).toEqual(Array(5).fill(sessionID))
+    expect(promptCalls).toEqual(Array(5).fill(sessionID))
   })
 
-  test("#given session.error omits model metadata after Opus 5 fails #when fallback applies #then it skips Opus 5 and advances to Kimi", async () => {
+  test("#given session.error omits model metadata after Opus 5.6 fails #when fallback applies #then it skips Opus 5.6 and advances to Opus 5.5", async () => {
     //#given
     const sessionID = "ses_error_missing_model_opus5"
     setMainSession(sessionID)
@@ -1275,7 +1272,7 @@ describe("createEventHandler - model fallback", () => {
       {
         sessionID,
         agent: "sisyphus",
-        model: { providerID: "anthropic", modelID: "claude-opus-5" },
+        model: { providerID: "anthropic", modelID: "claude-opus-5-6" },
       },
       output,
     )
@@ -1284,10 +1281,10 @@ describe("createEventHandler - model fallback", () => {
     expect(abortCalls).toEqual([sessionID])
     expect(promptCalls).toEqual([sessionID])
     expect(output.message["model"]).toEqual({
-      providerID: "opencode-go",
-      modelID: "kimi-k3",
+      providerID: "anthropic",
+      modelID: "claude-opus-5-5",
     })
-    expect(output.message["variant"]).toBeUndefined()
+    expect(output.message["variant"]).toBe("max")
   })
 
   test("does not trigger model-fallback retry when modelFallback hook is not provided (disabled by default)", async () => {
@@ -1309,8 +1306,7 @@ describe("createEventHandler - model fallback", () => {
             error: {
               name: "APIError",
               data: {
-                message:
-                  "Bad Gateway: {\"error\":{\"message\":\"unknown provider for model claude-opus-4-8-thinking\"}}",
+                message: 'Bad Gateway: {"error":{"message":"unknown provider for model claude-opus-4-8-thinking"}}',
                 isRetryable: true,
               },
             },
@@ -1336,8 +1332,7 @@ describe("createEventHandler - model fallback", () => {
             name: "UnknownError",
             data: {
               error: {
-                message:
-                  "Bad Gateway: {\"error\":{\"message\":\"unknown provider for model claude-opus-4-8-thinking\"}}",
+                message: 'Bad Gateway: {"error":{"message":"unknown provider for model claude-opus-4-8-thinking"}}',
               },
             },
           },

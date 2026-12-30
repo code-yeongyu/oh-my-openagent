@@ -1,0 +1,33 @@
+// knip config owned by this directory, composed by the root knip.ts (script/knip-config.ts).
+{
+  "workspaces": {
+    "packages/omo-computer-sdk": {
+      "includeEntryExports": true,
+      // knip's default entry patterns (an explicit "entry" replaces them) and the test and config files plugins report with
+      // exports unchecked: listing them export-checks them too (script/knip-entry-exports.test.ts probes every knip entry).
+      "entry": [
+        "{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
+        "src/{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
+        "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
+        "**/*.test-d.ts",
+        "test/cells.ts",
+        "test/corpus.ts",
+        "test/fake-engine.ts",
+        "test/fixtures/diagnosed-engine.mjs",
+        "test/fixtures/held-engine.mjs",
+        "test/fixtures/host.mjs",
+        "test/fixtures/rogue-engine.mjs",
+        "test/fixtures/silent-engine.mjs",
+        "test/global-setup.ts",
+        "test/real-engine.ts",
+        "vitest.config.ts",
+      ],
+    }
+  },
+  "preExistingExports": {
+    // vitest calls it by its default export (the config's globalSetup)
+    "packages/omo-computer-sdk/test/global-setup.ts": ["default"],
+    // computer-use v3 (row 5): the vitest config default export, the same shape as the desktop SDK package uses
+    "packages/omo-computer-sdk/vitest.config.ts": ["default"]
+  }
+}

@@ -1,6 +1,6 @@
 import type { BoulderSessionOrigin, BoulderState, BoulderWorkState } from "../types"
 import { getBoulderWorks, readBoulderState } from "./read-state"
-import { normalizeSessionId, nowIsoString, projectWorkToMirror } from "./shared"
+import { normalizeSessionId, nowIsoString, projectWorkToMirror, restoreDemotedWork } from "./shared"
 import { writeBoulderState } from "./write-state"
 
 export function appendSessionId(
@@ -32,7 +32,7 @@ export function appendSessionId(
     const originalSessionOrigins = { ...state.session_origins }
     state.session_ids.push(normalizedSessionId)
     state.session_origins[normalizedSessionId] = origin
-    if (writeBoulderState(directory, state)) {
+    if (writeBoulderState(directory, state).ok) {
       return state
     }
 
@@ -43,7 +43,7 @@ export function appendSessionId(
 
   if (!state.session_origins[normalizedSessionId]) {
     state.session_origins[normalizedSessionId] = origin
-    if (!writeBoulderState(directory, state)) {
+    if (!writeBoulderState(directory, state).ok) {
       return null
     }
   }
@@ -70,7 +70,7 @@ export function appendSessionIdForWork(
   }
 
   const updatedWork: BoulderWorkState = {
-    ...targetWork,
+    ...restoreDemotedWork(targetWork),
     session_ids: targetWork.session_ids.includes(normalizedSessionId)
       ? [...targetWork.session_ids]
       : [...targetWork.session_ids, normalizedSessionId],
@@ -91,5 +91,5 @@ export function appendSessionIdForWork(
     projectWorkToMirror(nextState, updatedWork)
   }
 
-  return writeBoulderState(directory, nextState) ? nextState : null
+  return writeBoulderState(directory, nextState).ok ? nextState : null
 }

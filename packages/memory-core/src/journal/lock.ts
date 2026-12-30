@@ -1,12 +1,12 @@
-import { open, readFile, stat, unlink, writeHandleAll } from "../fs/resilient"
+import { closeSync, fstatSync, openSync, readFileSync, statSync, unlinkSync, writeSync } from "../fs/resilient"
+import type { Stats } from "../fs/resilient"
+import { dirname } from "node:path"
 
 import { getPidLiveness, getProcessStartIdentity } from "../locks"
+import { type OsLockAttempt, tryLockExclusive } from "../locks/os-file-lock"
+import { startIdentitiesConflict } from "../locks/process-identity"
 
-export type JournalLock = <T>(
-  lockPath: string,
-  task: () => Promise<T>,
-  signal?: AbortSignal,
-) => Promise<T>
+export type JournalLock = <T>(lockPath: string, task: () => Promise<T>, signal?: AbortSignal) => Promise<T>
 
 /**
  * Thrown when acquiring a transcript journal lock takes longer than the acquisition wait.
@@ -32,8 +32,7 @@ function delay(milliseconds: number, signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted()
   return new Promise((resolve, reject) => {
     const timer = setTimeout(finish, milliseconds)
-    const onAbort = (): void =>
-      finish(signal?.reason ?? new DOMException("The operation was aborted", "AbortError"))
+    const onAbort = (): void => finish(signal?.reason ?? new DOMException("The operation was aborted", "AbortError"))
     signal?.addEventListener("abort", onAbort, { once: true })
     function finish(error?: unknown): void {
       clearTimeout(timer)
@@ -44,10 +43,34 @@ function delay(milliseconds: number, signal?: AbortSignal): Promise<void> {
   })
 }
 
-const ACQUISITION_WAIT_MS = 5_000
+/** How long a contender waits for another process's lock, measured with Date.now() from its own turn. */
+export const ACQUISITION_WAIT_MS = 5_000
 const RETRY_DELAY_MS = 10
 
 type OwnerPayload = { readonly pid: number; readonly startIdentity: string }
+type KernelLock = "locked" | "busy" | "unavailable"
+type DirectoryGuard =
+  { readonly kind: "held"; readonly fd: number } | { readonly kind: "busy" } | { readonly kind: "unavailable" }
+
+let ownStartIdentity: string | undefined
+
+function pathStat(lockPath: string): Stats | null {
+  try {
+    return statSync(lockPath)
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return null
+    throw error
+  }
+}
+
+function readRawIfPresent(path: string): string | null {
+  try {
+    return readFileSync(path, "utf8")
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return null
+    throw error
+  }
+}
 
 function parseOwner(raw: string): OwnerPayload | null {
   const [pidText, startIdentity] = raw.trimEnd().split("\n")
@@ -57,83 +80,154 @@ function parseOwner(raw: string): OwnerPayload | null {
 }
 
 async function isOwnerDead(owner: OwnerPayload): Promise<boolean> {
-  if (getPidLiveness(owner.pid) === "dead") return true
-  if (owner.startIdentity.length === 0) return false
+  const liveness = getPidLiveness(owner.pid)
+  if (liveness === "dead") return true
+  if (liveness === "unknown" || owner.startIdentity.length === 0 || owner.startIdentity === "unavailable") return false
   const actual = await getProcessStartIdentity(owner.pid)
-  // A live pid whose recorded start identity differs is a recycled pid wedging the lock.
-  // When the platform offers no start identity (win32) the owner is left alone.
-  return actual !== null && actual !== owner.startIdentity
+  return actual !== null && actual !== "unavailable" && startIdentitiesConflict(owner.startIdentity, actual)
+}
+
+function kernelLock(attempt: OsLockAttempt): KernelLock {
+  if (attempt.kind === "acquired") return "locked"
+  if (attempt.kind === "busy") return "busy"
+  return "unavailable"
+}
+
+function unlinkIfPresent(lockPath: string): void {
+  try {
+    unlinkSync(lockPath)
+  } catch (error) {
+    if (errorCode(error) !== "ENOENT") throw error
+  }
+}
+
+function closeQuietly(fd: number): void {
+  try {
+    closeSync(fd)
+  } catch {
+    // A failed close cannot restore the lock; the fd is no longer used by this contender.
+  }
+}
+
+async function tryLockDirectory(lockPath: string): Promise<DirectoryGuard> {
+  let fd: number
+  try {
+    fd = openSync(dirname(lockPath), "r", 0o600)
+  } catch {
+    return { kind: "unavailable" }
+  }
+  const outcome = kernelLock(await tryLockExclusive(fd))
+  if (outcome === "locked") return { kind: "held", fd }
+  closeQuietly(fd)
+  return outcome === "busy" ? { kind: "busy" } : { kind: "unavailable" }
+}
+
+function discardCreated(lockPath: string, fd: number): void {
+  let linked = false
+  try {
+    linked = fstatSync(fd).nlink > 0
+  } catch {
+    linked = false
+  }
+  closeQuietly(fd)
+  if (linked) unlinkIfPresent(lockPath)
+}
+
+async function writeOwner(lockPath: string, fd: number): Promise<void> {
+  try {
+    const startIdentity = ownStartIdentity ?? (await getProcessStartIdentity(process.pid)) ?? ""
+    if (ownStartIdentity === undefined && startIdentity.length > 0) ownStartIdentity = startIdentity
+    const payload = Buffer.from(`${process.pid}\n${startIdentity}\n`, "utf8")
+    let offset = 0
+    while (offset < payload.length) {
+      const written = writeSync(fd, payload, offset, payload.length - offset)
+      if (written <= 0) throw new Error(`fs write made no progress at offset ${offset}`)
+      offset += written
+    }
+  } catch (error) {
+    discardCreated(lockPath, fd)
+    throw error
+  }
 }
 
 /**
  * Best-effort reclaim of a lock whose owner is provably gone. A dead pid (ESRCH) or a live
  * pid whose recorded start identity no longer matches (pid reuse) is reclaimed; a payload-free
  * file older than the acquisition wait is reclaimed as an artifact of a creator that died
- * between open and write. The payload is re-read immediately before unlinking so a contender
- * that already recovered the lock is never stolen, and a live or unverifiable owner is always
- * left alone.
+ * between open and write. New contenders hold the directory kernel lock while judging and
+ * removing it; old processes and flock-less filesystems keep the read-recheck fallback.
  */
 async function tryReclaimStaleLock(lockPath: string): Promise<void> {
-  const readRaw = (): Promise<string | null> =>
-    readFile(lockPath, "utf8").catch((error: unknown) => {
-      if (errorCode(error) === "ENOENT") return null
-      throw error
-    })
-  const snapshot = await readRaw()
+  const snapshot = readRawIfPresent(lockPath)
   if (snapshot === null) return
+  const current = pathStat(lockPath)
+  if (current === null) return
   const owner = parseOwner(snapshot)
   if (owner !== null) {
     if (!(await isOwnerDead(owner))) return
-  } else {
-    const stats = await stat(lockPath).catch((error: unknown) => {
-      if (errorCode(error) === "ENOENT") return null
-      throw error
-    })
-    if (stats === null || Date.now() - stats.mtimeMs <= ACQUISITION_WAIT_MS) return
+  } else if (Date.now() - current.mtimeMs <= ACQUISITION_WAIT_MS) {
+    return
   }
-  if ((await readRaw()) !== snapshot) return
-  await unlink(lockPath).catch((error: unknown) => {
-    if (errorCode(error) !== "ENOENT") throw error
-  })
+  if (readRawIfPresent(lockPath) !== snapshot) return
+  unlinkIfPresent(lockPath)
 }
 
-async function acquireAndRun<T>(
-  lockPath: string,
-  task: () => Promise<T>,
-  signal: AbortSignal | undefined,
-): Promise<T> {
+function throwIfDeadlinePassed(lockPath: string, deadline: number, signal: AbortSignal | undefined): void {
+  signal?.throwIfAborted()
+  if (Date.now() >= deadline) throw new JournalLockTimeoutError(lockPath)
+}
+
+async function acquireAndRun<T>(lockPath: string, task: () => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   // The acquisition wait is measured from when THIS contender actually gets its turn, so a
   // same-process holder that ran before us on the queue never eats our cross-process budget.
   const deadline = Date.now() + ACQUISITION_WAIT_MS
-  let handle
   for (;;) {
     // Abort before acquisition leaves no lock file behind (IC-11), so a drain that already
     // returned never creates and deletes state.lock behind the caller's back.
     signal?.throwIfAborted()
-    try {
-      handle = await open(lockPath, "wx", 0o600)
-      break
-    } catch (error) {
-      if (errorCode(error) !== "EEXIST" || Date.now() >= deadline) {
-        throw new JournalLockTimeoutError(lockPath)
-      }
-      signal?.throwIfAborted()
-      await tryReclaimStaleLock(lockPath)
+    const guard = await tryLockDirectory(lockPath)
+    if (guard.kind === "busy") {
+      throwIfDeadlinePassed(lockPath, deadline, signal)
       await delay(RETRY_DELAY_MS, signal)
+      continue
     }
-  }
-
-  // The lock is held: the finally below is exempt cleanup and always runs, abort or not.
-  try {
-    const startIdentity = (await getProcessStartIdentity(process.pid)) ?? ""
-    await writeHandleAll(handle, `${process.pid}\n${startIdentity}\n`, "utf8")
-    signal?.throwIfAborted()
-    return await task()
-  } finally {
-    await handle.close()
-    await unlink(lockPath).catch((error: unknown) => {
-      if (errorCode(error) !== "ENOENT") throw error
-    })
+    try {
+      let fd: number
+      try {
+        fd = openSync(lockPath, "wx", 0o600)
+      } catch (error) {
+        if (errorCode(error) !== "EEXIST" || Date.now() >= deadline) {
+          throw new JournalLockTimeoutError(lockPath)
+        }
+        signal?.throwIfAborted()
+        await tryReclaimStaleLock(lockPath)
+        throwIfDeadlinePassed(lockPath, deadline, signal)
+        await delay(RETRY_DELAY_MS, signal)
+        continue
+      }
+      await writeOwner(lockPath, fd)
+      if (guard.kind === "unavailable" && fstatSync(fd).nlink === 0) {
+        closeQuietly(fd)
+        throwIfDeadlinePassed(lockPath, deadline, signal)
+        await delay(RETRY_DELAY_MS, signal)
+        continue
+      }
+      try {
+        signal?.throwIfAborted()
+        return await task()
+      } finally {
+        let stillLinked = false
+        try {
+          stillLinked = fstatSync(fd).nlink > 0
+        } catch {
+          stillLinked = false
+        }
+        closeQuietly(fd)
+        if (stillLinked) unlinkIfPresent(lockPath)
+      }
+    } finally {
+      if (guard.kind === "held") closeQuietly(guard.fd)
+    }
   }
 }
 
@@ -142,9 +236,11 @@ const queueTails = new Map<string, Promise<void>>()
 
 export const withLocalJournalLock: JournalLock = (lockPath, task, signal) => {
   const previous = queueTails.get(lockPath) ?? Promise.resolve()
+  let queued = true
   const run = previous
     .catch(() => undefined)
     .then(() => {
+      queued = false
       signal?.throwIfAborted()
       return acquireAndRun(lockPath, task, signal)
     })
@@ -156,5 +252,15 @@ export const withLocalJournalLock: JournalLock = (lockPath, task, signal) => {
   void tail.then(() => {
     if (queueTails.get(lockPath) === tail) queueTails.delete(lockPath)
   })
-  return run
+  if (signal === undefined) return run
+  // Cancelling a queued caller must release its wait, not the FIFO barrier: later callers
+  // still wait for the actual holder, and this entry checks cancellation before acquisition.
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      if (queued) reject(signal.reason)
+    }
+    if (signal.aborted) onAbort()
+    else signal.addEventListener("abort", onAbort, { once: true })
+    void run.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort))
+  })
 }

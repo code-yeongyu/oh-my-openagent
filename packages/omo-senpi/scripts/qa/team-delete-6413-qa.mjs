@@ -7,35 +7,41 @@
 // it alongside the wrapper's recursively enumerated descendants. Every recorded PID must be gone before
 // the lead exits, preventing session-shutdown teardown from masking whether deletion owned cleanup.
 
-import { execFileSync, spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
-import { createSandbox, seedSandbox } from "./drive.mjs"
+import { cleanupSandbox, createSandbox } from "./drive.mjs"
 import { startSenpiRun } from "./team-e2e-runtime.mjs"
-import { parseEvents } from "./team-e2e-support.mjs"
+import { parseEvents, runtimeRootDir, seedTeamProject, taskStateDir } from "./team-e2e-support.mjs"
+import { withTelemetryOptOut } from "./telemetry-opt-out-env.mjs"
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const mockProviderEntry = join(scriptDir, "team-e2e-mock-provider.ts")
 const senpiBin = process.env.SENPI_BIN ?? "senpi"
 const inheritedEnvKeys = Object.keys(process.env).filter((key) => key.startsWith("SENPI_TASK_"))
-const scrubbedEnv = Object.fromEntries(
-  [...inheritedEnvKeys, "OMO_PROFILE", "OCX_PROFILE", "OPENCODE_CONFIG_DIR"].map((key) => [key, undefined]),
+// Wrapped so the opt-out survives this extraEnv, which is spread after the child's own opt-out.
+const scrubbedEnv = withTelemetryOptOut(
+  Object.fromEntries(
+    [...inheritedEnvKeys, "OMO_PROFILE", "OCX_PROFILE", "OPENCODE_CONFIG_DIR"].map((key) => [key, undefined]),
+  ),
 )
 
 const QA_OMO_CONFIG = {
+  // Issue 6413 verifies per-child RPC wrapper PID + detached grandchild teardown on team_delete.
+  task: { process_runner: "child-process" },
   categories: {
     quick: { models: ["omo-mock/mock-1"] },
   },
 }
 
-const WAIT_MEMBER_SOURCE = `import { execFileSync } from "node:child_process"
+const waitMemberSource = (tasksDir) => `import { execFileSync } from "node:child_process"
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
-const dir = join(process.cwd(), ".omo", "senpi-task", "tasks")
+const dir = ${JSON.stringify(tasksDir)}
 const deadline = Date.now() + 60000
 
 function errno(error, code) {
@@ -147,17 +153,35 @@ function buildScript() {
           },
         },
       },
-      { type: "tool_call", name: "bash", arguments: { command: "node wait-member.mjs" } },
+      {
+        type: "tool_call",
+        name: "eval",
+        arguments: {
+          language: "js",
+          summary: "wait for alpha member completion and record pids",
+          code: 'const res = await tool.bash({ command: "node wait-member.mjs" }); if (res.hasError) throw new Error(res.text); return res.text',
+        },
+      },
       { type: "tool_call", name: "team_delete", arguments: { team_run_id: "__TEAM_RUN_ID__" } },
-      { type: "tool_call", name: "bash", arguments: { command: "node verify-dead.mjs" } },
+      {
+        type: "tool_call",
+        name: "eval",
+        arguments: {
+          language: "js",
+          summary: "verify deleted member pids exited",
+          code: 'const res = await tool.bash({ command: "node verify-dead.mjs" }); if (res.hasError) throw new Error(res.text); return res.text',
+        },
+      },
       { type: "text", text: "issue6413 deleted and verified" },
     ],
     quick: [
       {
         type: "tool_call",
-        name: "bash",
+        name: "eval",
         arguments: {
-          command: "nohup sh -c 'sleep 300' </dev/null >/dev/null 2>&1 & echo $! > detached-member.pid",
+          language: "js",
+          summary: "spawn detached grandchild process and record its pid",
+          code: "const res = await tool.bash({ command: \"nohup sh -c 'sleep 300' </dev/null >/dev/null 2>&1 & echo $! > detached-member.pid\" }); if (res.hasError) throw new Error(res.text); return res.text",
         },
       },
       { type: "text", text: "alpha acknowledged" },
@@ -193,10 +217,8 @@ async function main() {
   let run
   let recordedPids = []
   try {
-    seedSandbox(sandbox)
-    mkdirSync(join(sandbox.cwd, ".omo"), { recursive: true })
-    writeFileSync(join(sandbox.cwd, ".omo", "omo.json"), `${JSON.stringify(QA_OMO_CONFIG, null, 2)}\n`)
-    writeFileSync(join(sandbox.cwd, "wait-member.mjs"), WAIT_MEMBER_SOURCE)
+    seedTeamProject(sandbox, QA_OMO_CONFIG)
+    writeFileSync(join(sandbox.cwd, "wait-member.mjs"), waitMemberSource(join(taskStateDir(sandbox), "tasks")))
     writeFileSync(join(sandbox.cwd, "verify-dead.mjs"), VERIFY_DEAD_SOURCE)
 
     run = startSenpiRun({
@@ -219,7 +241,8 @@ async function main() {
     writeFileSync(join(evidenceDir, "member-pids.json"), JSON.stringify({ wrapper, children, detached }, null, 2))
 
     const verifyPath = join(sandbox.cwd, "verify-dead.json")
-    if (!existsSync(verifyPath)) throw new Error(`in-turn verification did not pass; run status ${String(result.status)}`)
+    if (!existsSync(verifyPath))
+      throw new Error(`in-turn verification did not pass; run status ${String(result.status)}`)
     writeFileSync(join(evidenceDir, "verify-dead.json"), readFileSync(verifyPath))
     for (const pid of recordedPids) assertDead(pid)
 
@@ -230,7 +253,7 @@ async function main() {
     writeFileSync(join(evidenceDir, "post-delete-ps.txt"), psRows === "" ? "(no matching rows)\n" : psRows)
     if (psRows !== "") throw new Error(`ps rows survived deletion: ${psRows}`)
 
-    const runtimeDir = join(sandbox.cwd, ".omo", "senpi-task", "teams", "runtime")
+    const runtimeDir = runtimeRootDir(sandbox)
     const remainingTeams = existsSync(runtimeDir) ? readdirSync(runtimeDir) : []
     const summary = { runStatus: result.status, wrapper, children, detached, allExited: true, remainingTeams }
     writeFileSync(join(evidenceDir, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`)
@@ -240,11 +263,11 @@ async function main() {
   } finally {
     if (run !== undefined) await run.kill()
     for (const pid of [...recordedPids].reverse()) killRecordedPid(pid)
-    rmSync(sandbox.root, { recursive: true, force: true })
+    cleanupSandbox(sandbox)
   }
 }
 
 main().catch((error) => {
-  console.error(error instanceof Error ? error.stack ?? error.message : String(error))
+  console.error(error instanceof Error ? (error.stack ?? error.message) : String(error))
   process.exitCode = 1
 })

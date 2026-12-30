@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { saveToken } from "../../features/mcp-oauth/storage"
+import { saveToken } from "@oh-my-opencode/mcp-client-core/mcp-oauth/storage"
 import { status } from "./status"
 
 describe("status command", () => {

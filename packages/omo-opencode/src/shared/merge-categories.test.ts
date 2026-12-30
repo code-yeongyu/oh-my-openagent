@@ -17,7 +17,7 @@ describe("mergeCategories", () => {
   it("filters out categories with disable: true", () => {
     //#given
     const userCategories = {
-      "quick": { disable: true },
+      quick: { disable: true },
     }
 
     //#when
@@ -31,7 +31,7 @@ describe("mergeCategories", () => {
   it("keeps categories with disable: false", () => {
     //#given
     const userCategories = {
-      "quick": { disable: false },
+      quick: { disable: false },
     }
 
     //#when
@@ -71,14 +71,14 @@ describe("mergeCategories", () => {
   it("user overrides merge with defaults", () => {
     //#given
     const userCategories = {
-      "ultrabrain": { model: "anthropic/claude-opus-4-7" },
+      deep: { model: "anthropic/claude-opus-4-7" },
     }
 
     //#when
     const result = mergeCategories(userCategories)
 
     //#then
-    expect(result["ultrabrain"]).toBeDefined()
-    expect(result["ultrabrain"].model).toBe("anthropic/claude-opus-4-7")
+    expect(result.deep).toEqual({ model: "anthropic/claude-opus-4-7" })
+    expect(result.quick).toEqual(DEFAULT_CATEGORIES.quick)
   })
 })

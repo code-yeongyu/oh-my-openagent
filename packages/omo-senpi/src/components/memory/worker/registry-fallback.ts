@@ -1,4 +1,5 @@
 import type { ReflectionModelPricing } from "./model-cost"
+import { registryModelCapabilities } from "./registry-capabilities"
 
 export type RegistryFallbackCandidate = {
   readonly model: string
@@ -7,7 +8,8 @@ export type RegistryFallbackCandidate = {
 
 const NON_CHAT_ID = /embed|image|audio|tts|whisper|rerank|moderation/i
 const FAST_TIER_ID = /fast|flash|mini|lite|haiku|turbo|highspeed/i
-const MIN_CONTEXT_WINDOW = 65_536
+// Reflection ships a <=128 KiB payload chunk (~32k tokens) plus ~21 working turns; a 64k model cannot hold it.
+const MIN_CONTEXT_WINDOW = 131_072
 const MAX_CANDIDATES = 3
 
 type RegistryCandidate = {
@@ -52,7 +54,7 @@ function parseCandidate(entry: unknown, order: number): RegistryCandidate | unde
   if (typeof provider !== "string" || provider.length === 0) return undefined
   if (typeof id !== "string" || id.length === 0) return undefined
   const cost = readModelPricing(entry)
-  const contextWindow = typeof entry.contextWindow === "number" ? entry.contextWindow : undefined
+  const contextWindow = registryModelCapabilities(provider, id, entry).contextWindow
   return { provider, id, inputCost: cost?.input, cost, contextWindow, order }
 }
 

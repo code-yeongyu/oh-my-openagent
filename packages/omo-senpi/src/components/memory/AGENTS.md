@@ -1,81 +1,117 @@
 # memory component
 
-Letta-Code-style persistent agent memory for omo-senpi, backed by `@oh-my-opencode/memory-core` (harness-neutral; zero Senpi imports). Parity target: letta-code@a75f4d93e's local-capable matrix, executed per `.omo/plans/letta-memory-parity-port.md` with the research corpus at `.omo/ulw-research/20260809-224128/`.
+Persistent agent memory for omo-senpi: a git-backed memory repository per identity, the `memory` tool, prompt projection, recall, facts extraction, reflection and dreams. It is a thin adapter over `@oh-my-opencode/memory-core`, which is harness-neutral and must not import Senpi.
+
+Deeper guides: `kibitzer/AGENTS.md` (recall judge), `worker/AGENTS.md` (reflection and dream children), `commands/AGENTS.md` (slash commands), `palace/AGENTS.md` (HTML viewer). Most modules open with a header comment that states their contract; read it before you change the module.
 
 ## Attribution
 
 The memory architecture - the git-backed memory filesystem, the memory tool semantics, and background reflection - is inspired by [letta-code](https://github.com/letta-ai/letta-code), which is Apache-2.0 licensed (Copyright 2025, Letta authors). This component is an independent reimplementation written against the observable behavior of letta-code@a75f4d93e; no letta-code source was copied. "Letta" and "Letta Code" are trademarks of Letta, Inc., referenced only to describe origin.
 
-## Anatomy
+The working-agreement ledger with violation counting (`system/agreements.md`, #10780) is a design inspired by [dinobot](https://github.com/dinobot-labs/dinobot) by roach, licensed PolyForm Noncommercial 1.0.0. No dinobot code, tests or prompt text were used; it is an independent implementation for OmO's architecture written from a concept description only.
+
+## Where to look
 
 | Path | Purpose |
 |------|---------|
-| `index.ts` | Component factory: capability checks, config latch, session binding (`senpi-memory.session-binding`), fail-closed resume conflicts, supervisor refcount, shutdown cleanup. |
-| `wiring.ts` | Registration surface: prompt handler, journal routing, tools, guard, skills scope, commands, trigger wiring, completion renderer/consumption, policy registration, status refresh. |
-| `identity-runtime.ts` | Per-identity reflection assembly: reservation store (trigger engine), worker runner, lazy OS-sandbox transform. |
-| `reflection-run-id.ts` | Mints reflection run ids one past the highest id still on disk (completion records, run/session dirs, epoch-prefixed worktrees, live reservation state), mirroring the facts lane's attempt sequence. A bare per-process counter restarted at 1 each launch and re-minted retired ids, whose durable completion records then collided (`Reflection completion record mismatch`) and wedged launch, reconcile, and finalization permanently. The reservation store awaits this factory INSIDE the scheduler lock so concurrent reservations cannot double-mint. |
-| `prompt.ts` | Per-run compiled-memory injection via `before_agent_start`; composes the incoming prompt, sentinel-delimited block, (template,HEAD) cache. |
-| `tools.ts` | `memory` + `memory_apply_patch` ToolDefinitions over the core engines under the `memory-write` cross-process lock; execute-time activation gating. |
-| `journal-wiring.ts` | `agent_settled` branch-delta scan + `session_start` crash reconcile into per-session transcript journals (v3_assistant_steps cursor). |
-| `trigger-wiring.ts` | Trigger evaluation on successful settle only; compaction flag consumed once; manual entrypoint for `/reflect`. |
-| `worker/` | Detached `senpi -p` reflection/dream/facts child execution: run supervisor (absolute hard deadline, process-group kill; win32 `taskkill /T /F`), durable run ledger + sentinels, crash reconciliation, completion records/delivery, model resolution ladder, READ-ONLY health. See `worker/AGENTS.md`. |
-| `nudge-wiring.ts` | Save-nudge accounting: counts accepted user turns since the last memory write (commit-trailer provenance), surfaces a nudge line in the compiled metadata block at `nudge.every_user_turns`. |
-| `recall-wiring.ts` / `memorian-wiring.ts` / `memorian-runner.ts` | Memorian recall gate. `recall-wiring` collects lexical candidates at settle (planner input is USER text only) and injects the gate's pending nudges at `before_agent_start` as one hidden `omo-memorian:recall` message; `memorian-wiring` is the settle/compaction seam (fire-and-forget, drops pending on accepted compaction); `memorian-runner` spawns the quick-pinned judge child with `--tools nudge,read`, `-e` the materialized nudge extension AND `--no-extensions`, under a 5-minute deadline with no queue or failure store. |
-| `facts-wiring.ts` / `facts-runner.ts` | Durable facts queue (settle-time enqueue, crash reconcile) + quick-pinned background extractor child; the parent applies the whole batch under the `memory-write` lock, the child never touches git. |
-| `facts-terminal-writes.ts` / `facts-run-finalize.ts` | Terminal outcome for a claimed run. Every failure path records the run's queued endpoints in the failure-streak ledger BEFORE writing `final.json`/`abandoned.json` (idempotent per `failureId` = runId, so a crash in that window replays safely); `committed`/`no_facts` clear those records after `markConsumed`. |
-| `facts-run-storage.ts` / `facts-run-prune.ts` / `facts-run-cleanup.ts` | Run-dir lifecycle. Reservation (scan + mkdir + ledger) and retention pruning share `facts-runs.lock`, so pruning can never free a `facts-<digest>-<attempt>` name a reservation is probing; the attempt sequence starts above the highest name ever seen (tombstones included) and stays monotonic. Pruning keeps the newest terminal run ALWAYS, plus `keepLast=20` under a 128MiB total, skips any run whose finalize lock is busy, renames to `.prune-*` under both locks and `rm -rf`s only after releasing them. Session-start maintenance clears leftover payloads and `.prune-*` tombstones. |
-| `facts-launch-selection.ts` | Launch-time read of `failures.json` (once per attempt) feeding memory-core's `selectLaunchable`. Fail-closed: an unreadable ledger warns and refuses the launch instead of degrading to "no failures". Parked/backoff endpoints are dropped, and a dropped entry blocks its own conversation's later entries; no run dir is reserved when the selection is empty. |
-| `dream-selector.ts` | Dream conversation auto-selector: unreflected-volume gate, caps at `dream.auto_select_max` conversations / `dream.auto_select_max_chars` UTF-8 bytes. |
-| `skills-usage.ts` | Per-skill read-count ledger consumed by the dream skill-audit phase. |
-| `soul-notice.ts` | Soul-edit notice entry type + renderer: commits touching `system/persona.md` or `system/identity.md` emit a non-model-facing `appendEntry` notice, gated by `soul.edit_notice`. |
-| `memory-notice-wiring.ts` | Shared commit-notice consumer. Reads each MCP tool receipt EXACTLY ONCE per `tool_result` (receipts are read-and-delete, so a second read finds nothing) and fans that one read out to the soul notice (`soul.edit_notice`) and the `omo-memory:write-updated` entry (`write_notice.enabled`), which reuses the direct surface's renderer. The direct surface emits no write entry: its `renderResult` already draws that row. |
-| `shutdown-drain.ts` | Session-shutdown journal drain under a hard budget. |
-| `sandbox.ts` | Seatbelt/bwrap sandbox transform for reflection children (`required|auto|off`, default `auto`). |
-| `commands/` | Thirteen slash commands (`MEMORY_COMMAND_NAMES`: `/memory`, `/memfs`, `/remember`, `/init`, `/doctor`, `/recompile`, `/memory-repository`, `/sleeptime`, `/reflect`, `/dream`, `/search`, `/people`, `/facts`); read-only output never enters model context. `/facts retry [--conversation <id>]` is the ONLY unpark path; it never touches queue files or either watermark. See `commands/AGENTS.md`. |
-| `palace/` | Self-contained HTML memory viewer. See `palace/AGENTS.md`. |
-| `guard.ts` | Soft cross-identity guard via `tool_call` (file tools only; bash advisory-only). |
-| `policy-guard.ts` | Hard guard: registers a filesystem policy when the host exposes `registerFilesystemPolicy` (senpi >= feat/extension-fs-policy), soft guard otherwise. |
-| `skills-scope.ts` | Agent memfs `skills/` exposure via `resources_discover`. |
-| `status.ts` | Footer status + committed-only token advisory at `compile_warn_tokens`. |
-| `status-live.ts` | Generic footer animation: braille reflecting spinner, fingerprint-gated segment refresh, injectable timers. |
-| `status-live-wiring.ts` | Binds the footer animation to memory state: session-to-identity resolution, git-backed fingerprint, segment line via the shared status.ts formatter. |
-| `status-active-runs.ts` | Per-identity registry of in-flight reflection runs keyed by run id; drives footer animation and supplies run details to the rpc bridge. |
-| `memory-rpc-bridge.ts` | RPC surface: fingerprint-deduped `omo.memory.updated` snapshot push plus `omo.memory.status` pull; every rpc touch is guarded, so a host without `pi.rpc` is a silent no-op. |
-| `binding.ts` / `bindings/` | Binding entry record + renderer. |
-| `capabilities.ts` | `appendEntry`/`registerEntryRenderer` capability narrowing (`MemoryExtensionAPI`). |
-| `supervisor.ts` | Ref-counted module supervisor placeholder. |
+| `index.ts` | Component factory: capability checks, enablement latch, session handlers, shutdown order. |
+| `session-binding.ts` / `identity-adoption.ts` / `binding.ts` | Which identity a session binds to, and the binding entry it records. |
+| `wiring.ts` / `wiring-static.ts` / `wiring-runtime.ts` | Registration surface and per-identity runtime assembly. |
+| `identity-runtime.ts` | Reflection reservation store, worker runner and lazy OS sandbox for one identity. |
+| `transient-*.ts` | Run routing for one-shot sessions and the sweep that reclaims it. |
+| `prompt.ts` / `projection-pin.ts` / `projection-expiry.ts` / `prompt-notice.ts` | Compiled memory block, its session pin, and the late `<memory_notice>` message. |
+| `tools.ts` | The single `memory` tool. Codex-style patches are its `apply_patch` operation, not a second tool. |
+| `journal-*.ts` / `trigger-wiring.ts` / `reflection-run-id.ts` | Transcript journals and reflection triggers. |
+| `dream-*.ts` | Dream triggers, gates and conversation selection. |
+| `facts-*.ts` / `user-activity.ts` | Facts queue, extractor child, run directories and failure ledger. |
+| `recall-*.ts` / `kibitzer/` | Candidate collection, the recall judge, and nudge delivery. |
+| `project-*.ts` | Notes of a child project the session touched (#10044): recall, nudge and read grants. |
+| `guard.ts` / `policy-guard.ts` | Soft and hard cross-identity access guards. |
+| `sandbox*.ts` | Seatbelt/bwrap transforms for reflection and dream children. |
+| `sync-*.ts` | End-to-end encrypted memory sync between the account's devices, and its RPC surface. |
+| `memory-maintenance.ts` / `memory-retention-pass.ts` | Background packing and runtime retention. |
+| `soul-notice.ts` / `agreement-notice.ts` / `memory-notice-wiring.ts` | Notices for the person that never enter model context. |
+| `status*.ts` / `memory-rpc-*.ts` | Footer line, and the `omo.memory.updated` push and `omo.memory.status` pull. A host without `pi.rpc` is a silent no-op, and pushes are built only after an RPC client subscribes. |
 
-## Declared divergences from letta-code@a75f4d93e
+## Identity and storage
 
-Every row is intentional; each was weighed against the research corpus (claim-graph.md).
+- `OMO_MEMORY_HOME` overrides the memory root, which defaults to `~/.omo/memory` (memory-core `identity/layout.ts`).
+- Resolve the identity from the session's own cwd as the host reports it, never from the host process directory. One shared host serves sessions from many workspaces (#8556).
+- A session's recorded binding wins over config resolution, and a divergence is an `info` rebind. The bind fails closed only when `memory.agent` explicitly names another identity, or when the recorded repository cannot be reproduced under the current memory root.
+- `memory.auto_identity: "git"` maps a linked worktree onto its main checkout. The default `"path"` hashes the checkout path (#9659).
+- `repo/` is the only discriminator between durable and transient identities. A headless session or a task child whose identity owns no `repo/` runs under `<memory>/transient-runs/<token>/agents/<id>`.
+- `session_shutdown` removes a transient run root unless it grew a `repo/`. The sweep later promotes such a root into `agents/<id>` and never overwrites an existing target.
+- The sweep touches a transient run root only after 24 h without activity, and never while the pid in its token is alive.
+- The sweep never deletes anything that owns a `repo/`, and it creates nothing. It runs once per memory root per 24 h in an engine process, after the session open that claimed it. A shutdown before it starts returns the claim only when no other registration still holds that root (#12900).
+- The agent directory granted to a reflection child comes from the engine (`ExtensionContext.agentDir`), is resolved once, and is pinned under every `AGENT_DIR_ENV_NAMES` entry. An unpinned child re-resolves a directory the sandbox never granted and dies on the credential lock (#8595).
+- `memory.enabled` latches at session start. A config reload only tells the user that a restart is required.
 
-1. **Local-capable matrix only.** Letta Cloud rows are out: org shared repositories, server block identity/sharing, server secrets, `.af` import/export, server-side tool management, semantic/vector search endpoints, per-user cloud metadata, server context accounting. The push-only git mirror (`/memory-repository`) is the cloud-free sync story.
-2. **No mods-in-memory.** `mods/` executables in the memory repo are not loaded (trusted code in memory expands attack surface). The repo layout tolerates a `mods/` dir but nothing executes it.
-3. **No reflection arena, no channels.** The A/B arena experiment and Discord/Telegram `/reflection` routing have no omo analog.
-4. **Local search is text-only by design**, matching letta's local backend (its `vector|hybrid` modes degrade to FTS-lite locally). Senpi sessions are scanned via the senpi JSONL provider; archived-sidecar and internal-session exclusions apply, `--include-hidden` overrides.
-5. **No mid-conversation `<memory_update>` one-shot.** Letta special-cases `anthropic/claude-opus-4-8` (C15/C27); omo recompiles per run for every model (generalized, per-run `before_agent_start` re-check of HEAD).
-6. **No `/reflect --auto` selector subagent, no external-transcript staging, no `letta dream --to` doc maintenance.** Manual reflection takes `--recent N` / `--conversation <ids>` / free-text focus. The dream pass (below) carries its own conversation auto-selector, but that is an omo extension riding the reservation machine, not a port of letta's slash surfaces.
-7. **Recall is a gate, not letta's conversation-bootstrap injection.** There is no bootstrap-time injection and no lexical auto-injection: at settle, a quick-pinned memorian child judges the turn's lexical candidates and answers only through a `nudge` tool, and the validated nudges are injected on the NEXT turn. `/search` remains the manual recall surface (letta's local path already disables AI description generation, C46).
-8. **No onboarding tutorial personality / welcome hints.** Default seeds (`system/persona.md`, `system/human.md`) are the only first-run content.
-9. **Reflection sandbox default is `auto`**, not letta's fail-closed `required` (C33): default-on reflection must not break hosts without seatbelt/bwrap. `memory.reflection.sandbox: "required"` restores letta semantics.
-10. **`memory_description`/`limit` frontmatter tolerance matches letta; block-scalar descriptions are rejected** (letta's cut-prefix accepted `>`; that acceptance is treated as a bug). Frontmatter additionally parses and preserves typed `kind` + `aliases` for people cards, an omo extension letta has no analog for.
-11. **str_replace replaces the FIRST occurrence** (letta actual behavior, C21); the advisory's exactly-one-match proposal was rejected for parity.
-12. **Message store = senpi session JSONL** (letta's LocalStore JSONL was not ported; the engine reads senpi's native format).
-13. **`reflection.trigger.step_count` stays at letta's 25** (schema default); memory v2 changed the trigger machinery and added the dream kind, not the reflection cadence.
+## Prompt projection
 
-## Extensions beyond parity
+- The block and its pressure line compile at the session's pinned revision, never at HEAD, so a memory commit during a session cannot change the system prompt and break the provider cache (#8470).
+- A repin happens only after a new compaction, on `/recompile`, or when the pinned commit no longer resolves. A fork ignores the parent's copied pin and pins fresh.
+- Changes after the pin reach the model as one `<memory_notice>` line, each announced once. Commits whose `Omo-Session` trailer is this session are left out.
+- Frontmatter `expires` is evaluated at the pin instant, never at the turn's clock (#11450). A block that expires during the session is announced once and leaves the prompt at the next repin.
+- `<memory_notice>` carries session-volatile lines only and is omitted when it has none. Standing facts belong in memory-core's compiled block.
+- Count compacted messages from the latest compaction's `firstKeptEntryId`, never from `getBranch().length`.
+- Prompt handlers also run for previews. A preview must compose the same bytes as the real turn and record nothing: no pin, no notice, no recall drain.
+- Registration order is load-bearing: the projection handler, then recall, then the Kibitzer hooks. The projection handler is the only writer of `systemPrompt`. It composes with the host's prompt by adding, updating or removing only the marked memory block, and never replaces the rest.
 
-Active learning is ON by default (`memory.enabled: true` plus every sub-feature below defaulting on). These are omo-only additions, not parity claims against letta-code:
+## Access guards
 
-- **Save nudge** (`memory.nudge`): after `every_user_turns` (default 10) accepted user turns without a memory write, a nudge line joins the compiled metadata block. Write detection keys on commit trailers (`Omo-Writer`/`Omo-Session`/`Omo-Turn`), never on git author identity.
-- **Facts extractor** (`memory.facts`): settle-time queue entries debounce (`debounce_settles`, default 4) into a detached `senpi -p` child that emits `extraction.jsonl` only; the parent applies the batch as one commit with a `Generated-By: facts-extractor` trailer.
-- **Dream pass** (`memory.dream`): a distinct reservation trigger kind (`"dream"` with `origin: manual|idle|shutdown|pressure`) running a consolidation + skill-audit + people persona through the same worker pipeline. Idle/shutdown use the conversation auto-selector capped by `auto_select_max` / `auto_select_max_chars`; pressure compacts the memory tree without a transcript-volume floor.
-- **People cards** (`memory.people`): typed card + observation formats in memory-core (`kind`/`aliases` frontmatter, per-card `max_entries`/`max_entry_chars` limits), plus a relationship graph view in the memory palace.
-- **Soul v2** (`memory.soul`): `system/identity.md` joins `<self>` alongside the persona, and committed soul edits surface a visible non-model-facing notice when `edit_notice` is true.
-- **MCP search surface** (`memory.tool_exposure: "search"`): opts the memory tools out of direct registration and into an extension-declared stdio MCP server behind senpi's `tool_search` catalog. Default stays `"direct"` because a failed MCP server would remove memory entirely.
-- **Run supervisor**: every reflection/dream/facts child is spawned through `memory-run-supervisor.mjs`, which owns the run identity handshake and the `outcome.json` sentinel. On win32, process groups and POSIX signals are unavailable: the child spawns non-detached, graceful `child.kill()` fires at the SIGTERM instant and `taskkill /pid <pid> /T /F` at the SIGKILL instant, process-start identity is always null so reconciliation of an abruptly dead supervisor resolves through the non-destructive UNKNOWN path to `abandoned.json`, and the bootstrap self-enforces the same absolute deadline.
+- Both guards judge structurally: anything inside `agents/` or `transient-runs/` but outside the bound run's own root is denied. Do not make the verdict depend on listing sibling identities; that cost grows with every identity on disk (#7765, #8412).
+- `policy-guard.ts` is the enforcement layer when the host has `registerFilesystemPolicy`. Without it only the `guard.ts` tool hook applies, and that hook merely advises on bash commands.
+- The only cross-identity exception is reading the committed notes of a project that the project-scope resolver found in the session's working tree (`project-memory-grants.ts`). Writes, enumeration, `.git` and `system/` of that project stay denied.
+- An unbound session is denied both memory areas by the filesystem policy.
 
-## Deliberate constants (not knobs)
+## Facts extraction
 
-- **Facts extractor category is pinned `"quick"`** (`facts-runner.ts` `QUICK_CATEGORY`); resolution failure logs a warning and skips the run, never falls back to another category. The schema comment in `omo-config-core/src/schema/memory.ts` records the same decision.
-- **Shutdown drain budget is 1500 ms** (`shutdown-drain.ts` `SESSION_SHUTDOWN_DRAIN_BUDGET_MS`): senpi blocks shutdown on the drain handler, so the budget is a pinned constant rather than configuration.
+- Binding a session recovers old run artifacts but starts no model child. Extraction launches on a settle, and only after accepted user input in this engine run (`user-activity.ts`).
+- Shutdown queues the final transcript delta and launches nothing. The next session's first eligible settle launches what is still queued.
+- The model is `memory.facts.model`, else an explicitly configured `quick` category, else the session model. Never fall back to the built-in chain or the registry. With no usable model the run is skipped with one warning.
+- The child records facts through member-scoped tools and never touches git. The parent applies the batch as one commit under the `memory-write` lock.
+- Write the failure record before `final.json` or `abandoned.json`. The reverse order loses the failure count and relaunches the batch forever.
+- The failure id is the ledger's `batchId`, never the run directory name, because retention can free a run name for reuse.
+- An unreadable `failures.json` refuses the launch. It must never degrade to "no failures recorded".
+- An entry in backoff blocks later entries of its own conversation; a parked one does not (#10918). `/facts retry` is the only way to unpark.
+- Reservation and pruning share `facts-runs.lock`. Pruning skips a run whose finalize lock is busy, always keeps the newest terminal run, and deletes renamed tombstones only after releasing the locks.
+- Ordinary batches stay under `MAX_FACTS_PAYLOAD_BYTES`. One larger entry may run alone, complete and never truncated, within the limits in `facts-oversized-budget.ts`; any overflow, compaction or model swap fails that run and keeps the queue (#8984).
+
+## Reflection, dreams and shutdown
+
+- Automatic triggers evaluate only on a successful settle. A compaction sets a flag that the next successful settle consumes.
+- Mint reflection run ids with `reflection-run-id.ts`, inside the scheduler lock. A per-process counter reuses retired ids, whose durable completion records then collide and block launches permanently.
+- Failed automatic reflections back off from 5 s to 5 min. They park after 3 consecutive non-retryable or 6 retryable failures and probe every 6 h (memory-core `reflection/park.ts`). Manual `/reflect` and manual `/dream` bypass the park.
+- Idle and shutdown dreams respect `min_hours_between` and an unreflected-volume floor. Pressure dreams use their own one-hour spacing and never queue behind a running reflection (#15054).
+- Pending reflection captures are bounded by `REFLECTION_PENDING_MAX_CONVERSATIONS` and `REFLECTION_PENDING_MAX_BYTES` in memory-core. Eviction drops whole conversations and leaves their journal cursors retryable.
+- `SESSION_SHUTDOWN_DRAIN_BUDGET_MS` (1500 ms) stays below senpi's default handler limits; `shutdown-drain.test.ts` reads those defaults from the installed senpi. It is a constant, not a setting.
+- The journal flush runs first in the shutdown handler, before any cleanup await. A skipped flush is transcript loss and logs at error level.
+- Later cleanups are raced against the same deadline. One that loses keeps running detached, so its leases and locks are still released.
+- Reflection branches merge into the memory repository with `--no-ff` (memory-core `reflection/worktree-integration-merge.ts`; `git/repo-worktrees.ts` has the same default).
+- Reflection and dream children go through `sandbox.ts` (`memory.reflection.sandbox`). The in-process Kibitzer and facts children do not.
+
+## Notices and usage
+
+- Soul edits (`SOUL_PATHS`: `system/persona.md`, `system/identity.md`, `system/boundaries.md`) and flagged agreements surface through `appendEntry`. Never use `sendMessage` for them, because senpi turns it into user-role model context.
+- Save-nudge detection keys on commit trailers (`Omo-Writer`, `Omo-Session`, `Omo-Turn`), never on the git author.
+- `read-classifier-wiring.ts` labels reads of bound identity files as `memory`. It excludes `.git` and symlinks that leave the repo, and it is skipped on hosts without `registerReadClassifier`.
+- `skills-scope.ts` returns a `{ path, scope }` entry only when the event carries `scopedEntries: true`. An older host treats the object as a path string and aborts session start.
+
+## Deliberate divergences from letta-code@a75f4d93e
+
+- Letta Cloud features are out: shared repositories, server secrets, `.af` import/export and vector search. Local search is text-only.
+- Executables under `mods/` in a memory repo are never loaded, because trusted code in memory widens the attack surface.
+- There is no A/B reflection arena, no channel routing, no `/reflect --auto` selector and no onboarding personality.
+- There is no mid-conversation `<memory_update>` for particular models. The session pin above applies to every model.
+- Recall is a resident judge that delivers nudges. There is no injection at bootstrap and no direct lexical injection.
+- The reflection sandbox defaults to `auto` instead of letta's fail-closed `required`, so hosts without Seatbelt or bwrap still reflect. `required` restores letta's behavior.
+- Block-scalar frontmatter descriptions are rejected; `kind` and `aliases` are an omo addition for people cards.
+- `str_replace` changes the first occurrence only, matching letta's behavior.
+- The message store is senpi's session JSONL, and `reflection.trigger.step_count` keeps letta's default of 25.
+
+## Commands
+
+```bash
+bun test packages/omo-senpi/src/components/memory
+bun check --no-script --all -p packages/omo-senpi/tsconfig.json
+```

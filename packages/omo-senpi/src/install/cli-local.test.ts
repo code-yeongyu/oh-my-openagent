@@ -1,107 +1,41 @@
 /// <reference types="bun-types" />
 
-import { afterEach, describe, expect, test } from "bun:test"
-import { createHash } from "node:crypto"
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
-import { dirname, join, resolve } from "node:path"
+import { describe, expect, test } from "bun:test"
+import { mkdir, readFile } from "node:fs/promises"
+import { join, resolve } from "node:path"
+import { type InstallSandbox, useInstallSandboxes } from "./install-test-fixture"
 
 const repoRoot = resolve(import.meta.dir, "../../../..")
 const cliPath = join(repoRoot, "packages", "omo-senpi", "src", "install", "cli-local.ts")
-const tempDirs: string[] = []
+const newSandbox = useInstallSandboxes()
 
-async function makeAgentDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "omo-senpi-cli-local-test-"))
-  tempDirs.push(dir)
-  return dir
-}
-
-async function makePackagedPlugin(): Promise<string> {
-  const pluginPath = await mkdtemp(join(tmpdir(), "omo-senpi-cli-plugin-"))
-  tempDirs.push(pluginPath)
-  await writeFixtureFile(join(pluginPath, "package.json"), JSON.stringify({ name: "@code-yeongyu/omo-senpi" }))
-  await writeFixtureFile(join(pluginPath, "extensions", "omo.js"), "export default {}\n")
-  await writeFixtureFile(join(pluginPath, "extensions", "omo-task.js"), "export const createTaskComponent = () => ({})\n")
-  await writeFixtureFile(join(pluginPath, "extensions", "omo-member.js"), "export default {}\n")
-  await writeFixtureFile(join(pluginPath, "extensions", "memory-run-supervisor.mjs"), "export {}\n")
-  await writeFixtureFile(join(pluginPath, "extensions", "reflection-persona.md"), "# reflection persona fixture\n")
-  await writeFixtureFile(join(pluginPath, "extensions", "dream-persona.md"), "# dream persona fixture\n")
-  await writeFixtureFile(join(pluginPath, "extensions", "facts-persona.md"), "# facts persona fixture\n")
-  await writeFixtureFile(join(pluginPath, "extensions", "memorian-persona.md"), "# memorian persona fixture\n")
-  const requiredSkillNames = [
-    "ast-grep",
-    "coding-agent-sessions",
-    "debugging",
-    "frontend",
-    "git-master",
-    "init-deep",
-    "lsp-setup",
-    "programming",
-    "refactor",
-    "remove-ai-slops",
-    "review-work",
-    "ultimate-browsing",
-    "ultrawork",
-    "ulw-execute",
-    "ulw-loop",
-    "ulw-plan",
-    "ulw-research",
-    "visual-qa",
-  ]
-  for (const skillName of requiredSkillNames) {
-    await writeFixtureFile(join(pluginPath, "skills", skillName, "SKILL.md"), `# ${skillName}\n`)
-  }
-  const astGrepRuntime = join(pluginPath, "runtime", "ast-grep-mcp", "cli.js")
-  await writeFixtureFile(astGrepRuntime, "console.log('ast-grep')\n")
-  await chmod(astGrepRuntime, 0o755)
-  await writeFixtureFile(
-    join(pluginPath, "runtime", "ast-grep-mcp", "manifest.json"),
-    `${JSON.stringify({
-      sha256: createHash("sha256").update(await readFile(astGrepRuntime)).digest("hex"),
-      mode: 0o755,
-      stagedAtUtc: "2026-08-03T00:00:00.000Z",
-    }, null, 2)}\n`,
-  )
-  const toolkitDispatcher = join(pluginPath, "runtime", "agent-toolkit", "cli.js")
-  await writeFixtureFile(toolkitDispatcher, "console.log('agent-toolkit')\n")
-  await writeFixtureFile(join(pluginPath, "runtime", "agent-toolkit", "ulw-loop", "cli.js"), "console.log('ulw-loop')\n")
-  const toolkitShim = join(pluginPath, "runtime", "agent-toolkit", "omo-agent-toolkit")
-  await writeFixtureFile(toolkitShim, "#!/bin/sh\nexec node \"$(dirname \"$0\")/cli.js\" \"$@\"\n")
-  await chmod(toolkitShim, 0o755)
-  await writeFixtureFile(join(pluginPath, "runtime", "agent-toolkit", "omo-agent-toolkit.cmd"), "@echo off\r\nnode \"%~dp0cli.js\" %*\r\n")
-  await writeFixtureFile(join(pluginPath, "runtime", "lsp-daemon", "dist", "cli.js"), "console.log('cli')\n")
-  await writeFixtureFile(join(pluginPath, "runtime", "lsp-daemon", "dist", "index.js"), "export {}\n")
-  await writeFixtureFile(join(pluginPath, "runtime", "lsp-daemon", "dist", "index.d.ts"), "export {}\n")
-  await writeFixtureFile(join(pluginPath, "runtime", "lsp-daemon", "dist", "daemon-client.js"), "export {}\n")
-  await writeFixtureFile(join(pluginPath, "runtime", "lsp-daemon", "dist", "daemon-client.d.ts"), "export {}\n")
-  await writeFixtureFile(join(pluginPath, "runtime", "lsp-daemon", "dist", "package.json"), JSON.stringify({ version: "0.1.0" }))
-  await writeFixtureFile(join(pluginPath, "runtime", "lsp-daemon", "dist", ".omo-runtime-manifest.json"), "{}\n")
+// The packed plugin is the shared fixture with this checkout's installer built into it.
+async function makePackagedPlugin(sandbox: InstallSandbox): Promise<string> {
+  const pluginPath = await sandbox.pluginFixture()
   await buildInstaller(pluginPath)
   return pluginPath
 }
 
-async function writeFixtureFile(path: string, content: string): Promise<void> {
-  await mkdir(dirname(path), { recursive: true })
-  await writeFile(path, content, "utf8")
-}
-
 async function buildInstaller(pluginPath: string): Promise<void> {
   await mkdir(join(pluginPath, "scripts"), { recursive: true })
-  const proc = Bun.spawn([
-    "bun",
-    "build",
-    cliPath,
-    "--target",
-    "node",
-    "--format",
-    "esm",
-    "--outfile",
-    join(pluginPath, "scripts", "install.mjs"),
-  ], {
-    cwd: repoRoot,
-    stdout: "pipe",
-    stderr: "pipe",
-  })
+  const proc = Bun.spawn(
+    [
+      "bun",
+      "build",
+      cliPath,
+      "--target",
+      "node",
+      "--format",
+      "esm",
+      "--outfile",
+      join(pluginPath, "scripts", "install.mjs"),
+    ],
+    {
+      cwd: repoRoot,
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  )
   const [stdout, stderr, exitCode] = await Promise.all([
     new Response(proc.stdout).text(),
     new Response(proc.stderr).text(),
@@ -112,17 +46,12 @@ async function buildInstaller(pluginPath: string): Promise<void> {
 
 async function runCliLocal(
   action: string,
-  agentDir: string,
+  sandbox: InstallSandbox,
   pluginPath: string,
 ): Promise<{ readonly exitCode: number; readonly stdout: string; readonly stderr: string }> {
   const proc = Bun.spawn(["node", join(pluginPath, "scripts", "install.mjs"), action], {
     cwd: repoRoot,
-    env: {
-      ...process.env,
-      OMO_CODING_AGENT_DIR: agentDir,
-      SENPI_CODING_AGENT_DIR: agentDir,
-      PI_CODING_AGENT_DIR: agentDir,
-    },
+    env: sandbox.spawnEnv(),
     stdout: "pipe",
     stderr: "pipe",
   })
@@ -134,42 +63,45 @@ async function runCliLocal(
   return { exitCode, stdout, stderr }
 }
 
-afterEach(async () => {
-  await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
-})
-
 describe("cli-local", () => {
   test("#given isolated agent dir #when install then uninstall are invoked #then stdout is one-line JSON and settings round-trip", async () => {
     // given
-    const agentDir = await makeAgentDir()
-    const pluginPath = await makePackagedPlugin()
+    const sandbox = newSandbox()
+    const { agentDir, homeDir } = sandbox
+    const pluginPath = await makePackagedPlugin(sandbox)
 
     // when
-    const install = await runCliLocal("install", agentDir, pluginPath)
-    const installedSettings = JSON.parse(await readFile(join(agentDir, "settings.json"), "utf8")) as { packages?: string[] }
-    const uninstall = await runCliLocal("uninstall", agentDir, pluginPath)
-    const uninstalledSettings = JSON.parse(await readFile(join(agentDir, "settings.json"), "utf8")) as { packages?: string[] }
+    const install = await runCliLocal("install", sandbox, pluginPath)
+    const installedSettings = JSON.parse(await readFile(join(agentDir, "settings.json"), "utf8")) as {
+      packages?: string[]
+    }
+    const uninstall = await runCliLocal("uninstall", sandbox, pluginPath)
+    const uninstalledSettings = JSON.parse(await readFile(join(agentDir, "settings.json"), "utf8")) as {
+      packages?: string[]
+    }
 
     // then
     expect(install.exitCode).toBe(0)
-    const installResult = JSON.parse(install.stdout) as { readonly pluginPath: string }
+    const installResult = JSON.parse(install.stdout) as { readonly pluginPath: string; readonly launcherPath?: string }
     expect(installResult).toMatchObject({ ok: true, action: "install" })
     expect(install.stdout.trim().split("\n")).toHaveLength(1)
     expect(installedSettings.packages).toEqual([installResult.pluginPath])
+    expect(installResult.launcherPath).toBe(join(homeDir, ".local", "bin", "omo"))
     expect(uninstall.exitCode).toBe(0)
     expect(JSON.parse(uninstall.stdout)).toMatchObject({ ok: true, action: "uninstall" })
     expect(uninstall.stdout.trim().split("\n")).toHaveLength(1)
     expect(uninstalledSettings.packages).toEqual([])
+    await expect(readFile(join(homeDir, ".local", "bin", "omo"), "utf8")).rejects.toThrow()
     expect(install.stderr).toBe("")
   })
 
   test("#given invalid positional arg #when invoked #then it exits non-zero with one-line JSON error", async () => {
     // given
-    const agentDir = await makeAgentDir()
-    const pluginPath = await makePackagedPlugin()
+    const sandbox = newSandbox()
+    const pluginPath = await makePackagedPlugin(sandbox)
 
     // when
-    const result = await runCliLocal("bogus", agentDir, pluginPath)
+    const result = await runCliLocal("bogus", sandbox, pluginPath)
 
     // then
     expect(result.exitCode).toBe(1)

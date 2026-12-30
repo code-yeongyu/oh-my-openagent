@@ -1,6 +1,12 @@
 import { describe, expect, it } from "bun:test"
 import { applyHashlineEdits, applyHashlineEditsWithReport } from "./edit-operations"
-import { applyAppend, applyInsertAfter, applyPrepend, applyReplaceLines, applySetLine } from "./edit-operation-primitives"
+import {
+  applyAppend,
+  applyInsertAfter,
+  applyPrepend,
+  applyReplaceLines,
+  applySetLine,
+} from "./edit-operation-primitives"
 import { computeLineHash } from "./hash-computation"
 import type { HashlineEdit } from "./types"
 
@@ -47,15 +53,13 @@ describe("hashline edit operations", () => {
     const lines = ["line 1", "line 2", "line 3"]
 
     //#when
-    const result = applyHashlineEdits(
-      lines.join("\n"),
-      [{ op: "prepend", pos: anchorFor(lines, 2), lines: "before 2" }]
-    )
+    const result = applyHashlineEdits(lines.join("\n"), [
+      { op: "prepend", pos: anchorFor(lines, 2), lines: "before 2" },
+    ])
 
     //#then
     expect(result).toEqual("line 1\nbefore 2\nline 2\nline 3")
   })
-
 
   it("throws when insert_after receives empty text array", () => {
     //#given
@@ -71,10 +75,9 @@ describe("hashline edit operations", () => {
 
     //#when / #then
     expect(() =>
-      applyHashlineEdits(lines.join("\n"), [{ op: "prepend", pos: anchorFor(lines, 1), lines: [] }])
+      applyHashlineEdits(lines.join("\n"), [{ op: "prepend", pos: anchorFor(lines, 1), lines: [] }]),
     ).toThrow(/non-empty/i)
   })
-
 
   it("applies mixed edits in one pass", () => {
     //#given
@@ -106,6 +109,22 @@ describe("hashline edit operations", () => {
 
     //#then
     expect(result).toEqual("line 1\nbefore line 2\nmodified line 2\nline 3")
+  })
+
+  it("places append after the whole multi-line replacement when both target same line", () => {
+    //#given
+    const content = "line 1\nline 2\nline 3"
+    const lines = content.split("\n")
+    const edits: HashlineEdit[] = [
+      { op: "replace", pos: anchorFor(lines, 2), lines: ["new 2a", "new 2b"] },
+      { op: "append", pos: anchorFor(lines, 2), lines: "after line 2" },
+    ]
+
+    //#when
+    const result = applyHashlineEdits(content, edits)
+
+    //#then
+    expect(result).toEqual("line 1\nnew 2a\nnew 2b\nafter line 2\nline 3")
   })
 
   it("deduplicates identical insert edits in one pass", () => {
@@ -203,50 +222,38 @@ describe("hashline edit operations", () => {
     const lines = ["before", "old 1", "old 2", "after"]
 
     //#when
-    const result = applyReplaceLines(
-      lines,
-      anchorFor(lines, 2),
-      anchorFor(lines, 3),
-      ["before", "new 1", "new 2", "after"]
-    )
+    const result = applyReplaceLines(lines, anchorFor(lines, 2), anchorFor(lines, 3), [
+      "before",
+      "new 1",
+      "new 2",
+      "after",
+    ])
 
     //#then
     expect(result).toEqual(["before", "new 1", "new 2", "after"])
   })
 
-it("preserves last replacement line when indentation differs from surrounding context", () => {
-  //#given - re-indentation where closing brace indent deepens
-  const lines = [
-    "    before_context",
-    "old_line_1",
-    "old_line_2",
-    "old_line_3",
-    "    after_context",
-  ]
+  it("preserves last replacement line when indentation differs from surrounding context", () => {
+    //#given - re-indentation where closing brace indent deepens
+    const lines = ["    before_context", "old_line_1", "old_line_2", "old_line_3", "    after_context"]
 
-  //#when - replace 3 lines with 4; last line has deeper indent than line after range
-  const result = applyReplaceLines(
-    lines,
-    anchorFor(lines, 2),
-    anchorFor(lines, 4),
-    [
-      "    before_context",  // exact copy of line[0] → genuine echo, should strip
+    //#when - replace 3 lines with 4; last line has deeper indent than line after range
+    const result = applyReplaceLines(lines, anchorFor(lines, 2), anchorFor(lines, 4), [
+      "    before_context", // exact copy of line[0] → genuine echo, should strip
       "new_line_1",
       "new_line_2",
       "      after_context", // deeper indent than line[4] → NOT an echo, should keep
-    ]
-  )
+    ])
 
-  //#then
-  expect(result).toEqual([
-    "    before_context",
-    "new_line_1",
-    "new_line_2",
-    "      after_context",
-    "    after_context",
-  ])
-})
-
+    //#then
+    expect(result).toEqual([
+      "    before_context",
+      "new_line_1",
+      "new_line_2",
+      "      after_context",
+      "    after_context",
+    ])
+  })
 
   it("restores indentation for first replace_lines entry", () => {
     //#given
@@ -261,40 +268,51 @@ it("preserves last replacement line when indentation differs from surrounding co
 
   it("preserves blank lines and indentation in range replace (no false unwrap)", () => {
     //#given, reproduces the 애국가 bug where blank+indented lines collapse
-    const lines = ["", "동해물과 백두산이 마르고 닳도록", "하느님이 보우하사 우리나라 만세", "", "무궁화 삼천리 화려강산", "대한사람 대한으로 길이 보전하세", ""]
+    const lines = [
+      "",
+      "동해물과 백두산이 마르고 닳도록",
+      "하느님이 보우하사 우리나라 만세",
+      "",
+      "무궁화 삼천리 화려강산",
+      "대한사람 대한으로 길이 보전하세",
+      "",
+    ]
 
     //#when, replace the range with indented version (blank lines preserved)
-    const result = applyReplaceLines(
-      lines,
-      anchorFor(lines, 1),
-      anchorFor(lines, 7),
-      ["", "  동해물과 백두산이 마르고 닳도록", "  하느님이 보우하사 우리나라 만세", "", "  무궁화 삼천리 화려강산", "  대한사람 대한으로 길이 보전하세", ""]
-    )
+    const result = applyReplaceLines(lines, anchorFor(lines, 1), anchorFor(lines, 7), [
+      "",
+      "  동해물과 백두산이 마르고 닳도록",
+      "  하느님이 보우하사 우리나라 만세",
+      "",
+      "  무궁화 삼천리 화려강산",
+      "  대한사람 대한으로 길이 보전하세",
+      "",
+    ])
 
     //#then, all 7 lines preserved with indentation, not collapsed to 3
-    expect(result).toEqual(["", "  동해물과 백두산이 마르고 닳도록", "  하느님이 보우하사 우리나라 만세", "", "  무궁화 삼천리 화려강산", "  대한사람 대한으로 길이 보전하세", ""])
+    expect(result).toEqual([
+      "",
+      "  동해물과 백두산이 마르고 닳도록",
+      "  하느님이 보우하사 우리나라 만세",
+      "",
+      "  무궁화 삼천리 화려강산",
+      "  대한사람 대한으로 길이 보전하세",
+      "",
+    ])
   })
 
   it("collapses wrapped replacement span back to unique original single line", () => {
     //#given
-    const lines = [
-      "const request = buildRequest({ method: \"GET\", retries: 3 })",
-      "const done = true",
-    ]
+    const lines = ['const request = buildRequest({ method: "GET", retries: 3 })', "const done = true"]
 
     //#when
-    const result = applyReplaceLines(
-      lines,
-      anchorFor(lines, 1),
-      anchorFor(lines, 1),
-      ["const request = buildRequest({", "method: \"GET\", retries: 3 })"]
-    )
+    const result = applyReplaceLines(lines, anchorFor(lines, 1), anchorFor(lines, 1), [
+      "const request = buildRequest({",
+      'method: "GET", retries: 3 })',
+    ])
 
     //#then
-    expect(result).toEqual([
-      "const request = buildRequest({ method: \"GET\", retries: 3 })",
-      "const done = true",
-    ])
+    expect(result).toEqual(['const request = buildRequest({ method: "GET", retries: 3 })', "const done = true"])
   })
 
   it("keeps wrapped replacement when canonical match is not unique in original lines", () => {
@@ -382,15 +400,43 @@ it("preserves last replacement line when indentation differs from surrounding co
     const lines = ["const a = 1;", "const b = 2;"]
 
     //#when
-    const result = applyReplaceLines(
-      lines,
-      anchorFor(lines, 1),
-      anchorFor(lines, 2),
-      "const a = 10; const b = 20;"
-    )
+    const result = applyReplaceLines(lines, anchorFor(lines, 1), anchorFor(lines, 2), "const a = 10; const b = 20;")
 
     //#then
     expect(result).toEqual(["const a = 10;", "const b = 20;"])
+  })
+
+  it("keeps the indentation of a line split off a merged replacement", () => {
+    //#given
+    const lines = ["const ready = loaded &&", "  visible"]
+
+    //#when
+    const result = applyReplaceLines(lines, anchorFor(lines, 1), anchorFor(lines, 2), "const ready = loaded || visible")
+
+    //#then
+    expect(result).toEqual(["const ready = loaded ||", "  visible"])
+  })
+
+  it.each([
+    { was: "a();\nb();", now: "if (ok) { a(); b(); }" },
+    { was: "a();\nb();", now: "// a(); b();" },
+    { was: "a();\nb();", now: "a(); // b();" },
+    { was: "color: red;\nmargin: 0;", now: "@apply base; color: red; margin: 0;" },
+    { was: "x = load()\ny = save()", now: "if ready: x = load(); y = save()" },
+    { was: "one()\ntwo()", now: "one() if ready else two()" },
+    { was: "log('a')\nlog('b')", now: "log('a; b')" },
+    { was: "query = first;\nquery += second;", now: 'query = "SET x = 1; SELECT 2";' },
+    { was: "run(first);\nrun(second);", now: "// run this; then that" },
+    { was: "s += 1;\ns += 2;\ns += 3;", now: "for (let i = 1; i < 4; i++) s += i;" },
+  ])("writes the one-line replacement $now as sent", ({ was, now }) => {
+    //#given
+    const lines = was.split("\n")
+
+    //#when
+    const result = applyReplaceLines(lines, anchorFor(lines, 1), anchorFor(lines, lines.length), now)
+
+    //#then
+    expect(result).toEqual([now])
   })
 
   it("throws on overlapping range edits", () => {
@@ -404,6 +450,56 @@ it("preserves last replacement line when indentation differs from surrounding co
 
     //#when / #then
     expect(() => applyHashlineEdits(content, edits)).toThrow(/overlapping/i)
+  })
+
+  it.each([
+    ["a single-line replace inside a range", { op: "replace", line: 3 }],
+    ["a single-line replace on the first line of a range", { op: "replace", line: 2 }],
+    ["a single-line replace on the last line of a range", { op: "replace", line: 4 }],
+    ["an append after a line inside a range", { op: "append", line: 3 }],
+    ["a prepend before the last line of a range", { op: "prepend", line: 4 }],
+  ] as const)("throws on %s", (_name, { op, line }) => {
+    //#given
+    const content = "line 1\nline 2\nline 3\nline 4\nline 5\nline 6"
+    const lines = content.split("\n")
+    const edits: HashlineEdit[] = [
+      { op: "replace", pos: anchorFor(lines, 2), end: anchorFor(lines, 4), lines: "range" },
+      { op, pos: anchorFor(lines, line), lines: "other" },
+    ]
+
+    //#when / #then
+    expect(() => applyHashlineEdits(content, edits)).toThrow(/overlapping/i)
+  })
+
+  it("throws on two different replacements of the same line", () => {
+    //#given
+    const content = "line 1\nline 2\nline 3"
+    const lines = content.split("\n")
+    const edits: HashlineEdit[] = [
+      { op: "replace", pos: anchorFor(lines, 2), lines: ["first a", "first b"] },
+      { op: "replace", pos: anchorFor(lines, 2), lines: "second" },
+    ]
+
+    //#when / #then
+    expect(() => applyHashlineEdits(content, edits)).toThrow(/overlapping/i)
+  })
+
+  it("allows edits that touch a range from outside", () => {
+    //#given
+    const content = "line 1\nline 2\nline 3\nline 4\nline 5"
+    const lines = content.split("\n")
+    const edits: HashlineEdit[] = [
+      { op: "replace", pos: anchorFor(lines, 2), end: anchorFor(lines, 4), lines: "range" },
+      { op: "prepend", pos: anchorFor(lines, 2), lines: "before" },
+      { op: "append", pos: anchorFor(lines, 4), lines: "after" },
+      { op: "replace", pos: anchorFor(lines, 5), lines: "single" },
+    ]
+
+    //#when
+    const result = applyHashlineEdits(content, edits)
+
+    //#then
+    expect(result).toEqual("line 1\nbefore\nrange\nafter\nsingle")
   })
 
   it("allows non-overlapping range edits", () => {

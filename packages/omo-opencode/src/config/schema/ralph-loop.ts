@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-export const RalphLoopConfigSchema = z.object({
+const RalphLoopConfigSchema = z.object({
   enabled: z.boolean().default(false),
   default_max_iterations: z.number().min(1).max(1000).default(100),
   /** Custom state file directory relative to project root (default: .opencode/) */

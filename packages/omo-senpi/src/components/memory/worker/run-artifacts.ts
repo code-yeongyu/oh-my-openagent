@@ -13,6 +13,9 @@ export interface RunLaunchManifest {
   readonly cwd: string
   readonly env: Readonly<Record<string, string>>
   readonly hardDeadlineAt: number
+  readonly queuedAt?: number
+  readonly memoryRoot?: string
+  readonly maxConcurrentRuns?: number
   readonly terminationGraceMs: number
   readonly maxOutputBytes: number
   readonly stdoutPath: string
@@ -42,12 +45,25 @@ export interface RunOutcome {
     readonly signal: string | null
   }
   readonly timedOut: boolean
+  /** Published by recovery from a validated worktree tip, not by a supervisor that saw the child exit. */
+  readonly recoveredFromWorktree?: true
 }
 
-export function runOutcomeMatchesLedger(
-  ledger: { readonly attempt?: number },
-  outcome: RunOutcome,
-): boolean {
+export const CHILD_EXIT_FILENAME = "child-exit.json"
+
+/** Written by the child bootstrap the moment the model child exits, before it reports to the supervisor. */
+export interface RunChildExit {
+  readonly version: 1
+  readonly runId: string
+  readonly attempt: number
+  readonly code: number | null
+  readonly signal: string | null
+  readonly finishedAt: string
+  /** Either enforcer reached the hard deadline before the bootstrap recorded this exit. */
+  readonly timedOut: boolean
+}
+
+export function runOutcomeMatchesLedger(ledger: { readonly attempt?: number }, outcome: RunOutcome): boolean {
   return ledger.attempt === outcome.attempt
 }
 
@@ -55,17 +71,31 @@ export async function readRunJson<T>(path: string): Promise<T> {
   return JSON.parse(await readFile(path, "utf8")) as T
 }
 
-export async function writeRunJsonAtomic(path: string, value: unknown, mode = 0o600): Promise<void> {
+async function writeRunTextAtomicWithMode(path: string, content: string, mode: number): Promise<void> {
   const temporary = `${path}.tmp-${process.pid}-${randomUUID()}`
   const file = await open(temporary, "wx", mode)
+  let renamed = false
   try {
-    await file.writeFile(`${JSON.stringify(value, null, 2)}\n`, "utf8")
-    await file.sync()
+    try {
+      await file.writeFile(content, "utf8")
+      await file.sync()
+    } finally {
+      await file.close()
+    }
+    await rename(temporary, path)
+    renamed = true
+    await syncDirectory(dirname(path))
   } finally {
-    await file.close()
+    if (!renamed) await unlinkRunArtifact(temporary)
   }
-  await rename(temporary, path)
-  await syncDirectory(dirname(path))
+}
+
+export async function writeRunTextAtomic(path: string, content: string, mode = 0o600): Promise<void> {
+  await writeRunTextAtomicWithMode(path, content, mode)
+}
+
+export async function writeRunJsonAtomic(path: string, value: unknown, mode = 0o600): Promise<void> {
+  await writeRunTextAtomicWithMode(path, `${JSON.stringify(value, null, 2)}\n`, mode)
 }
 
 async function syncDirectory(path: string): Promise<void> {
@@ -96,8 +126,17 @@ export async function readRunTextTail(path: string, maxBytes: number): Promise<s
     const length = Math.min(size, maxBytes)
     const buffer = Buffer.alloc(length)
     await file.read(buffer, 0, length, Math.max(0, size - length))
-    const text = buffer.toString("utf8")
-    return size > maxBytes ? `[truncated to last ${maxBytes} bytes]\n${text}` : text
+    // Do not turn a sliced UTF-8 continuation byte into a larger replacement character.
+    let start = 0
+    if (size > maxBytes) {
+      while (start < buffer.length && ((buffer[start] ?? 0) & 0xc0) === 0x80) start += 1
+    }
+    const decoded = Buffer.from(buffer.subarray(start).toString("utf8"), "utf8")
+    // Invalid bytes elsewhere also expand when decoded. Keep the serialized diagnostic bounded.
+    start = Math.max(0, decoded.length - maxBytes)
+    while (start < decoded.length && ((decoded[start] ?? 0) & 0xc0) === 0x80) start += 1
+    const text = decoded.subarray(start).toString("utf8")
+    return size > maxBytes || start > 0 ? `[truncated to last ${maxBytes} bytes]\n${text}` : text
   } finally {
     await file.close()
   }
@@ -117,11 +156,13 @@ export async function unlinkRunArtifact(path: string): Promise<void> {
 }
 
 export function parseRunPrelaunchArtifact(value: unknown): RunPrelaunchArtifact {
-  if (!isRecord(value)
-    || value.version !== 1
-    || typeof value.runId !== "string"
-    || typeof value.worktreeDir !== "string"
-    || typeof value.worktreeBranch !== "string") {
+  if (
+    !isRecord(value) ||
+    value.version !== 1 ||
+    typeof value.runId !== "string" ||
+    typeof value.worktreeDir !== "string" ||
+    typeof value.worktreeBranch !== "string"
+  ) {
     throw new TypeError("Invalid reflection prelaunch artifact")
   }
   return {

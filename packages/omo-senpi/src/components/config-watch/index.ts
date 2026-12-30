@@ -1,4 +1,5 @@
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
+import { appendConfigApplyGuidance } from "./apply-guidance"
 import {
   resolveOmoConfigWatchTargetResolution,
   type OmoConfigWatchTarget,
@@ -68,8 +69,9 @@ function release(unsubscribes: readonly (() => void)[]): void {
 /** Registers omo config surfaces with senpi's optional in-process config-watch protocol. */
 export function createConfigWatchComponent(options: ConfigWatchComponentOptions = {}): OmoSenpiComponent {
   const resolveCwd = options.resolveCwd ?? (() => process.cwd())
-  const resolveTargetResolution = options.resolveTargetResolution
-    ?? ((request: { readonly cwd: string }): OmoConfigWatchTargetResolution => {
+  const resolveTargetResolution =
+    options.resolveTargetResolution ??
+    ((request: { readonly cwd: string }): OmoConfigWatchTargetResolution => {
       if (options.resolveTargets === undefined) return resolveOmoConfigWatchTargetResolution(request)
       return {
         targets: options.resolveTargets(request),
@@ -217,6 +219,10 @@ export function createConfigWatchComponent(options: ConfigWatchComponentOptions 
         release(unsubscribes)
       }
       releasePrevious = dispose
+      pi.on("before_agent_start", appendConfigApplyGuidance, {
+        previewSafe: true,
+        hookLabel: "config-watch:apply-guidance",
+      })
       pi.on(SESSION_SHUTDOWN, () => {
         dispose()
         if (releasePrevious === dispose) releasePrevious = undefined

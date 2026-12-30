@@ -37,7 +37,7 @@ describe("TaskManager start failure security", () => {
     // given
     const planner: ChildPlanner = () => ({
       kind: "resolved",
-      plan: { model: "openai/gpt-5.6-sol", resolved_model: RESOLVED_MODEL, category: "ultrabrain" },
+      plan: { model: "openai/gpt-5.6-sol", resolved_model: RESOLVED_MODEL, category: "unspecified-low" },
     })
     const runner = new FakeRunner()
     runner.startError = new Error(ADVERSARIAL_ERROR)
@@ -54,7 +54,7 @@ describe("TaskManager start failure security", () => {
     // when
     const result = await buildTaskExecute(makeDeps(recordingManager))(
       "call-secret-start-failure",
-      { prompt: "private prompt payload", category: "ultrabrain", name: "secure-bg", run_in_background: true },
+      { prompt: "private prompt payload", category: "unspecified-low", name: "secure-bg", run_in_background: true },
       undefined,
       undefined,
       CTX,
@@ -67,7 +67,7 @@ describe("TaskManager start failure security", () => {
       kind: "start_failed",
       task_id: capturedStart.task_id,
       name: "secure-bg",
-      category: "ultrabrain",
+      category: "unspecified-low",
       execution_mode: "in-process",
       model: "openai/gpt-5.6-sol",
       resolved_model: RESOLVED_MODEL,
@@ -80,9 +80,7 @@ describe("TaskManager start failure security", () => {
     expect(persisted?.task_id).toBe(capturedStart.task_id)
 
     const eventLog = readFileSync(join(store.stateDir, "logs", `${capturedStart.task_id}.jsonl`), "utf8")
-    expect(eventLog).toContain(
-      `{"type":"task_start_failed","payload":{"error_message":"${GENERIC_START_FAILURE}"}}`,
-    )
+    expect(eventLog).toContain(`{"type":"task_start_failed","payload":{"error_message":"${GENERIC_START_FAILURE}"}}`)
 
     const content = result.content[0]?.type === "text" ? result.content[0].text : ""
     expect(content).toBe(GENERIC_START_FAILURE)
@@ -91,7 +89,7 @@ describe("TaskManager start failure security", () => {
       status: "error",
       mode: "spawn",
       name: "secure-bg",
-      category: "ultrabrain",
+      category: "unspecified-low",
       execution_mode: "in-process",
       model: "openai/gpt-5.6-sol",
       resolved_model: RESOLVED_MODEL,
@@ -99,7 +97,7 @@ describe("TaskManager start failure security", () => {
       reason: GENERIC_START_FAILURE,
     })
     expect(row).toBe(
-      `task category:ultrabrain(openai/gpt-5.6-sol:xhigh) <i>background</i> error id:${capturedStart.task_id} reason:${GENERIC_START_FAILURE}`,
+      `task category:unspecified-low(openai/gpt-5.6-sol:xhigh) <i>background</i> error id:${capturedStart.task_id} reason:${GENERIC_START_FAILURE}`,
     )
 
     const persistedRecord = readFileSync(join(store.stateDir, "tasks", `${capturedStart.task_id}.json`), "utf8")
@@ -136,10 +134,13 @@ describe("TaskManager start failure security", () => {
 
   test.each([
     ["plain object", { name: "RunnerError", failure: { kind: "depth-exceeded", message: ADVERSARIAL_ERROR } }],
-    ["ordinary Error", Object.assign(new Error(ADVERSARIAL_ERROR), {
-      name: "RunnerError",
-      failure: { kind: "depth-exceeded", message: ADVERSARIAL_ERROR },
-    })],
+    [
+      "ordinary Error",
+      Object.assign(new Error(ADVERSARIAL_ERROR), {
+        name: "RunnerError",
+        failure: { kind: "depth-exceeded", message: ADVERSARIAL_ERROR },
+      }),
+    ],
   ])(
     "#given a spoofed RunnerError %s #when the task starts #then it receives the generic unknown-error classification",
     async (_shape, spoofedError) => {
@@ -254,6 +255,9 @@ describe("TaskManager start failure security", () => {
         resolved_model: resolvedModel,
         run_in_background: false,
         error_message: publicMessage,
+        // The closed RunnerFailure enum travels with the sanitized message so a caller can classify
+        // the refusal (a denied parent kernel-tool grant vs a generic failure) without parsing it.
+        failure_kind: kind,
       })
       expect(JSON.stringify(result)).not.toContain(ADVERSARIAL_ERROR)
     },

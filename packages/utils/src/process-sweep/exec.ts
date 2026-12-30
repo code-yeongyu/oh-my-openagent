@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process"
 
+import { windowsTaskkillArgs } from "../windows-taskkill-args"
 import { parsePosixProcessTable, parseWindowsProcessTable, type ProcessInfo } from "./process-table"
 
 export interface ProcessKiller {
@@ -7,11 +8,6 @@ export interface ProcessKiller {
   readonly kill: (pid: number) => Promise<void>
   readonly terminate: (pid: number) => Promise<void>
 }
-
-/** Backward-compatible aliases: the codegraph family was the first consumer. */
-export type CodegraphProcessKiller = ProcessKiller
-export const enumerateCodegraphProcesses = enumerateProcesses
-export const createDefaultCodegraphProcessKiller = createDefaultProcessKiller
 
 export function enumerateProcesses(platform: NodeJS.Platform = process.platform): Promise<ProcessInfo[]> {
   return platform === "win32" ? enumerateWindowsProcesses() : enumeratePosixProcesses()
@@ -61,20 +57,32 @@ function createPosixKiller(): ProcessKiller {
 function createWindowsKiller(): ProcessKiller {
   return {
     isAlive: defaultIsProcessAlive,
-    kill: (pid) => execFileVoid("taskkill.exe", ["/PID", String(pid), "/T", "/F"]),
-    terminate: (pid) => execFileVoid("taskkill.exe", ["/PID", String(pid), "/T"]),
+    kill: (pid) => taskkillTree(pid, true),
+    terminate: (pid) => taskkillTree(pid, false),
   }
+}
+
+async function taskkillTree(pid: number, force: boolean): Promise<void> {
+  const args = await windowsTaskkillArgs(pid, force)
+  if (args.length > 0) return execFileVoid("taskkill.exe", args)
+  if (!defaultIsProcessAlive(pid)) return
+  throw new Error(`pid ${pid} was not signalled: its process tree could not be listed or is protected`)
 }
 
 function execFileText(command: string, args: readonly string[]): Promise<string> {
   return new Promise((resolvePromise, reject) => {
-    execFile(command, [...args], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout) => {
-      if (error !== null) {
-        reject(error)
-        return
-      }
-      resolvePromise(stdout)
-    })
+    execFile(
+      command,
+      [...args],
+      { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, windowsHide: true },
+      (error, stdout) => {
+        if (error !== null) {
+          reject(error)
+          return
+        }
+        resolvePromise(stdout)
+      },
+    )
   })
 }
 

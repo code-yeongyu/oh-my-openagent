@@ -5,7 +5,6 @@ export const BuiltinAgentNameSchema = z.enum([
   "hephaestus",
   "prometheus",
   "oracle",
-  "librarian",
   "explore",
   "multimodal-looker",
   "metis",
@@ -16,9 +15,9 @@ export const BuiltinAgentNameSchema = z.enum([
 
 export const BuiltinSkillNameSchema = z.enum([
   "playwright",
-  "agent-browser",
   "dev-browser",
   "frontend",
+  "git",
   "git-master",
   "review-work",
   "remove-ai-slops",
@@ -26,6 +25,7 @@ export const BuiltinSkillNameSchema = z.enum([
   "debugging",
   "security-research",
   "security-review",
+  "hyperplan",
   "visual-qa",
   "team-mode",
 ])
@@ -41,13 +41,12 @@ export const OverridableAgentNameSchema = z.enum([
   "metis",
   "momus",
   "oracle",
-  "librarian",
   "explore",
   "multimodal-looker",
   "atlas",
 ])
 
-export const AgentNameSchema = BuiltinAgentNameSchema
+const AgentNameSchema = BuiltinAgentNameSchema
 export type AgentName = z.infer<typeof AgentNameSchema>
 
 export type BuiltinSkillName = z.infer<typeof BuiltinSkillNameSchema>

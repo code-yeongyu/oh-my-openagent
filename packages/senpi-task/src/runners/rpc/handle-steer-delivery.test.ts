@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test"
 import type { RpcChildHandle } from "../types"
 import { createRpcChildHandle } from "./handle"
 import type { RpcProtocolClient } from "./protocol-client"
+import { createChildExtensionEvents } from "../child-extension-events"
 
 // The exact rejection senpi's AgentSession.prompt() raises when a message lands on a
 // streaming session without queueing semantics. Windows loses the startup race often
@@ -24,6 +25,7 @@ function createHarness(respond: (command: SentCommand) => RpcResponse): Harness 
   const child = Object.assign(new EventEmitter(), { pid: 4242 }) as unknown as ChildProcess
   const sent: SentCommand[] = []
   const client = {
+    extensionEvents: createChildExtensionEvents(),
     stderrTail: "",
     send: (command: RpcCommand) => {
       const seen = command as SentCommand
@@ -56,6 +58,30 @@ function commandsOfType(sent: readonly SentCommand[], type: string): SentCommand
 }
 
 describe("rpc child delivery carries queueing semantics", () => {
+  test("#given a child at work #when it refuses a follow-up #then the sender hears it and the turn is not settled", async () => {
+    // given
+    const refused = "refused while it compacts"
+    const harness = createHarness((command) =>
+      command.message === "one more thing"
+        ? ({ type: "response", command: command.type, success: false, error: refused } as RpcResponse)
+        : ok(command),
+    )
+    await harness.handle.startInitialPrompt("work")
+
+    // when
+    await expect(harness.handle.followUp("one more thing")).rejects.toThrow(refused)
+
+    // then
+    let settled = false
+    void harness.handle.waitForIdle().then(() => {
+      settled = true
+    })
+    // A turn that was settled by the refusal would tell its waiters before the next turn of the event loop.
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(settled).toBe(false)
+    await harness.handle.dispose()
+  })
+
   test("#given a mid-run initial prompt #when it is delivered #then the request declares steer semantics so a busy child cannot reject it", async () => {
     // given
     const harness = createHarness(ok)

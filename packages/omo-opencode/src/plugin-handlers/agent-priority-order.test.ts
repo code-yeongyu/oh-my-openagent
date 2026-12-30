@@ -2,10 +2,7 @@
 
 import { describe, expect, test } from "bun:test"
 
-import {
-  reorderAgentsByPriority,
-  CANONICAL_CORE_AGENT_ORDER,
-} from "./agent-priority-order"
+import { reorderAgentsByPriority, CANONICAL_CORE_AGENT_ORDER } from "./agent-priority-order"
 import { getAgentDisplayName, getAgentListDisplayName } from "../shared/agent-display-names"
 
 describe("agent-priority-order", () => {
@@ -20,12 +17,7 @@ describe("agent-priority-order", () => {
 
     test("canonical order is exactly [sisyphus, hephaestus, prometheus, atlas]", () => {
       // then
-      expect(CANONICAL_CORE_AGENT_ORDER).toEqual([
-        "sisyphus",
-        "hephaestus",
-        "prometheus",
-        "atlas",
-      ])
+      expect(CANONICAL_CORE_AGENT_ORDER).toEqual(["sisyphus", "hephaestus", "prometheus", "atlas"])
     })
 
     test("canonical order length is exactly 4", () => {
@@ -41,7 +33,7 @@ describe("agent-priority-order", () => {
     const prometheus = getAgentListDisplayName("prometheus")
     const atlas = getAgentListDisplayName("atlas")
     const oracle = getAgentDisplayName("oracle")
-    const librarian = getAgentDisplayName("librarian")
+    const metis = getAgentDisplayName("metis")
     const explore = getAgentDisplayName("explore")
 
     describe("#given agents in random order", () => {
@@ -75,12 +67,7 @@ describe("agent-priority-order", () => {
         }
 
         // when
-        const result = reorderAgentsByPriority(agents, [
-          "hephaestus",
-          "sisyphus",
-          "prometheus",
-          "atlas",
-        ])
+        const result = reorderAgentsByPriority(agents, ["hephaestus", "sisyphus", "prometheus", "atlas"])
 
         // then
         expect(Object.keys(result)).toEqual([hephaestus, sisyphus, prometheus, atlas])
@@ -96,12 +83,7 @@ describe("agent-priority-order", () => {
         }
 
         // when
-        const result = reorderAgentsByPriority(agents, [
-          "not-real",
-          "atlas",
-          "hephaestus",
-          "atlas",
-        ])
+        const result = reorderAgentsByPriority(agents, ["not-real", "atlas", "hephaestus", "atlas"])
 
         // then
         expect(Object.keys(result)).toEqual([atlas, hephaestus, sisyphus, prometheus])
@@ -112,7 +94,7 @@ describe("agent-priority-order", () => {
         const agents: Record<string, unknown> = {
           [oracle]: { name: "oracle" },
           [atlas]: { name: "atlas" },
-          [librarian]: { name: "librarian" },
+          [metis]: { name: "metis" },
           [prometheus]: { name: "prometheus" },
           [explore]: { name: "explore" },
           [hephaestus]: { name: "hephaestus" },
@@ -138,7 +120,7 @@ describe("agent-priority-order", () => {
           [prometheus]: { name: "prometheus" },
           [atlas]: { name: "atlas" },
           [oracle]: { name: "oracle" },
-          [librarian]: { name: "librarian" },
+          [metis]: { name: "metis" },
           custom1: { name: "custom1" },
           custom2: { name: "custom2" },
         }
@@ -172,12 +154,7 @@ describe("agent-priority-order", () => {
         }
 
         // then: core agents are always first 4 in canonical order
-        expect(firstResult.slice(0, 4)).toEqual([
-          sisyphus,
-          hephaestus,
-          prometheus,
-          atlas,
-        ])
+        expect(firstResult.slice(0, 4)).toEqual([sisyphus, hephaestus, prometheus, atlas])
       })
     })
 

@@ -82,18 +82,23 @@ describe("createDagWakeSource", () => {
     harness.wakeSource.onRunStart(first.runId)
 
     // then
-    expect(harness.emitted).toEqual([{
-      name: DAG_WAKE_SOURCE_STATE_EVENT,
-      data: {
-        source: DAG_WAKE_SOURCE,
-        activeCount: 1,
-        channels: [{
-          id: first.runId,
-          description: first.name,
-          startedAtMs: Date.parse("2026-08-08T01:02:05.000Z"),
-        }],
+    expect(harness.emitted).toEqual([
+      {
+        name: DAG_WAKE_SOURCE_STATE_EVENT,
+        data: {
+          source: DAG_WAKE_SOURCE,
+          kind: "children",
+          activeCount: 1,
+          channels: [
+            {
+              id: first.runId,
+              description: first.name,
+              startedAtMs: Date.parse("2026-08-08T01:02:05.000Z"),
+            },
+          ],
+        },
       },
-    }])
+    ])
   })
 
   it("#given a live run #when a second run starts #then the emission aggregates both channels as activeCount 2", () => {
@@ -114,25 +119,28 @@ describe("createDagWakeSource", () => {
     harness.wakeSource.onRunStart(second.runId)
 
     // then a run that has not stamped startedAt falls back to its creation time
-    expect(harness.emitted).toEqual([{
-      name: DAG_WAKE_SOURCE_STATE_EVENT,
-      data: {
-        source: DAG_WAKE_SOURCE,
-        activeCount: 2,
-        channels: [
-          {
-            id: first.runId,
-            description: first.name,
-            startedAtMs: Date.parse("2026-08-08T01:02:05.000Z"),
-          },
-          {
-            id: second.runId,
-            description: second.name,
-            startedAtMs: Date.parse("2026-08-08T01:03:00.000Z"),
-          },
-        ],
+    expect(harness.emitted).toEqual([
+      {
+        name: DAG_WAKE_SOURCE_STATE_EVENT,
+        data: {
+          source: DAG_WAKE_SOURCE,
+          kind: "children",
+          activeCount: 2,
+          channels: [
+            {
+              id: first.runId,
+              description: first.name,
+              startedAtMs: Date.parse("2026-08-08T01:02:05.000Z"),
+            },
+            {
+              id: second.runId,
+              description: second.name,
+              startedAtMs: Date.parse("2026-08-08T01:03:00.000Z"),
+            },
+          ],
+        },
       },
-    }])
+    ])
   })
 
   it("#given two live runs #when both reach a terminal status #then the last emission clears the state with activeCount 0", () => {
@@ -156,17 +164,20 @@ describe("createDagWakeSource", () => {
         name: DAG_WAKE_SOURCE_STATE_EVENT,
         data: {
           source: DAG_WAKE_SOURCE,
+          kind: "children",
           activeCount: 1,
-          channels: [{
-            id: second.runId,
-            description: second.name,
-            startedAtMs: Date.parse("2026-08-08T01:03:00.000Z"),
-          }],
+          channels: [
+            {
+              id: second.runId,
+              description: second.name,
+              startedAtMs: Date.parse("2026-08-08T01:03:00.000Z"),
+            },
+          ],
         },
       },
       {
         name: DAG_WAKE_SOURCE_STATE_EVENT,
-        data: { source: DAG_WAKE_SOURCE, activeCount: 0, channels: [] },
+        data: { source: DAG_WAKE_SOURCE, kind: "children", activeCount: 0, channels: [] },
       },
     ])
   })
@@ -182,10 +193,12 @@ describe("createDagWakeSource", () => {
     harness.wakeSource.emitShutdown()
 
     // then
-    expect(harness.emitted).toEqual([{
-      name: DAG_WAKE_SOURCE_STATE_EVENT,
-      data: { source: DAG_WAKE_SOURCE, activeCount: 0, channels: [] },
-    }])
+    expect(harness.emitted).toEqual([
+      {
+        name: DAG_WAKE_SOURCE_STATE_EVENT,
+        data: { source: DAG_WAKE_SOURCE, kind: "children", activeCount: 0, channels: [] },
+      },
+    ])
   })
 
   it("#given a run that starts, goes terminal and outlives shutdown #when every lifecycle hook fires #then the module never injects a message and never triggers a turn", () => {
@@ -229,10 +242,12 @@ describe("createDagWakeSource", () => {
     wakeSource.onRunStart("dag_00000001")
 
     // then
-    expect(emitted).toEqual([{
-      name: DAG_WAKE_SOURCE_STATE_EVENT,
-      data: { source: DAG_WAKE_SOURCE, activeCount: 0, channels: [] },
-    }])
+    expect(emitted).toEqual([
+      {
+        name: DAG_WAKE_SOURCE_STATE_EVENT,
+        data: { source: DAG_WAKE_SOURCE, kind: "children", activeCount: 0, channels: [] },
+      },
+    ])
   })
 
   it("#given a run pruned between list and snapshot #when the state is republished #then the surviving run still reports as live", () => {
@@ -246,17 +261,76 @@ describe("createDagWakeSource", () => {
     harness.wakeSource.onRunStart(survivor.runId)
 
     // then
-    expect(harness.emitted).toEqual([{
-      name: DAG_WAKE_SOURCE_STATE_EVENT,
-      data: {
-        source: DAG_WAKE_SOURCE,
-        activeCount: 1,
-        channels: [{
-          id: survivor.runId,
-          description: survivor.name,
-          startedAtMs: Date.parse("2026-08-08T01:03:00.000Z"),
-        }],
+    expect(harness.emitted).toEqual([
+      {
+        name: DAG_WAKE_SOURCE_STATE_EVENT,
+        data: {
+          source: DAG_WAKE_SOURCE,
+          kind: "children",
+          activeCount: 1,
+          channels: [
+            {
+              id: survivor.runId,
+              description: survivor.name,
+              startedAtMs: Date.parse("2026-08-08T01:03:00.000Z"),
+            },
+          ],
+        },
       },
-    }])
+    ])
+  })
+
+  it("#given a run whose node child waits for input or is silent #when the run state is published #then this source carries run liveness only, not stalled or silent lists", () => {
+    // given a run snapshot carrying node state this source does not read
+    const run = runFixture()
+    const snapshot = {
+      runId: run.runId,
+      name: run.name,
+      status: run.status,
+      createdAt: run.createdAt,
+      ...(run.startedAt === undefined ? {} : { startedAt: run.startedAt }),
+      nodes: [
+        {
+          id: "waiting",
+          state: "running",
+          taskId: "st_00000001",
+          awaitingInput: "needs approval",
+          lastActivityAt: "2026-08-08T00:00:00.000Z",
+        },
+      ],
+    }
+    const emitted: Array<{ name: string; data: unknown }> = []
+    const pi = new FakeExtensionAPI()
+    pi.events = {
+      emit: (name, data) => emitted.push({ name, data }),
+      on: () => () => {},
+    }
+    const wakeSource = createDagWakeSource({
+      pi,
+      manager: {
+        list: () => [{ runId: run.runId, status: run.status }],
+        snapshot: (): DagWakeSourceRunSnapshot => snapshot,
+      },
+      sessionId: () => SESSION_ID,
+    })
+
+    // when
+    wakeSource.onRunStart(run.runId)
+
+    // then the node child is a background task record with this parent, so the senpi-task source reports it
+    expect(emitted).toEqual([
+      {
+        name: DAG_WAKE_SOURCE_STATE_EVENT,
+        data: {
+          source: DAG_WAKE_SOURCE,
+          kind: "children",
+          activeCount: 1,
+          channels: [{ id: run.runId, description: run.name, startedAtMs: Date.parse("2026-08-08T01:02:05.000Z") }],
+        },
+      },
+    ])
+    const data = emitted[0]?.data
+    expect(data).not.toHaveProperty("stalled")
+    expect(data).not.toHaveProperty("silent")
   })
 })

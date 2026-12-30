@@ -127,26 +127,45 @@ export function parseQuery(query: string): ParsedQuery {
 
 /** Returns the letta score, or null when any term or phrase is absent. */
 export function matchScore(text: string, query: ParsedQuery): number | null {
-  const haystack = normalizeText(text)
-  if (!haystack) return null
+  return matchScoreNormalized(normalizeText(text), query)
+}
 
+/**
+ * `matchScore` for callers that already hold `normalizeText(text)`. Recall scores one haystack
+ * against several queries per corpus revision, and normalizing it per call dominated selection
+ * (#8335); the scoring body below is the one matchScore has always run.
+ */
+export function matchScoreNormalized(haystack: string, query: ParsedQuery): number | null {
+  if (!haystack) return null
+  return scoreNormalizedQuery(normalizeQuery(query), (needle) => haystack.indexOf(needle))
+}
+
+/** A parsed query whose terms and phrases went through `normalizeText`, without the ones that became empty. */
+export interface NormalizedQuery {
+  readonly terms: readonly string[]
+  readonly phrases: readonly string[]
+}
+
+export function normalizeQuery(query: ParsedQuery): NormalizedQuery {
+  return {
+    terms: query.terms.map(normalizeText).filter(Boolean),
+    phrases: query.phrases.map(normalizeText).filter(Boolean),
+  }
+}
+
+/** The letta score of a non-empty haystack, wherever its text is: `indexOf` answers in UTF-16 units, -1 for absent. */
+export function scoreNormalizedQuery(query: NormalizedQuery, indexOf: (needle: string) => number): number | null {
   let score = 0
-  for (const rawPhrase of query.phrases) {
-    const phrase = normalizeText(rawPhrase)
-    if (!phrase) continue
-    const index = haystack.indexOf(phrase)
+  for (const phrase of query.phrases) {
+    const index = indexOf(phrase)
     if (index < 0) return null
     score += index * 0.1
   }
-
-  for (const rawTerm of query.terms) {
-    const term = normalizeText(rawTerm)
-    if (!term) continue
-    const index = haystack.indexOf(term)
+  for (const term of query.terms) {
+    const index = indexOf(term)
     if (index < 0) return null
     score += index + Math.max(0, 50 - term.length)
   }
-
   return score
 }
 

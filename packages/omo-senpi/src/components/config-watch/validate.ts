@@ -1,10 +1,7 @@
 import { createHash } from "node:crypto"
 import { basename, dirname, isAbsolute, relative, resolve } from "node:path"
 
-import {
-  resolveUserOmoConfigDirectory,
-  type OmoConfigEnv,
-} from "@oh-my-opencode/omo-config-core"
+import { resolveUserOmoConfigDirectory, type OmoConfigEnv } from "@oh-my-opencode/omo-config-core"
 
 import { loadSenpiOmoConfig, type SenpiConfigDiagnostic } from "../config-resolution"
 
@@ -58,7 +55,9 @@ function isAttributableDiagnostic(
   changedPaths: readonly string[],
   userConfigDirectory: string,
 ): boolean {
-  if (diagnostic.path === MERGED_OMO_CONFIG_DIAGNOSTIC_PATH || diagnostic.kind === "model_catalog_cycle") return true
+  // A model-reference diagnostic names a config key (`agents.<name>.model`), not a file: it comes from the merged
+  // config, so any changed layer can have introduced it. The baseline still keeps pre-existing ones from rejecting.
+  if (diagnostic.path === MERGED_OMO_CONFIG_DIAGNOSTIC_PATH || !isAbsolute(diagnostic.path)) return true
 
   const diagnosticConfigDirectory = containingConfigDirectory(diagnostic.path, userConfigDirectory)
   return changedPaths.some((changedPath) => {
@@ -66,6 +65,12 @@ function isAttributableDiagnostic(
     if (diagnosticConfigDirectory === null) return false
     return containingConfigDirectory(changedPath, userConfigDirectory) === diagnosticConfigDirectory
   })
+}
+
+// A deprecated key still loads and still applies, so it is a notice, not a reason to reject: renaming
+// one alias rewrites the whole notice, and its new fingerprint would otherwise block the reload.
+function isRejectableDiagnostic(diagnostic: SenpiConfigDiagnostic): boolean {
+  return diagnostic.kind !== "deprecated-keys"
 }
 
 function formatDiagnostic(diagnostic: SenpiConfigDiagnostic): string {
@@ -83,15 +88,18 @@ export function createOmoConfigValidator(options: CreateOmoConfigValidatorOption
   const platform = options.platform ?? process.platform
   const loadConfig = options.loadConfig ?? loadSenpiOmoConfig
   const userConfigDirectory = resolveUserOmoConfigDirectory(env)
-  let baseline = new Set(loadConfig({ cwd: options.cwd, env, platform }).diagnostics.map(fingerprintDiagnostic))
+  const loadRejectableDiagnostics = () =>
+    loadConfig({ cwd: options.cwd, env, platform }).diagnostics.filter(isRejectableDiagnostic)
+  let baseline = new Set(loadRejectableDiagnostics().map(fingerprintDiagnostic))
   const unresolvedRejected = new Set<string>()
 
   return {
     validate(changedPaths: readonly string[]): ConfigWatchValidation {
-      const diagnostics = loadConfig({ cwd: options.cwd, env, platform }).diagnostics
-      const fingerprintedDiagnostics = diagnostics.map(
-        (diagnostic): FingerprintedDiagnostic => ({ diagnostic, fingerprint: fingerprintDiagnostic(diagnostic) }),
-      )
+      const diagnostics = loadRejectableDiagnostics()
+      const fingerprintedDiagnostics = diagnostics.map((diagnostic): FingerprintedDiagnostic => ({
+        diagnostic,
+        fingerprint: fingerprintDiagnostic(diagnostic),
+      }))
       const diagnosticsByFingerprint = new Map(
         fingerprintedDiagnostics.map((entry) => [entry.fingerprint, entry.diagnostic]),
       )

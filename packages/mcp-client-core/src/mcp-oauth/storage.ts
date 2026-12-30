@@ -14,10 +14,14 @@ import { getOpenCodeCliConfigDir } from "../config-dir"
 import { deleteTokenIndexEntry, readTokenIndex, saveTokenIndexEntry } from "./storage-index"
 
 export interface OAuthTokenData {
+  issuer?: string
   accessToken: string
   refreshToken?: string
   expiresAt?: number
+  /** Space-separated scope the authorization server granted. */
+  scope?: string
   clientInfo?: {
+    issuer?: string
     clientId: string
     clientSecret?: string
   }
@@ -28,11 +32,11 @@ type TokenStore = Record<string, OAuthTokenData>
 const STORAGE_DIR_NAME = "mcp-oauth"
 const LEGACY_STORAGE_FILE_NAME = "mcp-oauth.json"
 
-export function getMcpOauthStorageDir(): string {
+function getMcpOauthStorageDir(): string {
   return join(getOpenCodeCliConfigDir(), STORAGE_DIR_NAME)
 }
 
-export function getMcpOauthServerHash(serverHost: string, resource: string): string {
+function getMcpOauthServerHash(serverHost: string, resource: string): string {
   return createHash("sha256").update(buildKey(serverHost, resource)).digest("hex").slice(0, 32)
 }
 
@@ -87,6 +91,7 @@ function buildKey(serverHost: string, resource: string): string {
 function isOAuthTokenData(value: unknown): value is OAuthTokenData {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false
   const record = value as Record<string, unknown>
+  if (record["issuer"] !== undefined && typeof record["issuer"] !== "string") return false
   if (typeof record["accessToken"] !== "string") return false
 
   const refreshToken = record["refreshToken"]
@@ -95,10 +100,14 @@ function isOAuthTokenData(value: unknown): value is OAuthTokenData {
   const expiresAt = record["expiresAt"]
   if (expiresAt !== undefined && typeof expiresAt !== "number") return false
 
+  const scope = record["scope"]
+  if (scope !== undefined && typeof scope !== "string") return false
+
   const clientInfo = record["clientInfo"]
   if (clientInfo === undefined) return true
   if (typeof clientInfo !== "object" || clientInfo === null || Array.isArray(clientInfo)) return false
   const clientRecord = clientInfo as Record<string, unknown>
+  if (clientRecord["issuer"] !== undefined && typeof clientRecord["issuer"] !== "string") return false
   if (typeof clientRecord["clientId"] !== "string") return false
   const clientSecret = clientRecord["clientSecret"]
   return clientSecret === undefined || typeof clientSecret === "string"
@@ -153,14 +162,20 @@ function writeTokenFile(filePath: string, token: OAuthTokenData): boolean {
 }
 
 export function loadToken(serverHost: string, resource: string): OAuthTokenData | null {
-  return readTokenFile(getMcpOauthStoragePath(serverHost, resource)) ?? readLegacyStore()?.[buildKey(serverHost, resource)] ?? null
+  return (
+    readTokenFile(getMcpOauthStoragePath(serverHost, resource)) ??
+    readLegacyStore()?.[buildKey(serverHost, resource)] ??
+    null
+  )
 }
 
 export function saveToken(serverHost: string, resource: string, token: OAuthTokenData): boolean {
   const key = buildKey(serverHost, resource)
   const hash = getMcpOauthServerHash(serverHost, resource)
-  return writeTokenFile(getMcpOauthStoragePath(serverHost, resource), token) &&
+  return (
+    writeTokenFile(getMcpOauthStoragePath(serverHost, resource), token) &&
     saveTokenIndexEntry(getMcpOauthStorageDir(), hash, key)
+  )
 }
 
 export function deleteToken(serverHost: string, resource: string): boolean {
@@ -169,7 +184,9 @@ export function deleteToken(serverHost: string, resource: string): boolean {
 
   try {
     unlinkSync(filePath)
-    return deleteTokenIndexEntry(getMcpOauthStorageDir(), getMcpOauthServerHash(serverHost, resource))
+    const indexDeleted = deleteTokenIndexEntry(getMcpOauthStorageDir(), getMcpOauthServerHash(serverHost, resource))
+    const legacyDeleted = deleteLegacyToken(serverHost, resource)
+    return indexDeleted && legacyDeleted
   } catch (deleteError) {
     if (!(deleteError instanceof Error)) throw deleteError
     return false

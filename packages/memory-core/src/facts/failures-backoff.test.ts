@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import {
-  applyFailure,
-  clearForRetry,
-  clearOnSuccess,
-  type FactsFailureRecord,
-} from "./failures-backoff"
+import { applyFailure, clearForRetry, clearOnSuccess, type FactsFailureRecord } from "./failures-backoff"
 
 const CONVERSATION = "conversation-alpha"
 const T0 = new Date("2026-08-16T00:00:00.000Z")
@@ -62,6 +57,18 @@ describe("facts failure backoff curve", () => {
       expect(record?.state).toBe("backoff")
       expect(record?.nextEligibleAt).toBe(new Date(failedAt + (offsets[index] ?? 0)).toISOString())
     }
+  })
+
+  test("#given a first secret_like_content failure #when applyFailure runs #then the entry parks immediately instead of backing off", () => {
+    // given / when
+    const entries = streak(1, "secret_like_content")
+
+    // then: a secret cannot heal by waiting, so one failure parks the endpoint
+    const record = entries[0]
+    expect(record?.streak).toBe(1)
+    expect(record?.state).toBe("parked")
+    expect(record?.nextEligibleAt).toBeNull()
+    expect(record?.parkedAt).toBe(T0.toISOString())
   })
 
   test("#given a fifth consecutive failure #when applyFailure runs #then the entry parks with no eligibility", () => {
@@ -263,5 +270,31 @@ describe("facts failure clearing", () => {
 
     // when / then
     expect(clearForRetry(entries, {})).toHaveLength(0)
+  })
+})
+
+describe("facts failure backoff on a dirty memory repo (#15412)", () => {
+  test("#given an endpoint held only by a dirty repo #when parent_dirty repeats past the park streak #then it never parks and waits one minute each time", () => {
+    // given / when
+    const entries = streak(12, "parent_dirty")
+
+    // then
+    expect(entries[0]?.state).toBe("backoff")
+    expect(entries[0]?.streak).toBe(1)
+    expect(entries[0]?.parkedAt).toBeUndefined()
+    expect(entries[0]?.nextEligibleAt).toBe(new Date(T0.getTime() + 11 * 60_000 + 60_000).toISOString())
+  })
+
+  test("#given a real failure streak #when parent_dirty interleaves #then only the real failures count toward the park", () => {
+    // given
+    let entries = streak(3)
+
+    // when
+    entries = applyFailure({ entries, targets: [target()], failureId: "dirty-1", reason: "parent_dirty", now: T0 })
+    entries = applyFailure({ entries, targets: [target()], failureId: "real-4", reason: "child_exit", now: T0 })
+
+    // then
+    expect(entries[0]?.streak).toBe(4)
+    expect(entries[0]?.state).toBe("backoff")
   })
 })

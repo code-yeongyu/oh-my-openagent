@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -13,7 +13,8 @@ import type {
 } from "@oh-my-opencode/senpi-task"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
-import { composeTaskEngine, type TaskRunnerFactories } from "./engine"
+import { composeTaskEngine, type RunnerBuildContext, type TaskRunnerFactories } from "./engine"
+import { createTeamServiceTestModelRegistry } from "./team-service-test-model-registry"
 
 const tempRoots: string[] = []
 
@@ -72,6 +73,8 @@ function composeWithSpies(): { inProcess: Spy; process: Spy; engine: ReturnType<
     sharedParentTools: () => [],
     runnerFactories,
   })
+  // A live session captures its model registry before any spawn is planned; an explicit pin resolves against it.
+  engine.runtime.captureFrom({ modelRegistry: createTeamServiceTestModelRegistry() })
   return { inProcess, process, engine }
 }
 
@@ -122,5 +125,35 @@ describe("task engine runner routing", () => {
     expect(result.kind).toBe("started")
     expect(inProcess.specs).toHaveLength(1)
     expect(process.specs).toHaveLength(0)
+  })
+})
+
+// omo#10378: the engine's own launch refusal is a second layer under the provider-request gate. Composed without an
+// allow-list, it still reads task.allowedProviders from its config, never "no list".
+describe("task engine allow-list without one passed in", () => {
+  it("#given task.allowedProviders in omo.json and no allowedProviders dep #when the runners are built #then each reads the configured list", () => {
+    // given
+    const cwd = tempProject()
+    const contexts: RunnerBuildContext[] = []
+    const capture = (mode: ExecutionMode) => (context: RunnerBuildContext) => {
+      contexts.push(context)
+      return spyRunner(mode, undefined).runner
+    }
+
+    mkdirSync(join(cwd, ".omo"), { recursive: true })
+    writeFileSync(join(cwd, ".omo", "omo.json"), `${JSON.stringify({ task: { allowedProviders: ["opencodex"] } })}\n`)
+
+    // when
+    composeTaskEngine({
+      pi: new FakeExtensionAPI(),
+      omoConfig: loadOmoConfig({ cwd }).config,
+      cwd,
+      sharedParentTools: () => [],
+      runnerFactories: { inProcess: capture("in-process"), process: capture("process") },
+    })
+
+    // then
+    expect(contexts).toHaveLength(2)
+    for (const context of contexts) expect(context.allowedProviders?.()).toEqual(["opencodex"])
   })
 })

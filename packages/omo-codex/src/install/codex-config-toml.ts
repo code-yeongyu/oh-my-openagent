@@ -1,8 +1,10 @@
-import { mkdir, readFile } from "node:fs/promises"
+import { rmSync } from "node:fs"
 import { dirname } from "node:path"
 import { ensureAgentConfig, removeStaleManagedAgentBlocks } from "./codex-config-agents"
-import { writeFileAtomic } from "./codex-config-atomic-write"
-import { ensureFeatureEnabled } from "./codex-config-features"
+import { asHomeOwner } from "./as-home-owner"
+import { readCodexConfig, writeCodexConfig } from "./codex-config-atomic-write"
+import { planLibrarianRetirement } from "./retired-managed-agent-purge"
+import { ensureFeatureEnabled, removeFeature } from "./codex-config-features"
 import {
   ensureMarketplaceBlock,
   hasMarketplaceBlock,
@@ -26,7 +28,6 @@ export async function updateCodexConfig(input: {
   readonly marketplaceSource: CodexMarketplaceSource
   readonly pluginNames: readonly string[]
   readonly platform?: CodexInstallPlatform
-  readonly codegraphMcpEnabled?: boolean
   readonly gitBashEnabled?: boolean
   readonly trustedHookStates?: readonly TrustedHookState[]
   readonly agentConfigs?: readonly CodexAgentConfig[]
@@ -35,14 +36,7 @@ export async function updateCodexConfig(input: {
   /** Unified omo config reasoning level; overrides the catalog's model_reasoning_effort (off maps to none). */
   readonly reasoning?: string
 }): Promise<void> {
-  await mkdir(dirname(input.configPath), { recursive: true })
-  let config: string
-  try {
-    config = await readFile(input.configPath, "utf8")
-  } catch (error) {
-    if (!isMissingFileError(error)) throw error
-    config = ""
-  }
+  let config = readCodexConfig(input.configPath, { create: true }) ?? ""
 
   const pluginSet = new Set(input.pluginNames)
   for (const legacyMarketplaceName of legacyMarketplaceNames(input.marketplaceName)) {
@@ -52,13 +46,14 @@ export async function updateCodexConfig(input: {
   }
   config = removeStaleMarketplacePluginBlocks(config, input.marketplaceName, pluginSet)
   config = removeStaleMarketplaceHookStateBlocks(config, input.marketplaceName, pluginSet)
-  config = removeStaleManagedAgentBlocks(
-    config,
-    new Set((input.agentConfigs ?? []).map((agentConfig) => agentConfig.name)),
-  )
+  const roles = new Set((input.agentConfigs ?? []).map((agentConfig) => agentConfig.name))
+  config = removeStaleManagedAgentBlocks(config, roles)
   config = ensureFeatureEnabled(config, "plugins")
   config = ensureFeatureEnabled(config, "plugin_hooks")
-  config = ensureFeatureEnabled(config, "multi_agent")
+  // Codex enables multi_agent by default (0.118+; omo already needs 0.130+ for plugin_hooks) and now deprecates
+  // the key, warning on every start while it is set. Drop it whatever its value so sub-agents stay on (#16429).
+  config = removeFeature(config, "multi_agent")
+  config = removeFeature(config, "child_agents_md")
   config = removeUnsupportedCodexMultiAgentModeConfig(config)
   config = ensureCodexReasoningConfig(
     config,
@@ -82,9 +77,11 @@ export async function updateCodexConfig(input: {
     config = ensureAgentConfig(config, agentConfig)
   }
 
-  await writeFileAtomic(input.configPath, `${config.trimEnd()}\n`)
-}
-
-function isMissingFileError(error: unknown): boolean {
-  return error instanceof Error && "code" in error && error.code === "ENOENT"
+  const retirement =
+    input.marketplaceName === "sisyphuslabs" && pluginSet.has("omo") && roles.has("explorer") && !roles.has("librarian")
+      ? await planLibrarianRetirement(config, dirname(input.configPath))
+      : undefined
+  writeCodexConfig(input.configPath, `${(retirement?.config ?? config).trimEnd()}\n`)
+  const retired = retirement?.removeAfterWrite
+  if (retired) asHomeOwner(dirname(input.configPath), () => rmSync(retired, { force: true }))
 }

@@ -1,58 +1,91 @@
 # task component
 
-Senpi adapter for the `@oh-my-opencode/senpi-task` engine: task/team tools, the DAG run surface, RPC bridges, and the durable session-lifecycle wiring. The engine's state machine, runners, and DAG scheduler live in `packages/senpi-task`; this directory owns only the composition against the ExtensionAPI.
+Senpi adapter for the `@oh-my-opencode/senpi-task` engine: task, team, `workflow` and `workpool` tools, RPC bridges, status rows and session lifecycle wiring. The state machine, runners and DAG scheduler live in `packages/senpi-task`; this directory only composes them against the ExtensionAPI.
 
-## Anatomy
+See `packages/senpi-task/AGENTS.md` for the engine and `packages/senpi-task/src/dag/AGENTS.md` for the DAG rules.
+
+## Where to look
 
 | Path | Purpose |
 |------|---------|
-| `index.ts` | Component factory: member-process early return, unconditional process sweep, `--no-omo-task` flag, capability gate (`surface.ts`), engine + team + DAG composition, tool/command/renderer registration, `wireDagLifecycle` ordering (DAG `pauseForShutdown` binds BEFORE the task lifecycle's `session_shutdown`). |
-| `engine.ts` / `engine-runners.ts` / `engine-store-chain.ts` | `composeTaskEngine`: manager, store, lifecycle, notifier, planner, runners (in-process + rpc-process). `TASK_CHILD_UI_ONLY_TOOL_NAMES` excludes the memory tools from children. The store wrapper chain (completion-observing, config-generation stamping, mutation-notifying) is composed in `engine-store-chain.ts`. |
-| `planner.ts` | ChildPlanner over the live senpi model registry. Resolution order: known agent name, then explicit model verbatim, then category via omo.json + registry; missing registry fails closed as `model_unavailable`. |
-| `event-bridge.ts` | Session-start recovery chain in strict order (flush buffered completions, reconcile, liveness re-observe, reservation reclaim, redelivery, TTL cleanup, lead poll, status sync) plus reason-aware `session_shutdown` suspension and the once-per-session usage hint. |
-| `dag-runtime.ts` | DAG composition root: one shared manager/store graph feeding the tool, scheduler, RPC bridge, TUI, wake emitter, and lifecycle adapters. |
-| `dag-tool.ts` / `dag-commands.ts` | The `workflow` tool (typebox params, `validateTaskTarget`) and read-only `/dag` slash commands over structural DagManager mirrors. Eight actions: `start`, `attach`, `snapshot`, `wait`, `cancel` (run-scoped) plus `retry`, `send`, `amend` (node-scoped recovery). Params live in `dag-tool-params.ts`, the result/error vocabulary in `dag-tool-contract.ts`, and the three node-scoped action handlers in `dag-tool-control.ts`. |
-| engine node ops (`packages/senpi-task/src/dag/`) | `node-retry.ts` gives failed/cancelled/skipped nodes a fresh attempt and un-skips their cascaded dependents; `node-send.ts` steers a running node's child or revives a finished resident one; `node-control-context.ts` is the shared resolution/validation seam both use. Node-scoped errors: `node_not_found`, `node_not_retryable`, `node_not_continuable`, `amend_running_node`, `invalid_amendment`, `run_still_active`. |
-| `dag-rpc-bridge.ts` / `dag-rpc-handlers.ts` | Three wire channels: sequenced `omo.dag.event` ledger, unsequenced telemetry, snapshot push; four query handlers sharing one parser vocabulary and error envelope. Contract types in `dag-rpc-bridge-contract.ts`, payloads in `dag-snapshot-payload.ts`. |
-| `dag-wake.ts` / `dag-wake-source.ts` | Idle-injection wake messages (`omo-senpi.dag-run`) and read-only `wake_source_state` liveness under source `omo-dag`. |
-| `task-rpc-bridge.ts` / `task-rpc-codec.ts` | `omo.task.updated` snapshot push plus task send/cancel/output over RPC; the codec bounds every field (`st_` id pattern, 32k text caps, 1000 tail lines). |
-| `team-service.ts` / `team-service-support.ts` | Lead-side team CRUD, mailbox reconcile, shutdown request/approve/reject over `team-core` storage; spec normalization + member validation in the support module. The team lead is ALWAYS the current session (no model-supplied override); run ids are canonical UUID-v4, and foreign owned-team run ids are rejected, never answered with empty data. |
-| `lead-poller-lifecycle.ts` | One 1-second lead poller per team led by the current session; delivery journal + idle-injection sink. |
-| `member-liveness.ts` / `owned-member-liveness.ts` | Death notifications for owned members (`senpi-task.team-member-liveness`); suspended residency states (`persisted_only`/`rpc_detached`) are skipped, not dead. |
-| `skill-invocation-tracker.ts` | Per-session state for the metis/momus plan gate: three trust-separated channels (skill invocation, stripped user request, `.omo/plans/*.md` artifact touches); extension-sourced input never arms it. |
-| `completion-bridge.ts` / `parent-notifier.ts` / `session-transition-bridge.ts` | Terminal-status observation on the store, coordinator-batched completion delivery (`senpi-task.completion`), and the ONLY release path for completions buffered during compact/switch/shutdown transitions. |
-| `resumption-channel-emitter.ts` | `wake_source_state` snapshots under source `senpi-task` for non-terminal background children and owned members; emits only on count change. |
-| `status-ui.ts` / `status-row-format.ts` / `dag-status-ui.ts` | Debounced (250 ms) footer/widget rows for tasks and DAG runs; `store-mutation-observer.ts` triggers the sync without polling. |
-| `terminal-observers.ts` / `store-status-edge.ts` | Process-shared terminal-edge ledger (`globalThis` + `Symbol.for("omo.task.terminalObservers")`, so a session re-register never orphans subscribers) plus the before/after status-edge detector `store-mutation-observer.ts` drives. Fires once per nonterminal-to-terminal write across save/replace/mutate/transition, so reconciliation's `lost` writes are seen too; an observer throw never reaches the store. |
-| `category-config-generation.ts` / `config-generation-store.ts` | Session-local generations of the effective category map, canonicalized at the planner seam against the LIVE model registry (masking injectable, identity by default). A claimed record is stamped with the generation that planned it, and the stamp is sticky across later writes. |
-| `reload-guard.ts` | `/reload` veto while resident children are `running`. |
-| `commands.ts` | `/tasks` and `/task-kill` over a narrow list+cancel manager seam. |
-| `runtime-context.ts` | `LiveTaskContext`: structural slice of senpi's ExtensionContext (`ui` captured on entry, cleared on switch/shutdown; concrete model registry shared with in-process children). |
-| `residency-registry.ts` | Lifecycle's ResidencyRegistry as a view over the manager's live handles; one shared prune path via `manager.forget`. |
-| `process-sweep.ts` | Unconditional session-start LSP proxy/daemon hygiene; fires before any flag or capability gate. |
+| `index.ts` | Component factory, tool registration and `wireDagLifecycle`. |
+| `engine*.ts` | `composeTaskEngine`: manager, store chain, runners, host wiring and run pause. |
+| `planner*.ts` / `live-config-provider.ts` | Child target and model resolution over the live registry and config. |
+| `delegated-provider-gate.ts` | Holds every provider request of a task child to `task.allowedProviders`. |
+| `event-bridge.ts` | Session-start recovery and `session_shutdown` suspension. |
+| `dag-runtime*.ts` / `dag-scheduler-*.ts` / `dag-recovery-sweeps.ts` | DAG composition root, scheduler registry, recovery and shutdown pause. |
+| `dag-run-cancel.ts` / `dag-run-pause-source.ts` / `dag-paused-cancel.ts` | Cancel, the user's Stop and Resume, and node cancel. |
+| `dag-tool*.ts` / `dag-commands.ts` | The `workflow` tool and the read-only `/dag` commands. |
+| `dag-rpc-*.ts` / `task-rpc-*.ts` / `model-routing-*.ts` | RPC surfaces for the desktop app and other clients. |
+| `workpool-*.ts` | The `workpool` tool and its pause source. |
+| `team-service*.ts` / `lead-poller-lifecycle.ts` / `member-liveness.ts` | Lead-side team operations, mailbox polling and member death notices. |
+| `skill-invocation-*.ts` | Evidence behind the plan-consultant and plan-reviewer gate. |
+| `completion-bridge.ts` / `parent-notifier.ts` / `session-transition-bridge.ts` | Completion delivery to the parent. |
+| `resumption-channel-emitter.ts` / `dag-wake*.ts` | `wake_source_state` snapshots and DAG wake messages. |
+| `terminal-observers.ts` / `store-status-edge.ts` | Process-shared ledger of terminal task edges, read by telemetry. |
+| `shard-*.ts` / `host-*.ts` | Which task host runs this session's `process` children, crash accounting and pre-warming. |
+| `status-*.ts` / `dag-status-*.ts` / `job-widget-*.ts` | Footer, widget rows and senpi job widgets. |
 
-## Key exports
+## Registration
 
-`createTaskComponent` (index.ts), `wireEventBridge` + `TASK_USAGE_HINT_FLAG`, `composeTaskEngine`, `createDagRuntime`, `createDagTool` + `WORKFLOW_TOOL_NAME`, message types `TASK_COMPLETION_MESSAGE_TYPE`, `TEAM_MEMBER_LIVENESS_MESSAGE_TYPE`, `CATEGORY_UNAVAILABLE_MESSAGE_TYPE`, `DAG_WAKE_MESSAGE_TYPE`.
+- `registerDelegatedProviderGate` comes before every early return. A DAG child, a team member and a session with the engine turned off are still held to `task.allowedProviders`, and the list is read from the config files at each request.
+- DAG children and team members then register nothing else here. The scoped member extension lives in `senpi-task`.
+- The LSP process sweep runs before the `--no-omo-task` flag and the capability gate.
+- Anchor config and state to `pi.cwd`. One host process serves many sessions, so `process.cwd()` is only a fallback for hosts that do not report a cwd.
+- Exactly one isolation runtime is built per engine and shared by the lifecycle and the manager. Without it every `isolated: true` spawn is refused as `isolation_unavailable`.
+- The planner tries a known agent name first, then an explicit model, then a category. A `subagent_type` that names no agent is an error and never falls through to a category, and a missing registry fails closed.
+- `TASK_CHILD_UI_ONLY_TOOL_NAMES` holds the parent-UI question tools. Do not add memory to it; process and in-process children share the memory surface on purpose.
 
-## Lifecycle and wiring
+## Session lifecycle
 
-- Register: sweep first, then flag + capability gates, then config load (`loadSenpiOmoConfig` anchored to `pi.cwd`, never `process.cwd()` on cwd-capable hosts), then engine, renderers, tools (4 task + 6 lead team + `workflow`), commands, status UI.
-- `engine.onStoreMutation` fans out to status sync, DAG sync, and resumption-channel emission.
-- `wireDagLifecycle` order matters: DAG shutdown pause registers before the task lifecycle handlers so runs suspend before children tear down; `session_start` attaches, `session_before_switch` detaches, `session_shutdown` disposes.
-- Team member processes see `isTeamMemberProcess()` true and register nothing; the scoped member extension lives in `senpi-task`.
+- `wireHostPrewarm` registers before the event bridge, so a revived child's host boots while the reconcile runs.
+- Session admission waits only for the run-pause restore. The recovery chain runs in the background, in this order: reconcile, run-pause reconcile, member liveness, resumption channels, team mailbox, undelivered completions, TTL cleanup, lead poll. Do not reorder it: each step relies on the one before.
+- DAG attach and workpools wait for the reconcile gate. The gate settles even when the reconcile fails, so neither is stranded (#11335).
+- A session's first real turn waits for the DAG attach, so attach returns once each recovered run is installed and never waits for a run to finish. The DAG bridge attaches after recovery, because clients read a missing or paused run as finished.
+- On `session_shutdown` the DAG runtime pauses and detaches before task children are suspended, and it is disposed after them.
+- `session_before_switch` can be vetoed, so it must not detach or suspend DAG work.
+- `/reload` is vetoed while a resident child is running or a DAG run is in flight.
+- Keep the terminal-observer ledger on `globalThis`. A session switch re-evaluates this bundle, and a module-scope ledger would orphan its subscribers. An observer that throws must not reach the store write or the other observers.
+- Buffered completions are released only by `session-transition-bridge.ts`.
+- A queued completion is not a delivered one. A refused or dropped delivery must reach `recordDeliveryFailure`, which rolls the notified epoch back so the next session start redelivers it.
+
+## DAG run ownership (#15125)
+
+- One manager and store graph feeds the tool, scheduler, RPC bridge, TUI and wake emitter. A second graph splits live runs into isolated islands.
+- A scheduler holds its run's durable lease from before its first admission until the write that ends its holding.
+- `ensureScheduled` builds a scheduler only for a run this runtime already holds or one still `pending`. A `running` run it does not hold belongs to recovery, which claims it by its lease.
+- One in-process reservation per run covers recovery, controls, cancel, Stop, shutdown and the revive fold. Hold it for the whole operation and decide on the record read after you get it.
+- Retry, send, amend, guide and node cancel refuse a reserved run with the retryable `run_busy`. Cancel, Stop, shutdown and guidance dispatch wait for the reservation instead.
+- Cancel stops every child the run owns through the one drain (`stopRunChildren`) before it journals the run cancelled. A settled run is only drained and keeps its status. A run held by another live process is refused as `run_not_owned`.
+- A holder pid equal to this process's own pid is judged by the scheduler registry, never by signal 0, so a session reopened in the same host can claim its paused runs (#8006). Never arm a lease watch on the own pid.
+- Stop never takes a lease. It writes nothing to a run that another live process is scheduling and logs a warning that names the holder.
+- When a scheduler fails, the run goes to recovery once. A repeated failure parks it as `scheduler_failed`. A child that is still live keeps its node active.
+- `resume` is refused from the model; only the user resumes a run they stopped.
+
+## Teams and the plan gate
+
+- The team lead is always the current session; there is no model-supplied override. A run id owned by another session is rejected, never answered with empty data.
+- Suspended members (`persisted_only`, `rpc_detached`) are not dead. Liveness paths skip them.
+- The plan gate keeps three evidence channels apart by trust: skill invocations, user requests with injected blocks stripped, and `.omo/plans/*.md` touches. Input from an extension never arms the user-request channel.
+- A shutdown for `reload`, `new`, `resume` or `fork` hands the session's evidence to the next extension generation. `quit` drops it, and a forked child inherits nothing.
+- When a restored session's branch is replayed, only entries whose own `inputSource` is `interactive` or `rpc` arm the user-request channel.
+
+## Task hosts
+
+- A session's `process` children run on one host per session tree. A session opened inside a host reuses its tree's `shard_key` and may only attach; any other session derives the key from its own session id. Read the identity at every call, because the session id changes on `/new`.
+- `OMO_RPC_SOCKET*` never routes children.
+- Host crash events are diagnostic logs. A child whose recovery is exhausted reports through the normal completion notifier, exactly once.
+- `task.host_shard_prewarm` defaults to `intent`, so a session that never delegates boots no host (#15558). Only the root of a session tree warms its own host, and never with `default_execution_mode: "in-process"`. Separately, the hosts of suspended children that the reconcile will revive are warmed at `session_start` whatever that setting says, except the session's own endpoint. Both are fire-and-forget and POSIX only.
 
 ## Conventions
 
-- Every senpi surface is consumed through a locally declared structural slice (`CommandManager`, `DagWakeSourceManager`, `LiveTaskContext`); never import senpi concrete types where a port suffices.
-- Optional ExtensionAPI members go through `?.`; missing `pi.events` or RPC is a silent no-op, missing required capabilities is one warning + skip.
-- Tool definitions spread into fresh object literals at `registerTool` (typed renderCall vs record seam), no casts.
-- RPC inputs are parsed and bounded in `task-rpc-codec.ts` before touching the manager.
+- Consume senpi through locally declared structural slices, not concrete senpi types. Call optional ExtensionAPI members with `?.`; a missing required capability is one warning and a skip.
+- Parse and bound RPC input in `task-rpc-codec.ts` before it reaches the manager.
+- Progress-driven task snapshots coalesce on a short trailing edge; `attach` and `sync` emit at once.
+- Keep `omo.dag.event` a sequenced ledger. Viewers dedupe on `seq`, so unsequenced payloads belong on the heartbeat, activity or snapshot channel.
+- Engine behavior (state machine, runners, scheduling, completion invariants) belongs in `packages/senpi-task`.
 
-## Anti-patterns
-
-- Don't put engine behavior here: state machine, runners, DAG scheduling, and completion invariants belong in `packages/senpi-task`.
-- Don't emit unsequenced payloads on the `omo.dag.event` ledger channel; viewer catch-up dedupes on seq.
-- Don't let task children inherit memory tools; extend `TASK_CHILD_UI_ONLY_TOOL_NAMES` instead.
-- Don't reorder the session-start recovery chain in `event-bridge.ts`; each step's comment documents the invariant the next step relies on.
-- Don't treat `persisted_only`/`rpc_detached` members as dead in liveness paths.
+```bash
+bun test packages/omo-senpi/src/components/task
+SENPI_BIN="$(command -v senpi)" node packages/omo-senpi/scripts/qa/task-e2e.mjs
+```

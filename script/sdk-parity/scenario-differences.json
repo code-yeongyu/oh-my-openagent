@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "threads.release/move",
+      "differs": "move is not acted on, so the call answers not_implemented (omo-sdk/root/threads.ts:121).",
+      "owner": "T1c",
+      "retires_with": "T1c"
+    }
+  ]
+}

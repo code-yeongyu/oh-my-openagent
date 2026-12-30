@@ -1,0 +1,8 @@
+{
+  "displays": [
+    {"id":"1","name":"Display","x":0,"y":0,"width":800,"height":600,"scale":1,"pixelX":0,"pixelY":0,"pixelWidth":800,"pixelHeight":600,"isPrimary":true}
+  ],
+  "windows": [
+    {"id":"101","title":"Note","app":"Notes","pid":4242,"x":100,"y":120,"width":200,"height":100,"focused":true,"placement":"current"}
+  ]
+}

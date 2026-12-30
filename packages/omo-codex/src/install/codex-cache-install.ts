@@ -1,14 +1,20 @@
 import { cp, mkdir, readFile, readdir, rename, rm } from "node:fs/promises"
 import { basename, dirname, join, sep } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
 import { copyBundledMcpRuntimeDists } from "./codex-cache-bundled-mcps"
 import { removeCachedManagedNpmBinShims } from "./codex-cache-bins"
 import { fileExistsStrict, isPlainRecord } from "./codex-cache-fs"
 import { rewriteCachedPackageLocalFileDependencies } from "./codex-cache-local-dependencies"
 import { rewriteCachedManifestRoot, rewriteCachedMcpManifest } from "./codex-cache-mcp-manifest"
+import { finalizeCachedPluginPayload } from "./codex-cache-payload"
 import { assertHookCommandTargets } from "./codex-hook-targets"
 import type { InstalledPlugin, RunCommand } from "./types"
 
 type RenameDirectory = (fromPath: string, toPath: string) => Promise<void>
+
+// A child in the staging or active cache directory can hold it briefly on Windows.
+// Keep the bounded backoff measured in #7872 for that process-exit window.
+const WINDOWS_DIRECTORY_RENAME_DELAYS_MS = [50, 100, 200, 400, 800] as const
 
 export async function installCachedPlugin(input: {
   readonly buildSource?: boolean
@@ -36,6 +42,7 @@ export async function installCachedPlugin(input: {
     const rewroteLocalFileDependencies = await rewriteCachedPackageLocalFileDependencies(tempPath, input.sourcePath)
     await copyBundledMcpRuntimeDists({ pluginRoot: tempPath, sourceRoot: input.sourcePath })
     await copyRootRuntimeDists({ pluginRoot: tempPath, sourcePath: input.sourcePath })
+    await copyCanonicalPromptSources({ pluginRoot: tempPath, sourcePath: input.sourcePath })
     // Rewriting local file: dependencies desyncs package.json from package-lock.json, and npm ci
     // aborts with EUSAGE on that drift (lazycodex#137; approach credited to the community fix in
     // oh-my-openagent#6202). The temp cache dir is throwaway, so let npm install reconcile the lock
@@ -50,7 +57,18 @@ export async function installCachedPlugin(input: {
     await rewriteCachedMcpManifest(tempPath, input.sourcePath)
     await rewriteCachedManifestRoot(tempPath, tempPath, targetPath)
     await assertHookCommandTargets(tempPath)
-    await promoteDirectory(tempPath, targetPath, input.renameDirectory ?? rename)
+    await finalizeCachedPluginPayload(tempPath)
+    const renameDirectory = input.renameDirectory ?? rename
+    await promoteDirectory(tempPath, targetPath, (fromPath, toPath) =>
+      renameDirectoryWithRetry(fromPath, toPath, renameDirectory),
+    )
+    // Codex prefers a leftover "local" cache over every versioned install.
+    const versions = await readdir(dirname(targetPath), { withFileTypes: true })
+    for (const entry of versions) {
+      if (!entry.isDirectory() || entry.name === input.version || entry.name.startsWith(".")) continue
+      if (!/^[a-zA-Z0-9_+-][a-zA-Z0-9._+-]*$/.test(entry.name)) continue
+      await rm(join(dirname(targetPath), entry.name), { recursive: true, force: true })
+    }
   } catch (error) {
     await rm(tempPath, { recursive: true, force: true })
     throw error
@@ -103,6 +121,31 @@ async function copyDirectory(sourcePath: string, targetPath: string): Promise<vo
   await cp(sourcePath, targetPath, { recursive: true, filter: (source) => shouldCopyPluginPath(source, sourcePath) })
 }
 
+async function renameDirectoryWithRetry(
+  fromPath: string,
+  toPath: string,
+  renameDirectory: RenameDirectory,
+): Promise<void> {
+  for (let retry = 0; ; retry += 1) {
+    try {
+      await renameDirectory(fromPath, toPath)
+      return
+    } catch (error) {
+      const retryDelay = WINDOWS_DIRECTORY_RENAME_DELAYS_MS[retry]
+      if (
+        process.platform !== "win32" ||
+        retryDelay === undefined ||
+        !(error instanceof Error) ||
+        !("code" in error) ||
+        (error.code !== "EBUSY" && error.code !== "EPERM")
+      ) {
+        throw error
+      }
+      await delay(retryDelay)
+    }
+  }
+}
+
 async function promoteDirectory(tempPath: string, targetPath: string, renameDirectory: RenameDirectory): Promise<void> {
   const backupPath = createBackupSiblingPath(targetPath)
   await rm(backupPath, { recursive: true, force: true })
@@ -120,7 +163,11 @@ async function promoteDirectory(tempPath: string, targetPath: string, renameDire
   if (backupMoved) await rm(backupPath, { recursive: true, force: true })
 }
 
-async function restoreBackupDirectory(backupPath: string, targetPath: string, renameDirectory: RenameDirectory): Promise<void> {
+async function restoreBackupDirectory(
+  backupPath: string,
+  targetPath: string,
+  renameDirectory: RenameDirectory,
+): Promise<void> {
   if (!(await fileExistsStrict(backupPath))) return
   await rm(targetPath, { recursive: true, force: true })
   await renameDirectory(backupPath, targetPath)
@@ -155,7 +202,10 @@ async function assertNoRemovedSparkshellPromptReferences(pluginRoot: string): Pr
   }
 }
 
-async function listRemovedSparkshellPromptSurfaceFiles(pluginRoot: string, relativeDirectory: string): Promise<readonly string[]> {
+async function listRemovedSparkshellPromptSurfaceFiles(
+  pluginRoot: string,
+  relativeDirectory: string,
+): Promise<readonly string[]> {
   const directory = relativeDirectory === "" ? pluginRoot : join(pluginRoot, relativeDirectory)
   const entries = await readdir(directory, { withFileTypes: true })
   const files: string[] = []
@@ -193,7 +243,10 @@ function shouldCheckRemovedSparkshellPromptFile(relativePath: string): boolean {
   return removedSparkshellPromptSurfaceDirs.has(parts[0])
 }
 
-async function copyRootRuntimeDists(input: { readonly pluginRoot: string; readonly sourcePath: string }): Promise<void> {
+async function copyRootRuntimeDists(input: {
+  readonly pluginRoot: string
+  readonly sourcePath: string
+}): Promise<void> {
   const repoRoot = repoRootForCodexPluginSource(input.sourcePath)
   if (repoRoot === null) return
   for (const runtimePath of ["dist/cli", "dist/cli-node"] as const) {
@@ -201,6 +254,28 @@ async function copyRootRuntimeDists(input: { readonly pluginRoot: string; readon
     if (!(await fileExistsStrict(join(sourcePath, "index.js")))) continue
     await mkdir(dirname(join(input.pluginRoot, runtimePath)), { recursive: true })
     await cp(sourcePath, join(input.pluginRoot, runtimePath), { recursive: true })
+  }
+}
+
+// sync-skills.mjs runs again inside the flattened cache (maybeRunNpmSyncSkills) and composes the
+// ultrawork skill from the canonical prompts-core directive. In the repo layout it resolves
+// <plugin>/../../../packages/prompts-core/...; in the cache that path dangles under plugins/cache/,
+// so the directive is materialized inside the plugin root and sync-skills falls back to that copy
+// (plugin/scripts/canonical-ultrawork-directive.mjs). Keep both path lists in lockstep.
+const canonicalPromptRelativePaths = [join("packages", "prompts-core", "prompts", "ultrawork", "codex.md")] as const
+
+async function copyCanonicalPromptSources(input: {
+  readonly pluginRoot: string
+  readonly sourcePath: string
+}): Promise<void> {
+  const repoRoot = repoRootForCodexPluginSource(input.sourcePath)
+  if (repoRoot === null) return
+  for (const relativePath of canonicalPromptRelativePaths) {
+    const sourceFile = join(repoRoot, relativePath)
+    if (!(await fileExistsStrict(sourceFile))) continue
+    const targetFile = join(input.pluginRoot, relativePath)
+    await mkdir(dirname(targetFile), { recursive: true })
+    await cp(sourceFile, targetFile)
   }
 }
 

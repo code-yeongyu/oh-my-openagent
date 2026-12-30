@@ -64,10 +64,9 @@ Session ID: ${task.sessionId}
     return timeA.localeCompare(timeB)
   })
 
-  const sessionError = sortedMessages
-    .filter((message) => message.info?.role === "assistant" && message.info?.error)
-    .map((message) => extractErrorMessage(message.info?.error))
-    .find((message): message is string => typeof message === "string" && message.length > 0)
+  const newMessages = consumeNewMessages(task.sessionId, sortedMessages)
+  const latestAssistant = newMessages.findLast((message) => message.info?.role === "assistant")
+  const sessionError = extractErrorMessage(latestAssistant?.info?.error)
   if (sessionError) {
     return `Task Result
 
@@ -81,7 +80,6 @@ Session ID: ${task.sessionId}
 Session error: ${sessionError}`
   }
 
-  const newMessages = consumeNewMessages(task.sessionId, sortedMessages)
   if (newMessages.length === 0) {
     const duration = formatDuration(task.startedAt ?? new Date(), task.completedAt)
     return `Task Result
@@ -93,7 +91,11 @@ Session ID: ${task.sessionId}
 
 ---
 
-(No new output since last check)`
+(No new output since last check)
+
+To retrieve the complete output, re-call this tool with:
+- background_output(task_id="${task.id}", full_session=true): re-fetches all messages, bypassing the incremental cursor
+- Or use session_read(session_id="${task.sessionId}") to read the full child session transcript`
   }
 
   const extractedContent: string[] = []
@@ -125,6 +127,20 @@ Session ID: ${task.sessionId}
   const textContent = extractedContent.filter((text) => text.length > 0).join("\n\n")
   const duration = formatDuration(task.startedAt ?? new Date(), task.completedAt)
 
+  if (!textContent) {
+    return `Task Result
+
+Task ID: ${task.id}
+Description: ${task.description}
+Duration: ${duration}
+Session ID: ${task.sessionId}
+
+---
+
+Empty result: the task's new messages contain no text output. Treat this run as failed, not as a success.
+Use session_read(session_id="${task.sessionId}") to see what the model did before retrying.`
+  }
+
   return `Task Result
 
 Task ID: ${task.id}
@@ -134,5 +150,5 @@ Session ID: ${task.sessionId}
 
 ---
 
-${textContent || "(No text output)"}`
+${textContent}`
 }

@@ -15,6 +15,7 @@ import {
   type TaskStatus,
 } from "@oh-my-opencode/senpi-task"
 
+import { unreachablePid } from "../../../../senpi-task/src/lifecycle/__fixtures__/lifecycle-fakes"
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import { composeTaskEngine, type TaskEngine, type TaskRunnerFactories } from "./engine"
 import { createTeamServiceTestModelRegistry } from "./team-service-test-model-registry"
@@ -83,6 +84,7 @@ function fixture(): Fixture {
     terminalObservers: observers,
   })
   engine.runtime.captureFrom({
+    modelRegistry: createTeamServiceTestModelRegistry(),
     mode: "tui",
     ui: {
       notify: () => undefined,
@@ -102,7 +104,7 @@ async function spawn(engine: TaskEngine, name: string): Promise<string> {
     prompt: `work ${name}`,
     parent_session_id: "parent-session",
     depth: 0,
-    model: "anthropic/claude-opus-5",
+    model: "anthropic/claude-opus-5-5",
     name,
   })
   if (result.kind !== "started") throw new Error(`spawn failed: ${result.kind}`)
@@ -168,12 +170,12 @@ describe("task engine terminal edge observation", () => {
         root_session_id: "previous-session",
         depth: 0,
         execution_mode: "in-process",
-        model: "anthropic/claude-opus-5",
+        model: "anthropic/claude-opus-5-5",
         notify_on_terminal: true,
       }),
       status: "running",
       residency_state: "resident",
-      host_pid: 999_999,
+      host_pid: unreachablePid(),
     }
     sibling.save(orphan)
 

@@ -1,10 +1,11 @@
-import { describe, expect, it } from "bun:test"
+import { afterEach, describe, expect, it } from "bun:test"
 import type { OhMyOpenCodeConfig } from "../../config"
 import type { BackgroundManager } from "../../features/background-agent"
 import type { ModelCacheState } from "../../plugin-state"
 import type { PluginContext } from "../types"
 import { createSessionHooks } from "./create-session-hooks"
 import { unsafeTestValue } from "../../../../../test-support/unsafe-test-value"
+import { resetVersionCache, setVersionCache } from "../../shared/opencode-version"
 
 const mockContext = unsafeTestValue<PluginContext>({
   directory: "/tmp",
@@ -23,6 +24,37 @@ const mockModelCacheState = {} as ModelCacheState
 const mockBackgroundManager = unsafeTestValue<BackgroundManager>({})
 
 describe("createSessionHooks", () => {
+  describe("Hephaestus AGENTS.md registration", () => {
+    afterEach(resetVersionCache)
+
+    it.each([
+      { version: "1.1.36", enabled: true, registered: true },
+      { version: "1.1.37", enabled: true, registered: false },
+      { version: "1.18.33", enabled: true, registered: false },
+      { version: "1.19.0-vt-369-dfb56f76c7", enabled: true, registered: false },
+      { version: "1.19.0-vt", enabled: true, registered: false },
+      { version: null, enabled: true, registered: true },
+      { version: "1.1.36", enabled: false, registered: false },
+      { version: null, enabled: false, registered: false },
+    ])("registers=$registered when version=$version and enabled=$enabled", ({ version, enabled, registered }) => {
+      // given
+      setVersionCache(version)
+
+      // when
+      const result = createSessionHooks({
+        ctx: mockContext,
+        pluginConfig: unsafeTestValue<OhMyOpenCodeConfig>({}),
+        modelCacheState: mockModelCacheState,
+        backgroundManager: mockBackgroundManager,
+        isHookEnabled: (hookName) => enabled && hookName === "hephaestus-agents-md-injector",
+        safeHookEnabled: true,
+      })
+
+      // then
+      expect(result.hephaestusAgentsMdInjector !== null).toBe(registered)
+    })
+  })
+
   it("keeps model fallback disabled when config is unset", () => {
     // given
     const pluginConfig = {} as OhMyOpenCodeConfig
@@ -104,7 +136,7 @@ describe("createSessionHooks", () => {
     expect(result.interactiveBashSession).toBeNull()
   })
 
-  it("skips codegraph bootstrap when disabled hooks exclude it", () => {
+  it("skips ast-grep sg provision when disabled hooks exclude it", () => {
     // given
     const pluginConfig = unsafeTestValue<OhMyOpenCodeConfig>({})
 
@@ -114,21 +146,17 @@ describe("createSessionHooks", () => {
       pluginConfig,
       modelCacheState: mockModelCacheState,
       backgroundManager: mockBackgroundManager,
-      isHookEnabled: (hookName) => hookName !== "codegraph-bootstrap",
+      isHookEnabled: (hookName) => hookName !== "ast-grep-sg-provision",
       safeHookEnabled: true,
     })
 
     // then
-    expect(result.codegraphBootstrap).toBeNull()
+    expect(result.astGrepSgProvision).toBeNull()
   })
 
-  it("keeps codegraph bootstrap registered when the hook is enabled", () => {
+  it("keeps ast-grep sg provision registered when the hook is enabled", () => {
     // given
-    const pluginConfig = unsafeTestValue<OhMyOpenCodeConfig>({
-      codegraph: {
-        enabled: false,
-      },
-    })
+    const pluginConfig = unsafeTestValue<OhMyOpenCodeConfig>({})
 
     // when
     const result = createSessionHooks({
@@ -136,11 +164,11 @@ describe("createSessionHooks", () => {
       pluginConfig,
       modelCacheState: mockModelCacheState,
       backgroundManager: mockBackgroundManager,
-      isHookEnabled: (hookName) => hookName === "codegraph-bootstrap",
+      isHookEnabled: (hookName) => hookName === "ast-grep-sg-provision",
       safeHookEnabled: true,
     })
 
     // then
-    expect(result.codegraphBootstrap).not.toBeNull()
+    expect(result.astGrepSgProvision).not.toBeNull()
   })
 })

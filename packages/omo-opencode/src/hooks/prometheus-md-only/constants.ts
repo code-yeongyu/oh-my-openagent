@@ -7,9 +7,10 @@ export const PROMETHEUS_AGENT = "prometheus"
 
 export const ALLOWED_EXTENSIONS = [".md"]
 
-export const ALLOWED_PATH_PREFIX = ".omo"
+export const BLOCKED_TOOLS = ["Write", "Edit", "write", "edit", "MultiEdit", "multiedit"]
 
-export const BLOCKED_TOOLS = ["Write", "Edit", "write", "edit"]
+/** opencode swaps edit/write for apply_patch on gpt-* models; its paths live in the patch body (omo#11367). */
+export const PATCH_TOOLS = ["apply_patch"]
 
 /**
  * XML-tag wrapper used to mark the planning-context boundary in prompts
@@ -18,7 +19,7 @@ export const BLOCKED_TOOLS = ["Write", "Edit", "write", "edit"]
  * flags as indirect prompt injection in user-role content (#4036).
  */
 export const PLANNING_CONTEXT_OPEN = `<planning-context source="prometheus-read-only">`
-export const PLANNING_CONTEXT_CLOSE = `</planning-context>`
+const PLANNING_CONTEXT_CLOSE = `</planning-context>`
 
 export const PLANNING_CONSULT_WARNING = `
 

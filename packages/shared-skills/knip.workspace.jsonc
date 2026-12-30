@@ -1,0 +1,141 @@
+// knip config owned by this directory, composed by the root knip.ts (script/knip-config.ts).
+{
+  "workspaces": {
+    "packages/shared-skills": {
+      "includeEntryExports": true,
+      // knip's default entry patterns (an explicit "entry" replaces them), files run by path from package.json scripts or CI
+      // workflows, and the test, config and helper files plugins report with exports unchecked: listing them export-checks
+      // them too (script/knip-entry-exports.test.ts probes every knip entry and fails on one that is missing).
+      "entry": [
+        "{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
+        "src/{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
+        "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
+        "**/*.test-d.ts",
+        "skills/frontend/scripts/detect/cli.ts",
+        "skills/coding-agent-sessions/scripts/cli.ts",
+        "skills/coding-agent-sessions/scripts/sdk.ts",
+        "skills/github/scripts/cli.ts",
+        "skills/github/scripts/sdk.ts",
+        "skills/programming/scripts/{python,rust,go}/new-*.ts",
+        "scripts/detect-parity.ts",
+        "scripts/detect-parity-oracle.ts",
+        "scripts/detect-source-parity.ts",
+      ],
+      "ignoreFiles": [
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "depersonalization-gate.d.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "scripts/frontend-refs-manifest.d.mts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/browser/scripts/browser-doctor.mjs",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/browser/scripts/browser-install.mjs",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/debugging/references/scripts/fixture-adapter.mjs",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/frontend/scripts/perfection/check-accent-stripes.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/frontend/scripts/perfection/check-draft-guard.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/frontend/scripts/perfection/fixtures/accent-stripes/negative/inline-ok.tsx",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/frontend/scripts/perfection/fixtures/accent-stripes/negative/tailwind-ok.tsx",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/frontend/scripts/perfection/fixtures/accent-stripes/positive/accent-outlines.tsx",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/frontend/scripts/perfection/fixtures/accent-stripes/positive/cva-variant.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/frontend/scripts/perfection/fixtures/accent-stripes/positive/flat-stripe-side.tsx",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/frontend/scripts/perfection/fixtures/accent-stripes/positive/inline-styles.tsx",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/frontend/scripts/perfection/fixtures/accent-stripes/positive/non-visible-focus-and-nested.tsx",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/frontend/scripts/perfection/fixtures/accent-stripes/positive/styled-components.tsx",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/frontend/scripts/perfection/fixtures/accent-stripes/positive/tailwind-cards.tsx",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/frontend/scripts/perfection/fixtures/draft-guard/negative/attr-lookalikes.tsx",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/frontend/scripts/perfection/fixtures/draft-guard/negative/bound-values.tsx",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/frontend/scripts/perfection/fixtures/draft-guard/negative/const-generics.tsx",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/frontend/scripts/perfection/fixtures/draft-guard/negative/generics.tsx",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/frontend/scripts/perfection/fixtures/draft-guard/positive/components.tsx",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/frontend/scripts/perfection/fixtures/draft-guard/positive/emoji-icons.tsx",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/frontend/scripts/perfection/fixtures/draft-guard/positive/jsx-edges.tsx",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/frontend/scripts/perfection/fixtures/draft-guard/positive/promo-copy.tsx",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/lsp-setup/scripts/detect-lsp.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/lsp-setup/scripts/lsp-server-table.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/lsp-setup/scripts/verify-lsp.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/programming/scripts/typescript/check-no-excuse-rules.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/programming/scripts/typescript/new-project.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/programming/scripts/typescript/oxc/lint/oxlint-plugin/index.js",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/programming/scripts/typescript/oxc/lint/oxlint-plugin/no-em-dash-copy.js",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/programming/scripts/typescript/oxc/lint/oxlint-plugin/require-suppression-reason.js",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/ulw-plan/scripts/plan-templates.mjs",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/ulw-plan/scripts/scaffold-plan.mjs",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/ulw-research/scripts/tests/fixtures/fidelity/gen-legacy-dev.mjs",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "skills/visual-qa/scripts/visual-qa.mjs",
+      ],
+    }
+  },
+  "preExistingExports": {
+    // pre-existing at origin dev 4686e425b5: unused export(s) sharedSkillsRootPath
+    "packages/shared-skills/index.d.ts": ["sharedSkillsRootPath"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) sharedSkillsRoot
+    "packages/shared-skills/scripts/frontend-refs-manifest.mjs": ["sharedSkillsRoot"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) ignoredSkillSourceDirNames, createSkillSourceCopyFilter
+    "packages/shared-skills/skill-source-filter.d.ts": ["ignoredSkillSourceDirNames", "createSkillSourceCopyFilter"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) BROWSER_ENGINE_ENV
+    "packages/shared-skills/skills/browser/scripts/browser-engine-guard.mjs": ["BROWSER_ENGINE_ENV"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) resolveOmowrightEntry
+    "packages/shared-skills/skills/browser/scripts/omowright.mjs": ["resolveOmowrightEntry"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) RULE_MESSAGES, FIX_HINT
+    "packages/shared-skills/skills/frontend/scripts/perfection/accent-stripes/findings.ts": ["RULE_MESSAGES", "FIX_HINT"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) DRAFT_RULE_MESSAGES
+    "packages/shared-skills/skills/frontend/scripts/perfection/draft-guard/findings.ts": ["DRAFT_RULE_MESSAGES"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) locatorErrors, RULES, hasUnknownExactKeys, sourceUnit
+    "packages/shared-skills/skills/github/scripts/sdk.ts": ["client"],
+    "packages/shared-skills/skills/ulw-research/scripts/fact-ledger-kinds.mjs": ["RULES"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) DECIMAL, isString, FACT_STATUSES, QUALIFIERS
+    "packages/shared-skills/skills/ulw-research/scripts/fact-ledger-schema.mjs": ["DECIMAL", "isString", "FACT_STATUSES", "QUALIFIERS"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) ROW_FIELDS
+    "packages/shared-skills/skills/ulw-research/scripts/fact-ledger.mjs": ["ROW_FIELDS"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) FETCH_TIMEOUT_MS
+    "packages/shared-skills/skills/ulw-research/scripts/format-extract.mjs": ["FETCH_TIMEOUT_MS"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) UNCHECKED_KINDS
+    "packages/shared-skills/skills/ulw-research/scripts/gates-structure.mjs": ["UNCHECKED_KINDS"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) skeletonTokens
+    "packages/shared-skills/skills/ulw-research/scripts/html-markup.mjs": ["skeletonTokens"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) ELLIPSIS
+    "packages/shared-skills/skills/ulw-research/scripts/placeholder.mjs": ["ELLIPSIS"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) SLOT
+    "packages/shared-skills/skills/ulw-research/scripts/polish-project.mjs": ["SLOT"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) main
+    "packages/shared-skills/skills/ulw-research/scripts/report-tools.mjs": ["main"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) COMMON
+    "packages/shared-skills/skills/ulw-research/scripts/unit-rules-shapes.mjs": ["COMMON"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) RuleError
+    "packages/shared-skills/skills/ulw-research/scripts/unit-rules.mjs": ["RuleError"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) CliError
+    "packages/shared-skills/skills/visual-qa/scripts/cli.ts": ["CliError"],
+  }
+}

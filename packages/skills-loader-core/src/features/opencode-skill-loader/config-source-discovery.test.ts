@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs"
 import { join } from "path"
-import { homedir, tmpdir } from "os"
+import { tmpdir } from "os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { SkillsConfigSchema } from "../../config/skills"
-import { discoverConfigSourceSkills, normalizePathForGlob } from "./config-source-discovery"
+import { discoverConfigSourceSkills, normalizePathForGlob, setSkillSourceProvenance } from "./config-source-discovery"
 
 // mkdtempSync, never a Date.now()-derived name: consecutive Date.now() calls in one
 // process return the same millisecond, so sibling suites collided on one directory and
@@ -13,10 +14,7 @@ let TEST_DIR = ""
 
 function writeSkill(path: string, name: string, description: string): void {
   mkdirSync(path, { recursive: true })
-  writeFileSync(
-    join(path, "SKILL.md"),
-    `---\nname: ${name}\ndescription: ${description}\n---\nBody\n`,
-  )
+  writeFileSync(join(path, "SKILL.md"), `---\nname: ${name}\ndescription: ${description}\n---\nBody\n`)
 }
 
 describe("config source discovery", () => {
@@ -75,10 +73,17 @@ describe("config source discovery", () => {
 
   it("loads skills from ~/ sources path", async () => {
     // given
-    const homeSkillsDir = join(homedir(), `.omo-config-source-${Date.now()}`)
+    const homeSkillsDir = join(userHomeDir(), `.omo-config-source-${Date.now()}`)
     writeSkill(join(homeSkillsDir, "tilde-skill"), "tilde-skill", "Loaded from tilde path")
     const config = SkillsConfigSchema.parse({
-      sources: [{ path: `~/${homeSkillsDir.split(homedir())[1]?.replace(/^\//, "")}`, recursive: true }],
+      sources: [{ path: `~/${homeSkillsDir.split(userHomeDir())[1]?.replace(/^\//, "")}`, recursive: true }],
+    })
+    // A ~/ source only comes from the user's own config file; config validation tags it the same way (#10693).
+    setSkillSourceProvenance(config, {
+      kind: "user",
+      selectedRoot: join(TEST_DIR, "config"),
+      projectRoot: TEST_DIR,
+      userRoots: [homeSkillsDir],
     })
 
     try {

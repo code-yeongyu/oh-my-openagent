@@ -1,10 +1,6 @@
-# src/features/tui-sidebar/ — TUI Sidebar Snapshot + Mirror
+# src/features/tui-sidebar/ - TUI Sidebar Snapshot + Mirror
 
-**Generated:** 2026-08-17
-
-## OVERVIEW
-
-24 .ts files (12 impl + 12 co-located tests). Two halves connected only by a JSON mirror file on disk: the plugin process writes runtime snapshots (`TuiStateMirror`), the TUI process polls the mirror, derives section states, and renders sidebar nodes. Gated on `tui.sidebar.enabled` (on unless explicitly `false`).
+Two halves connected only by a JSON mirror file on disk: the plugin process writes runtime snapshots (`TuiStateMirror`), the TUI process polls the mirror, derives section states, and renders sidebar nodes. Gated on `tui.sidebar.enabled` (on unless explicitly `false`).
 
 ## DATA FLOW
 

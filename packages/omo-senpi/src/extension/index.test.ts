@@ -1,12 +1,15 @@
-import { describe, expect, it } from "bun:test"
+import { beforeEach, describe, expect, it } from "bun:test"
 
 import { createConfigWatchComponent } from "../components/config-watch"
-import { FakeExtensionAPI } from "../../test-support/fake-extension-api"
+import { FakeExtensionAPI, withInertSenpiSeams } from "../../test-support/fake-extension-api"
+import { testTempCwd } from "../../test-support/temp-dir"
 import { composeOmoSenpiExtension } from "./compose"
 import type { ComponentLogger } from "./types"
 import extension from "./index"
 
-function createRecordingLogger(): ComponentLogger & { entries: Array<{ level: string; message: string; details?: unknown }> } {
+function createRecordingLogger(): ComponentLogger & {
+  entries: Array<{ level: string; message: string; details?: unknown }>
+} {
   const entries: Array<{ level: string; message: string; details?: unknown }> = []
   return {
     entries,
@@ -33,6 +36,10 @@ function containsTodoContinuity(value: unknown): boolean {
 }
 
 describe("omo-senpi extension entry", () => {
+  beforeEach(() => {
+    testTempCwd("omo-extension-entry-")
+  })
+
   it("#given the real extension entry #when registered with a fake API #then configured components are wired", async () => {
     const pi = new FakeExtensionAPI()
 
@@ -65,7 +72,10 @@ describe("omo-senpi extension entry", () => {
       {
         cwd: "/repo",
         sessionManager: {
-          getBranch() {
+          getSessionId() {
+            return "01a0e000-0000-7000-8000-000000000001"
+          },
+          async getBranch() {
             return [
               {
                 type: "custom",
@@ -90,7 +100,7 @@ describe("omo-senpi extension entry", () => {
   })
 
   it("#given config-watch disabled by flag #when composed #then it emits no registration and no warning", async () => {
-    const pi = new FakeExtensionAPI()
+    const pi = withInertSenpiSeams(new FakeExtensionAPI())
     const emitted: Array<{ name: string; payload: unknown }> = []
     const logger = createRecordingLogger()
     pi.setFlag("omo-senpi-config-watch-disabled", true)
@@ -105,10 +115,7 @@ describe("omo-senpi extension entry", () => {
 
     await composeOmoSenpiExtension([createConfigWatchComponent()], { logger })(pi)
 
-    expect(pi.flags.map((flag) => flag.name)).toEqual([
-      "omo-senpi-disabled",
-      "omo-senpi-config-watch-disabled",
-    ])
+    expect(pi.flags.map((flag) => flag.name)).toEqual(["omo-senpi-disabled", "omo-senpi-config-watch-disabled"])
     expect(emitted).toEqual([])
     expect(logger.entries).toEqual([
       {

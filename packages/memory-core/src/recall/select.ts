@@ -1,10 +1,22 @@
 // Recall candidate selection: scores recall documents against the planned
-// queries with the FTS-lite AND-semantics scorer and keeps the best hit per
+// queries with the strategy chooseRecallStrategy picks (strategy.ts). The
+// substring path is the FTS-lite AND-semantics scorer and keeps the best hit per
 // path. matchScore is reused over a description+body haystack (the SearchDocument
 // projection does not fit recall files, so the haystack is composed directly).
 
-import { matchScore, normalizeText, parseQuery } from "../search"
+import { parseQuery, type ParsedQuery } from "../search"
+import {
+  isHanCharacter,
+  rankRecallDocumentsBm25,
+  recallExpansionWeights,
+  recallTerms,
+  tokenizeRecallText,
+  type RecallQueryExpansions,
+} from "./bm25"
+import { buildExcerpt } from "./excerpt"
 import type { RecallDocument } from "./provider"
+import { chooseRecallStrategy, hasCjk, type RecallStrategy } from "./strategy"
+import { type SubstringMatch, substringMatches } from "./substring-matches"
 
 export interface RecallCandidate {
   readonly path: string
@@ -13,13 +25,39 @@ export interface RecallCandidate {
   readonly score: number
 }
 
-/** Excerpt window length. Internal, deliberately not a config knob. */
-const EXCERPT_CHARS = 200
+/** A candidate before selection applies the cap; its excerpt is built only if it is returned. */
+interface RankedCandidate extends Omit<RecallCandidate, "excerpt"> {
+  readonly excerpt: () => string
+}
 
 export interface SelectRecallOptions {
   readonly maxItems: number
   /** Paths already surfaced earlier in the session; they never repeat. */
   readonly surfaced: ReadonlySet<string>
+  /** Additional paths to skip, such as memories already visible in the transcript. Empty when omitted. */
+  readonly excludePaths?: ReadonlySet<string>
+  /** Internal override for tests and the benchmark; chosen by chooseRecallStrategy when omitted. */
+  readonly strategy?: RecallStrategy
+  /**
+   * Terms the caller adds to this search, scored below the queries' own words (bm25.ts). Omitted or
+   * empty, the selection is exactly what it is without the option.
+   */
+  readonly expansions?: RecallQueryExpansions
+}
+
+export { RECALL_EXPANSION_WEIGHTS, type RecallQueryExpansions } from "./bm25"
+
+/** Reciprocal rank fusion constant (Cormack et al.); 60 is the customary value. */
+const RRF_K = 60
+
+function expansionTexts(expansions: RecallQueryExpansions | undefined): string[] {
+  if (expansions === undefined) return []
+  return [
+    ...(expansions.synonyms ?? []),
+    ...(expansions.keywords ?? []),
+    ...(expansions.related ?? []),
+    ...(expansions.noteLine === undefined ? [] : [expansions.noteLine]),
+  ].filter((text) => text.trim() !== "")
 }
 
 export function selectRecallCandidates(
@@ -30,70 +68,224 @@ export function selectRecallCandidates(
   const maxItems = Math.max(0, options.maxItems)
   const parsedQueries = queries.map(parseQuery).filter((query) => query.terms.length > 0 || query.phrases.length > 0)
   if (maxItems === 0 || parsedQueries.length === 0) return []
+  const strategy = options.strategy ?? chooseRecallStrategy(documents, queries)
+  const matches =
+    strategy === "bm25"
+      ? []
+      : substringMatches(
+          documents.filter((document) => !isExcluded(document.path, options)),
+          parsedQueries,
+        )
+  const unwidened = rankByStrategy(documents, queries, parsedQueries, matches, options, strategy)
+  const ranked = addsTerms(queries, options.expansions)
+    ? widenCandidates(documents, queries, parsedQueries, matches, options, strategy, unwidened)
+    : unwidened
+  return ranked.slice(0, maxItems).map((candidate) => ({ ...candidate, excerpt: candidate.excerpt() }))
+}
 
+/**
+ * Whether the expansions add a term the queries do not already hold. Expansions that only repeat query
+ * words, or hold no letter or digit, add nothing: the search is then the search as written.
+ */
+function addsTerms(queries: readonly string[], expansions: RecallQueryExpansions | undefined): boolean {
+  if (expansionTexts(expansions).length === 0) return false
+  return recallExpansionWeights(expansions, new Set(queries.flatMap(recallTerms))).size > 0
+}
+
+/** Every candidate of the search as written, best first; callers apply the cap. */
+function rankByStrategy(
+  documents: readonly RecallDocument[],
+  queries: readonly string[],
+  parsedQueries: readonly ParsedQuery[],
+  matches: readonly SubstringMatch[],
+  options: SelectRecallOptions,
+  strategy: RecallStrategy,
+): RankedCandidate[] {
+  if (strategy === "bm25") return rankBm25(documents, queries, options, undefined).candidates
+  if (strategy === "hybrid")
+    return pinPhraseLeader(
+      fuseCandidates(
+        rankSubstringCandidates(matches, parsedQueries),
+        rankBm25(documents, queries, options, undefined).candidates,
+      ),
+      phraseLeaderPath(matches, parsedQueries),
+    )
+  return rankSubstringCandidates(matches, parsedQueries)
+}
+
+/**
+ * A widened search. The notes that hold every word of the queries - every unit for bm25, every term
+ * verbatim for the substring scorer - come first, in the order the search has without added terms, so
+ * an exact lookup returns what it returns today. Every other note follows in the widened bm25 order,
+ * where each added term counts for its weight. The substring scorer has no score a weight could apply
+ * to, which is why the added terms reach a small English memory through bm25 as well. The score keeps
+ * the contract (ascending) as a function of the final rank, like the fused hybrid score.
+ */
+function widenCandidates(
+  documents: readonly RecallDocument[],
+  queries: readonly string[],
+  parsedQueries: readonly ParsedQuery[],
+  matches: readonly SubstringMatch[],
+  options: SelectRecallOptions,
+  strategy: RecallStrategy,
+  unwidened: readonly RankedCandidate[],
+): RankedCandidate[] {
+  const widened = rankBm25(documents, queries, options, options.expansions)
+  const holdsEveryWord = new Set(widened.fullMatches)
+  if (strategy !== "bm25") {
+    for (const candidate of rankSubstringCandidates(matches, parsedQueries)) holdsEveryWord.add(candidate.path)
+  }
+  const kept = unwidened.filter((candidate) => holdsEveryWord.has(candidate.path))
+  const keptPaths = new Set(kept.map((candidate) => candidate.path))
+  return [...kept, ...widened.candidates.filter((candidate) => !keptPaths.has(candidate.path))].map(
+    (candidate, rank) => ({ ...candidate, score: 1 / (1 + 1 / (RRF_K + rank + 1)) }),
+  )
+}
+
+function isExcluded(path: string, options: SelectRecallOptions): boolean {
+  return options.surfaced.has(path) || options.excludePaths?.has(path) === true
+}
+
+/** Every substring match, best first; the matches hold no excluded note, and callers apply the cap. */
+function rankSubstringCandidates(
+  matches: readonly SubstringMatch[],
+  parsedQueries: readonly ParsedQuery[],
+): RankedCandidate[] {
   const queryTerms = collectQueryTerms(parsedQueries)
-  const scored: RecallCandidate[] = []
-  for (const document of documents) {
-    if (options.surfaced.has(document.path)) continue
-
-    const haystack = `${document.description}\n${document.body}`
-    let best: number | null = null
-    for (const parsed of parsedQueries) {
-      const score = matchScore(haystack, parsed)
-      if (score === null) continue
-      if (best === null || score < best) best = score
-    }
-    if (best === null) continue
-
+  const scored: RankedCandidate[] = []
+  for (const { document, scores } of matches) {
+    const best = Math.min(...scores.filter((score) => score !== null))
     scored.push({
       path: document.path,
       description: document.description,
-      excerpt: buildExcerpt(document.body, queryTerms),
+      excerpt: () => buildExcerpt(document.body, queryTerms),
       score: best,
     })
   }
 
-  return scored
-    .sort((left, right) => left.score - right.score || left.path.localeCompare(right.path))
-    .slice(0, maxItems)
+  return scored.sort((left, right) => left.score - right.score || left.path.localeCompare(right.path))
 }
 
-function collectQueryTerms(
-  parsedQueries: readonly { terms: readonly string[]; phrases: readonly string[] }[],
-): string[] {
+/**
+ * BM25 path, every match after exclusions, best first. The score keeps the RecallCandidate contract
+ * (ascending, lower is better) as 1 / (1 + bm25), and the excerpt anchors on the first query token the
+ * body contains unless a later passage holds more planned tokens, so a bigram hit inside a longer
+ * Korean word still anchors the window.
+ */
+function rankBm25(
+  documents: readonly RecallDocument[],
+  queries: readonly string[],
+  options: SelectRecallOptions,
+  expansions: RecallQueryExpansions | undefined,
+): { readonly candidates: RankedCandidate[]; readonly fullMatches: string[] } {
+  // One-character tokens (a lone CJK syllable, a version digit) match almost anywhere and would drag the window.
+  // A Han character is a ranking term of its own, so it anchors the window only when no longer token does.
+  const tokens = [...new Set(queries.flatMap(tokenizeRecallText))]
+  const queryTokens = tokens.filter((token) => Array.from(token).length > 1)
+  const hanCharacters = tokens.filter(isHanCharacter)
+  // A note found only through an added term shows the passage that term matched, not the body head;
+  // the same order as for the query's own tokens, longer tokens before single Han characters.
+  const added = [...new Set(expansionTexts(expansions).flatMap(tokenizeRecallText))]
+  const addedTokens = added.filter((token) => Array.from(token).length > 1)
+  const addedHanCharacters = added.filter(isHanCharacter)
+  const candidates: RankedCandidate[] = []
+  const fullMatches: string[] = []
+  for (const { document, score, fullMatch } of rankRecallDocumentsBm25(documents, queries, expansions)) {
+    if (isExcluded(document.path, options)) continue
+    if (fullMatch === true) fullMatches.push(document.path)
+    candidates.push({
+      path: document.path,
+      description: document.description,
+      // The tokens are NFKC, so the window is searched in the NFKC body to stay anchored.
+      excerpt: () =>
+        buildExcerpt(document.body.normalize("NFKC"), queryTokens, hanCharacters, addedTokens, addedHanCharacters),
+      score: 1 / (1 + score),
+    })
+  }
+  return { candidates, fullMatches }
+}
+
+/**
+ * Hybrid path: reciprocal rank fusion of the bm25 ranking with the substring matches, so a note either
+ * ranker finds stays in the pool and a note both find rises to the top. The substring order is the
+ * offset of the first match, not relevance, so every substring match votes as if ranked first instead
+ * of by its position; on the padded benchmark corpora rank-weighted substring votes pushed filler
+ * notes above the answer. That flat vote equals the vote of bm25's first place, so fused ties break
+ * on the bm25 rank (a note bm25 does not rank sorts after one it does) and only then on the path. A
+ * note keeps its substring excerpt when it has one. The score keeps the contract as 1 / (1 + fused).
+ */
+function fuseCandidates(substring: readonly RankedCandidate[], bm25: readonly RankedCandidate[]): RankedCandidate[] {
+  const fused = new Map<string, { candidate: RankedCandidate; weight: number; bm25Rank: number }>()
+  const vote = (candidate: RankedCandidate, weight: number, bm25Rank: number): void => {
+    const entry = fused.get(candidate.path)
+    if (entry === undefined) fused.set(candidate.path, { candidate, weight, bm25Rank })
+    else {
+      entry.weight += weight
+      entry.bm25Rank = Math.min(entry.bm25Rank, bm25Rank)
+    }
+  }
+  for (const candidate of substring) vote(candidate, 1 / (RRF_K + 1), Number.POSITIVE_INFINITY)
+  for (const [rank, candidate] of bm25.entries()) vote(candidate, 1 / (RRF_K + rank + 1), rank)
+  return [...fused.values()]
+    .sort(
+      (left, right) =>
+        right.weight - left.weight ||
+        left.bm25Rank - right.bm25Rank ||
+        left.candidate.path.localeCompare(right.candidate.path),
+    )
+    .map(({ candidate, weight }) => ({ ...candidate, score: 1 / (1 + weight) }))
+}
+
+function isNonCjkMultiWord(parsed: ParsedQuery): boolean {
+  const multiWord =
+    parsed.terms.length + parsed.phrases.length > 1 || parsed.phrases.some((phrase) => /\s/.test(phrase.trim()))
+  return multiWord && !hasCjk([...parsed.terms, ...parsed.phrases].join(" "))
+}
+
+/**
+ * The note today's substring ranker puts first among matches of the non-CJK multi-word planned queries
+ * (quoted phrases, or several words that must all appear): an exact phrase is the strongest lexical
+ * evidence recall has, and the flat substring vote in fuseCandidates cannot tell it from a lone-word
+ * hit. CJK queries are left to fusion, since substring matching is what fails on inflected Korean.
+ */
+function phraseLeaderPath(
+  matches: readonly SubstringMatch[],
+  parsedQueries: readonly ParsedQuery[],
+): string | undefined {
+  const isMultiWord = parsedQueries.map(isNonCjkMultiWord)
+  let leader: { path: string; score: number } | undefined
+  for (const { document, scores } of matches) {
+    for (const [query, score] of scores.entries()) {
+      if (score === null || isMultiWord[query] !== true) continue
+      if (
+        leader === undefined ||
+        score < leader.score ||
+        (score === leader.score && document.path.localeCompare(leader.path) < 0)
+      ) {
+        leader = { path: document.path, score }
+      }
+    }
+  }
+  return leader?.path
+}
+
+/**
+ * Substring floor for the hybrid: the phrase leader keeps the first place it holds today, so fusion can
+ * only add notes around it and never demote the note an exact phrase found. It takes the first place's
+ * score so the list stays ascending.
+ */
+function pinPhraseLeader(fused: readonly RankedCandidate[], leaderPath: string | undefined): RankedCandidate[] {
+  const leader = fused.find((candidate) => candidate.path === leaderPath)
+  const first = fused[0]
+  if (leader === undefined || first === undefined || leader === first) return [...fused]
+  return [{ ...leader, score: first.score }, ...fused.filter((candidate) => candidate !== leader)]
+}
+
+function collectQueryTerms(parsedQueries: readonly ParsedQuery[]): string[] {
   const terms: string[] = []
   for (const parsed of parsedQueries) {
     terms.push(...parsed.terms)
     for (const phrase of parsed.phrases) terms.push(...phrase.split(/\s+/).filter(Boolean))
   }
   return terms
-}
-
-/**
- * Excerpt is a body region centered on the first query-term match, or the body
- * head when no query term matches the body. Whitespace is collapsed to single
- * spaces and the result never exceeds EXCERPT_CHARS.
- */
-function buildExcerpt(body: string, terms: readonly string[]): string {
-  const normalized = body.replace(/\s+/g, " ").trim()
-  if (normalized === "") return ""
-
-  const lowered = normalized.toLowerCase()
-  let matchIndex = -1
-  let matchLength = 0
-  for (const term of terms) {
-    const needle = normalizeText(term)
-    if (needle === "") continue
-    const index = lowered.indexOf(needle)
-    if (index >= 0 && (matchIndex < 0 || index < matchIndex)) {
-      matchIndex = index
-      matchLength = needle.length
-    }
-  }
-  if (matchIndex < 0) return normalized.slice(0, EXCERPT_CHARS)
-
-  const start = Math.max(0, matchIndex - Math.floor((EXCERPT_CHARS - matchLength) / 2))
-  const end = Math.min(normalized.length, start + EXCERPT_CHARS)
-  const clampedStart = Math.max(0, end - EXCERPT_CHARS)
-  return normalized.slice(clampedStart, end).trim()
 }

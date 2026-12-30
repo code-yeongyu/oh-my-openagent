@@ -14,14 +14,14 @@ from typing import NewType
 
 UserId = NewType("UserId", int)
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)  # noqa: MUTABLE_OK
 class UserNotFoundError(Exception):
     user_id: UserId
 
     def __str__(self) -> str:  # REQUIRED — see note below
         return f"user {self.user_id} not found"
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)  # noqa: MUTABLE_OK
 class PermissionDeniedError(Exception):
     user_id: UserId
     required_role: str
@@ -31,6 +31,8 @@ class PermissionDeniedError(Exception):
 ```
 
 **`__str__` is mandatory** on dataclass exceptions. `@dataclass` replaces `Exception.__init__`, so `self.args` is always `()`. Without `__str__`, `str(e)` returns an empty string and logging/monitoring breaks.
+
+Exception dataclasses are **not frozen**: raising one through a `@contextmanager` assigns `__traceback__` and `add_note()` assigns `__notes__`, and both fail with `FrozenInstanceError` on a frozen instance. They carry `# noqa: MUTABLE_OK`.
 
 ```python
 # BAD
@@ -179,6 +181,20 @@ async with managed_connection("postgres://...") as conn:
 # conn is closed here, guaranteed
 ```
 
+### A variable number of resources
+
+```python
+from contextlib import AsyncExitStack
+
+async with AsyncExitStack() as stack:
+    conns = [await stack.enter_async_context(managed_connection(url)) for url in urls]
+    stack.callback(cleanup_tmp, workdir)  # a plain function runs at exit too
+    await sync_all(conns)
+# every conn is closed here, in reverse order
+```
+
+`ExitStack` is the sync form; `stack.pop_all()` hands the open resources to a longer-lived owner.
+
 ---
 
 ## Exception hierarchy — when you do raise
@@ -189,7 +205,7 @@ Keep exception hierarchies shallow and specific.
 class AppError(Exception):
     """Base for all application errors."""
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)  # noqa: MUTABLE_OK
 class NotFoundError(AppError):
     entity: str
     id: int
@@ -197,7 +213,7 @@ class NotFoundError(AppError):
     def __str__(self) -> str:
         return f"{self.entity} {self.id} not found"
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)  # noqa: MUTABLE_OK
 class ConflictError(AppError):
     entity: str
     field: str

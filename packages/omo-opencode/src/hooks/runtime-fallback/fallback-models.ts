@@ -5,6 +5,9 @@ import { HOOK_NAME } from "./constants"
 import { log } from "../../shared/logger"
 import { SessionCategoryRegistry } from "../../shared/session-category-registry"
 import { normalizeFallbackModels, flattenToFallbackModelStrings } from "../../shared/model-resolver"
+import { getDelegatedChildSessionBootstrap } from "../../shared/delegated-child-session-bootstrap"
+import { getAgentConfigKey } from "../../shared/agent-display-names"
+import { allowedFallbackModels, allowedProvidersForSession } from "../../shared/delegation-allowed-providers"
 
 /**
  * Returns fallback model strings for the runtime-fallback system.
@@ -14,7 +17,7 @@ import { normalizeFallbackModels, flattenToFallbackModelStrings } from "../../sh
 export function getFallbackModelsForSession(
   sessionID: string,
   agent: string | undefined,
-  pluginConfig: OhMyOpenCodeConfig | undefined
+  pluginConfig: OhMyOpenCodeConfig | undefined,
 ): string[] {
   if (!pluginConfig) return []
 
@@ -36,12 +39,45 @@ export function getRawFallbackModels(
   return getRawFallbackModelsForSession(sessionID, agent, pluginConfig)
 }
 
+// omo#10378: a delegated child's fallback is chosen among the providers task.allowedProviders lists now, so a chain
+// never offers one the dispatch gate would refuse.
 function getRawFallbackModelsForSession(
   sessionID: string,
   agent: string | undefined,
   pluginConfig: OhMyOpenCodeConfig,
 ): (string | FallbackModelObject)[] | undefined {
+  const models = configuredFallbackModelsForSession(sessionID, agent, pluginConfig)
+  return models === undefined ? models : allowedFallbackModels(models, allowedProvidersForSession(sessionID))
+}
+
+function configuredFallbackModelsForSession(
+  sessionID: string,
+  agent: string | undefined,
+  pluginConfig: OhMyOpenCodeConfig,
+): (string | FallbackModelObject)[] | undefined {
   const sessionCategory = SessionCategoryRegistry.get(sessionID)
+  const categoryConfig = sessionCategory ? pluginConfig.categories?.[sessionCategory] : undefined
+  const agentKey = agent ? getAgentConfigKey(agent) : undefined
+  const agentConfig = agentKey
+    ? (pluginConfig.agents?.[agentKey] ??
+      Object.entries(pluginConfig.agents ?? {}).find(([key]) => key.toLowerCase() === agentKey)?.[1])
+    : undefined
+  const agentCategoryConfig = agentConfig?.category ? pluginConfig.categories?.[agentConfig.category] : undefined
+  const distribution =
+    categoryConfig?.models_distribution ??
+    (agentConfig?.models?.length
+      ? agentConfig.models_distribution
+      : !agentConfig?.model
+        ? agentCategoryConfig?.models_distribution
+        : undefined)
+  const bootstrap = distribution === "round_robin" ? getDelegatedChildSessionBootstrap(sessionID) : undefined
+  if (bootstrap) {
+    return (
+      bootstrap.fallbackChain?.flatMap(({ providers, model, ...settings }) =>
+        providers.map((provider) => ({ ...settings, model: `${provider}/${model}` })),
+      ) ?? []
+    )
+  }
   if (sessionCategory && pluginConfig.categories?.[sessionCategory]) {
     const categoryConfig = pluginConfig.categories[sessionCategory]
     if (categoryConfig?.fallback_models) {

@@ -35,7 +35,7 @@ export function applyHashlineEditsWithReport(content: string, edits: HashlineEdi
   }
 
   const dedupeResult = dedupeEdits(edits)
-  const EDIT_PRECEDENCE: Record<string, number> = { replace: 0, append: 1, prepend: 2 }
+  const EDIT_PRECEDENCE: Record<string, number> = { append: 0, replace: 1, prepend: 2 }
   const sortedEdits = [...dedupeResult.edits].sort((a, b) => {
     const lineA = getEditLineNumber(a)
     const lineB = getEditLineNumber(b)

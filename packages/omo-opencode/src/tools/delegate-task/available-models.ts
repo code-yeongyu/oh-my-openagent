@@ -23,7 +23,7 @@ function extractModelRows(result: unknown): Array<{ provider: string; id: string
 function addFromProviderModels(
   out: Set<string>,
   providerID: string,
-  models: Array<string | { id?: string }> | undefined
+  models: Array<string | { id?: string }> | undefined,
 ): void {
   if (!models) return
   for (const item of models) {
@@ -33,7 +33,7 @@ function addFromProviderModels(
   }
 }
 
-export async function getAvailableModelsForDelegateTask(client: OpencodeClient): Promise<Set<string>> {
+export async function getAvailableModelsForDelegateTask(client?: OpencodeClient): Promise<Set<string>> {
   const providerModelsCache = connectedProvidersCache.readProviderModelsCache()
 
   if (providerModelsCache?.models) {
@@ -53,7 +53,7 @@ export async function getAvailableModelsForDelegateTask(client: OpencodeClient):
     return new Set()
   }
 
-  if (!hasModelList(client)) {
+  if (!client || !hasModelList(client)) {
     return new Set()
   }
 

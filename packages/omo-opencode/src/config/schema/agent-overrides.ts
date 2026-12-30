@@ -1,4 +1,4 @@
-import { OmoReasoningSchema } from "@oh-my-opencode/omo-config-core"
+import { OmoReasoningSchema, unwrapLazySchema } from "@oh-my-opencode/omo-config-core"
 import { z } from "zod"
 import { FallbackModelObjectSchema, FallbackModelsSchema } from "./fallback-models"
 import { AgentPermissionSchema } from "./internal/permission"
@@ -8,8 +8,9 @@ export const AgentOverrideConfigSchema = z.object({
   model: z.string().optional(),
   /** Ordered model chain; the first entry is primary and the rest are fallbacks. */
   models: z.array(z.union([z.string(), FallbackModelObjectSchema])).optional(),
+  models_distribution: z.enum(["sequential", "round_robin"]).optional(),
   fallback_models: FallbackModelsSchema.optional(),
-  reasoning: OmoReasoningSchema.optional(),
+  reasoning: unwrapLazySchema(OmoReasoningSchema).optional(),
   /** @deprecated Use `reasoning` instead. */
   variant: z.string().optional(),
   /** Category name to inherit model and other settings from CategoryConfig */
@@ -51,7 +52,7 @@ export const AgentOverrideConfigSchema = z.object({
   ultrawork: z
     .object({
       model: z.string().optional(),
-      reasoning: OmoReasoningSchema.optional(),
+      reasoning: unwrapLazySchema(OmoReasoningSchema).optional(),
       /** @deprecated Use `reasoning` instead. */
       variant: z.string().optional(),
     })
@@ -59,31 +60,32 @@ export const AgentOverrideConfigSchema = z.object({
   compaction: z
     .object({
       model: z.string().optional(),
-      reasoning: OmoReasoningSchema.optional(),
+      reasoning: unwrapLazySchema(OmoReasoningSchema).optional(),
       /** @deprecated Use `reasoning` instead. */
       variant: z.string().optional(),
     })
     .optional(),
 })
 
-export const AgentOverridesSchema = z.object({
-  build: AgentOverrideConfigSchema.optional(),
-  plan: AgentOverrideConfigSchema.optional(),
-  sisyphus: AgentOverrideConfigSchema.optional(),
-  hephaestus: AgentOverrideConfigSchema.extend({
-    allow_non_gpt_model: z.boolean().optional(),
-  }).optional(),
-  "sisyphus-junior": AgentOverrideConfigSchema.optional(),
-  "OpenCode-Builder": AgentOverrideConfigSchema.optional(),
-  prometheus: AgentOverrideConfigSchema.optional(),
-  metis: AgentOverrideConfigSchema.optional(),
-  momus: AgentOverrideConfigSchema.optional(),
-  oracle: AgentOverrideConfigSchema.optional(),
-  librarian: AgentOverrideConfigSchema.optional(),
-  explore: AgentOverrideConfigSchema.optional(),
-  "multimodal-looker": AgentOverrideConfigSchema.optional(),
-  atlas: AgentOverrideConfigSchema.optional(),
-}).catchall(AgentOverrideConfigSchema.optional())
+export const AgentOverridesSchema = z
+  .object({
+    build: AgentOverrideConfigSchema.optional(),
+    plan: AgentOverrideConfigSchema.optional(),
+    sisyphus: AgentOverrideConfigSchema.optional(),
+    hephaestus: AgentOverrideConfigSchema.extend({
+      allow_non_gpt_model: z.boolean().optional(),
+    }).optional(),
+    "sisyphus-junior": AgentOverrideConfigSchema.optional(),
+    "OpenCode-Builder": AgentOverrideConfigSchema.optional(),
+    prometheus: AgentOverrideConfigSchema.optional(),
+    metis: AgentOverrideConfigSchema.optional(),
+    momus: AgentOverrideConfigSchema.optional(),
+    oracle: AgentOverrideConfigSchema.optional(),
+    explore: AgentOverrideConfigSchema.optional(),
+    "multimodal-looker": AgentOverrideConfigSchema.optional(),
+    atlas: AgentOverrideConfigSchema.optional(),
+  })
+  .catchall(AgentOverrideConfigSchema.optional())
 
 export type AgentOverrideConfig = z.infer<typeof AgentOverrideConfigSchema>
 export type AgentOverrides = z.infer<typeof AgentOverridesSchema>

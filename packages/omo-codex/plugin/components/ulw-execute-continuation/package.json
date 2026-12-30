@@ -1,6 +1,6 @@
 {
 	"name": "@code-yeongyu/codex-ulw-execute-continuation",
-	"version": "5.0.0-beta.31",
+	"version": "5.1.205",
 	"description": "Codex Stop hook continuation injector for omo-codex ulw-execute plans.",
 	"type": "module",
 	"packageManager": "npm@11.12.1",
@@ -29,9 +29,9 @@
 		"test": "npm run build --silent && vitest --run",
 		"test:watch": "vitest",
 		"typecheck": "tsc --noEmit",
-		"lint": "biome check .",
-		"lint:fix": "biome check --write .",
-		"check": "tsc --noEmit && biome check . && npm run build"
+		"lint": "bun fmt --check \"src/**/*.ts\" \"test/**/*.ts\" vitest.config.ts",
+		"lint:fix": "bun fmt \"src/**/*.ts\" \"test/**/*.ts\" vitest.config.ts",
+		"check": "tsc --noEmit && bun fmt --check \"src/**/*.ts\" \"test/**/*.ts\" vitest.config.ts && npm run build"
 	},
 	"files": [
 		"dist",
@@ -42,10 +42,10 @@
 		"NOTICE"
 	],
 	"devDependencies": {
-		"@biomejs/biome": "2.5.9",
-		"@types/node": "^26.2.0",
-		"typescript": "^7.0.2",
-		"vitest": "^4.1.11"
+		"@vitest/coverage-v8": "5.1.2",
+		"@types/node": "^26.6.12",
+		"typescript": "^7.1.2",
+		"vitest": "5.1.2"
 	},
 	"engines": {
 		"node": ">=20.0.0"

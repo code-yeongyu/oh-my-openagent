@@ -18,10 +18,7 @@ type ToolContextWithMetadata = {
   callID?: string
 }
 
-export function createBackgroundTask(
-  manager: BackgroundManager,
-  client: PluginInput["client"]
-): ToolDefinition {
+export function createBackgroundTask(manager: BackgroundManager, client: PluginInput["client"]): ToolDefinition {
   return tool({
     description: BACKGROUND_TASK_DESCRIPTION,
     args: {
@@ -33,16 +30,12 @@ export function createBackgroundTask(
       const ctx = toolContext as ToolContextWithMetadata
 
       if (!args.agent || args.agent.trim() === "") {
-        return `[ERROR] Agent parameter is required. Please specify which agent to use (e.g., "explore", "librarian", "build", etc.)`
+        return `[ERROR] Agent parameter is required. Specify an agent such as "explore" or "oracle".`
       }
 
       try {
         const messageDir = getMessageDir(ctx.sessionID)
-        const { prevMessage, firstMessageAgent } = await resolveMessageContext(
-          ctx.sessionID,
-          client,
-          messageDir
-        )
+        const { prevMessage, firstMessageAgent } = await resolveMessageContext(ctx.sessionID, client, messageDir)
 
         const sessionAgent = getSessionAgent(ctx.sessionID)
         const parentAgent = ctx.agent ?? sessionAgent ?? firstMessageAgent ?? prevMessage?.agent

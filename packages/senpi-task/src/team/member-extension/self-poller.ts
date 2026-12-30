@@ -17,7 +17,7 @@ import { MessageSchema, type Message } from "@oh-my-opencode/team-core/types"
 
 import type { PersistedTaskEvent } from "../../store"
 import { buildPeerMessageEnvelope } from "../messaging/message"
-import { isMissingPath, sessionJsonlContainsMessage } from "./session-scan"
+import { createSessionJsonlScanner, isMissingPath, type SessionJsonlScanner } from "./session-scan"
 
 export { sessionJsonlContainsMessage } from "./session-scan"
 
@@ -49,6 +49,7 @@ type PendingDelivery = { readonly message: Message; readonly reservation: Delive
 type MemberPollState = {
   readonly pending: Map<string, PendingDelivery>
   readonly isStopped: () => boolean
+  readonly scanner: SessionJsonlScanner
 }
 
 class InvalidReservedMessageError extends Error {
@@ -64,19 +65,18 @@ class InvalidReservedMessageError extends Error {
 export function createMemberSelfPoller(deps: MemberSelfPollerDeps): MemberSelfPoller {
   const pending = new Map<string, PendingDelivery>()
   let stopped = false
-  const state: MemberPollState = { pending, isStopped: () => stopped }
+  const scanner = createSessionJsonlScanner(deps.sessionDir)
+  const state: MemberPollState = { pending, isStopped: () => stopped, scanner }
 
-  const withLease = <T>(fn: () => Promise<T>): Promise<T> => withInboxConsumerLease(
-    deps.teamRunId,
-    deps.memberName,
-    deps.config,
-    fn,
-    { staleAfterMs: DEAD_PID_LEASE_STALE_MS },
-  )
+  const withLease = <T>(fn: () => Promise<T>): Promise<T> =>
+    withInboxConsumerLease(deps.teamRunId, deps.memberName, deps.config, fn, { staleAfterMs: DEAD_PID_LEASE_STALE_MS })
 
   const checkPendingUnderLease = async (): Promise<void> => {
-    for (const delivery of [...pending.values()]) {
-      if (!(await sessionJsonlContainsMessage(deps.sessionDir, delivery.message.messageId))) continue
+    if (pending.size === 0) return
+    const deliveries = [...pending.values()]
+    const present = await scanner.findPresent(deliveries.map((delivery) => delivery.message.messageId))
+    for (const delivery of deliveries) {
+      if (!present.has(delivery.message.messageId)) continue
       await commitDeliveryReservation(delivery.reservation)
       pending.delete(delivery.message.messageId)
       appendDeliveredEvent(deps, delivery.message)
@@ -96,12 +96,12 @@ export function createMemberSelfPoller(deps: MemberSelfPollerDeps): MemberSelfPo
       })
     },
     async checkPendingAcks() {
-      if (stopped) return
+      if (stopped || pending.size === 0) return
       await withLease(checkPendingUnderLease)
     },
     async recoverReservations() {
       if (stopped) return
-      await withLease(async () => recoverReservations(deps))
+      await withLease(async () => recoverReservations(deps, scanner))
     },
     shutdown() {
       stopped = true
@@ -109,22 +109,13 @@ export function createMemberSelfPoller(deps: MemberSelfPollerDeps): MemberSelfPo
   }
 }
 
-async function processMessage(
-  deps: MemberSelfPollerDeps,
-  message: Message,
-  state: MemberPollState,
-): Promise<void> {
+async function processMessage(deps: MemberSelfPollerDeps, message: Message, state: MemberPollState): Promise<void> {
   if (await isMessageConsumed(deps.teamRunId, deps.memberName, message.messageId, deps.config)) {
     await ackMessages(deps.teamRunId, deps.memberName, [message.messageId], deps.config)
     return
   }
 
-  const reservation = await reserveMessageForDelivery(
-    deps.teamRunId,
-    deps.memberName,
-    message.messageId,
-    deps.config,
-  )
+  const reservation = await reserveMessageForDelivery(deps.teamRunId, deps.memberName, message.messageId, deps.config)
   if (reservation === null) return
 
   if (state.isStopped()) {
@@ -132,7 +123,7 @@ async function processMessage(
     return
   }
 
-  if (await sessionJsonlContainsMessage(deps.sessionDir, message.messageId)) {
+  if (await state.scanner.contains(message.messageId)) {
     await commitDeliveryReservation(reservation)
     appendDeliveredEvent(deps, message)
     return
@@ -143,7 +134,7 @@ async function processMessage(
   await deps.afterInject?.(message)
 }
 
-async function recoverReservations(deps: MemberSelfPollerDeps): Promise<void> {
+async function recoverReservations(deps: MemberSelfPollerDeps, scanner: SessionJsonlScanner): Promise<void> {
   let entries: string[]
   try {
     entries = (await readdir(inboxDir(deps)))
@@ -156,14 +147,9 @@ async function recoverReservations(deps: MemberSelfPollerDeps): Promise<void> {
 
   for (const entry of entries) {
     const message = await readReservedMessage(join(inboxDir(deps), entry))
-    const reservation = await reserveMessageForDelivery(
-      deps.teamRunId,
-      deps.memberName,
-      message.messageId,
-      deps.config,
-    )
+    const reservation = await reserveMessageForDelivery(deps.teamRunId, deps.memberName, message.messageId, deps.config)
     if (reservation === null) continue
-    if (await sessionJsonlContainsMessage(deps.sessionDir, message.messageId)) {
+    if (await scanner.contains(message.messageId)) {
       await commitDeliveryReservation(reservation)
       appendDeliveredEvent(deps, message)
     } else {
@@ -195,5 +181,3 @@ function appendDeliveredEvent(deps: MemberSelfPollerDeps, message: Message): voi
     payload: { message_id: message.messageId, from: message.from, to: message.to, kind: message.kind },
   })
 }
-
-

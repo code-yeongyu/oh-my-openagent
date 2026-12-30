@@ -1,0 +1,164 @@
+name: Computer live Linux
+
+# The per-pull-request Linux live tier of the computer-use engine, part 1: the hosted runner is probed for real Xorg
+# with the dummy video driver, libinput and a writable /dev/uinput carrying XI2 raw events (a graded ledger over three
+# runs). Part 2 runs the live driver's scenarios against its own Xvnc desktop: background clicks while the user types,
+# the stop chord, accessibility and pixel coordinates. The GNOME, KDE and sway session jobs join this workflow with the
+# session containers. Every job ends with teardown receipts.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/computer-live-linux.yml"
+      - "crates/omo-computer-backend-x11/**"
+      - "crates/omo-computer-backend-atspi/**"
+      - "crates/omo-computer-backend-wayland/**"
+      - "script/qa/computer/linux.ts"
+      - "script/qa/computer/linux/**"
+      - "script/qa/computer/pool/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  # A stalled download fails within a minute and the caller's retry runs, instead of holding the job until its
+  # timeout: git (actions/checkout, the shared-skill submodules) and npm otherwise wait on a dead connection for
+  # 10 minutes or more (dev push run 49275308210, #16412). script/ci-job-timeouts.test.ts requires these keys.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+  npm_config_fetch_timeout: "60000"
+  npm_config_fetch_retries: "3"
+
+jobs:
+  xorg-uinput:
+    name: computer live (xorg-uinput)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5.0"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Install Xorg, the dummy video driver and libinput
+        run: |
+          sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get update
+          sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get install -y --no-install-recommends \
+            xserver-xorg-core xserver-xorg-video-dummy xserver-xorg-input-libinput xinput x11-utils xdotool acl
+
+      - name: Probe the runner (Xorg dummy, libinput, writable uinput, XI2 raw events)
+        shell: bash
+        run: |
+          set -euo pipefail
+          qa="${RUNNER_TEMP}/computer-live-linux"
+          mkdir -p "$qa"
+          bun script/qa/computer/pool/xorg-uinput-probe.ts --runs 3 --ledger "$qa/xorg-uinput-ledger.tsv" \
+            --workdir "$RUNNER_TEMP" | tee "$qa/xorg-uinput-probe.log"
+
+      - name: Teardown receipts
+        if: always()
+        run: bun script/qa/computer/pool/xorg-uinput-probe.ts --teardown-check
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: computer-live-linux-xorg-uinput
+          path: ${{ runner.temp }}/computer-live-linux
+          if-no-files-found: warn
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Computer live Linux (xorg-uinput)
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Probe, three runs: uinput module, uinput writable by the job user, real Xorg with the dummy driver, libinput hotplug of a uinput keyboard, XI 2.1+, XI2 raw key events from that keyboard (XTEST positive control).
+            - Graded ledger: every row must read CONFIRMS on every run.
+            - Teardown: the probe's Xorg processes, uinput devices, X sockets and X lock files (displays :90-:99), its workdirs in the runner temp dir, and the uinput ACL grant removed.
+          JOB_SUMMARY_NEXT: Open the computer-live-linux-xorg-uinput artifact for the ledger TSV and the probe log.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  xvnc-scenarios:
+    name: computer live (xvnc-scenarios)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5.0"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Setup Rust
+        shell: bash
+        run: |
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal
+          rustup default "$toolchain"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: computer-live-linux
+
+      - name: Install the desktop (Xvnc, xfwm4, AT-SPI) and the fixtures' toolkits (Tk, GTK 3, Athena)
+        run: |
+          sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get update
+          sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get install -y --no-install-recommends \
+            tigervnc-standalone-server xfwm4 dbus at-spi2-core xdotool x11-utils x11-apps x11-xserver-utils \
+            python3-tk libgtk-3-0t64
+
+      - name: Run every scenario on the driver's own Xvnc desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          qa="${RUNNER_TEMP}/computer-live-linux"
+          mkdir -p "$qa"
+          env -u DISPLAY -u WAYLAND_DISPLAY bun script/qa/computer/linux.ts --session xvnc --all --json \
+            | tee "$qa/xvnc-scenarios.log"
+
+      - name: Teardown receipts
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if pgrep -a -x 'Xvnc|Xtigervnc|xfwm4'; then exit 1; fi
+          test ! -e /tmp/.X11-unix/X138
+          echo "no Xvnc, no xfwm4, no display socket"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: computer-live-linux-xvnc-scenarios
+          path: ${{ runner.temp }}/computer-live-linux
+          if-no-files-found: warn
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Computer live Linux (xvnc-scenarios)
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Typing in one window from a second X client and from the session's own keyboard while the engine clicks another.
+            - The stop chord during a call, pixel clicks at two scales, a click on a covered window, refusals, accessibility and the agent's cursor.
+            - Scenarios of other sessions count as blocked and are listed with their reason.
+          JOB_SUMMARY_NEXT: Open the computer-live-linux-xvnc-scenarios artifact for one JSON line per scenario.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh

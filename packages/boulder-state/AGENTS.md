@@ -1,36 +1,43 @@
-# boulder-state — Work-Tracking State Machine (Core)
+# boulder-state - Work-Tracking State Machine (Core)
 
-**Generated:** 2026-08-24 / f3642fcda
+Tracks the active work plan (the "boulder") across sessions, worktrees and subagents in `<worktree-root>/.omo/boulder.json` (`schema_version: 2`). Plain functions over JSON, with no runtime dependencies.
 
-## OVERVIEW
+## State model
 
-Tracks the active work plan (the "boulder") across sessions, worktrees, and subagent task delegations. State persists in `<worktree-root>/.omo/boulder.json` (`schema_version: 2`). Zero npm dependencies — pure functional state machine over JSON. Package: `@oh-my-opencode/boulder-state`.
+- `BoulderState` holds `active_work_id` and a `works` map. The root-level fields (`active_plan`, `status`, `session_ids`, `task_sessions` and so on) mirror the active work.
+- Write through `writeBoulderState()`, which syncs the root fields back into the active work entry. Reads pick the active work with `selectMirrorWork()` and copy it to the root.
+- A state without a `works` map upgrades on read through `getBoulderWorks()`.
+- `readBoulderState()` returns `null` for `{}`, arrays and non-objects.
+- `writeBoulderState()` writes a self-ignoring `.omo/.gitignore` (everything except `rules/`) only when it creates the directory.
 
-## STATE MODEL
+## Where to look
 
-Every `BoulderState` carries `active_work_id` + a `works` map. The root-level fields (`active_plan`, `plan_name`, `status`, `session_ids`, `task_sessions`, …) are a **mirror** of the currently active work. `selectMirrorWork()` picks the active work (by id, else most-recently-updated); `projectWorkToMirror()` copies it to root; `writeBoulderState()` syncs root → work entry before serialization. Legacy single-work states with no `works` map auto-upgrade via `getBoulderWorks()`.
+| Area | File |
+|------|------|
+| Reads, writes, sessions, tasks | `src/storage/read-state.ts`, `write-state.ts`, `session.ts`, `task.ts` |
+| Stale works | `src/storage/stale-work.ts` |
+| One completion nudge per work, kept across restarts | `src/storage/completion-nudge.ts` |
+| Plan grammar and progress | `src/plan-checklist.ts`, `src/top-level-task.ts`, `src/storage/plan-progress.ts` |
+| Momus review artifacts beside a plan (`<plan>.reviews/`) | `src/storage/review-artifacts.ts` |
 
-## PUBLIC API (`src/index.ts`)
+## Consumers
 
-| Area | Functions |
-|------|-----------|
-| **Read** (`storage/read-state.ts`) | `readBoulderState`, `getBoulderWorks`, `getActiveWorks`, `getWorkById/ByPlanName/ForSession`, `getWorkResumeOptions`, `getTaskSessionState` |
-| **Write** (`storage/write-state.ts`) | `writeBoulderState`, `clearBoulderState`, `createBoulderState`, `addBoulderWork`, `completeBoulder`, `selectActiveWork`, `generateWorkId` |
-| **Sessions/tasks** (`storage/{session,task}.ts`) | `appendSessionId(ForWork)`, `upsertTaskSessionState(ForWork)`, `startTaskTimer`, `endTaskTimer` |
-| **Plans** (`plan-checklist.ts`, `top-level-task.ts`, `storage/plan-progress.ts`) | `getPlanChecklist`, `parsePlanChecklist`, `readCurrentTopLevelTask`, `findPrometheusPlans`, `getPlanProgress`, `getPlanName` |
-| **Paths** (`storage/path.ts`) | `getBoulderFilePath`, `resolveBoulderPlanPath(ForWork)` |
+- `omo-opencode`: `features/boulder-state/` re-exports, the `atlas`, `ulw-execute`, `plan-format-validator` and `momus-review-persistence` hooks, and the `boulder` CLI command.
+- `omo-senpi`: `src/components/ulw-execute-continuation/`.
+- The Codex component `packages/omo-codex/plugin/components/ulw-execute-continuation/` does not import this package. It keeps its own `src/boulder-reader.ts` and `src/plan-checklist.ts`, so mirror a grammar or state change there by hand.
 
-## CONSUMERS
+## Rules
 
-- **omo-opencode** (`workspace:*`): `features/boulder-state/*` re-exports; hooks `atlas`, `ulw-execute`, `todo-continuation-enforcer`; CLI `boulder` command.
-- **omo-codex** (`file:` dep): `plugin/components/ulw-execute-continuation/boulder-reader.ts`.
-- **omo-senpi** (`workspace:*`): `src/components/ulw-execute-continuation/boulder-eligibility.ts` reads work state with `senpi:`-prefixed session ids.
+- Session ids carry an `opencode:`, `codex:` or `senpi:` prefix. A bare id defaults to `opencode:`, so Senpi callers must pass `senpi:<id>` to reads such as `getWorkForSession`.
+- Task upserts reject the reserved keys `__proto__`, `prototype` and `constructor`.
+- `completeBoulder` is the only completion transition. A work whose session died is demoted instead (#8413): `reconcileStaleWorks` moves an `active` work to `paused` and stamps `stale_since` when its newest activity (session transcripts, `updated_at`, `started_at`) is older than `OMO_BOULDER_STALE_WORK_THRESHOLD_MS` (default 6 h) or unknown.
+- `reconcileStaleWorks` swallows every failure, writes nothing when nothing is stale, and never touches `completed`, `abandoned` or status-less works.
+- `selectActiveWork` and `appendSessionIdForWork` reactivate a work that carries `stale_since`. A work paused without the stamp stays paused.
+- Both ulw-execute read paths (the OpenCode hook and the Senpi component) call `reconcileStaleWorks` first and pass the sessions directory in. This package resolves no home path itself.
 
-## NOTES
+## Plan grammar
 
-- **Prototype-pollution guard:** `RESERVED_KEYS = {__proto__, prototype, constructor}` — task upserts reject matching keys.
-- **Session IDs are normalized** with an `opencode:` / `codex:` / `senpi:` prefix (`normalizeSessionId`). Senpi callers must pass a pre-prefixed `senpi:<id>` to read APIs such as `getWorkForSession`; the default platform stays `opencode`.
-- **`readBoulderState` rejects empty `{}`** as invalid (returns null), alongside non-object and array payloads.
-- **`writeBoulderState` self-creates `.omo/.gitignore`** (`*`, `!/rules/`) on first `mkdir`.
-- **Plan parsing** has two modes: structured (when `## TODOs` / `## Final Verification Wave` headings exist) counts only numbered `- [ ] N.` / `F1.` items inside those sections; otherwise a simple mode counts any top-level `-`/`*` checkbox. Code fences and indented checkboxes are skipped.
-- Parent: [`packages/AGENTS.md`](../AGENTS.md).
+- Structured mode applies when a `## TODOs` or `## Final Verification Wave` heading exists. It counts only labeled rows in those sections: `N` or `T<n>[.<n>[a]]` under TODOs, `F<n>` or `H<n>` under the final wave.
+- Otherwise simple mode counts every top-level checkbox. A structured parse that counts nothing falls back to simple mode when checkboxes exist under another heading.
+- `[x]` is completed and `[ ]` is remaining. `[~]` (blocked) counts toward the total only, so it never keeps a continuation alive.
+- Fenced code and indented checkboxes are skipped. `isStructuredTaskRow` exposes the row grammar to the plan-format validator.

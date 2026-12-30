@@ -5,11 +5,9 @@ import {
   formatDurationHuman,
   getWorkById,
   getWorkForSession,
+  markCompletionNudged,
 } from "../../features/boulder-state"
-import {
-  isAgentRegistered,
-  resolveRegisteredAgentName,
-} from "../../features/claude-code-session-state"
+import { isAgentRegistered, resolveRegisteredAgentName } from "../../features/claude-code-session-state"
 import { createInternalAgentContinuationTextPart } from "../../shared"
 import { log } from "../../shared/logger"
 import { isAmbiguousPostDispatchPromptFailure } from "../../shared/prompt-failure-classifier"
@@ -33,14 +31,13 @@ export async function handleCompletedBoulderIdle(input: {
 }): Promise<void> {
   const { ctx, options, sessionID, sessionState, boulderState } = input
   if (sessionState.pendingRetryTimer) {
-    clearTimeout(sessionState.pendingRetryTimer)
+    sessionState.pendingRetryTimer.cancel()
     sessionState.pendingRetryTimer = undefined
   }
 
   const sessionWork = getWorkForSession(ctx.directory, sessionID)
-  const activeWork = !sessionWork && boulderState.active_work_id
-    ? getWorkById(ctx.directory, boulderState.active_work_id)
-    : null
+  const activeWork =
+    !sessionWork && boulderState.active_work_id ? getWorkById(ctx.directory, boulderState.active_work_id) : null
   const work = sessionWork ?? activeWork
   if (work?.status === "abandoned") {
     log(`[${HOOK_NAME}] Boulder complete`, { sessionID, plan: boulderState.plan_name })
@@ -66,12 +63,12 @@ export async function handleCompletedBoulderIdle(input: {
     return
   }
 
-  if (sessionState.boulderCompletionNudgedAt?.[work.work_id]) {
+  if (work.completion_nudged_at !== undefined || sessionState.boulderCompletionNudgedAt?.[work.work_id]) {
     log(`[${HOOK_NAME}] Boulder complete`, { sessionID, plan: boulderState.plan_name })
     return
   }
 
-  const elapsedMilliseconds = work.elapsed_ms ?? (Date.now() - new Date(work.started_at).getTime())
+  const elapsedMilliseconds = work.elapsed_ms ?? Date.now() - new Date(work.started_at).getTime()
   const elapsedHuman = formatDurationHuman(elapsedMilliseconds)
 
   const taskBreakdown = Object.values(work.task_sessions ?? {})
@@ -93,8 +90,7 @@ export async function handleCompletedBoulderIdle(input: {
     })
     .join("\n")
 
-  const prompt = BOULDER_COMPLETE_PROMPT
-    .replace(/{PLAN_NAME}/g, work.plan_name)
+  const prompt = BOULDER_COMPLETE_PROMPT.replace(/{PLAN_NAME}/g, work.plan_name)
     .replace(/{ELAPSED_HUMAN}/g, elapsedHuman)
     .replace(/{TASK_BREAKDOWN}/g, taskBreakdown.length > 0 ? taskBreakdown : "- (no task timings)")
 
@@ -125,10 +121,7 @@ export async function handleCompletedBoulderIdle(input: {
     })
     if (!isInternalPromptDispatchAccepted(promptResult)) {
       if (promptResult.status === "failed" && isAmbiguousPostDispatchPromptFailure(promptResult)) {
-        sessionState.boulderCompletionNudgedAt = {
-          ...(sessionState.boulderCompletionNudgedAt ?? {}),
-          [work.work_id]: Date.now(),
-        }
+        recordCompletionNudge(ctx.directory, sessionState, work.work_id)
       }
       log(`[${HOOK_NAME}] Boulder completion nudge skipped by promptAsync gate`, {
         sessionID,
@@ -136,11 +129,18 @@ export async function handleCompletedBoulderIdle(input: {
       })
       return
     }
-    sessionState.boulderCompletionNudgedAt = {
-      ...(sessionState.boulderCompletionNudgedAt ?? {}),
-      [work.work_id]: Date.now(),
-    }
+    recordCompletionNudge(ctx.directory, sessionState, work.work_id)
   }
 
   log(`[${HOOK_NAME}] Boulder complete`, { sessionID, plan: boulderState.plan_name })
+}
+
+function recordCompletionNudge(directory: string, sessionState: SessionState, workId: string): void {
+  sessionState.boulderCompletionNudgedAt = {
+    ...(sessionState.boulderCompletionNudgedAt ?? {}),
+    [workId]: Date.now(),
+  }
+  if (!markCompletionNudged(directory, workId)) {
+    log(`[${HOOK_NAME}] Boulder completion nudge marker not persisted; a restart may repeat the nudge`, { workId })
+  }
 }

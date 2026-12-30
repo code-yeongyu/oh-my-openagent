@@ -64,10 +64,16 @@ export function restoreOldWrappedLines(originalLines: string[], replacementLines
   return correctedLines
 }
 
-export function maybeExpandSingleLineMerge(
-  originalLines: string[],
-  replacementLines: string[]
-): string[] {
+// What may stand between two old lines that were joined: blanks and one operator, never a comment start.
+const LINE_JOINT = /^\s*(?:&&|\|\||\?\?|[?:=,+\-*/.(])?\s*$/
+
+function isWholeStatement(text: string): boolean {
+  const code = text.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, "")
+  if (/["'`]|\/\/|\/\*|--\s|^#|\s#\s/.test(code)) return false
+  return (code.match(/[([{]/g)?.length ?? 0) === (code.match(/[)\]}]/g)?.length ?? 0)
+}
+
+export function maybeExpandSingleLineMerge(originalLines: string[], replacementLines: string[]): string[] {
   if (replacementLines.length !== 1 || originalLines.length <= 1) {
     return replacementLines
   }
@@ -105,13 +111,17 @@ export function maybeExpandSingleLineMerge(
         matchedLen = part.length
       }
     }
-    if (idx === -1) {
+    const gap = merged.slice(offset, idx)
+    if (idx === -1 || (indices.length === 0 ? gap.trim() !== "" : !LINE_JOINT.test(gap))) {
       orderedMatch = false
       break
     }
     indices.push(idx)
     offset = idx + matchedLen
   }
+
+  const indented = (line: string, i: number) =>
+    ((i === 0 && leadingWhitespace(merged)) || leadingWhitespace(originalLines[i])) + line
 
   const expanded: string[] = []
   if (orderedMatch) {
@@ -128,8 +138,10 @@ export function maybeExpandSingleLineMerge(
   }
 
   if (orderedMatch && expanded.length === originalLines.length) {
-    return expanded
+    return expanded.map(indented)
   }
+
+  if (!parts.every((part) => part.endsWith(";"))) return replacementLines
 
   const semicolonSplit = merged
     .split(/;\s+/)
@@ -142,17 +154,14 @@ export function maybeExpandSingleLineMerge(
     .map((line) => line.trim())
     .filter((line) => line.length > 0)
 
-  if (semicolonSplit.length === originalLines.length) {
-    return semicolonSplit
+  if (semicolonSplit.length === originalLines.length && semicolonSplit.every(isWholeStatement)) {
+    return semicolonSplit.map(indented)
   }
 
   return replacementLines
 }
 
-export function restoreIndentForPairedReplacement(
-  originalLines: string[],
-  replacementLines: string[]
-): string[] {
+export function restoreIndentForPairedReplacement(originalLines: string[], replacementLines: string[]): string[] {
   if (originalLines.length !== replacementLines.length) {
     return replacementLines
   }
@@ -167,10 +176,7 @@ export function restoreIndentForPairedReplacement(
   })
 }
 
-export function autocorrectReplacementLines(
-  originalLines: string[],
-  replacementLines: string[]
-): string[] {
+export function autocorrectReplacementLines(originalLines: string[], replacementLines: string[]): string[] {
   let next = replacementLines
   next = maybeExpandSingleLineMerge(originalLines, next)
   next = restoreOldWrappedLines(originalLines, next)

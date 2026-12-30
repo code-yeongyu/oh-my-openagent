@@ -1,7 +1,6 @@
 import type { PluginInput } from "@opencode-ai/plugin"
 import { existsSync } from "node:fs"
-import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
+import { join } from "node:path"
 import { runBunInstallWithDetails } from "../../../cli/config-manager"
 import { log } from "../../../shared/logger"
 import { getOpenCodeCacheDir, getOpenCodeConfigPaths } from "../../../shared"
@@ -9,7 +8,10 @@ import { invalidatePackage } from "../cache"
 import { PACKAGE_NAME } from "../constants"
 import { extractChannel } from "../version-channel"
 import { findPluginEntry, getCachedVersion, getLatestVersion, syncCachePackageJsonToIntent } from "../checker"
-import { findPackageJsonUp } from "../checker/package-json-locator"
+import { findModuleHostingWorkspace } from "../checker/module-hosting-workspace"
+import { scheduleOpenCodeSandboxRefreshOnExit } from "../checker/sandbox-refresh"
+import { stagePluginSandboxUpdate } from "../checker/sandbox-stage"
+import { isStrictlyNewerVersion } from "../checker/semver-compare"
 import { showAutoUpdatedToast, showUpdateAvailableToast } from "./update-toasts"
 
 /**
@@ -25,13 +27,7 @@ import { showAutoUpdatedToast, showUpdateAvailableToast } from "./update-toasts"
  */
 function defaultGetModuleHostingWorkspace(): string | null {
   try {
-    const currentDir = dirname(fileURLToPath(import.meta.url))
-    const pkgJsonPath = findPackageJsonUp(currentDir)
-    if (!pkgJsonPath) return null
-    const pkgDir = dirname(pkgJsonPath)
-    const nodeModulesDir = dirname(pkgDir)
-    if (nodeModulesDir.split(/[\\/]/).pop() !== "node_modules") return null
-    return dirname(nodeModulesDir)
+    return findModuleHostingWorkspace(import.meta.url)
   } catch (error) {
     if (error instanceof Error) {
       return null
@@ -61,13 +57,33 @@ type BackgroundUpdateCheckDeps = {
    * layout. Used to detect OpenCode-managed sandboxes (see #4318).
    */
   getModuleHostingWorkspace: () => string | null
+  /**
+   * Schedules removal of an OpenCode-managed plugin sandbox so the next
+   * OpenCode start re-installs the channel's current version. Deferred to
+   * process exit by default so the running session keeps its files (see
+   * checker/sandbox-refresh.ts). Returns why an earlier refresh was not
+   * applied, or null.
+   */
+  scheduleSandboxRefresh: (sandboxDir: string) => string | null
+  stageSandboxUpdate: typeof stagePluginSandboxUpdate
+}
+
+export interface BackgroundUpdateCheckResult {
+  readonly status: "up-to-date" | "update-available" | "updated" | "fetch-failed" | "skipped"
+  readonly latestVersion?: string
+  readonly noticeKey?: string
+}
+
+export interface BackgroundUpdateCheckOptions {
+  readonly shouldNotify?: (noticeKey: string) => boolean
 }
 
 type BackgroundUpdateCheckRunner = (
   ctx: PluginInput,
   autoUpdate: boolean,
   getToastMessage: (isUpdate: boolean, latestVersion?: string) => string,
-) => Promise<void>
+  options?: BackgroundUpdateCheckOptions,
+) => Promise<BackgroundUpdateCheckResult>
 
 function getCacheWorkspaceDir(deps: BackgroundUpdateCheckDeps): string {
   return deps.join(deps.getOpenCodeCacheDir(), "packages")
@@ -89,10 +105,16 @@ const defaultDeps: BackgroundUpdateCheckDeps = {
   showUpdateAvailableToast,
   showAutoUpdatedToast,
   getModuleHostingWorkspace: defaultGetModuleHostingWorkspace,
+  scheduleSandboxRefresh: scheduleOpenCodeSandboxRefreshOnExit,
+  stageSandboxUpdate: stagePluginSandboxUpdate,
 }
 
 function getPinnedVersionToastMessage(latestVersion: string): string {
   return `Update available: ${latestVersion} (version pinned, update manually)`
+}
+
+function getUnappliedRefreshToastMessage(latestVersion: string, reason: string, sandboxDir: string): string {
+  return `v${latestVersion} available, but the last restart could not apply it (${reason}). Close every OpenCode window and start it again; if this notice returns, delete ${sandboxDir} (known issue #5367).`
 }
 
 /**
@@ -103,11 +125,7 @@ function getPinnedVersionToastMessage(latestVersion: string): string {
  * if `bun install` succeeds against the flat cache path, OpenCode reads from
  * the sandbox on next restart and the version never switches (#4318).
  */
-function isOpenCodeManagedSandbox(
-  moduleWorkspace: string | null,
-  cacheWorkspace: string,
-  configDir: string,
-): boolean {
+function isOpenCodeManagedSandbox(moduleWorkspace: string | null, cacheWorkspace: string, configDir: string): boolean {
   if (!moduleWorkspace) return false
   if (moduleWorkspace === cacheWorkspace) return false
   if (moduleWorkspace === configDir) return false
@@ -138,7 +156,7 @@ function resolveActiveInstallWorkspace(deps: BackgroundUpdateCheckDeps): string 
 
   const cachePackageJsonPath = deps.join(cacheDir, "package.json")
   if (deps.existsSync(cachePackageJsonPath)) {
-    deps.log(`[auto-update-checker] Active workspace: cache-dir (${cacheDir}, package.json present)`) 
+    deps.log(`[auto-update-checker] Active workspace: cache-dir (${cacheDir}, package.json present)`)
     return cacheDir
   }
 
@@ -161,10 +179,7 @@ async function runBunInstallSafe(workspaceDir: string, deps: BackgroundUpdateChe
   }
 }
 
-async function primeCacheWorkspace(
-  activeWorkspace: string,
-  deps: BackgroundUpdateCheckDeps,
-): Promise<boolean> {
+async function primeCacheWorkspace(activeWorkspace: string, deps: BackgroundUpdateCheckDeps): Promise<boolean> {
   const cacheWorkspace = getCacheWorkspaceDir(deps)
   if (activeWorkspace === cacheWorkspace) {
     return true
@@ -183,72 +198,125 @@ export function createBackgroundUpdateCheckRunner(
     ctx: PluginInput,
     autoUpdate: boolean,
     getToastMessage: (isUpdate: boolean, latestVersion?: string) => string,
-  ): Promise<void> {
+    options?: BackgroundUpdateCheckOptions,
+  ): Promise<BackgroundUpdateCheckResult> {
+    const shouldNotify = (noticeKey: string): boolean => options?.shouldNotify?.(noticeKey) ?? true
+
     const pluginInfo = deps.findPluginEntry(ctx.directory)
     if (!pluginInfo) {
       deps.log("[auto-update-checker] Plugin not found in config")
-      return
+      return { status: "skipped" }
     }
 
     const cachedVersion = deps.getCachedVersion()
     const currentVersion = cachedVersion ?? pluginInfo.pinnedVersion
     if (!currentVersion) {
       deps.log("[auto-update-checker] No version found (cached or pinned)")
-      return
+      return { status: "skipped" }
     }
 
     const channel = deps.extractChannel(pluginInfo.pinnedVersion ?? currentVersion)
     const latestVersion = await deps.getLatestVersion(channel)
     if (!latestVersion) {
       deps.log("[auto-update-checker] Failed to fetch latest version for channel:", channel)
-      return
+      return { status: "fetch-failed" }
     }
 
-    if (currentVersion === latestVersion) {
-      deps.log("[auto-update-checker] Already on latest version for channel:", channel)
-      return
+    if (!isStrictlyNewerVersion(currentVersion, latestVersion)) {
+      // Equal means already current; a newer loaded version means the registry
+      // tag lags behind a local/newer install — never offer a downgrade.
+      deps.log(
+        `[auto-update-checker] No newer version for channel ${channel} (current: ${currentVersion}, registry: ${latestVersion})`,
+      )
+      return { status: "up-to-date" }
     }
 
     deps.log(`[auto-update-checker] Update available (${channel}): ${currentVersion} → ${latestVersion}`)
 
     if (!autoUpdate) {
-      await deps.showUpdateAvailableToast(ctx, latestVersion, getToastMessage)
+      const noticeKey = `notify-only:${latestVersion}`
+      if (shouldNotify(noticeKey)) {
+        await deps.showUpdateAvailableToast(ctx, latestVersion, getToastMessage)
+      }
       deps.log("[auto-update-checker] Auto-update disabled, notification only")
-      return
+      return { status: "update-available", latestVersion, noticeKey }
     }
 
     if (pluginInfo.isPinned) {
-      await deps.showUpdateAvailableToast(ctx, latestVersion, () => getPinnedVersionToastMessage(latestVersion))
-      deps.log(`[auto-update-checker] User-pinned version detected (${pluginInfo.entry}), skipping auto-update. Notification only.`)
-      return
+      const noticeKey = `pinned:${latestVersion}`
+      if (shouldNotify(noticeKey)) {
+        await deps.showUpdateAvailableToast(ctx, latestVersion, () => getPinnedVersionToastMessage(latestVersion))
+      }
+      deps.log(
+        `[auto-update-checker] User-pinned version detected (${pluginInfo.entry}), skipping auto-update. Notification only.`,
+      )
+      return { status: "update-available", latestVersion, noticeKey }
     }
 
-    // #4318: Detect OpenCode-managed sandbox installs and skip the legacy
-    // install flow. OpenCode's `Npm.add()` reads the plugin from a per-spec
-    // sandbox (`<CACHE_ROOT>/packages/<sanitized-spec>/node_modules/<pkg>/`),
-    // not from the flat `<CACHE_ROOT>/packages/node_modules/<pkg>/` path the
-    // legacy flow writes to. Running `bun install` against the flat path
-    // succeeds but is never read on the next OpenCode start, so the user
-    // sees an "Updated!" toast while the runtime keeps loading the old
-    // version in an infinite restart loop.
-    //
-    // For sandbox installs we instead emit the truthful "update available"
-    // toast and rely on OpenCode's own plugin reinstall path to apply the
-    // new version.
+    // #4318/#5367/#17606: Detect OpenCode-managed sandbox installs and skip the
+    // legacy flat-cache install flow. OpenCode's `Npm.add()` reads the plugin
+    // from `<CACHE_ROOT>/packages/<sanitized-spec>/node_modules/<pkg>/`.
+    // Stage the new version into a sibling versioned sandbox directory and
+    // switch the spec symlink so the next OpenCode start loads it immediately
+    // even while other OpenCode processes stay running. Fall back to exit-time
+    // sandbox invalidation when staging or activation cannot complete.
     const moduleWorkspace = deps.getModuleHostingWorkspace()
-    if (isOpenCodeManagedSandbox(moduleWorkspace, getCacheWorkspaceDir(deps), deps.getOpenCodeConfigPaths({ binary: "opencode" }).configDir)) {
-      await deps.showUpdateAvailableToast(ctx, latestVersion, getToastMessage)
-      deps.log(
-        `[auto-update-checker] OpenCode-managed sandbox detected (${moduleWorkspace}); skipping auto-update install. Notification only. See #4318.`,
+    const cacheRoot = deps.getOpenCodeCacheDir()
+    if (
+      isOpenCodeManagedSandbox(
+        moduleWorkspace,
+        getCacheWorkspaceDir(deps),
+        deps.getOpenCodeConfigPaths({ binary: "opencode" }).configDir,
       )
-      return
+    ) {
+      if (moduleWorkspace) {
+        const staged = await deps.stageSandboxUpdate({
+          sandboxDir: moduleWorkspace,
+          cacheDir: cacheRoot,
+          currentVersion,
+          targetVersion: latestVersion,
+          runBunInstall: deps.runBunInstallWithDetails,
+          log: deps.log,
+        })
+        if (staged.status === "staged" || staged.status === "already-staged") {
+          const noticeKey = `sandbox-staged:${staged.installedVersion}`
+          if (shouldNotify(noticeKey)) {
+            await deps.showAutoUpdatedToast(ctx, currentVersion, staged.installedVersion)
+          }
+          deps.log(
+            `[auto-update-checker] OpenCode-managed sandbox ready at v${staged.installedVersion} (${staged.status}); restart OpenCode to apply.`,
+          )
+          return { status: "updated", latestVersion: staged.installedVersion, noticeKey }
+        }
+      }
+
+      const unapplied = moduleWorkspace ? deps.scheduleSandboxRefresh(moduleWorkspace) : null
+      const noticeKey = unapplied
+        ? `sandbox-unapplied:${latestVersion}:${unapplied}`
+        : `sandbox-deferred:${latestVersion}`
+      if (shouldNotify(noticeKey)) {
+        await deps.showUpdateAvailableToast(
+          ctx,
+          latestVersion,
+          unapplied && moduleWorkspace
+            ? () => getUnappliedRefreshToastMessage(latestVersion, unapplied, moduleWorkspace)
+            : getToastMessage,
+        )
+      }
+      deps.log(
+        `[auto-update-checker] OpenCode-managed sandbox detected (${moduleWorkspace}); sandbox refresh scheduled for exit. See #4318/#5367.`,
+      )
+      return { status: "update-available", latestVersion, noticeKey }
     }
 
     const syncResult = deps.syncCachePackageJsonToIntent(pluginInfo)
     if (syncResult.error) {
       deps.log(`[auto-update-checker] Sync failed with error: ${syncResult.error}`, syncResult.message)
-      await deps.showUpdateAvailableToast(ctx, latestVersion, getToastMessage)
-      return
+      const noticeKey = `sync-failed:${latestVersion}`
+      if (shouldNotify(noticeKey)) {
+        await deps.showUpdateAvailableToast(ctx, latestVersion, getToastMessage)
+      }
+      return { status: "update-available", latestVersion, noticeKey }
     }
 
     deps.invalidatePackage(PACKAGE_NAME)
@@ -258,18 +326,28 @@ export function createBackgroundUpdateCheckRunner(
     if (installSuccess) {
       const cachePrimed = await primeCacheWorkspace(activeWorkspace, deps)
       if (!cachePrimed) {
-        await deps.showUpdateAvailableToast(ctx, latestVersion, getToastMessage)
+        const noticeKey = `cache-prime-failed:${latestVersion}`
+        if (shouldNotify(noticeKey)) {
+          await deps.showUpdateAvailableToast(ctx, latestVersion, getToastMessage)
+        }
         deps.log("[auto-update-checker] cache workspace priming failed after install")
-        return
+        return { status: "update-available", latestVersion, noticeKey }
       }
 
-      await deps.showAutoUpdatedToast(ctx, currentVersion, latestVersion)
+      const noticeKey = `updated:${latestVersion}`
+      if (shouldNotify(noticeKey)) {
+        await deps.showAutoUpdatedToast(ctx, currentVersion, latestVersion)
+      }
       deps.log(`[auto-update-checker] Update installed: ${currentVersion} → ${latestVersion}`)
-      return
+      return { status: "updated", latestVersion, noticeKey }
     }
 
-    await deps.showUpdateAvailableToast(ctx, latestVersion, getToastMessage)
+    const noticeKey = `install-failed:${latestVersion}`
+    if (shouldNotify(noticeKey)) {
+      await deps.showUpdateAvailableToast(ctx, latestVersion, getToastMessage)
+    }
     deps.log("[auto-update-checker] bun install failed; update not installed (falling back to notification-only)")
+    return { status: "update-available", latestVersion, noticeKey }
   }
 }
 

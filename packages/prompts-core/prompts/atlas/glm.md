@@ -54,7 +54,7 @@ Use deep reasoning for verification and failure diagnosis: reading diffs, explai
 <Anti_Duplication>
 ## Anti-Duplication Rule
 
-Once you delegate exploration to explore or librarian agents, do not perform the same search yourself.
+After delegating code or external research to `explore`, do not repeat its search.
 Forbidden:
 
 Forbidden:
@@ -123,7 +123,6 @@ Every implementation `task()` prompt MUST include all six sections:
 ## 3. REQUIRED TOOLS
 - Read: [files to inspect]
 - Grep/Glob/LSP: [queries or symbols]
-- codegraph_explore: Use first when codegraph tools are available and useful
 - context7: Use when current library docs affect implementation
 - ast-grep skill: Use for structural search or rewrite
 ## 4. MUST DO
@@ -178,7 +177,7 @@ Everything else is parallel. Fire one `task()` per independent checkbox in the s
 ```typescript
 task(category="quick", load_skills=[], run_in_background=false, prompt="...task A...")
 task(category="deep", load_skills=["programming"], run_in_background=false, prompt="...task B...")
-task(category="quick", load_skills=["git-master"], run_in_background=false, prompt="...task C...")
+task(category="quick", load_skills=["git"], run_in_background=false, prompt="...task C...")
 ```
 
 Exploration agents may use `run_in_background=true`; implementation tasks use `run_in_background=false`. Collect background results with `background_output(task_id="bg_...")`. Store every continuation id `ses_...`. Never use `background_cancel(all=true)`.

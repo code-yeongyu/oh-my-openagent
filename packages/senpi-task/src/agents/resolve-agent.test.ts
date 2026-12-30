@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
+import { BUILTIN_AGENTS } from "./builtin"
+import { mapOmoConfigAgents } from "./omo-config-agents"
 import { resolveAgent } from "./resolve-agent"
 import type { AgentDefinition } from "./types"
 
@@ -39,7 +41,9 @@ function roster(...definitions: readonly AgentDefinition[]): Readonly<Record<str
   return Object.fromEntries(definitions.map((definition) => [definition.name, definition]))
 }
 
-function expectResolved(result: ReturnType<typeof resolveAgent>): Extract<typeof result, { readonly kind: "resolved" }> {
+function expectResolved(
+  result: ReturnType<typeof resolveAgent>,
+): Extract<typeof result, { readonly kind: "resolved" }> {
   if (result.kind !== "resolved") throw new Error(`Expected resolved agent, got ${result.kind}`)
   return result
 }
@@ -52,7 +56,7 @@ describe("resolveAgent", () => {
       prompt: "Inspect the codebase",
       disallowedTools: ["bash", "write"],
     })
-    const models = registry([model("openai", "gpt-5.6-luna-fast")])
+    const models = registry([model("openai", "gpt-6-luna-fast")])
 
     // when
     const result = expectResolved(resolveAgent("explore", agents, models))
@@ -64,7 +68,7 @@ describe("resolveAgent", () => {
   test("#given an agent without disallowedTools #when resolved #then no denylist is forced onto the persona", () => {
     // given
     const agents = roster({ name: "explore", prompt: "Inspect the codebase" })
-    const models = registry([model("openai", "gpt-5.6-luna-fast")])
+    const models = registry([model("openai", "gpt-6-luna-fast")])
 
     // when
     const result = expectResolved(resolveAgent("explore", agents, models))
@@ -80,24 +84,57 @@ describe("resolveAgent", () => {
       prompt: "Inspect the codebase",
       executionMode: "in-process",
     })
-    const models = registry([model("openai", "gpt-5.6-luna-fast")])
+    const models = registry([model("openai", "gpt-6-luna-fast")])
 
     // when
     const result = expectResolved(resolveAgent("explore", agents, models))
 
     // then
-    expect(result.model).toBe("openai/gpt-5.6-luna-fast")
+    expect(result.model).toBe("openai/gpt-6-luna-fast")
     expect(result.resolved_model).toEqual({
       source: "agent",
       provider: "openai",
-      model_id: "gpt-5.6-luna-fast",
-      display: "openai/gpt-5.6-luna-fast",
+      model_id: "gpt-6-luna-fast",
+      display: "openai/gpt-6-luna-fast",
       variant: "low",
       reasoning: "low",
     })
     expect(result.agentType).toBe("explore")
     expect(result.instructions).toBe("Inspect the codebase")
     expect(result.agentExecutionMode).toBe("in-process")
+  })
+
+  test("#given a mapped omo config prompt_append #when the agent resolves #then the append lands in the persona instructions", () => {
+    // given
+    const agents = mapOmoConfigAgents({
+      agents: {
+        explore: {
+          prompt: "Inspect the codebase",
+          prompt_append: "Prefer the smallest correct change.",
+        },
+      },
+    })
+    const models = registry([model("openai", "gpt-6-luna-fast")])
+
+    // when
+    const result = expectResolved(resolveAgent("explore", agents, models))
+
+    // then
+    expect(result.instructions).toBe("Inspect the codebase\nPrefer the smallest correct change.")
+  })
+
+  test("#given a mapped omo config prompt_append without a prompt #when the agent resolves #then there is nothing to append to and no instructions are forced", () => {
+    // given
+    const agents = mapOmoConfigAgents({
+      agents: { explore: { prompt_append: "Prefer the smallest correct change." } },
+    })
+    const models = registry([model("openai", "gpt-6-luna-fast")])
+
+    // when
+    const result = expectResolved(resolveAgent("explore", agents, models))
+
+    // then
+    expect(result.instructions).toBeUndefined()
   })
 
   test("#given def.model and def.models are both available #when resolved #then def.model wins", () => {
@@ -123,10 +160,7 @@ describe("resolveAgent", () => {
       model: "local/primary",
       models: ["openai/secondary", "google/tertiary"],
     })
-    const models = registry([
-      model("openai", "secondary"),
-      model("google", "tertiary"),
-    ])
+    const models = registry([model("openai", "secondary"), model("google", "tertiary")])
 
     // when
     const result = expectResolved(resolveAgent("custom", agents, models))
@@ -190,23 +224,20 @@ describe("resolveAgent", () => {
     // given
     const agents = roster({ name: "explore", models: ["anthropic/claude-haiku-4-5"] })
     const models = catalogRegistry(
-      [model("openai", "gpt-5.6-luna-fast")],
-      [model("anthropic", "claude-haiku-4-5"), model("openai", "gpt-5.6-luna-fast")],
+      [model("openai", "gpt-6-luna-fast")],
+      [model("anthropic", "claude-haiku-4-5"), model("openai", "gpt-6-luna-fast")],
     )
 
     // when
     const result = expectResolved(resolveAgent("explore", agents, models))
 
     // then
-    expect(result.model).toBe("openai/gpt-5.6-luna-fast")
+    expect(result.model).toBe("openai/gpt-6-luna-fast")
   })
 
   test("#given a disabled agent #when resolved #then it is hidden as not_found", () => {
     // given
-    const agents = roster(
-      { name: "explore", disable: true },
-      { name: "momus", model: "openai/momus" },
-    )
+    const agents = roster({ name: "explore", disable: true }, { name: "momus", model: "openai/momus" })
 
     // when
     const result = resolveAgent("explore", agents, registry([]))
@@ -217,10 +248,7 @@ describe("resolveAgent", () => {
 
   test("#given an unknown agent name #when resolved #then it returns the active sorted roster", () => {
     // given
-    const agents = roster(
-      { name: "momus", model: "openai/momus" },
-      { name: "explore", model: "openai/explore" },
-    )
+    const agents = roster({ name: "momus", model: "openai/momus" }, { name: "explore", model: "openai/explore" })
 
     // when
     const result = resolveAgent("missing", agents, registry([]))
@@ -249,10 +277,29 @@ describe("resolveAgent", () => {
     })
   })
 
+  test("#given custom tool rules #when resolved #then explicit denies become child exclusions", () => {
+    const custom = expectResolved(
+      resolveAgent(
+        "custom",
+        roster({
+          name: "custom",
+          tools: [
+            { pattern: "read", allow: true },
+            { pattern: "x_search", allow: false },
+          ],
+        }),
+        undefined,
+        { modelOverride: "openai/explicit" },
+      ),
+    )
+    expect(custom.toolAllowlist).toEqual(["read"])
+    expect(custom.toolDenylist).toEqual(["x_search"])
+  })
+
   test("#given a model override without a registry #when resolved #then it returns persona fields and filters the tool allowlist", () => {
     // given
     const agents = roster({
-      name: "momus",
+      name: "plan-reviewer",
       prompt: "Advise only",
       executionMode: "in-process",
       allowedSubagents: ["explore"],
@@ -268,7 +315,7 @@ describe("resolveAgent", () => {
 
     // when
     const result = expectResolved(
-      resolveAgent("momus", agents, undefined, { modelOverride: "openai/explicit" }),
+      resolveAgent("plan-reviewer", agents, undefined, { modelOverride: "openai/explicit" }),
     )
 
     // then
@@ -279,5 +326,113 @@ describe("resolveAgent", () => {
     expect(result.agentExecutionMode).toBe("in-process")
     expect(result.allowedSubagents).toEqual(["explore"])
     expect(result.maxDepth).toBe(2)
+  })
+})
+
+describe("resolveAgent curated explore chain", () => {
+  // Every model any past or present explore rung named is served, so the winner and the
+  // runtime fallback list prove chain order and rung membership rather than availability.
+  const everyRungModel = registry([
+    model("kimi-coding", "kimi-for-coding-highspeed"),
+    model("chatgpt-subscription", "gpt-6-luna-fast"),
+    model("deepseek", "deepseek-v4-flash"),
+    model("deepseek", "deepseek-flash"),
+    model("opencode-go", "qwen3.7-plus"),
+    model("opencode-go", "minimax-m3"),
+    model("minimax-coding-plan", "MiniMax-M3"),
+    model("opencode-go", "minimax-m2.7"),
+    model("anthropic-subscription", "claude-haiku-5-5"),
+    model("chatgpt-subscription", "gpt-5.4-nano"),
+  ])
+
+  test("#given every rung model is available #when explore resolves #then the full fallback order is preserved", () => {
+    const result = expectResolved(resolveAgent("explore", BUILTIN_AGENTS, everyRungModel))
+
+    expect(result.model).toBe("kimi-coding/kimi-for-coding-highspeed")
+    expect(result.fallback_models?.map((record) => record.display)).toEqual([
+      "chatgpt-subscription/gpt-6-luna-fast",
+      "anthropic-subscription/claude-haiku-5-5",
+      "deepseek/deepseek-flash",
+      "opencode-go/qwen3.7-plus",
+      "opencode-go/minimax-m2.7",
+    ])
+    expect(result.fallback_models?.[1]?.variant).toBe("medium")
+  })
+
+  test("#given builtin explore #when resolved #then its read-only research tools reach the child", () => {
+    const result = expectResolved(resolveAgent("explore", BUILTIN_AGENTS, everyRungModel))
+
+    expect(result.toolAllowlist).toEqual([
+      "read",
+      "find",
+      "grep",
+      "ls",
+      "bash",
+      "x_search",
+      "web_search",
+      "webfetch",
+      "web_fetch",
+      "mcp_context7_resolve-library-id",
+      "mcp_context7_query-docs",
+      "lsp_diagnostics",
+      "lsp_goto_definition",
+      "lsp_find_references",
+      "lsp_symbols",
+    ])
+    expect(result.toolDenylist).toBeUndefined()
+  })
+
+  test("#given every rung model is available #when librarian is requested #then it does not resolve to explore", () => {
+    expect(resolveAgent("librarian", BUILTIN_AGENTS, everyRungModel).kind).toBe("not_found")
+  })
+})
+
+describe("resolveAgent retired curated ids", () => {
+  test("#given a retired curated id #when resolved #then it is not_found and never lands on the canonical agent", () => {
+    // given
+    const agents = roster(
+      { name: "plan-reviewer", prompt: "Advise only" },
+      { name: "plan-consultant", prompt: "Consult only" },
+    )
+
+    // when
+    const momus = resolveAgent("momus", agents, undefined, { modelOverride: "openai/explicit" })
+    const metis = resolveAgent("metis", agents, undefined, { modelOverride: "openai/explicit" })
+
+    // then
+    expect(momus).toEqual({
+      kind: "not_found",
+      agent: "momus",
+      availableAgents: ["plan-consultant", "plan-reviewer"],
+    })
+    expect(metis).toEqual({
+      kind: "not_found",
+      agent: "metis",
+      availableAgents: ["plan-consultant", "plan-reviewer"],
+    })
+  })
+
+  test("#given the canonical id #when resolved #then the result names the canonical id", () => {
+    // given
+    const agents = roster({ name: "plan-reviewer", prompt: "Advise only" })
+
+    // when
+    const result = resolveAgent("plan-reviewer", agents, undefined, { modelOverride: "openai/explicit" })
+
+    // then
+    expect(result.kind).toBe("resolved")
+    if (result.kind !== "resolved") throw new Error("expected resolved")
+    expect(result.agent).toBe("plan-reviewer")
+  })
+
+  test("#given an unknown id #when resolved #then it stays unknown and untouched", () => {
+    // given
+    const agents = roster({ name: "plan-reviewer", prompt: "Advise only" })
+
+    // when
+    const result = resolveAgent("missing", agents, undefined, { modelOverride: "openai/explicit" })
+
+    // then
+    expect(result).toEqual({ kind: "not_found", agent: "missing", availableAgents: ["plan-reviewer"] })
   })
 })

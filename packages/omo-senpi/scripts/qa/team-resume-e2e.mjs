@@ -7,12 +7,29 @@
 // shutdown_request -> shutdown_response(approve) flow and proves it is NOT revived on resume.
 // Both lanes need revival enabled, so they seed their own omo.json (the lane default config pins
 // reattach_on_reconcile:false for the crash lanes).
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 
-import { createSandbox, seedSandbox } from "./drive.mjs"
-import { childSessionHasAssistant, pollUntil, revivedAfterSuspend, sessionIdFromEvents, taskEventText, waitForFileCommand } from "./resume-e2e-runtime.mjs"
-import { discoverRunIds, inboxCounts, memberInboxDir, memberTaskId, readJsonIfPresent, sessionContainsText, taskRecord } from "./team-e2e-support.mjs"
+import { cleanupSandbox, createSandbox } from "./drive.mjs"
+import {
+  childSessionHasAssistant,
+  pollUntil,
+  revivedAfterSuspend,
+  sessionIdFromEvents,
+  holdUntilFile,
+  taskEventText,
+} from "./resume-e2e-runtime.mjs"
+import {
+  discoverRunIds,
+  inboxCounts,
+  memberInboxDir,
+  memberTaskId,
+  readJsonIfPresent,
+  runtimeDir,
+  seedTeamProject,
+  sessionContainsText,
+  taskRecord,
+} from "./team-e2e-support.mjs"
 
 const POLL_MS = 60_000
 const QUICK_PROMPT = "You are team member 'quick'. MOCKROLE=quick. End your turn."
@@ -28,10 +45,7 @@ const toolCall = (name, args) => ({ type: "tool_call", name, arguments: args })
 const text = (value) => ({ type: "text", text: value })
 
 function seedResumeTeamProject(sandbox) {
-  seedSandbox(sandbox)
-  const omoDir = join(sandbox.cwd, ".omo")
-  mkdirSync(omoDir, { recursive: true })
-  writeFileSync(join(omoDir, "omo.json"), `${JSON.stringify(RESUME_TEAM_OMO_CONFIG, null, 2)}\n`)
+  seedTeamProject(sandbox, RESUME_TEAM_OMO_CONFIG)
 }
 
 function writeLaneLogs(outDir, name, result) {
@@ -48,13 +62,32 @@ function memberDeliveredFromLead(memberLog) {
     .some((line) => line.includes('"type":"team_message_delivered"') && line.includes('"from":"lead"'))
 }
 
-function memberBooted(cwd) {
-  const runId = discoverRunIds(cwd)[0]
-  const quickTask = runId === undefined ? undefined : memberTaskId(cwd, runId, "quick")
+// A completed team member suspended on quit is not eagerly reattached at session_start; it is
+// revived lazily when post-resume mail arrives. Both eager reattach and post-suspend delivery +
+// reply prove the member resumed on the same task identity.
+function memberRevivedAfterSuspend(memberLog) {
+  if (revivedAfterSuspend(memberLog)) return true
+  const lines = memberLog.split(/\r?\n/).filter((line) => line.length > 0)
+  const suspendIndex = lines.findIndex((line) => line.includes('"type":"suspended"'))
+  if (suspendIndex < 0) return false
+  const afterSuspend = lines.slice(suspendIndex + 1)
+  return (
+    afterSuspend.some((line) => line.includes('"type":"team_message_delivered"') && line.includes('"from":"lead"')) &&
+    afterSuspend.some((line) => line.includes('"type":"team_message_sent"') && line.includes('"to":"lead"'))
+  )
+}
+
+function memberBooted(sandbox) {
+  const runId = discoverRunIds(sandbox)[0]
+  const quickTask = runId === undefined ? undefined : memberTaskId(sandbox, runId, "quick")
   return {
     runId,
     quickTask,
-    booted: runId !== undefined && quickTask !== undefined && taskRecord(cwd, quickTask) !== undefined && childSessionHasAssistant(cwd, quickTask),
+    booted:
+      runId !== undefined &&
+      quickTask !== undefined &&
+      taskRecord(sandbox, quickTask) !== undefined &&
+      childSessionHasAssistant(sandbox, quickTask),
   }
 }
 
@@ -71,24 +104,33 @@ async function runMemberResumeLane(senpiBin, outDir, startRun, checks) {
       obsDir,
       script: {
         lead: [
-          toolCall("team_create", { inline_spec: { name: "resumeteam", members: [{ name: "quick", kind: "category", category: "quick", prompt: QUICK_PROMPT }] } }),
-          toolCall("bash", { command: waitForFileCommand(sentinel1) }),
+          toolCall("team_create", {
+            inline_spec: {
+              name: "resumeteam",
+              members: [{ name: "quick", kind: "category", category: "quick", prompt: QUICK_PROMPT }],
+            },
+          }),
+          holdUntilFile(sentinel1),
           text("lead run one settled, quitting"),
         ],
         quick: [text("quick ready and idle")],
       },
     })
-    const seeded = await pollUntil(() => memberBooted(sandbox.cwd), (v) => v.booted === true, POLL_MS)
+    const seeded = await pollUntil(
+      () => memberBooted(sandbox),
+      (v) => v.booted === true,
+      POLL_MS,
+    )
     writeFileSync(sentinel1, "go\n")
     const result1 = await run1.completion
     writeLaneLogs(outDir, "resume-member-run1", result1)
-    const afterQuit = seeded.quickTask === undefined ? undefined : taskRecord(sandbox.cwd, seeded.quickTask)
+    const afterQuit = seeded.quickTask === undefined ? undefined : taskRecord(sandbox, seeded.quickTask)
     checks.resume_member_suspended_on_quit =
-      result1.status === 0
-      && seeded.booted === true
-      && afterQuit?.residency_state === "rpc_detached"
-      && afterQuit?.host_pid === undefined
-      && typeof afterQuit?.pid === "number"
+      result1.status === 0 &&
+      seeded.booted === true &&
+      afterQuit?.residency_state === "rpc_detached" &&
+      afterQuit?.host_pid === undefined &&
+      (typeof afterQuit?.pid === "number" || typeof afterQuit?.host_session?.socket === "string")
     const sessionId = sessionIdFromEvents(result1.events)
     const sentinel2 = join(sandbox.root, "team-release-2")
     const run2 = startRun({
@@ -99,8 +141,12 @@ async function runMemberResumeLane(senpiBin, outDir, startRun, checks) {
       obsDir,
       script: {
         lead: [
-          toolCall("task_send", { team_run_id: "__TEAM_RUN_ID__", to: "quick", message: `${LEAD2QUICK_TOKEN} revive handshake` }),
-          toolCall("bash", { command: waitForFileCommand(sentinel2) }),
+          toolCall("task_send", {
+            team_run_id: "__TEAM_RUN_ID__",
+            to: "quick",
+            message: `${LEAD2QUICK_TOKEN} revive handshake`,
+          }),
+          holdUntilFile(sentinel2),
           text("lead observed the post-resume member report"),
         ],
         quick: [
@@ -113,16 +159,20 @@ async function runMemberResumeLane(senpiBin, outDir, startRun, checks) {
     // the bash wait ends the lead's tool boundary, the queued steer delivers the envelope into the
     // lead's model context, and the run exits on its own.
     const delivered = await pollUntil(
-      () => (seeded.runId === undefined ? { reserved: -1 } : inboxCounts(memberInboxDir(sandbox.cwd, seeded.runId, "lead"))),
+      () =>
+        seeded.runId === undefined ? { reserved: -1 } : inboxCounts(memberInboxDir(sandbox, seeded.runId, "lead")),
       (v) => v.reserved >= 1,
       POLL_MS,
     )
     writeFileSync(sentinel2, "go\n")
     const result2 = await run2.completion
     writeLaneLogs(outDir, "resume-member-run2", result2)
-    const quickTaskAfter = seeded.runId === undefined ? undefined : memberTaskId(sandbox.cwd, seeded.runId, "quick")
-    const memberLog = seeded.quickTask === undefined ? "" : taskEventText(sandbox.cwd, seeded.quickTask)
-    const leadInbox = seeded.runId === undefined ? { unread: -1, reserved: -1 } : inboxCounts(memberInboxDir(sandbox.cwd, seeded.runId, "lead"))
+    const quickTaskAfter = seeded.runId === undefined ? undefined : memberTaskId(sandbox, seeded.runId, "quick")
+    const memberLog = seeded.quickTask === undefined ? "" : taskEventText(sandbox, seeded.quickTask)
+    const leadInbox =
+      seeded.runId === undefined
+        ? { unread: -1, reserved: -1 }
+        : inboxCounts(memberInboxDir(sandbox, seeded.runId, "lead"))
     const leadReceipt = join(obsDir, "lead-received.txt")
     // Known finding (plan ledger, severity follow-up): the lead poller's steer into a RESUMED print
     // session does not abort the lead hang, so the reserved envelope may never reach the lead's
@@ -131,37 +181,42 @@ async function runMemberResumeLane(senpiBin, outDir, startRun, checks) {
     // team_message_delivered ack - and the steer-into-model cycle is evidence, never a gate.
     const leadSteerLanded = existsSync(leadReceipt) && readFileSync(leadReceipt, "utf8").includes("QUICK2LEAD")
     checks.resume_member_revived =
-      result2.status === 0
-      && revivedAfterSuspend(memberLog)
-      && quickTaskAfter !== undefined
-      && quickTaskAfter === seeded.quickTask
+      result2.status === 0 &&
+      memberRevivedAfterSuspend(memberLog) &&
+      quickTaskAfter !== undefined &&
+      quickTaskAfter === seeded.quickTask
     checks.resume_member_mailbox_identity =
-      seeded.quickTask !== undefined
-      && sessionContainsText(sandbox.cwd, seeded.quickTask, LEAD2QUICK_TOKEN)
-      && quickTaskAfter === seeded.quickTask
+      seeded.quickTask !== undefined &&
+      sessionContainsText(sandbox, seeded.quickTask, LEAD2QUICK_TOKEN) &&
+      quickTaskAfter === seeded.quickTask
     checks.resume_lead_poller_running = delivered.reserved >= 1 && memberDeliveredFromLead(memberLog)
     writeFileSync(
       join(outDir, "resume-member-evidence.json"),
-      `${JSON.stringify({
-        sessionId,
-        runId: seeded.runId,
-        quickTask: seeded.quickTask,
-        afterQuit,
-        delivered,
-        leadInbox,
-        memberLog,
-        findings: [
-          {
-            id: "resumed-session-steer-gap",
-            severity: "follow-up",
-            leadSteerLanded,
-            detail: "lead poller reserves the member's post-resume message but its steer into the RESUMED print session does not abort the lead hang (works on a fresh session); possible resumed-session parentState/idle wiring gap reaching the injection coordinator. Recorded in the plan ledger as a follow-up finding, not a failure.",
-          },
-        ],
-      }, null, 2)}\n`,
+      `${JSON.stringify(
+        {
+          sessionId,
+          runId: seeded.runId,
+          quickTask: seeded.quickTask,
+          afterQuit,
+          delivered,
+          leadInbox,
+          memberLog,
+          findings: [
+            {
+              id: "resumed-session-steer-gap",
+              severity: "follow-up",
+              leadSteerLanded,
+              detail:
+                "lead poller reserves the member's post-resume message but its steer into the RESUMED print session does not abort the lead hang (works on a fresh session); possible resumed-session parentState/idle wiring gap reaching the injection coordinator. Recorded in the plan ledger as a follow-up finding, not a failure.",
+            },
+          ],
+        },
+        null,
+        2,
+      )}\n`,
     )
   } finally {
-    rmSync(sandbox.root, { recursive: true, force: true })
+    cleanupSandbox(sandbox)
   }
 }
 
@@ -177,11 +232,20 @@ async function runShutdownLane(senpiBin, outDir, startRun, checks) {
       prompt: "retire a member through shutdown approval",
       script: {
         lead: [
-          toolCall("team_create", { inline_spec: { name: "shutteam", members: [{ name: "quick", kind: "category", category: "quick", prompt: QUICK_PROMPT }] } }),
+          toolCall("team_create", {
+            inline_spec: {
+              name: "shutteam",
+              members: [{ name: "quick", kind: "category", category: "quick", prompt: QUICK_PROMPT }],
+            },
+          }),
           toolCall("task_send", { team_run_id: "__TEAM_RUN_ID__", to: "quick", message: { type: "shutdown_request" } }),
-          toolCall("bash", { command: waitForFileCommand(sentinel1) }),
-          toolCall("task_send", { team_run_id: "__TEAM_RUN_ID__", to: "quick", message: { type: "shutdown_response", approve: true } }),
-          toolCall("bash", { command: waitForFileCommand(sentinel2) }),
+          holdUntilFile(sentinel1),
+          toolCall("task_send", {
+            team_run_id: "__TEAM_RUN_ID__",
+            to: "quick",
+            message: { type: "shutdown_response", approve: true },
+          }),
+          holdUntilFile(sentinel2),
           text("shutdown lane settled, quitting"),
         ],
         // The member must be MID-TURN (running) when the approval lands: approving an already
@@ -191,9 +255,9 @@ async function runShutdownLane(senpiBin, outDir, startRun, checks) {
       },
     })
     const readTeamState = () => {
-      const runId = discoverRunIds(sandbox.cwd)[0]
-      const state = runId === undefined ? undefined : readJsonIfPresent(join(sandbox.cwd, ".omo", "senpi-task", "teams", "runtime", runId, "state.json"))
-      const quickTask = runId === undefined ? undefined : memberTaskId(sandbox.cwd, runId, "quick")
+      const runId = discoverRunIds(sandbox)[0]
+      const state = runId === undefined ? undefined : readJsonIfPresent(join(runtimeDir(sandbox, runId), "state.json"))
+      const quickTask = runId === undefined ? undefined : memberTaskId(sandbox, runId, "quick")
       return { runId, quickTask, state }
     }
     const requested = await pollUntil(
@@ -202,8 +266,10 @@ async function runShutdownLane(senpiBin, outDir, startRun, checks) {
         return {
           runId,
           quickTask,
-          pending: (state?.shutdownRequests ?? []).some((request) => request.approvedAt === undefined && request.rejectedAt === undefined),
-          memberRecorded: quickTask !== undefined && taskRecord(sandbox.cwd, quickTask) !== undefined,
+          pending: (state?.shutdownRequests ?? []).some(
+            (request) => request.approvedAt === undefined && request.rejectedAt === undefined,
+          ),
+          memberRecorded: quickTask !== undefined && taskRecord(sandbox, quickTask) !== undefined,
         }
       },
       (v) => v.pending === true && v.memberRecorded === true,
@@ -215,8 +281,10 @@ async function runShutdownLane(senpiBin, outDir, startRun, checks) {
       () => {
         const { quickTask, state } = readTeamState()
         return {
-          stamped: (state?.members ?? []).some((member) => member.name === "quick" && member.status === "shutdown_approved"),
-          cancelled: quickTask !== undefined && taskRecord(sandbox.cwd, quickTask)?.status === "cancelled",
+          stamped: (state?.members ?? []).some(
+            (member) => member.name === "quick" && member.status === "shutdown_approved",
+          ),
+          cancelled: quickTask !== undefined && taskRecord(sandbox, quickTask)?.status === "cancelled",
         }
       },
       (v) => v.stamped === true && v.cancelled === true,
@@ -225,13 +293,13 @@ async function runShutdownLane(senpiBin, outDir, startRun, checks) {
     writeFileSync(sentinel2, "go\n")
     const result1 = await run1.completion
     writeLaneLogs(outDir, "resume-shutdown-run1", result1)
-    const logBefore = requested.quickTask === undefined ? "" : taskEventText(sandbox.cwd, requested.quickTask)
+    const logBefore = requested.quickTask === undefined ? "" : taskEventText(sandbox, requested.quickTask)
     checks.resume_shutdown_approved_setup =
-      result1.status === 0
-      && requested.pending === true
-      && approved.stamped === true
-      && approved.cancelled === true
-      && requested.quickTask !== undefined
+      result1.status === 0 &&
+      requested.pending === true &&
+      approved.stamped === true &&
+      approved.cancelled === true &&
+      requested.quickTask !== undefined
     const run2 = startRun({
       senpiBin,
       sandbox,
@@ -241,17 +309,17 @@ async function runShutdownLane(senpiBin, outDir, startRun, checks) {
     })
     const result2 = await run2.completion
     writeLaneLogs(outDir, "resume-shutdown-run2", result2)
-    const memberAfter = requested.quickTask === undefined ? undefined : taskRecord(sandbox.cwd, requested.quickTask)
-    const logAfter = requested.quickTask === undefined ? "" : taskEventText(sandbox.cwd, requested.quickTask)
+    const memberAfter = requested.quickTask === undefined ? undefined : taskRecord(sandbox, requested.quickTask)
+    const logAfter = requested.quickTask === undefined ? "" : taskEventText(sandbox, requested.quickTask)
     checks.resume_shutdown_approved_not_revived =
-      result2.status === 0
-      && requested.quickTask !== undefined
-      && memberAfter?.status === "cancelled"
-      && memberAfter?.residency_state !== "resident"
-      && !revivedAfterSuspend(logAfter)
-      && logAfter === logBefore
+      result2.status === 0 &&
+      requested.quickTask !== undefined &&
+      memberAfter?.status === "cancelled" &&
+      memberAfter?.residency_state !== "resident" &&
+      !revivedAfterSuspend(logAfter) &&
+      logAfter === logBefore
   } finally {
-    rmSync(sandbox.root, { recursive: true, force: true })
+    cleanupSandbox(sandbox)
   }
 }
 

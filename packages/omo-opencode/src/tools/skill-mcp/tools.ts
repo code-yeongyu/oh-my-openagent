@@ -5,6 +5,7 @@ import { parseSkillMcpArguments } from "./parse-skill-mcp-arguments"
 import type { SkillMcpArgs } from "./types"
 import type { SkillMcpManager, SkillMcpClientInfo, SkillMcpServerContext } from "../../features/skill-mcp-manager"
 import type { LoadedSkill } from "../../features/opencode-skill-loader/types"
+import { skillMcpClientInfo } from "../skill/skill-mcp-authority"
 
 interface SkillMcpToolOptions {
   manager: SkillMcpManager
@@ -119,7 +120,7 @@ export function createSkillMcpTool(options: SkillMcpToolOptions): ToolDefinition
         .string()
         .optional()
         .describe(
-          "CDP endpoint URL to connect Playwright to an existing browser (e.g. http://localhost:9222). Creates a separate MCP instance per unique URL."
+          "CDP endpoint URL to connect Playwright to an existing browser (e.g. http://localhost:9222). Creates a separate MCP instance per unique URL.",
         ),
     },
     async execute(args: SkillMcpArgs, toolContext: ToolContext) {
@@ -147,13 +148,7 @@ export function createSkillMcpTool(options: SkillMcpToolOptions): ToolDefinition
         throw new Error("No active session available for skill MCP call.")
       }
 
-      const info: SkillMcpClientInfo = {
-        serverName: args.mcp_name,
-        skillName: found.skill.name,
-        sessionID,
-        scope: found.skill.scope,
-        directory: toolContext.directory,
-      }
+      const info: SkillMcpClientInfo = skillMcpClientInfo(found.skill, args.mcp_name, sessionID, toolContext.directory)
 
       const context: SkillMcpServerContext = {
         config: found.config,
@@ -162,17 +157,33 @@ export function createSkillMcpTool(options: SkillMcpToolOptions): ToolDefinition
 
       const parsedArgs = parseSkillMcpArguments(args.arguments)
 
+      const requestController = new AbortController()
+      const runWithRequestAbort = <T>(request: () => Promise<T>) => {
+        const forwardAbort = () => requestController.abort(toolContext.abort.reason)
+        if (toolContext.abort.aborted) forwardAbort()
+        else toolContext.abort.addEventListener("abort", forwardAbort, { once: true })
+        return request().finally(() => toolContext.abort.removeEventListener("abort", forwardAbort))
+      }
       let output: string
-      const cdpOptions = args.cdp_url ? { cdpUrl: args.cdp_url } : undefined
+      const cdpOptions = args.cdp_url
+        ? { cdpUrl: args.cdp_url, signal: requestController.signal }
+        : { signal: requestController.signal }
 
       switch (operation.type) {
         case "tool": {
-          const result = await manager.callTool(info, context, operation.name, parsedArgs, cdpOptions)
-          output = JSON.stringify(result, null, 2)
+          const result = await runWithRequestAbort(() =>
+            manager.callTool(info, context, operation.name, parsedArgs, cdpOptions),
+          )
+          if (result.isError === true) {
+            throw new Error(`MCP tool "${operation.name}" failed: ${JSON.stringify(result, null, 2)}`)
+          }
+          output = JSON.stringify(result.structuredContent !== undefined ? result : result.content, null, 2)
           break
         }
         case "resource": {
-          const result = await manager.readResource(info, context, operation.name, cdpOptions)
+          const result = await runWithRequestAbort(() =>
+            manager.readResource(info, context, operation.name, cdpOptions),
+          )
           output = JSON.stringify(result, null, 2)
           break
         }
@@ -181,12 +192,15 @@ export function createSkillMcpTool(options: SkillMcpToolOptions): ToolDefinition
           for (const [key, value] of Object.entries(parsedArgs)) {
             stringArgs[key] = String(value)
           }
-          const result = await manager.getPrompt(info, context, operation.name, stringArgs, cdpOptions)
+          const result = await runWithRequestAbort(() =>
+            manager.getPrompt(info, context, operation.name, stringArgs, cdpOptions),
+          )
           output = JSON.stringify(result, null, 2)
           break
         }
       }
-      return applyGrepFilter(output, args.grep)
+      const notice = manager.getEnvironmentNotice?.(info)
+      return [applyGrepFilter(output, args.grep), notice].filter(Boolean).join("\n\n")
     },
   })
 }

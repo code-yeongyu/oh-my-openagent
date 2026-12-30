@@ -3,6 +3,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { promisify } from "node:util"
 
+import { CHILD_CONFINEMENT_LOADED_FILENAME } from "../child-write-confinement"
+
 const execFileAsync = promisify(execFile)
 
 interface DreamPolicy {
@@ -28,13 +30,15 @@ async function git(cwd: string, args: readonly string[]): Promise<void> {
   await execFileAsync("git", [...args], { cwd })
 }
 
+// A real child's guard leaves this once it is in force.
+await writeFile(join(dirname(required("COMMIT_MESSAGE_PATH")), CHILD_CONFINEMENT_LOADED_FILENAME), "")
 const memoryDir = required("MEMORY_DIR")
 const transcriptPath = required("TRANSCRIPT_PATH")
 const skillsUsagePath = required("SKILLS_USAGE_PATH")
 const dreamStatePath = required("DREAM_STATE_PATH")
 const dreamPolicyPath = required("DREAM_POLICY_PATH")
-const policy = await json(dreamPolicyPath) as DreamPolicy
-const transcript = await json(transcriptPath) as { request?: { trigger?: string; origin?: string } }
+const policy = (await json(dreamPolicyPath)) as DreamPolicy
+const transcript = (await json(transcriptPath)) as { request?: { trigger?: string; origin?: string } }
 
 if (process.env.SENPI_MEMORY_REFLECTION !== "1") throw new Error("reflection sentinel is required")
 if (transcript.request?.trigger !== "dream" || transcript.request.origin !== "manual") {
@@ -59,10 +63,14 @@ if (targetPath !== undefined) {
   await writeFile(join(memoryDir, "system", "dream-dispatch.json"), `${JSON.stringify(policy, null, 2)}\n`)
   if (policy.people.enabled) {
     const entries = Array.from({ length: policy.people.max_entries }, (_, index) =>
-      `ATTRIBUTE: ${String(index + 1).padStart(2, "0")} ${"x".repeat(policy.people.max_entry_chars)}`.slice(0, policy.people.max_entry_chars),
+      `ATTRIBUTE: ${String(index + 1).padStart(2, "0")} ${"x".repeat(policy.people.max_entry_chars)}`.slice(
+        0,
+        policy.people.max_entry_chars,
+      ),
     )
     await mkdir(join(memoryDir, "people", "fixture"), { recursive: true })
-    await writeFile(join(memoryDir, "people", "fixture", "card.md"), `${entries.join("\n")}\n`)
+    const cardFrontmatter = "---\ndescription: Person - Fixture\nkind: person\naliases: []\n---\n"
+    await writeFile(join(memoryDir, "people", "fixture", "card.md"), `${cardFrontmatter}${entries.join("\n")}\n`)
   }
 }
 await git(memoryDir, ["add", "-A"])

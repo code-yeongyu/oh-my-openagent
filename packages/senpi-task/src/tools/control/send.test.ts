@@ -49,7 +49,7 @@ describe("runTaskSend", () => {
       manager,
       service: fakeTeamToolsService,
       teamRunId: "team-run-1",
-      from: "atlas",
+      from: "builder",
     })
 
     expect(typeof leadTool.renderCall).toBe("function")
@@ -72,7 +72,12 @@ describe("runTaskSend", () => {
   })
 
   test("#given a caller session id #when sending #then callerSessionId is injected into the steering call", async () => {
-    const { manager, sendCalls } = spyManager({ kind: "steered", task_id: "st_00000001", status: "running", delivered: "steer" })
+    const { manager, sendCalls } = spyManager({
+      kind: "steered",
+      task_id: "st_00000001",
+      status: "running",
+      delivered: "steer",
+    })
 
     await runTaskSend(manager, { to: "st_00000001", message: "hi" }, "session-42")
 
@@ -81,7 +86,12 @@ describe("runTaskSend", () => {
   })
 
   test("#given all_scope true #when sending #then allScope is forwarded to the engine", async () => {
-    const { manager, sendCalls } = spyManager({ kind: "steered", task_id: "st_00000001", status: "running", delivered: "steer" })
+    const { manager, sendCalls } = spyManager({
+      kind: "steered",
+      task_id: "st_00000001",
+      status: "running",
+      delivered: "steer",
+    })
 
     await runTaskSend(manager, { to: "st_00000001", message: "hi", all_scope: true }, "session-42")
 
@@ -98,34 +108,45 @@ describe("runTaskSend", () => {
     expect(sendCalls).toEqual([])
   })
 
-  test("#given a child owned by another session #when sent without all_scope #then scope is denied naming the owner", async () => {
-    const { manager } = makeManager({})
-    const started = await manager.start(baseSpec({ parent_session_id: "owner-session" }))
-    if (started.kind !== "started") throw new Error("expected started")
+  test("#given redispatch without a message #when sent #then the task is re-dispatched in one step (senpi#3266)", async () => {
+    // given
+    const dispatched: Array<{ readonly idOrName: string; readonly callerSessionId?: string }> = []
+    const manager = {
+      sendToTask: () => Promise.resolve({ kind: "not_found" as const, reason: "unused", suggestion: "unused" }),
+      list: () => [],
+      redispatchTask: (idOrName: string, callerSessionId?: string) => {
+        dispatched.push({ idOrName, callerSessionId })
+        return Promise.resolve({ kind: "redispatched" as const, task_id: idOrName, run_epoch: 3 })
+      },
+    }
 
-    const result = await runTaskSend(manager, { to: started.task_id, message: "hi" }, "intruder-session")
+    // when
+    const result = await runTaskSend(manager, { to: "st_00000009", redispatch: true }, "lead-session")
 
-    expect(result.details.kind).toBe("scope_denied")
-    if (result.details.kind !== "scope_denied") throw new Error("expected scope_denied")
-    expect(result.details.owning_session_id).toBe("owner-session")
-    expect(result.content[0]?.type === "text" && result.content[0].text).toContain("owner-session")
+    // then
+    expect(dispatched).toEqual([{ idOrName: "st_00000009", callerSessionId: "lead-session" }])
+    expect(result.details.kind).toBe("redispatched")
   })
 
-  test("#given an unknown name #when sending #then not_found lists this session's task names", async () => {
-    const { manager } = makeManager({})
-    const started = await manager.start(baseSpec({ parent_session_id: "p1", name: "alpha" }))
-    if (started.kind !== "started") throw new Error("expected started")
+  test("#given redispatch with a message #when sent #then it is rejected: the persisted prompt is what replays", async () => {
+    // given
+    const { manager } = spyManager({ kind: "not_found", reason: "unused", suggestion: "unused" })
 
-    const result = await runTaskSend(manager, { to: "ghost", message: "hi" }, "p1")
+    // when
+    const result = await runTaskSend(
+      manager,
+      { to: "st_00000009", redispatch: true, message: "different instructions" },
+      "lead-session",
+    )
 
-    expect(result.details.kind).toBe("not_found")
-    if (result.details.kind !== "not_found") throw new Error("expected not_found")
-    expect(result.details.known_tasks).toContain("alpha")
-    expect(result.content[0]?.type === "text" && result.content[0].text).toContain("alpha")
+    // then
+    expect(result.details.kind).toBe("invalid_arguments")
+    if (result.details.kind !== "invalid_arguments") throw new Error("expected invalid_arguments")
+    expect(result.details.reason).toContain("redispatch")
   })
 
   test("#given a string recipient that is not a child and no team routing #when sent #then the child not_found result is preserved", async () => {
-    const { manager } = spyManager({ kind: "not_found", reason: "No task found for \"ghost\".", suggestion: "unused" })
+    const { manager } = spyManager({ kind: "not_found", reason: 'No task found for "ghost".', suggestion: "unused" })
 
     const result = await runTaskSend(manager, { to: "ghost", message: "hi" }, "p1")
 
@@ -145,11 +166,11 @@ describe("runTaskSend", () => {
 })
 
 describe("runTaskSend one-shot agent refusal", () => {
-  test("#given a running momus child #when task_send targets it #then the send is refused with the registry reminder and nothing is delivered", async () => {
+  test("#given a running plan-reviewer child #when task_send targets it #then the send is refused with the registry reminder and nothing is delivered", async () => {
     // given
     const inProcess = new FakeRunner()
     const { manager } = makeManager({ inProcess })
-    const started = await manager.start(baseSpec({ parent_session_id: "p1", subagent_type: "momus" }))
+    const started = await manager.start(baseSpec({ parent_session_id: "p1", subagent_type: "plan-reviewer" }))
     if (started.kind !== "started") throw new Error("expected started")
 
     // when
@@ -159,19 +180,19 @@ describe("runTaskSend one-shot agent refusal", () => {
     expect(result.details.kind).toBe("one_shot_agent")
     if (result.details.kind !== "one_shot_agent") throw new Error("expected one_shot_agent")
     expect(result.details.task_id).toBe(started.task_id)
-    expect(result.details.agent).toBe("momus")
+    expect(result.details.agent).toBe("plan-reviewer")
     const text = result.content[0]?.type === "text" ? result.content[0].text : ""
-    expect(text).toBe(AGENT_INTERACTION_POLICIES.momus.sendDenialReminder)
+    expect(text).toBe(AGENT_INTERACTION_POLICIES["plan-reviewer"].sendDenialReminder)
     expect(text).toContain("<system-reminder>")
     expect(inProcess.handles.get(started.task_id)?.steerCalls).toEqual([])
     expect(inProcess.handles.get(started.task_id)?.followUpCalls).toEqual([])
   })
 
-  test("#given a completed resident momus child #when task_send targets it #then the send is refused with the registry reminder and no revive occurs", async () => {
+  test("#given a completed resident plan-reviewer child #when task_send targets it #then the send is refused with the registry reminder and no revive occurs", async () => {
     // given
     const inProcess = new FakeRunner()
     const { manager, store } = makeManager({ inProcess })
-    const started = await manager.start(baseSpec({ parent_session_id: "p1", subagent_type: "momus" }))
+    const started = await manager.start(baseSpec({ parent_session_id: "p1", subagent_type: "plan-reviewer" }))
     if (started.kind !== "started") throw new Error("expected started")
     inProcess.handles.get(started.task_id)?.settle({ status: "completed", finalResponse: "review done" })
     await flush()
@@ -183,12 +204,12 @@ describe("runTaskSend one-shot agent refusal", () => {
     // then
     expect(result.details.kind).toBe("one_shot_agent")
     const text = result.content[0]?.type === "text" ? result.content[0].text : ""
-    expect(text).toBe(AGENT_INTERACTION_POLICIES.momus.sendDenialReminder)
+    expect(text).toBe(AGENT_INTERACTION_POLICIES["plan-reviewer"].sendDenialReminder)
     expect(inProcess.handles.get(started.task_id)?.followUpCalls).toEqual([])
     expect(store.load(started.task_id)?.status).toBe("completed")
   })
 
-  test("#given a completed resident non-momus child #when task_send targets it #then it still revives (regression guard)", async () => {
+  test("#given a completed resident non-plan-reviewer child #when task_send targets it #then it still revives (regression guard)", async () => {
     // given
     const inProcess = new FakeRunner()
     const { manager, store } = makeManager({ inProcess })

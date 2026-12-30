@@ -1,5 +1,6 @@
 import type { EntryRenderer } from "@code-yeongyu/senpi"
 import type { DreamOrigin, ReflectionOutcome, ReflectionTrigger } from "@oh-my-opencode/memory-core"
+import type { ReflectionLauncher } from "./launcher-identity"
 
 export const REFLECTION_COMPLETION_ENTRY_TYPE = "senpi-memory.reflection-completion"
 export const REFLECTION_LAUNCHED_ENTRY_TYPE = "senpi-memory.reflection-launched"
@@ -46,7 +47,10 @@ export interface ReflectionCompletionRecord {
   readonly durationMs?: number
   readonly mergedCommitSha?: string
   readonly filesChanged?: number
+  readonly droppedCount?: number
+  readonly dropReason?: string
   readonly consecutiveFailures?: number
+  readonly launcher?: ReflectionLauncher
   readonly delivery: {
     readonly status: "pending" | "consumed"
     readonly sessionId?: string
@@ -65,6 +69,7 @@ export interface ReflectionCompletionUi {
 
 export interface ReflectionLiveSession {
   readonly sessionId: string
+  readonly identityContext?: import("../context").MemoryIdentityContext
   readonly api: ReflectionCompletionApi
   readonly ui?: ReflectionCompletionUi
   readonly onCompletion?: (runId: string) => void | Promise<void>

@@ -1,20 +1,24 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { isAbsolute, join } from "node:path"
+import { join } from "node:path"
 
-import { buildIdentityPaths, type FactsPayload, type ReflectionWorktree, type ReservedRun } from "@oh-my-opencode/memory-core"
+import { buildIdentityPaths, type ReflectionWorktree, type ReservedRun } from "@oh-my-opencode/memory-core"
 
 import { loadedMemoryConfig, memorySettings } from "../memory.test-support"
 import { prepareReflectionCandidateSpawn } from "./reflection-spawn-input"
-import { prepareFactsSpawn, prepareReflectionForkSpawn, prepareReflectionSpawn } from "./spawn"
-import { existsSync, realpathSync } from "node:fs"
+import { prepareReflectionSpawn } from "./spawn"
+import { realpathSync } from "node:fs"
 import { rmEfaultTolerant } from "../teardown.test-support"
 
 const roots: string[] = []
 
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rmEfaultTolerant(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })))
+  await Promise.all(
+    roots
+      .splice(0)
+      .map((root) => rmEfaultTolerant(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })),
+  )
 })
 
 function chmodFailure(code: string): NodeJS.ErrnoException {
@@ -27,51 +31,12 @@ async function root(): Promise<string> {
   return path
 }
 
-const payload: FactsPayload = {
-  version: 1,
-  identity: "agent-test",
-  today: "2026-08-10",
-  entries: [],
-  knownPeople: [],
-  primaryHuman: { slug: "human", aliases: [] },
-}
-
 const run: ReservedRun = {
   runId: "run-1",
   request: { trigger: "manual", conversationIds: [], snapshots: [] },
 }
 
 describe("worker payload mode relaxation", () => {
-  test("#given a missing facts payload from the first launch #when mode relaxation reports ENOENT #then preparation continues", async () => {
-    const runDir = await root()
-
-    const prepared = await prepareFactsSpawn({
-      runId: "facts-1",
-      runDir,
-      payload,
-      model: "provider/model",
-      env: {},
-      chmodFile: async () => { throw chmodFailure("ENOENT") },
-    })
-
-    expect(prepared.paths.payload).toBe(join(runDir, "facts-payload.json"))
-  })
-
-  test("#given facts payload mode relaxation fails unexpectedly #when preparation runs #then the chmod failure is surfaced", async () => {
-    const runDir = await root()
-
-    const failure = await prepareFactsSpawn({
-      runId: "facts-1",
-      runDir,
-      payload,
-      model: "provider/model",
-      env: {},
-      chmodFile: async () => { throw chmodFailure("EPERM") },
-    }).catch((error: unknown) => error)
-
-    expect((failure as NodeJS.ErrnoException).code).toBe("EPERM")
-  })
-
   test("#given reflection payload mode relaxation fails unexpectedly #when preparation runs #then the chmod failure is surfaced", async () => {
     const base = await root()
     const sessionDir = join(base, "sessions")
@@ -91,7 +56,9 @@ describe("worker payload mode relaxation", () => {
       memoryUsageSource: join(base, "memory-usage.json"),
       dreamStateSource: join(base, "dream.json"),
       peoplePolicy: { enabled: true, max_entries: 40, max_entry_chars: 200 },
-      chmodFile: async () => { throw chmodFailure("EACCES") },
+      chmodFile: async () => {
+        throw chmodFailure("EACCES")
+      },
     }).catch((error: unknown) => error)
 
     expect((failure as NodeJS.ErrnoException).code).toBe("EACCES")
@@ -103,8 +70,8 @@ describe("dream token budget launch contract", () => {
     const base = await root()
     await mkdir(join(base, "system"), { recursive: true })
     await Promise.all([
-      writeFile(join(base, "system", "large.md"), "L".repeat(41)),
-      writeFile(join(base, "system", "small.md"), "S".repeat(8)),
+      writeFile(join(base, "system", "large.md"), `---\ndescription: Large\n---\n${"L".repeat(41)}`),
+      writeFile(join(base, "system", "small.md"), `---\ndescription: Small\n---\n${"S".repeat(8)}`),
     ])
     const dreamRun: ReservedRun = {
       runId: "dream-pressure-1",
@@ -134,10 +101,10 @@ describe("dream token budget launch contract", () => {
     expect(prepared.env.SYSTEM_TOKEN_BUDGET).toBe("100")
     expect(prepared.env.SYSTEM_TOKEN_TARGET).toBe("80")
     expect(JSON.parse(await readFile(prepared.paths.systemTokens!, "utf8"))).toEqual({
-      totalTokens: 13,
+      totalTokens: 72,
       files: [
-        { path: "system/large.md", bytes: 41, tokens: 11 },
-        { path: "system/small.md", bytes: 8, tokens: 2 },
+        { path: "system/large.md", bytes: 169, tokens: 43 },
+        { path: "system/small.md", bytes: 136, tokens: 34 },
       ],
     })
   })
@@ -145,7 +112,7 @@ describe("dream token budget launch contract", () => {
   test("#given configured compile pressure #when the production candidate assembly prepares a dream #then budget and target reuse the shared soft ratio", async () => {
     const base = await root()
     await mkdir(join(base, "system"), { recursive: true })
-    await writeFile(join(base, "system", "persona.md"), "P".repeat(16))
+    await writeFile(join(base, "system", "persona.md"), `---\ndescription: Persona\n---\n${"P".repeat(16)}`)
     const identityPaths = buildIdentityPaths(base, "agent-test")
     const worktree = {
       dir: base,
@@ -171,45 +138,7 @@ describe("dream token budget launch contract", () => {
 
     expect(prepared.env.SYSTEM_TOKEN_BUDGET).toBe("101")
     expect(prepared.env.SYSTEM_TOKEN_TARGET).toBe("80")
-    expect(JSON.parse(await readFile(prepared.env.SYSTEM_TOKENS_PATH!, "utf8"))).toMatchObject({ totalTokens: 4 })
-  })
-})
-
-describe("worker senpi command resolution", () => {
-  // Reproduces a production reflection failure: the child died with
-  // `sandbox-exec: execvp() of 'senpi' failed: No such file or directory`.
-  // The senpi process had been launched from an environment whose PATH did not
-  // contain the senpi bin dir, the PATH scan found nothing, and the resolver
-  // handed the supervisor the bare name "senpi", which cannot be executed.
-  test("#given an env whose PATH cannot resolve senpi #when a facts spawn is prepared #then the command is executable rather than the bare name", async () => {
-    const runDir = await root()
-
-    const prepared = await prepareFactsSpawn({
-      runId: "facts-1",
-      runDir,
-      payload,
-      model: "provider/model",
-      env: { PATH: "/nonexistent-bin" },
-    })
-
-    expect(prepared.command).not.toBe("senpi")
-    expect(isAbsolute(prepared.command)).toBe(true)
-    expect(existsSync(prepared.command)).toBe(true)
-  })
-
-  test("#given an explicit senpiCommand #when a facts spawn is prepared #then the override is preserved", async () => {
-    const runDir = await root()
-
-    const prepared = await prepareFactsSpawn({
-      runId: "facts-1",
-      runDir,
-      payload,
-      model: "provider/model",
-      env: { PATH: "/nonexistent-bin" },
-      senpiCommand: "/custom/senpi",
-    })
-
-    expect(prepared.command).toBe("/custom/senpi")
+    expect(JSON.parse(await readFile(prepared.env.SYSTEM_TOKENS_PATH!, "utf8"))).toMatchObject({ totalTokens: 22 })
   })
 })
 
@@ -244,16 +173,49 @@ describe("worker senpi prefix args", () => {
     expect(prepared.args[0]).toBe(PREFIX_MARKER)
   })
 
-  test("#given senpiCommand and senpiPrefixArgs #when a reflection fork spawn is prepared #then args start with the prefix before -p/--fork", async () => {
+  test("#given an inherited package root that does not own the launcher #when a reflection spawn is prepared #then the child env drops it and the launcher shape survives", async () => {
+    // given: the omo binary exported its own runtime root, but the child launches a different senpi
     const base = await root()
-    const prepared = await prepareReflectionForkSpawn({
+    const prepared = await prepareReflectionSpawn({
       ...reflectionInput(base),
-      parentSessionFile: join(base, "parent.jsonl"),
+      env: {
+        OMO_PACKAGE_DIR: "/opt/omo-runtime",
+        SENPI_PACKAGE_DIR: "/opt/omo-runtime",
+        MEMORY_KEEP_ME: "1",
+      },
     })
 
+    // then
+    expect(prepared.env.OMO_PACKAGE_DIR).toBeUndefined()
+    expect(prepared.env.SENPI_PACKAGE_DIR).toBeUndefined()
+    expect(prepared.env.MEMORY_KEEP_ME).toBe("1")
+    expect(prepared.command).toBe("/custom/senpi")
     expect(prepared.args[0]).toBe(PREFIX_MARKER)
-    expect(prepared.args.indexOf("-p")).toBeGreaterThan(0)
-    expect(prepared.args.indexOf("--fork")).toBeGreaterThan(prepared.args.indexOf("-p"))
+  })
+
+  test("#given a package root that owns the launcher #when a reflection spawn is prepared #then the child keeps the override", async () => {
+    // given
+    const base = await root()
+    const prepared = await prepareReflectionSpawn({
+      ...reflectionInput(base),
+      senpiCommand: "/opt/omo-runtime/omo",
+      senpiPrefixArgs: [],
+      env: { SENPI_PACKAGE_DIR: "/opt/omo-runtime" },
+    })
+
+    // then
+    expect(prepared.env.SENPI_PACKAGE_DIR).toBe("/opt/omo-runtime")
+  })
+
+  test("#given an extension-routed candidate #when the spawn is prepared #then extensions load with omo turned off", async () => {
+    const base = await root()
+
+    const prepared = await prepareReflectionSpawn({ ...reflectionInput(base), loadExtensions: true })
+
+    expect({
+      noExtensions: prepared.args.includes("--no-extensions"),
+      omo: prepared.env.OMO_SENPI_DISABLED,
+    }).toEqual({ noExtensions: false, omo: "1" })
   })
 
   test("#given runner-style senpiPrefixArgs #when prepareReflectionCandidateSpawn builds the spawn #then the prefix is forwarded onto args", async () => {

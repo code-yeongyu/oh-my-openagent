@@ -1,5 +1,5 @@
 import { existsSync, realpathSync } from "fs"
-import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from "path"
+import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from "path"
 
 function findNearestExistingAncestor(resolvedPath: string): string {
   let candidatePath = resolvedPath
@@ -17,20 +17,24 @@ function findNearestExistingAncestor(resolvedPath: string): string {
   return candidatePath
 }
 
+function realpathNativeOrFallback(pathToNormalize: string): string {
+  try {
+    return realpathSync.native(pathToNormalize)
+  } catch {
+    return pathToNormalize
+  }
+}
+
 function toCanonicalPath(pathToNormalize: string): string {
   const resolvedPath = resolve(pathToNormalize)
 
   if (existsSync(resolvedPath)) {
-    try {
-      return normalize(realpathSync.native(resolvedPath))
-    } catch {
-      return normalize(resolvedPath)
-    }
+    return normalize(realpathNativeOrFallback(resolvedPath))
   }
 
   const nearestExistingAncestor = findNearestExistingAncestor(resolvedPath)
   const canonicalAncestor = existsSync(nearestExistingAncestor)
-    ? realpathSync.native(nearestExistingAncestor)
+    ? realpathNativeOrFallback(nearestExistingAncestor)
     : nearestExistingAncestor
   const relativePathFromAncestor = relative(nearestExistingAncestor, resolvedPath)
 
@@ -42,7 +46,9 @@ export function containsPath(rootPath: string, candidatePath: string): boolean {
   const canonicalCandidatePath = toCanonicalPath(candidatePath)
   const relativePath = relative(canonicalRootPath, canonicalCandidatePath)
 
-  return relativePath === "" || (!relativePath.startsWith("..") && !isAbsolute(relativePath))
+  const escapesRoot = relativePath === ".." || relativePath.startsWith(`..${sep}`)
+
+  return relativePath === "" || (!escapesRoot && !isAbsolute(relativePath))
 }
 
 export function isWithinProject(candidatePath: string, projectRoot: string): boolean {

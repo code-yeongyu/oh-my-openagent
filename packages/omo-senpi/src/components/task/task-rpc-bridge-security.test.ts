@@ -251,11 +251,7 @@ describe("event-bridge task RPC security and bounds", () => {
       }),
     ).resolves.toMatchObject({ kind: "unavailable" })
 
-    await pi.dispatch(
-      "session_shutdown",
-      { type: "session_shutdown", reason: "quit" } as SessionShutdownEvent,
-      {},
-    )
+    await pi.dispatch("session_shutdown", { type: "session_shutdown", reason: "quit" } as SessionShutdownEvent, {})
     await expect(
       invokeRpc("omo.task.send", {
         to: running.task_id,
@@ -263,5 +259,23 @@ describe("event-bridge task RPC security and bounds", () => {
       }),
     ).resolves.toMatchObject({ kind: "unavailable" })
     expect(sendCalls).toHaveLength(0)
+  })
+
+  // The engine closes an announced switch that left this session open with session_switch_failed (senpi#9725).
+  it("#given a live child #when an announced switch is refused or fails #then clients reach it again", async () => {
+    const running = taskRecord({ task_id: "st_kept", status: "running" })
+    const { pi, invokeRpc, subscriberCount, sendCalls } = wireHarness("parent-session", {
+      records: { [running.task_id]: running },
+      withRpc: true,
+    })
+    await pi.dispatch("session_start", {}, {})
+    await pi.dispatch("session_before_switch", {}, {})
+    expect(subscriberCount(running.task_id)).toBe(0)
+
+    await pi.dispatch("session_switch_failed", { type: "session_switch_failed", reason: "new", cancelled: true }, {})
+
+    expect(subscriberCount(running.task_id)).toBe(1)
+    await invokeRpc("omo.task.send", { to: running.task_id, message: "after the refused switch" })
+    expect(sendCalls).toHaveLength(1)
   })
 })

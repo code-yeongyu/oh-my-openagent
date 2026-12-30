@@ -90,18 +90,18 @@ describe("argsToConfig", () => {
     expect(config.hasCodex).toBe(true)
   })
 
-  test("enables only Senpi when platform is senpi", () => {
+  test("enables only the native development adapter when platform is native-dev", () => {
     // #given
-    const args: InstallArgs = { tui: false, platform: "senpi" }
+    const args: InstallArgs = { tui: false, platform: "native-dev" }
 
     // #when
     const config = argsToConfig(args)
 
     // #then
-    expect(config.platform).toBe("senpi")
+    expect(config.platform).toBe("native-dev")
     expect(config.hasOpenCode).toBe(false)
     expect(config.hasCodex).toBe(false)
-    expect(config.hasSenpi).toBe(true)
+    expect(config.hasNativeDev).toBe(true)
   })
 
   test("keeps platform=both scoped to OpenCode and Codex", () => {
@@ -112,7 +112,7 @@ describe("argsToConfig", () => {
     const config = argsToConfig(args)
 
     // #then
-    expect(config.hasSenpi).toBe(false)
+    expect(config.hasNativeDev).toBe(false)
   })
 
   test("defaults to OpenCode when platform is omitted", () => {
@@ -233,9 +233,9 @@ describe("validateNonTuiArgs", () => {
     expect(result.errors).toEqual([])
   })
 
-  test("allows senpi-only non-TUI installs without OpenCode provider flags", () => {
+  test("allows native-dev-only non-TUI installs without OpenCode provider flags", () => {
     // #given
-    const args: InstallArgs = { tui: false, platform: "senpi" }
+    const args: InstallArgs = { tui: false, platform: "native-dev" }
 
     // #when
     const result = validateNonTuiArgs(args)
@@ -295,7 +295,7 @@ describe("validateNonTuiArgs", () => {
 })
 
 describe("formatConfigSummary", () => {
-  test("shows platform instead of a separate Codex Harness provider line", () => {
+  test("shows the selected platform", () => {
     // #given
     const config = argsToConfig(createArgs({ platform: "both" }))
 
@@ -304,32 +304,6 @@ describe("formatConfigSummary", () => {
 
     // #then
     expect(summary).toContain("Platform: both")
-    expect(summary).not.toContain("Codex Harness")
-  })
-
-  test("describes ZAI as fallback-only in the OpenCode summary", () => {
-    // #given
-    const config = argsToConfig(createArgs({ platform: "opencode", zaiCodingPlan: "yes" }))
-
-    // #when
-    const summary = formatConfigSummary(config)
-
-    // #then
-    expect(summary).toContain("Z.ai Coding Plan")
-    expect(summary).toContain("GLM fallbacks")
-    expect(summary).not.toContain("Librarian/Multimodal")
-  })
-
-  test("describes MiniMax Coding Plan as MiniMax-M3 fallback", () => {
-    // #given
-    const config = argsToConfig(createArgs({ platform: "opencode", minimaxCodingPlan: "yes" }))
-
-    // #when
-    const summary = formatConfigSummary(config)
-
-    // #then
-    expect(summary).toContain("MiniMax Coding Plan (minimax.io)")
-    expect(summary).toContain("MiniMax-M3 fallback")
   })
 
   test("hides OpenCode model catalog for codex-only installs", () => {

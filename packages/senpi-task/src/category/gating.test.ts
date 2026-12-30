@@ -21,13 +21,13 @@ function registry(models: readonly FakeModel[]) {
 
 const MODELS_THE_PRE_GATING_CHAINS_WOULD_HAVE_ACCEPTED = [
   model("google", "gemini-3.1-pro"),
-  model("anthropic", "claude-opus-5"),
+  model("anthropic", "claude-opus-5-5"),
   model("opencode-go", "glm-5.2"),
   model("kimi-coding", "k3"),
 ] as const
 
 describe("category activation gating", () => {
-  describe("#given a builtin category gated on claude-fable-5", () => {
+  describe("#given a builtin category gated on claude-fable-5-1", () => {
     test("#when the registry offers only cross-family models #then architect is unavailable and never falls back", () => {
       // given
       const models = registry(MODELS_THE_PRE_GATING_CHAINS_WOULD_HAVE_ACCEPTED)
@@ -38,13 +38,16 @@ describe("category activation gating", () => {
       // then
       expect(result.kind).toBe("model_unavailable")
       if (result.kind !== "model_unavailable") throw new Error("Expected model_unavailable")
-      expect(result.attemptedModel).toBe("anthropic/claude-fable-5")
+      expect(result.attemptedModel).toBe("anthropic/claude-fable-5-2")
       expect(result.availableCategories).not.toContain("architect")
     })
 
-    test("#when the registry offers claude-fable-5 #then architect resolves at xhigh", () => {
+    test("#when the registry offers claude-fable-5-1 #then architect resolves at xhigh", () => {
       // given
-      const models = registry([...MODELS_THE_PRE_GATING_CHAINS_WOULD_HAVE_ACCEPTED, model("anthropic", "claude-fable-5")])
+      const models = registry([
+        ...MODELS_THE_PRE_GATING_CHAINS_WOULD_HAVE_ACCEPTED,
+        model("anthropic", "claude-fable-5-1"),
+      ])
 
       // when
       const result = resolveCategory("architect", {}, models)
@@ -53,9 +56,37 @@ describe("category activation gating", () => {
       expect(result.kind).toBe("resolved")
       if (result.kind !== "resolved") throw new Error("Expected resolved")
       expect(result.spec.provider).toBe("anthropic")
-      expect(result.spec.modelId).toBe("claude-fable-5")
+      expect(result.spec.modelId).toBe("claude-fable-5-1")
       expect(result.spec.variant).toBe("xhigh")
       expect(result.availableCategories).toContain("architect")
+    })
+
+    test("#when only Copilot carries claude-fable-5.1 under its dotted engine id #then the gate is satisfied and architect resolves on the copilot rung", () => {
+      // given — the senpi github-copilot catalog spells Claude ids with a dot (claude-fable-5.1); omo chains use a hyphen
+      const models = registry([model("github-copilot", "claude-fable-5.1")])
+
+      // when
+      const result = resolveCategory("architect", {}, models)
+
+      // then
+      expect(result.kind).toBe("resolved")
+      if (result.kind !== "resolved") throw new Error("Expected resolved")
+      expect(result.spec.provider).toBe("github-copilot")
+      expect(result.spec.modelId).toBe("claude-fable-5.1")
+      expect(result.spec.variant).toBe("xhigh")
+      expect(result.availableCategories).toContain("architect")
+    })
+
+    test("#when the registry offers gpt-6-sol alone #then deep is unavailable, because GPT-6 Sol is not a deep model", () => {
+      // given
+      const models = registry([model("openai", "gpt-6-sol")])
+
+      // when
+      const result = resolveCategory("deep", {}, models)
+
+      // then
+      expect(result.kind).toBe("model_unavailable")
+      expect(result.availableCategories).not.toContain("deep")
     })
 
     test("#when the gate model is absent but omo.json configures the category #then the explicit entry bypasses the gate", () => {
@@ -63,11 +94,7 @@ describe("category activation gating", () => {
       const models = registry([model("kimi-coding", "k3")])
 
       // when
-      const result = resolveCategory(
-        "architect",
-        { categories: { architect: { model: "kimi-coding/k3" } } },
-        models,
-      )
+      const result = resolveCategory("architect", { categories: { architect: { model: "kimi-coding/k3" } } }, models)
 
       // then
       expect(result.kind).toBe("resolved")
@@ -77,7 +104,7 @@ describe("category activation gating", () => {
 
     test("#when the gate model is absent and omo.json only sets a description #then the gate is bypassed and the category stays listed", () => {
       // given
-      const models = registry([model("anthropic", "claude-opus-5")])
+      const models = registry([model("anthropic", "claude-opus-5-5")])
 
       // when
       const result = resolveCategory(
@@ -91,52 +118,7 @@ describe("category activation gating", () => {
     })
   })
 
-  describe("#given a builtin category gated on gpt-5.6-sol", () => {
-    test("#when the registry offers only cross-family models #then ultrabrain is unavailable and never falls back", () => {
-      // given
-      const models = registry(MODELS_THE_PRE_GATING_CHAINS_WOULD_HAVE_ACCEPTED)
-
-      // when
-      const result = resolveCategory("ultrabrain", {}, models)
-
-      // then
-      expect(result.kind).toBe("model_unavailable")
-      if (result.kind !== "model_unavailable") throw new Error("Expected model_unavailable")
-      expect(result.attemptedModel).toBe("openai/gpt-5.6-sol")
-      expect(result.availableCategories).not.toContain("ultrabrain")
-    })
-
-    test("#when the registry offers gpt-5.6-sol #then ultrabrain resolves at max", () => {
-      // given
-      const models = registry([model("openai", "gpt-5.6-sol")])
-
-      // when
-      const result = resolveCategory("ultrabrain", {}, models)
-
-      // then
-      expect(result.kind).toBe("resolved")
-      if (result.kind !== "resolved") throw new Error("Expected resolved")
-      expect(result.spec.provider).toBe("openai")
-      expect(result.spec.modelId).toBe("gpt-5.6-sol")
-      expect(result.spec.variant).toBe("max")
-    })
-
-    test("#when only Copilot carries gpt-5.6-sol #then the gate is satisfied and the copilot rung applies", () => {
-      // given
-      const models = registry([model("github-copilot", "gpt-5.6-sol")])
-
-      // when
-      const result = resolveCategory("ultrabrain", {}, models)
-
-      // then
-      expect(result.kind).toBe("resolved")
-      if (result.kind !== "resolved") throw new Error("Expected resolved")
-      expect(result.spec.provider).toBe("github-copilot")
-      expect(result.spec.variant).toBe("max")
-    })
-  })
-
-  describe("#given a builtin category gated on gpt-5.6-sol via the deep chain", () => {
+  describe("#given deep gated on exact Astra models", () => {
     test("#when the registry offers only cross-family models #then deep is unavailable and never falls back", () => {
       // given
       const models = registry(MODELS_THE_PRE_GATING_CHAINS_WOULD_HAVE_ACCEPTED)
@@ -147,13 +129,32 @@ describe("category activation gating", () => {
       // then
       expect(result.kind).toBe("model_unavailable")
       if (result.kind !== "model_unavailable") throw new Error("Expected model_unavailable")
-      expect(result.attemptedModel).toBe("openai/gpt-5.6-sol")
+      expect(result.attemptedModel).toBe("chatgpt-subscription/gpt-6.3-astra")
       expect(result.availableCategories).not.toContain("deep")
     })
 
-    test("#when the registry offers gpt-5.6-sol #then deep resolves at medium", () => {
+    test.each([
+      ["older Astra", model("openai", "gpt-6-astra")],
+      ["the Fast tier", model("chatgpt-subscription", "gpt-6.2-astra-fast")],
+      ["GPT-5.6 Sol", model("openai", "gpt-5.6-sol")],
+      ["GPT-6.2 Sol", model("chatgpt-subscription", "gpt-6.2-sol")],
+      ["Copilot's GPT-6 Astra", model("github-copilot", "gpt-6-astra")],
+      ["Copilot's GPT-6.2 Astra", model("github-copilot", "gpt-6.2-astra")],
+    ])("#when the registry offers only %s #then deep is unavailable", (_label, offered) => {
       // given
-      const models = registry([model("openai", "gpt-5.6-sol")])
+      const models = registry([offered])
+
+      // when
+      const result = resolveCategory("deep", {}, models)
+
+      // then
+      expect(result.kind).toBe("model_unavailable")
+      expect(result.availableCategories).not.toContain("deep")
+    })
+
+    test("#when the registry offers gpt-6.2-astra alone #then deep resolves at medium", () => {
+      // given
+      const models = registry([model("openai", "gpt-6.2-astra")])
 
       // when
       const result = resolveCategory("deep", {}, models)
@@ -162,33 +163,33 @@ describe("category activation gating", () => {
       expect(result.kind).toBe("resolved")
       if (result.kind !== "resolved") throw new Error("Expected resolved")
       expect(result.spec.provider).toBe("openai")
-      expect(result.spec.modelId).toBe("gpt-5.6-sol")
+      expect(result.spec.modelId).toBe("gpt-6.2-astra")
       expect(result.spec.variant).toBe("medium")
       expect(result.availableCategories).toContain("deep")
     })
 
+    test("#when the registry offers gpt-6.2-sol alone #then deep stays unavailable", () => {
+      expect(resolveCategory("deep", {}, registry([model("openai", "gpt-6.2-sol")])).kind).toBe("model_unavailable")
+    })
+
     test("#when the gate model is absent but omo.json configures the category #then the explicit entry bypasses the gate", () => {
       // given
-      const models = registry([model("anthropic", "claude-opus-5")])
+      const models = registry([model("anthropic", "claude-opus-5-5")])
 
       // when
-      const result = resolveCategory(
-        "deep",
-        { categories: { deep: { model: "anthropic/claude-opus-5" } } },
-        models,
-      )
+      const result = resolveCategory("deep", { categories: { deep: { model: "anthropic/claude-opus-5-5" } } }, models)
 
       // then
       expect(result.kind).toBe("resolved")
       if (result.kind !== "resolved") throw new Error("Expected resolved")
-      expect(result.spec.modelId).toBe("claude-opus-5")
+      expect(result.spec.modelId).toBe("claude-opus-5-5")
     })
   })
 
   describe("#given a retargeted fallback fixture", () => {
     test("#when visual-engineering resolves on a kimi-only registry #then it is a REAL chain fallback, not a primary hit", () => {
       // given
-      const models = registry([model("kimi-coding", "k3")])
+      const models = registry([model("kimi-coding", "k3.1-pro")])
 
       // when
       const result = resolveCategory("visual-engineering", {}, models)
@@ -200,12 +201,12 @@ describe("category activation gating", () => {
       expect(result.spec.variant).toBe("max")
     })
 
-    test("#when artistry resolves on a fable-only registry #then it is a PRIMARY hit, which is why it cannot prove fallback", () => {
+    test("#when visual-engineering resolves on the Fable subscription #then it is a primary hit", () => {
       // given
-      const models = registry([model("anthropic", "claude-fable-5")])
+      const models = registry([model("anthropic-subscription", "claude-fable-5-2")])
 
       // when
-      const result = resolveCategory("artistry", {}, models)
+      const result = resolveCategory("visual-engineering", {}, models)
 
       // then
       expect(result.kind).toBe("resolved")
@@ -217,7 +218,7 @@ describe("category activation gating", () => {
   describe("#given a registry model whose last path segment collides with a gate model", () => {
     test("#when architect resolves #then an unrelated vendor model must not open the fable gate", () => {
       // given
-      const models = registry([model("custom", "unrelated/claude-fable-5")])
+      const models = registry([model("custom", "unrelated/claude-fable-5-1")])
 
       // when
       const result = resolveCategory("architect", {}, models)
@@ -227,35 +228,35 @@ describe("category activation gating", () => {
       expect(result.availableCategories).not.toContain("architect")
     })
 
-    test("#when ultrabrain resolves #then an unrelated vendor model must not open the sol gate", () => {
+    test("#when deep resolves #then an unrelated vendor model must not open the astra gate", () => {
       // given
-      const models = registry([model("custom", "unrelated/gpt-5.6-sol")])
+      const models = registry([model("custom", "unrelated/gpt-6.2-astra")])
 
       // when
-      const result = resolveCategory("ultrabrain", {}, models)
+      const result = resolveCategory("deep", {}, models)
 
       // then
       expect(result.kind).toBe("model_unavailable")
-      expect(result.availableCategories).not.toContain("ultrabrain")
+      expect(result.availableCategories).not.toContain("deep")
     })
 
-    test("#when a real vercel gateway id is present #then the gate still opens", () => {
+    test("#when only an unlisted gateway re-publishes the gate model #then the gate stays closed", () => {
       // given
-      const models = registry([model("vercel", "openai/gpt-5.6-sol")])
+      const models = registry([model("vercel", "openai/gpt-6.2-astra")])
 
       // when
-      const result = resolveCategory("ultrabrain", {}, models)
+      const result = resolveCategory("deep", {}, models)
 
       // then
-      expect(result.kind).toBe("resolved")
-      expect(result.availableCategories).toContain("ultrabrain")
+      expect(result.kind).toBe("model_unavailable")
+      expect(result.availableCategories).not.toContain("deep")
     })
   })
 
   describe("#given an ungated builtin category", () => {
     test("#when the registry offers only a chain rung #then the pre-gating fallback behavior is unchanged", () => {
       // given
-      const models = registry([model("openai-codex", "gpt-5.6-luna-fast")])
+      const models = registry([model("chatgpt-subscription", "gpt-6-luna-fast")])
 
       // when
       const result = resolveCategory("quick", {}, models)
@@ -263,20 +264,19 @@ describe("category activation gating", () => {
       // then
       expect(result.kind).toBe("resolved")
       if (result.kind !== "resolved") throw new Error("Expected resolved")
-      expect(result.spec.modelId).toBe("gpt-5.6-luna-fast")
+      expect(result.spec.modelId).toBe("gpt-6-luna-fast")
       expect(result.availableCategories).toContain("quick")
     })
 
     test("#when a gated category is unmet #then other categories stay listed as available", () => {
       // given
-      const models = registry([model("openai-codex", "gpt-5.6-luna-fast")])
+      const models = registry([model("chatgpt-subscription", "gpt-6-luna-fast")])
 
       // when
       const result = resolveCategory("quick", {}, models)
 
       // then
       expect(result.availableCategories).not.toContain("architect")
-      expect(result.availableCategories).not.toContain("ultrabrain")
       expect(result.availableCategories).not.toContain("deep")
       expect(result.availableCategories).toContain("quick")
     })

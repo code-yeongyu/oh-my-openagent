@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import type { OhMyOpenCodeConfig } from "../config"
-import {
-  applyAgentVariant,
-  lowerReasoningForModel,
-  resolveAgentVariant,
-  resolveVariantForModel,
-} from "./agent-variant"
+import { OhMyOpenCodeConfigSchema, type OhMyOpenCodeConfig } from "../config"
+import { applyAgentVariant, lowerReasoningForModel, resolveAgentVariant, resolveVariantForModel } from "./agent-variant"
 
 describe("resolveAgentVariant", () => {
   test("returns undefined when agent name missing", () => {
@@ -36,14 +31,14 @@ describe("resolveAgentVariant", () => {
 
   test("returns category reasoning before legacy category variant", () => {
     // given
-    const config = {
+    const config = OhMyOpenCodeConfigSchema.parse({
       agents: {
-        sisyphus: { category: "ultrabrain" },
+        sisyphus: { category: "deep" },
       },
       categories: {
-        ultrabrain: { model: "openai/gpt-5.5", reasoning: "high", variant: "xhigh" },
+        deep: { model: "openai/gpt-5.5", reasoning: "high", variant: "xhigh" },
       },
-    } as OhMyOpenCodeConfig
+    })
 
     // when
     const variant = resolveAgentVariant(config, "sisyphus")
@@ -186,14 +181,14 @@ describe("applyAgentVariant", () => {
 
 describe("resolveVariantForModel", () => {
   test("returns agent reasoning before legacy variant and fallback chain metadata", () => {
-    // given - use a model in sisyphus chain (claude-opus-5 has default variant "max")
+    // given - use a model in sisyphus chain (claude-opus-5-5 has default variant "max")
     // to verify the canonical field takes precedence over both legacy sources
     const config = {
       agents: {
         sisyphus: { reasoning: "high", variant: "low" },
       },
     } as OhMyOpenCodeConfig
-    const model = { providerID: "anthropic", modelID: "claude-opus-5" }
+    const model = { providerID: "anthropic", modelID: "claude-opus-5-5" }
 
     // when
     const variant = resolveVariantForModel(config, "sisyphus", model)
@@ -205,7 +200,7 @@ describe("resolveVariantForModel", () => {
   test("returns correct variant for anthropic provider", () => {
     // given
     const config = {} as OhMyOpenCodeConfig
-    const model = { providerID: "anthropic", modelID: "claude-opus-5" }
+    const model = { providerID: "anthropic", modelID: "claude-opus-5-5" }
 
     // when
     const variant = resolveVariantForModel(config, "sisyphus", model)
@@ -276,37 +271,37 @@ describe("resolveVariantForModel", () => {
 
   test("returns category reasoning before category chain metadata", () => {
     // given
-    const config = {
+    const config = OhMyOpenCodeConfigSchema.parse({
       agents: {
-        "custom-agent": { category: "ultrabrain" },
+        "custom-agent": { category: "deep" },
       },
       categories: {
-        ultrabrain: { reasoning: "medium" },
+        deep: { reasoning: "high" },
       },
-    } as OhMyOpenCodeConfig
-    const model = { providerID: "openai", modelID: "gpt-5.6-sol" }
+    })
+    const model = { providerID: "openai", modelID: "gpt-6.3-astra" }
+
+    // when
+    const variant = resolveVariantForModel(config, "custom-agent", model)
+
+    // then
+    expect(variant).toBe("high")
+  })
+
+  test("falls back to category chain when no configured reasoning or variant exists", () => {
+    // given
+    const config = OhMyOpenCodeConfigSchema.parse({
+      agents: {
+        "custom-agent": { category: "deep" },
+      },
+    })
+    const model = { providerID: "openai", modelID: "gpt-6.3-astra" }
 
     // when
     const variant = resolveVariantForModel(config, "custom-agent", model)
 
     // then
     expect(variant).toBe("medium")
-  })
-
-  test("falls back to category chain when no configured reasoning or variant exists", () => {
-    // given
-    const config = {
-      agents: {
-        "custom-agent": { category: "ultrabrain" },
-      },
-    } as OhMyOpenCodeConfig
-    const model = { providerID: "openai", modelID: "gpt-5.6-sol" }
-
-    // when
-    const variant = resolveVariantForModel(config, "custom-agent", model)
-
-    // then
-    expect(variant).toBe("max")
   })
 
   test("returns xhigh for oracle's openai GPT-5.6 Sol primary", () => {
@@ -324,7 +319,7 @@ describe("resolveVariantForModel", () => {
   test("returns correct variant for oracle agent with anthropic", () => {
     // given
     const config = {} as OhMyOpenCodeConfig
-    const model = { providerID: "anthropic", modelID: "claude-opus-5" }
+    const model = { providerID: "anthropic", modelID: "claude-opus-5-5" }
 
     // when
     const variant = resolveVariantForModel(config, "oracle", model)

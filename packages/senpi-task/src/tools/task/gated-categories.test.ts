@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test"
 
+import { categoryGateModels } from "../../category/builtins"
 import { listTaskCategories } from "./categories"
+
+function requiredAnnotation(name: string): string {
+  const gateModels = categoryGateModels(name)
+  if (gateModels === undefined) throw new Error(`builtin category ${name} is not model-gated`)
+  return `(requires ${gateModels.join(" or ")})`
+}
 
 function entryFor(name: string, config: Parameters<typeof listTaskCategories>[0]) {
   return listTaskCategories(config).find((entry) => entry.name === name)
@@ -13,23 +20,24 @@ describe("gated category listing", () => {
       const entry = entryFor("architect", {})
 
       // then
-      expect(entry?.description).toContain("(requires claude-fable-5)")
+      expect(entry?.description).toContain("(requires claude-fable-5-2 or claude-fable-5-1)")
     })
 
-    test("#when the categories are listed #then ultrabrain carries its required model annotation", () => {
-      // given / when
-      const entry = entryFor("ultrabrain", {})
-
-      // then
-      expect(entry?.description).toContain("(requires gpt-5.6-sol)")
+    test("#when the categories are listed #then retired aliases are not advertised", () => {
+      for (const alias of ["artistry", "writing", "git", "ultrabrain"]) {
+        expect(entryFor(alias, {})).toBeUndefined()
+      }
     })
 
     test("#when the categories are listed #then deep carries its required model annotation", () => {
       // given / when
-      const entry = entryFor("deep", {})
+      const deep = entryFor("deep", {})
 
       // then
-      expect(entry?.description).toContain("(requires gpt-5.6-sol)")
+      expect(deep?.description).toContain("(requires gpt-6.3-astra or gpt-6.2-astra)")
+      expect(deep?.description).toContain(requiredAnnotation("deep"))
+      expect(entryFor("deep-low", {})).toBeUndefined()
+      expect(entryFor("deep-high", {})).toBeUndefined()
     })
   })
 
