@@ -42,6 +42,7 @@ export { applyMemoryFacts } from "../memory/facts-apply-runtime"
 export { reconcileAppliedFactsBatches } from "../memory/facts-applied-reconcile"
 export { executeOnboardingMemoryApply, executeOnboardingUnderstand } from "./tui-memory-runtime"
 export { claimOnboardingOwned, readOnboardingState } from "./claim-owner"
+export { createOpenCodeRoutingNoticePlan } from "../config-startup/opencode-routing-notice"
 
 /** Where the scan reads and the apply writes; every field defaults to what `omo setup` uses. */
 export interface OnboardingScanEnvironment {
