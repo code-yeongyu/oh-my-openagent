@@ -15,6 +15,7 @@ import { repointLinks } from "./link-rewrite"
 export { findSecretLikeFailures } from "./completion-secret-scan"
 export { findProtectedNotes } from "./completion-protected"
 export { findShrunkNotes } from "./completion-shrink"
+export { findLostLines } from "./completion-lost-lines"
 
 /** The gate's link-repair commit sitting on a run tip, recognised by recomputing it (#12642). */
 export interface RecognizedLinkRepair {

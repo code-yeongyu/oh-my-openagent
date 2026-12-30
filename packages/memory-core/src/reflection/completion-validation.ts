@@ -70,7 +70,7 @@ export function validateDreamTokenBudget(input: {
 
 export interface CompletionValidationOptions {
   /**
-   * A dream may condense a note to a summary and archive facts. In any other run (the default), a note cut to less than
+   * A dream may archive facts, but must preserve protected lines. In any other run (the default), a note cut to less than
    * half that lost most of its lines is restored, and so is everything under `notes/facts/` (#16207).
    */
   readonly kind?: "reflection" | "dream"
@@ -154,7 +154,8 @@ async function screenEntries(
   startTip: string,
   options: CompletionValidationOptions,
 ): Promise<CompletionValidation> {
-  const { findProtectedNotes, findSecretLikeFailures, findShrunkNotes } = await import("#memory-completion-links")
+  const { findProtectedNotes, findSecretLikeFailures, findShrunkNotes, findLostLines } =
+    await import("#memory-completion-links")
   const dir = worktree.dir
   const dropped = new Map<string, string>()
   const droppedList = (): { dropped?: DroppedEntry[] } =>
@@ -190,9 +191,12 @@ async function screenEntries(
     const kept = await findProtectedNotes((argv) => git(exec, dir, argv), recordedBase, tipSha, kind)
     for (const [path, reason] of kept) invalid.set(path, reason)
     // Checked on the notes that will land: an entry about to be dropped is out of the branch in the next round.
-    if (kind !== "dream" && secrets.length === 0 && invalid.size === 0) {
-      const shrunk = await findShrunkNotes((argv) => git(exec, dir, argv), recordedBase, tipSha)
-      for (const [path, reason] of shrunk) invalid.set(path, reason)
+    if (secrets.length === 0 && invalid.size === 0) {
+      const losses =
+        kind === "dream"
+          ? await findLostLines((argv, stdin) => git(exec, dir, argv, stdin), recordedBase, tipSha)
+          : await findShrunkNotes((argv) => git(exec, dir, argv), recordedBase, tipSha)
+      for (const [path, reason] of losses) invalid.set(path, reason)
     }
     if (secrets.length === 0 && invalid.size === 0 && changedPaths.length === 0) {
       return { status: "failed", detail: "Reflection commits contain no changed paths" }
@@ -288,8 +292,8 @@ async function readOptional(path: string): Promise<string | null> {
   }
 }
 
-async function git(exec: GitExec, cwd: string, argv: readonly string[]) {
-  const result = await run(exec, cwd, argv)
+async function git(exec: GitExec, cwd: string, argv: readonly string[], stdin?: string) {
+  const result = await run(exec, cwd, argv, stdin)
   if (result.code !== 0) throw new Error(result.stderr.trim() || `git ${argv.join(" ")} failed`)
   return result
 }
