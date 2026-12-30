@@ -239,6 +239,46 @@ describe("resumeAllTeams", () => {
       expect(await readFile(path.join(baseDir, status), "utf8")).toBe("somebody's file")
   })
 
+  test("#given a member's directory or its made parent was replaced by another #when teams are recovered #then the others stay", async () => {
+    // given
+    const baseDir = await createTemporaryBaseDir()
+    temporaryDirectories.push(baseDir)
+    const config = createConfig(baseDir)
+    for (const status of ["creating", "deleting"] as const) {
+      const direct = path.join(baseDir, status) + path.sep + "."
+      const directCreated = await mkdir(direct, { recursive: true })
+      await writeFile(path.join(baseDir, status, "note.txt"), "somebody's work")
+      const nested = path.join(baseDir, status + "-wt", "a")
+      const nestedCreated = await mkdir(nested, { recursive: true })
+      await rm(nested, { recursive: true })
+      const runtimeState = await createRuntimeState(createSpec(), "ses_lead", "user", config)
+      const [first, ...rest] = runtimeState.members
+      if (first === undefined) throw new Error("the team has no member")
+      await saveRuntimeState(
+        {
+          ...runtimeState,
+          status,
+          createdAt: Date.now() - 40 * 60 * 1000,
+          members: [
+            { ...first, worktreePath: nested, worktreeCreated: nestedCreated },
+            ...rest.map((member) => ({ ...member, worktreePath: direct, worktreeCreated: directCreated })),
+          ],
+        },
+        config,
+      )
+    }
+
+    // when
+    const report = await resumeAllTeams(createTeamSessionContext(baseDir), config)
+
+    // then
+    expect(report).toMatchObject({ marked_failed: 1, cleaned: 1, errors: [] })
+    for (const status of ["creating", "deleting"]) {
+      expect(await readFile(path.join(baseDir, status, "note.txt"), "utf8")).toBe("somebody's work")
+      expect((await stat(path.join(baseDir, status + "-wt"))).isDirectory()).toBe(true)
+    }
+  })
+
   test("leaves fresh creating teams pending during reload recovery", async () => {
     // given
     const baseDir = await createTemporaryBaseDir()

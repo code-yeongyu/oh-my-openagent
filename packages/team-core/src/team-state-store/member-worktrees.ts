@@ -82,14 +82,14 @@ export async function removeMemberWorktrees(
 }
 
 /** `rmdir` refuses a directory that is not empty, and a link. */
-async function removeEmpty(directory: string): Promise<boolean> {
+export async function removeEmpty(directory: string): Promise<boolean> {
   try {
     await rmdir(directory)
     return true
   } catch (error) {
     const code = codeOf(error)
     if (code === "ENOENT") return true
-    if (["ENOTEMPTY", "ENOTDIR", "EEXIST", "EPERM", "EACCES", "EBUSY"].includes(code)) return false
+    if (["ENOTEMPTY", "ENOTDIR", "EEXIST", "EPERM", "EACCES", "EBUSY", "EINVAL"].includes(code)) return false
     throw error
   }
 }
