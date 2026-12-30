@@ -28,6 +28,11 @@ async function compile(name: keyof typeof SOURCES, output: string): Promise<stri
   return output
 }
 
+// The typist's --console mode exits before AppKit starts, so it needs no app bundle.
+export function buildConsoleProbe(outDir: string): Promise<string> {
+  return compile("typist", join(outDir, "sentinel-console"))
+}
+
 async function bundle(
   outDir: string,
   name: string,

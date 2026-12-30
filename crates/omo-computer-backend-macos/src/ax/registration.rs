@@ -2,8 +2,8 @@
 //! makes it. Whichever side settles it first decides for both: the caller gives up at its
 //! deadline (the registration is then abandoned and the thread keeps nothing it made for it),
 //! or the thread answers first (the caller returns that answer). The caller's answer and the
-//! thread's kept set therefore never disagree, and a pid already kept answers `true` without a
-//! second observer.
+//! thread's kept set therefore never disagree, and a process already kept answers `true` without a
+//! second observer. A pid says nothing about the process: macOS gives it to another one later.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -101,10 +101,10 @@ fn remaining(until: Instant) -> Option<Duration> {
         .filter(|left| !left.is_zero())
 }
 
-/// The observers the AX thread keeps, one per pid.
+/// The observers the AX thread keeps, one per pid, each with the start of the process it observes.
 #[derive(Debug)]
 pub struct Kept<T> {
-    by_pid: BTreeMap<u32, T>,
+    by_pid: BTreeMap<u32, (u64, T)>,
 }
 
 impl<T> Default for Kept<T> {
@@ -116,17 +116,22 @@ impl<T> Default for Kept<T> {
 }
 
 impl<T> Kept<T> {
-    /// Settles `registration` for `pid` and returns the observer it newly kept. A pid already
-    /// kept answers `true` and makes nothing; an abandoned or overdue request makes nothing;
+    /// Settles `registration` for the process that has `pid` since `start`, and returns the observer it
+    /// newly kept with the one of an earlier process it replaced. A process already kept answers
+    /// `true` and makes nothing; an abandoned or overdue request makes nothing;
     /// otherwise `make` builds the observer (bounded by `registration.left()`), and it is kept
     /// only when the caller still waits for the answer, else it is dropped here.
     pub fn register(
         &mut self,
-        pid: u32,
+        (pid, start): (u32, u64),
         registration: &Registration,
         make: impl FnOnce(&Registration) -> Option<T>,
-    ) -> Option<&T> {
-        if self.by_pid.contains_key(&pid) {
+    ) -> Option<(&T, Option<T>)> {
+        if self
+            .by_pid
+            .get(&pid)
+            .is_some_and(|(kept, _)| *kept == start)
+        {
             registration.answer(true);
             return None;
         }
@@ -138,7 +143,9 @@ impl<T> Kept<T> {
         if !registration.answer(true) {
             return None;
         }
-        Some(self.by_pid.entry(pid).or_insert(made))
+        let replaced = self.by_pid.insert(pid, (start, made));
+        let (_, made) = self.by_pid.get(&pid)?;
+        Some((made, replaced.map(|(_, old)| old)))
     }
 
     #[must_use]

@@ -70,12 +70,7 @@ impl FakeBackend {
     /// A scripted fault of `clipboard_read`.
     pub fn clipboard_read(&mut self) -> BackendResult<ClipboardRead> {
         self.call(FakeMethod::ClipboardRead, |state, _| {
-            let concealed = state
-                .scenario
-                .clipboard
-                .as_ref()
-                .is_some_and(|clip| clip.concealed);
-            Ok(if concealed {
+            Ok(if state.clipboard_concealed {
                 ClipboardRead::Concealed
             } else {
                 ClipboardRead::Text(state.clipboard.clone())
@@ -88,6 +83,7 @@ impl FakeBackend {
     pub fn clipboard_write(&mut self, text: &str) -> BackendResult<()> {
         self.call(FakeMethod::ClipboardWrite, |state, _| {
             state.clipboard = Some(text.to_owned());
+            state.clipboard_concealed = false;
             self.sink
                 .record(format!("clipboard_write text={}", quoted(text)));
             Ok(())
