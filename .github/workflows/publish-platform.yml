@@ -65,9 +65,7 @@ on:
         type: boolean
         default: false
 
-permissions:
-  contents: read
-  id-token: write
+permissions: {}
 
 env:
   # A stalled git transfer fails within a minute and the caller's retry runs, instead of holding the job until its
@@ -105,6 +103,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       - name: Install pinned Rust toolchain and target
         run: |
@@ -276,6 +275,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       # The capture helper is embedded into the engine by include_bytes!, so it must be signed before the engine is
       # built (build.rs, B9/#9651). One thin binary per engine host, compiled as the release always has.
@@ -360,6 +360,7 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       - &sign-rcodesign
         name: Install rcodesign
@@ -526,6 +527,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       - name: Install pinned Rust toolchain and targets
         run: |
@@ -760,6 +762,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       # The checkout is the dispatched ref (#13943, #13964). This step refuses a ref whose operator-darwin-*.ts or
       # bunfig.toml differ from the default branch's, and copies the DEFAULT BRANCH's verifier bytes outside the
@@ -1003,6 +1006,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -1684,6 +1688,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       - name: Set up Python for packaged eval
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -1806,6 +1811,9 @@ jobs:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9946.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
     strategy:
       fail-fast: false
       # Each matrix leg is an independent OIDC-provenance npm publish with no shared
@@ -1937,6 +1945,7 @@ jobs:
         if: steps.check.outputs.skip_all != 'true' && steps.download.outcome == 'success'
         with:
           node-version: "24"
+          package-manager-cache: false
           registry-url: "https://registry.npmjs.org"
 
       - name: Upgrade npm for trusted publishing (>=11.5.1)
@@ -2010,6 +2019,8 @@ jobs:
     if: always() && !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
+    permissions:
+      contents: read
     defaults:
       run:
         shell: bash
@@ -2019,6 +2030,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
