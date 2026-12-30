@@ -2767,7 +2767,8 @@ jobs:
       needs.preflight-trust.result == 'success' &&
       needs.release-metadata.result == 'success' &&
       needs.prepare-release-state.result == 'success' &&
-      needs.tag-prepared-source.result == 'success'
+      needs.tag-prepared-source.result == 'success' &&
+      needs.verify-release-notes.result == 'success'
     # Pass through draft release access, start-watch cancellation and npm provenance to their respective jobs.
     permissions:
       contents: write
