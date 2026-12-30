@@ -6,7 +6,7 @@ import { hostStopBudgetMs, postDrainStopReserveMs } from "../bin/lib/daemon-stop
 
 const engineRpcProtocol = import.meta.resolve("@code-yeongyu/senpi/rpc-protocol")
 
-function stop({ releaseAt = Infinity, timeout = "30", env = {}, reachable = true } = {}) {
+async function stop({ releaseAt = Infinity, timeout = "30", env = {}, reachable = true } = {}) {
   let clock = 0
   let pauses = 0
   let output = ""
@@ -30,7 +30,7 @@ function stop({ releaseAt = Infinity, timeout = "30", env = {}, reachable = true
       }
     },
   }
-  const exitCode = runDaemonCommand(
+  const exitCode = await runDaemonCommand(
     ["stop", "--all", "--wait", ...(timeout === undefined ? [] : ["--timeout", timeout])],
     {
       engine,
@@ -84,41 +84,41 @@ console.log(JSON.stringify({
     })
   }
 
-  test("a short explicit timeout cannot cut a valid slow stop short", () => {
-    const result = stop({ releaseAt: 90_000 })
+  test("a short explicit timeout cannot cut a valid slow stop short", async () => {
+    const result = await stop({ releaseAt: 90_000 })
     expect(result.exitCode).toBe(0)
     expect(result.clock).toBe(90_000)
     expect(result.output).toContain("drained")
   })
 
-  test("an immediately drained host returns without pausing", () => {
-    expect(stop({ releaseAt: 0 })).toMatchObject({ exitCode: 0, clock: 0, pauses: 0 })
+  test("an immediately drained host returns without pausing", async () => {
+    expect(await stop({ releaseAt: 0 })).toMatchObject({ exitCode: 0, clock: 0, pauses: 0 })
   })
 
-  test("a truly stuck host still times out with its pid", () => {
-    const result = stop()
+  test("a truly stuck host still times out with its pid", async () => {
+    const result = await stop()
     expect(result.exitCode).toBe(3)
     expect(result.clock).toBeGreaterThanOrEqual(97_000)
     expect(result.clock).toBeLessThan(98_000)
     expect(result.output).toContain("TIMEOUT: still live (pid 4242")
   })
 
-  test("a longer caller timeout remains honored", () => {
-    expect(stop({ releaseAt: 110_000, timeout: "120" })).toMatchObject({
+  test("a longer caller timeout remains honored", async () => {
+    expect(await stop({ releaseAt: 110_000, timeout: "120" })).toMatchObject({
       exitCode: 0,
       clock: 110_000,
     })
   })
 
-  test("an unreachable endpoint still names its live generation pid", () => {
-    const result = stop({ reachable: false })
+  test("an unreachable endpoint still names its live generation pid", async () => {
+    const result = await stop({ reachable: false })
     expect(result.exitCode).toBe(3)
     expect(result.output).toContain("TIMEOUT: still live (pid 4242")
   })
 
-  test("the stalled-child environment override also raises the minimum wait", () => {
+  test("the stalled-child environment override also raises the minimum wait", async () => {
     expect(
-      stop({
+      await stop({
         releaseAt: 150_000,
         env: { SENPI_RPC_CHILD_STALLED_STOP_MAX_MS: "120000" },
       }),
