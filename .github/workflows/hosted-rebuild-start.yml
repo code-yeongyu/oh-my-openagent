@@ -1,0 +1,10 @@
+name: hosted rebuild of v5.1.205
+run-name: "Rebuilds v5.1.205's Mac and Linux programs on hosted runners; publishes nothing"
+on: { push: { branches: [qa/hosted-rebuild-5.1.205] } }
+permissions: { contents: read, actions: read }
+jobs:
+  rebuild:
+    permissions: { contents: read }
+    uses: ./.github/workflows/hosted-rebuild.yml
+    with: { version: "5.1.205", dist_tag: "beta", omo_ai_version: "5.1.205", prepared_release_sha: "b48dd375e227c79fbf697b4f1fbd4535f75c5765" }
+    secrets: inherit

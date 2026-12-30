@@ -1,0 +1,1186 @@
+# Generated from .github/workflows/publish-platform.yml of v5.1.205, for a byte comparison. Publishes nothing, starts no program.
+# The repository lies at the published build's path, because the path is part of the programs.
+{
+ "name": "hosted rebuild (one time)",
+ "on": {
+  "workflow_call": {
+   "inputs": {
+    "version": {
+     "required": true,
+     "type": "string"
+    },
+    "dist_tag": {
+     "required": false,
+     "type": "string",
+     "default": ""
+    },
+    "omo_ai_version": {
+     "required": false,
+     "type": "string",
+     "default": ""
+    },
+    "operator_darwin_artifacts": {
+     "required": false,
+     "type": "string",
+     "default": ""
+    },
+    "operator_darwin_manifest_sha256": {
+     "required": false,
+     "type": "string",
+     "default": ""
+    },
+    "prepared_release_sha": {
+     "required": false,
+     "type": "string",
+     "default": ""
+    }
+   },
+   "secrets": {
+    "CSC_LINK": {
+     "required": false
+    },
+    "CSC_KEY_PASSWORD": {
+     "required": false
+    },
+    "APPLE_API_KEY": {
+     "required": false
+    },
+    "APPLE_API_KEY_ID": {
+     "required": false
+    },
+    "APPLE_API_ISSUER": {
+     "required": false
+    }
+   }
+  }
+ },
+ "run-name": "platform packages ${{ inputs.version }}",
+ "permissions": {
+  "contents": "read"
+ },
+ "env": {
+  "GIT_HTTP_LOW_SPEED_LIMIT": "1000",
+  "GIT_HTTP_LOW_SPEED_TIME": "60"
+ },
+ "jobs": {
+  "desktop-engine": {
+   "if": "github.repository == 'code-yeongyu/oh-my-openagent'",
+   "permissions": {
+    "contents": "read"
+   },
+   "runs-on": "${{ matrix.runner }}",
+   "timeout-minutes": 45,
+   "defaults": {
+    "run": {
+     "shell": "bash"
+    }
+   },
+   "strategy": {
+    "fail-fast": false,
+    "matrix": {
+     "include": [
+      {
+       "host": "linux-x64",
+       "runner": "ubuntu-22.04",
+       "rust_target": "x86_64-unknown-linux-gnu",
+       "binary": "senpi-desktop-engine"
+      },
+      {
+       "host": "linux-arm64",
+       "runner": "ubuntu-22.04-arm",
+       "rust_target": "aarch64-unknown-linux-gnu",
+       "binary": "senpi-desktop-engine"
+      }
+     ]
+    }
+   },
+   "steps": [
+    {
+     "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "with": {
+      "ref": "b48dd375e227c79fbf697b4f1fbd4535f75c5765"
+     }
+    },
+    {
+     "uses": "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+     "with": {
+      "bun-version": "1.5.0"
+     }
+    },
+    {
+     "name": "Install pinned Rust toolchain and target",
+     "run": "toolchain=$(sed -n 's/^channel *= *\"\\(.*\\)\"/\\1/p' rust-toolchain.toml)\nrustup toolchain install \"$toolchain\" --profile minimal\nrustup default \"$toolchain\"\nrustup target add \"${{ matrix.rust_target }}\"\n"
+    },
+    {
+     "name": "Build desktop engine",
+     "run": "cargo build --release -p senpi-desktop-engine --locked --target \"${{ matrix.rust_target }}\""
+    },
+    {
+     "name": "Stage desktop engine release asset",
+     "run": "bun script/desktop-engine-release.ts stage \\\n  \"${{ matrix.host }}\" \\\n  \"target/${{ matrix.rust_target }}/release/${{ matrix.binary }}\" \\\n  \".omo/desktop-engine-assets\"\n"
+    },
+    {
+     "name": "Smoke native desktop engine",
+     "run": "target/${{ matrix.rust_target }}/release/${{ matrix.binary }} --selftest"
+    },
+    {
+     "name": "Build git job helper",
+     "if": "startsWith(matrix.host, 'win32-')",
+     "env": {
+      "HOST": "${{ matrix.host }}",
+      "RUST_TARGET": "${{ matrix.rust_target }}",
+      "RUSTFLAGS": "-C target-feature=+crt-static"
+     },
+     "run": "set -euo pipefail\ncargo build --release -p omo-git-job-helper --locked --target \"$RUST_TARGET\"\nHELPER_DIR=\".omo/desktop-engine-assets/git-job-helper-${HOST}\"\nmkdir -p \"$HELPER_DIR\"\ncp \"target/${RUST_TARGET}/release/omo-git-job-helper.exe\" \"$HELPER_DIR/\"\nchmod 755 \"$HELPER_DIR/omo-git-job-helper.exe\"\nSELFTEST=\"$(\"$HELPER_DIR/omo-git-job-helper.exe\" selftest)\"\necho \"$SELFTEST\"\n[[ \"$SELFTEST\" == \"selftest ok \"* ]]\n"
+    },
+    {
+     "name": "Build memory file helper",
+     "env": {
+      "HOST": "${{ matrix.host }}",
+      "RUST_TARGET": "${{ matrix.rust_target }}",
+      "RUSTFLAGS": "${{ startsWith(matrix.host, 'win32-') && '-C target-feature=+crt-static' || '' }}"
+     },
+     "run": "set -euo pipefail\ncargo build --release -p omo-memory-file-helper --locked --target \"$RUST_TARGET\"\nEXE=\"\"\nif [[ \"$HOST\" == win32-* ]]; then EXE=\".exe\"; fi\nHELPER_DIR=\".omo/desktop-engine-assets/memory-file-helper-${HOST}\"\nmkdir -p \"$HELPER_DIR\"\ncp \"target/${RUST_TARGET}/release/omo-memory-file-helper${EXE}\" \"$HELPER_DIR/\"\nchmod 755 \"$HELPER_DIR/omo-memory-file-helper${EXE}\"\n\"$HELPER_DIR/omo-memory-file-helper${EXE}\" selftest\n"
+    },
+    {
+     "name": "Build engine trust helper",
+     "if": "startsWith(matrix.host, 'win32-')",
+     "env": {
+      "HOST": "${{ matrix.host }}",
+      "RUST_TARGET": "${{ matrix.rust_target }}"
+     },
+     "run": "set -euo pipefail\ncargo build --release -p omo-engine-trust-helper --locked --target \"$RUST_TARGET\"\nEXE=\"\"\nif [[ \"$HOST\" == win32-* ]]; then EXE=\".exe\"; fi\n# A host-named directory: publish.yml merges every desktop-engine artifact into one directory and\n# uploads only its top-level omo-* and senpi-desktop-engine-* files as release assets.\nHELPER_DIR=\".omo/desktop-engine-assets/engine-trust-helper-${HOST}\"\nmkdir -p \"$HELPER_DIR\"\ncp \"target/${RUST_TARGET}/release/omo-engine-trust-helper${EXE}\" \"$HELPER_DIR/\"\nchmod 755 \"$HELPER_DIR/omo-engine-trust-helper${EXE}\"\n"
+    },
+    {
+     "name": "Upload desktop engine artifact",
+     "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+     "with": {
+      "name": "desktop-engine-${{ matrix.host }}",
+      "path": ".omo/desktop-engine-assets/senpi-desktop-engine-*\n.omo/desktop-engine-assets/engine-trust-helper-*/omo-engine-trust-helper*\n.omo/desktop-engine-assets/git-job-helper-*/omo-git-job-helper*\n.omo/desktop-engine-assets/memory-file-helper-*/omo-memory-file-helper*\n",
+      "retention-days": 14,
+      "if-no-files-found": "error"
+     }
+    },
+    {
+     "name": "Write job summary",
+     "if": "always()",
+     "shell": "bash",
+     "env": {
+      "JOB_SUMMARY_TITLE": "Desktop engine release build (${{ matrix.host }})",
+      "JOB_SUMMARY_STATUS": "${{ job.status }}",
+      "JOB_SUMMARY_DETAILS": "- Builds the Rust desktop engine for the declared host.\n- Stages the shared release asset name (Linux and Windows; the darwin engines come from the darwin chain).\n- Runs --selftest on every leg.\n",
+      "JOB_SUMMARY_NEXT": "Check the Rust target build or signed asset staging output."
+     },
+     "run": "GITHUB_STEP_SUMMARY=\"$GITHUB_STEP_SUMMARY\" bash .github/scripts/write-job-summary.sh"
+    }
+   ]
+  },
+  "darwin-helpers": {
+   "if": "github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''",
+   "runs-on": "macos-latest",
+   "timeout-minutes": 30,
+   "permissions": {
+    "contents": "read"
+   },
+   "outputs": {
+    "sha256": "${{ steps.pack.outputs.sha256 }}"
+   },
+   "defaults": {
+    "run": {
+     "shell": "bash",
+     "working-directory": "/Users/admin/work/oh-my-openagent/oh-my-openagent"
+    }
+   },
+   "steps": [
+    {
+     "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "with": {
+      "persist-credentials": false,
+      "ref": "b48dd375e227c79fbf697b4f1fbd4535f75c5765"
+     }
+    },
+    {
+     "name": "Build under the published path",
+     "working-directory": "/",
+     "run": "set -euo pipefail\nsudo mkdir -p \"$(dirname /Users/admin/work/oh-my-openagent/oh-my-openagent)\"; sudo chown \"$(id -u)\" \"$(dirname /Users/admin/work/oh-my-openagent/oh-my-openagent)\"\nmv \"$GITHUB_WORKSPACE\" /Users/admin/work/oh-my-openagent/oh-my-openagent; ln -s /Users/admin/work/oh-my-openagent/oh-my-openagent \"$GITHUB_WORKSPACE\"\nsw_vers; ls -d /Applications/Xcode_27*.app || true\n[ ! -d /Applications/Xcode_27.2.app ] || sudo xcode-select -s /Applications/Xcode_27.2.app\nxcodebuild -version; swiftc --version"
+    },
+    {
+     "uses": "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+     "with": {
+      "bun-version": "1.5.0"
+     }
+    },
+    {
+     "name": "Build Darwin capture helpers",
+     "run": "set -euo pipefail\nfor pair in darwin-arm64:arm64 darwin-x64:x86_64; do\n  host=\"${pair%%:*}\"; arch=\"${pair##*:}\"\n  mkdir -p \".omo/darwin-helpers/capture-helper-${host}\"\n  /usr/bin/clang -arch \"$arch\" \\\n    -x objective-c -std=c11 -fobjc-arc -O2 -Wall \\\n    -mmacosx-version-min=13.0 \\\n    -framework AppKit -framework ScreenCaptureKit -framework CoreVideo \\\n    crates/senpi-desktop-backend-macos/native/senpi-desktop-capture-helper.m \\\n    -o \".omo/darwin-helpers/capture-helper-${host}/senpi-desktop-capture-helper\"\ndone\n"
+    },
+    {
+     "name": "Build universal keychain helper",
+     "run": "bun packages/omo-native/keychain-helper/build.ts --out .omo/darwin-helpers/omo-keychain"
+    },
+    {
+     "name": "Pack unsigned helpers",
+     "id": "pack",
+     "run": "set -euo pipefail\ntar -cf darwin-helpers-unsigned.tar -C .omo/darwin-helpers .\necho \"sha256=$(shasum -a 256 darwin-helpers-unsigned.tar | cut -d' ' -f1)\" >> \"$GITHUB_OUTPUT\"\n"
+    },
+    {
+     "name": "Upload unsigned helpers",
+     "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+     "with": {
+      "name": "darwin-helpers-unsigned",
+      "path": "darwin-helpers-unsigned.tar",
+      "retention-days": 14,
+      "if-no-files-found": "error"
+     }
+    },
+    {
+     "name": "Write job summary",
+     "if": "always()",
+     "env": {
+      "JOB_SUMMARY_TITLE": "Darwin helpers (unsigned)",
+      "JOB_SUMMARY_STATUS": "${{ job.status }}",
+      "JOB_SUMMARY_DETAILS": "- Compiles the ScreenCaptureKit capture helper for arm64 and x86_64 and the universal keychain helper.\n- Uploads them unsigned with the tarball's sha256 as a job output; no signing material is present here.\n",
+      "JOB_SUMMARY_NEXT": "Check the clang or keychain helper build output."
+     },
+     "run": "GITHUB_STEP_SUMMARY=\"$GITHUB_STEP_SUMMARY\" bash .github/scripts/write-job-summary.sh"
+    }
+   ]
+  },
+  "sign-capture-helpers": {
+   "needs": "darwin-helpers",
+   "if": "github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''",
+   "runs-on": "ubuntu-24.04",
+   "timeout-minutes": 20,
+   "permissions": {
+    "contents": "read"
+   },
+   "outputs": {
+    "sha256": "${{ steps.pack.outputs.sha256 }}"
+   },
+   "defaults": {
+    "run": {
+     "shell": "bash"
+    }
+   },
+   "steps": [
+    {
+     "name": "Check out the signing scripts",
+     "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "with": {
+      "persist-credentials": false,
+      "sparse-checkout": ".github/scripts/darwin-signature-verify.ts\n.github/scripts/install-rcodesign.sh\n.github/scripts/omo-bun-executable.entitlements\n.github/scripts/rcodesign-sign-and-notarize.sh\n.github/scripts/write-job-summary.sh\n.github/workflows/operator-darwin-anchors.ts\n.github/workflows/operator-darwin-cms.ts\n.github/workflows/operator-darwin-macho.ts\n.github/workflows/operator-darwin-services.ts\n.github/workflows/operator-darwin-verify.ts\n",
+      "sparse-checkout-cone-mode": false,
+      "ref": "b48dd375e227c79fbf697b4f1fbd4535f75c5765"
+     }
+    },
+    {
+     "uses": "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+     "with": {
+      "bun-version": "1.5.0"
+     }
+    },
+    {
+     "name": "Install rcodesign",
+     "run": "bash .github/scripts/install-rcodesign.sh"
+    },
+    {
+     "name": "Download unsigned helpers",
+     "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+     "with": {
+      "name": "darwin-helpers-unsigned",
+      "path": ".omo/unsigned"
+     }
+    },
+    {
+     "name": "Refuse helpers that differ from what darwin-helpers built",
+     "env": {
+      "EXPECTED": "${{ needs.darwin-helpers.outputs.sha256 }}"
+     },
+     "run": "set -euo pipefail\necho \"${EXPECTED}  .omo/unsigned/darwin-helpers-unsigned.tar\" | sha256sum -c -\nmkdir -p .omo/helpers\ntar -xpf .omo/unsigned/darwin-helpers-unsigned.tar -C .omo/helpers\n"
+    },
+    {
+     "name": "Sign capture helpers",
+     "env": {
+      "CSC_LINK": "${{ secrets.CSC_LINK }}",
+      "CSC_KEY_PASSWORD": "${{ secrets.CSC_KEY_PASSWORD }}",
+      "APPLE_API_KEY": "${{ secrets.APPLE_API_KEY }}",
+      "APPLE_API_KEY_ID": "${{ secrets.APPLE_API_KEY_ID }}",
+      "APPLE_API_ISSUER": "${{ secrets.APPLE_API_ISSUER }}",
+      "MACOS_SIGNING_REQUIRED": "${{ vars.MACOS_SIGNING_REQUIRED }}"
+     },
+     "run": "set -euo pipefail\nbash .github/scripts/rcodesign-sign-and-notarize.sh --sign-only \\\n  --identifier ai.sisyphuslabs.senpi-desktop-engine \\\n  .omo/helpers/capture-helper-darwin-arm64/senpi-desktop-capture-helper \\\n  .omo/helpers/capture-helper-darwin-x64/senpi-desktop-capture-helper\n"
+    },
+    {
+     "name": "Verify capture helper signatures",
+     "if": "vars.MACOS_SIGNING_REQUIRED == 'true'",
+     "run": "bun .github/scripts/darwin-signature-verify.ts --summary \"$GITHUB_STEP_SUMMARY\" \\\n  --identifier ai.sisyphuslabs.senpi-desktop-engine .omo/helpers/capture-helper-darwin-*/senpi-desktop-capture-helper\n"
+    },
+    {
+     "name": "Pack signed capture helpers",
+     "id": "pack",
+     "run": "set -euo pipefail\ntar -cf darwin-capture-helpers.tar -C .omo/helpers capture-helper-darwin-arm64 capture-helper-darwin-x64\necho \"sha256=$(sha256sum darwin-capture-helpers.tar | cut -d' ' -f1)\" >> \"$GITHUB_OUTPUT\"\n"
+    },
+    {
+     "name": "Upload signed capture helpers",
+     "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+     "with": {
+      "name": "darwin-capture-helpers",
+      "path": "darwin-capture-helpers.tar",
+      "retention-days": 14,
+      "if-no-files-found": "error"
+     }
+    },
+    {
+     "name": "Write job summary",
+     "if": "always()",
+     "env": {
+      "JOB_SUMMARY_TITLE": "Darwin signing (${{ github.job }})",
+      "JOB_SUMMARY_STATUS": "${{ job.status }}",
+      "JOB_SUMMARY_DETAILS": "- Refuses any input whose sha256 differs from the producing job's output.\n- Signs with rcodesign and the Developer ID certificate on Linux; notarizes where Gatekeeper assesses the file.\n- Verifies every slice's signer chain, team, identifier, hardened runtime (and notarization ticket) before upload.\n",
+      "JOB_SUMMARY_NEXT": "Check the digest step first, then the rcodesign signing/notary log, then the Linux verify step."
+     },
+     "run": "GITHUB_STEP_SUMMARY=\"$GITHUB_STEP_SUMMARY\" bash .github/scripts/write-job-summary.sh"
+    }
+   ]
+  },
+  "sign-keychain-helper": {
+   "needs": "darwin-helpers",
+   "if": "github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''",
+   "runs-on": "ubuntu-24.04",
+   "timeout-minutes": 90,
+   "permissions": {
+    "contents": "read"
+   },
+   "defaults": {
+    "run": {
+     "shell": "bash"
+    }
+   },
+   "steps": [
+    {
+     "name": "Check out the signing scripts",
+     "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "with": {
+      "persist-credentials": false,
+      "sparse-checkout": ".github/scripts/darwin-signature-verify.ts\n.github/scripts/install-rcodesign.sh\n.github/scripts/omo-bun-executable.entitlements\n.github/scripts/rcodesign-sign-and-notarize.sh\n.github/scripts/write-job-summary.sh\n.github/workflows/operator-darwin-anchors.ts\n.github/workflows/operator-darwin-cms.ts\n.github/workflows/operator-darwin-macho.ts\n.github/workflows/operator-darwin-services.ts\n.github/workflows/operator-darwin-verify.ts\n",
+      "sparse-checkout-cone-mode": false,
+      "ref": "b48dd375e227c79fbf697b4f1fbd4535f75c5765"
+     }
+    },
+    {
+     "uses": "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+     "with": {
+      "bun-version": "1.5.0"
+     }
+    },
+    {
+     "name": "Install rcodesign",
+     "run": "bash .github/scripts/install-rcodesign.sh"
+    },
+    {
+     "name": "Download unsigned helpers",
+     "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+     "with": {
+      "name": "darwin-helpers-unsigned",
+      "path": ".omo/unsigned"
+     }
+    },
+    {
+     "name": "Refuse helpers that differ from what darwin-helpers built",
+     "env": {
+      "EXPECTED": "${{ needs.darwin-helpers.outputs.sha256 }}"
+     },
+     "run": "set -euo pipefail\necho \"${EXPECTED}  .omo/unsigned/darwin-helpers-unsigned.tar\" | sha256sum -c -\nmkdir -p .omo/helpers\ntar -xpf .omo/unsigned/darwin-helpers-unsigned.tar -C .omo/helpers\n"
+    },
+    {
+     "name": "Sign and notarize keychain helper",
+     "env": {
+      "CSC_LINK": "${{ secrets.CSC_LINK }}",
+      "CSC_KEY_PASSWORD": "${{ secrets.CSC_KEY_PASSWORD }}",
+      "APPLE_API_KEY": "${{ secrets.APPLE_API_KEY }}",
+      "APPLE_API_KEY_ID": "${{ secrets.APPLE_API_KEY_ID }}",
+      "APPLE_API_ISSUER": "${{ secrets.APPLE_API_ISSUER }}",
+      "MACOS_SIGNING_REQUIRED": "true"
+     },
+     "run": "bash .github/scripts/rcodesign-sign-and-notarize.sh --identifier com.mengmota.omo-keychain-helper .omo/helpers/omo-keychain"
+    },
+    {
+     "name": "Verify keychain helper signature",
+     "run": "bun .github/scripts/darwin-signature-verify.ts --summary \"$GITHUB_STEP_SUMMARY\" --notarized --keychain-helper \\\n  --identifier com.mengmota.omo-keychain-helper .omo/helpers/omo-keychain\n"
+    },
+    {
+     "name": "Package keychain helper artifacts",
+     "run": "set -euo pipefail\nchmod 0755 .omo/helpers/omo-keychain\nmkdir -p .omo/keychain-helper .omo/release-binaries\n# The tarball keeps the mode across jobs; upload-artifact alone would drop u+x.\ntar -czf .omo/keychain-helper/omo-keychain.tar.gz -C .omo/helpers omo-keychain\ncp .omo/helpers/omo-keychain .omo/release-binaries/omo-keychain-darwin-universal\n"
+    },
+    {
+     "name": "Upload keychain helper artifact",
+     "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+     "with": {
+      "name": "keychain-helper",
+      "path": ".omo/keychain-helper/omo-keychain.tar.gz",
+      "retention-days": 14,
+      "if-no-files-found": "error"
+     }
+    },
+    {
+     "name": "Upload keychain helper release asset artifact",
+     "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+     "with": {
+      "name": "release-binary-omo-keychain",
+      "path": ".omo/release-binaries/omo-keychain-darwin-universal",
+      "retention-days": 14,
+      "if-no-files-found": "error"
+     }
+    },
+    {
+     "name": "Write job summary",
+     "if": "always()",
+     "env": {
+      "JOB_SUMMARY_TITLE": "Darwin signing (${{ github.job }})",
+      "JOB_SUMMARY_STATUS": "${{ job.status }}",
+      "JOB_SUMMARY_DETAILS": "- Refuses any input whose sha256 differs from the producing job's output.\n- Signs with rcodesign and the Developer ID certificate on Linux; notarizes where Gatekeeper assesses the file.\n- Verifies every slice's signer chain, team, identifier, hardened runtime (and notarization ticket) before upload.\n",
+      "JOB_SUMMARY_NEXT": "Check the digest step first, then the rcodesign signing/notary log, then the Linux verify step."
+     },
+     "run": "GITHUB_STEP_SUMMARY=\"$GITHUB_STEP_SUMMARY\" bash .github/scripts/write-job-summary.sh"
+    }
+   ]
+  },
+  "desktop-engine-darwin": {
+   "needs": "sign-capture-helpers",
+   "if": "github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''",
+   "runs-on": "macos-latest",
+   "timeout-minutes": 60,
+   "permissions": {
+    "contents": "read"
+   },
+   "outputs": {
+    "sha256": "${{ steps.pack.outputs.sha256 }}"
+   },
+   "defaults": {
+    "run": {
+     "shell": "bash",
+     "working-directory": "/Users/admin/work/oh-my-openagent/oh-my-openagent"
+    }
+   },
+   "steps": [
+    {
+     "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "with": {
+      "persist-credentials": false,
+      "ref": "b48dd375e227c79fbf697b4f1fbd4535f75c5765"
+     }
+    },
+    {
+     "name": "Build under the published path",
+     "working-directory": "/",
+     "run": "set -euo pipefail\nsudo mkdir -p \"$(dirname /Users/admin/work/oh-my-openagent/oh-my-openagent)\"; sudo chown \"$(id -u)\" \"$(dirname /Users/admin/work/oh-my-openagent/oh-my-openagent)\"\nmv \"$GITHUB_WORKSPACE\" /Users/admin/work/oh-my-openagent/oh-my-openagent; ln -s /Users/admin/work/oh-my-openagent/oh-my-openagent \"$GITHUB_WORKSPACE\"\nsw_vers; ls -d /Applications/Xcode_27*.app || true\n[ ! -d /Applications/Xcode_27.2.app ] || sudo xcode-select -s /Applications/Xcode_27.2.app\nxcodebuild -version; swiftc --version"
+    },
+    {
+     "uses": "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+     "with": {
+      "bun-version": "1.5.0"
+     }
+    },
+    {
+     "name": "Install pinned Rust toolchain and targets",
+     "run": "toolchain=$(sed -n 's/^channel *= *\"\\(.*\\)\"/\\1/p' rust-toolchain.toml)\nrustup toolchain install \"$toolchain\" --profile minimal\nrustup default \"$toolchain\"\nrustup target add aarch64-apple-darwin x86_64-apple-darwin\n"
+    },
+    {
+     "name": "Download signed capture helpers",
+     "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+     "with": {
+      "name": "darwin-capture-helpers",
+      "path": ".omo/signed"
+     }
+    },
+    {
+     "name": "Refuse capture helpers that differ from what sign-capture-helpers signed",
+     "env": {
+      "EXPECTED": "${{ needs.sign-capture-helpers.outputs.sha256 }}"
+     },
+     "run": "set -euo pipefail\necho \"${EXPECTED}  .omo/signed/darwin-capture-helpers.tar\" | shasum -a 256 -c -\nmkdir -p \"${RUNNER_TEMP}/capture-helpers\"\ntar -xpf .omo/signed/darwin-capture-helpers.tar -C \"${RUNNER_TEMP}/capture-helpers\"\n"
+    },
+    {
+     "name": "Build Darwin desktop engines and their helpers",
+     "env": {
+      "MACOSX_DEPLOYMENT_TARGET": "11.0"
+     },
+     "run": "set -euo pipefail\nfor pair in darwin-arm64:aarch64-apple-darwin darwin-x64:x86_64-apple-darwin; do\n  host=\"${pair%%:*}\"; target=\"${pair##*:}\"\n  SENPI_DESKTOP_CAPTURE_HELPER_SIGNED=\"${RUNNER_TEMP}/capture-helpers/capture-helper-${host}\" \\\n    cargo build --release -p senpi-desktop-engine --locked --target \"$target\"\n  bun script/desktop-engine-release.ts stage \"$host\" \"target/${target}/release/senpi-desktop-engine\" \\\n    \".omo/desktop-engine-assets\"\n  cargo build --release -p omo-engine-trust-helper --locked --target \"$target\"\n  # A host-named directory: publish.yml merges every desktop-engine artifact into one directory and uploads\n  # only its top-level omo-* and senpi-desktop-engine-* files as release assets.\n  mkdir -p \".omo/desktop-engine-assets/engine-trust-helper-${host}\"\n  install -m 0755 \"target/${target}/release/omo-engine-trust-helper\" \\\n    \".omo/desktop-engine-assets/engine-trust-helper-${host}/omo-engine-trust-helper\"\n  cargo build --release -p omo-memory-file-helper --locked --target \"$target\"\n  mkdir -p \".omo/desktop-engine-assets/memory-file-helper-${host}\"\n  install -m 0755 \"target/${target}/release/omo-memory-file-helper\" \\\n    \".omo/desktop-engine-assets/memory-file-helper-${host}/omo-memory-file-helper\"\ndone\n"
+    },
+    {
+     "name": "Smoke the engines and their helpers",
+     "run": "set -euo pipefail\narch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license\n.omo/desktop-engine-assets/senpi-desktop-engine-darwin-arm64 --selftest\narch -x86_64 .omo/desktop-engine-assets/senpi-desktop-engine-darwin-x64 --selftest\n.omo/desktop-engine-assets/memory-file-helper-darwin-arm64/omo-memory-file-helper selftest\narch -x86_64 .omo/desktop-engine-assets/memory-file-helper-darwin-x64/omo-memory-file-helper selftest\n# The trust helper is smoked under the hardened runtime, as it will run once signed: an ad-hoc runtime\n# signature on a copy (keyless), decoded with the production decoder.\nfor host in darwin-arm64 darwin-x64; do\n  copy=\"${RUNNER_TEMP}/trust-helper-${host}\"\n  cp \".omo/desktop-engine-assets/engine-trust-helper-${host}/omo-engine-trust-helper\" \"$copy\"\n  codesign --force --sign - --options runtime --identifier ai.sisyphuslabs.omo-engine-trust-helper \"$copy\"\n  if [ \"$host\" = darwin-x64 ]; then\n    arch -x86_64 \"$copy\" < /dev/null > \"${RUNNER_TEMP}/trust-helper-${host}.json\"\n  else\n    \"$copy\" < /dev/null > \"${RUNNER_TEMP}/trust-helper-${host}.json\"\n  fi\n  bun script/engine-trust-helper-smoke.ts < \"${RUNNER_TEMP}/trust-helper-${host}.json\"\ndone\n"
+    },
+    {
+     "name": "Pack unsigned engines",
+     "id": "pack",
+     "run": "set -euo pipefail\ntar -cf desktop-engine-darwin-unsigned.tar -C .omo/desktop-engine-assets \\\n  senpi-desktop-engine-darwin-arm64 senpi-desktop-engine-darwin-x64 \\\n  engine-trust-helper-darwin-arm64 engine-trust-helper-darwin-x64 \\\n  memory-file-helper-darwin-arm64 memory-file-helper-darwin-x64\necho \"sha256=$(shasum -a 256 desktop-engine-darwin-unsigned.tar | cut -d' ' -f1)\" >> \"$GITHUB_OUTPUT\"\n"
+    },
+    {
+     "name": "Upload unsigned engines",
+     "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+     "with": {
+      "name": "unsigned-desktop-engine-darwin",
+      "path": "desktop-engine-darwin-unsigned.tar",
+      "retention-days": 14,
+      "if-no-files-found": "error"
+     }
+    },
+    {
+     "name": "Write job summary",
+     "if": "always()",
+     "env": {
+      "JOB_SUMMARY_TITLE": "Darwin desktop engines (unsigned)",
+      "JOB_SUMMARY_STATUS": "${{ job.status }}",
+      "JOB_SUMMARY_DETAILS": "- Builds senpi-desktop-engine, omo-engine-trust-helper and omo-memory-file-helper for darwin-arm64 and darwin-x64, embedding the signed capture helper.\n- Runs the selftest of both engines and both memory file helpers (x64 under Rosetta) and the trust helper under an ad-hoc hardened runtime.\n- Uploads them unsigned with the tarball's sha256; no signing material is present here.\n",
+      "JOB_SUMMARY_NEXT": "Check the cargo build, the capture helper digest, or the selftest output."
+     },
+     "run": "GITHUB_STEP_SUMMARY=\"$GITHUB_STEP_SUMMARY\" bash .github/scripts/write-job-summary.sh"
+    }
+   ]
+  },
+  "sign-desktop-engine-darwin": {
+   "needs": "desktop-engine-darwin",
+   "if": "github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''",
+   "runs-on": "ubuntu-24.04",
+   "timeout-minutes": 90,
+   "permissions": {
+    "contents": "read"
+   },
+   "defaults": {
+    "run": {
+     "shell": "bash"
+    }
+   },
+   "steps": [
+    {
+     "name": "Check out the signing scripts",
+     "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "with": {
+      "persist-credentials": false,
+      "sparse-checkout": ".github/scripts/darwin-signature-verify.ts\n.github/scripts/install-rcodesign.sh\n.github/scripts/omo-bun-executable.entitlements\n.github/scripts/rcodesign-sign-and-notarize.sh\n.github/scripts/write-job-summary.sh\n.github/workflows/operator-darwin-anchors.ts\n.github/workflows/operator-darwin-cms.ts\n.github/workflows/operator-darwin-macho.ts\n.github/workflows/operator-darwin-services.ts\n.github/workflows/operator-darwin-verify.ts\n",
+      "sparse-checkout-cone-mode": false,
+      "ref": "b48dd375e227c79fbf697b4f1fbd4535f75c5765"
+     }
+    },
+    {
+     "uses": "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+     "with": {
+      "bun-version": "1.5.0"
+     }
+    },
+    {
+     "name": "Install rcodesign",
+     "run": "bash .github/scripts/install-rcodesign.sh"
+    },
+    {
+     "name": "Download unsigned engines",
+     "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+     "with": {
+      "name": "unsigned-desktop-engine-darwin",
+      "path": ".omo/unsigned"
+     }
+    },
+    {
+     "name": "Refuse engines that differ from what desktop-engine-darwin built",
+     "env": {
+      "EXPECTED": "${{ needs.desktop-engine-darwin.outputs.sha256 }}"
+     },
+     "run": "set -euo pipefail\necho \"${EXPECTED}  .omo/unsigned/desktop-engine-darwin-unsigned.tar\" | sha256sum -c -\nmkdir -p .omo/desktop-engine-assets\ntar -xpf .omo/unsigned/desktop-engine-darwin-unsigned.tar -C .omo/desktop-engine-assets\n"
+    },
+    {
+     "name": "Sign helpers and sign and notarize engines",
+     "env": {
+      "CSC_LINK": "${{ secrets.CSC_LINK }}",
+      "CSC_KEY_PASSWORD": "${{ secrets.CSC_KEY_PASSWORD }}",
+      "APPLE_API_KEY": "${{ secrets.APPLE_API_KEY }}",
+      "APPLE_API_KEY_ID": "${{ secrets.APPLE_API_KEY_ID }}",
+      "APPLE_API_ISSUER": "${{ secrets.APPLE_API_ISSUER }}",
+      "MACOS_SIGNING_REQUIRED": "${{ vars.MACOS_SIGNING_REQUIRED }}"
+     },
+     "run": "set -euo pipefail\ncd .omo/desktop-engine-assets\nbash \"$GITHUB_WORKSPACE/.github/scripts/rcodesign-sign-and-notarize.sh\" --sign-only \\\n  --identifier ai.sisyphuslabs.omo-engine-trust-helper \\\n  engine-trust-helper-darwin-arm64/omo-engine-trust-helper engine-trust-helper-darwin-x64/omo-engine-trust-helper\nbash \"$GITHUB_WORKSPACE/.github/scripts/rcodesign-sign-and-notarize.sh\" --sign-only \\\n  --identifier ai.sisyphuslabs.omo-memory-file-helper \\\n  memory-file-helper-darwin-arm64/omo-memory-file-helper memory-file-helper-darwin-x64/omo-memory-file-helper\nbash \"$GITHUB_WORKSPACE/.github/scripts/rcodesign-sign-and-notarize.sh\" \\\n  --identifier ai.sisyphuslabs.senpi-desktop-engine \\\n  senpi-desktop-engine-darwin-arm64 senpi-desktop-engine-darwin-x64\n"
+    },
+    {
+     "name": "Verify engine signatures and notarization",
+     "if": "vars.MACOS_SIGNING_REQUIRED == 'true'",
+     "run": "set -euo pipefail\ncd .omo/desktop-engine-assets\nverify=(bun \"$GITHUB_WORKSPACE/.github/scripts/darwin-signature-verify.ts\" --summary \"$GITHUB_STEP_SUMMARY\")\n\"${verify[@]}\" --identifier ai.sisyphuslabs.omo-engine-trust-helper engine-trust-helper-darwin-*/omo-engine-trust-helper\n\"${verify[@]}\" --identifier ai.sisyphuslabs.omo-memory-file-helper memory-file-helper-darwin-*/omo-memory-file-helper\n\"${verify[@]}\" --notarized --identifier ai.sisyphuslabs.senpi-desktop-engine senpi-desktop-engine-darwin-*\n"
+    },
+    {
+     "name": "Stage per-host artifacts",
+     "run": "set -euo pipefail\nfor host in darwin-arm64 darwin-x64; do\n  mkdir -p \".omo/out/desktop-engine-${host}/engine-trust-helper-${host}\" \".omo/out/desktop-engine-${host}/memory-file-helper-${host}\"\n  install -m 0755 \".omo/desktop-engine-assets/senpi-desktop-engine-${host}\" \".omo/out/desktop-engine-${host}/\"\n  install -m 0755 \".omo/desktop-engine-assets/engine-trust-helper-${host}/omo-engine-trust-helper\" \\\n    \".omo/out/desktop-engine-${host}/engine-trust-helper-${host}/omo-engine-trust-helper\"\n  install -m 0755 \".omo/desktop-engine-assets/memory-file-helper-${host}/omo-memory-file-helper\" \\\n    \".omo/out/desktop-engine-${host}/memory-file-helper-${host}/omo-memory-file-helper\"\ndone\n(cd .omo/out && sha256sum desktop-engine-*/senpi-desktop-engine-* desktop-engine-*/engine-trust-helper-*/omo-engine-trust-helper desktop-engine-*/memory-file-helper-*/omo-memory-file-helper)\n"
+    },
+    {
+     "name": "Upload desktop-engine-darwin-arm64",
+     "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+     "with": {
+      "name": "desktop-engine-darwin-arm64",
+      "path": ".omo/out/desktop-engine-darwin-arm64/",
+      "retention-days": 14,
+      "if-no-files-found": "error"
+     }
+    },
+    {
+     "name": "Upload desktop-engine-darwin-x64",
+     "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+     "with": {
+      "name": "desktop-engine-darwin-x64",
+      "path": ".omo/out/desktop-engine-darwin-x64/",
+      "retention-days": 14,
+      "if-no-files-found": "error"
+     }
+    },
+    {
+     "name": "Write job summary",
+     "if": "always()",
+     "env": {
+      "JOB_SUMMARY_TITLE": "Darwin signing (${{ github.job }})",
+      "JOB_SUMMARY_STATUS": "${{ job.status }}",
+      "JOB_SUMMARY_DETAILS": "- Refuses any input whose sha256 differs from the producing job's output.\n- Signs with rcodesign and the Developer ID certificate on Linux; notarizes where Gatekeeper assesses the file.\n- Verifies every slice's signer chain, team, identifier, hardened runtime (and notarization ticket) before upload.\n",
+      "JOB_SUMMARY_NEXT": "Check the digest step first, then the rcodesign signing/notary log, then the Linux verify step."
+     },
+     "run": "GITHUB_STEP_SUMMARY=\"$GITHUB_STEP_SUMMARY\" bash .github/scripts/write-job-summary.sh"
+    }
+   ]
+  },
+  "build": {
+   "needs": [
+    "desktop-engine"
+   ],
+   "if": "github.repository == 'code-yeongyu/oh-my-openagent'",
+   "permissions": {
+    "contents": "read"
+   },
+   "runs-on": "ubuntu-24.04",
+   "timeout-minutes": 90,
+   "defaults": {
+    "run": {
+     "shell": "bash",
+     "working-directory": "/data/home/work/oh-my-openagent/oh-my-openagent"
+    }
+   },
+   "strategy": {
+    "fail-fast": false,
+    "max-parallel": 9,
+    "matrix": {
+     "platform": [
+      "linux-x64",
+      "linux-x64-baseline",
+      "linux-arm64",
+      "linux-x64-musl",
+      "linux-x64-musl-baseline",
+      "linux-arm64-musl"
+     ]
+    }
+   },
+   "steps": [
+    {
+     "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "with": {
+      "ref": "b48dd375e227c79fbf697b4f1fbd4535f75c5765"
+     }
+    },
+    {
+     "name": "Build under the published path",
+     "working-directory": "/",
+     "run": "set -euo pipefail\nsudo mkdir -p /data/home/work/oh-my-openagent/oh-my-openagent\nsudo mount --bind \"$GITHUB_WORKSPACE\" /data/home/work/oh-my-openagent/oh-my-openagent\ntest -f /data/home/work/oh-my-openagent/oh-my-openagent/package.json"
+    },
+    {
+     "name": "Set up Python for packaged eval",
+     "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "with": {
+      "python-version": "3.12"
+     }
+    },
+    {
+     "uses": "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+     "with": {
+      "bun-version": "1.5.0"
+     }
+    },
+    {
+     "name": "Install dependencies",
+     "run": "bun install --frozen-lockfile --ignore-scripts"
+    },
+    {
+     "name": "Validate release inputs",
+     "id": "validate",
+     "env": {
+      "INPUT_VERSION": "${{ inputs.version }}",
+      "INPUT_DIST_TAG": "${{ inputs.dist_tag }}"
+     },
+     "run": "VERSION=\"$INPUT_VERSION\"\nDIST_TAG=\"$INPUT_DIST_TAG\"\n\nif ! [[ \"$VERSION\" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z]+(\\.[0-9A-Za-z]+)*)?$ ]]; then\n  echo \"::error::Invalid version: $VERSION\"\n  exit 1\nfi\n\nif [ -n \"$DIST_TAG\" ] && ! [[ \"$DIST_TAG\" =~ ^[a-z][a-z0-9-]*$ ]]; then\n  echo \"::error::Invalid dist_tag: $DIST_TAG\"\n  exit 1\nfi\n\necho \"version=$VERSION\" >> \"$GITHUB_OUTPUT\"\necho \"dist_tag=$DIST_TAG\" >> \"$GITHUB_OUTPUT\"\n"
+    },
+    {
+     "name": "Check if already published",
+     "id": "check",
+     "env": {
+      "VERSION": "${{ steps.validate.outputs.version }}"
+     },
+     "run": "echo \"skip=false\" >> \"$GITHUB_OUTPUT\""
+    },
+    {
+     "name": "Update version in package.json",
+     "if": "steps.check.outputs.skip != 'true'",
+     "env": {
+      "VERSION": "${{ steps.validate.outputs.version }}"
+     },
+     "run": "cd \"packages/oh-my-opencode-${{ matrix.platform }}\"\njq --arg v \"$VERSION\" '.version = $v' package.json > tmp.json && mv tmp.json package.json\n"
+    },
+    {
+     "name": "Set root package version",
+     "if": "steps.check.outputs.skip != 'true'",
+     "env": {
+      "VERSION": "${{ steps.validate.outputs.version }}"
+     },
+     "run": "jq --arg v \"$VERSION\" '.version = $v' package.json > tmp.json && mv tmp.json package.json\n"
+    },
+    {
+     "name": "Build launcher",
+     "if": "steps.check.outputs.skip != 'true'",
+     "uses": "nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60",
+     "with": {
+      "timeout_minutes": 5,
+      "max_attempts": 5,
+      "retry_wait_seconds": 10,
+      "shell": "bash",
+      "command": "PLATFORM=\"${{ matrix.platform }}\"\nPACKAGE_DIR=\"packages/oh-my-opencode-${PLATFORM}\"\nbun run build:binaries\nOUTPUT=\"${PACKAGE_DIR}/bin/oh-my-opencode.js\"\necho \"Built launcher:\"\nls -lh \"$OUTPUT\"\n"
+     }
+    },
+    {
+     "name": "Verify darwin launcher",
+     "if": "steps.check.outputs.skip != 'true' && startsWith(matrix.platform, 'darwin-')",
+     "run": "LAUNCHER=\"packages/oh-my-opencode-${{ matrix.platform }}/bin/oh-my-opencode.js\"\nfile \"$LAUNCHER\"\nhead -n 1 \"$LAUNCHER\" | grep -F \"#!/usr/bin/env node\"\n"
+    },
+    {
+     "name": "Check release assets",
+     "id": "release-assets",
+     "env": {
+      "GH_TOKEN": "${{ github.token }}",
+      "VERSION": "${{ steps.validate.outputs.version }}",
+      "OMO_AI_VERSION": "${{ inputs.omo_ai_version }}",
+      "OPERATOR_DARWIN_ARTIFACTS": "${{ inputs.operator_darwin_artifacts }}"
+     },
+     "run": "echo \"binary_exists=false\" >> \"$GITHUB_OUTPUT\""
+    },
+    {
+     "name": "Resolve desktop engine availability",
+     "id": "desktop-engine-target",
+     "if": "steps.release-assets.outputs.binary_exists != 'true'",
+     "env": {
+      "PLATFORM": "${{ matrix.platform }}"
+     },
+     "run": "set -euo pipefail\nTARGET_INFO=\"$(bun script/release-desktop-engine-target.ts --target \"$PLATFORM\")\"\n{\n  echo \"host=$(jq -r '.host // empty' <<<\"$TARGET_INFO\")\"\n  echo \"asset=$(jq -r '.asset // empty' <<<\"$TARGET_INFO\")\"\n  echo \"source=$(jq -r '.source // empty' <<<\"$TARGET_INFO\")\"\n} >> \"$GITHUB_OUTPUT\"\n"
+    },
+    {
+     "name": "Resolve engine trust helper availability",
+     "id": "engine-trust-helper-target",
+     "if": "steps.release-assets.outputs.binary_exists != 'true'",
+     "env": {
+      "PLATFORM": "${{ matrix.platform }}"
+     },
+     "run": "set -euo pipefail\nTARGET_INFO=\"$(bun script/release-desktop-engine-target.ts --trust-helper-target \"$PLATFORM\")\"\n{\n  echo \"host=$(jq -r '.host // empty' <<<\"$TARGET_INFO\")\"\n  echo \"asset=$(jq -r '.asset // empty' <<<\"$TARGET_INFO\")\"\n  echo \"source=$(jq -r '.source // empty' <<<\"$TARGET_INFO\")\"\n} >> \"$GITHUB_OUTPUT\"\n"
+    },
+    {
+     "name": "Download desktop engine for compiled payload",
+     "if": "steps.desktop-engine-target.outputs.host != ''",
+     "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+     "with": {
+      "name": "desktop-engine-${{ steps.desktop-engine-target.outputs.host }}",
+      "path": ".omo/desktop-engine-assets"
+     }
+    },
+    {
+     "name": "Stage memory file helper for compiled payload",
+     "if": "steps.desktop-engine-target.outputs.host != ''",
+     "env": {
+      "PLATFORM": "${{ matrix.platform }}"
+     },
+     "run": "set -euo pipefail\nTARGET_INFO=\"$(bun script/release-desktop-engine-target.ts --memory-file-helper-target \"$PLATFORM\")\"\nHELPER_ASSET=\".omo/desktop-engine-assets/$(jq -er '.asset' <<<\"$TARGET_INFO\")\"\nHELPER_SOURCE=\"$(jq -er '.source' <<<\"$TARGET_INFO\")\"\ntest -f \"$HELPER_ASSET\"\nmkdir -p \"$(dirname \"$HELPER_SOURCE\")\"\ncp \"$HELPER_ASSET\" \"$HELPER_SOURCE\"\nchmod +x \"$HELPER_SOURCE\"\n"
+    },
+    {
+     "name": "Resolve git job helper availability",
+     "id": "git-job-helper-target",
+     "if": "steps.release-assets.outputs.binary_exists != 'true'",
+     "env": {
+      "PLATFORM": "${{ matrix.platform }}"
+     },
+     "run": "set -euo pipefail\nTARGET_INFO=\"$(bun script/release-desktop-engine-target.ts --git-job-helper-target \"$PLATFORM\")\"\n{\n  echo \"host=$(jq -r '.host // empty' <<<\"$TARGET_INFO\")\"\n  echo \"asset=$(jq -r '.asset // empty' <<<\"$TARGET_INFO\")\"\n  echo \"source=$(jq -r '.source // empty' <<<\"$TARGET_INFO\")\"\n} >> \"$GITHUB_OUTPUT\"\n"
+    },
+    {
+     "name": "Stage git job helper for compiled payload",
+     "if": "steps.git-job-helper-target.outputs.host != ''",
+     "env": {
+      "HELPER_ASSET": "${{ steps.git-job-helper-target.outputs.asset }}",
+      "HELPER_SOURCE": "${{ steps.git-job-helper-target.outputs.source }}"
+     },
+     "run": "set -euo pipefail\ntest -f \".omo/desktop-engine-assets/$HELPER_ASSET\"\nmkdir -p \"$(dirname \"$HELPER_SOURCE\")\"\ncp \".omo/desktop-engine-assets/$HELPER_ASSET\" \"$HELPER_SOURCE\"\nchmod +x \"$HELPER_SOURCE\"\n"
+    },
+    {
+     "name": "Stage engine trust helper for compiled payload",
+     "if": "steps.engine-trust-helper-target.outputs.host != ''",
+     "env": {
+      "HELPER_ASSET": "${{ steps.engine-trust-helper-target.outputs.asset }}",
+      "HELPER_SOURCE": "${{ steps.engine-trust-helper-target.outputs.source }}"
+     },
+     "run": "set -euo pipefail\ntest -f \".omo/desktop-engine-assets/$HELPER_ASSET\"\nmkdir -p \"$(dirname \"$HELPER_SOURCE\")\"\ncp \".omo/desktop-engine-assets/$HELPER_ASSET\" \"$HELPER_SOURCE\"\nchmod +x \"$HELPER_SOURCE\"\n"
+    },
+    {
+     "name": "Stage target-specific Rust engine for compiled payload",
+     "if": "steps.desktop-engine-target.outputs.host != ''",
+     "env": {
+      "ENGINE_ASSET": "${{ steps.desktop-engine-target.outputs.asset }}",
+      "ENGINE_SOURCE": "${{ steps.desktop-engine-target.outputs.source }}"
+     },
+     "run": "set -euo pipefail\ntest -f \".omo/desktop-engine-assets/$ENGINE_ASSET\"\nmkdir -p \"$(dirname \"$ENGINE_SOURCE\")\"\ncp \".omo/desktop-engine-assets/$ENGINE_ASSET\" \"$ENGINE_SOURCE\"\nchmod +x \"$ENGINE_SOURCE\"\n"
+    },
+    {
+     "name": "Download keychain helper",
+     "if": "startsWith(matrix.platform, 'darwin-') && (steps.release-assets.outputs.binary_exists != 'true' || steps.check.outputs.skip != 'true')",
+     "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+     "with": {
+      "name": "keychain-helper",
+      "path": ".omo/keychain-helper"
+     }
+    },
+    {
+     "name": "Stage keychain helper",
+     "if": "startsWith(matrix.platform, 'darwin-') && (steps.release-assets.outputs.binary_exists != 'true' || steps.check.outputs.skip != 'true')",
+     "env": {
+      "PLATFORM": "${{ matrix.platform }}",
+      "PACKAGE_SKIP": "${{ steps.check.outputs.skip }}"
+     },
+     "run": "set -euo pipefail\nmkdir -p packages/omo-native/bin/darwin\ntar -xzpf .omo/keychain-helper/omo-keychain.tar.gz -C packages/omo-native/bin/darwin\ntest -x packages/omo-native/bin/darwin/omo-keychain\nif [ \"$PACKAGE_SKIP\" != \"true\" ]; then\n  mkdir -p \"packages/oh-my-opencode-${PLATFORM}/bin\"\n  install -m 0755 packages/omo-native/bin/darwin/omo-keychain \"packages/oh-my-opencode-${PLATFORM}/bin/omo-keychain\"\nfi\n"
+    },
+    {
+     "name": "Build release binary",
+     "if": "steps.release-assets.outputs.binary_exists != 'true'",
+     "env": {
+      "OMO_VERSION": "${{ steps.validate.outputs.version }}",
+      "OMO_AI_VERSION": "${{ inputs.omo_ai_version }}"
+     },
+     "run": "bun run script/build-omo-binary.ts \\\n  --target \"${{ matrix.platform }}\" \\\n  --omo-version \"$OMO_VERSION\" \\\n  --omo-ai-version \"$OMO_AI_VERSION\"\necho \"Built release binary:\"\nls -lh .omo/release-binaries/\n",
+     "timeout-minutes": 45
+    },
+    {
+     "name": "Compress binary",
+     "if": "steps.check.outputs.skip != 'true'",
+     "run": "PLATFORM=\"${{ matrix.platform }}\"\nPACKAGE_DIR=\"packages/oh-my-opencode-${PLATFORM}\"\ncd \"$PACKAGE_DIR\"\n\nif [[ \"$PLATFORM\" == windows-* ]]; then\n  # Windows: a zip. 7z is pre-installed on windows-latest and on the Ubuntu 24.04 image InstaBox mirrors; zip is\n  # the fallback on a Linux builder without it (windows-arm64 builds on InstaBox).\n  if command -v 7z >/dev/null; then\n    7z a -tzip ../../binary-${PLATFORM}.zip bin/ package.json\n  else\n    zip -r ../../binary-${PLATFORM}.zip bin/ package.json\n  fi\nelse\n  # Unix: use tar.gz\n  tar -czvf ../../binary-${PLATFORM}.tar.gz bin/ package.json\nfi\n\ncd ../..\necho \"Compressed artifact:\"\nls -lh binary-${PLATFORM}.*\n"
+    },
+    {
+     "name": "Upload artifact",
+     "if": "steps.check.outputs.skip != 'true'",
+     "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+     "with": {
+      "name": "binary-${{ matrix.platform }}",
+      "path": "binary-${{ matrix.platform }}.tar.gz\nbinary-${{ matrix.platform }}.zip\n",
+      "retention-days": 14,
+      "if-no-files-found": "error"
+     }
+    },
+    {
+     "name": "Record unsigned darwin binary digest",
+     "id": "unsigned-digest",
+     "if": "steps.release-assets.outputs.binary_exists != 'true' && startsWith(matrix.platform, 'darwin-')",
+     "env": {
+      "PLATFORM": "${{ matrix.platform }}"
+     },
+     "run": "echo \"${PLATFORM}=$(sha256sum \".omo/release-binaries/omo-${PLATFORM}\" | cut -d' ' -f1)\" >> \"$GITHUB_OUTPUT\""
+    },
+    {
+     "name": "Upload release binary artifact",
+     "if": "steps.release-assets.outputs.binary_exists != 'true'",
+     "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+     "with": {
+      "name": "${{ startsWith(matrix.platform, 'darwin-') && 'unsigned-' || '' }}release-binary-${{ matrix.platform }}",
+      "path": ".omo/release-binaries/omo-*",
+      "retention-days": 14,
+      "if-no-files-found": "error"
+     }
+    },
+    {
+     "name": "Write job summary",
+     "if": "always()",
+     "shell": "bash",
+     "env": {
+      "JOB_SUMMARY_TITLE": "Platform build (${{ matrix.platform }})",
+      "JOB_SUMMARY_STATUS": "${{ job.status }}",
+      "JOB_SUMMARY_DETAILS": "- Validates release inputs for `${{ matrix.platform }}`.\n- Skips already-published platform packages.\n- Builds and uploads the launcher artifact when publishing is needed.\n",
+      "JOB_SUMMARY_NEXT": "Check validation output first, then the build launcher or artifact upload step for this platform."
+     },
+     "run": "GITHUB_STEP_SUMMARY=\"$GITHUB_STEP_SUMMARY\" bash .github/scripts/write-job-summary.sh"
+    }
+   ]
+  },
+  "build-darwin": {
+   "needs": [
+    "sign-desktop-engine-darwin",
+    "sign-keychain-helper"
+   ],
+   "if": "github.repository == 'code-yeongyu/oh-my-openagent'",
+   "permissions": {
+    "contents": "read"
+   },
+   "runs-on": "ubuntu-24.04",
+   "timeout-minutes": 90,
+   "outputs": {
+    "darwin-arm64": "${{ steps.unsigned-digest.outputs.darwin-arm64 }}",
+    "darwin-x64": "${{ steps.unsigned-digest.outputs.darwin-x64 }}",
+    "darwin-x64-baseline": "${{ steps.unsigned-digest.outputs.darwin-x64-baseline }}"
+   },
+   "defaults": {
+    "run": {
+     "shell": "bash",
+     "working-directory": "/data/home/work/oh-my-openagent/oh-my-openagent"
+    }
+   },
+   "strategy": {
+    "fail-fast": false,
+    "matrix": {
+     "platform": [
+      "darwin-arm64",
+      "darwin-x64",
+      "darwin-x64-baseline"
+     ]
+    }
+   },
+   "steps": [
+    {
+     "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+     "with": {
+      "ref": "b48dd375e227c79fbf697b4f1fbd4535f75c5765"
+     }
+    },
+    {
+     "name": "Build under the published path",
+     "working-directory": "/",
+     "run": "set -euo pipefail\nsudo mkdir -p /data/home/work/oh-my-openagent/oh-my-openagent\nsudo mount --bind \"$GITHUB_WORKSPACE\" /data/home/work/oh-my-openagent/oh-my-openagent\ntest -f /data/home/work/oh-my-openagent/oh-my-openagent/package.json"
+    },
+    {
+     "name": "Set up Python for packaged eval",
+     "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+     "with": {
+      "python-version": "3.12"
+     }
+    },
+    {
+     "uses": "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+     "with": {
+      "bun-version": "1.5.0"
+     }
+    },
+    {
+     "name": "Install dependencies",
+     "run": "bun install --frozen-lockfile --ignore-scripts"
+    },
+    {
+     "name": "Validate release inputs",
+     "id": "validate",
+     "env": {
+      "INPUT_VERSION": "${{ inputs.version }}",
+      "INPUT_DIST_TAG": "${{ inputs.dist_tag }}"
+     },
+     "run": "VERSION=\"$INPUT_VERSION\"\nDIST_TAG=\"$INPUT_DIST_TAG\"\n\nif ! [[ \"$VERSION\" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z]+(\\.[0-9A-Za-z]+)*)?$ ]]; then\n  echo \"::error::Invalid version: $VERSION\"\n  exit 1\nfi\n\nif [ -n \"$DIST_TAG\" ] && ! [[ \"$DIST_TAG\" =~ ^[a-z][a-z0-9-]*$ ]]; then\n  echo \"::error::Invalid dist_tag: $DIST_TAG\"\n  exit 1\nfi\n\necho \"version=$VERSION\" >> \"$GITHUB_OUTPUT\"\necho \"dist_tag=$DIST_TAG\" >> \"$GITHUB_OUTPUT\"\n"
+    },
+    {
+     "name": "Check if already published",
+     "id": "check",
+     "env": {
+      "VERSION": "${{ steps.validate.outputs.version }}"
+     },
+     "run": "echo \"skip=false\" >> \"$GITHUB_OUTPUT\""
+    },
+    {
+     "name": "Update version in package.json",
+     "if": "steps.check.outputs.skip != 'true'",
+     "env": {
+      "VERSION": "${{ steps.validate.outputs.version }}"
+     },
+     "run": "cd \"packages/oh-my-opencode-${{ matrix.platform }}\"\njq --arg v \"$VERSION\" '.version = $v' package.json > tmp.json && mv tmp.json package.json\n"
+    },
+    {
+     "name": "Set root package version",
+     "if": "steps.check.outputs.skip != 'true'",
+     "env": {
+      "VERSION": "${{ steps.validate.outputs.version }}"
+     },
+     "run": "jq --arg v \"$VERSION\" '.version = $v' package.json > tmp.json && mv tmp.json package.json\n"
+    },
+    {
+     "name": "Build launcher",
+     "if": "steps.check.outputs.skip != 'true'",
+     "uses": "nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60",
+     "with": {
+      "timeout_minutes": 5,
+      "max_attempts": 5,
+      "retry_wait_seconds": 10,
+      "shell": "bash",
+      "command": "PLATFORM=\"${{ matrix.platform }}\"\nPACKAGE_DIR=\"packages/oh-my-opencode-${PLATFORM}\"\nbun run build:binaries\nOUTPUT=\"${PACKAGE_DIR}/bin/oh-my-opencode.js\"\necho \"Built launcher:\"\nls -lh \"$OUTPUT\"\n"
+     }
+    },
+    {
+     "name": "Verify darwin launcher",
+     "if": "steps.check.outputs.skip != 'true' && startsWith(matrix.platform, 'darwin-')",
+     "run": "LAUNCHER=\"packages/oh-my-opencode-${{ matrix.platform }}/bin/oh-my-opencode.js\"\nfile \"$LAUNCHER\"\nhead -n 1 \"$LAUNCHER\" | grep -F \"#!/usr/bin/env node\"\n"
+    },
+    {
+     "name": "Check release assets",
+     "id": "release-assets",
+     "env": {
+      "GH_TOKEN": "${{ github.token }}",
+      "VERSION": "${{ steps.validate.outputs.version }}",
+      "OMO_AI_VERSION": "${{ inputs.omo_ai_version }}",
+      "OPERATOR_DARWIN_ARTIFACTS": "${{ inputs.operator_darwin_artifacts }}"
+     },
+     "run": "echo \"binary_exists=false\" >> \"$GITHUB_OUTPUT\""
+    },
+    {
+     "name": "Resolve desktop engine availability",
+     "id": "desktop-engine-target",
+     "if": "steps.release-assets.outputs.binary_exists != 'true'",
+     "env": {
+      "PLATFORM": "${{ matrix.platform }}"
+     },
+     "run": "set -euo pipefail\nTARGET_INFO=\"$(bun script/release-desktop-engine-target.ts --target \"$PLATFORM\")\"\n{\n  echo \"host=$(jq -r '.host // empty' <<<\"$TARGET_INFO\")\"\n  echo \"asset=$(jq -r '.asset // empty' <<<\"$TARGET_INFO\")\"\n  echo \"source=$(jq -r '.source // empty' <<<\"$TARGET_INFO\")\"\n} >> \"$GITHUB_OUTPUT\"\n"
+    },
+    {
+     "name": "Resolve engine trust helper availability",
+     "id": "engine-trust-helper-target",
+     "if": "steps.release-assets.outputs.binary_exists != 'true'",
+     "env": {
+      "PLATFORM": "${{ matrix.platform }}"
+     },
+     "run": "set -euo pipefail\nTARGET_INFO=\"$(bun script/release-desktop-engine-target.ts --trust-helper-target \"$PLATFORM\")\"\n{\n  echo \"host=$(jq -r '.host // empty' <<<\"$TARGET_INFO\")\"\n  echo \"asset=$(jq -r '.asset // empty' <<<\"$TARGET_INFO\")\"\n  echo \"source=$(jq -r '.source // empty' <<<\"$TARGET_INFO\")\"\n} >> \"$GITHUB_OUTPUT\"\n"
+    },
+    {
+     "name": "Download desktop engine for compiled payload",
+     "if": "steps.desktop-engine-target.outputs.host != ''",
+     "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+     "with": {
+      "name": "desktop-engine-${{ steps.desktop-engine-target.outputs.host }}",
+      "path": ".omo/desktop-engine-assets"
+     }
+    },
+    {
+     "name": "Stage memory file helper for compiled payload",
+     "if": "steps.desktop-engine-target.outputs.host != ''",
+     "env": {
+      "PLATFORM": "${{ matrix.platform }}"
+     },
+     "run": "set -euo pipefail\nTARGET_INFO=\"$(bun script/release-desktop-engine-target.ts --memory-file-helper-target \"$PLATFORM\")\"\nHELPER_ASSET=\".omo/desktop-engine-assets/$(jq -er '.asset' <<<\"$TARGET_INFO\")\"\nHELPER_SOURCE=\"$(jq -er '.source' <<<\"$TARGET_INFO\")\"\ntest -f \"$HELPER_ASSET\"\nmkdir -p \"$(dirname \"$HELPER_SOURCE\")\"\ncp \"$HELPER_ASSET\" \"$HELPER_SOURCE\"\nchmod +x \"$HELPER_SOURCE\"\n"
+    },
+    {
+     "name": "Resolve git job helper availability",
+     "id": "git-job-helper-target",
+     "if": "steps.release-assets.outputs.binary_exists != 'true'",
+     "env": {
+      "PLATFORM": "${{ matrix.platform }}"
+     },
+     "run": "set -euo pipefail\nTARGET_INFO=\"$(bun script/release-desktop-engine-target.ts --git-job-helper-target \"$PLATFORM\")\"\n{\n  echo \"host=$(jq -r '.host // empty' <<<\"$TARGET_INFO\")\"\n  echo \"asset=$(jq -r '.asset // empty' <<<\"$TARGET_INFO\")\"\n  echo \"source=$(jq -r '.source // empty' <<<\"$TARGET_INFO\")\"\n} >> \"$GITHUB_OUTPUT\"\n"
+    },
+    {
+     "name": "Stage git job helper for compiled payload",
+     "if": "steps.git-job-helper-target.outputs.host != ''",
+     "env": {
+      "HELPER_ASSET": "${{ steps.git-job-helper-target.outputs.asset }}",
+      "HELPER_SOURCE": "${{ steps.git-job-helper-target.outputs.source }}"
+     },
+     "run": "set -euo pipefail\ntest -f \".omo/desktop-engine-assets/$HELPER_ASSET\"\nmkdir -p \"$(dirname \"$HELPER_SOURCE\")\"\ncp \".omo/desktop-engine-assets/$HELPER_ASSET\" \"$HELPER_SOURCE\"\nchmod +x \"$HELPER_SOURCE\"\n"
+    },
+    {
+     "name": "Stage engine trust helper for compiled payload",
+     "if": "steps.engine-trust-helper-target.outputs.host != ''",
+     "env": {
+      "HELPER_ASSET": "${{ steps.engine-trust-helper-target.outputs.asset }}",
+      "HELPER_SOURCE": "${{ steps.engine-trust-helper-target.outputs.source }}"
+     },
+     "run": "set -euo pipefail\ntest -f \".omo/desktop-engine-assets/$HELPER_ASSET\"\nmkdir -p \"$(dirname \"$HELPER_SOURCE\")\"\ncp \".omo/desktop-engine-assets/$HELPER_ASSET\" \"$HELPER_SOURCE\"\nchmod +x \"$HELPER_SOURCE\"\n"
+    },
+    {
+     "name": "Stage target-specific Rust engine for compiled payload",
+     "if": "steps.desktop-engine-target.outputs.host != ''",
+     "env": {
+      "ENGINE_ASSET": "${{ steps.desktop-engine-target.outputs.asset }}",
+      "ENGINE_SOURCE": "${{ steps.desktop-engine-target.outputs.source }}"
+     },
+     "run": "set -euo pipefail\ntest -f \".omo/desktop-engine-assets/$ENGINE_ASSET\"\nmkdir -p \"$(dirname \"$ENGINE_SOURCE\")\"\ncp \".omo/desktop-engine-assets/$ENGINE_ASSET\" \"$ENGINE_SOURCE\"\nchmod +x \"$ENGINE_SOURCE\"\n"
+    },
+    {
+     "name": "Download keychain helper",
+     "if": "startsWith(matrix.platform, 'darwin-') && (steps.release-assets.outputs.binary_exists != 'true' || steps.check.outputs.skip != 'true')",
+     "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+     "with": {
+      "name": "keychain-helper",
+      "path": ".omo/keychain-helper"
+     }
+    },
+    {
+     "name": "Stage keychain helper",
+     "if": "startsWith(matrix.platform, 'darwin-') && (steps.release-assets.outputs.binary_exists != 'true' || steps.check.outputs.skip != 'true')",
+     "env": {
+      "PLATFORM": "${{ matrix.platform }}",
+      "PACKAGE_SKIP": "${{ steps.check.outputs.skip }}"
+     },
+     "run": "set -euo pipefail\nmkdir -p packages/omo-native/bin/darwin\ntar -xzpf .omo/keychain-helper/omo-keychain.tar.gz -C packages/omo-native/bin/darwin\ntest -x packages/omo-native/bin/darwin/omo-keychain\nif [ \"$PACKAGE_SKIP\" != \"true\" ]; then\n  mkdir -p \"packages/oh-my-opencode-${PLATFORM}/bin\"\n  install -m 0755 packages/omo-native/bin/darwin/omo-keychain \"packages/oh-my-opencode-${PLATFORM}/bin/omo-keychain\"\nfi\n"
+    },
+    {
+     "name": "Build release binary",
+     "if": "steps.release-assets.outputs.binary_exists != 'true'",
+     "env": {
+      "OMO_VERSION": "${{ steps.validate.outputs.version }}",
+      "OMO_AI_VERSION": "${{ inputs.omo_ai_version }}"
+     },
+     "run": "bun run script/build-omo-binary.ts \\\n  --target \"${{ matrix.platform }}\" \\\n  --omo-version \"$OMO_VERSION\" \\\n  --omo-ai-version \"$OMO_AI_VERSION\"\necho \"Built release binary:\"\nls -lh .omo/release-binaries/\n",
+     "timeout-minutes": 45
+    },
+    {
+     "name": "Compress binary",
+     "if": "steps.check.outputs.skip != 'true'",
+     "run": "PLATFORM=\"${{ matrix.platform }}\"\nPACKAGE_DIR=\"packages/oh-my-opencode-${PLATFORM}\"\ncd \"$PACKAGE_DIR\"\n\nif [[ \"$PLATFORM\" == windows-* ]]; then\n  # Windows: a zip. 7z is pre-installed on windows-latest and on the Ubuntu 24.04 image InstaBox mirrors; zip is\n  # the fallback on a Linux builder without it (windows-arm64 builds on InstaBox).\n  if command -v 7z >/dev/null; then\n    7z a -tzip ../../binary-${PLATFORM}.zip bin/ package.json\n  else\n    zip -r ../../binary-${PLATFORM}.zip bin/ package.json\n  fi\nelse\n  # Unix: use tar.gz\n  tar -czvf ../../binary-${PLATFORM}.tar.gz bin/ package.json\nfi\n\ncd ../..\necho \"Compressed artifact:\"\nls -lh binary-${PLATFORM}.*\n"
+    },
+    {
+     "name": "Upload artifact",
+     "if": "steps.check.outputs.skip != 'true'",
+     "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+     "with": {
+      "name": "binary-${{ matrix.platform }}",
+      "path": "binary-${{ matrix.platform }}.tar.gz\nbinary-${{ matrix.platform }}.zip\n",
+      "retention-days": 14,
+      "if-no-files-found": "error"
+     }
+    },
+    {
+     "name": "Record unsigned darwin binary digest",
+     "id": "unsigned-digest",
+     "if": "steps.release-assets.outputs.binary_exists != 'true' && startsWith(matrix.platform, 'darwin-')",
+     "env": {
+      "PLATFORM": "${{ matrix.platform }}"
+     },
+     "run": "echo \"${PLATFORM}=$(sha256sum \".omo/release-binaries/omo-${PLATFORM}\" | cut -d' ' -f1)\" >> \"$GITHUB_OUTPUT\""
+    },
+    {
+     "name": "Upload release binary artifact",
+     "if": "steps.release-assets.outputs.binary_exists != 'true'",
+     "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+     "with": {
+      "name": "${{ startsWith(matrix.platform, 'darwin-') && 'unsigned-' || '' }}release-binary-${{ matrix.platform }}",
+      "path": ".omo/release-binaries/omo-*",
+      "retention-days": 14,
+      "if-no-files-found": "error"
+     }
+    },
+    {
+     "name": "Write job summary",
+     "if": "always()",
+     "shell": "bash",
+     "env": {
+      "JOB_SUMMARY_TITLE": "Platform build (${{ matrix.platform }})",
+      "JOB_SUMMARY_STATUS": "${{ job.status }}",
+      "JOB_SUMMARY_DETAILS": "- Validates release inputs for `${{ matrix.platform }}`.\n- Skips already-published platform packages.\n- Builds and uploads the launcher artifact when publishing is needed.\n",
+      "JOB_SUMMARY_NEXT": "Check validation output first, then the build launcher or artifact upload step for this platform."
+     },
+     "run": "GITHUB_STEP_SUMMARY=\"$GITHUB_STEP_SUMMARY\" bash .github/scripts/write-job-summary.sh"
+    }
+   ]
+  }
+ }
+}
