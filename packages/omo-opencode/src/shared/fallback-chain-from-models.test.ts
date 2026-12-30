@@ -106,6 +106,21 @@ describe("parseFallbackModelEntry (extended)", () => {
     })
   })
 
+  it.each(["low", "xhigh", "max"])("parses the :%s suffix, with and without a provider prefix", (level) => {
+    const expected = { providers: ["anthropic"], model: "claude-opus-5-6", variant: level }
+
+    expect(parseFallbackModelEntry(`anthropic/claude-opus-5-6:${level}`, undefined)).toEqual(expected)
+    expect(parseFallbackModelEntry(`claude-opus-5-6:${level}`, "anthropic")).toEqual(expected)
+  })
+
+  it("keeps a tag that is not a reasoning level in the model name", () => {
+    const result = parseFallbackModelEntry("ollama/deepseek-v4.1-flash:1214", undefined)
+    expect(result).toEqual({
+      providers: ["ollama"],
+      model: "deepseek-v4.1-flash:1214",
+    })
+  })
+
   it("uses context provider when no provider prefix", () => {
     const result = parseFallbackModelEntry("claude-sonnet-4-6", "anthropic")
     expect(result).toEqual({
