@@ -428,6 +428,10 @@ describe("hashline edit operations", () => {
     { was: "query = first;\nquery += second;", now: 'query = "SET x = 1; SELECT 2";' },
     { was: "run(first);\nrun(second);", now: "// run this; then that" },
     { was: "s += 1;\ns += 2;\ns += 3;", now: "for (let i = 1; i < 4; i++) s += i;" },
+    { was: "  return\n  value;", now: "  return value;" },
+    { was: "    first(x)\n    second(x)", now: "    first(x) + second(x)" },
+    { was: "name:\ndemo", now: "name: demo" },
+    { was: "const ready = loaded &&\n  visible", now: "const ready = loaded && visible" },
   ])("writes the one-line replacement $now as sent", ({ was, now }) => {
     //#given
     const lines = was.split("\n")
