@@ -59,16 +59,16 @@ const GH_STUB = [
   '    *"/contents/.github/workflows/ci.yml?ref="*) cat "$CI_YML" ;;',
   '    *"/actions/workflows/ci.yml "*) echo \'{"id":11}\' | jq -r "$filter" ;;',
   '    *"/actions/workflows/publish.yml "*) echo \'{"id":12}\' | jq -r "$filter" ;;',
-  '    *"actions/workflows/ci.yml/runs "*"event=workflow_dispatch -f status=completed"*) [ "${REUSE_LIST:-}" = error ] && return 1; printf \'{"workflow_runs":[%s]}\' "${REUSE_RUNS:-}" | jq -r "$filter" | if [ -n "${REUSE_CRLF:-}" ]; then sed "s/\$/\r/"; else cat; fi ;;',
-  '    *"/actions/runs/500 "*) printf \'{"workflow_id":%s,"event":"workflow_dispatch","run_attempt":1,"created_at":"%s"}\' "${PARENT_WORKFLOW:-12}" "${PARENT_CREATED:-2026-01-01T00:00:00Z}" | jq -r "$filter" ;;',
-  '    "api --method POST "*"/git/refs "*) [ "${REF_POST:-}" = fails ] && return 1; printf "%s" "$SOURCE_SHA_LOWER" > "$STATE/ref"; [ "${REF_POST:-}" != lost ] ;;',
-  '    *"/git/ref/heads/release-ci/"*) [ "${REF_READ:-}" = error ] && { echo "gh: Server Error (HTTP 502)"; return 1; }; { [ -f "$STATE/ref" ] && [ ! -f "$STATE/deleted" ]; } || { echo "gh: Not Found (HTTP 404)"; return 1; }; printf \'{"object":{"sha":"%s"}}\' "$(cat "$STATE/ref")" | jq -r "$filter" ;;',
+  `    *"actions/workflows/ci.yml/runs "*"event=workflow_dispatch -f status=completed"*) [ "\${REUSE_LIST:-}" = error ] && return 1; printf '{"workflow_runs":[%s]}' "\${REUSE_RUNS:-}" | jq -r "$filter" | if [ -n "\${REUSE_CRLF:-}" ]; then sed "s/$/\r/"; else cat; fi ;;`,
+  `    *"/actions/runs/500 "*) printf '{"workflow_id":%s,"event":"workflow_dispatch","run_attempt":1,"created_at":"%s"}' "\${PARENT_WORKFLOW:-12}" "\${PARENT_CREATED:-2026-01-01T00:00:00Z}" | jq -r "$filter" ;;`,
+  `    "api --method POST "*"/git/refs "*) [ "\${REF_POST:-}" = fails ] && return 1; printf "%s" "$SOURCE_SHA_LOWER" > "$STATE/ref"; [ "\${REF_POST:-}" != lost ] ;;`,
+  `    *"/git/ref/heads/release-ci/"*) [ "\${REF_READ:-}" = error ] && { echo "gh: Server Error (HTTP 502)"; return 1; }; { [ -f "$STATE/ref" ] && [ ! -f "$STATE/deleted" ]; } || { echo "gh: Not Found (HTTP 404)"; return 1; }; printf '{"object":{"sha":"%s"}}' "$(cat "$STATE/ref")" | jq -r "$filter" ;;`,
   '    "api --method DELETE "*) touch "$STATE/deleted" ;;',
-  '    *"/actions/workflows/ci.yml/dispatches "*) if [ "${DISPATCH:-}" = no-id ]; then echo "{}"; else echo \'{"workflow_run_id":77}\'; fi | jq -r "$filter" ;;',
-  '    *"/actions/runs/77 "*) [ "${RUN_READ:-}" = error ] && return 1; printf \'{"status":"%s"}\' "$RUN_STATUS" | jq -r "$filter" ;;',
-  '    *"actions/workflows/ci.yml/runs"*) [ "${RUN_LIST:-}" = error ] && return 1; local n=0; [ -f "$STATE/lists" ] && n=$(cat "$STATE/lists"); printf "%s" $((n + 1)) > "$STATE/lists"; if [ "${RUN_LIST:-}" = never ] || [ "$n" -lt "${RUN_VISIBLE_AFTER:-0}" ]; then echo \'{"workflow_runs":[]}\'; else echo \'{"workflow_runs":[{"id":78,"status":"queued"}]}\'; fi | jq -r "$filter" ;;',
+  `    *"/actions/workflows/ci.yml/dispatches "*) if [ "\${DISPATCH:-}" = no-id ]; then echo "{}"; else echo '{"workflow_run_id":77}'; fi | jq -r "$filter" ;;`,
+  `    *"/actions/runs/77 "*) [ "\${RUN_READ:-}" = error ] && return 1; printf '{"status":"%s"}' "$RUN_STATUS" | jq -r "$filter" ;;`,
+  `    *"actions/workflows/ci.yml/runs"*) [ "\${RUN_LIST:-}" = error ] && return 1; local n=0; [ -f "$STATE/lists" ] && n=$(cat "$STATE/lists"); printf "%s" $((n + 1)) > "$STATE/lists"; if [ "\${RUN_LIST:-}" = never ] || [ "$n" -lt "\${RUN_VISIBLE_AFTER:-0}" ]; then echo '{"workflow_runs":[]}'; else echo '{"workflow_runs":[{"id":78,"status":"queued"}]}'; fi | jq -r "$filter" ;;`,
   '    "run cancel 78"*) touch "$STATE/cancelled-stray" ;;',
-  '    "run cancel 77"*) [ "${CANCEL:-}" = error ] && return 1; touch "$STATE/cancelled" ;;',
+  `    "run cancel 77"*) [ "\${CANCEL:-}" = error ] && return 1; touch "$STATE/cancelled" ;;`,
   "    *) return 1 ;;",
   "  esac",
   "}",
@@ -82,6 +82,7 @@ let fixture: GitOrigin
 const scratch: string[] = []
 
 interface Pin {
+  readonly pool?: string
   readonly pin: string
   readonly reuseRuns?: string
   readonly reuseList?: "error"
@@ -157,6 +158,7 @@ function pinCi(input: Pin): Outcome {
     GITHUB_STEP_SUMMARY: join(root, "summary"),
     GITHUB_SHA: fixture.sha.T,
     SOURCE_SHA: input.pin,
+    RELEASE_POOL: input.pool ?? "instabox",
     SOURCE_SHA_LOWER: input.pin.toLowerCase(),
     LAZYCODEX_ONLY: "false",
     PREPARED_RELEASE_SHA: "",
@@ -250,6 +252,15 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml pin-ci (#15094)", () => {
     })
     expect(result.ghCalls).toContain(`repos/${REPO}/git/refs -f ref=refs/heads/${ref} -f sha=${fixture.sha.B}`)
     expect(result.ghCalls).toContain(`actions/workflows/ci.yml/dispatches -f ref=${ref} -F return_run_details=true`)
+  })
+
+  test("#given a hosted fallback #then pinned CI inherits it unless the pin predates the input", () => {
+    const inherited = pinCi({ pin: fixture.sha.B, pool: "hosted" })
+    expect(inherited.status, inherited.output).toBe(0)
+    expect(inherited.ghCalls).toContain("inputs[hosted_linux]=true")
+    const historical = pinCi({ pin: fixture.sha.B, pool: "hosted", ciYml: '{"on":{"workflow_dispatch":{}}}' })
+    expect(historical.status, historical.output).toBe(0)
+    expect(historical.ghCalls).not.toContain("inputs[hosted_linux]")
   })
 
   // A ci.yml run listed for the source: by default the one an earlier publish.yml attempt (run 500) dispatched on its own

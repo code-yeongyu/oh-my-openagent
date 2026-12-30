@@ -31,8 +31,8 @@ import {
   mode,
 } from "./keychain-helper-workflow.test-support"
 
-describe("omo-ai keychain helper in publish-main (#11262)", () => {
-  const steps = jobSteps(publishWorkflow, "publish-main")
+describe("omo-ai keychain helper in pack-main (#11262)", () => {
+  const steps = jobSteps(publishWorkflow, "pack-main")
   const notPublished = "needs.release-metadata.outputs.already_published != 'true'"
 
   test("stages the helper between the payload build and the release-mode payload verify", () => {
@@ -57,9 +57,10 @@ describe("omo-ai keychain helper in publish-main (#11262)", () => {
       `inputs.skip_platform == true && inputs.lazycodex_only != true && inputs.skip_omo_ai != true && ${notPublished}`,
     )
     expect(restore.value.env).toEqual({
-      VERSION: "${{ needs.release-metadata.outputs.version }}",
-      GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}",
+      VERSION: `\${{ needs.release-metadata.outputs.version }}`,
+      GH_TOKEN: `\${{ github.token }}`,
     })
+    expect(stepAt(steps, "Pack omo-ai").index).toBeGreaterThan(verify.index)
     expect(verify.value.run).toBe("node script/verify-omo-ai-payload.mjs --release")
   })
 
@@ -102,7 +103,7 @@ describe("omo-ai keychain helper in publish-main (#11262)", () => {
           '[ "$1" = release ] && [ "$2" = download ] || exit 1',
           'shift 3; dir=""; patterns=()',
           'while [ "$#" -gt 0 ]; do case "$1" in --pattern) patterns+=("$2"); shift 2 ;; --dir) dir="$2"; shift 2 ;; *) exit 2 ;; esac; done',
-          'found=0; for p in "${patterns[@]}"; do [ -f "$RELEASE_DIR/$p" ] && cp "$RELEASE_DIR/$p" "$dir/" && found=1; done',
+          `found=0; for p in "\${patterns[@]}"; do [ -f "$RELEASE_DIR/$p" ] && cp "$RELEASE_DIR/$p" "$dir/" && found=1; done`,
           '[ "$found" = 1 ]',
           "",
         ].join("\n"),
@@ -188,6 +189,6 @@ describe("omo-ai keychain helper in publish-main (#11262)", () => {
       `gh release download "v\${VERSION}" --pattern ${KEYCHAIN_HELPER_RELEASE_ASSET} --dir .omo/release-binaries`,
     )
     expect(upload).toContain("(cd .omo/release-binaries && shasum -a 256 omo-* > SHA256SUMS)")
-    expect(upload).toContain('gh release upload "v${VERSION}" .omo/release-binaries/omo-*')
+    expect(upload).toContain(`gh release upload "v\${VERSION}" .omo/release-binaries/omo-*`)
   })
 })

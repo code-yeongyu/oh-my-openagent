@@ -65,16 +65,9 @@ function namedStepAnywhere(name: string): Step {
   return found[0] as Step
 }
 
-function mapOmoAiVersion(rootVersion: string): string {
-  const prereleaseIndex = rootVersion.indexOf("-")
-  return prereleaseIndex === -1
-    ? rootVersion
-    : `${rootVersion.slice(0, prereleaseIndex)}-0.${rootVersion.slice(prereleaseIndex + 1)}`
-}
-
 describe("omo-ai publish workflow shape", () => {
   test("requires tarball readiness before live install", () => {
-    const readinessRun = namedStep("move-omo-ai-beta", "Wait for omo-ai registry readiness").run ?? ""
+    const readinessRun = namedStep("omo-ai-readiness", "Wait for omo-ai registry readiness").run ?? ""
     expect(readinessRun).toContain('npm view --prefer-online "omo-ai@$OMO_AI_VERSION" dist.tarball')
     expect(readinessRun).toContain(
       'curl --fail --silent --location --connect-timeout 10 --max-time 15 --head --output /dev/null "$TARBALL_URL"',
@@ -99,10 +92,10 @@ describe("omo-ai publish workflow shape", () => {
     const preflightRun = namedStep("preflight-trust", "Verify trusted publisher for release packages").run ?? ""
 
     expect(preflightRun).toContain("ALL_PACKAGES=(oh-my-opencode oh-my-openagent)")
-    expect(preflightRun).toContain('if [ "${SKIP_OMO_AI}" != "true" ]; then')
+    expect(preflightRun).toContain(`if [ "\${SKIP_OMO_AI}" != "true" ]; then`)
     expect(preflightRun).toContain("ALL_PACKAGES+=(omo-ai)")
     expect(preflightRun).toContain("docs/reference/omo-ai-publishing.md")
-    expect(preflightRun).toContain('node script/preflight-trust.mjs "${ALL_PACKAGES[@]}"')
+    expect(preflightRun).toContain(`node script/preflight-trust.mjs "\${ALL_PACKAGES[@]}"`)
     const versionRun = namedStep("release-metadata", "Calculate version").run ?? ""
     expect(versionRun).toContain("DIST_TAG=$(printf '%s\\n' \"$METADATA\" | awk -F= '$1 == \"dist_tag\" { print $2 }')")
     expect(resolveReleaseVersion("5.0.0", false).distTag).toBe("")
@@ -125,8 +118,15 @@ describe("omo-ai publish workflow shape", () => {
   })
 
   test("skips only omo-ai publication and waits, while the installer channel still follows the release", () => {
-    const publishOmoAi = namedStep("publish-main", "Publish omo-ai")
-    expect(publishOmoAi.if).toContain("inputs.skip_omo_ai != true")
+    const packOmoAi = namedStep("pack-main", "Pack omo-ai")
+    expect(packOmoAi.if).toContain("inputs.skip_omo_ai != true")
+    expect(packOmoAi.run).toContain('release_pack omo-ai "$OMO_AI_VERSION"')
+    expect(job("publish-main").if).toContain("needs.pack-main.result == 'success'")
+    expect(namedStep("publish-main", "Upload main packages").env).toMatchObject({
+      MANIFEST: `\${{ needs.pack-main.outputs.manifest }}`,
+      SKIP_OMO_AI: `\${{ inputs.skip_omo_ai }}`,
+      OMO_AI_DIST_TAG: `\${{ needs.release-metadata.outputs.omo_ai_dist_tag }}`,
+    })
 
     const registry = namedStep("registry-wait", "Wait for every published package on the registry").run ?? ""
     expect(registry).toContain("SKIP_OMO_AI")
@@ -138,13 +138,15 @@ describe("omo-ai publish workflow shape", () => {
     )
     expect(job("installer-mirror").if).not.toContain("skip_omo_ai")
     expect(job("installer-mirror-beta").if).toContain("inputs.skip_omo_ai != true")
-    expect(job("promote").steps?.find((step) => step.id === "move")?.env?.SKIP_OMO_AI).toBe("${{ inputs.skip_omo_ai }}")
+    expect(job("promote").steps?.find((step) => step.id === "move")?.env?.SKIP_OMO_AI).toBe(
+      `\${{ inputs.skip_omo_ai }}`,
+    )
 
     const dispatchRun =
       namedStep("dispatch-provenance-safe-publish", "Tag prepared source and dispatch provenance-safe publish").run ??
       ""
     expect(dispatchRun).toContain("accepts_skip_omo_ai")
-    expect(dispatchRun).toContain('source_args+=(-f "skip_omo_ai=${SKIP_OMO_AI:-false}")')
+    expect(dispatchRun).toContain(`source_args+=(-f "skip_omo_ai=\${SKIP_OMO_AI:-false}")`)
   })
 
   test("pins the release-notes deny list and its fail-closed flag on both notes steps", () => {
@@ -153,7 +155,7 @@ describe("omo-ai publish workflow shape", () => {
       namedStepAnywhere("Render the release notes"),
     ]
     for (const step of notesSteps) {
-      expect(step.env?.RELEASE_NOTES_PRIVATE_NAMES).toBe("${{ secrets.RELEASE_NOTES_PRIVATE_NAMES }}")
+      expect(step.env?.RELEASE_NOTES_PRIVATE_NAMES).toBe(`\${{ secrets.RELEASE_NOTES_PRIVATE_NAMES }}`)
       expect(step.env?.CI_RELEASE_NOTES_REQUIRE_DENY).toBe("1")
     }
   })
@@ -186,7 +188,7 @@ curl() { printf '%s\\n' "$@" >> "$CALLS"; printf '404'; }`
     const registry = namedStep("registry-wait", "Wait for every published package on the registry")
     const metadata = namedStep("release-metadata", "Calculate omo-ai metadata")
     for (const step of [preflight, registry, metadata, guard]) {
-      expect(step.env?.SKIP_OMO_AI).toBe("${{ inputs.skip_omo_ai }}")
+      expect(step.env?.SKIP_OMO_AI).toBe(`\${{ inputs.skip_omo_ai }}`)
     }
     expect(runWorkflowStep(roots, guard.run ?? "", env).status).toBe(0)
     const trust = runWorkflowStep(roots, preflight.run ?? "", env, record)
@@ -294,9 +296,9 @@ describe("beta follows latest on a stable release (#12987)", () => {
     expect(steps("publish-main").map((step) => step.name)).not.toContain("Move omo-ai beta up to the stable release")
     // The npm token stays in move-omo-ai-beta, which installs nothing; post-publish-verify, which installs the published
     // packages, guards the dist-tags after it (#16569).
-    const names = steps("move-omo-ai-beta").map((step) => step.name)
-    const moveIndex = names.indexOf("Move omo-ai beta up to the stable release")
-    expect(moveIndex).toBe(names.indexOf("Wait for omo-ai registry readiness") + 1)
+    expect(job("move-omo-ai-beta").needs).toContain("omo-ai-readiness")
+    expect(job("move-omo-ai-beta").if).toContain("needs.omo-ai-readiness.result == 'success'")
+    expect(JSON.stringify(job("omo-ai-readiness"))).not.toContain("NODE_AUTH_TOKEN")
     expect(steps("post-publish-verify").map((step) => step.name)).toContain("Guard omo-ai dist-tags")
     expect(steps("post-publish-verify").map((step) => step.name)).not.toContain(
       "Move omo-ai beta up to the stable release",

@@ -38,11 +38,10 @@ function lazycodexPublishFiles(): string[] {
   const workflow = Bun.YAML.parse(readFileSync(join(repoRoot, ".github/workflows/publish.yml"), "utf8")) as {
     jobs: Record<string, { steps?: { name?: string; run?: string }[] }>
   }
-  const step = Object.values(workflow.jobs)
-    .flatMap((job) => job.steps ?? [])
-    .find((candidate) => candidate.name === "Publish lazycodex-ai")
+  const step = workflow.jobs["pack-main"]?.steps?.find((candidate) => candidate.name === "Pack lazycodex-ai")
+  expect(step?.run).toContain('release_pack lazycodex-ai "$OMO_VERSION"')
   const files = step?.run?.match(/\.files = (\[[^\n]+\])/)?.[1]
-  if (files === undefined) throw new Error("the Publish lazycodex-ai step sets no .files list")
+  if (files === undefined) throw new Error("the Pack lazycodex-ai step sets no .files list")
   return JSON.parse(files)
 }
 
