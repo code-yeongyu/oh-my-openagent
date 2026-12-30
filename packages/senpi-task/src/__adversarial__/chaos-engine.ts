@@ -1,3 +1,4 @@
+import { spawn, type ChildProcess } from "node:child_process"
 import { existsSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 
@@ -20,15 +21,49 @@ export type LifecycleChaosObservations = {
   readonly actionTrace: string[]
 }
 
+const allHelpers: ChildProcess[] = []
+const freeHelpers: ChildProcess[] = []
+export function disposeChaosProcessHelpers(): void {
+  for (const helper of allHelpers.splice(0)) {
+    try {
+      helper.kill("SIGKILL")
+    } catch {}
+  }
+  freeHelpers.length = 0
+}
+function acquireHelper(): ChildProcess {
+  for (;;) {
+    const helper = freeHelpers.pop()
+    if (helper === undefined) break
+    if (helper.exitCode === null && helper.signalCode === null) return helper
+  }
+  const helper =
+    process.platform === "win32"
+      ? spawn(process.execPath, ["-e", "setTimeout(() => {}, 2147483647)"], { stdio: "ignore", windowsHide: true })
+      : spawn("/bin/sleep", ["600"], { stdio: "ignore" })
+  helper.unref()
+  allHelpers.push(helper)
+  return helper
+}
+
 export class ChaosProcessTable implements ProcessSignaller {
   readonly alive = new Set<number>()
   readonly signals: string[] = []
-  #nextPid = 20_000
+  readonly #helpers = new Set<ChildProcess>()
 
   spawn(): number {
-    const pid = this.#nextPid++
+    const helper = acquireHelper()
+    this.#helpers.add(helper)
+    const pid = helper.pid
+    if (pid === undefined) throw new Error("chaos helper has no pid")
     this.alive.add(pid)
     return pid
+  }
+
+  releaseAll(): void {
+    this.alive.clear()
+    for (const helper of this.#helpers) freeHelpers.push(helper)
+    this.#helpers.clear()
   }
   isAlive(pid: number): boolean {
     return this.alive.has(pid)

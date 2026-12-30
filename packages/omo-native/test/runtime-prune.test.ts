@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
+import { spawn } from "node:child_process"
+import { once } from "node:events"
 import {
+  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -12,6 +15,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { createInterface } from "node:readline"
 import { pruneProvisionedRuntimes, removeReplacedLauncher } from "../runtime-prune"
 import { removeTree } from "../../../test-support/remove-tree"
 
@@ -25,6 +29,7 @@ function provision(...versions: string[]): void {
 }
 
 const present = (version: string) => existsSync(join(root, version))
+const windowsOnly = test.skipIf(process.platform !== "win32")
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "omo-runtime-prune-"))
@@ -47,24 +52,29 @@ describe("pruneProvisionedRuntimes", () => {
     for (const removed of ["5.1.56", "5.1.60"]) expect(present(removed)).toBe(false)
   })
 
-  test("#given a version-named link to a directory outside the runtime root #when a fresh runtime prunes #then the link goes and its target is untouched", () => {
-    // given: a junction on Windows (no privilege needed), a plain directory symlink elsewhere
-    provision("5.1.61", "5.1.62")
-    const outside = join(root, "..", `${root.split(/[\\/]/).at(-1)}-outside`)
-    mkdirSync(outside, { recursive: true })
-    writeFileSync(join(outside, "keep.txt"), "user data")
-    symlinkSync(outside, join(root, "5.1.40"), "junction")
-    try {
-      // when
-      const result = pruneProvisionedRuntimes({ root, current: "5.1.62", platform: "linux", listRunning: () => [] })
-      // then
-      expect(result.removed).toEqual(["5.1.40"])
-      expect(() => lstatSync(join(root, "5.1.40"))).toThrow()
-      expect(readFileSync(join(outside, "keep.txt"), "utf8")).toBe("user data")
-    } finally {
-      removeTree(outside)
-    }
-  })
+  test.each(["linux", "win32"] as const)(
+    "#given a version-named link outside the runtime root #when pruning on %s #then only the link goes",
+    (platform) => {
+      // given: a junction on Windows (no privilege needed), a plain directory symlink elsewhere
+      provision("5.1.61", "5.1.62")
+      const outside = join(root, "..", `${root.split(/[\\/]/).at(-1)}-outside`)
+      mkdirSync(outside, { recursive: true })
+      writeFileSync(join(outside, "keep.txt"), "user data")
+      writeFileSync(join(outside, "omo.exe"), "outside executable")
+      symlinkSync(outside, join(root, "5.1.40"), "junction")
+      try {
+        // when
+        const result = pruneProvisionedRuntimes({ root, current: "5.1.62", platform, listRunning: () => [] })
+        // then
+        expect(result.removed).toEqual(["5.1.40"])
+        expect(() => lstatSync(join(root, "5.1.40"))).toThrow()
+        expect(readFileSync(join(outside, "keep.txt"), "utf8")).toBe("user data")
+        expect(readFileSync(join(outside, "omo.exe"), "utf8")).toBe("outside executable")
+      } finally {
+        removeTree(outside)
+      }
+    },
+  )
 
   test("#given an old runtime that starts between the listing and its rename #when a fresh runtime prunes #then the second listing puts it back", () => {
     // given: idle at the first listing, running from its original path by the second
@@ -148,9 +158,10 @@ describe("pruneProvisionedRuntimes", () => {
     expect(result.kept).toEqual(["5.0.0-0.beta.90"])
   })
 
-  test("#given Windows #when a fresh runtime prunes #then it lists no processes and leaves an open runtime to the rename lock", () => {
+  test("#given Windows #when pruning idle and incomplete runtimes #then neither needs a process listing", () => {
     // given
-    provision("5.1.40", "5.1.61", "5.1.62")
+    provision("5.1.39", "5.1.40", "5.1.61", "5.1.62")
+    writeFileSync(join(root, "5.1.40", "omo.exe"), "idle")
     let listed = 0
     // when
     const result = pruneProvisionedRuntimes({
@@ -162,10 +173,60 @@ describe("pruneProvisionedRuntimes", () => {
         return undefined
       },
     })
-    // then: nothing here holds 5.1.40 open, so the rename succeeds and it goes
+    // then
     expect(listed).toBe(0)
-    expect(result.removed).toEqual(["5.1.40"])
+    expect(result.removed).toEqual(["5.1.40", "5.1.39"])
+    expect(result.failed).toEqual([])
   })
+
+  for (const [program, name] of [
+    ["omo.exe", "5.1.40"],
+    ["omo.exe", `.prune-5.1.40-${0x7ffffffe}`],
+    ["plugin/helper.exe", "5.1.40"],
+  ] as const) {
+    windowsOnly(
+      `#given a running ${program} in ${name} #when pruning #then the whole runtime stays until exit`,
+      async () => {
+        // given
+        provision("5.1.61", "5.1.62")
+        const directory = join(root, name)
+        const executable = join(directory, program)
+        mkdirSync(join(directory, "plugin"), { recursive: true })
+        if (program !== "omo.exe") writeFileSync(join(directory, "omo.exe"), "idle")
+        writeFileSync(join(directory, ".provisioned"), "complete")
+        writeFileSync(join(directory, "plugin", "index.js"), "payload")
+        copyFileSync(process.execPath, executable)
+        const child = spawn(
+          executable,
+          ["-e", 'process.stdin.on("data", () => console.log("alive")); console.log("ready")'],
+          {
+            windowsHide: true,
+            timeout: 15_000,
+          },
+        )
+        const closed = once(child, "close")
+        const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
+        try {
+          expect((await lines.next()).value).toBe("ready")
+          // when
+          const result = pruneProvisionedRuntimes({ root, current: "5.1.62" })
+          // then
+          expect(present(name)).toBe(true)
+          expect(readFileSync(join(directory, ".provisioned"), "utf8")).toBe("complete")
+          expect(readFileSync(join(directory, "plugin", "index.js"), "utf8")).toBe("payload")
+          expect(lstatSync(executable).size).toBe(lstatSync(process.execPath).size)
+          expect(result).toEqual({ removed: [], kept: name === "5.1.40" ? ["5.1.61", name] : ["5.1.61"], failed: [] })
+          child.stdin.write("ping\n")
+          expect((await lines.next()).value).toBe("alive")
+        } finally {
+          child.kill()
+          await closed
+        }
+        expect(pruneProvisionedRuntimes({ root, current: "5.1.62" }).failed).toEqual([])
+        expect(present(name)).toBe(false)
+      },
+    )
+  }
 
   test("#given renamed trees from a dead and a live pruner #when a fresh runtime prunes #then only the dead pruner's leftover is removed", () => {
     // given: a pid no process holds, and the parent of this test run, which is alive and may still rename its tree back

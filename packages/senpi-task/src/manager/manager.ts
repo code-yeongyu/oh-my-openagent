@@ -347,8 +347,9 @@ class TaskManagerImpl implements TaskManager {
         prepareLimitRevival(record, handle, {
           limits: this.#limits,
           store: options.store,
-          close: () =>
-            (options.destruction ?? NOOP_DESTRUCTION).destroyResidentTask(record.task_id, "fallback_handoff"),
+          close: async () => {
+            await (options.destruction ?? NOOP_DESTRUCTION).destroyResidentTask(record.task_id, "fallback_handoff")
+          },
           forget: () => this.forget(record.task_id, { path: "evict" }),
           respawn: (fresh, path) => this.respawn(fresh, path),
           reattach: (fresh, child) => this.reattach(fresh, child),
@@ -1294,8 +1295,9 @@ class TaskManagerImpl implements TaskManager {
         unsubscribe()
         if (this.#live.get(taskId)?.handle === attachedHandle) this.#live.delete(taskId)
       },
-      destroyAttached: (taskId: string) =>
-        (this.#options.destruction ?? NOOP_DESTRUCTION).destroyResidentTask(taskId, "revive_failure"),
+      destroyAttached: async (taskId: string) => {
+        await (this.#options.destruction ?? NOOP_DESTRUCTION).destroyResidentTask(taskId, "revive_failure")
+      },
       armOutcome: (fresh, attachedHandle, epoch) => {
         this.#outcome.trackOutcome(fresh.task_id, attachedHandle, fresh.model, epoch)
         void this.#steering.notifyStarted(fresh.task_id)
