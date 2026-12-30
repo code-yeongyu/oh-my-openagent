@@ -127,6 +127,44 @@ describe("cleanUpReloadRun", () => {
     expect(existsSync(root)).toBe(false)
   })
 
+  it("#given another child still running and a failing shutdown #when cleanup runs #then the root stays until that child exits and the state is restored before the root goes", async () => {
+    // given
+    const root = tempRoot()
+    const exit = Promise.withResolvers<void>()
+    const clock = fakeClock()
+    let rootAtRestore: boolean | undefined
+    clock.schedule(() => exit.resolve(), 1_000)
+
+    // when
+    const cleanup = cleanUpReloadRun({
+      root,
+      shutdowns: [
+        async () => {
+          throw new Error("plugin shutdown failed")
+        },
+      ],
+      hosts: [],
+      otherExits: [exit.promise],
+      restore: () => {
+        rootAtRestore = existsSync(root)
+      },
+      clock,
+    })
+    const outcome = cleanup.then(
+      () => undefined,
+      (error: unknown) => error,
+    )
+    await clock.advance(999)
+
+    // then
+    expect(existsSync(root)).toBe(true)
+    expect(rootAtRestore).toBeUndefined()
+    await clock.advance(1)
+    expect(((await outcome) as Error).message).toBe("plugin shutdown failed")
+    expect(rootAtRestore).toBe(true)
+    expect(existsSync(root)).toBe(false)
+  })
+
   it("#given a plugin shutdown handler that throws #when cleanup runs #then the hosts are still stopped, the root removed and the state restored", async () => {
     // given
     const root = tempRoot()

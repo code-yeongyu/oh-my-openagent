@@ -11,7 +11,7 @@ use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::paths::Roots;
 use serde_json::json;
 
-use super::input_guard_rig::{Rig, STOPPED};
+use super::input_guard_rig::{Rig, NEEDS_GRANT, STOPPED};
 use super::origin_tests::visit;
 use super::session_tests::{capture, params, reason, scenario};
 use super::Control;
@@ -124,6 +124,32 @@ fn escape_while_a_background_click_glides_sends_none_of_it() {
     let reply = rig.s.click(params(json!({"target":"1","x":5,"y":5})));
     assert_eq!(reason(&reply), STOPPED);
     assert_eq!(rig.count("post_input"), 0);
+}
+
+/// A button let go after the lease ended would drop what it drags on the user's own desktop.
+#[test]
+fn a_drag_the_user_interrupts_lets_go_before_the_lease_ends() {
+    for (kind, refused) in [("key", Some(("UserIntervened", None))), ("escape", STOPPED)] {
+        let mut rig = Rig::scripted(json!({
+            "delay_ms": {"click": 1000},
+            "input_tap_timeline": [{"t_ms": 900, "kind": kind}]
+        }));
+        rig.s.control_acquire().expect("lease");
+        capture(&mut rig.s, "desktop");
+        let dragged = rig.s.drag(params(json!({
+            "target": "desktop", "from": {"x": 5, "y": 5}, "to": {"x": 9, "y": 9}
+        })));
+        assert_eq!(reason(&dragged), refused, "{kind}");
+        assert!(!rig.s.holds_lease());
+        let lines = rig.sink.lines();
+        let at = |end: &str| lines.iter().position(|line| line.ends_with(end));
+        let up = at("button left down=false").expect("the button went up");
+        assert!(at("button left down=true").expect("pressed") < up);
+        assert!(
+            up < at("presence hide").expect("the lease ended"),
+            "{lines:?}"
+        );
+    }
 }
 
 #[test]
@@ -328,6 +354,7 @@ fn the_user_ends_the_wait_for_another_engines_lock() {
         let mut rig = Rig::build(
             scenario(&spaces),
             json!({"reportMode":"object"}),
+            None,
             |backend| Session::for_roots(backend, &roots),
         );
         let guard = WhileWaiting::new(rig.fake.handle(), due);
@@ -478,7 +505,7 @@ fn a_guard_lost_while_a_lease_cannot_begin_is_the_reason_of_the_refusal() {
 fn input_the_session_has_read_outlives_another_end() {
     for (kind, end, next) in [
         ("escape", LeaseEnd::Escape, STOPPED),
-        ("key", LeaseEnd::Takeover, None),
+        ("key", LeaseEnd::Takeover, NEEDS_GRANT),
     ] {
         for why in [LeaseEnd::Takeover, LeaseEnd::Release, LeaseEnd::Idle] {
             let mut rig = Rig::scripted(json!({"input_tap_timeline":[{"t_ms":50,"kind":kind}]}));
@@ -546,7 +573,7 @@ fn an_escape_read_before_a_release_is_the_end_and_suspends_the_approval() {
 }
 
 /// The guard is lost during the activation, so the user's click reaches the desktop. The entry knows of
-/// it and the guard does not: the lease still ends as his.
+/// it and the guard does not: the lease still ends as his, and no later call takes the desktop back.
 #[test]
 fn a_click_that_ends_an_activation_is_the_users_takeover_also_without_the_guard() {
     for is_lost in [false, true] {
@@ -578,6 +605,8 @@ fn a_click_that_ends_an_activation_is_the_users_takeover_also_without_the_guard(
         let now = rig.fake.origin().expect("after");
         assert_eq!(now.front_window.as_deref(), Some("3"), "lost: {is_lost}");
         assert_eq!(rig.count("restore_space"), 0, "lost: {is_lost}");
+        rig.lost.store(false, Ordering::SeqCst);
+        assert_eq!(reason(&visit(&mut rig.s)), NEEDS_GRANT, "lost: {is_lost}");
         assert_eq!(rig.count("post_input"), 0);
     }
 }

@@ -55,11 +55,13 @@ async function terminatePosixProcessGroup(child: ChildProcess, pid: number, dela
   signalProcessGroup(pid, "SIGTERM")
   if (exited === undefined) await waitForCondition(() => processGroupExists(pid), delay)
   else await waitForExitOrDelay(exited, delay)
+  const deadline = performance.now() + PROCESS_EXIT_OBSERVATION_TIMEOUT_MS
   if (processGroupExists(pid)) {
     signalProcessGroup(pid, "SIGKILL")
     await waitForCondition(() => processGroupExists(pid), PROCESS_EXIT_OBSERVATION_TIMEOUT_MS)
   }
-  if (exited !== undefined) await exited
+  // A root the kernel cannot end yet sends no exit event: one window covers the group and the event.
+  if (exited !== undefined) await waitForExitOrDelay(exited, remainingObservation(deadline))
 }
 
 async function terminateDirectChild(child: ChildProcess, delay: number): Promise<void> {

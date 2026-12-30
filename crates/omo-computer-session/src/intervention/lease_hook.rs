@@ -46,10 +46,11 @@ impl crate::Session {
     /// Every session is built here, so the lease hooks are installed on its own funnel and the
     /// guard's self set is computed over the backend's own world.
     pub(crate) fn build(
-        backend: Box<dyn Backend>,
+        mut backend: Box<dyn Backend>,
         guard: omo_computer_safety::Guard,
         funnel: crate::mutate::Funnel,
     ) -> Self {
+        backend.watch_cancel(funnel.control.cancel.clone());
         let guard = guard.in_world_of(backend.as_ref());
         let mut session = Self {
             backend,
@@ -62,6 +63,8 @@ impl crate::Session {
             trace: crate::trace::Trace::default(),
             settle: crate::settle::SettleState::default(),
             eval_click_high_water: 0,
+            resume_token: String::new(),
+            down: crate::intervention::Down::default(),
             display_awake: crate::intervention::SharedHold::default(),
         };
         let telemetry = session.funnel.telemetry.clone();

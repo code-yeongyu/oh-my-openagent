@@ -1,4 +1,4 @@
-import type { ActionReport, MethodResults, Observation } from "@oh-my-opencode/omo-computer-protocol"
+import type { ActionReport, CaptureCaps, MethodResults, Observation } from "@oh-my-opencode/omo-computer-protocol"
 
 import { type AppCall, type AppState, appState, giveBack, TurnHandles } from "./apps.ts"
 import {
@@ -20,6 +20,7 @@ import {
   VisibleContext,
 } from "./context.ts"
 import { cancelled, codeOf, EngineRefusal, EngineTransportError, NOT_SENT, StaleRefError } from "./errors.ts"
+import { type Picture, takePictures, withCaps } from "./picture.ts"
 import { type ComputerStep, type EngineStep, invalidArguments, isInput, prepare } from "./steps.ts"
 
 export type StepResult = MethodResults[EngineStep["method"]]
@@ -31,7 +32,7 @@ type Last<S extends readonly ComputerStep[]> = S extends readonly [...ComputerSt
   ? T
   : S[number]
 type Receipt = ReturnType<typeof evidence> & Awaited<ReturnType<typeof giveBack>>
-type Result<V> = Receipt & { readonly value: V; readonly stop: null }
+type Result<V> = Receipt & { readonly value: V; readonly stop: null; readonly picture?: Picture }
 
 /**
  * The caller's own last step with a finished result: whatever may still keep it from the caller belongs in here. The
@@ -61,6 +62,8 @@ export interface ComputerEngine {
 interface SessionOptions {
   readonly callBudget?: number
   readonly readOnly?: boolean
+  /** How large a frame may be, asked for each one: the model that reads it can change. */
+  readonly captureCaps?: () => CaptureCaps
   /** The latch of the session this engine continues; a new one by default. */
   readonly latch?: InputLatch
 }
@@ -85,7 +88,7 @@ function isWindowGone(cause: unknown): boolean {
 
 export function createComputerSdk(
   engine: ComputerEngine,
-  { callBudget = 20_000, readOnly = false, latch = new InputLatch() }: SessionOptions = {},
+  { callBudget = 20_000, readOnly = false, captureCaps, latch = new InputLatch() }: SessionOptions = {},
 ) {
   if (engine.backend !== "fake" && engine.backend !== "child") invalidArguments("A child or fake engine is required")
   if (!Number.isSafeInteger(callBudget) || callBudget < 0) invalidArguments("Invalid call budget")
@@ -115,6 +118,7 @@ export function createComputerSdk(
       const params = { ...step.params, callId: call.callId, runGeneration: call.turn }
       return engine.request({ method: step.method, params }, signal)
     }
+    if (step.method === "capture") return engine.request(withCaps(step, captureCaps?.()), signal)
     if (step.method !== "observe") return onlyAskedDiff(step, await engine.request(step, signal))
     const { target, since } = step.params
     if (since !== undefined && !context.holds(target, since)) return readFull(step, signal)
@@ -214,7 +218,13 @@ export function createComputerSdk(
       ran = true
       const first = returns === "last" ? plan.length - 1 : 0
       const lost = appCalls.filter(({ index }) => index < first)
-      const receipt = { stop: null, ...evidence(toolCallId, reports), ...(await giveBack(engine, lost)) }
+      const picture = takePictures(values)
+      const receipt = {
+        stop: null,
+        ...evidence(toolCallId, reports),
+        ...(await giveBack(engine, lost)),
+        ...(picture === undefined ? {} : { picture }),
+      }
       const kept = plan.slice(first).map((step, offset): Kept => {
         const index = first + offset
         return {
@@ -260,6 +270,7 @@ export function createComputerSdk(
               ? {}
               : { report: null }),
         disposition: input?.disposition ?? (host && "disposition" in host ? host.disposition : null),
+        delivered: host && "delivered" in host ? host.delivered : null,
         observation: host && "observation" in host ? stopObservation(host.observation) : null,
         candidates: host && "candidates" in host ? host.candidates : undefined,
         step: ran ? null : sent,

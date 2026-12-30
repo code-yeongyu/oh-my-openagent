@@ -43,7 +43,12 @@ impl RecordingSink {
     pub(crate) fn record(&self, line: String) {
         let mut inner = self.lock();
         if let Some(file) = inner.file.as_mut() {
-            if let Err(error) = writeln!(file, "{line}") {
+            let mut written = writeln!(file, "{line}");
+            // Windows tells a watcher of an open file only once its data is on the disk.
+            if cfg!(windows) {
+                written = written.and_then(|()| file.sync_all());
+            }
+            if let Err(error) = written {
                 inner.file_error = Some(error.to_string());
             }
         }
