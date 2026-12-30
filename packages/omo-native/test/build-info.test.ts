@@ -70,3 +70,8 @@ describe("omob build info", () => {
     ).toEqual({ scheme: "nodef", epoch: 0, sha7: "", source: "omitted" })
   })
 })
+
+test("the prepared plugin includes its shared skills on macOS and Windows", async () => {
+  expect(await Bun.file("packages/omo-senpi/plugin/skills/ast-grep/SKILL.md").exists()).toBe(true)
+  expect(shortSha(fixture.omo.commit)).toBe("c6e7dd7")
+})
