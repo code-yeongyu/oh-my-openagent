@@ -12,6 +12,7 @@ use super::arrival::{Arrival, Switch};
 use super::desk::{Desk, Pixel, Place, Window};
 use super::entry::{Entry, NoDesktop, Refused, Restored, Steps};
 use super::input::Packet;
+use super::order::Order;
 use super::spaces::{current_desktop, space, way_back, ALL_DISPLAYS};
 
 /// How long an activation Windows accepted may take to reach the front.
@@ -41,6 +42,7 @@ pub struct Lease {
     /// The keys and buttons that are down, as their releases, in press order. One leaves only when
     /// Windows took its release.
     pub(super) held: Vec<Packet>,
+    order: Order,
 }
 
 impl Lease {
@@ -111,6 +113,7 @@ impl Lease {
         };
         let was = current_desktop(desk);
         let pointer = desk.pointer();
+        let is_first_visit = self.order.raises(desk, window);
         let began = desk.now_ms();
         let took = self.take(desk, window, before);
         let taken = desk.now_ms();
@@ -149,6 +152,9 @@ impl Lease {
             if self.take(desk, before, front) == Take::Denied {
                 self.take(desk, before, front);
             }
+            if is_first_visit && desk.front() == Some(before) {
+                self.order.put_back(desk, window);
+            }
         }
         Err(match took {
             Take::Landed => Refused::NoDesktop(NoDesktop::NotCurrent { current, front }),
@@ -158,7 +164,8 @@ impl Lease {
     }
 
     /// Gives back what differs between the two snapshots and is still as `observed`, after
-    /// releasing what the engine holds down. The read-back says what came back.
+    /// releasing what the engine holds down. The read-back says what came back. With the front, the
+    /// windows the lease raised go back to where they stood; the read-back does not tell that.
     ///
     /// # Errors
     /// `SessionInactive` while the input belongs to another desktop.
@@ -191,6 +198,7 @@ impl Lease {
         desired: &Origin,
         steps: &mut Steps,
     ) -> BackendResult<Origin> {
+        let order = std::mem::take(&mut self.order);
         let user_input = desk.user_input();
         let is_all_up = self.release(desk);
         // The pointer first: with focus-follows-pointer a later move would take the front again. Never
@@ -226,7 +234,9 @@ impl Lease {
                     // A desktop that did not come back shows in the read-back.
                     let arrival = self.arrive_or_retry(desk, &switch, steps);
                     steps.desktop_ms = Some(desk.now_ms().saturating_sub(taken));
-                    if !matches!(arrival, Arrival::Current) {
+                    if matches!(arrival, Arrival::Current) {
+                        order.put_all_back(desk);
+                    } else {
                         self.turn_back(desk, &switch);
                     }
                 }
