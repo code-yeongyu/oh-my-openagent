@@ -41,10 +41,11 @@ async function areDirectories(directories: readonly string[]): Promise<boolean> 
  * that was made. When parents were made with it, somebody else can work in them by now (#18263), so then only empty
  * directories go and the rest stays for the user. Without a record nobody knows who made the path, so it stays (#11072).
  * `kept` names the members' directories that were made but are still there, so that nobody takes them for removed.
- * A member that fails goes to `errors` and doesn't stop the others.
+ * A failure goes to `errors`. With `stopOnError` nothing more is removed after it; otherwise the others go on.
  */
 export async function removeMemberWorktrees(
   members: readonly MemberWorktree[],
+  { stopOnError = false }: { readonly stopOnError?: boolean } = {},
 ): Promise<{ removed: string[]; kept: string[]; errors: Error[] }> {
   const removed: string[] = []
   const kept: string[] = []
@@ -73,6 +74,7 @@ export async function removeMemberWorktrees(
       for (const parent of above) parents.add(parent)
     } catch (error) {
       errors.push(asError(error))
+      if (stopOnError) return { removed, kept, errors }
     }
   }
   for (const parent of [...parents].sort((a, b) => b.length - a.length)) {
@@ -89,7 +91,7 @@ export async function removeEmpty(directory: string): Promise<boolean> {
   } catch (error) {
     const code = codeOf(error)
     if (code === "ENOENT") return true
-    if (["ENOTEMPTY", "ENOTDIR", "EEXIST", "EPERM", "EACCES", "EBUSY", "EINVAL"].includes(code)) return false
+    if (["ENOTEMPTY", "ENOTDIR", "EEXIST", "EPERM", "EACCES", "EBUSY", "EINVAL", "ELOOP"].includes(code)) return false
     throw error
   }
 }

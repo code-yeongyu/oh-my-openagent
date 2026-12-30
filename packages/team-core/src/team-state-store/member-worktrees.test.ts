@@ -143,4 +143,17 @@ describe("removeMemberWorktrees", () => {
       expect(existsSync(at("wt"))).toBe(false)
     }
   })
+
+  test("#given the first member fails #when the team is deleted #then nothing after it goes; a rollback goes on", async () => {
+    const failing = { worktreePath: at("a\0b"), worktreeCreated: at("a\0b") }
+    const later = await member("later")
+    await writeFile(at("later", "note.txt"), "work")
+
+    expect((await removeMemberWorktrees([failing, later], { stopOnError: true })).errors).toHaveLength(1)
+    expect(existsSync(at("later", "note.txt"))).toBe(true)
+
+    const rollback = await removeMemberWorktrees([failing, later])
+    expect(rollback.errors).toHaveLength(1)
+    expect(rollback.removed).toEqual([later.worktreePath])
+  })
 })
