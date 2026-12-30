@@ -380,8 +380,9 @@ class Connection {
       return
     }
     this.#active = undefined
-    this.#desktop.replied(call.method, line)
+    // Before the word to the user: who hears it may cancel this call, which is over and no longer in the queue.
     call.settle(call.signal?.aborted ? { error: cancelledWithReply(call.method, line, call.signal) } : outcome(line))
+    this.#desktop.replied(call.method, line)
     this.#sendNext()
   }
 
