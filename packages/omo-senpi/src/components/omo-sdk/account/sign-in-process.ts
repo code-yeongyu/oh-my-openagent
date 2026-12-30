@@ -30,6 +30,8 @@ export function launcherSignInProcess(
         env: { ...env },
         windowsHide: true,
       })
+      // A child that ends before reading its input breaks the pipe; the close event carries its exit code (#18163).
+      child.stdin.on("error", () => {})
       child.stdin.end(`${stdin}\n`)
       createInterface({ input: child.stdout }).on("line", onLine)
       let forceKill: ReturnType<typeof setTimeout> | undefined
