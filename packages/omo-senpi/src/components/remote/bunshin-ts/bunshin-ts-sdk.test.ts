@@ -115,6 +115,27 @@ describe("bunshin-ts eval SDK entry", () => {
     expect((failure as BunshinSessionError).code).toBe("unsupported")
   })
 
+  it("#given an offline machine found through the public hub #when it is used #then its failure is typed", async () => {
+    const machine = {
+      id: "dev-1",
+      alias: "studio",
+      state: "offline",
+      shell: async () => {
+        throw new CapabilityUnavailableError("dev-1", "shell")
+      },
+      withToken: () => machine,
+    } as unknown as StandaloneMachine
+    const hub = typedHub({ findMachine: () => [machine] } as unknown as StandaloneMachineHub)
+    const [found] = hub.findMachine({ alias: "studio" } as Parameters<StandaloneMachineHub["findMachine"]>[0])
+    const failure = await found?.shell("true").then(
+      () => undefined,
+      (error: unknown) => error,
+    )
+
+    expect(failure).toBeInstanceOf(BunshinSessionError)
+    expect((failure as BunshinSessionError).code).toBe("device_offline")
+  })
+
   it("#given an unknown machine #when the public hub looks it up #then the SDK returns a typed not-found action", async () => {
     const rawHub = {
       getMachine: () => {

@@ -88,7 +88,7 @@ export function typedHub(hub: StandaloneMachineHub): StandaloneMachineHub {
     get(target, property) {
       const value: unknown = Reflect.get(target, property, target)
       if (typeof value !== "function" || typeof property !== "string") return value
-      if (property === "listMachines") {
+      if (property === "listMachines" || property === "findMachine") {
         return (...args: readonly unknown[]) =>
           (
             typedCall(
