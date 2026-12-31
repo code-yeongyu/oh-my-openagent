@@ -20,7 +20,7 @@ function origins(ops: readonly Op[], ids: readonly string[]): Origin[] {
   const events = new Set<string>()
   const speakers = new Map<string, Origin>()
   for (const op of ops) {
-    if ((op.op === "new" || op.op === "again" || op.op === "breach") && members.has(op.id))
+    if ((op.op === "new" || op.op === "again" || op.op === "breach" || op.op === "propose") && members.has(op.id))
       events.add(JSON.stringify([op.id, op.key, op.t]))
   }
   for (const op of ops) {

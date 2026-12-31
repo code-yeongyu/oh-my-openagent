@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { admitAgreement, type AdmissionEvidence, type AgreementCandidate } from "./admission"
+import { admitAgreement, proposedId, type AdmissionEvidence, type AgreementCandidate } from "./admission"
 import { episodes } from "./episodes"
 import { line, messageRuleId, parseLog, type Op } from "./ops"
 import { project } from "./project"
@@ -87,6 +87,21 @@ for (const [name, evidence] of [
     expect(episodes(view(), day(9)).map((item) => item.kind)).toEqual(["refusal"])
     expect(episodes(view(), day(9) + 14 * 86_400_000)).toEqual([])
   })
+
+test("#given a new rule and a request to retire it #when both are admitted #then the id is known before and both quotes stay", () => {
+  const { admit, say, ops } = ledger()
+  const said = { ...owner(words), sender: { id: "7", label: "Ann" } }
+  say("m", said)
+  const candidate = { text: words, about: "code" }
+  const { id } = admit("m", candidate)
+  const source = { sessionId: "s", messageId: "m" }
+  expect(proposedId({ ...candidate, action: "new", date: "", quote: words, source }, () => said)).toBe(id)
+  expect(admit("m", { action: "propose-retire", id, reason: "done" }).outcome).toBe("proposed")
+  expect(ops.filter((op) => op.op === "source")).toMatchObject([
+    { id, quote: words },
+    { id, quote: words },
+  ])
+})
 
 test("#given a message #when the quote isn't in it word for word #then no action changes anything", () => {
   const { admit, say, view, ops } = ledger(rule(encode({ text: words, about: "code" })))
@@ -251,7 +266,8 @@ test("#given an older or unfitting message #when it asks to replace a rule #then
   expect(admit("late", next).outcome).toBe("held_outdated")
   expect(admit("now", { ...next, about: "C" }).outcome).toBe("held_conflict")
   expect(admit("now", { ...next, until: "2027-01-03" }).outcome).toBe("held_task_only")
-  expect(admit("now", { text: words, about: "C#", id: old?.id }).outcome).toBe("held_conflict")
+  expect(admit("now", { text: words, about: "C#", id: old?.id }).outcome).toBe("unclear_action")
+  expect(admit("now", { text: words, about: "C#" }).outcome).toBe("held_conflict")
   expect(view().rows).toMatchObject([{ id: old?.id, text }])
   expect(
     admit("now", { text: words, about: "C#", except: ["docs"], replaces: old?.id, applies: "global" }).outcome,

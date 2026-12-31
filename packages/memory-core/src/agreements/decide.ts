@@ -202,7 +202,7 @@ export function decideMessage(
   if (isPerson(speaker)) {
     const quote = message.quote && Array.from(redactSecretLikeMaterial(message.quote)).slice(0, 240).join("")
     for (const change of changes.slice()) {
-      if (change.op === "new" || change.op === "again" || change.op === "breach")
+      if (change.op === "new" || change.op === "again" || change.op === "breach" || change.op === "propose")
         changes.push({ op: "source", t, key, id: change.id, speaker, ...(quote && { quote }) })
     }
   }

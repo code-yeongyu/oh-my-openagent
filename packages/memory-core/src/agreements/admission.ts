@@ -48,6 +48,7 @@ export type AdmissionOutcome =
   | "proposed"
   | "repeated"
   | "unknown_rule"
+  | "unclear_action"
   | "held_not_person"
   | "held_other_speaker"
   | "held_task_only"
@@ -97,6 +98,10 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
     return reason ? landed("proposed", decide({ op: "propose", id: rule.id, reason }), rule.id) : none("held_not_said")
   }
 
+  // "new" together with the id of a rule can mean three things. The model has to say which.
+  if (candidate.action === "new" && candidate.replaces === undefined && named(candidate.id, all))
+    return none("unclear_action")
+
   const old = named(candidate.replaces)
   const same = repeated(candidate, all, from, fields)
   if (same && (!old || same === old)) {
@@ -130,6 +135,15 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   if (replaces !== undefined || conflictsWith !== undefined || active.some((row) => clashes(row, fields)))
     return ask("conflict")
   return landed("admitted", decide(instruction))
+}
+
+/** The id a new rule gets. A writer that finds the rule already there can map later proposals that name this id. */
+export function proposedId(candidate: AgreementCandidate, evidence: AdmissionContext["evidence"]): string | undefined {
+  const said = evidence(candidate.source.sessionId, candidate.source.messageId)
+  const fields = ruleFields(candidate, said?.sender && speakerName(said.sender))
+  const t = Date.parse(said?.sentAt ?? "")
+  if (!fields || !Number.isFinite(t)) return
+  return messageRuleId(encode(fields), messageKey(candidate.source.messageId, t))
 }
 
 function none(outcome: AdmissionOutcome): AdmissionResult {
