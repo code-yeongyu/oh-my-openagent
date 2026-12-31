@@ -546,6 +546,7 @@ var REQUIRED_PLUGIN_ARTIFACTS = [
   SDK_RUNTIME_STAMP,
   RUNTIME_IMPORT_MAP,
   join5("runtime", "thread-sdk", "sdk.js"),
+  join5("runtime", "remote-sdk", "sdk.js"),
   join5("runtime", "ast-grep-mcp", "cli.js"),
   join5("runtime", "lsp-daemon", "dist", "cli.js"),
   join5("runtime", "lsp-daemon", "dist", "index.js"),
