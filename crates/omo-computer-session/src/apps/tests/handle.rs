@@ -3,6 +3,7 @@
 use omo_computer_backend_fake::Fault;
 
 use super::*;
+use crate::grant::handed_tests::{view, Host};
 use crate::reservation::AFTER_REPORT_MS;
 
 /// Each change ends the handle for good, and nothing sent through it reaches the desktop.
@@ -19,7 +20,7 @@ fn a_changed_app_window_or_permission_ends_the_handle() {
             .map(drop)
             .unwrap_or_default();
     };
-    let cases: [(&str, Value, Change, EngineCode, Option<Reason>); 9] = [
+    let cases: [(&str, Value, Change, EngineCode, Option<Reason>); 8] = [
         (
             "replaced",
             replaced,
@@ -28,15 +29,6 @@ fn a_changed_app_window_or_permission_ends_the_handle() {
             Some(Reason::IdentityChanged),
         ),
         ("closed", closed, press, EngineCode::WindowNotFound, None),
-        (
-            "granted",
-            json!({}),
-            |session| {
-                session.control_grant(params(json!({ "reason": "test" })));
-            },
-            EngineCode::ControlRequired,
-            Some(Reason::AuthorityChanged),
-        ),
         (
             "another app stopped",
             json!({}),
@@ -111,6 +103,36 @@ fn a_changed_app_window_or_permission_ends_the_handle() {
     }
 }
 
+/// The host's file changes while a handle is out, for another app and with no foreground grant that
+/// could end the handle in its place.
+#[test]
+fn a_changed_consent_file_ends_the_handles_given_out_before_it() {
+    let (wide, narrow) = (json!({}), json!({ "apps": { "deny": ["Mail"] } }));
+    for (name, before, after) in [("narrower", &wide, &narrow), ("wider", &narrow, &wide)] {
+        let mut desk = desk(&json!({}), None);
+        let host = Host::new(view(before));
+        desk.session.set_consent_source(Box::new(host.clone()));
+        desk.session
+            .open(params(json!({ "reportMode": "object" })))
+            .expect("open");
+        desk.session.stop_path_start(params(json!({})));
+        let app = desk.get(json!({ "name": "Notes" })).expect(name);
+        host.write(Ok(view(after)));
+        for _ in 0..2 {
+            let refused = desk.type_on(&app.id).expect_err(name);
+            assert_eq!(
+                why(&refused),
+                (EngineCode::ControlRequired, Some(Reason::AuthorityChanged)),
+                "{name}"
+            );
+        }
+        assert_eq!(desk.effects(), Vec::<String>::new(), "{name}");
+        let again = desk.get(json!({ "name": "Notes" })).expect(name);
+        assert_ne!(again.id, app.id, "{name}");
+        desk.type_on(&again.id).expect(name);
+    }
+}
+
 #[test]
 fn a_refused_handle_stays_refused_when_its_window_comes_back() {
     let swap = |nth: u32, pid: u32, start: u64| {
@@ -142,6 +164,19 @@ fn a_reopened_session_knows_no_earlier_handle() {
         .expect("open again");
     let refused = desk.type_on(&app.id).expect_err("refused");
     assert_eq!(why(&refused), (EngineCode::InvalidTarget, None));
+}
+
+/// The user is asked in the middle of a cell. Their yes takes nothing from the app the cell already has.
+#[test]
+fn an_approval_of_the_foreground_leaves_the_handles_that_are_out() {
+    let mut desk = desk(&json!({}), None);
+    let app = desk.get(json!({ "name": "Notes" })).expect("handle");
+    desk.session
+        .control_grant(params(json!({ "reason": "test" })));
+    desk.type_on(&app.id).expect("the same handle");
+    desk.session.control_revoke();
+    let refused = desk.type_on(&app.id).expect_err("refused");
+    assert_eq!(why(&refused).1, Some(Reason::AuthorityChanged));
 }
 
 #[test]
@@ -262,7 +297,7 @@ fn a_repeat_that_is_not_delivered_leaves_the_first_reservation_as_it_was() {
         let detail = busy.detail.expect("who holds it");
         assert_eq!(detail["retryAfterMs"], left, "{name}");
         first.type_on(&app.id).expect("the first caller's handle");
-        first.session.close();
+        first.session.close().expect("nothing is down");
     }
 }
 

@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use omo_computer_core::backend::cancel::Cancel;
 use omo_computer_core::backend::input_guard::{GuardPolicy, InputGuard};
 use omo_computer_core::backend::{Backend, Route};
 use omo_computer_core::methods::Method;
@@ -31,6 +32,8 @@ pub fn wall_clock() -> MachineClock {
 
 pub struct Control {
     pub(crate) consent: Consent,
+    pub(super) consent_source: Option<Box<dyn crate::consent::ConsentSource>>,
+    pub(crate) handed: super::handed::Handed,
     pub(crate) grant: ForegroundGrant,
     pub(crate) slot: ControlSlot,
     pub(crate) token: SessionToken,
@@ -43,6 +46,8 @@ pub struct Control {
     pub(crate) lease_generation: u64,
     pub(super) input_guard: Option<Box<dyn InputGuard>>,
     pub(crate) guard_policy: GuardPolicy,
+    /// The host's cancel of the running call.
+    pub(crate) cancel: Cancel,
     /// How the guard ended a lease during the running call; cleared when a call starts.
     pub(crate) interrupted: Option<crate::presence::LeaseEnd>,
     pub(crate) restoration: super::Restoration,
@@ -84,6 +89,8 @@ impl Default for Control {
     fn default() -> Self {
         Self {
             consent: Consent::default(),
+            consent_source: None,
+            handed: super::handed::Handed::default(),
             grant: ForegroundGrant::default(),
             slot: ControlSlot::default(),
             token: SessionToken::in_memory(Holder {
@@ -99,6 +106,7 @@ impl Default for Control {
             lease_generation: 0,
             input_guard: None,
             guard_policy: GuardPolicy::default(),
+            cancel: Cancel::default(),
             interrupted: None,
             restoration: super::Restoration::default(),
             clock: wall_clock(),

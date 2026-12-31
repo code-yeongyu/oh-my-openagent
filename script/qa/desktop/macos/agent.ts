@@ -83,9 +83,10 @@ export function createSandbox(computer: Json, enginePath?: string): Sandbox {
     }),
   )
   writeFileSync(join(agentDir, "trust.json"), JSON.stringify({ [cwd]: true }))
-  mkdirSync(join(cwd, ".omo"), { recursive: true })
+  // The engine's path and the protections count only in the user's own settings.
+  mkdirSync(join(home, ".omo"), { recursive: true })
   writeFileSync(
-    join(cwd, ".omo", "omo.jsonc"),
+    join(home, ".omo", "omo.jsonc"),
     JSON.stringify({
       computer: { ...computer, ...(enginePath === undefined ? {} : { engine_path: enginePath }) },
     }),

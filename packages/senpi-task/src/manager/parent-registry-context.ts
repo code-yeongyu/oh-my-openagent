@@ -4,6 +4,7 @@ import { excludedModelPattern } from "@oh-my-opencode/omo-config-core"
 import { asSenpiThinkingLevel } from "../senpi/thinking-level"
 import { splitModelDecorators } from "../senpi/explicit-pin"
 import { RunnerError } from "../runners/in-process/runner-error"
+import type { ChildProjectTrust } from "../runners/in-process/runtime-fallback-settings"
 import type { InProcessSessionContext, InProcessSessionContextProvider, ResumeSessionContextResult } from "./runner"
 import type { ManagedStartSpec } from "./types"
 
@@ -17,8 +18,8 @@ export type ChildModelRegistry = NonNullable<CreateAgentSessionOptions["modelReg
 // model then fails closed in provide() instead of falling back to senpi's default resolution.
 export type ParentModelRegistryResolver = () => ChildModelRegistry | undefined
 
-// Returns the parent session's project-trust decision, or undefined before the first live context.
-export type ParentProjectTrustResolver = () => boolean | undefined
+// Returns the project trust for a child that works in `childFolder`, or undefined before the first live context.
+export type ParentProjectTrustResolver = (childFolder: string) => ChildProjectTrust | undefined
 
 // The minimal read surface `findModelReference` needs: a `find(provider, modelId)` lookup. The concrete
 // ModelRegistry satisfies it structurally, and a test fake satisfies it without constructing the class.
@@ -43,8 +44,8 @@ export function createParentRegistrySessionContext(
   resolveProjectTrust: ParentProjectTrustResolver = () => undefined,
   resolveExcludeModels: () => readonly string[] | undefined = () => undefined,
 ): InProcessSessionContextProvider {
-  const trust = (): Pick<InProcessSessionContext, "projectTrusted"> => {
-    const projectTrusted = resolveProjectTrust()
+  const trust = (spec: ManagedStartSpec): Pick<InProcessSessionContext, "projectTrusted"> => {
+    const projectTrusted = resolveProjectTrust(spec.cwd)
     return projectTrusted === undefined ? {} : { projectTrusted }
   }
   const provide = (spec: ManagedStartSpec): InProcessSessionContext => {
@@ -56,7 +57,7 @@ export function createParentRegistrySessionContext(
           message: `no live parent model registry available to resolve ${spec.model}; refusing the settings default`,
         })
       }
-      return trust()
+      return trust(spec)
     }
     if (spec.model !== undefined) {
       const excludedBy = excludedModelPattern(splitModelDecorators(spec.model).base, resolveExcludeModels())
@@ -81,7 +82,7 @@ export function createParentRegistrySessionContext(
         asSenpiThinkingLevel(spec.reasoning ?? spec.variant) ??
         asSenpiThinkingLevel(splitModelDecorators(spec.model).thinkingLevel)
       return {
-        ...trust(),
+        ...trust(spec),
         modelRegistry: registry,
         authStorage: registry.authStorage,
         ...(modelRuntime !== undefined && { modelRuntime }),
@@ -92,7 +93,7 @@ export function createParentRegistrySessionContext(
     const modelRuntime = registry.modelRuntime
     const thinkingLevel = asSenpiThinkingLevel(spec.reasoning ?? spec.variant)
     return {
-      ...trust(),
+      ...trust(spec),
       modelRegistry: registry,
       authStorage: registry.authStorage,
       ...(modelRuntime !== undefined && { modelRuntime }),
@@ -102,7 +103,7 @@ export function createParentRegistrySessionContext(
   return Object.assign(provide, {
     resolveResumeContext: (spec: ManagedStartSpec): ResumeContextResult => {
       const resolved = resolveResumeContext(resolveRegistry, spec, resolveExcludeModels())
-      return resolved.ok ? { ok: true, context: { ...trust(), ...resolved.context } } : resolved
+      return resolved.ok ? { ok: true, context: { ...trust(spec), ...resolved.context } } : resolved
     },
   })
 }

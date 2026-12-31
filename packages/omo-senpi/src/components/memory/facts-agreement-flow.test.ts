@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 
 import {
   AGREEMENTS_PATH,
@@ -9,11 +10,20 @@ import {
   agreementItemsOf,
   buildDefaultSeedFiles,
   consumeAgreementsNoticeDelta,
+  loadFactsPersona,
   readAgreementsAt,
 } from "@oh-my-opencode/memory-core"
 import { OmoConfigSchema } from "@oh-my-opencode/omo-config-core"
 import type { ChildHandle, ChildSpec, InProcessRunnerLike } from "@oh-my-opencode/senpi-task"
 
+import { AGREEMENT_FLAGGED_ENTRY_TYPE, renderAgreementFlaggedEntry } from "./agreement-notice"
+import { createMemoryBinding } from "./binding"
+import { registerAgreementsCommand } from "./commands/agreements"
+import { fakeCommandContext, fakeDeps, invoke } from "./commands/commands.test-support"
+import { createMemoryIdentityContext } from "./context"
+import { MemoryFakeExtensionAPI, memorySettings } from "./memory.test-support"
+import { createMemoryNoticeInputs } from "./wiring-notice-inputs"
+import type { FactsAgreementTool } from "./facts-agreement-tool"
 import { FACTS_AGREEMENT_TOOL_NAME } from "./facts-agreement-tool"
 import type { FactsExtractorRunnerOptions } from "./facts-runner-types"
 import { enqueue, fixture, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
@@ -86,7 +96,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     30_000,
   )
 
-  test("the runner deduplicates repeated emission and independently re-extracted source turns", async () => {
+  test("the runner journals distinct declarations without counting them and deduplicates replay", async () => {
     const { root, identity, queue } = await fixture()
     await enqueue(queue, identity, "session-1", "m2", "Use the fixture convention")
     let messageId = "m2"
@@ -135,7 +145,9 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
     const head = await repo.head()
     if (head === null) throw new Error("missing HEAD")
-    expect(agreementItemsOf(await readAgreementsAt(repo, head))[0]?.n).toBe(2)
+    expect(agreementItemsOf(await readAgreementsAt(repo, head))).toMatchObject([
+      { text: "Use the fixture convention", n: 0, status: "active" },
+    ])
   }, 30_000)
 
   test("#given an agreement corrected twice and a third correction in the transcript #when the extractor reaffirms it through the real tool #then the committed ledger reads n 3 needs-human, an unknown id is refused, and the flag is announced once", async () => {
@@ -144,10 +156,17 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     await enqueue(queue, identity, "session-1", "m2", "또 모니터 필터링했네, 하지 말라고 했잖아")
     const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
     await repo.init({ seedFiles: [...buildDefaultSeedFiles(), { relativePath: AGREEMENTS_PATH, content: LEDGER }] })
-    const seen: { allowlist?: readonly string[]; payloadIds?: readonly string[]; unknown?: boolean } = {}
+    const seen: {
+      allowlist?: readonly string[]
+      payloadIds?: readonly string[]
+      unknown?: boolean
+      tool?: AgreementToolLike
+      persona?: string
+    } = {}
     const createRunner = (): InProcessRunnerLike => ({
       start: async (spec: ChildSpec): Promise<ChildHandle> => {
         seen.allowlist = spec.toolAllowlist
+        seen.persona = spec.systemPrompt
         const payload = JSON.parse(spec.prompt.slice(spec.prompt.indexOf("\n\n") + 2)) as {
           readonly agreements?: readonly { readonly id: string }[]
         }
@@ -156,6 +175,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
           (candidate) => candidate.name === FACTS_AGREEMENT_TOOL_NAME,
         )
         if (tool === undefined) throw new Error("record_agreement was not offered to the facts child")
+        seen.tool = tool
         seen.unknown =
           (
             await tool.execute("a-0", {
@@ -184,6 +204,16 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     expect(seen.allowlist).toContain(FACTS_AGREEMENT_TOOL_NAME)
     expect(seen.payloadIds).toEqual([MONITOR_ID])
     expect(seen.unknown).toBe(true)
+    expect(seen.persona).toBe(loadFactsPersona())
+    expect(seen.tool).toMatchObject({
+      description: expect.any(String),
+      parameters: {
+        properties: {
+          applies: { description: expect.any(String) },
+          text: { description: expect.any(String) },
+        },
+      },
+    })
     const head = await repo.head()
     if (head === null) throw new Error("no HEAD after the facts commit")
     expect(agreementItemsOf(await readAgreementsAt(repo, head))).toEqual([
@@ -270,7 +300,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
       (text) =>
         `- [global] ${text} <!-- id: ${agreementId(text)}; by: agent; n: 2; since: 2026-06-01; last: 2026-06-01; status: active -->\n`,
     )
-    const full = `${LEDGER}- [global] ${old} <!-- id: ${agreementId(old)}; by: agent; n: 1; since: 2026-07-01; last: 2026-07-01; status: active -->\n${reaffirmed.join("")}`
+    const full = `${LEDGER}- [global] ${old} <!-- id: ${agreementId(old)}; by: agent; n: 0; since: 2026-07-01; last: 2026-07-01; status: active -->\n${reaffirmed.join("")}`
     await repo.init({ seedFiles: [...buildDefaultSeedFiles(), { relativePath: AGREEMENTS_PATH, content: full }] })
     const createRunner = (): InProcessRunnerLike => ({
       start: async (spec: ChildSpec): Promise<ChildHandle> => {
@@ -304,4 +334,197 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     expect(texts).not.toContain(old)
     expect((await repo.log())[0]?.trailers["Omo-Agreement-Evicted"]).toBe(agreementId(old))
   }, 30_000)
+})
+
+async function fullLedgerRefusal(staged: boolean, flagged = false) {
+  const { root, identity, queue } = await fixture()
+  const text = "Always ask before merging"
+  await enqueue(queue, identity, "session-1", "m2", text)
+  const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
+  const rules = Array.from({ length: 64 }, (_, i) => `Check release gate ${i}`)
+  const lines = rules.map(
+    (rule, index) =>
+      `- [global] ${rule} <!-- id: ${agreementId(rule)}; by: agent; ${flagged && index === 0 ? "n: 3; status: needs-human" : "n: 1; status: active"} -->`,
+  )
+  const content = `---\ndescription: Agreements\n---\n\n${lines.join("\n")}\n`
+  await repo.init({ seedFiles: [...buildDefaultSeedFiles(), { relativePath: AGREEMENTS_PATH, content }] })
+  let messageId = "m2"
+  const record = {
+    action: "new",
+    applies: "global",
+    text,
+    date: "2026-08-10",
+    get source() {
+      return { sessionId: "session-1", messageId }
+    },
+  } as const
+  const answers: Awaited<ReturnType<FactsAgreementTool["execute"]>>[] = []
+  const createRunner = (): InProcessRunnerLike => ({
+    start: async (spec: ChildSpec) => {
+      if (staged) {
+        // A run may have staged a proposal while there was still room.
+        await writeFile(join(spec.sessionDir, "agreements.jsonl"), `${JSON.stringify(record)}\n`)
+      } else {
+        const tool = (spec.memberScopedTools as readonly FactsAgreementTool[]).find(
+          (t) => t.name === FACTS_AGREEMENT_TOOL_NAME,
+        )
+        if (!tool) throw new Error("missing agreement tool")
+        answers.push(await tool.execute("first", record), await tool.execute("retry", record))
+      }
+      return handle(spec)
+    },
+  })
+  const runner = new FactsExtractorRunner(runnerOptions(root, identity, queue, "empty", { createRunner }))
+  const pi = new MemoryFakeExtensionAPI()
+  const context = createMemoryIdentityContext({
+    identity: identity.id,
+    identityPaths: identity.paths,
+    binding: createMemoryBinding({ identity: identity.id, repoPath: repo.dir, boundAt: 1 }),
+  })
+  const resolve = (session: string) =>
+    createMemoryNoticeInputs({
+      resolveContext: () => context,
+      loadSettings: () => memorySettings(),
+      appendEntry: (kind, data) => pi.appendEntry(kind, data),
+    }).resolveAgreementsNotice(repo, session, identity.id)
+  const requeue = async (id: string) => {
+    messageId = id
+    await queue.enqueue({
+      identity: identity.id,
+      sessionId: "session-1",
+      conversationId: `retry-${id}`,
+      entries: [
+        {
+          kind: "user",
+          text,
+          captured_at: "2026-08-10T00:00:00.000Z",
+          source_message_id: id,
+          source_line_id: `${id}:user`,
+        },
+      ],
+    })
+  }
+  return { runner, resolve, pi, context, text, rules, answers, repo, root, requeue }
+}
+
+test.each([false, true])(
+  "#given a full legacy ledger (already staged: %s) #when a rule is refused #then its one notice offers working commands",
+  async (staged) => {
+    // given
+    const { runner, resolve, pi, context, text, rules, answers, repo } = await fullLedgerRefusal(staged)
+    // when
+    const result = await runner.launchPending()
+    expect(["no_facts", "committed"]).toContain(result.status)
+    await Promise.all([resolve("session-1"), resolve("session-2")])
+    await resolve("session-3")
+    // then
+    expect(pi.entries).toHaveLength(1)
+    expect(pi.entries[0]?.customType).toBe(AGREEMENT_FLAGGED_ENTRY_TYPE)
+    const notice = renderAgreementFlaggedEntry({ data: pi.entries[0]?.data } as never, { expanded: false }, {
+      fg: (_: string, s: string) => s,
+    } as never)
+    const lines = notice?.render(400)
+    expect(lines).toHaveLength(1)
+    const line = lines?.[0] ?? ""
+    expect(line).toContain(text)
+    expect(line).toMatch(/full/i)
+    expect(line).toContain("64")
+    for (const answer of answers) expect(answer.content).toEqual([{ type: "text", text: line }])
+    registerAgreementsCommand(pi, fakeDeps(context))
+    const commands = line.match(/\/\w+(?: drop <id>)?/g) ?? []
+    expect(commands).toHaveLength(2)
+    const [listCommand, dropCommand] = commands
+    const [firstRule] = rules
+    if (!listCommand || !dropCommand || !firstRule) throw new Error("missing command or rule")
+    const run = (command: string) => {
+      const [name, ...args] = command.slice(1).split(" ")
+      if (!name) throw new Error("empty command name")
+      return invoke(pi, name, args.join(" "), fakeCommandContext())
+    }
+    const list = await run(listCommand)
+    expect(list).not.toContain(text)
+    const id = agreementId(firstRule)
+    expect(list).toContain(id)
+    await run(dropCommand.replace("<id>", id))
+    const head = await repo.head()
+    if (head === null) throw new Error("missing HEAD after drop")
+    expect(agreementItemsOf(await readAgreementsAt(repo, head))).toHaveLength(63)
+    expect(await run(listCommand)).not.toContain(id)
+  },
+)
+
+test("#given 64 protected agreements #when the model submits another rule twice #then both answers refuse it", async () => {
+  // given
+  const { runner, answers, text } = await fullLedgerRefusal(false)
+  // when
+  await runner.launchPending()
+  // then
+  expect(answers).toHaveLength(2)
+  for (const answer of answers) {
+    expect(answer.isError).toBe(true)
+    expect(answer.content).toEqual([{ type: "text", text: expect.stringContaining(text) }])
+  }
+})
+
+test.each(["headless", "child", "unattended"])(
+  "#given a refusal and a third breach #when the %s process prompts first #then the interactive process gets both once",
+  async (mode) => {
+    // given
+    const { root, runner, text, rules, context } = await fullLedgerRefusal(false, true)
+    await runner.launchPending()
+    const prompt = (surface: string) => {
+      const child = Bun.spawnSync([
+        process.execPath,
+        fileURLToPath(new URL("./agreement-notice.fixture.ts", import.meta.url)),
+        root,
+        surface,
+        JSON.stringify(context.binding),
+      ])
+      if (child.exitCode !== 0) throw new Error(child.stderr.toString())
+      return JSON.parse(child.stdout.toString())
+    }
+    // when
+    const first = prompt(mode)
+    const second = prompt("interactive")
+    // then
+    expect([first, second]).toEqual([
+      [[]],
+      [[{ text, maxItems: 64 }, expect.objectContaining({ text: rules[0], n: 3 })], []],
+    ])
+  },
+)
+
+test.each([false, true])(
+  "#given a delivered refusal (already staged: %s) #when replayed and then requested again #then only the new message notifies",
+  async (staged) => {
+    // given
+    const { runner, resolve, requeue, pi } = await fullLedgerRefusal(staged)
+    const deliver = async () => {
+      await runner.launchPending()
+      await resolve("interactive")
+      return pi.entries.length
+    }
+    // when
+    const original = await deliver()
+    await requeue("m2")
+    const replay = await deliver()
+    await requeue("m3")
+    const fresh = await deliver()
+    // then
+    expect([original, replay, fresh]).toEqual([1, 1, 2])
+  },
+)
+
+test("#given a Korean rule with bidi controls #when refused #then the rule and joiners survive in command order", () => {
+  // given: "Always ask before merging"
+  const rule = "병합 전에는 항상 물어보세요"
+  const text = `${rule}\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069 (a\u200db\u200cc)`
+  // when
+  const notice = renderAgreementFlaggedEntry({ data: { text, maxItems: 64 } } as never, { expanded: false }, {
+    fg: (_: string, s: string) => s,
+  } as never)
+  // then
+  const line = notice?.render(400).join("")
+  expect(line).toContain(`${rule} (a\u200db\u200cc)`)
+  expect(line).toContain("/agreements drop <id>")
 })

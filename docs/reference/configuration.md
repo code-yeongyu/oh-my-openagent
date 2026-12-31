@@ -49,6 +49,14 @@ One unified file configures every omo harness: the OpenCode plugin, Senpi (task,
 1. User layer (lowest precedence): `~/.omo/omo.jsonc` on every platform (`omo.json` is accepted as a fallback basename).
 2. Project layers: `.omo/omo.jsonc` (then `.omo/omo.json`) in every directory from the working directory up to `$HOME`. Farther ancestors merge first, so the nearest project file wins and beats the user layer. `$HOME` itself is skipped by the walk because `~/.omo` is already the user layer. If the working directory is outside `$HOME`, the walk continues to the filesystem root.
 
+A project's file cannot lift limits you set in the user layer:
+
+- Only the user layer sets `computer.engine_path`, `computer.stop_hotkey`, `computer.audit_log`, `openclaw.gateways`, `openclaw.hooks`, `openclaw.replyListener`, `git_master.git_env_prefix`, `monitor.allowed_commands` and `model_capabilities.source_url`.
+- A project's file can turn these off, never on: `computer.enabled`, `computer.allow_host_relay_only_stop`, `openclaw.enabled`, `monitor.enabled`, `device_service.enabled`, `memory.sync.enabled` and the `claude_code` switches. It can set `computer.macos_canary` to `session` and `computer.intervention` to `pause`.
+- What the user layer forbids an agent or a category (`disallowed_tools`, `allowed_subagents`, `tools`, `permission`) stays forbidden. A project's file can add limits.
+
+A value that says more is ignored. For the first two groups, one notice names the file and the key.
+
 #### Resolution Order
 
 Within the merged document each harness resolves its own view VSCode-style, later layers winning:
@@ -941,13 +949,15 @@ Records about individuals, stored as cards with an observation ledger.
 
 #### Agreements
 
-Standing agreements with your person, kept in `system/agreements.md` with how many times each was broken. The facts extractor counts a repeated correction against the agreement it repeats; past the threshold the agreement is flagged and you see a notice. Manage the list with `/agreements` (`list`, `add [--project] <text>`, `ack <id>`, `drop <id>`). Agreements you add can only be changed by you.
+Working agreements live in `system/agreements.md`. New rules start at zero. The count increases when you report that the agent broke the rule. Restating a rule can leave a receipt without increasing the count. Older counts may include first observations and repeats. When the count reaches the threshold, you see a notice and the agent must ask before acting against the rule.
+
+Manage the list with `/agreements` (`list`, `explain <id> [<session-id> <message-id>]`, `add [--project] <text>`, `ack <id>`, `drop <id>`). `explain` reads committed HEAD and can check a local receipt when both source IDs are supplied. A matching receipt alone cannot establish a breach. Agreements you add can only be changed by you.
 
 | Option                             | Default | Description                                                    |
 | ---------------------------------- | ------- | -------------------------------------------------------------- |
-| `agreements.enabled`               | `true`  | Count repeated corrections and announce flagged agreements      |
-| `agreements.needs_human_threshold` | `3`     | Breaks at which an agreement is flagged as needing you (min 1)  |
-| `agreements.max_items`             | `64`    | Ledger size; at the cap the oldest never-reaffirmed agent item is evicted (8-256) |
+| `agreements.enabled`               | `true`  | Count reported breaches and announce flagged agreements |
+| `agreements.needs_human_threshold` | `3`     | Count at which an agreement is flagged for review (min 1) |
+| `agreements.max_items`             | `64`    | Ledger limit (8-256). Only active agent rules with a zero count can make room, oldest first. |
 
 #### Soul
 

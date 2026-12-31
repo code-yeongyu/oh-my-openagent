@@ -35,7 +35,7 @@ export async function downloadSenpiCommentCheckerBinary(
   const binaryPath = join(cacheDir, commentCheckerBinaryName(platform))
   if (existsSync(binaryPath) && isCachedCommentCheckerCurrent(cacheDir)) return binaryPath
 
-  const url = options.resolveAssetUrl?.(asset) ?? asset.url
+  const { url, sha256 } = options.resolveSource?.(asset) ?? asset
   const archivePath = join(cacheDir, asset.assetName)
   options.logger.info(`omo-senpi comment-checker: downloading release v${COMMENT_CHECKER_RELEASE_VERSION}`, {
     url,
@@ -43,7 +43,7 @@ export async function downloadSenpiCommentCheckerBinary(
   })
   try {
     ensureCacheDir(cacheDir)
-    await downloadArchive(url, archivePath)
+    await downloadArchive(url, archivePath, sha256)
     if (asset.ext === "tar.gz") {
       await extractTarGz(archivePath, cacheDir)
     } else {

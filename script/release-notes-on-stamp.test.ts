@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process"
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { evaluate } from "../test-support/github-expression"
 import { removeTreeSync } from "../test-support/remove-tree"
 import { hermeticGitEnv, POSIX_WORKFLOW_ONLY, runWorkflowBash, writeHermeticGitConfig } from "./fixtures/workflow-shell"
 
@@ -49,6 +50,23 @@ describe("release notes are checked on the stamp (#16569)", () => {
     expect(job("verify-release-notes").if).toContain(
       "(inputs.dry_run != true || needs.prepare-release-state.outputs.release_sha != '')",
     )
+  })
+
+  test("#then no package is published unless that check succeeded", () => {
+    const github = { repository: "code-yeongyu/oh-my-openagent", event_name: "workflow_dispatch" }
+    const inputs = { prepared_release_sha: "a".repeat(40), skip_platform: false, lazycodex_only: false }
+    const ready = ["gate-reuse", "preflight-trust", "release-metadata", "prepare-release-state", "tag-prepared-source"]
+    for (const result of ["success", "failure", "skipped", "cancelled"]) {
+      const needs = {
+        ...Object.fromEntries(ready.map((name) => [name, { result: "success" }])),
+        "verify-release-notes": { result },
+      }
+      expect(evaluate(job("publish-platform").if, { github, inputs, needs }), result).toBe(result === "success")
+      expect(
+        evaluate(job("publish-platform").if, { github, inputs: { ...inputs, prepared_release_sha: "" }, needs }),
+      ).toBe(false)
+    }
+    expect(job("publish-main").if).toContain("needs.publish-platform.result == 'success'")
   })
 })
 

@@ -5,10 +5,14 @@ import { readFileSync } from "node:fs"
 import { availableParallelism } from "node:os"
 import { Worker } from "node:worker_threads"
 import { autoModeMutations } from "./auto-mode-mutations.mjs"
+import { computerDesktopMutations } from "./computer-desktop-mutations.mjs"
+import { childIdentityMutations } from "./child-identity-mutations.mjs"
 import { sessionLossMutations } from "./bundled-shell-session-loss-mutations.mjs"
 import { computerSessionMutations } from "./computer-session-mutations.mjs"
 import { configMigrationLockMutations } from "./config-migration-lock-mutations.mjs"
+import { memoryJournalLockMutations } from "./memory-journal-lock-mutations.mjs"
 import { flatAdoptionMutations } from "./flat-adoption-mutations.mjs"
+import { nativeEntryMutations } from "./native-entry-mutations.mjs"
 import { bundledShellMutations } from "./omo-native-bundled-shell-mutations.mjs"
 import { postMutationFormatterMutations } from "./post-mutation-formatter-mutations.mjs"
 import { evaluateModels } from "./review-evidence.mjs"
@@ -16,8 +20,11 @@ import { continuationSteerMutations } from "./ulw-loop-continuation-steer-mutati
 
 // #17383: Change one transition at a time. Require both the property and the action that exposes the fault.
 const faults = {
+  ...computerDesktopMutations,
   "omo-native-bundled-shell": bundledShellMutations,
   "bundled-shell-session-loss": sessionLossMutations,
+  "child-identity": childIdentityMutations,
+  "native-entry": nativeEntryMutations,
   ...computerSessionMutations,
   "recall-text-store": [
     ["  if (lock === (second ? 2 : 1)) return\n", "", "writeEmptiesHeap", "release"],
@@ -35,6 +42,11 @@ const faults = {
     ],
     ['  if (find(revision) !== "heap") return\n', "", "blobWrittenOnce", "publish"],
     ["  if (!covered) return\n", "", "liveTextKept", "removeOld"],
+  ],
+  "remote-attach-open": [
+    ['body = abandoned ? "detaching" : "snapshot"', 'body = "snapshot"', "errorLeavesNoAttach", "snapshotArrives"],
+    ["if (opened) held = false", "if (opened) held = held", "errorLeavesNoAttach", "answerCaller"],
+    ["if (watching) held = false", "if (watching) held = held", "closeLeavesNoAttach", "clientCloses"],
   ],
   "lsp-daemon-lock": [
     [
@@ -200,6 +212,23 @@ const faults = {
   ],
   "remote-watch-boundary": [["if (seq >= 257)", "if (seq > 257)", "atMostOncePerAttach", "replay"]],
   "remote-watch-compaction": [["if (seq <= high)", "if (seq < high)", "noDuplicateStatus", "replay"]],
+  "session-transition-overlap": [
+    [
+      '  switches--\n  sync("a")',
+      '  switches--\n  if (compacting && switches === 0 && buffered) {\n    mark = "compacting"\n    buffered = false\n    delivered = true\n    return\n  }\n  sync("a")',
+      "deliversOnlyWhenIdle",
+      "switchFail",
+    ],
+    // Lost closing event: the engine never sends session_switch_failed; wrongly treating the
+    // compaction end as its close would release the buffer before session_start (expected: held
+    // until session_start drops/delivers it, as today).
+    [
+      '  compacting = false\n  sync("a")',
+      '  compacting = false\n  if (lostSwitch) switches = 0\n  sync("a")',
+      "lostEventKeepsBufferHeld",
+      "compactEnd",
+    ],
+  ],
   "omo-native-setup": [
     ['phase = "replan"', 'phase = "consent"', "choicesUseCurrentProviders", "consent"],
     ['if (all || answer === "apply")', 'if (all || answer !== "error")', "needsApproval", "consent"],
@@ -477,11 +506,11 @@ const faults = {
       "input",
     ],
     ['  if (pending === "escape") return\n', "", "observedEscapeIsFinal", "observe"],
-    ["  if (!held) return\n  read()\n", "  if (!held) return\n", "escapeIsNeverLost", "otherEnd"],
-    ['  if (pending !== "none") interrupted = true\n', "", "callNeverTakesBackALease", "acquire"],
+    ["  const heard = signal\n", '  const heard: Signal = "none"\n', "escapeIsNeverLost", "otherEnd"],
+    ["  if (why !== asked) interrupted = true\n", "", "callNeverTakesBackALease", "acquire"],
     [
-      "  if (!held) return\n  read()\n",
-      '  if (!held) return\n  pending = "none"\n  read()\n',
+      '  if (pending === "escape" || heard === "escape") why',
+      '  if (heard === "escape") why',
       "observedEscapeIsFinal",
       "otherEnd",
     ],
@@ -529,6 +558,7 @@ const faults = {
       "lateEnd",
     ],
   ],
+  "memory-journal-lock": memoryJournalLockMutations,
   "post-mutation-formatter": postMutationFormatterMutations,
   "config-migration-lock": configMigrationLockMutations,
   "ulw-loop-continuation-steer": continuationSteerMutations,
@@ -901,6 +931,41 @@ const faults = {
       "readSwitch",
     ],
     ['  entry = "absent"\n  lookAgain = false', "  lookAgain = false", "heldExactlyBySessions", "closeSession"],
+  ],
+  "startup-request-gate": [
+    [
+      "  inputSeen = true\n  quietProgress = 0\n",
+      '  inputSeen = true\n  openBy("input")\n',
+      "inputDoesNotOpenGate",
+      "input",
+    ],
+    [
+      "export function answer() {\n  answerSeen = true\n}",
+      'export function answer() {\n  answerSeen = true\n  openBy("answer")\n}',
+      "answerIsNotTheGate",
+      "answer",
+    ],
+    [
+      '  if (!shutdown) openBy("request")',
+      "  // old rule: request left did not open the gate",
+      "requestLeftOpensGate",
+      "requestLeft",
+    ],
+    [
+      'if (quietProgress >= 2) openBy("quiet")',
+      "if (quietProgress >= 2) runQueued()",
+      "quietElapsedOpensGate",
+      "typing",
+    ],
+    ['if (maxProgress >= 4) openBy("limit")', "if (maxProgress >= 4) runQueued()", "limitOpensGate", "typing"],
+    ['  if (gate === "open") return\n', "", "openedAtMostOnce", "requestLeft"],
+    ["  shutdown = true\n  queued = false\n", "  shutdown = true\n", "shutdownDropsQueued", "stop"],
+    [
+      "export function typing() {\n  typed = true\n  advance()\n}",
+      'export function typing() {\n  typed = true\n  quietProgress = 0\n  if (maxProgress < 4) maxProgress += 1\n  if (maxProgress >= 4) openBy("limit")\n}',
+      "typingWithoutInputOpensOnQuiet",
+      "typing",
+    ],
   ],
 }
 

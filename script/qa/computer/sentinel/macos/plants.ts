@@ -59,7 +59,6 @@ async function activation(session: MacSession, helpers: HelperPaths): Promise<Pl
     PLANT_MS + RESTORE_MS,
     "idle yield back",
   )
-  restoring.catch(() => undefined)
   await openApp(helpers.idleApp)
   let line: ControlLine
   try {
@@ -95,7 +94,6 @@ export async function plant(session: MacSession, helpers: HelperPaths, which: Pl
     PLANT_MS + RESTORE_MS,
     `${which} restore`,
   )
-  restored.catch(() => undefined)
   if (which !== "typing")
     await session.nextEvent((event) => event.kind === "typed", 2_500, "a keystroke to plant after")
   helper.send(command(session, which))

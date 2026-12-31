@@ -1,14 +1,11 @@
 #!/usr/bin/env node
-":" //; if [ "$OMO_RUNTIME" != node ]; then for b in "${BUN_INSTALL:-$HOME/.bun}/bin/bun" "$HOME/.bun/bin/bun"; do if [ -x "$b" ]; then exec "$b" "$0" "$@"; fi; done; if command -v bun >/dev/null 2>&1; then exec bun "$0" "$@"; fi; fi; if command -v node >/dev/null 2>&1; then exec node "$0" "$@"; fi; echo "omo: no JavaScript runtime found: put Node.js (>= 24) or Bun (>= 1.4) on PATH, or install the standalone omo: curl -fsSL https://get.omo.dev/install.sh | bash" >&2; exit 127
+":" //; if [ "$OMO_RUNTIME" != node ]; then for b in "${BUN_INSTALL:-$HOME/.bun}/bin/bun" "$HOME/.bun/bin/bun"; do if [ -x "$b" ]; then exec "$b" --config=/dev/null --no-env-file --tsconfig-override=/dev/null "$0" "$@"; fi; done; if command -v bun >/dev/null 2>&1; then exec bun --config=/dev/null --no-env-file --tsconfig-override=/dev/null "$0" "$@"; fi; fi; if command -v node >/dev/null 2>&1; then exec node "$0" "$@"; fi; echo "omo: no JavaScript runtime found: put Node.js (>= 24) or Bun (>= 1.4) on PATH, or install the standalone omo: curl -fsSL https://get.omo.dev/install.sh | bash" >&2; exit 127
 import "./lib/private-fds.js"
 import { fileURLToPath } from "node:url"
 import { ensureBunBinShim } from "./lib/bun-bin-shim.js"
 import { maybeReexecUnderBun } from "./lib/bun-runtime.js"
-import { runAttachTui, runLauncher } from "./lib/launcher.js"
 import { cleanupLegacyServiceCredentials } from "./lib/legacy-service-credentials.js"
-import { runRemoteAttachLaunch } from "./lib/remote-attach-launch.js"
 import { reportFatal, reportSetupFatal } from "./lib/fatal.js"
-import { runSetup } from "./lib/setup-import.js"
 import { hostHelp } from "./lib/host-help.js"
 import { applyOmoHomeFlag, OmoHomeFlagError } from "./lib/agent-dir.js"
 
@@ -52,6 +49,8 @@ async function main() {
       const { runAccountCommand } = await import("./lib/service-auth.generated.js")
       await runAccountCommand(process.argv.slice(2))
     } else if (process.argv[2] === "remote" && process.argv[3] === "attach") {
+      const { runRemoteAttachLaunch } = await import("./lib/remote-attach-launch.js")
+      const { runAttachTui } = await import("./lib/launcher.js")
       await runRemoteAttachLaunch({
         prepare: async () => {
           const { runRemoteAttachCommand } = await import("./lib/service-auth.generated.js")
@@ -77,11 +76,15 @@ async function main() {
       process.exitCode = runTelemetryCommand(process.argv.slice(3))
     } else if (process.argv[2] === "setup") {
       try {
+        const { runSetup } = await import("./lib/setup-import.js")
         await runSetup(process.argv.slice(3))
       } catch (error) {
         process.exitCode = reportSetupFatal(error)
       }
-    } else await runLauncher()
+    } else {
+      const { runLauncher } = await import("./lib/launcher.js")
+      await runLauncher()
+    }
   }
 }
 

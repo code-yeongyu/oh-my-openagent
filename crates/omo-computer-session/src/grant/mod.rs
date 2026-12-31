@@ -6,6 +6,15 @@
 //! and revoked the moment the session leaves full access. Any stop revokes; resume never
 //! restores.
 
+#[cfg(test)]
+mod cancel_tests;
+mod chord;
+mod handed;
+#[cfg(test)]
+pub(crate) mod handed_tests;
+pub(crate) use handed::WITHDRAWN;
+#[cfg(test)]
+mod cancel_wait_tests;
 mod host;
 mod input_guard;
 #[cfg(test)]
@@ -21,7 +30,10 @@ mod origin;
 mod preview;
 #[cfg(test)]
 mod preview_tests;
-pub(crate) use origin::Restoration;
+mod release;
+#[cfg(test)]
+mod release_tests;
+pub use release::Restoration;
 #[cfg(test)]
 mod origin_lifecycle_tests;
 #[cfg(test)]
@@ -29,15 +41,23 @@ mod origin_restore_tests;
 #[cfg(test)]
 mod origin_tests;
 #[cfg(test)]
+mod presence_surface_tests;
+#[cfg(test)]
 mod presence_tests;
 #[cfg(test)]
+mod second_look_tests;
+#[cfg(test)]
 mod session_tests;
+#[cfg(test)]
+mod window_read_tests;
 mod state;
+#[cfg(test)]
+mod stop_loss_tests;
 #[cfg(test)]
 mod tests;
 mod wire;
 
-pub(crate) use input_guard::GUARD_POLL_MS;
+pub(crate) use input_guard::{CANCELLED, GUARD_POLL_MS};
 pub use lease_hook::{LeaseHook, NoLeaseHook};
 pub use state::{wall_clock, ChordTamper, Control, MachineClock, Plan};
 pub use wire::HostCallError;
@@ -86,26 +106,53 @@ pub enum GrantKind {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ForegroundGrant {
     held: Option<(GrantKind, u64)>,
-    /// Counts every time the grant was given or lost.
-    revision: u64,
+    /// The user ended the lease. No foreground call is admitted before a new approval, not even one
+    /// the full-access preset implies.
+    is_suspended: bool,
+    /// A lease under it ended since the last call was over.
+    has_ended_lease: bool,
+    /// Counts every time the grant was lost. One that is given takes nothing away.
+    losses: u64,
 }
 
 impl ForegroundGrant {
     /// `control.grant`: a human grant under the current stop epoch.
     pub fn grant(&mut self, confirmation_id: Option<String>, stop_epoch: u64) {
         self.held = Some((GrantKind::Human { confirmation_id }, stop_epoch));
-        self.revision += 1;
+        self.is_suspended = false;
     }
 
     pub fn revoke(&mut self) {
         if self.held.take().is_some() {
-            self.revision += 1;
+            self.losses += 1;
         }
     }
 
+    pub(super) fn lease_ended(&mut self) {
+        self.has_ended_lease = true;
+    }
+
+    /// A cancelled call spends the grant when a lease ended in it, for whatever reason: the cancel can
+    /// come behind an end that would leave the grant.
+    pub(super) fn call_over(&mut self, is_cancelled: bool) {
+        if std::mem::take(&mut self.has_ended_lease) && is_cancelled {
+            self.revoke();
+        }
+    }
+
+    /// The user took the desktop back. App handles stay: the background is not what was refused.
+    pub(super) fn suspend(&mut self) {
+        self.is_suspended = true;
+    }
+
+    /// A newer user message or a new session: what was approved before counts again.
+    pub(super) fn resume(&mut self) {
+        self.is_suspended = false;
+    }
+
     #[must_use]
-    pub const fn revision(&self) -> u64 {
-        self.revision
+    pub const fn losses(&self) -> u64 {
+        self.losses
     }
 
     /// Reconciles the grant with the stop epoch: a grant from an earlier epoch is gone.
@@ -141,6 +188,9 @@ impl ForegroundGrant {
         }
         if hand != LOCAL_HAND {
             return Err(LeaseRefusal::HeadlessHost);
+        }
+        if self.is_suspended {
+            return Err(LeaseRefusal::Grant);
         }
         if view.full_access && implied_by_full_access(method, target, hand) {
             return Ok(GrantKind::ImpliedFullAccess);

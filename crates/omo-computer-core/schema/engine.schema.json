@@ -623,6 +623,16 @@
         "type": "null"
       }
     },
+    "control.userMessage": {
+      "effect": "exec",
+      "exposure": "hostOnly(authority)",
+      "params": {
+        "$ref": "#/$defs/EmptyParams"
+      },
+      "result": {
+        "type": "null"
+      }
+    },
     "display.release": {
       "effect": "exec",
       "exposure": "hostOnly(session)",
@@ -1077,6 +1087,30 @@
       "purpose": "selects the backend; `fake` admits the fake-only seams"
     },
     {
+      "name": "OMO_COMPUTER_CONSENT_FILE",
+      "phase": "launch",
+      "fakeOnly": false,
+      "purpose": "names the file the host wrote the user's consent to; read by the session at launch and before every call"
+    },
+    {
+      "name": "OMO_COMPUTER_CONSENT_KEY",
+      "phase": "launch",
+      "fakeOnly": false,
+      "purpose": "the key of this launch that seals the consent file, 64 hex digits; read by the session"
+    },
+    {
+      "name": "OMO_COMPUTER_CAPTURE_HELPER",
+      "phase": "launch",
+      "fakeOnly": false,
+      "purpose": "the capture helper of this engine's release; without it the one beside the engine"
+    },
+    {
+      "name": "OMO_COMPUTER_PRESENCE_HELPER",
+      "phase": "launch",
+      "fakeOnly": false,
+      "purpose": "the overlay helper of this engine's release; without it the one beside the engine"
+    },
+    {
       "name": "OMO_COMPUTER_FAKE_CLOCK",
       "phase": "launch",
       "fakeOnly": true,
@@ -1292,6 +1326,18 @@
             }
           ],
           "description": "Present only when the target exited or stopped answering during the call.",
+          "default": null
+        },
+        "cellStop": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CellStop"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Present only when this action stopped its cell.",
           "default": null
         }
       },
@@ -2333,6 +2379,22 @@
       ],
       "description": "How a frame was produced."
     },
+    "CellStop": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "generation": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "The generation of the read taken when the cell stopped; absent when none was possible."
+        }
+      },
+      "description": "The effect of this action is not proven: the engine sends nothing more in this cell until the\ntarget is observed."
+    },
     "ChainLink": {
       "type": "object",
       "additionalProperties": false,
@@ -2674,6 +2736,52 @@
         "file_only"
       ]
     },
+    "ConsentFault": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "missing",
+            "unreadable",
+            "not_a_file",
+            "foreign_owner",
+            "too_large",
+            "malformed"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "not_handed_over",
+          "description": "The host launched the engine without a file."
+        },
+        {
+          "type": "string",
+          "const": "no_runtime_directory",
+          "description": "The user has none, so there is nowhere to hand a file over or to take a lock."
+        },
+        {
+          "type": "string",
+          "const": "linked",
+          "description": "A symbolic link stands in its place."
+        },
+        {
+          "type": "string",
+          "const": "open_to_others",
+          "description": "Its group or others have a permission on it."
+        },
+        {
+          "type": "string",
+          "const": "tampered",
+          "description": "It is not what the host wrote last."
+        },
+        {
+          "type": "string",
+          "const": "unsupported",
+          "description": "This system has no check of the file yet."
+        }
+      ],
+      "description": "Why the engine has no consent it can trust. Input is refused until the host writes the file again."
+    },
     "ControlGrantParams": {
       "type": "object",
       "additionalProperties": false,
@@ -2941,6 +3049,22 @@
         },
         "consentAuthority": {
           "$ref": "#/$defs/ConsentAuthority"
+        },
+        "consentFault": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConsentFault"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hostFaults": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HostFault"
+          }
         },
         "session": {
           "$ref": "#/$defs/SessionState"
@@ -3758,6 +3882,27 @@
         "cursor": {
           "$ref": "#/$defs/CursorMode"
         },
+        "image": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FrameImage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Absent when the pixels went to `path` or are withheld."
+        },
+        "imageWithheld": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ImageWithheld"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "path": {
           "type": [
             "string",
@@ -3836,6 +3981,23 @@
         "ttlMs"
       ],
       "description": "Present only when the bytes did not ride inline (size above `limits.maxResponseBytes`)."
+    },
+    "FrameImage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mime": {
+          "$ref": "#/$defs/ImageMime"
+        },
+        "data": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "mime",
+        "data"
+      ],
+      "description": "The encoded pixels of a frame, base64."
     },
     "FullLiteral": {
       "type": "string",
@@ -4056,6 +4218,26 @@
         "duration"
       ]
     },
+    "HostFault": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "capture_helper_missing",
+          "description": "Pictures of a display need it. It belongs beside the engine."
+        },
+        {
+          "type": "string",
+          "const": "presence_helper_missing",
+          "description": "The border of a foreground lease needs it. It belongs beside the engine."
+        },
+        {
+          "type": "string",
+          "const": "ax_answers_application",
+          "description": "macOS answers the application itself for each of its windows. No window can be read or proven until the user logs\nin again."
+        }
+      ],
+      "description": "What the engine's own computer lacks, beside the permissions and the stop key."
+    },
     "IdentityMatch": {
       "type": "string",
       "enum": [
@@ -4092,6 +4274,14 @@
         "image/png",
         "image/jpeg"
       ]
+    },
+    "ImageWithheld": {
+      "type": "string",
+      "enum": [
+        "screen_locked",
+        "secure_input"
+      ],
+      "description": "Why a captured frame carries neither its pixels nor a file of them."
     },
     "InputMode": {
       "type": "string",

@@ -4,13 +4,16 @@
 //! step, the read-back, the `ActionReport`, the receipt, and one audit line per side effect.
 //! There is no retry anywhere in it.
 
+mod act;
 mod binding;
 mod call;
 mod cell;
 mod diagnostics;
 mod funnel;
 mod memory_markers;
+mod page;
 mod poison;
+mod proof;
 mod record;
 mod recovery;
 mod report;
@@ -20,6 +23,7 @@ mod route;
 mod tests;
 
 pub use binding::{Binding, SecureInputProbe, SecureProbe};
+pub(crate) use call::aimed;
 pub use call::Mutation;
 pub(crate) use funnel::gate_refused;
 pub use memory_markers::MemoryMarkers;
@@ -33,11 +37,14 @@ use omo_computer_core::intervention::{Pause, TargetLiveness};
 use omo_computer_core::paths::Roots;
 use omo_computer_core::report::Disposition;
 use omo_computer_core::session_state::SessionState;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::audit::gc::{ArtifactStore, GcLimits};
-use crate::audit::{AuditLimits, AuditSink, AuditWriter, MemoryAudit, UnavailableAudit, WriterId};
+use crate::audit::{
+    AuditLimits, AuditSink, AuditWriter, MemoryAudit, UnavailableAudit, UnwrittenAudit, WriterId,
+};
 use crate::budget::Permits;
+use crate::grant::Restoration;
 use crate::lock::InteractionLock;
 use crate::marker::{MarkerDir, MarkerStore};
 use crate::Session;
@@ -88,6 +95,8 @@ pub struct Stamps {
     pub session: Option<SessionState>,
     /// The target that exited or stopped answering.
     pub target: Option<TargetLiveness>,
+    /// What became of the desktop when the lease ended under the call.
+    pub restoration: Restoration,
 }
 
 impl From<Refusal> for Refused {
@@ -106,6 +115,16 @@ impl From<Refusal> for Refused {
 }
 
 impl Refused {
+    /// `inputStillDown`: a key or button this session pressed may still be down.
+    #[must_use]
+    pub(crate) fn with_input_still_down(mut self) -> Self {
+        let detail = self.detail.get_or_insert_with(|| Box::new(json!({})));
+        if let Some(fields) = detail.as_object_mut() {
+            fields.insert("inputStillDown".to_owned(), json!(true));
+        }
+        self
+    }
+
     #[must_use]
     pub fn with_paused(mut self, paused: Vec<Pause>) -> Self {
         self.stamps.paused = paused;
@@ -127,6 +146,7 @@ pub(crate) struct Funnel {
     markers: Box<dyn MarkerStore>,
     poisoned: Poisoned,
     audit_spec: AuditSpec,
+    audit_off: bool,
     audit: Option<Box<dyn AuditSink>>,
     lock: Option<InteractionLock>,
     permits: Permits,
@@ -181,6 +201,7 @@ impl Funnel {
             markers,
             poisoned,
             audit_spec,
+            audit_off: false,
             audit: None,
             lock,
             permits: Permits::default(),
@@ -203,6 +224,14 @@ impl Funnel {
         self.audit.insert(sink).as_mut()
     }
 
+    /// The user's `computer.audit_log.enabled`, as the opened session carries it.
+    pub(crate) fn set_audit_off(&mut self, off: bool) {
+        if self.audit_off != off {
+            self.audit_off = off;
+            self.audit = None;
+        }
+    }
+
     /// The user's telemetry setting, as the opened session carries it: only `true` writes the file,
     /// and `false` also removes what earlier sessions wrote. A client that says nothing does neither.
     pub(crate) fn set_telemetry(&mut self, enabled: Option<bool>) {
@@ -220,6 +249,9 @@ impl Funnel {
 
     /// The per-hand audit writer; one that cannot be opened is logged and refuses every exec.
     fn open_audit(&mut self) -> Box<dyn AuditSink> {
+        if self.audit_off {
+            return Box::new(UnwrittenAudit::new(LOCAL_HAND, self.generation));
+        }
         let dir = match &self.audit_spec {
             AuditSpec::Memory => return Box::new(MemoryAudit::new(LOCAL_HAND, self.generation)),
             AuditSpec::Dir(dir) => dir.clone(),
@@ -274,6 +306,8 @@ impl Session {
     pub fn with_binding(mut self, binding: Binding) -> Self {
         if self.funnel.binding != binding {
             self.funnel.cell = cell::Cell::default();
+            // Remembered as stuck and logged.
+            let _ = self.release_after_cell();
         }
         self.funnel.binding = binding;
         self

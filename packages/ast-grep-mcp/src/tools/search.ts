@@ -373,7 +373,7 @@ const LIMIT_WARNING = "Result limit reached; narrow paths or globs."
 
 export async function executeSearch(input: SearchInput, sgPath: string, signal?: AbortSignal): Promise<SearchPayload> {
   const startedAt = performance.now()
-  const workdir = input.workdir ?? process.cwd()
+  const workdir = input.workdir ?? process.env.OMO_AST_GREP_PROJECT_CWD ?? process.cwd()
   const maxMatches = input.maxMatches ?? DEFAULT_MATCHES
   const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS
 

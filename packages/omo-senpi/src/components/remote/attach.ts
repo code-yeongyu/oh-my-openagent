@@ -1,19 +1,14 @@
-import { LocalApiError, type RemoteAttach } from "@oh-my-opencode/device-service-core/device-service"
+import type { RemoteAttach } from "@oh-my-opencode/device-service-core/device-service"
 import { outcomeOf } from "../thread/remote/outcome"
-import { type ClientCore, ok, type Outcome, type RemoteClient } from "./client"
+import { type ClientCore, ok } from "./client"
 import { engineCode, nextActionFor, readFailureFromError, remoteFailure } from "./codes"
 import { DEADLINES, withinDeadline } from "./deadlines"
-import { attachAddressed } from "./port/device-service"
-import { idShaped } from "@oh-my-opencode/thread-address-core"
-import { budget, listingIncomplete, resolveRemoteDevice } from "./resolve"
-import { canonicalizeThreadHandle, handleOf } from "./seams"
 import type {
   AttachEvent,
   AttachHandle,
   JsonObject,
-  Opts,
   PendingRequest,
-  R,
+  RemoteFailure,
   RemoteStream,
   SnapshotBody,
   ThreadHandle,
@@ -255,7 +250,36 @@ const answerRecord = (requestId: string, response: UiResponse): JsonObject => ({
   ...("values" in response ? { values: [...response.values] } : response),
 })
 
-function createAttachment(core: ClientCore, attached: RemoteAttach, thread: ThreadHandle): Attachment {
+/** Engine commands that decide what a project may run or change: the person's own, at the device or in the desktop app. */
+const TRUST_COMMANDS: ReadonlySet<unknown> = new Set(["set_project_trust", "set_project_setting"])
+/** The engine's label (core/trust-manager.ts getProjectTrustOptions), on every question whether to trust a project. */
+const TRUST_REFUSAL_LABEL = "Do not trust"
+
+/**
+ * The refusal of a command that would take a trust decision for the person, or answers a question this attach does not
+ * hold open and so cannot tell from one. An agent's cell drives this client as the person, so the sender does not tell;
+ * `omo remote attach`, a person's terminal, sends through its served endpoint and not through here.
+ */
+function refusedForThePerson(rpc: JsonObject, shown: readonly PendingRequest[]): RemoteFailure | undefined {
+  const trust = remoteFailure(
+    "sender_not_allowed",
+    "Trusting a project and changing its settings is the person's own decision; nothing was sent.",
+    "Ask the user to decide it on that device, in its terminal or its desktop app.",
+  )
+  if (TRUST_COMMANDS.has(rpc["type"])) return trust
+  if (rpc["type"] !== "extension_ui_response" || rpc["cancelled"] === true) return undefined
+  const requestId = rpc["uiRequestId"] ?? rpc["id"]
+  const answered = shown.find(({ request_id }) => request_id === requestId)
+  if (answered === undefined || (rpc["id"] !== undefined && rpc["id"] !== requestId))
+    return remoteFailure(
+      "sender_not_allowed",
+      "The answer names no question this attach holds open; nothing was sent.",
+      "Read pending() and answer one of its requests by its request_id.",
+    )
+  return answered.options?.includes(TRUST_REFUSAL_LABEL) === true ? trust : undefined
+}
+
+export function createAttachment(core: ClientCore, attached: RemoteAttach, thread: ThreadHandle): Attachment {
   const dialogs = new MirroredDialogs()
   const snapshotListeners = new Set<(snapshot: SnapshotBody) => void>()
   const endpoints: (() => Promise<void>)[] = []
@@ -313,6 +337,8 @@ function createAttachment(core: ClientCore, attached: RemoteAttach, thread: Thre
   // The events end only once the served endpoints are closed, so a reader that saw the end sees nothing left behind.
   void attached.detached.then(async (reason) => {
     ended = true
+    stopEvents()
+    snapshotListeners.clear()
     stopFrames()
     stopLosses()
     if (reason === "session_closed" || reason === "session_replaced") events.push({ kind: "session_closed" })
@@ -321,7 +347,8 @@ function createAttachment(core: ClientCore, attached: RemoteAttach, thread: Thre
     events.end()
   })
 
-  const command: AttachHandle["command"] = (rpc) =>
+  const command: AttachHandle["command"] = async (rpc) =>
+    refusedForThePerson(rpc, dialogs.current()) ??
     withinDeadline(core.timers, undefined, DEADLINES.drive, true, async () => ok(await attached.command(rpc)))
 
   const handle: AttachHandle = {
@@ -401,102 +428,5 @@ function createAttachment(core: ClientCore, attached: RemoteAttach, thread: Thre
       snapshotListeners.add(listener)
       return () => snapshotListeners.delete(listener)
     },
-  }
-}
-
-/** Opens one session's attach (DeviceService.attach) and waits for its first snapshot, within attachOpen. */
-export async function openAttachment(core: ClientCore, thread: ThreadHandle, opts?: Opts): R<Attachment> {
-  const parsed = canonicalizeThreadHandle(thread, {})
-  if (parsed.kind === "error") return parsed
-  const { target } = parsed.value
-  if (target.kind !== "device_session")
-    return remoteFailure(
-      "invalid_arguments",
-      `${thread} does not name a session on a device.`,
-      "Call sessions.resolve for the thread's handle, then attach to it.",
-    )
-  // The device part through the core's resolver (id > here > name > 6+ id prefix), as every session member resolves it.
-  const stage = budget(core.timers, opts, DEADLINES.devices + DEADLINES.sessionsList + DEADLINES.attachOpen)
-  const resolved = await resolveRemoteDevice(core, target.device, stage)
-  if (resolved.kind === "error") return resolved
-  const device = resolved.value.ref.id
-  // On another device an id-shaped session part is located once by the device, as the thread tools do, so it answers
-  // not_found, never unsupported; any other text reaches the device only as the key of the row the device lists it by
-  // (its key or durable id), and a miss is judged as the session members judge it: listing_incomplete while the device
-  // missed the round, else not_found{session}.
-  let session = target.session
-  if (!resolved.value.ref.here && !idShaped(target.session)) {
-    const listed =
-      resolved.value.listed !== undefined
-        ? ok(resolved.value.listed)
-        : await core.sessionsList({ device }, stage(DEADLINES.sessionsList))
-    if (listed.kind === "error") return listed
-    const row = listed.value.rows.find(
-      (candidate) => candidate.thread === handleOf(device, target.session) || candidate.durable_id === target.session,
-    )
-    const keyed = row === undefined ? undefined : canonicalizeThreadHandle(row.thread, {})
-    if (keyed?.kind !== "ok" || keyed.value.target.kind !== "device_session")
-      return (
-        listingIncomplete(
-          thread,
-          listed.value.unanswered.filter((silent) => silent.id === device),
-        ) ??
-        remoteFailure("not_found", `Device ${device} holds no session ${target.session}.`, nextActionFor("not_found"), {
-          details: { kind: "session", device },
-        })
-      )
-    session = keyed.value.target.session
-  }
-  let opened: RemoteAttach | undefined
-  let abandoned = false
-  const outcome = await core.member(
-    stage(DEADLINES.attachOpen),
-    DEADLINES.attachOpen,
-    false,
-    async (svc): Promise<Outcome<Attachment>> => {
-      // A session on this device: the device service cannot attach a device to itself, so its engine's operator endpoint
-      // serves it (RemoteClientDeps.localAttach), found by the durable id the listing names it by.
-      const self = await svc.thisDevice()
-      let attached: RemoteAttach
-      if (self !== null && self.id === device) {
-        const local = core.deps.localAttach
-        if (local === undefined)
-          return remoteFailure(
-            "unsupported",
-            "This client cannot attach to a session on its own device: it was built without a local attach.",
-            "Call attach on a client built with localAttach.",
-            { details: { feature: "local_attach" } },
-          )
-        const listed = await svc.sessions({ device })
-        const row = listed.rows.find((candidate) => candidate.session_id === target.session)
-        const durableId = row?.durable_id
-        if (durableId === undefined)
-          throw new LocalApiError(
-            "session_not_found",
-            `this device lists no session ${target.session} with a durable id`,
-          )
-        attached = await local({ device, session: target.session, durableId })
-      } else {
-        attached = (await attachAddressed(svc, device, session)).attached
-      }
-      opened = attached
-      if (abandoned) await attached.detach()
-      await attached.snapshot
-      return ok(createAttachment(core, attached, handleOf(device, target.session)))
-    },
-  )
-  // An attach that opens after the call gave up is detached, never left subscribed.
-  if (outcome.kind === "error") {
-    abandoned = true
-    void opened?.detach().catch(() => undefined)
-  }
-  return outcome
-}
-
-/** `attach`: one session's live attach, its snapshot, records, pending UI requests and their answers. */
-export function attachMember(core: ClientCore): RemoteClient["attach"] {
-  return async (thread, opts) => {
-    const opened = await openAttachment(core, thread, opts)
-    return opened.kind === "error" ? opened : ok(opened.value.handle)
   }
 }

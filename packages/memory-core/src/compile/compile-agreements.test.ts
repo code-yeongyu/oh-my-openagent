@@ -5,11 +5,38 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { AGREEMENTS_PATH } from "../agreements/types"
-import { parseAgreementsLedger } from "../agreements/format"
+import { parseAgreementsLedger, sortAgreements } from "../agreements/format"
 import { parseMemoryFile } from "../memfs"
 import { GitMemoryRepo } from "../git"
 import { removeTree } from "../../../../test-support/remove-tree"
 import { compileMemoryBlockAtRevision } from "./compile"
+
+const COMPILED_ITEM = /^- \[([^\]]+)\] \[([^\]]+)\] \[[^\]]*(\d+)\](?: ([A-Z-]+):)? (.+)$/
+
+function compiledAgreementItems(section: string) {
+  return section
+    .split("\n")
+    .filter((line) => line.startsWith("- ["))
+    .map((line) => {
+      const match = COMPILED_ITEM.exec(line)
+      if (
+        match === null ||
+        match[1] === undefined ||
+        match[2] === undefined ||
+        match[3] === undefined ||
+        match[5] === undefined
+      ) {
+        throw new Error(`unparsed compiled agreement line: ${line}`)
+      }
+      return {
+        scope: match[1],
+        by: match[2],
+        n: Number(match[3]),
+        flagged: match[4] === "NEEDS-HUMAN",
+        text: match[5],
+      }
+    })
+}
 
 const LEDGER = [
   "---",
@@ -56,11 +83,16 @@ describe("compiled memory block: the <agreements> section (prompt-byte contract)
     expect(memory).toBeGreaterThan(open)
     expect(block.split("<agreements>")).toHaveLength(2)
     const section = block.slice(open, block.indexOf("</agreements>"))
-    const lines = section.split("\n").filter((line) => line.startsWith("- ["))
-    expect(lines).toEqual([
-      "- [global] [human] [broken x3] NEEDS-HUMAN: Never filter the message monitor output.",
-      "- [project] [agent] [broken x1] Run bun test before claiming done.",
-    ])
+    const ledger = parseAgreementsLedger(parseMemoryFile(LEDGER).body)
+    expect(compiledAgreementItems(section)).toEqual(
+      sortAgreements(ledger.items).map((item) => ({
+        scope: item.scope,
+        by: item.by,
+        n: item.n,
+        flagged: item.status === "needs-human",
+        text: item.text,
+      })),
+    )
     expect(block).not.toContain("<!-- id:")
     expect(block).not.toContain("<!-- agreement-event:")
     expect(block).not.toContain("a".repeat(64))

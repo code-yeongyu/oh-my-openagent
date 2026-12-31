@@ -8,22 +8,7 @@ use super::Supervisor;
 use crate::latch::SuspendReason;
 use crate::timing::STOP_RELEASE_BUDGET_MS;
 
-/// The held input (keys, buttons, in-flight text) a stop must release.
-pub trait Holds {
-    /// Releases every hold and sends on `done` once all are up; dropping `done` unsent
-    /// means a hold could not be released.
-    fn release(&mut self, done: mpsc::Sender<()>);
-}
-
-/// No hold is outstanding.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct NoHolds;
-
-impl Holds for NoHolds {
-    fn release(&mut self, done: mpsc::Sender<()>) {
-        let _ = done.send(());
-    }
-}
+pub use omo_computer_core::backend::{Holds, NoHolds};
 
 /// How the engine ends when a stop cannot be committed.
 pub trait Exit: Send {
@@ -72,5 +57,16 @@ impl Supervisor {
         StopOutcome::Committed {
             stop_epoch: self.stop_epoch,
         }
+    }
+
+    /// The user takes the stop back: the marker first, then the latch. The stop epoch stays, so
+    /// nothing that was approved before the stop counts again.
+    ///
+    /// # Errors
+    /// The marker still stands, and the stop with it.
+    pub fn resume(&mut self) -> std::io::Result<()> {
+        self.marker.clear()?;
+        self.latch = None;
+        Ok(())
     }
 }

@@ -1,6 +1,15 @@
-import type { ActionReport, MethodResults, Observation } from "@oh-my-opencode/omo-computer-protocol"
+import type { ActionReport, CaptureCaps, MethodResults, Observation } from "@oh-my-opencode/omo-computer-protocol"
 
 import { type AppCall, type AppState, appState, giveBack, TurnHandles } from "./apps.ts"
+import {
+  type ActionReply,
+  ComputerCellStopped,
+  evidence,
+  InputLatch,
+  stopObservation,
+  stopsCell,
+  type Unread,
+} from "./cell-stop.ts"
 import {
   fullRead,
   isAppHandle,
@@ -11,7 +20,8 @@ import {
   VisibleContext,
 } from "./context.ts"
 import { cancelled, codeOf, EngineRefusal, EngineTransportError, NOT_SENT, StaleRefError } from "./errors.ts"
-import { type ComputerStep, type EngineStep, invalidArguments, prepare } from "./steps.ts"
+import { type Picture, takePictures, withCaps } from "./picture.ts"
+import { type ComputerStep, type EngineStep, invalidArguments, isInput, prepare } from "./steps.ts"
 
 export type StepResult = MethodResults[EngineStep["method"]]
 type StepValues = Omit<MethodResults, "observe"> & { readonly observe: ReturnedObservation }
@@ -22,7 +32,7 @@ type Last<S extends readonly ComputerStep[]> = S extends readonly [...ComputerSt
   ? T
   : S[number]
 type Receipt = ReturnType<typeof evidence> & Awaited<ReturnType<typeof giveBack>>
-type Result<V> = Receipt & { readonly value: V; readonly stop: null }
+type Result<V> = Receipt & { readonly value: V; readonly stop: null; readonly picture?: Picture }
 
 /**
  * The caller's own last step with a finished result: whatever may still keep it from the caller belongs in here. The
@@ -42,12 +52,6 @@ export interface ReturnedObservation extends Observation {
   readonly readAfterStep?: number
 }
 
-/** The report's own observation field marks untrusted text, not a snapshot. */
-export interface ActionReply {
-  readonly report: ActionReport
-  readonly observation: Pick<Observation, "generation"> | null
-}
-
 /** A host-owned session opened with reportMode: "object": an engine process, or a fake in its place. */
 export interface ComputerEngine {
   readonly backend: "child" | "fake"
@@ -58,6 +62,10 @@ export interface ComputerEngine {
 interface SessionOptions {
   readonly callBudget?: number
   readonly readOnly?: boolean
+  /** How large a frame may be, asked for each one: the model that reads it can change. */
+  readonly captureCaps?: () => CaptureCaps
+  /** The latch of the session this engine continues; a new one by default. */
+  readonly latch?: InputLatch
 }
 
 /** A step whose value goes to the caller. */
@@ -69,63 +77,31 @@ interface Kept {
   value: StepResult
 }
 
-/** The first action whose effect did not hold; the cell sends nothing after it. */
-export interface CellStop {
-  readonly step: number
-  readonly effect: ActionReport["effect"]
+/** The engine's own notion of a target that is no window. */
+function isGlobal(target: string): boolean {
+  return target.toLowerCase() === "desktop" || target.startsWith("display:")
 }
 
-// `unverifiable` is what every send reports until read-backs exist, so it does not stop a cell.
-const NOT_HELD: ReadonlySet<ActionReport["effect"]> = new Set(["partial", "suspected_noop", "refused"])
-
-function evidence(toolCallId: string, reports: readonly ActionReport[]) {
-  return {
-    toolCallId,
-    report: reports.at(-1) ?? null,
-    reports,
-    auditIds: reports.flatMap((report) => report.auditIds ?? []),
-  }
-}
-
-/** Error receipts carry freshness, not screen contents. Read explicitly for the full observation. */
-function stopObservation(value: unknown): { readonly generation: number } | null {
-  if (!value || typeof value !== "object" || !("generation" in value)) return null
-  const { generation } = value
-  return typeof generation === "number" && Number.isSafeInteger(generation) && generation >= 0 ? { generation } : null
-}
-
-export class ComputerCellStopped extends Error {
-  readonly code = "COMPUTER_CELL_STOPPED"
-  readonly stop: CellStop
-  readonly step: number
-  readonly report: ActionReport
-  readonly observation: Pick<Observation, "generation"> | null
-  readonly toolCallId: string
-  readonly reports: readonly ActionReport[]
-  readonly auditIds: string[]
-
-  constructor(step: number, reply: ActionReply, receipt: ReturnType<typeof evidence>) {
-    super(`Computer cell stopped at step ${step}`)
-    this.name = "ComputerCellStopped"
-    this.step = step
-    this.stop = { step, effect: reply.report.effect }
-    this.report = reply.report
-    this.observation = stopObservation(reply.observation)
-    this.toolCallId = receipt.toolCallId
-    this.reports = receipt.reports
-    this.auditIds = receipt.auditIds
-  }
+function isWindowGone(cause: unknown): boolean {
+  return cause instanceof EngineRefusal && cause.code === "WindowNotFound"
 }
 
 export function createComputerSdk(
   engine: ComputerEngine,
-  { callBudget = 20_000, readOnly = false }: SessionOptions = {},
+  { callBudget = 20_000, readOnly = false, captureCaps, latch = new InputLatch() }: SessionOptions = {},
 ) {
   if (engine.backend !== "fake" && engine.backend !== "child") invalidArguments("A child or fake engine is required")
   if (!Number.isSafeInteger(callBudget) || callBudget < 0) invalidArguments("Invalid call budget")
   let remaining = callBudget
   const context = new VisibleContext()
   const handles = new TurnHandles()
+
+  /** The window `step` names itself or by a handle or a ref. Null for the desktop, and for what this side does not know. */
+  function windowOf(step: ComputerStep): string | null {
+    const ref = refOf(step)
+    const target = ref === undefined && "target" in step.params ? step.params.target : context.windowOf(ref)
+    return typeof target !== "string" || isGlobal(target) ? null : handles.windowOf(target)
+  }
 
   /** Sends a step with nothing in it that the caller's context has lost or its turn has ended. */
   async function request(
@@ -142,6 +118,7 @@ export function createComputerSdk(
       const params = { ...step.params, callId: call.callId, runGeneration: call.turn }
       return engine.request({ method: step.method, params }, signal)
     }
+    if (step.method === "capture") return engine.request(withCaps(step, captureCaps?.()), signal)
     if (step.method !== "observe") return onlyAskedDiff(step, await engine.request(step, signal))
     const { target, since } = step.params
     if (since !== undefined && !context.holds(target, since)) return readFull(step, signal)
@@ -210,21 +187,30 @@ export function createComputerSdk(
     const values: StepResult[] = []
     const appCalls: (AppCall & { readonly index: number })[] = []
     let sent = 0
+    let window: string | null = null
+    const answered = new Set<Unread>()
     let ran = false
     try {
       for (const step of plan) {
         const index = sent++
+        // Taken before the call: a compaction or the turn's end during it forgets refs and handles.
+        window = windowOf(step)
+        if (isInput(step.method)) latch.assertOpen(engine, answered)
         const reply = await request(step, signal, (call) => appCalls.push({ ...call, index }))
-        if (step.method !== "click" && step.method !== "typeText") {
+        if (!isInput(step.method)) {
           if (reply && "report" in reply) throw new TypeError("Unexpected action reply")
           values.push(reply)
+          const read = isAppHandle(reply) ? reply.window.id : window
+          if (step.method === "observe" || isAppHandle(reply)) {
+            for (const unread of latch.answeredBy(read)) answered.add(unread)
+          }
           if (isAppHandle(reply) && reply.launch) reports.push(reply.launch)
           continue
         }
         const { report, observation } = reply && "report" in reply ? reply : { report: reply, observation: null }
         if (!report || !("disposition" in report)) throw new TypeError("Missing action report")
         reports.push(report)
-        if (NOT_HELD.has(report.effect) || report.disposition.delivery === "delivery_uncertain") {
+        if (stopsCell(report)) {
           throw new ComputerCellStopped(sent, { report, observation }, evidence(toolCallId, reports))
         }
         values.push(report)
@@ -232,7 +218,13 @@ export function createComputerSdk(
       ran = true
       const first = returns === "last" ? plan.length - 1 : 0
       const lost = appCalls.filter(({ index }) => index < first)
-      const receipt = { stop: null, ...evidence(toolCallId, reports), ...(await giveBack(engine, lost)) }
+      const picture = takePictures(values)
+      const receipt = {
+        stop: null,
+        ...evidence(toolCallId, reports),
+        ...(await giveBack(engine, lost)),
+        ...(picture === undefined ? {} : { picture }),
+      }
       const kept = plan.slice(first).map((step, offset): Kept => {
         const index = first + offset
         return {
@@ -243,8 +235,16 @@ export function createComputerSdk(
         }
       })
       const result = (taken: readonly unknown[]) => ({ value: returns === "last" ? taken[0] : taken, ...receipt })
-      return result(await handOver(kept, (taken) => accept?.(result(taken)), signal))
+      const taken = await handOver(kept, (values) => accept?.(result(values)), signal)
+      latch.open(answered)
+      return result(taken)
     } catch (cause) {
+      latch.keep(answered)
+      // Once every step ran, only the delivery can fail. The error then names what was sent, so no input is in doubt.
+      const failed = ran ? undefined : plan[sent - 1]
+      if (failed && isInput(failed.method)) latch.close(window, cause, engine)
+      // The caller looked, and there is nothing left to send the input to again.
+      if (failed?.method === "observe" && isWindowGone(cause)) latch.open(new Set(latch.answeredBy(window)))
       const released = await giveBack(engine, appCalls)
       if (cause instanceof ComputerCellStopped) throw Object.assign(cause, released)
       const host = cause && typeof cause === "object" ? cause : null
@@ -270,6 +270,7 @@ export function createComputerSdk(
               ? {}
               : { report: null }),
         disposition: input?.disposition ?? (host && "disposition" in host ? host.disposition : null),
+        delivered: host && "delivered" in host ? host.delivered : null,
         observation: host && "observation" in host ? stopObservation(host.observation) : null,
         candidates: host && "candidates" in host ? host.candidates : undefined,
         step: ran ? null : sent,

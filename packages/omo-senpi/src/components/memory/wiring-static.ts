@@ -37,7 +37,7 @@ import {
   registerReflectionParkedRenderer,
   type ReflectionCompletionApi,
 } from "./worker"
-import { branchEntryCount, sessionIdFrom } from "./wiring-context"
+import { branchEntryCount, isRecord, sessionIdFrom } from "./wiring-context"
 import { registerMemoryWriteListener } from "./wiring-memory-write"
 import type { MemoryWiringOptions } from "./wiring-types"
 import type { MemoryIdentityContext } from "./context"
@@ -123,7 +123,10 @@ export function registerMemoryStatic(input: {
     options.deviceName === undefined ? {} : { deviceName: options.deviceName },
   )
   const entryApi = hasMemoryCapabilities(pi) ? pi : undefined
+  // A host may reopen a parked session without a client, even in a UI-capable mode.
+  const unattended = new Set<string>()
   const noticeInputs = createMemoryNoticeInputs({
+    canDeliverAgreements: (id) => entryApi !== undefined && (!unattended.has(id) || input.hasUserActivity(id)),
     resolveContext,
     loadSettings: () => loadCommandSettings().settings,
     ...(entryApi === undefined ? {} : { appendEntry: (customType, data) => entryApi.appendEntry(customType, data) }),
@@ -167,8 +170,16 @@ export function registerMemoryStatic(input: {
   // handler keeps handler results ordered projection-first, the same invariant the recall
   // registration above documents. Its agent_settled handler is bookkeeping, never a wake.
   if (hasMemoryCapabilities(pi)) input.kibitzer.registerHooks(pi)
-  pi.on("session_start", (_payload, eventCtx) => {
+  pi.on("session_start", (payload, eventCtx) => {
     if (eventCtx !== undefined) lastEventCtx.current = eventCtx
+    const id = sessionIdFrom(eventCtx)
+    if (id === undefined) return
+    if (isRecord(payload) && payload.attended === false) unattended.add(id)
+    else unattended.delete(id)
+  })
+  pi.on("session_shutdown", (_payload, eventCtx) => {
+    const id = sessionIdFrom(eventCtx)
+    if (id !== undefined) unattended.delete(id)
   })
   registerJournalSettleDelivery(pi, {
     resolveContext,

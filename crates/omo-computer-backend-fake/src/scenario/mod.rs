@@ -27,8 +27,8 @@ pub use events::{DisplaysChange, EpochEvent, EpochReason, IdentityChange};
 pub use invalid::{field_names, InvalidKind, ScenarioInvalid};
 pub use records::{
     DelayMs, FakeAxNode, FakeDisplay, FakeMenuNode, FakeWindow, FocusRead, FocusRecordKind,
-    FocusRecordOutcome, RemoteForwarding, ScriptedFailure, ScriptedHit, TimedUserInput,
-    UserInputKind, UserPress, WindowIdentityScript,
+    FocusRecordOutcome, OnSet, PageLoad, RemoteForwarding, ScriptedFailure, ScriptedHit,
+    TimedUserInput, UserInputKind, UserPress, WindowIdentityScript,
 };
 pub use session_timeline::{state_at, SessionMark};
 
@@ -44,6 +44,25 @@ pub struct ForegroundScript {
     pub user_move: Option<SpaceChange>,
     /// Fake-clock milliseconds each `enter` costs, in order; missing entries cost 0.
     pub enter_delay_ms: Vec<u64>,
+    /// `enter` records `enter stalled` and goes on only once the host cancels the call.
+    pub enter_stalls: bool,
+    /// The user clicks this window during `enter`, which ends it.
+    pub user_clicks: Option<String>,
+    /// The desktop does not follow when a lease gives it back.
+    pub restore_fails: bool,
+    /// Fake-clock milliseconds the way back costs.
+    pub restore_delay_ms: u64,
+}
+
+/// After `after` scalars of a text, or after that many other events, the input goes no further and
+/// the sink reads `input stalled`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InputStall {
+    pub after: u32,
+    /// The call hangs for good, instead of until the session interrupts or the host cancels it.
+    #[serde(default)]
+    pub hangs: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -119,6 +138,8 @@ pub struct FakeScenario {
     pub held_keys: Vec<String>,
     /// Window ids with a childless viewport and no ambient or input-driven redraw.
     pub quiet_suspect_windows: Vec<String>,
+    /// A system whose wheel only the user's own pointer can turn.
+    pub background_wheel_refused: bool,
     pub full_access_preset: bool,
     pub target_exit: Vec<TargetExit>,
     /// Window id -> the session or hand that holds its reservation.
@@ -135,6 +156,8 @@ pub struct FakeScenario {
     pub session_timeline: Vec<SessionMark>,
     /// Fake-clock milliseconds between two typed Unicode scalars of one text.
     pub typing_unit_ms: Option<u64>,
+    /// An app that stops taking input midway.
+    pub input_stall: Option<InputStall>,
     // --- Row 21: the fake host's consent view handed to the engine at `session.open`. ---
     pub consent: Option<serde_json::Value>,
     /// Installed apps that `launcher()` finds and opens.

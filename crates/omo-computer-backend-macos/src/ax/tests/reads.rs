@@ -190,3 +190,22 @@ fn blank_container_actions_are_read_before_it_counts_as_a_wrapper() {
         "still one attribute IPC per node"
     );
 }
+
+#[test]
+fn a_reused_pid_is_observed_again_for_its_new_process() {
+    let mut fake = FakeAx::default();
+    fake.window(7, 70, 1_000, 100);
+    fake.add(100, node("AXWindow"), Vec::new());
+    let mut ax = reader(fake);
+    ax.root("7").expect("root");
+    assert_eq!(ax.server().observed, vec![70]);
+    // The old app exits and a new process takes the same pid with a new start time.
+    ax.server_mut().window(7, 70, 2_000, 200);
+    ax.server_mut().add(200, node("AXWindow"), Vec::new());
+    ax.root("7").expect("root of the new process");
+    assert_eq!(
+        ax.server().observed,
+        vec![70, 70],
+        "a reused pid must get its own observer registration"
+    );
+}

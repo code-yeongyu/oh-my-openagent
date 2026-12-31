@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { join } from "node:path"
 import { fakeApi, grant, memorySecrets, privateKeys, refusal, temporaryHome } from "../../account-core/src/test-support"
 import { ACCOUNT_EXIT, runAccountVerb } from "../account-cli"
+import { describePhraseBlocker } from "../sync-creation-guidance"
 
 type Row = { id: string; name: string; current: boolean; revokedAt: string | null; lastSeenAt: string }
 
@@ -89,6 +90,24 @@ describe("omo account devices", () => {
       `GET /v1/devices Bearer ${grant.accessToken}`,
     ])
     expect(result.stored?.device.id).toBe(grant.device.id)
+  })
+
+  test("#given a stale record that blocks a recovery phrase #when the advised command is run with its id #then that device leaves the account", async () => {
+    const { api } = account([row(grant.device.id, grant.device.name, true), row("dev-twin", "twin")])
+    const lastSyncAt = "2026-11-12T00:00:00.000Z"
+    const advice = describePhraseBlocker({
+      label: "twin",
+      kind: "cli",
+      platform: "linux",
+      lastSyncAt,
+      reason: "duplicate_record",
+    })
+    const args = /`omo account ([^`]*<id>)`/.exec(advice)?.[1]?.replace("<id>", "dev-twin").split(" ") ?? []
+
+    const result = await run(api, args)
+
+    expect(result.code).toBe(ACCOUNT_EXIT.ok)
+    expect(result.out).toMatchObject([{ revoked: true, device: { id: "dev-twin" } }])
   })
 
   test("#given the caller's own id #when revoking #then it refuses and deletes nothing", async () => {

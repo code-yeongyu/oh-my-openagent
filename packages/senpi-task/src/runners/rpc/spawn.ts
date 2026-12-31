@@ -1,3 +1,4 @@
+import { inheritedRuntimeArgs } from "@oh-my-opencode/utils/inherited-runtime-args"
 import { existsSync, readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { basename, dirname, join, sep } from "node:path"
@@ -239,7 +240,8 @@ export function buildRpcSpawn(spec: RpcSpawnSpec, runtime?: Partial<RpcSpawnRunt
   const accepts = engineAcceptsSpawnedBy(engineVersion)
   const ancestryArgs = accepts && spawnedBy !== undefined ? ["--spawned-by", JSON.stringify(spawnedBy)] : []
   // A Windows npm shim launches Node with the Senpi CLI as its first argument: name the CLI, whose version this is.
-  const target = () => (launcher !== null ? (launcher.prefixArgs[0] ?? launcher.command) : resolved.resolveRpcEntry())
+  const target = () =>
+    launcher !== null ? (launcher.prefixArgs.at(-1) ?? launcher.command) : resolved.resolveRpcEntry()
   if (spec.requireAncestry === true && ancestryArgs.length === 0) {
     throw ancestryUnrecordedRefusal(
       spawnedBy === undefined
@@ -269,7 +271,7 @@ export function buildRpcSpawn(spec: RpcSpawnSpec, runtime?: Partial<RpcSpawnRunt
   }
   return {
     command: resolved.execPath,
-    args: [resolved.resolveRpcEntry(), ...childArgs, ...ancestryArgs],
+    args: [...inheritedRuntimeArgs(), resolved.resolveRpcEntry(), ...childArgs, ...ancestryArgs],
     cwd: spec.cwd,
     env,
   }
@@ -290,5 +292,5 @@ export function buildRpcModelCatalogSpawn(spec: RpcSpawnSpec, runtime?: Partial<
     }
   }
   const cliEntry = join(dirname(resolved.resolveRpcEntry()), "cli.js")
-  return { command: resolved.execPath, args: [cliEntry, ...childArgs], cwd: spec.cwd, env }
+  return { command: resolved.execPath, args: [...inheritedRuntimeArgs(), cliEntry, ...childArgs], cwd: spec.cwd, env }
 }

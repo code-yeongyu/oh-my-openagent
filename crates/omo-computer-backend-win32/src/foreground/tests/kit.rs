@@ -9,6 +9,8 @@ use omo_computer_core::params::Point;
 use crate::foreground::desk::{Desk, Pixel, Place, Screen, Window};
 use crate::foreground::input::Packet;
 
+use super::stack::Stack;
+
 pub const TAG: u64 = 0x4F4D_4F31;
 pub const HOME: Window = Window(100);
 pub const TARGET: Window = Window(200);
@@ -38,6 +40,7 @@ pub type Act = fn(&mut Fake);
 pub struct Fake {
     pub apps: BTreeMap<u32, App>,
     pub front: Option<Window>,
+    pub stack: Stack,
     pub desktop: &'static str,
     /// Placement reads fail.
     pub blind: bool,
@@ -108,6 +111,7 @@ impl Fake {
                 (OTHER.0, app(30)),
             ]),
             front: Some(HOME),
+            stack: Stack(vec![HOME, TARGET, DIALOG, OTHER]),
             desktop: "one",
             blind: false,
             pointer: Some(Pixel { x: 640, y: 400 }),
@@ -203,7 +207,11 @@ impl Desk for Fake {
     }
 
     fn windows(&mut self) -> Vec<Window> {
-        self.apps.keys().copied().map(Window).collect()
+        self.stack.0.clone()
+    }
+
+    fn put_behind(&mut self, window: Window, above: Window) {
+        self.stack.put_behind(window, above);
     }
 
     fn activate(&mut self, window: Window) -> bool {
@@ -233,6 +241,7 @@ impl Desk for Fake {
                     .is_some_and(|at| self.clock < at.saturating_add(self.unseen_ms))
         });
         if self.front_ms == 0 {
+            self.stack.raise(raised);
             self.front = Some(raised);
             self.front_changed_at = Some(self.clock);
             if let Some(desktop) = allowed {
@@ -313,6 +322,7 @@ impl Desk for Fake {
             self.types();
         }
         if let Some((_, window, desktop)) = self.fronting.take_if(|(at, _, _)| *at <= self.clock) {
+            self.stack.raise(window);
             self.front = Some(window);
             self.front_changed_at = Some(self.clock);
             if let Some(desktop) = desktop {

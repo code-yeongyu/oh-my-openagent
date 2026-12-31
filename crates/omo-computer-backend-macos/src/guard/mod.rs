@@ -5,16 +5,20 @@
 //!
 //! Not guarded: trackpad gestures and the media keys, which are no public event tap types.
 
+mod click;
 mod event;
+mod held;
 #[cfg(any(target_os = "macos", test))]
 mod pulse;
+mod report;
 mod seam;
+mod view;
 mod watch;
 
 #[cfg(target_os = "macos")]
 pub mod os;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::sync::Arc;
 
@@ -22,8 +26,10 @@ use omo_computer_core::backend::input_guard::{GuardPolicy, GuardSignal, InputGua
 use omo_computer_core::backend::{BackendResult, Refusal};
 use omo_computer_core::error::{EngineCode, Reason};
 
+use report::Report;
 use seam::{Tap, TapServer};
-use watch::{Report, Watch};
+pub use view::{GuardView, RETURN_WITHIN};
+use watch::Watch;
 
 /// macOS gave no tap.
 const NO_TAP: Refusal = Refusal::new(EngineCode::StopPathUnavailable, Reason::NoListener);
@@ -33,33 +39,68 @@ const DEAF: Refusal = Refusal::new(EngineCode::StopPathUnavailable, Reason::Deaf
 /// The guard of one session. Dropping it gives the input back.
 pub struct MacInputGuard<S: TapServer> {
     server: S,
-    armed: Option<(S::Tap, Arc<Report>)>,
+    armed: Option<(Arc<S::Tap>, Arc<Report>)>,
+    /// The last lease's tap while it drains keys it already withheld.
+    drain: Option<(Arc<S::Tap>, Arc<Report>)>,
+    view: GuardView,
 }
 
 impl<S: TapServer> MacInputGuard<S> {
-    pub const fn new(server: S) -> Self {
+    pub fn new(server: S) -> Self {
         Self {
             server,
             armed: None,
+            drain: None,
+            view: GuardView::default(),
         }
+    }
+
+    /// What a wait may ask while the session cannot poll.
+    #[must_use]
+    pub fn view(&self) -> GuardView {
+        self.view.clone()
+    }
+}
+
+impl<S: TapServer> Drop for MacInputGuard<S> {
+    fn drop(&mut self) {
+        self.view.show(None);
     }
 }
 
 impl<S: TapServer> InputGuard for MacInputGuard<S> {
     fn arm(&mut self, policy: GuardPolicy) -> BackendResult<()> {
+        // A lease that was still armed ends without a drain: the new lease starts from its own tap.
         self.armed = None;
+        self.view.show(None);
+        // What the last lease's tap still withholds the new guard goes on with: the same sets, each
+        // with its own limit. The old tap stays installed until the new one is in, so a key-up during
+        // the handover is not missed.
+        let old = self.drain.take();
         // Asked first: creating a tap without the grant can raise a prompt.
         if !self.server.is_trusted() {
+            drop(old);
             return Err(Refusal::bare(EngineCode::PermissionDenied));
         }
         if self.server.hides_keys() {
+            drop(old);
             return Err(DEAF);
         }
-        let report = Arc::new(Report::default());
-        let tap = self
-            .server
-            .install(Watch::new(policy, Arc::clone(&report)))
-            .ok_or(NO_TAP)?;
+        let report = Arc::new(match &old {
+            Some((tap, last)) if tap.is_live() && !last.is_lost() => {
+                Report::taking_over(last, self.server.now())
+            }
+            _ => Report::default(),
+        });
+        let watch = Watch::new(policy, Arc::clone(&report));
+        let Some(tap) = self.server.install(watch) else {
+            drop(old);
+            return Err(NO_TAP);
+        };
+        drop(old);
+        let tap = Arc::new(tap);
+        self.view
+            .show(Some((Arc::clone(&tap) as _, Arc::clone(&report))));
         self.armed = Some((tap, report));
         Ok(())
     }
@@ -75,7 +116,20 @@ impl<S: TapServer> InputGuard for MacInputGuard<S> {
         Ok(None)
     }
 
-    fn disarm(&mut self) {
-        self.armed = None;
+    fn disarm(&mut self) -> Option<GuardSignal> {
+        let (tap, report) = self.armed.take()?;
+        self.view.show(None);
+        // Close before the tap goes: no later event can become a signal, and the swap answers
+        // the strongest unread one. The limit of the keys this lease withheld counts from here.
+        report.held().own().close(self.server.now());
+        let signal = report.close();
+        // Only a live tap keeps draining keys it already withheld; a lost or dead tap gives all
+        // input back at once.
+        if tap.is_live() && !report.is_lost() {
+            self.drain = Some((tap, report));
+        } else {
+            drop(tap);
+        }
+        signal
     }
 }

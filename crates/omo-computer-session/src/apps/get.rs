@@ -4,14 +4,14 @@
 use omo_computer_core::backend::launcher::LAUNCH_NEEDS_USER;
 use omo_computer_core::backend::{Refusal, Route};
 use omo_computer_core::error::{EngineCode, Reason};
-use omo_computer_core::listing::{AppInfo, WindowInfo};
+use omo_computer_core::listing::{AppInfo, Placement, WindowInfo};
 use omo_computer_core::methods::Method;
 use omo_computer_core::observation::Observation;
 use omo_computer_core::params::{AppsGetParams, ReportMode};
 use omo_computer_core::report::ActionReport;
 use omo_computer_core::requests::{read_apps_get, AppRequest};
 use omo_computer_core::results::{AppHandle, ExecReply};
-use omo_computer_safety::{Call, TargetRef, VerbKind};
+use omo_computer_safety::TargetRef;
 use serde_json::{json, Value};
 
 use super::handle::{names, Taken};
@@ -19,7 +19,7 @@ use super::APP_REPLACED;
 use crate::consent::{AppTarget, UNBOUND_SCOPE};
 use crate::grant::Plan;
 use crate::liveness::WINDOW_NOT_FOUND;
-use crate::mutate::{gate_refused, Mutation, Refused};
+use crate::mutate::{aimed, gate_refused, Mutation, Refused};
 use crate::observe::{Request, NO_CAPTURE};
 use crate::reservation::Record;
 use crate::{Session, NOT_OPEN};
@@ -36,14 +36,13 @@ fn with(mut refused: Refused, member: &str, value: Value) -> Refused {
     refused
 }
 
-fn aimed(target: TargetRef<'_>) -> Call<'_> {
-    Call {
-        verb: VerbKind::Keyboard,
-        target,
-        points: Vec::new(),
-        chord: None,
-        force: false,
-    }
+/// macOS lists windows an app keeps and draws nowhere, without a title and on no Space. The user knows none
+/// of them. One that is minimized or on another Space is theirs.
+const fn is_a_choice(row: &WindowInfo) -> bool {
+    row.is_on_screen
+        || row.minimized
+        || !row.title.is_empty()
+        || !matches!(row.placement, Placement::Unknown)
 }
 
 impl Session {
@@ -84,7 +83,10 @@ impl Session {
             }
         }
         match self.take(&request, fitting) {
-            Ok(app) => Ok(AppHandle { launch, ..app }),
+            Ok(app) => {
+                self.prepare_cursor();
+                Ok(AppHandle { launch, ..app })
+            }
             Err(error) => Err(match &launch {
                 Some(report) => with(error, "report", json!(report)),
                 None => error,
@@ -156,6 +158,8 @@ impl Session {
             if rows.is_empty() {
                 return Err(WINDOW_NOT_FOUND.into());
             }
+        } else {
+            rows.retain(is_a_choice);
         }
         Ok(rows)
     }

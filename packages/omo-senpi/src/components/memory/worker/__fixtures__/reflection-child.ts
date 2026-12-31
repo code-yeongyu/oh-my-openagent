@@ -1,7 +1,9 @@
 import { execFile } from "node:child_process"
 import { appendFile, mkdir, rm, writeFile } from "node:fs/promises"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { promisify } from "node:util"
+
+import { CHILD_CONFINEMENT_LOADED_FILENAME } from "../child-write-confinement"
 
 const execFileAsync = promisify(execFile)
 
@@ -19,6 +21,11 @@ const worktree = process.env.MEMORY_DIR
 if (!worktree) throw new Error("MEMORY_DIR is required")
 if (!process.env.TRANSCRIPT_PATH) throw new Error("TRANSCRIPT_PATH is required")
 if (process.env.SENPI_MEMORY_REFLECTION !== "1") throw new Error("reflection sentinel is required")
+
+// A real child's guard leaves this once it is in force.
+if (process.env.COMMIT_MESSAGE_PATH !== undefined) {
+  await writeFile(join(dirname(process.env.COMMIT_MESSAGE_PATH), CHILD_CONFINEMENT_LOADED_FILENAME), "")
+}
 
 if (mode === "commit" || mode === "commit-fail" || mode === "commit-hang" || mode === "commit-late-ok") {
   await mkdir(join(worktree, "system"), { recursive: true })

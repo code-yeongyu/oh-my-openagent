@@ -1,5 +1,5 @@
 import { parseMemoryFile } from "../memfs"
-import { parseAgreementsLedger } from "./format"
+import { parseAgreementsLedger, type AgreementsLedgerParse } from "./format"
 import type { AgreementItem } from "./types"
 
 export function readAgreementsBody(content: string | undefined): readonly AgreementItem[] {
@@ -29,7 +29,7 @@ export function describeAgreementsToolViolation(
     const counted = itemsBefore.find((item) => item.n > 0)
     return counted === undefined ? undefined : countedRemoval(counted)
   }
-  let parsed
+  let parsed: AgreementsLedgerParse
   try {
     parsed = parseAgreementsLedger(parseMemoryFile(after).body)
   } catch (error) {
@@ -68,7 +68,7 @@ function describeCountTampering(before: readonly AgreementItem[], after: readonl
       continue
     }
     if (kept.n < item.n)
-      return `agreement ${item.id} was broken ${item.n} times; automation cannot lower that count (/agreements ack)`
+      return `agreement ${item.id} has a recorded count of ${item.n}; automation cannot lower that count (/agreements ack)`
     if (item.status === "needs-human" && kept.status !== "needs-human") {
       return `agreement ${item.id} is flagged as needing your person; only they can clear it (/agreements ack)`
     }
@@ -78,5 +78,5 @@ function describeCountTampering(before: readonly AgreementItem[], after: readonl
 
 // Removing a counted item and re-adding it later would restart its count at zero.
 function countedRemoval(item: AgreementItem): string {
-  return `agreement ${item.id} was broken ${item.n} times; automation cannot remove it and restart that count (/agreements drop)`
+  return `agreement ${item.id} has a recorded count of ${item.n}; automation cannot remove it and restart that count (/agreements drop)`
 }
