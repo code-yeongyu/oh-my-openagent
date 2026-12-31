@@ -73,11 +73,12 @@ async function notes(dir: string) {
   }
 }
 
+/** By default the fixture's first check is the one a version without the rule made, so the finalization sees the proposal. */
 async function run(
-  dream: Omit<TargetedDreamSetup, "checkedBy">,
+  dream: TargetedDreamSetup,
   before?: (item: Awaited<ReturnType<typeof finalizationFixture>>) => Promise<void>,
 ) {
-  const item = await finalizationFixture(false, { ...dream, checkedBy: "reflection" })
+  const item = await finalizationFixture(false, dream)
   const context = {
     identity: item.identity,
     reservation: item.store,
@@ -111,6 +112,7 @@ describe("a dream that would lose text of a note", () => {
     const { item, result, paths } = await run({
       seedFiles: { [GUIDE]: guide, [OTHER]: other },
       automatic: true,
+      checkedBy: "reflection",
       commit: edits({ [GUIDE]: note("Build first."), [OTHER]: tidied }),
     })
 
@@ -129,6 +131,7 @@ describe("a dream that would lose text of a note", () => {
     const { item, parent, result, paths } = await run({
       seedFiles: { [GUIDE]: guide, [OTHER]: other },
       automatic: true,
+      checkedBy: "reflection",
       commit: edits({ [GUIDE]: note("Build first."), [OTHER]: null }),
     })
 
@@ -147,6 +150,7 @@ describe("a dream that would lose text of a note", () => {
     const { item, paths } = await run({
       seedFiles: { [GUIDE]: guide },
       automatic: true,
+      checkedBy: "reflection",
       commit: edits({ [GUIDE]: note("Build first.") }),
     })
     const entries: unknown[] = []
@@ -184,6 +188,7 @@ describe("a dream that would lose text of a note", () => {
     const { paths } = await run({
       seedFiles: { [GUIDE]: guide },
       automatic: true,
+      checkedBy: "reflection",
       commit: edits({ [GUIDE]: note("Build first.") }),
     })
 
@@ -200,11 +205,33 @@ describe("a dream that would lose text of a note", () => {
     const { result, paths } = await run({
       seedFiles: { [GUIDE]: guide },
       automatic: true,
+      checkedBy: "reflection",
       commit: edits({ [OTHER]: note("A useful tidy-up.") }),
     })
 
     expect(result?.completion?.droppedCount).toBeUndefined()
     expect(await idleGate(paths, DAY_MS + 1)).toEqual({ allowed: true })
+  })
+})
+
+describe("a dream that archives old facts word for word", () => {
+  test("#given 36 monthly fact notes #when the dream moves their lines into the archive and removes them #then it all lands and no note is reported as left", async () => {
+    const month = (index: number) =>
+      `notes/facts/${2023 + Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}.md`
+    const line = (index: number) => `- Day 9: the return to the harbour shop cost ${index + 7}.00.`
+    const months = Array.from({ length: 36 }, (_, index) => month(index))
+    const archive = note(months.map((path, index) => `## ${path}\n\n${line(index)}`).join("\n\n"))
+    const { result, paths } = await run({
+      seedFiles: Object.fromEntries(months.map((path, index) => [path, note(line(index))])),
+      automatic: true,
+      commit: edits({ ...Object.fromEntries(months.map((path) => [path, null])), "ARCHIVE.md": archive }),
+    })
+
+    expect(result?.outcome).toBe("merged")
+    expect(result?.completion?.droppedCount).toBeUndefined()
+    expect(await readFile(join(paths.repo, "ARCHIVE.md"), "utf8")).toBe(archive)
+    for (const path of months) expect(existsSync(join(paths.repo, path))).toBe(false)
+    expect((await readDreamState(paths.runtime))?.put_back_at).toBeUndefined()
   })
 })
 
@@ -219,6 +246,7 @@ describe("a dream that an earlier version checked without the rule", () => {
       const { item, result, paths } = await run(
         {
           seedFiles: { [GUIDE]: guide, [CARD]: card, [OTHER]: other },
+          checkedBy: "reflection",
           commit: edits({
             [GUIDE]: note("Build first."),
             [CARD]: rejected,
@@ -271,6 +299,7 @@ describe("a dream aimed at one note", () => {
     const base = "---\ndescription: Base\n---\nbase\n"
     const { result, paths } = await run({
       seedFiles: {},
+      checkedBy: "reflection",
       targetDoc: "reference/new.md",
       commit: edits({ "system/base.md": null, "reference/new.md": base }),
     })

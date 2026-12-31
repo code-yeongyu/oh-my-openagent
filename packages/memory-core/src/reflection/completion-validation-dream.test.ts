@@ -181,6 +181,16 @@ describe("a dream that loses no text lands whole", () => {
     expect(changed).toEqual(["reference/launch.md", "system/launch.md"])
   })
 
+  test("#given an expired note #when the dream deletes it instead of moving it #then it comes back like any other note", async () => {
+    const expired = "---\ndescription: Launch week\nexpires: 2020-01-01\n---\n\nShip on Friday.\n"
+    const { putBack, changed } = await dream(
+      { "system/launch.md": expired, ...seed },
+      { "system/launch.md": null, ...tidy },
+    )
+    expect(putBack).toEqual(["system/launch.md"])
+    expect(changed).toEqual([OTHER])
+  })
+
   test("#given bullets, indentation, headings and link targets #when the dream changes only those #then nothing is put back", async () => {
     const { putBack } = await screen(
       {

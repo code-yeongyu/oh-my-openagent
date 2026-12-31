@@ -275,6 +275,33 @@ describe("a dream run (#16207)", () => {
     for (const index of [4, 5]) expect(told[index]).toContain("read_only")
     expect(told[6]).toContain("boundaries.md")
   })
+
+  test("#given 36 old fact notes #when the model moves their lines word for word into the archive and removes them #then all of it lands and nothing is put back", async () => {
+    const month = (index: number) =>
+      `notes/facts/${2023 + Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}.md`
+    const facts = (index: number) => [
+      `- Day 9: the return to the harbour shop cost ${index + 7}.00.`,
+      `- Paid by card ${index}.`,
+    ]
+    const fact = (index: number) => `---\ndescription: Facts of a month\n---\n${facts(index).join("\n")}\n`
+    const months = Array.from({ length: 36 }, (_, index) => month(index))
+    const archive = `---\ndescription: Archived facts\n---\n${months.map((path, index) => `## ${path}\n\n${facts(index).join("\n")}\n`).join("\n")}`
+    const seed = {
+      ...Object.fromEntries(months.map((path, index) => [path, fact(index)])),
+      "reference/costs.md": `---\ndescription: Costs\n---\nThe first fee is in [[${month(0)}]].\n`,
+    }
+
+    const { validation, landed } = await reflect("dream", seed, [
+      write("ARCHIVE.md", archive),
+      ...months.map((path) => on("delete_file", path)),
+    ])
+
+    expect(validation).toMatchObject({ status: "valid", linkRepairs: ["reference/costs.md"] })
+    expect(validation).not.toHaveProperty("dropped")
+    expect(await landed("ARCHIVE.md")).toBe(archive)
+    for (const path of months) expect(await landed(path)).toBeUndefined()
+    expect(await landed("reference/costs.md")).toContain(`[[ARCHIVE.md|${month(0)} (archived)]]`)
+  })
 })
 
 /** From a run's worktree to the temporary root it lies in, where `home` and `sessions` are. */

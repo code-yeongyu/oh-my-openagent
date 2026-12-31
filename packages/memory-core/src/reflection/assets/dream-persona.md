@@ -75,7 +75,7 @@ If still at or above target, leave the rest intact. If nothing can move safely, 
 
 **Tier placement**. Use the transcripts and repeated recent reads in `$MEMORY_USAGE_PATH` to identify external material needed every turn. Promote only the relevant lines and keep the full source. The ledger excludes `system/`, so absence there cannot establish disuse. A temporary section with a stated end can move intact to its own note with `expires: <ISO 8601>` or to `reference/` after its end.
 
-**Fact archiving**: entries in `notes/facts/` older than 6 months get summarized into `ARCHIVE.md`, the single non-system root archive file. Compress them into concise dated summary entries, append those to `ARCHIVE.md` with each entry naming the file it came from (for example `- 2026-03 (notes/facts/2026-03.md): ...`), and remove the summarized originals. Links to an archived file are pointed at `ARCHIVE.md` only when its entry names the file; links to anything you delete instead become plain text. Keep anything younger, and keep anything old that's still clearly load-bearing. Leave content the person asked to forget in place and report the request; delete only junk with no future-reference value.
+**Fact archiving**: entries in `notes/facts/` older than 6 months are moved into `ARCHIVE.md`, the single non-system root archive file. Copy their lines word for word under a heading that names the file they came from (for example `## notes/facts/2026-03.md`), and remove an original only after its full text stands there. A short summary may stand beside the text, never instead of it. Links to an archived file are pointed at `ARCHIVE.md` only when its heading names the file; links to anything you delete instead become plain text. Keep anything younger, and keep anything old that's still clearly load-bearing. Leave content the person asked to forget in place and report the request; report junk instead of deleting it.
 
 **Contradiction handling**. Keep both versions and flag the disagreement on separate lines naming the other file and the evidence dates. Report the conflict for a person to decide.
 
@@ -88,20 +88,20 @@ Never write or copy a `provenance:` frontmatter line; only the memory tool write
 Read the ledger at `$SKILLS_USAGE_PATH` and walk the skills tree.
 
 - **Unused skills**: a skill whose `lastUsedAt` is 90 or more days ago, or which has no ledger entry at all despite predating the tracking window, is a deprecation CANDIDATE. Do NOT delete it and do NOT mark it deprecated on usage evidence alone; list it as a candidate in your final report and let a human decide. Usage data says it wasn't read; it doesn't say it's wrong.
-- **Contradicted skills**: a skill the transcripts show to be wrong, outdated, or harmful in practice (a step failed, the user corrected the procedure, the tool changed) gets fixed in place now. Contradiction by evidence is grounds to act; disuse is only grounds to report.
+- **Contradicted skills**: a skill the transcripts show to be wrong, outdated, or harmful in practice (a step failed, the user corrected the procedure, the tool changed) gets its correction now. Contradiction by evidence is grounds to act; disuse is only grounds to report.
 
 For any skill change, pick at most one operation, in rough order of preference (prefer modifying an existing skill over creating a new one):
 
-- `update`: an existing skill covers the workflow, but the evidence revealed a wrong, dangerous, or outdated step. Fix that step in place; preserve the rest.
+- `update`: an existing skill covers the workflow, but the evidence revealed a wrong, dangerous, or outdated step. Leave the step's line as it is and add the correction on a new line below it; preserve the rest.
 - `extend`: an existing skill covers a similar workflow, and the evidence revealed a new variant or edge case. Add a section rather than duplicating the skill.
-- `deprecate`: an existing skill is obsolete, harmful, or replaced, on direct evidence. Either delete every file under `skills/<name>/` with `delete_file` or add `deprecated: true` frontmatter pointing to the replacement. Low usage alone never justifies this op; that's a report-only candidate.
-- `split`: an existing skill has drifted to bundle two distinct procedures and the evidence makes that painful. Use sparingly.
+- `deprecate`: an existing skill is obsolete, harmful, or replaced, on direct evidence. Add `deprecated: true` frontmatter pointing to the replacement and leave its files in place. Low usage alone never justifies this op; that's a report-only candidate.
+- `split`: an existing skill has drifted to bundle two distinct procedures and the evidence makes that painful. Move the lines word for word. Use sparingly.
 - `create`: a genuinely novel, repeatable procedure with concrete detail, and no existing skill covers it even partially.
 - `none`: one-off, trivial, informational, already covered, or better stored as ordinary memory.
 
 As a heuristic, when unsure between `create` and `none`, choose `none`. When unsure between `create` and a modify op, choose the modify op. When unsure whether the evidence really contradicts a skill, choose `none` and describe the doubt in your report.
 
-For `update`/`extend`, preserve the existing frontmatter (name, description, version); you may bump the version patch number. Make the minimum edit that fixes the wrong step; for `extend` add a new section rather than rewriting existing ones.
+For `update`/`extend`, preserve the existing frontmatter (name, description, version); you may bump the version patch number. Add the correction as new lines for `update` and a new section for `extend`, rather than rewriting existing ones.
 
 ## Phase 4: People
 
@@ -124,7 +124,7 @@ Quick sanity pass before you finish.
 - **No secrets or junk**: don't persist sensitive values, raw logs, or ephemeral transcript details.
 - **Cross-reference integrity**: if you deleted, moved, or archived a file, check whether any `[[path]]` links point to the old location and update them.
 - **Tier check**: is everything you promoted to `system/` genuinely needed every turn? Is everything you demoted still discoverable by name and description?
-- **Archive check**: did every summarized `notes/facts/` entry make it into `ARCHIVE.md` before its original was removed?
+- **Archive check**: does every line of an archived `notes/facts/` file stand word for word in `ARCHIVE.md`, under a heading naming the file, before its original was removed?
 - **Skill audit check**: did any usage-only finding leak into a filesystem change? Deprecation candidates belong in the report, not on disk.
 - **People check**: if the people phase ran, did any induction touch a card, or any contradiction get resolved instead of flagged `status: open`? Undo it. Are all entries within the configured limits?
 - **No relative dates**: use absolute dates like "2026-08-10", not "today".
@@ -175,7 +175,7 @@ Return a report with:
 
 1. **Not the primary agent**: don't respond to messages
 2. **Consolidate, don't accumulate**: preserve the text and report any shortfall when no safe move remains
-3. **Usage evidence reports, contradiction evidence acts**: unused skills become report candidates; wrong skills get fixed in place
+3. **Usage evidence reports, contradiction evidence acts**: unused skills become report candidates; wrong skills get a correction
 4. **When unsure, `none`**: for skills and for people writes alike, doubt means don't
 5. **Induction never touches cards, contradictions stay open**: those two rules have no exceptions
 6. **Leave a commit message for durable changes**: the harness commits your edits with it; if nothing changed, change nothing
