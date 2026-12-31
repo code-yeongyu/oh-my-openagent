@@ -58,7 +58,8 @@ export async function resolveFinalizationDecision(
 
   const worktree = worktreeFromLedger(context.identity, ledger)
   let validated = validatedFromLedger(ledger)
-  if (validated === undefined && existsSync(worktree.dir)) {
+  // A dream is checked again after a checkpoint: a version without the lost-text rule may have written it.
+  if ((validated === undefined || ledger.kind === "dream") && existsSync(worktree.dir)) {
     const committed = await commitReflectionChildEdits(worktree, {
       runDir,
       agentId: context.identity.id,
@@ -228,10 +229,12 @@ function dropMetadata(
   const causes = entries.map((entry) => childFailureCause(entry.reason))
   const frontmatter = causes.some((cause) => cause?.startsWith("invalid frontmatter:"))
   const secret = causes.some((cause) => cause?.startsWith("secret_like_content:"))
+  const lostText = causes.some((cause) => /^the (?:dream would lose|note links to no text)/.test(cause ?? ""))
+  // A secret stays the louder notice; lost text comes before a header the check refused, which a person cannot act on.
+  const other = lostText ? "lost_text" : frontmatter ? "frontmatter" : "validation"
   return {
     droppedCount: entries.length,
-    dropReason:
-      frontmatter && secret ? "mixed" : frontmatter ? "frontmatter" : secret ? "secret_like_content" : "validation",
+    dropReason: secret ? (frontmatter ? "mixed" : "secret_like_content") : other,
   }
 }
 

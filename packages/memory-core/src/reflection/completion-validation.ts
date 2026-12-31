@@ -5,6 +5,7 @@ import { createNodeGitExec, type GitExec } from "../git"
 import { FRONTMATTER_RE } from "../memfs/frontmatter-scalar"
 import { describeFrontmatterViolation } from "../memfs/frontmatter-validation"
 import { isMemoryContentPath } from "../memfs/paths"
+import { SOUL_PATHS } from "../soul/paths"
 import { redactSecretLikeMaterial } from "../sync/redact"
 import {
   commitCount,
@@ -70,8 +71,9 @@ export function validateDreamTokenBudget(input: {
 
 export interface CompletionValidationOptions {
   /**
-   * A dream may condense a note to a summary and archive facts. In any other run (the default), a note cut to less than
-   * half that lost most of its lines is restored, and so is everything under `notes/facts/` (#16207).
+   * In a dream, a note goes back to its old text when a line of it would stand in no note afterwards; the rest of the
+   * dream lands. In any other run (the default), a note cut to less than half that lost most of its lines is restored,
+   * and so is everything under `notes/facts/` (#16207).
    */
   readonly kind?: "reflection" | "dream"
 }
@@ -143,7 +145,8 @@ const MAX_REPAIR_ROUNDS = 3
  * the dropped paths), also when a caller only probes eligibility, and also on a later failure: a run that then
  * fails is discarded, so the rewrite is never merged. The squashed commit carries one
  * `Omo-Completion-Dropped` trailer per dropped entry, so validating the same tip again reports them. Each round collects
- * every per-entry failure (secret-like content or name, invalid frontmatter, a protected note, most of a note lost); when there are any,
+ * every per-entry failure (secret-like content or name, invalid frontmatter, a protected note, most of a note lost or,
+ * in a dream, any line of it; a removed note that a note left as it was still links to); when there are any,
  * the branch is rewritten without those entries and screened again. Structural refusals (a path
  * escaping the repository, no changed paths) still fail the whole run.
  */
@@ -154,9 +157,12 @@ async function screenEntries(
   startTip: string,
   options: CompletionValidationOptions,
 ): Promise<CompletionValidation> {
-  const { findProtectedNotes, findSecretLikeFailures, findShrunkNotes } = await import("#memory-completion-links")
+  const { findLinkedRemovals, findLostLines, findProtectedNotes, findSecretLikeFailures, findShrunkNotes } =
+    await import("#memory-completion-links")
   const dir = worktree.dir
   const dropped = new Map<string, string>()
+  // A retry can start on a repair commit: what that repair left out still counts, and is reported again.
+  for (const entry of await readTrailersAt(exec, dir, recordedBase, startTip)) dropped.set(entry.path, entry.reason)
   const droppedList = (): { dropped?: DroppedEntry[] } =>
     dropped.size === 0 ? {} : { dropped: [...dropped].map(([path, reason]) => ({ path, reason })) }
   let tipSha = startTip
@@ -190,19 +196,24 @@ async function screenEntries(
     const kept = await findProtectedNotes((argv) => git(exec, dir, argv), recordedBase, tipSha, kind)
     for (const [path, reason] of kept) invalid.set(path, reason)
     // Checked on the notes that will land: an entry about to be dropped is out of the branch in the next round.
-    if (kind !== "dream" && secrets.length === 0 && invalid.size === 0) {
-      const shrunk = await findShrunkNotes((argv) => git(exec, dir, argv), recordedBase, tipSha)
+    if (secrets.length === 0 && invalid.size === 0) {
+      const shrunk =
+        kind === "dream"
+          ? await findLostLines((argv, stdin) => git(exec, dir, argv, stdin), recordedBase, tipSha, SOUL_PATHS)
+          : await findShrunkNotes((argv) => git(exec, dir, argv), recordedBase, tipSha)
       for (const [path, reason] of shrunk) invalid.set(path, reason)
+    }
+    // A note that is taken out keeps its old links, and so does the agreements ledger, which no run may change: a
+    // note they lead to stays as well, in this same round.
+    const taken = [...dropped.keys(), ...invalid.keys(), ...secrets.map((failure) => failure.path)]
+    const stays = new Set([AGREEMENTS_PATH, ...taken])
+    for (const [path, reason] of await findLinkedRemovals(exec, dir, recordedBase, tipSha, stays)) {
+      if (!invalid.has(path)) invalid.set(path, reason)
     }
     if (secrets.length === 0 && invalid.size === 0 && changedPaths.length === 0) {
       return { status: "failed", detail: "Reflection commits contain no changed paths" }
     }
-    if (secrets.length === 0 && invalid.size === 0) {
-      if (dropped.size === 0) {
-        for (const entry of await readTrailersAt(exec, dir, recordedBase, tipSha)) dropped.set(entry.path, entry.reason)
-      }
-      return { status: "valid", tipSha, changedPaths, ...droppedList() }
-    }
+    if (secrets.length === 0 && invalid.size === 0) return { status: "valid", tipSha, changedPaths, ...droppedList() }
     if (round >= MAX_REPAIR_ROUNDS) {
       return {
         status: "failed",
@@ -226,7 +237,8 @@ export async function listReflectionChangedPaths(
   baseSha: string,
   tipSha: string,
 ): Promise<string[]> {
-  const changed = await git(exec, dir, ["diff", "--name-only", "-z", `${baseSha}..${tipSha}`, "--"])
+  // Without rename detection: a moved note changes two paths, and a scope check has to see the one that went away.
+  const changed = await git(exec, dir, ["diff", "--no-renames", "--name-only", "-z", `${baseSha}..${tipSha}`, "--"])
   return changed.stdout.split("\0").filter(Boolean)
 }
 
@@ -288,8 +300,8 @@ async function readOptional(path: string): Promise<string | null> {
   }
 }
 
-async function git(exec: GitExec, cwd: string, argv: readonly string[]) {
-  const result = await run(exec, cwd, argv)
+async function git(exec: GitExec, cwd: string, argv: readonly string[], stdin?: string) {
+  const result = await run(exec, cwd, argv, stdin)
   if (result.code !== 0) throw new Error(result.stderr.trim() || `git ${argv.join(" ")} failed`)
   return result
 }

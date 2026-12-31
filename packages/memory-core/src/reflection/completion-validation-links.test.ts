@@ -31,7 +31,11 @@ describe("reflection completion repoints links to the notes a run removed (#1264
       ),
     })
     await git(worktree.dir, "rm", "-q", "notes/facts/2026-10.md")
-    await put(worktree.dir, "ARCHIVE.md", "# Archive\n\n- 2026-10 (notes/facts/2026-10.md): the build uses Bun.\n")
+    await put(
+      worktree.dir,
+      "ARCHIVE.md",
+      "# Archive\n\n- 2026-10 (notes/facts/2026-10.md): the build uses Bun.\n- [2026-10-01] The build uses Bun.\n",
+    )
     await commitAll(worktree.dir, "chore(dream): archive oversized October fact ledger")
 
     // when
@@ -151,20 +155,29 @@ describe("reflection completion repoints links to the notes a run removed (#1264
     // then
     expect(first.status).toBe("valid")
     if (first.status !== "valid") return
-    expect(first.dropped?.map((entry) => entry.path)).toEqual(["reference/y.md"])
+    // The note that is put back still links to x, so x stays: its old link leads somewhere.
+    expect(first.dropped?.map((entry) => entry.path)).toEqual(["reference/y.md", "reference/x.md"])
+    expect((await auditMemoryRepo(worktree.dir)).counts.link_dangling).toBe(0)
     expect(second).toEqual(first)
   })
 
-  it("#given one run that archives a ledger and forgets another note #when validated #then only the archived path links to ARCHIVE.md", async () => {
+  it("#given one run that archives a ledger and removes a note whose text stands elsewhere #when validated #then only the archived path links to ARCHIVE.md", async () => {
     // given
     const worktree = await fixture({
       "ARCHIVE.md": "# Archive\n",
       "notes/facts/2026-01.md": note("Explicit facts for 2026-01", "- [2026-01-02] Old fact.\n"),
       "notes/secret-project.md": note("Secret", "forget me\n"),
-      "notes/user.md": note("User", "[[notes/facts/2026-01.md]] and [[notes/secret-project.md|that project]].\n"),
+      "notes/user.md": note(
+        "User",
+        "[[notes/facts/2026-01.md]] and [[notes/secret-project.md|that project]].\nforget me\n",
+      ),
     })
     await git(worktree.dir, "rm", "-q", "notes/facts/2026-01.md", "notes/secret-project.md")
-    await put(worktree.dir, "ARCHIVE.md", "# Archive\n\n- 2026-01 (notes/facts/2026-01.md): one old fact.\n")
+    await put(
+      worktree.dir,
+      "ARCHIVE.md",
+      "# Archive\n\n- 2026-01 (notes/facts/2026-01.md): one old fact.\n- [2026-01-02] Old fact.\n",
+    )
     await commitAll(worktree.dir, "chore(dream): archive January, forget the project")
 
     // when

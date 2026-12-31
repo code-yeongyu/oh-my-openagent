@@ -7,6 +7,7 @@ import { describeFrontmatterViolation } from "../memfs/frontmatter-validation"
 import { isMemoryContentPath } from "../memfs/paths"
 import { scanSecretLikeMaterial } from "../sync/redact"
 import { restampContent } from "../tools/claim-frontmatter"
+import { isReadOnlyNote } from "./completion-protected"
 import { literalPathspecRunner, readDroppedTrailers, type Run } from "./completion-repair"
 import { listTree, must, removedPaths } from "./link-removals"
 import { repointLinks } from "./link-rewrite"
@@ -15,6 +16,7 @@ import { repointLinks } from "./link-rewrite"
 export { findSecretLikeFailures } from "./completion-secret-scan"
 export { findProtectedNotes } from "./completion-protected"
 export { findShrunkNotes } from "./completion-shrink"
+export { findLostLines } from "./completion-lost-lines"
 
 /** The gate's link-repair commit sitting on a run tip, recognised by recomputing it (#12642). */
 export interface RecognizedLinkRepair {
@@ -128,13 +130,51 @@ async function planLinkRepair(
   const candidates = new Set([...movedFrom.keys(), ...(await notesNaming(run, runTip, [...removed.keys()]))])
   for (const path of [...candidates].filter((candidate) => notes.has(candidate)).sort()) {
     const current = await noteText(run, runTip, path)
-    if (current === undefined) continue
+    if (current === undefined || isReadOnlyNote(current)) continue
     const next = repointLinks(path, current, { live, removed }, movedFrom.get(path))
     if (next === current) continue
     const stamped = restamped(current, next)
     if (screenAccepts(path, current, stamped)) writes.set(path, stamped)
   }
   return writes
+}
+
+/**
+ * Notes the run removed or moved away that a note the repair leaves alone still links to, with the reason: such a note
+ * (read-only, which is never rewritten, or an entry in `kept` that has or gets its old text back) keeps its old link,
+ * so the old destination has to stay. A note that comes back this way is checked for its own links to removed notes
+ * too. The caller lists the agreements ledger in `kept`; this module, which the SDK bundles, imports no agreement code.
+ */
+export async function findLinkedRemovals(
+  exec: GitExec,
+  dir: string,
+  baseSha: string,
+  runTip: string,
+  kept: ReadonlySet<string>,
+): Promise<Map<string, string>> {
+  const run = literalPathspecRunner(exec, dir)
+  const live = new Set((await listTree(run, runTip)).map((entry) => entry.path))
+  const { removed } = await removedPaths(run, baseSha, runTip, live)
+  const needed = new Map<string, string>()
+  if (removed.size === 0) return needed
+  const queue = [
+    ...(await notesNaming(run, runTip, [...removed.keys()])).map((path) => [runTip, path] as const),
+    ...[...kept].map((path) => [baseSha, path] as const),
+  ]
+  for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
+    const [revision, path] = next
+    // A kept note is read at its old text; one the run created has none and goes away.
+    if ((await run(["cat-file", "-e", `${revision}:${path}`])).code !== 0) continue
+    const text = await noteText(run, revision, path)
+    if (text === undefined || (revision === runTip && !isReadOnlyNote(text))) continue
+    for (const [gone, successor] of removed) {
+      if (needed.has(gone) || repointLinks(path, text, { live, removed: new Map([[gone, successor]]) }) === text)
+        continue
+      needed.set(gone, `${path} stays as it was and links to this note`)
+      queue.push([baseSha, gone])
+    }
+  }
+  return needed
 }
 
 /** Notes whose text holds a removed note's file name; a link to it cannot be written without that name. */

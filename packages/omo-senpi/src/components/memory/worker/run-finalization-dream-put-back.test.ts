@@ -1,0 +1,282 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import { existsSync } from "node:fs"
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { dirname, join } from "node:path"
+
+import { createNodeGitExec, readReflectionParkFile } from "@oh-my-opencode/memory-core"
+
+import { notesUnchangedSincePutBack } from "../dream-put-back-hold"
+import {
+  DEFAULT_DREAM_TRIGGER_SETTINGS,
+  evaluateDreamGates,
+  readDreamState,
+  readLastDreamAtMs,
+} from "../dream-trigger-gates"
+import { consumePendingReflectionCompletions, renderReflectionCompletionEntry } from "./completion"
+import { readReflectionHealth } from "./health"
+import { updateRunLedger } from "./run-artifacts"
+import { finalizeRecordedOutcome } from "./run-finalization"
+import {
+  branchExists,
+  cleanupFinalizationFixtures,
+  finalizationFixture,
+  type TargetedDreamSetup,
+} from "./run-finalization.test-support"
+
+const exec = createNodeGitExec()
+const note = (body: string): string => `---\ndescription: Test note\n---\n\n${body}\n`
+const GUIDE = "reference/guide.md"
+const OTHER = "notes/other.md"
+const CARD = "people/ann/card.md"
+const guide = note("Build first.\nShip on Friday.")
+const other = note("Keep this too.")
+const tidied = note("Keep this too.\nA useful tidy-up.")
+const DAY_MS = 24 * 3_600_000
+
+afterEach(cleanupFinalizationFixtures)
+
+async function git(dir: string, ...argv: string[]): Promise<string> {
+  const result = await exec.run(argv, { cwd: dir, timeoutMs: 30_000 })
+  if (result.code !== 0) throw new Error(result.stderr)
+  return result.stdout
+}
+
+/** A dream's edits as the harness commits them: `null` deletes a note. */
+const edits = (files: Readonly<Record<string, string | null>>) => async (dir: string) => {
+  for (const [path, text] of Object.entries(files)) {
+    await mkdir(dirname(join(dir, path)), { recursive: true })
+    if (text === null) await rm(join(dir, path))
+    else await writeFile(join(dir, path), text)
+  }
+  await git(dir, "add", "-A")
+  await git(
+    dir,
+    "-c",
+    "user.email=fixture@example.com",
+    "-c",
+    "user.name=fixture",
+    "commit",
+    "--no-verify",
+    "-qm",
+    "dream",
+  )
+}
+
+/** The notes repository as a person would find it: the commit, the index, and every file's bytes. */
+async function notes(dir: string) {
+  const files = (await git(dir, "ls-files", "-z")).split("\0").filter(Boolean)
+  return {
+    head: await git(dir, "rev-parse", "HEAD"),
+    index: await git(dir, "ls-files", "-s"),
+    status: await git(dir, "status", "--porcelain", "--untracked-files=all"),
+    files: await Promise.all(files.map(async (path) => [path, await readFile(join(dir, path), "utf8")])),
+  }
+}
+
+async function run(
+  dream: Omit<TargetedDreamSetup, "checkedBy">,
+  before?: (item: Awaited<ReturnType<typeof finalizationFixture>>) => Promise<void>,
+) {
+  const item = await finalizationFixture(false, { ...dream, checkedBy: "reflection" })
+  const context = {
+    identity: item.identity,
+    reservation: item.store,
+    now: () => Date.parse("2026-08-11T10:01:00.000Z"),
+    withWriterLock: async <T>(operation: () => Promise<T>) => operation(),
+  }
+  await before?.(item)
+  const parent = await notes(item.identity.paths.repo)
+  const result = await finalizeRecordedOutcome(context, item.runDir, item.ledger)
+  return { item, context, parent, result, paths: item.identity.paths }
+}
+
+/** The idle gate a day (or less) after the last dream, read from the real dream state and notes. */
+async function idleGate(
+  paths: Awaited<ReturnType<typeof run>>["paths"],
+  afterMs: number,
+  origin: "idle" | "manual" = "idle",
+) {
+  const last = await readLastDreamAtMs(paths.runtime)
+  if (last === null) throw new Error("expected a dream state")
+  return evaluateDreamGates(origin, DEFAULT_DREAM_TRIGGER_SETTINGS, {
+    nowMs: last + afterMs,
+    lastDreamAtMs: () => readLastDreamAtMs(paths.runtime),
+    notesUnchangedSincePutBack: () => notesUnchangedSincePutBack(paths),
+    unreflectedBytes: async () => Number.MAX_SAFE_INTEGER,
+  })
+}
+
+describe("a dream that would lose text of a note", () => {
+  test("#given one lossy note among two changes #when the run settles #then that note stays, the other lands, and nothing counts as a failure", async () => {
+    const { item, result, paths } = await run({
+      seedFiles: { [GUIDE]: guide, [OTHER]: other },
+      automatic: true,
+      commit: edits({ [GUIDE]: note("Build first."), [OTHER]: tidied }),
+    })
+
+    expect(result).toMatchObject({ outcome: "merged", completion: { droppedCount: 1, dropReason: "lost_text" } })
+    expect(await readFile(join(paths.repo, GUIDE), "utf8")).toBe(guide)
+    expect(await readFile(join(paths.repo, OTHER), "utf8")).toBe(tidied)
+    expect(existsSync(item.worktree.dir)).toBe(false)
+    expect(await readReflectionHealth(join(paths.reflection, "completions"))).toMatchObject({
+      streak: 0,
+      allDroppedStreak: 0,
+    })
+    expect((await readDreamState(paths.runtime))?.put_back_at).toBe((await git(paths.repo, "rev-parse", "HEAD")).trim())
+  })
+
+  test("#given every changed note is lossy #when the run settles #then the repository is byte for byte as before and no worktree is left", async () => {
+    const { item, parent, result, paths } = await run({
+      seedFiles: { [GUIDE]: guide, [OTHER]: other },
+      automatic: true,
+      commit: edits({ [GUIDE]: note("Build first."), [OTHER]: null }),
+    })
+
+    expect(result).toMatchObject({ outcome: "no_changes", completion: { droppedCount: 2, dropReason: "lost_text" } })
+    expect(result?.reason).toBeUndefined()
+    expect(await notes(paths.repo)).toEqual(parent)
+    expect(existsSync(item.worktree.dir)).toBe(false)
+    expect(await branchExists(paths.repo, item.worktree.branch)).toBe(false)
+    expect((await git(paths.repo, "worktree", "list", "--porcelain")).match(/^worktree /gm)).toHaveLength(1)
+    const health = await readReflectionHealth(join(paths.reflection, "completions"))
+    expect(health).toMatchObject({ streak: 0, counts: { failed: 0, timed_out: 0 } })
+    expect((await readReflectionParkFile(paths.reflection)).parkedAt).toBeUndefined()
+  })
+
+  test("#given such a dream settled #when a session opens twice and a reflection is due #then the person is told once and the reflection is reserved", async () => {
+    const { item, paths } = await run({
+      seedFiles: { [GUIDE]: guide },
+      automatic: true,
+      commit: edits({ [GUIDE]: note("Build first.") }),
+    })
+    const entries: unknown[] = []
+    const live = {
+      sessionId: "conversation-a",
+      api: { appendEntry: (_: string, data?: unknown) => void entries.push(data), registerEntryRenderer() {} },
+    }
+    const completions = join(paths.reflection, "completions")
+    const soonAfter = Date.parse("2026-08-11T10:02:00.000Z")
+
+    await consumePendingReflectionCompletions(completions, item.identity.id, live, soonAfter)
+    await consumePendingReflectionCompletions(completions, item.identity.id, live, soonAfter)
+    await item.journal.reconcile([
+      { kind: "assistant", messageId: "assistant-1", textBlocks: ["remember"] },
+      { kind: "assistant", messageId: "assistant-2", textBlocks: ["more"] },
+    ])
+    const snapshot = await item.journal.captureReflectionSnapshot()
+    if (snapshot === null) throw new Error("expected new steps")
+    const reserved = await item.store.tryReserve({
+      trigger: "step-count",
+      conversationIds: ["conversation-a"],
+      snapshots: [{ conversationId: "conversation-a", snapshot }],
+    })
+
+    expect(entries).toHaveLength(1)
+    const theme = { fg: (_color: string, text: string) => text, bg: (_color: string, text: string) => text }
+    const notice = renderReflectionCompletionEntry({ data: entries[0] } as never, { expanded: true }, theme as never)
+    const text = notice?.render(120).join("\n") ?? ""
+    expect(text).toContain("1 note was left as it was")
+    expect(text).not.toMatch(/error|fail|dropped/i)
+    expect(reserved.status).toBe("active")
+  })
+
+  test("#given such a dream settled #when automatic dreams are considered #then the next waits for its interval and for a change in the notes", async () => {
+    const { paths } = await run({
+      seedFiles: { [GUIDE]: guide },
+      automatic: true,
+      commit: edits({ [GUIDE]: note("Build first.") }),
+    })
+
+    expect(await idleGate(paths, DAY_MS)).toEqual({ allowed: false, rejection: "too_soon" })
+    expect(await idleGate(paths, DAY_MS + 1)).toEqual({ allowed: false, rejection: "unchanged_notes" })
+    expect(await idleGate(paths, 7 * DAY_MS)).toEqual({ allowed: false, rejection: "unchanged_notes" })
+    expect(await idleGate(paths, 1, "manual")).toEqual({ allowed: true })
+    await edits({ [OTHER]: note("The person saved something.") })(paths.repo)
+    expect(await idleGate(paths, DAY_MS)).toEqual({ allowed: false, rejection: "too_soon" })
+    expect(await idleGate(paths, DAY_MS + 1)).toEqual({ allowed: true })
+  })
+
+  test("#given a dream that loses nothing #when it settles #then the next automatic dream waits only for its interval", async () => {
+    const { result, paths } = await run({
+      seedFiles: { [GUIDE]: guide },
+      automatic: true,
+      commit: edits({ [OTHER]: note("A useful tidy-up.") }),
+    })
+
+    expect(result?.completion?.droppedCount).toBeUndefined()
+    expect(await idleGate(paths, DAY_MS + 1)).toEqual({ allowed: true })
+  })
+})
+
+describe("a dream that an earlier version checked without the rule", () => {
+  const moved = "Ship on Friday."
+  const card = note("ATTRIBUTE: works late.")
+  const rejected = `---\ndescription: Card\ndescription: Again\n---\n\nATTRIBUTE: works late.\n${moved}\n`
+
+  for (const checkpoint of [false, true]) {
+    test(`#given a move to a rejected card #when recovery starts ${checkpoint ? "after" : "before"} the old checkpoint #then the guide keeps the sentence`, async () => {
+      const stops: unknown[] = []
+      const { item, result, paths } = await run(
+        {
+          seedFiles: { [GUIDE]: guide, [CARD]: card, [OTHER]: other },
+          commit: edits({
+            [GUIDE]: note("Build first."),
+            [CARD]: rejected,
+            ...(checkpoint ? { [OTHER]: tidied } : {}),
+          }),
+        },
+        async (fixture) => {
+          const old = fixture.validation
+          expect(old.dropped?.map((entry) => entry.path)).toEqual([CARD])
+          expect(await git(fixture.worktree.dir, "show", `HEAD:${GUIDE}`)).toBe(note("Build first."))
+          if (!checkpoint) return
+          await updateRunLedger(join(fixture.runDir, "ledger.json"), {
+            finalizePhase: "validated",
+            validatedTipSha: old.tipSha,
+            validatedChangedPaths: old.changedPaths,
+            droppedCount: 1,
+          })
+          const interrupted = {
+            identity: fixture.identity,
+            reservation: fixture.store,
+            now: () => Date.parse("2026-08-11T10:01:00.000Z"),
+            async withWriterLock(): Promise<never> {
+              throw new Error("Stopped before integration")
+            },
+          }
+          for (let attempt = 0; attempt < 3; attempt += 1) {
+            stops.push(
+              await finalizeRecordedOutcome(interrupted, fixture.runDir, fixture.ledger).catch(
+                (error: unknown) => error,
+              ),
+            )
+          }
+        },
+      )
+
+      expect(stops).toEqual(checkpoint ? Array.from({ length: 3 }, () => new Error("Stopped before integration")) : [])
+      expect(await readFile(join(paths.repo, GUIDE), "utf8")).toBe(guide)
+      expect(await readFile(join(paths.repo, CARD), "utf8")).toBe(card)
+      expect(result?.detail).toContain(GUIDE)
+      expect(result?.outcome).toBe(checkpoint ? "merged" : "no_changes")
+      expect(result?.completion?.droppedCount).toBe(2)
+      expect(await readFile(join(paths.repo, OTHER), "utf8")).toBe(checkpoint ? tidied : other)
+      expect(existsSync(item.worktree.dir)).toBe(false)
+    })
+  }
+})
+
+describe("a dream aimed at one note", () => {
+  test("#given the target is new #when the dream moves an unrelated system note into it #then the run is refused and the note stays", async () => {
+    const base = "---\ndescription: Base\n---\nbase\n"
+    const { result, paths } = await run({
+      seedFiles: {},
+      targetDoc: "reference/new.md",
+      commit: edits({ "system/base.md": null, "reference/new.md": base }),
+    })
+
+    expect(result).toMatchObject({ outcome: "failed", reason: "invalid_target" })
+    expect(await readFile(join(paths.repo, "system/base.md"), "utf8")).toBe(base)
+    expect(existsSync(join(paths.repo, "reference/new.md"))).toBe(false)
+  })
+})
