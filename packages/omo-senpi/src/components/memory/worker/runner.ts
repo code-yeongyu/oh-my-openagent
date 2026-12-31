@@ -232,7 +232,7 @@ export class SenpiSubprocessRunner implements ReflectionRunner {
     warnHeld: (reason: string) => {
       const live = this.options.liveSession?.()
       if (!this.warnedHold(live?.sessionId ?? "")) return
-      const message = `Memory work is on hold. ${reason} It will retry at the next check.`
+      const message = `Memory work is on hold. ${reason} omo takes it up again when you start the next session.`
       if (live?.ui) safeNotify(live, message, "warning")
       else console.warn(message)
     },
