@@ -126,6 +126,28 @@ describe("tryFallbackRetry", () => {
   })
 
   describe("#given retryable error with fallback chain", () => {
+    test("preserves legacy reasoning effort when the fallback rung has no canonical reasoning (#6791)", async () => {
+      // given
+      const args = createDefaultArgs({
+        fallbackChain: [
+          { model: "fallback-model", providers: ["provider-b"], variant: "low", reasoningEffort: "high" },
+        ],
+      })
+
+      // when
+      expect(await tryFallbackRetry(args)).toBe(true)
+
+      // then - queued launch and persisted task keep the same selected tuning
+      const expected = {
+        providerID: "provider-b",
+        modelID: "fallback-model",
+        variant: "low",
+        reasoningEffort: "high",
+      }
+      expect([...args.queuesByKey.values()].flat()[0]?.input.model).toEqual(expected)
+      expect(args.task.model).toEqual(expected)
+    })
+
     test("includes the original task and latest continuation in a fresh-session retry", async () => {
       // given
       const args = createDefaultArgs({ prompt: "latest-continuation", originalPrompt: "original-task" })

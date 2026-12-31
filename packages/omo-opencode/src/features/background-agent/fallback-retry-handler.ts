@@ -197,7 +197,12 @@ export async function tryFallbackRetry(args: {
   // keeping it on the task model lets the relaunch set reasoningEffort where no variant exists (#9918).
   const nextModel =
     nextFallback.reasoning === undefined
-      ? { providerID, modelID: transformedModelId, variant: nextFallback.variant }
+      ? {
+          providerID,
+          modelID: transformedModelId,
+          variant: nextFallback.variant,
+          ...(nextFallback.reasoningEffort !== undefined ? { reasoningEffort: nextFallback.reasoningEffort } : {}),
+        }
       : {
           providerID,
           modelID: transformedModelId,
