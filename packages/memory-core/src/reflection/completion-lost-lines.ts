@@ -136,11 +136,13 @@ export async function findLostLines(
       for (const line of (before.get(path) ?? after.get(path))?.lines ?? [])
         if (/[\p{L}\p{N}]/u.test(line)) old.add(line)
     }
-    const linked = new Set<string>()
-    for (const [path, note] of after) for (const to of note.links) if (to !== path) linked.add(to)
-    return [...after.keys()].filter(
-      (path) => !base.has(path) && !linked.has(path) && !after.get(path)?.lines.some((line) => old.has(line)),
+    const stays = new Set(
+      [...after.keys()].filter((path) => base.has(path) || after.get(path)?.lines.some((line) => old.has(line))),
     )
+    // A set also visits what is added while it is walked: links are followed from note to note, and new notes that
+    // only link to each other do not keep each other.
+    for (const path of stays) for (const to of after.get(path)?.links ?? []) if (after.has(to)) stays.add(to)
+    return [...after.keys()].filter((path) => !stays.has(path))
   }
 
   for (;;) {

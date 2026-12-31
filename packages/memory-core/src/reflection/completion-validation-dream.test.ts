@@ -203,6 +203,20 @@ describe("a new note of a dream that had notes put back", () => {
     expect(changed).toEqual([OTHER])
   })
 
+  test("#given two new notes that only link to each other #then both are left out", async () => {
+    const { putBack, changed } = await dream(
+      { ...lossy, ...seed },
+      {
+        ...reworded,
+        "reference/report.md": note("What was archived is in [[reference/index]]."),
+        "reference/index.md": note("The report is [[reference/report]]."),
+        ...tidy,
+      },
+    )
+    expect(putBack).toEqual(["reference/guide.md", "reference/index.md", "reference/report.md"])
+    expect(changed).toEqual([OTHER])
+  })
+
   test("#given a note that stays links to it #then it stays", async () => {
     const { putBack, changed } = await dream(
       { ...lossy, ...seed },
