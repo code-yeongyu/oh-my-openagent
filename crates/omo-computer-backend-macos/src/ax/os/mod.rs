@@ -11,4 +11,6 @@ mod tests;
 mod token;
 pub(crate) mod values;
 
+pub(crate) use observer::window_of;
 pub use server::Server;
+pub(crate) use values::ax_elements;

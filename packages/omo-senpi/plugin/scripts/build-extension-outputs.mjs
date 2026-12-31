@@ -12,6 +12,7 @@ import {
   GATEWAY_STORE_WORKER_NAME,
   MCP_SEED_CATALOGS_FILE_NAME,
   THREAD_SDK_RELATIVE_PATH,
+  REMOTE_SDK_RELATIVE_PATH,
 } from "./build-extension-locations.mjs"
 import { runtimePersonaSources } from "./persona-artifacts.mjs"
 import { sdkRuntimeOutputPaths } from "./runtime-files.mjs"
@@ -26,6 +27,7 @@ const {
   bunshinTsOutputPath,
   sdkRuntimeRootPath,
   threadSdkOutputPath,
+  remoteSdkOutputPath,
   advisorRuntimeOutputPath,
   sidePanelRuntimeOutputPath,
   onboardingScanRuntimeOutputPath,
@@ -92,6 +94,7 @@ export function resolveOutputs(options) {
       options.sdkRuntimeRoot ?? (options.outputPath === undefined ? sdkRuntimeRootPath : dirname(output)),
     ),
     threadSdkOutput: sibling(options.threadSdkOutputPath, threadSdkOutputPath, THREAD_SDK_RELATIVE_PATH),
+    remoteSdkOutput: sibling(options.remoteSdkOutputPath, remoteSdkOutputPath, REMOTE_SDK_RELATIVE_PATH),
     rollbackRuntimeOutput: sibling(
       options.rollbackRuntimeOutputPath,
       rollbackRuntimeOutputPath,

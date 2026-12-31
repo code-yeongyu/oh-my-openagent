@@ -43,6 +43,11 @@ const faults = {
     ['  if (find(revision) !== "heap") return\n', "", "blobWrittenOnce", "publish"],
     ["  if (!covered) return\n", "", "liveTextKept", "removeOld"],
   ],
+  "remote-attach-open": [
+    ['body = abandoned ? "detaching" : "snapshot"', 'body = "snapshot"', "errorLeavesNoAttach", "snapshotArrives"],
+    ["if (opened) held = false", "if (opened) held = held", "errorLeavesNoAttach", "answerCaller"],
+    ["if (watching) held = false", "if (watching) held = held", "closeLeavesNoAttach", "clientCloses"],
+  ],
   "lsp-daemon-lock": [
     [
       "if (GUARDED_PROTOCOL ? !guard : guard) return",
