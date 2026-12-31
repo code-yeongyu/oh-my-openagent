@@ -29,8 +29,9 @@ in `[about "docs"]` or `[until 2020-01-01]`. The list identifies these as
 older rules without an end. Pasting those words into `/agreements add` creates
 a separate structured rule. Retire the older ID to stop applying it.
 New input loses display controls in its base text. Sentence punctuation after a complete
-suffix is removed before checking body length. Quoted spaces stay intact. Invisible characters
-inside fields use JSON Unicode escapes so copying a new rule keeps its fields.
+suffix is removed before checking body length. Spaces stay as typed. Tabs and line breaks
+become spaces. Only comparisons fold repeated spaces. Invisible characters inside fields
+use JSON Unicode escapes so copying a new rule keeps its fields.
 Older writers can combine distinct targets such as `docs` and `docs!`.
 Ship #17790 and C4 together before enabling writes with suffixes.
 
