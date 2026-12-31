@@ -195,10 +195,10 @@ describe("reflection completion refuses a rewrite that loses most of a note (#16
     })
   }
 
-  for (const { name, rewrite, outcome } of [
-    { name: "merges lines above it", rewrite: ["- merged", ...facts(40, 300)], outcome: "merged" },
-    { name: "rewrites the end of the note", rewrite: [...facts(0, 280), "- merged"], outcome: "merge_conflict" },
-  ] as const) {
+  for (const { name, rewrite } of [
+    { name: "merges lines above it", rewrite: ["- merged", ...facts(40, 300)] },
+    { name: "rewrites the end of the note", rewrite: [...facts(0, 280), "- merged"] },
+  ]) {
     it(`#given a line appended to the ledger during the run #when the run ${name} #then the new line survives`, async () => {
       const { parentDir, worktree } = await fixture(note(facts(0, 300)))
       await commit(worktree.dir, { [LEDGER]: note(rewrite) })
@@ -215,7 +215,7 @@ describe("reflection completion refuses a rewrite that loses most of a note (#16
         withWriterLock: (operation) => operation(),
       })
 
-      expect(result.outcome).toBe(outcome)
+      expect(result.outcome).toBe("merged")
       expect(await readFile(join(parentDir, LEDGER), "utf8")).toContain(`${appended}\n`)
     })
   }

@@ -115,6 +115,27 @@ describe("reflection integration under a held index.lock (#11993)", () => {
     expect((await git(parent.parentDir, ["show", "-s", "--format=%B", "HEAD"])).stdout).toContain("Omo-Run: run-1")
   })
 
+  it("#given the parent added lines to the run's note and the commit meets a held lock #when integrating #then the retry lands both changes", async () => {
+    const parent = await parentFixture()
+    const { worktree, validated } = await validatedRun(parent, "run-1", "memory.md")
+    await writeFile(join(parent.parentDir, "memory.md"), "base\nparent\n")
+    await parent.repo.commitWrite(["memory.md"], "save", { agentId: "agent-one", authorName: "Writer" })
+    await lockOnceInCommitMsg(parent)
+    let waits = 0
+
+    const result = await integrate(worktree, "run-1", validated, async () => {
+      waits += 1
+      await rm(parent.lockPath, { force: true })
+    })
+
+    expect(result).toMatchObject({ outcome: "merged" })
+    expect(waits).toBeGreaterThan(0)
+    expect(await parentState(parent.parentDir)).toEqual({ status: "", mergeHead: false })
+    expect(await Bun.file(join(parent.parentDir, "memory.md")).text()).toBe(
+      "---\ndescription: learned\n---\nlearned\nparent\n",
+    )
+  })
+
   it("#given the lock is never released #when integrating and then running the next integration #then the next run fast-forwards to the stranded tip and merges itself", async () => {
     const parent = await parentFixture()
     const first = await validatedRun(parent, "run-1", "first.md")
