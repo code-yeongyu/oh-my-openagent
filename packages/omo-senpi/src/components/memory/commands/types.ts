@@ -117,20 +117,27 @@ export interface MemoryCommandDeps {
   isProcessAlive?(pid: number): boolean
 }
 
-const SEPARATOR = "\u200b"
+// Both are format characters, which the secret scanner reads as a boundary and as nothing at all.
+const DROPPED = "\u200b"
+const BLANK = "\u2060"
 
 /**
- * Mask secrets while every character the display drops still stands as a zero-width space: it can be the only boundary
- * the scanner sees, or split a secret in two, and the scanner reads a zero-width space both ways. Only a complete colour
- * code goes as a whole. Any other escape sequence keeps its text, so none can hide the condition of a rule.
+ * Mask secrets while every character the display drops or turns into a blank still stands as a format character: it can
+ * be the only boundary the scanner sees, or split a secret in two. Only a complete colour code goes as a whole. Any
+ * other escape sequence keeps its text, so none can hide the condition of a rule.
  */
 function plainText(lines: readonly string[]): string {
-  const marked = lines.map((line) => {
-    const [start = "", ...rest] = line.replace(/[\t\n\v\f\r]/g, " ").split("\u001b")
-    const parts = [start, ...rest.map((part) => part.replace(/^\[[0-9;]+m/, ""))]
-    return stripDisplayControls(parts.join(SEPARATOR), SEPARATOR)
-  })
-  return redactSecretLikeMaterial(marked.join("\n")).replaceAll(SEPARATOR, "")
+  const marked = lines.map((line) =>
+    line
+      .split(/[\t\n\v\f\r]/)
+      .map((part) => {
+        const [start = "", ...rest] = part.split("\u001b")
+        const pieces = [start, ...rest.map((piece) => piece.replace(/^\[[0-9;]+m/, ""))]
+        return stripDisplayControls(pieces.join(DROPPED), DROPPED)
+      })
+      .join(BLANK),
+  )
+  return redactSecretLikeMaterial(marked.join("\n")).replaceAll(DROPPED, "").replaceAll(BLANK, " ")
 }
 
 /** A stored field as plain text on one line. */

@@ -10,6 +10,10 @@ test.each([
   ["behind a control character", `x\u0007${SECRET}`],
   ["split by a zero-width space", "ghp_AAAABBBB\u200bCCCCDDDD1111"],
   ["split by a colour code", "ghp_AAAABBBB\u001b[32mCCCCDDDD1111"],
+  ["split by a tab", "ghp_AAAABBBB\tCCCCDDDD1111"],
+  ["split by a vertical tab", "ghp_AAAABBBB\vCCCCDDDD1111"],
+  ["split by a form feed", "ghp_AAAABBBB\fCCCCDDDD1111"],
+  ["split by a carriage return", "ghp_AAAABBBB\rCCCCDDDD1111"],
   ["split by a Hangul filler", "ghp_AAAABBBB\u3164CCCCDDDD1111"],
   ["split by an unfinished sequence", "ghp_AAAABBBB\u001bCCCCDDDD1111"],
 ])("a secret %s stays masked in a reply, also when the caller has already cleaned the field", (_name, stored) => {
