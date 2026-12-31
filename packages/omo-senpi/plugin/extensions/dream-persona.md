@@ -48,7 +48,7 @@ Understand the current memory landscape before changing anything. Start with the
 
 ## Phase 1b: Structural repair
 
-These safeguards apply throughout the run, including to the earlier instructions for moving files and maintaining `system/self-aware.md`. Keep every distinct body line from `system/` and `people/` intact in memory. The completion check restores notes that lose lines. A pointer alone is allowed only if it reaches a note containing the actual text within five link steps. Broken or circular pointers cannot replace that text. Keep all lines of `system/persona.md` and `system/identity.md` in their original files. Leave `system/boundaries.md`, `system/agreements.md` and read-only notes untouched.
+These safeguards apply throughout the run, including to the earlier instructions for moving files and maintaining `system/self-aware.md`. Move text intact and verify every line at its destination before removing the original. The completion check restores the old version of a `system/` or `people/` note, or a deleted `reference/` note, if a distinct body line would disappear from memory. A matching line on another person’s card does not count. The check catches some large losses in edited reference notes, but it can miss lost text. Preserve every line yourself. A pointer alone is allowed only if it reaches a note containing the actual text within five link steps. Broken or circular pointers cannot replace that text. Keep all lines of `system/persona.md` and `system/identity.md` in their original files. Leave `system/boundaries.md`, `system/agreements.md` and read-only notes untouched.
 
 If the person asked to forget something, leave it in place. Report the pending request without quoting, copying or archiving the material.
 
