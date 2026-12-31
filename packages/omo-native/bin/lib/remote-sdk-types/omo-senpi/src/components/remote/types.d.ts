@@ -186,6 +186,10 @@ export type PendingRequest = {
     readonly title: string;
     readonly message?: string;
     readonly options?: readonly string[];
+    /** The engine's stable ids of `options`, in their order; a sign-in's choices carry them. */
+    readonly option_ids?: readonly string[];
+    /** What an `input` shows while it is empty. */
+    readonly placeholder?: string;
     readonly secret?: boolean;
     readonly tool_call_id?: string;
     readonly deadline_at_ms?: number;
@@ -341,8 +345,9 @@ export type { PermissionPreset };
  */
 export type OpenRequest = {
     readonly device: string;
-    /** The durable id of an existing session to open again. It keeps its own settings, so only `first` may go with it. */
+    /** The durable id of an existing session to open again. It keeps its own settings; only `workspace` and `first` may go with it. */
     readonly session?: string;
+    /** The folder. For an existing session on this device: where it goes on, by default the folder in its transcript. */
     readonly workspace?: string;
     readonly name?: string;
     readonly worktree?: {

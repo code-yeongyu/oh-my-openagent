@@ -116,6 +116,12 @@ export function pendingRequestOf(request: JsonObject, requestId: string): Pendin
         return label === undefined ? [] : [label]
       })
     : undefined
+  const ids = request["optionIds"]
+  const optionIds =
+    Array.isArray(ids) && Array.isArray(choices) && ids.length === choices.length && ids.length === options?.length
+      ? ids.flatMap((id) => text(id) ?? [])
+      : []
+  const placeholder = text(request["placeholder"])
   const message = text(first === undefined ? request["message"] : first["question"])
   const toolCallId = text(request["toolCallId"])
   const deadline = request["deadlineAtMs"]
@@ -125,6 +131,8 @@ export function pendingRequestOf(request: JsonObject, requestId: string): Pendin
     title: text(first === undefined ? request["title"] : first["header"]) ?? "",
     ...(message === undefined ? {} : { message }),
     ...(options === undefined || options.length === 0 ? {} : { options }),
+    ...(optionIds.length === 0 || optionIds.length !== options?.length ? {} : { option_ids: optionIds }),
+    ...(placeholder === undefined ? {} : { placeholder }),
     ...(request["secret"] === true ? { secret: true } : {}),
     ...(toolCallId === undefined ? {} : { tool_call_id: toolCallId }),
     ...(typeof deadline === "number" ? { deadline_at_ms: deadline } : {}),

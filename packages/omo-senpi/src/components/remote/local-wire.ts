@@ -13,7 +13,7 @@ import type { RemoteFailure } from "./types"
  */
 export type WireProbe = {
   sent: boolean
-  answer?: { readonly success: boolean; readonly error: string }
+  answer?: { readonly success: boolean; readonly error: string; readonly data?: unknown }
   /** The engine's first refusal of any frame naming a session (a read included): it maps, never "unreachable". */
   refused?: string
 }
@@ -57,7 +57,8 @@ export const probing =
         const error = field(frame, "errorCode") ?? field(frame, "error")
         const text = typeof error === "string" ? error : ""
         const success = field(frame, "success") === true
-        if (probe.answer === undefined && ids.has(field(frame, "id"))) probe.answer = { success, error: text }
+        if (probe.answer === undefined && ids.has(field(frame, "id")))
+          probe.answer = { success, error: text, data: field(frame, "errorData") }
         if (probe.refused === undefined && !success && sessionFrames.has(field(frame, "id"))) probe.refused = text
       }
     })
@@ -69,9 +70,15 @@ const NO_SESSION: ReadonlySet<string> = new Set(["unknown_session", "session_not
 
 /**
  * The engine's refusal of a frame, mapped as on the relay leg: its code comes first or after `open_failed:`
- * (`open_failed: model_unavailable: ...`), and the first part the shared engine mapping knows decides it.
+ * (`open_failed: model_unavailable: ...`), and the first part the shared engine mapping knows decides it. Its
+ * `errorData` tells what to do about it; only codes go on, never its words.
  */
-function engineRefusal(text: string, self: string): RemoteFailure {
+function engineRefusal(text: string, self: string, data?: unknown): RemoteFailure {
+  const [why, act] = [engineErrorCode(field(data, "reason")), engineErrorCode(field(data, "action"))]
+  const told = {
+    ...(why === undefined ? {} : { engine_reason: why }),
+    ...(act === undefined ? {} : { engine_action: act }),
+  }
   const parts = text.split(/:\s*/)
   if (parts[0] === "open_failed" && parts.length > 1) parts.shift()
   const knownCode =
@@ -83,11 +90,11 @@ function engineRefusal(text: string, self: string): RemoteFailure {
       "not_found",
       `Device ${self} holds no session by that handle.`,
       "Call sessions.list or sessions.resolve for the session's current handle.",
-      { details: { kind: "session", device: self, reason: knownCode } },
+      { details: { ...told, kind: "session", device: self, reason: knownCode } },
     )
   const mapped = engineCode(knownCode)
   return remoteFailure(mapped.code, `This device's engine refused it (${knownCode}).`, nextActionFor(mapped.code), {
-    details: { ...mapped.details, device: self, reason: knownCode },
+    details: { ...told, ...mapped.details, device: self, reason: knownCode },
   })
 }
 
@@ -117,7 +124,7 @@ function transportReason(error: unknown) {
  */
 export function wireFailure(probe: WireProbe, self: string, what: string, error?: unknown): RemoteFailure {
   const reason = probe.sent ? "no_reply" : transportReason(error)
-  if (probe.answer?.success === false) return engineRefusal(probe.answer.error, self)
+  if (probe.answer?.success === false) return engineRefusal(probe.answer.error, self, probe.answer.data)
   if (probe.refused !== undefined) return engineRefusal(probe.refused, self)
   if (!probe.sent)
     return remoteFailure(
