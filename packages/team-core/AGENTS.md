@@ -37,7 +37,7 @@ For external readers:
 
 - Build every runtime path with the helpers in `team-registry/paths.ts`. They reject separators and `..` in a name, which keeps team files inside the base directory.
 - Write state atomically and hold the lock from `team-state-store/locks.ts` for claims and transitions.
-- `worktreeCreated` records the topmost directory that team creation made. Teardown removes only that, never a worktree that already existed (#11072).
+- `worktreeCreated` records the topmost directory that team creation made. Teardown goes through `removeMemberWorktrees`: it is removed with its contents only when it is the member's own `worktreePath`. When parents were made with it, another team can work in them, so only empty directories go (#18263), and the caller is told which member directories stayed. No record means nobody knows who made the path, so nothing is removed (#11072). A file or a link in the place of a made directory stays. Recovery of an interrupted team removes only a member's own directory, and only when it is empty. Two members on the same or nested paths are not told apart (#18270).
 - `AGENT_ELIGIBILITY_REGISTRY` decides which agents may join: `sisyphus`, `atlas` and `sisyphus-junior` are eligible, `hephaestus` is conditional, and hard-rejected agents fail at parse time.
 
 ## QA

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { chmodSync, existsSync, mkdirSync, unlinkSync } from "node:fs"
 import * as path from "node:path"
 import { spawn } from "./bun-spawn-shim"
@@ -21,13 +22,18 @@ export function ensureCacheDir(cacheDir: string): void {
   }
 }
 
-export async function downloadArchive(downloadUrl: string, archivePath: string): Promise<void> {
+/** Writes the archive only when it is the one the caller pinned by its SHA-256. */
+export async function downloadArchive(downloadUrl: string, archivePath: string, sha256: string): Promise<void> {
   const response = await fetch(downloadUrl, { redirect: "follow" })
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}: ${response.statusText}`)
   }
 
   const arrayBuffer = await response.arrayBuffer()
+  const actual = createHash("sha256").update(new Uint8Array(arrayBuffer)).digest("hex")
+  if (actual !== sha256) {
+    throw new Error(`checksum mismatch for ${path.basename(archivePath)}: expected ${sha256}, got ${actual}`)
+  }
   await bunWrite(archivePath, arrayBuffer)
 }
 

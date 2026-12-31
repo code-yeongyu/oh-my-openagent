@@ -77,11 +77,11 @@ const RULES: readonly { readonly id: string; readonly text: string }[] = [
   { id: "silence-default", text: "Stay silent unless a stored memory would change what the primary agent does next." },
 ]
 
-export function renderContract(): string {
+export function renderContract(fileAccess = true): string {
   return [
     "<contract>",
     ...RULES.map((rule) => `<rule id="${rule.id}">${escapeText(rule.text)}</rule>`),
-    ...TOOL_CONTRACTS.map((tool) =>
+    ...TOOL_CONTRACTS.filter((tool) => fileAccess || (tool.name !== "read" && tool.name !== "grep")).map((tool) =>
       [
         openTag("tool", [
           ["name", tool.name],

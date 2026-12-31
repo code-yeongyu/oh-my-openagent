@@ -3786,7 +3786,7 @@
     "authorization": "sha256:01274dd5010dcac7",
     "content-type": "application/json",
     "host": "<model-server-host>",
-    "user-agent": "pi (linux <host:release>; x64)",
+    "user-agent": "senpi (linux <host:release>; x64)",
     "x-stainless-arch": "x64",
     "x-stainless-lang": "js",
     "x-stainless-os": "Linux",
@@ -3802,7 +3802,7 @@
     "authorization": "sha256:01274dd5010dcac7",
     "content-type": "application/json",
     "host": "<model-server-host>",
-    "user-agent": "pi (linux <host:release>; x64)",
+    "user-agent": "senpi (linux <host:release>; x64)",
     "x-stainless-arch": "x64",
     "x-stainless-lang": "js",
     "x-stainless-os": "Linux",
@@ -6935,7 +6935,7 @@
     {
      "type": "session",
      "version": 3,
-     "engineVersion": "2026.12.29-5",
+     "engineVersion": "2026.12.30-9",
      "id": "<uuid:1>",
      "timestamp": "<ts:entries.timestamp:1>",
      "cwd": "<sandbox>/work"

@@ -139,6 +139,7 @@ export interface CommentCheckerReleaseAsset {
   readonly ext: CommentCheckerArchiveExtension
   readonly assetName: string
   readonly url: string
+  readonly sha256: string
 }
 export interface CommentCheckerCacheDirInput {
   readonly platform: string
@@ -146,11 +147,7 @@ export interface CommentCheckerCacheDirInput {
   readonly homedir: string
   readonly cacheDirName: string
 }
-export function resolveCommentCheckerReleaseAsset(
-  platform: string,
-  arch: string,
-  version?: string,
-): CommentCheckerReleaseAsset | null
+export function resolveCommentCheckerReleaseAsset(platform: string, arch: string): CommentCheckerReleaseAsset | null
 export function commentCheckerBinaryName(platform: string): string
 export function commentCheckerCacheDir(input: CommentCheckerCacheDirInput): string
 export const COMMENT_CHECKER_VERSION_MARKER: string

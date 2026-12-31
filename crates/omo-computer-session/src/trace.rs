@@ -220,7 +220,9 @@ impl Session {
             outcome,
         };
         if let Err(error) = self.trace.turn(&turn) {
-            eprintln!("omo-computer-engine: warn trace turn not written: {error}");
+            omo_computer_core::log::line(format_args!(
+                "omo-computer-engine: warn trace turn not written: {error}"
+            ));
         }
     }
 }

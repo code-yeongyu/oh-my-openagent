@@ -12,6 +12,8 @@
 
 import { canonicalAgentDir } from "./agent-dir.js"
 import { COVERAGE_RUNTIME, engineAvailableModels } from "./category-coverage.js"
+import { renderFindings } from "./diagnostics-findings.js"
+import { escapeForDisplay } from "./display-escape.js"
 import { packageRoot } from "./package-paths.js"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -81,7 +83,7 @@ export function formatModelChainLines(view) {
     `main session (${lane})`,
     `  ${profile.applied ?? `none${profile.reason === undefined ? "" : ` (${profile.reason})`}`}`,
     ...rungLines(profile.rungs),
-  ]
+  ].map((line) => escapeForDisplay(line))
 }
 
 async function loadRuntime() {
@@ -118,20 +120,26 @@ export async function models(_input = {}, ports = {}) {
   }
 }
 
+/** @param {unknown} reason */
+const failedModels = (reason) => ({
+  output: renderFindings([{ level: "fail", message: `models: ${reason}` }]).join("\n"),
+  failed: true,
+})
+
 /**
  * @param {import("./diagnostics-contract").ModelsPorts & { json: boolean }} options
  * @returns {Promise<{ output: string, failed: boolean }>}
  */
 export async function doctorModelChains(options) {
   const result = await models({}, options)
-  if (result.kind === "error") return { output: `FAIL models: ${result.error.details?.reason}`, failed: true }
+  if (result.kind === "error") return failedModels(result.error.details?.reason)
   try {
     return {
       output: options.json ? JSON.stringify(result.value, null, 2) : formatModelChainLines(result.value).join("\n"),
       failed: false,
     }
   } catch (error) {
-    return { output: `FAIL models: ${error instanceof Error ? error.message : String(error)}`, failed: true }
+    return failedModels(error instanceof Error ? error.message : error)
   }
 }
 

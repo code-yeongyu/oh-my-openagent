@@ -41,6 +41,12 @@ export function merge(parts: readonly Payload[]): Payload {
   }
 }
 
+/** The file tools a child got when it started, as long as the session may still read; a starting child gets today's. */
+export function hasFileTools(core: SidecarCore): boolean {
+  const allowed = core.options.fileAccess?.() ?? true
+  return allowed && (core.child?.tools.tools.some((tool) => tool.name === "read") ?? true)
+}
+
 export function envelopeInput(
   core: SidecarCore,
   payload: Payload,
@@ -51,6 +57,7 @@ export function envelopeInput(
     sessionId: core.sessionId,
     maxItems,
     toolBudget: core.toolBudget,
+    fileAccess: hasFileTools(core),
     events: payload.events.map(sidecarEvent),
     candidates: payload.candidates,
     ...(payload.digest === undefined

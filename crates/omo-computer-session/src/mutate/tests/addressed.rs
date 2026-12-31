@@ -66,7 +66,7 @@ fn ta5c_the_route_refusal_carries_the_object_stamp_and_its_trace_turn() {
         refused.stamps.session.is_some(),
         "object mode stamps the session state"
     );
-    session.close();
+    session.close().expect("nothing is down");
     let artifacts = run.dir.path().join("artifacts");
     let trace = fs::read_dir(&artifacts)
         .expect("the artifacts dir")

@@ -13,7 +13,7 @@ pub(super) const PREFIX: &str = "app:";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Permissions {
     pub(super) consent: u64,
-    pub(super) grant: u64,
+    pub(super) lost_grants: u64,
     pub(super) stop_epoch: u64,
 }
 
