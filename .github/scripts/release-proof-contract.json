@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "ee08ca1b37a7028c70bad068b38d1cdcbea5fceb1300ec3addece7339ef4a34e",
+  "workflowSha256": "05ef0b71b4a0d001fcd59bcc9714402829744408a9e5a33bc2b4c992b88c696b",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
@@ -483,7 +483,8 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
-      "Check platform scope and run related PR tests",
+      "Check platform scope",
+      "Run related PR tests",
       "Build the desktop engine the binary embeds",
       "Build the keychain helper the binary embeds",
       "Build the standalone binary and the npm launcher payload",
@@ -498,7 +499,8 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Run actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "Install dependencies",
-      "Check platform scope and run related PR tests",
+      "Check platform scope",
+      "Run related PR tests",
       "Build the desktop engine the binary embeds",
       "Build the keychain helper the binary embeds",
       "Build the standalone binary and the npm launcher payload",

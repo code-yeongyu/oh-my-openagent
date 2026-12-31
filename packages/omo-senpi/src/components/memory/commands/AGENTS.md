@@ -13,7 +13,7 @@ The memory slash commands. `register.ts` is the only place command names are dec
 | `memfs*.ts` | `/memfs`; its runtime loads on first use. |
 | `doctor*.ts` | `/doctor`; its runtime loads on first use. |
 | `people*.ts` | `/people`. `people.ts` is only the registration shell; the runtime ships in the palace sidecar (`../palace/runtime.ts`). |
-| `agreements.ts` | `/agreements`, the person's own surface over `system/agreements.md`. |
+| `agreements.ts` / `agreements-explain.ts` | `/agreements [list] \| explain <id> [<session-id> <message-id>] \| add [--project] <text> \| ack <id> \| drop <id>`. `explain` reads committed HEAD only and reports metadata plus optional receipt membership. New rules start at zero. Only reported breaches increase the count. Older counts may include first observations and repeats. |
 | `facts*.ts` | `/facts` status and retry. |
 | `memory-repository.ts` | Push-only git mirror. Device sync is a separate feature (`../sync-*.ts`). |
 
@@ -26,7 +26,7 @@ The memory slash commands. `register.ts` is the only place command names are dec
 - `/init` never overwrites an existing memory repository.
 - `/memfs reset` is the destructive path. It needs confirmation, or `--force` when noninteractive, and always writes a backup first.
 - `/memory unlock <lock>` refuses while a live holder, repository user or memory writer is visible, or when the writer cannot be determined, with or without `--force`; `--force` skips only the prompt. It inspects the lock again right before the unlink and keeps one that changed.
-- `/agreements` is the only writer of `by: human` items. It commits with `Omo-Writer: human-command` and refreshes the prompt cache.
+- `/agreements` is the only writer of `by: human` items. It commits with `Omo-Writer: human-command` and refreshes the prompt cache. `/agreements explain` is read-only and reads committed HEAD.
 - `/facts retry [--conversation <id>]` is the only unpark path. It returns parked files to the hot queue, clears their failure records and starts one attempt; it never moves either watermark.
 - A corrupt `failures.json` renders as unreadable, never as zeros.
 

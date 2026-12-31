@@ -45,7 +45,7 @@ export async function activeBranchEntries(eventCtx: unknown): Promise<readonly u
   const manager = eventCtx.sessionManager
   const getBranch = manager.getBranch
   if (typeof getBranch !== "function") return undefined
-  const branch: unknown = await Reflect.apply(getBranch, manager, [])
+  const branch: unknown = await Reflect.apply(getBranch, manager, [undefined, { withoutImages: true }])
   return Array.isArray(branch) ? branch : undefined
 }
 

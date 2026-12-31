@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it, spyOn } from "bun:test"
+import { afterAll, afterEach, describe, expect, it, spyOn } from "bun:test"
 import * as os from "node:os"
 import { createHash } from "node:crypto"
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -14,6 +15,7 @@ import {
 import { tmpdir, userInfo } from "node:os"
 import { basename, join } from "node:path"
 
+import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { automatedRunReason, isOmoNativeTelemetryEnabled } from "./omo-native-session"
 import { recordOmoNativeConsent } from "./omo-native-consent"
 import { getOmoNativeAttribution, getOmoNativeStateDir } from "./product-identity"
@@ -21,6 +23,14 @@ import { getOmoNativeAttribution, getOmoNativeStateDir } from "./product-identit
 const roots: string[] = []
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
+})
+
+// Every test file of a run shares this home. A `.senpi/agent` left in it turns on the engine's key check for the live-host
+// tests that run later, and their fake hosts then count as not answering (#18298).
+const sharedAgentHome = resolveAgentHome({ env: {} })
+const sharedAgentHomeExisted = existsSync(sharedAgentHome)
+afterAll(() => {
+  expect(existsSync(sharedAgentHome)).toBe(sharedAgentHomeExisted)
 })
 
 const ID_A = "a".repeat(64)
@@ -262,18 +272,19 @@ describe("telemetry is off by default for automated runs that cannot hold a stab
   })
 
   it("#given an automated run #then the enablement gate is off, unless OMO_TELEMETRY_ALLOW_AUTOMATION opts back in", () => {
-    recordOmoNativeConsent(getOmoNativeStateDir(realHome), "accepted")
+    const agentEnv = { ...realHome, OMO_CODING_AGENT_DIR: home() }
+    recordOmoNativeConsent(getOmoNativeStateDir(agentEnv), "accepted")
     const enabled = (env: Record<string, string>, automationDeps?: typeof realDeps) =>
       isOmoNativeTelemetryEnabled(
         { isConfigEnabled: () => true, ...(automationDeps === undefined ? {} : { automationDeps }) },
         {},
         env,
       )
-    expect(enabled({ ...realHome }, realDeps)).toBe(true)
-    expect(enabled({ ...realHome, CI: "true" })).toBe(false)
-    expect(enabled({ ...realHome, NODE_ENV: "test" })).toBe(false)
+    expect(enabled({ ...agentEnv }, realDeps)).toBe(true)
+    expect(enabled({ ...agentEnv, CI: "true" })).toBe(false)
+    expect(enabled({ ...agentEnv, NODE_ENV: "test" })).toBe(false)
     expect(enabled({ HOME: home(), USERPROFILE: tmpdir() })).toBe(false)
-    expect(enabled({ ...realHome, CI: "true", OMO_TELEMETRY_ALLOW_AUTOMATION: "1" }, realDeps)).toBe(true)
+    expect(enabled({ ...agentEnv, CI: "true", OMO_TELEMETRY_ALLOW_AUTOMATION: "1" }, realDeps)).toBe(true)
   })
 })
 

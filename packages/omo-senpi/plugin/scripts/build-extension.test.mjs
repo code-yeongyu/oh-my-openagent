@@ -589,6 +589,8 @@ describe("checkExtensionCurrent", () => {
       "packages/omo-senpi/src/components/memory/dream-selector.ts",
       // The maintenance pass loads runtime retention and the host sweep from this sidecar when one is due (keeps omo.js inside its byte budget).
       "packages/omo-senpi/src/components/memory/memory-retention-pass.ts",
+      "packages/omo-senpi/src/components/memory/worker/run-finalization-git.ts",
+      "packages/omo-senpi/src/components/memory/worker/run-reconciliation-stale-queue.ts",
       // A finalized dream or reflection run loads the archive link repair (#12642) from this sidecar (keeps omo.js inside its byte budget).
       "packages/memory-core/src/reflection/completion-links.ts",
       "packages/memory-core/src/reflection/link-removals.ts",
@@ -684,6 +686,12 @@ describe("checkExtensionCurrent", () => {
     expect(main).toContain('import("#omo-claude-code-runtime")')
     expect(main).not.toContain("registry.npmjs.org")
     expect(await readFile(claudeCodeOutputPath, "utf8")).toContain("registry.npmjs.org")
+  })
+
+  test("#given the split extension build #when the main inputs are inspected #then the OpenCode model conversion is not among them", async () => {
+    const { mainInputs } = await sharedOutputs()
+    const suffix = "packages/omo-native/bin/lib/setup-opencode-models.js"
+    expect(mainInputs.some((input) => toPortableBuildPath(input).endsWith(suffix))).toBe(false)
   })
 
   test("#given the split extension build #when onboarding inputs are inspected #then the session-history scan loads only from its lazy entry", async () => {

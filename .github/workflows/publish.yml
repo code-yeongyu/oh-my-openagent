@@ -2492,6 +2492,7 @@ jobs:
     env:
       KEYCHAIN_ID: ${{ needs.publish-platform.outputs.keychain_id }}
       KEYCHAIN_SHA256: ${{ needs.publish-platform.outputs.keychain_sha256 }}
+      npm_config_ignore_scripts: "true"
     steps: &main-pack-steps
       - name: Require a GitHub-hosted runner
         run: test "${{ runner.environment }}" = github-hosted
@@ -2806,6 +2807,8 @@ jobs:
   # With no omo-ai payload, packing needs no signed keychain artifact. Only the upload waits for platforms.
   pack-main-early:
     runs-on: ubuntu-24.04
+    env:
+      npm_config_ignore_scripts: "true"
     permissions:
       contents: read
     timeout-minutes: 30

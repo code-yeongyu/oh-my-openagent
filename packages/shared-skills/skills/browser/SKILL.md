@@ -16,8 +16,12 @@ One library, two engines. omowright ships inside this skill; choose the engine b
 
 **Anything that needs the user's logins is attached.** It works in an Agent Window inside the user's own
 profile, never a copy, and exists only where the user enabled the BrowserSkill extension. Never
-substitute one engine for the other silently, and **never launch a headless browser because the
-attached one is missing**: it has none of the user's sessions. Run the doctor, relay its one step.
+substitute one engine for the other silently. **Never launch a headless browser when the
+attached one is missing**: it has none of the user's sessions. If the browser is missing, run the
+doctor (`browser-doctor.mjs`), perform the automatable install steps (`browser-install.mjs`), and
+relay the final human step; do not hand off to the user prematurely. The doctor's `ready` state
+means the browser is available; all other states are documented in
+[references/install.md](references/install.md).
 
 ```js
 const { loadOmowright } = await import("<skill-root>/scripts/omowright.mjs")
@@ -122,19 +126,19 @@ Every method, its options, the gated list and the failure codes: [references/com
 
 ## CAPTCHA
 
-**Solve it yourself and go on with the task.** `createCaptcha` takes the attached `session` or an
-owned `page`, and the calls are the same:
+**Solve it yourself and go on with the task.** Owned: `createCaptcha(page)`, in
+[ladder.md](references/owned-engine/ladder.md). Attached: `observe()` lists the controls inside the
+widget's frame, so use their refs. A checkbox, tile or slider with no ref is a point in a
+`screenshot()`, pressed by its offset from the frame's center:
 
 ```js
-// given: widget, cell ({ x, y, width, height }), handle and gap ({ x, y }) in viewport CSS pixels
-const captcha = omowright.createCaptcha(session)
-display(await captcha.capture(widget))          // look at it: read the text, find the gap or the tiles
-const tree = await captcha.click(widget)        // checkbox; click(cell) for a tile
-await captcha.drag(handle, gap)                 // slider, from center to center
+// given: frame (the widget iframe's selector), x, y (offset from its center) and distance, in CSS pixels
+const at = { selector: frame, offset: { x, y } }
+await session.drag(at, { delta: { x: 1, y: 0 }, context: await sync() })          // press a checkbox or tile
+await session.drag(at, { delta: { x: distance, y: 0 }, context: await sync() })   // slide
 ```
 
-What to measure for each widget, and how: [ladder.md](references/owned-engine/ladder.md#challenge-widgets).
-Read the returned tree after each attempt. Hand it over only after two different approaches fail.
+Read the page after each attempt. Hand it over only after two different approaches fail.
 
 ## Last-resort handoff
 

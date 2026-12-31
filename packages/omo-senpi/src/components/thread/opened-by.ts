@@ -68,14 +68,14 @@ function openedByFrom(value: unknown): OpenedBy | undefined {
 
 type SessionView = {
   readonly sessionManager?: {
-    readonly getEntries?: () => Promise<readonly unknown[]>
+    readonly getEntries?: (options?: { readonly withoutImages?: boolean }) => Promise<readonly unknown[]>
     readonly getSessionId?: () => string
   }
 }
 
 /** senpi 2026.12.1-2 (#7942) refuses a synchronous read: session bodies stay on disk, so the entries are awaited. */
 async function persisted(eventCtx: SessionView | undefined): Promise<OpenedBy | undefined> {
-  const entries = (await eventCtx?.sessionManager?.getEntries?.()) ?? []
+  const entries = (await eventCtx?.sessionManager?.getEntries?.({ withoutImages: true })) ?? []
   for (let index = entries.length - 1; index >= 0; index -= 1) {
     const entry = entries[index] as { readonly type?: unknown; readonly customType?: unknown; readonly data?: unknown }
     if (entry?.type === "custom" && entry.customType === OPENED_BY_ENTRY) return openedByFrom(entry.data)

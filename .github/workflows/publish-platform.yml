@@ -2358,6 +2358,8 @@ jobs:
        (needs.release-pool.result == 'skipped' && (inputs.release_pool == 'instabox' || inputs.release_pool == 'hosted')))
     permissions:
       contents: read
+    env:
+      npm_config_ignore_scripts: "true"
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -2511,10 +2513,13 @@ jobs:
       always() && !cancelled() &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
       github.event_name == 'workflow_dispatch' && !inputs.dry_run &&
+      inputs.prepared_release_sha != '' &&
       (needs.pack-platform.result == 'success' || needs.pack-platform.outputs.manifest != '') &&
       (inputs.operator_darwin_artifacts != '' || needs.attest-darwin.result == 'success')
     permissions:
       id-token: write
+    env:
+      npm_config_ignore_scripts: "true"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -2530,7 +2535,7 @@ jobs:
           path: ./upload
       - name: Publish oh-my-opencode platform packages
         id: upload
-        env: &platform-upload-env
+        env:
           MANIFEST: ${{ needs.pack-platform.outputs.manifest }}
           DIST_TAG: ${{ inputs.dist_tag }}
           VERSION: ${{ inputs.version }}
@@ -2610,7 +2615,10 @@ jobs:
       - *download-platform
       - name: Verify platform packages without publishing
         env:
-          <<: *platform-upload-env
+          MANIFEST: ${{ needs.pack-platform.outputs.manifest }}
+          DIST_TAG: ${{ inputs.dist_tag }}
+          VERSION: ${{ inputs.version }}
+          UPLOAD_GROUP: platform
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail

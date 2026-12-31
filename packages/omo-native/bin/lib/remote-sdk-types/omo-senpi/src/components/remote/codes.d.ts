@@ -8,10 +8,16 @@ import type { RemoteFailure } from "./types.js";
 export declare const REMOTE_CODES: readonly ["invalid_arguments", "caller_context_missing", "not_found", "reply_target_mismatch", "ambiguous_target", "scope_denied", "name_conflict", "not_resumable", "target_retired", "orphaned", "foreign_live_owner", "no_active_turn", "turn_conflict", "turn_active", "not_steerable", "message_too_large", "queue_full", "cursor_invalid", "cursor_stale", "idempotency_conflict", "idempotency_in_progress", "idempotency_uncertain", "delivered_unconfirmed", "prompt_not_started", "approval_unavailable", "approval_route_locked", "partial_commit", "unsupported", "overloaded", "transport_closed", "device_unavailable", "internal_error", "model_not_found", "model_ambiguous", "thinking_level_unsupported", "loop_detected", "pair_loop_guard", "chain_count_limit", "device_offline", "relay_requires_paid_plan", "device_service_unavailable", "signed_out", "alias_taken", "gateway_schema_too_new", "cancelled", "not_creator", "metadata_too_large", "not_applied", "timeout", "session_ended", "sender_not_allowed", "local_only", "host_not_answering", "no_transport", "undelivered", "transport_expired", "unconfirmed", "host_error"];
 export type RemoteCode = (typeof REMOTE_CODES)[number];
 export declare const remoteFailure: (code: RemoteCode, message: string, next_action: string, extra?: Omit<RemoteFailure, "kind" | "code" | "message" | "next_action">) => RemoteFailure;
+export declare const incompleteEngineListing: (device?: string) => RemoteFailure;
+export declare const engineErrorCode: (value: unknown) => string | undefined;
 type Mapped = {
     readonly code: RemoteCode;
     readonly details?: Readonly<Record<string, unknown>>;
 };
+/** Why an own-device attach found no session: no engine listed it. Any other reason is a refusal after one did. */
+export declare const NOT_LISTED = "not_listed";
+/** What an engine that is shutting down or being replaced refuses with. */
+export declare const LEAVING_ENGINE: readonly ["host_stopping", "host_draining"];
 /** `model_unavailable` becomes `model_ambiguous` when the host names candidates (B1). */
 export declare const engineCode: (code: string, candidates?: readonly string[]) => Mapped;
 export declare const nextActionFor: (code: RemoteCode) => string;

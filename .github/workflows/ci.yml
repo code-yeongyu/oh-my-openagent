@@ -2514,9 +2514,6 @@ jobs:
     env:
       PLATFORM_TESTS: ${{ needs.ci-mode.outputs[matrix.os == 'macos-15' && 'macos_tests' || 'windows_tests'] }}
       FULL_SUITE: ${{ matrix.os == 'macos-15' && needs.ci-mode.outputs.macos_matrix == 'true' || matrix.os == 'windows-latest' && needs.ci-mode.outputs.windows_matrix == 'true' }}
-    defaults:
-      run:
-        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -2540,30 +2537,34 @@ jobs:
 
       - name: Install dependencies
         if: runner.os != 'Linux'
-        run: |
-          if [[ "$FULL_SUITE" == true ]]; then
-            bun install --frozen-lockfile
-          else
-            [[ "$GITHUB_EVENT_NAME" == pull_request && -n "$PLATFORM_TESTS" && "$PLATFORM_TESTS" != null ]]
-            bun install --frozen-lockfile --ignore-scripts
-            bun run script/remove-stale-self-package-tests.ts
-          fi
+        # Root prepare builds the plugin payloads used by tests outside their packages too.
+        run: bun install --frozen-lockfile
 
-      - name: Check platform scope and run related PR tests
+      - name: Check platform scope
+        shell: bash
         run: |
           if [[ "$RUNNER_OS" == Linux ]]; then
             [[ "$GITHUB_EVENT_NAME" == pull_request && "$FULL_SUITE" == false && "$PLATFORM_TESTS" == null ]]
           elif [[ "$FULL_SUITE" == true ]]; then
             [[ "$PLATFORM_TESTS" == null ]]
           else
-            [[ "$GITHUB_EVENT_NAME" == pull_request && "$FULL_SUITE" == false ]]
-            node script/ci-fast-path.mjs run-related
+            [[ "$GITHUB_EVENT_NAME" == pull_request && "$FULL_SUITE" == false && -n "$PLATFORM_TESTS" && "$PLATFORM_TESTS" != null ]]
+            bun run script/remove-stale-self-package-tests.ts
           fi
+
+      # Use the default shell (PowerShell on Windows) so native tar handles drive letters as in the full shards.
+      - name: Run related PR tests
+        if: runner.os != 'Linux' && env.FULL_SUITE == 'false'
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: node script/ci-fast-path.mjs run-related
 
       - name: Build the desktop engine the binary embeds
         if: env.FULL_SUITE == 'true'
         env:
           MACOSX_DEPLOYMENT_TARGET: "11.0"
+        shell: bash
         run: |
           toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
           rustup toolchain install "$toolchain" --profile minimal
@@ -2588,6 +2589,7 @@ jobs:
 
       - name: Build the standalone binary and the npm launcher payload
         if: env.FULL_SUITE == 'true'
+        shell: bash
         run: |
           version=$(jq -r .version packages/omo-native/package.json)
           bun script/build-omo-binary.ts --target ${{ matrix.target }} --omo-version "$version" --omo-ai-version "$version" --out-dir .omo/parity-binary
@@ -2595,6 +2597,7 @@ jobs:
 
       - name: Compare the binary with the npm launcher
         if: env.FULL_SUITE == 'true' && matrix.compare-npm
+        shell: bash
         run: |
           bun script/qa/omo-native-parity-smoke.mjs \
             --binary .omo/parity-binary/${{ matrix.binary }} \
@@ -2603,6 +2606,7 @@ jobs:
 
       - name: Run the binary from an empty download folder twice
         if: env.FULL_SUITE == 'true' && !matrix.compare-npm
+        shell: bash
         run: |
           bun script/qa/omo-native-parity-smoke.mjs \
             --binary .omo/parity-binary/${{ matrix.binary }} \

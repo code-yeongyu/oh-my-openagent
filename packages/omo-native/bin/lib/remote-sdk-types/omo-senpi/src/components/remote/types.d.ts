@@ -186,6 +186,10 @@ export type PendingRequest = {
     readonly title: string;
     readonly message?: string;
     readonly options?: readonly string[];
+    /** The engine's stable ids of `options`, in their order; a sign-in's choices carry them. */
+    readonly option_ids?: readonly string[];
+    /** What an `input` shows while it is empty. */
+    readonly placeholder?: string;
     readonly secret?: boolean;
     readonly tool_call_id?: string;
     readonly deadline_at_ms?: number;
@@ -272,11 +276,11 @@ export type AttachEvent = {
 export type AttachHandle = {
     readonly snapshot: SnapshotBody;
     readonly events: RemoteStream<AttachEvent>;
-    readonly command: (rpc: EngineRecord) => R<CommandResult>;
+    readonly command: (rpc: EngineRecord, opts?: Opts) => R<CommandResult>;
     readonly read: (page: {
         readonly before?: string;
         readonly tail?: number;
-    }) => R<ReadPage>;
+    }, opts?: Opts) => R<ReadPage>;
     readonly serveEndpoint: () => R<{
         readonly socketPath: string;
         readonly sessionRef: string;
@@ -341,6 +345,9 @@ export type { PermissionPreset };
  */
 export type OpenRequest = {
     readonly device: string;
+    /** The durable id of an existing session to open again. It keeps its own settings; only `workspace` and `first` may go with it. */
+    readonly session?: string;
+    /** The folder. For an existing session on this device: where it goes on, by default the folder in its transcript. */
     readonly workspace?: string;
     readonly name?: string;
     readonly worktree?: {
@@ -478,7 +485,7 @@ export type RemoteClientDeps<Connection extends DeviceServiceConnection = Device
         readonly device: string;
         readonly session: string;
         readonly durableId: string;
-    }) => Promise<Attach>;
+    }, signal?: AbortSignal) => Promise<Attach>;
     /**
      * The approval mode of the session this client acts for (a session or connector sender): an open may keep or narrow
      * it, never widen it. Absent, only the narrowest mode passes.

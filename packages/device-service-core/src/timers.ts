@@ -10,10 +10,13 @@ export type Timers = {
   readonly now: () => number
 }
 
+/** The longest wait a timer holds, about 24.8 days. A longer one, or an endless one, would fire after 1 ms. */
+const LONGEST_WAIT_MS = 2 ** 31 - 1
+
 // The device service's own waits never keep the process alive: a long-lived engine-side client, not a CLI verb.
 export const realTimers: Timers = {
   after: (ms, fn) => {
-    const timer = setTimeout(fn, ms)
+    const timer = setTimeout(fn, Math.min(ms, LONGEST_WAIT_MS))
     timer.unref?.()
     return () => clearTimeout(timer)
   },

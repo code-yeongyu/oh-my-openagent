@@ -10,7 +10,7 @@ import { pushDetached, pushFrame, pushRecords, pushSnapshot, reader, THREAD, wor
 import { shortTempDir } from "../../../test-support/short-tmp"
 import { pipeAddress, serveRemoteAttach } from "../../../../omo-native/remote-attach"
 import type { RemoteClientDeps } from "./client"
-import { attachMember } from "./attach"
+import { attachMember } from "./attach-open"
 import { nextActionFor, remoteFailure } from "./codes"
 import { DEADLINES } from "./deadlines"
 import { canonicalizeThreadHandle, handleOf } from "./seams"
@@ -169,7 +169,7 @@ describe("attach rows: open", () => {
     }
     const attach = attachMember({
       sender: { kind: "person", uid: "user-1" },
-      onClose: () => undefined,
+      closed: new AbortController().signal,
       timers: clock,
       deps: { version: "5.1.70" },
       dial: unreached,
@@ -300,6 +300,35 @@ describe("attach rows: pending UI requests (#12750)", () => {
     await handle.detach()
   })
 
+  test("#given a sign-in's questions #when they arrive #then a choice carries its ids in the order of its labels and an input its placeholder; ids that do not match are left out", async () => {
+    const { owner, handle } = await attached({ sessionId: "engine-1", isStreaming: false, pendingDialogs: [] })
+    const events = reader(handle.events)
+    const choice = { ...SELECT, title: "How to sign in?", options: ["Browser", "Copy a code"] }
+    pushFrame(owner, { ...choice, id: "ui-7", optionIds: ["browser", "copy_code"] })
+    pushFrame(owner, { ...choice, id: "ui-8", optionIds: ["browser"] })
+    pushFrame(owner, {
+      type: "extension_ui_request",
+      id: "ui-9",
+      method: "input",
+      title: "Code",
+      placeholder: "http://localhost:1/cb",
+    })
+    const request = { kind: "select" as const, title: "How to sign in?", options: ["Browser", "Copy a code"] }
+    expect(await events.next("the choice")).toEqual({
+      kind: "frame",
+      request: { ...request, request_id: "ui-7", option_ids: ["browser", "copy_code"] },
+    })
+    expect(await events.next("the choice with too few ids")).toEqual({
+      kind: "frame",
+      request: { ...request, request_id: "ui-8" },
+    })
+    expect(await events.next("the input")).toEqual({
+      kind: "frame",
+      request: { request_id: "ui-9", kind: "input", title: "Code", placeholder: "http://localhost:1/cb" },
+    })
+    await handle.detach()
+  })
+
   test("#given a secret dialog raised on this connection's own channel #when it is answered #then one frame_settled and pending is empty", async () => {
     const { owner, handle } = await attached({ sessionId: "engine-1", isStreaming: true, pendingDialogs: [] })
     const events = reader(handle.events)
@@ -315,6 +344,25 @@ describe("attach rows: pending UI requests (#12750)", () => {
     expect(await events.next("the mirror record")).toEqual({ kind: "record", record: mirror })
     expect(await events.next("the settle")).toEqual({ kind: "frame_settled", request_id: "ui-6", how: "answered" })
     expect(handle.pending()).toEqual([])
+    await handle.detach()
+  })
+
+  test("#given another device #when an attach sends engine records #then the relay receives them unchanged", async () => {
+    const { owner, handle } = await attached()
+    const records: JsonObject[] = [
+      {
+        type: "prompt",
+        message: "hi",
+        images: [{ type: "image", data: "AQ==", mimeType: "image/png" }],
+        clientMessageId: "m1",
+        streamingBehavior: "steer",
+      },
+      { type: "get_effect_status", clientMessageId: "m1" },
+      { type: "get_state" },
+      { type: "interrupt" },
+    ]
+    for (const record of records) expect((await handle.command(record)).kind).toBe("ok")
+    expect(owner.state.commands).toEqual(records)
     await handle.detach()
   })
 

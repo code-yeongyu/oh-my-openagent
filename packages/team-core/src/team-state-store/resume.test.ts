@@ -2,7 +2,7 @@
 
 import { afterEach, describe, expect, mock, test } from "bun:test"
 import { randomUUID } from "node:crypto"
-import { mkdtemp, mkdir, readdir, rm, stat, utimes, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
@@ -141,13 +141,13 @@ describe("resumeAllTeams", () => {
     const config = createConfig(baseDir)
     const runtimeState = await createRuntimeState(createSpec(), "ses_lead", "user", config)
     const worktreePath = path.join(baseDir, "worktrees", runtimeState.teamRunId, "worker")
-    await mkdir(worktreePath, { recursive: true })
+    const worktreeCreated = await mkdir(worktreePath, { recursive: true })
     await saveRuntimeState(
       {
         ...runtimeState,
         createdAt: Date.now() - 40 * 60 * 1000,
         members: runtimeState.members.map((member) =>
-          member.name === "worker" ? { ...member, worktreePath } : member,
+          member.name === "worker" ? { ...member, worktreePath, worktreeCreated } : member,
         ),
       },
       config,
@@ -173,6 +173,110 @@ describe("resumeAllTeams", () => {
       statError = error as NodeJS.ErrnoException
     }
     expect(statError?.code).toBe("ENOENT")
+  })
+
+  test("#given an interrupted team whose member works in the user's own directory #when teams are recovered #then its files stay (#18263)", async () => {
+    // given
+    const baseDir = await createTemporaryBaseDir()
+    temporaryDirectories.push(baseDir)
+    const config = createConfig(baseDir)
+    const own = path.join(baseDir, "user-checkout")
+    await mkdir(own)
+    await writeFile(path.join(own, "work.txt"), "unpushed work")
+    for (const status of ["creating", "deleting"] as const) {
+      const runtimeState = await createRuntimeState(createSpec(), "ses_lead", "user", config)
+      await saveRuntimeState(
+        {
+          ...runtimeState,
+          status,
+          createdAt: Date.now() - 40 * 60 * 1000,
+          members: runtimeState.members.map((member) =>
+            member.name === "worker" ? { ...member, worktreePath: own } : member,
+          ),
+        },
+        config,
+      )
+    }
+
+    // when
+    const report = await resumeAllTeams(createTeamSessionContext(baseDir), config)
+
+    // then
+    expect(report).toMatchObject({ marked_failed: 1, cleaned: 1, errors: [] })
+    expect(await readFile(path.join(own, "work.txt"), "utf8")).toBe("unpushed work")
+  })
+
+  test("#given a file took the place of a member's directory #when teams are recovered #then the file stays", async () => {
+    // given
+    const baseDir = await createTemporaryBaseDir()
+    temporaryDirectories.push(baseDir)
+    const config = createConfig(baseDir)
+    for (const status of ["creating", "deleting"] as const) {
+      const worktreePath = path.join(baseDir, status) + path.sep + "."
+      const worktreeCreated = await mkdir(worktreePath, { recursive: true })
+      await rm(path.join(baseDir, status), { recursive: true })
+      await writeFile(path.join(baseDir, status), "somebody's file")
+      const runtimeState = await createRuntimeState(createSpec(), "ses_lead", "user", config)
+      await saveRuntimeState(
+        {
+          ...runtimeState,
+          status,
+          createdAt: Date.now() - 40 * 60 * 1000,
+          members: runtimeState.members.map((member) =>
+            member.name === "worker" ? { ...member, worktreePath, worktreeCreated } : member,
+          ),
+        },
+        config,
+      )
+    }
+
+    // when
+    const report = await resumeAllTeams(createTeamSessionContext(baseDir), config)
+
+    // then
+    expect(report).toMatchObject({ marked_failed: 1, cleaned: 1, errors: [] })
+    for (const status of ["creating", "deleting"])
+      expect(await readFile(path.join(baseDir, status), "utf8")).toBe("somebody's file")
+  })
+
+  test("#given a member's directory or its made parent was replaced by another #when teams are recovered #then the others stay", async () => {
+    // given
+    const baseDir = await createTemporaryBaseDir()
+    temporaryDirectories.push(baseDir)
+    const config = createConfig(baseDir)
+    for (const status of ["creating", "deleting"] as const) {
+      const direct = path.join(baseDir, status) + path.sep + "."
+      const directCreated = await mkdir(direct, { recursive: true })
+      await writeFile(path.join(baseDir, status, "note.txt"), "somebody's work")
+      const nested = path.join(baseDir, status + "-wt", "a")
+      const nestedCreated = await mkdir(nested, { recursive: true })
+      await rm(nested, { recursive: true })
+      const runtimeState = await createRuntimeState(createSpec(), "ses_lead", "user", config)
+      const [first, ...rest] = runtimeState.members
+      if (first === undefined) throw new Error("the team has no member")
+      await saveRuntimeState(
+        {
+          ...runtimeState,
+          status,
+          createdAt: Date.now() - 40 * 60 * 1000,
+          members: [
+            { ...first, worktreePath: nested, worktreeCreated: nestedCreated },
+            ...rest.map((member) => ({ ...member, worktreePath: direct, worktreeCreated: directCreated })),
+          ],
+        },
+        config,
+      )
+    }
+
+    // when
+    const report = await resumeAllTeams(createTeamSessionContext(baseDir), config)
+
+    // then
+    expect(report).toMatchObject({ marked_failed: 1, cleaned: 1, errors: [] })
+    for (const status of ["creating", "deleting"]) {
+      expect(await readFile(path.join(baseDir, status, "note.txt"), "utf8")).toBe("somebody's work")
+      expect((await stat(path.join(baseDir, status + "-wt"))).isDirectory()).toBe(true)
+    }
   })
 
   test("leaves fresh creating teams pending during reload recovery", async () => {
@@ -607,12 +711,12 @@ describe("resumeAllTeams", () => {
       config,
     )
     const worktreePath = path.join(baseDir, "worktrees", runtimeState.teamRunId, "worker")
-    await mkdir(worktreePath, { recursive: true })
+    const worktreeCreated = await mkdir(worktreePath, { recursive: true })
     await saveRuntimeState(
       {
         ...(await loadRuntimeState(runtimeState.teamRunId, config)),
         members: runtimeState.members.map((member) =>
-          member.name === "worker" ? { ...member, worktreePath } : member,
+          member.name === "worker" ? { ...member, worktreePath, worktreeCreated } : member,
         ),
       },
       config,

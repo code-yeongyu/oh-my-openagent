@@ -23,7 +23,23 @@ export function mergeInsertions(base: string, incoming: string, maxCells = DEFAU
   if (incoming === "") return base
   const la = splitLines(base)
   const lb = splitLines(incoming)
-  const lines = (la.length + 1) * (lb.length + 1) <= maxCells ? supersequence(la, lb, lcs(la, lb)) : [...la, ...lb]
+  // #16138: strip matching prefix/suffix lines before O(N*M) LCS so large files with small edits stay fast.
+  let head = 0
+  while (head < la.length && head < lb.length && la[head] === lb[head]) head++
+  let tail = 0
+  while (tail < la.length - head && tail < lb.length - head && la[la.length - 1 - tail] === lb[lb.length - 1 - tail])
+    tail++
+  const ma = la.slice(head, la.length - tail)
+  const mb = lb.slice(head, lb.length - tail)
+  const middle =
+    ma.length === 0
+      ? mb
+      : mb.length === 0
+        ? ma
+        : (ma.length + 1) * (mb.length + 1) <= maxCells
+          ? supersequence(ma, mb, lcs(ma, mb))
+          : [...ma, ...mb]
+  const lines = [...la.slice(0, head), ...middle, ...(tail > 0 ? la.slice(la.length - tail) : [])]
   const trailingNewline = base.endsWith("\n") || incoming.endsWith("\n")
   return lines.join("\n") + (trailingNewline ? "\n" : "")
 }
