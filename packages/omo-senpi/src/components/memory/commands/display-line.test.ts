@@ -10,7 +10,6 @@ test.each([
   ["behind a control character", `x\u0007${SECRET}`],
   ["split by a zero-width space", "ghp_AAAABBBB\u200bCCCCDDDD1111"],
   ["split by a colour code", "ghp_AAAABBBB\u001b[32mCCCCDDDD1111"],
-  ["split by a tab", "ghp_AAAABBBB\tCCCCDDDD1111"],
   ["split by a vertical tab", "ghp_AAAABBBB\vCCCCDDDD1111"],
   ["split by a form feed", "ghp_AAAABBBB\fCCCCDDDD1111"],
   ["split by a carriage return", "ghp_AAAABBBB\rCCCCDDDD1111"],
@@ -40,4 +39,15 @@ test.each([
   // then
   expect(reply).toContain("only after approval")
   expect(reply).not.toMatch(/\p{Cc}/u)
+})
+
+test.each(["\t", "\n"])("words around ordinary white space are never masked as one value (%j)", (blank) => {
+  // given
+  const ctx = fakeCommandContext()
+  const stored = `token=example${blank}Never deploy automatically`
+  // when
+  const reply = respond(ctx, stored)
+  // then
+  expect(reply).toBe(stored)
+  expect(displayLine(stored)).toBe("token=example Never deploy automatically")
 })

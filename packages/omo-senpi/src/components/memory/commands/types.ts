@@ -122,32 +122,33 @@ const DROPPED = "\u200b"
 const BLANK = "\u2060"
 
 /**
- * Mask secrets while every character the display drops or turns into a blank still stands as a format character: it can
- * be the only boundary the scanner sees, or split a secret in two. Only a complete colour code goes as a whole. Any
- * other escape sequence keeps its text, so none can hide the condition of a rule.
+ * Mask secrets while every character the display drops, and the odd blanks \v, \f and \r, still stand as a format
+ * character: it can be the only boundary the scanner sees, or split a secret in two. Tabs and line breaks stay white
+ * space, so the scanner never joins the words around them. Only a complete colour code goes as a whole. Any other
+ * escape sequence keeps its text, so none can hide the condition of a rule.
  */
-function plainText(lines: readonly string[]): string {
-  const marked = lines.map((line) =>
-    line
-      .split(/[\t\n\v\f\r]/)
-      .map((part) => {
-        const [start = "", ...rest] = part.split("\u001b")
-        const pieces = [start, ...rest.map((piece) => piece.replace(/^\[[0-9;]+m/, ""))]
-        return stripDisplayControls(pieces.join(DROPPED), DROPPED)
-      })
-      .join(BLANK),
-  )
-  return redactSecretLikeMaterial(marked.join("\n")).replaceAll(DROPPED, "").replaceAll(BLANK, " ")
+function plainText(text: string): string {
+  const marked = text
+    .split(/([\t\n\v\f\r])/)
+    .map((part) => {
+      if (part === "\t" || part === "\n") return part
+      if (part === "\v" || part === "\f" || part === "\r") return BLANK
+      const [start = "", ...rest] = part.split("\u001b")
+      const pieces = [start, ...rest.map((piece) => piece.replace(/^\[[0-9;]+m/, ""))]
+      return stripDisplayControls(pieces.join(DROPPED), DROPPED)
+    })
+    .join("")
+  return redactSecretLikeMaterial(marked).replaceAll(DROPPED, "").replaceAll(BLANK, " ")
 }
 
 /** A stored field as plain text on one line. */
 export function displayLine(line: string): string {
-  return plainText([line])
+  return plainText(line).replace(/[\t\n]/g, " ")
 }
 
 /** Notify (when a UI is present) and return the same text for headless consumers. */
 export function respond(ctx: MemoryCommandContext, text: string, level: NotifyLevel = "info"): string {
-  const safe = plainText(text.split(/\r?\n/))
+  const safe = plainText(text.replaceAll("\r\n", "\n"))
   ctx.ui?.notify(safe, level)
   return safe
 }
