@@ -15,7 +15,6 @@ import {
 } from "./cursor"
 import {
   normalizeTranscriptEntry,
-  parseTranscriptEntry,
   projectTranscriptEntries,
   transcriptOriginOf,
   type TranscriptEntry,
@@ -23,7 +22,7 @@ import {
 } from "./entries"
 import { withLocalJournalLock, JournalLockTimeoutError, type JournalLock } from "./lock"
 import { syncJournalDirectory, syncJournalFile } from "./fsync"
-import { TranscriptTailCache } from "./transcript-cache"
+import { TranscriptTailCache, isTranscriptEntry } from "./transcript-cache"
 
 export { withLocalJournalLock, JournalLockTimeoutError, type JournalLock }
 
@@ -163,7 +162,7 @@ export class TranscriptJournal {
     return this.locked(async () => {
       const entries = await this.readEntriesUnlocked()
       const state = deriveState(await this.readStateUnlocked(), entries)
-      const snapshot = captureCursorSnapshot(entries, state, {
+      const snapshot = captureCursorSnapshot(entries.map(normalizeTranscriptEntry), state, {
         maxBytes: options.maxBytes ?? this.snapshotMaxBytes,
       })
       if (snapshot === null) return null
@@ -217,8 +216,7 @@ export class TranscriptJournal {
         if (error instanceof SyntaxError) continue
         throw error
       }
-      const entry = parseTranscriptEntry(parsed)
-      if (entry !== undefined) entries.push(entry)
+      if (isTranscriptEntry(parsed)) entries.push(parsed)
     }
     return entries
   }
@@ -292,8 +290,9 @@ export class TranscriptJournal {
         skipped += 1
       } else {
         sourceIds.add(entry.source_line_id)
-        const row = normalizeTranscriptEntry(entry)
-        fresh.push(row.kind === "user" && row.origin === undefined ? { ...row, origin: transcriptOriginOf(row) } : row)
+        fresh.push(
+          entry.kind === "user" && entry.origin === undefined ? { ...entry, origin: transcriptOriginOf(entry) } : entry,
+        )
       }
     }
     let allEntries: readonly TranscriptEntry[]

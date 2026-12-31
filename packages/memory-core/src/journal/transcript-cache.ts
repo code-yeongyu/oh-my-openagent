@@ -2,15 +2,32 @@ import { Buffer } from "node:buffer"
 import { open, readFile, stat, type FileHandle } from "../fs/resilient"
 import { fsErrorCode } from "../fs/retry"
 
-import { parseTranscriptEntry, type TranscriptEntry } from "./entries"
+import type { TranscriptEntry } from "./entries"
+
+export function isTranscriptEntry(value: unknown): value is TranscriptEntry {
+  if (!value || typeof value !== "object") return false
+  const row = value as Record<string, unknown>
+  if (
+    typeof row.kind !== "string" ||
+    typeof row.captured_at !== "string" ||
+    typeof row.source_line_id !== "string" ||
+    typeof row.source_message_id !== "string"
+  )
+    return false
+  if (row.kind === "tool_call") return true
+  return (
+    (row.kind === "user" || row.kind === "assistant" || row.kind === "reasoning" || row.kind === "error") &&
+    typeof row.text === "string"
+  )
+}
 
 function parseTranscriptRows(raw: string): TranscriptEntry[] {
   return raw
     .split("\n")
     .filter((line) => line.trim().length > 0)
     .map((line) => {
-      const parsed = parseTranscriptEntry(JSON.parse(line))
-      if (parsed === undefined) throw new Error("Invalid transcript journal row")
+      const parsed: unknown = JSON.parse(line)
+      if (!isTranscriptEntry(parsed)) throw new Error("Invalid transcript journal row")
       return parsed
     })
 }

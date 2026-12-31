@@ -4,12 +4,13 @@ import { resolveClaimReceipt } from "@oh-my-opencode/memory-core"
 import { pendingConsentExchange } from "./consent-exchange"
 import { projectSessionEntries } from "./journal-wiring"
 
+const proposal = { type: "message", message: { role: "assistant", content: "Save this?" } }
+const unmarked = { type: "message", message: { role: "user", content: "ok" } }
+const person = { ...unmarked, inputAttribution: "user", inputUnchanged: true }
+
 test("an agent reply cannot grant consent or expose a previous approval", () => {
   // given
-  const proposal = { type: "message", message: { role: "assistant", content: "Save this?" } }
-  const reply = { type: "message", message: { role: "user", content: "ok" } }
-  const person = { ...reply, inputAttribution: "user", inputUnchanged: true }
-  const agent = { ...reply, inputAttribution: "agent" }
+  const agent = { ...unmarked, inputAttribution: "agent" }
   const receipt = (branch: readonly unknown[]) =>
     resolveClaimReceipt({ source: "user", userQuote: "ok" }, pendingConsentExchange(branch, "call"))
 
@@ -22,20 +23,29 @@ test("an agent reply cannot grant consent or expose a previous approval", () => 
   expect(superseded).toEqual({ source: "agent", downgraded: true })
   expect(receipt([proposal, person]).source).toBe("user")
   expect(receipt([proposal, { ...person, inputText: "ok" }]).source).toBe("agent")
-  expect(receipt([proposal, reply]).source).toBe("agent")
-  expect(receipt([proposal, { ...reply, inputAttribution: "user" }]).source).toBe("agent")
+  expect(receipt([proposal, unmarked]).source).toBe("agent")
+  expect(receipt([proposal, { ...unmarked, inputAttribution: "user" }]).source).toBe("agent")
   expect(receipt([proposal, { ...person, inputSender: { id: "" } }]).source).toBe("agent")
+})
+
+test("a sibling tool result after the calling assistant does not hide consent", () => {
+  // given
+  const content = ["sibling", "memory"].map((id) => ({ type: "toolCall", id }))
+  const call = { type: "message", message: { role: "assistant", content } }
+  const result = { type: "message", message: { role: "toolResult", toolCallId: "sibling", content: "done" } }
+
+  // when
+  const branch = [proposal, person, call, result]
+  const exchanges = pendingConsentExchange(branch, "memory")
+
+  // then
+  expect(exchanges).toEqual([{ proposal: "Save this?", reply: "ok" }])
+  expect(pendingConsentExchange(branch, "other")).toEqual([])
+  expect(pendingConsentExchange([proposal, result, person, call], "memory")).toEqual([])
 })
 
 test("an outside sender cannot approve a live proposal or expose an earlier approval", () => {
   // given
-  const proposal = { type: "message", message: { role: "assistant", content: "Save this?" } }
-  const person = {
-    type: "message",
-    inputAttribution: "user",
-    inputUnchanged: true,
-    message: { role: "user", content: "ok" },
-  }
   const outside = { ...person, inputSender: { id: "external-1" } }
 
   // when
@@ -49,8 +59,7 @@ test("an outside sender cannot approve a live proposal or expose an earlier appr
 
 test("live consent compares the original reply even when the generated text claims approval", () => {
   // given
-  const proposal = { type: "message", message: { role: "assistant", content: "Save this?" } }
-  const entry = { type: "message", inputAttribution: "user", inputText: "no", message: { role: "user", content: "ok" } }
+  const entry = { ...unmarked, inputAttribution: "user", inputText: "no" }
 
   // when
   const exchanges = pendingConsentExchange([proposal, entry], "call")
@@ -73,7 +82,6 @@ test("a marker after blank text blocks lowers the reply in both the journal and 
     inputText: "ok",
     message: { role: "user", content },
   }
-  const proposal = { type: "message", message: { role: "assistant", content: "Save this?" } }
 
   // when
   const exchanges = pendingConsentExchange([proposal, entry], "call")
@@ -86,7 +94,6 @@ test("a marker after blank text blocks lowers the reply in both the journal and 
 
 test("unchanged input preserves all text blocks and an empty original cannot approve", () => {
   // given
-  const proposal = { type: "message", message: { role: "assistant", content: "Save this?" } }
   const content = [
     { type: "text", text: " " },
     { type: "image", data: "" },

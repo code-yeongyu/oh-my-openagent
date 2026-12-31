@@ -9,18 +9,17 @@ import { join } from "node:path"
 import {
   factsRecordsHash,
   findFactsBatchReceipt,
-  validateFactsRecovery,
   parseAgreementRecordsJsonl,
   validateAgreementSource,
   parseFactsExtractionJsonl,
-  parseTranscriptEntry,
+  isTranscriptEntry,
   proposalId,
   resolveClaimReceipt,
+  type TranscriptEntry,
   type AgreementExtractionRecord,
   MemorySecretError,
   type FactsFailureReason,
   type FactsPayload,
-  type TranscriptEntry,
   type GitMemoryRepo,
   type MemoryIdentity,
   type StrandedWorktreeSwapError,
@@ -31,7 +30,6 @@ import { applyFactsWithRetries, resolveFactsPeopleRouting } from "./facts-batch-
 import { FACTS_AGREEMENTS_FILENAME, resolveFactsAgreements } from "./facts-agreements"
 import { payloadExchanges } from "./facts-record-tool"
 import { ledgerTargets } from "./facts-failure-recording"
-import { restoreSupersededFactsPlan } from "./facts-run-reconcile"
 import { describe } from "./facts-run-storage"
 import type { FactsExtractorRunnerOptions, FactsLaunchResult, FactsRunLedger } from "./facts-runner-types"
 import type { FactsTerminalWrites } from "./facts-terminal-writes"
@@ -75,20 +73,22 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
     return { status: "failed", runId }
   }
 
-  let extracted: ReturnType<typeof parseFactsExtractionJsonl>
   let records: ReturnType<typeof parseFactsExtractionJsonl>
   let agreements: readonly AgreementExtractionRecord[]
   try {
-    extracted = parseFactsExtractionJsonl(await readFile(join(runDir, "extraction.jsonl"), "utf8"))
-    const exchanges = await recordedExchanges(runDir, payload, input.logger)
-    records = extracted.map((record) => {
-      const claim = record.receipt
-      if (claim?.source !== "user") return record
-      const matching = exchanges.filter((exchange) => proposalId(exchange.proposal) === claim.approves)
-      return { ...record, receipt: resolveClaimReceipt(claim, matching) }
-    })
+    records = parseFactsExtractionJsonl(await readFile(join(runDir, "extraction.jsonl"), "utf8"))
     agreements = parseAgreementRecordsJsonl(await readOptional(join(runDir, FACTS_AGREEMENTS_FILENAME)))
     for (const [index, record] of agreements.entries()) validateAgreementSource(record, payload, index)
+    // A write already planned from the records as extracted, as released versions do, is finished as planned.
+    if (ledger.applyRecovery?.recordsHash !== factsRecordsHash(records, agreements)) {
+      const exchanges = await recordedExchanges(runDir, payload, input.logger)
+      records = records.map((record) => {
+        const claim = record.receipt
+        if (claim?.source !== "user") return record
+        const matching = exchanges.filter((exchange) => proposalId(exchange.proposal) === claim.approves)
+        return { ...record, receipt: resolveClaimReceipt(claim, matching) }
+      })
+    }
   } catch (error) {
     await fail("invalid_extraction", describe(error))
     return { status: "failed", runId }
@@ -98,28 +98,13 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
     return { status: "no_facts", runId }
   }
 
-  const { applyRecovery, ...unplanned } = input.ledger
-  let pendingRestore =
-    applyRecovery && applyRecovery.recordsHash !== factsRecordsHash(records, agreements) ? applyRecovery : undefined
   let applied
   try {
-    if (pendingRestore)
-      validateFactsRecovery(pendingRestore, { batchId: input.ledger.batchId, records: extracted, agreements })
-    const withWriterLock: FinalizeClaimedFactsRunInput["withWriterLock"] = (operation, attempt) =>
-      input.withWriterLock(async () => {
-        if (pendingRestore && !(await restoreSupersededFactsPlan(repo, pendingRestore)))
-          throw new Error("Cannot restore the prior facts plan without changing unrelated edits")
-        pendingRestore = undefined
-        return operation()
-      }, attempt)
-    applied = await applyWithRetries(
-      { ...input, ledger: pendingRestore ? unplanned : ledger, withWriterLock },
-      records,
-      agreements,
-    )
+    applied = await applyWithRetries(input, records, agreements)
   } catch (error) {
-    // A terminal record would discard the only recovery inputs for the superseded writes.
-    if (pendingRestore || (error as Partial<StrandedWorktreeSwapError>).waiting) throw error
+    // Another process still works in the repository. A final record would drop the stored recovery, the only thing
+    // that can finish or undo this run's staged write; without one, reconciliation tries the run again.
+    if ((error as Partial<StrandedWorktreeSwapError>).waiting) throw error
     if (error instanceof MemorySecretError) {
       await fail("secret_like_content", error.message)
       return { status: "failed", runId }
@@ -127,7 +112,6 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
     await fail("invalid_extraction", describe(error))
     return { status: "failed", runId }
   }
-  if (pendingRestore) throw new Error("Waiting for the writer lock to restore the prior facts plan")
   if (applied === undefined) {
     await fail("memory_write_lock_exhausted", "memory-write lock exhausted")
     return { status: "failed", runId }
@@ -155,8 +139,8 @@ async function recordedExchanges(runDir: string, payload: FactsPayload, logger: 
       const records: unknown = JSON.parse(raw)
       if (!Array.isArray(records)) throw new TypeError("expected a list")
       for (const record of records) {
-        const lead = parseTranscriptEntry(record?.lead)
-        if (lead?.kind === "assistant")
+        const lead: unknown = record?.lead
+        if (isTranscriptEntry(lead) && lead.kind === "assistant")
           leads.set(key(record.sessionId, record.conversationId, record.replyId, lead.source_message_id), lead)
       }
     } catch (error) {

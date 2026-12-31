@@ -369,6 +369,23 @@ describe("payload consent exchanges", () => {
     ])
   })
 
+  test("a later reply finds its predecessor across selected queue entries of only its conversation", () => {
+    // given
+    const proposal = payload([line("assistant", "Save A?", "a")])
+    const replies = payload([line("assistant", "Save B?", "b"), line("user", "ok", "v", "a")])
+    const other = payload([line("assistant", "Other?", "a")]).entries.map((entry) => ({
+      ...entry,
+      conversationId: "other",
+    }))
+
+    // when
+    const exchanges = payloadExchanges({ ...proposal, entries: [...replies.entries, ...proposal.entries, ...other] })
+
+    // then
+    expect(exchanges).toEqual([{ proposal: "Save A?", reply: "ok" }])
+    expect(payloadExchanges({ ...replies, entries: [...replies.entries, ...other] })).toEqual([])
+  })
+
   test("a proposal from an abandoned branch or an unknown predecessor cannot grant consent in one batch", () => {
     // given
     const proposal = line("assistant", "Save this?", "old")

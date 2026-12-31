@@ -1,12 +1,13 @@
+export { isTranscriptEntry } from "./transcript-cache"
 export { transcriptAttribution } from "./attribution"
 export {
   REDACTED_REASONING_TEXT,
   TOOL_ARGS_TRUNCATE_LIMIT,
   TOOL_RESULT_TRUNCATE_LIMIT,
   isTranscriptTimestamp,
-  parseTranscriptEntry,
   projectTranscriptEntries,
   transcriptOriginOf,
+  transcriptSenderOf,
   truncateToolResult,
   type ProjectedReasoning,
   type ProjectedToolCall,

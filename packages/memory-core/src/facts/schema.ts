@@ -6,8 +6,7 @@ import { createHash } from "node:crypto"
 import { join } from "node:path"
 
 import type { MemoryIdentityPaths } from "../identity"
-import { isCanonicalEntry, type TranscriptEntry } from "../journal"
-import { parseTranscriptEntry } from "../journal/entries"
+import { isCanonicalEntry, isTranscriptEntry, type TranscriptEntry } from "../journal"
 
 export const FACTS_QUEUE_VERSION = 1 as const
 
@@ -177,24 +176,11 @@ export function parseQueueEntry(raw: string): FactsQueueEntry | undefined {
   ) {
     return undefined
   }
-  const entries: TranscriptEntry[] = []
-  for (const row of parsed.entries) {
-    const entry = parseTranscriptEntry(row)
-    if (entry === undefined) return undefined
-    entries.push(entry)
-  }
-  const lead = parseTranscriptEntry(parsed.lead)
-  if (parsed.lead !== undefined && lead === undefined) return undefined
-  return {
-    version: FACTS_QUEUE_VERSION,
-    identity,
-    sessionId,
-    conversationId,
-    range,
-    enqueuedAt,
-    entries,
-    ...(lead === undefined ? {} : { lead }),
-  }
+  const entries = parsed.entries
+  if (!entries.every(isTranscriptEntry)) return undefined
+  if (parsed.lead !== undefined && !isTranscriptEntry(parsed.lead)) return undefined
+  const lead = parsed.lead === undefined ? {} : { lead: parsed.lead }
+  return { version: FACTS_QUEUE_VERSION, identity, sessionId, conversationId, range, enqueuedAt, entries, ...lead }
 }
 
 export function parseCursor(raw: string): FactsCursor {

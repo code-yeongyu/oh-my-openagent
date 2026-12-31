@@ -5,7 +5,7 @@ import { join } from "node:path"
 
 import * as resilient from "../fs/resilient"
 import { landsIn } from "../fs/spy-scope.test-support"
-import { projectTranscriptEntries, transcriptOriginOf } from "./entries"
+import { projectTranscriptEntries, transcriptOriginOf, transcriptSenderOf } from "./entries"
 import { TranscriptJournal } from "./store"
 
 const roots: string[] = []
@@ -63,7 +63,7 @@ describe("TranscriptJournal cache residency (code-yeongyu/senpi#8168)", () => {
     expect((await store.readEntriesSnapshot())[1]).toMatchObject({ origin: "unknown" })
   })
 
-  test("bad attribution preserves text without trusting the sender on locked and dream reads", async () => {
+  test("raw reads preserve stored rows and the model snapshot sanitizes attribution", async () => {
     // given
     const { store } = journal()
     await resilient.mkdir(store.options.journalDir)
@@ -89,27 +89,33 @@ describe("TranscriptJournal cache residency (code-yeongyu/senpi#8168)", () => {
     // when
     const locked = await store.readEntries()
     const dream = await store.readEntriesSnapshot()
+    const entries = (await store.captureReflectionSnapshot())?.entries
+    if (!entries) throw new Error("missing snapshot")
 
     // then
-    for (const entries of [locked, dream]) {
-      expect(entries.map((row) => (row.kind === "user" ? [row.text, row.origin] : row.kind))).toEqual([
-        ["0", "unknown"],
-        ["1", "unknown"],
-        ["2", "unknown"],
-        ["3", "unknown"],
-        "assistant",
-        ["5", "agent"],
-        ["6", undefined],
-        ["7", "agent"],
-      ])
-      expect(entries[0]).toMatchObject({ sent_at: "2026-01-03T01:00:00+01:00" })
-      expect(entries[4]).not.toHaveProperty("sent_at")
-      expect(entries[5]).not.toHaveProperty("sent_at")
-      expect(entries[6]).not.toHaveProperty("sent_at")
-      expect(entries[6]).not.toHaveProperty("origin")
-      for (const row of entries) expect(row).not.toHaveProperty("sender")
-      expect(entries[4]).not.toHaveProperty("origin")
+    expect(locked).toEqual(rows)
+    expect(dream).toEqual(rows)
+    for (const [index, row] of locked.entries()) {
+      expect(transcriptOriginOf(row)).toBe(index === 5 || index === 7 ? "agent" : "unknown")
+      expect(transcriptSenderOf(row)).toBeUndefined()
     }
+    expect(entries.map((row) => (row.kind === "user" ? [row.text, row.origin] : row.kind))).toEqual([
+      ["0", "unknown"],
+      ["1", "unknown"],
+      ["2", "unknown"],
+      ["3", "unknown"],
+      "assistant",
+      ["5", "agent"],
+      ["6", undefined],
+      ["7", "agent"],
+    ])
+    expect(entries[0]).toMatchObject({ sent_at: "2026-01-03T01:00:00+01:00" })
+    expect(entries[4]).not.toHaveProperty("sent_at")
+    expect(entries[5]).not.toHaveProperty("sent_at")
+    expect(entries[6]).not.toHaveProperty("sent_at")
+    expect(entries[6]).not.toHaveProperty("origin")
+    for (const row of entries) expect(row).not.toHaveProperty("sender")
+    expect(entries[4]).not.toHaveProperty("origin")
   })
 
   test("stored automation markers lower even legacy rows without rewriting the journal", async () => {
@@ -136,7 +142,7 @@ describe("TranscriptJournal cache residency (code-yeongyu/senpi#8168)", () => {
 
     // then
     for (const rows of [locked, dream]) {
-      expect(rows.map((row) => row.kind === "user" && row.origin)).toEqual(["agent", "agent", "agent"])
+      expect(rows.map(transcriptOriginOf)).toEqual(["agent", "agent", "agent"])
     }
     expect(await resilient.readFile(store.transcriptPath, "utf8")).toBe(raw)
   })

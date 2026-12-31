@@ -6,6 +6,7 @@ import {
   redactSecretLikeMaterial,
   resolveClaimReceipt,
   transcriptOriginOf,
+  transcriptSenderOf,
   USER_QUOTE_RULE,
   type ConsentExchange,
   type FactsPayload,
@@ -136,29 +137,33 @@ export function createFactsRecordTool(input: FactsRecordToolInput): FactsRecordT
   }
 }
 
-// File order includes abandoned branches. Only the first reply can use a predecessor outside this batch.
+// A branch predecessor can be in another selected queue entry, in either file order.
 export function payloadExchanges(payload: FactsPayload): ConsentExchange[] {
-  return payload.entries.flatMap((entry) => {
-    const exchanges: ConsentExchange[] = []
-    const seen = new Map<string, TranscriptEntry>()
-    for (const [index, item] of entry.entries.entries()) {
-      if (item.kind === "reasoning") continue
-      if (item.kind === "user" && item.previous_message_id) {
-        const previous = index === 0 ? entry.lead : seen.get(item.previous_message_id)
-        if (
-          previous?.kind === "assistant" &&
-          previous.text.trim() &&
-          item.previous_message_id === previous.source_message_id &&
-          item.text.trim() &&
-          transcriptOriginOf(item) === "person" &&
-          item.sender === undefined
-        )
-          exchanges.push({ proposal: redactSecretLikeMaterial(previous.text), reply: item.text })
-      }
-      seen.set(item.source_message_id, item)
+  const conversations = new Map<string, Map<string, TranscriptEntry>>()
+  for (const { conversationId, entries } of payload.entries) {
+    const messages = conversations.get(conversationId) ?? new Map<string, TranscriptEntry>()
+    for (const row of entries) {
+      if (row.kind !== "reasoning") messages.set(row.source_message_id, row)
     }
-    return exchanges
-  })
+    conversations.set(conversationId, messages)
+  }
+  const exchanges: ConsentExchange[] = []
+  for (const { conversationId, entries, lead } of payload.entries) {
+    const messages = conversations.get(conversationId)
+    for (const [index, item] of entries.entries()) {
+      if (item.kind !== "user" || !item.previous_message_id || !item.text.trim()) continue
+      const previous = messages?.get(item.previous_message_id) ?? (index === 0 ? lead : undefined)
+      if (
+        previous?.kind === "assistant" &&
+        previous.source_message_id === item.previous_message_id &&
+        previous.text.trim() &&
+        transcriptOriginOf(item) === "person" &&
+        transcriptSenderOf(item) === undefined
+      )
+        exchanges.push({ proposal: redactSecretLikeMaterial(previous.text), reply: item.text })
+    }
+  }
+  return exchanges
 }
 
 function errorResult(reason: string): FactsRecordToolResult {

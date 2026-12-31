@@ -49,6 +49,10 @@ export function transcriptOriginOf(entry: TranscriptEntry): TranscriptOrigin {
   return entry.kind === "user" ? transcriptAttribution(entry.origin, entry.sender, entry.text).origin : "unknown"
 }
 
+export function transcriptSenderOf(entry: TranscriptEntry): TranscriptSender | undefined {
+  return entry.kind === "user" ? transcriptAttribution(entry.origin, entry.sender, entry.text).sender : undefined
+}
+
 const ISO_TIMESTAMP =
   /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/
 
@@ -58,31 +62,7 @@ export function isTranscriptTimestamp(value: unknown): value is string {
   return new Date(value.slice(0, 10)).getUTCDate() === Number(value.slice(8, 10))
 }
 
-type TranscriptBody =
-  Omit<TextTranscriptEntry, "origin" | "sender" | "sent_at" | "previous_message_id"> | ToolCallTranscriptEntry
-
-function hasTranscriptBody(row: Record<string, unknown>): row is TranscriptBody & Record<string, unknown> {
-  if (
-    typeof row.captured_at !== "string" ||
-    typeof row.source_line_id !== "string" ||
-    typeof row.source_message_id !== "string"
-  )
-    return false
-  if (row.kind === "tool_call") return true
-  return (
-    (row.kind === "user" || row.kind === "assistant" || row.kind === "reasoning" || row.kind === "error") &&
-    typeof row.text === "string"
-  )
-}
-
-export function parseTranscriptEntry(value: unknown): TranscriptEntry | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined
-  const row = value as Record<string, unknown>
-  if (!hasTranscriptBody(row)) return undefined
-  return normalizeTranscriptEntry(row)
-}
-
-export function normalizeTranscriptEntry(row: TranscriptBody & Record<string, unknown>): TranscriptEntry {
+export function normalizeTranscriptEntry(row: TranscriptEntry & Record<string, unknown>): TranscriptEntry {
   const { origin, sender, sent_at, previous_message_id } = row
   if (row.kind !== "user") {
     if (origin === undefined && sender === undefined && sent_at === undefined && previous_message_id === undefined)
@@ -91,24 +71,20 @@ export function normalizeTranscriptEntry(row: TranscriptBody & Record<string, un
     return body
   }
 
-  if (previous_message_id !== undefined && (typeof previous_message_id !== "string" || !previous_message_id)) {
-    const { previous_message_id: _invalid, ...rest } = row
-    row = rest
-  }
   const attribution = transcriptAttribution(origin, sender, row.text)
   const unchanged = attribution.origin === (origin === undefined ? "unknown" : origin) && attribution.sender === sender
-  if (unchanged) {
-    if (sent_at === undefined || isTranscriptTimestamp(sent_at)) return row
-    const { sent_at: _invalidTime, ...rest } = row
-    return rest
-  }
+  const validTime = isTranscriptTimestamp(sent_at)
+  const validPrevious = typeof previous_message_id === "string" && previous_message_id.length > 0
+  if (unchanged && (sent_at === undefined || validTime) && (previous_message_id === undefined || validPrevious))
+    return row
 
-  const { origin: _origin, sender: _sender, sent_at: _time, ...body } = row
+  const { origin: _origin, sender: _sender, sent_at: _time, previous_message_id: _previous, ...body } = row
   return {
     ...body,
-    kind: "user",
-    ...attribution,
-    ...(isTranscriptTimestamp(sent_at) ? { sent_at } : {}),
+    ...(unchanged && origin === undefined ? {} : { origin: attribution.origin }),
+    ...(attribution.sender === undefined ? {} : { sender: attribution.sender }),
+    ...(validTime ? { sent_at } : {}),
+    ...(validPrevious ? { previous_message_id } : {}),
   }
 }
 

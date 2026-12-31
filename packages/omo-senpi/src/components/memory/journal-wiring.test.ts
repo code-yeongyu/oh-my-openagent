@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdtempSync } from "node:fs"
-import { writeFile } from "node:fs/promises"
+import { mkdir, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { rmSyncEfaultTolerant } from "./teardown.test-support"
@@ -21,6 +21,7 @@ import {
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import { stageDreamTranscript } from "./commands/dream-staging"
 import { pendingConsentExchange } from "./consent-exchange"
+import { computeUnreflectedVolume, computeUnreflectedVolumeFast, selectDreamConversations } from "./dream-selector"
 import { payloadExchanges } from "./facts-record-tool"
 import { createMemoryJournalWiring, projectSessionEntries } from "./journal-wiring"
 
@@ -352,6 +353,49 @@ describe("memory journal wiring", () => {
     // then
     expect(result.enqueued && result.entry.lead).toMatchObject({ source_message_id: "a1", text: "Save A?" })
     expect(result.enqueued && result.entry.entries[0]).toMatchObject({ previous_message_id: "a1", origin: "person" })
+  })
+
+  test("600 reflected legacy relay rows leave the next genuine message visible to dream selection", async () => {
+    // given
+    const { paths } = fixture()
+    const wiring = createMemoryJournalWiring({ identityPaths: paths })
+    const journal = wiring.journalFor("session-alpha")
+    await mkdir(journal.options.journalDir, { recursive: true })
+    const legacy =
+      Array.from({ length: 600 }, (_, i) =>
+        JSON.stringify({
+          kind: "user",
+          text: "<hc>ok",
+          captured_at: "2026-08-09T00:00:00Z",
+          source_message_id: String(i),
+          source_line_id: i + ":user",
+        }),
+      ).join("\n") + "\n"
+    await writeFile(journal.transcriptPath, legacy)
+    const snapshot = await journal.captureReflectionSnapshot()
+    if (!snapshot) throw new Error("missing relay snapshot")
+    expect(snapshot.entries).toHaveLength(600)
+    expect(snapshot.entries[0]).toMatchObject({ origin: "agent" })
+    await journal.finalizeReflection(snapshot, true)
+
+    // when
+    await wiring.reconcileSession(sessionCtx([typed]))
+    journal.releaseCache()
+    const options = {
+      transcriptsDir: paths.transcripts,
+      autoSelectMax: 1,
+      autoSelectMaxBytes: 10000,
+      now: () => new Date(),
+    }
+    const fast = await computeUnreflectedVolumeFast(options)
+    const full = (await journal.getState()).unreflected_bytes
+    const selected = await selectDreamConversations(options)
+
+    // then
+    expect(full).toBe(fast)
+    expect(fast).toBeGreaterThan(0)
+    expect(await computeUnreflectedVolume(options)).toBe(2)
+    expect(selected.conversationIds).toEqual(["session-alpha"])
   })
 
   test("branch attribution survives journal snapshots, queue recovery and the extraction payload", async () => {

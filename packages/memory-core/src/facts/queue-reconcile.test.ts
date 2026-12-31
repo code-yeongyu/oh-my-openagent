@@ -6,7 +6,8 @@ import { realpathSync } from "node:fs"
 
 import { mkdir } from "../fs/resilient"
 import { buildIdentityPaths, type MemoryIdentityPaths } from "../identity"
-import { TranscriptJournal, transcriptOriginOf, type TranscriptEntry } from "../journal"
+import { TranscriptJournal, transcriptOriginOf, transcriptSenderOf, type TranscriptEntry } from "../journal"
+import { serializeFactsPayload } from "./payload-cap"
 import { FactsQueue, factsQueuePaths, type FactsEnqueueRequest } from "./queue"
 import { removeTree } from "../../../../test-support/remove-tree"
 
@@ -117,26 +118,39 @@ describe("facts queue reconcile", () => {
     const marked = entry("user", "m3", "<hc>ok")
     const automated = entry("user", "m4", "ok")
     const next = { ...entry("user", "m2", "more"), origin: "person" as const, sender: { id: "external" } }
-    await writeFile(
-      file,
-      JSON.stringify({
-        ...result.entry,
-        lead: { ...lead, origin: "person", sender: { id: 1 } },
-        entries: [
-          { ...reply, origin: "invalid", sender: { id: "external" } },
-          { ...next, sent_at: "invalid" },
-          { ...marked, origin: "person" },
-          { ...automated, origin: "agent", sender: null },
-        ],
-      }),
-    )
+    const stored = {
+      ...result.entry,
+      lead: { ...lead, origin: "person", sender: { id: 1 } },
+      entries: [
+        { ...reply, origin: "invalid", sender: { id: "external" } },
+        { ...next, sent_at: "invalid" },
+        { ...marked, origin: "person" },
+        { ...automated, origin: "agent", sender: null },
+      ],
+    }
+    await writeFile(file, JSON.stringify(stored))
 
     // when
     const [batch] = await queue.listPending()
+    if (!batch?.lead) throw new Error("missing batch lead")
+    const payload = JSON.parse(
+      serializeFactsPayload({
+        version: 1,
+        identity: IDENTITY,
+        today: "2026-01-01",
+        entries: [batch],
+        knownPeople: [],
+        primaryHuman: { slug: "human", aliases: [] },
+      }),
+    )
 
     // then
-    expect(batch?.lead).toEqual({ ...lead, origin: "unknown" })
-    expect(batch?.entries).toEqual([
+    expect(batch.lead).toEqual(stored.lead)
+    expect(batch.entries).toEqual(stored.entries)
+    expect(transcriptOriginOf(batch.lead)).toBe("unknown")
+    expect(transcriptSenderOf(batch.lead)).toBeUndefined()
+    expect(batch.entries.map(transcriptSenderOf)).toEqual([undefined, next.sender, undefined, undefined])
+    expect(payload.entries[0].entries).toEqual([
       { ...reply, origin: "unknown" },
       next,
       { ...marked, origin: "agent" },

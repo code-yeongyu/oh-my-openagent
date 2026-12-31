@@ -1,11 +1,10 @@
 import { expect, test } from "bun:test"
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import {
   buildDefaultSeedFiles,
   GitMemoryRepo,
-  LockContentionError,
   parseFactsExtractionJsonl,
   planFactsMutation,
   proposalId,
@@ -15,8 +14,8 @@ import {
 import { FactsExtractorRunner, fixture, runnerOptions } from "./facts-runner.test-support"
 import { writeRunJsonAtomic } from "./worker/run-artifacts"
 
-test.each(["extracted", "staged", "written", "foreign edit", "writer lock", "unrelated edit"])(
-  "reconcile rechecks each %s user receipt against its own proposal",
+test.each(["unplanned", "planned", "rechecked"])(
+  "reconcile finishes a %s run and keeps the plan it finds",
   async (stage) => {
     // given
     const { root, identity, queue } = await fixture()
@@ -43,9 +42,9 @@ test.each(["extracted", "staged", "written", "foreign edit", "writer lock", "unr
       { kind: "user", source_message_id: "C-reply", text: "ok" },
     ]
     await writeRunJsonAtomic(join(runDir, "facts-payload.json"), {
-      entries: [{ ...queued, entries: [...entries, ...legacy] }],
+      entries: [{ ...queued, entries: stage === "planned" ? legacy : [...entries, ...legacy] }],
     })
-    const facts = ["A", "B", "C"].map((id) => ({
+    const facts = (stage === "planned" ? ["C"] : ["A", "B", "C"]).map((id) => ({
       scope: "project",
       text: "Decision " + id,
       date: "2026-08-10",
@@ -53,18 +52,16 @@ test.each(["extracted", "staged", "written", "foreign edit", "writer lock", "unr
     }))
     const extraction = facts.map((fact) => JSON.stringify(fact)).join("\n")
     await writeFile(join(runDir, "extraction.jsonl"), extraction)
+    // A run of this version plans from the records after its own recheck, not from the extraction file.
+    const records = parseFactsExtractionJsonl(extraction).map((record) =>
+      stage === "rechecked" && record.text !== "Decision B"
+        ? { ...record, receipt: { source: "agent" as const, downgraded: true as const } }
+        : record,
+    )
     const applyRecovery =
-      stage !== "extracted"
-        ? await planFactsMutation(repo, { batchId, records: parseFactsExtractionJsonl(extraction) }, undefined)
-        : undefined
+      stage === "unplanned" ? undefined : await planFactsMutation(repo, { batchId, records }, undefined)
     for (const path of applyRecovery?.paths ?? []) {
       expect(await repo.pathState.writeIndexIfIdentity(path.path, path.pre.index, path.post.index)).toBe(true)
-      if (stage === "written" || stage === "unrelated edit")
-        await repo.pathState.writeWorktree(path.path, path.post.worktree)
-      if (stage === "foreign edit") {
-        await mkdir(join(repo.dir, "notes/facts"), { recursive: true })
-        await writeFile(join(repo.dir, path.path), "foreign")
-      }
     }
     await writeRunJsonAtomic(join(runDir, "ledger.json"), {
       version: 1,
@@ -76,52 +73,19 @@ test.each(["extracted", "staged", "written", "foreign edit", "writer lock", "unr
     })
     await writeRunJsonAtomic(join(runDir, "outcome.json"), { runId, timedOut: false, childExit: { code: 0 } })
 
-    const options = runnerOptions(root, identity, queue, "empty")
-    const foreign = join(repo.dir, "unrelated.md")
-    const obstructed = stage === "writer lock" || stage === "unrelated edit"
-    if (stage === "unrelated edit") await writeFile(foreign, "unrelated")
-    if (obstructed) await writeRunJsonAtomic(join(runDir, "facts-leads.json"), [])
-
     // when
-    if (obstructed) {
-      const blocked = new FactsExtractorRunner(
-        stage === "writer lock"
-          ? {
-              ...options,
-              withWriterLock: async () => {
-                throw new LockContentionError("memory-write.lock", null)
-              },
-              retryDelay: async () => undefined,
-            }
-          : options,
-      )
-      await blocked.reconcilePending()
-      expect(await Bun.file(join(runDir, "final.json")).exists()).toBe(false)
-      for (const name of ["facts-payload.json", "facts-leads.json"])
-        expect(await Bun.file(join(runDir, name)).exists()).toBe(true)
-      expect(await queue.listPending()).toHaveLength(1)
-      if (stage === "unrelated edit") {
-        expect(await readFile(foreign, "utf8")).toBe("unrelated")
-        await rm(foreign)
-      }
-    }
-    await new FactsExtractorRunner(options).reconcilePending()
+    await new FactsExtractorRunner(runnerOptions(root, identity, queue, "empty")).reconcilePending()
 
     // then
     const note = await readFile(join(repo.dir, "notes/facts/2026-08.md"), "utf8")
-    if (stage === "foreign edit") {
-      expect(note).toBe("foreign")
-      expect(await queue.listPending()).toHaveLength(1)
-      expect((await repo.log()).some((commit) => commit.trailers["Omo-Facts-Batch"] === batchId)).toBe(false)
-      return
-    }
     expect(await queue.listPending()).toHaveLength(0)
-    const lowered = renderClaimReceipt({ source: "agent", downgraded: true })
-    expect(note).toContain("Decision A (source: " + lowered + ")")
-    expect(note).toContain("Decision C (source: " + lowered + ")")
-    expect(note).toContain(
-      "Decision B (source: " + renderClaimReceipt({ source: "user", userQuote: "ok", approves: proposalId("B") }) + ")",
-    )
+    for (const fact of facts) {
+      const expected =
+        stage === "planned" || fact.text === "Decision B"
+          ? renderClaimReceipt({ source: "user", userQuote: "ok", approves: fact.receipt.approves })
+          : renderClaimReceipt({ source: "agent", downgraded: true })
+      expect(note).toContain(fact.text + " (source: " + expected + ")")
+    }
     expect(await repo.status()).toBe("")
   },
   30_000,
