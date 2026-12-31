@@ -1,14 +1,19 @@
 import { createConnection, type Socket } from "node:net"
 import { LocalApiError } from "@oh-my-opencode/device-service-core/device-service"
-import { createLiveThreadSurface, type LiveThreadSurfaceOptions } from "../thread/live-surface"
+import type { createLiveThreadSurface, LiveThreadSurfaceOptions } from "../thread/live-surface"
 import type { ThreadSocketConnect } from "../thread/live-surface-wire"
 import { engineErrorCode } from "./codes"
 import { createLocalAttach, type LocalAttachTarget } from "./local-attach"
 import { localOwner } from "./local-owner"
 import { createLocalSessions } from "./local-sessions"
 
-/** The public client's private engine leg, loaded from the thread client sidecar. */
-export function createOwnDevice(
+/**
+ * The public client's private engine leg, loaded from the thread client sidecar. It gets the live surface passed in: the
+ * launcher loads admin.ts at its start, and importing the surface here would install the refusal texts there and hide a
+ * sidecar that cannot be loaded.
+ */
+export function ownDeviceOn(
+  liveSurface: typeof createLiveThreadSurface,
   engine: { readonly agentDir: string; readonly socket?: string } | undefined,
   ApiError: typeof LocalApiError,
 ) {
@@ -33,7 +38,7 @@ export function createOwnDevice(
   // Each lookup reads the registry itself: an answer from the process cache may predate the endpoint that holds the
   // session, and a miss would then be a false not_found.
   const surface = (connect: ThreadSocketConnect) =>
-    createLiveThreadSurface(undefined, { ...options, enumerations: new Map(), connect })
+    liveSurface(undefined, { ...options, enumerations: new Map(), connect })
   const sessions = createLocalSessions(async (connect) => surface(connect), { ownDevice: true })
   const attach = async (target: LocalAttachTarget, signal?: AbortSignal) => {
     const sockets = new Set<Socket>()
