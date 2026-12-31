@@ -14,17 +14,17 @@ const CURATED_AGENT_NAMES = ["explore", "plan-consultant", "plan-reviewer"] as c
 const REVIEWER_AGENT_NAMES = ["omo-native-code-reviewer", "omo-native-gate-reviewer", "omo-native-qa-executor"] as const
 const ALL_BUILTIN_NAMES = [...CURATED_AGENT_NAMES, ...REVIEWER_AGENT_NAMES].sort()
 
-const EXPECTED_TOOL_ALLOWLIST = [
+const EXPECTED_READONLY_TOOLS = [
   "read",
   "find",
   "grep",
   "ls",
-  "bash",
   "lsp_diagnostics",
   "lsp_goto_definition",
   "lsp_find_references",
   "lsp_symbols",
 ] as const
+const EXPECTED_TOOL_ALLOWLIST = [...EXPECTED_READONLY_TOOLS, "gh_curl"] as const
 const EXPECTED_EXPLORE_TOOL_ALLOWLIST = [
   ...EXPECTED_TOOL_ALLOWLIST,
   "x_search",
@@ -35,7 +35,7 @@ const EXPECTED_EXPLORE_TOOL_ALLOWLIST = [
   "mcp_context7_query-docs",
 ] as const
 
-const EXPECTED_REVIEWER_TOOL_ALLOWLIST = [...EXPECTED_TOOL_ALLOWLIST, "write", "eval"] as const
+const EXPECTED_REVIEWER_TOOL_ALLOWLIST = [...EXPECTED_READONLY_TOOLS, "bash", "write", "eval"] as const
 
 describe("builtin curated agents", () => {
   test("#given the builtin defaults #when listing names sorted #then the curated and reviewer agents are present", () => {
