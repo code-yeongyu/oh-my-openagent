@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:3ff520712cf8cb072a801351827d1cf49671b8c0eb4446da9a8eabd11fd181a5:ea7cfe06f114063f4019ce237bf74f05bd6981b2dd24d5ce93ef538414eec226
+// omo-codex-install:f384df38f72440e66efadda09bc822be6a7cfcb879c0bf77dfc6a2f5128a20dc:acc22be33429707b425ef550b6b81c1a3fc83fd772617c11883564a44980dd64
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -25559,29 +25559,47 @@ var librarianDigests = new Set([
   "e1805bb992efa8888f7585de810aa958810e6fe80693dbdff4f72fceb35009c4",
   "2fbbe21fedee671a590e648019d967b4a189ba94eb41abdac2721c26ad055c29"
 ]);
-async function planLibrarianRetirement(config, codexHome) {
-  const section = findTomlSection(config, "agents.librarian");
-  const registration = `[agents.librarian]
-config_file = "./agents/librarian.toml"`;
-  if (section && section.text.trim().replaceAll(`\r
+var executorDigests = new Set([
+  "98341a79230bdb65fbe1758cf48cdbdc0d3a0db48c6659869b2a8ef9b04b8ace",
+  "b2ab1c182cef609ab4dac1dec15ef28075f18c6272b27f6801c5c74251be0e29",
+  "60d7f8da79c5721a799dc3b08a76bf7321d16670738968406dffc5a1c0b1172b",
+  "3af04be905df6d25f073c660f48b0246b4e995048fe08c63cdb168d590a62a05"
+]);
+var retiredRoles = [
+  { name: "librarian", replacement: "explorer", digests: librarianDigests },
+  { name: "lazycodex-executor", replacement: "lazycodex-worker-medium", digests: executorDigests }
+];
+async function planAgentRetirements(config, codexHome, roles) {
+  const removeAfterWrite = [];
+  const agents = join18(codexHome, "agents");
+  if (await exists(agents) && !(await lstat7(agents)).isDirectory())
+    return { config, removeAfterWrite };
+  let next = config;
+  for (const { name, replacement, digests } of retiredRoles) {
+    if (!roles.has(replacement) || roles.has(name))
+      continue;
+    const section = findTomlSection(next, `agents.${name}`);
+    const registration = `[agents.${name}]
+config_file = "./agents/${name}.toml"`;
+    if (section && section.text.trim().replaceAll(`\r
 `, `
 `) !== registration)
-    return { config };
-  const agents = join18(codexHome, "agents");
-  const path = join18(agents, "librarian.toml");
-  const cleaned = section ? config.slice(0, section.start) + config.slice(section.end) : config;
-  if (await exists(agents) && !(await lstat7(agents)).isDirectory())
-    return { config };
-  if (!await exists(path))
-    return { config: cleaned };
-  if (!(await lstat7(path)).isFile())
-    return { config };
-  const content = (await readFile10(path, "utf8")).replaceAll(`\r
+      continue;
+    const path = join18(agents, `${name}.toml`);
+    if (await exists(path)) {
+      if (!(await lstat7(path)).isFile())
+        continue;
+      const content = (await readFile10(path, "utf8")).replaceAll(`\r
 `, `
 `);
-  if (!librarianDigests.has(createHash("sha256").update(content).digest("hex")))
-    return { config };
-  return { config: cleaned, removeAfterWrite: path };
+      if (!digests.has(createHash("sha256").update(content).digest("hex")))
+        continue;
+      removeAfterWrite.push(path);
+    }
+    if (section)
+      next = next.slice(0, section.start) + next.slice(section.end);
+  }
+  return { config: next, removeAfterWrite };
 }
 var RETIRED_MANAGED_AGENT_FILES = [
   {
@@ -26440,12 +26458,13 @@ async function updateCodexConfig(input) {
   for (const agentConfig of input.agentConfigs ?? []) {
     config = ensureAgentConfig(config, agentConfig);
   }
-  const retirement = input.marketplaceName === "sisyphuslabs" && pluginSet.has("omo") && roles.has("explorer") && !roles.has("librarian") ? await planLibrarianRetirement(config, dirname9(input.configPath)) : undefined;
+  const codexHome = dirname9(input.configPath);
+  const retirement = input.marketplaceName === "sisyphuslabs" && pluginSet.has("omo") ? await planAgentRetirements(config, codexHome, roles) : undefined;
   writeCodexConfig(input.configPath, `${(retirement?.config ?? config).trimEnd()}
 `);
-  const retired = retirement?.removeAfterWrite;
-  if (retired)
-    asHomeOwner(dirname9(input.configPath), () => rmSync(retired, { force: true }));
+  for (const path of retirement?.removeAfterWrite ?? []) {
+    asHomeOwner(codexHome, () => rmSync(path, { force: true }));
+  }
 }
 
 // packages/omo-codex/src/install/codex-hook-trust.ts

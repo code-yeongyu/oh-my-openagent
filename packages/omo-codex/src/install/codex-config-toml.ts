@@ -3,7 +3,7 @@ import { dirname } from "node:path"
 import { ensureAgentConfig, removeStaleManagedAgentBlocks } from "./codex-config-agents"
 import { asHomeOwner } from "./as-home-owner"
 import { readCodexConfig, writeCodexConfig } from "./codex-config-atomic-write"
-import { planLibrarianRetirement } from "./retired-managed-agent-purge"
+import { planAgentRetirements } from "./retired-managed-agent-purge"
 import { ensureFeatureEnabled, removeFeature } from "./codex-config-features"
 import {
   ensureMarketplaceBlock,
@@ -77,11 +77,13 @@ export async function updateCodexConfig(input: {
     config = ensureAgentConfig(config, agentConfig)
   }
 
+  const codexHome = dirname(input.configPath)
   const retirement =
-    input.marketplaceName === "sisyphuslabs" && pluginSet.has("omo") && roles.has("explorer") && !roles.has("librarian")
-      ? await planLibrarianRetirement(config, dirname(input.configPath))
+    input.marketplaceName === "sisyphuslabs" && pluginSet.has("omo")
+      ? await planAgentRetirements(config, codexHome, roles)
       : undefined
   writeCodexConfig(input.configPath, `${(retirement?.config ?? config).trimEnd()}\n`)
-  const retired = retirement?.removeAfterWrite
-  if (retired) asHomeOwner(dirname(input.configPath), () => rmSync(retired, { force: true }))
+  for (const path of retirement?.removeAfterWrite ?? []) {
+    asHomeOwner(codexHome, () => rmSync(path, { force: true }))
+  }
 }

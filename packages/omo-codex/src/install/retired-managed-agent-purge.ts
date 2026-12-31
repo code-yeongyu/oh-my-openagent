@@ -16,26 +16,47 @@ const librarianDigests = new Set([
   "2fbbe21fedee671a590e648019d967b4a189ba94eb41abdac2721c26ad055c29",
 ])
 
-export async function planLibrarianRetirement(
+const executorDigests = new Set([
+  "98341a79230bdb65fbe1758cf48cdbdc0d3a0db48c6659869b2a8ef9b04b8ace",
+  "b2ab1c182cef609ab4dac1dec15ef28075f18c6272b27f6801c5c74251be0e29",
+  "60d7f8da79c5721a799dc3b08a76bf7321d16670738968406dffc5a1c0b1172b",
+  "3af04be905df6d25f073c660f48b0246b4e995048fe08c63cdb168d590a62a05",
+])
+
+const retiredRoles = [
+  { name: "librarian", replacement: "explorer", digests: librarianDigests },
+  { name: "lazycodex-executor", replacement: "lazycodex-worker-medium", digests: executorDigests },
+] as const
+
+export async function planAgentRetirements(
   config: string,
   codexHome: string,
+  roles: ReadonlySet<string>,
 ): Promise<{
   readonly config: string
-  readonly removeAfterWrite?: string
+  readonly removeAfterWrite: readonly string[]
 }> {
-  const section = findTomlSection(config, "agents.librarian")
-  const registration = '[agents.librarian]\nconfig_file = "./agents/librarian.toml"'
-  if (section && section.text.trim().replaceAll("\r\n", "\n") !== registration) return { config }
-
+  const removeAfterWrite: string[] = []
   const agents = join(codexHome, "agents")
-  const path = join(agents, "librarian.toml")
-  const cleaned = section ? config.slice(0, section.start) + config.slice(section.end) : config
-  if ((await exists(agents)) && !(await lstat(agents)).isDirectory()) return { config }
-  if (!(await exists(path))) return { config: cleaned }
-  if (!(await lstat(path)).isFile()) return { config }
-  const content = (await readFile(path, "utf8")).replaceAll("\r\n", "\n")
-  if (!librarianDigests.has(createHash("sha256").update(content).digest("hex"))) return { config }
-  return { config: cleaned, removeAfterWrite: path }
+  if ((await exists(agents)) && !(await lstat(agents)).isDirectory()) return { config, removeAfterWrite }
+
+  let next = config
+  for (const { name, replacement, digests } of retiredRoles) {
+    if (!roles.has(replacement) || roles.has(name)) continue
+    const section = findTomlSection(next, `agents.${name}`)
+    const registration = `[agents.${name}]\nconfig_file = "./agents/${name}.toml"`
+    if (section && section.text.trim().replaceAll("\r\n", "\n") !== registration) continue
+
+    const path = join(agents, `${name}.toml`)
+    if (await exists(path)) {
+      if (!(await lstat(path)).isFile()) continue
+      const content = (await readFile(path, "utf8")).replaceAll("\r\n", "\n")
+      if (!digests.has(createHash("sha256").update(content).digest("hex"))) continue
+      removeAfterWrite.push(path)
+    }
+    if (section) next = next.slice(0, section.start) + next.slice(section.end)
+  }
+  return { config: next, removeAfterWrite }
 }
 
 const RETIRED_MANAGED_AGENT_FILES = [
