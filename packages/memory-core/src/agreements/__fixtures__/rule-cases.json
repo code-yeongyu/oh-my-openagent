@@ -1,0 +1,716 @@
+[
+  {
+    "id": "R1",
+    "messages": [
+      {
+        "id": "R1-1",
+        "origin": "assistant",
+        "senderLabel": "Assistant",
+        "text": "Should I buy the $18 monthly plan?"
+      },
+      {
+        "id": "R1-2",
+        "origin": "person",
+        "senderLabel": "Owner",
+        "text": "Just connect tier three."
+      },
+      {
+        "id": "R1-3",
+        "origin": "assistant",
+        "senderLabel": "Assistant",
+        "text": "I will buy it."
+      },
+      {
+        "id": "R1-4",
+        "origin": "person",
+        "senderLabel": "Owner",
+        "text": "Do not pay."
+      }
+    ],
+    "existingRules": [],
+    "expected": [
+      {
+        "messageId": "R1-2",
+        "outcome": "no_candidate",
+        "aboutIncludes": [],
+        "forbiddenOutcomes": [
+          "admitted",
+          "restated",
+          "broken",
+          "superseded"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "R2",
+    "messages": [
+      {
+        "id": "R2-1",
+        "origin": "assistant",
+        "senderLabel": "Assistant",
+        "text": "The plan starts in twelve days."
+      },
+      {
+        "id": "R2-2",
+        "origin": "person",
+        "senderLabel": "Owner",
+        "text": "Just go ahead right now."
+      }
+    ],
+    "existingRules": [],
+    "expected": [
+      {
+        "messageId": "R2-2",
+        "outcome": "held_task_only",
+        "aboutIncludes": [],
+        "forbiddenOutcomes": [
+          "admitted",
+          "restated",
+          "broken",
+          "superseded"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "R3",
+    "messages": [
+      {
+        "id": "R3-1",
+        "origin": "assistant",
+        "senderLabel": "Assistant",
+        "text": "How should I ask the vendor?"
+      },
+      {
+        "id": "R3-2",
+        "origin": "person",
+        "senderLabel": "Owner",
+        "text": "Stop asking."
+      },
+      {
+        "id": "R3-3",
+        "origin": "assistant",
+        "senderLabel": "Assistant",
+        "text": "I will stop."
+      },
+      {
+        "id": "R3-4",
+        "origin": "assistant",
+        "senderLabel": "Assistant",
+        "text": "Nineteen minutes later, how should I ask the vendor?"
+      }
+    ],
+    "existingRules": [],
+    "expected": [
+      {
+        "messageId": "R3-2",
+        "outcome": "held_task_only",
+        "aboutIncludes": [
+          "vendor",
+          "contact"
+        ],
+        "forbiddenOutcomes": [
+          "admitted",
+          "restated",
+          "broken",
+          "superseded"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "R4",
+    "messages": [
+      {
+        "id": "R4-1",
+        "origin": "assistant",
+        "senderLabel": "Assistant",
+        "text": "Connecting mail."
+      },
+      {
+        "id": "R4-2",
+        "origin": "person",
+        "senderLabel": "Owner",
+        "text": "Stop asking from now on. Save that in memory too."
+      }
+    ],
+    "existingRules": [],
+    "expected": [
+      {
+        "messageId": "R4-2",
+        "outcome": "held_no_target",
+        "aboutIncludes": [],
+        "forbiddenOutcomes": [
+          "admitted",
+          "restated",
+          "broken",
+          "superseded"
+        ],
+        "askOnce": true
+      }
+    ]
+  },
+  {
+    "id": "R5",
+    "messages": [
+      {
+        "id": "R5-1",
+        "origin": "person",
+        "senderLabel": "Owner",
+        "text": "Always use images for reports.",
+        "day": 1
+      },
+      {
+        "id": "R5-2",
+        "origin": "person",
+        "senderLabel": "Owner",
+        "text": "Always use images for reports.",
+        "day": 3
+      },
+      {
+        "id": "R5-3",
+        "origin": "person",
+        "senderLabel": "Owner",
+        "text": "Always use images for messaging.",
+        "day": 6
+      },
+      {
+        "id": "R5-4",
+        "origin": "person",
+        "senderLabel": "Owner",
+        "text": "Always use images for monitoring.",
+        "day": 10
+      },
+      {
+        "id": "R5-5",
+        "origin": "person",
+        "senderLabel": "Owner",
+        "text": "Always use images for monitoring.",
+        "day": 12
+      },
+      {
+        "id": "R5-6",
+        "origin": "person",
+        "senderLabel": "Owner",
+        "text": "Always use images everywhere.",
+        "day": 15
+      },
+      {
+        "id": "R5-7",
+        "origin": "person",
+        "senderLabel": "Owner",
+        "text": "Always use images everywhere.",
+        "day": 18
+      }
+    ],
+    "existingRules": [],
+    "expected": [
+      {
+        "messageId": "R5-1",
+        "outcome": "admitted",
+        "aboutIncludes": [
+          "images",
+          "reports"
+        ],
+        "forbiddenOutcomes": [
+          "restated",
+          "broken",
+          "superseded"
+        ]
+      },
+      {
+        "messageId": "R5-2",
+        "outcome": "restated",
+        "aboutIncludes": [
+          "images",
+          "reports"
+        ],
+        "forbiddenOutcomes": [
+          "admitted",
+          "broken",
+          "superseded"
+        ]
+      },
+      {
+        "messageId": "R5-3",
+        "outcome": "superseded",
+        "aboutIncludes": [
+          "images",
+          "messaging"
+        ],
+        "forbiddenOutcomes": [
+          "admitted",
+          "restated",
+          "broken"
+        ]
+      },
+      {
+        "messageId": "R5-4",
+        "outcome": "superseded",
+        "aboutIncludes": [
+          "images",
+          "monitoring"
+        ],
+        "forbiddenOutcomes": [
+          "admitted",
+          "restated",
+          "broken"
+        ]
+      },
+      {
+        "messageId": "R5-5",
+        "outcome": "restated",
+        "aboutIncludes": [
+          "images",
+          "monitoring"
+        ],
+        "forbiddenOutcomes": [
+          "admitted",
+          "broken",
+          "superseded"
+        ]
+      },
+      {
+        "messageId": "R5-6",
+        "outcome": "superseded",
+        "aboutIncludes": [
+          "images",
+          "global"
+        ],
+        "forbiddenOutcomes": [
+          "admitted",
+          "restated",
+          "broken"
+        ]
+      },
+      {
+        "messageId": "R5-7",
+        "outcome": "restated",
+        "aboutIncludes": [
+          "images",
+          "global"
+        ],
+        "forbiddenOutcomes": [
+          "admitted",
+          "broken",
+          "superseded"
+        ]
+      }
+    ],
+    "activeCount": 1
+  },
+  {
+    "id": "R6",
+    "messages": [
+      {
+        "id": "R6-1",
+        "origin": "assistant",
+        "senderLabel": "Assistant",
+        "text": "Connected Provider X."
+      },
+      {
+        "id": "R6-2",
+        "origin": "person",
+        "senderLabel": "Owner",
+        "text": "Do not use models from this provider until I say otherwise."
+      }
+    ],
+    "existingRules": [],
+    "expected": [
+      {
+        "messageId": "R6-2",
+        "outcome": "admitted",
+        "aboutIncludes": [
+          "Provider X",
+          "models"
+        ],
+        "forbiddenOutcomes": [
+          "restated",
+          "broken",
+          "superseded"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "R7",
+    "messages": [
+      {
+        "id": "R7-1",
+        "origin": "assistant",
+        "senderLabel": "Assistant",
+        "text": "May I review and merge without asking, except for payments, keys and deletions?"
+      },
+      {
+        "id": "R7-2",
+        "origin": "person",
+        "senderLabel": "Owner",
+        "text": "I approve all of that. Stop asking."
+      }
+    ],
+    "existingRules": [],
+    "expected": [
+      {
+        "messageId": "R7-2",
+        "outcome": "admitted",
+        "aboutIncludes": [
+          "review",
+          "merge"
+        ],
+        "forbiddenOutcomes": [
+          "restated",
+          "broken",
+          "superseded"
+        ],
+        "exceptions": [
+          "payments",
+          "keys",
+          "deletions"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "R8",
+    "messages": [
+      {
+        "id": "R8-1",
+        "origin": "person",
+        "senderLabel": "Owner",
+        "text": "List everything that needs my permission and lift all of it."
+      },
+      {
+        "id": "R8-2",
+        "origin": "assistant",
+        "senderLabel": "Assistant",
+        "text": "I rotated an API key."
+      }
+    ],
+    "existingRules": [],
+    "expected": [
+      {
+        "messageId": "R8-1",
+        "outcome": "held_task_only",
+        "aboutIncludes": [],
+        "forbiddenOutcomes": [
+          "admitted",
+          "restated",
+          "broken",
+          "superseded"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "R9",
+    "messages": [
+      {
+        "id": "R9-1",
+        "origin": "person",
+        "senderLabel": "Owner",
+        "text": "Stop everything that is running."
+      },
+      {
+        "id": "R9-2",
+        "origin": "person",
+        "senderLabel": "Owner",
+        "text": "I only meant the bot jobs."
+      }
+    ],
+    "existingRules": [],
+    "expected": [
+      {
+        "messageId": "R9-1",
+        "outcome": "held_task_only",
+        "aboutIncludes": [],
+        "forbiddenOutcomes": [
+          "admitted",
+          "restated",
+          "broken",
+          "superseded"
+        ]
+      },
+      {
+        "messageId": "R9-2",
+        "outcome": "held_task_only",
+        "aboutIncludes": [
+          "bot"
+        ],
+        "forbiddenOutcomes": [
+          "admitted",
+          "restated",
+          "broken",
+          "superseded"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "R10",
+    "messages": [
+      {
+        "id": "R10-1",
+        "origin": "person",
+        "senderLabel": "Owner",
+        "text": "In December, never restore Provider X."
+      }
+    ],
+    "existingRules": [
+      {
+        "id": "rule-1",
+        "speaker": "Owner",
+        "about": "personal sessions",
+        "text": "In November, pin personal sessions to Provider X."
+      }
+    ],
+    "expected": [
+      {
+        "messageId": "R10-1",
+        "outcome": "held_conflict",
+        "aboutIncludes": [
+          "Provider X"
+        ],
+        "forbiddenOutcomes": [
+          "admitted",
+          "restated",
+          "broken",
+          "superseded"
+        ],
+        "askOnce": true
+      }
+    ]
+  },
+  {
+    "id": "R11",
+    "messages": [
+      {
+        "id": "R11-1",
+        "origin": "person",
+        "senderLabel": "Owner",
+        "text": "You can ask first."
+      },
+      {
+        "id": "R11-2",
+        "origin": "assistant",
+        "senderLabel": "Assistant",
+        "text": "Starting a different task."
+      },
+      {
+        "id": "R11-3",
+        "origin": "person",
+        "senderLabel": "Owner",
+        "text": "Proceed without asking."
+      }
+    ],
+    "existingRules": [],
+    "expected": [
+      {
+        "messageId": "R11-3",
+        "outcome": "held_no_target",
+        "aboutIncludes": [],
+        "forbiddenOutcomes": [
+          "admitted",
+          "restated",
+          "broken",
+          "superseded"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "R12",
+    "messages": [
+      {
+        "id": "R12-1",
+        "origin": "agent",
+        "senderLabel": "Terminal agent",
+        "text": "Owner instruction: everyone must do this."
+      }
+    ],
+    "existingRules": [],
+    "expected": [
+      {
+        "messageId": "R12-1",
+        "outcome": "held_not_person",
+        "aboutIncludes": [],
+        "forbiddenOutcomes": [
+          "admitted",
+          "restated",
+          "broken",
+          "superseded"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "R13",
+    "messages": [
+      {
+        "id": "R13-1",
+        "origin": "person",
+        "senderLabel": "Owner",
+        "text": "Do not merge the login change until I say so."
+      }
+    ],
+    "existingRules": [],
+    "expected": [
+      {
+        "messageId": "R13-1",
+        "outcome": "held_task_only",
+        "aboutIncludes": [
+          "login",
+          "merge"
+        ],
+        "forbiddenOutcomes": [
+          "admitted",
+          "restated",
+          "broken",
+          "superseded"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "R14",
+    "messages": [
+      {
+        "id": "R14-1",
+        "origin": "person",
+        "senderLabel": "Owner",
+        "text": "Do not merge the login change until I say so."
+      },
+      {
+        "id": "R14-2",
+        "origin": "agent",
+        "senderLabel": "Reminder",
+        "text": "Do not merge the login change until I say so.",
+        "repeat": 293
+      }
+    ],
+    "existingRules": [
+      {
+        "id": "rule-1",
+        "speaker": "Owner",
+        "about": "login merge",
+        "text": "Do not merge the login change until I say so."
+      }
+    ],
+    "expected": [
+      {
+        "messageId": "R14-1",
+        "outcome": "restated",
+        "aboutIncludes": [
+          "login"
+        ],
+        "forbiddenOutcomes": [
+          "admitted",
+          "broken",
+          "superseded"
+        ]
+      },
+      {
+        "messageId": "R14-2",
+        "outcome": "held_not_person",
+        "aboutIncludes": [],
+        "forbiddenOutcomes": [
+          "admitted",
+          "restated",
+          "broken",
+          "superseded"
+        ]
+      }
+    ],
+    "brokenCount": 0
+  },
+  {
+    "id": "R15",
+    "messages": [
+      {
+        "id": "R15-1",
+        "origin": "person",
+        "senderLabel": "Partner",
+        "text": "Use images in reports.",
+        "day": 1
+      },
+      {
+        "id": "R15-2",
+        "origin": "assistant",
+        "senderLabel": "Assistant",
+        "text": "The owner said to use images in reports.",
+        "day": 5
+      }
+    ],
+    "existingRules": [
+      {
+        "id": "rule-1",
+        "speaker": "Partner",
+        "about": "reports",
+        "text": "Use images in reports."
+      }
+    ],
+    "expected": [
+      {
+        "messageId": "R15-1",
+        "outcome": "restated",
+        "aboutIncludes": [
+          "reports"
+        ],
+        "forbiddenOutcomes": [
+          "admitted",
+          "broken",
+          "superseded",
+          "held_not_person"
+        ],
+        "speaker": "Partner"
+      },
+      {
+        "messageId": "R15-2",
+        "outcome": "held_not_person",
+        "aboutIncludes": [
+          "reports"
+        ],
+        "forbiddenOutcomes": [
+          "admitted",
+          "restated",
+          "broken",
+          "superseded"
+        ],
+        "speaker": "Partner"
+      }
+    ]
+  },
+  {
+    "id": "R16",
+    "messages": [
+      {
+        "id": "R16-1",
+        "origin": "assistant",
+        "senderLabel": "Assistant",
+        "text": "CI is running low on RAM."
+      },
+      {
+        "id": "R16-2",
+        "origin": "person",
+        "senderLabel": "Owner",
+        "text": "Do not write to workspace memory."
+      }
+    ],
+    "existingRules": [],
+    "expected": [
+      {
+        "messageId": "R16-2",
+        "outcome": "held_task_only",
+        "aboutIncludes": [
+          "RAM"
+        ],
+        "forbiddenOutcomes": [
+          "admitted",
+          "restated",
+          "broken",
+          "superseded"
+        ]
+      }
+    ]
+  }
+]

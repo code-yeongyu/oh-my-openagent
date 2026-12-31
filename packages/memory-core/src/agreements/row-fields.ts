@@ -4,9 +4,22 @@ import { AGREEMENT_TEXT_MAX_CHARS } from "./types"
 
 export interface RowFields {
   readonly text: string
+  /** Who said it, if it wasn't the owner. Such a rule never meets the owner's rule with the same words. */
+  readonly from?: string
   readonly about?: string
   readonly except?: readonly string[]
   readonly until?: string
+}
+
+/** A name is only for reading. The id behind it decides whose rule it is. */
+export function speakerName(sender: { id: string; label?: string }): string {
+  const id = sender.id.trim().replace(/[\s()]/gu, "_")
+  const name = sender.label?.trim()
+  return name && name !== id ? `${Array.from(name).slice(0, 60).join("")} (${id})` : id
+}
+
+export function speakerId(from: string): string {
+  return /\(([^()]+)\)$/u.exec(from)?.[1] ?? from
 }
 
 // Match escaped pairs first so a literal backslash followed by n stays literal.
@@ -47,9 +60,13 @@ export function validateNewText(text: string): void {
     throw new TypeError("agreement text must fit on one line")
 }
 
-function canonical({ text, about, except, until }: RowFields): string {
+function canonical({ text, from, about, except, until }: RowFields): string {
   validateNewText(text)
   const parts = [text]
+  if (from !== undefined) {
+    if (!bounded(from, 120)) throw new TypeError("invalid agreement speaker")
+    parts.push(`[from ${quoted(from)}]`)
+  }
   if (about !== undefined) {
     if (!bounded(about, 120)) throw new TypeError("invalid agreement about")
     parts.push(`[about ${quoted(about)}]`)
@@ -68,7 +85,7 @@ function canonical({ text, about, except, until }: RowFields): string {
 
 // Read the entire trailing group, including noncanonical separators and ordering.
 // A valid last part must not turn a malformed group into a different rule.
-const PART = /\s+\[(about|except|until)\b((?:[^"\]]|"(?:[^"\\]|\\.)*")*)\]/gu
+const PART = /\s+\[(from|about|except|until)\b((?:[^"\]]|"(?:[^"\\]|\\.)*")*)\]/gu
 const STRING = /"(?:[^"\\]|\\.)*"/gu
 
 export function decode(rowText: string): RowFields {
@@ -97,7 +114,7 @@ function parseFields(rowText: string, input: boolean): RowFields {
       if (part[1] === "until") fields = { ...fields, until: raw.trim() }
       else {
         const values = Array.from(raw.matchAll(STRING), ([literal]): string => JSON.parse(literal))
-        fields = part[1] === "about" ? { ...fields, about: values[0] ?? "" } : { ...fields, except: values }
+        fields = part[1] === "except" ? { ...fields, except: values } : { ...fields, [part[1] ?? ""]: values[0] ?? "" }
       }
     } catch {
       fields = plain

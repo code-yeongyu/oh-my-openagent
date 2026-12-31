@@ -4,6 +4,7 @@ import {
   episodes,
   ended,
   groupNotices,
+  holdText,
   readEpisodes,
   publishEpisodes,
   noticeLockPath,
@@ -30,7 +31,8 @@ function notice(group: readonly Episode[], limit: number): AgreementNoticeRecord
   const first = group[0]
   if (!first) return
   const text = agreementModelText(first.rule)
-  if (group.every((item) => item.kind === "refusal")) return { text, maxItems: limit }
+  if (first.kind === "refusal" && group.every((item) => item.kind === "refusal"))
+    return { text, maxItems: limit, ...(first.rule.why && { why: first.rule.why }) }
   if (first.kind === "flag" && group.length === 1) {
     const { id, n, by } = first.rule
     return { id, n, by, text }
@@ -40,7 +42,9 @@ function notice(group: readonly Episode[], limit: number): AgreementNoticeRecord
     const { id } = item.rule
     switch (item.kind) {
       case "refusal":
-        details.add("The list was full. Use /agreements drop <id> to make room.")
+        details.add(
+          item.rule.why ? holdText(item.rule.why) : "The list was full. Use /agreements drop <id> to make room.",
+        )
         break
       case "eviction":
         details.add(`Evicted to make room. Use /agreements restore ${id} to bring it back.`)

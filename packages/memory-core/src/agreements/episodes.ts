@@ -3,6 +3,8 @@ import { ended } from "./row-fields"
 import { line } from "./ops"
 import type { Projection, Rule, Refusal } from "./project"
 
+const QUESTION_DAYS = 14
+
 export type Episode =
   { kind: "refusal"; key: string; rule: Refusal } | { kind: "eviction" | "proposal" | "flag"; key: string; rule: Rule }
 
@@ -16,7 +18,11 @@ export function episodes(projection: Projection, now = Date.now()): Episode[] {
       result.push({ kind: "flag", key: JSON.stringify([rule.id, rule.clears]), rule })
     }
   }
-  for (const rule of projection.refused) if (!ended(rule, now)) result.push({ kind: "refusal", key: rule.id, rule })
+  for (const rule of projection.refused) {
+    // Nobody answers a question about a remark from weeks ago.
+    if (rule.why && now - rule.t > QUESTION_DAYS * 86_400_000) continue
+    if (!ended(rule, now)) result.push({ kind: "refusal", key: rule.id, rule })
+  }
   return result.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
 }
 

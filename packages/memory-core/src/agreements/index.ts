@@ -23,7 +23,21 @@ export {
 export { encode, decode, ended, endInstant, type RowFields } from "./row-fields"
 export { explainAgreement, type AgreementExplanation } from "./explain"
 export type { AgreementEvent } from "./types"
-export { agreementDisplayText, agreementModelText, renderAgreementRefusal, type AgreementRefusal } from "./render"
+export {
+  agreementDisplayText,
+  agreementModelText,
+  holdText,
+  renderAgreementRefusal,
+  type AgreementRefusal,
+} from "./render"
+export {
+  admitAgreement,
+  type AdmissionContext,
+  type AdmissionEvidence,
+  type AdmissionOutcome,
+  type AdmissionResult,
+  type AgreementCandidate,
+} from "./admission"
 export {
   AgreementRecordValidationError,
   agreementTextProblem,

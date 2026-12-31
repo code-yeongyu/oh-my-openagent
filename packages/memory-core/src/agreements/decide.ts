@@ -10,11 +10,15 @@ import { DEFAULT_AGREEMENTS_POLICY, type AgreementScope, type AgreementSourceEve
 
 type Words = { text: string; scope: AgreementScope }
 export type AgreementCommand = ({ op: "add" } & Words) | { op: "restore" | "retire" | "drop" | "ack"; id: string }
-export type AgreementMessage = { source: AgreementSourceEvent; sentAt?: number | string; speaker?: string } & (
+export type AgreementAct =
   | ({ op: "instruction" } & Words)
   | { op: "breach"; id: string; text?: string }
   | { op: "propose"; id: string; reason: string }
-)
+export type AgreementMessage = {
+  source: AgreementSourceEvent
+  sentAt?: number | string
+  speaker?: string
+} & AgreementAct
 export interface Decision {
   ops: readonly RuleOp[]
   outcome: RuleOp["op"] | "ignored" | "unknown-time"

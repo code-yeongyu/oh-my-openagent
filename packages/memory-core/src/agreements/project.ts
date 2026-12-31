@@ -1,5 +1,6 @@
 import { currentHistory, estimateCount, latestSighting } from "./sightings"
 import { normalizeAgreementText } from "./format"
+import { decode } from "./row-fields"
 import { compareOps, type Op, type RuleOp } from "./ops"
 import type { AgreementItem } from "./types"
 
@@ -148,6 +149,11 @@ function show(rules: Rule[]): Row[] {
   return [...groups.values()]
 }
 
+/** An answer may add the missing subject, so only the words before the suffix count. */
+function questionWords(text: string): string {
+  return normalizeAgreementText(decode(text).text, true)
+}
+
 export function project(ops: readonly Op[], { threshold }: { threshold: number }): Projection {
   const histories = new Map<string, RuleOp[]>()
   const refused = new Map<string, Refusal>()
@@ -165,6 +171,12 @@ export function project(ops: readonly Op[], { threshold }: { threshold: number }
     if (history) history.push(op)
     else histories.set(op.id, [op])
   }
+  const answered = new Map<string, number>()
+  for (const op of ops) {
+    if (op.op !== "add" && op.op !== "new" && op.op !== "restore") continue
+    const words = questionWords(op.text)
+    answered.set(words, Math.max(op.t, answered.get(words) ?? -Infinity))
+  }
   const drops = new Map<string, number>()
   const rules = new Map<string, Rule>()
   for (const [id, history] of histories) {
@@ -180,6 +192,7 @@ export function project(ops: readonly Op[], { threshold }: { threshold: number }
     evicted: rows("evicted"),
     refused: [...refused.values()]
       .filter((op) => !admitted.has(op.id) && !repeated.has(JSON.stringify([op.key, normalizeAgreementText(op.text)])))
+      .filter((op) => !op.why || (answered.get(questionWords(op.text)) ?? -Infinity) < op.t)
       .sort(compareOps),
   }
 }

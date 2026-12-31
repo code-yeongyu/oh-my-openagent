@@ -14,16 +14,20 @@ export function isPerson(value: unknown): value is AgreementSpeaker {
   return typeof value === "string" && (value === "person" || /^person:\S+$/u.test(value))
 }
 
+/** Open questions about a rule. Every device sees the same one in the log. Without a reason the list was full. */
+export const HOLD_REASONS = ["no_target", "unknown_speaker", "conflict", "not_said"] as const
+export type HoldReason = (typeof HOLD_REASONS)[number]
+
 export type RuleOp =
   | (Message & { readonly op: "source"; readonly speaker: AgreementSpeaker })
   | (Target & Words & { readonly op: "add" | "restore" })
-  | (Target & Words & { readonly op: "retire"; readonly by: AgreementAuthor })
+  | (Target & Words & { readonly op: "retire"; readonly by: AgreementAuthor; readonly to?: string })
   | (Target & { readonly op: "drop" | "ack"; readonly keys: readonly string[]; readonly shown: number })
   | (Message & Words & { readonly op: "new" | "again" })
   | (Message & { readonly op: "breach"; readonly base: number; readonly text?: string })
   | (Message & { readonly op: "propose"; readonly reason: string })
   | (Target & { readonly op: "evict"; readonly keys: readonly string[] })
-  | (Message & { readonly op: "refuse"; readonly text: string })
+  | (Message & { readonly op: "refuse"; readonly text: string; readonly why?: HoldReason })
   | (Target &
       Words & {
         readonly op: "seen"
@@ -69,7 +73,7 @@ function encode(value: Op): string {
     case "restore":
       return JSON.stringify({ op, t, id, text: value.text, scope: value.scope })
     case "retire":
-      return JSON.stringify({ op, t, id, by: value.by, text: value.text, scope: value.scope })
+      return JSON.stringify({ op, t, id, by: value.by, text: value.text, scope: value.scope, to: value.to })
     case "drop":
     case "ack":
       return JSON.stringify({ op, t, id, keys: [...new Set(value.keys)].sort(), shown: value.shown })
@@ -79,7 +83,7 @@ function encode(value: Op): string {
     case "breach":
       return JSON.stringify({ op, t, key: value.key, id, text: value.text, base: value.base, events })
     case "refuse":
-      return JSON.stringify({ op, t, key: value.key, id, text: value.text })
+      return JSON.stringify({ op, t, key: value.key, id, text: value.text, why: value.why })
     case "propose":
       return JSON.stringify({ op, t, key: value.key, id, reason: value.reason, events })
     case "evict":
@@ -138,7 +142,7 @@ function known(input: unknown): input is Op {
     case "restore":
       return words()
     case "retire":
-      return author() && words()
+      return author() && words() && (v.to === undefined || (typeof v.to === "string" && /^[0-9a-f]{10}$/.test(v.to)))
     case "seen":
       return (
         author() &&
@@ -157,7 +161,7 @@ function known(input: unknown): input is Op {
     case "breach":
       return count(v.base) && nonempty(v.key) && (v.text === undefined || wording(v.text))
     case "refuse":
-      return nonempty(v.key) && wording(v.text)
+      return nonempty(v.key) && wording(v.text) && (v.why === undefined || HOLD_REASONS.some((why) => why === v.why))
     case "propose":
       return nonempty(v.key) && nonempty(v.reason)
     default:

@@ -1,4 +1,4 @@
-import { decode } from "./row-fields"
+import { decode, speakerId } from "./row-fields"
 import { agreementCount } from "./types"
 import { createHash } from "node:crypto"
 
@@ -27,6 +27,7 @@ export function normalizeAgreementText(text: string, literal = false): string {
     row.about && fold(row.about),
     row.except?.map(fold),
     row.until,
+    ...(row.from === undefined ? [] : [speakerId(row.from)]),
   ])
 }
 
