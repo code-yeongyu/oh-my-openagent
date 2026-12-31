@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { plainText } from "../display-text"
 import { parseExpiryInstant } from "../memfs/expiry"
 import { AGREEMENT_TEXT_MAX_CHARS } from "./types"
@@ -11,9 +12,15 @@ export interface RowFields {
   readonly until?: string
 }
 
+/** One id, one key: no space or bracket, and no two ids that look the same afterwards. */
+function speakerKey(id: string): string {
+  const key = encodeURIComponent(id.toWellFormed()).replace(/[()]/gu, (c) => "%" + c.charCodeAt(0).toString(16))
+  return key.length <= 48 ? key : key.slice(0, 31) + "~" + createHash("sha256").update(id).digest("hex").slice(0, 16)
+}
+
 /** A name is only for reading. The id behind it decides whose rule it is. */
 export function speakerName(sender: { id: string; label?: string }): string {
-  const id = sender.id.trim().replace(/[\s()]/gu, "_")
+  const id = speakerKey(sender.id)
   const name = sender.label?.trim()
   return name && name !== id ? `${Array.from(name).slice(0, 60).join("")} (${id})` : id
 }
@@ -85,7 +92,7 @@ function canonical({ text, from, about, except, until }: RowFields): string {
 
 // Read the entire trailing group, including noncanonical separators and ordering.
 // A valid last part must not turn a malformed group into a different rule.
-const PART = /\s+\[(from|about|except|until)\b((?:[^"\]]|"(?:[^"\\]|\\.)*")*)\]/gu
+const PART = /\s+\[(from(?=\s+")|about|except|until)\b((?:[^"\]]|"(?:[^"\\]|\\.)*")*)\]/gu
 const STRING = /"(?:[^"\\]|\\.)*"/gu
 
 export function decode(rowText: string): RowFields {

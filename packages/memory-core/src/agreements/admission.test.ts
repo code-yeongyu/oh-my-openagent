@@ -23,7 +23,14 @@ function ledger(...ops: Op[]) {
   const say = (id: string, evidence: AdmissionEvidence) => void messages.set(id, evidence)
   const admit = (messageId: string, candidate: Partial<AgreementCandidate>, maxItems = policy.maxItems) => {
     const result = admitAgreement(
-      { action: "new", applies: "project", date: "2027-01-02", source: { sessionId: "s", messageId }, ...candidate },
+      {
+        action: "new",
+        applies: "project",
+        date: "2027-01-02",
+        source: { sessionId: "s", messageId },
+        quote: messages.get(messageId)?.text ?? "",
+        ...candidate,
+      },
       { ops, policy: { ...policy, maxItems }, now: day(9), evidence: (_session, id) => messages.get(id) },
     )
     ops.push(...result.ops)
@@ -51,7 +58,7 @@ test("#given a partner with the owner's name in the label #when they repeat, bre
   // then
   expect(own.outcome).toBe("admitted")
   expect(view().rows).toHaveLength(2)
-  expect(decode(view().rules.get(own.id ?? "")?.text ?? "").from).toBe("Owner (u1) (u_7_x_)")
+  expect(decode(view().rules.get(own.id ?? "")?.text ?? "").from).toBe("Owner (u1) (u%207%28x%29)")
   expect(admit("m", { action: "broken", id: mine.id }).outcome).toBe("held_other_speaker")
   expect(admit("m", { action: "propose-retire", id: mine.id, reason: "old" }).outcome).toBe("held_other_speaker")
   expect(admit("m", { text: "Write the tests last", about: "code", replaces: mine.id }).outcome).toBe("held_conflict")
@@ -69,28 +76,45 @@ test("#given a partner who changes their display name #when they repeat their ru
 
 for (const [name, evidence] of [
   ["an unknown writer", { ...owner(words), origin: "unknown" }],
-  ["a message nobody recorded", undefined],
   ["a message without a time", { origin: "person", text: words }],
 ] as const)
   test(`#given ${name} #when a rule is proposed #then the person is asked once`, () => {
     const { admit, say, view } = ledger()
-    if (evidence) say("m", evidence)
-    expect(admit("m", { text: words, about: "code" }).outcome).toBe("held_unknown_speaker")
+    say("m", evidence)
+    expect(admit("m", { text: words, about: "code", date: "nonsense" }).outcome).toBe("held_unknown_speaker")
     expect(admit("m", { text: words, about: "code" }).ops).toEqual([])
     expect(view().rows).toHaveLength(0)
     expect(episodes(view(), day(9)).map((item) => item.kind)).toEqual(["refusal"])
+    expect(episodes(view(), day(9) + 14 * 86_400_000)).toEqual([])
   })
 
-test("#given a question about the time #when a model cites it for a rule #then nothing is admitted", () => {
-  const { admit, say } = ledger()
+test("#given a message #when the quote isn't in it word for word #then no action changes anything", () => {
+  const { admit, say, view, ops } = ledger(rule(encode({ text: words, about: "code" })))
+  const [old] = view().rows
   say("time", owner("What time is it?"))
-  say("ko", owner("보고서는 항상 이미지로 만들어줘"))
-  expect(admit("time", { text: "Never deploy on Fridays", about: "deploys" }).outcome).toBe("held_not_said")
-  expect(admit("ko", { text: "배포 전에 허락을 받는다", about: "배포" }).outcome).toBe("held_not_said")
-  expect(admit("ko", { text: "보고서는 이미지로 만든다", about: "보고서" }).outcome).toBe("admitted")
+  say("image", { origin: "person", sentAt: owner("").sentAt })
+  const before = structuredClone(ops)
+  const actions = [
+    { text: "No CI", about: "CI" },
+    { action: "broken", id: old?.id },
+    { action: "restate", id: old?.id },
+    { action: "propose-retire", id: old?.id, reason: "old" },
+  ] as const
+  for (const messageId of ["time", "image", "gone"])
+    for (const quote of ["Never deploy on Fridays", "?", " ", ""])
+      for (const action of actions) expect(admit(messageId, { ...action, quote }).outcome).toBe("held_not_said")
+  expect(ops).toEqual(before)
 })
 
-test("#given an approval #when the rule's words stand in the question before it #then both messages count", () => {
+test("#given a rule in other words than the message #when the quote is exact #then it is admitted with the quote", () => {
+  const { admit, say, ops } = ledger()
+  say("ko", owner("앞으로는  고치기 전에\n사본을 만들어 둬"))
+  const quote = "고치기 전에 사본을 만들어 둬"
+  expect(admit("ko", { text: "수정 전 백업", about: "수정", quote }).outcome).toBe("admitted")
+  expect(ops).toContainEqual(expect.objectContaining({ op: "source", quote }))
+})
+
+test("#given an approval #when the subject stands in the question before it #then that message must exist", () => {
   const { admit, say } = ledger()
   say("ask", {
     origin: "agent",
@@ -99,7 +123,6 @@ test("#given an approval #when the rule's words stand in the question before it 
   })
   say("yes", owner("Yes, always."))
   const candidate = { text: "Merge reviewed changes without asking", about: "merges" }
-  expect(admit("yes", candidate).outcome).toBe("held_not_said")
   expect(admit("yes", { ...candidate, aboutMessageId: "gone" }).outcome).toBe("held_no_target")
   expect(admit("yes", { ...candidate, aboutMessageId: "ask" }).outcome).toBe("admitted")
 })
@@ -181,4 +204,73 @@ test("#given an open question on one device #when the person adds the rule on an
   expect(holdText("no_target")).toContain("/agreements add")
   ops.push({ op: "add", t: day(3), id: "abcdef0123", text: 'Stop asking from now on [about "mail"]', scope: "global" })
   expect(view().refused).toEqual([])
+})
+
+test("#given a replaced rule #when another device recorded a breach or the person took the rule over #then neither is lost", () => {
+  const start = rule(encode({ text: words, about: "code" }))
+  if (!("id" in start)) throw new Error("no rule")
+  const b = ledger(start)
+  b.say("m", owner("Write the tests last", 5))
+  const next = b.admit("m", { text: "Write the tests last", about: "code", replaces: start.id })
+  expect(next.outcome).toBe("superseded")
+  const breach: Op = { op: "breach", t: day(4), key: "k", id: start.id, base: 0 }
+  const typed: Op = { op: "restore", t: day(4), id: start.id, text: words, scope: "project" }
+  for (const [mine, rows] of [
+    [breach, [{ id: next.id, n: 1 }]],
+    [
+      typed,
+      [
+        { id: start.id, by: "human" },
+        { id: next.id, n: 0 },
+      ],
+    ],
+  ] as const)
+    for (const joined of [
+      [...b.ops, mine],
+      [mine, ...b.ops.toReversed()],
+    ])
+      expect(ledger(...joined).view().rows).toMatchObject(rows)
+})
+
+test("#given two devices that made the same rule #when it is replaced #then the whole shown rule retires", () => {
+  const text = encode({ text: words, about: "code" })
+  const twin: Op = { op: "new", t: day(1), key: "twin", id: messageRuleId(text, "twin"), text, scope: "project" }
+  const { admit, say, view } = ledger(rule(text), twin)
+  say("m", owner("Write the tests last", 5))
+  expect(admit("m", { text: "Write the tests last", about: "code", replaces: twin.id }).outcome).toBe("superseded")
+  expect(view().rows).toHaveLength(1)
+})
+
+test("#given an older or unfitting message #when it asks to replace a rule #then the rule stays", () => {
+  const text = encode({ text: words, about: "C#", except: ["docs"] })
+  const { admit, say, view } = ledger(rule(text, day(4)))
+  const [old] = view().rows
+  say("late", owner("Use one header", 3))
+  say("now", owner("Use one header", 5))
+  const next = { text: "Use one header", about: "C#", replaces: old?.id }
+  expect(admit("late", next).outcome).toBe("held_outdated")
+  expect(admit("now", { ...next, about: "C" }).outcome).toBe("held_conflict")
+  expect(admit("now", { ...next, until: "2027-01-03" }).outcome).toBe("held_task_only")
+  expect(admit("now", { text: words, about: "C#", id: old?.id }).outcome).toBe("held_conflict")
+  expect(view().rows).toMatchObject([{ id: old?.id, text }])
+  expect(
+    admit("now", { text: words, about: "C#", except: ["docs"], replaces: old?.id, applies: "global" }).outcome,
+  ).toBe("superseded")
+  expect(view().rows).toMatchObject([{ id: old?.id, scope: "global" }])
+})
+
+test("#given a full list with one of the owner's learned rules #when somebody else adds a rule #then the owner's stays", () => {
+  const { admit, say, view } = ledger(rule(encode({ text: words, about: "code" })))
+  say("m", { ...owner("Use images"), sender: { id: "7" } })
+  expect(admit("m", { text: "Use images", about: "reports" }, 1).outcome).toBe("held_ledger_full")
+  expect(view().rows).toHaveLength(1)
+})
+
+test("#given an open question of the owner #when somebody else adds the same words #then the question stays", () => {
+  const { admit, say, view } = ledger()
+  say("m", owner(words))
+  say("p", { ...owner(words, 3), sender: { id: "7" } })
+  admit("m", { text: words })
+  expect(admit("p", { text: words, about: "code" }).outcome).toBe("admitted")
+  expect(view().refused).toMatchObject([{ why: "no_target" }])
 })

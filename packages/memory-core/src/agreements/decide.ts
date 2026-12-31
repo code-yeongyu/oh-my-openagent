@@ -6,6 +6,7 @@ import { isPerson, messageKey, messageRuleId, validTime, type Op, type RuleOp } 
 import { waitingRows } from "./picture"
 import { project, type Projection, type Row, type Rule } from "./project"
 import { clearTime } from "./sightings"
+import { redactSecretLikeMaterial } from "../sync/redact"
 import { DEFAULT_AGREEMENTS_POLICY, type AgreementScope, type AgreementSourceEvent } from "./types"
 
 type Words = { text: string; scope: AgreementScope }
@@ -18,6 +19,7 @@ export type AgreementMessage = {
   source: AgreementSourceEvent
   sentAt?: number | string
   speaker?: string
+  quote?: string
 } & AgreementAct
 export interface Decision {
   ops: readonly RuleOp[]
@@ -59,6 +61,7 @@ export function decideCommand(ops: readonly Op[], command: AgreementCommand, now
   )
     throw new Error("This agreement has ended. Add it with a new end or without one.")
   if (command.op === "add" && targets.length === 0) {
+    if (decode(command.text).from) throw new Error("A rule you add is yours. Leave out who said it.")
     return { outcome: "add", ops: [{ ...command, id: randomBytes(5).toString("hex"), t }] }
   }
   const changes = targets.map<RuleOp>(({ id, by, text, scope, keys, n, seen }) => {
@@ -176,7 +179,12 @@ export function decideMessage(
         ...view.rows.filter((row) => !ended(row, now)).map((row) => normalizeAgreementText(row.text, row.literal)),
       ]).size
     if (size(after) > limit && size(after) > size(before)) {
-      const row = victim(after, new Set(changes.map((op) => op.id)), waiting, now)
+      const { from } = decode(message.text)
+      // Somebody else's rule never pushes out one of the owner's.
+      const rows = after.rows.filter(
+        (row) => from === undefined || (!row.literal && decode(row.text).from !== undefined),
+      )
+      const row = victim({ ...after, rows }, new Set(changes.map((op) => op.id)), waiting, now)
       if (!row) {
         const { text } = message
         const id = messageRuleId(text, key)
@@ -190,9 +198,10 @@ export function decideMessage(
   }
   const { speaker } = message
   if (isPerson(speaker)) {
+    const quote = message.quote && Array.from(redactSecretLikeMaterial(message.quote)).slice(0, 240).join("")
     for (const change of changes.slice()) {
       if (change.op === "new" || change.op === "again" || change.op === "breach")
-        changes.push({ op: "source", t, key, id: change.id, speaker })
+        changes.push({ op: "source", t, key, id: change.id, speaker, ...(quote && { quote }) })
     }
   }
   return { outcome: first.op, ops: changes, receipts }

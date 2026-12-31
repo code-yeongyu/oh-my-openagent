@@ -15,11 +15,11 @@ export function isPerson(value: unknown): value is AgreementSpeaker {
 }
 
 /** Open questions about a rule. Every device sees the same one in the log. Without a reason the list was full. */
-export const HOLD_REASONS = ["no_target", "unknown_speaker", "conflict", "not_said"] as const
+export const HOLD_REASONS = ["no_target", "unknown_speaker", "conflict"] as const
 export type HoldReason = (typeof HOLD_REASONS)[number]
 
 export type RuleOp =
-  | (Message & { readonly op: "source"; readonly speaker: AgreementSpeaker })
+  | (Message & { readonly op: "source"; readonly speaker: AgreementSpeaker; readonly quote?: string })
   | (Target & Words & { readonly op: "add" | "restore" })
   | (Target & Words & { readonly op: "retire"; readonly by: AgreementAuthor; readonly to?: string })
   | (Target & { readonly op: "drop" | "ack"; readonly keys: readonly string[]; readonly shown: number })
@@ -68,7 +68,7 @@ function encode(value: Op): string {
   const events = "events" in value && value.events ? [...new Set(value.events)].sort() : undefined
   switch (op) {
     case "source":
-      return JSON.stringify({ op, t, key: value.key, id, speaker: value.speaker })
+      return JSON.stringify({ op, t, key: value.key, id, speaker: value.speaker, quote: value.quote })
     case "add":
     case "restore":
       return JSON.stringify({ op, t, id, text: value.text, scope: value.scope })
@@ -137,7 +137,7 @@ function known(input: unknown): input is Op {
   const author = () => v.by === "agent" || v.by === "human"
   switch (v.op) {
     case "source":
-      return nonempty(v.key) && isPerson(v.speaker)
+      return nonempty(v.key) && isPerson(v.speaker) && (v.quote === undefined || nonempty(v.quote))
     case "add":
     case "restore":
       return words()

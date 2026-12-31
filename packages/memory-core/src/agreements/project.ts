@@ -1,6 +1,6 @@
 import { currentHistory, estimateCount, latestSighting } from "./sightings"
 import { normalizeAgreementText } from "./format"
-import { decode } from "./row-fields"
+import { decode, speakerId } from "./row-fields"
 import { compareOps, type Op, type RuleOp } from "./ops"
 import type { AgreementItem } from "./types"
 
@@ -66,6 +66,8 @@ function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, num
       drop = op.t
       cause = undefined
     } else if (op.op === "retire") {
+      // A conversation may replace a rule it made, never one the person has taken over.
+      if (op.to && by === "human") continue
       state = "retired"
       by = op.by
       text = op.text
@@ -149,9 +151,10 @@ function show(rules: Rule[]): Row[] {
   return [...groups.values()]
 }
 
-/** An answer may add the missing subject, so only the words before the suffix count. */
-function questionWords(text: string): string {
-  return normalizeAgreementText(decode(text).text, true)
+/** An answer may add the missing subject, so only the words and whose rule it is count. */
+function questionWords(row: string): string {
+  const { text, from } = decode(row)
+  return JSON.stringify([normalizeAgreementText(text, true), from && speakerId(from)])
 }
 
 export function project(ops: readonly Op[], { threshold }: { threshold: number }): Projection {
@@ -182,6 +185,22 @@ export function project(ops: readonly Op[], { threshold }: { threshold: number }
   for (const [id, history] of histories) {
     const rule = reduceRule(history, threshold, drops)
     if (rule) rules.set(id, rule)
+  }
+  // Open breaches follow a rule to the one that replaced it, also those another device recorded meanwhile.
+  const links = ops.flatMap((op) => (op.op === "retire" && op.to ? [{ ...op, to: op.to }] : [])).sort(compareOps)
+  for (const { id, to } of links) {
+    const next = histories.get(to)
+    const old = histories.get(id) ?? []
+    if (rules.get(id)?.state !== "retired" || !next || id === to) continue
+    const cleared = new Set(old.flatMap((op) => (op.op === "ack" || op.op === "drop" ? op.keys : [])))
+    const open = old.flatMap((op): RuleOp[] =>
+      op.op === "breach" && !cleared.has(op.key) ? [{ op: "breach", t: op.t, key: op.key, id: to, base: 0 }] : [],
+    )
+    if (!open.length) continue
+    const history = [...next, ...open]
+    histories.set(to, history)
+    const rule = reduceRule(history, threshold, drops)
+    if (rule) rules.set(to, rule)
   }
   const rows = (state: Rule["state"]) => show([...rules.values()].filter((rule) => rule.state === state))
   return {

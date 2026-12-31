@@ -40,7 +40,9 @@ export async function explain(
   const expiry = fileExpiresAtMs === undefined ? "none" : new Date(fileExpiresAtMs).toISOString()
   const lines = [
     "State: " + (result.ended ? "ended" : state),
-    ...(result.sources ?? []).map((o) => `${o.id} speaker ${displayLine(o.speaker)}`),
+    ...(result.sources ?? []).map(
+      (o) => `${o.id} speaker ${displayLine(o.speaker)}${o.quote ? `: "${displayLine(o.quote)}"` : ""}`,
+    ),
     ...(result.members ?? []).map((member) => member.id + " recorded x" + member.n),
     `Local HEAD | scope: ${item.scope} | status: ${item.status}`,
     `recorded by: ${item.by} (ledger label, not a verified speaker)`,

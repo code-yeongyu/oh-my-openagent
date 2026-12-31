@@ -11,6 +11,7 @@ interface Origin {
   id: string
   key: string
   speaker: string
+  quote?: string
 }
 
 function origins(ops: readonly Op[], ids: readonly string[]): Origin[] {
@@ -23,10 +24,15 @@ function origins(ops: readonly Op[], ids: readonly string[]): Origin[] {
   }
   for (const op of ops) {
     if (op.op !== "source" || !events.has(JSON.stringify([op.id, op.key, op.t]))) continue
-    const { id, key, speaker } = op
+    const { id, key, speaker, quote } = op
     const token = JSON.stringify([id, key])
     const prior = speakers.get(token)
-    speakers.set(token, { id, key, speaker: prior && prior.speaker !== speaker ? "unknown" : speaker })
+    speakers.set(token, {
+      id,
+      key,
+      speaker: prior && prior.speaker !== speaker ? "unknown" : speaker,
+      ...((quote ?? prior?.quote) && { quote: quote ?? prior?.quote }),
+    })
   }
   return [...speakers.keys()]
     .sort()

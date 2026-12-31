@@ -1,8 +1,8 @@
 import { decideMessage, type AgreementAct, type Decision } from "./decide"
 import { normalizeAgreementText } from "./format"
 import { messageKey, messageRuleId, type AgreementSpeaker, type HoldReason, type Op, type RuleOp } from "./ops"
-import { project, type Rule } from "./project"
-import { canonicalInput, decode, encode, speakerId, speakerName, type RowFields } from "./row-fields"
+import { project, type Row } from "./project"
+import { canonicalInput, decode, encode, ended, speakerId, speakerName, type RowFields } from "./row-fields"
 import type { AgreementScope, AgreementSourceEvent, AgreementsPolicy } from "./types"
 
 /** What the parent knows about a message from its own journal. Nothing here may come from a model. */
@@ -19,6 +19,8 @@ export interface AgreementCandidate {
   readonly source: AgreementSourceEvent
   readonly id?: string
   readonly applies?: AgreementScope
+  /** A piece of the cited message, word for word. */
+  readonly quote: string
   readonly text?: string
   readonly about?: string
   readonly aboutMessageId?: string
@@ -49,6 +51,8 @@ export type AdmissionOutcome =
   | "held_not_person"
   | "held_other_speaker"
   | "held_task_only"
+  | "held_not_said"
+  | "held_outdated"
   | "held_ledger_full"
   | `held_${HoldReason}`
 
@@ -65,67 +69,63 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   const { sessionId, messageId } = candidate.source
   const said = context.evidence(sessionId, messageId)
   if (said?.origin === "agent") return none("held_not_person")
+  const quote = quoted(candidate.quote, said?.text)
+  if (!said || quote === undefined) return none("held_not_said")
 
-  const from = said?.sender && speakerName(said.sender)
+  const from = said.sender && speakerName(said.sender)
+  const fields = ruleFields(candidate, from)
+  const t = Date.parse(said.sentAt ?? "")
+  const ask = (why: HoldReason): AdmissionResult =>
+    fields ? question(why, encode(fields), messageId, Number.isFinite(t) ? t : now, ops) : none(`held_${why}`)
+  if (said.origin !== "person" || !Number.isFinite(t)) return ask("unknown_speaker")
+
   const speaker: AgreementSpeaker = from === undefined ? "person" : `person:${speakerId(from)}`
-  const sentAt = said?.sentAt ?? `${candidate.date}T00:00:00.000Z`
-  const t = Date.parse(sentAt)
   const options = { threshold: policy.needsHumanThreshold, limit: policy.maxItems, now }
   const decide = (act: AgreementAct, before: readonly Op[] = ops) =>
-    decideMessage(before, { source: candidate.source, sentAt, speaker, ...act }, options, picture)
-  const fields = ruleFields(candidate, from)
-  const hold = (why: HoldReason): AdmissionResult => {
-    if (!fields) return none(`held_${why}`)
-    const text = encode(fields)
-    const key = messageKey(messageId, t)
-    const id = messageRuleId(text, key)
-    const known = ops.some((op) => op.op === "refuse" && op.id === id)
-    return { outcome: `held_${why}`, id, receipts: [], ops: known ? [] : [{ op: "refuse", t, key, id, text, why }] }
-  }
-  if (said?.origin !== "person" || !said.sentAt) return hold("unknown_speaker")
-
+    decideMessage(before, { source: candidate.source, sentAt: t, speaker, quote, ...act }, options, picture)
   const view = project(ops, options)
-  const named = (id = candidate.id) => {
-    const rule = id === undefined ? undefined : view.rules.get(id)
-    return rule?.state === "gone" ? undefined : rule
-  }
+  const active = [...view.rows, ...view.evicted]
+  const all = [...active, ...view.retired]
+  const named = (id: string | undefined, rows = active) => rows.find((row) => id !== undefined && row.ids.includes(id))
+
   if (candidate.action === "broken" || candidate.action === "propose-retire") {
-    const rule = named()
+    const rule = named(candidate.id)
     if (!rule) return none("unknown_rule")
     if (!sameSpeaker(rule, from)) return none("held_other_speaker")
-    return candidate.action === "broken"
-      ? landed("broken", decide({ op: "breach", id: rule.id }), rule.id)
-      : landed("proposed", decide({ op: "propose", id: rule.id, reason: candidate.reason ?? "" }), rule.id)
+    if (candidate.action === "broken") return landed("broken", decide({ op: "breach", id: rule.id }), rule.id)
+    const reason = candidate.reason?.trim()
+    return reason ? landed("proposed", decide({ op: "propose", id: rule.id, reason }), rule.id) : none("held_not_said")
   }
 
-  const existing = restated(candidate, candidate.action === "restate" ? named() : undefined, fields, view.rules, from)
-  if (existing) {
-    const { id, text, scope } = existing
-    return landed("restated", decide({ op: "instruction", text, scope }), id)
-  }
-  if (candidate.until === "task") return none("held_task_only")
-  if (!fields) return none("unknown_rule")
-  const about = candidate.aboutMessageId === undefined ? said : context.evidence(sessionId, candidate.aboutMessageId)
-  if (!fields.about || !about) return hold("no_target")
-  if (said.text !== undefined && !grounded(fields.text, said.text + "\n" + (about.text ?? ""))) return hold("not_said")
-
-  const text = encode(fields)
-  const scope = candidate.applies ?? "project"
-  const instruction = { op: "instruction", text, scope } as const
   const old = named(candidate.replaces)
-  if (old && replaceable(old, fields, scope, from)) {
-    const retire = { op: "retire", t, id: old.id, by: "agent", text: old.text, scope: old.scope } as const
-    const decision = decide(instruction, [...ops, retire])
-    const id = decision.ops[0]?.id
-    if (decision.outcome !== "new" || id === undefined) return landed("superseded", decision, id)
-    return landed(
-      "superseded",
-      { ...decision, ops: [...decision.ops, ...inherit(old, id, ops), { ...retire, to: id }] },
-      id,
-    )
+  const same = repeated(candidate, all, from, fields)
+  if (same && (!old || same === old)) {
+    const { id, text } = same
+    const scope = old ? (candidate.applies ?? same.scope) : same.scope
+    if (scope !== same.scope && same.by === "human") return ask("conflict")
+    return landed(scope === same.scope ? "restated" : "superseded", decide({ op: "instruction", text, scope }), id)
   }
-  if (candidate.replaces !== undefined || candidate.conflictsWith !== undefined || clashes(fields, view.rules))
-    return hold("conflict")
+  if (!fields) return none("unknown_rule")
+  if (candidate.until === "task" || ended(fields, now)) return none("held_task_only")
+  const { aboutMessageId } = candidate
+  if (!fields.about || (aboutMessageId !== undefined && !context.evidence(sessionId, aboutMessageId)))
+    return ask("no_target")
+
+  const scope = candidate.applies ?? "project"
+  const instruction = { op: "instruction", text: encode(fields), scope } as const
+  if (old && replaceable(old, fields, scope, from)) {
+    if (t <= lastWord(old, ops)) return none("held_outdated")
+    const retired = old.ids.map(
+      (id) => ({ op: "retire", t, id, by: "agent", text: old.text, scope: old.scope }) as const,
+    )
+    const decision = decide(instruction, [...ops, ...retired])
+    const to = decision.ops[0]?.id
+    if (decision.outcome === "refuse" || to === undefined) return landed("superseded", decision, to)
+    return landed("superseded", { ...decision, ops: [...decision.ops, ...retired.map((op) => ({ ...op, to }))] }, to)
+  }
+  const { replaces, conflictsWith } = candidate
+  if (replaces !== undefined || conflictsWith !== undefined || active.some((row) => clashes(row, fields)))
+    return ask("conflict")
   return landed("admitted", decide(instruction))
 }
 
@@ -138,6 +138,23 @@ function landed(outcome: AdmissionOutcome, decision: Decision, id = decision.ops
   if (decision.outcome === "refuse") return { outcome: "held_ledger_full", ops, receipts, ...(id && { id }) }
   if (!ops.length) return { ...none("repeated"), ...(id && { id }) }
   return { outcome, ops, receipts, ...(id && { id }) }
+}
+
+function question(why: HoldReason, text: string, messageId: string, t: number, ops: readonly Op[]): AdmissionResult {
+  const key = messageKey(messageId, t)
+  // Without a recorded time the key differs on every attempt, so the message itself decides.
+  const asked = ops.find((op) => op.op === "refuse" && op.text === text && JSON.parse(op.key)[0] === messageId)
+  if (asked?.op === "refuse") return { ...none(`held_${why}`), id: asked.id }
+  const id = messageRuleId(text, key)
+  return { outcome: `held_${why}`, id, receipts: [], ops: [{ op: "refuse", t, key, id, text, why }] }
+}
+
+const squash = (text: string) => text.normalize("NFKC").replace(/\s+/gu, " ").trim()
+
+/** Code can't judge what a sentence means. It can prove that the person wrote it. */
+function quoted(quote: string | undefined, text: string | undefined): string | undefined {
+  const words = squash(quote ?? "")
+  return /[\p{L}\p{N}]/u.test(words) && squash(text ?? "").includes(words) ? words : undefined
 }
 
 function ruleFields(candidate: AgreementCandidate, from: string | undefined): RowFields | undefined {
@@ -156,79 +173,56 @@ function ruleFields(candidate: AgreementCandidate, from: string | undefined): Ro
   }
 }
 
-const fieldsOf = (rule: Rule): RowFields => (rule.literal ? { text: rule.text } : decode(rule.text))
-const plain = (text = "") => normalizeAgreementText(text, true)
+type Shown = Pick<Row, "text" | "literal">
+const fieldsOf = (row: Shown): RowFields => (row.literal ? { text: row.text } : decode(row.text))
+// "C#" and "C" are different subjects, so only the punctuation at the end goes.
+const plain = (text = "") =>
+  squash(text)
+    .toLowerCase()
+    .replace(/[.!?\u3002\uff01\uff1f\s]+$/u, "")
 
-function sameSpeaker(rule: Rule, from: string | undefined): boolean {
-  const other = fieldsOf(rule).from
+function sameSpeaker(row: Shown, from: string | undefined): boolean {
+  const other = fieldsOf(row).from
   return (other && speakerId(other)) === (from && speakerId(from))
 }
 
-function restated(
-  { replaces }: AgreementCandidate,
-  named: Rule | undefined,
-  fields: RowFields | undefined,
-  rules: ReadonlyMap<string, Rule>,
+function repeated(
+  { action, id, replaces }: AgreementCandidate,
+  rows: readonly Row[],
   from: string | undefined,
-): Rule | undefined {
-  if (named && sameSpeaker(named, from)) return named
-  if (!fields) return
+  fields: RowFields | undefined,
+): Row | undefined {
+  const own = rows.filter((row) => sameSpeaker(row, from))
+  const named = action === "restate" ? own.find((row) => id !== undefined && row.ids.includes(id)) : undefined
+  if (named || !fields) return named
   const wanted = normalizeAgreementText(encode(fields))
-  const candidates = [...rules.values()].filter((rule) => rule.state !== "gone" && sameSpeaker(rule, from))
-  const same = candidates.find((rule) => normalizeAgreementText(rule.text, rule.literal) === wanted)
+  const same = own.find((row) => normalizeAgreementText(row.text, row.literal) === wanted)
   if (same || replaces !== undefined) return same
-  // Older rules have no target. The same words still mean the same rule.
-  return candidates.find((rule) => {
-    const { about, except, until, text } = fieldsOf(rule)
+  // Older rules have no subject. The same words still mean the same rule.
+  return own.find((row) => {
+    const { about, except, until, text } = fieldsOf(row)
     return !about && !except && !until && plain(text) === plain(fields.text)
   })
 }
 
-function replaceable(old: Rule, next: RowFields, scope: AgreementScope, from: string | undefined): boolean {
-  if (old.by === "human" || old.state === "retired" || !sameSpeaker(old, from)) return false
+function replaceable(old: Row, next: RowFields, scope: AgreementScope, from: string | undefined): boolean {
+  if (old.by === "human" || !sameSpeaker(old, from)) return false
   const before = fieldsOf(old)
-  return (
-    plain(before.text) === plain(next.text) ||
-    (old.scope === scope && !!before.about && plain(before.about) === plain(next.about))
-  )
+  if (plain(before.text) === plain(next.text)) return true
+  return old.scope === scope && !!before.about && plain(before.about) === plain(next.about)
+}
+
+/** A message that arrives late must not undo what the person has said since. */
+function lastWord(row: Row, ops: readonly Op[]): number {
+  let last = -Infinity
+  for (const op of ops)
+    if ((op.op === "add" || op.op === "new" || op.op === "again" || op.op === "restore") && row.ids.includes(op.id))
+      last = Math.max(last, op.t)
+  return last
 }
 
 /** The same words about the same thing with another end or exception: only the person knows which one holds. */
-function clashes(next: RowFields, rules: ReadonlyMap<string, Rule>): boolean {
-  for (const rule of rules.values()) {
-    if (rule.state !== "live" || !sameSpeaker(rule, next.from)) continue
-    const { text, about } = fieldsOf(rule)
-    if (plain(text) === plain(next.text) && plain(about) === plain(next.about)) return true
-  }
-  return false
-}
-
-/** Open breaches follow the rule that replaces it. Counts from released versions stay with the old one. */
-function inherit(old: Rule, id: string, ops: readonly Op[]): RuleOp[] {
-  const cleared = new Set(
-    ops.flatMap((op) => ((op.op === "ack" || op.op === "drop") && op.id === old.id ? op.keys : [])),
-  )
-  return ops.flatMap((op) =>
-    op.op === "breach" && op.id === old.id && !cleared.has(op.key)
-      ? [{ op: "breach", t: op.t, key: op.key, id, base: 0 }]
-      : [],
-  )
-}
-
-const WORD = /[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+|[\p{L}\p{N}]+/gu
-function units(text: string): string[] {
-  return Array.from(text.normalize("NFKC").toLowerCase().matchAll(WORD), ([word]) => word).flatMap((word) => {
-    if (/^[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(word))
-      return word.length < 2 ? [word] : Array.from({ length: word.length - 1 }, (_, i) => word.slice(i, i + 2))
-    return word.length < 3 ? [] : [word.slice(0, 4)]
-  })
-}
-
-/** A model can cite any message of the person. At least a third of the rule has to stand there. */
-function grounded(rule: string, source: string): boolean {
-  const wanted = new Set(units(rule))
-  const there = new Set(units(source))
-  let found = 0
-  for (const unit of wanted) if (there.has(unit)) found++
-  return found * 3 >= wanted.size
+function clashes(row: Row, next: RowFields): boolean {
+  const { text, about } = fieldsOf(row)
+  return sameSpeaker(row, next.from) && plain(text) === plain(next.text) && plain(about) === plain(next.about)
 }

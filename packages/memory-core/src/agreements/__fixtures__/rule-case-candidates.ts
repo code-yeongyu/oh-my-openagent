@@ -4,7 +4,7 @@ import { agreementId } from "../format"
 import { messageRuleId, type Op } from "../ops"
 import { encode } from "../row-fields"
 
-type Proposal = Omit<AgreementCandidate, "date" | "source">
+type Proposal = Omit<AgreementCandidate, "date" | "source" | "quote">
 type Message = { id: string; text: string; origin: string; senderLabel: string; day?: number; repeat?: number }
 type Seed = { text: string; about: string; speaker: string }
 

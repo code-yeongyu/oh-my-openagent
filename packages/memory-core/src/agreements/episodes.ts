@@ -20,7 +20,7 @@ export function episodes(projection: Projection, now = Date.now()): Episode[] {
   }
   for (const rule of projection.refused) {
     // Nobody answers a question about a remark from weeks ago.
-    if (rule.why && now - rule.t > QUESTION_DAYS * 86_400_000) continue
+    if (rule.why && now - rule.t >= QUESTION_DAYS * 86_400_000) continue
     if (!ended(rule, now)) result.push({ kind: "refusal", key: rule.id, rule })
   }
   return result.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))

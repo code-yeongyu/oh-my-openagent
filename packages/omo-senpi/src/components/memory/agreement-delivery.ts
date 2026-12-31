@@ -31,7 +31,8 @@ function notice(group: readonly Episode[], limit: number): AgreementNoticeRecord
   const first = group[0]
   if (!first) return
   const text = agreementModelText(first.rule)
-  if (first.kind === "refusal" && group.every((item) => item.kind === "refusal"))
+  const reasons = new Set(group.map((item) => (item.kind === "refusal" ? item.rule.why : "other")))
+  if (first.kind === "refusal" && reasons.size === 1)
     return { text, maxItems: limit, ...(first.rule.why && { why: first.rule.why }) }
   if (first.kind === "flag" && group.length === 1) {
     const { id, n, by } = first.rule

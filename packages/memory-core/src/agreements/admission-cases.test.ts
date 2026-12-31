@@ -41,6 +41,7 @@ for (const scenario of cases) {
           ...(conflictsWith && { conflictsWith: real(conflictsWith) }),
           date: message.sentAt.slice(0, 10),
           source: { sessionId: scenario.id, messageId: message.messageId },
+          quote: message.text,
         },
         {
           ops,
