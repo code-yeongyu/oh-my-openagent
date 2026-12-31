@@ -76,14 +76,17 @@ async function fixture(kind: "dream" | "reflection", duplicate = false) {
       await load(),
     )
     expect(result?.outcome).toBe("merged")
-    expect(await readFile(join(repo.dir, billing), "utf8")).toBe(original)
+    if (duplicate) {
+      expect(await Bun.file(join(repo.dir, billing)).exists()).toBe(false)
+      expect(await readFile(join(repo.dir, "reference/other.md"), "utf8")).toBe(original)
+    } else expect(await readFile(join(repo.dir, billing), "utf8")).toBe(original)
     expect(await readFile(join(repo.dir, separate), "utf8")).toBe(kept)
     expect(await readFile(join(repo.dir, log))).toEqual(Buffer.from(current))
     expect(await readFile(join(repo.dir, picture), "utf8")).toBe(latest)
     const prompt = await compileMemoryBlock(repo, { agentId: identity.id })
     expect(prompt).not.toContain(raw)
     expect(prompt).not.toContain(newer)
-    expect((await load()).validatedChangedPaths).toEqual([separate])
+    expect((await load()).validatedChangedPaths).toEqual(duplicate ? [billing, separate] : [separate])
     expect(result?.completion?.detail).toContain("/agreements")
     expect(await repo.status()).toBe("")
     return result?.completion
@@ -94,7 +97,7 @@ async function fixture(kind: "dream" | "reflection", duplicate = false) {
 for (const kind of ["dream", "reflection"] as const) {
   for (const target of [log, picture]) {
     for (const change of ["line", "move", "committed move", "directory", "duplicate deletion"]) {
-      test(`#given a ${kind} touching ${target} #when it proposes a ${change} #then keep the source and land the independent note`, async () => {
+      test(`#given a ${kind} touching ${target} #when it proposes a ${change} #then preserve the text and land the independent note`, async () => {
         const { child, commit, finish } = await fixture(kind, change === "duplicate deletion")
         if (change === "line") {
           await writeFile(child(billing), note("Invoices are monthly."))
@@ -182,7 +185,7 @@ for (const kind of ["dream", "reflection"] as const) {
       await finish()
       expect(await Bun.file(join(repo.dir, "archive.ops")).exists()).toBe(false)
     }
-  }, 60000)
+  })
 }
 
 test("#given the third stale dream #when it also refused an agreement edit #then both notices are visible", async () => {

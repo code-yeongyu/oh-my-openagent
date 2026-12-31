@@ -1,6 +1,5 @@
 import { dirname } from "node:path"
-import { parseLog } from "../agreements/ops"
-import { AGREEMENTS_LOG_PATH } from "../agreements/types"
+import { logMaterial, type LogMaterial } from "./completion-log-material"
 import { privateTree, type TreeGit } from "../git/private-index"
 import { parseCatFileBatch } from "../git/repo-tree"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
@@ -10,19 +9,17 @@ import { literalPathspecRunner, renameSources } from "./completion-repair"
 import type { CompletionValidationOptions } from "./completion-validation"
 import type { ReflectionWorktree } from "./worktree"
 
-async function operations(run: TreeGit, ...trees: Map<string, string>[]) {
-  const lines = new Set<string>()
-  for (const entry of new Set(trees.map((entries) => entries.get(AGREEMENTS_LOG_PATH)))) {
-    if (!entry?.startsWith("100")) continue
-    const text = await run(["cat-file", "blob", entry.slice(entry.indexOf(" ") + 1)])
-    for (const row of text.split(/\r?\n/)) if (parseLog(row).ops.length) lines.add(row)
-  }
-  return lines
-}
-
 // A reflection can publish intermediate commits. Inspect even versions since replaced,
 // but only remove a file from the proposed tree if its final version still leaks a row.
-async function inspectHistory(tree: ReflectionWorktree, run: TreeGit, base: string, tip: string, rows: Set<string>) {
+async function inspectHistory(
+  tree: ReflectionWorktree,
+  run: TreeGit,
+  base: string,
+  tip: string,
+  before: ReadonlyMap<string, string>,
+  rows: LogMaterial,
+) {
+  const range = base + ".." + tip
   const fields = (
     await run([
       ...STABLE_LOG_OUTPUT,
@@ -33,20 +30,31 @@ async function inspectHistory(tree: ReflectionWorktree, run: TreeGit, base: stri
       "--no-abbrev",
       "--no-renames",
       "-z",
-      base + ".." + tip,
+      range,
       "--",
     ])
   ).split("\0")
   let touched = false
   const ids = new Set<string>()
+  const versions = []
+  // Git folds the first paragraph into the subject. Check both representations.
+  const message =
+    !rows.empty && rows.contains(await run([...STABLE_LOG_OUTPUT, "log", "--format=%B%x00%s", "-z", range, "--"]))
   for (let i = 0; i + 1 < fields.length; i += 2) {
-    if (isAgreementFile(fields[i + 1] ?? "")) touched = true
-    else if (rows.size) {
+    const path = fields[i + 1] ?? ""
+    if (isAgreementFile(path)) touched = true
+    else if (!rows.empty) {
       const [, mode, , oid] = (fields[i] ?? "").split(" ")
-      if (oid && (mode?.startsWith("100") || mode === "120000")) ids.add(oid)
+      if (!oid || !(mode?.startsWith("100") || mode === "120000")) continue
+      const entry = before.get(path)
+      const original = entry?.startsWith("160") ? undefined : entry?.split(" ")[1]
+      if (original === oid) continue
+      if (original) ids.add(original)
+      ids.add(oid)
+      versions.push({ path, original, oid })
     }
   }
-  const copies = new Set<string>()
+  const copies = new Map<string, Set<string>>()
   if (ids.size) {
     const batch = await tree.exec.run(["cat-file", "--batch"], {
       cwd: tree.dir,
@@ -55,21 +63,36 @@ async function inspectHistory(tree: ReflectionWorktree, run: TreeGit, base: stri
     })
     if (batch.code) throw new Error(batch.stderr.trim())
     const blobs = parseCatFileBatch(batch.stdoutBytes ?? Buffer.from(batch.stdout))
-    for (const id of ids) {
+    const blob = (id: string) => {
       const text = blobs.get(id)
       if (text === undefined) throw new Error("Missing child blob")
-      if (text.split(/\r?\n/).some((row) => rows.has(row))) copies.add(id)
+      return text
+    }
+    for (const { path, original, oid } of versions) {
+      if (!rows.introduced(original ? blob(original) : "", blob(oid))) continue
+      const versionsWithCopies = copies.get(path) ?? new Set<string>()
+      versionsWithCopies.add(oid)
+      copies.set(path, versionsWithCopies)
     }
   }
-  return { touched, copies }
+  return { touched, copies, message }
 }
 
 // Recheck under the writer lock. A command may have added a matching operation
 // between validation and the merge, even when the two notes do not conflict.
 export async function containsParentOperation(tree: ReflectionWorktree, head: string, tip: string) {
   const run = dreamGit(tree)
-  const rows = await operations(run, await readEntries(run, head))
-  return rows.size > 0 && (await inspectHistory(tree, run, tree.baseSha, tip, rows)).copies.size > 0
+  const rows = await logMaterial(run, await readEntries(run, head))
+  if (rows.empty) return false
+  const { copies, message } = await inspectHistory(
+    tree,
+    run,
+    tree.baseSha,
+    tip,
+    await readEntries(run, tree.baseSha),
+    rows,
+  )
+  return message || copies.size > 0
 }
 
 // Start at the launch tree. Omitting both ledger paths leaves them entirely to
@@ -85,11 +108,12 @@ export async function screenAgreements(
   const head = await tree.parent.head()
   if (!head) throw new Error("Missing memory HEAD")
   const before = await readEntries(run, base)
-  const rows = await operations(run, before, head === base ? before : await readEntries(run, head))
-  const { touched, copies } = await inspectHistory(tree, run, base, tip, rows)
+  const rows = await logMaterial(run, before, head === base ? before : await readEntries(run, head))
+  const { touched, copies, message } = await inspectHistory(tree, run, base, tip, before, rows)
   if (
     !touched &&
     !copies.size &&
+    !message &&
     !options.restoredPaths?.some(isAgreementFile) &&
     !(
       options.child &&
@@ -98,23 +122,17 @@ export async function screenAgreements(
         .some(isAgreementFile)
     )
   )
-    return { before, proposal: tip, omitted: undefined }
+    return { before, proposal: tip, refused: false }
 
   await options.onAgreementRefusal?.(tip)
   const after = await readEntries(run, tip)
   const omitted = new Set(
-    changed.filter(
-      (path) =>
-        isAgreementFile(path) ||
-        copies.has(after.get(path)?.split(" ")[1] ?? "") ||
-        (path.endsWith(".md") && !after.has(path)),
-    ),
+    changed.filter((path) => isAgreementFile(path) || copies.get(path)?.has(after.get(path)?.split(" ")[1] ?? "")),
   )
+  // Undo moves out of the ledger. A move into it leaves a deleted source
+  // for the ordinary lost-line check to judge against the surviving notes.
   for (const [to, from] of await renameSources(literalPathspecRunner(tree.exec, tree.dir), base, tip)) {
-    if (isAgreementFile(from) || isAgreementFile(to)) {
-      omitted.add(from)
-      omitted.add(to)
-    }
+    if (isAgreementFile(from)) omitted.add(to)
   }
   // A restored blob cannot also be a directory. Drop conflicting ancestors
   // and descendants, including when a directory became a file.
@@ -137,5 +155,5 @@ export async function screenAgreements(
     await replaceEntries(index, patch, base.length)
     return (await writeTree()).trim()
   })
-  return { before, proposal: wanted, omitted }
+  return { before, proposal: wanted, refused: true }
 }

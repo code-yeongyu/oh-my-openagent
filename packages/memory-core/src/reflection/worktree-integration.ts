@@ -19,7 +19,6 @@ export interface ValidatedReflectionTip {
   readonly changedPaths: readonly string[]
   readonly dream?: {
     readonly proposalTipSha?: string
-    readonly omittedPaths?: ReadonlySet<string>
     readonly restoredPaths: readonly string[]
   }
 }

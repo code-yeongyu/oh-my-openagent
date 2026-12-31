@@ -34,7 +34,7 @@ export type CompletionValidation =
       status: "valid"
       tipSha: string
       changedPaths: readonly string[]
-      dream?: { proposalTipSha: string; omittedPaths?: ReadonlySet<string>; restoredPaths: readonly string[] }
+      dream?: { proposalTipSha: string; restoredPaths: readonly string[] }
       dropped?: readonly DroppedEntry[]
       linkRepairs?: readonly string[]
     }

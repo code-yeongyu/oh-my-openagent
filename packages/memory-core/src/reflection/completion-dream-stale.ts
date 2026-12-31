@@ -13,14 +13,14 @@ type Dream = NonNullable<ValidatedReflectionTip["dream"]>
 const RAW = ["--raw", "--no-renames", "--no-abbrev", "-z"]
 
 /** Include intermediate changes, even when a later commit undoes one or a repair hides it. */
-async function edits(git: Git, base: string, tip: string, omitted?: ReadonlySet<string>) {
+async function edits(git: Git, base: string, tip: string) {
   const { stdout } = await git([...STABLE_LOG_OUTPUT, "log", "-m", "--format=", ...RAW, `${base}..${tip}`, "--"])
   const fields = stdout.split("\0")
   const paths = new Set<string>()
   const notes = []
   for (let index = 0; index + 1 < fields.length; index += 2) {
     const path = fields[index + 1] ?? ""
-    if (isAgreementFile(path) || omitted?.has(path)) continue
+    if (isAgreementFile(path)) continue
     paths.add(path)
     if (!path.endsWith(".md")) continue
     const [from, to, old, next] = (fields[index] ?? "").slice(1).split(" ")
@@ -83,7 +83,7 @@ export async function isStaleDream(
     if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(original) || !(await isAncestor(exec, dir, base, original))) return true
     // Keep intermediate ordinary edits visible, even if the ledger screen
     // had to build a new tree without the refused paths.
-    const before = await edits(git, base, original, dream?.omittedPaths)
+    const before = await edits(git, base, original)
     for (const path of before.paths) proposal.paths.add(path)
     for (const note of before.notes) proposal.notes.push(note)
   }

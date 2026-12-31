@@ -80,13 +80,13 @@ export async function calculatePrivateProposal(
     if (!isConfinedRepoPath(tree.parent.dir, path) || path.split("/").includes(".git"))
       return { status: "failed", detail: "Changed path escapes the memory repository" }
   }
-  const { before, proposal: original, omitted } = await screenAgreements(tree, run, base, rawTip, changed, options)
-  if (!omitted && kind === "reflection") return undefined
+  const { before, proposal: original, refused } = await screenAgreements(tree, run, base, rawTip, changed, options)
+  if (!refused && kind === "reflection") return undefined
   const literal = literalPathspecRunner(exec, dir)
   const aliases = await renameSources(literal, base, original)
-  const paths = omitted ? await changes(original) : changed
+  const paths = refused ? await changes(original) : changed
   const dropped = new Map<string, string>()
-  if (omitted) dropped.set(agreementDrop.path, agreementDrop.reason)
+  if (refused) dropped.set(agreementDrop.path, agreementDrop.reason)
   for (const path of options.restoredPaths ?? [])
     if (!isAgreementFile(path)) dropped.set(path, "the dream previously omitted the note")
   const report = () => {
@@ -169,14 +169,12 @@ export async function calculatePrivateProposal(
       await writeBodies(index, repairs, proposed, base.length)
       const result = (await writeTree()).trim()
       const linkRepairs = [...repairs.keys()].filter((path) => !byChild.has(path)).sort()
-      const tipSha = await finalTip(run, base, rawTip, result, report().dropped ?? [], options.child?.agentId)
+      const tipSha = await finalTip(run, base, rawTip, result, report().dropped ?? [], kind, options.child?.agentId)
       return {
         status: "valid",
         tipSha,
         changedPaths: await listReflectionChangedPaths(exec, dir, base, tipSha),
-        ...(kind === "dream"
-          ? { dream: { proposalTipSha: rawTip, omittedPaths: omitted, restoredPaths: [...dropped.keys()] } }
-          : {}),
+        ...(kind === "dream" ? { dream: { proposalTipSha: rawTip, restoredPaths: [...dropped.keys()] } } : {}),
         ...report(),
         ...(linkRepairs.length ? { linkRepairs } : {}),
       }
