@@ -137,22 +137,31 @@ export function createFactsRecordTool(input: FactsRecordToolInput): FactsRecordT
   }
 }
 
-// A branch predecessor can be in another selected queue entry, in either file order.
+// - A predecessor lost to consumption or compaction leaves consent unproven unless the run has a lead.
+// - Approval just before a fork counts there too because the same person answered the same proposal.
+// - A withdrawal after extraction does not change the run's recorded answers.
 export function payloadExchanges(payload: FactsPayload): ConsentExchange[] {
-  const conversations = new Map<string, Map<string, TranscriptEntry>>()
-  for (const { conversationId, entries } of payload.entries) {
-    const messages = conversations.get(conversationId) ?? new Map<string, TranscriptEntry>()
-    for (const row of entries) {
-      if (row.kind !== "reasoning") messages.set(row.source_message_id, row)
+  type Rows = Map<string, TranscriptEntry>
+  const conversations = new Map<string, { messages: Rows; replies: Rows }>()
+  const ordered = payload.entries.toSorted((a, b) => a.range.end_snapshot_line - b.range.end_snapshot_line)
+  for (const { conversationId, entries } of ordered) {
+    const turns = conversations.get(conversationId) ?? {
+      messages: new Map<string, TranscriptEntry>(),
+      replies: new Map<string, TranscriptEntry>(),
     }
-    conversations.set(conversationId, messages)
+    for (const row of entries) {
+      if (row.kind !== "reasoning") turns.messages.set(row.source_message_id, row)
+      if (row.kind === "user" && row.previous_message_id) turns.replies.set(row.previous_message_id, row)
+    }
+    conversations.set(conversationId, turns)
   }
   const exchanges: ConsentExchange[] = []
   for (const { conversationId, entries, lead } of payload.entries) {
-    const messages = conversations.get(conversationId)
+    const turns = conversations.get(conversationId)
     for (const [index, item] of entries.entries()) {
       if (item.kind !== "user" || !item.previous_message_id || !item.text.trim()) continue
-      const previous = messages?.get(item.previous_message_id) ?? (index === 0 ? lead : undefined)
+      if (!turns || turns.replies.get(item.previous_message_id) !== item) continue
+      const previous = turns.messages.get(item.previous_message_id) ?? (index === 0 ? lead : undefined)
       if (
         previous?.kind === "assistant" &&
         entries.indexOf(previous) < index &&

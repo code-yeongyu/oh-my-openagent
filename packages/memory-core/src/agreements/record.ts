@@ -41,6 +41,7 @@ export function validateAgreementSource(
     if (entry.sessionId !== source.sessionId) continue
     for (const row of entry.entries) {
       if (row.kind !== "user" || row.source_message_id !== source.messageId) continue
+      if (!row.text.trim()) throw invalid(index, "an agreement requires nonblank text from the person")
       if (transcriptOriginOf(row) === "person" && transcriptSenderOf(row) === undefined) return
       throw invalid(index, "an agreement requires the person's own message with no outside sender")
     }

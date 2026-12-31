@@ -8,6 +8,8 @@ import {
   GitMemoryRepo,
   buildDefaultSeedFiles,
   buildIdentityPaths,
+  proposalId,
+  renderClaimReceipt,
   type FactsPeopleRouting,
 } from "@oh-my-opencode/memory-core"
 
@@ -65,6 +67,7 @@ const PERSON = {
 
 describe("omo.memory.facts.apply", () => {
   test("#given a bound memory session #when the RPC applies a project and a person fact #then they land as one facts-extractor commit with person routing", async () => {
+    // given
     const { context, repo } = await boundIdentity()
     const host = rpcHost()
     const bridge = createMemoryRpcBridge(host.pi, {
@@ -74,13 +77,22 @@ describe("omo.memory.facts.apply", () => {
     })
     bridge.attach("s1")
 
+    const receipt = { source: "user", userQuote: "ok", approves: proposalId("Save?") }
+
+    // when
     const response = (await host.call(MEMORY_FACTS_APPLY_RPC_METHOD, {
-      records: [PROJECT, PERSON],
+      records: [{ ...PROJECT, receipt }, PERSON],
     })) as MemoryFactsApplyResponse
 
+    // then
     expect(response).toMatchObject({ outcome: "committed" })
     if (!("outcome" in response) || response.outcome !== "committed") throw new Error("not committed")
     expect(response.sha).toBe((await repo.head()) ?? "")
+    const note = await readFile(join(repo.dir, "notes/facts/2026-10.md"), "utf8")
+    expect(note).toContain(
+      PROJECT.text + " (source: " + renderClaimReceipt({ source: "agent", downgraded: true }) + ")",
+    )
+    expect(note).not.toContain(receipt.approves)
     expect(response.affectedPaths).toContain("people/mina/observations.md")
     expect(await readFile(join(context.identityPaths.repo, "people", "mina", "observations.md"), "utf8")).toContain(
       "Mina prefers concise reviews.",

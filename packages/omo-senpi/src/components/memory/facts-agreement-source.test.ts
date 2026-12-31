@@ -28,13 +28,15 @@ const payload: FactsPayload = {
       sessionId: "session-a",
       conversationId: "session-a",
       enqueuedAt: "2026-10-01T00:00:00.000Z",
-      range: { start_message_id: "u1", end_message_id: "a1", start_line: 0, end_snapshot_line: 7 },
+      range: { start_message_id: "u1", end_message_id: "a1", start_line: 0, end_snapshot_line: 9 },
       lead: { ...message("user", "lead"), origin: "person" },
       entries: [
         { ...message("user", "u1"), origin: "person" },
         { ...message("user", "agent"), origin: "agent" },
         { ...message("user", "unknown"), origin: "unknown" },
         message("user", "legacy"),
+        { ...message("user", "empty"), origin: "person", text: "" },
+        { ...message("user", "blank"), origin: "person", text: " \n " },
         { ...message("user", "relay"), origin: "person", text: "<hc>ok" },
         { ...message("user", "outside"), origin: "person", sender: { id: "external" } },
         message("assistant", "a1"),
@@ -79,7 +81,7 @@ test("only the person can supply a rule or a breach and a refused source leaves 
   const failures: string[] = []
   const { tool, extractionPath } = await fixture([known], (reason) => failures.push(reason))
   // when
-  for (const id of ["agent", "unknown", "legacy", "relay", "outside"]) {
+  for (const id of ["agent", "unknown", "legacy", "relay", "outside", "empty", "blank"]) {
     const rule = params(id)
     const breach = { action: "reaffirm", id: known.id, date: rule.date, source: rule.source } as const
     for (const call of [rule, breach]) {

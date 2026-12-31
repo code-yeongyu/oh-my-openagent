@@ -330,7 +330,7 @@ describe("payload consent exchanges", () => {
         sessionId: "s",
         conversationId: "s",
         enqueuedAt: "2026-10-19T00:00:00.000Z",
-        range: { start_message_id: "a", end_message_id: "z", start_line: 0, end_snapshot_line: 0 },
+        range: { start_message_id: "a", end_message_id: "z", start_line: 0, end_snapshot_line: items.length },
         entries: items,
       },
     ],
@@ -363,9 +363,30 @@ describe("payload consent exchanges", () => {
     const exchanges = payloadExchanges(payload(rows))
 
     // then
-    expect(exchanges).toEqual([
-      { proposal: "Save A?", reply: "no" },
-      { proposal: "Save A?", reply: "ok" },
+    expect(exchanges).toEqual([{ proposal: "Save A?", reply: "ok" }])
+  })
+
+  test("a later answer withdraws approval in journal order even when the payload is reversed", () => {
+    // given
+    const first = payload([line("assistant", "Save?", "a"), line("user", "ok", "u", "a")])
+    const [original] = first.entries
+    if (!original) throw new Error("missing entry")
+    const later = {
+      ...original,
+      range: { start_message_id: "v", end_message_id: "v", start_line: 2, end_snapshot_line: 3 },
+      entries: [line("user", "no", "v", "a")],
+    }
+
+    // when
+    const exchanges = payloadExchanges({ ...first, entries: [later, original] })
+
+    // then
+    expect(exchanges).toEqual([{ proposal: "Save?", reply: "no" }])
+    const empty = { ...later, entries: [line("user", "", "v", "a")] }
+    expect(payloadExchanges({ ...first, entries: [original, empty] })).toEqual([])
+    const fork = { ...original, conversationId: "fork" }
+    expect(payloadExchanges({ ...first, entries: [original, empty, fork] })).toEqual([
+      { proposal: "Save?", reply: "ok" },
     ])
   })
 
