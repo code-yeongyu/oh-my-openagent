@@ -8,6 +8,7 @@ import { integrateValidatedReflection } from "./worktree-integration"
 afterEach(cleanupLinkFixtures)
 const a = "system/a.md"
 const b = "reference/b.md"
+const guide = "reference/guide.md"
 const rule = "Never send drafts."
 const both = note(rule + "\nRead the draft.")
 const shorter = note("Read the draft.")
@@ -16,7 +17,8 @@ async function publication(kind: "dream" | "reflection", copy = false) {
   const tree = await linkFixture({ [a]: both, [b]: both })
   const parent = tree.parent.dir
   await put(tree.dir, a, copy ? note("New draft.") : shorter)
-  if (copy) await put(tree.dir, "reference/guide.md", note(rule))
+  // Both copies count. Move this occurrence intact so the dream reaches publication.
+  if (copy || kind === "dream") await put(tree.dir, guide, note(rule))
   await commitAll(tree.dir, "Consolidate notes")
   const validated = await validateCompletion(tree, tree.baseSha, tree.exec, { kind })
   if (validated.status !== "valid") throw new Error(JSON.stringify(validated))
@@ -41,6 +43,18 @@ async function publication(kind: "dream" | "reflection", copy = false) {
   return { tree, parent, publish }
 }
 
+async function expectMove(tree: Awaited<ReturnType<typeof linkFixture>>, revision = "HEAD") {
+  for (const [path, expected] of [
+    [a, shorter],
+    [b, both],
+    [guide, note(rule)],
+  ] as const) {
+    const result = await tree.exec.run(["show", revision + ":" + path], { cwd: tree.parent.dir, timeoutMs: 30_000 })
+    expect(result.code).toBe(0)
+    expect(result.stdout).toBe(expected)
+  }
+}
+
 const publishing = (argv: readonly string[]) => argv.includes("read-tree")
 
 for (const kind of ["dream", "reflection"] as const) {
@@ -52,6 +66,7 @@ for (const kind of ["dream", "reflection"] as const) {
         steps.push([...argv])
       })
       expect(trace.outcome).toBe("merged")
+      if (kind === "dream") await expectMove(tree)
       const last = steps.findIndex(publishing)
       expect(last).toBeGreaterThan(0)
       for (let at = last; at >= 0; at--) {
@@ -73,7 +88,10 @@ for (const kind of ["dream", "reflection"] as const) {
         expect(await read(parent, a)).toBe(both)
         expect(await git(parent, "rev-parse", "HEAD")).toBe(owner)
         expect(result.outcome).not.toBe("merged")
-        if (kind === "dream") expect(result.reason).toBe("outdated_dream")
+        if (kind === "dream") {
+          expect(result.reason).toBe("outdated_dream")
+          expect(await git(parent, "ls-files", "--", guide)).toBe("")
+        }
       }
       expect(steps.some((argv) => argv.includes("merge") || argv.includes("--merge"))).toBe(false)
     })
@@ -112,7 +130,7 @@ test("#given a restored source #when a raw commit removes its instruction just b
 
 test("#given disjoint commits #when preparing the index #then retry on the writer's exact HEAD and bound repeated misses", async () => {
   for (const always of [false, true]) {
-    const { parent, publish } = await publication("dream")
+    const { tree, parent, publish } = await publication("dream")
     let attempts = 0
     let owner = ""
     const result = await publish(async (argv) => {
@@ -130,6 +148,7 @@ test("#given disjoint commits #when preparing the index #then retry on the write
     } else {
       expect(result.outcome).toBe("merged")
       expect(await git(parent, "rev-parse", "HEAD^1")).toBe(owner)
+      await expectMove(tree)
     }
   }
 })
@@ -150,6 +169,7 @@ test("#given a late edit #when installing the file #then the person's last bytes
   expect(await git(parent, "diff", "--cached", "--name-only")).toBe("")
   expect(await git(parent, "ls-files", "-u")).toBe("")
   expect(await git(parent, "rev-parse", "HEAD^^")).toBe(tree.baseSha)
+  await expectMove(tree, "HEAD^")
 })
 
 test("#given an overlapping staged edit #when preparation stops #then recovery preserves both copies of the writer's state", async () => {

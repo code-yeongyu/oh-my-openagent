@@ -37,15 +37,15 @@ describe("link repair keeps each link's original target (#12642)", () => {
     expect(await read(worktree.dir, "b/x.md")).toContain("[the index](../a/index.md)")
   })
 
-  it("#given an archive entry that names only the ledger's file name #when validated #then links to it point at the archive", async () => {
+  it("#given an archive entry that names only the ledger's file name #when a new note links to it #then the link points at the archive", async () => {
     // given
     const worktree = await fixture({
       "ARCHIVE.md": "# Archive\n",
       "notes/facts/2026-01.md": note("Explicit facts for 2026-01", "- [2026-01-02] Old fact.\n"),
-      "notes/user.md": note("User", "[[notes/facts/2026-01.md]]\n"),
     })
+    await put(worktree.dir, "notes/user.md", note("User", "[[notes/facts/2026-01.md]]\n"))
     await git(worktree.dir, "rm", "-q", "notes/facts/2026-01.md")
-    await put(worktree.dir, "ARCHIVE.md", "# Archive\n\n- 2026-01.md: one old fact.\n")
+    await put(worktree.dir, "ARCHIVE.md", "# Archive\n\n- 2026-01.md: one old fact.\n- [2026-01-02] Old fact.\n")
     await commitAll(worktree.dir, "chore(dream): archive January")
 
     // when

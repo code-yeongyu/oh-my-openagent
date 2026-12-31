@@ -1,7 +1,8 @@
 import { parseCatFileBatch } from "../git/repo-tree"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import { FRONTMATTER_RE } from "../memfs/frontmatter-scalar"
-import { bodyLines } from "./completion-note-text"
+import { SOUL_PATHS } from "../soul/paths"
+import { noteLines } from "./completion-note-text"
 import { findLostLines, markdownTree } from "./completion-lost-lines"
 import type { ReflectionWorktree } from "./worktree"
 import type { ValidatedReflectionTip } from "./worktree-integration"
@@ -42,14 +43,14 @@ async function changedLines(git: Git, notes: Awaited<ReturnType<typeof edits>>["
       if (!oid) continue
       const content = blobs.get(oid)
       if (content === undefined) throw new Error(`Cannot read memory blob ${oid}`)
-      for (const line of (FRONTMATTER_RE.exec(content)?.[2] ?? content).split(/\r?\n/)) {
+      for (const line of noteLines(path, FRONTMATTER_RE.exec(content)?.[2] ?? content, (target) => target)) {
         counts.set(line, (counts.get(line) ?? 0) + (oid === old ? -1 : 1))
       }
     }
-    // Diff first so a change of list marker or case still counts as touching the line.
     for (const [line, count] of counts) {
       if (!count) continue
-      for (const key of bodyLines(path, line)) (count < 0 ? changed.removed : changed.added).add(key)
+      if (count < 0) changed.removed.add(line)
+      else changed.added.add(line)
     }
   }
   return changed
@@ -62,7 +63,12 @@ export async function isStaleDream(
   dream: Dream | undefined,
   head: string,
   merged: string,
-  wouldBreakLinks: (head: string, merged: string, writerPaths: ReadonlySet<string>) => Promise<boolean>,
+  wouldBreakLinks: (
+    head: string,
+    merged: string,
+    writerPaths: ReadonlySet<string>,
+    proposalPaths: ReadonlySet<string>,
+  ) => Promise<boolean>,
 ): Promise<boolean> {
   const { exec, baseSha: base } = tree
   const dir = tree.parent.dir
@@ -105,6 +111,6 @@ export async function isStaleDream(
   // checks that depend on other files against the exact tree that would land.
   const delta = async (from: string, to: string) => (await git(["diff", ...RAW, from, to, "--"])).stdout
   if ((await delta(base, tip)) !== (await delta(head, merged))) return true
-  if ((await findLostLines(git, head, merged, dream.restoredPaths.length > 0)).size) return true
-  return wouldBreakLinks(head, merged, writer.paths)
+  if ((await findLostLines(git, head, merged, SOUL_PATHS, dream.restoredPaths.length > 0)).size) return true
+  return wouldBreakLinks(head, merged, writer.paths, proposal.paths)
 }

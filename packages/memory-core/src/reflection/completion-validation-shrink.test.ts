@@ -162,7 +162,7 @@ describe("reflection completion refuses a rewrite that loses most of a note (#16
     expect(result).toMatchObject({
       status: "no_changes",
       changedPaths: [],
-      dropped: [{ path: LEDGER, reason: expect.stringContaining("300 of 300") }],
+      dropped: [{ path: LEDGER, reason: expect.stringContaining("300 lines") }],
     })
     if (result.status !== "no_changes") throw new Error("expected the base tree")
     expect(result.tipSha).toBe(worktree.baseSha)

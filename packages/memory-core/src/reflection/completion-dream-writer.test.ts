@@ -68,10 +68,11 @@ for (const order of ["before validation", "after validation"] as const) {
     const [first, second] = order === "before validation" ? ([work, guide] as const) : ([guide, work] as const)
     const run = await race(
       { [work]: both, [guide]: both },
-      { [first]: note(keep) },
+      { [first]: note(keep), [other]: note(rule) },
       (dir) => put(dir, second, note(keep)),
       order,
     )
+    expect(await git(run.parent, "ls-files", "--", other)).toBe("")
     expect(await read(run.parent, first)).toBe(both)
     expect(await read(run.parent, second)).toBe(note(keep))
     expect(run.current).toBe(run.head)
@@ -134,8 +135,8 @@ test("#given a later writer #when an overlap was reverted hold the dream, but al
 
 test("#given a refused edit #when another writer removes the same line from a different note #then even a repaired proposal is stale", async () => {
   const run = await race(
-    { [work]: both, [other]: note(rule) },
-    { [work]: note("Summary."), [guide]: note("Review plan") },
+    { [work]: both, [other]: note(rule), [guide]: note("Plan") },
+    { [work]: note("Summary."), [guide]: note("Plan\nReview plan") },
     (dir) => put(dir, other, note("New plan")),
     "after validation",
   )
@@ -154,11 +155,15 @@ test("#given a new incoming link #when the dream would break the owner's note #t
   expect(run.result).toEqual(stale)
 })
 
-test("#given a shared new heading #when the writer also reformats a line the dream drops #then only the latter overlaps", async () => {
+test("#given a shared new heading #when the writer also reformats a line the dream moves #then only the latter overlaps", async () => {
   const seed = { [other]: both, [work]: both }
-  const proposal = { [work]: note("## Friday\n" + keep) }
+  // The heading cannot replace the second instruction. Keep that copy in the guide.
+  const proposal = { [work]: note("## Friday\n" + keep), [guide]: note(rule) }
   const unrelated = await race(seed, proposal, (dir) => put(dir, other, both + "## Friday\n"), "before validation")
   expect(unrelated.result.outcome).toBe("merged")
+  expect(await read(unrelated.parent, work)).toBe(proposal[work])
+  expect(await read(unrelated.parent, guide)).toBe(note(rule))
+  expect(await read(unrelated.parent, other)).toBe(both + "## Friday\n")
   const overlap = await race(
     seed,
     proposal,
@@ -167,4 +172,6 @@ test("#given a shared new heading #when the writer also reformats a line the dre
   )
   expect(overlap.current).toBe(overlap.head)
   expect(overlap.result).toEqual(stale)
+  expect(await read(overlap.parent, work)).toBe(both)
+  expect(await git(overlap.parent, "ls-files", "--", guide)).toBe("")
 })

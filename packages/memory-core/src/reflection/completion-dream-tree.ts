@@ -11,10 +11,11 @@ import {
   snapshotProposal,
   writeBodies,
 } from "./completion-dream-index"
-import { planLinkRepair } from "./completion-links"
+import { SOUL_PATHS } from "../soul/paths"
+import { findLinkedRemovals, planLinkRepair } from "./completion-links"
 import { findLostLines } from "./completion-lost-lines"
 import { findProtectedNotes } from "./completion-protected"
-import { literalPathspecRunner, renameSources } from "./completion-repair"
+import { literalPathspecRunner, readDroppedTrailers, renameSources } from "./completion-repair"
 import { findCommitSecretFailures } from "./completion-secret-scan"
 import {
   findFrontmatterFailures,
@@ -75,6 +76,13 @@ export async function calculateDream(
   }
   const dropped = new Map<string, string>()
   for (const path of options.restoredPaths ?? []) dropped.set(path, "the dream previously omitted the note")
+  // An earlier version could have committed its repair before checkpointing.
+  // Recover its report for unchanged paths only. Changed paths still face every check.
+  if (original !== base) {
+    const changed = new Set(paths)
+    for (const entry of await readDroppedTrailers(exec, dir, base, original))
+      if (!changed.has(entry.path)) dropped.set(entry.path, entry.reason)
+  }
   const report = () => (dropped.size ? { dropped: [...dropped].map(([path, reason]) => ({ path, reason })) } : {})
   const none = (): CompletionValidation => ({ status: "no_changes", tipSha: base, changedPaths: [], ...report() })
   if (!paths.length) return none()
@@ -130,23 +138,34 @@ export async function calculateDream(
         await restore(invalid.keys())
         candidate = (await writeTree()).trim()
       }
-      // Restoring a rename can bring back its source as well. Recheck against the launch
-      // tree until every remaining source has a surviving copy. Never advance the base.
+      // Count the tree with links repaired. If a note goes back, plan links again
+      // from the untouched candidate, since their old destination may now survive.
+      let result: string
+      let linkRepairs: string[]
       for (;;) {
-        const losses = await findLostLines(git, base, candidate, dropped.size > 0)
-        if (!losses.size) break
-        for (const [path, reason] of losses) dropped.set(path, reason)
-        await restore(losses.keys())
+        const byChild = new Set(await changes(candidate))
+        if (!byChild.size) return none()
+        const kept = new Set([AGREEMENTS_PATH, ...dropped.keys()])
+        const needed = await findLinkedRemovals(exec, dir, base, candidate, kept)
+        if (!needed.size) {
+          const repairs = await planLinkRepair(literal, base, candidate, kept)
+          await writeBodies(index, repairs, proposed, base.length)
+          result = (await writeTree()).trim()
+          const losses = await findLostLines(git, base, result, SOUL_PATHS, dropped.size > 0)
+          if (!losses.size) {
+            linkRepairs = [...repairs.keys()].filter((path) => !byChild.has(path)).sort()
+            break
+          }
+          if (repairs.size) await index(["read-tree", candidate])
+          for (const [path, reason] of losses) needed.set(path, reason)
+        }
+        const previous = dropped.size
+        for (const [path, reason] of needed) dropped.set(path, reason)
+        await restore(needed.keys())
         const next = (await writeTree()).trim()
-        if (next === candidate) throw new Error("Cannot restore a protected dream entry")
+        if (next === candidate && previous === dropped.size) throw new Error("Cannot restore a protected dream entry")
         candidate = next
       }
-      const byChild = new Set(await changes(candidate))
-      if (!byChild.size) return none()
-      const repairs = await planLinkRepair(literal, base, candidate, new Set(dropped.keys()))
-      await writeBodies(index, repairs, proposed, base.length)
-      const result = (await writeTree()).trim()
-      const linkRepairs = [...repairs.keys()].filter((path) => !byChild.has(path)).sort()
       const tipSha = await finalTip(run, base, original, result, report().dropped ?? [], options.child?.agentId)
       return {
         status: "valid",

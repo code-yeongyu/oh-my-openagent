@@ -189,7 +189,7 @@ export async function resolveFinalizationDecision(
               dropReason: undefined,
             }
           : {}),
-        ...dropMetadata(validation.dropped ?? []),
+        ...(await dropMetadata(validation.dropped ?? [], worktree)),
       })
     } else if (validation.status === "no_changes") {
       const decision = await checkpointNoChanges(context, ledgerPath, ledger, worktree, validation, child.finishedAt)
@@ -290,7 +290,7 @@ export async function resolveFinalizationDecision(
   const decision: DurableFinalizationDecision = {
     outcome: integrated.outcome,
     reason: integrated.reason,
-    ...dropMetadata(dropped),
+    ...(await dropMetadata(dropped, worktree)),
     ...ledgerDrop(ledger),
     ...(integrated.detail === undefined && droppedNote === undefined
       ? {}
@@ -314,7 +314,7 @@ export async function checkpointNoChanges(
   validation: Extract<CompletionValidation, { status: "no_changes" }>,
   finishedAt: string,
 ) {
-  const drop = dropMetadata(validation.dropped ?? [])
+  const drop = await dropMetadata(validation.dropped ?? [], worktree)
   const note = validation.dropped?.length ? describeDroppedEntries(validation.dropped) : undefined
   const budget = await validateSystemBudget(context, ledger, worktree, validation, ledger.baseSha, finishedAt)
   const detail = [note, budget.detail].filter(Boolean).join("; ") || undefined
@@ -336,18 +336,35 @@ export async function checkpointNoChanges(
   return decision
 }
 
-function dropMetadata(
+async function dropMetadata(
   entries: readonly { readonly path: string; readonly reason: string }[],
-): Pick<DurableFinalizationDecision, "droppedCount" | "dropReason" | "droppedPaths"> {
+  worktree: ReturnType<typeof worktreeFromLedger>,
+): Promise<Pick<DurableFinalizationDecision, "droppedCount" | "dropReason" | "droppedPaths">> {
   if (entries.length === 0) return {}
   const causes = entries.map((entry) => childFailureCause(entry.reason))
   const frontmatter = causes.some((cause) => cause?.startsWith("invalid frontmatter:"))
   const secret = causes.some((cause) => cause?.startsWith("secret_like_content:"))
+  const lostText = causes.some((cause) => cause?.startsWith("the dream would lose"))
+  const other = lostText ? "lost_text" : frontmatter ? "frontmatter" : "validation"
+  const dropReason = secret ? (frontmatter ? "mixed" : "secret_like_content") : other
+  // The child still holds its proposal. Only paths present at launch are notes put back.
+  let paths = entries
+  let count = entries.length
+  if (dropReason === "lost_text") {
+    const result = await worktree.exec.run(["ls-tree", "-r", "--name-only", "-z", worktree.baseSha], {
+      cwd: worktree.dir,
+      timeoutMs: 30_000,
+    })
+    if (result.code !== 0) throw new Error(result.stderr)
+    const original = new Set(result.stdout.split("\0"))
+    const restored = entries.filter(({ path }) => original.has(path))
+    count = restored.length
+    paths = [...restored, ...entries.filter(({ path }) => !original.has(path))]
+  }
   return {
-    droppedCount: entries.length,
-    droppedPaths: entries.slice(0, 3).map(({ path }) => redactSecretLikeMaterial(path)),
-    dropReason:
-      frontmatter && secret ? "mixed" : frontmatter ? "frontmatter" : secret ? "secret_like_content" : "validation",
+    droppedCount: count,
+    droppedPaths: paths.slice(0, 3).map(({ path }) => redactSecretLikeMaterial(path)),
+    dropReason,
   }
 }
 

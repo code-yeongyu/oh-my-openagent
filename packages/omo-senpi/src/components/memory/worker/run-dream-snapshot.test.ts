@@ -19,7 +19,7 @@ const original = note("Keep this.\n" + sentence)
 const invalid = "---\ndescription: One\ndescription: Two\n---\n" + sentence + "\n"
 async function fixture() {
   const item = await finalizationFixture(false, {
-    seedFiles: { [source]: original, [card]: note("금지") },
+    seedFiles: { [source]: original, [card]: note("금지"), "reference/other.md": note("Earlier entry.") },
     targetDoc: source,
     async commit(dir) {
       await writeFile(join(dir, source), original + "Next.\n")
@@ -71,7 +71,7 @@ for (const checkpoint of [false, true]) {
     const other = "reference/other.md"
     await writeFile(join(worktree.dir, source), note("Keep this."))
     await writeFile(join(worktree.dir, card), invalid)
-    if (checkpoint) await writeFile(join(worktree.dir, other), note("A separate edit."))
+    if (checkpoint) await writeFile(join(worktree.dir, other), note("Earlier entry.\nA separate edit."))
     await git("add", "-A")
     await git("commit", "--no-verify", "-qm", "Move the Friday instruction")
     const old = await validateCompletion(worktree, worktree.baseSha, worktree.exec)
@@ -107,7 +107,7 @@ for (const checkpoint of [false, true]) {
     expect(await readFile(join(repo.dir, card), "utf8")).toBe(note("금지"))
     expect(result?.completion?.droppedPaths).toContain(source)
     expect(result?.outcome).toBe(checkpoint ? "merged" : "no_changes")
-    if (checkpoint) expect(await readFile(join(repo.dir, other), "utf8")).toBe(note("A separate edit."))
+    if (checkpoint) expect(await readFile(join(repo.dir, other), "utf8")).toBe(note("Earlier entry.\nA separate edit."))
   })
 }
 

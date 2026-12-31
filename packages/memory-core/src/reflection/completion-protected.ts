@@ -40,7 +40,7 @@ export async function findProtectedNotes(
   return found
 }
 
-function isReadOnlyNote(content: string): boolean {
+export function isReadOnlyNote(content: string): boolean {
   const header = FRONTMATTER_RE.exec(content.replace(/\r\n?/g, "\n"))?.[1] ?? ""
   return /^read_only:[ \t]*["']?true["']?[ \t]*$/m.test(header)
 }

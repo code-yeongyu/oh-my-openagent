@@ -46,6 +46,8 @@ async function land(kind: "reflection" | "dream", changes: Readonly<Record<strin
   ])
     expect((await worktree.exec.run(argv, { cwd: worktree.dir, timeoutMs: 30_000 })).code).toBe(0)
   const result = await validateCompletion(worktree, worktree.baseSha, worktree.exec, { kind })
+  const read = async (path: string) => await readFile(join(repo.dir, path), "utf8").catch(() => undefined)
+  if (result.status === "no_changes") return { result, read }
   if (result.status !== "valid") throw new Error(JSON.stringify(result))
   const integration = await integrateValidatedReflection(worktree, {
     mode: "auto",
@@ -55,7 +57,6 @@ async function land(kind: "reflection" | "dream", changes: Readonly<Record<strin
     withWriterLock: (operation) => operation(),
   })
   expect(integration.outcome).toBe("merged")
-  const read = async (path: string) => await readFile(join(repo.dir, path), "utf8").catch(() => undefined)
   return { result, read }
 }
 
@@ -102,12 +103,12 @@ describe("what a run may not do to an existing note (#16207)", () => {
 
     const summarized = await land("dream", { ...changes, "ARCHIVE.md": archive })
     expect(summarized.result).toMatchObject({
-      status: "valid",
-      changedPaths: ["ARCHIVE.md"],
-      dropped: [{ path: locked }, { path: facts }],
+      status: "no_changes",
+      changedPaths: [],
+      dropped: [{ path: locked }, { path: facts }, { path: "ARCHIVE.md" }],
     })
     expect(await summarized.read(locked)).toBe(SEED[locked])
     expect(await summarized.read(facts)).toBe(SEED[facts])
-    expect(await summarized.read("ARCHIVE.md")).toBe(archive)
+    expect(await summarized.read("ARCHIVE.md")).toBeUndefined()
   })
 })
