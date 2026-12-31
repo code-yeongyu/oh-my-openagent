@@ -41,6 +41,23 @@ function relatedFiles(graph, byDirectory, source) {
   return [...tests]
 }
 
+// The full shards stage compiled executables and their helpers. A test can reach
+// a builder through fixtures or re-exports even when the changed file is pure.
+// Spawning a builder by filename or reading a staged executable has no import edge.
+const builder = /["'`](?:[^"'\n`]*\/)?build-[\w-]+\.[cm]?[jt]s["'`]/
+const compiledOutput = /\btarget\/(?:[\w-]+\/)?release\/|\bOMO_\w+_(?:BINARY|TARGET_DIR)\b/
+
+function needsBuild(graph, tests) {
+  const reached = new Set(tests)
+  for (const file of reached) {
+    if (/^script\/build(?:-|\.)/.test(file) && !testFile.test(file)) return true
+    const text = graph.readFile(graph.root, file)
+    if (text === undefined || builder.test(text) || compiledOutput.test(text)) return true
+    for (const dependency of graph.forward.get(file) ?? []) reached.add(dependency)
+  }
+  return false
+}
+
 // A null entry means full coverage. Never substitute an empty set for a required run.
 // Leave headroom for Windows' environment and command-line limits.
 export function relatedTests(inputs, makeGraph = () => buildImportGraph(process.cwd())) {
@@ -65,7 +82,14 @@ export function relatedTests(inputs, makeGraph = () => buildImportGraph(process.
       for (const test of related) tests.add(test)
     }
     const paths = [...tests].sort()
-    if (paths.length && JSON.stringify(paths).length < 16000 && paths.every(safeTestPath)) plan[os] = paths
+    if (
+      paths.length &&
+      JSON.stringify(paths).length < 16000 &&
+      paths.every(safeTestPath) &&
+      !needsBuild(graph, paths)
+    ) {
+      plan[os] = paths
+    }
   }
   return plan
 }

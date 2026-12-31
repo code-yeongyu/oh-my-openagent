@@ -1,8 +1,10 @@
-import { packageName as protocolPackageName } from "@oh-my-opencode/omo-computer-protocol"
+import { type ENV_SEAMS, packageName as protocolPackageName } from "@oh-my-opencode/omo-computer-protocol"
 
 export type { AppState } from "./apps.ts"
 export { type ActionReply, type CellStop, ComputerCellStopped, InputLatch } from "./cell-stop.ts"
-export { type ChildEngine, type LaunchOptions, launchEngine } from "./engine.ts"
+export type { ConsentFault, DeafReason, HostFault } from "@oh-my-opencode/omo-computer-protocol"
+export type { EngineFacts, PermissionFact } from "./diagnosis.ts"
+export { type ChildEngine, diagnoseEngine, type LaunchOptions, launchEngine, liftStopBeforeSession } from "./engine.ts"
 export {
   cancelled,
   EngineRefusal,
@@ -11,6 +13,7 @@ export {
   NOT_SENT,
   type StaleRefError,
 } from "./errors.ts"
+export type { Picture } from "./picture.ts"
 export {
   type Accept,
   createComputerSdk,
@@ -19,7 +22,11 @@ export {
   type ComputerEngine as FakeEngine,
   type ReturnedObservation,
 } from "./session.ts"
+export type { StopLift } from "./stop-path.ts"
 export { type ComputerStep, type EngineStep, invalidArguments } from "./steps.ts"
+
+/** A variable the engine reads. It refuses to start with any other `OMO_COMPUTER_*` in its environment. */
+export type EngineVariable = (typeof ENV_SEAMS)[number]
 
 export const packageName = "@oh-my-opencode/omo-computer-sdk" as const
 

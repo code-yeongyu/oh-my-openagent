@@ -23,6 +23,7 @@ export const LEASE_END_REASONS = [
   "stopped",
   "escaped",
   "takeover",
+  "cancelled",
   "idle",
   "deadline",
   "guard_blind",

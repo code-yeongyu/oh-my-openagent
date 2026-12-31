@@ -1,11 +1,14 @@
 //! The engine's safety state for one process: the supervisor, the self set and the table,
 //! and the one admission call the session makes before every backend input call.
 
+use std::path::{Path, PathBuf};
+
 use omo_computer_core::backend::{Backend, BackendResult, Refusal, StopListener, WindowFilter};
 use omo_computer_core::capabilities::{DeafReason, StopPathCapability};
+use omo_computer_core::error::EngineCode;
 use omo_computer_core::listing::WindowInfo;
 use omo_computer_core::params::Point;
-use omo_computer_core::paths::Roots;
+use omo_computer_core::paths::{Roots, STOP_MARKER_FILE};
 use omo_computer_core::results::{PermissionState, StopPathStatus};
 use omo_computer_core::session_state::Tristate;
 
@@ -22,7 +25,7 @@ use crate::protected::{Os, ProtectedTable};
 use crate::resolve::{resolve, TargetRef};
 use crate::self_set::{watch_key, HostAdditions, SelfSet, SelfSetInputs};
 use crate::stop_path::{StopPolicy, Transport};
-use crate::supervisor::{Holds, NoHolds, StopOutcome, Supervisor};
+use crate::supervisor::{Holds, StopOutcome, Supervisor};
 
 /// One exec call as the gate sees it.
 #[derive(Debug, Clone, PartialEq)]
@@ -78,12 +81,20 @@ impl Guard {
     /// under the RUNTIME root, the local loop's stop policy until `session.open` sets one.
     #[must_use]
     pub fn for_roots(roots: &Roots) -> Self {
-        let marker = FileMarker::at(roots.stop_marker());
+        Self::under(&roots.stop_marker(), Some(roots.runtime.clone()))
+    }
+
+    /// The guard of an engine without a RUNTIME root: the user's stop still holds.
+    #[must_use]
+    pub fn for_state(state: &Path) -> Self {
+        Self::under(&state.join(STOP_MARKER_FILE), None)
+    }
+
+    fn under(marker: &Path, runtime_root: Option<PathBuf>) -> Self {
+        let marker = FileMarker::at(marker.to_path_buf());
         let supervisor =
             Supervisor::new(Box::new(marker), StopPolicy::default_for(Transport::Local));
-        let source = OwnProcess {
-            runtime_root: Some(roots.runtime.clone()),
-        };
+        let source = OwnProcess { runtime_root };
         Self::new(
             supervisor,
             Box::new(source),
@@ -177,9 +188,10 @@ impl Guard {
         &mut self,
         listener: BackendResult<Box<dyn StopListener>>,
         deaf_reason: Option<DeafReason>,
+        holds: &mut dyn Holds,
     ) -> StopPathStatus {
         let now = self.now_ms();
-        self.supervisor.arm(listener, deaf_reason, now);
+        self.supervisor.arm(listener, deaf_reason, now, holds);
         self.supervisor.status(now)
     }
 
@@ -193,6 +205,16 @@ impl Guard {
             .supervisor
             .stop(SuspendReason::from_stop_source(source), holds);
         (outcome, self.supervisor.status(self.now_ms()))
+    }
+
+    /// `stopPath.resume`: see [`Supervisor::resume`].
+    ///
+    /// # Errors
+    /// `TransactionFailed` while the marker cannot be taken away.
+    pub fn resume(&mut self) -> Result<(), Refusal> {
+        self.supervisor
+            .resume()
+            .map_err(|_| Refusal::bare(EngineCode::TransactionFailed))
     }
 
     /// `stopPath.heartbeat`.
@@ -227,11 +249,18 @@ impl Guard {
         self.supervisor.observe(now, rearm, holds);
     }
 
+    /// Before the stop path is armed again: see [`Supervisor::hear`].
+    pub fn hear(&mut self, holds: &mut dyn Holds) {
+        self.supervisor.hear(holds);
+    }
+
     /// `stopPath.start` on `backend`'s listener, polled once so a deaf listener reads deaf.
     pub fn start_on(&mut self, backend: &mut dyn Backend) -> StopPathStatus {
         let deaf_reason = backend.capabilities().stop_path.deaf_reason;
-        self.start(backend.stop_listener(), deaf_reason);
-        self.observe(&mut || backend.stop_listener(), &mut NoHolds);
+        let mut holds = backend.holds();
+        self.hear(holds.as_mut());
+        self.start(backend.stop_listener(), deaf_reason, holds.as_mut());
+        self.observe(&mut || backend.stop_listener(), holds.as_mut());
         self.status()
     }
 
@@ -245,7 +274,8 @@ impl Guard {
         backend: &mut dyn Backend,
         call: &Call<'_>,
     ) -> Result<Admitted, GateRefusal> {
-        self.observe(&mut || backend.stop_listener(), &mut NoHolds);
+        let mut holds = backend.holds();
+        self.observe(&mut || backend.stop_listener(), holds.as_mut());
         let observed = Observed {
             screen_locked: backend.capabilities().session.screen_locked,
             permission: backend.probe_permissions().input,
@@ -291,5 +321,7 @@ impl Guard {
     }
 }
 
+#[cfg(test)]
+mod rearm_tests;
 #[cfg(test)]
 mod tests;

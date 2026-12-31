@@ -6,7 +6,7 @@
 
 closed_names! {
     /// Every `data.reason` any stage, gate, backend default or layer emits.
-    Reason [145] {
+    Reason [146] {
         NotInteractive = "not_interactive",
         PromptPending = "prompt_pending",
         Revoked = "revoked",
@@ -152,6 +152,7 @@ closed_names! {
         ConcealedClipboard = "concealed_clipboard",
         SecretNoClipboardRoute = "secret_no_clipboard_route",
         Unmeasured = "unmeasured",
+        AxAnswersApplication = "ax_answers_application",
     }
 }
 

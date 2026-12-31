@@ -1,4 +1,4 @@
-import type { AgentToolResult, ToolDefinition } from "@code-yeongyu/senpi"
+import type { AgentToolResult, ExtensionToolContext, ToolDefinition } from "@code-yeongyu/senpi"
 import { redactUrl } from "@oh-my-opencode/memory-core"
 import type { Static, TSchema } from "typebox"
 
@@ -16,11 +16,20 @@ export type KibitzerToolResult = AgentToolResult<undefined> & {
  * parameter is the turn's AbortSignal, which senpi passes to every `AgentTool.execute`; a tool that
  * does not scan (everything but `grep` today) simply declares the two arguments it uses.
  */
+/** What a sidecar tool uses of its own session: another tool, run through that session's rules. */
+export type SidecarToolContext = Pick<ExtensionToolContext, "executeTool">
+
 export type KibitzerSidecarTool<TParams extends TSchema> = Omit<
   ToolDefinition<TParams, undefined>,
   "execute" | "renderCall" | "renderResult"
 > & {
-  readonly execute: (toolCallId: string, params: Static<TParams>, signal?: AbortSignal) => Promise<KibitzerToolResult>
+  readonly execute: (
+    toolCallId: string,
+    params: Static<TParams>,
+    signal?: AbortSignal,
+    onUpdate?: unknown,
+    ctx?: SidecarToolContext,
+  ) => Promise<KibitzerToolResult>
 }
 
 /**
@@ -32,7 +41,13 @@ export type AnyKibitzerSidecarTool = Omit<
   ToolDefinition<TSchema, undefined>,
   "execute" | "renderCall" | "renderResult"
 > & {
-  readonly execute: (toolCallId: string, params: never, signal?: AbortSignal) => Promise<KibitzerToolResult>
+  readonly execute: (
+    toolCallId: string,
+    params: never,
+    signal?: AbortSignal,
+    onUpdate?: unknown,
+    ctx?: SidecarToolContext,
+  ) => Promise<KibitzerToolResult>
 }
 
 export type KibitzerRejectionCode =
@@ -55,6 +70,11 @@ export interface KibitzerRejection {
   readonly rejected: KibitzerRejectionCode
   readonly message: string
   readonly path?: string
+}
+
+/** The session's own file rules refuse this path. */
+export function refusedByRules(path?: string): KibitzerToolResult {
+  return rejection("unsupported_operation", "This session's rules do not allow that file.", path)
 }
 
 export function rejection(code: KibitzerRejectionCode, message: string, path?: string): KibitzerToolResult {
@@ -84,9 +104,15 @@ export function boundedText(text: string, cap: number): string {
  */
 export function budgeted<TParams>(
   budget: () => WakeToolBudget,
-  run: (params: TParams, signal?: AbortSignal) => Promise<KibitzerToolResult>,
-): (toolCallId: string, params: TParams, signal?: AbortSignal) => Promise<KibitzerToolResult> {
-  return async (_toolCallId, params, signal) => {
+  run: (params: TParams, signal?: AbortSignal, ctx?: SidecarToolContext) => Promise<KibitzerToolResult>,
+): (
+  toolCallId: string,
+  params: TParams,
+  signal?: AbortSignal,
+  onUpdate?: unknown,
+  ctx?: SidecarToolContext,
+) => Promise<KibitzerToolResult> {
+  return async (_toolCallId, params, signal, _onUpdate, ctx) => {
     const current = budget()
     if (!current.charge()) {
       return rejection(
@@ -94,6 +120,6 @@ export function budgeted<TParams>(
         `The tool-call budget for this wake (${current.limit}) is exhausted; end the turn.`,
       )
     }
-    return run(params, signal)
+    return run(params, signal, ctx)
   }
 }

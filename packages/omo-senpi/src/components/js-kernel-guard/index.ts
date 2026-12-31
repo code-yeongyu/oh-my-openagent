@@ -1,9 +1,10 @@
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
 import { BUNSHIN_TS_CELL_HINT } from "../../extension/sdk-root-provisioning"
+import { appendNoEvalGuidance, JS_KERNEL_GUARD_TOOL_NAME } from "./no-eval-guidance"
 import { jsKernelGuardPrelude } from "./prelude"
 
 export const JS_KERNEL_GUARD_COMPONENT_NAME = "js-kernel-guard"
-export const JS_KERNEL_GUARD_TOOL_NAME = "js_kernel_guard"
+export { JS_KERNEL_GUARD_TOOL_NAME }
 
 const PARAMETERS = {
   type: "object",
@@ -32,6 +33,10 @@ export function createJsKernelGuardComponent(): OmoSenpiComponent {
         async execute() {
           return { content: [{ type: "text", text: BUNSHIN_TS_CELL_HINT }], details: {} }
         },
+      })
+      pi.on("before_agent_start", appendNoEvalGuidance, {
+        previewSafe: true,
+        hookLabel: "js-kernel-guard:no-eval-guidance",
       })
     },
   }

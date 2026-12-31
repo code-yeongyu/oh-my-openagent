@@ -78,6 +78,7 @@ fn display_release_verbs_are_not_model_callable() {
         Method::ControlRevoke,
         Method::ControlAcquire,
         Method::ControlRelease,
+        Method::ControlUserMessage,
         Method::PreviewSubscribe,
     ];
     for method in host_only {
