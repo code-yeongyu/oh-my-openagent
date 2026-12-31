@@ -1,3 +1,4 @@
+import { normalizeAgreementText } from "./format"
 import { line } from "./ops"
 import type { Projection, Rule, Refusal } from "./project"
 
@@ -15,4 +16,15 @@ export function episodes(projection: Projection): Episode[] {
   }
   for (const rule of projection.refused) result.push({ kind: "refusal", key: rule.id, rule })
   return result.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+}
+
+export function groupNotices(fresh: readonly Episode[]): Episode[][] {
+  const groups = new Map<string, Episode[]>()
+  for (const episode of fresh) {
+    const key = normalizeAgreementText(episode.rule.text)
+    const group = groups.get(key)
+    if (group) group.push(episode)
+    else groups.set(key, [episode])
+  }
+  return [...groups.values()]
 }

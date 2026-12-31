@@ -54,6 +54,7 @@ export {
 } from "./notice-watermark"
 export { AGREEMENTS_LOG_PATH, line, parseLog, type Op, type RuleOp } from "./ops"
 export { project as projectAgreements, episodes, type Episode, type Projection as AgreementProjection } from "./project"
+export { groupNotices } from "./episodes"
 export {
   decideCommand,
   decideMessage,
