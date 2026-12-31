@@ -228,6 +228,21 @@ describe("a session on this device (local watch)", () => {
     })
   })
 
+  test("#given a second marker before the snapshot's answer #when attach opens #then the records between them are kept", async () => {
+    const owner = await startOwner(selfWorld())
+    const beforeSnapshot = [{ type: "snapshot_marker", markerId: "own" }, { type: "agent_start" }]
+    await withContractHost({ beforeSnapshot }, async (host) => {
+      const client = clientOn(owner.stateDir, fakeClock(), undefined, {
+        localAttach: createLocalAttach({ socket: host.socket, keyRoot: host.root }),
+      })
+      const opened = await client.attach(THREAD)
+      if (opened.kind !== "ok") throw new Error(`expected an attach, got ${JSON.stringify(opened)}`)
+      const events = reader(opened.value.events)
+      expect(await events.next("the record between the markers")).toMatchObject({ record: { type: "agent_start" } })
+      await opened.value.detach()
+    })
+  })
+
   test("#given an open attach #when its client asks for a snapshot of its own #then that snapshot's marker is a record, in order", async () => {
     const owner = await startOwner(selfWorld())
     await withContractHost({}, async (host) => {
