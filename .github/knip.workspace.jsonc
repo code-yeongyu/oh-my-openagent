@@ -5,6 +5,8 @@
       "entry": [
         // Darwin release inputs and unpacked runtime checks in publish-platform.yml
         ".github/scripts/darwin-addons.ts",
+        // run by path from rebuild-darwin-hosted.yml's build, stage and verify jobs
+        ".github/scripts/rebuild-darwin-addons.ts",
         ".github/scripts/darwin-runtime-verify.ts",
         // run by path from macos-signing-canary.yml and publish-platform.yml's sign jobs (#16569)
         ".github/scripts/darwin-signature-verify.ts",

@@ -290,7 +290,12 @@ describe("await-gatekeeper.sh on its own", () => {
     }
   })
 
-  function run(spctlAnswers: readonly string[], ticketAnswers: readonly string[], more: NodeJS.ProcessEnv = {}, stopped = false) {
+  function run(
+    spctlAnswers: readonly string[],
+    ticketAnswers: readonly string[],
+    more: NodeJS.ProcessEnv = {},
+    stopped = false,
+  ) {
     const { root, env, binary } = notarySandbox([], spctlAnswers, ticketAnswers)
     if (stopped) {
       writeFileSync(join(root, "clock"), "1000\n")
@@ -317,8 +322,18 @@ describe("await-gatekeeper.sh on its own", () => {
     ["Apple has no ticket", [NOT_YET, NOTARIZED], [NO_TICKET], {}],
     ["codesign fails although it prints a hash", [NOT_YET, NOTARIZED], [TICKET], { CODESIGN_EXIT: "1" }],
     ["Gatekeeper gives any other answer", ["3 source=no usable signature", NOTARIZED], [TICKET], {}],
-    ["Gatekeeper exits successfully but says the ticket is not visible", ["0 source=Unnotarized Developer ID", NOTARIZED], [TICKET], {}],
-    ["Gatekeeper gives an inexact unnotarized source", ["3 source=Unnotarized Developer ID (other)", NOTARIZED], [TICKET], {}],
+    [
+      "Gatekeeper exits successfully but says the ticket is not visible",
+      ["0 source=Unnotarized Developer ID", NOTARIZED],
+      [TICKET],
+      {},
+    ],
+    [
+      "Gatekeeper gives an inexact unnotarized source",
+      ["3 source=Unnotarized Developer ID (other)", NOTARIZED],
+      [TICKET],
+      {},
+    ],
     ["spctl says notarized but does not end with 0", ["3 source=Notarized Developer ID", NOTARIZED], [TICKET], {}],
     ["the source only begins like the good one", ["0 source=Notarized Developer ID (other)", NOTARIZED], [TICKET], {}],
   ] as const)
@@ -334,7 +349,9 @@ describe("await-gatekeeper.sh on its own", () => {
     const result = run([NOT_YET, NOTARIZED], [TICKET], { GATEKEEPER_TIMEOUT_SECONDS: "30", LOOKUP_SECONDS: "31" }, true)
     expect(result.status).toBe(1)
     expect(result.asked).toBe(1)
-    expect(run([NOT_YET, NOTARIZED], [TICKET], { GATEKEEPER_TIMEOUT_SECONDS: "30", LOOKUP_SECONDS: "29" }, true).status).toBe(0)
+    expect(
+      run([NOT_YET, NOTARIZED], [TICKET], { GATEKEEPER_TIMEOUT_SECONDS: "30", LOOKUP_SECONDS: "29" }, true).status,
+    ).toBe(0)
   })
 
   posixBashTest("shares one timeout clock across files and includes each ticket lookup", () => {
@@ -363,7 +380,11 @@ if [ "$1" = "+%s" ]; then now=$(cat "${join(root, "clock")}"); echo $((now + 1))
   })
 
   posixBashTest("asks every file again and names a later file that never becomes accepted", () => {
-    const { root, env, binary } = notarySandbox([], [NOTARIZED, NOT_YET, NOT_YET, "3 source=no usable signature"], [TICKET])
+    const { root, env, binary } = notarySandbox(
+      [],
+      [NOTARIZED, NOT_YET, NOT_YET, "3 source=no usable signature"],
+      [TICKET],
+    )
     const second = join(root, "omo-darwin-x64")
     writeFileSync(second, "binary-x64")
     try {
@@ -398,7 +419,11 @@ if [ "$1" = "+%s" ]; then now=$(cat "${join(root, "clock")}"); echo $((now + 1))
   })
 
   posixBashTest("does not restart the shared timeout clock for a later file", () => {
-    const { root, env, binary } = notarySandbox([], [NOT_YET, NOTARIZED, NOT_YET, "3 source=no usable signature"], [TICKET])
+    const { root, env, binary } = notarySandbox(
+      [],
+      [NOT_YET, NOTARIZED, NOT_YET, "3 source=no usable signature"],
+      [TICKET],
+    )
     const second = join(root, "omo-darwin-x64")
     writeFileSync(second, "binary-x64")
     const clock = join(root, "clock")

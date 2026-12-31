@@ -553,6 +553,11 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "publish.yml/tag-prepared-source ubuntu-24.04": RELEASE_LANE,
   "publish.yml/unpin-ci ubuntu-24.04": RELEASE_LANE,
   "publish.yml/verify-exact-pinned-stamp ubuntu-24.04": RELEASE_LANE,
+  "rebuild-darwin-hosted.yml/attest ubuntu-24.04": RELEASE_PACK,
+  "rebuild-darwin-hosted.yml/build ubuntu-24.04": RELEASE_PACK,
+  "rebuild-darwin-hosted.yml/engine macos-26": RELEASE_PACK,
+  "rebuild-darwin-hosted.yml/helpers macos-26": RELEASE_PACK,
+  "rebuild-darwin-hosted.yml/validate ubuntu-24.04": RELEASE_PACK,
   "windows-flake-soak.yml/soak windows-latest": WINDOWS,
 }
 

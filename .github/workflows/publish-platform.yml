@@ -2137,8 +2137,6 @@ jobs:
               ("x64", "CLI_X64", "CAPABILITIES_X64"),
               ("x64-baseline", "CLI_BASELINE", "CAPABILITIES_BASELINE"),
           ):
-              if not os.environ[key]:  # This leg reused a release asset. Neither artifact may be present.
-                  continue
               name = "omo-darwin-" + arch
               unsigned_dir = inputs / ("unsigned-release-binary-darwin-" + arch)
               signed_dir = inputs / ("release-binary-darwin-" + arch)

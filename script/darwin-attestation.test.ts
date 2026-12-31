@@ -22,10 +22,10 @@ const workflow = z
 
 const sha = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 
-test("#given a partial Darwin rerun #then the attester checks both sides of signing before emitting any subjects", async () => {
+test("#given all hosted Darwin legs #then the attester checks both sides of signing before emitting any subjects", async () => {
   const root = mkdtempSync(join(tmpdir(), "darwin-attestation-"))
   try {
-    // given a helper, two engines and only the arm64 CLI built during this run
+    // given a helper, two engines and every CLI built during this run
     const put = async (path: string, bytes: string | Uint8Array) => {
       await Bun.write(join(root, "inputs", path), bytes)
       return sha(bytes)
@@ -45,11 +45,8 @@ test("#given a partial Darwin rerun #then the attester checks both sides of sign
         sums.push((await put(path, "signed " + name)) + "  " + path)
       }
     }
-    const cli = "omo-darwin-arm64"
     const key = "release-binary-omo-keychain/omo-keychain-darwin-universal"
     const out = join(root, "outputs")
-    const unsignedDir = "unsigned-release-binary-darwin-arm64"
-    const signedDir = "release-binary-darwin-arm64"
     const env: Record<string, string> = {
       GITHUB_OUTPUT: out,
       HELPERS: await put("darwin-helpers-unsigned/darwin-helpers-unsigned.tar", helper),
@@ -62,17 +59,33 @@ test("#given a partial Darwin rerun #then the attester checks both sides of sign
       ENGINE_X64: sha("darwin-x64"),
       SIGNED_ENGINES: sums.join("\n"),
       SIGNED_KEYCHAIN: await put(key, "signed helper"),
-      CLI_ARM64: await put(unsignedDir + "/" + cli, "build"),
+      CLI_ARM64: "",
       CLI_X64: "",
       CLI_BASELINE: "",
-      SIGNED_CLI: (await put(signedDir + "/" + cli, "signed")) + "  " + cli,
+      SIGNED_CLI: "",
       CAPABILITIES_ARM64: "",
       CAPABILITIES_X64: "",
       CAPABILITIES_BASELINE: "",
     }
-    await put(unsignedDir + "/" + CAPABILITIES, CAPABILITIES_BYTES)
-    await put(signedDir + "/" + CAPABILITIES, CAPABILITIES_BYTES)
-    env.CAPABILITIES_ARM64 = sha(CAPABILITIES_BYTES)
+    const cliFiles = ["darwin-arm64", "darwin-x64", "darwin-x64-baseline"]
+    const cliKeys = { "darwin-arm64": "CLI_ARM64", "darwin-x64": "CLI_X64", "darwin-x64-baseline": "CLI_BASELINE" }
+    const capabilityKeys = {
+      "darwin-arm64": "CAPABILITIES_ARM64",
+      "darwin-x64": "CAPABILITIES_X64",
+      "darwin-x64-baseline": "CAPABILITIES_BASELINE",
+    }
+    const signedCli: string[] = []
+    for (const arch of cliFiles) {
+      const cli = "omo-" + arch
+      const unsignedDir = "unsigned-release-binary-" + arch
+      const signedDir = "release-binary-" + arch
+      env[cliKeys[arch as keyof typeof cliKeys]] = await put(unsignedDir + "/" + cli, "build " + arch)
+      env[capabilityKeys[arch as keyof typeof capabilityKeys]] = sha(CAPABILITIES_BYTES)
+      signedCli.push((await put(signedDir + "/" + cli, "signed " + arch)) + "  " + cli)
+      await put(unsignedDir + "/" + CAPABILITIES, CAPABILITIES_BYTES)
+      await put(signedDir + "/" + CAPABILITIES, CAPABILITIES_BYTES)
+    }
+    env.SIGNED_CLI = signedCli.join("\n")
 
     // when the workflow reads the downloaded data with only the producer outputs
     const check = workflow.jobs["attest-darwin"].steps.find((step) => step.id === "checked")?.run
@@ -101,7 +114,7 @@ test("#given a partial Darwin rerun #then the attester checks both sides of sign
     ]) {
       const rejected = run({ [field]: "" })
       expect(rejected.status, field).not.toBe(0)
-      expect(rejected.stderr).toMatch(/mismatch|Unexpected Darwin inputs/)
+      expect(rejected.stderr).toMatch(/mismatch|Missing regular file|Unexpected Darwin inputs/)
       expect(existsSync(out)).toBe(false)
     }
     await put(key, "changed")
@@ -117,13 +130,17 @@ test("#given a partial Darwin rerun #then the attester checks both sides of sign
       "unsigned/omo-keychain",
       "unsigned/senpi-desktop-engine-darwin-arm64",
       "unsigned/senpi-desktop-engine-darwin-x64",
-      "inputs/unsigned-release-binary-darwin-arm64/" + cli,
+      "inputs/unsigned-release-binary-darwin-arm64/omo-darwin-arm64",
+      "inputs/unsigned-release-binary-darwin-x64/omo-darwin-x64",
+      "inputs/unsigned-release-binary-darwin-x64-baseline/omo-darwin-x64-baseline",
       "EOF",
       "signed<<EOF",
       "inputs/" + key,
       "inputs/desktop-engine-darwin-arm64/senpi-desktop-engine-darwin-arm64",
       "inputs/desktop-engine-darwin-x64/senpi-desktop-engine-darwin-x64",
-      "inputs/release-binary-darwin-arm64/" + cli,
+      "inputs/release-binary-darwin-arm64/omo-darwin-arm64",
+      "inputs/release-binary-darwin-x64/omo-darwin-x64",
+      "inputs/release-binary-darwin-x64-baseline/omo-darwin-x64-baseline",
       "EOF",
     ])
 
@@ -133,7 +150,14 @@ test("#given a partial Darwin rerun #then the attester checks both sides of sign
     expect(wrongCapabilityDigest.stderr).toContain("Digest mismatch")
 
     // Either CLI artifact must carry the exact capability contract as a regular file.
-    for (const dir of [unsignedDir, signedDir]) {
+    for (const dir of [
+      "unsigned-release-binary-darwin-arm64",
+      "release-binary-darwin-arm64",
+      "unsigned-release-binary-darwin-x64",
+      "release-binary-darwin-x64",
+      "unsigned-release-binary-darwin-x64-baseline",
+      "release-binary-darwin-x64-baseline",
+    ]) {
       const capability = join(root, "inputs", dir, CAPABILITIES)
       rmSync(capability)
       const missing = run({})
