@@ -1,3 +1,11 @@
+## 2026-12-30 - Instructions for a session without an eval tool (#18233)
+
+`js-kernel-guard` adds one sentence to the system prompt when senpi offers the cell-only tools directly, which it does only in a session without `eval`. Skills and tool descriptions name those tools as `tool.<name>(...)`.
+
+## 2026-12-30 - Cite archived sources by capture date
+
+The native research guide now records snapshot provenance and the capture date without relying on fields from the removed Python command.
+
 ## 2026-12-29 - Reflection and dream runs use their own files (#18172)
 
 The child's guard (`worker/child-write-confinement.ts`) covers reading as well as writing, the task text names the job's inputs, and the parent keeps a job's edits only when the guard was in force.

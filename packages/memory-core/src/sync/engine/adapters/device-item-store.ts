@@ -26,6 +26,7 @@ import {
 } from "../../item"
 import { planAdoption } from "../../space/adopt"
 import { readJson, writeAtomic, writeJson } from "../atomic"
+import { yieldToEventLoop } from "../yield"
 import type { BatchPayload, ItemStore } from "../ports"
 import { type Baseline, createItemRecovery } from "./device-item-recovery"
 
@@ -87,9 +88,12 @@ export function createDeviceItemStore(options: DeviceItemStoreOptions): ItemStor
       const names = await readdir(join(crdt, "docs")).catch(() => [] as string[])
       const { LoroDoc } = await loadLoroRuntime()
       const byFile = new Map([...new Set([...baselines.keys(), ...docKeys])].map((k) => [fileOf(k), k]))
+      let loadedDocs = 0
       for (const name of names) {
         const key = byFile.get(name.replace(/\.loro$/, ""))
         if (key === undefined) continue
+        if (loadedDocs > 0) await yieldToEventLoop()
+        loadedDocs += 1
         const doc = new LoroDoc()
         doc.setPeerId(theDevice().peer)
         doc.setRecordTimestamp(false)
@@ -171,18 +175,25 @@ export function createDeviceItemStore(options: DeviceItemStoreOptions): ItemStor
     adoptJournaled: recovery.adoptJournaled,
     rewind: recovery.rewind,
     async applySnapshot(payload: BatchPayload) {
+      let imported = 0
       for (const item of payload.items) {
         if (!syncable(item.key)) continue
+        if (imported > 0) await yieldToEventLoop()
+        imported += 1
         const doc = await docOf(item.key)
         doc.import(item.ops)
         dirty.add(item.key)
       }
     },
     async persist() {
+      let written = 0
       for (const key of dirty) {
         const doc = docs.get(key)
-        if (doc !== undefined && syncable(key))
+        if (doc !== undefined && syncable(key)) {
+          if (written > 0) await yieldToEventLoop()
+          written += 1
           await writeAtomic(join(crdt, "docs", `${fileOf(key)}.loro`), doc.export({ mode: "snapshot" }))
+        }
       }
       dirty.clear()
       await writeJson(join(crdt, "docs.json"), [...docs.keys()].filter(syncable).sort())

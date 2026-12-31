@@ -1,3 +1,11 @@
+## 2026-12-30 - Keep a running Windows runtime whole (#18208)
+
+Windows renames a directory while a program in it runs, so the rename was no in-use check. Pruning now tries to open the runtime's programs for writing, before the rename, after it, and before it clears an abandoned `.prune-*` folder. The launcher is deleted first, so a runtime that starts in between stays whole.
+
+## 2026-12-20 - Load command handlers only on their routes (#17372)
+
+The package entry selects the home directory, runs legacy cleanup and handles help before importing command handlers. On Bun, host and daemon help each loaded 13 modules instead of 108 in an isolated launch.
+
 ## 2026-12-28 - The compiled start prints its banner first (#18095)
 
 `showStartupBanner` in `startup-banner.ts` prints the banner, and the loading line of an interactive start, as soon as the embedded manifest is read: before provisioning, the trust stage and the re-execs. `OMO_STARTUP_BANNER_SHOWN` keeps the re-executed processes silent, and `takeStartupBannerShown` removes it before the engine starts. A start whose first argument is a single bare word may be a command, so its banner is still printed once no command has answered.

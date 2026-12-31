@@ -232,7 +232,7 @@ async function readSession(eventCtx: unknown): Promise<{ id: string; entries: re
   const getEntries = manager.getEntries
   if (typeof getSessionId !== "function" || typeof getEntries !== "function") return undefined
   const id = Reflect.apply(getSessionId, manager, [])
-  const entries: unknown = await Reflect.apply(getEntries, manager, [])
+  const entries: unknown = await Reflect.apply(getEntries, manager, [{ withoutImages: true }])
   return typeof id === "string" && id.length > 0 && Array.isArray(entries) ? { id, entries } : undefined
 }
 

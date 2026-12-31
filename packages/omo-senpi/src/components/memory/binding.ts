@@ -31,6 +31,7 @@ export function createMemoryBinding(input: {
  * the entries appended since (#15434). Module-level, because the engine memoizes a fold per reducer object.
  */
 export const latestMemoryBinding = {
+  withoutImages: true,
   initial: (): MemorySessionBinding | undefined => undefined,
   add: (latest: MemorySessionBinding | undefined, entry: SessionEntryLike): MemorySessionBinding | undefined =>
     entry.type === "custom" && entry.customType === MEMORY_BINDING_CUSTOM_TYPE && isMemorySessionBinding(entry.data)

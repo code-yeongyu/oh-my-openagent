@@ -40,7 +40,7 @@ export async function latestNotepadOnBranch(eventCtx: unknown): Promise<string |
   // getEntries(): it returns every branch, including ones the session navigated away from.
   const read = ["getFullBranch", "getBranch"].map((name) => manager[name]).find((fn) => typeof fn === "function")
   if (typeof read !== "function") return undefined
-  const entries: unknown = await Reflect.apply(read, manager, [])
+  const entries: unknown = await Reflect.apply(read, manager, [undefined, { withoutImages: true }])
   if (!Array.isArray(entries)) return undefined
   const creationCalls = new Set<string>()
   let latest: string | undefined
