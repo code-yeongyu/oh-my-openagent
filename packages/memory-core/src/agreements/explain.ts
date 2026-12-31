@@ -1,4 +1,5 @@
-import { decode, ended } from "./row-fields"
+import { currentHistory } from "./sightings"
+import { decode, ended, withCreationFields } from "./row-fields"
 import { messageKey, recordedMessage, type Op } from "./ops"
 import { pictureFile } from "./picture"
 import { memoryExpiresAtMs } from "../memfs"
@@ -89,16 +90,27 @@ function receiptMatch(
 ) {
   const event = sourceEventKey(id, source)
   if (!view?.ops) return receipts.includes(event)
-  const rule = view.rules.get(id)
+  const ops = currentHistory(view.ops)
+  const used = ops.some((op) => op.op === "used" && op.ev === event)
   const sent = source.sentAt ? Date.parse(source.sentAt) : undefined
-  let shared = false
-  for (const op of view.ops) {
-    if (!recordedMessage(op) || op.key !== messageKey(source.messageId, sent ?? op.t)) continue
-    if (op.id === id) return true
-    const other = view.rules.get(op.id)
-    if (other && releasedAgreementId(other.text) === id) shared = true
+  const candidates = new Set<string>()
+  for (const op of ops) {
+    if (!recordedMessage(op) || op.key !== messageKey(source.messageId, op.t)) continue
+    if (op.id === id && used && (sent === undefined || sent === op.t)) return true
+    candidates.add(op.id)
   }
-  if (rule && !rule.literal) return false
-  if (!view.ops.some((op) => op.op === "used" && op.ev === event)) return false
-  return shared || (!rule && items.some((item) => item.id === id && item.log)) ? "uncertain" : true
+  if (candidates.has(id)) return "uncertain"
+  if (!used) return false
+  for (const row of items) {
+    if (row.log && !view.rules.has(row.id) && (row.id === id || releasedAgreementId(row.text) === id))
+      return "uncertain"
+  }
+  for (const op of ops) {
+    if (!("text" in op) || !op.text || op.op === "refuse" || !candidates.has(op.id)) continue
+    if (releasedAgreementId(op.text) === id) return "uncertain"
+    const rule = view.rules.get(op.id)
+    const wording = rule && !rule.literal && withCreationFields(rule.text, op.text)
+    if (wording && releasedAgreementId(wording) === id) return "uncertain"
+  }
+  return true
 }

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { decode, encode, ended } from "./row-fields"
 import { decideCommand, decideMessage } from "./decide"
-import { line, parseLog, type Op } from "./ops"
+import { appendLog, line, parseLog, type Op } from "./ops"
 import { draw } from "./picture"
 import { project, episodes } from "./project"
 import { parseMemoryFile } from "../memfs"
@@ -95,7 +95,7 @@ test("an end affects readers, never the projection or the decision clock", () =>
   expect(decideMessage([rule], { ...request, text }, { ...options, now }).outcome).toBe("again")
   expect(() => decideCommand([rule], { op: "restore", id }, now)).toThrow()
   expect(() => decideCommand([], { op: "add", text, scope: "global" }, now)).toThrow()
-  expect(parseAgreementsLedger(parseMemoryFile(draw(undefined, [rule], [], 1, now)).body).items).toHaveLength(0)
+  expect(parseAgreementsLedger(parseMemoryFile(draw(undefined, [rule], 1, now)).body).items).toHaveLength(0)
 })
 
 test("a known person gets separate canonical provenance for each message operation, never an agent", () => {
@@ -105,18 +105,21 @@ test("a known person gets separate canonical provenance for each message operati
   const original = { ...request, speaker }
   // when
   const first = decideMessage([], original, options)
-  const target = first.ops[0]?.id
+  const target = first.ops.find((op) => "id" in op)?.id
   if (!target) throw new Error("missing target")
   ops.push(...first.ops, ...decideMessage(first.ops, { ...original, sentAt: 2 }, options).ops)
   for (const [i, op] of (["breach", "propose"] as const).entries())
     ops.push(...decideMessage(ops, { ...original, op, id: target, reason: "Check", sentAt: 3 + i }, options).ops)
   // then
-  expect(ops.map((o) => o.op)).toEqual(["new", "source", "again", "source", "breach", "source", "propose", "source"])
-  expect(decideMessage([], { ...request, speaker: "agent" }, options).ops.map((o) => o.op)).toEqual(["new"])
-  const log = ops.map(line).join("\n") + "\n"
-  expect(parseLog(log)).toEqual({ ops, bad: [] })
+  const actions = ops.filter((o) => o.op !== "used").map((o) => o.op)
+  expect(actions).toEqual(["new", "source", "again", "source", "breach", "source", "propose", "source"])
+  const agent = decideMessage([], { ...request, speaker: "agent" }, options)
+  expect(agent.ops).toEqual(first.ops.filter((o) => o.op !== "source"))
+  const log = appendLog("", ops)
+  expect(log.split("\n").filter(Boolean)).toEqual([...new Set(ops.map(line))])
+  expect(parseLog(log).bad).toEqual([])
   const stripped = ops.filter((o) => o.op !== "source")
-  expect(stripped.map(line)).toEqual([
+  expect(stripped.filter((o) => o.op !== "used").map(line)).toEqual([
     JSON.stringify({ op: "new", t: 1, key: '["m",1]', id: target, text: "Check", scope: "global" }),
     JSON.stringify({ op: "again", t: 2, key: '["m",2]', id: target, text: "Check", scope: "global" }),
     JSON.stringify({ op: "breach", t: 3, key: '["m",3]', id: target, text: "Check", base: 0 }),
@@ -154,7 +157,7 @@ test("a breach changes just the imperative, including when it supplies a differe
   const fields = { about: "publishing", except: ["docs"], until: "2099-01-02" }
   const rule = { ...request, text: encode({ text: "Confirm", ...fields }) }
   const initial = decideMessage([], rule, options).ops
-  const id = initial[0]?.id
+  const id = initial.find((op) => "id" in op)?.id
   if (!id) throw Error("missing rule")
   const quoted = `Explain "${rule.text}".`
   for (const [text, expected] of [
@@ -211,7 +214,7 @@ test("seventh seeds 21 and 26, eighth seed 16: breaches keep one suffix with or 
   const verified = "Verify [until 2099-01-01]"
   const original = "Ask [until 2099-01-01]"
   const start = decideMessage([], { ...request, text: original }, options).ops
-  const id = start[0]?.id
+  const id = start.find((op) => "id" in op)?.id
   if (!id) throw Error("missing rule")
   const breach = (ops: readonly Op[], text: string, sentAt: number) => {
     const source = { sessionId: "s", messageId: String(sentAt) }

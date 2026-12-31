@@ -1,6 +1,6 @@
 import { decideMessage, type AgreementAct, type Decision } from "./decide"
 import { normalizeAgreementText } from "./format"
-import { messageKey, messageRuleId, type AgreementSpeaker, type HoldReason, type Op, type RuleOp } from "./ops"
+import { messageKey, messageRuleId, type AgreementSpeaker, type HoldReason, type Op } from "./ops"
 import { project, type Projection, type Row } from "./project"
 import { canonicalInput, decode, encode, ended, speakerId, speakerName, type RowFields } from "./row-fields"
 import type { AgreementScope, AgreementSourceEvent, AgreementsPolicy } from "./types"
@@ -59,8 +59,7 @@ export type AdmissionOutcome =
 
 export interface AdmissionResult {
   readonly outcome: AdmissionOutcome
-  readonly ops: readonly RuleOp[]
-  readonly receipts: readonly string[]
+  readonly ops: readonly Op[]
   readonly id?: string
 }
 
@@ -127,9 +126,12 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
       (id) => ({ op: "retire", t, id, by: "agent", text: old.text, scope: old.scope }) as const,
     )
     const decision = decide(instruction, [...ops, ...retired])
-    const to = decision.ops[0]?.id
+    const to = firstId(decision)
     if (decision.outcome === "refuse" || to === undefined) return landed("superseded", decision, to)
-    return landed("superseded", { ...decision, ops: [...decision.ops, ...retired.map((op) => ({ ...op, to }))] }, to)
+    const changes = [...decision.ops, ...retired.map((op) => ({ ...op, to }))]
+    // An older message can't bring back a rule that was retired after it. Then nothing would be left.
+    if (project([...ops, ...changes], options).rules.get(to)?.state !== "live") return none("held_outdated")
+    return landed("superseded", { ...decision, ops: changes }, to)
   }
   const { replaces, conflictsWith } = candidate
   if (replaces !== undefined || conflictsWith !== undefined || active.some((row) => clashes(row, fields)))
@@ -147,14 +149,18 @@ export function proposedId(candidate: AgreementCandidate, evidence: AdmissionCon
 }
 
 function none(outcome: AdmissionOutcome): AdmissionResult {
-  return { outcome, ops: [], receipts: [] }
+  return { outcome, ops: [] }
 }
 
-function landed(outcome: AdmissionOutcome, decision: Decision, id = decision.ops[0]?.id): AdmissionResult {
-  const { ops, receipts = [] } = decision
-  if (decision.outcome === "refuse") return { outcome: "held_ledger_full", ops, receipts, ...(id && { id }) }
+function firstId({ ops: [first] }: Decision): string | undefined {
+  return first && "id" in first ? first.id : undefined
+}
+
+function landed(outcome: AdmissionOutcome, decision: Decision, id = firstId(decision)): AdmissionResult {
+  const { ops } = decision
+  if (decision.outcome === "refuse") return { outcome: "held_ledger_full", ops, ...(id && { id }) }
   if (!ops.length) return { ...none("repeated"), ...(id && { id }) }
-  return { outcome, ops, receipts, ...(id && { id }) }
+  return { outcome, ops, ...(id && { id }) }
 }
 
 function question(why: HoldReason, text: string, messageId: string, t: number, ops: readonly Op[]): AdmissionResult {
@@ -163,7 +169,7 @@ function question(why: HoldReason, text: string, messageId: string, t: number, o
   const asked = ops.find((op) => op.op === "refuse" && op.text === text && JSON.parse(op.key)[0] === messageId)
   if (asked?.op === "refuse") return { ...none(`held_${why}`), id: asked.id }
   const id = messageRuleId(text, key)
-  return { outcome: `held_${why}`, id, receipts: [], ops: [{ op: "refuse", t, key, id, text, why }] }
+  return { outcome: `held_${why}`, id, ops: [{ op: "refuse", t, key, id, text, why }] }
 }
 
 const squash = (text: string) => text.normalize("NFKC").replace(/\s+/gu, " ").trim()

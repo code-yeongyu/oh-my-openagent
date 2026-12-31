@@ -4,12 +4,15 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { mkdtemp, rm, writeFile } from "../fs/resilient"
 import { GitMemoryRepo } from "../git"
+import { sourceEventKey } from "../agreements/events"
+import { releasedAgreementId } from "../agreements/format"
+import { renderChange, ledgerInput } from "../agreements/images"
+import { renderAgreementsTarget } from "./agreements-target"
 import { readLedger } from "../agreements/ledger"
 import { AGREEMENTS_LOG_PATH, line } from "../agreements/ops"
-import { AGREEMENTS_PATH } from "../agreements/types"
+import { AGREEMENTS_PATH, DEFAULT_AGREEMENTS_POLICY, ledgerPaths } from "../agreements/types"
 import { applyFactsBatch } from "./extraction"
 import { killWriter } from "../agreements/devices.test-support"
-import { ledgerPaths } from "../agreements/types"
 
 const author = { agentId: "facts", authorName: "Fixture" }
 const id = "1111111111"
@@ -17,12 +20,15 @@ const date = "2026-01-01"
 const header = "---\ndescription: Agreements\n---\n"
 const before = header + "- [project] Build <!-- id: 1111111111; by: human; n: 2 -->\n"
 const source = { sessionId: "s", messageId: "one", sentAt: "2026-01-01T12:00:00Z" }
+const receipts = [id, releasedAgreementId("Build")].map((key) => sourceEventKey(key, source))
 
-async function fixture() {
+async function fixture(initial?: { picture: string; log: string }) {
   const dir = await mkdtemp(join(tmpdir(), "agreement-crash-"))
   onTestFinished(() => rm(dir, { recursive: true, force: true }))
   const repo = new GitMemoryRepo({ dir, agentId: author.agentId })
-  await repo.init({ seedFiles: [{ relativePath: AGREEMENTS_PATH, content: before }] })
+  const seedFiles = [{ relativePath: AGREEMENTS_PATH, content: initial?.picture ?? before }]
+  if (initial) seedFiles.push({ relativePath: AGREEMENTS_LOG_PATH, content: initial.log })
+  await repo.init({ seedFiles })
   const batch = {
     batchId: randomUUID(),
     records: [],
@@ -41,16 +47,25 @@ test.each(["HEAD", ...ledgerPaths.flatMap((path) => ["index " + path, "work " + 
     const { repo, batch } = await fixture()
     await killWriter(repo, step, { batch })
     const head = await repo.head()
+    const committed = await readLedger(repo)
     // when
     const restart = new GitMemoryRepo({ dir: repo.dir, agentId: author.agentId })
     const result = await applyFactsBatch(restart, batch, author)
-    await applyFactsBatch(restart, { ...batch, batchId: randomUUID() }, author)
+    expect(await restart.head()).toBe(head)
+    const replay = await applyFactsBatch(restart, { ...batch, batchId: randomUUID() }, author)
     // then
-    expect(result).toMatchObject({ outcome: "committed", affectedPaths: [AGREEMENTS_LOG_PATH, AGREEMENTS_PATH] })
+    expect(result).toMatchObject({
+      outcome: "committed",
+      sha: head,
+      affectedPaths: [AGREEMENTS_LOG_PATH, AGREEMENTS_PATH],
+    })
+    expect(replay.outcome).toBe("no_facts")
     expect(await restart.head()).toBe(head)
     expect((await restart.status()).trim()).toBe("")
     const view = await readLedger(restart)
-    expect(view.ops.map((op) => op.op)).toEqual(["seen", "breach", "propose"])
+    expect(view.ops).toEqual(committed.ops)
+    expect(view.ops.map((op) => op.op)).toEqual(["seen", "breach", "used", "used", "propose"])
+    expect(view.ops.flatMap((op) => (op.op === "used" ? [op.ev] : [])).sort()).toEqual(receipts.toSorted())
     expect(view.rows).toMatchObject([{ id, n: 3, by: "human", proposal: { reason: "Obsolete" } }])
     expect(view.picture?.match(/<!-- agreement-event:/g)).toHaveLength(2)
   },
@@ -84,7 +99,9 @@ test("S1 combine marked rows and receipts before intake, preserve physical log b
   expect(view.rows.map((row) => row.text)).toEqual(["Forged", "Remote", "Independent"])
   expect(view.picture).toContain("Pending")
   expect(view.picture?.match(/<!-- agreement-event:/g)).toHaveLength(3)
-  expect(view.ops.filter((op) => op.op === "used")).toEqual([{ op: "used", ev: "f".repeat(64) }])
+  expect(view.ops.flatMap((op) => (op.op === "used" ? [op.ev] : [])).sort()).toEqual(
+    [...receipts, "f".repeat(64)].sort(),
+  )
 })
 
 test("S3 the next write takes the union if a worktree setter loses ownership", async () => {
@@ -102,4 +119,53 @@ test("S3 the next write takes the union if a worktree setter loses ownership", a
   // then
   expect(result.outcome).toBe("committed")
   expect((await readLedger(repo)).rows[0]?.n).toBe(1)
+})
+
+const text = "Wait [until 2099-01-01]"
+const literal = releasedAgreementId(text)
+const hit = (id: string, sessionId = source.sessionId) => ({
+  action: "reaffirm" as const,
+  id,
+  date,
+  source: { ...source, sessionId },
+})
+
+test.each([
+  ["seed 16 literal first", [hit(literal), hit(id)], 1],
+  ["seed 41 structured first", [hit(id), hit(literal)], 0],
+  ["fork replay", [hit(id), hit(id, "fork"), hit(literal, "fork")], 1],
+] as const)("H6d %s across a batch, single saves and a restart after HEAD", async (_, calls, expected) => {
+  // given
+  const start = renderChange(
+    { log: undefined, picture: undefined },
+    {
+      ops: [
+        { op: "seen", id: literal, t: 0, scope: "global", text, by: "human", n: 0 },
+        { op: "add", id, t: 1, scope: "global", text },
+      ],
+    },
+  )
+  const agreements = [...calls]
+  const batch = { batchId: randomUUID(), records: [], agreements }
+  const { repo } = await fixture(start)
+  // when
+  const singles = agreements.reduce(
+    (before, call) => renderAgreementsTarget(before, [call], DEFAULT_AGREEMENTS_POLICY).images ?? before,
+    start,
+  )
+  await killWriter(repo, "HEAD", { batch })
+  const head = await repo.head()
+  const restart = new GitMemoryRepo({ dir: repo.dir, agentId: author.agentId })
+  await applyFactsBatch(restart, batch, author)
+  const replay = await applyFactsBatch(restart, { ...batch, batchId: randomUUID() }, author)
+  // then
+  const view = await readLedger(restart)
+  expect(view.log).toBe(singles.log)
+  expect(view.picture).toBe(singles.picture)
+  expect(ledgerInput(view).migration).toEqual([])
+  expect(view.rules.get(id)?.n).toBe(1)
+  expect(view.rules.get(literal)?.n).toBe(expected)
+  expect(replay.outcome).toBe("no_facts")
+  expect(await restart.head()).toBe(head)
+  expect((await restart.status()).trim()).toBe("")
 })

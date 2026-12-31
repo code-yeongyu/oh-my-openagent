@@ -155,7 +155,8 @@ test("a structured receipt blocks its literal twin while literal first allows bo
     picture: renderMemoryFile({ description: "Rules" }, `- [global] ${text}. <!-- id: ${prior} -->\n`),
     log: undefined,
   }
-  const added = renderChange(first, { ops: [{ op: "add", id: logId, t: 1, text, scope: "global" }] })
+  const literal = renderChange(first, { ops: [] })
+  const added = renderChange(literal, { ops: [{ op: "new", key: "start", id: logId, t: 1, text, scope: "global" }] })
   const record = (images: typeof added, id: string) =>
     renderChange(
       images,
@@ -168,9 +169,30 @@ test("a structured receipt blocks its literal twin while literal first allows bo
   // when
   const one = record(added, logId)
   const blocked = calculate(record(one, prior), 3)
+  const waiting = calculate({ picture: one.picture, log: literal.log }, 3)
+  const reword = decideMessage(
+    blocked.ops,
+    {
+      op: "breach",
+      id: logId,
+      source: { ...SOURCE, messageId: "edit" },
+      sentAt: 6,
+      text: "Verify",
+    },
+    { threshold: 3, limit: 128 },
+  )
+  const changed = calculate(renderChange(one, reword), 3)
   const both = calculate(record(record(added, prior), logId), 3)
   // then
-  expect(explainAgreement(blocked, prior, SOURCE).sourceMatch).toBe("uncertain")
+  expect(changed.rules.get(logId)?.text).toBe('Verify [about "docs"]')
+  expect(waiting.waiting).toMatchObject([{ id: logId }])
+  for (const view of [blocked, waiting, changed])
+    expect(explainAgreement(view, prior, SOURCE).sourceMatch).toBe("uncertain")
+  expect(explainAgreement(waiting, logId, SOURCE).sourceMatch).toBe("uncertain")
+  expect(explainAgreement(blocked, logId, { ...SOURCE, sessionId: "fork" }).sourceMatch).toBe("uncertain")
+  expect(explainAgreement(blocked, logId, { ...SOURCE, sentAt: new Date(6).toISOString() }).sourceMatch).toBe(
+    "uncertain",
+  )
   expect(blocked.rules.get(prior)?.n).toBe(0)
   expect(blocked.rules.get(logId)?.n).toBe(1)
   expect(both.rows.map((row) => row.n)).toEqual([1, 1])

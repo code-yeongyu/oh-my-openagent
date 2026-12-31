@@ -1,4 +1,4 @@
-import { canonicalInput, decode } from "./row-fields"
+import { canonicalInput as cleanAgreementText, decode } from "./row-fields"
 import type { FactsPayload } from "../facts/extraction"
 import { transcriptOriginOf, transcriptSenderOf } from "../journal/entries"
 import { AGREEMENT_TEXT_MAX_CHARS, type AgreementExtractionRecord, type AgreementSourceEvent } from "./types"
@@ -108,12 +108,7 @@ export function parseAgreementRecordsJsonl(
   return records
 }
 
-export function cleanAgreementText(value: string): string {
-  const text = value.trim()
-  // Whitespace repair could turn literal text into an end or change a quoted target.
-  if (text.endsWith("]") && /\s\[(?:about|except|until)\b/u.test(text)) return canonicalInput(text)
-  return canonicalInput(text.replace(/\s+/g, " "))
-}
+export { cleanAgreementText }
 
 export function agreementTextProblem(text: string, released = false): string | undefined {
   if (text.length === 0) return "text must be non-empty"

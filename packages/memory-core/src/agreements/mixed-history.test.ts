@@ -157,7 +157,7 @@ test.each(["add", "again", "breach", "restore", "retire", "drop", "ack"] as cons
         ops: [{ op: "new", key: "first", t: now, text, id, scope: "global" }],
       },
     )
-    const missing = save(released(text, 1, id, date, "agent"))
+    const missing = save(released(op === "add" || op === "again" ? "Ask" : text, 1, id, date, "agent"))
     const prior = view(missing).ops
     const message = { source: source("m"), sentAt: now + 1, speaker: "person" }
     // when
@@ -165,8 +165,8 @@ test.each(["add", "again", "breach", "restore", "retire", "drop", "ack"] as cons
       op === "breach"
         ? decideMessage(prior, { ...message, op, id, text: "Confirm" }, policy)
         : op === "again"
-          ? decideMessage(prior, { ...message, op: "instruction", scope: "global", text: text + "." }, policy)
-          : decideCommand(prior, op === "add" ? { op, scope: "global", text: text + "." } : { op, id }, now + 1)
+          ? decideMessage(prior, { ...message, op: "instruction", scope: "global", text: "Ask" }, policy)
+          : decideCommand(prior, op === "add" ? { op, scope: "global", text: "Ask" } : { op, id }, now + 1)
     const copy = renderChange(missing, decision)
     // then
     expect(decision.outcome).toBe(op === "add" ? "restore" : op)
@@ -224,5 +224,23 @@ test.each([false, true])("sixth seed 1: an offline agent copy preserves the pers
       n: retire ? 3 : 4,
       state: retire ? "retired" : "live",
     })
+  }
+})
+
+test("H4e a punctuated suffix creates a structured rule beside a released literal", () => {
+  // given
+  const text = "Ask" + fields
+  const before = save(released(text, 1))
+  const ops = view(before).ops
+  const input = { text: text + ".", scope: "global" } as const
+  // when
+  for (const decision of [
+    decideCommand(ops, { ...input, op: "add" }, now),
+    decideMessage(ops, { ...input, op: "instruction", source: source("m"), sentAt: now }, policy),
+  ]) {
+    const rows = view(renderChange(before, decision)).rows
+    // then
+    expect(rows.filter((row) => row.literal)).toMatchObject([{ text, n: 1 }])
+    expect(rows.filter((row) => !row.literal)).toMatchObject([{ text, n: 0 }])
   }
 })

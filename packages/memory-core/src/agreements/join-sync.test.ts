@@ -71,7 +71,8 @@ test("3.9 v5.1.206 and v5.1.207 concurrent migration and 3.6 concurrent add, dro
   expect(right.rows).toEqual(left.rows)
   expect(right.retired).toEqual(left.retired)
   expect(left.ops.filter((op) => op.op === "seen")).toHaveLength(2)
-  expect(left.ops.filter((op) => op.op === "used")).toHaveLength(1)
+  expect(left.ops).toContainEqual({ op: "used", ev: "a".repeat(64) })
+  expect(new Set(right.ops)).toEqual(new Set(left.ops))
   expect(left.rows.find((row) => row.text === "New")?.ids).toHaveLength(2)
   expect(left.rows.find((row) => row.id === id)?.n).toBe(1)
   expect(left.retired.map((row) => row.id)).toEqual([second])
@@ -105,10 +106,17 @@ test("S3 a real sync between the picture and log writes keeps both devices' oper
   // then
   expect(result.outcome).toBe("committed")
   const left = await readLedger(a)
-  expect(left.ops.map((op) => op.op).sort()).toEqual(["ack", "breach", "seen", "seen", "used"])
+  const right = await readLedger(b)
+  expect(new Set(right.ops)).toEqual(new Set(left.ops))
+  expect(
+    left.ops
+      .filter((op) => op.op !== "used")
+      .map((op) => op.op)
+      .sort(),
+  ).toEqual(["ack", "breach", "seen", "seen"])
   expect(left.rows.find((row) => row.id === id)?.n).toBe(1)
   expect(left.picture?.match(/<!-- agreement-event:/g)).toHaveLength(3)
-  expect((await readLedger(b)).rows).toEqual(left.rows)
+  expect(right.rows).toEqual(left.rows)
 })
 
 test("C4.6 the v5.1.206 and v5.1.207 count rewrite survives sync without changing fields and imports its count", async () => {
