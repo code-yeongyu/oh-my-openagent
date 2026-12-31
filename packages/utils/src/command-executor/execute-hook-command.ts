@@ -111,12 +111,13 @@ export async function executeHookCommand(
     let stdout = ""
     let stderr = ""
 
-    proc.stdout?.on("data", (data: Buffer) => {
-      stdout += data.toString()
+    // A character can be split over two chunks, so the streams decode the bytes.
+    proc.stdout?.setEncoding("utf8").on("data", (data: string) => {
+      stdout += data
     })
 
-    proc.stderr?.on("data", (data: Buffer) => {
-      stderr += data.toString()
+    proc.stderr?.setEncoding("utf8").on("data", (data: string) => {
+      stderr += data
     })
 
     proc.stdin?.on("error", () => {})
