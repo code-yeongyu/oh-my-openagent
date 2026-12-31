@@ -35,10 +35,11 @@ fn a_drag_step_goes_to_no_window_that_changed_since_the_press() {
         }
         change(pointer.os_mut());
         let step = hover(Point { x: 250.0, y: 350.0 });
+        let is_other_process = refusal == OTHER_PROCESS;
         assert_eq!(pointer.post(&to, &step), Err(refusal));
         let lifted = pointer.post(&to, &button(false)).map(|_| ());
         let released = received(&pointer)[2..].to_vec();
-        if refusal == OTHER_PROCESS {
+        if is_other_process {
             assert_eq!((lifted, released), (Err(OTHER_PROCESS), vec![]));
         } else {
             assert_eq!((lifted, released), (Ok(()), vec![(UP, BODY)]), "still owed");
