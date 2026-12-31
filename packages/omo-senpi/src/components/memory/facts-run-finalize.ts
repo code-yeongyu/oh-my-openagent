@@ -7,9 +7,7 @@ import { join } from "node:path"
 
 import {
   findFactsBatchReceipt,
-  type AgreementExtractionRecord,
   MemorySecretError,
-  type FactsExtractionRecord,
   type FactsFailureReason,
   type FactsPayload,
   type GitMemoryRepo,
@@ -68,7 +66,7 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
   const { factsRun } = await loadFactsRuntime(ledger.applyRecovery)
   let extraction
   try {
-    extraction = await factsRun.readFactsExtraction(
+    extraction = await factsRun.prepareFactsExtraction(
       runDir,
       ledger,
       payload,
@@ -79,15 +77,27 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
     await fail("invalid_extraction", describe(error))
     return { status: "failed", runId }
   }
-  const { records, agreements } = extraction
-  if (records.length === 0 && agreements.length === 0) {
+  if (!extraction) {
     await terminal.succeed(runDir, runId, "no_facts", batch)
     return { status: "no_facts", runId }
   }
 
   let applied
   try {
-    applied = await applyWithRetries(input, records, agreements)
+    const config = input.options.loadConfig().config
+    applied = await applyFactsWithRetries({
+      runDir,
+      ledger,
+      repo,
+      ...extraction,
+      agreementsPolicy: resolveFactsAgreements(config, input.identity.id).policy,
+      people: resolveFactsPeopleRouting(config, input.identity.id),
+      identity: input.identity,
+      logger: input.logger,
+      withWriterLock: input.withWriterLock,
+      retryDelay: input.options.retryDelay,
+      random: input.options.random,
+    })
   } catch (error) {
     // Another process still works in the repository. A final record would drop the stored recovery, the only thing
     // that can finish or undo this run's staged write; without one, reconciliation tries the run again.
@@ -113,26 +123,4 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
   }
   await terminal.succeed(runDir, runId, "committed", batch, applied.sha)
   return { status: "committed", runId, sha: applied.sha }
-}
-
-function applyWithRetries(
-  input: FinalizeClaimedFactsRunInput,
-  records: FactsExtractionRecord[],
-  agreements: readonly AgreementExtractionRecord[],
-) {
-  const config = input.options.loadConfig().config
-  return applyFactsWithRetries({
-    runDir: input.runDir,
-    ledger: input.ledger,
-    repo: input.repo,
-    records,
-    agreements,
-    agreementsPolicy: resolveFactsAgreements(config, input.identity.id).policy,
-    people: resolveFactsPeopleRouting(config, input.identity.id),
-    identity: input.identity,
-    logger: input.logger,
-    withWriterLock: input.withWriterLock,
-    retryDelay: input.options.retryDelay,
-    random: input.options.random,
-  })
 }

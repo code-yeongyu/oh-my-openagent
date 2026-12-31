@@ -1,6 +1,15 @@
 import { describe, expect, test } from "bun:test"
 import type { CreateAgentSessionOptions } from "@code-yeongyu/senpi"
-import { proposalId, renderClaimReceipt, type FactsQueueEntry } from "@oh-my-opencode/memory-core"
+import {
+  acquireLock,
+  createLockRecord,
+  memoryWriterLockPath,
+  proposalId,
+  releaseLock,
+  renderClaimReceipt,
+  withLock,
+  type FactsQueueEntry,
+} from "@oh-my-opencode/memory-core"
 import type { ChildSessionListener, CreateChildSession } from "@oh-my-opencode/senpi-task"
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
@@ -173,6 +182,57 @@ async function launchAndRead(
 }
 
 describe("facts consent end to end", () => {
+  test.each(["refusal", "unreadable journal"])(
+    "%s while waiting for the writer lock invalidates approval",
+    async (mode) => {
+      // given
+      const { root, identity, queue, branch, settle, journal, conversation } = await settleReply([text("user", "ok")], {
+        consume: true,
+      })
+      const lock = memoryWriterLockPath(identity.paths.locks)
+      const holder = await createLockRecord("memory-write")
+      await acquireLock(lock, holder)
+      let retried = false
+      const options = runnerOptions(root, identity, queue, "empty", {
+        createRunner: undefined,
+        createSession: recordingSession("ok"),
+        env: { HOME: root },
+        withWriterLock: async (operation) => withLock(lock, await createLockRecord("memory-write"), operation),
+        retryDelay: async () => {
+          const dir = await onlyRunDir(identity)
+          expect(JSON.parse(await readFile(join(dir, "extraction.jsonl"), "utf8")).receipt.source).toBe("user")
+          expect(JSON.parse(await readFile(join(dir, "ledger.json"), "utf8")).applyRecovery).toBeUndefined()
+          if (mode === "refusal") {
+            branch.splice(2)
+            await settle([text("user", "no"), text("assistant", "Understood")])
+          } else {
+            const path = journal.journalFor(conversation).transcriptPath
+            await rm(path)
+            await mkdir(path)
+          }
+          await releaseLock(lock, holder)
+          retried = true
+        },
+      })
+
+      // when
+      try {
+        expect((await new FactsExtractorRunner(options).launchPending()).status).toBe("committed")
+      } finally {
+        if (!retried) await releaseLock(lock, holder)
+      }
+
+      // then
+      expect(retried).toBe(true)
+      expect(await queue.listPending()).toHaveLength(0)
+      const note = await readFile(join(identity.paths.repo, "notes/facts/2026-10.md"), "utf8")
+      expect(note).not.toContain(
+        renderClaimReceipt({ source: "user", userQuote: "ok", approves: proposalId(PROPOSAL) }),
+      )
+      expect(note).toContain(renderClaimReceipt({ source: "agent", downgraded: true }))
+    },
+  )
+
   test.each(["plain", "rebuilt", "returned", "image error", "blank", "twice", "during", "missing", "unreadable"])(
     "approval requires one answer at launch and finalization: %s",
     async (mode) => {

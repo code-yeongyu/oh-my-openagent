@@ -17,13 +17,12 @@ import {
   validateFactsRecovery,
   withLock,
   type AgreementEvent,
-  type AgreementExtractionRecord,
+  type FactsBatch,
   type AgreementsPolicy,
   type FactsApplyRecovery,
   type FactsExtractionRecord,
   type FactsPeopleRouting,
   type MemoryIdentity,
-  type parseFactsExtractionJsonl,
 } from "@oh-my-opencode/memory-core"
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
 
@@ -149,12 +148,13 @@ export function resolveFactsPeopleRouting(config: OmoConfig, identity: string): 
   }
 }
 
-type ClaimedApplyOptions = {
+type Extraction = Pick<FactsBatch, "records" | "agreements">
+
+type ClaimedApplyOptions = Extraction & {
   readonly runDir: string
   readonly ledger: FactsRunLedger
   readonly repo: GitMemoryRepo
-  readonly records: ReturnType<typeof parseFactsExtractionJsonl>
-  readonly agreements?: readonly AgreementExtractionRecord[]
+  readonly recheck?: () => Promise<Extraction>
   readonly agreementsPolicy?: AgreementsPolicy
   readonly people: FactsPeopleRouting
   readonly identity: MemoryIdentity
@@ -188,7 +188,10 @@ export async function applyFactsWithRetries(
 export async function loadFactsRuntime(planned?: FactsApplyRecovery) {
   try {
     const runtime = await import("#omo-memory-commands-runtime")
-    if (typeof runtime.applyFactsRecovery !== "function" || !runtime.factsRun)
+    if (
+      typeof runtime.applyFactsRecovery !== "function" ||
+      typeof runtime.factsRun?.prepareFactsExtraction !== "function"
+    )
       throw new TypeError("The memory runtime is outdated")
     return runtime
   } catch (error) {
@@ -207,15 +210,12 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
       sha: receipt.sha,
       affectedPaths: await receiptPaths(options.repo, receipt.sha, options.ledger.batchId),
     }
-  const agreements = options.agreements ?? []
-  const batch = {
-    batchId: options.ledger.batchId,
-    records: options.records,
-    ...(agreements.length === 0 ? {} : { agreements }),
-  }
-  let recovery: FactsApplyRecovery | undefined = options.ledger.applyRecovery
-  if (recovery !== undefined) validateFactsRecovery(recovery, batch)
+  let recovery = options.ledger.applyRecovery
   const { planFactsMutation, FactsPlanParentDirtyError, applyFactsRecovery } = await loadFactsRuntime(recovery)
+  const { records, agreements = [] } = !recovery && options.recheck ? await options.recheck() : options
+  if (!records.length && !agreements.length) return { outcome: "unchanged" }
+  const batch = { batchId: options.ledger.batchId, records, ...(agreements.length ? { agreements } : {}) }
+  if (recovery !== undefined) validateFactsRecovery(recovery, batch)
   // A stored plan from an older HEAD that wrote nothing is re-planned, never left to fail for good (#15417).
   if (recovery === undefined || (await isUnappliedStaleFactsRecovery(options.repo, recovery))) {
     // Capacity may have changed after extraction, or this may be a recovered run.
@@ -251,7 +251,7 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
     await updateRunLedger(`${options.runDir}/ledger.json`, {
       headBeforeApply: recovery.headBeforeApply,
       // The journal can change after planning. Keep just the receipt decisions needed to replay the records.
-      downgradedReceipts: options.records.flatMap(({ receipt }, i) =>
+      downgradedReceipts: records.flatMap(({ receipt }, i) =>
         receipt?.source === "agent" && receipt.downgraded ? [i] : [],
       ),
       applyRecovery: recovery,
@@ -260,7 +260,7 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
   const result = await applyFactsRecovery(
     options.repo,
     recovery,
-    options.records.length + agreements.length,
+    records.length + agreements.length,
     {
       agentId: options.identity.id,
       authorName: "Facts Extractor",

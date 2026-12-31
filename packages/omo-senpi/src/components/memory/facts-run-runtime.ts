@@ -22,35 +22,46 @@ export { launchFactsInProcess } from "./facts-in-process-launch"
 export { classifyOversizePayload } from "./facts-oversize"
 export { admitOversizedFacts } from "./facts-oversized-budget"
 
-export async function readFactsExtraction(
+export async function prepareFactsExtraction(
   runDir: string,
   ledger: FactsRunLedger,
   payload: FactsPayload,
   transcripts: string,
   logger?: ComponentLogger,
 ) {
-  let records = parseFactsExtractionJsonl(await readFile(join(runDir, "extraction.jsonl"), "utf8"))
+  const extracted = parseFactsExtractionJsonl(await readFile(join(runDir, "extraction.jsonl"), "utf8"))
   const raw = await readOptional(join(runDir, FACTS_AGREEMENTS_FILENAME))
-  const refused = new Set<number>()
-  const onRefused = (index: number) => refused.add(index + 1)
-  // Finish a released version's plan whether it used raw receipts or rechecked them before planning.
-  const planned = ledger.applyRecovery?.recordsHash
-  let agreements = planned ? parseAgreementRecordsJsonl(raw, { onRefused }) : []
-  if (!planned || planned !== factsRecordsHash(records, agreements)) {
-    const saved = planned && ledger.downgradedReceipts ? new Set(ledger.downgradedReceipts) : undefined
-    const exchanges = saved ? [] : await recordedExchanges(runDir, payload, planned ? undefined : transcripts, logger)
-    records = records.map((record, index) => {
-      const claim = record.receipt
-      if (claim?.source !== "user" || (saved && !saved.has(index))) return record
-      const matching = exchanges.filter((exchange) => proposalId(exchange.proposal) === claim.approves)
-      return { ...record, receipt: resolveClaimReceipt(claim, matching) }
-    })
+  const claimsUser = extracted.some((record) => record.receipt?.source === "user")
+  if (!claimsUser && !raw.trim()) return extracted.length ? { records: extracted } : undefined
+
+  // A new plan needs the journal as it stands after acquiring the writer lock, including on retry.
+  if (!ledger.applyRecovery) return { records: extracted, recheck: checkSources }
+  return checkSources()
+
+  async function checkSources() {
+    let records = extracted
+    const refused = new Set<number>()
+    const onRefused = (index: number) => refused.add(index + 1)
+    // Finish a released version's plan whether it used raw receipts or rechecked them before planning.
+    const planned = ledger.applyRecovery?.recordsHash
+    let agreements = planned ? parseAgreementRecordsJsonl(raw, { onRefused }) : []
     if (!planned || planned !== factsRecordsHash(records, agreements)) {
-      agreements = parseAgreementRecordsJsonl(raw, { payload, onRefused })
+      const saved = planned && ledger.downgradedReceipts ? new Set(ledger.downgradedReceipts) : undefined
+      const exchanges =
+        !saved && claimsUser ? await recordedExchanges(runDir, payload, planned ? undefined : transcripts, logger) : []
+      records = records.map((record, index) => {
+        const claim = record.receipt
+        if (claim?.source !== "user" || (saved && !saved.has(index))) return record
+        const matching = exchanges.filter((exchange) => proposalId(exchange.proposal) === claim.approves)
+        return { ...record, receipt: resolveClaimReceipt(claim, matching) }
+      })
+      if (!planned || planned !== factsRecordsHash(records, agreements)) {
+        agreements = parseAgreementRecordsJsonl(raw, { payload, onRefused })
+      }
     }
+    for (const record of refused) logger?.warn("agreement record refused", { runId: ledger.runId, record })
+    return { records, agreements }
   }
-  for (const record of refused) logger?.warn("agreement record refused", { runId: ledger.runId, record })
-  return { records, agreements }
 }
 
 // Only a matching private lead can supply the first reply's missing predecessor.
