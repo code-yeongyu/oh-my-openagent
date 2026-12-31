@@ -108,8 +108,8 @@ test("a known person gets separate canonical provenance for each message operati
   const target = first.ops[0]?.id
   if (!target) throw new Error("missing target")
   ops.push(...first.ops, ...decideMessage(first.ops, { ...original, sentAt: 2 }, options).ops)
-  for (const op of ["breach", "propose"] as const)
-    ops.push(...decideMessage(ops, { ...original, op, id: target, reason: "Check", sentAt: 3 }, options).ops)
+  for (const [i, op] of (["breach", "propose"] as const).entries())
+    ops.push(...decideMessage(ops, { ...original, op, id: target, reason: "Check", sentAt: 3 + i }, options).ops)
   // then
   expect(ops.map((o) => o.op)).toEqual(["new", "source", "again", "source", "breach", "source", "propose", "source"])
   expect(decideMessage([], { ...request, speaker: "agent" }, options).ops.map((o) => o.op)).toEqual(["new"])
@@ -120,12 +120,12 @@ test("a known person gets separate canonical provenance for each message operati
     JSON.stringify({ op: "new", t: 1, key: '["m",1]', id: target, text: "Check", scope: "global" }),
     JSON.stringify({ op: "again", t: 2, key: '["m",2]', id: target, text: "Check", scope: "global" }),
     JSON.stringify({ op: "breach", t: 3, key: '["m",3]', id: target, text: "Check", base: 0 }),
-    JSON.stringify({ op: "propose", t: 3, key: '["m",3]', id: target, reason: "Check" }),
+    JSON.stringify({ op: "propose", t: 4, key: '["m",4]', id: target, reason: "Check" }),
   ])
   expect(project(ops, options)).toEqual(project(stripped, options))
   const orphan: Op = { op: "source", id: target, t: 99, key: "missing", speaker }
   const command = { op: "retire", id: target } as const
-  expect(decideCommand([...ops, orphan], command, 4)).toEqual(decideCommand(stripped, command, 4))
+  expect(decideCommand([...ops, orphan], command, 5)).toEqual(decideCommand(stripped, command, 5))
   expect(draw(undefined, ops)).toEqual(draw(undefined, stripped))
   expect(first.ops.map(line)[1]).toBe(JSON.stringify({ op: "source", t: 1, key: '["m",1]', id: target, speaker }))
 })
