@@ -92,6 +92,9 @@ const LOCAL_API_CODES: Readonly<Record<LocalApiCode, Mapped>> = {
   internal: { code: "internal_error" },
 }
 
+/** Why an own-device attach found no session: no engine listed it. Any other reason is a refusal after one did. */
+export const NOT_LISTED = "not_listed"
+
 /** What an engine that is shutting down or being replaced refuses with. */
 export const LEAVING_ENGINE = ["host_stopping", "host_draining"] as const
 

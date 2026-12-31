@@ -133,11 +133,14 @@ export function createRelaySessionHost(
       // #14170: a reopened session is addressed by the key its device lists it by NOW, never the cached row's key (a
       // closed session's key is gone, and every later op there answers not_resumable). It is answered ok only once
       // that key resolves; an open whose session cannot be reached is no resumed thread.
-      const engineId = openedEngineId(data, state) ?? listed?.durable_id
+      const opened = openedEngineId(data, state)
+      const engineId = listed?.durable_id ?? opened
+      // The key the open answered belongs to what the file held by then. It addresses the listed session only when the
+      // reply names that one; otherwise the device is asked for the listed session itself.
       const located =
         engineId === undefined
           ? ({ kind: "refused", reason: "unnamed_session" } as const)
-          : await remote.sessions.locate(device, engineId, step.located)
+          : await remote.sessions.locate(device, engineId, opened === engineId ? step.located : undefined)
       if (located.kind !== "ok") {
         const notSignedIn = notSignedInFailure(located.reason, device)
         if (notSignedIn !== undefined) return refused(notSignedIn.error)

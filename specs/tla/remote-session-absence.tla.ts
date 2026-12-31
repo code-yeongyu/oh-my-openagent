@@ -1,0 +1,127 @@
+// #18325. When openRemote() may say that a session does not exist. The session exists for the whole lookup: an engine runs
+// it, its transcript lies in one of two folders, or both. It may be parked, opened again by either engine, and its file may
+// be renamed, moved or unreadable for a while, in any await gap. The second engine may die, come back and register late.
+// Left out: which refusal the caller gets, and the time a lookup takes.
+type Place = "none" | "a" | "b"
+type Engine = "none" | "operator" | "shard"
+type Step = "engines" | "shard" | "check" | "listA" | "listB" | "open" | "done"
+let runs: Engine = "operator"
+let file: Place = "none"
+let readable = true
+let shard: "dead" | "alive" = "alive"
+let registered = false // the second engine is in the registry
+let busy = false // it runs and does not answer now
+let moves = 0 // folder changes, bounded by the environment
+let changed = 0 // the folders' own change marks
+
+let step: Step = "engines"
+let asked: "absent" | "dead" | "alive" = "absent" // what this round knows of the second engine
+let sawA = false
+let sawB = false
+let unclear = false
+let before = 0 // the folders' marks as the reading began
+let round = 0
+let answer: "none" | "found" | "cannot_say" | "not_found" = "none"
+
+// The session may as well be a new one of the second engine, which no transcript shows yet.
+export function startsOnShard() {
+  if (step !== "engines" || round > 0 || runs !== "operator" || file !== "none" || shard !== "alive") return
+  registered = true // an engine registers before it takes a session
+  runs = "shard"
+}
+// The engine writes the transcript before it may park a session.
+export function engineWrites() {
+  if (runs === "none" || file !== "none") return
+  file = "a"
+  changed++
+}
+export function parks() {
+  if (runs === "none" || file === "none") return
+  runs = "none"
+}
+export function opensAgain(on: "operator" | "shard") {
+  if (runs !== "none" || !readable || (on === "shard" && shard !== "alive")) return
+  runs = on
+}
+export function fileMoves() {
+  if (file === "none" || moves >= 4) return
+  moves++
+  changed++
+  file = file === "a" ? "b" : "a"
+}
+export function fileUnreadable() {
+  if (file === "none" || !readable || moves >= 4) return
+  moves++
+  readable = false
+}
+export function fileReadable() {
+  readable = true
+}
+export function shardRegisters() {
+  registered = true
+}
+export function shardComesBack() {
+  shard = "alive"
+}
+export function shardBusy() {
+  if (shard === "alive") busy = !busy
+}
+// A dying engine takes no written conversation with it. One it never wrote is gone, which ends this lookup's premise.
+export function shardDies() {
+  if (shard !== "alive" || (runs === "shard" && file === "none")) return
+  shard = "dead"
+  if (runs === "shard") runs = "none"
+}
+
+const settle = (value: typeof answer) => {
+  answer = value
+  step = "done"
+}
+export function asksOperator() {
+  if (step !== "engines") return
+  asked = registered ? shard : "absent" // the registry as this round read it
+  if (runs === "operator") return settle("found")
+  step = "shard"
+}
+export function asksShard() {
+  if (step !== "shard") return
+  if (asked !== "absent" && shard === "alive" && busy) return settle("cannot_say")
+  if (asked !== "absent" && shard === "alive" && runs === "shard") return settle("found")
+  if (asked !== "absent") asked = shard
+  step = "check"
+}
+// The registry read again after the last answer: an engine that came since is asked in a new round.
+export function checksRegistry() {
+  if (step !== "check") return
+  if ((registered ? shard : "absent") !== asked) {
+    round++
+    if (round >= 2) return settle("cannot_say")
+    step = "engines"
+    return
+  }
+  before = changed
+  step = "listA"
+}
+export function listsA() {
+  if (step !== "listA") return
+  sawA = file === "a"
+  step = "listB"
+}
+export function listsB() {
+  if (step !== "listB") return
+  sawB = file === "b"
+  step = "open"
+}
+// Opens what was listed. A name that is gone by now, or that cannot be read, proves nothing.
+export function opens() {
+  if (step !== "open") return
+  if (sawA || sawB) {
+    if ((sawA ? file === "a" : file === "b") && readable) return settle("found")
+    unclear = true
+  }
+  if (unclear) return settle("cannot_say")
+  settle(changed === before ? "not_found" : "cannot_say")
+}
+
+export const existingIsNeverAbsent = () => answer !== "not_found"
+export const anAnswerEndsIt = () => (answer === "none") === (step !== "done")

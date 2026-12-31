@@ -48,6 +48,16 @@ const faults = {
     ["if (opened) held = false", "if (opened) held = held", "errorLeavesNoAttach", "answerCaller"],
     ["if (watching) held = false", "if (watching) held = held", "closeLeavesNoAttach", "clientCloses"],
   ],
+  "remote-session-absence": [
+    ['changed === before ? "not_found" : "cannot_say"', '"not_found"', "existingIsNeverAbsent", "opens"],
+    ['  if (unclear) return settle("cannot_say")\n', "", "existingIsNeverAbsent", "opens"],
+    [
+      '  if (asked !== "absent" && shard === "alive" && busy) return settle("cannot_say")\n',
+      '  if (asked !== "absent" && shard === "alive" && busy) return void (step = "check")\n',
+      "existingIsNeverAbsent",
+      "opens",
+    ],
+  ],
   "lsp-daemon-lock": [
     [
       "if (GUARDED_PROTOCOL ? !guard : guard) return",

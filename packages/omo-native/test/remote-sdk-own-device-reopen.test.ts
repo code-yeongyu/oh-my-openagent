@@ -1,4 +1,4 @@
-import { linkSync, mkdirSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs"
+import { linkSync, mkdirSync, realpathSync, renameSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterEach, expect, test } from "bun:test"
 import { withContractHost } from "../../senpi-task/src/runners/rpc-host/testing/contract-host"
@@ -139,6 +139,8 @@ test("#given files that are no transcript of it #when an unknown id is addressed
     mkdirSync(join(dir, "2026-12-31T00-00-00-000Z_01a2cb2a-5250-7875-9d1a-c5e3abe98484.jsonl"), { recursive: true })
     writeFileSync(join(dir, "note.jsonl"), "{}\n")
     writeFileSync(join(dir, "empty.jsonl"), "")
+    const hourAgo = Date.now() / 1000 - 3600
+    for (const path of [join(dir, "empty.jsonl"), dir, join(host.root, "sessions")]) utimesSync(path, hourAgo, hourAgo)
     expect(await clientOn(host).attach(local)).toMatchObject({ code: "not_found" })
   }))
 
@@ -162,5 +164,22 @@ test("#given a session unloaded after it was listed #when its first message is r
     const asked = attaches()
     expect(asked).toBeGreaterThan(0)
     await sessions.open(request)
+    expect(attaches()).toBeGreaterThan(asked)
+  }))
+
+test("#given a listed session with no transcript yet #when the engine refuses it #then it is not called absent, and the same key tries again", () =>
+  withContractHost({ attachRefusal: "unknown_session" }, async (host) => {
+    const remote = clientOn(host)
+    const changing = { code: "device_unavailable", details: { reason: "session_changing" } }
+    const attaches = () => host.frames.filter(({ frame }) => frame.type === "attach_session").length
+    const request = { device: "local", session: ID, first: { text: "hello" }, idempotency_key: "once" }
+    for (const answer of [
+      await remote.attach(local),
+      await remote.sessions.send(local, { text: "x" }),
+      await remote.sessions.open(request),
+    ])
+      expect(answer).toMatchObject(changing)
+    const asked = attaches()
+    await remote.sessions.open(request)
     expect(attaches()).toBeGreaterThan(asked)
   }))

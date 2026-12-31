@@ -161,6 +161,16 @@
       "description": "An attach that failed, was cancelled or outlived its client leaves nothing attached at the engine"
     },
     {
+      "id": "remote-session-absence",
+      "spec": "specs/tla/remote-session-absence.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/remote/local-owner.ts",
+        "packages/omo-senpi/src/components/remote/local-sessions.ts",
+        "packages/omo-senpi/src/components/thread/wake/find-transcript.ts"
+      ],
+      "description": "openRemote() never says that a session which exists does not"
+    },
+    {
       "id": "attach-history",
       "spec": "specs/tla/attach-history.tla.ts",
       "watch": [

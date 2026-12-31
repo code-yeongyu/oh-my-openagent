@@ -3,7 +3,7 @@ import type { ThreadSocketConnect } from "../thread/live-surface-wire"
 import type { ThreadHost } from "../thread/tools/ports"
 import { incompleteEngineListing, remoteFailure } from "./codes"
 import { localOwner } from "./local-owner"
-import { type FindTranscript, parked, transcriptOf } from "./local-transcript"
+import { type FindTranscript, parked, refusedAfterListing, transcriptOf } from "./local-transcript"
 import { probing, wireFailure, type WireProbe } from "./local-wire"
 import { defaultLocalThreadHost, type LocalOpen, openOnThisDevice } from "./sessions-local"
 import { localSessionRows } from "./sessions-local-list"
@@ -23,8 +23,9 @@ export const createLocalSessions = (
   rows: (self: DeviceRow, onEndpoint?: (rows: () => readonly SessionRow[]) => void) =>
     localSessionRows(hostOn, self, onEndpoint),
   open: (self: string, request: SessionOpenRequest) => openOnThisDevice(hostOn, self, request),
-  /** Why no endpoint of this device lists the session: parked, or not here at all. */
-  missing: (self: string, session: string): RemoteFailure => {
+  /** Why this device's engines do not hold the session: parked, or not here at all. `listed`: one of them just did. */
+  missing: (self: string, session: string, listed: boolean): RemoteFailure => {
+    if (listed) return refusedAfterListing(transcripts, self, session)
     const transcript = transcriptOf(transcripts, self, session)
     return transcript.kind === "found" ? parked(self, session) : transcript
   },
