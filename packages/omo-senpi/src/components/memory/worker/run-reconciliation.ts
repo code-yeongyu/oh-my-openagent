@@ -15,7 +15,7 @@ import {
 } from "@oh-my-opencode/memory-core"
 
 import { readRunJson, writeRunJsonAtomic } from "./run-artifacts"
-import type { ReservationRunResult, ReservationStatePort } from "./run-finalization"
+import type { ReservationRunResult, ReservationStatePort, RunFinalizationContext } from "./run-finalization"
 import { backfillRunReceipt, runReceiptStamp } from "./run-receipt-backfill"
 import { reconcileRunOrQuarantine } from "./run-reconciliation-ledger"
 import { reconcilePrelaunch } from "./run-reconciliation-prelaunch"
@@ -29,6 +29,7 @@ import { sweepStrandedRunTemporaries } from "./run-temporaries"
 export type ReflectionRunReconcileResult = Pick<ReservationRunResult, "runId" | "outcome">
 
 export interface ReflectionRunReconciliationOptions {
+  readonly automaticDream?: RunFinalizationContext["automaticDream"]
   readonly identity: MemoryIdentity
   readonly reservation: ReservationStatePort
   /** Cancels observation only; never turns a live run into a terminal outcome. */

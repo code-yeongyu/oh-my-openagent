@@ -29,6 +29,7 @@ export interface ReservationStatePort extends ReflectionReservationPort {
 }
 
 export interface RunFinalizationContext extends RunLivenessSeams {
+  readonly automaticDream?: { enabled(): boolean; logDisabled(runId: string): void }
   readonly identity: MemoryIdentity
   readonly reservation: ReservationStatePort
   readonly launch?: (run: ReservedRun) => void

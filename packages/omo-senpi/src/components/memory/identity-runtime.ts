@@ -202,6 +202,7 @@ export function createIdentityRuntime(
     return runsStamp().then(async (stamp) => {
       settledRunsStamp = undefined
       await reconcileReflectionRuns({
+        automaticDream: runner.automaticDream,
         identity: asMemoryIdentity(identity),
         reservation: store,
         launch,
@@ -230,6 +231,7 @@ export function createIdentityRuntime(
       // The per-turn pass never waits on a run's deadline, so it does not join or start the shared flight.
       if (options.waitPolicy === "none") {
         await reconcileReflectionRuns({
+          automaticDream: runner.automaticDream,
           identity: asMemoryIdentity(identity),
           reservation: store,
           launch,

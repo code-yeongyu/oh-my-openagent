@@ -7,12 +7,15 @@ import {
   describeDroppedEntries,
   integrateValidatedReflection,
   maybeKillAt,
+  LockContentionError,
   memoryWriterLockPath,
   pathsOutsideTarget,
   probeLegacyAutoRunReceipt,
   probeReflectionIntegration,
   preflightReflectionDescriptions,
+  publicationPending,
   readDroppedTrailers,
+  resolveCommonGitDir,
   redactSecretLikeMaterial,
   validateCompletion,
   withLock,
@@ -22,6 +25,7 @@ import {
 
 import { isSystemMarkdown } from "../status"
 import { commitReflectionChildEdits, dreamChildInput } from "./child-edits-commit"
+import { automaticDreamDisabled, checkDisabledDream } from "./run-disabled-dream"
 import { childFailureCause } from "./failure-detail"
 import { readRunJson, readRunTextTail, updateRunLedger, type RunOutcome } from "./run-artifacts"
 import { holdIntegration, type IntegrationHold } from "./run-integration-hold"
@@ -74,6 +78,15 @@ export async function resolveFinalizationDecision(
   if (ledger.runId !== inputLedger.runId || child.runId !== ledger.runId) {
     throw new Error("Finalization run id changed")
   }
+  // A legacy receipt or a checkpoint can settle the run before the integration probe.
+  const repo = context.identity.paths.repo
+  if (publicationPending(repo)) {
+    await writerLock(context, async () => {
+      // The default memory lock already resumes the save. An injected lock only serializes.
+      if (context.withWriterLock) await (await import("#omo-memory-commands-runtime")).resumeRepository(repo)
+      if (publicationPending(repo)) throw new LockContentionError(join(resolveCommonGitDir(repo), "index.lock"), null)
+    })
+  }
   const finish = async (decision: DurableFinalizationDecision) => {
     await checkpointDecision(ledgerPath, decision)
     await cleanupAndRecord(context, ledger, runDir)
@@ -97,6 +110,34 @@ export async function resolveFinalizationDecision(
 
   const worktree = worktreeFromLedger(context.identity, ledger)
   let validated = validatedFromLedger(ledger)
+  const finishProbe = async (published: Awaited<ReturnType<typeof checkDisabledDream>>) => {
+    if (published.status !== "integrated") {
+      const stale = await finish({ outcome: "no_changes", reason: "stale_dream" })
+      context.automaticDream?.logDisabled(ledger.runId)
+      return stale
+    }
+    const budget = validated
+      ? await validateSystemBudget(
+          context,
+          ledger,
+          worktree,
+          validated,
+          published.evidence === "receipt" ? published.integrationSha : undefined,
+          child.finishedAt,
+        )
+      : {}
+    const decision = {
+      outcome: "merged" as const,
+      integrationSha: published.integrationSha,
+      ...ledgerDrop(ledger),
+      ...budget,
+    }
+    await checkpointIntegrated(ledgerPath, decision)
+    await cleanupAndRecord(context, ledger, runDir)
+    return decision
+  }
+  if (automaticDreamDisabled(context, ledger))
+    return finishProbe(await writerLock(context, () => checkDisabledDream(worktree, ledger)))
   // A previous tip can prove that a publication already happened. It cannot
   // authorize one. Always recompute unlanded dreams with the current rules.
   let alreadyPublished = false
@@ -210,25 +251,7 @@ export async function resolveFinalizationDecision(
     runId: ledger.runId,
     validatedTipSha: validated.tipSha,
   })
-  if (probe.status === "integrated") {
-    const budget = await validateSystemBudget(
-      context,
-      ledger,
-      worktree,
-      validated,
-      probe.evidence === "receipt" ? probe.integrationSha : undefined,
-      child.finishedAt,
-    )
-    const decision = {
-      outcome: "merged" as const,
-      integrationSha: probe.integrationSha,
-      ...ledgerDrop(ledger),
-      ...budget,
-    }
-    await checkpointIntegrated(ledgerPath, decision)
-    await cleanupAndRecord(context, ledger, runDir)
-    return decision
-  }
+  if (probe.status === "integrated") return finishProbe(probe)
   if (alreadyPublished) throw new Error("Parent changed during dream recovery")
   if (!existsSync(worktree.dir)) {
     const decision = { outcome: "failed" as const, reason: "missing_worktree" }
@@ -238,13 +261,18 @@ export async function resolveFinalizationDecision(
   // Keep the existing diagnostic detail for a partial drop, including for older validated checkpoints.
   const dropped = await readDroppedTrailers(worktree.exec, worktree.dir, ledger.baseSha, validated.tipSha)
   const droppedNote = dropped.length > 0 ? describeDroppedEntries(dropped) : undefined
-  const integrated = await integrateValidatedReflection(worktree, {
-    mode,
-    runId: ledger.runId,
-    summary: `${ledger.trigger} ${ledger.runId}`,
-    validated,
-    withWriterLock: (operation) => writerLock(context, operation),
+  const tip = validated
+  const integrated = await writerLock(context, async () => {
+    if (automaticDreamDisabled(context, ledger)) return { disabled: await checkDisabledDream(worktree, ledger) }
+    return integrateValidatedReflection(worktree, {
+      mode,
+      runId: ledger.runId,
+      summary: `${ledger.trigger} ${ledger.runId}`,
+      validated: tip,
+      withWriterLock: (operation) => operation(),
+    })
   })
+  if ("disabled" in integrated) return finishProbe(integrated.disabled)
   maybeKillAt("after-merge")
   if (integrated.reason === "stale_dream") {
     const decision = { outcome: "no_changes" as const, reason: integrated.reason }

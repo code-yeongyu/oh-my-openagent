@@ -3,7 +3,8 @@ import { join } from "node:path"
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
 import type { ReservedRun } from "@oh-my-opencode/memory-core"
 import { loadSenpiOmoConfig, type SenpiOmoConfigResult } from "../../config-resolution"
-import { resolveAgentReflectionSettings } from "../reflection-settings"
+import { resolveDreamTriggerSettings } from "../dream-trigger-gates"
+import { resolveAgentReflectionSettings, resolveMemorySettings } from "../reflection-settings"
 import { createOncePerSessionGuard } from "../../task/usage-guidance"
 import { resolveMemoryModelAfterRefresh } from "../model-resolution-recheck"
 import {
@@ -226,10 +227,23 @@ export class SenpiSubprocessRunner implements ReflectionRunner {
     this.registeredApis.add(live.api)
   }
 
+  readonly automaticDream = {
+    enabled: () => {
+      const settings = resolveMemorySettings(this.loadConfig({ cwd: this.options.cwd ?? process.cwd() }).config.memory)
+      return resolveDreamTriggerSettings(settings, this.options.identity.id).enabled
+    },
+    logDisabled: (runId: string) => {
+      const message = "Discarded an unfinished automatic dream because memory.dream.enabled is false"
+      if (this.options.logger) this.options.logger.info(message, { runId })
+      else console.info(message, { runId })
+    },
+  }
+
   private finalizationContext(): RunFinalizationContext {
     return {
       identity: this.options.identity,
       reservation: this.options.reservation,
+      automaticDream: this.automaticDream,
       now: () => this.now().getTime(),
       ...(this.options.withWriterLock === undefined ? {} : { withWriterLock: this.options.withWriterLock }),
     }
