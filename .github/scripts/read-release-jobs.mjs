@@ -3,22 +3,45 @@ import { spawnSync } from "node:child_process"
 const endpoint = process.argv[2]
 if (!endpoint) throw Error("Missing jobs endpoint")
 
+function canonical(value) {
+  if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]"
+  if (value !== null && typeof value === "object") {
+    return (
+      "{" +
+      Object.keys(value)
+        .sort()
+        .map((key) => JSON.stringify(key) + ":" + canonical(value[key]))
+        .join(",") +
+      "}"
+    )
+  }
+  return JSON.stringify(value)
+}
+
 function normalize(payload) {
   if (!Array.isArray(payload) || !payload.length) return false
   const pages = payload
-  const rows = pages.flatMap((page) => (Array.isArray(page?.jobs) ? page.jobs : []))
-  const totals = pages.map((page) => page?.total_count)
+  if (
+    !pages.every(
+      (page) => page !== null && typeof page === "object" && Array.isArray(page.jobs) && page.jobs.length > 0,
+    )
+  )
+    return false
+  const rows = pages.flatMap((page) => page.jobs)
+  const totals = pages.map((page) => page.total_count)
   const jobs = new Map()
   for (const job of rows) {
     if (!Number.isSafeInteger(job?.id) || job.id <= 0) return false
+    const previous = jobs.get(job.id)
+    if (previous !== undefined && canonical(previous) !== canonical(job)) return false
     jobs.set(job.id, job)
   }
   if (
-    rows.length > 0 &&
     totals.every((total) => Number.isSafeInteger(total) && total > 0) &&
     new Set(totals).size === 1 &&
     jobs.size === totals[0]
-  ) return [{ ...pages[0], total_count: jobs.size, jobs: [...jobs.values()] }]
+  )
+    return [{ ...pages[0], total_count: jobs.size, jobs: [...jobs.values()] }]
   return false
 }
 
@@ -27,7 +50,10 @@ let last = ""
 let complete = false
 for (let attempt = 1; attempt <= 3 && !complete; attempt += 1) {
   // One attempt of a release is about 150 kB, and the history holds every attempt: Node's default of 1 MiB is too small.
-  const result = spawnSync("gh", ["api", "--paginate", "--slurp", endpoint], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 })
+  const result = spawnSync("gh", ["api", "--paginate", "--slurp", endpoint], {
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+  })
   last = result.error?.message || result.stderr || "gh api failed"
   if (result.status === 0) {
     try {

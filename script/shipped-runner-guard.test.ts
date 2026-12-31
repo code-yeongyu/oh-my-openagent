@@ -170,7 +170,7 @@ test("#given a changing GitHub jobs response #then the reader retries the comple
     const bin = join(root, "bin")
     mkdirSync(bin)
     const first = JSON.stringify([{ total_count: 3, jobs: [{ id: 1 }, { id: 2 }] }])
-    const second = JSON.stringify([{ total_count: 2, jobs: [{ id: 1 }, { id: 2, name: "later" }, { id: 2, name: "latest" }] }])
+    const second = JSON.stringify([{ total_count: 2, jobs: [{ id: 1 }, { id: 2, name: "latest" }] }])
     writeFileSync(join(root, "responses"), `${first}\n${second}\n`)
     writeFileSync(
       join(bin, "gh"),
@@ -238,6 +238,42 @@ sed -n "${"${count}"}p" "${root}/responses"
     const complete = JSON.stringify([{ total_count: 2, jobs: [{ id: 1 }, { id: 2 }] }])
     expect(runReader([pageMismatch, complete]).result.status).toBe(0)
     expect(runReader([pageMismatch, complete]).questions).toBe(2)
+
+    const malformedPage = JSON.stringify([
+      { total_count: 2, jobs: [{ id: 1 }, { id: 2 }] },
+      { total_count: 2 },
+    ])
+    const emptyPage = JSON.stringify([
+      { total_count: 2, jobs: [{ id: 1 }, { id: 2 }] },
+      { total_count: 2, jobs: [] },
+    ])
+    const nullPage = JSON.stringify([{ total_count: 1, jobs: [{ id: 1 }] }, null])
+    const conflicting = JSON.stringify([
+      {
+        total_count: 2,
+        jobs: [
+          { id: 1, name: "hosted" },
+          { id: 1, name: "other" },
+          { id: 2, name: "two" },
+        ],
+      },
+    ])
+    for (const bad of [malformedPage, emptyPage, nullPage, conflicting]) {
+      expect(runReader([bad, bad, bad]).result.status).toBe(1)
+      expect(runReader([bad, bad, bad]).questions).toBe(3)
+    }
+    const identical = JSON.stringify([
+      {
+        total_count: 2,
+        jobs: [
+          { id: 1, name: "one" },
+          { id: 1, name: "one" },
+          { id: 2, name: "two" },
+        ],
+      },
+    ])
+    expect(runReader([identical]).result.status).toBe(0)
+    expect(runReader([identical]).questions).toBe(1)
 
     const valid = JSON.stringify([{ total_count: 1, jobs: [{ id: 1, name: "one" }] }])
     writeFileSync(join(root, "responses"), `${valid}\n${valid}\n${valid}\n`)
