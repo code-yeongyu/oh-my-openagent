@@ -2,6 +2,7 @@ import { appendFile } from "@oh-my-opencode/memory-core/fs"
 import {
   admitAgreement,
   agreementEvidence,
+  cleanAgreementText,
   decode,
   normalizeAgreementText,
   parseAgreementProposal,
@@ -76,8 +77,9 @@ export const factsAgreementContract = {
   parameters: FactsAgreementParams,
 }
 
-export type FactsAgreementTool = Omit<FactsRecordTool, "parameters" | "execute"> & {
+export type FactsAgreementTool = Omit<FactsRecordTool, "parameters" | "execute" | "prepareArguments"> & {
   readonly parameters: typeof FactsAgreementParams
+  readonly prepareArguments: (args: unknown) => unknown
   readonly execute: (toolCallId: string, params: FactsAgreementParams) => Promise<FactsRecordToolResult>
 }
 
@@ -92,7 +94,6 @@ type FactsAgreementToolInput = {
 export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsAgreementTool {
   const policy = input.capacity?.policy ?? DEFAULT_AGREEMENTS_POLICY
   const ops = [...(input.capacity?.ops ?? [])]
-  const committedCount = ops.length
   const evidence = agreementEvidence(input.payload)
   let tail = Promise.resolve()
   let active = true
@@ -113,6 +114,9 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
   return {
     ...factsAgreementContract,
     label: "Record agreement",
+    // Senpi validates required fields before execute. An omitted quote uses the same correction as a blank one.
+    prepareArguments: (args) =>
+      args && typeof args === "object" && !Array.isArray(args) ? { quote: "", ...args } : args,
     deactivate: () => {
       active = false
     },
@@ -121,62 +125,65 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
         return result("Agreement rejected: the facts run is no longer active", true)
       const args = { ...params }
       if (args.action === "broken") delete args.applies
-      try {
-        const parsed = parseAgreementProposal(args, count)
-        const subject = parsed.action === "new" ? normalizeAgreementText(decode(parsed.text ?? "").text) : parsed.id
-        const claim = canonicalCall([parsed.action, parsed.source, subject])
-        const write = tail
-          .then(async () => {
-            const mistakes = wrongQuotes.get(claim) ?? 0
-            if (mistakes >= 2) return closedClaim()
-            const candidate = resolveAgreementTargets(parsed, { ops, policy })
-            if (typeof candidate === "string") return refuse(canonicalCall(parsed), result(candidate, true))
-            const { aboutMessageId, conflictsWith, ...fields } = candidate
-            const line =
-              canonicalCall({ ...fields, about_message_id: aboutMessageId, conflicts_with: conflictsWith }) + "\n"
-            const prior = writes.get(line)
-            if (prior) return prior.isError ? { ...prior, terminate: true } : prior
-            const decision = admitAgreement(candidate, {
-              ops,
-              committedCount,
-              policy,
-              evidence,
-              picture: input.capacity?.picture,
-            })
-            if (decision.outcome === "held_not_said") {
-              wrongQuotes.set(claim, mistakes + 1)
-              if (mistakes) return closedClaim()
-            }
-            if (decision.ops.length) {
-              if (count >= AGREEMENT_RECORD_LIMIT)
-                return reject(`the agreement limit (${AGREEMENT_RECORD_LIMIT}) has been reached`)
-              const lineBytes = Buffer.byteLength(line, "utf8")
-              if (bytes + lineBytes > AGREEMENT_RECORD_BYTES)
-                return reject(`the agreement byte limit (${AGREEMENT_RECORD_BYTES}) has been reached`)
-              await appendFile(input.extractionPath, line, "utf8")
-              count++
-              bytes += lineBytes
-              ops.push(...decision.ops)
-            }
-            const reply = answer(decision, policy.maxItems, candidate.text, candidate.id, input.payload)
-            if (decision.outcome === "held_not_said") return reply
-            writes.set(line, reply)
-            return reply
+      const write = tail
+        .then(async () => {
+          const text = typeof args.text === "string" ? cleanAgreementText(args.text) : ""
+          const subject = args.action === "new" ? normalizeAgreementText(decode(text).text) : args.id
+          const claim = canonicalCall([args.action, args.source, subject])
+          const mistakes = wrongQuotes.get(claim) ?? 0
+          if (mistakes >= 2) return closedClaim()
+          const wrongQuote = () => {
+            wrongQuotes.set(claim, mistakes + 1)
+            return mistakes ? closedClaim() : checkQuote()
+          }
+          if (typeof args.quote !== "string" || !args.quote.trim()) return wrongQuote()
+          const parsed = parseAgreementProposal(args, count)
+          const candidate = resolveAgreementTargets(parsed, { ops, policy })
+          if (typeof candidate === "string") return refuse(canonicalCall(parsed), result(candidate, true))
+          const { aboutMessageId, conflictsWith, ...fields } = candidate
+          const line =
+            canonicalCall({ ...fields, about_message_id: aboutMessageId, conflicts_with: conflictsWith }) + "\n"
+          const prior = writes.get(line)
+          if (prior) return prior.isError ? { ...prior, terminate: true } : prior
+          const decision = admitAgreement(candidate, {
+            ops,
+            policy,
+            evidence,
+            picture: input.capacity?.picture,
           })
-          .catch((error: unknown) => reject(error instanceof Error ? error.message : String(error)))
-        tail = write.then(() => undefined)
-        return write
-      } catch (error) {
-        if (error instanceof Error && error.name === "AgreementRecordValidationError")
-          return refuse(canonicalCall(args), result(error.message, true))
-        return reject(error instanceof Error ? error.message : String(error))
-      }
+          if (decision.outcome === "held_not_said") return wrongQuote()
+          if (decision.ops.length) {
+            if (count >= AGREEMENT_RECORD_LIMIT)
+              return reject(`the agreement limit (${AGREEMENT_RECORD_LIMIT}) has been reached`)
+            const lineBytes = Buffer.byteLength(line, "utf8")
+            if (bytes + lineBytes > AGREEMENT_RECORD_BYTES)
+              return reject(`the agreement byte limit (${AGREEMENT_RECORD_BYTES}) has been reached`)
+            await appendFile(input.extractionPath, line, "utf8")
+            count++
+            bytes += lineBytes
+            ops.push(...decision.ops)
+          }
+          const reply = answer(decision, policy.maxItems, candidate.text, candidate.id, input.payload)
+          writes.set(line, reply)
+          return reply
+        })
+        .catch((error: unknown) => {
+          if (error instanceof Error && error.name === "AgreementRecordValidationError")
+            return refuse(canonicalCall(args), result(error.message, true))
+          return reject(error instanceof Error ? error.message : String(error))
+        })
+      tail = write.then(() => undefined)
+      return write
     },
   }
 }
 
 function result(text: string, isError: boolean): FactsRecordToolResult {
   return { content: [{ type: "text", text }], details: undefined, ...(isError ? { isError: true } : {}) }
+}
+
+function checkQuote(): FactsRecordToolResult {
+  return result("Check the quote once because the cited message does not say that.", true)
 }
 
 function closedClaim(): FactsRecordToolResult {
@@ -227,7 +234,7 @@ function answer(
     case "unknown_rule":
       return result("Use an existing rule id.", true)
     case "held_not_said":
-      return result("Check the quote once because the cited message does not say that.", true)
+      return checkQuote()
     case "held_no_target":
       return result("Asked the person about the subject, so cite the message that identifies it if available.", false)
     case "held_conflict":

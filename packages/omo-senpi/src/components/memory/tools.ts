@@ -214,7 +214,6 @@ function createMemoryTool(
             stage = "lock"
             return {
               ...engine,
-              locksDir: context.identityPaths.locks,
               userTurns: sessionId ? options.userTurns?.(sessionId) : undefined,
             }
           })
@@ -258,6 +257,8 @@ function createMemoryTool(
       if (outcome.kind === "failed") {
         if (outcome.error instanceof MemoryStaleReadError) return errorResult(outcome.error.message, "stale_read")
         if (outcome.error instanceof MemoryToolError) return errorResult(outcome.error.message)
+        if (outcome.error instanceof Error && outcome.error.name === "LockContentionError")
+          return errorResult(outcome.error.message)
         throw outcome.error
       }
       return outcome.value

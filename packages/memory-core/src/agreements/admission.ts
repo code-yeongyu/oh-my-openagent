@@ -1,9 +1,11 @@
 import { decideMessage, type AgreementAct, type Decision } from "./decide"
-import { normalizeAgreementText } from "./format"
+import { agreementQuote, fieldsOf, plain, repeated, reportedRule, ruleFields, sameSpeaker } from "./admission-match"
 import { messageKey, messageRuleId, type AgreementSpeaker, type HoldReason, type Op } from "./ops"
 import { project, type Projection, type Row } from "./project"
-import { canonicalInput, decode, encode, ended, speakerId, speakerName, type RowFields } from "./row-fields"
+import { encode, ended, speakerId, speakerName, type RowFields } from "./row-fields"
 import type { AgreementScope, AgreementSourceEvent, AgreementsPolicy } from "./types"
+
+export { agreementQuote } from "./admission-match"
 
 /** What the parent knows about a message from its own journal. Nothing here may come from a model. */
 export interface AdmissionEvidence {
@@ -34,8 +36,6 @@ export interface AgreementCandidate {
 
 export interface AdmissionContext {
   readonly ops: readonly Op[]
-  /** Distinct proposals in one extraction are decided together. Only earlier saves can be replays. */
-  readonly committedCount?: number
   readonly picture?: string
   readonly policy: AgreementsPolicy
   readonly now?: number
@@ -104,14 +104,9 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
     return none("unclear_action")
 
   const old = named(candidate.replaces)
-  // Both the memory tool and the extractor may paraphrase one instruction, also in a fork.
-  if (candidate.action === "new" && (!old || sameSpeaker(old, from))) {
-    const key = messageKey(messageId, t)
-    const prior = ops.find(
-      (op, index) =>
-        index < (context.committedCount ?? ops.length) && (op.op === "new" || op.op === "again") && op.key === key,
-    )
-    if (prior && "id" in prior) return { ...none("repeated"), id: prior.id }
+  if (candidate.action === "new" && fields && (!old || sameSpeaker(old, from))) {
+    const id = reportedRule(ops, messageKey(messageId, t), fields, speaker, quote)
+    if (id) return { ...none("repeated"), id }
   }
   const same = repeated(candidate, all, from, fields)
   if (same && (!old || same === old)) {
@@ -181,66 +176,6 @@ function question(why: HoldReason, text: string, messageId: string, t: number, o
   if (asked?.op === "refuse") return { ...none(`held_${why}`), id: asked.id }
   const id = messageRuleId(text, key)
   return { outcome: `held_${why}`, id, ops: [{ op: "refuse", t, key, id, text, why }] }
-}
-
-const squash = (text: string) => text.normalize("NFKC").replace(/\s+/gu, " ").trim()
-
-/** Code can't judge what a sentence means. It can prove that the person wrote it. */
-export function agreementQuote(quote: string | undefined, text: string | undefined): string | undefined {
-  const words = squash(quote ?? "")
-  return /[\p{L}\p{N}]/u.test(words) && squash(text ?? "").includes(words) ? words : undefined
-}
-
-function ruleFields(candidate: AgreementCandidate, from: string | undefined): RowFields | undefined {
-  if (candidate.text === undefined) return
-  const given = decode(canonicalInput(candidate.text))
-  const about = candidate.about?.trim() || given.about
-  const except = candidate.except?.length ? candidate.except : given.except
-  const until =
-    candidate.until === "task" || candidate.until === "standing" ? undefined : (candidate.until ?? given.until)
-  return {
-    text: given.text,
-    ...(from !== undefined && { from }),
-    ...(about && { about }),
-    ...(except && { except }),
-    ...(until && { until }),
-  }
-}
-
-type Shown = Pick<Row, "text" | "literal">
-const fieldsOf = (row: Shown): RowFields => (row.literal ? { text: row.text } : decode(row.text))
-// "C#" and "C" are different subjects, so only the punctuation at the end goes.
-const plain = (text = "") =>
-  squash(text)
-    .toLowerCase()
-    .replace(/[.!?\u3002\uff01\uff1f\s]+$/u, "")
-
-function sameSpeaker(row: Shown, from: string | undefined): boolean {
-  const other = fieldsOf(row).from
-  return (other && speakerId(other)) === (from && speakerId(from))
-}
-
-function repeated(
-  { action, id, replaces }: AgreementCandidate,
-  rows: readonly Row[],
-  from: string | undefined,
-  fields: RowFields | undefined,
-): Row | undefined {
-  const own = rows.filter((row) => sameSpeaker(row, from))
-  // Naming a rule to repeat and another to replace contradicts itself. The one to replace counts.
-  const named =
-    action === "restate" && replaces === undefined
-      ? own.find((row) => id !== undefined && row.ids.includes(id))
-      : undefined
-  if (named || !fields) return named
-  const wanted = normalizeAgreementText(encode(fields))
-  const same = own.find((row) => normalizeAgreementText(row.text, row.literal) === wanted)
-  if (same || replaces !== undefined) return same
-  // Older rules have no subject. The same words still mean the same rule.
-  return own.find((row) => {
-    const { about, except, until, text } = fieldsOf(row)
-    return !about && !except && !until && plain(text) === plain(fields.text)
-  })
 }
 
 function replaceable(old: Row, next: RowFields, scope: AgreementScope, from: string | undefined): boolean {

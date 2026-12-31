@@ -343,3 +343,22 @@ test("#given a rule that was retired after the message #when the message wants i
   expect(admit("m", { text: words, about: "code", replaces: second.id })).toEqual({ outcome: "held_outdated", ops: [] })
   expect(view().rows).toMatchObject([{ id: second.id }])
 })
+
+test("an exact rule id takes precedence over a shared subject and an overlapping quote", () => {
+  // given
+  const { say, admit, ops } = ledger()
+  const text = "Review first and test first"
+  say("m", owner(text))
+  const review = { text: "Review first", quote: "Review first", about: "changes" }
+  const check = { text: "Test first", quote: "test first", about: "changes" }
+  const first = admit("m", review)
+  const second = admit("m", check)
+  // when
+  const replay = admit("m", { ...check, quote: text })
+  ops.reverse()
+  const other = admit("m", { ...review, quote: text })
+  // then
+  expect(second.outcome).toBe("admitted")
+  expect(replay).toEqual({ outcome: "repeated", id: second.id, ops: [] })
+  expect(other).toEqual({ outcome: "repeated", id: first.id, ops: [] })
+})

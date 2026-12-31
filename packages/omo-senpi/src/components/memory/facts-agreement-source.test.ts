@@ -233,7 +233,11 @@ test("#given one open slot #when two distinct rules arrive in a batch #then the 
   const { tool, extractionPath } = await fixture(existing)
   // when
   const first = await tool.execute("first", params("u1"))
-  const second = await tool.execute("second", { ...params("u1"), text: "Always check the release gate" })
+  const second = await tool.execute("second", {
+    ...params("u1"),
+    about: "releases",
+    text: "Always check the release gate",
+  })
   // then
   expect(first.isError).not.toBe(true)
   expect(second.isError).not.toBe(true)
@@ -241,7 +245,7 @@ test("#given one open slot #when two distinct rules arrive in a batch #then the 
     .trim()
     .split("\n")
     .map((line) => JSON.parse(line))
-  expect(rows).toEqual([params("u1"), { ...params("u1"), text: "Always check the release gate" }])
+  expect(rows).toEqual([params("u1"), { ...params("u1"), about: "releases", text: "Always check the release gate" }])
 })
 
 test("a proposal requires a reason and a message time that the model cannot set", async () => {
@@ -382,17 +386,29 @@ test("#given a full list #when another quote supports the same rule #then the an
   expect(JSON.stringify(retried.content)).toContain(rule.text)
 })
 
-test.each(["new", "broken"] as const)(
-  "#given two wrong quotes for %s #when another call keeps the turn open #then the claim stays closed",
-  async (action) => {
+test.each([
+  ["new", "Still wrong"],
+  ["broken", "Still wrong"],
+  ["new", ""],
+  ["broken", "  "],
+  ["new", undefined],
+  ["broken", undefined],
+] as const)(
+  "#given a wrong quote for %s #when corrected with %p #then the claim stays closed",
+  async (action, correction) => {
     // given
     const { tool, extractionPath } = await fixture([known])
     const rule = params("u1")
     const claim = action === "new" ? rule : { action, id: known.id, date: rule.date, source: rule.source, quote }
+    const retry = { ...claim, quote: correction ?? "", except: [], text: rule.text.toUpperCase() }
+    if (correction === undefined) {
+      Reflect.deleteProperty(retry, "quote")
+      expect(Value.Check(tool.parameters, tool.prepareArguments(retry))).toBe(true)
+    }
     // when
     const [first, second, third] = await Promise.all([
       tool.execute("one", { ...claim, quote: "Not in this message" }),
-      tool.execute("two", { ...claim, quote: "Still wrong", except: [], text: rule.text.toUpperCase() }),
+      tool.execute("two", retry),
       tool.execute("three", claim),
     ])
     // then

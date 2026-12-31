@@ -32,7 +32,7 @@ export async function rememberRule(
   ctx: unknown,
   sessionId: string | undefined,
   settings: FactsAgreementsSettings | undefined,
-  prepare: () => Promise<MemoryEngineSession & { locksDir: string; userTurns: number | undefined }>,
+  prepare: () => Promise<MemoryEngineSession & { userTurns: number | undefined }>,
 ): Promise<RuleWriteResult> {
   if (settings?.enabled === false) return { isError: true, message: "Working agreements are disabled." }
   if (!sessionId || !quote?.trim()) return missing
@@ -64,7 +64,7 @@ export async function rememberRule(
     return { isError: true, message: "Supply one rule with text, a subject, and valid exceptions and end if needed." }
   }
 
-  const { repo, author, locksDir, userTurns = users.length } = await prepare()
+  const { repo, author, lock, userTurns = users.length } = await prepare()
   const policy = settings?.policy ?? DEFAULT_AGREEMENTS_POLICY
   const result = await changeLedger(
     repo,
@@ -82,7 +82,7 @@ export async function rememberRule(
             : undefined,
       })
     },
-    { locksDir, writer: "memory-tool", threshold: policy.needsHumanThreshold, provenance: { sessionId, userTurns } },
+    { lock, writer: "memory-tool", threshold: policy.needsHumanThreshold, provenance: { sessionId, userTurns } },
   )
   const { outcome, sha, subject, affectedPaths } = result
   return { outcome, message: answer(result), ...(sha && { commit: { sha, subject, affectedPaths } }) }

@@ -46,7 +46,6 @@ export function renderAgreementsTarget(
       }
       const decision = admitAgreement(candidate, {
         ops,
-        committedCount: start,
         policy,
         evidence,
         picture: before.picture,

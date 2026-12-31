@@ -4,6 +4,7 @@ import type { GitCommitAuthor, GitMemoryRepo } from "../git"
 import { gitPath } from "../git/git-dir"
 import { REPO_DIRNAME, RUNTIME_DIRNAME } from "../identity/layout"
 import { createLockRecord, memoryWriterLockPath, withLock } from "../locks"
+import type { MemoryWriteLock } from "../tools/commit-write"
 import type { AdmissionResult } from "./admission"
 import type { Decision } from "./decide"
 import { calculate, ledgerInput, renderChange } from "./images"
@@ -48,11 +49,18 @@ export async function changeLedger<T extends Decision | AdmissionResult>(
   {
     threshold = DEFAULT_AGREEMENTS_POLICY.needsHumanThreshold,
     locksDir,
+    lock,
     provenance,
     writer = "human-command",
-  }: { writer?: "memory-tool" | "human-command"; provenance?: Provenance; threshold?: number; locksDir?: string } = {},
+  }: {
+    writer?: "memory-tool" | "human-command"
+    provenance?: Provenance
+    threshold?: number
+    locksDir?: string
+    lock?: MemoryWriteLock
+  } = {},
 ) {
-  return withLedgerLock(repo, locksDir, async () => {
+  const write = async () => {
     const subject = "Update working agreements"
     const message = [
       subject,
@@ -66,7 +74,8 @@ export async function changeLedger<T extends Decision | AdmissionResult>(
     })
     if (!result?.value) throw new Error("Missing agreement decision")
     return { ...result.value, sha: result.sha, subject, affectedPaths: result.affectedPaths }
-  })
+  }
+  return lock ? lock("memory-write", write) : withLedgerLock(repo, locksDir, write)
 }
 
 export async function withLedgerLock<T>(repo: GitMemoryRepo, locksDir: string | undefined, fn: () => Promise<T>) {

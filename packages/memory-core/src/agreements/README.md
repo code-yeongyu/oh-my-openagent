@@ -83,7 +83,10 @@ of `renderAgreementsTarget`). Pass both original files, records containing
 and the policy. The extraction date cannot stand in for a send time.
 `new` means an instruction, `reaffirm` reports a breach and `propose-retire`
 carries a reason. Instruction replay checks every prior new or again with
-matching key and wording. Breach and proposal replay check all members of
+matching key and wording. For a new proposal the exact rule ID takes priority.
+A second report of the same message and subject also repeats a rule when
+one quote contains the other. A different rule can come from the same message.
+Breach and proposal replay check all members of
 the targeted row. A drop blocks older instructions for every wording in
 that ID's operations, including wording a merge hides from view.
 
@@ -145,6 +148,8 @@ A mixed facts batch commits its messages first. The ordinary facts transaction
 then carries the batch receipt and saves only ordinary paths in its plan.
 Without ordinary facts the ledger commit carries the receipt. A retry between
 the two commits decides the messages again under the repetition rules.
+An extraction left by a released version without a saved plan is discarded.
+Its conversation stays queued for fresh extraction.
 For a released plan, the saved picture supplies the decided rows and EVENT
 receipts even without a send time. A saved rewording names the digest of the
 sighting it supersedes on every device, even when its message date is earlier.
