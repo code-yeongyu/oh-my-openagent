@@ -9,13 +9,21 @@ const squash = (text: string) => text.normalize("NFKC").replace(/\s+/gu, " ").tr
 
 /** Code can't judge what a sentence means. It can prove that the person wrote it. */
 export function agreementQuote(quote: string | undefined, text: string | undefined): string | undefined {
-  return locateQuote(quote, text)?.quote
+  const words = squash(quote ?? "")
+  return /[\p{L}\p{N}]/u.test(words) && squash(text ?? "").includes(words) ? words : undefined
 }
 
-export function locateQuote(value: string | undefined, text: string | undefined) {
-  const quote = squash(value ?? "")
-  if (!/[\p{L}\p{N}]/u.test(quote)) return
-  const message = squash(text ?? "")
+function maskedWords(text: string): string {
+  const masked = redactSecretLikeMaterial(text)
+  const normalized = squash(masked)
+  return normalized === masked ? masked : redactSecretLikeMaterial(normalized)
+}
+
+export function locateQuote(value: string, text: string | undefined) {
+  if (!text || !agreementQuote(value, text)) return
+  // The extractor receives an already masked transcript. Locate both reporters in that same text.
+  const message = maskedWords(text)
+  const quote = maskedWords(value)
   const start = message.indexOf(quote)
   if (start >= 0) return { quote, message, span: [start, start + quote.length] as const }
 }
@@ -90,12 +98,11 @@ export function reportedRule(
     if (subject && plain(decode(op.text).about) === subject) matching.add(op.id)
   }
   if (!matching.size) return
-  const words = redactSecretLikeMaterial(quote)
   let prior: string | undefined
   for (const op of ops) {
     if (op.op !== "source" || op.key !== key || op.speaker !== speaker || !op.quote || !matching.has(op.id)) continue
-    const saved = op.span ? redactSecretLikeMaterial(message.slice(...op.span)) : op.quote
-    if (!saved.startsWith(op.quote) || (!words.includes(saved) && !saved.includes(words))) continue
+    const saved = op.span ? message.slice(...op.span) : op.quote
+    if (!saved.startsWith(op.quote) || (!quote.includes(saved) && !saved.includes(quote))) continue
     if (prior === undefined || op.id < prior) prior = op.id
   }
   return prior

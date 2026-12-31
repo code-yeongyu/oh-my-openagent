@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 
 import { admitAgreement, proposedId, type AdmissionEvidence, type AgreementCandidate } from "./admission"
+import { redactSecretLikeMaterial } from "../sync/redact"
 import { episodes } from "./episodes"
 import { line, messageRuleId, parseLog, type Op } from "./ops"
 import { project } from "./project"
@@ -385,5 +386,39 @@ test.each([240, 241, 560])("a quote of %d characters matches its ending in eithe
     expect(stored.ops.find((op) => op.op === "source")?.quote).toBe(first.slice(0, 240))
     expect(result).toEqual({ outcome: "repeated", id, ops: [] })
     expect(copy.admit("m", { text: "Review first", about: "changes", quote: "review first" }).outcome).toBe("admitted")
+  }
+})
+
+test.each(["before", "inside"])("masking %s a clipped quote preserves both ends of the quoted span", (position) => {
+  // given
+  const assignment = "password=" + "v".repeat(24)
+  const ending = "write tests first"
+  const long = "x".repeat(223) + " " + ending
+  const quote = position === "before" ? long : assignment + " " + long
+  const message = assignment + " " + long + " and review first"
+  const masked = redactSecretLikeMaterial(message)
+  expect(masked).not.toContain(assignment)
+  for (const [first, second] of [
+    [message, masked],
+    [masked, message],
+  ] as const) {
+    const original = ledger()
+    original.say("m", owner(first))
+    const { id } = original.admit("m", {
+      text: "Start with tests",
+      about: "changes",
+      quote: first === masked ? redactSecretLikeMaterial(quote) : quote,
+    })
+    // when
+    const log = original.ops.map(line).join("\n")
+    const copy = ledger(...parseLog(log).ops)
+    copy.say("m", owner(second))
+    const repeat = copy.admit("m", { text: "Write tests first", about: "changes", quote: ending })
+    const other = copy.admit("m", { text: "Review first", about: "changes", quote: "review first" })
+    // then
+    expect(log).not.toContain(assignment)
+    expect(repeat).toEqual({ outcome: "repeated", id, ops: [] })
+    expect(other.outcome).toBe("admitted")
+    expect(copy.view().rows).toHaveLength(2)
   }
 })
