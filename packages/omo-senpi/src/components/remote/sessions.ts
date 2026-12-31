@@ -112,6 +112,17 @@ type LaunchProfile = { readonly provider?: string; readonly modelId?: string; re
 const openRequestOf = (request: OpenRequest): (SessionOpenRequest & LaunchProfile) | RemoteFailure => {
   const model = request.model === undefined ? undefined : splitModel(request.model)
   if (model !== undefined && "kind" in model) return model
+  if (request.session !== undefined) {
+    const { device: _device, session, first: _first, idempotency_key: _key, ...settings } = request
+    const given = Object.entries(settings).flatMap(([name, value]) => (value === undefined ? [] : [name]))
+    if (session === "" || given.length > 0)
+      return remoteFailure(
+        "invalid_arguments",
+        "An open of an existing session takes its durable id and no new settings.",
+        "Set the model or name on the opened session.",
+        { details: { reason: "existing_session", fields: given } },
+      )
+  }
   return {
     ...(request.workspace === undefined ? {} : { cwd: request.workspace }),
     ...(request.name === undefined ? {} : { name: request.name }),
@@ -662,6 +673,13 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     // for a session may keep or narrow that session's mode; absent, it keeps it. Not told its mode, only `ask` passes, and
     // an open without a preset asks for `ask`.
     if (sender.kind === "session" || sender.kind === "connector") {
+      // The session comes back in the approval mode it was saved with, which may allow more than this caller's.
+      if (request.session !== undefined)
+        return remoteFailure(
+          "sender_not_allowed",
+          "Only a person's client opens an existing session again.",
+          "Open the thread again with thread_create.",
+        )
       const told = core.deps.permissionPreset?.()
       const own = told !== undefined && isPermissionPreset(told) ? told : undefined
       if (preset !== undefined && !presetWithin(preset, own))
@@ -696,7 +714,8 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     keepNewest(opens, key, entry)
     const settled = await entry.result
     entry.settled = true
-    if (settled.kind === "error" && settled.partial === undefined && settled.uncertain !== true) opens.delete(key)
+    // An open of an existing session creates none, so a retry after a first prompt that did not go out is safe too.
+    if (settled.kind === "error" && (!settled.partial || request.session) && !settled.uncertain) opens.delete(key)
     return settled
   }
 
@@ -720,9 +739,26 @@ export function sessionMembers(core: ClientCore): SessionMembers {
             return selfDelivery(device.value.id)
           const leg = await core.localSessions()
           if (leg === undefined) return noLocalSessions(device.value.id)
-          const local = await leg.open(device.value.id, asked)
+          const local =
+            request.session === undefined
+              ? await leg.open(device.value.id, asked)
+              : await leg.reopen(device.value.id, request.session)
           if (local.kind === "ok") return ok({ device: device.value, key: local.key, warnings: [] })
           return "error" in local ? fromThread(local.error) : modelUnavailable(local, request.model)
+        }
+        if (request.session !== undefined) {
+          const reopen = core.deps.reopenParked
+          if (reopen === undefined)
+            return remoteFailure(
+              "unsupported",
+              "This client cannot reopen a session on another device.",
+              "Use a client that openRemote() made.",
+            )
+          const reopened = await reopen(legOf(svc).remote, device.value.id, request.session)
+          if ("row" in reopened) return ok({ device: device.value, key: reopened.row.session_id, warnings: [] })
+          return reopened.result.kind === "error"
+            ? fromThread(reopened.result.error)
+            : remoteFailure("internal_error", "The device answered no session.", nextActionFor("internal_error"))
         }
         const outcome = await createRelaySessionHost(legOf(svc).remote, device.value.id).open(asked)
         if (outcome.kind === "error") return modelUnavailable(fromThread(outcome.error), request.model)

@@ -422,16 +422,23 @@ test.each(["follow", "wait"] as const)(
   },
 )
 
-test("#given a typed attach refusal #then the engine code survives without the engine message", async () => {
-  await withContractHost({ attachRefusal: "host_draining" }, async (host) => {
-    const result = await createLocalAttach({ socket: host.socket, keyRoot: host.root })({
-      device: SELF,
-      session: KEY,
-      durableId: "dur-selected",
-    }).catch((error: unknown) => error)
-    expect(result).toMatchObject({ reason: "session_busy_lifecycle" })
-  })
-})
+test.each([
+  ["session_not_attached", { code: "unsupported", reason: "session_not_attached" }],
+  // An engine being replaced serves the session again in a moment.
+  ["host_draining", { code: "closed", reason: "host_draining" }],
+] as const)(
+  "#given an attach refused %s #then its code survives without the engine message",
+  async (attachRefusal, refusal) => {
+    await withContractHost({ attachRefusal }, async (host) => {
+      const result = await createLocalAttach({ socket: host.socket, keyRoot: host.root })({
+        device: SELF,
+        session: KEY,
+        durableId: "dur-selected",
+      }).catch((error: unknown) => error)
+      expect(result).toMatchObject(refusal)
+    })
+  },
+)
 
 test("#given a live local attach #when its client closes #then the engine and the handle let go", async () => {
   const owner = await startOwner()

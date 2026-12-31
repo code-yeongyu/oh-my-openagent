@@ -31,9 +31,20 @@ The installed plugin ships the same module at `plugin/runtime/remote-sdk/sdk.js`
 `sessions.list({ device: "local" })` returns handles of the form `local/<durable id>`. They work offline and
 signed out, without a device service, and stay valid after sign-in. A terminal session answers `unsupported`.
 
+An engine unloads an idle session and keeps its transcript. Such a session answers `not_resumable` with
+`details.reason === "parked"`. Open it again with `sessions.open({ device, session: "<durable id>" })`, then retry. The
+handle, the history and the protection against a repeated `clientMessageId` stay. `session` works on another device too,
+and takes no settings of a new session. There a parked session answers `not_found` to an attach, so only the `not_found`
+of `sessions.open` means that the session does not exist.
+
 If a lookup returns `device_unavailable` with `details.reason === "listing_incomplete"`, keep the handle and retry.
 The operator did not answer or another endpoint was silent. A lookup returns `not_found` only when the operator
-answered and every other endpoint answered or was confirmed gone.
+answered, every other endpoint answered or was confirmed gone, and no transcript in the engine's sessions directory carries
+the id, whatever the file is called. If one that may be the session's cannot be read, or if transcripts keep moving while
+they are read, the answer is `device_unavailable` with `details.reason === "transcripts_unreadable"`. The lookup trusts
+that a transcript moves by a rename and that its header is never rewritten for another session; the engine does neither
+otherwise. If you link transcripts from another place, do not swap folders above theirs during a lookup. While something keeps changing such a folder, its permissions too, a miss
+stays `transcripts_unreadable`: each lookup reads three times and then answers, so ask again once the folder is quiet. On another device every engine the device lists has to say that it does not know the session.
 
 ## Results and errors
 
