@@ -6,7 +6,6 @@
 // memory tools, reflection merges, a person's git commit - reach the engine through a watch on the
 // repository's HEAD reflog.
 
-import { watch } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
 import type { MemoryIdentityPaths } from "@oh-my-opencode/memory-core"
@@ -110,29 +109,9 @@ export const SYNC_IDLE_TURNED_OFF = "sync idle: memory sync is turned off on thi
 /** A resolver for a client with no device sign-in at all. */
 export const noAccountSession: SyncSessionResolver = async () => null
 
+import { watchHeadLog } from "./head-log-watch"
+export { watchHeadLog } from "./head-log-watch"
 type HeadWatch = (gitDir: string, onChange: () => void, warn: (message: string) => void) => () => void
-
-type FSWatcher = ReturnType<typeof watch>
-type WatchFile = (path: string, options: { readonly persistent: boolean }, listener: () => void) => FSWatcher
-
-export function watchHeadLog(
-  gitDir: string,
-  onChange: () => void,
-  warn: (message: string) => void,
-  watchFile: WatchFile = watch,
-): () => void {
-  let watcher: FSWatcher
-  try {
-    watcher = watchFile(join(gitDir, "logs", "HEAD"), { persistent: false }, onChange)
-  } catch (error) {
-    warn(
-      `memory sync: cannot watch ${join(gitDir, "logs", "HEAD")} for local commits (${String(error)}); local edits sync on the next stream event or restart`,
-    )
-    return () => undefined
-  }
-  watcher.on("error", (error) => warn(`memory sync: the HEAD reflog watch stopped (${String(error)})`))
-  return () => watcher.close()
-}
 
 export interface SyncRunnerOptions {
   readonly logger: Pick<ComponentLogger, "info" | "warn" | "error">

@@ -220,6 +220,7 @@
     "packages/memory-core/src/identity/resolve.ts",
     "packages/memory-core/src/index.ts",
     "packages/memory-core/src/journal/fsync.ts",
+    "packages/memory-core/src/journal/lock-file.ts",
     "packages/memory-core/src/journal/lock.ts",
     "packages/memory-core/src/journal/store.ts",
     "packages/memory-core/src/journal/sweep.ts",
