@@ -19,8 +19,6 @@ export type MemoryRetentionRuntimeModule = Pick<
   "retentionResumePending" | "runMaintenanceHostSweep" | "runMaintenanceRetention"
 >
 
-export const MEMORY_COMMANDS_RUNTIME_ARTIFACT = "extensions/omo-memory-commands.js"
-
 /** One shared import per process; a failed import is not cached, so the next invocation retries. */
 export function createMemoryCommandsRuntimeLoader<Module>(importRuntime: () => Promise<Module>): () => Promise<Module> {
   let pending: Promise<Module> | undefined
@@ -43,7 +41,6 @@ export const loadMemoryCommandsRuntime: () => Promise<
   MemoryCommandsRuntimeModule & DreamSelectionRuntimeModule & MemoryRetentionRuntimeModule & ReflectionLockRuntimeModule
 > = createMemoryCommandsRuntimeLoader(() => import("#omo-memory-commands-runtime"))
 
-export function memoryCommandsRuntimeLoadFailure(command: string, error: unknown): string {
-  const cause = error instanceof Error ? error.message : String(error)
-  return `/${command} is unavailable: the memory commands runtime (${MEMORY_COMMANDS_RUNTIME_ARTIFACT}) failed to load: ${cause}. Part of this omo installation is missing; ${reinstallStep()}, then start a new session.`
+export function memoryCommandsRuntimeLoadFailure(command: string): string {
+  return `/${command} is unavailable because the memory commands runtime failed to load. Please ${reinstallStep()}, then start a new session.`
 }

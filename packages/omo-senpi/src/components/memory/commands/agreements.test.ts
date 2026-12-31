@@ -259,3 +259,29 @@ describe("/agreements: the person's own write path", () => {
     expect(await repo.head()).toBe(before)
   }, 30_000)
 })
+
+test("agreement replies and notifications display plain Korean without changing the stored rule", async () => {
+  // given
+  const text = "배포 전에 \u001b[32m확인\u001b[0m\u0007\u202e"
+  const id = agreementId(text)
+  const { run, ctx, ledger } = await setup(
+    renderAgreementsFile(undefined, [{ id, text, scope: "project", by: "agent", n: 1, status: "active" }]),
+  )
+
+  // when
+  const replies = [
+    await run("list"),
+    await run(`ack ${id}`),
+    await run("add Other"),
+    await run(`drop ${agreementId("Other")}`),
+  ]
+
+  // then
+  expect(await ledger()).toEqual([expect.objectContaining({ id, text, scope: "project", n: 0 })])
+  expect(ctx.ui.notifications.map(({ message }) => message)).toEqual(replies)
+  for (const reply of replies) {
+    expect(reply).toContain("[project]")
+    expect(reply).toContain("배포 전에 확인")
+    expect(reply).not.toMatch(/[\u001b\u0007\u202e]|\[0m/)
+  }
+})

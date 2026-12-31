@@ -19,7 +19,7 @@ function createManager(): BackgroundManager {
 }
 
 function liveDescendants(manager: BackgroundManager): number {
-  return (manager as unknown as { rootDescendantCounts: Map<string, number> }).rootDescendantCounts.get(ROOT) ?? 0
+  return manager["liveDescendantsByRoot"].get(ROOT)?.size ?? 0
 }
 
 async function delegateOnce(manager: BackgroundManager, index: number, fetchOk: boolean): Promise<string> {

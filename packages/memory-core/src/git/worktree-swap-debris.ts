@@ -76,7 +76,16 @@ function describeKept({ path, reason, pids }: KeptWorktreeSwapArtifact): string 
   return `- ${path}: ${KEPT_REASON_TEXT[reason]}${processes}`
 }
 
+// A repository and its lazy recovery handler can come from separately bundled copies of memory-core.
+const STRANDED_SWAP = Symbol.for("omo.memory.stranded-worktree-swap")
+
 export class StrandedWorktreeSwapError extends GitError {
+  readonly [STRANDED_SWAP] = true
+
+  static is(error: unknown): error is StrandedWorktreeSwapError {
+    return error instanceof Error && STRANDED_SWAP in error
+  }
+
   readonly paths: readonly string[]
   /** Every kept file waits for a process that may still own it: the same attempt can succeed once that process exits. */
   readonly waiting: boolean

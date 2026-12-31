@@ -11,7 +11,7 @@ import { GitMemoryRepo } from "../git"
 import { removeTree } from "../../../../test-support/remove-tree"
 import { compileMemoryBlockAtRevision } from "./compile"
 
-const COMPILED_ITEM = /^- \[([^\]]+)\] \[([^\]]+)\] \[[^\]]*(\d+)\](?: ([A-Z-]+):)? (.+)$/
+const COMPILED_ITEM = /^- \[([^\]]+)\] \[([^\]]+)\] \[[^\]\d]*(\d+)\](?: ([A-Z-]+):)? (.+)$/
 
 function compiledAgreementItems(section: string) {
   return section
@@ -96,6 +96,17 @@ describe("compiled memory block: the <agreements> section (prompt-byte contract)
     expect(block).not.toContain("<!-- id:")
     expect(block).not.toContain("<!-- agreement-event:")
     expect(block).not.toContain("a".repeat(64))
+  })
+
+  it("reads the full count for a compiled agreement with a two-digit count", async () => {
+    // given
+    const repo = await repoWith({ [AGREEMENTS_PATH]: LEDGER.replace("n: 3;", "n: 12;") })
+
+    // when
+    const block = await compileMemoryBlockAtRevision(repo, await repo.head(), { agentId: "agent-one" })
+
+    // then
+    expect(compiledAgreementItems(block).find((item) => item.flagged)?.n).toBe(12)
   })
 
   it("a malformed event receipt is diagnosed without preventing memory compilation", async () => {
