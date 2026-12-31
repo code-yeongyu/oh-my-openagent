@@ -250,7 +250,7 @@ export function compareHistory(api: Adapter, model: Model, history: History): Di
     const got = api.takeOver(d.markdown, ops)
     append(d, want, got, [...want, ...got].some((o) => o.op === "used") ? "3.8" : "3.9")
   }
-  function inspect(d: Device, read = false, events: string[] = []) {
+  function inspect(d: Device, read = false) {
     const expected = model.calculate(d.log, d.told, threshold)
     const ops = parse(d)
     paragraph = "3.4"
@@ -292,7 +292,7 @@ export function compareHistory(api: Adapter, model: Model, history: History): Di
     d.picture.rows = [...expected.rules.filter((r) => r.state === "live").map(row), ...missing]
     d.picture.markers = unique(d.picture.rows.map((r) => r.id))
     d.picture.events = unique([...d.picture.events, ...[...d.log].flatMap((o) => (o.op === "used" ? [o.ev] : []))])
-    d.markdown = api.draw(d.markdown, ops, events, threshold)
+    d.markdown = api.draw(d.markdown, ops, threshold)
     const picture = api.readPicture(d.markdown)
     check("3.10", "picture rows", byId(d.picture.rows), byId(picture.rows.map(row)))
     check(
@@ -338,7 +338,6 @@ export function compareHistory(api: Adapter, model: Model, history: History): Di
         current = step.device
         const d = device(current)
         const action = step.action
-        let receipts: string[] = []
         phase = action === "read" ? "read" : "events" in action ? "migration" : action.op
         if (action !== "read" && "events" in action) {
           paragraph = "3.9"
@@ -356,15 +355,11 @@ export function compareHistory(api: Adapter, model: Model, history: History): Di
           } else {
             paragraph = "3.8"
             const got = api.decideMessage(ops, { ...action }, { threshold, limit }, d.markdown)
-            append(d, want, got.ops, paragraph)
-            paragraph = "3.9"
-            const events = model.releasedEvents(action, want, d.log)
-            check(paragraph, "written EVENT", events, unique(got.events))
-            d.picture.events = unique([...d.picture.events, ...events])
-            receipts = got.events
+            const events = model.releasedEvents(action, want, new Set([...d.log, ...want]))
+            append(d, [...want, ...events.map((ev) => ({ op: "used" as const, ev }))], got, paragraph)
           }
         }
-        inspect(d, action === "read", receipts)
+        inspect(d, action === "read")
       }
       index++
     }

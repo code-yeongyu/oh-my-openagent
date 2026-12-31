@@ -69,6 +69,7 @@ function canonical({ text, about, except, until }: RowFields): string {
 // Read the entire trailing group, including noncanonical separators and ordering.
 // A valid last part must not turn a malformed group into a different rule.
 const PART = /\s+\[(about|except|until)\b((?:[^"\]]|"(?:[^"\\]|\\.)*")*)\]/gu
+const FINAL_PUNCTUATION = /[.!?．！？。]+$/u
 const STRING = /"(?:[^"\\]|\\.)*"/gu
 
 export function decode(rowText: string): RowFields {
@@ -80,7 +81,7 @@ export function withCreationFields(current: string, wording: string): string | u
   if (wording === current) return current
   const suffix = current.slice(decode(current).text.length)
   const words = decode(wording).text
-  const bare = words.replace(/[.!?．！？。]+$/u, "")
+  const bare = words.replace(FINAL_PUNCTUATION, "")
   const text = suffix && bare.endsWith(suffix) ? bare.slice(0, -suffix.length) : words
   const result = text + suffix
   return decode(result).text === text ? result : undefined
@@ -88,11 +89,15 @@ export function withCreationFields(current: string, wording: string): string | u
 
 // Accept the actual characters at entry, but only inside otherwise canonical fields.
 export function canonicalInput(text: string): string {
-  const fields = parseFields(text, true)
-  const base = plainText(fields.text)
+  const candidate = text.trim().replace(FINAL_PUNCTUATION, "")
+  const fields = parseFields(candidate, true)
+  const structured = fields.text !== candidate
+  const base = plainText(structured ? fields.text : text)
     .replace(/[\t\n]/g, " ")
     .trim()
-  return fields.text === text ? base : encode({ ...fields, text: base })
+  if (structured) return encode({ ...fields, text: base })
+  // Whitespace repair could turn a malformed suffix into a different rule.
+  return candidate.endsWith("]") && /\s\[(?:about|except|until)\b/u.test(candidate) ? base : base.replace(/\s+/g, " ")
 }
 
 function parseFields(rowText: string, input: boolean): RowFields {

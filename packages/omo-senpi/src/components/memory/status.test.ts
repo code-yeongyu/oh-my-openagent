@@ -1129,7 +1129,7 @@ describe("estimateSystemTokensCached", () => {
     // given
     const end = Date.parse("2028-03-01T00:00Z")
     const op = { op: "add", t: 1, id: "1111111111", text: "Check [until 2028-02-29]", scope: "global" } as const
-    const picture = draw(undefined, [op], [], 3, end)
+    const picture = draw(undefined, [op], 3, end)
     expect(picture).not.toContain(op.text)
     const repo = countingRepo(committedFiles({ [AGREEMENTS_PATH]: picture, [AGREEMENTS_LOG_PATH]: line(op) + "\n" }))
     const cache = new Map<string, number>()

@@ -30,12 +30,18 @@ test("3.3 and 3.8 derive repeatable ids from message and time, ignoring fork ses
   const created = decideMessage([], instruction, policy)
   const fork = decideMessage([], { ...instruction, source: { ...source, sessionId: "fork" } }, policy)
   // then
-  expect(created.ops).toEqual([{ op: "new", id: expected, scope, text, key, t: 3 }])
-  expect(fork.ops).toEqual(created.ops)
-  expect(fork.receipts).not.toEqual(created.receipts)
-  expect(new Set(created.receipts)).toEqual(
-    new Set([sourceEventKey(expected, source), sourceEventKey(agreementId(text), source)]),
-  )
+  for (const [decision, sessionId] of [
+    [created, "s"],
+    [fork, "fork"],
+  ] as const) {
+    expect(decision.ops).toEqual([
+      { op: "new", id: expected, scope, text, key, t: 3 },
+      ...[expected, agreementId(text)].map((id) => ({
+        op: "used" as const,
+        ev: sourceEventKey(id, { ...source, sessionId }),
+      })),
+    ])
+  }
 })
 
 test("3.8 only an instruction increasing the row count can evict, and it evicts a whole untouched row", () => {
@@ -48,7 +54,11 @@ test("3.8 only an instruction increasing the row count can evict, and it evicts 
   const proposed = decideMessage([agent, other], proposal, policy)
   const refused = decideMessage([agent, other, ...proposed.ops], next, policy)
   // then
-  expect(admitted.ops).toMatchObject([{ op: "new" }, { op: "evict", t: 11, id: other.id }, { op: "evict", t: 3, id }])
+  expect(admitted.ops.filter((o) => o.op !== "used")).toMatchObject([
+    { op: "new" },
+    { op: "evict", t: 11, id: other.id },
+    { op: "evict", t: 3, id },
+  ])
   expect(episodes(project([agent, other, ...admitted.ops], policy)).map((e) => e.kind)).toEqual([
     "eviction",
     "eviction",
@@ -59,10 +69,11 @@ test("3.8 only an instruction increasing the row count can evict, and it evicts 
   ])
   expect(refused.ops).toMatchObject([{ op: "refuse", text: next.text }])
   expect(decideMessage([agent, ...refused.ops], next, policy).outcome).toBe("new")
-  expect(decideMessage([agent, other], instruction, { ...policy, limit: 0 }).ops.map((o) => o.op)).toEqual([
-    "again",
-    "again",
-  ])
+  expect(
+    decideMessage([agent, other], instruction, { ...policy, limit: 0 })
+      .ops.filter((o) => o.op !== "used")
+      .map((o) => o.op),
+  ).toEqual(["again", "again"])
 })
 
 test("3.8 a breach revives over capacity and deduplicates by op, id and key", () => {
@@ -138,7 +149,7 @@ test("3.8 replay survives drop and joining a second id behind a row", () => {
   // given
   const first = decideMessage([], instruction, policy).ops
   const created = first[0]
-  if (!created) throw new Error("missing creation")
+  if (created?.op !== "new") throw new Error("missing creation")
   const dropped: Op = { op: "drop", id: created.id, t: 4, keys: [], shown: 0 }
   // when
   const replay = decideMessage([...first, dropped, agent], { ...instruction, text: "USE BUN!" }, policy)
@@ -149,7 +160,7 @@ test("3.8 replay survives drop and joining a second id behind a row", () => {
     { op: "propose", id: created.id, source, sentAt: 5, reason: "outdated" },
   ] as const) {
     const original = decideMessage(first, message, policy)
-    expect(original.ops).toHaveLength(1)
+    expect(original.ops.map((o) => o.op)).toEqual([message.op, "used", "used"])
     expect(decideMessage([...first, ...original.ops, agent], { ...message, id }, policy).ops).toEqual([])
   }
 })
@@ -187,8 +198,8 @@ test("3.8 seed 16814: a merged retirement cannot erase the wording dropped on th
   const y = { ...instruction, text: "rule 2", sentAt: 124349411, source: { sessionId: "s", messageId: "m13" } }
   const result = decideMessage(joined, y, options)
   // then
-  expect(b.map((op) => op.op)).toEqual(["new", "retire"])
-  expect(a.map((op) => op.op)).toEqual(["new", "breach", "drop"])
+  expect(b.filter((o) => o.op !== "used").map((op) => op.op)).toEqual(["new", "retire"])
+  expect(a.filter((o) => o.op !== "used").map((op) => op.op)).toEqual(["new", "breach", "drop"])
   expect(result.ops).toEqual([])
   expect(decideMessage(joined, { ...y, sentAt: 154110585 }, options).outcome).toBe("new")
 })

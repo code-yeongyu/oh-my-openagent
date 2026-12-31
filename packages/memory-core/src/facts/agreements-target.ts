@@ -2,7 +2,6 @@ import { decideMessage, type AgreementMessage } from "../agreements/decide"
 import { agreementEventKey } from "../agreements/events"
 import { agreementId } from "../agreements/format"
 import { ledgerInput, renderChange, type Images, type RequiredImages } from "../agreements/images"
-import type { RuleOp } from "../agreements/ops"
 import { project } from "../agreements/project"
 import type { AgreementEvent, AgreementExtractionRecord, AgreementsPolicy } from "../agreements/types"
 
@@ -27,8 +26,7 @@ export function renderAgreementsTarget(
 ): { images?: RequiredImages; events: AgreementEvent[] } {
   const options = { threshold: policy.needsHumanThreshold, limit: policy.maxItems }
   const { ops } = ledgerInput(before)
-  const additions: RuleOp[] = []
-  const receipts: string[] = []
+  const start = ops.length
   const events: AgreementEvent[] = []
   for (const record of records) {
     const message = agreementMessageOf(record)
@@ -50,10 +48,8 @@ export function renderAgreementsTarget(
       if (state !== "live" && state !== "evicted") events.push({ kind: "stale-reaffirm", id: record.id, date })
     }
     ops.push(...decision.ops)
-    additions.push(...decision.ops)
-    receipts.push(...(decision.receipts ?? []))
   }
-  if (!additions.length) return { events }
-  const images = renderChange(before, { ops: additions, receipts }, options.threshold)
+  if (ops.length === start) return { events }
+  const images = renderChange(before, { ops: ops.slice(start) }, options.threshold)
   return { images, events }
 }

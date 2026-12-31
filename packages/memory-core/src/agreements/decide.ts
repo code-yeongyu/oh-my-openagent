@@ -15,10 +15,9 @@ export type AgreementMessage = { source: AgreementSourceEvent; sentAt?: number |
   | { op: "breach"; id: string; text?: string }
   | { op: "propose"; id: string; reason: string }
 )
-export interface Decision {
-  ops: readonly RuleOp[]
+export interface Decision<T extends Op = Op> {
+  ops: readonly T[]
   outcome: RuleOp["op"] | "ignored" | "unknown-time"
-  receipts?: readonly string[]
 }
 
 function rowTargets(view: Projection, id: string, allowRetired: boolean): Rule[] {
@@ -34,15 +33,14 @@ function matches(view: Projection, text: string): Rule[] {
     .sort((a, b) => (a.id < b.id ? -1 : 1))
 }
 
-function checkText(text: string | undefined) {
-  if (text !== undefined) validateNewText(decode(text).text)
+function checkedInput(value: string) {
+  const text = canonicalInput(value)
+  validateNewText(decode(text).text)
+  return text
 }
 
-export function decideCommand(ops: readonly Op[], command: AgreementCommand, now: number): Decision {
-  if (command.op === "add") {
-    command = { ...command, text: canonicalInput(command.text) }
-    checkText(command.text)
-  }
+export function decideCommand(ops: readonly Op[], command: AgreementCommand, now: number): Decision<RuleOp> {
+  if (command.op === "add") command = { ...command, text: checkedInput(command.text) }
   ops = currentHistory(ops)
   const view = project(ops, { threshold: DEFAULT_AGREEMENTS_POLICY.needsHumanThreshold })
   let t = now
@@ -91,23 +89,13 @@ function evict(ops: readonly Op[], row: Row, view: Projection, sent: number): Ru
   })
 }
 
-function breachWording(rule: Rule, stronger?: string) {
-  if (stronger === undefined) return
-  const wording = rule.literal ? decode(stronger).text : withCreationFields(rule.text, stronger)
-  checkText(wording ?? stronger)
-  return wording
-}
-
 export function decideMessage(
   ops: readonly Op[],
   message: AgreementMessage,
   { threshold, limit, now = Date.now() }: { threshold: number; limit: number; now?: number },
   picture?: string,
 ): Decision {
-  if ("text" in message && message.text !== undefined) {
-    message = { ...message, text: canonicalInput(message.text) }
-    if (message.op === "instruction") checkText(message.text)
-  }
+  if ("text" in message && message.text !== undefined) message = { ...message, text: checkedInput(message.text) }
   const sent = message.sentAt ?? message.source.sentAt
   const t = typeof sent === "string" && /T\d\d:\d\d.*(?:Z|[+-]\d\d:\d\d)$/.test(sent) ? Date.parse(sent) : sent
   if (!validTime(t)) return { outcome: "unknown-time", ops: [] }
@@ -153,7 +141,8 @@ export function decideMessage(
       if (usedOnLiteral(rule)) continue
       if (message.op === "propose") changes.push({ op: "propose", t, key, id, reason: message.reason })
       else {
-        const wording = breachWording(rule, message.text)
+        const words = message.text
+        const wording = words && (rule.literal ? decode(words).text : withCreationFields(rule.text, words))
         changes.push({ op: "breach", t, key, id, base: rule.seen, ...(wording !== undefined && { text: wording }) })
       }
     }
@@ -183,8 +172,7 @@ export function decideMessage(
     }
   }
   const receipts = new Set<string>()
-  for (const change of changes.slice()) {
-    if (!recordedMessage(change)) continue
+  for (const change of changes.filter(recordedMessage)) {
     const { id } = change
     receipts.add(sourceEventKey(id, source))
     const rule = after.rules.get(id)
@@ -192,5 +180,6 @@ export function decideMessage(
     if (change.op !== "propose" && isPerson(message.speaker))
       changes.push({ op: "source", t, key, id, speaker: message.speaker })
   }
-  return { outcome: first.op, ops: changes, receipts: [...receipts] }
+  const used = Array.from(receipts, (ev): Op => ({ op: "used", ev }))
+  return { outcome: first.op, ops: [...changes, ...used] }
 }

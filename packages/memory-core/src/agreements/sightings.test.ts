@@ -58,7 +58,7 @@ test("seeds 78 and 90: retain unchanged sightings and apply the clear by day", (
   const unchanged = [...ops, { ...item, n: 2 }]
   const rewrite = [...ops, { ...item, last: "2026-08-11" }]
   // then
-  expect(hit.ops).toMatchObject([{ base: 1 }])
+  expect(hit.ops.filter((o) => o.op === "breach")).toMatchObject([{ base: 1 }])
   expect(number(unchanged)).toBe(1)
   expect(number([...unchanged, ...decideCommand(unchanged, { op: "ack", id }, today).ops])).toBe(0)
   expect(number(rewrite)).toBe(2)
@@ -149,7 +149,10 @@ test("sixth seed 26: a correction removes the old day from clear, command and ev
       expect(ack.ops).toMatchObject([{ t: today, shown: 0 }])
       expect(retire.ops).toMatchObject([{ t: today + 1 }])
       expect(project([...prior, ...again.ops], policy).rows).toMatchObject([{ id, text: "Confirm" }])
-      expect(fill.ops).toMatchObject([{ op: "new" }, { op: "evict", id, t: instruction.sentAt }])
+      expect(fill.ops.filter((o) => o.op !== "used")).toMatchObject([
+        { op: "new" },
+        { op: "evict", id, t: instruction.sentAt },
+      ])
     }
   }
 })

@@ -59,7 +59,7 @@ function sourceEvidence(match: AgreementExplanation["sourceMatch"]): string {
   if (match === undefined) return "source: not checked. Supply both source IDs to check local receipt membership."
   return [
     match === "uncertain"
-      ? "source: uncertain. The log for this receipt is missing."
+      ? "source: uncertain. The log can't tell which rule or conversation this receipt belongs to."
       : match
         ? "source: matching receipt"
         : "source: no matching receipt",

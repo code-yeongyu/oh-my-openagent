@@ -106,7 +106,7 @@ export function loadAdapter() {
     },
     decideMessage(ops: Operation[], m: Message, options: { threshold: number; limit: number }, picture: string) {
       const result = decideMessage(ops, { ...m, source: source(m), sentAt: m.sent }, options, picture)
-      return { ops: result.ops.map(operation), events: [...(result.receipts ?? [])] }
+      return convert(result.ops)
     },
     draw,
     unionPictures,
