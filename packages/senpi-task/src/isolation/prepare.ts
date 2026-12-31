@@ -1,6 +1,6 @@
 import type { IsolationBackendKind } from "@oh-my-opencode/omo-config-core"
 
-import type { ChildContextOrigin, TaskIsolationSpec } from "../state"
+import type { TaskIsolationSpec } from "../state"
 import { writeBaseline } from "./baseline-store"
 import type { IsolationHandle, IsolationRuntime, WorktreeBaseline } from "./runtime"
 
@@ -9,7 +9,6 @@ export type IsolationPreparation =
       readonly ok: true
       readonly handle: IsolationHandle
       readonly baseline: WorktreeBaseline
-      readonly origin: ChildContextOrigin
       readonly spec: TaskIsolationSpec
     }
   | { readonly ok: false; readonly reason: string }
@@ -89,7 +88,6 @@ export async function prepareIsolation(input: PrepareIsolationInput): Promise<Is
     ok: true,
     handle,
     baseline,
-    origin: { cwd: input.cwd, repoRoot },
     spec: {
       backend: handle.backend,
       fell_back: handle.fellBack,

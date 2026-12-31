@@ -29,8 +29,7 @@ export async function applyFactsRecovery(
   try {
     observed = await captureOwnedFactsState(repo, recovery)
   } catch (error) {
-    if (error instanceof StrandedWorktreeSwapError && !error.waiting)
-      return { outcome: "parent_dirty", detail: error.message }
+    if (StrandedWorktreeSwapError.is(error) && !error.waiting) return { outcome: "parent_dirty", detail: error.message }
     throw error
   }
   if (observed === undefined) return { outcome: "parent_dirty" }

@@ -157,3 +157,24 @@ describe("/memory", () => {
     expect(again).toContain("nothing to adopt")
   })
 })
+
+test("/memory preserves document lines and indentation while displaying plain text", async () => {
+  // given
+  const { identity } = await tempIdentity()
+  const body = "[\u202eproject] \u001b[32m확인\u001b[0m\n  다음 줄\u0007"
+  const content = `---\ndescription: Notes\n---\n\n${body}\n`
+  const path = "system/notes.md"
+  const repo = await seededRepo(identity, [{ relativePath: path, content }])
+  const pi = new MemoryFakeExtensionAPI()
+  registerMemoryCommand(pi, fakeDeps(identity))
+  const ctx = fakeCommandContext()
+
+  // when
+  const reply = await invoke(pi, "memory", "", ctx)
+
+  // then
+  expect(reply).toContain("[project] 확인\n  다음 줄")
+  expect(reply).not.toMatch(/[\u001b\u0007\u202e]/)
+  expect(ctx.ui.notifications).toEqual([{ message: reply, level: "info" }])
+  expect(await repo.show("HEAD", path)).toBe(content)
+})

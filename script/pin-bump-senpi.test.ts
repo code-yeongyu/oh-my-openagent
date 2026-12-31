@@ -1,6 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { createHash } from "node:crypto"
+import {
+  cpSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -9,8 +21,10 @@ import {
   assertSingleSenpiVersion,
   installCommittedSenpi,
   isInstalledPathInsideRoot,
+  unpackVerified,
   updatePinManifestText,
   writeRuntimeBuildGolden,
+  writeShellFixture,
 } from "./pin-bump-senpi.mjs"
 
 const scratch: string[] = []
@@ -285,7 +299,178 @@ describe("REG-016 atomic Senpi pin bump", () => {
     const hash = (name: string) => `sha512-${name.replace("@code-yeongyu/", "")}==`
     await assertPublishedIntegrity(root, async (name) => hash(name))
     const stale = assertPublishedIntegrity(root, async (name) => (name.endsWith("-tui") ? "sha512-new==" : hash(name)))
-    expect(stale).rejects.toThrow("npm for @code-yeongyu/senpi-tui@2026.12.20-12")
+    await expect(stale).rejects.toThrow("npm for @code-yeongyu/senpi-tui@2026.12.20-12")
+  })
+  describe("the bundled shell's fixture", () => {
+    const x64 = "@code-yeongyu/senpi-shell-win32-x64"
+    const arm64 = "@code-yeongyu/senpi-shell-win32-arm64"
+    const digest = (text: string) => ({ sha256: createHash("sha256").update(text).digest("hex"), size: text.length })
+
+    function shellRoot(arm64Version = "1.1.0", integrity = ', "sha512-arm64=="') {
+      const { root } = fixture()
+      const path = join(root, "script/release-binary-shell-fixture.json")
+      const target = (host: string) => ({
+        host,
+        files: { "bash.exe": digest("old"), "tools/timeout.exe": digest("old") },
+      })
+      const old = {
+        version: "1.0.0",
+        targets: {
+          "windows-x64": target("win32-x64"),
+          "windows-x64-baseline": target("win32-x64"),
+          "windows-arm64": target("win32-arm64"),
+        },
+      }
+      writeFileSync(path, JSON.stringify(old))
+      writeFileSync(
+        join(root, "node_modules/@code-yeongyu/senpi/package.json"),
+        JSON.stringify({ optionalDependencies: { [x64]: "1.1.0", [arm64]: arm64Version } }),
+      )
+      writeFileSync(
+        join(root, "bun.lock"),
+        `    "${x64}": ["${x64}@1.1.0", "", {}, "sha512-x64=="],\n    "${arm64}": ["${arm64}@${arm64Version}", "", {}${integrity}],\n`,
+      )
+      return { root, old, read: () => JSON.parse(readFileSync(path, "utf8")) }
+    }
+    /** A package with the promised files, each holding the package's name, and whatever change adds to them. */
+    const unpackWith =
+      (change: (directory: string) => void = () => {}) =>
+      (name: string, _version: string, _integrity: string, directory: string) => {
+        mkdirSync(join(directory, "tools"))
+        for (const file of ["bash.exe", "tools/timeout.exe", "package.json"]) writeFileSync(join(directory, file), name)
+        change(directory)
+        return directory
+      }
+
+    test("names the version the pinned Senpi depends on and the digests of its files", () => {
+      const { root, read } = shellRoot()
+      const asked: string[] = []
+      const unpack = unpackWith()
+      const version = writeShellFixture(root, (name, wanted, integrity, directory) => {
+        asked.push(`${name}@${wanted} ${integrity}`)
+        return unpack(name, wanted, integrity, directory)
+      })
+
+      const target = (host: string, name: string) => ({
+        host,
+        files: { "bash.exe": digest(name), "tools/timeout.exe": digest(name) },
+      })
+      expect(version).toBe("1.1.0")
+      expect(read()).toEqual({
+        version: "1.1.0",
+        targets: {
+          "windows-x64": target("win32-x64", x64),
+          "windows-x64-baseline": target("win32-x64", x64),
+          "windows-arm64": target("win32-arm64", arm64),
+        },
+      })
+      expect(asked).toEqual([`${x64}@1.1.0 sha512-x64==`, `${arm64}@1.1.0 sha512-arm64==`])
+      expect(readdirSync(join(root, "script")).filter((file) => file.endsWith(".new"))).toEqual([])
+    })
+
+    test.each([
+      ["ships a new file", (directory: string) => writeFileSync(join(directory, "extra.dll"), "x"), "extra.dll is new"],
+      [
+        "lacks a file",
+        (directory: string) => rmSync(join(directory, "tools/timeout.exe")),
+        "tools/timeout.exe is missing",
+      ],
+      [
+        "has two names for one file",
+        (directory: string) => {
+          rmSync(join(directory, "tools/timeout.exe"))
+          linkSync(join(directory, "bash.exe"), join(directory, "tools/timeout.exe"))
+        },
+        "which is not a plain file",
+      ],
+    ])("stays as it was when a package %s", (_name, change, message) => {
+      const { root, old, read } = shellRoot()
+      expect(() => writeShellFixture(root, unpackWith(change))).toThrow(message)
+      expect(read()).toEqual(old)
+    })
+
+    test.skipIf(process.platform === "win32").each([
+      [
+        "a symbolic link",
+        (directory: string) => symlinkSync(join(directory, "bash.exe"), join(directory, "sh.exe")),
+        "sh.exe, which is not a plain file",
+      ],
+      [
+        "a backslash in a file name instead of a folder",
+        (directory: string) => renameSync(join(directory, "tools/timeout.exe"), join(directory, "tools\\timeout.exe")),
+        "tools/timeout.exe is missing",
+      ],
+    ])("stays as it was when a package has %s", (_name, change, message) => {
+      const { root, old, read } = shellRoot()
+      expect(() => writeShellFixture(root, unpackWith(change))).toThrow(message)
+      expect(read()).toEqual(old)
+    })
+
+    test("stays as it was when the new file cannot be written", () => {
+      const { root, old, read } = shellRoot()
+      mkdirSync(join(root, "script/release-binary-shell-fixture.json.new"))
+      expect(() => writeShellFixture(root, unpackWith())).toThrow()
+      expect(read()).toEqual(old)
+    })
+
+    test.skipIf(process.platform === "win32")("checks the tarball npm hands over before it is unpacked", () => {
+      const { root, old, read } = shellRoot()
+      const bin = join(root, "bin")
+      mkdirSync(bin)
+      writeFileSync(join(bin, "npm"), '#!/bin/sh\nfor last; do :; done\necho "other bytes" > "$last/shell.tgz"\n', {
+        mode: 0o755,
+      })
+      const path = process.env["PATH"]
+      process.env["PATH"] = `${bin}:${path}`
+      try {
+        expect(() => writeShellFixture(root)).toThrow("shell.tgz has another checksum than bun.lock")
+      } finally {
+        process.env["PATH"] = path
+      }
+      expect(read()).toEqual(old)
+    })
+
+    test("stays as it was when a second target of the same package names other files", () => {
+      const { root, read } = shellRoot()
+      const changed = read()
+      changed.targets["windows-x64-baseline"].files["only-here.dll"] = digest("old")
+      writeFileSync(join(root, "script/release-binary-shell-fixture.json"), JSON.stringify(changed))
+      expect(() => writeShellFixture(root, unpackWith())).toThrow("only-here.dll is missing")
+      expect(read()).toEqual(changed)
+    })
+
+    test("stays as it was when the packages differ in version or bun.lock has no checksum", () => {
+      for (const [{ root, old, read }, message] of [
+        [shellRoot("1.2.0"), "different versions: 1.1.0, 1.2.0"],
+        [shellRoot("1.1.0", ""), `no integrity for ${arm64}@1.1.0`],
+      ] as const) {
+        expect(() => writeShellFixture(root, unpackWith())).toThrow(message)
+        expect(read()).toEqual(old)
+      }
+    })
+
+    test("takes only a tarball with the checksum bun.lock names", () => {
+      const { root } = fixture()
+      const out = join(root, "out")
+      mkdirSync(join(root, "package"))
+      mkdirSync(out)
+      writeFileSync(join(root, "package/bash.exe"), "shell")
+      const tarball = join(root, "shell.tgz")
+      expect(spawnSync("tar", ["-czf", tarball, "-C", root, "package"]).status).toBe(0)
+      const checksum = `sha512-${createHash("sha512").update(readFileSync(tarball)).digest("base64")}`
+
+      expect(() => unpackVerified(tarball, "sha512-other==", out)).toThrow("another checksum than bun.lock")
+      expect(readdirSync(out)).toEqual([])
+      expect(readFileSync(join(unpackVerified(tarball, checksum, out), "bash.exe"), "utf8")).toBe("shell")
+    })
+
+    test("needs npm's word for the shell packages' checksums as well", async () => {
+      const { root } = shellRoot()
+      const published = (name: string) => (name === arm64 ? "sha512-other==" : "sha512-x64==")
+      await expect(assertPublishedIntegrity(root, async (name) => published(name))).rejects.toThrow(
+        `npm for ${arm64}@1.1.0`,
+      )
+    })
   })
   test("fails closed when bun.lock contains multiple senpi-ai versions", () => {
     const { root } = fixture()

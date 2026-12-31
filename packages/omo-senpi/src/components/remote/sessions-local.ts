@@ -6,9 +6,12 @@ import type { ThreadHost } from "../thread/tools/ports"
 import { probing, wireFailure, type WireProbe } from "./local-wire"
 import type { RemoteFailure } from "./types"
 
-/** This device's operator endpoint, reached as the `omo thread` SDK reaches it: no extension context needed. */
+/**
+ * This device's operator endpoint, reached as the `omo thread` SDK reaches it: no extension context needed. Each surface
+ * reads the registry itself, since a lookup proves an absence by a second reading (local-owner.ts).
+ */
 export const defaultLocalThreadHost = async (connect: ThreadSocketConnect): Promise<ThreadHost> =>
-  (await import("#omo-thread-client-runtime")).createLiveThreadSurface(undefined, { connect })
+  (await import("#omo-thread-client-runtime")).createLiveThreadSurface(undefined, { connect, enumerations: new Map() })
 
 export type LocalOpen =
   | { readonly kind: "ok"; readonly key: string }
