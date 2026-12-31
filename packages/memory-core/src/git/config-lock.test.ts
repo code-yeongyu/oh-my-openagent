@@ -10,6 +10,7 @@ import {
   type GitExecResult,
   createNodeGitExec,
   isGitLockError,
+  isGitObjectDirRaceError,
   withGitLockRetry,
   withSerializedGitConfigMutation,
 } from "./index"
@@ -160,5 +161,25 @@ describe("git lock retry", () => {
     // then - a real error must not be retried away
     expect(attempts).toBe(1)
     expect(String(failure)).toContain("did not match")
+  })
+})
+
+describe("git object-dir maintenance race (#16800)", () => {
+  it("#given the prune/commit temporary-file ENOENT error #when classified #then it is retried without triggering a lock sweep", async () => {
+    const message = [
+      "error: unable to create temporary file: No such file or directory",
+      "fatal: failed to write commit object",
+    ].join("\n")
+    expect(isGitObjectDirRaceError(new Error(message))).toBe(true)
+    expect(isGitLockError(new Error(message))).toBe(false)
+
+    let attempts = 0
+    const result = await withGitLockRetry(async () => {
+      attempts += 1
+      if (attempts < 3) throw new Error(message)
+      return "committed"
+    })
+    expect(attempts).toBe(3)
+    expect(result).toBe("committed")
   })
 })
