@@ -5,11 +5,13 @@ import type { GitMemoryRepo } from "../git"
 import { parseMemoryFile, renderMemoryFile } from "../memfs"
 import { stampReceipt } from "../tools/claim-frontmatter"
 import { parseAgreementsLedger, serializeAgreementsLedger } from "./format"
-import { agreementModelText } from "./render"
 import { legacyAgreementEvents, serializeAgreementEvents } from "./events"
 import { AGREEMENTS_DESCRIPTION, AGREEMENTS_PATH, type AgreementItem, type FactsKnownAgreement } from "./types"
 
-const committedLedgers = new Map<string, Promise<string | undefined>>()
+const pictureCache = Symbol.for("omo.memory.agreements.pictures.v1")
+type PictureCache = Map<string, Promise<string | undefined>>
+const shared = globalThis as typeof globalThis & { [pictureCache]?: PictureCache }
+const committedLedgers = shared[pictureCache] ??= new Map()
 const LEDGER_CACHE_SIZE = 32
 
 export async function readAgreementsWorktree(repoDir: string): Promise<string | undefined> {
@@ -71,5 +73,5 @@ export function renderAgreementsFile(
 }
 
 export function knownAgreementsOf(items: readonly AgreementItem[]): readonly FactsKnownAgreement[] {
-  return items.map(({ id, scope, by, text, n }) => ({ id, scope, by, text: agreementModelText(text), n }))
+  return items.map(({ id, scope, by, text, n }) => ({ id, scope, by, text, n }))
 }

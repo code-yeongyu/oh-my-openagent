@@ -1,0 +1,116 @@
+import { explainAgreement } from "./explain"
+import { expect, test } from "bun:test"
+import { decideCommand, decideMessage } from "./decide"
+import { appendLog, line, parseLog, type Op } from "./ops"
+import { episodes, project } from "./project"
+
+const id = "1111111111"
+const other = "0000000000"
+const scope = "project"
+const text = 'Check files [about "reports"]'
+const agent = { op: "new", t: 1, id, key: "a", scope, text } as const
+const human = { op: "add", t: 2, id, scope, text } as const
+const breach = { op: "breach", t: 3, key: "b", id, text: "Verify" } as const
+const policy = { threshold: 2, limit: 1 }
+const source = { sessionId: "session", messageId: "same" }
+
+test("3.1 and 3.3 preserve unknown lines, canonicalize keys and deduplicate physical copies", () => {
+  // given
+  const raw = '{"op":"ack","t":4,"id":"1111111111","keys":["a","b"],"seen":1}'
+  const prior = raw + "\n" + raw + '\n{"op":"future"}\n{\n'
+  // when
+  const next = appendLog(prior, [{ op: "ack", id, t: 4, keys: ["b","a","a"], seen: 1 }, breach])
+  // then
+  expect(next).toBe(prior + '{"op":"breach","t":3,"key":"b","id":"1111111111","text":"Verify"}\n')
+  expect(parseLog(next)).toEqual({ ops: [{ op: "ack", id, t: 4, keys: ["a","b"], seen: 1 }, breach], bad: [3,4] })
+  expect(project(parseLog(next).ops, policy).rules.size).toBe(0)
+})
+
+test("3.2 full wording, code-unit ties, monotone person clock and required send time", () => {
+  // given
+  const same = { ...human, text: 'ＣHECK   FILES [about "reports"]!' }
+  const later = { ...human, text: "a" }
+  const earlier = { ...human, text: "Z" }
+  // when
+  const add = decideCommand([same], { op: "add", text, scope }, 1)
+  const unknown = decideMessage([agent], { op: "breach", source, id }, policy)
+  // then
+  expect(add.ops).toEqual([{ ...human, op: "restore", t: 3 }])
+  expect(decideCommand([same], { op: "add", text: "Check files", scope }, 6).outcome).toBe("add")
+  expect(project([later, earlier], policy).rows[0]?.text).toBe("a")
+  expect(unknown.ops).toEqual([])
+})
+
+test("3.4 person register survives rewording, retire carries authorship, drop allows only a later again", () => {
+  // given
+  const retired = { ...human, op: "retire", by: "human", t: 4 } as const
+  const again = { ...agent, op: "again", scope: "global", t: 5, key: "c", text: "Other" } as const
+  const dropped = { op: "drop", t: 4, id, keys: [], seen: 0 } as const
+  // when
+  const state = (...ops: Op[]) => project([...ops, breach, human], policy).rules.get(id)
+  // then
+  expect(state(retired)).toMatchObject({ text, scope, state: "retired", n: 1 })
+  expect(state(again, retired)).toMatchObject({ text, scope, by: "human", state: "live" })
+  expect(state(dropped, { ...agent, t: 7 })).toMatchObject({ state: "gone" })
+  expect(state(again, dropped, { ...breach, t: 6 })).toMatchObject({ text: "Verify", scope: "global", by: "agent" })
+})
+
+test("3.4 an unseen breach voids even a later eviction permanently, despite ack", () => {
+  // given
+  const evict = { op: "evict", t: 7, id, keys: [] } as const
+  const ack = { op: "ack", t: 8, id, keys: ["b"], seen: 0 } as const
+  // when
+  const joined = project([evict, ack, breach, agent], policy)
+  // then
+  expect(joined.rows[0]).toMatchObject({ id, n: 0 })
+  expect(project([evict, agent, breach, ack, { ...evict, t: 9, keys: ["b"] }], policy).evicted).toHaveLength(1)
+  expect(project([human, evict], policy).rows).toHaveLength(1)
+})
+
+test("3.5 ack and losing drop subtract only observed counts, flags follow policy, proposals expire on restore", () => {
+  // given
+  const seen = { op: "seen", id, scope, t: 0, text, by: "agent", n: 6, last: "2026-01-02" } as const
+  const proposal = { op: "propose", id, key: "c", t: 8, reason: "Old" } as const
+  const ops: Op[] = [seen, { ...seen, n: 1 }, breach, breach, { ...breach, key: "d" },
+    { op: "drop", t: 1, id, keys: ["b"], seen: 4 }, human,
+    { op: "ack", t: 7, id, keys: [], seen: 5 }, proposal]
+  // when
+  const view = project(ops.toReversed(), policy)
+  // then
+  expect(view.rows[0]).toMatchObject({ n: 2, since: "1970-01-01", last: seen.last, status: "needs-human", proposal })
+  expect(project(ops, { threshold: 3 }).rows[0]?.status).toBe("active")
+  expect(project([...ops, { ...human, op: "restore", t: 9 }], policy).rows[0]?.proposal).toBeUndefined()
+  expect(decideCommand(ops, { op: "ack", id }, 1).ops).toEqual([{ op: "ack", id, keys: ["b","d"], seen: 6, t: 9 }])
+})
+
+test("3.6 and 3.7 show a single human-led row, address its members and restore every matching rule", () => {
+  // given
+  const ops: Op[] = [human, { ...agent, id: other, scope: "global" }, { op: "breach", id: other, t: 3, key: "x" }]
+  // when
+  const view = project(ops, policy)
+  const retired = decideCommand(ops, { op: "retire", id: other }, 4)
+  const restored = decideCommand([...ops,...retired.ops], { op: "add", scope, text }, 5)
+  // then
+  expect(view.rows).toMatchObject([{ id, ids: [id, other], by: "human", scope, n: 1 }])
+  expect(explainAgreement(view, other).members).toEqual([{ id,n:0 },{ id:other,n:1 }])
+  expect(retired.ops).toMatchObject([{ id, by: "human" }, { id: other, by: "agent" }])
+  expect(project([...ops,...retired.ops], policy).retired[0]?.ids).toEqual([id,other])
+  expect(restored.ops).toMatchObject([{ id: other, op: "restore" }, { id, op: "restore" }])
+  expect(decideMessage(ops, { op: "breach", id, source, sentAt: 6 }, policy).ops).toHaveLength(2)
+})
+
+test("3.12 only a matching again or new closes a refusal, each clear starts a flag episode", () => {
+  // given
+  const refusal = { op: "refuse", id, t: 1, key: "key", text } as const
+  const again = { ...agent, op: "again", key: "key", id: other } as const
+  const ops: Op[] = [agent, breach, { ...breach, key: "x" }]
+  const ack = { op: "ack", id, t: 4, keys: [], seen: 0 } as const
+  // when
+  const flags = (all: Op[]) => episodes(project(all, policy)).map(item => item.key)
+  // then
+  expect(flags([refusal, { ...again, text: "different" }])).toEqual([id])
+  expect(flags([refusal, again])).toEqual([])
+  expect(flags([refusal, agent])).toEqual([])
+  expect(flags(ops)).not.toEqual(flags([...ops, ack]))
+  expect(flags([...ops, ack, ack])).toEqual([JSON.stringify([id, [line(ack)]])])
+})

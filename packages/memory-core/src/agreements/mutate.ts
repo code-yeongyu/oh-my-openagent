@@ -56,6 +56,7 @@ export function applyAgreementRecords(
     items[at] = { ...found, text: reworded, n, last: date, status }
   }
   for (const record of records) {
+    if (record.action === "propose-retire") continue
     if (record.action === "reaffirm") {
       const at = items.findIndex((item) => item.id === record.id)
       if (at < 0) events.push({ kind: "stale-reaffirm", date: record.date, id: record.id })

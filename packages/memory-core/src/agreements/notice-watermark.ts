@@ -9,7 +9,7 @@ import { join } from "node:path"
 import { mkdir, readFileSync, rename, rm, writeFile } from "../fs/resilient"
 import type { GitMemoryRepo } from "../git"
 import { syncJournalDirectory } from "../journal/fsync"
-import { LockContentionError, createLockRecord, noticeLockPath, withLock } from "../locks"
+import { createLockRecord, noticeLockPath, withLock } from "../locks"
 import { agreementId } from "./format"
 import type { AgreementRefusal } from "./render"
 import { agreementItemsOf, readAgreementsAt } from "./ledger-file"
@@ -108,7 +108,7 @@ export async function consumeAgreementsNoticeDelta(
       waitTimeoutMs: options.waitTimeoutMs ?? 2_000,
     })
   } catch (error) {
-    if (error instanceof LockContentionError) return []
+    if (error instanceof Error && error.name === "LockContentionError") return []
     throw error
   }
 }

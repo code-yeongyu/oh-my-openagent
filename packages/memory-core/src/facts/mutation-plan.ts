@@ -2,6 +2,8 @@ import { createHash } from "node:crypto"
 import { existsSync, readFile } from "../fs/resilient"
 import { join } from "node:path"
 
+import { AGREEMENTS_LOG_PATH } from "../agreements/ops"
+import { ledgerPaths, planPath, readImages, stillMatches } from "../agreements/publication"
 import { renderAgreementsTarget } from "./agreements-target"
 import type { AgreementEvent } from "../agreements/mutate"
 import {
@@ -42,6 +44,8 @@ export class FactsPlanParentDirtyError extends Error {
 export interface FactsApplyRecovery {
   readonly version: 1
   readonly agreementEventVersion?: 1
+  readonly agreementLogVersion?: 1
+  readonly agreementThreshold?: number
   readonly batchId: string
   readonly headBeforeApply: string
   readonly recordsHash: string
@@ -56,6 +60,7 @@ export async function planFactsMutation(
   onAliasTie?: (tie: FactsAliasTie) => void,
   agreements: AgreementsPolicy = DEFAULT_AGREEMENTS_POLICY,
   onAgreementEvent?: (event: AgreementEvent) => void,
+  attempt = 1,
 ): Promise<FactsApplyRecovery> {
   const headBeforeApply = await repo.head()
   if (headBeforeApply === null) throw new Error("facts repository has no HEAD")
@@ -67,11 +72,12 @@ export async function planFactsMutation(
   })
   const routing = await withLiveLedgers(repo, await planFactsRouting(repo.dir, batch.records, people, onAliasTie))
   const agreementRecords = batch.agreements ?? []
-  const ledger =
-    agreementRecords.length === 0 ? undefined : await renderAgreementsTarget(repo.dir, agreementRecords, agreements)
-  for (const event of ledger?.events ?? []) onAgreementEvent?.(event)
-  const paths = [...factsRoutingPaths(routing), ...(ledger?.content === undefined ? [] : [AGREEMENTS_PATH])].sort()
-  const pre = await repo.pathState.captureAll(paths)
+  const paths = factsRoutingPaths(routing).slice()
+  const pre = await repo.pathState.captureAll(agreementRecords.length ? [...paths, ...ledgerPaths] : paths)
+  const ledger = agreementRecords.length
+    ? renderAgreementsTarget(await readImages(repo, pre), agreementRecords, agreements) : undefined
+  if (ledger?.images) paths.push(...ledgerPaths)
+  paths.sort()
   const parentStatus = (await repo.status()).trim()
   if (parentStatus.length > 0) throw new FactsPlanParentDirtyError(describeDirtyParent(parentStatus))
   const content = new Map<string, string>()
@@ -82,29 +88,27 @@ export async function planFactsMutation(
     const rendered = await renderPersonTargets(repo.dir, routing, people)
     for (const [path, value] of rendered) content.set(path, value)
   }
-  if (ledger?.content !== undefined) content.set(AGREEMENTS_PATH, ledger.content)
+  if (ledger?.images) {
+    content.set(AGREEMENTS_PATH, ledger.images.picture)
+    content.set(AGREEMENTS_LOG_PATH, ledger.images.log)
+  }
   const planned: FactsRecoveryPath[] = []
   for (const path of paths) {
     const before = pre.get(path)
     const value = content.get(path)
     if (before === undefined || value === undefined) throw new Error(`Incomplete facts mutation plan: ${path}`)
-    const worktreeOid = await repo.pathState.hashWorktreeBlob(value, true)
-    const indexOid = await repo.pathState.hashIndexBlob(path, value, true)
-    // Owner-only like every file of the store (fs/resilient); win32 reports every file as 0644 (path-state).
-    const mode =
-      process.platform === "win32" ? 0o644 : before.worktree.kind === "file" ? before.worktree.mode & 0o700 : 0o600
-    planned.push({
-      path,
-      pre: before,
-      post: {
-        index: { mode: before.index?.mode ?? "100644", oid: indexOid },
-        worktree: { kind: "file", mode, oid: worktreeOid },
-      },
-    })
+    planned.push(await planPath(repo, path, before, value))
   }
+  if (ledger && (!await stillMatches(repo, planned.filter(entry => ledgerPaths.includes(entry.path)), "pre") ||
+    await repo.head() !== headBeforeApply)) {
+    if (attempt >= 3) throw new Error("Agreement files moved during facts planning")
+    return planFactsMutation(repo, batch, people, onAliasTie, agreements, onAgreementEvent, attempt + 1)
+  }
+  for (const event of ledger?.events ?? []) onAgreementEvent?.(event)
   return {
     version: 1,
     ...(agreementRecords.length === 0 ? {} : { agreementEventVersion: 1 as const }),
+    ...(ledger?.images && { agreementLogVersion: 1 as const, agreementThreshold: agreements.needsHumanThreshold }),
     batchId: batch.batchId,
     headBeforeApply,
     recordsHash: factsRecordsHash(batch.records, batch.agreements),

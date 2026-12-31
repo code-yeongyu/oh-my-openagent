@@ -1,4 +1,6 @@
 export const AGREEMENTS_PATH = "system/agreements.md"
+export const AGREEMENTS_LOG_PATH = "agreements.ops"
+export const ledgerPaths = [AGREEMENTS_LOG_PATH, AGREEMENTS_PATH]
 export const AGREEMENTS_DESCRIPTION = "Working agreements and their recorded counts"
 export const AGREEMENT_TEXT_MAX_CHARS = 240
 
@@ -35,10 +37,12 @@ export interface FactsKnownAgreement {
 export interface AgreementSourceEvent {
   readonly sessionId: string
   readonly messageId: string
+  readonly sentAt?: string
 }
 
 // Missing only on extraction/recovery artifacts written before source-event version 1.
 export type AgreementExtractionRecord = (
   | { readonly action: "new"; readonly applies: AgreementScope; readonly text: string; readonly date: string }
   | { readonly action: "reaffirm"; readonly id: string; readonly date: string; readonly text?: string }
+  | { readonly action: "propose-retire"; readonly id: string; readonly reason: string; readonly date: string }
 ) & { readonly source?: AgreementSourceEvent }

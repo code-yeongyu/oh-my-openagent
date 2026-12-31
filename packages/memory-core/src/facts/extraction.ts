@@ -1,9 +1,9 @@
+import { ledgerPaths } from "../agreements/types"
 import type { AgreementExtractionRecord, AgreementsPolicy, FactsKnownAgreement } from "../agreements/types"
 import type { GitCommitAuthor, GitMemoryRepo } from "../git"
 import { parseClaimReceipt, type ClaimReceipt } from "../provenance"
 import { applyFactsRecovery } from "./recovery"
 import {
-  FactsPlanParentDirtyError,
   factsRecordsHash,
   planFactsMutation,
   type FactsApplyRecovery,
@@ -100,7 +100,7 @@ export async function applyFactsBatch(
       publishRecovery: options.publishRecovery,
     })
   } catch (error) {
-    if (error instanceof FactsPlanParentDirtyError) return { outcome: "parent_dirty", detail: error.message }
+    if (error instanceof Error && error.name === "FactsPlanParentDirtyError") return { outcome: "parent_dirty", detail: error.message }
     throw error
   }
 }
@@ -110,9 +110,11 @@ export function validateFactsRecovery(recovery: FactsApplyRecovery, batch: Facts
   if (
     recovery.version !== 1 ||
     (recovery.agreementEventVersion !== undefined && recovery.agreementEventVersion !== 1) ||
+    (recovery.agreementLogVersion !== undefined && (recovery.agreementLogVersion !== 1 ||
+      !ledgerPaths.every(path => recovery.paths.some(entry => entry.path === path)))) ||
     recovery.batchId !== batch.batchId ||
     recovery.recordsHash !== factsRecordsHash(batch.records, batch.agreements) ||
-    recovery.paths.some((entry, index) => index > 0 && recovery.paths[index - 1]!.path >= entry.path)
+    recovery.paths.some((entry, index) => index > 0 && (recovery.paths[index - 1]?.path ?? "") >= entry.path)
   ) {
     throw new TypeError("Invalid facts applyRecovery envelope")
   }

@@ -21,10 +21,15 @@ export function parseAgreementRecord(value: unknown, index: number): AgreementEx
       throw invalid(index, "applies must be global or project")
     return { action: "new", applies: record.applies, text, date, ...withSource }
   }
-  if (record.action !== "reaffirm") throw invalid(index, "action must be new or reaffirm")
-  assertKeys(record, ["action", "id", "date", "text", "source"], index)
+  if (record.action !== "reaffirm" && record.action !== "propose-retire") throw invalid(index, "action must be new, reaffirm or propose-retire")
+  assertKeys(record, ["action", "id", "date", record.action === "reaffirm" ? "text" : "reason", "source"], index)
   if (typeof record.id !== "string" || !/^[0-9a-f]{10}$/.test(record.id))
     throw invalid(index, "id must name an existing agreement")
+  if (record.action === "propose-retire") {
+    const reason = boundedText(record.reason, index)
+    if (!reason) throw invalid(index, "reason must be non-empty")
+    return { action: "propose-retire", id: record.id, reason, date, ...withSource }
+  }
   const text = record.text === undefined ? undefined : boundedText(record.text, index)
   return { action: "reaffirm", id: record.id, date, ...(text === undefined ? {} : { text }), ...withSource }
 }
@@ -50,7 +55,10 @@ function parseSource(value: unknown, index: number): AgreementSourceEvent {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     throw invalid(index, "source must be an object")
   const source: Record<string, unknown> = { ...value }
-  assertKeys(source, ["sessionId", "messageId"], index)
+  assertKeys(source, ["sessionId", "messageId", "sentAt"], index)
+  const sentAt = source.sentAt
+  if (sentAt !== undefined && (typeof sentAt !== "string" || !Number.isFinite(Date.parse(sentAt))))
+    throw invalid(index, "source sentAt must be a timestamp")
   if (
     typeof source.sessionId !== "string" ||
     source.sessionId.trim().length === 0 ||
@@ -59,7 +67,7 @@ function parseSource(value: unknown, index: number): AgreementSourceEvent {
   ) {
     throw invalid(index, "source requires non-empty sessionId and messageId")
   }
-  return { sessionId: source.sessionId, messageId: source.messageId }
+  return { sessionId: source.sessionId, messageId: source.messageId, ...(sentAt && { sentAt }) }
 }
 
 export function parseAgreementRecordsJsonl(raw: string): AgreementExtractionRecord[] {
