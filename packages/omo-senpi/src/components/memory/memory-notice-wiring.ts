@@ -1,17 +1,11 @@
-import { createRequire } from "node:module"
-import type { EntryRenderer } from "@code-yeongyu/senpi"
-import {
-  deliverDreamBudgetMiss,
-  touchesSoulPath,
-  type DreamBudgetMiss,
-  type MemoryToolCommit,
-} from "@oh-my-opencode/memory-core"
+import { hasDreamBudgetHistory, touchesSoulPath, type MemoryToolCommit } from "@oh-my-opencode/memory-core"
 import { readSessionRole } from "@oh-my-opencode/senpi-task"
 
 import { branchEntryCount, isRecord, sessionIdFrom } from "./wiring-context"
 import type { MemoryExtensionAPI } from "./capabilities"
 import type { MemoryIdentityContext } from "./context"
 import { SOUL_UPDATED_ENTRY_TYPE, renderSoulUpdatedEntry, type SoulUpdatedRecord } from "./soul-notice"
+import { DREAM_BUDGET_ENTRY_TYPE, renderDreamBudget } from "./dream-budget-notice"
 import { AGREEMENT_FLAGGED_ENTRY_TYPE, renderAgreementFlaggedEntry } from "./agreement-notice"
 
 export interface MemoryNoticeWiringOptions {
@@ -51,17 +45,21 @@ export function createMemoryNoticeWiring(options: MemoryNoticeWiringOptions): Me
           const context = options.resolveContext(id)
           if (!context || !successful.delete(context) || context.oneShot || readSessionRole(pi) !== undefined) return
           if (branchEntryCount(eventCtx) === 0 || (isRecord(payload) && payload.fallbackExhausted)) return
-          await deliverDreamBudgetMiss(context.identityPaths, async (miss) => {
-            const runtime = noticeRuntime()
-            if (!runtime) return false
-            return runtime.appendDreamBudgetNotice(
-              pi,
-              eventCtx,
-              DREAM_BUDGET_ENTRY_TYPE,
-              miss,
-              () => sessionIdFrom(eventCtx) === id && options.resolveContext(id) === context,
-            )
-          })
+          if (!(await hasDreamBudgetHistory(context.identityPaths))) return
+          let runtime: typeof import("./commands/runtime")
+          try {
+            runtime = await import("#omo-memory-commands-runtime")
+            if (!runtime.deliverDreamBudgetNotice) throw new Error("Missing dream budget notice")
+          } catch (error) {
+            console.warn("Could not load dream budget notice", error)
+            return
+          }
+          await runtime.deliverDreamBudgetNotice(
+            pi,
+            eventCtx,
+            context.identityPaths,
+            () => sessionIdFrom(eventCtx) === id && options.resolveContext(id) === context,
+          )
         },
         { hookLabel: "memory.dreamBudget" },
       )
@@ -76,21 +74,5 @@ export function createMemoryNoticeWiring(options: MemoryNoticeWiringOptions): Me
         } satisfies SoulUpdatedRecord)
       }
     },
-  }
-}
-
-const DREAM_BUDGET_ENTRY_TYPE = "omo-memory:dream-budget"
-
-// Restoring a transcript can render a saved entry synchronously before the first input.
-const renderDreamBudget: EntryRenderer<DreamBudgetMiss> = (...args) => noticeRuntime()?.renderDreamBudget(...args)
-
-function noticeRuntime(): typeof import("./commands/runtime") | undefined {
-  try {
-    const runtime: typeof import("./commands/runtime") = createRequire(import.meta.url)("#omo-memory-commands-runtime")
-    if (!runtime.renderDreamBudget || !runtime.appendDreamBudgetNotice) throw new Error("Missing dream budget notice")
-    return runtime
-  } catch (error) {
-    console.warn("Could not load dream budget notice", error)
-    return undefined
   }
 }

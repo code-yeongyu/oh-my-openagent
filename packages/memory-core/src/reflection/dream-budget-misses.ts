@@ -5,9 +5,8 @@ import { createNodeGitExec } from "../git"
 import type { MemoryIdentityPaths } from "../identity"
 import { createLockRecord, reflectionSchedulerLockPath, withLock } from "../locks"
 import { writeJsonAtomic } from "./reservation-files"
-import { historyPath, historyStat, type AppendDreamBudgetMiss, type DreamBudgetMiss } from "./dream-budget-loader"
-
-const treeId = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
+import { historyPath, historyStat } from "./dream-budget-loader"
+import { isDreamBudgetMiss, treeId, type AppendDreamBudgetMiss, type DreamBudgetMiss } from "./dream-budget-record"
 
 async function systemTree(repo: string, revision: string) {
   const result = await createNodeGitExec().run(["ls-tree", "-d", revision, "--", "system"], {
@@ -19,34 +18,6 @@ async function systemTree(repo: string, revision: string) {
   const tree = /^040000 tree ([0-9a-f]+)\tsystem\n?$/.exec(result.stdout)?.[1]
   if (!tree || !treeId.test(tree)) throw new Error("Invalid system tree entry")
   return tree
-}
-
-export function isDreamBudgetMiss(value: unknown): value is DreamBudgetMiss {
-  if (!value || typeof value !== "object") return false
-  const miss = value as Partial<DreamBudgetMiss>
-  return (
-    typeof miss.systemTree === "string" &&
-    treeId.test(miss.systemTree) &&
-    typeof miss.at === "string" &&
-    Number.isFinite(Date.parse(miss.at)) &&
-    new Date(miss.at).toISOString() === miss.at &&
-    (miss.shown === undefined || miss.shown === true) &&
-    typeof miss.targetTokens === "number" &&
-    Number.isSafeInteger(miss.targetTokens) &&
-    miss.targetTokens > 0 &&
-    typeof miss.totalTokens === "number" &&
-    Number.isSafeInteger(miss.totalTokens) &&
-    miss.totalTokens >= miss.targetTokens &&
-    Array.isArray(miss.files) &&
-    miss.files.length <= 3 &&
-    miss.files.every(
-      (file) =>
-        typeof file?.path === "string" &&
-        file.path.startsWith("system/") &&
-        Number.isSafeInteger(file.tokens) &&
-        file.tokens >= 0,
-    )
-  )
 }
 
 // Eight records with at most 24 paths, including JSON escaping.
@@ -190,7 +161,7 @@ export async function deliverDreamBudgetMiss(paths: MemoryIdentityPaths, append:
     // acknowledgement if this process already delivered the notice.
     const delivered = unpersisted.get(path) ?? new Set<string>()
     if (!delivered.has(miss.systemTree)) {
-      if ((await append(miss)) === false) return
+      if (append(miss) === false) return
       delivered.add(miss.systemTree)
       unpersisted.set(path, delivered)
     }

@@ -1,13 +1,10 @@
-import { describe, expect, setDefaultTimeout, test } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import { fileURLToPath } from "node:url"
 
 import { MemoryFakeExtensionAPI } from "../memory.test-support"
 import { fakeCommandContext, fakeDeps, invoke } from "./commands.test-support"
 import { registerMemoryCommands } from "./register"
 import { createMemoryCommandsRuntimeLoader } from "./runtime-loader"
-
-// The first scenario spawns a fresh Bun process that builds a Git-backed fixture.
-setDefaultTimeout(90_000)
 
 const PROBE = fileURLToPath(new URL("./lazy-runtime-probe.test-support.ts", import.meta.url))
 
@@ -41,8 +38,26 @@ describe("lazy memory commands sidecar", () => {
     // given / when
     const result = await runProbe("--missing-budget")
     // then
-    expect(result).toEqual({ withoutHistory: 0, status: "active", notices: 0, untouched: true, warnings: [1, 1, 1] })
+    expect(result).toEqual({
+      withoutHistory: 0,
+      lockedAtImport: false,
+      status: "active",
+      notices: 0,
+      untouched: true,
+      warnings: [1, 1, 1],
+    })
   })
+
+  test.each(["--old-commands", "--no-commands"])(
+    "#given %s #when preparing a reflection and a dream #then both keep confinement and omit unavailable inputs",
+    async (mode) => {
+      // given / when
+      const result = await runProbe(mode)
+      // then
+      const guarded = { guarded: true, target: 240 }
+      expect(result).toEqual({ runs: [guarded, guarded], warnings: 1 })
+    },
+  )
 
   test("#given a sidecar that fails to load #when a lazy command runs #then the actionable error is the reply and its error notification", async () => {
     const failure = new Error("Cannot load /fixture/extensions/omo-memory-commands.js")

@@ -43,9 +43,10 @@ export {
 } from "@oh-my-opencode/memory-core/completion-links"
 export { estimateSystemTokens } from "./tokens"
 export { validateSystemBudget, writeSystemTokenEstimate } from "../worker/system-budget"
-export { appendDreamBudgetNotice, renderDreamBudget } from "../dream-budget-notice"
-// The reflection child's write guard is a file written when a run starts, so the entry bundle loads its text from here.
+export { deliverDreamBudgetNotice } from "../dream-budget-delivery"
+// Older entry bundles still request the guard directly.
 export { writeChildWriteConfinement } from "../worker/child-write-confinement"
+export { prepareSpawnFiles } from "../worker/spawn-files"
 
 type CommandRegistrar = (pi: MemoryCommandPort, deps: MemoryCommandDeps) => void
 

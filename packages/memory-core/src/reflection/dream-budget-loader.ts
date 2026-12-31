@@ -1,17 +1,7 @@
 import { join } from "node:path"
 import { lstat, type Stats } from "../fs/resilient"
 import type { MemoryIdentityPaths } from "../identity"
-
-export interface DreamBudgetMiss {
-  readonly systemTree: string
-  readonly totalTokens: number
-  readonly targetTokens: number
-  readonly files: readonly { readonly path: string; readonly tokens: number }[]
-  readonly at: string
-  readonly shown?: true
-}
-
-export type AppendDreamBudgetMiss = (miss: DreamBudgetMiss) => void | Promise<boolean>
+import type { AppendDreamBudgetMiss } from "./dream-budget-record"
 
 export const historyPath = (paths: MemoryIdentityPaths) => join(paths.runtime, "dream", "budget-misses.json")
 
@@ -25,7 +15,7 @@ export async function historyStat(path: string): Promise<Stats | "missing" | "un
   }
 }
 
-async function loadDreamBudget() {
+export async function loadDreamBudget() {
   try {
     const { dreamBudget } = await import("#memory-completion-links")
     if (!dreamBudget) throw new Error("Missing dream budget runtime")
@@ -36,8 +26,8 @@ async function loadDreamBudget() {
   }
 }
 
-export async function pressureMissed(paths: MemoryIdentityPaths) {
-  return (await loadDreamBudget())?.pressureMissed(paths) ?? false
+export async function hasDreamBudgetHistory(paths: MemoryIdentityPaths) {
+  return typeof (await historyStat(historyPath(paths))) !== "string"
 }
 
 export async function recordDreamBudgetMiss(

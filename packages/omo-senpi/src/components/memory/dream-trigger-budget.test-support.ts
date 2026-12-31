@@ -1,10 +1,12 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { existsSync } from "node:fs"
 import { join } from "node:path"
 
 import {
   createReflectionWorktree,
   GitMemoryRepo,
   ReflectionReservationStore,
+  reflectionSchedulerLockPath,
   TranscriptJournal,
 } from "@oh-my-opencode/memory-core"
 import { createMemoryBinding } from "./binding"
@@ -122,6 +124,11 @@ export async function budgetFixture() {
   }
 }
 
+export function userTurn(content: unknown, inputText?: string) {
+  const original = inputText === undefined ? {} : { inputText }
+  return { type: "message", inputAttribution: "user", ...original, message: { role: "user", content } }
+}
+
 export async function budgetNoticeFixture() {
   const f = await budgetFixture()
   const pi = new MemoryFakeExtensionAPI()
@@ -136,6 +143,7 @@ export async function budgetNoticeFixture() {
   const ctx = {
     sessionManager: {
       getSessionId: () => "session",
+      getLeafId: () => "leaf",
       getEntryCount: () => branch.length + pi.entries.length,
       getBranch: async () => branch,
     },
@@ -157,5 +165,23 @@ export async function budgetNoticeFixture() {
   }
   await f.check()
   await f.finish()
-  return { f, pi, input, settle }
+  function duringBranchRead(race: string) {
+    const manager = ctx.sessionManager
+    const original = { ...manager }
+    const snapshot = {
+      locked: false,
+      async restore() {
+        Object.assign(manager, original)
+        if (race === "tree") await f.commit("system/100.md", note(100))
+      },
+    }
+    manager.getBranch = async () => {
+      snapshot.locked = existsSync(reflectionSchedulerLockPath(f.paths.locks))
+      if (race === "leaf") manager.getLeafId = () => "other"
+      if (race === "tree") await f.commit("system/100.md", note(180))
+      return branch
+    }
+    return snapshot
+  }
+  return { f, pi, input, settle, branch, duringBranchRead }
 }

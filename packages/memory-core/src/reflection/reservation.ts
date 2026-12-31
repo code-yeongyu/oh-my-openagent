@@ -26,7 +26,7 @@ import {
   type ReflectionFailureSignal,
   type ReflectionParkState,
 } from "./park"
-import { pressureMissed } from "./dream-budget-loader"
+import { loadDreamBudget } from "./dream-budget-loader"
 import { PARK_FILENAME, ReflectionParkFile, type ReflectionParkTransition } from "./park-file"
 import {
   currentLauncherIdentity,
@@ -40,7 +40,8 @@ import {
 
 import { recordReflectionRunIdMark, reflectionRunNumber } from "./run-id-high-water"
 
-export { deliverDreamBudgetMiss, recordDreamBudgetMiss, type DreamBudgetMiss } from "./dream-budget-loader"
+export { deliverDreamBudgetMiss, hasDreamBudgetHistory, recordDreamBudgetMiss } from "./dream-budget-loader"
+export { isDreamBudgetMiss, type DreamBudgetMiss } from "./dream-budget-record"
 export type { ReflectionLauncherIdentity } from "./reservation-files"
 
 export interface ReflectionReservationStoreOptions {
@@ -134,6 +135,8 @@ export class ReflectionReservationStore {
     signal?: AbortSignal,
   ): Promise<"pressure" extends Origin ? ReservationResult : OrdinaryReservation>
   async tryReserve(request: ReflectionRequest, signal?: AbortSignal): Promise<ReservationResult> {
+    const pressure = request.trigger === "dream" && request.origin === "pressure"
+    const budget = pressure ? await loadDreamBudget() : undefined
     // Minting happens INSIDE the scheduler lock: a disk-scoped factory derives the next id from
     // persisted state, so two processes reserving concurrently must not observe the same state.
     return this.locked(
@@ -142,14 +145,13 @@ export class ReflectionReservationStore {
         signal?.throwIfAborted()
         const current = await this.readStateUnlocked()
         signal?.throwIfAborted()
-        const pressure = request.trigger === "dream" && request.origin === "pressure"
         // Pressure retries on the next settle. It must never join or displace queued work.
         if (pressure && (current.active || current.pending)) return { status: "busy" }
         const now = this.now().toISOString()
         const park = await this.parkFile.read()
         const gate = gateReflectionRequest(park, request, now)
         if (gate.kind === "parked") return { status: "parked", park, nextProbeAt: gate.nextProbeAt }
-        if (pressure && (await pressureMissed(this.options.identity.paths))) return { status: "unchanged_system" }
+        if (budget && (await budget.pressureMissed(this.options.identity.paths))) return { status: "unchanged_system" }
         const runId = await this.createRunId()
         signal?.throwIfAborted()
         const transition = reserveTransition(current, request, runId)

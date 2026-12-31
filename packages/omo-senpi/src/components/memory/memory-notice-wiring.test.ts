@@ -154,3 +154,46 @@ describe("createMemoryNoticeWiring direct surface", () => {
     ])
   })
 })
+
+test("#given a persisted notice #when rendered before input #then the dream date is visible and paths contain no display controls", async () => {
+  // given
+  const { context } = await fixture()
+  const pi = new MemoryFakeExtensionAPI()
+  wiringFor(context).register(pi)
+  const renderer = pi.entryRenderers.find((r) => r.customType === "omo-memory:dream-budget")?.renderer
+  if (typeof renderer !== "function") throw new Error("missing renderer")
+  const plain = (_color: string, text: string) => text
+  // when
+  const files = [{ path: "system/a\u202eb.md", tokens: 300 }]
+  const data = {
+    systemTree: "a".repeat(40),
+    at: "2026-03-15T12:00:00.000Z",
+    totalTokens: 500,
+    targetTokens: 240,
+    files,
+  }
+  const lines = renderer({ data }, { expanded: false }, { fg: plain, bg: plain }).render(120)
+  // then
+  expect(lines.join("")).toContain("system/ab.md")
+  expect(lines.join("")).toContain("2026-03-15")
+})
+
+test("#given incompatible stored entries #when rendered #then nothing is shown", async () => {
+  // given
+  const { context } = await fixture()
+  const pi = new MemoryFakeExtensionAPI()
+  wiringFor(context).register(pi)
+  const renderer = pi.entryRenderers.find((r) => r.customType === "omo-memory:dream-budget")?.renderer
+  if (typeof renderer !== "function") throw new Error("missing renderer")
+  const miss = {
+    systemTree: "a".repeat(40),
+    at: "2026-03-15T12:00:00.000Z",
+    totalTokens: 500,
+    targetTokens: 240,
+    files: [],
+  }
+  // when / then
+  for (const data of [{}, { ...miss, files: [null] }, { ...miss, at: "2026-03-15" }]) {
+    expect(renderer({ data }, { expanded: false }, {})).toBeUndefined()
+  }
+})

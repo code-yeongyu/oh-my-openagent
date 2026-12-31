@@ -53,7 +53,7 @@ test.each(["{", "null", "{}"])(
   },
 )
 
-test("#given nine missed trees and one broken entry #when reserving #then the newest eight valid trees remain", async () => {
+test("#given nine missed trees and malformed records #when reserving #then the newest eight valid trees remain", async () => {
   // given
   const f = await budgetFixture()
   for (let i = 0; i < 9; i++) {
@@ -66,13 +66,15 @@ test("#given nine missed trees and one broken entry #when reserving #then the ne
   expect(valid).toHaveLength(8)
   expect(new Set(valid.map(({ systemTree }) => systemTree)).size).toBe(8)
   // when
-  await writeFile(f.history, JSON.stringify([valid[0], { ...valid[1], files: [{}] }, ...valid.slice(1)]))
+  const paths = ["system/", "system/../people/a.md", "system//a.md", "system/./a.md", "system/a\\b.md", "system/a\0b"]
+  const invalid = paths.map((path) => ({ ...valid[1], systemTree: "f".repeat(40), files: [{ path, tokens: 5 }] }))
+  await writeFile(f.history, JSON.stringify([valid[0], { ...valid[1], files: [{}] }, ...valid.slice(1), ...invalid]))
   // then
   expect(await f.pressure()).toEqual({ status: "unchanged_system" })
   expect(await f.misses()).toEqual(valid)
   await f.commit("system/100.md", note(100))
   expect((await f.pressure()).status).toBe("active")
-}, 20000)
+})
 
 test("#given delayed finalization #when recording the miss #then its time is the child exit", async () => {
   // given
