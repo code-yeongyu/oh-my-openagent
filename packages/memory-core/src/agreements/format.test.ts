@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { agreementId, parseAgreementsLedger, serializeAgreementsLedger } from "./format"
+import { describeAgreementsToolViolation } from "./guard"
 import { agreementItemsOf, knownAgreementsOf, renderAgreementsFile } from "./ledger-file"
 import { renderAgreementsSection } from "./render"
 
@@ -138,4 +139,52 @@ test.each(["", "unknown", "2026-02-30T12:00:00Z"])("an unreadable at value (%s) 
   expect(parsed.items[0]?.at).toBeUndefined()
   expect(renderAgreementsSection(body)).toContain(text)
   expect(agreementItemsOf(written)).toEqual(parsed.items)
+})
+
+test("the newest drop filters decisions before joining and lets a same-day legacy add through", () => {
+  // given
+  const row =
+    "- [global] Keep logs <!-- id: 0123456789; by: human; n: 4; since: 2026-01-01; last: 2026-01-06; at: 2026-01-04T12:00:00Z -->"
+  const drop = "<!-- agreement-dropped: 0123456789 2026-01-04T12:00:00Z -->"
+  const old = drop.replace("01-04", "01-02")
+  const fresh = "- [project] Keep logs <!-- id: 0123456789; since: 2026-01-04 -->"
+  // when
+  const content = "---\ndescription: Agreements\n---\n" + [row, drop, old, fresh].join("\n") + "\n"
+  const saved = renderAgreementsFile(content, agreementItemsOf(content))
+  // then
+  expect(agreementItemsOf(saved)).toMatchObject([{ scope: "project", n: 0 }])
+  expect(saved).toContain(drop)
+  expect(saved).not.toContain(old)
+  expect(parseAgreementsLedger(row + "\n" + drop).items).toEqual([])
+  expect(parseAgreementsLedger(fresh.replace("01-04", "01-03") + "\n" + drop).items).toEqual([])
+  expect(parseAgreementsLedger(drop).diagnostics).toEqual([])
+  const counted = fresh.replace("since:", "n: 2; since:")
+  const concurrent = content + counted + "\n"
+  expect(agreementItemsOf(renderAgreementsFile(concurrent, agreementItemsOf(concurrent)))).toMatchObject([{ n: 2 }])
+  const stale = parseAgreementsLedger(row).items
+  const empty = "---\ndescription: Agreements\n---\n" + drop + "\n"
+  expect(agreementItemsOf(renderAgreementsFile(empty, stale))).toEqual([])
+})
+
+test.each(["at: 2030-01-01T00:00:00Z", "ack: 2030-01-01T00:00:00Z", "n: 100", "last: 2030-01-01"])(
+  "tools cannot write %s on an existing or new rule",
+  (field) => {
+    // given
+    const header = "---\ndescription: Agreements\n---\n"
+    const row = "- [global] Check logs <!-- id: 0123456789; by: agent; n: 0 -->\n"
+    // when
+    const forged = header + row.replace("n: 0", field)
+    // then
+    expect(describeAgreementsToolViolation(header + row, forged)).toBeDefined()
+    expect(describeAgreementsToolViolation(header, forged)).toBeDefined()
+  },
+)
+
+test("tools cannot remove a drop line by editing or deleting the file", () => {
+  // given
+  const header = "---\ndescription: Agreements\n---\n"
+  const dropped = header + "<!-- agreement-dropped: 0123456789 2026-03-04T00:00:00Z -->\n"
+  // when / then
+  expect(describeAgreementsToolViolation(dropped, header)).toBeDefined()
+  expect(describeAgreementsToolViolation(dropped, undefined)).toBeDefined()
 })

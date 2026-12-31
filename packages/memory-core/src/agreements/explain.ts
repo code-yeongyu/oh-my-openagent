@@ -1,5 +1,5 @@
 import { memoryExpiresAtMs, parseMemoryFile } from "../memfs"
-import { sourceEventKey } from "./events"
+import { proposalEventKey, sourceEventKey } from "./events"
 import { parseAgreementsLedger } from "./format"
 import type { AgreementItem, AgreementSourceEvent } from "./types"
 
@@ -31,6 +31,10 @@ export function explainAgreement(
             ...(item.last === undefined ? {} : { last: item.last }),
           },
     fileExpiresAtMs: file === undefined ? undefined : memoryExpiresAtMs(file.frontmatter),
-    sourceMatch: source === undefined ? undefined : ledger.receipts.includes(sourceEventKey(id, source)),
+    sourceMatch:
+      source === undefined
+        ? undefined
+        : ledger.receipts.includes(sourceEventKey(id, source)) ||
+          ledger.receipts.includes(proposalEventKey(id, source)),
   }
 }

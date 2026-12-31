@@ -6,7 +6,11 @@ import { join } from "node:path"
 
 import { GitMemoryRepo } from "../git"
 import { removeTree } from "../../../../test-support/remove-tree"
-import { consumeAgreementsNoticeDelta, queueAgreementRefusals } from "./notice-watermark"
+import {
+  AGREEMENTS_NOTICE_WATERMARK_FILENAME,
+  consumeAgreementsNoticeDelta,
+  queueAgreementRefusals,
+} from "./notice-watermark"
 import { AGREEMENTS_PATH } from "./types"
 import { observeWatermarkPublication, withWatermarkReadFault } from "../concurrency/watermark-publication.test-support"
 import { createLockRecord, noticeLockPath, withLock } from "../locks"
@@ -70,7 +74,7 @@ describe("needs-human notice watermark (exactly-once contract)", () => {
     async (initial) => {
       const { repo, options, commitLedger } = await fixture()
       await commitLedger(line(0, "active"))
-      const target = join(options.noticesDir, "agreements-flagged.json")
+      const target = join(options.noticesDir, AGREEMENTS_NOTICE_WATERMARK_FILENAME)
       if (initial !== undefined) {
         await mkdir(options.noticesDir, { recursive: true })
         await writeFile(target, initial, "utf8")
@@ -84,10 +88,10 @@ describe("needs-human notice watermark (exactly-once contract)", () => {
     const { repo, options, commitLedger } = await fixture()
     await commitLedger(line(3, "needs-human"))
     await consumeAgreementsNoticeDelta(repo, options)
-    const target = join(options.noticesDir, "agreements-flagged.json")
+    const target = join(options.noticesDir, AGREEMENTS_NOTICE_WATERMARK_FILENAME)
     const temporaries: string[] = []
     for (const status of ["active", "needs-human"]) {
-      await commitLedger(line(3, status))
+      await commitLedger(line(status === "active" ? 0 : 3, status))
       temporaries.push(await observeWatermarkPublication(target, () => consumeAgreementsNoticeDelta(repo, options)))
       expect(JSON.parse(await readFile(target, "utf8"))).toEqual({
         version: 1,
@@ -104,7 +108,7 @@ describe("needs-human notice watermark (exactly-once contract)", () => {
       await commitLedger(line(3, "needs-human"))
       await consumeAgreementsNoticeDelta(repo, options)
       await commitLedger(line(0, "active"))
-      const target = join(options.noticesDir, "agreements-flagged.json")
+      const target = join(options.noticesDir, AGREEMENTS_NOTICE_WATERMARK_FILENAME)
       await withWatermarkReadFault(target, fault, async () => {
         expect(await consumeAgreementsNoticeDelta(repo, options)).toEqual([])
       })
@@ -152,10 +156,13 @@ it("#given a legacy pending refusal #when more requests arrive #then one line co
   // given
   const { repo, options, commitLedger } = await fixture()
   await commitLedger(line(1, "active"))
-  const target = join(options.noticesDir, "agreements-flagged.json")
+  const target = join(options.noticesDir, AGREEMENTS_NOTICE_WATERMARK_FILENAME)
   const rule = { text: "Ask before merging", maxItems: 64 }
   await mkdir(options.noticesDir, { recursive: true })
-  await writeFile(target, JSON.stringify({ version: 1, announced: [], pending: [rule] }))
+  await writeFile(
+    join(options.noticesDir, "agreements-flagged.json"),
+    JSON.stringify({ version: 1, announced: [], pending: [rule] }),
+  )
   const seen: unknown[] = []
   const deliver = () => consumeAgreementsNoticeDelta(repo, { ...options, onRefusal: (notice) => seen.push(notice) })
   // when
@@ -171,4 +178,40 @@ it("#given a legacy pending refusal #when more requests arrive #then one line co
   // then
   expect(seen).toEqual([rule, rule])
   expect(JSON.parse(await readFile(target, "utf8")).delivered).toEqual(requests.slice(1).map((item) => item.eventKey))
+})
+
+it.each(["proposal", "flag"])("announces a second %s without observing the intervening reset", async (kind) => {
+  // given
+  const { repo, options, commitLedger } = await fixture()
+  const episode = (day: number) => {
+    const stamp = `2026-01-0${day}T00:00:00Z`
+    return kind === "proposal"
+      ? line(0, "active") + `\n<!-- agreement-retirement: 3f9a1c0b2e ${stamp} Finished -->`
+      : line(3, "needs-human; ack: " + stamp)
+  }
+  await commitLedger(episode(1))
+  expect(await consumeAgreementsNoticeDelta(repo, options)).toHaveLength(1)
+  // when
+  await commitLedger(episode(2))
+  // then
+  expect(await consumeAgreementsNoticeDelta(repo, options)).toHaveLength(1)
+  expect(await consumeAgreementsNoticeDelta(repo, options)).toEqual([])
+})
+
+it("imports announced ids once even if a released client overwrites its watermark", async () => {
+  // given
+  const { repo, options, commitLedger } = await fixture()
+  await commitLedger(line(3, "needs-human"))
+  const old = join(options.noticesDir, "agreements-flagged.json")
+  await mkdir(options.noticesDir)
+  await writeFile(old, JSON.stringify({ version: 1, announced: ["3f9a1c0b2e"] }))
+  // when
+  expect(await consumeAgreementsNoticeDelta(repo, options)).toEqual([])
+  await writeFile(old, JSON.stringify({ version: 1, announced: [] }))
+  // then
+  expect(await consumeAgreementsNoticeDelta(repo, options)).toEqual([])
+  // A corrupted new file cannot authorize a second import of released state.
+  await writeFile(old, JSON.stringify({ version: 1, announced: ["3f9a1c0b2e"] }))
+  await writeFile(join(options.noticesDir, AGREEMENTS_NOTICE_WATERMARK_FILENAME), "{")
+  expect(await consumeAgreementsNoticeDelta(repo, options)).toHaveLength(1)
 })

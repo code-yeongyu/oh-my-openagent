@@ -234,8 +234,9 @@ describe("/agreements: the person's own write path", () => {
 
   test("#given an agreement the person wrote #when the person acks it and then drops it #then ack resets the count and drop removes it", async () => {
     // given
-    const { run, ledger } = await setup()
+    const { run, ledger, repo } = await setup()
     await run("add Ask before force-pushing")
+    const original = await repo.show("HEAD", AGREEMENTS_PATH)
     const id = agreementId("Ask before force-pushing")
 
     // when
@@ -244,8 +245,16 @@ describe("/agreements: the person's own write path", () => {
     await run(`drop ${id}`)
 
     // then
-    expect(acked[0]).toMatchObject({ id, n: 0, status: "active" })
+    expect(acked[0]).toMatchObject({ id, n: 0, status: "active", ack: expect.any(String) })
+    const dropped = await repo.show("HEAD", AGREEMENTS_PATH)
+    const offline = original
+      .split("\n")
+      .find((line) => line.startsWith("- "))!
+      .replace("n: 0", "n: 1; last: 2026-12-31")
+    expect(agreementItemsOf(dropped + offline + "\n")).toEqual([])
     expect(await ledger()).toEqual([])
+    await run("add Ask before force-pushing")
+    expect(await ledger()).toMatchObject([{ id, n: 0, status: "active" }])
   }, 30_000)
 
   test("#given no such id #when the person acks it #then nothing is committed", async () => {
@@ -306,13 +315,13 @@ test("#given a counted agent rule #when retired and restored or added again #the
   expect(explanation).not.toContain(text)
   await run("restore " + id)
   expect(await ledger()).toEqual([
-    { id, text, n: 3, at: expect.any(String), scope: "project", status: "active", by: "human" },
+    { id, text, n: 3, at: expect.any(String), scope: "project", status: "needs-human", by: "human" },
   ])
   expect((await repo.log())[0]?.trailers["Omo-Writer"]).toBe("human-command")
   await run("retire " + id)
   await run("add " + text)
   expect(await ledger()).toEqual([
-    { id, text, n: 3, at: expect.any(String), scope: "global", status: "active", by: "human" },
+    { id, text, n: 3, at: expect.any(String), scope: "global", status: "needs-human", by: "human" },
   ])
 })
 
@@ -337,7 +346,7 @@ test("#given a proposed retirement #when the person lists and confirms it #then 
   await run("retire " + id)
   expect(await run("list --all")).not.toContain(reason)
   await run("restore " + id)
-  expect((await ledger())[0]).toMatchObject({ id, n: 4, status: "active" })
+  expect((await ledger())[0]).toMatchObject({ id, n: 4, status: "needs-human" })
   expect(await run("list")).not.toContain(reason)
 })
 

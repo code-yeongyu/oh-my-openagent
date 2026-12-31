@@ -15,7 +15,12 @@ export function serializeAgreementEvents(keys: readonly string[]): string[] {
 }
 
 export function agreementEventKey(id: string, record: AgreementExtractionRecord): string {
+  if (record.action === "propose-retire" && record.source) return proposalEventKey(id, record.source)
   return record.source === undefined ? legacyAgreementEventKey(id, record.date) : sourceEventKey(id, record.source)
+}
+
+export function proposalEventKey(id: string, source: AgreementSourceEvent): string {
+  return digest(["proposal-v1", id, source.sessionId, source.messageId])
 }
 
 export function sourceEventKey(id: string, source: AgreementSourceEvent): string {
@@ -31,7 +36,7 @@ export function legacyAgreementEvents(items: readonly AgreementItem[]): string[]
 }
 
 export function retirementReceipt(item: AgreementItem): string {
-  return digest(["retirement-v1", item.id, item.at ?? item.last ?? item.since ?? ""])
+  return digest(["retirement-v1", item.id, item.at ?? item.since ?? ""])
 }
 
 function digest(parts: readonly string[]): string {

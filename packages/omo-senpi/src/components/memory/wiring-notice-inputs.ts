@@ -49,11 +49,14 @@ export function createMemoryNoticeInputs(input: {
       // Only an interactive session may consume a person's pending notices.
       if (context === undefined || context.oneShot || input.canDeliverAgreements?.(sessionId) === false)
         return undefined
-      if (!agreementsEnabled(input.loadSettings(), identity)) return undefined
+      const settings = input.loadSettings()
+      const override = settings.agents[identity]?.agreements
+      if (!(override?.enabled ?? settings.agreements.enabled)) return undefined
       const append = input.appendEntry
       if (!append) return undefined
       const refusals: AgreementPromptNotice[] = []
       const flagged = await consumeAgreementsNoticeDelta(repo, {
+        needsHumanThreshold: override?.needs_human_threshold ?? settings.agreements.needs_human_threshold,
         noticesDir: context.identityPaths.notices,
         locksDir: context.identityPaths.locks,
         ...warnSink,
@@ -75,8 +78,4 @@ export function createMemoryNoticeInputs(input: {
       return modelNotices.length === 0 ? undefined : modelNotices
     },
   }
-}
-
-function agreementsEnabled(settings: OmoMemorySettings, identity: string): boolean {
-  return settings.agents[identity]?.agreements?.enabled ?? settings.agreements.enabled
 }

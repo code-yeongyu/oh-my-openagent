@@ -35,7 +35,7 @@ describe("applyAgreementRecords: counting and the needs-human threshold", () => 
     )
 
     // then
-    expect(third.items).toEqual([{ ...monitor, at: stamp, n: 3, last: "2026-10-21", status: "needs-human" }])
+    expect(third.items).toEqual([{ ...monitor, n: 3, last: "2026-10-21", status: "needs-human" }])
     expect(third.newlyFlagged).toEqual([monitor.id])
     expect(fourth.items[0]?.n).toBe(4)
     expect(fourth.newlyFlagged).toEqual([])
@@ -110,6 +110,7 @@ describe("applyAgreementRecords: counting and the needs-human threshold", () => 
     // then
     expect(result.items[0]).toMatchObject({
       id: tests.id,
+      at: stamp,
       n: 2,
       text: "Always run the full test suite before claiming done",
     })
@@ -135,7 +136,7 @@ describe("applyAgreementRecords: human-written items are immutable to automation
 
     // then
     const kept = result.items.find((entry) => entry.id === human.id)
-    expect(kept).toEqual({ ...human, at: stamp, n: 3, last: "2026-10-21", status: "needs-human" })
+    expect(kept).toEqual({ ...human, n: 3, last: "2026-10-21", status: "needs-human" })
     expect(
       result.items.filter((entry) => entry.by === "agent" && entry.status === "active").map((entry) => entry.text),
     ).toEqual(["Never filter the monitor output"])
@@ -280,6 +281,23 @@ test("a complaint keeps its target active even when the same batch adds another 
     { ...POLICY, maxItems: 2 },
   )
   // then
-  expect(items.find((rule) => rule.id === original.id)).toEqual({ ...original, at: stamp, n: 1, last: "2026-10-03" })
+  expect(items.find((rule) => rule.id === original.id)).toEqual({ ...original, n: 1, last: "2026-10-03" })
   expect(items.find((rule) => rule.id === other.id)).toEqual({ ...other, at: stamp, status: "retired", cap: "evicted" })
+})
+
+test.each([true, false])("one source counts a proposal and an older breach once, proposal first=%s", (first) => {
+  // given
+  const rule = item("Check logs", { at: "2026-10-01T00:00:00Z", last: "2026-10-12" })
+  const common = { id: rule.id, date: "2026-10-02", source: { sessionId: "s", messageId: "m" } }
+  const records = [
+    { ...common, action: "propose-retire" as const, reason: "Finished" },
+    { ...common, action: "reaffirm" as const },
+  ]
+  // when
+  const result = applyAgreementRecords([rule], first ? records : records.reverse(), POLICY)
+  const replay = applyAgreementRecords(result.items, records, POLICY, result.receipts)
+  // then
+  expect(result.items).toEqual([{ ...rule, n: 2, proposal: "Finished", proposalAt: stamp }])
+  expect(replay.items).toEqual(result.items)
+  expect(replay.receipts).toEqual(result.receipts)
 })

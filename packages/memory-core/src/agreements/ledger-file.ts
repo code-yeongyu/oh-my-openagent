@@ -5,6 +5,7 @@ import type { GitMemoryRepo } from "../git"
 import { parseMemoryFile, renderMemoryFile } from "../memfs"
 import { stampReceipt } from "../tools/claim-frontmatter"
 import { parseAgreementsLedger, serializeAgreementsLedger } from "./format"
+import { changeStamp, latest } from "./join"
 import { agreementModelText } from "./render"
 import { legacyAgreementEvents, retirementReceipt, serializeAgreementEvents } from "./events"
 import { AGREEMENTS_DESCRIPTION, AGREEMENTS_PATH, type AgreementItem, type FactsKnownAgreement } from "./types"
@@ -45,14 +46,19 @@ export async function readAgreementsAt(repo: GitMemoryRepo, revision: string): P
   return pending
 }
 
-export function agreementItemsOf(content: string | undefined): readonly AgreementItem[] {
-  return content === undefined ? [] : parseAgreementsLedger(parseMemoryFile(content).body).items
+export function agreementLedgerOf(content: string | undefined, threshold?: number) {
+  return parseAgreementsLedger(content === undefined ? "" : parseMemoryFile(content).body, undefined, threshold)
+}
+
+export function agreementItemsOf(content: string | undefined, threshold?: number): readonly AgreementItem[] {
+  return agreementLedgerOf(content, threshold).items
 }
 
 export function renderAgreementsFile(
   existing: string | undefined,
   items: readonly AgreementItem[],
   receipts?: readonly string[],
+  now?: number,
 ): string {
   const parsed = existing === undefined ? undefined : parseMemoryFile(existing)
   const ledger = parsed === undefined ? undefined : parseAgreementsLedger(parsed.body)
@@ -61,10 +67,16 @@ export function renderAgreementsFile(
   const kept = receipts ?? (prior.length === 0 ? legacyAgreementEvents(ledger?.items ?? []) : prior)
   const retired = kept.length === 0 && items.find((item) => item.status === "retired" && !item.cap)
   const journal = retired ? [retirementReceipt(retired)] : kept
-  const serialized = serializeAgreementsLedger(items, [
-    ...(ledger?.unparsed ?? []),
-    ...serializeAgreementEvents(journal),
-  ])
+  const drops = new Map(ledger?.drops)
+  const keptIds = new Set(items.map((item) => item.id))
+  for (const item of ledger?.items ?? []) {
+    if (!keptIds.has(item.id)) drops.set(item.id, changeStamp(latest(item.at, drops.get(item.id)), now))
+  }
+  const serialized = serializeAgreementsLedger(
+    items,
+    [...(ledger?.unparsed ?? []), ...serializeAgreementEvents(journal)],
+    drops,
+  )
   const body = serialized.length === 0 ? "" : `${serialized}\n`
   // Neither ledger writer (/agreements, the facts lane) is the memory tool, so the header follows the rule the hooks
   // enforce on every other writer: a user-record header is lowered to "mixed" and a legacy one is dropped.

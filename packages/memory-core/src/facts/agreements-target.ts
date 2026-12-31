@@ -1,8 +1,6 @@
-import { agreementItemsOf, readAgreementsWorktree, renderAgreementsFile } from "../agreements/ledger-file"
+import { agreementLedgerOf, readAgreementsWorktree, renderAgreementsFile } from "../agreements/ledger-file"
 import { applyAgreementRecords, type AgreementEvent } from "../agreements/mutate"
 import type { AgreementExtractionRecord, AgreementSourceTime, AgreementsPolicy } from "../agreements/types"
-import { parseAgreementsLedger } from "../agreements/format"
-import { parseMemoryFile } from "../memfs"
 
 export interface AgreementsTarget {
   /** The rendered ledger, or undefined when the records leave it byte-identical (stale reaffirms, refusals). */
@@ -26,13 +24,14 @@ export function renderAgreementsContent(
   policy: AgreementsPolicy,
   sentAt?: AgreementSourceTime,
 ): AgreementsTarget {
-  const priorReceipts = existing === undefined ? [] : parseAgreementsLedger(parseMemoryFile(existing).body).receipts
+  const ledger = agreementLedgerOf(existing, policy.needsHumanThreshold)
   const { items, events, receipts } = applyAgreementRecords(
-    agreementItemsOf(existing),
+    ledger.items,
     records,
     policy,
-    priorReceipts,
+    ledger.receipts,
     sentAt,
+    ledger.drops,
   )
   const content = renderAgreementsFile(existing, items, receipts)
   return { content: content === existing ? undefined : content, events }

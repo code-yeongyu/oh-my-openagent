@@ -1,8 +1,7 @@
 import { join } from "node:path"
 
 import {
-  parseAgreementsLedger,
-  parseMemoryFile,
+  agreementLedgerOf,
   queueAgreementRefusals,
   DEFAULT_AGREEMENTS_POLICY,
   knownAgreementsOf,
@@ -49,7 +48,7 @@ export interface AgreementCapacity {
 export async function readFactsAgreementsPayload(paths: MemoryIdentityPaths, settings: FactsAgreementsSettings) {
   if (!settings.enabled) return { payload: {} }
   const content = await readAgreementsWorktree(paths.repo)
-  const { items, receipts } = parseAgreementsLedger(content === undefined ? "" : parseMemoryFile(content).body)
+  const { items, receipts } = agreementLedgerOf(content, settings.policy.needsHumanThreshold)
   // Dates, flags and source receipts stay in the parent, outside the model's payload.
   const capacity: AgreementCapacity = {
     items,

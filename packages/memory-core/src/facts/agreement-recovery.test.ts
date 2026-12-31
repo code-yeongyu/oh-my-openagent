@@ -6,6 +6,7 @@ import { join } from "node:path"
 
 import { agreementId } from "../agreements/format"
 import { agreementItemsOf } from "../agreements/ledger-file"
+import { consumeAgreementsNoticeDelta } from "../agreements/notice-watermark"
 import { AGREEMENTS_PATH } from "../agreements/types"
 import { GitMemoryRepo } from "../git"
 import { applyFactsBatch, type FactsBatch } from "./extraction"
@@ -108,75 +109,94 @@ test("a failed commit after recovery publication leaves a resumable migrated env
   expect(agreementItemsOf(await readFile(join(root, AGREEMENTS_PATH), "utf8"))[0]?.n).toBe(2)
 }, 30_000)
 
-test("a partially written 5.1.207 eviction is recovered as retirement even if the limit changed", async () => {
-  // given a version 1 transaction with a deleted row and its new source receipt
-  const root = await mkdtemp(join(tmpdir(), "agreement-eviction-"))
-  onTestFinished(() => rm(root, { recursive: true, force: true }))
-  const repo = new GitMemoryRepo({ dir: root, agentId: "fixture" })
-  const header = "---\ndescription: Agreements\n---\n\n"
-  const before =
-    header + "- [project] Check artifacts <!-- id: eb6c5e97bd; by: agent; n: 0; since: 2026-01-01; status: active -->\n"
-  const after =
-    header +
-    "- [global] Check logs <!-- id: 4689baf923; by: agent; n: 0; since: 2026-01-02; last: 2026-01-02; status: active -->\n" +
-    "<!-- agreement-event: 5a92f73f59a0d55081b711aa25a3d42afc939fa91d733848fcee0db2c3f2b18a -->\n"
-  await repo.init({ seedFiles: [{ relativePath: AGREEMENTS_PATH, content: before }] })
-  const batch: FactsBatch = {
-    batchId: "11111111-2222-4333-8444-555555555555",
-    records: [],
-    agreements: [
-      {
-        action: "new",
-        applies: "global",
-        text: "Check logs",
-        date: "2026-01-02",
-        source: { sessionId: "s", messageId: "m" },
+for (const phase of ["before publication", "after index", "after worktree"]) {
+  test.each([
+    [0, false],
+    [1, false],
+    [0, true],
+    [1, true],
+  ] as const)(`5.1.207 eviction ${phase} with n=%i and retired match=%s`, async (n, match) => {
+    // given a version 1 transaction with a deleted row and its new source receipt
+    const root = await mkdtemp(join(tmpdir(), "agreement-eviction-"))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const repo = new GitMemoryRepo({ dir: root, agentId: "fixture" })
+    const header = "---\ndescription: Agreements\n---\n\n"
+    const retired = match
+      ? "- [global] Check logs <!-- id: 4689baf923; by: agent; n: 2; since: 2025-12-01; status: retired; cap: evicted -->\n"
+      : ""
+    const before =
+      header +
+      `- [project] Check artifacts <!-- id: eb6c5e97bd; by: agent; n: ${n}; since: 2026-01-01; status: active -->\n` +
+      retired
+    const after =
+      header +
+      "- [global] Check logs <!-- id: 4689baf923; by: agent; n: 1; since: 2026-01-02; last: 2026-01-02; status: active -->\n" +
+      retired +
+      "<!-- agreement-event: 5a92f73f59a0d55081b711aa25a3d42afc939fa91d733848fcee0db2c3f2b18a -->\n"
+    await repo.init({ seedFiles: [{ relativePath: AGREEMENTS_PATH, content: before }] })
+    const batch: FactsBatch = {
+      batchId: "11111111-2222-4333-8444-555555555555",
+      records: [],
+      agreements: [
+        {
+          action: "new",
+          applies: "global",
+          text: "Check logs",
+          date: "2026-01-02",
+          source: { sessionId: "s", messageId: "m" },
+        },
+      ],
+    }
+    const pre = await repo.pathState.capture(AGREEMENTS_PATH)
+    const post = {
+      index: { mode: "100644" as const, oid: await repo.pathState.hashIndexBlob(AGREEMENTS_PATH, after, true) },
+      worktree: { kind: "file" as const, mode: 0o600, oid: await repo.pathState.hashWorktreeBlob(after, true) },
+    }
+    const recovery: FactsApplyRecovery = {
+      version: 1,
+      agreementEventVersion: 1,
+      batchId: batch.batchId,
+      recordsHash: "40316d4b62c55654f375b6b7ea430d0f642ccaf58f0c02694a26acb8f03f4552",
+      headBeforeApply: (await repo.head())!,
+      people: null,
+      paths: [{ path: AGREEMENTS_PATH, pre, post }],
+    }
+    if (phase !== "before publication") await repo.pathState.setIndex(AGREEMENTS_PATH, post.index)
+    if (phase === "after worktree") await repo.pathState.writeWorktree(AGREEMENTS_PATH, post.worktree)
+    // when
+    let published: FactsApplyRecovery | undefined
+    const result = await applyFactsRecovery(repo, recovery, 1, AUTHOR, {
+      batch,
+      publishRecovery: async (next) => {
+        expect(await repo.pathState.capture(AGREEMENTS_PATH)).toEqual(pre)
+        published = next
       },
-    ],
-  }
-  const pre = await repo.pathState.capture(AGREEMENTS_PATH)
-  const post = {
-    index: { mode: "100644" as const, oid: await repo.pathState.hashIndexBlob(AGREEMENTS_PATH, after, true) },
-    worktree: { kind: "file" as const, mode: 0o600, oid: await repo.pathState.hashWorktreeBlob(after, true) },
-  }
-  const recovery: FactsApplyRecovery = {
-    version: 1,
-    agreementEventVersion: 1,
-    batchId: batch.batchId,
-    recordsHash: "40316d4b62c55654f375b6b7ea430d0f642ccaf58f0c02694a26acb8f03f4552",
-    headBeforeApply: (await repo.head())!,
-    people: null,
-    paths: [{ path: AGREEMENTS_PATH, pre, post }],
-  }
-  await repo.pathState.setIndex(AGREEMENTS_PATH, post.index)
-  await repo.pathState.writeWorktree(AGREEMENTS_PATH, post.worktree)
-  // when
-  let published: FactsApplyRecovery | undefined
-  const result = await applyFactsRecovery(repo, recovery, 1, AUTHOR, {
-    batch,
-    publishRecovery: async (next) => {
-      expect(await repo.pathState.capture(AGREEMENTS_PATH)).toEqual(pre)
-      published = next
-    },
+    })
+    // then
+    expect(result.outcome).toBe("committed")
+    const content = await repo.show("HEAD", AGREEMENTS_PATH)
+    expect(agreementItemsOf(content)).toMatchObject([
+      { id: "4689baf923", status: "active", n: match ? 2 : 1 },
+      {
+        id: "eb6c5e97bd",
+        scope: "project",
+        text: "Check artifacts",
+        n,
+        since: "2026-01-01",
+        status: "retired",
+        cap: "evicted",
+        at: expect.any(String),
+      },
+    ])
+    expect(content).toContain("5a92f73f59a0d55081b711aa25a3d42afc939fa91d733848fcee0db2c3f2b18a")
+    expect(content.match(/id: 4689baf923/g)).toHaveLength(1)
+    const options = { noticesDir: join(root, ".git", "notices"), locksDir: join(root, ".git", "locks") }
+    expect(await consumeAgreementsNoticeDelta(repo, options)).toMatchObject([{ id: "eb6c5e97bd", n }])
+    expect(await consumeAgreementsNoticeDelta(repo, options)).toEqual([])
+    expect(published).toMatchObject({ agreementLedgerVersion: 2 })
+    expect((await repo.log())[0]?.trailers["Omo-Agreement-Evicted"]).toBe("eb6c5e97bd")
   })
-  // then
-  expect(result.outcome).toBe("committed")
-  const content = await repo.show("HEAD", AGREEMENTS_PATH)
-  expect(agreementItemsOf(content)).toMatchObject([
-    { id: "4689baf923", status: "active" },
-    {
-      id: "eb6c5e97bd",
-      scope: "project",
-      text: "Check artifacts",
-      status: "retired",
-      cap: "evicted",
-      at: expect.any(String),
-    },
-  ])
-  expect(content).toContain("5a92f73f59a0d55081b711aa25a3d42afc939fa91d733848fcee0db2c3f2b18a")
-  expect(published).toMatchObject({ agreementLedgerVersion: 2 })
-  expect((await repo.log())[0]?.trailers["Omo-Agreement-Evicted"]).toBe("eb6c5e97bd")
-})
+}
 
 test("a drop with no incoming rule stays a drop and records no cap eviction", async () => {
   // given

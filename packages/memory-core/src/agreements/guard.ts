@@ -2,25 +2,28 @@ import { parseMemoryFile } from "../memfs"
 import { parseAgreementsLedger, type AgreementsLedgerParse } from "./format"
 import type { AgreementItem } from "./types"
 
-export function readAgreementsBody(content: string | undefined): readonly AgreementItem[] {
-  if (content === undefined) return []
-  return parseAgreementsLedger(parseMemoryFile(content).body).items
+function protectedLines(body: string): string {
+  return body
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => /^<!-- agreement-(retirement|dropped):/.test(line))
+    .sort()
+    .join("\n")
 }
 
-/**
- * Automation (the memory tools, reflection, dream) may count and reword agent items but must never
- * create, change, or remove an item the person wrote. Returns the reason a write breaks that rule.
- */
 export function describeAgreementsToolViolation(
   before: string | undefined,
   after: string | undefined,
 ): string | undefined {
-  const itemsBefore = readAgreementsBody(before)
+  const body = before === undefined ? "" : parseMemoryFile(before).body
+  const prior = parseAgreementsLedger(body)
+  const itemsBefore = prior.items
   const humanBefore = itemsBefore.filter((item) => item.by === "human")
   if (after === undefined) {
     if (itemsBefore.some((item) => item.status === "retired" || item.proposal))
       return "only your person can drop retired agreements or pending proposals"
-    if (before !== undefined && parseAgreementsLedger(parseMemoryFile(before).body).receipts.length > 0) {
+    if (protectedLines(body)) return "memory tools cannot remove retirement proposals or drop lines"
+    if (prior.receipts.length > 0) {
       return "agreement event receipts cannot be removed by memory tools"
     }
     if (humanBefore.length > 0)
@@ -29,12 +32,18 @@ export function describeAgreementsToolViolation(
     if (flagged !== undefined)
       return `agreement ${flagged.id} is flagged as needing your person; only they can drop it (/agreements drop)`
     const counted = itemsBefore.find((item) => item.n > 0)
-    return counted === undefined ? undefined : countedRemoval(counted)
+    if (counted) return countedRemoval(counted)
+    return itemsBefore.some((item) => item.at || item.ack || item.last)
+      ? "memory tools cannot remove a stamped agreement"
+      : undefined
   }
   let duplicate: string | undefined
   let parsed: AgreementsLedgerParse
   try {
-    parsed = parseAgreementsLedger(parseMemoryFile(after).body, (id) => {
+    const next = parseMemoryFile(after).body
+    if (protectedLines(body) !== protectedLines(next))
+      return "memory tools cannot edit retirement proposals or drop lines"
+    parsed = parseAgreementsLedger(next, (id) => {
       duplicate = id
     })
   } catch (error) {
@@ -42,8 +51,7 @@ export function describeAgreementsToolViolation(
   }
   if (duplicate) return `memory tools must write a single row for agreement ${duplicate}`
   if (parsed.diagnostics.length > 0) return `system/agreements.md is malformed: ${parsed.diagnostics.join("; ")}`
-  const priorReceipts = before === undefined ? [] : parseAgreementsLedger(parseMemoryFile(before).body).receipts
-  if (JSON.stringify([...priorReceipts].sort()) !== JSON.stringify([...parsed.receipts].sort())) {
+  if (JSON.stringify([...prior.receipts].sort()) !== JSON.stringify([...parsed.receipts].sort())) {
     return "agreement event receipts are maintained by the facts extractor and cannot be edited by memory tools"
   }
   const proposals = (items: readonly AgreementItem[]) =>
@@ -84,13 +92,28 @@ function describeCountTampering(before: readonly AgreementItem[], after: readonl
       if (item.status === "needs-human")
         return `agreement ${item.id} is flagged as needing your person; only they can drop it (/agreements drop)`
       if (item.n > 0) return countedRemoval(item)
+      if (item.at || item.ack || item.last) return "memory tools cannot remove a stamped agreement"
       continue
     }
+    byId.delete(item.id)
     if (kept.n < item.n)
       return `agreement ${item.id} has a recorded count of ${item.n}; automation cannot lower that count (/agreements ack)`
+    if (
+      kept.n !== item.n ||
+      kept.at !== item.at ||
+      kept.ack !== item.ack ||
+      kept.last !== item.last ||
+      kept.since !== item.since
+    )
+      return `memory tools cannot edit the count or timestamps of agreement ${item.id}`
     if (item.status === "needs-human" && kept.status !== "needs-human") {
       return `agreement ${item.id} is flagged as needing your person; only they can clear it (/agreements ack)`
     }
+    if (kept.status !== item.status) return "memory tools cannot flag agreements"
+  }
+  for (const item of byId.values()) {
+    if (item.at || item.ack || item.last || item.since || item.n !== 0 || item.status !== "active")
+      return "memory tools cannot set agreement counts, flags or timestamps"
   }
   return undefined
 }

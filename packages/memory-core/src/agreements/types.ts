@@ -17,7 +17,9 @@ export interface AgreementItem {
   readonly last?: string
   readonly at?: string
   readonly status: AgreementStatus
+  readonly ack?: string
   readonly proposal?: string
+  readonly proposalAt?: string
   readonly cap?: "evicted"
 }
 

@@ -367,7 +367,7 @@ test("#given a pending proposal #when replayed or at capacity #then only a perso
     reason: "Migration complete",
   } as const
   const proposed = await apply([proposal])
-  expect(proposed).toEqual([{ ...rule, proposal: proposal.reason }])
+  expect(proposed).toEqual([{ ...rule, proposal: proposal.reason, proposalAt: expect.any(String) }])
   const raw = await readFile(path, "utf8")
   expect(knownAgreementsOf(proposed)).toEqual(knownAgreementsOf([rule]))
   expect(describeAgreementsToolViolation(raw, raw.replace(proposal.reason, "Edited"))).toBeDefined()

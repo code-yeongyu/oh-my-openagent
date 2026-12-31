@@ -18,8 +18,8 @@ should emit nothing for a reminder or an automated repeat. It emits `reaffirm`
 only when the person says the agent broke a known rule. Only that action
 increments `n` and can trigger `needs-human`.
 
-Each agreement accepts a session/message pair once across calls, runs and
-batches. Distinct reports on the same date count separately. Source IDs come
+A source pair counts once across calls, runs and batches. Retirement
+proposals use a separate receipt, so one message can also report a breach. Distinct reports on the same date count separately. Source IDs come
 from the payload, independently of the wording or tool call.
 
 Old counts and flags stay in place. Receipts cannot tell which earlier turns
@@ -82,7 +82,7 @@ replay horizon with explicit rejection of older input, or a durable external
 history index that retains the full membership set. Neither is introduced here.
 Total journal size and parse work still grow with distinct accepted events, not
 extraction attempts. This remains a storage/latency trade-off, not a bounded total.
-Only active agreement count is bounded by the existing `maxItems` policy.
+The `maxItems` policy applies when admitting a rule.
 
 ## Pre-upgrade artifacts
 
@@ -170,31 +170,36 @@ verified message time strictly after retirement. A missing `sent_at` or
 unreadable payload at apply time keeps it retired. Explicit add and restore make the person the author. Both require
 a free slot. Restore keeps the original text and scope.
 
-Concurrent copies join by id. A human rule or manual retirement wins over
-automation. Live rules beat automatic retirements. Ties use the latest `at`
-(missing or invalid stamps fall back to `last` then `since`), live status,
-then lexical row order.
-The earliest creation date, latest breach date and highest count survive.
-A concurrent acknowledgement may need repeating. Retirement notices use
-the retirement stamp and are marked delivered after the session append.
-A crash between append and watermark publication can repeat the notice.
+Concurrent copies join by id. Only a decision changes `at`. Older rows
+use `since`. A human rule or manual retirement wins over automation.
+Live rules beat automatic retirements. Ties use decision time, live status,
+then lexical decision order. The earliest creation date, latest report,
+latest `ack` and highest count survive independently. A live count at the
+threshold calls for review. A concurrent acknowledgement may need repeating.
+Sync can leave more live rules than the limit. All stay live until the next
+admission makes room as usual.
+
+A drop leaves `<!-- agreement-dropped: <id> <ISO time> -->`. The newest
+drop filters older and equal decisions before joining. An unstamped row
+created on the day of the drop or later counts as new. Once a join has
+discarded a losing row, a later sync carrying a drop cannot recover it.
+
+A proposal uses `<!-- agreement-retirement: <id> <ISO time> <reason> -->`.
+It keeps a rule live across a concurrent cap eviction. Manual retirement
+or drop ends it. The reason appears only to the person. The notice key
+uses the proposal time, retirement time or last acknowledgement. The new
+watermark imports the old one once. A crash between session append and
+watermark publication can repeat an entry.
 
 ### Released clients
 
-5.1.206 and 5.1.207 preserve retired lines on ordinary writes but cannot see
-them as rules. Manual retirement leaves at least one receipt so their tool
-guards refuse whole-file deletion. Those versions can still strip unknown
-inline stamps, rewrite away unrecognized lines while keeping receipts, add
-an active copy of the same text, or permanently evict a live rule even while
-a retirement proposal awaits review. An upgraded client cannot prevent those
-writes or recover a deletion already committed by a released client.
-
-## Retirement proposals
-
-A sourced `propose-retire` record names a known agreement and gives a reason
-of up to 240 characters. The ledger stores the reason separately as
-`<!-- agreement-retirement: <id> <reason> -->` so older writers carry the
-line through without interpreting it. A proposal does not change the rule,
-its dates or count. It protects the slot pending human review. Only the
-person sees the reason in a one-time entry and in `/agreements list`.
-Retiring or dropping the rule clears the proposal and keeps the source receipt.
+5.1.206 and 5.1.207 preserve unrecognized lines on ordinary writes but
+cannot interpret retirements, proposals or drops. A receipt left by manual
+retirement blocks whole-file deletion through their tools. They can still
+erase those lines while keeping receipts, strip or change inline stamps,
+raise counts, move `last` backwards, recreate a dropped rule and admit an
+active copy of retired text. They count a new rule from one. Three matching
+`new` observations can flag even a human rule at the default threshold.
+They can permanently evict an agent rule at zero or one, including one
+awaiting review. They overwrite the old notice watermark and cannot see
+new episodes. Upgrading cannot undo deletions already committed.

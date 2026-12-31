@@ -22,13 +22,14 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => removeTree(root, { maxRetries: 10, retryDelay: 200 })))
 })
 
-async function fixture() {
+async function fixture(...agentRows: string[]) {
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-agreements-guard-")))
   roots.push(root)
   const repo = new GitMemoryRepo({ dir: join(root, "repo"), agentId: AUTHOR.agentId })
   await repo.init({ authorName: AUTHOR.authorName })
   await mkdir(join(repo.dir, "system"), { recursive: true })
-  await writeFile(join(repo.dir, AGREEMENTS_PATH), renderMemoryFile({ description: "Agreements" }, `${HUMAN_LINE}\n`))
+  const body = [HUMAN_LINE, ...agentRows, ""].join("\n")
+  await writeFile(join(repo.dir, AGREEMENTS_PATH), renderMemoryFile({ description: "Agreements" }, body))
   await repo.commitWrite([AGREEMENTS_PATH], "seed agreements", AUTHOR)
   const lock: MemoryToolLock = async (_domain, operation) => operation()
   return { repo, lock, head: await repo.head() }
@@ -82,22 +83,9 @@ describe("memory tools cannot change agreements the person wrote (security contr
 
   it("#given a flagged agent agreement at HEAD #when the memory tool lowers its count, clears its flag, or deletes it #then each write is refused and HEAD is unchanged", async () => {
     // given
-    const { repo, lock } = await fixture()
     const flagged =
       "- [global] Run bun test before claiming done <!-- id: 7b1d000000; by: agent; n: 3; status: needs-human -->"
-    await runMemoryTool({
-      repo,
-      lock,
-      params: {
-        command: "insert",
-        reason: "seed flagged",
-        file_path: AGREEMENTS_PATH,
-        insert_line: 2,
-        insert_text: flagged,
-        author: AUTHOR,
-      },
-    })
-    const head = await repo.head()
+    const { repo, lock, head } = await fixture(flagged)
     const edit = (new_string: string) =>
       runMemoryTool({
         repo,
@@ -121,22 +109,9 @@ describe("memory tools cannot change agreements the person wrote (security contr
 
   it("#given a counted but unflagged agent agreement #when the memory tool deletes it (to re-add it later at zero) #then the delete is refused and HEAD is unchanged", async () => {
     // given
-    const { repo, lock } = await fixture()
     const counted =
       "- [global] Run bun test before claiming done <!-- id: 7b1d000000; by: agent; n: 2; status: active -->"
-    await runMemoryTool({
-      repo,
-      lock,
-      params: {
-        command: "insert",
-        reason: "seed counted",
-        file_path: AGREEMENTS_PATH,
-        insert_line: 2,
-        insert_text: counted,
-        author: AUTHOR,
-      },
-    })
-    const head = await repo.head()
+    const { repo, lock, head } = await fixture(counted)
 
     // when
     const remove = runMemoryTool({

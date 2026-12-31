@@ -226,7 +226,6 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
         n: 3,
         since: "2026-08-01",
         last: "2026-08-10",
-        at: expect.any(String),
         status: "needs-human",
       },
     ])
@@ -562,7 +561,7 @@ test("#given an active rule #when the facts child proposes retirement #then the 
   const runner = new FactsExtractorRunner(runnerOptions(root, identity, queue, "empty", { createRunner }))
   expect((await runner.launchPending()).status).toBe("committed")
   const items = agreementItemsOf(await readAgreementsAt(repo, "HEAD"))
-  expect(items).toEqual([{ ...agreementItemsOf(LEDGER)[0], proposal: reason }])
+  expect(items).toEqual([{ ...agreementItemsOf(LEDGER)[0], proposal: reason, proposalAt: expect.any(String) }])
 })
 
 test("retirement notices show the clean rule and a command for the person", () => {

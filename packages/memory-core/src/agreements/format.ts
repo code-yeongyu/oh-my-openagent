@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 
 import { normalizeObservationText } from "../facts/person-routing"
-import { isAgreementTime, joinAgreement, joinAgreements } from "./join"
+import { isAgreementTime, joinAgreements, laterProposal, latest, type Proposal } from "./join"
 import { agreementTextProblem } from "./record"
 import { parseAgreementEventLine } from "./events"
 import type { AgreementAuthor, AgreementItem, AgreementScope, AgreementStatus } from "./types"
@@ -11,6 +11,7 @@ export interface AgreementsLedgerParse {
   readonly diagnostics: readonly string[]
   readonly unparsed: readonly string[]
   readonly receipts: readonly string[]
+  readonly drops?: ReadonlyMap<string, string>
 }
 
 // Dev preserves unknown lines, but its tool guard rejects a write only if the result
@@ -28,13 +29,18 @@ export function agreementId(text: string): string {
   return createHash("sha256").update(normalizeAgreementText(text)).digest("hex").slice(0, 10)
 }
 
-export function parseAgreementsLedger(body: string, onJoin?: (id: string) => void): AgreementsLedgerParse {
+export function parseAgreementsLedger(
+  body: string,
+  onJoin?: (id: string) => void,
+  threshold?: number,
+): AgreementsLedgerParse {
   const items: AgreementItem[] = []
   const diagnostics: string[] = []
   const unparsed: string[] = []
   const receipts = new Set<string>()
-  const proposals = new Map<string, string>()
-  const seen = new Map<string, number>()
+  const proposals = new Map<string, Proposal>()
+  const drops = new Map<string, string>()
+  const seen = new Set<string>()
   for (const [index, raw] of body.split(/\r?\n/).entries()) {
     const line = raw.trim()
     if (line.length === 0 || line === RETIRED_SECTION) continue
@@ -43,10 +49,23 @@ export function parseAgreementsLedger(body: string, onJoin?: (id: string) => voi
       receipts.add(receipt)
       continue
     }
-    const proposal = /^<!-- agreement-retirement: ([0-9a-f]{10}) (.+) -->$/.exec(line)
-    if (proposal?.[1] && proposal[2] && !agreementTextProblem(proposal[2]) && !proposals.has(proposal[1])) {
-      proposals.set(proposal[1], proposal[2])
+    const drop = /^<!-- agreement-dropped: ([0-9a-f]{10}) (\S+) -->$/.exec(line)
+    if (drop?.[1] && drop[2] && isAgreementTime(drop[2])) {
+      drops.set(drop[1], latest(drops.get(drop[1]), drop[2])!)
       continue
+    }
+    const proposal = /^<!-- agreement-retirement: ([0-9a-f]{10}) (.+) -->$/.exec(line)
+    if (proposal?.[1] && proposal[2]) {
+      const [stamp] = proposal[2].split(" ", 1)
+      const proposalAt = stamp && isAgreementTime(stamp) ? stamp : undefined
+      const reason = proposalAt ? proposal[2].slice(proposalAt.length + 1) : proposal[2]
+      if (!agreementTextProblem(reason)) {
+        proposals.set(
+          proposal[1],
+          laterProposal(proposals.get(proposal[1]), { proposal: reason, ...(proposalAt && { proposalAt }) }),
+        )
+        continue
+      }
     }
     const match = LINE_RE.exec(line)
     const scope = match?.[1]
@@ -62,34 +81,36 @@ export function parseAgreementsLedger(body: string, onJoin?: (id: string) => voi
       unparsed.push(line)
       continue
     }
-    const at = seen.get(parsed.id)
-    if (at !== undefined) {
-      onJoin?.(parsed.id)
-      items[at] = joinAgreement(items[at]!, parsed, serializeItem)
-      continue
-    }
-    seen.set(parsed.id, items.length)
+    if (seen.has(parsed.id)) onJoin?.(parsed.id)
+    seen.add(parsed.id)
     items.push(parsed)
   }
-  for (const [id, proposal] of proposals) {
-    const at = seen.get(id)
-    if (at === undefined) continue
-    const item = items[at]
-    if (item && item.status !== "retired") items[at] = { ...item, proposal }
+  return {
+    items: joinAgreements(items, serializeItem, drops, proposals, threshold),
+    diagnostics,
+    unparsed,
+    receipts: [...receipts],
+    ...(drops.size && { drops }),
   }
-  return { items, diagnostics, unparsed, receipts: [...receipts] }
 }
 
-export function serializeAgreementsLedger(items: readonly AgreementItem[], unparsed: readonly string[] = []): string {
-  const ordered = sortAgreements(joinAgreements(items, serializeItem))
+export function serializeAgreementsLedger(
+  items: readonly AgreementItem[],
+  unparsed: readonly string[] = [],
+  drops: ReadonlyMap<string, string> = new Map(),
+): string {
+  const ordered = sortAgreements(joinAgreements(items, serializeItem, drops))
   const lines = ordered.map(serializeItem)
   const at = ordered.findIndex((item) => item.status === "retired")
   if (at >= 0) lines.splice(at, 0, RETIRED_SECTION)
   // Legacy writers preserve unknown lines but discard unknown inline metadata.
   const proposals = ordered.flatMap((item) =>
-    item.proposal ? [`<!-- agreement-retirement: ${item.id} ${item.proposal} -->`] : [],
+    item.proposal
+      ? [`<!-- agreement-retirement: ${item.id} ${item.proposalAt ? item.proposalAt + " " : ""}${item.proposal} -->`]
+      : [],
   )
-  return [...lines, ...proposals, ...unparsed].join("\n")
+  const dropped = [...drops].sort().map(([id, stamp]) => `<!-- agreement-dropped: ${id} ${stamp} -->`)
+  return [...lines, ...proposals, ...dropped, ...unparsed].join("\n")
 }
 
 export function sortAgreements(items: readonly AgreementItem[]): AgreementItem[] {
@@ -111,6 +132,7 @@ function serializeItem(item: AgreementItem): string {
     ...(item.last === undefined ? [] : [`last: ${item.last}`]),
     `status: ${item.status}`,
     ...(item.at ? [`at: ${item.at}`] : []),
+    ...(item.ack ? [`ack: ${item.ack}`] : []),
     ...(item.cap ? [`cap: ${item.cap}`] : []),
   ]
   return `- [${item.scope}] ${item.text} <!-- ${meta.join("; ")} -->`
@@ -140,6 +162,7 @@ function parseMeta(raw: string, text: string, scope: AgreementScope): AgreementI
   const cap = fields.get("cap")
   if (cap !== undefined && (status !== "retired" || cap !== "evicted")) return "invalid cap reason"
   const at = fields.get("at")
+  const ack = fields.get("ack")
   const since = fields.get("since")
   const last = fields.get("last")
   if (since !== undefined && !DATE_RE.test(since)) return `since must be YYYY-MM-DD`
@@ -153,6 +176,7 @@ function parseMeta(raw: string, text: string, scope: AgreementScope): AgreementI
     n,
     status: statusValue,
     ...(at && isAgreementTime(at) ? { at } : {}),
+    ...(ack && isAgreementTime(ack) ? { ack } : {}),
     ...(cap === undefined ? {} : { cap }),
     ...(since === undefined ? {} : { since }),
     ...(last === undefined ? {} : { last }),

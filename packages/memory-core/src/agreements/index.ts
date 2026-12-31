@@ -44,6 +44,7 @@ export {
 } from "./record"
 export {
   agreementItemsOf,
+  agreementLedgerOf,
   knownAgreementsOf,
   readAgreementsAt,
   readAgreementsWorktree,

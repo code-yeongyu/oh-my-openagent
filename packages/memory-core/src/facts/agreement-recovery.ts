@@ -1,4 +1,4 @@
-import { changeStamp } from "../agreements/join"
+import { changeStamp, isDropped } from "../agreements/join"
 import { agreementItemsOf, renderAgreementsFile } from "../agreements/ledger-file"
 import {
   AGREEMENT_LEDGER_VERSION,
@@ -6,6 +6,8 @@ import {
   DEFAULT_AGREEMENTS_POLICY,
   type AgreementsPolicy,
 } from "../agreements/types"
+import { parseAgreementsLedger } from "../agreements/format"
+import { parseMemoryFile } from "../memfs"
 import type { GitMemoryRepo } from "../git"
 import { renderAgreementsContent } from "./agreements-target"
 import type { FactsBatch } from "./extraction"
@@ -33,14 +35,15 @@ export async function upgradeAgreementRecovery(
   if (ledger === undefined) return recovery
   const prior = ledger.pre.worktree
   const versionedEvents = recovery.agreementEventVersion === 1
-  if (versionedEvents && prior.kind !== "file") return recovery
   const blobs = await repo.readBlobs([
     ...(prior.kind === "file" ? [prior.oid] : []),
     ...(versionedEvents ? [ledger.post.worktree.oid] : []),
   ])
   const existing = prior.kind === "file" ? blobs.get(prior.oid) : undefined
   if (prior.kind === "file" && existing === undefined) throw new TypeError("Missing legacy agreement pre-image")
-  const repaired = versionedEvents ? repairEvictions(existing, blobs.get(ledger.post.worktree.oid)) : undefined
+  const repaired = versionedEvents
+    ? repairEvictions(existing, blobs.get(ledger.post.worktree.oid), input?.agreementsPolicy?.needsHumanThreshold)
+    : undefined
   if (versionedEvents && repaired === undefined) return recovery
   if (
     input === undefined ||
@@ -69,27 +72,37 @@ export async function upgradeAgreementRecovery(
   }
 }
 
-// Released facts writers only removed a live, uncounted agent row to admit a
-// new one. Keep the actual post-image, including receipts, even if policy moved.
-function repairEvictions(before: string | undefined, after: string | undefined): string | undefined {
+// Released facts writers only removed live rows to make room. A matching
+// retired row may already have the incoming id, so also canonicalize duplicates.
+function repairEvictions(
+  before: string | undefined,
+  after: string | undefined,
+  threshold?: number,
+): string | undefined {
   if (after === undefined) throw new TypeError("Missing legacy agreement post-image")
-  const previous = agreementItemsOf(before)
-  const items = agreementItemsOf(after)
-  const known = new Set(previous.map((item) => item.id))
-  const added = items.filter((item) => !known.has(item.id) && item.by === "agent" && item.status !== "retired")
-  if (!added.length) return undefined
-  const kept = new Set(items.map((item) => item.id))
-  const victims = previous.filter(
-    (item) => !kept.has(item.id) && item.by === "agent" && item.status === "active" && item.n === 0,
+  let duplicate = false
+  const ledger = parseAgreementsLedger(
+    parseMemoryFile(after).body,
+    () => {
+      duplicate = true
+    },
+    threshold,
   )
-  if (!victims.length) return undefined
+  // A person's last drop can leave an empty ledger. A released admission
+  // always wrote the incoming rule and its receipt.
+  if (!ledger.items.length && !ledger.receipts.length) return undefined
+  const kept = new Set(ledger.items.map((item) => item.id))
+  const victims = agreementItemsOf(before, threshold).filter(
+    (item) => item.status !== "retired" && !kept.has(item.id) && !isDropped(item, ledger.drops?.get(item.id)),
+  )
+  if (!duplicate && !victims.length) return undefined
   return renderAgreementsFile(after, [
-    ...items,
-    ...victims.map(({ proposal: _proposal, ...item }) => ({
+    ...ledger.items,
+    ...victims.map((item) => ({
       ...item,
       status: "retired" as const,
       cap: "evicted" as const,
-      at: changeStamp(item),
+      at: changeStamp(item.at),
     })),
   ])
 }

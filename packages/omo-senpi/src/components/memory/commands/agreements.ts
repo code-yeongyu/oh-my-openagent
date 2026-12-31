@@ -10,6 +10,7 @@ import {
   ackAgreement,
   addHumanAgreement,
   agreementItemsOf,
+  agreementLedgerOf,
   agreementTextProblem,
   cleanAgreementText,
   commitMemoryWrite,
@@ -24,6 +25,7 @@ import {
   sortAgreements,
   withLock,
   type AgreementItem,
+  type AgreementsLedgerParse,
   type GitMemoryRepo,
   type MemoryWriteLock,
 } from "@oh-my-opencode/memory-core"
@@ -74,7 +76,7 @@ export function registerAgreementsCommand(pi: MemoryCommandPort, deps: MemoryCom
           identity,
           repo,
           `${verb} agreement ${id}`,
-          (items, now) => change(items, id, now),
+          (ledger, now, threshold) => change(ledger.items, id, now, threshold),
           verb === "restore" ? `no retired agreement has id ${id}` : `no agreement has id ${id}`,
         )
       }
@@ -94,8 +96,16 @@ function add(
   const text = cleanAgreementText((project ? words.slice(1) : words).join(" "))
   const problem = agreementTextProblem(text)
   if (problem !== undefined) return respond(ctx, `${problem}\n${USAGE}`, "error")
-  return write(deps, ctx, identity, repo, "add agreement", (items, now) =>
-    addHumanAgreement(items, text, project ? "project" : "global", new Date(now).toISOString().slice(0, 10), now),
+  return write(deps, ctx, identity, repo, "add agreement", (ledger, now, threshold) =>
+    addHumanAgreement(
+      ledger.items,
+      text,
+      project ? "project" : "global",
+      new Date(now).toISOString().slice(0, 10),
+      now,
+      threshold,
+      ledger.drops,
+    ),
   )
 }
 
@@ -105,7 +115,7 @@ async function write(
   identity: MemoryCommandIdentity,
   repo: GitMemoryRepo,
   reason: string,
-  change: (items: readonly AgreementItem[], now: number) => readonly AgreementItem[] | undefined,
+  change: (ledger: AgreementsLedgerParse, now: number, threshold: number) => readonly AgreementItem[] | undefined,
   missing = "nothing to change",
 ): Promise<string> {
   let unknown = false
@@ -121,24 +131,27 @@ async function write(
       successLabel: `/agreements ${reason}`,
       apply: async () => {
         const existing = await readAgreementsWorktree(repo.dir)
-        const current = agreementItemsOf(existing)
-        const next = change(current, deps.now?.() ?? Date.now())
+        const { settings } = deps.loadSettings()
+        const override = settings.agents[identity.identity]?.agreements
+        const threshold = override?.needs_human_threshold ?? settings.agreements.needs_human_threshold
+        const now = deps.now?.() ?? Date.now()
+        const current = agreementLedgerOf(existing, threshold)
+        const next = change(current, now, threshold)
         if (next === undefined) {
           unknown = true
           return { affectedPaths: [] }
         }
-        const { settings } = deps.loadSettings()
-        const limit = settings.agents[identity.identity]?.agreements?.max_items ?? settings.agreements.max_items
+        const limit = override?.max_items ?? settings.agreements.max_items
         const activeCount = (items: readonly AgreementItem[]) =>
           items.filter((item) => item.status !== "retired").length
         const count = activeCount(next)
-        if (count > limit && count > activeCount(current)) {
+        if (count > limit && count > activeCount(current.items)) {
           throw new Error(
             `The agreement list is full (limit ${limit}). Use /agreements retire <id> to make room, then retry. No rules changed.`,
           )
         }
         await mkdir(join(repo.dir, "system"), { recursive: true })
-        const rendered = renderAgreementsFile(existing, next)
+        const rendered = renderAgreementsFile(existing, next, undefined, now)
         await writeFile(join(repo.dir, AGREEMENTS_PATH), rendered, "utf8")
         return strippedLegacyUserHeader(existing, rendered)
           ? { affectedPaths: [AGREEMENTS_PATH], strippedPaths: [AGREEMENTS_PATH] }
