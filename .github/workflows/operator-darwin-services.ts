@@ -85,7 +85,7 @@ export function ticketLookup(
     if (first.serverErrorCode !== undefined)
       refuse(`${service} answered ${String(first.serverErrorCode)} for cdhash ${cdhash}`)
     const ticket = record(record(first.fields).signedTicket).value
-    return typeof ticket === "string" && ticket !== ""
+    return typeof ticket === "string" && ticket.trim() !== ""
   }
 }
 

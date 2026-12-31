@@ -40,15 +40,16 @@ const runTicketProgram = (hash: string, mode: string) => {
   if (mode === "broken") return new Response("<html>", { status: 200 })
   if (mode === "not-found") return new Response(JSON.stringify({ records: [{ recordName: "2/2/${CDHASH}", serverErrorCode: "NOT_FOUND" }] }), { status: 200 })
   if (mode === "missing") return new Response(JSON.stringify({ records: [{ recordName: "2/2/${CDHASH}", fields: {} }] }), { status: 200 })
+  if (mode === "blank") return new Response(JSON.stringify({ records: [{ recordName: "2/2/${CDHASH}", fields: { signedTicket: { value: "   \\t" } } }] }), { status: 200 })
   return new Response(JSON.stringify({ records: [{ recordName: "2/2/${CDHASH}", fields: { signedTicket: { value: "AAAA" } } }] }), { status: 200 })
 }
 `,
   )
-  const result = spawnSync(
-    "bun",
-    ["--preload", preload, ".github/scripts/notarization-ticket.ts", hash],
-    { cwd: join(import.meta.dir, ".."), env: { ...process.env, TICKET_MODE: mode }, encoding: "utf8" },
-  )
+  const result = spawnSync("bun", ["--preload", preload, ".github/scripts/notarization-ticket.ts", hash], {
+    cwd: join(import.meta.dir, ".."),
+    env: { ...process.env, TICKET_MODE: mode },
+    encoding: "utf8",
+  })
   const fetched = (() => {
     try {
       return readFileSync(marker, "utf8")
@@ -74,7 +75,13 @@ describe("Apple notarization ticket lookup", () => {
   })
 
   test("reports a record without a signed ticket as false", async () => {
-    for (const fields of [{}, { signedTicket: {} }, { signedTicket: { value: "" } }]) {
+    for (const fields of [
+      {},
+      { signedTicket: {} },
+      { signedTicket: { value: "" } },
+      { signedTicket: { value: "   " } },
+      { signedTicket: { value: "\n\t " } },
+    ]) {
       const lookup = ticketLookup(fetcher({ body: { records: [{ recordName: `2/2/${CDHASH}`, fields }] } }))
       expect(await outcome(lookup(CDHASH))).toBe("RESOLVED false")
     }
@@ -127,6 +134,7 @@ describe("notarization-ticket.ts program boundary", () => {
     expect(runTicketProgram(CDHASH, "ticket").status).toBe(0)
     expect(runTicketProgram(CDHASH, "not-found").status).toBe(1)
     expect(runTicketProgram(CDHASH, "missing").status).toBe(1)
+    expect(runTicketProgram(CDHASH, "blank").status).toBe(1)
     expect(runTicketProgram(CDHASH, "broken").status).not.toBe(0)
   })
 
