@@ -186,7 +186,12 @@ export function typedClient(client: BunshinClient): BunshinClient {
     ) =>
     (...args: Args): Promise<Result> => {
       const { device, requestId } = target(args)
-      return typedCall(call as (...a: unknown[]) => unknown, operation, device, requestId)(...args) as Promise<Result>
+      return typedCall(
+        call.bind(client) as (...a: unknown[]) => unknown,
+        operation,
+        device,
+        requestId,
+      )(...args) as Promise<Result>
     }
   return {
     setPolicy: wrap("setPolicy", client.setPolicy, onDevice),
