@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, jest, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, writeFileSync } from "node:fs"
+import { EventEmitter } from "node:events"
+import { type FSWatcher, mkdirSync, writeFileSync } from "node:fs"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -17,6 +18,7 @@ import {
 } from "../sync-runner"
 import { isSyncSessionDeferred, SyncSessionDeferredError } from "../sync-session-deferred"
 import type { CliDeviceAccount, DeviceAccount } from "./account-source"
+import { watchPathCreated } from "./path-created-watch"
 import { createDeviceSessionResolver, type DeviceSessionRuntime } from "./resolver"
 
 // #13486: on a newly enabled or joined device the first session starts sync before its memory repository exists
@@ -27,6 +29,20 @@ const dirs: string[] = []
 afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true })
 })
+
+async function within<T>(promise: Promise<T>, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(message)), 3_000)
+      }),
+    ])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
 
 async function freshDevice() {
   const root = await mkdtemp(join(tmpdir(), "omo-first-session-"))
@@ -180,10 +196,12 @@ describe("a deferred start woken by the repository's first commit (#13702)", () 
     const opened: string[] = []
     const sessionOpened = Promise.withResolvers<void>()
     const runtime = realSpaceRuntime(opened)
+    let nextRecheck = 1
+    const pendingRechecks = new Map<number, () => void>()
     const runner = createSyncRunner({
       logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
       deferredRetryMs: 300_000,
-      // No runner timer ever fires: only the commit can start sync.
+      // No runner timer ever fires: only the commit wake (or its one late state re-check) can start sync.
       timers: { setTimeout: () => 0 as unknown as ReturnType<typeof setTimeout>, clearTimeout: () => undefined },
       resolveSession: createDeviceSessionResolver({
         source: countingSource().source,
@@ -196,15 +214,38 @@ describe("a deferred start woken by the repository's first commit (#13702)", () 
             return outcome
           },
         }),
+        watchFirstCommit: (repo, onCommitted, ready) =>
+          watchPathCreated(
+            join(repo, ".git", "logs", "HEAD"),
+            onCommitted,
+            () => Object.assign(new EventEmitter(), { close: () => undefined }) as unknown as FSWatcher,
+            undefined,
+            {
+              ready,
+              setTimeout: (run) => {
+                const id = nextRecheck++
+                pendingRechecks.set(id, run)
+                return id
+              },
+              clearTimeout: (handle) => {
+                pendingRechecks.delete(handle as number)
+              },
+            },
+          ),
       }),
     })
     try {
       await runner.acquire("agent", paths, { enabled: true }, { profile: null, projectDir })
       expect(opened).toEqual([])
+      expect(pendingRechecks.size).toBe(1)
 
       git(projectDir, "init", "-q", paths.repo)
       firstCommit(paths.repo)
-      await sessionOpened.promise
+      // Drive the one late state re-check by hand: the directory watch delivered no event (as on macOS when the event
+      // falls into the instant the watch becomes active).
+      for (const run of [...pendingRechecks.values()]) run()
+      pendingRechecks.clear()
+      await within(sessionOpened.promise, "first commit watch did not fire")
 
       expect(opened).toHaveLength(1)
     } finally {
@@ -224,12 +265,13 @@ describe("a deferred start woken by the repository's first commit (#13702)", () 
         ...runtime,
         repoHasCommit: () => {
           checks += 1
-          // The first commit lands after the resolver read "no commit": the reflog is already there when the watch arms.
+          // The first commit lands after the resolver read "no commit": logs/HEAD exists when the watch arms, and the
+          // post-arm re-check finds the commit.
           if (checks === 2) {
             mkdirSync(join(paths.repo, ".git", "logs"), { recursive: true })
             writeFileSync(join(paths.repo, ".git", "logs", "HEAD"), "0000 1111 first commit\n")
           }
-          return false
+          return checks > 2
         },
       }),
     })
@@ -240,6 +282,87 @@ describe("a deferred start woken by the repository's first commit (#13702)", () 
     expect(isSyncSessionDeferred(error)).toBe(true)
     expect((error as SyncSessionDeferredError).wake?.aborted).toBe(true)
     expect(opened).toEqual([])
+  })
+
+  async function expectHalfFinishedWaitsForCommit(state: "empty-reflog" | "orphan") {
+    const { paths, projectDir } = await freshDevice()
+    git(projectDir, "init", "-q", paths.repo)
+    if (state === "empty-reflog") {
+      mkdirSync(join(paths.repo, ".git", "logs"), { recursive: true })
+      writeFileSync(join(paths.repo, ".git", "logs", "HEAD"), "")
+    } else {
+      firstCommit(paths.repo)
+      git(paths.repo, "switch", "--orphan", "orphan")
+    }
+    const opened: string[] = []
+    const sessionOpened = Promise.withResolvers<void>()
+    const account = countingSource()
+    const runtime = realSpaceRuntime(opened)
+    let nextTimer = 1
+    const pending = new Map<number, () => void>()
+    const runner = createSyncRunner({
+      logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+      deferredRetryMs: 300_000,
+      timers: {
+        setTimeout: (run) => {
+          const id = nextTimer++
+          pending.set(id, run)
+          return id as unknown as ReturnType<typeof setTimeout>
+        },
+        clearTimeout: (handle) => {
+          if (handle !== undefined) pending.delete(handle as unknown as number)
+        },
+      },
+      resolveSession: createDeviceSessionResolver({
+        source: account.source,
+        pinDir: join(projectDir, "pins"),
+        loadRuntime: async () => ({
+          ...runtime,
+          openAccountSession: async (options) => {
+            const outcome = await runtime.openAccountSession(options)
+            sessionOpened.resolve()
+            return outcome
+          },
+        }),
+      }),
+    })
+    const fireRetry = async (): Promise<void> => {
+      const entry = pending.entries().next().value
+      if (entry === undefined) throw new Error(`${state}: no retry timer pending`)
+      pending.delete(entry[0])
+      entry[1]()
+      await runner.status(paths.repo)
+    }
+    try {
+      await runner.acquire("agent", paths, { enabled: true }, { profile: null, projectDir })
+      await Promise.resolve()
+      expect(account.passes()).toBe(1)
+      expect(opened).toEqual([])
+      expect(pending.size).toBe(1)
+      for (let retry = 0; retry < 3; retry++) {
+        await fireRetry()
+        await Promise.resolve()
+        expect(account.passes()).toBe(1)
+        expect(opened).toEqual([])
+        expect(pending.size).toBe(1)
+      }
+      firstCommit(paths.repo)
+      await fireRetry()
+      await within(sessionOpened.promise, `${state}: commit wake did not fire`)
+      expect(opened).toHaveLength(1)
+      expect(account.passes()).toBe(2)
+      expect(pending.size).toBe(0)
+    } finally {
+      await runner.release(paths.repo)
+    }
+  }
+
+  test("#given an empty logs/HEAD with no commit #when sync waits #then no wake happens until the commit lands", async () => {
+    await expectHalfFinishedWaitsForCommit("empty-reflog")
+  })
+
+  test("#given an orphan branch with no commit #when sync waits #then no wake happens until the commit lands", async () => {
+    await expectHalfFinishedWaitsForCommit("orphan")
   })
 })
 

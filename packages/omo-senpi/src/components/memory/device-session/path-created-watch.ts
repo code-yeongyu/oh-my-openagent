@@ -1,6 +1,7 @@
 // Wakes a deferred sync start when the memory repository's first commit lands (#13702). The repository, its `.git` and
 // the HEAD reflog do not exist while sync waits for them, so the watch sits on the nearest directory that does and moves
-// one level down each time the next one appears. Nothing here is a timer: the runner's backoff stays the fallback.
+// one level down each time the next one appears. After each arming one bounded late state check covers an event lost in
+// the instant the watch becomes active; nothing here polls, and the runner's backoff stays the fallback.
 
 import { existsSync, watch } from "@oh-my-opencode/memory-core/fs"
 import { dirname } from "node:path"
@@ -12,6 +13,27 @@ export type WatchDirectory = (
   listener: () => void,
 ) => FSWatcher
 
+// An append in the instant after fs.watch() returned was missed 9 times in 30 (measured in sync-runner.ts); every
+// later one was delivered. One re-check 50 ms after arming looks past that instant without becoming a poll.
+const WATCH_RECHECK_MS = 50
+
+export interface WatchPathCreatedOptions {
+  /**
+   * Fire `onCreated` for a target that already exists when the watch is first armed. Default false: the caller found no
+   * target and a writer may still be finishing, so the retry timer covers it without a wake loop. head-log-watch sets
+   * true because an existing HEAD reflog is good news.
+   */
+  readonly fireIfPresent?: boolean
+  /**
+   * Extra condition for a state observation (an existence check, not a delivered watch event) to wake the caller. The
+   * resolver requires a real commit; head-log-watch leaves it always true.
+   */
+  readonly ready?: () => boolean
+  /** Test seam for the one-shot late re-check; defaults to setTimeout. */
+  readonly setTimeout?: (run: () => void, ms: number) => unknown
+  readonly clearTimeout?: (handle: unknown) => void
+}
+
 function nearestExisting(path: string): string {
   let dir = dirname(path)
   while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir)
@@ -19,44 +41,90 @@ function nearestExisting(path: string): string {
 }
 
 /**
- * Calls `onCreated` once when `target` exists, whether it was already there when the watch was armed or came into
- * existence while it was being armed, and answers the stop. After arming a watch the state is looked at again and
- * acted on, so an appearance between checks or at a watch error still reaches `onCreated`. A watch that cannot be
- * kept reports through `onError`; the caller's retry timer stays the fallback.
+ * Calls `onCreated` once when `target` comes into existence while watched, and answers the stop. A target that already
+ * exists when the watch is armed only fires when the caller asks for it (`fireIfPresent`); otherwise the caller's retry
+ * timer covers it. After arming a watch the state is looked at again, and once more after a short delay if no event
+ * came first, so an appearance between checks or at a watch error still reaches `onCreated`. A watch that cannot be
+ * kept reports through `onError`.
  */
 export function watchPathCreated(
   target: string,
   onCreated: () => void,
   watchDirectory: WatchDirectory = watch,
   onError?: (error: unknown) => void,
+  options: WatchPathCreatedOptions = {},
 ): () => void {
   let watcher: FSWatcher | null = null
+  let watchedDir: string | null = null
+  let recheck: unknown
   let stopped = false
+  const setTimer = options.setTimeout ?? ((run: () => void, ms: number) => setTimeout(run, ms))
+  const clearTimer =
+    options.clearTimeout ?? ((handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>))
+  const ready = options.ready ?? (() => true)
+
+  const cancelRecheck = (): void => {
+    if (recheck === undefined) return
+    clearTimer(recheck)
+    recheck = undefined
+  }
   const stop = (): void => {
     stopped = true
+    cancelRecheck()
     watcher?.close()
     watcher = null
+    watchedDir = null
   }
   const created = (): void => {
     stop()
     onCreated()
   }
-  const arm = (): void => {
+  const scheduleRecheck = (dir: string): void => {
+    cancelRecheck()
+    const handle = setTimer(() => {
+      recheck = undefined
+      if (stopped) return
+      if (existsSync(target)) {
+        if (ready()) created()
+        return
+      }
+      if (nearestExisting(target) !== dir) arm()
+    }, WATCH_RECHECK_MS)
+    if (typeof handle === "object" && handle !== null) {
+      const unref = (handle as { unref?: unknown }).unref
+      if (typeof unref === "function") unref.call(handle)
+    }
+    recheck = handle
+  }
+  const handleEvent = (): void => {
     if (stopped) return
+    cancelRecheck()
+    // A delivered event is a real change: wake even if the caller's condition cannot be read yet.
     if (existsSync(target)) {
       created()
       return
     }
+    arm()
+  }
+  const arm = (): void => {
+    if (stopped) return
+    if (existsSync(target)) {
+      if (ready()) created()
+      return
+    }
     const dir = nearestExisting(target)
+    if (watcher !== null && watchedDir === dir) return
+    cancelRecheck()
     const previous = watcher
     watcher = null
+    watchedDir = null
     previous?.close()
     let next: FSWatcher
     try {
-      next = watchDirectory(dir, { persistent: false }, arm)
+      next = watchDirectory(dir, { persistent: false }, handleEvent)
     } catch (error) {
       if (stopped) return
-      if (existsSync(target)) created()
+      if (existsSync(target) && ready()) created()
       else onError?.(error)
       return
     }
@@ -65,15 +133,30 @@ export function watchPathCreated(
       return
     }
     watcher = next
+    watchedDir = dir
     next.on("error", (error) => {
       if (stopped || watcher !== next) return
       watcher = null
+      watchedDir = null
+      cancelRecheck()
       next.close()
-      if (existsSync(target)) created()
+      if (existsSync(target) && ready()) created()
       else onError?.(error)
     })
-    // A level or the target created while the watch was being armed would otherwise go unseen.
-    if (existsSync(target) || nearestExisting(target) !== dir) arm()
+    // After arming, look at the state again and act on what changed while it was being armed.
+    if (existsSync(target)) {
+      if (ready()) created()
+      // A target whose caller condition is not met yet stays watched; the one late check may find it met.
+    } else if (nearestExisting(target) !== dir) {
+      arm()
+      return
+    }
+    if (!stopped) scheduleRecheck(dir)
+  }
+
+  if (existsSync(target)) {
+    if (options.fireIfPresent === true && ready()) created()
+    return stop
   }
   arm()
   return stop

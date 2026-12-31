@@ -11,6 +11,9 @@ export type WatchFile = (
 ) => FSWatcher
 export type WatchCreated = (target: string, onCreated: () => void, onError: (error: unknown) => void) => () => void
 
+// A HEAD that keeps vanishing and reappearing while its watch is armed must not recurse without bound.
+const MAX_REARMS_WITHOUT_EVENT = 6
+
 /**
  * Watches a memory repository's HEAD reflog for local commits. If the reflog does not exist yet
  * (for example, when `omo sync enable` created the repository in the same session, #17183),
@@ -23,7 +26,8 @@ export function watchHeadLog(
   onChange: () => void,
   warn: (message: string) => void,
   watchFile: WatchFile = watch,
-  watchCreated: WatchCreated = (target, onCreated, onError) => watchPathCreated(target, onCreated, watch, onError),
+  watchCreated: WatchCreated = (target, onCreated, onError) =>
+    watchPathCreated(target, onCreated, watch, onError, { fireIfPresent: true }),
 ): () => void {
   const headLogPath = join(gitDir, "logs", "HEAD")
   let stopped = false
@@ -31,6 +35,7 @@ export function watchHeadLog(
   let stopCreatedWatch: (() => void) | null = null
   // A direct watch failed while the reflog exists and its replacement has not delivered an event yet.
   let recovering = false
+  let rearmsWithoutEvent = 0
 
   const closeDirect = (): void => {
     directWatcher?.close()
@@ -50,12 +55,22 @@ export function watchHeadLog(
       `memory sync: cannot watch ${headLogPath} for local commits (${String(error)}); local edits sync on the next stream event or restart`,
     )
   }
+  const tryRearm = (): boolean => {
+    rearmsWithoutEvent += 1
+    if (rearmsWithoutEvent <= MAX_REARMS_WITHOUT_EVENT) return true
+    warn(
+      `memory sync: cannot watch ${headLogPath} for local commits (the HEAD reflog kept changing while its watch was armed); local edits sync on the next stream event or restart`,
+    )
+    stop()
+    return false
+  }
 
   const armWaitingForCreation = (): boolean => {
     if (stopped) return false
     // Only wait for reflog creation when the repo or its .git directory exists; an invalid path
     // (such as "/nonexistent/.git") still warns immediately instead of silently watching "/".
     if (!existsSync(gitDir) && !existsSync(dirname(gitDir))) return false
+    if (!tryRearm()) return false
     closeDirect()
     closeCreated()
     let created = false
@@ -85,12 +100,14 @@ export function watchHeadLog(
 
   const armDirect = (appeared: boolean): void => {
     if (stopped) return
+    if (!tryRearm()) return
     closeDirect()
     closeCreated()
     let watcher: FSWatcher
     try {
       watcher = watchFile(headLogPath, { persistent: false }, (eventType) => {
         if (stopped) return
+        rearmsWithoutEvent = 0
         recovering = false
         onChange()
         if (stopped) return
@@ -103,7 +120,7 @@ export function watchHeadLog(
       // A direct watch could not be armed: look at the state again and act on what is there.
       if (!existsSync(headLogPath)) {
         recovering = false
-        if (!armWaitingForCreation()) cannotWatch(error)
+        if (!armWaitingForCreation() && !stopped) cannotWatch(error)
         return
       }
       if (!recovering) {
@@ -135,14 +152,15 @@ export function watchHeadLog(
         return
       }
       recovering = false
-      if (!armWaitingForCreation()) cannotWatch(error)
+      if (!armWaitingForCreation() && !stopped) cannotWatch(error)
     })
     // After arming the direct watch, look at the state again: a reflog that vanished while
     // arming is awaited again instead of watching an unlinked inode.
     if (!existsSync(headLogPath)) {
       closeDirect()
       recovering = false
-      if (!armWaitingForCreation()) cannotWatch(new Error("the HEAD reflog disappeared while its watch was armed"))
+      if (!armWaitingForCreation() && !stopped)
+        cannotWatch(new Error("the HEAD reflog disappeared while its watch was armed"))
       return
     }
     if (appeared) onChange()

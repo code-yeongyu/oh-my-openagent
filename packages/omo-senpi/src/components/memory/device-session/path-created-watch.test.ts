@@ -28,6 +28,42 @@ function watcherAt(watchers: ReturnType<typeof trackedWatcher>[], index: number)
   return watcher
 }
 
+function manualTimers() {
+  let nextId = 1
+  const pending = new Map<number, () => void>()
+  const cleared: number[] = []
+  let unrefs = 0
+  return {
+    options: {
+      setTimeout: (run: () => void) => {
+        const id = nextId++
+        pending.set(id, run)
+        return {
+          id,
+          unref: () => {
+            unrefs += 1
+          },
+        }
+      },
+      clearTimeout: (handle: unknown) => {
+        const id = (handle as { id?: number } | undefined)?.id
+        if (id === undefined) return
+        cleared.push(id)
+        pending.delete(id)
+      },
+    },
+    pending: () => pending,
+    cleared: () => cleared,
+    unrefs: () => unrefs,
+    run: (id: number) => {
+      const run = pending.get(id)
+      if (run === undefined) throw new Error(`timer ${id} is not pending`)
+      pending.delete(id)
+      run()
+    },
+  }
+}
+
 async function missingTarget(prefix: string) {
   const root = await mkdtemp(join(tmpdir(), prefix))
   dirs.push(root)
@@ -49,6 +85,8 @@ test("watchPathCreated calls onCreated when the target already exists as the wat
       directoryWatches += 1
       return trackedWatcher() as unknown as FSWatcher
     },
+    undefined,
+    { fireIfPresent: true },
   )
   stop()
   expect(created).toBe(1)
@@ -196,4 +234,255 @@ test("watchPathCreated closes a directory watch that returns after the target wa
   expect(watcherAt(directoryWatchers, 0).closed()).toBe(1)
   stop()
   expect(watcherAt(directoryWatchers, 0).closed()).toBe(1)
+})
+
+test("watchPathCreated leaves an already existing target to the caller's timer unless fireIfPresent asks for it", async () => {
+  const { target } = await missingTarget("omo-created-existing-contract-")
+  mkdirSync(dirname(target), { recursive: true })
+  writeFileSync(target, "0000 1111 commit\n")
+  const timers = manualTimers()
+  let created = 0
+  let directoryWatches = 0
+  const stop = watchPathCreated(
+    target,
+    () => {
+      created += 1
+    },
+    () => {
+      directoryWatches += 1
+      return trackedWatcher() as unknown as FSWatcher
+    },
+    undefined,
+    timers.options,
+  )
+  stop()
+  expect(created).toBe(0)
+  expect(directoryWatches).toBe(0)
+  expect(timers.pending().size).toBe(0)
+  const asked = watchPathCreated(
+    target,
+    () => {
+      created += 1
+    },
+    () => {
+      directoryWatches += 1
+      return trackedWatcher() as unknown as FSWatcher
+    },
+    undefined,
+    { ...timers.options, fireIfPresent: true },
+  )
+  asked()
+  expect(created).toBe(1)
+  expect(directoryWatches).toBe(0)
+})
+
+test("watchPathCreated looks once at the state after arming when no event came", async () => {
+  const { target } = await missingTarget("omo-created-late-")
+  const directoryWatchers: ReturnType<typeof trackedWatcher>[] = []
+  const timers = manualTimers()
+  let created = 0
+  const stop = watchPathCreated(
+    target,
+    () => {
+      created += 1
+    },
+    () => {
+      const watcher = trackedWatcher()
+      directoryWatchers.push(watcher)
+      return watcher as unknown as FSWatcher
+    },
+    undefined,
+    timers.options,
+  )
+  expect(created).toBe(0)
+  expect(timers.pending().size).toBe(1)
+  expect(timers.unrefs()).toBe(1)
+  mkdirSync(dirname(target), { recursive: true })
+  writeFileSync(target, "0000 1111 commit\n")
+  const [id] = [...timers.pending().keys()]
+  expect(id).toBeDefined()
+  if (id !== undefined) timers.run(id)
+  expect(created).toBe(1)
+  expect(watcherAt(directoryWatchers, 0).closed()).toBe(1)
+  expect(timers.pending().size).toBe(0)
+  stop()
+})
+
+test("watchPathCreated does not repeat the late re-check when the state has not changed", async () => {
+  const { target } = await missingTarget("omo-created-late-once-")
+  const timers = manualTimers()
+  let created = 0
+  let directoryWatches = 0
+  const stop = watchPathCreated(
+    target,
+    () => {
+      created += 1
+    },
+    () => {
+      directoryWatches += 1
+      return trackedWatcher() as unknown as FSWatcher
+    },
+    undefined,
+    timers.options,
+  )
+  const [id] = [...timers.pending().keys()]
+  expect(id).toBeDefined()
+  if (id !== undefined) timers.run(id)
+  expect(created).toBe(0)
+  expect(directoryWatches).toBe(1)
+  expect(timers.pending().size).toBe(0)
+  stop()
+})
+
+test("watchPathCreated cancels the late re-check when a directory event arrives first", async () => {
+  const { target } = await missingTarget("omo-created-event-first-")
+  const timers = manualTimers()
+  let created = 0
+  let onDirectoryEvent: (() => void) | undefined
+  const stop = watchPathCreated(
+    target,
+    () => {
+      created += 1
+    },
+    (_dir, _options, listener) => {
+      onDirectoryEvent = listener
+      return trackedWatcher() as unknown as FSWatcher
+    },
+    undefined,
+    timers.options,
+  )
+  expect(timers.pending().size).toBe(1)
+  const [id] = [...timers.pending().keys()]
+  expect(id).toBeDefined()
+  onDirectoryEvent?.()
+  expect(timers.cleared()).toContain(id)
+  expect(timers.pending().size).toBe(0)
+  expect(created).toBe(0)
+  stop()
+})
+
+test("watchPathCreated stop cancels the late re-check and ignores a stale callback", async () => {
+  const { target } = await missingTarget("omo-created-stop-recheck-")
+  const timers = manualTimers()
+  let created = 0
+  const stop = watchPathCreated(
+    target,
+    () => {
+      created += 1
+    },
+    () => trackedWatcher() as unknown as FSWatcher,
+    undefined,
+    timers.options,
+  )
+  const entry = [...timers.pending().entries()][0]
+  expect(entry).toBeDefined()
+  stop()
+  expect(timers.cleared()).toContain(entry?.[0])
+  expect(timers.pending().size).toBe(0)
+  entry?.[1]()
+  expect(created).toBe(0)
+})
+
+test("watchPathCreated checks the caller's condition before waking on a state check", async () => {
+  const { target } = await missingTarget("omo-created-ready-")
+  const directoryWatchers: ReturnType<typeof trackedWatcher>[] = []
+  const timers = manualTimers()
+  let ready = false
+  let created = 0
+  const stop = watchPathCreated(
+    target,
+    () => {
+      created += 1
+    },
+    () => {
+      mkdirSync(dirname(target), { recursive: true })
+      writeFileSync(target, "0000 1111 commit\n")
+      const watcher = trackedWatcher()
+      directoryWatchers.push(watcher)
+      return watcher as unknown as FSWatcher
+    },
+    undefined,
+    { ...timers.options, ready: () => ready },
+  )
+  try {
+    expect(created).toBe(0)
+    expect(watcherAt(directoryWatchers, 0).closed()).toBe(0)
+    expect(timers.pending().size).toBe(1)
+    ready = true
+    const [id] = [...timers.pending().keys()]
+    expect(id).toBeDefined()
+    if (id !== undefined) timers.run(id)
+    expect(created).toBe(1)
+    expect(watcherAt(directoryWatchers, 0).closed()).toBe(1)
+  } finally {
+    stop()
+  }
+})
+
+test("watchPathCreated notices a target created while its directory watch is being armed", async () => {
+  const { target } = await missingTarget("omo-created-during-arm-")
+  mkdirSync(dirname(target), { recursive: true })
+  const directoryWatchers: ReturnType<typeof trackedWatcher>[] = []
+  const timers = manualTimers()
+  let created = 0
+  const stop = watchPathCreated(
+    target,
+    () => {
+      created += 1
+    },
+    () => {
+      writeFileSync(target, "0000 1111 commit\n")
+      const watcher = trackedWatcher()
+      directoryWatchers.push(watcher)
+      return watcher as unknown as FSWatcher
+    },
+    undefined,
+    timers.options,
+  )
+  expect(created).toBe(1)
+  expect(watcherAt(directoryWatchers, 0).closed()).toBe(1)
+  expect(timers.pending().size).toBe(0)
+  stop()
+})
+
+test("watchPathCreated moves down when a level appears while its directory watch is being armed", async () => {
+  const { root, target } = await missingTarget("omo-created-level-")
+  const gitDir = join(root, "repo", ".git")
+  mkdirSync(gitDir, { recursive: true })
+  const timers = manualTimers()
+  const watches: { dir: string; watcher: ReturnType<typeof trackedWatcher> }[] = []
+  let created = 0
+  const stop = watchPathCreated(
+    target,
+    () => {
+      created += 1
+    },
+    (dir) => {
+      const watcher = trackedWatcher()
+      watches.push({ dir, watcher })
+      if (watches.length === 1) mkdirSync(join(gitDir, "logs"))
+      return watcher as unknown as FSWatcher
+    },
+    undefined,
+    timers.options,
+  )
+  try {
+    expect(created).toBe(0)
+    expect(watches.map((entry) => entry.dir)).toEqual([gitDir, join(gitDir, "logs")])
+    expect(
+      watcherAt(
+        watches.map((entry) => entry.watcher),
+        0,
+      ).closed(),
+    ).toBe(1)
+    expect(
+      watcherAt(
+        watches.map((entry) => entry.watcher),
+        1,
+      ).closed(),
+    ).toBe(0)
+    expect(timers.pending().size).toBe(1)
+  } finally {
+    stop()
+  }
 })
