@@ -1,6 +1,7 @@
 import { join } from "node:path"
 import { readFile } from "@oh-my-opencode/memory-core/fs"
 import {
+  parseAgreementProposalsJsonl,
   factsRecordsHash,
   isTranscriptEntry,
   parseAgreementRecordsJsonl,
@@ -44,20 +45,33 @@ export async function prepareFactsExtraction(
     const onRefused = (index: number) => refused.add(index + 1)
     // Finish a released version's plan whether it used raw receipts or rechecked them before planning.
     const planned = ledger.applyRecovery?.recordsHash
-    let agreements = planned
-      ? parseAgreementRecordsJsonl(raw, { onRefused, released: ledger.applyRecovery?.agreementEventVersion === 1 })
-      : []
+    const current = payload.agreementEventVersion === 2
+    const recorded = current && raw.trim() ? await recordedPayload(runDir, payload, logger) : undefined
+    const proposals = current
+      ? parseAgreementProposalsJsonl(raw, recorded ?? payload, (index) =>
+          logger?.warn("agreement record refused", { runId: ledger.runId, record: index + 1 }),
+        )
+      : undefined
+    let agreements =
+      proposals ??
+      (planned
+        ? parseAgreementRecordsJsonl(raw, { onRefused, released: ledger.applyRecovery?.agreementEventVersion === 1 })
+        : [])
     if (!planned || planned !== factsRecordsHash(records, agreements)) {
       const saved = planned && ledger.downgradedReceipts ? new Set(ledger.downgradedReceipts) : undefined
-      const exchanges =
-        !saved && claimsUser ? await recordedExchanges(runDir, payload, planned ? undefined : transcripts, logger) : []
+      const context = !saved && claimsUser ? (recorded ?? (await recordedPayload(runDir, payload, logger))) : undefined
+      const exchanges = !context
+        ? []
+        : planned
+          ? payloadExchanges(context)
+          : await journalExchanges(context, transcripts)
       records = records.map((record, index) => {
         const claim = record.receipt
         if (claim?.source !== "user" || (saved && !saved.has(index))) return record
         const matching = exchanges.filter((exchange) => proposalId(exchange.proposal) === claim.approves)
         return { ...record, receipt: resolveClaimReceipt(claim, matching) }
       })
-      if (!planned || planned !== factsRecordsHash(records, agreements)) {
+      if (!proposals && (!planned || planned !== factsRecordsHash(records, agreements))) {
         agreements = parseAgreementRecordsJsonl(raw, { payload, onRefused })
       }
     }
@@ -67,12 +81,7 @@ export async function prepareFactsExtraction(
 }
 
 // Only a matching private lead can supply the first reply's missing predecessor.
-async function recordedExchanges(
-  runDir: string,
-  payload: FactsPayload,
-  transcripts: string | undefined,
-  logger: ComponentLogger | undefined,
-) {
+async function recordedPayload(runDir: string, payload: FactsPayload, logger: ComponentLogger | undefined) {
   const leads = new Map<string, TranscriptEntry>()
   const key = (session: string, conversation: string, reply: string, proposal: string) =>
     JSON.stringify([session, conversation, reply, proposal])
@@ -83,7 +92,7 @@ async function recordedExchanges(
       if (!Array.isArray(records)) throw new TypeError("expected a list")
       for (const record of records) {
         const lead: unknown = record?.lead
-        if (isTranscriptEntry(lead) && lead.kind === "assistant")
+        if (isTranscriptEntry(lead) && (lead.kind === "assistant" || payload.agreementEventVersion === 2))
           leads.set(key(record.sessionId, record.conversationId, record.replyId, lead.source_message_id), lead)
       }
     } catch (error) {
@@ -100,9 +109,7 @@ async function recordedExchanges(
     )
     return lead ? { ...entry, lead } : entry
   })
-  // Older plans can only be matched against the payload they recorded.
-  const recorded = { ...payload, entries }
-  return transcripts === undefined ? payloadExchanges(recorded) : journalExchanges(recorded, transcripts)
+  return { ...payload, entries }
 }
 
 async function readOptional(path: string): Promise<string> {

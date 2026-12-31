@@ -2,6 +2,7 @@ import { withLedgerLock } from "../agreements/ledger"
 import { writeAgreements } from "./agreement-recovery"
 import { isUnappliedStaleFactsRecovery } from "./recovery-ownership"
 import { ledgerPaths, type AgreementEvent } from "../agreements/types"
+import type { AgreementProposal } from "../agreements/record"
 import type { AgreementExtractionRecord, AgreementsPolicy, FactsKnownAgreement } from "../agreements/types"
 import type { GitCommitAuthor, GitMemoryRepo } from "../git"
 import { parseClaimReceipt, type ClaimReceipt } from "../provenance"
@@ -29,7 +30,7 @@ export type FactsExtractionRecord =
 export interface FactsBatch {
   readonly batchId: string
   readonly records: readonly FactsExtractionRecord[]
-  readonly agreements?: readonly AgreementExtractionRecord[]
+  readonly agreements?: readonly (AgreementExtractionRecord | AgreementProposal)[]
 }
 
 export interface FactsKnownPerson {
@@ -40,7 +41,7 @@ export interface FactsKnownPerson {
 
 export interface FactsPayload {
   readonly version: 1
-  readonly agreementEventVersion?: 1
+  readonly agreementEventVersion?: 1 | 2
   readonly identity: string
   readonly today: string
   readonly entries: readonly FactsQueueEntry[]

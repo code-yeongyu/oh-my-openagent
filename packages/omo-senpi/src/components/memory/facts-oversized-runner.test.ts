@@ -6,12 +6,14 @@ import {
   GitMemoryRepo,
   factsQueuePaths,
   loadFactsPersona,
+  type FactsPayload,
 } from "@oh-my-opencode/memory-core"
 import type { ChildSessionEvent, ChildSessionListener, CreateChildSession } from "@oh-my-opencode/senpi-task"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import { ModelRegistry, ModelRuntime } from "../../senpi-test-runtime"
+import { admitOversizedFacts } from "./facts-oversized-budget"
 import type { FactsRecordTool } from "./facts-record-tool"
 import {
   enqueue,
@@ -196,12 +198,21 @@ test("#given a small and an oversized entry #when real children extract both #th
   await f.queue.markConsumed(await f.queue.listPending())
   await enqueue(f.queue, f.identity, "small", "small-last", "small source")
   await enqueue(f.queue, f.identity, "large", "last", SOURCE)
+  let oversized: { payload: FactsPayload; bytes: number } | undefined
   const sent: { readonly system: unknown; readonly large: boolean }[] = []
   const server = Bun.serve({
     port: 0,
     async fetch(request) {
       const text = await request.text()
       const body = JSON.parse(text) as { messages: { role: string; content: unknown }[] }
+      if (text.length > SOURCE.length) {
+        const prompt = body.messages
+          .filter((m) => m.role === "user")
+          .flatMap((m) => (Array.isArray(m.content) ? m.content.map((part) => part.text) : [m.content]))
+          .find((t) => typeof t === "string" && t.length > SOURCE.length)
+        if (typeof prompt === "string")
+          oversized = { payload: JSON.parse(prompt.slice(prompt.indexOf("{"))), bytes: Buffer.byteLength(text) }
+      }
       sent.push({
         system: body.messages.find((message) => message.role === "system")?.content,
         large: text.length > SOURCE.length,
@@ -249,4 +260,9 @@ test("#given a small and an oversized entry #when real children extract both #th
   expect(sent.map((request) => request.large)).toEqual([false, true])
   expect(sent[0]?.system).toStartWith(loadFactsPersona().trim())
   expect(sent[1]?.system).toBe(sent[0]?.system)
+  if (!oversized) throw Error("Missing oversized request")
+  // Include the system instructions the child adds to the persona, both tools, framing and output.
+  expect(oversized.payload.agreements).toBeDefined()
+  const required = oversized.bytes + 8192 + 4096
+  expect(admitOversizedFacts(oversized.payload, { contextWindow: required - 1, maxTokens: 8192 })).toBe(false)
 })

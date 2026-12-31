@@ -1,6 +1,7 @@
-import { canonicalInput, decode } from "./row-fields"
+import { canonicalInput, decode, encode } from "./row-fields"
 import type { FactsPayload } from "../facts/extraction"
-import { transcriptOriginOf, transcriptSenderOf } from "../journal/entries"
+import type { AdmissionContext, AdmissionEvidence, AgreementCandidate } from "./admission"
+import { isTranscriptTimestamp, transcriptOriginOf, transcriptSenderOf } from "../journal/entries"
 import { AGREEMENT_TEXT_MAX_CHARS, type AgreementExtractionRecord, type AgreementSourceEvent } from "./types"
 
 export class AgreementRecordValidationError extends Error {
@@ -86,7 +87,46 @@ export function parseAgreementRecordsJsonl(
   raw: string,
   options?: { released?: boolean; payload?: FactsPayload; onRefused: (index: number) => void },
 ): AgreementExtractionRecord[] {
-  const records: AgreementExtractionRecord[] = []
+  return parseRecords(
+    raw,
+    (value, index) => {
+      const record = parseAgreementRecord(value, index, options?.released)
+      return options?.payload ? { ...record, source: validateAgreementSource(record, options.payload, index) } : record
+    },
+    options?.onRefused,
+  )
+}
+
+/** Only the candidate is saved. The parent binds its evidence when opening the extraction. */
+export interface AgreementProposal {
+  readonly candidate: AgreementCandidate
+  readonly evidence: AdmissionContext["evidence"]
+  onRefused(): void
+}
+
+export function parseAgreementProposalsJsonl(
+  raw: string,
+  payload: FactsPayload,
+  onRefused: (index: number) => void,
+): AgreementProposal[] {
+  const evidence = agreementEvidence(payload)
+  return parseRecords(
+    raw,
+    (value, index) => ({
+      candidate: parseAgreementProposal(value, index),
+      evidence,
+      onRefused: () => onRefused(index),
+    }),
+    onRefused,
+  )
+}
+
+function parseRecords<T>(
+  raw: string,
+  parse: (value: unknown, index: number) => T,
+  onRefused?: (index: number) => void,
+): T[] {
+  const records: T[] = []
   for (const [index, line] of raw.split(/\r?\n/).entries()) {
     if (line.trim().length === 0) continue
     let value: unknown
@@ -96,13 +136,10 @@ export function parseAgreementRecordsJsonl(
       throw invalid(index, "line is not valid JSON")
     }
     try {
-      const record = parseAgreementRecord(value, index, options?.released)
-      records.push(
-        options?.payload ? { ...record, source: validateAgreementSource(record, options.payload, index) } : record,
-      )
+      records.push(parse(value, index))
     } catch (error) {
-      if (!options || !(error instanceof Error) || error.name !== "AgreementRecordValidationError") throw error
-      options.onRefused(index)
+      if (!onRefused || !(error instanceof Error) || error.name !== "AgreementRecordValidationError") throw error
+      onRefused(index)
     }
   }
   return records
@@ -144,4 +181,114 @@ function validDate(value: unknown): string | undefined {
 
 function invalid(index: number, message: string): AgreementRecordValidationError {
   return new AgreementRecordValidationError(`agreement record ${index + 1}: ${message}`)
+}
+
+// A lead can identify a subject, but has no quotable words in this extraction.
+export function agreementEvidence(payload: FactsPayload): AdmissionContext["evidence"] {
+  const rows = new Map<string, AdmissionEvidence>()
+  const key = (session: string, message: string) => JSON.stringify([session, message])
+  for (const { sessionId, entries, lead } of payload.entries) {
+    if (lead) {
+      const id = key(sessionId, lead.source_message_id)
+      if (!rows.has(id)) rows.set(id, { origin: "unknown" })
+    }
+    for (const row of entries) {
+      const id = key(sessionId, row.source_message_id)
+      if (row.kind !== "user") {
+        if (!rows.has(id)) rows.set(id, { origin: "agent" })
+        continue
+      }
+      const sender = transcriptSenderOf(row)
+      rows.set(id, {
+        origin: transcriptOriginOf(row),
+        text: row.text,
+        ...(sender && { sender }),
+        ...(isTranscriptTimestamp(row.sent_at) && { sentAt: row.sent_at }),
+      })
+    }
+  }
+  return (session, message) => rows.get(key(session, message))
+}
+
+export function parseAgreementProposal(value: unknown, index: number): AgreementCandidate {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid(index, "expected a proposal")
+  const r: Record<string, unknown> = { ...value }
+  assertKeys(
+    r,
+    [
+      "action",
+      "date",
+      "source",
+      "id",
+      "applies",
+      "text",
+      "reason",
+      "quote",
+      "about",
+      "about_message_id",
+      "except",
+      "until",
+      "replaces",
+      "conflicts_with",
+    ],
+    index,
+  )
+  const { action, applies, quote, except } = r
+  if (action !== "new" && action !== "restate" && action !== "broken" && action !== "propose-retire")
+    throw invalid(index, "unknown action")
+  const date = r.date
+  if (typeof date !== "string" || !isTranscriptTimestamp(date + "T00:00:00Z"))
+    throw invalid(index, "date must be YYYY-MM-DD")
+  const source = parseSource(r.source, index)
+  if (source.sentAt !== undefined) throw invalid(index, "the parent supplies message times")
+  if (typeof quote !== "string" || !quote.trim()) throw invalid(index, "quote the cited message word for word")
+  if (applies !== undefined && applies !== "project" && applies !== "global") throw invalid(index, "invalid scope")
+  const optional = (key: string) => {
+    const field = r[key]
+    if (field === undefined) return
+    if (typeof field !== "string" || !field.trim()) throw invalid(index, "invalid " + key)
+    return field
+  }
+  const id = optional("id")
+  const replaces = optional("replaces")
+  const conflictsWith = optional("conflicts_with")
+  for (const target of [id, replaces, conflictsWith])
+    if (target !== undefined && !/^[a-f0-9]{10}$/.test(target)) throw invalid(index, "use an existing agreement id")
+  const text = boundedText(r.text, index)
+  const reason = boundedText(r.reason, index)
+  if (action === "new" && (!text || !applies)) throw invalid(index, "new requires text and applies")
+  if (action !== "new" && !id) throw invalid(index, "supply the rule id")
+  if (action === "propose-retire" && !reason) throw invalid(index, "supply a reason")
+  const about = optional("about")
+  const aboutMessageId = optional("about_message_id")
+  const until = optional("until")
+  if (except !== undefined && (!Array.isArray(except) || !except.every((part) => typeof part === "string")))
+    throw invalid(index, "except must be a list of exceptions")
+  try {
+    if (text)
+      encode({
+        text: decode(text).text,
+        ...(about && { about }),
+        ...(except && { except }),
+        ...(until && until !== "task" && { until }),
+      })
+  } catch {
+    throw invalid(index, "check the subject, exceptions and end")
+  }
+  return {
+    action,
+    date,
+    source,
+    quote,
+    ...(id && { id }),
+    ...(text && { text }),
+    ...(applies && { applies }),
+    ...(reason && { reason }),
+    ...(about && { about }),
+    ...(aboutMessageId && { aboutMessageId }),
+    ...(except && { except }),
+    ...(until && { until }),
+    ...(replaces && { replaces }),
+    ...(conflictsWith && { conflictsWith }),
+  }
 }

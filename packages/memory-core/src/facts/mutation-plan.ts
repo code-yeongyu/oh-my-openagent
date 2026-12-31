@@ -3,7 +3,6 @@ import { existsSync, readFile } from "../fs/resilient"
 import { join } from "node:path"
 
 import { settleLedger } from "../agreements/publication"
-import type { AgreementExtractionRecord } from "../agreements/types"
 import type { GitIndexIdentity, GitMemoryRepo, GitPathState, GitWorktreeFileIdentity } from "../git"
 import { describeDirtyParent } from "../git/porcelain"
 import { StrandedWorktreeSwapError } from "../git/worktree-swap-debris"
@@ -102,9 +101,15 @@ export async function planFactsMutation(
 
 export function factsRecordsHash(
   records: readonly FactsExtractionRecord[],
-  agreements: readonly AgreementExtractionRecord[] = [],
+  agreements: FactsBatch["agreements"] = [],
 ): string {
-  const hashed = agreements.length === 0 ? records : { records, agreements }
+  const hashed =
+    agreements.length === 0
+      ? records
+      : {
+          records,
+          agreements: agreements.map((record) => ("candidate" in record ? record.candidate : record)),
+        }
   return createHash("sha256").update(JSON.stringify(hashed)).digest("hex")
 }
 

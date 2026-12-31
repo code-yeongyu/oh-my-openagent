@@ -187,7 +187,7 @@ export class FactsExtractorRunner {
     const people = await readFactsPeoplePayload(repo.dir)
     const base = {
       version: 1,
-      agreementEventVersion: 1,
+      agreementEventVersion: 2,
       identity: this.options.identity.id,
       today: this.now().toISOString().slice(0, 10),
       ...people,

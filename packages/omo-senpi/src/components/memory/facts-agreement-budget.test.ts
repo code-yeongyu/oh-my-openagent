@@ -173,7 +173,7 @@ test.each([
     { enabled: true, policy: { maxItems: 128, needsHumanThreshold: 3 } },
     { entries, envelope, model: () => model },
   )
-  const text = factsPrompt(serializeFactsPayload({ ...envelope, ...payload, entries, agreementEventVersion: 1 }))
+  const text = factsPrompt(serializeFactsPayload({ ...envelope, ...payload, entries, agreementEventVersion: 2 }))
   await checkRequest(text, model)
   // then
   expect(payload.agreements?.length).toBeGreaterThan(0)
@@ -213,13 +213,16 @@ test("seed 6: one agreement does not consume the room needed for message framing
     { id: "0000000000", text: 'Check [about "docs"]0', scope: "global", by: "human", n: 0, status: "active" },
   ] as const
   const prompt = (list: ReturnType<typeof budgetAgreements>) =>
-    factsPrompt(serializeFactsPayload({ ...envelope, ...list, entries, agreementEventVersion: 1 }))
+    factsPrompt(serializeFactsPayload({ ...envelope, ...list, entries, agreementEventVersion: 2 }))
   const messages = [{ role: "user", content: [{ type: "text", text: prompt(budgetAgreements(rows)) }] }]
   const before = { systemPrompt: loadFactsPersona(), messages, tools: [factsRecordContract, factsAgreementContract] }
-  const model = { contextWindow: Buffer.byteLength(JSON.stringify(before)) + 12288 + 45, maxTokens: 8192 }
+  const tight = { contextWindow: Buffer.byteLength(JSON.stringify(before)) + 12288 + 45, maxTokens: 8192 }
+  const model = { ...tight, contextWindow: tight.contextWindow + 4096 }
   // when
+  const omitted = budgetAgreements(rows, { entries, envelope, model: () => tight })
   const selected = budgetAgreements(rows, { entries, envelope, model: () => model })
   // then
+  expect(omitted).toEqual({})
   expect(selected).toEqual({ agreements: [], agreements_omitted: 1 })
   await checkRequest(prompt(selected), model)
 })

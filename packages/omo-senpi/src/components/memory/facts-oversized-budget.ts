@@ -10,6 +10,8 @@ export const FACTS_REQUEST_LIMIT = 8
 export const FACTS_RECORD_BYTES = 128 * 1024
 export const FACTS_RECORD_LIMIT = 256
 const CONTEXT_FRAMING_RESERVE = 8192
+// Senpi adds built-in instructions and environment context after loading the persona.
+const CHILD_INSTRUCTION_RESERVE = 4096
 // Runtime message timestamps and provider framing added after admission.
 const NORMALIZATION_BYTES = 128
 
@@ -47,7 +49,7 @@ export function childRequestFits(payload: FactsPayload, model: unknown) {
     typeof model.maxTokens !== "number"
   )
     return undefined
-  const text = serializeFactsPayload({ ...payload, agreementEventVersion: 1 })
+  const text = serializeFactsPayload({ ...payload, agreementEventVersion: 2 })
   return (
     Buffer.byteLength(text, "utf8") <= FACTS_OVERSIZED_BYTES &&
     factsContextFits(
@@ -56,7 +58,10 @@ export function childRequestFits(payload: FactsPayload, model: unknown) {
         messages: [{ role: "user", content: [{ type: "text", text: factsPrompt(text) }] }],
         tools: payload.agreements === undefined ? [factsRecordContract] : [factsRecordContract, factsAgreementContract],
       },
-      { contextWindow: model.contextWindow - NORMALIZATION_BYTES, maxTokens: model.maxTokens },
+      {
+        contextWindow: model.contextWindow - CHILD_INSTRUCTION_RESERVE - NORMALIZATION_BYTES,
+        maxTokens: model.maxTokens,
+      },
     )
   )
 }

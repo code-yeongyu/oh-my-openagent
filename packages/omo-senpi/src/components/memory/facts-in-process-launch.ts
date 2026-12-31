@@ -103,7 +103,7 @@ async function launchCandidate(
   exchanges: readonly ConsentExchange[],
 ): Promise<MemoryChildResult> {
   const payload =
-    typeof input.payload === "string" ? input.payload : { ...input.payload, agreementEventVersion: 1 as const }
+    typeof input.payload === "string" ? input.payload : { ...input.payload, agreementEventVersion: 2 as const }
   const payloadText = typeof payload === "string" ? payload : serializeFactsPayload(payload)
   const payloadPath = join(input.runDir, "facts-payload.json")
   const extractionPath = join(input.runDir, "extraction.jsonl")
@@ -141,7 +141,7 @@ async function launchCandidate(
           capacity: input.agreementCapacity,
           state,
           knownIds: new Set(known.map((item) => item.id)),
-          payload,
+          payload: payloadForAgreements(payloadText, payload),
           ...(guard === undefined ? {} : { onFailure: guard.fail }),
         })
   const createSession = guard?.createSession ?? input.options.createSession
@@ -161,16 +161,15 @@ async function launchCandidate(
       await writeFile(payloadPath, payloadText, { encoding: "utf8", mode: 0o600 })
       await chmod(payloadPath, 0o400)
       if (typeof payload !== "string") {
-        // Already consumed proposals are private to receipt verification, including after restart.
+        // Keep the preceding id for subjects and the assistant’s words for consent verification.
         const leads = payload.entries.flatMap(({ sessionId, conversationId, entries, lead }) => {
           const reply = entries[0]
-          if (
-            lead?.kind !== "assistant" ||
-            reply?.kind !== "user" ||
-            reply.previous_message_id !== lead.source_message_id
-          )
-            return []
-          const proposal = { ...lead, text: redactSecretLikeMaterial(lead.text) }
+          if (!lead || reply?.kind !== "user" || reply.previous_message_id !== lead.source_message_id) return []
+          const { kind, source_message_id, source_line_id, captured_at } = lead
+          const proposal =
+            kind === "assistant"
+              ? { ...lead, text: redactSecretLikeMaterial(lead.text) }
+              : { kind, source_message_id, source_line_id, captured_at, text: "" }
           return [{ sessionId, conversationId, replyId: reply.source_message_id, lead: proposal }]
         })
         if (leads.length) await writeRunJsonAtomic(join(input.runDir, "facts-leads.json"), leads)
@@ -273,4 +272,17 @@ function isChildModelRegistry(value: unknown): value is ChildModelRegistry {
     "getProviderAuth" in value &&
     typeof value.getProviderAuth === "function"
   )
+}
+
+// Check the same masked words the parent will read. A private lead can only supply a subject.
+function payloadForAgreements(text: string, original: FactsPayload): FactsPayload {
+  const payload: FactsPayload = JSON.parse(text)
+  const entries = payload.entries.map((entry, index) => {
+    const lead = original.entries[index]?.lead
+    const reply = entry.entries[0]
+    return lead && reply?.kind === "user" && reply.previous_message_id === lead.source_message_id
+      ? { ...entry, lead }
+      : entry
+  })
+  return { ...payload, entries }
 }

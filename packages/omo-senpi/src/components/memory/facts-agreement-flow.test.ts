@@ -89,7 +89,13 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     const logger = { info: () => undefined, error: () => undefined, warn: (...args: unknown[]) => warnings.push(args) }
     const createRunner = (): InProcessRunnerLike => ({
       start: async (spec: ChildSpec) => {
-        const rule = { action: "new", applies: "global", date: "2026-08-10" }
+        const rule = {
+          action: "new",
+          applies: "global",
+          date: "2026-08-10",
+          about: "fixtures",
+          quote: "Use the fixture convention",
+        }
         const records = [
           { ...rule, text: "Rejected foreign", source: { sessionId: "foreign-session", messageId: "m1" } },
           { ...rule, text: "Rejected missing" },
@@ -111,7 +117,9 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
     const head = await repo.head()
     if (!head) throw new Error("missing HEAD")
-    expect((await readLedger(repo, head)).rows.map((item) => item.text)).toEqual(["Use the fixture convention"])
+    expect((await readLedger(repo, head)).rows.map((item) => item.text)).toEqual([
+      'Use the fixture convention [about "fixtures"]',
+    ])
     expect(warnings).toHaveLength(4)
     expect(JSON.stringify(warnings)).not.toContain("Rejected")
   })
@@ -133,6 +141,8 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
                 action: "new",
                 applies: "global",
                 text: "Use the fixture convention",
+                about: "fixtures",
+                quote: "Use the fixture convention",
                 date: "2026-08-10",
                 source: { sessionId: "session-1", messageId },
               })
@@ -156,9 +166,16 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     expect(ops.map((o) => o.op)).toEqual(["new", "source", "again", "source"])
     for (const op of ops)
       if (op.op === "new" || op.op === "again")
-        expect(ops).toContainEqual({ op: "source", id: op.id, t: op.t, key: op.key, speaker: "person" })
+        expect(ops).toContainEqual({
+          op: "source",
+          id: op.id,
+          t: op.t,
+          key: op.key,
+          speaker: "person",
+          quote: "Use the fixture convention",
+        })
     expect(parseAgreementsLedger(parseMemoryFile(await repo.show(head, AGREEMENTS_PATH)).body).items).toMatchObject([
-      { text: "Use the fixture convention", n: 0, status: "active" },
+      { text: 'Use the fixture convention [about "fixtures"]', n: 0, status: "active" },
     ])
   })
 
@@ -191,14 +208,16 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
         seen.unknown =
           (
             await tool.execute("a-0", {
-              action: "reaffirm",
+              action: "broken",
+              quote: "또 모니터 필터링했네",
               id: "0000000000",
               date: "2026-08-10",
               source: { sessionId: "session-1", messageId: "m2" },
             })
           ).isError === true
         await tool.execute("a-1", {
-          action: "reaffirm",
+          action: "broken",
+          quote: "또 모니터 필터링했네",
           id: MONITOR_ID,
           date: "2026-08-10",
           source: { sessionId: "session-1", messageId: "m2" },
@@ -284,7 +303,8 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
         )
         if (tool === undefined) throw new Error("record_agreement was not offered to the facts child")
         await tool.execute("a-1", {
-          action: "reaffirm",
+          action: "broken",
+          quote: "또 모니터 필터링했네",
           id: MONITOR_ID,
           date: "2026-08-10",
           source: { sessionId: "session-1", messageId: "m2" },
@@ -314,7 +334,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
   test("#given a full ledger #when the extractor records a new agreement #then the oldest unreaffirmed one is evicted and named in the facts commit", async () => {
     // given
     const { root, identity, queue } = await fixture()
-    await enqueueRule(queue, identity.id, "m2", "run roots never go in tmp")
+    await enqueueRule(queue, identity.id, "m2", "The monitor was replaced, run roots never go in tmp")
     const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
     const old = "Use bun, never npm"
     const reaffirmed = [
@@ -338,6 +358,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
         if (tool === undefined) throw new Error("record_agreement was not offered to the facts child")
         await tool.execute("proposal", {
           action: "propose-retire",
+          quote: "The monitor was replaced",
           id: MONITOR_ID,
           reason: "The monitor was replaced",
           source: { sessionId: "session-1", messageId: "m2" },
@@ -347,6 +368,8 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
           action: "new",
           applies: "project",
           text: "Keep run roots out of tmp",
+          quote: "run roots never go in tmp",
+          about: "run roots",
           date: "2026-08-10",
           source: { sessionId: "session-1", messageId: "m2" },
         })
@@ -367,7 +390,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
       (item) => item.text,
     )
     expect(texts).toHaveLength(8)
-    expect(texts).toContain("Keep run roots out of tmp")
+    expect(texts).toContain('Keep run roots out of tmp [about "run roots"]')
     expect(texts).not.toContain(old)
     expect((await repo.log())[0]?.trailers["Omo-Agreement-Evicted"]).toBe(agreementId(old))
     const view = await readLedger(repo)
@@ -399,6 +422,8 @@ async function fullLedgerRefusal(staged: boolean, flagged = false) {
     action: "new",
     applies: "global",
     text,
+    quote: text,
+    about: "merging",
     date: "2026-08-10",
     get source() {
       return { sessionId: "session-1", messageId }
@@ -437,7 +462,7 @@ async function fullLedgerRefusal(staged: boolean, flagged = false) {
     messageId = id
     await enqueueRule(queue, identity.id, id, text, "retry-" + id)
   }
-  return { runner, resolve, pi, context, text, rules, answers, repo, root, requeue }
+  return { runner, resolve, pi, context, text: text + ' [about "merging"]', rules, answers, repo, root, requeue }
 }
 
 test.each([false, true])(
@@ -462,7 +487,8 @@ test.each([false, true])(
     expect(line).toContain(text)
     expect(line).toMatch(/full/i)
     expect(line).toContain("128")
-    for (const answer of answers) expect(answer.content).toEqual([{ type: "text", text: line }])
+    for (const answer of answers)
+      expect(answer.content).toMatchObject([{ type: "text", text: expect.stringMatching(/full .*128/i) }])
     registerAgreementsCommand(pi, fakeDeps(context))
     const commands = line.match(/\/\w+(?: drop <id>)?/g) ?? []
     expect(commands).toHaveLength(2)

@@ -1,3 +1,5 @@
+import { admitAgreement } from "../agreements/admission"
+import type { AgreementProposal } from "../agreements/record"
 import { decideMessage, type AgreementMessage } from "../agreements/decide"
 import { agreementEventKey } from "../agreements/events"
 import { agreementId } from "../agreements/format"
@@ -22,7 +24,7 @@ export function agreementMessageOf(record: AgreementExtractionRecord): Agreement
 
 export function renderAgreementsTarget(
   before: Images,
-  records: readonly AgreementExtractionRecord[],
+  records: readonly (AgreementExtractionRecord | AgreementProposal)[],
   policy: AgreementsPolicy,
 ): { images?: RequiredImages; events: AgreementEvent[] } {
   const options = { threshold: policy.needsHumanThreshold, limit: policy.maxItems }
@@ -31,6 +33,30 @@ export function renderAgreementsTarget(
   const receipts: string[] = []
   const events: AgreementEvent[] = []
   for (const record of records) {
+    if ("candidate" in record) {
+      const { candidate, evidence } = record
+      const decision = admitAgreement(candidate, { ops, policy, evidence, picture: before.picture })
+      const { date, id } = candidate
+      if (
+        decision.outcome === "held_not_said" ||
+        decision.outcome === "held_not_person" ||
+        decision.outcome === "held_other_speaker"
+      )
+        record.onRefused()
+      if (decision.outcome === "unknown_rule" && candidate.action === "broken" && id)
+        events.push({ kind: "stale-reaffirm", id, date })
+      for (const op of decision.ops) {
+        if (op.op === "refuse" && !op.why) events.push({ kind: "refused", text: op.text, date })
+        if (op.op === "evict") {
+          const item = project(ops, options).rules.get(op.id)
+          if (item) events.push({ kind: "evicted", item, date, forText: candidate.text ?? "" })
+        }
+      }
+      ops.push(...decision.ops)
+      additions.push(...decision.ops)
+      receipts.push(...decision.receipts)
+      continue
+    }
     const message = agreementMessageOf(record)
     if (!message) continue
     const decision = decideMessage(ops, message, options, before.picture)
