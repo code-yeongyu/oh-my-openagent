@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { decode, encode, ended } from "./row-fields"
+import { canonicalInput, decode, encode, ended } from "./row-fields"
 import { decideCommand, decideMessage } from "./decide"
 import { appendLog, line, parseLog, type Op } from "./ops"
 import { draw } from "./picture"
@@ -234,5 +234,61 @@ test("seventh seeds 21 and 26, eighth seed 16: breaches keep one suffix with or 
       expect(add.outcome).toBe("restore")
       expect(project([...merged, ...add.ops], options).rows).toMatchObject([{ id, text, by: "human", n: 2 }])
     }
+  }
+})
+
+test.each([
+  ['Replace "a  b" with "a b"', 'Replace "a  b" with "a b"'],
+  ['Write  "  "   exactly.', 'Write "  " exactly.'],
+  ["Write `a  b`  or “c  d”", "Write `a  b` or “c  d”"],
+  ['Read [about "two  spaces"]…', 'Read [about "two  spaces"]…'],
+  ["Ask\t[until 2099-01-01].", "Ask [until 2099-01-01]"],
+  ["Ask [until 2099-01-01]\u200b.", "Ask [until 2099-01-01]"],
+  ['Ask\t[about "docs"]!', 'Ask [about "docs"]'],
+])("%j is cleaned to %j however often it passes", (given, expected) => {
+  expect(canonicalInput(given)).toBe(expected)
+  expect(canonicalInput(canonicalInput(given))).toBe(expected)
+})
+
+test("random input has one meaning after any number of passes", () => {
+  // given
+  const parts = [
+    "Ask",
+    " ",
+    "  ",
+    "\t",
+    "\n",
+    "\u200b",
+    ".",
+    "!",
+    "…",
+    '"',
+    '"a  b"',
+    "`",
+    "“",
+    "”",
+    "\\",
+    " [about ",
+    ' [about "docs"]',
+    ' [except "a\tb" "c"]',
+    " [until 2099-01-01]",
+    " [until ",
+    "]",
+  ]
+  let seed = 7
+  const next = () => (seed = (seed * 48271) % 2147483647)
+  for (let run = 0; run < 20_000; run++) {
+    const text = Array.from({ length: 1 + (next() % 7) }, () => parts[next() % parts.length]).join("")
+    // when
+    let once
+    try {
+      once = canonicalInput(text)
+    } catch (error) {
+      expect(error).toBeInstanceOf(TypeError)
+      continue
+    }
+    // then
+    expect(canonicalInput(once)).toBe(once)
+    expect(decode(once)).toEqual(decode(canonicalInput(once)))
   }
 })

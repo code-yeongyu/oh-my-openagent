@@ -87,8 +87,16 @@ export function withCreationFields(current: string, wording: string): string | u
   return decode(result).text === text ? result : undefined
 }
 
-// Accept the actual characters at entry, but only inside otherwise canonical fields.
+/** Every entry cleans what it gets, some of it twice. Repeating until nothing changes gives all of them one meaning. */
 export function canonicalInput(text: string): string {
+  const clean = cleanOnce(text)
+  return clean === text ? text : canonicalInput(clean)
+}
+
+const QUOTED_OR_SPACE = /"(?:[^"\\]|\\.)*"|“[^”]*”|`[^`]*`|\s+/gu
+
+// Accept the actual characters at entry, but only inside otherwise canonical fields.
+function cleanOnce(text: string): string {
   const candidate = text.trim().replace(FINAL_PUNCTUATION, "")
   const fields = parseFields(candidate, true)
   const structured = fields.text !== candidate
@@ -97,7 +105,8 @@ export function canonicalInput(text: string): string {
     .trim()
   if (structured) return encode({ ...fields, text: base })
   // Whitespace repair could turn a malformed suffix into a different rule.
-  return candidate.endsWith("]") && /\s\[(?:about|except|until)\b/u.test(candidate) ? base : base.replace(/\s+/g, " ")
+  if (candidate.endsWith("]") && /\s\[(?:about|except|until)\b/u.test(candidate)) return base
+  return base.replace(QUOTED_OR_SPACE, (part) => (part.trim() ? part : " "))
 }
 
 function parseFields(rowText: string, input: boolean): RowFields {
