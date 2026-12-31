@@ -26,11 +26,11 @@ import {
   type ReflectionFailureSignal,
   type ReflectionParkState,
 } from "./park"
+import { pressureMissed } from "./dream-budget-misses"
 import { PARK_FILENAME, ReflectionParkFile, type ReflectionParkTransition } from "./park-file"
 import {
   currentLauncherIdentity,
   moveReservationFileAside,
-  readJsonOptional,
   readRun,
   sweepReservationTemporaries,
   writeJsonAtomic,
@@ -40,6 +40,7 @@ import {
 
 import { recordReflectionRunIdMark, reflectionRunNumber } from "./run-id-high-water"
 
+export { deliverDreamBudgetMiss, recordDreamBudgetMiss, type DreamBudgetMiss } from "./dream-budget-misses"
 export type { ReflectionLauncherIdentity } from "./reservation-files"
 
 export interface ReflectionReservationStoreOptions {
@@ -51,9 +52,11 @@ export interface ReflectionReservationStoreOptions {
   readonly launcherIdentity?: () => Promise<ReflectionLauncherIdentity>
 }
 
-export type ReservationResult =
+type OrdinaryReservation =
   | { readonly status: "active" | "pending"; readonly run: ReservedRun }
   | { readonly status: "parked"; readonly park: ReflectionParkState; readonly nextProbeAt: string }
+
+export type ReservationResult = OrdinaryReservation | { readonly status: "unchanged_system" }
 
 export interface ReflectionReservationLockOptions {
   readonly waitTimeoutMs?: number
@@ -70,42 +73,6 @@ export interface CompletionResult {
   readonly outcome: ReflectionOutcome
   readonly launch?: ReservedRun
   readonly park: ReflectionParkTransition
-}
-
-export interface DreamBudgetMiss {
-  readonly systemTree: string
-  readonly totalTokens: number
-  readonly targetTokens: number
-  readonly files: readonly { readonly path: string; readonly tokens: number }[]
-}
-
-export function isDreamBudgetMiss(value: unknown): value is DreamBudgetMiss {
-  if (!value || typeof value !== "object") return false
-  const miss = value as Partial<DreamBudgetMiss>
-  return (
-    typeof miss.systemTree === "string" &&
-    /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(miss.systemTree) &&
-    Number.isSafeInteger(miss.totalTokens) &&
-    Number.isSafeInteger(miss.targetTokens) &&
-    Array.isArray(miss.files) &&
-    miss.files.length <= 3 &&
-    miss.files.every((file) => typeof file?.path === "string" && Number.isSafeInteger(file.tokens))
-  )
-}
-
-export async function readDreamState(runtime: string) {
-  let value: unknown
-  try {
-    value = await readJsonOptional(join(runtime, "dream", "state.json"))
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error
-  }
-  const state = value as { last_dream_at?: unknown; lastPressureMissTree?: unknown } | null
-  const time = typeof state?.last_dream_at === "string" ? Date.parse(state.last_dream_at) : NaN
-  return {
-    lastDreamAtMs: Number.isFinite(time) ? time : null,
-    lastPressureMissTree: typeof state?.lastPressureMissTree === "string" ? state.lastPressureMissTree : undefined,
-  }
 }
 
 const RESERVATION_FILES = ["active.lock", "pending.json", PARK_FILENAME] as const
@@ -129,7 +96,7 @@ export class ReflectionReservationStore {
     this.launcherIdentity = options.launcherIdentity ?? currentLauncherIdentity
   }
 
-  async evaluate(conversationId: string, event: ReflectionEvent): Promise<ReservationResult | null> {
+  async evaluate(conversationId: string, event: ReflectionEvent): Promise<OrdinaryReservation | null> {
     const journal = await this.options.getJournal(conversationId)
     if (event.kind === "compaction_accepted") {
       await journal.setPendingCompaction(true)
@@ -157,9 +124,14 @@ export class ReflectionReservationStore {
       const captured = await (await this.options.getJournal(id)).captureReflectionSnapshot()
       if (captured) snapshots.push({ conversationId: id, snapshot: captured })
     }
-    return this.tryReserve({ ...evaluated.action.request, snapshots })
+    const result = await this.tryReserve({ ...evaluated.action.request, snapshots })
+    return result.status === "unchanged_system" ? null : result
   }
 
+  async tryReserve<Origin extends ReflectionRequest["origin"] = undefined>(
+    request: ReflectionRequest & { origin?: Origin },
+    signal?: AbortSignal,
+  ): Promise<"pressure" extends Origin ? ReservationResult : OrdinaryReservation>
   async tryReserve(request: ReflectionRequest, signal?: AbortSignal): Promise<ReservationResult> {
     // Minting happens INSIDE the scheduler lock: a disk-scoped factory derives the next id from
     // persisted state, so two processes reserving concurrently must not observe the same state.
@@ -171,6 +143,7 @@ export class ReflectionReservationStore {
         const park = await this.parkFile.read()
         const gate = gateReflectionRequest(park, request, now)
         if (gate.kind === "parked") return { status: "parked", park, nextProbeAt: gate.nextProbeAt }
+        if (await this.refusePressure(request)) return { status: "unchanged_system" }
         const runId = await this.createRunId()
         signal?.throwIfAborted()
         const current = await this.readStateUnlocked()
@@ -256,11 +229,16 @@ export class ReflectionReservationStore {
           if (journal) await journal.setPendingCompaction(false)
         }
         if (succeeded && current.active?.request.trigger === "dream") {
-          await this.recordDream(runId, current.active.request.origin)
+          await writeJsonAtomic(join(this.options.identity.paths.runtime, "dream", "state.json"), {
+            last_dream_at: this.now().toISOString(),
+            lastRunId: runId,
+          })
         }
         const park = await this.parkFile.transition(current.active, runId, outcome, options)
         const launch =
-          park.parked && transition.launch !== undefined && isAutomaticReflectionRequest(transition.launch.request)
+          transition.launch &&
+          ((park.parked && isAutomaticReflectionRequest(transition.launch.request)) ||
+            (await this.refusePressure(transition.launch.request)))
             ? undefined
             : transition.launch
         const promoted = launch === undefined ? undefined : await this.withLaunchOwner(launch)
@@ -301,7 +279,7 @@ export class ReflectionReservationStore {
         const park = await this.parkFile.read()
         const gate =
           transition.launch === undefined ? undefined : gateReflectionRequest(park, transition.launch.request, now)
-        if (gate?.kind === "parked") {
+        if (gate?.kind === "parked" || (transition.launch && (await this.refusePressure(transition.launch.request)))) {
           await this.writeStateUnlocked({})
           return undefined
         }
@@ -356,26 +334,8 @@ export class ReflectionReservationStore {
     return this.locked(undefined, () => this.parkFile.read(), undefined, lockOptions)
   }
 
-  // The ledger is checkpointed before completion. Only the active run may publish its result.
-  private async recordDream(runId: string, origin: ReflectionRequest["origin"]): Promise<void> {
-    const paths = this.options.identity.paths
-    const ledger = (await readJsonOptional(join(paths.reflection, "runs", runId, "ledger.json"))) as {
-      runId?: unknown
-      finalizeReason?: unknown
-      budgetMiss?: unknown
-    } | null
-    const miss = ledger?.runId === runId && ledger.finalizeReason === "budget_not_met" ? ledger.budgetMiss : undefined
-    if (miss !== undefined) {
-      if (!isDreamBudgetMiss(miss)) throw new Error("Invalid dream budget miss")
-      await writeJsonAtomic(join(paths.notices, "dream-budget", "pending", `${miss.systemTree}.json`), miss)
-    }
-    const lastPressureMissTree =
-      origin === "pressure" ? miss?.systemTree : (await readDreamState(paths.runtime)).lastPressureMissTree
-    await writeJsonAtomic(join(paths.runtime, "dream", "state.json"), {
-      last_dream_at: this.now().toISOString(),
-      lastRunId: runId,
-      lastPressureMissTree,
-    })
+  private async refusePressure(request: ReflectionRequest): Promise<boolean> {
+    return request.trigger === "dream" && request.origin === "pressure" && pressureMissed(this.options.identity.paths)
   }
 
   private async withLaunchOwner(run: ReservedRun | undefined): Promise<ReservedRun | undefined> {

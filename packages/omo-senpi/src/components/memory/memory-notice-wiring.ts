@@ -1,21 +1,15 @@
-import { join } from "node:path"
 import type { EntryRenderer } from "@code-yeongyu/senpi"
 import {
-  createLockRecord,
-  isDreamBudgetMiss,
-  noticeLockPath,
+  deliverDreamBudgetMiss,
+  stripDisplayControls,
   touchesSoulPath,
-  withLock,
   type DreamBudgetMiss,
-  type MemoryIdentityPaths,
   type MemoryToolCommit,
 } from "@oh-my-opencode/memory-core"
-import { existsSync, readdir, rename } from "@oh-my-opencode/memory-core/fs"
 import { readSessionRole } from "@oh-my-opencode/senpi-task"
 
-import { isRecord, sessionIdFrom } from "./wiring-context"
+import { branchEntryCount, isRecord, sessionIdFrom } from "./wiring-context"
 import { noticeComponent, normalizeRendererText } from "./worker/entry-renderers"
-import { readRunJson, unlinkRunArtifact } from "./worker/run-artifacts"
 import type { MemoryExtensionAPI } from "./capabilities"
 import type { MemoryIdentityContext } from "./context"
 import { SOUL_UPDATED_ENTRY_TYPE, renderSoulUpdatedEntry, type SoulUpdatedRecord } from "./soul-notice"
@@ -39,22 +33,63 @@ export function createMemoryNoticeWiring(options: MemoryNoticeWiringOptions): Me
       api = pi
       pi.registerEntryRenderer(SOUL_UPDATED_ENTRY_TYPE, renderSoulUpdatedEntry)
       pi.registerEntryRenderer(AGREEMENT_FLAGGED_ENTRY_TYPE, renderAgreementFlaggedEntry)
-      let budgetRendererRegistered = false
-      pi.on("input", async (payload, eventCtx) => {
-        if (!isRecord(payload) || payload.attribution !== "user" || readSessionRole(pi) !== undefined) return
+      pi.registerEntryRenderer(DREAM_BUDGET_ENTRY_TYPE, renderDreamBudget)
+      const inputs = new Map<string, string>()
+      const sessions = new Map<string, { ready: boolean }>()
+      pi.on("input", (payload, eventCtx) => {
+        if (
+          !isRecord(payload) ||
+          payload.attribution !== "user" ||
+          typeof payload.inputId !== "string" ||
+          readSessionRole(pi) !== undefined
+        )
+          return
         const id = sessionIdFrom(eventCtx)
-        if (id === undefined) return
-        const context = options.resolveContext(id)
-        if (!context || context.oneShot) return
-        await deliverBudgetNotices(context.identityPaths, (miss) => {
-          if (options.resolveContext(id) !== context) throw new Error("Dream notice session changed")
-          if (!budgetRendererRegistered) {
-            pi.registerEntryRenderer(DREAM_BUDGET_ENTRY_TYPE, renderDreamBudget)
-            budgetRendererRegistered = true
-          }
-          pi.appendEntry(DREAM_BUDGET_ENTRY_TYPE, miss)
-        })
+        if (id) inputs.set(payload.inputId, id)
       })
+      pi.on("input_disposition", (payload) => {
+        if (!isRecord(payload) || typeof payload.inputId !== "string") return
+        const id = inputs.get(payload.inputId)
+        inputs.delete(payload.inputId)
+        if (id && (payload.disposition === "started" || payload.disposition === "queued"))
+          sessions.set(id, { ready: false })
+      })
+      pi.on("session_shutdown", (_payload, eventCtx) => {
+        const id = sessionIdFrom(eventCtx)
+        if (!id) return
+        sessions.delete(id)
+        for (const [key, owner] of inputs) if (owner === id) inputs.delete(key)
+      })
+      pi.on("agent_end", (payload, eventCtx) => {
+        const id = sessionIdFrom(eventCtx)
+        const turn = id && sessions.get(id)
+        if (!turn || !isRecord(payload)) return
+        const last = Array.isArray(payload.messages) ? payload.messages.at(-1) : undefined
+        const failed = isRecord(last) && (last.stopReason === "error" || last.stopReason === "aborted")
+        turn.ready = !payload.aborted && !payload.willRetry && !failed
+      })
+      pi.on(
+        "agent_settled",
+        async (payload, eventCtx) => {
+          const id = sessionIdFrom(eventCtx)
+          if (!id) return
+          const turn = sessions.get(id)
+          if (!turn?.ready || branchEntryCount(eventCtx) === 0 || (isRecord(payload) && payload.fallbackExhausted))
+            return
+          turn.ready = false
+          const context = options.resolveContext(id)
+          if (!context || context.oneShot) return
+          await deliverDreamBudgetMiss(context.identityPaths, (miss) => {
+            if (sessions.get(id) !== turn || options.resolveContext(id) !== context)
+              throw new Error("Dream notice session changed")
+            const before = branchEntryCount(eventCtx)
+            pi.appendEntry(DREAM_BUDGET_ENTRY_TYPE, miss)
+            if (branchEntryCount(eventCtx) <= before) throw new Error("Dream notice was not appended")
+          })
+          if (sessions.get(id) === turn) sessions.delete(id)
+        },
+        { hookLabel: "memory.dreamBudget" },
+      )
     },
     onCommit(context, commit): void {
       if (api === undefined) return
@@ -80,41 +115,11 @@ const renderDreamBudget: EntryRenderer<DreamBudgetMiss> = (entry, options, theme
       title: "Dream missed the system memory target",
       tone: "warning",
       why: `system/ uses about ${miss.totalTokens} tokens. The target is below ${miss.targetTokens}.`,
-      extra: miss.files.map(({ path, tokens }) => ({ text: `${normalizeRendererText(path)} · ${tokens} tokens` })),
+      extra: miss.files.map(({ path, tokens }) => ({
+        text: `${stripDisplayControls(normalizeRendererText(path))} · ${tokens} tokens`,
+      })),
     },
     options,
     theme,
-  )
-}
-
-// The next user input drains completed dreams even if the pressure gate stays closed.
-// Serialize consumers across sessions and leave the notice pending if appendEntry throws.
-async function deliverBudgetNotices(
-  paths: MemoryIdentityPaths,
-  append: (miss: DreamBudgetMiss) => void,
-): Promise<void> {
-  const dir = join(paths.notices, "dream-budget", "pending")
-  if (!existsSync(dir)) return
-  const names = (await readdir(dir)).filter((name) => name.endsWith(".json"))
-  if (names.length === 0) return
-  await withLock(
-    noticeLockPath(paths.locks),
-    await createLockRecord("dream budget notice"),
-    async () => {
-      for (const name of names) {
-        const pending = join(dir, name)
-        const shown = join(paths.notices, "dream-budget", name)
-        if (existsSync(shown)) {
-          await unlinkRunArtifact(pending)
-          continue
-        }
-        const miss = await readRunJson<unknown>(pending)
-        if (!isDreamBudgetMiss(miss) || name !== `${miss.systemTree}.json`)
-          throw new Error("Invalid dream budget notice")
-        append(miss)
-        await rename(pending, shown)
-      }
-    },
-    { waitTimeoutMs: 2_000 },
   )
 }

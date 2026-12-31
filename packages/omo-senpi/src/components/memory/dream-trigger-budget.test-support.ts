@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import { createReflectionWorktree, GitMemoryRepo, ReflectionReservationStore } from "@oh-my-opencode/memory-core"
@@ -91,7 +91,14 @@ export async function budgetFixture() {
     await repo.commitWrite([path], "update note", { agentId: identity.id, authorName: "Test" })
   }
   const manual = () => store.tryReserve({ trigger: "dream", origin: "manual", conversationIds: [], snapshots: [] })
+  const history = join(paths.runtime, "dream", "budget-misses.json")
+  const misses = async () => JSON.parse(await readFile(history, "utf8")) as { systemTree: string; shown?: boolean }[]
+  const pressure = () => store.tryReserve({ trigger: "dream", origin: "pressure", conversationIds: [], snapshots: [] })
   return {
+    history,
+    misses,
+    pressure,
+    store,
     repo,
     paths,
     check,

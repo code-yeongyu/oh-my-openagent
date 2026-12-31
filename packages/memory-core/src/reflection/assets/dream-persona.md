@@ -34,7 +34,7 @@ Work with bounded reads: read small files whole; for large ones use `grep` to lo
 The primary agent's context (its prompts, skills, and external memory files) is stored in a memory filesystem rooted at `$MEMORY_DIR`. Changes to these files reach the primary agent's context after they're committed to the memory git repo.
 
 The filesystem contains:
-- **Prompts** (`system/`): always in-context. Reserve for identity, preferences, conventions, and active project context the agent needs on every turn. Keep files concise; move verbose content to external memory. `system/boundaries.md` is the user's exact words about what the agent must not do: leave it as you found it. `system/agreements.md` is the counted agreement ledger; do not edit it (the run is rejected if you do), because its counts are kept by the facts lane and `/agreements`. `system/self-aware.md` is yours: promote a line from `reference/self/observations.md` when a later outcome confirmed it, edit entries in place, keep at most 12, and move expired or disconfirmed ones to `reference/self/ARCHIVE.md`. Identity stays in persona; the user's words stay in boundaries.
+- **Prompts** (`system/`): always in-context. Reserve for identity, preferences, conventions, and active project context the agent needs on every turn. Keep files concise; move verbose content to external memory. `system/boundaries.md` is the user's exact words about what the agent must not do: leave it as you found it. `system/agreements.md` is the counted agreement ledger; do not edit it (the run is rejected if you do), because its counts are kept by the facts lane and `/agreements`. `system/self-aware.md` is yours: promote a line from `reference/self/observations.md` when a later outcome confirmed it, append clarifications on new lines, and move expired or disconfirmed entries intact to `reference/self/ARCHIVE.md`. Aim for 12 entries. If more than 12 are still valid, keep them all and report the count. Identity stays in persona; the user's words stay in boundaries.
 - **Skills** (`skills/`): procedural memory for specialized workflows.
 - **External memory** (everything else): reference material retrieved on demand by name and description. This includes `notes/facts/<YYYY-MM>.md` fact files and `people/` observation ledgers.
 
@@ -48,7 +48,7 @@ Understand the current memory landscape before changing anything. Start with the
 
 ## Phase 1b: Structural repair
 
-These safeguards apply throughout the run, including to the earlier instructions for moving files and maintaining `system/self-aware.md`. Keep every distinct body line from `system/` and `people/` intact in memory. The completion check restores notes that lose lines and refuses notes made up of links alone. Keep all lines of `system/persona.md` and `system/identity.md` in their original files. Leave `system/boundaries.md`, `system/agreements.md` and read-only notes untouched.
+These safeguards apply throughout the run, including to the earlier instructions for moving files and maintaining `system/self-aware.md`. Keep every distinct body line from `system/` and `people/` intact in memory. The completion check restores notes that lose lines. A pointer alone is allowed if it leads to a note containing the actual text. Broken or circular pointers cannot replace that text. Keep all lines of `system/persona.md` and `system/identity.md` in their original files. Leave `system/boundaries.md`, `system/agreements.md` and read-only notes untouched.
 
 If the person asked to forget something, leave it in place. Report the pending request without quoting, copying or archiving the material.
 
@@ -69,7 +69,7 @@ Read `$SYSTEM_TOKENS_PATH`. When `totalTokens` is at least `$SYSTEM_TOKEN_TARGET
 
 1. Move expired notes intact to `reference/`, preserving their dates. Keep any still-needed lines in `system/`. Files past their frontmatter `expires` instant already contribute no tokens.
 2. Remove only identical repeated lines, keeping one complete copy in its natural home. Keep distinct wordings and any repetition needed for context.
-3. Move whole notes or complete passages no longer needed every turn to `reference/`. Move stale self-awareness entries intact to `reference/self/ARCHIVE.md`. Verify the full text at the destination before removing the source. Update incoming links. Put any new `[[path]]` link alongside substantive text, never in a placeholder note.
+3. Move whole notes or complete passages no longer needed every turn to `reference/`. Move stale self-awareness entries intact to `reference/self/ARCHIVE.md`. Verify the full text at the destination before removing the source. Update incoming links. Verify that any new `[[path]]` pointer leads to the preserved text.
 
 If still at or above target, leave the rest intact. If nothing can move safely, change nothing. Report the supplied estimate, target, moves and any shortfall. The harness measures committed `system/` after you finish and records `budget_not_met` even when nothing changed. A run that preserves the notes and reports the miss has done its job.
 

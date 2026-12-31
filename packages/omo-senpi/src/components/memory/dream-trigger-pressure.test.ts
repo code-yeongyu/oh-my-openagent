@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdir, rename, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import type { ReservedRun } from "@oh-my-opencode/memory-core"
@@ -88,11 +88,10 @@ describe("pressure dream origin", () => {
   })
 })
 
-test("#given a whole note moves below target #when the dream completes #then no miss remains", async () => {
+test("#given whole notes move below target #when an earlier missed tree returns #then its miss still applies", async () => {
   // given
   const f = await budgetFixture()
   await f.check()
-
   await f.finish()
   f.advance(3)
   expect(await f.check()).toMatchObject({ fired: false, rejection: "unchanged_system" })
@@ -116,5 +115,61 @@ test("#given a whole note moves below target #when the dream completes #then no 
   await f.commit("system/400.md", note(400))
   await f.commit("system/300.md", note(300))
   f.advance(3)
-  expect(await f.check()).toMatchObject({ fired: true })
+  expect(await f.check()).toMatchObject({ fired: false, rejection: "unchanged_system" })
 })
+
+test("#given two missed trees #when the first returns after a legacy state write #then reservation refuses it", async () => {
+  // given
+  const f = await budgetFixture()
+  await f.check()
+  await f.finish()
+  await f.commit("system/100.md", note(120))
+  f.advance(2)
+  await f.check()
+  await f.finish()
+
+  // when
+  await f.commit("system/100.md", note(100))
+  const state = join(f.paths.runtime, "dream", "state.json")
+  const keys = Object.keys(JSON.parse(await readFile(state, "utf8"))).sort()
+  await writeFile(state, JSON.stringify({ last_dream_at: new Date(NOW_MS).toISOString(), lastRunId: "legacy" }))
+  f.advance(2)
+
+  // then
+  expect(await f.check()).toMatchObject({ fired: false, rejection: "unchanged_system" })
+  expect(await f.pressure()).toEqual({ status: "unchanged_system" })
+  expect(await f.store.readState()).toEqual({})
+  expect(keys).toEqual(["lastRunId", "last_dream_at"])
+})
+
+test.each(["complete", "recover", "manual"])(
+  "#given pending pressure #when promoting via %s #then only other work launches",
+  async (mode) => {
+    // given
+    const f = await budgetFixture()
+    await f.check()
+    if (mode === "recover") {
+      await f.finish()
+      await f.commit("system/100.md", note(110))
+      await f.manual()
+    }
+    expect((await f.pressure()).status).toBe("pending")
+    if (mode === "manual") await f.manual()
+    // when
+    if (mode === "recover") {
+      await f.commit("system/100.md", note(100))
+      const { active } = await f.store.readState()
+      if (!active) throw new Error("Missing active run")
+      await f.store.complete(active.runId, "failed", { deferPending: true })
+      expect(await f.store.promotePending()).toBeUndefined()
+    } else {
+      const result = await f.finish()
+      expect(result?.launch?.request.origin).toBe(mode === "manual" ? "manual" : undefined)
+    }
+    // then
+    const current = await f.store.readState()
+    expect(current.pending).toBeUndefined()
+    expect(current.active?.request.origin).toBe(mode === "manual" ? "manual" : undefined)
+    expect(await f.pressure()).toEqual({ status: "unchanged_system" })
+  },
+)

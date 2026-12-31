@@ -1,9 +1,8 @@
-import { readDreamState, type CapturedConversation, type DreamOrigin } from "@oh-my-opencode/memory-core"
+import type { CapturedConversation, DreamOrigin } from "@oh-my-opencode/memory-core"
 
 import type { LoadedConversation } from "./dream-selector"
 import { loadMemoryCommandsRuntime } from "./commands/runtime-loader"
-import { evaluateDreamGates, type DreamTriggerSettings } from "./dream-trigger-gates"
-import { systemTreeId } from "./dream-trigger-budget"
+import { evaluateDreamGates, readLastDreamAtMs, type DreamTriggerSettings } from "./dream-trigger-gates"
 import type { DreamFireOutcome, DreamTriggerSession, ManualDreamRequest } from "./dream-trigger"
 
 export async function fireDream(input: {
@@ -36,15 +35,9 @@ export async function fireDream(input: {
   const expired = () => isAborted(request.signal) || (request.deadlineAt !== undefined && now() >= request.deadlineAt)
   const stopped = () => expired() || input.isStopping?.() === true
   if (stopped()) return { fired: false, rejection: "aborted" }
-  let state: ReturnType<typeof readDreamState> | undefined
-  const dreamState = () => (state ??= readDreamState(session.identityPaths.runtime))
   const decision = await evaluateDreamGates(origin, settings, {
     nowMs: now(),
-    lastDreamAtMs: async () => (await dreamState()).lastDreamAtMs,
-    pressureMissUnchanged: async () => {
-      const previous = (await dreamState()).lastPressureMissTree
-      return previous !== undefined && previous === (await systemTreeId(session.identityPaths.repo, "HEAD"))
-    },
+    lastDreamAtMs: () => readLastDreamAtMs(session.identityPaths.runtime),
     unreflectedBytes: async () => {
       if (!shouldLoadConversations) return 0
       return (await loadSelection()).computeUnreflectedVolumeFast({
@@ -118,6 +111,7 @@ export async function fireDream(input: {
     if (stopped()) return { fired: false, rejection: "aborted" }
     throw error
   }
+  if (result.status === "unchanged_system") return { fired: false, rejection: result.status }
   if (input.isStopping?.() === true) {
     if (result.status === "active") await session.store.complete(result.run.runId, "failed", { deferPending: true })
     return { fired: false, rejection: "aborted" }
