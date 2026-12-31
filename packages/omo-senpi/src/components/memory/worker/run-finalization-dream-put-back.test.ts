@@ -3,7 +3,7 @@ import { existsSync } from "node:fs"
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 
-import { createNodeGitExec, readReflectionParkFile } from "@oh-my-opencode/memory-core"
+import { createNodeGitExec, readReflectionParkFile, ReflectionReservationStore } from "@oh-my-opencode/memory-core"
 
 import { notesUnchangedSincePutBack } from "../dream-put-back-hold"
 import {
@@ -22,6 +22,7 @@ import {
   finalizationFixture,
   type TargetedDreamSetup,
 } from "./run-finalization.test-support"
+import type { RunFinalizationContext } from "./run-finalization-types"
 
 const exec = createNodeGitExec()
 const note = (body: string): string => `---\ndescription: Test note\n---\n\n${body}\n`
@@ -75,10 +76,33 @@ async function notes(dir: string) {
   }
 }
 
+type Fixture = Awaited<ReturnType<typeof finalizationFixture>>
+
+/** A reflection asked for by hand that waits behind the running dream, reserved as another session would. */
+async function queueReflection(item: Fixture): Promise<string> {
+  const snapshot = await item.journal.captureReflectionSnapshot()
+  if (snapshot === null) throw new Error("expected a snapshot")
+  // The fixture's own store gives every run the same id.
+  const session = new ReflectionReservationStore({
+    identity: item.identity,
+    config: { stepCount: 1, onCompaction: true },
+    getJournal: async () => item.journal,
+    createRunId: () => "run-waiting",
+  })
+  const queued = await session.tryReserve({
+    trigger: "manual",
+    conversationIds: ["conversation-a"],
+    snapshots: [{ conversationId: "conversation-a", snapshot }],
+  })
+  if (queued.status !== "pending") throw new Error(`expected a waiting run: ${queued.status}`)
+  return queued.run.runId
+}
+
 /** By default the fixture's first check is the one a version without the rule made, so the finalization sees the proposal. */
 async function run(
   dream: TargetedDreamSetup,
-  before?: (item: Awaited<ReturnType<typeof finalizationFixture>>) => Promise<void>,
+  before?: (item: Fixture) => Promise<void>,
+  ports?: Pick<RunFinalizationContext, "automaticDream" | "launch">,
 ) {
   const item = await finalizationFixture(false, dream)
   const context = {
@@ -86,6 +110,7 @@ async function run(
     reservation: item.store,
     now: () => Date.parse("2026-08-11T10:01:00.000Z"),
     withWriterLock: async <T>(operation: () => Promise<T>) => operation(),
+    ...ports,
   }
   await before?.(item)
   const parent = await notes(item.identity.paths.repo)
@@ -147,6 +172,28 @@ describe("a dream that would lose text of a note", () => {
     const health = await readReflectionHealth(join(paths.reflection, "completions"))
     expect(health).toMatchObject({ streak: 0, counts: { failed: 0, timed_out: 0 } })
     expect((await readReflectionParkFile(paths.reflection)).parkedAt).toBeUndefined()
+  })
+
+  test("#given a reflection waits #when a dream of which nothing was left settles #then the hold stands and the reflection starts in the same step", async () => {
+    const launched: string[] = []
+    let waiting = ""
+    const { item, result, paths } = await run(
+      {
+        seedFiles: { [GUIDE]: guide },
+        automatic: true,
+        checkedBy: "reflection",
+        commit: edits({ [GUIDE]: note("Build first.") }),
+      },
+      async (fixture) => {
+        waiting = await queueReflection(fixture)
+      },
+      { launch: (next) => void launched.push(next.runId) },
+    )
+
+    expect(result).toMatchObject({ outcome: "no_changes", completion: { droppedCount: 1, dropReason: "lost_text" } })
+    expect(launched).toEqual([waiting])
+    expect((await item.store.readState()).active?.runId).toBe(waiting)
+    expect((await readDreamState(paths.runtime))?.put_back_at).toBe((await git(paths.repo, "rev-parse", "HEAD")).trim())
   })
 
   test("#given such a dream settled #when a session opens twice and a reflection is due #then the person is told once and the reflection is reserved", async () => {
@@ -236,6 +283,50 @@ describe("a dream that archives old facts word for word", () => {
     for (const path of months) expect(existsSync(join(paths.repo, path))).toBe(false)
     expect((await readDreamState(paths.runtime))?.put_back_at).toBeUndefined()
   })
+})
+
+describe("a dream that would lose text, dropped because dreams are off", () => {
+  for (const checkpoint of [false, true]) {
+    test(`#given dreams are off ${checkpoint ? "after" : "before"} the check #when the run settles #then it is dropped whole: no hold, nothing reported as left, and what waits starts`, async () => {
+      const launched: string[] = []
+      let waiting = ""
+      const { item, parent, result, paths } = await run(
+        {
+          seedFiles: { [GUIDE]: guide, [OTHER]: other },
+          automatic: true,
+          checkedBy: "reflection",
+          commit: edits({ [GUIDE]: note("Build first."), [OTHER]: tidied }),
+        },
+        async (fixture) => {
+          waiting = await queueReflection(fixture)
+          if (!checkpoint) return
+          // The check of a dream that had a note put back, written before dreams were turned off.
+          await updateRunLedger(join(fixture.runDir, "ledger.json"), {
+            finalizePhase: "validated",
+            validatedTipSha: fixture.validation.tipSha,
+            validatedChangedPaths: fixture.validation.changedPaths,
+            droppedCount: 1,
+            dropReason: "lost_text",
+          })
+        },
+        {
+          launch: (next) => void launched.push(next.runId),
+          automaticDream: { disabled: () => true, warnHeld() {}, logDisabled() {} },
+        },
+      )
+
+      expect(result).toMatchObject({ outcome: "no_changes", reason: "stale_dream" })
+      expect(result?.completion?.dropReason).toBeUndefined()
+      expect(result?.completion?.droppedCount).toBeUndefined()
+      // A recovery that settles this run again reads the ledger: the earlier mark must be gone from it too.
+      expect(JSON.parse(await readFile(join(item.runDir, "ledger.json"), "utf8"))).not.toHaveProperty("dropReason")
+      expect(await notes(paths.repo)).toEqual(parent)
+      expect(existsSync(item.worktree.dir)).toBe(false)
+      expect(existsSync(join(paths.runtime, "dream", "state.json"))).toBe(false)
+      expect(launched).toEqual([waiting])
+      expect(await readReflectionHealth(join(paths.reflection, "completions"))).toMatchObject({ streak: 0 })
+    })
+  }
 })
 
 describe("a dream that an earlier version checked without the rule", () => {
