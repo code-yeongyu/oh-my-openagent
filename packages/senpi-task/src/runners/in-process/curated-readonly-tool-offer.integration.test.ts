@@ -14,7 +14,7 @@ import { buildChildSessionOptions } from "./child-options"
 
 // Real engine sessions and the pinned subscription adapter; only the model's replies are scripted.
 const AGENTS = [...CURATED_READONLY_AGENT_NAMES]
-const REQUEST = { program: "gh", args: ["--version"] }
+const REQUEST = { program: "curl", args: ["--version"] }
 
 function parameterNames(tool: ToolInfo): readonly string[] {
   const properties: unknown = Reflect.get(tool.parameters, "properties")
@@ -88,7 +88,7 @@ describe("the curated agents' restricted tool, as their model is offered it (#18
             {
               toolName: "gh_curl",
               isError: false,
-              content: [{ type: "text", text: expect.stringContaining("gh version") }],
+              content: [{ type: "text", text: expect.stringMatching(/^curl \d/) }],
             },
           ])
         } finally {
