@@ -18,7 +18,7 @@ const NORMALIZATION_BYTES = 128
 export type FactsModelCapacity = { readonly contextWindow: number; readonly maxTokens: number }
 
 export function factsPrompt(payloadText: string): string {
-  return `Extract durable facts from this payload and record each accepted fact with ${FACTS_RECORD_TOOL_NAME}.\n\n${payloadText}`
+  return `Extract durable facts with ${FACTS_RECORD_TOOL_NAME}. If ${factsAgreementContract.name} is available, independently check each turn for agreements and record them even when there are no facts. Match known rules before skipping task-only orders. Omit unused fields entirely and use only rule IDs from the list or earlier replies.\n\n${payloadText}`
 }
 
 export function factsContextFits(context: unknown, model: FactsModelCapacity): boolean {
