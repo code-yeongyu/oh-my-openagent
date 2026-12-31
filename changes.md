@@ -1,3 +1,11 @@
+## 2026-12-30 - Shorten the page text guidance (#18231)
+
+The shared skill's final section now covers only instructions embedded in pages.
+
+## 2026-12-30 - Shorten the shared browsing skill
+
+The shared skill now directs agents to upstream readers and the browser skill. Both research guides carry the archive date with each claim.
+
 ## 2026-12-25 - The computer-use engine follows the user's telemetry setting (#17905)
 
 `session.open` takes an optional `telemetry` boolean. `true` appends to `telemetry.jsonl` in the state directory as before. `false` writes nothing there and removes the file and its rotation; a file that cannot be removed is reported as a warning on the engine's stderr. Without the member the engine writes no file and removes none.
