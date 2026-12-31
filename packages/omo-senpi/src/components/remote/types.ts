@@ -169,6 +169,10 @@ export type PendingRequest = {
   readonly title: string
   readonly message?: string
   readonly options?: readonly string[]
+  /** The engine's stable ids of `options`, in their order; a sign-in's choices carry them. */
+  readonly option_ids?: readonly string[]
+  /** What an `input` shows while it is empty. */
+  readonly placeholder?: string
   readonly secret?: boolean
   readonly tool_call_id?: string
   readonly deadline_at_ms?: number
