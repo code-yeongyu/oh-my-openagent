@@ -60,7 +60,8 @@ Every member takes an optional last argument `{ signal?: AbortSignal, deadlineMs
 
 The `command` and `read` of an attach take it too. A command waits 125 s by default, on this device and on another one. Nothing
 is reported while it waits, but the attach's `events` go on. The engine answers a `prompt` only once it has taken it, after it
-shortened a long conversation, which can take minutes: name a longer `deadlineMs` there. When the wait ends, by its deadline or
+shortened a long conversation, which can take minutes: name a longer `deadlineMs` there. On another
+device the relay ends a command after 30 minutes at the latest. When the wait ends, by its deadline or
 its `signal`, the command itself is not taken back. Send the same `prompt` with the same `clientMessageId` to learn what became
 of it: it does not run twice.
 
