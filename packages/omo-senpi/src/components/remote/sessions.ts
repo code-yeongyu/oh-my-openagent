@@ -118,8 +118,8 @@ const openRequestOf = (request: OpenRequest): (SessionOpenRequest & LaunchProfil
     if (session === "" || given.length > 0)
       return remoteFailure(
         "invalid_arguments",
-        "An open of an existing session takes its durable id and no settings of a new session.",
-        "Call sessions.open with device and session, and set the model or name on the opened session.",
+        "An open of an existing session takes its durable id and no new settings.",
+        "Set the model or name on the opened session.",
         { details: { reason: "existing_session", fields: given } },
       )
   }
@@ -714,7 +714,8 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     keepNewest(opens, key, entry)
     const settled = await entry.result
     entry.settled = true
-    if (settled.kind === "error" && settled.partial === undefined && settled.uncertain !== true) opens.delete(key)
+    // An open of an existing session creates none, so a retry after a first prompt that did not go out is safe too.
+    if (settled.kind === "error" && (!settled.partial || request.session) && !settled.uncertain) opens.delete(key)
     return settled
   }
 
@@ -746,27 +747,14 @@ export function sessionMembers(core: ClientCore): SessionMembers {
           return "error" in local ? fromThread(local.error) : modelUnavailable(local, request.model)
         }
         if (request.session !== undefined) {
-          const { id } = device.value
-          const session_id = request.session
-          // The holder finds the session by its durable id. The other fields of a listing row only describe it.
           const reopen = core.deps.reopenParked
           if (reopen === undefined)
             return remoteFailure(
               "unsupported",
-              "This client cannot open an existing session on another device.",
-              "Call sessions.open on a client that openRemote() made.",
-              { details: { feature: "reopen" } },
+              "This client cannot reopen a session on another device.",
+              "Use a client that openRemote() made.",
             )
-          const reopened = await reopen(legOf(svc).remote, {
-            device: id,
-            session_id,
-            durable_id: session_id,
-            title: "",
-            project: "",
-            path: "",
-            state: "ended",
-            updated_ms: 0,
-          })
+          const reopened = await reopen(legOf(svc).remote, device.value.id, request.session)
           if ("row" in reopened) return ok({ device: device.value, key: reopened.row.session_id, warnings: [] })
           return reopened.result.kind === "error"
             ? fromThread(reopened.result.error)

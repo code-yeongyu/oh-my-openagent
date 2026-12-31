@@ -1,4 +1,4 @@
-import { linkSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs"
+import { linkSync, mkdirSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterEach, expect, test } from "bun:test"
 import { withContractHost } from "../../senpi-task/src/runners/rpc-host/testing/contract-host"
@@ -97,4 +97,70 @@ test("#given an open that names a session #when it also carries a new session's 
       await clientOn(host).sessions.open({ device: "local", session: ID, workspace: host.root, model: "p/m" }),
     ).toMatchObject({ code: "invalid_arguments", details: { fields: ["workspace", "model"] } })
     expect(host.frames).toHaveLength(0)
+  }))
+
+// Everything here is a conversation that exists, or may exist. Only a full look that finds none may say not_found.
+test.each([
+  [
+    "renamed",
+    (root: string) => renameSync(transcriptIn(root), join(root, "sessions", "--work--", "renamed.jsonl")),
+    "parked",
+  ],
+  [
+    "directly under sessions",
+    (root: string) => renameSync(transcriptIn(root), join(root, "sessions", `2026-12-31T00-00-00-000Z_${ID}.jsonl`)),
+    "parked",
+  ],
+  [
+    "with an unfinished header",
+    (root: string) => writeFileSync(transcriptIn(root), '{"type":"session","id":'),
+    "transcripts_unreadable",
+  ],
+  [
+    "that is a folder",
+    (root: string) =>
+      mkdirSync(join(root, "sessions", "--work--", `2026-12-31T00-00-00-000Z_${ID}.jsonl`), { recursive: true }),
+    "transcripts_unreadable",
+  ],
+])("#given a transcript %s #when its session is addressed #then it is not called absent", (_name, place, reason) =>
+  withContractHost({ durableId: "other" }, async (host) => {
+    place(host.root)
+    const remote = clientOn(host)
+    for (const answer of [await remote.attach(local), await remote.sessions.get(local)])
+      expect(answer).toMatchObject({ kind: "error", details: { reason } })
+    if (reason === "transcripts_unreadable")
+      expect(await remote.sessions.open({ device: "local", session: ID })).toMatchObject({ code: "device_unavailable" })
+  }),
+)
+
+test("#given files that are no transcript of it #when an unknown id is addressed #then it is still not found", () =>
+  withContractHost({ durableId: "other" }, async (host) => {
+    const dir = join(host.root, "sessions", "--work--")
+    mkdirSync(join(dir, "2026-12-31T00-00-00-000Z_01a2cb2a-5250-7875-9d1a-c5e3abe98484.jsonl"), { recursive: true })
+    writeFileSync(join(dir, "note.jsonl"), "{}\n")
+    writeFileSync(join(dir, "empty.jsonl"), "")
+    expect(await clientOn(host).attach(local)).toMatchObject({ code: "not_found" })
+  }))
+
+test("#given a transcript replaced while it opens #when opened with a first message #then neither the other session nor the message goes out", () =>
+  withContractHost({ durableId: "other" }, async (host) => {
+    transcriptIn(host.root)
+    expect(
+      await clientOn(host).sessions.open({ device: "local", session: ID, first: { text: "private" } }),
+    ).toMatchObject({ code: "device_unavailable", details: { reason: "transcript_changed" } })
+    expect(host.frames.map(({ frame }) => frame.type)).toContain("open_session")
+    expect(JSON.stringify(host.frames)).not.toContain("private")
+  }))
+
+test("#given a session unloaded after it was listed #when its first message is refused #then it is parked and the same key tries again", () =>
+  withContractHost({ attachRefusal: "unknown_session" }, async (host) => {
+    transcriptIn(host.root)
+    const { sessions } = clientOn(host)
+    const request = { device: "local", session: ID, first: { text: "hello" }, idempotency_key: "once" }
+    const attaches = () => host.frames.filter(({ frame }) => frame.type === "attach_session").length
+    expect(await sessions.open(request)).toMatchObject({ code: "not_resumable", details: { reason: "parked" } })
+    const asked = attaches()
+    expect(asked).toBeGreaterThan(0)
+    await sessions.open(request)
+    expect(attaches()).toBeGreaterThan(asked)
   }))

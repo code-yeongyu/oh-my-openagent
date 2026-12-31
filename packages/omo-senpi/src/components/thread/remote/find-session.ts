@@ -4,7 +4,7 @@ import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 import { commandWaitMs } from "../../call-budget/call-deadline"
 import type { ThreadToolResult } from "../contracts"
 import { threadToolFailure } from "../errors"
-import { endpointOutcomeFailure, unreached } from "./outcome"
+import { BUSY_DEVICE, endpointOutcomeFailure, unreached } from "./outcome"
 import { ACCESS_ENDED, ACCESS_REFUSED } from "./session-state"
 import {
   rowStatus,
@@ -43,6 +43,10 @@ const isFound = (outcome: RemoteCommandOutcome): boolean => {
   return recordOf(data["found"]) !== undefined || data["ambiguous"] === true
 }
 
+/** An engine that knows neither the session nor a file of it. */
+const saysUnknown = (outcome: RemoteCommandOutcome): boolean =>
+  outcome.kind === "ok" && !isFound(outcome) && replyData(outcome.response)["unknown"] === true
+
 const diskOnly = (outcome: RemoteCommandOutcome): boolean =>
   outcome.kind === "ok" && recordOf(replyData(outcome.response)["found"])?.["open"] === false
 
@@ -77,13 +81,14 @@ const isNonAnswer = (outcome: RemoteCommandOutcome): boolean =>
  * The primary is skipped by the key the device names as its own, never by position (a host may list it last). An engine
  * that does not answer (a timeout, `route_unlisted`, an error) is passed over for the next, and so is a `none` from an
  * engine of another agent dir; only a found/ambiguous answer ends the search. The primary's own refusal stands when no
- * engine serves it, or when the device cannot list its engines.
+ * engine serves it, or when the device cannot list its engines. A primary that knows no such session is one engine's
+ * answer too: the session is absent only when every engine of the device was asked and none knows it.
  */
 type FindSessionAnswer = {
   readonly outcome: RemoteCommandOutcome
   /** Whether the device's engine list was read, so an engine beside the primary could be asked. */
   readonly listed: boolean
-  /** Whether a listed engine gave a non-answer (a timeout, an error) rather than a refusal: a retry could succeed. */
+  /** Whether an engine was not asked or gave a non-answer (a timeout, an error), not a refusal: a retry could succeed. */
   readonly uncertain: boolean
 }
 
@@ -99,15 +104,16 @@ async function findSession(
     primary.kind === "refused" && (primary.reason === "no_primary_endpoint" || primary.reason === "route_unlisted")
   // After a live row loses its route, finding its file on the primary does not establish that it
   // is parked: the primary's open flag only covers its own registry.
-  const seekOwner = unlisted || (listedLive && diskOnly(primary))
+  const absent = saysUnknown(primary)
+  const seekOwner = unlisted || absent || (listedLive && diskOnly(primary))
   if ((!seekOwner && !lacksFindSession(primary)) || remote.sessions.endpointKeys === undefined)
     return { outcome: primary, listed: false, uncertain: false }
   let listed: { readonly keys: readonly string[]; readonly primary?: string }
   try {
     listed = await remote.sessions.endpointKeys(device)
   } catch {
-    // Listing its engines failed: the device answers only through its primary, whose refusal is the answer.
-    return { outcome: primary, listed: false, uncertain: false }
+    // Listing its engines failed: the device answers only through its primary. Its refusal is the answer, an absence is not.
+    return { outcome: primary, listed: false, uncertain: absent }
   }
   const deadline = Date.now() + FALLBACK_TOTAL_MS
   let uncertain = false
@@ -117,7 +123,10 @@ async function findSession(
     // may itself be the owner that just came back.
     if (!unlisted && endpoint === listed.primary) continue
     const remaining = commandWaitMs(deadline - Date.now())
-    if (remaining <= 0) break
+    if (remaining <= 0) {
+      uncertain = true
+      break
+    }
     const outcome = await remote.sessions.endpointCommand(device, rpc, { endpoint, waitMs: remaining })
     if (terminalRefusal(outcome)) return { outcome, listed: true, uncertain: false }
     if (isFound(outcome)) {
@@ -183,7 +192,7 @@ async function deviceLookup(
 ): Promise<HolderLookup | ReturnType<typeof endpointOutcomeFailure>> {
   // find_session looks a session up by its durable id; a row without one cannot be looked up.
   if (thread === "") return { view: "unknown" }
-  const { outcome } = await findSession(remote, device, thread, listedLive)
+  const { outcome, uncertain } = await findSession(remote, device, thread, listedLive)
   if (outcome.kind !== "ok") {
     // An authoritative refusal (access ended or refused, or one not known to allow another engine) is the answer; it is
     // checked first because isNonAnswer counts every refusal but an unsupported lookup.
@@ -192,7 +201,7 @@ async function deviceLookup(
   }
   const data = replyData(outcome.response)
   const found = recordOf(data["found"])
-  if (found === undefined) return { view: data["unknown"] === true ? "absent" : "unknown" }
+  if (found === undefined) return { view: !saysUnknown(outcome) ? "unknown" : uncertain ? "silent" : "absent" }
   const retirement = engineRetirementOf(found["retirement"])
   return { view: found["open"] === true ? "running" : "on_disk", ...(retirement === undefined ? {} : { retirement }) }
 }
@@ -249,6 +258,13 @@ export async function sessionFileOf(
       `Device ${row.device} holds more than one session file for thread ${thread}; none was opened.`,
       "Open the thread on that device, where its files can be told apart.",
       details,
+    )
+  if (uncertain)
+    return refusal(
+      "device_unavailable",
+      `Device ${row.device} did not ask every engine it lists, so it cannot say whether it holds thread ${thread}.`,
+      "Retry after details.retry_after_ms.",
+      { ...details, reason: "lookup_incomplete", ...BUSY_DEVICE },
     )
   return refusal(
     "not_found",

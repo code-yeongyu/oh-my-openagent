@@ -1,7 +1,7 @@
 import type { SessionOpenRequest } from "../thread/control/session-host"
 import type { ThreadSocketConnect } from "../thread/live-surface-wire"
 import type { ThreadHost } from "../thread/tools/ports"
-import { incompleteEngineListing } from "./codes"
+import { incompleteEngineListing, remoteFailure } from "./codes"
 import { localOwner } from "./local-owner"
 import { type FindTranscript, parked, transcriptOf } from "./local-transcript"
 import { probing, wireFailure, type WireProbe } from "./local-wire"
@@ -32,7 +32,9 @@ export const createLocalSessions = (
   reopen: async (self: string, session: string): Promise<LocalOpen> => {
     const probe: WireProbe = { sent: false }
     try {
-      const owner = await localOwner(await hostOn(probing(probe, new Set())), session, { requireOperator: ownDevice })
+      const { owner } = await localOwner(() => hostOn(probing(probe, new Set())), session, {
+        requireOperator: ownDevice,
+      })
       if (owner === "listing_incomplete") return incompleteEngineListing(self)
       if (owner !== "not_found") return { kind: "ok", key: session }
     } catch (error) {
@@ -40,7 +42,16 @@ export const createLocalSessions = (
     }
     const transcript = transcriptOf(transcripts, self, session)
     if (transcript.kind !== "found") return transcript
-    return await openOnThisDevice(hostOn, self, { sessionPath: transcript.session_path, cwd: transcript.cwd })
+    const opened = await openOnThisDevice(hostOn, self, { sessionPath: transcript.session_path, cwd: transcript.cwd })
+    // The engine opens what the file holds by then. Another session's handle is never answered for this one.
+    if (opened.kind === "ok" && opened.key !== session)
+      return remoteFailure(
+        "device_unavailable",
+        `The transcript of session ${session} was replaced while it was opened.`,
+        "Retry the request.",
+        { details: { device: self, reason: "transcript_changed" } },
+      )
+    return opened
   },
   members: localSessionMembers(hostOn, ownDevice, transcripts),
 })

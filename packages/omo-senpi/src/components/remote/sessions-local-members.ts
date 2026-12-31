@@ -59,10 +59,18 @@ export function localSessionMembers(hostOn: HostOn, ownDevice = false, transcrip
     body: (found: Found) => Promise<Outcome<T>>,
   ): Promise<Outcome<T>> => {
     const probe: WireProbe = { sent: false }
+    const durable = target.row?.durable_id ?? target.session
+    // The engine may unload the session after it listed it. Then it refuses the command, and the transcript decides.
+    const parkedSince = (outcome: Outcome<T>): Outcome<T> => {
+      if (transcripts === undefined || outcome.kind === "ok") return outcome
+      if (outcome.code !== "not_found" || outcome.details?.["kind"] !== "session") return outcome
+      const transcript = transcriptOf(transcripts, target.device, durable)
+      return transcript.kind === "found" ? parked(target.device, durable) : transcript
+    }
     try {
-      const host = await hostOn(probing(probe, CHANGING))
-      const durable = target.row?.durable_id ?? target.session
-      const found = await localOwner(host, durable, { requireOperator: ownDevice })
+      const { owner: found, host } = await localOwner(() => hostOn(probing(probe, CHANGING)), durable, {
+        requireOperator: ownDevice,
+      })
       if (found === "listing_incomplete") return incompleteEngineListing(target.device)
       if (found === "not_found") {
         const transcript = transcriptOf(transcripts, target.device, durable)
@@ -75,9 +83,9 @@ export function localSessionMembers(hostOn: HostOn, ownDevice = false, transcrip
           nextActionFor("unsupported"),
         )
       const port = found.socket !== undefined && host.endpoint !== undefined ? host.endpoint(found.socket) : host
-      return await body({ host, session: found, port, routing: found.sessionId, durable })
+      return parkedSince(await body({ host, session: found, port, routing: found.sessionId, durable }))
     } catch (error) {
-      return wireFailure(probe, target.device, what, error)
+      return parkedSince(wireFailure(probe, target.device, what, error))
     }
   }
 

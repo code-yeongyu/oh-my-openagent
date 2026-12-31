@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { connectDeviceService } from "@oh-my-opencode/device-service-core/device-service"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync, realpathSync } from "node:fs"
 import { Socket } from "node:net"
 import { tmpdir, userInfo } from "node:os"
 import { join } from "node:path"
@@ -821,9 +821,15 @@ test("#given a session another device parked #when opened by its durable id #the
   const owner = await startOwner(world())
   const asked: { readonly device: string; readonly durable: string | undefined }[] = []
   const client = clientOn(owner.stateDir, fakeClock(), undefined, {
-    reopenParked: async (_remote, row) => {
-      asked.push({ device: row.device, durable: row.durable_id })
-      return { row: { ...row, session_id: NEW_KEY } }
+    reopenParked: async (_remote, device, durable) => {
+      asked.push({ device, durable })
+      return {
+        row: {
+          ...openedRow(world().listing.revisions.flatMap((revision) => revision.rows)),
+          device,
+          session_id: NEW_KEY,
+        },
+      }
     },
   })
   const opened = await client.sessions.open({ device: PEER, session: ENGINE_ID })
@@ -1015,7 +1021,7 @@ describe("an open on this device", () => {
           reason: "worktree_left_behind",
           path: worktree,
           branch: "rs-l5",
-          repository: repo,
+          repository: expect.toSatisfy((path) => realpathSync.native(path) === realpathSync.native(repo)),
           left: { folder: true, branch: true },
         },
       })
@@ -1541,5 +1547,65 @@ test("#given only a desktop host responds #then the CLI can still confirm absenc
       }),
     )
     expect(await local.members.read({ device: "local", session: "other" })).toMatchObject({ code: "not_found" })
+  })
+})
+
+test("#given a second engine that registers while the operator is asked #when its session is addressed #then it is found, never absent", async () => {
+  await withContractHost({ durableId: "operator" }, async (operator) => {
+    await withContractHost({ keyRoot: operator.root }, async (late) => {
+      let reads = 0
+      const entry = (host: ContractHost) => ({
+        dir: host.root,
+        socket: host.socket,
+        identity: "endpoint" as const,
+        endpoint_kind: "rpc_host" as const,
+        registry_version: null,
+      })
+      const local = createLocalSessions(
+        async (connect) =>
+          createLiveThreadSurface(undefined, {
+            connect,
+            socket: operator.socket,
+            keyRoot: operator.root,
+            env: { OMO_CODING_AGENT_DIR: operator.root },
+            enumerations: new Map(),
+            // The first read is the one the lookup asks by. The second engine is in the registry from the next one on.
+            registry: async () => (reads++ === 0 ? [entry(operator)] : [entry(operator), entry(late)]),
+          }),
+        { ownDevice: true },
+      )
+      expect(await local.members.read({ device: "local", session: "dur-selected" })).toMatchObject({ kind: "ok" })
+      expect(await local.members.read({ device: "local", session: "nowhere" })).toMatchObject({ code: "not_found" })
+    })
+  })
+})
+
+test("#given a registry that never holds still #when a session is not found #then the listing is incomplete, not the session absent", async () => {
+  await withContractHost({ durableId: "operator" }, async (operator) => {
+    let reads = 0
+    const local = createLocalSessions(
+      async (connect) =>
+        createLiveThreadSurface(undefined, {
+          connect,
+          socket: operator.socket,
+          keyRoot: operator.root,
+          env: { OMO_CODING_AGENT_DIR: operator.root },
+          enumerations: new Map(),
+          registry: async () => [
+            {
+              dir: operator.root,
+              socket: join(operator.root, `gone-${reads++}.sock`),
+              identity: "endpoint",
+              endpoint_kind: "rpc_host",
+              registry_version: null,
+            },
+          ],
+        }),
+      { ownDevice: true },
+    )
+    expect(await local.members.read({ device: "local", session: "nowhere" })).toMatchObject({
+      code: "device_unavailable",
+      details: { reason: "listing_incomplete" },
+    })
   })
 })

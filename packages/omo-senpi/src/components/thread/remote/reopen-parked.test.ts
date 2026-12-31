@@ -143,3 +143,82 @@ describe("#16298 locate_failed and reopenParkedRow", () => {
     },
   )
 })
+
+describe("a device with more than one engine", () => {
+  const found = (data: Readonly<Record<string, unknown>>): RemoteCommandOutcome => ({
+    kind: "ok",
+    response: { success: true, data },
+  })
+  const UNKNOWN = found({ unknown: true })
+  const engines = (
+    second: RemoteCommandOutcome,
+    endpointKeys: NonNullable<RemoteThreadSurface["sessions"]["endpointKeys"]> = async () => ({
+      keys: ["primary", "second"],
+      primary: "primary",
+    }),
+  ): RemoteThreadSurface => {
+    const stub = remoteStub({ findOutcome: UNKNOWN })
+    return {
+      ...stub,
+      sessions: {
+        ...stub.sessions,
+        endpointKeys,
+        endpointCommand: async (_device, rpc, options) =>
+          rpc["type"] === "find_session" && options?.endpoint === "second" ? second : UNKNOWN,
+      },
+    }
+  }
+
+  test("#given only the second engine holds the session #when it is reopened #then it is found there", async () => {
+    expect(await reopenParkedRow(engines(found({ found: { open: true } })), row())).toMatchObject({
+      row: { session_id: "located-key" },
+    })
+  })
+
+  test("#given every engine answers unknown #when it is reopened #then it is not found", async () => {
+    expect(await reopenParkedRow(engines(UNKNOWN), row())).toMatchObject({ result: { error: { code: "not_found" } } })
+  })
+
+  test.each([
+    ["the second engine does not answer", engines({ kind: "refused", reason: "request_timeout" })],
+    [
+      "the engines cannot be listed",
+      engines(UNKNOWN, async () => {
+        throw new Error("lost")
+      }),
+    ],
+  ])("#given %s #when it is reopened #then the session is not called absent", async (_name, remote) => {
+    expect(await reopenParkedRow(remote, row())).toMatchObject({
+      result: { error: { code: "device_unavailable", details: { reason: "lookup_incomplete" } } },
+    })
+  })
+})
+
+test("#given the file holds another session by the time it opens #when a parked session is reopened #then the key of that session is not used", async () => {
+  const keys: (string | undefined)[] = []
+  const remote = remoteStub({
+    findOutcome: {
+      kind: "ok",
+      response: {
+        success: true,
+        data: { found: { open: false, sessionPath: "/repo/session.jsonl", cwd: "/repo" } },
+      },
+    },
+    openOutcome: {
+      kind: "ok",
+      located: "key-of-the-other",
+      response: {
+        success: true,
+        data: { sessionId: "other", state: { sessionId: "other", durableSessionId: "other" } },
+      },
+    },
+    locate: async (_device, _engineId, knownKey) => {
+      keys.push(knownKey)
+      return knownKey === undefined
+        ? { kind: "refused", reason: "session_not_found" }
+        : { kind: "ok", sessionId: knownKey }
+    },
+  })
+  expect(await reopenParkedRow(remote, row())).toMatchObject({ result: { kind: "error" } })
+  expect(keys.at(-1)).toBeUndefined()
+})

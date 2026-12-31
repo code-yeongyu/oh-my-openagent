@@ -66,6 +66,15 @@ export function resolveWakeTarget(sessionsDirectory: string, durableId: string):
   const [only] = found
   if (only === undefined) return { kind: "gone" }
   if (found.length > 1) return { kind: "ambiguous", session_paths: found.map((session) => session.session_path) }
+  return wakeTargetAt(sessionsDirectory, durableId, only)
+}
+
+/** The target a transcript already found for `durableId` makes: its kind, and whether it was closed or retired. */
+export function wakeTargetAt(
+  sessionsDirectory: string,
+  durableId: string,
+  only: { readonly session_path: string; readonly cwd: string },
+): Extract<WakeTarget, { readonly kind: "found" }> {
   const closedAt = closedAtOf(only.session_path)
   const retired = retirementOf(sessionsDirectory, durableId, closedAt)
   return {

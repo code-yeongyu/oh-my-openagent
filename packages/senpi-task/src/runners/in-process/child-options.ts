@@ -172,6 +172,7 @@ export function buildChildSessionOptions(input: BuildChildSessionOptionsInput): 
       ...(spec.agentDir === undefined ? {} : { agentDir: spec.agentDir }),
       ...(spec.systemPrompt === undefined ? {} : { systemPrompt: spec.systemPrompt }),
       ...(spec.ownApprovalMode === undefined ? {} : { allowTools: spec.ownApprovalMode.allowTools }),
+      ...(spec.contextFiles === undefined ? {} : { contextFiles: spec.contextFiles }),
     }),
     customTools,
     ...(spec.agentDir !== undefined && { agentDir: spec.agentDir }),

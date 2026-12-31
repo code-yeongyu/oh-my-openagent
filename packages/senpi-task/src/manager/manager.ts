@@ -721,6 +721,7 @@ class TaskManagerImpl implements TaskManager {
         cwd: isolation === undefined ? this.#options.cwd : isolation.handle.mergedDir,
         stateDir: this.#options.store.stateDir,
         traceparent: this.#options.traceparentFor?.(spec.parent_session_id),
+        ...(isolation === undefined ? {} : { contextOrigin: isolation.origin }),
       })
       managedSpec = { ...managedSpec, ...(spec.admission === undefined ? {} : { admission: spec.admission }) }
       // Persist the mode-neutral rebuild spec for BOTH execution modes: v1 carries only safe

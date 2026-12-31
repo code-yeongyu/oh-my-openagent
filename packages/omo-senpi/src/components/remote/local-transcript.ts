@@ -1,12 +1,12 @@
-import type { WakeTarget } from "../thread/wake/session-target"
+import type { TranscriptLookup } from "../thread/wake/find-transcript"
 import { nextActionFor, remoteFailure } from "./codes"
 import type { RemoteFailure } from "./types"
 
-/** The transcript a durable id names on this device (`resolveWakeTarget` over the engine's sessions directory). */
-export type FindTranscript = (durableId: string) => WakeTarget
+/** The transcript a durable id names on this device (`findTranscript` over the engine's sessions directory). */
+export type FindTranscript = (durableId: string) => TranscriptLookup
 
 /** The session's transcript, when it may be opened again. */
-export type Reopenable = Extract<WakeTarget, { readonly kind: "found" }>
+export type Reopenable = Extract<TranscriptLookup, { readonly kind: "found" }>
 
 const notHeld = (device: string, session: string): RemoteFailure =>
   remoteFailure(
@@ -26,6 +26,13 @@ export function transcriptOf(
   switch (target.kind) {
     case "gone":
       return notHeld(device, session)
+    case "unreadable":
+      return remoteFailure(
+        "device_unavailable",
+        `Device ${device} could not read every transcript, so it cannot say whether session ${session} exists.`,
+        "Retry the request. If it repeats, check that omo's sessions directory can be read.",
+        { details: { device, reason: "transcripts_unreadable" } },
+      )
     case "ambiguous":
       return remoteFailure(
         "ambiguous_target",
