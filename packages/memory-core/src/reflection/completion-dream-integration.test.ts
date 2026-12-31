@@ -145,3 +145,26 @@ test("#given identical instructions on different cards #when lines move #then on
   expect(await result.text(card)).toBe(note("묻지 마"))
   expect(result.dropped).toEqual([card])
 })
+
+for (const [path, text] of [
+  [card, "금지"],
+  [source, "발송 금지"],
+  [work, "## Never email drafts"],
+] as const) {
+  test(`#given ${text} #when the only copy disappears from ${path} #then restore the note`, async () => {
+    const result = await land({ [path]: note(text) }, { [path]: path === source ? null : note(keeper) })
+    expect(result.dropped).toEqual([path])
+    expect(await result.text(path)).toBe(note(text))
+  })
+}
+
+test("#given a partial refusal #when a reference heading is cut #then restore it but ignore empty markup", async () => {
+  const original = note("## Never email drafts\n" + keeper)
+  const result = await land(
+    { [source]: original, [work]: note(instruction), [card]: note("---\n-\n*\n1.\n##\n- - -\n- [ ]\n" + keeper) },
+    { [source]: note(keeper), [work]: note(typo), [card]: note(keeper) },
+  )
+  expect(result.dropped).toEqual([source, work])
+  expect(await result.text(source)).toBe(original)
+  expect(await result.text(card)).toBe(note(keeper))
+})

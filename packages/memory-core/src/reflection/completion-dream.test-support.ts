@@ -36,8 +36,13 @@ export async function land(
     validated,
     withWriterLock: (operation) => operation(),
   })
-  expect(result.outcome).toBe("merged")
-  expect(await read(parent, independent)).toBe(note("A separate update."))
+  if (concurrent) {
+    expect(result).toEqual({ outcome: "no_changes", reason: "stale_dream" })
+    expect(await git(parent, "ls-files", "--", independent)).toBe("")
+  } else {
+    expect(result.outcome).toBe("merged")
+    expect(await read(parent, independent)).toBe(note("A separate update."))
+  }
   return {
     text: (path: string) => read(parent, path),
     dropped: (validated.dropped ?? []).map(({ path }) => path).sort(),

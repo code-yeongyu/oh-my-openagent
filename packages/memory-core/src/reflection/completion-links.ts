@@ -9,6 +9,9 @@ import { scanSecretLikeMaterial } from "../sync/redact"
 import { restampContent } from "../tools/claim-frontmatter"
 import { literalPathspecRunner, readDroppedTrailers, type Run } from "./completion-repair"
 import { listTree, must, removedPaths } from "./link-removals"
+import { isStaleDream as checkDream } from "./completion-dream-stale"
+import type { ReflectionWorktree } from "./worktree"
+import type { ValidatedReflectionTip } from "./worktree-integration"
 import { repointLinks } from "./link-rewrite"
 
 // Loaded with the link repair, only when a run is finalized.
@@ -16,6 +19,18 @@ export { findSecretLikeFailures } from "./completion-secret-scan"
 export { findProtectedNotes } from "./completion-protected"
 export { findShrunkReflectionNotes as findShrunkNotes } from "./completion-shrink"
 export { findLostLines } from "./completion-lost-lines"
+
+export async function isStaleDream(
+  tree: ReflectionWorktree,
+  tip: string,
+  dream: NonNullable<ValidatedReflectionTip["dream"]>,
+): Promise<boolean> {
+  return checkDream(tree, tip, dream, async (head, merged, writerPaths) => {
+    const run = literalPathspecRunner(tree.exec, tree.parent.dir)
+    const repairs = await planLinkRepair(run, head, merged, new Set(dream.restoredPaths))
+    return [...repairs.keys()].some((path) => writerPaths.has(path))
+  })
+}
 
 /** The gate's link-repair commit sitting on a run tip, recognised by recomputing it (#12642). */
 export interface RecognizedLinkRepair {

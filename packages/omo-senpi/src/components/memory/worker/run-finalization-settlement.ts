@@ -42,7 +42,7 @@ export async function settleReservationRun(
   let launch
   let park
   if (active?.runId === current.runId) {
-    const deferred = decision.reason === REFLECTION_HOST_STOPPING
+    const deferred = decision.reason === REFLECTION_HOST_STOPPING || decision.reason === "stale_dream"
     const failure = deferred ? undefined : classifyReflectionFailure(decision)
     const transition = await context.reservation.complete(
       current.runId,

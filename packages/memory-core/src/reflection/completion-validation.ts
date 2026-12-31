@@ -39,6 +39,7 @@ export type CompletionValidation =
       status: "valid"
       tipSha: string
       changedPaths: readonly string[]
+      dream?: { proposalTipSha: string; restoredPaths: readonly string[] }
       dropped?: readonly DroppedEntry[]
       linkRepairs?: readonly string[]
     }
@@ -76,6 +77,8 @@ export interface CompletionValidationOptions {
   readonly kind?: "reflection" | "dream"
   /** Existing notes the parent restored before committing a dream's file edits. */
   readonly restoredPaths?: readonly string[]
+  /** Save the proposal before any repair can hide an overlap with another writer. */
+  readonly onDreamProposal?: (tipSha: string) => Promise<void>
 }
 
 export async function validateCompletion(
@@ -111,16 +114,19 @@ export async function validateCompletion(
     // repair is recomputed on the screened tip; the screen never sees, drops or squashes the repair.
     // The link repair is a lazy sidecar in bundles that map `#memory-completion-links` (omo-senpi's omo.js).
     const { applyLinkRepair, recognizeLinkRepair } = await import("#memory-completion-links")
+    if (options.kind === "dream") await options.onDreamProposal?.(tipSha)
     const prior = await recognizeLinkRepair(exec, worktree.dir, recordedBase, tipSha)
     if (prior !== undefined) await git(exec, worktree.dir, ["reset", "-q", "--hard", prior.runTip])
     const screened = await screenEntries(exec, worktree, recordedBase, prior?.runTip ?? tipSha, options)
     if (screened.status !== "valid") return screened
     const dropped = (screened.dropped ?? []).map((entry) => entry.path)
     const repair = await applyLinkRepair(exec, worktree.dir, recordedBase, screened.tipSha, dropped, prior)
-    if (repair === undefined) return screened
+    const dream = options.kind === "dream" ? { dream: { proposalTipSha: tipSha, restoredPaths: dropped } } : {}
+    if (repair === undefined) return { ...screened, ...dream }
     const changedPaths = await listReflectionChangedPaths(exec, worktree.dir, recordedBase, repair.tipSha)
     return {
       ...screened,
+      ...dream,
       tipSha: repair.tipSha,
       changedPaths,
       ...(repair.linkRepairs.length === 0 ? {} : { linkRepairs: repair.linkRepairs }),
@@ -168,6 +174,9 @@ async function screenEntries(
     await import("#memory-completion-links")
   const dir = worktree.dir
   const dropped = new Map(restoredEntries(options).map(({ path, reason }) => [path, reason]))
+  // A retry can start on any repair commit. Its earlier refusals must make this screen strict
+  // before checking the remaining proposal against the original launch tree.
+  for (const entry of await readTrailersAt(exec, dir, recordedBase, startTip)) dropped.set(entry.path, entry.reason)
   const droppedList = (): { dropped?: DroppedEntry[] } =>
     dropped.size === 0 ? {} : { dropped: [...dropped].map(([path, reason]) => ({ path, reason })) }
   let tipSha = startTip
@@ -212,9 +221,6 @@ async function screenEntries(
       return { status: "failed", detail: "Reflection commits contain no changed paths" }
     }
     if (secrets.length === 0 && invalid.size === 0) {
-      if (round === 0) {
-        for (const entry of await readTrailersAt(exec, dir, recordedBase, tipSha)) dropped.set(entry.path, entry.reason)
-      }
       return { status: "valid", tipSha, changedPaths, ...droppedList() }
     }
     if (round >= MAX_REPAIR_ROUNDS) {

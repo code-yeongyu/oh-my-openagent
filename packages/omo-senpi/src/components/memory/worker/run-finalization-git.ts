@@ -52,7 +52,13 @@ export async function validateChildEdits(
   })
   if (committed.status === "failed") return committed
   await preflightReflectionDescriptions(worktree, ledger.baseSha, worktree.exec, context.warn)
-  return validateCompletion(worktree, ledger.baseSha, worktree.exec, { kind: ledger.kind, restoredPaths })
+  return validateCompletion(worktree, ledger.baseSha, worktree.exec, {
+    kind: ledger.kind,
+    restoredPaths,
+    async onDreamProposal(proposalTipSha) {
+      if (ledger.proposalTipSha === undefined) await updateRunLedger(join(runDir, "ledger.json"), { proposalTipSha })
+    },
+  })
 }
 
 export async function resolveFinalizationDecision(
@@ -197,10 +203,29 @@ export async function resolveFinalizationDecision(
     mode,
     runId: ledger.runId,
     summary: `${ledger.trigger} ${ledger.runId}`,
-    validated,
+    validated:
+      ledger.kind !== "dream"
+        ? validated
+        : {
+            ...validated,
+            dream: {
+              proposalTipSha: ledger.proposalTipSha,
+              restoredPaths: [
+                ...(ledger.emptiedPaths ?? []),
+                ...(ledger.droppedPaths ?? []),
+                ...dropped.map(({ path }) => path),
+              ],
+            },
+          },
     withWriterLock: (operation) => writerLock(context, operation),
   })
   maybeKillAt("after-merge")
+  if (integrated.reason === "stale_dream") {
+    const decision = { outcome: "no_changes" as const, reason: integrated.reason }
+    await checkpointDecision(ledgerPath, decision)
+    await cleanupAndRecord(context, ledger, runDir)
+    return decision
+  }
   if (integrated.outcome === "parent_dirty") {
     const held = await holdIntegration(context, runDir, ledger, integrated.detail)
     if (held !== undefined) return held

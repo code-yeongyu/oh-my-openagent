@@ -33,6 +33,7 @@ export {
   findSecretLikeFailures,
   findShrunkNotes,
   findLostLines,
+  isStaleDream,
   recognizeLinkRepair,
 } from "@oh-my-opencode/memory-core/completion-links"
 // The reflection child's write guard is a file written when a run starts, so the entry bundle loads its text from here.

@@ -1,7 +1,7 @@
 import { parseCatFileBatch } from "../git/repo-tree"
 import { FRONTMATTER_RE } from "../memfs/frontmatter-scalar"
 import { touchesSoulPath } from "../soul/paths"
-import { bodyLines, protectedLine } from "./completion-note-text"
+import { bodyLines } from "./completion-note-text"
 import { findHollowNotes } from "./completion-hollow-notes"
 import { findShrunkNotes } from "./completion-shrink"
 
@@ -12,7 +12,7 @@ type Git = (
   stdin?: string,
 ) => Promise<{ readonly stdout: string; readonly stdoutBytes?: Buffer }>
 
-async function markdownTree(git: Git, revision: string): Promise<Map<string, string>> {
+export async function markdownTree(git: Git, revision: string): Promise<Map<string, string>> {
   const { stdout } = await git(["ls-tree", "-r", "-z", "--full-tree", revision])
   const tree = new Map<string, string>()
   for (const record of stdout.split("\0")) {
@@ -41,17 +41,52 @@ function person(path: string): string {
   return path.startsWith("people/") ? (path.slice("people/".length).split("/")[0]?.replace(/\.md$/, "") ?? "") : ""
 }
 
-function lineOwners(lines: ReadonlyMap<string, string[]>): Map<string, Set<string>> {
-  const owners = new Map<string, Set<string>>()
-  for (const [path, values] of lines) {
-    const owner = person(path)
-    for (const line of values) {
-      const locations = owners.get(line)
-      if (locations) locations.add(owner)
-      else owners.set(line, new Set([owner]))
+interface Source {
+  path: string
+  removed: string[]
+  protected: boolean
+  soulLoss: number
+}
+
+/** Only lines absent from at least one source can be lost. Index those sources and their
+ * surviving copies once. Removing a destination can only endanger its own contributors. */
+class LineIndex {
+  private readonly sources = new Map<string, Source[]>()
+  private readonly owners = new Map<string, Map<string, number>>()
+
+  watch(source: Source) {
+    for (const line of new Set(source.removed)) {
+      const sources = this.sources.get(line)
+      if (sources) sources.push(source)
+      else this.sources.set(line, [source])
     }
   }
-  return owners
+
+  has(line: string, owner = "") {
+    if (!this.sources.has(line)) return true
+    const owners = this.owners.get(line)
+    if (!owner) return !!owners?.size
+    return owners?.has(owner) || owners?.has("") || false
+  }
+
+  update(path: string, lines: string[], delta: 1 | -1, pending?: Set<Source>) {
+    const owner = person(path)
+    for (const line of lines) {
+      const sources = this.sources.get(line)
+      if (!sources) continue
+      let owners = this.owners.get(line)
+      if (!owners) {
+        owners = new Map()
+        this.owners.set(line, owners)
+      }
+      const local = (owners.get(owner) ?? 0) + delta
+      if (local) owners.set(owner, local)
+      else {
+        owners.delete(owner)
+        if (pending) for (const source of sources) pending.add(source)
+      }
+    }
+  }
 }
 
 /** Compare committed trees, including unchanged destinations and the old side of renames. */
@@ -80,56 +115,65 @@ export async function findLostLines(
   }
 
   const landing = new Map([...tip].map(([path, oid]) => [path, body(oid)]))
-  const before = checked.map(([path, oid]) => {
-    const old = body(oid)
-    return { path, old, original: bodyLines(path, old) }
-  })
-  const references = before
-    .filter(({ path }) => path.startsWith("reference/") && tip.has(path))
-    .map(({ path, original }) => ({ path, before: new Set(original) }))
   const lines = new Map([...landing].map(([path, text]) => [path, bodyLines(path, text)]))
+  const index = new LineIndex()
+  const references = []
+  const sources: Source[] = []
+  for (const [path, oid] of checked) {
+    const old = body(oid)
+    const original = bodyLines(path, old)
+    const local = new Set(lines.get(path))
+    const reference = path.startsWith("reference/")
+    if (reference && tip.has(path)) references.push({ path, before: new Set(original) })
+    const source = {
+      path,
+      removed: original.filter((line) => !local.has(line)),
+      protected: path.startsWith("system/") || path.startsWith("people/") || (reference && !tip.has(path)),
+      soulLoss: touchesSoulPath([path]) ? lostSoulLines(path, old, landing.get(path) ?? "") : 0,
+    }
+    index.watch(source)
+    sources.push(source)
+  }
+  for (const [path, values] of lines) index.update(path, values, 1)
 
+  let pending = new Set(sources)
   function restore(path: string, reason: string) {
     dropped.set(path, reason)
     changed.delete(path)
+    index.update(path, lines.get(path) ?? [], -1, pending)
     const oid = base.get(path)
     if (oid) {
       const old = body(oid)
       landing.set(path, old)
-      lines.set(path, bodyLines(path, old))
-    } else {
-      landing.delete(path)
-      lines.delete(path)
-    }
+      index.update(path, bodyLines(path, old), 1)
+    } else landing.delete(path)
   }
 
-  // A destination can combine or paraphrase several sources. After any refusal, even a small
-  // cut elsewhere must have a replacement in the landing tree. Each retry restores at least
-  // one more path, and restored paths never re-enter the proposal.
+  // Decide each wave against one snapshot. The first refusal widens protection to every
+  // source once. Later waves only revisit contributors to a newly restored destination.
+  let strict = alreadyRestored
   for (;;) {
-    const kept = lineOwners(lines)
-    const count = dropped.size
-    const preserveAll = alreadyRestored || count > 0
-    for (const { path, old, original } of before) {
-      if (dropped.has(path)) continue
+    const losses = new Map<string, string>()
+    for (const { path, removed, protected: guarded, soulLoss } of pending) {
+      if (dropped.has(path) || (!strict && !guarded && !soulLoss)) continue
       const owner = person(path)
-      const lost = touchesSoulPath([path])
-        ? lostSoulLines(path, old, landing.get(path) ?? "")
-        : original.filter((line) => {
-            const locations = kept.get(line)
-            if (locations) return !!owner && !locations.has(owner) && !locations.has("")
-            return preserveAll || protectedLine(path, line, !tip.has(path))
-          }).length
-      if (lost) restore(path, `the dream would lose ${lost} line${lost === 1 ? "" : "s"}`)
+      const lost = soulLoss || removed.filter((line) => !index.has(line, owner)).length
+      if (lost) losses.set(path, `the dream would lose ${lost} line${lost === 1 ? "" : "s"}`)
     }
-    if (count !== dropped.size) continue
-    // Condensing reference notes is allowed. Count only lines absent from the entire landing tree.
-    const edited = references.filter(({ path }) => changed.has(path))
-    for (const [path, reason] of findShrunkNotes(edited, kept, MIN_LOST_REFERENCE_LINES)) restore(path, reason)
-    if (count !== dropped.size) continue
-    for (const path of findHollowNotes(landing, changed)) {
-      restore(path, "the note links to no text within five hops")
+    pending.clear()
+    if (!losses.size && !strict) {
+      for (const [path, reason] of findShrunkNotes(references, index, MIN_LOST_REFERENCE_LINES))
+        losses.set(path, reason)
     }
-    if (count === dropped.size) return dropped
+    if (!losses.size) {
+      for (const path of findHollowNotes(landing, changed))
+        losses.set(path, "the note links to no text within five hops")
+    }
+    if (!losses.size) return dropped
+    for (const [path, reason] of losses) restore(path, reason)
+    if (!strict) {
+      strict = true
+      pending = new Set(sources)
+    }
   }
 }

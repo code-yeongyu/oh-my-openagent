@@ -22,6 +22,7 @@ export type { IndexLockRetry } from "./worktree-integration-git"
 export interface ValidatedReflectionTip {
   readonly tipSha: string
   readonly changedPaths: readonly string[]
+  readonly dream?: { readonly proposalTipSha?: string; readonly restoredPaths: readonly string[] }
 }
 
 export type ReflectionIntegrationMode = "auto" | "integration"
@@ -39,7 +40,8 @@ export type LegacyAutoRunReceiptProbe =
   | { readonly status: "not_integrated" }
 
 export interface ReflectionIntegrationResult {
-  readonly outcome: "merged" | "parent_dirty" | "merge_conflict" | "failed"
+  readonly reason?: "stale_dream"
+  readonly outcome: "merged" | "no_changes" | "parent_dirty" | "merge_conflict" | "failed"
   readonly integrationSha?: string
   readonly detail?: string
 }
@@ -125,6 +127,12 @@ export async function integrateValidatedReflection(
       return { outcome: "parent_dirty", detail: describeDirtyParent(parentStatus) }
     }
 
+    if (input.validated.dream) {
+      const { isStaleDream } = await import("#memory-completion-links")
+      if (await isStaleDream(worktree, input.validated.tipSha, input.validated.dream)) {
+        return { outcome: "no_changes", reason: "stale_dream" }
+      }
+    }
     return mergeValidatedTip(worktree, {
       runId: input.runId,
       summary: input.summary,

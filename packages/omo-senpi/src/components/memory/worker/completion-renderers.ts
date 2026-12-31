@@ -47,7 +47,7 @@ function keptNotes(record: ReflectionCompletionEntry): string | undefined {
   if (record.trigger !== "dream" || !record.droppedPaths?.length) return undefined
   const paths = record.droppedPaths.slice(0, 3).map((path) => normalizeRendererText(path))
   const other = (record.droppedCount ?? 0) - paths.length
-  return `Kept ${paths.join(", ")}${other > 0 ? ` and ${other} more` : ""} unchanged.`
+  return `Kept ${paths.join(", ")}${other > 0 ? ` and ${other} more` : ""} unchanged. To remove text, delete it yourself or ask the agent outside a dream.`
 }
 
 function dropWhy(reason: string | undefined): string {

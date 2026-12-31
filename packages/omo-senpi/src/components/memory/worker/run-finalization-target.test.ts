@@ -102,6 +102,7 @@ test("#given a dream that loses 300 reference lines #when its recorded outcome f
   expect(result?.completion?.droppedCount).toBe(1)
   expect(await readFile(join(item.identity.paths.repo, TARGET), "utf8")).toBe(original)
   expect(notice(result?.completion)).toContain(TARGET)
+  expect(notice(result?.completion)).toMatch(/delete .*yourself|ask .*agent/i)
 })
 
 describe("targeted dream finalization scope (#12642)", () => {
@@ -111,6 +112,7 @@ describe("targeted dream finalization scope (#12642)", () => {
       seedFiles: {
         [TARGET]: note("Target", "t\n"),
         "reference/user.md": note("User", "[[reference/target.md|the target]]\n"),
+        "reference/archive.md": note("Archive", "t\n"),
       },
       targetDoc: TARGET,
       commit: async (dir) => {
@@ -221,5 +223,82 @@ test("#given an emptied card #when the parent repairs it before committing #then
   expect(await readFile(join(item.identity.paths.repo, TARGET), "utf8")).toBe(original)
   expect(result?.outcome).toBe("no_changes")
   expect(notice(result?.completion)).toContain(TARGET)
+  expect(notice(result?.completion)).toMatch(/delete .*yourself|ask .*agent/i)
   expect(notice(result?.completion)).toContain(card)
+})
+
+test("#given a validated dream checkpoint #when the owner changes a restored path #then settlement is quiet and leaves memory alone", async () => {
+  const card = "people/min.md"
+  const original = note("Target", "Ready.\n")
+  const item = await fixture(false, {
+    seedFiles: { [TARGET]: original, [card]: note("Card", "Review each report.\n") },
+    targetDoc: TARGET,
+    commit: async (dir) => {
+      await writeFile(join(dir, TARGET), original + "Reviewed.\n")
+      await writeFile(join(dir, card), note("Card", "New summary.\n"))
+      await commit(dir, "Organize notes", "-a")
+    },
+  })
+  const ledger = {
+    ...item.ledger,
+    finalizePhase: "validated",
+    validatedTipSha: item.validation.tipSha,
+    validatedChangedPaths: item.validation.changedPaths,
+    droppedCount: 1,
+    droppedPaths: [card],
+  }
+  await writeFile(join(item.runDir, "ledger.json"), JSON.stringify(ledger))
+  const parent = item.identity.paths.repo
+  const result = await finalizeRecordedOutcome(
+    {
+      identity: item.identity,
+      reservation: item.store,
+      now: () => Date.parse("2026-08-11T10:01:00.000Z"),
+      withWriterLock: async (operation) => {
+        await writeFile(join(parent, card), note("Card", "Skip review.\n"))
+        await commit(parent, "Owner changes the instruction", "-a")
+        return operation()
+      },
+    },
+    item.runDir,
+    item.ledger,
+  )
+  expect(await readFile(join(parent, TARGET), "utf8")).toBe(original)
+  expect(await readFile(join(parent, card), "utf8")).toContain("Skip review.")
+  expect(result?.outcome).toBe("no_changes")
+  expect(result?.reason).toBe("stale_dream")
+  expect(result?.completion?.droppedCount).toBeUndefined()
+  expect(notice(result?.completion)).toBeUndefined()
+  expect((await item.store.readState()).active).toBeUndefined()
+})
+
+test("#given a card emptied before commit #when the owner edits its other copy #then a dream cannot merge even an independent edit", async () => {
+  const card = "people/min.md"
+  const other = "reference/other.md"
+  const duplicate = note("Rule", "Review each report.\n")
+  const original = note("Target", "Ready.\n")
+  const item = await fixture(false, {
+    seedFiles: { [TARGET]: original, [card]: duplicate, [other]: duplicate },
+    targetDoc: TARGET,
+    commit: async (dir) => {
+      await writeFile(join(dir, TARGET), original + "Reviewed.\n")
+      await commit(dir, "Organize notes", "-a")
+    },
+  })
+  await writeFile(join(item.worktree.dir, card), "")
+  const parent = item.identity.paths.repo
+  await writeFile(join(parent, other), note("Rule", "Review only if asked.\n"))
+  await commit(parent, "Owner edits another copy of the rule", "-a")
+  const result = await finalizeRecordedOutcome(
+    {
+      identity: item.identity,
+      reservation: item.store,
+      now: () => Date.parse("2026-08-11T10:01:00.000Z"),
+    },
+    item.runDir,
+    item.ledger,
+  )
+  expect(result?.reason).toBe("stale_dream")
+  expect(await readFile(join(parent, TARGET), "utf8")).toBe(original)
+  expect(notice(result?.completion)).toBeUndefined()
 })

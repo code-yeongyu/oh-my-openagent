@@ -8,7 +8,9 @@ function linksOnly(path: string, body: string, tree: ReadonlyMap<string, string>
   for (const line of body.split(/\r?\n/)) {
     const text = prose(line.trim())
     if (!text) continue
-    const rest = replaceLocalLinks(path, text.replace(/^(?:[-+*]|\d+[.)])\s+/, ""), (target, _, wiki) => {
+    // A section title counts during preservation, but cannot make a dead index usable.
+    if (/^#{1,6}\s/.test(text) && !/[.!?。！？다요마]$/u.test(text.replace(/\s+#+$/, ""))) continue
+    const rest = replaceLocalLinks(path, text, (target, _, wiki) => {
       targets.push(wiki && !tree.has(target) ? target + ".md" : target)
       return ""
     })

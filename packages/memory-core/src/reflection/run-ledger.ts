@@ -45,6 +45,7 @@ export interface ReservationRunLedger {
   readonly commonConfigPath: string
   readonly commonConfigSnapshot: string | null
   readonly finalizePhase?: "validated" | "integrated" | "settled"
+  readonly proposalTipSha?: string
   readonly validatedTipSha?: string
   readonly validatedChangedPaths?: readonly string[]
   readonly integrationSha?: string
@@ -163,6 +164,7 @@ export function parseReservationRunLedger(value: unknown): ReservationRunLedger 
     throw new Error("Invalid finalization phase")
   }
   for (const field of [
+    "proposalTipSha",
     "validatedTipSha",
     "integrationSha",
     "finalizeReason",

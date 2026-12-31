@@ -40,7 +40,7 @@ test("#given D2 #when the claimed destination lacks 60 lines #then restore the c
   expect(result.dropped).toEqual([{ path: card, reason: expect.stringMatching(/\b60 lines\b/) }])
 })
 
-test("#given a move to reference and a link update #when one separate line vanishes #then only its source is restored", async () => {
+test("#given a move to reference and a link update #when a heading and a short number vanish #then only its source is restored", async () => {
   const body = "Keep the complete release checklist."
   const { result } = await dream(
     {
@@ -58,7 +58,7 @@ test("#given a move to reference and a link update #when one separate line vanis
       "system/edit.md": note("Keep the short description.\n# 123456789012", "123456789012"),
     },
   )
-  expect(result.dropped).toEqual([{ path: "system/edit.md", reason: expect.stringMatching(/\b1 line\b/) }])
+  expect(result.dropped).toEqual([{ path: "system/edit.md", reason: expect.stringMatching(/\b2 lines\b/) }])
   expect(result.changedPaths).toEqual(["reference/move.md", "system/links.md"])
 })
 
