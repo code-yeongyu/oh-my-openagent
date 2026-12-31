@@ -1,3 +1,4 @@
+import type { SyncKeyRefusal, SyncListDevice } from "@oh-my-opencode/memory-core/sync-account-ports"
 import type { ApproveOutcome, PhraseVoidNotice } from "@oh-my-opencode/memory-core/sync-engine"
 
 import type { MemoryRpcSync } from "./memory-rpc-sync"
@@ -13,6 +14,7 @@ const SYNC_RPC_VERBS = [
   "acknowledge",
   "disable",
   "recover",
+  "keys",
 ] as const
 export type SyncRpcVerb = (typeof SYNC_RPC_VERBS)[number]
 
@@ -37,8 +39,9 @@ export type SyncFeaturesRequest = Readonly<Record<string, never>>
 /**
  * The features this engine speaks; an engine older than recovery-phrase genesis answers it as an unknown verb.
  * `disable` (#14093): the engine answers `omo.memory.sync.disable`, so a client offers Turn off only when it is listed.
+ * `device-list`: the desktop behind this engine serves the signed device list, so `omo.memory.sync.keys` works.
  */
-export type SyncFeature = "enable-method" | "phrase-genesis" | "acknowledge" | "disable" | "recover"
+export type SyncFeature = "enable-method" | "phrase-genesis" | "acknowledge" | "disable" | "recover" | "device-list"
 export type SyncFeaturesResponse = { readonly features: readonly SyncFeature[] }
 export type SyncAcknowledgeRequest = {
   readonly notice: "phrase_void"
@@ -88,6 +91,23 @@ export type SyncRecoverResponse =
   | { readonly kind: "cancelled" }
   | { readonly kind: "in_progress" }
   | { readonly kind: "recover_refused"; readonly code: SyncRecoverRefusal }
+  | SyncRpcProblem
+/**
+ * One key operation on the account's signed device list. All but `refresh` and `pairing_code` run only after the
+ * person confirmed exactly that change in the app; without it the answer is `keys_refused` with `refused`.
+ */
+export type SyncKeysRequest =
+  | { readonly action: "enable" | "refresh" | "pairing_code" | "confirm_pairing" }
+  | { readonly action: "add"; readonly device: SyncListDevice }
+  | { readonly action: "remove"; readonly deviceId: string }
+export type SyncKeysResponse =
+  | { readonly kind: "done" }
+  /** `epoch`: the epoch whose key this device opened just now; null while it holds no wrap. */
+  | { readonly kind: "refreshed"; readonly epoch: number | null }
+  /** `device` is this device as a member adds it, once the person compared `code` on both screens. */
+  | { readonly kind: "pairing_code"; readonly code: string; readonly device: SyncListDevice }
+  /** `chain_path`: this account syncs on the keyring chain; use enable, approve and recover as before. */
+  | { readonly kind: "keys_refused"; readonly code: SyncKeyRefusal }
   | SyncRpcProblem
 export type SyncPendingRequest = Readonly<Record<string, never>>
 export type SyncStatusRequest = Readonly<Record<string, never>>
@@ -197,7 +217,8 @@ export interface ApprovalProgress {
 
 /** An approval's end as a client sees it: a refusal is the same typed problem every verb answers, never the service's words. */
 export type SyncApproveOutcome =
-  Exclude<ApproveOutcome, { readonly kind: "refused" }> | Extract<SyncRpcProblem, { readonly kind: "refused" }>
+  | Exclude<ApproveOutcome, { readonly kind: "refused" }>
+  | Extract<SyncRpcProblem, { readonly kind: "refused" }>
 
 export type SyncApproveResponse = ApprovalProgress | SyncRpcProblem
 
