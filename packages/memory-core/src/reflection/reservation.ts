@@ -26,6 +26,7 @@ import {
   type ReflectionFailureSignal,
   type ReflectionParkState,
 } from "./park"
+import { loadDreamBudget } from "./dream-budget-loader"
 import { PARK_FILENAME, ReflectionParkFile, type ReflectionParkTransition } from "./park-file"
 import {
   currentLauncherIdentity,
@@ -39,6 +40,13 @@ import {
 
 import { recordReflectionRunIdMark, reflectionRunNumber } from "./run-id-high-water"
 
+export {
+  deliverDreamBudgetMiss,
+  hasDreamBudgetHistory,
+  loadDreamBudget,
+  recordDreamBudgetMiss,
+} from "./dream-budget-loader"
+export { isDreamBudgetMiss, type DreamBudgetMiss } from "./dream-budget-record"
 export type { ReflectionLauncherIdentity } from "./reservation-files"
 
 export interface ReflectionReservationStoreOptions {
@@ -50,9 +58,12 @@ export interface ReflectionReservationStoreOptions {
   readonly launcherIdentity?: () => Promise<ReflectionLauncherIdentity>
 }
 
-export type ReservationResult =
+type OrdinaryReservation =
   | { readonly status: "active" | "pending"; readonly run: ReservedRun }
   | { readonly status: "parked"; readonly park: ReflectionParkState; readonly nextProbeAt: string }
+
+export type ReservationResult =
+  OrdinaryReservation | { readonly status: "unchanged_system" } | { readonly status: "busy" }
 
 export interface ReflectionReservationLockOptions {
   readonly waitTimeoutMs?: number
@@ -92,7 +103,7 @@ export class ReflectionReservationStore {
     this.launcherIdentity = options.launcherIdentity ?? currentLauncherIdentity
   }
 
-  async evaluate(conversationId: string, event: ReflectionEvent): Promise<ReservationResult | null> {
+  async evaluate(conversationId: string, event: ReflectionEvent): Promise<OrdinaryReservation | null> {
     const journal = await this.options.getJournal(conversationId)
     if (event.kind === "compaction_accepted") {
       await journal.setPendingCompaction(true)
@@ -120,23 +131,33 @@ export class ReflectionReservationStore {
       const captured = await (await this.options.getJournal(id)).captureReflectionSnapshot()
       if (captured) snapshots.push({ conversationId: id, snapshot: captured })
     }
-    return this.tryReserve({ ...evaluated.action.request, snapshots })
+    const result = await this.tryReserve({ ...evaluated.action.request, snapshots })
+    return result.status === "unchanged_system" || result.status === "busy" ? null : result
   }
 
+  async tryReserve<Origin extends ReflectionRequest["origin"] = undefined>(
+    request: ReflectionRequest & { origin?: Origin },
+    signal?: AbortSignal,
+  ): Promise<"pressure" extends Origin ? ReservationResult : OrdinaryReservation>
   async tryReserve(request: ReflectionRequest, signal?: AbortSignal): Promise<ReservationResult> {
+    const pressure = request.trigger === "dream" && request.origin === "pressure"
+    const budget = pressure ? await loadDreamBudget() : undefined
     // Minting happens INSIDE the scheduler lock: a disk-scoped factory derives the next id from
     // persisted state, so two processes reserving concurrently must not observe the same state.
     return this.locked(
       undefined,
       async () => {
         signal?.throwIfAborted()
+        const current = await this.readStateUnlocked()
+        signal?.throwIfAborted()
+        // Pressure retries on the next settle. It must never join or displace queued work.
+        if (pressure && (current.active || current.pending)) return { status: "busy" }
         const now = this.now().toISOString()
         const park = await this.parkFile.read()
         const gate = gateReflectionRequest(park, request, now)
         if (gate.kind === "parked") return { status: "parked", park, nextProbeAt: gate.nextProbeAt }
+        if (budget && (await budget.pressureMissed(this.options.identity.paths))) return { status: "unchanged_system" }
         const runId = await this.createRunId()
-        signal?.throwIfAborted()
-        const current = await this.readStateUnlocked()
         signal?.throwIfAborted()
         const transition = reserveTransition(current, request, runId)
         const state =
