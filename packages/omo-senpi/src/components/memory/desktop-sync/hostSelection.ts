@@ -95,7 +95,7 @@ async function select(options: Parameters<typeof selectHostMemorySyncSource>[0])
     const timer = options.timer ?? systemBootstrapTimer
     const loaded = await withinSidecarLoad(timer, options.sidecar())
     if (loaded === null) return { kind: "unavailable", reason: "private_channel_unavailable" }
-    return await withinBootstrap(timer, loaded.claimInheritedDesktopSync(timer))
+    return await withinBootstrap(timer, () => loaded.claimInheritedDesktopSync(timer))
   } catch {
     return { kind: "unavailable", reason: "selection_failed" }
   }
@@ -114,10 +114,13 @@ async function withinSidecarLoad(
   return await Promise.race([load, bound]).finally(() => cancel())
 }
 
-/** Covers only the claim round trip after the sidecar has loaded; a late claim is discarded and its channel closed. */
+/**
+ * Covers only the claim round trip after the sidecar has loaded; a late claim is discarded and its channel closed.
+ * The bound is armed before the claim starts, so it runs out before the equally long bounds inside the claim.
+ */
 async function withinBootstrap(
   timer: BootstrapTimer,
-  claim: Promise<MemorySyncSelection>,
+  startClaim: () => Promise<MemorySyncSelection>,
 ): Promise<MemorySyncSelection> {
   let expired = false
   let cancel = () => {}
@@ -127,6 +130,7 @@ async function withinBootstrap(
       resolve({ kind: "unavailable", reason: "private_channel_unavailable" })
     })
   })
+  const claim = startClaim()
   void claim.then(
     (late) => {
       if (expired && late.kind === "desktop") late.channel.close()
