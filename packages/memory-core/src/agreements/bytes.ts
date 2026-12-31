@@ -1,7 +1,7 @@
 import { isUtf8 } from "node:buffer"
 
 // A lone surrogate cannot occur in decoded UTF-8. Carry each opaque physical
-// line through string-based unions and the JSON recovery file without decoding it.
+// line through string-based unions without decoding it.
 const opaque = "\udc00"
 
 export function decodeLedgerBytes(bytes: Buffer): string {

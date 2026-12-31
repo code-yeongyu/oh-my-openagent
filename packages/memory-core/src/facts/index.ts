@@ -2,6 +2,7 @@ export { loadFactsPersona } from "./assets/assets"
 export { FactsQueue, type FactsEnqueueRequest, type FactsEnqueueResult, type FactsQueueOptions } from "./queue"
 export {
   applyFactsBatch,
+  applyFactsUnderLock,
   FactsExtractionValidationError,
   parseFactsExtractionJsonl,
   parseFactsExtractionRecord,

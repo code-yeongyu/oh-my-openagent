@@ -3,12 +3,11 @@ import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { decode, encode } from "./row-fields"
 import { randomUUID } from "node:crypto"
-import { planFactsMutation } from "../facts/mutation-plan"
-import { applyFactsRecovery } from "../facts/recovery"
 import { syncStores } from "./sync-stores.test-support"
+import { applyFactsBatch } from "../facts/extraction"
+import { interrupt } from "./devices.test-support"
 import { decideCommand, decideMessage } from "./decide"
 import { changeLedger, readLedger } from "./ledger"
-import { AGREEMENTS_LOG_PATH } from "./ops"
 import { AGREEMENTS_PATH } from "./types"
 
 const author = { agentId: "fixture", authorName: "Fixture" }
@@ -80,7 +79,7 @@ test("3.9 v5.1.206 and v5.1.207 concurrent migration and 3.6 concurrent add, dro
   expect((await readLedger(a)).ops.filter((op) => op.op === "seen")).toHaveLength(2)
 })
 
-test("3.11 a real sync after the log write and before the picture write keeps both devices' operations", async () => {
+test("S3 a real sync between the picture and log writes keeps both devices' operations", async () => {
   // given
   const { a, b, sync } = await stores()
   const batch = {
@@ -95,15 +94,13 @@ test("3.11 a real sync after the log write and before the picture write keeps bo
       },
     ],
   }
-  const plan = await planFactsMutation(a, batch, undefined)
-  for (const entry of plan.paths) await a.pathState.setIndex(entry.path, entry.post.index)
-  const log = plan.paths.find((entry) => entry.path === AGREEMENTS_LOG_PATH)
-  if (!log) throw new Error("Missing log")
-  await a.pathState.writeWorktree(log.path, log.post.worktree)
+  const stopped = interrupt(a, AGREEMENTS_PATH)
+  expect((await applyFactsBatch(a, batch, author)).outcome).toBe("committed")
+  stopped()
   // when
   await changeLedger(b, author, (ops) => decideCommand(ops, { op: "ack", id }, t + 3))
   await sync()
-  const result = await applyFactsRecovery(a, plan, 1, author)
+  const result = await applyFactsBatch(a, batch, author)
   await sync()
   // then
   expect(result.outcome).toBe("committed")

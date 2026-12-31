@@ -20,13 +20,7 @@ import type { MemoryCommandContext, MemoryCommandDeps, MemoryCommandHandler } fr
 // Load the extractor, its tools and receipt verification together only for a launch or finalization.
 export * as factsRun from "../facts-run-runtime"
 // Applying and finishing a facts batch happens only after an extraction, so the entry bundle loads it from here.
-export {
-  auditMemoryRepo,
-  applyFactsRecovery,
-  finishPublication,
-  planFactsMutation,
-  FactsPlanParentDirtyError,
-} from "@oh-my-opencode/memory-core"
+export { auditMemoryRepo, applyFactsUnderLock } from "@oh-my-opencode/memory-core"
 // Dream conversation loading and selection run only when a dream fires, so the entry bundle loads them from here.
 export { computeUnreflectedVolumeFast, loadConversations, selectLoadedConversations } from "../dream-selector"
 // The background maintenance pass runs runtime retention and the host sweep only when one is due, so the entry bundle loads them from here.

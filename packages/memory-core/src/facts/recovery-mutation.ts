@@ -8,7 +8,6 @@ export class FactsOwnershipLostError extends Error {
   constructor(
     message: string,
     readonly recoveryPath?: string,
-    readonly path?: string,
   ) {
     super(message)
   }
@@ -33,7 +32,7 @@ export class FactsMutationTransaction {
 
   constructor(
     private readonly repo: GitMemoryRepo,
-    private readonly recovery: Pick<FactsApplyRecovery, "paths">,
+    private readonly recovery: FactsApplyRecovery,
     private readonly initial: FactsOwnedState,
   ) {}
 
@@ -77,7 +76,7 @@ export class FactsMutationTransaction {
   ): Promise<void> {
     if (sameIdentity(expected, next)) return
     if (!(await this.repo.pathState.writeIndexIfIdentity(path, expected, next))) {
-      throw new FactsOwnershipLostError(`Facts ownership changed: ${path}:index`, undefined, path)
+      throw new FactsOwnershipLostError(`Facts ownership changed: ${path}:index`)
     }
     this.mutations.push({ path, surface: "index", before: expected, after: next })
   }
@@ -93,7 +92,6 @@ export class FactsMutationTransaction {
       throw new FactsOwnershipLostError(
         `Facts ownership changed: ${path}:worktree`,
         this.repo.pathState.consumeOwnershipLossRecoveryPath(),
-        path,
       )
     this.mutations.push({ path, surface: "worktree", before: expected, after: next })
   }

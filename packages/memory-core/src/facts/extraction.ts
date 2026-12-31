@@ -1,8 +1,11 @@
-import { ledgerPaths } from "../agreements/types"
+import { withLedgerLock } from "../agreements/ledger"
+import { writeAgreements } from "./agreement-recovery"
+import { isUnappliedStaleFactsRecovery } from "./recovery-ownership"
+import { ledgerPaths, type AgreementEvent } from "../agreements/types"
 import type { AgreementExtractionRecord, AgreementsPolicy, FactsKnownAgreement } from "../agreements/types"
 import type { GitCommitAuthor, GitMemoryRepo } from "../git"
 import { parseClaimReceipt, type ClaimReceipt } from "../provenance"
-import { applyFactsRecovery } from "./recovery"
+import { applyFactsRecovery, findFactsBatchReceipt } from "./recovery"
 import { factsRecordsHash, planFactsMutation, type FactsApplyRecovery } from "./mutation-plan"
 import type { FactsAliasTie, FactsPeopleRouting } from "./person-routing"
 import type { FactsQueueEntry } from "./schema"
@@ -53,6 +56,8 @@ export type ApplyFactsBatchResult =
   | { readonly outcome: "parent_dirty"; readonly detail?: string }
 
 export interface ApplyFactsBatchOptions {
+  readonly recovery?: FactsApplyRecovery
+  readonly onAgreementEvent?: (event: AgreementEvent) => void
   readonly people?: FactsPeopleRouting
   readonly agreements?: AgreementsPolicy
   readonly onAliasTie?: (tie: FactsAliasTie) => void
@@ -84,18 +89,44 @@ export async function applyFactsBatch(
   author: GitCommitAuthor,
   options: ApplyFactsBatchOptions = {},
 ): Promise<ApplyFactsBatchResult> {
+  return withLedgerLock(repo, undefined, () => applyFactsUnderLock(repo, batch, author, options))
+}
+
+export async function applyFactsUnderLock(
+  repo: GitMemoryRepo,
+  batch: FactsBatch,
+  author: GitCommitAuthor,
+  options: ApplyFactsBatchOptions,
+): Promise<ApplyFactsBatchResult> {
   validateFactsBatchId(batch.batchId)
   const count = factsBatchSize(batch)
   if (count === 0) return { outcome: "no_facts", affectedPaths: [] }
+  let recovery = options.recovery
+  if (recovery) validateFactsRecovery(recovery, batch)
+  const prior = await findFactsBatchReceipt(repo, batch.batchId)
+  if (prior) {
+    const commits = await repo.log({ includePaths: true, grep: [batch.batchId] })
+    return {
+      outcome: "committed",
+      sha: prior.sha,
+      affectedPaths: commits.find((c) => c.sha === prior.sha)?.paths ?? [],
+    }
+  }
   try {
-    const recovery = await planFactsMutation(repo, batch, options.people, options.onAliasTie, options.agreements)
-    if (recovery.paths.length === 0) return { outcome: "no_facts", affectedPaths: [] }
-    await options.publishRecovery?.(recovery)
-    return applyFactsRecovery(repo, recovery, count, author, {
-      batch,
-      agreementsPolicy: options.agreements,
-      publishRecovery: options.publishRecovery,
-    })
+    const sha = !recovery ? await writeAgreements(repo, batch, author, options) : undefined
+    if (!recovery && !batch.records.length)
+      return sha
+        ? { outcome: "committed", sha, affectedPaths: ledgerPaths }
+        : { outcome: "no_facts", affectedPaths: [] }
+    if (!recovery || (await isUnappliedStaleFactsRecovery(repo, recovery))) {
+      recovery = await planFactsMutation(repo, batch, options.people, options.onAliasTie)
+      if (!recovery.paths.length) return { outcome: "no_facts", affectedPaths: [] }
+      await options.publishRecovery?.(recovery)
+    }
+    const result = await applyFactsRecovery(repo, recovery, count, author)
+    return sha && result.outcome === "committed"
+      ? { ...result, affectedPaths: [...ledgerPaths, ...result.affectedPaths] }
+      : result
   } catch (error) {
     if (error instanceof Error && error.name === "FactsPlanParentDirtyError")
       return { outcome: "parent_dirty", detail: error.message }
@@ -108,9 +139,6 @@ export function validateFactsRecovery(recovery: FactsApplyRecovery, batch: Facts
   if (
     recovery.version !== 1 ||
     (recovery.agreementEventVersion !== undefined && recovery.agreementEventVersion !== 1) ||
-    (recovery.agreementLogVersion !== undefined &&
-      (recovery.agreementLogVersion !== 1 ||
-        !ledgerPaths.every((path) => recovery.paths.some((entry) => entry.path === path)))) ||
     recovery.batchId !== batch.batchId ||
     recovery.recordsHash !== factsRecordsHash(batch.records, batch.agreements) ||
     recovery.paths.some((entry, index) => index > 0 && (recovery.paths[index - 1]?.path ?? "") >= entry.path)

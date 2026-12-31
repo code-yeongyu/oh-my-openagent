@@ -6,6 +6,7 @@ import { memoryWriterLockPath, parseLockRecord, type LockRecord } from "../locks
 import { isLockOwnerProvenDead } from "../locks/acquire"
 import { provenDeadTakeoverFor } from "../locks/proven-dead-takeovers"
 import { isGitLockError, withGitLockRetry } from "./config-lock"
+import { gitPath } from "./git-dir"
 import { GitError } from "./errors"
 import { identityLocksDirForRepo, probeGitActivityIdle } from "./git-activity-lock"
 import { PRODUCTION_LOCK_SCANS, type GitLockScans } from "./lock-scans"
@@ -152,7 +153,7 @@ export async function sweepStrandedGitLockFiles(
   settleMs = GIT_LOCK_SETTLE_MS,
   scans: GitLockScans = PRODUCTION_LOCK_SCANS,
 ): Promise<GitLockSweepReport> {
-  const present = await presentLockFiles(join(dir, ".git"))
+  const present = await presentLockFiles(gitPath(dir, "."))
   if (present.size === 0) return { removed: [], kept: [] }
   const previous = await authorizedPreviousOwner(dir)
   if (previous === null) return keepAll(present, "owner-not-proven-dead")

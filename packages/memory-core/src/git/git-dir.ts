@@ -1,3 +1,5 @@
+import { memoryGitEnvironment } from "./exec-environment"
+import { spawnGitSync } from "./git-sync-spawn"
 import { existsSync, readFileSync, statSync } from "../fs/resilient"
 import { isAbsolute, join, resolve } from "node:path"
 
@@ -33,4 +35,10 @@ export function resolveHooksDir(repoPath: string): string {
 
 function absolutize(path: string, base: string): string {
   return isAbsolute(path) ? path : resolve(base, path)
+}
+
+export function gitPath(cwd: string, name: string) {
+  const result = spawnGitSync(["rev-parse", "--git-path", name], { cwd, env: memoryGitEnvironment(process.env) })
+  if (result.status !== 0) throw new Error("Cannot resolve Git path for " + name)
+  return resolve(cwd, result.stdout.trimEnd())
 }

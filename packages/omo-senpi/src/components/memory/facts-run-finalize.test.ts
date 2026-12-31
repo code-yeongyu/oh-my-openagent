@@ -11,13 +11,37 @@ import {
   type FactsPayload,
   parseFactsExtractionJsonl,
   readLedger,
-  planFactsMutation,
+  applyFactsBatch,
+  type FactsApplyRecovery,
+  type FactsBatch,
   proposalId,
   renderClaimReceipt,
 } from "@oh-my-opencode/memory-core"
 
 import { FactsExtractorRunner, fixture, runnerOptions } from "./facts-runner.test-support"
 import { writeRunJsonAtomic } from "./worker/run-artifacts"
+
+async function interruptAfterPlanning(repo: GitMemoryRepo, batch: FactsBatch) {
+  const plans: FactsApplyRecovery[] = []
+  await expect(
+    applyFactsBatch(
+      repo,
+      batch,
+      { agentId: "fixture", authorName: "Fixture" },
+      {
+        publishRecovery: async (plan) => {
+          plans.push(plan)
+          throw new Error("interrupted after ledger commit")
+        },
+      },
+    ),
+  ).rejects.toThrow("interrupted after ledger commit")
+  const [plan] = plans
+  if (!plan) throw Error("missing ordinary plan")
+  for (const path of plan.paths)
+    expect(await repo.pathState.writeIndexIfIdentity(path.path, path.pre.index, path.post.index)).toBe(true)
+  return plan
+}
 
 test.each(["ordinary-missing", "ordinary-older", "unplanned", "planned", "rechecked", "filtered", "withdrawn"])(
   "reconcile finishes a %s run and keeps the plan it finds",
@@ -82,10 +106,7 @@ test.each(["ordinary-missing", "ordinary-older", "unplanned", "planned", "rechec
         : record,
     )
     const applyRecovery =
-      stage === "unplanned" ? undefined : await planFactsMutation(repo, { batchId, records, agreements }, undefined)
-    for (const path of applyRecovery?.paths ?? []) {
-      expect(await repo.pathState.writeIndexIfIdentity(path.path, path.pre.index, path.post.index)).toBe(true)
-    }
+      stage === "unplanned" ? undefined : await interruptAfterPlanning(repo, { batchId, records, agreements })
     await writeRunJsonAtomic(join(runDir, "ledger.json"), {
       version: 1,
       runId,
@@ -135,7 +156,7 @@ test.each(["ordinary-missing", "ordinary-older", "unplanned", "planned", "rechec
   },
 )
 
-test("a staged agreement retains the speaker proven by the journal through recovery", async () => {
+test("an interrupted mixed batch retains the speaker and suffix through recovery", async () => {
   // given
   const { root, identity, queue } = await fixture()
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
@@ -159,15 +180,17 @@ test("a staged agreement retains the speaker proven by the journal through recov
     primaryHuman: { slug: "human", aliases: [] },
     entries: [{ ...queued, entries }],
   }
+  const text = 'Review files [about "docs!"] [except "draft"] [until 2099-01-01]'
   const raw = JSON.stringify({
     action: "new",
     date: payload.today,
-    text: "Review files",
+    text,
     applies: "global",
     source: { sessionId: queued.sessionId, messageId: "m1" },
   })
   await writeRunJsonAtomic(join(runDir, "facts-payload.json"), payload)
-  await writeFile(join(runDir, "extraction.jsonl"), "")
+  const fact = JSON.stringify({ scope: "project", text: "Build output", date: payload.today })
+  await writeFile(join(runDir, "extraction.jsonl"), fact)
   await writeFile(join(runDir, "agreements.jsonl"), raw)
   const agreements = parseAgreementRecordsJsonl(raw, {
     payload,
@@ -175,9 +198,13 @@ test("a staged agreement retains the speaker proven by the journal through recov
       throw Error("unexpected refusal")
     },
   })
-  const applyRecovery = await planFactsMutation(repo, { batchId, records: [], agreements }, undefined)
-  for (const path of applyRecovery.paths)
-    expect(await repo.pathState.writeIndexIfIdentity(path.path, path.pre.index, path.post.index)).toBe(true)
+  const applyRecovery = await interruptAfterPlanning(repo, {
+    batchId,
+    records: parseFactsExtractionJsonl(fact),
+    agreements,
+  })
+  const before = await readLedger(repo)
+  expect(before.rows.map((row) => row.text)).toEqual([text])
   await writeRunJsonAtomic(join(runDir, "ledger.json"), {
     version: 1,
     runId,
@@ -191,6 +218,10 @@ test("a staged agreement retains the speaker proven by the journal through recov
   await new FactsExtractorRunner(runnerOptions(root, identity, queue, "empty")).reconcilePending()
   // then
   const { ops } = await readLedger(repo)
+  expect(ops).toEqual(before.ops)
+  expect(ops.filter((op) => op.op === "source")).toHaveLength(1)
+  expect(await queue.listPending()).toHaveLength(0)
+  expect(await readFile(join(repo.dir, "notes/facts/2026-08.md"), "utf8")).toContain("Build output")
   expect(ops).toContainEqual(expect.objectContaining({ op: "source", t: Date.parse(sent_at), speaker: "person" }))
   expect(await repo.status()).toBe("")
 })

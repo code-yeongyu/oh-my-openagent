@@ -1,33 +1,62 @@
 import { GitMemoryRepo } from "../git"
-import { applyFactsRecovery } from "../facts/recovery"
-import { decideCommand } from "./decide"
+import { applyFactsBatch, type FactsBatch } from "../facts/extraction"
+import type { FactsApplyRecovery } from "../facts/mutation-plan"
+import { decideCommand, type AgreementCommand } from "./decide"
 import { changeLedger } from "./ledger"
+import { ledgerPaths } from "./types"
 
-const { dir, step, plan, command } = JSON.parse(process.argv[2] ?? "")
+const {
+  dir,
+  step,
+  batch,
+  command,
+  saved,
+}: { dir: string; step: string; batch?: FactsBatch; saved?: FactsApplyRecovery; command?: AgreementCommand } =
+  JSON.parse(process.argv[2] ?? "")
 const repo = new GitMemoryRepo({ dir, agentId: "kill" })
 const author = { agentId: "kill", authorName: "Fixture" }
-let writes = 0
-const stop = () => {
-  if (++writes === step) process.kill(process.pid, "SIGKILL")
+let recovery: FactsApplyRecovery | undefined
+async function pause(at: string) {
+  if (at !== step) return
+  console.log(JSON.stringify({ at, recovery }))
+  await Bun.stdin.text()
+  throw new Error("parent closed the pipe without killing writer")
+}
+const result = repo.git.result.bind(repo.git)
+repo.git.result = async (args, ...rest) => {
+  const output = await result(args, ...rest)
+  if (args.includes("update-index")) await pause("private index")
+  return output
 }
 const git = repo.git.run.bind(repo.git)
 repo.git.run = async (args, ...rest) => {
+  if (args.includes("update-ref")) await pause("before HEAD")
   const result = await git(args, ...rest)
-  if (args.includes("update-ref")) stop()
+  if (args.includes("read-tree")) await pause("read tree")
+  if (args.includes("write-tree")) await pause("write tree")
+  if (args.includes("update-ref")) await pause("HEAD")
+  if (args.includes("commit")) await pause("facts commit")
   return result
 }
 const index = repo.pathState.writeIndexIfIdentity.bind(repo.pathState)
 repo.pathState.writeIndexIfIdentity = async (...args) => {
   const result = await index(...args)
-  stop()
+  await pause("index " + (ledgerPaths.includes(args[0]) ? args[0] : "note"))
   return result
 }
 const work = repo.pathState.writeWorktreeIfIdentity.bind(repo.pathState)
 repo.pathState.writeWorktreeIfIdentity = async (...args) => {
   const result = await work(...args)
-  stop()
+  await pause("work " + (ledgerPaths.includes(args[0]) ? args[0] : "note"))
   return result
 }
-if (plan) await applyFactsRecovery(repo, plan, 2, author)
-else await changeLedger(repo, author, (ops) => decideCommand(ops, command, 1800000000000))
+if (batch)
+  await applyFactsBatch(repo, batch, author, {
+    ...(saved && { recovery: saved }),
+    publishRecovery: async (plan) => {
+      recovery = plan
+      await pause("plan")
+    },
+  })
+else if (command) await changeLedger(repo, author, (ops) => decideCommand(ops, command, 1800000000000))
 throw new Error("Did not reach write " + step)

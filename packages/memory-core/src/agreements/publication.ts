@@ -1,101 +1,135 @@
-import type { GitMemoryRepo, GitPathState } from "../git"
-import type { FactsRecoveryPath } from "../facts/mutation-plan"
-import { sameIdentity } from "../facts/recovery-ownership"
-import { unionLog, type Images, type RequiredImages } from "./images"
-import { unionPictures } from "./picture"
+import { GitMemoryRepo, type GitCommitAuthor, type GitPathState } from "../git"
+import { advanceHead, commitTree } from "../git/private-tree"
+import { provenanceStrippedTrailers, strippedLegacyUserHeader } from "../tools/claim-frontmatter"
 import { decodeLedgerBytes, encodeLedgerBytes } from "./bytes"
+import { parseLog } from "./ops"
+import { pictureDiagnostics } from "./picture"
+import { renderChange, stale, union, type Images, type RequiredImages } from "./images"
 import { AGREEMENTS_LOG_PATH, AGREEMENTS_PATH, ledgerPaths } from "./types"
-
-export { ledgerPaths }
-
-export type Surface = ReadonlyMap<string, GitPathState>
-
-export async function readImages(repo: GitMemoryRepo, states: Surface): Promise<Images> {
-  const read = async (path: string) => {
-    const state = states.get(path)?.worktree
-    return state?.kind === "file" ? readImage(repo, state.oid) : undefined
-  }
-  return { log: await read(AGREEMENTS_LOG_PATH), picture: await read(AGREEMENTS_PATH) }
-}
 
 export async function readImage(repo: GitMemoryRepo, oid?: string) {
   return oid ? decodeLedgerBytes(await repo.pathState.readBlobBytes(oid)) : undefined
 }
 
-export async function readSurfaces(
-  repo: GitMemoryRepo,
-  head: string,
-  states: Surface,
-  owned: readonly FactsRecoveryPath[] = [],
-  allowPre = true,
-): Promise<Images> {
-  const tree = await repo.lsTreeBlobs(head)
-  const committed = (path: string) => tree.find((entry) => entry.path === path)?.oid
-  const staged = await repo.git.run(["diff-index", "--cached", "--name-only", "-z", head, "--", ...ledgerPaths])
-  const changed = new Set(staged.stdout.split("\0"))
-  for (const path of ledgerPaths) {
-    const index = states.get(path)?.index
-    const saved = owned.find((entry) => entry.path === path)
-    if (
-      (!changed.has(path) && index?.oid === committed(path)) ||
-      (saved && ((allowPre && sameIdentity(index, saved.pre.index)) || sameIdentity(index, saved.post.index)))
-    )
-      continue
-    if ((await repo.head()) !== head) break
-    throw Object.assign(new Error("Keep staged changes to " + path + ". Commit or unstage them before retrying."), {
-      waiting: true,
-    })
+async function snapshot(repo: GitMemoryRepo, parent: string) {
+  const tree = await repo.lsTreeBlobs(parent)
+  const states = await repo.pathState.captureAll(ledgerPaths)
+  const cache = new Map<string, string | undefined>()
+  async function read(oid?: string) {
+    if (oid && !cache.has(oid)) cache.set(oid, await readImage(repo, oid))
+    return oid ? cache.get(oid) : undefined
   }
-  const work = await readImages(repo, states)
-  const committedLog = await readImage(repo, committed(AGREEMENTS_LOG_PATH))
-  const index = states.get(AGREEMENTS_LOG_PATH)?.index?.oid
-  const stagedLog = index === committed(AGREEMENTS_LOG_PATH) ? undefined : await readImage(repo, index)
-  const prefix = committedLog && !committedLog.endsWith("\n") ? committedLog + "\n" : committedLog
-  const extended = prefix && work.log?.startsWith(prefix)
-  const logs = [extended ? work.log : committedLog, work.log, stagedLog].filter((v) => v !== undefined)
-  const log =
-    logs.length === 0 ? undefined : logs.every((v) => v === logs[0]) ? logs[0] : unionLog(logs[0] ?? "", logs.slice(1))
-  const saved = await readImage(repo, committed(AGREEMENTS_PATH))
-  const picture = saved && saved !== work.picture ? unionPictures([work.picture, saved]) : work.picture
-  return { log, picture }
+  async function images(oid: (path: string) => string | undefined) {
+    return { log: await read(oid(AGREEMENTS_LOG_PATH)), picture: await read(oid(AGREEMENTS_PATH)) }
+  }
+  const head = await images((path) => tree.find((entry) => entry.path === path)?.oid)
+  const index = await images((path) => states.get(path)?.index?.oid)
+  const work = await images((path) => {
+    const file = states.get(path)?.worktree
+    return file?.kind === "file" ? file.oid : undefined
+  })
+  const verify = async () => {
+    const now = await repo.pathState.captureAll(ledgerPaths)
+    return ledgerPaths.every((path) => JSON.stringify(now.get(path)) === JSON.stringify(states.get(path)))
+  }
+  return { head, index, work, states, verify }
 }
 
-export async function planPath(
-  repo: GitMemoryRepo,
-  path: string,
-  pre: GitPathState,
-  value: string,
-): Promise<FactsRecoveryPath> {
-  const bytes = ledgerPaths.includes(path) ? encodeLedgerBytes(value) : value
-  const worktreeOid = await repo.pathState.hashWorktreeBlob(bytes, true)
-  const indexOid = ledgerPaths.includes(path) ? worktreeOid : await repo.pathState.hashIndexBlob(path, bytes, true)
+async function target(repo: GitMemoryRepo, path: string, pre: GitPathState | undefined, text: string) {
+  if (!pre) throw new Error("Missing ledger input")
+  const oid = await repo.pathState.hashWorktreeBlob(encodeLedgerBytes(text), true)
   const mode = process.platform === "win32" ? 0o644 : pre.worktree.kind === "file" ? pre.worktree.mode & 0o700 : 0o600
-  return {
-    path,
-    pre,
-    post: {
-      index: { mode: pre.index?.mode ?? "100644", oid: indexOid },
-      worktree: { kind: "file", mode, oid: worktreeOid },
-    },
+  const index = { mode: pre.index?.mode ?? "100644", oid }
+  const worktree = { kind: "file" as const, mode, oid }
+  return { path, pre, post: { index, worktree } }
+}
+
+async function checkout(repo: GitMemoryRepo, paths: Awaited<ReturnType<typeof target>>[]) {
+  // Finish the picture first. A missing log line continues to trigger settlement until the last setter.
+  for (const { path, pre, post } of paths) {
+    if (pre.index?.oid !== post.index.oid && !(await repo.pathState.writeIndexIfIdentity(path, pre.index, post.index)))
+      return false
+    if (
+      (pre.worktree.kind !== "file" || pre.worktree.oid !== post.worktree.oid) &&
+      !(await repo.pathState.writeWorktreeIfIdentity(path, pre.worktree, post.worktree))
+    )
+      return false
   }
+  return true
 }
 
-export async function planImages(repo: GitMemoryRepo, states: Surface, images: RequiredImages) {
-  const paths: FactsRecoveryPath[] = []
-  for (const path of ledgerPaths) {
-    const before = states.get(path)
-    if (!before) throw new Error("Missing agreement pre-image")
-    paths.push(await planPath(repo, path, before, path === AGREEMENTS_PATH ? images.picture : images.log))
+type Change<T> = (before: Images) => Promise<{ value: T; images?: RequiredImages; message: string; receipt?: boolean }>
+
+// Caller holds memory-write for the whole operation, including ordinary facts planning or sync capture.
+export async function settleLedger(dir: string) {
+  const repo = new GitMemoryRepo({ dir, agentId: "agreements" })
+  if (!(await repo.status(ledgerPaths)).trim()) return
+  await publish(repo, { agentId: repo.agentId, authorName: "Memory recovery" })
+}
+
+export async function publish<T>(repo: GitMemoryRepo, author: GitCommitAuthor, change?: Change<T>, released?: string) {
+  if (change) await settleLedger(repo.dir)
+  await repo.prepareWrite()
+  await repo.statusAfterSwapRecovery()
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const parent = await repo.head()
+    if (!parent) throw new Error("Missing agreement HEAD")
+    const { head, index, work, states, verify } = await snapshot(repo, parent)
+    if (!change && !stale(head, index) && !stale(head, work)) return
+    const foreignLog = index.log !== head.log && index.log && parseLog(index.log).bad.length
+    const foreignPicture =
+      index.picture !== head.picture &&
+      index.picture !== released &&
+      index.picture &&
+      pictureDiagnostics(index.picture).length
+    if (change && (foreignLog || foreignPicture)) {
+      if ((await repo.head()) !== parent) continue
+      throw new Error("Keep staged changes to agreements. Commit or unstage them before retrying.")
+    }
+    const before = union(head, index, work, released)
+    const result = await change?.(before)
+    const images = result ? result.images : renderChange(before, { ops: [] })
+    if (!images) {
+      if (!(await verify()) || (await repo.head()) !== parent) continue
+      return { value: result?.value, sha: undefined }
+    }
+    const paths = [
+      await target(repo, AGREEMENTS_PATH, states.get(AGREEMENTS_PATH), images.picture),
+      await target(repo, AGREEMENTS_LOG_PATH, states.get(AGREEMENTS_LOG_PATH), images.log),
+    ]
+    let sha = parent
+    if (images.log !== head.log || images.picture !== head.picture || result?.receipt) {
+      const stripped = strippedLegacyUserHeader(head.picture, images.picture) ? [AGREEMENTS_PATH] : []
+      const message = result?.message ?? "Settle working agreements\n\nOmo-Writer: recovery"
+      sha = await commitTree(
+        repo.git,
+        parent,
+        paths,
+        [message, ...provenanceStrippedTrailers(stripped)].join("\n"),
+        author,
+      )
+    }
+    if (await moveHeadAndCheckout(repo, parent, sha, paths, verify, !change)) return { value: result?.value, sha }
   }
-  return paths
+  throw new Error("Agreement files changed during three write attempts")
 }
 
-export async function stillMatches(repo: GitMemoryRepo, paths: readonly FactsRecoveryPath[], phase: "pre" | "post") {
-  const current = await repo.pathState.captureAll(paths.map((entry) => entry.path))
-  return paths.every((entry) => sameIdentity(current.get(entry.path), entry[phase]))
-}
-
-export async function sameLedgerInput(repo: GitMemoryRepo, states: Surface): Promise<boolean> {
-  const now = await repo.pathState.captureAll(ledgerPaths)
-  return ledgerPaths.every((path) => sameIdentity(now.get(path), states.get(path)))
+async function moveHeadAndCheckout(
+  repo: GitMemoryRepo,
+  parent: string,
+  sha: string,
+  paths: Awaited<ReturnType<typeof target>>[],
+  verify: () => Promise<boolean>,
+  settling: boolean,
+) {
+  if (sha === parent) {
+    if (!(await verify()) || (await repo.head()) !== parent) return false
+  } else if (!(await advanceHead(repo.git, sha, parent, verify))) return false
+  // HEAD is authoritative from here. A failed checkout cannot undo this decision.
+  const complete = await checkout(repo, paths).catch((error: unknown) => {
+    if (settling) throw error
+    return false
+  })
+  if (sha !== parent) await repo.git.result(["hook", "run", "--ignore-missing", "post-commit"]).catch(() => undefined)
+  return !settling || complete
 }
