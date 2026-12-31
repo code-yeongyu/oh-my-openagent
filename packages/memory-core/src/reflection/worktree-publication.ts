@@ -1,176 +1,167 @@
 import { randomUUID } from "node:crypto"
 import { dirname, join } from "node:path"
-import { appendFile, link, lstat, mkdir, readFile, rename, rm, unlink, writeFile } from "../fs/resilient"
-import { parseCatFileBytes } from "../git/repo-tree"
+import { appendFile, existsSync, mkdir, readFile, unlink, writeFile } from "../fs/resilient"
+import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
+import { assertSafeParents, errorCode } from "../git/path-state-files"
 import { compareAndSwapHead } from "../git/private-tree"
 import { NO_AUTO_MAINTENANCE } from "../git/no-auto-maintenance"
-import type { ReflectionWorktree } from "./worktree"
-import { gitOrThrow, optionalRevision, retryOnIndexLock, runGit, type IndexLockRetry } from "./worktree-integration-git"
+import { keptNotesFolder, refusedPublication, type ReflectionWorktree } from "./worktree"
+import {
+  gitOrThrow,
+  isAncestor,
+  optionalRevision,
+  retryOnIndexLock,
+  runGit,
+  type IndexLockRetry,
+} from "./worktree-integration-git"
+import {
+  addCheckout,
+  changes,
+  inspect,
+  matches,
+  PublicationConflict,
+  returnOriginals,
+  takeOriginal,
+  type Change,
+} from "./worktree-publication-files"
+
+import { installed, unchangedElsewhere } from "./worktree-publication-checks"
+export { installed } from "./worktree-publication-checks"
 
 interface Publication {
   head: string
   commit: string
 }
-interface Change {
-  path: string
-  before?: Buffer
-  after?: Buffer
-  mode: number
+interface Attempt extends Publication {
+  kept: string
+  plan: Change[]
 }
 
 export function publicationMarker(tree: ReflectionWorktree) {
   return join(dirname(tree.commonConfigPath), "omo-reflection-publication")
 }
 
-async function changes(tree: ReflectionWorktree, { head, commit }: Publication) {
-  const cwd = tree.parent.dir
-  const diff = await gitOrThrow(tree.exec, cwd, [
-    "diff",
-    "--raw",
-    "--no-abbrev",
-    "--no-renames",
-    "-z",
-    head,
-    commit,
-    "--",
-  ])
-  const fields = diff.stdout.split("\0")
-  const plan: Change[] = []
-  const ids = new Set<string>()
-  for (let i = 0; i + 1 < fields.length; i += 2) {
-    for (const id of fields[i]?.split(" ").slice(2, 4) ?? []) if (!/^0+$/.test(id)) ids.add(id)
-  }
-  const batch = await tree.exec.run(["cat-file", "--batch"], {
-    cwd,
-    timeoutMs: 30000,
-    stdin: [...ids].join("\n") + "\n",
-  })
-  if (batch.code !== 0) throw new Error(batch.stderr.trim())
-  const blobs = parseCatFileBytes(batch.stdoutBytes ?? Buffer.from(batch.stdout))
-  const blob = (mode: string, id: string) => {
-    if (mode === "000000") return undefined
-    const bytes = blobs.get(id)
-    if (!bytes || !/^100(644|755)$/.test(mode)) throw new Error("Cannot publish a non-regular memory file")
-    return bytes
-  }
-  for (let i = 0; i + 1 < fields.length; i += 2) {
-    const [from = "", to = "", old = "", next = ""] = (fields[i] ?? "").slice(1).split(" ")
-    const path = fields[i + 1] ?? ""
-    if (
-      !path ||
-      path.includes("\\") ||
-      path.split("/").some((part) => !part || part === ".." || part.toLowerCase() === ".git")
-    )
-      throw new Error("Unsafe memory path")
-    plan.push({
-      path,
-      before: blob(from, old),
-      after: blob(to, next),
-      mode: to === "100755" ? 0o755 : 0o644,
-    })
-  }
-  return plan
-}
-
-async function matches(root: string, path: string, bytes: Buffer | undefined) {
-  let current = root
-  try {
-    const parts = path.split("/")
-    for (const part of parts.slice(0, -1)) {
-      current = join(current, part)
-      if (!(await lstat(current)).isDirectory()) return false
-    }
-    const file = join(root, path)
-    if (!(await lstat(file)).isFile() || !bytes) return false
-    return (await readFile(file)).equals(bytes)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return bytes === undefined
-    throw error
-  }
-}
-
-// A ref transaction does not include the filesystem. Check again immediately before each
-// replacement. A later edit is left in place as an unstaged change, including on recovery.
-async function install(tree: ReflectionWorktree, plan: Change[], { head, commit }: Publication, retry: IndexLockRetry) {
-  const root = tree.parent.dir
-  const wrote = tree.afterPublicationWrite
-  for (const { path, before, after, mode } of plan) {
-    const file = join(root, path)
-    if (!(await matches(root, path, before))) continue
-    if (!after) {
-      await unlink(file)
-      wrote?.()
-      continue
-    }
-    const temp = publicationMarker(tree) + "." + randomUUID()
-    try {
-      await writeFile(temp, after, { mode, flag: "wx" })
-      wrote?.()
-      if (!before) {
-        await mkdir(dirname(file), { recursive: true })
-        wrote?.()
-      }
-      if (!(await matches(root, path, before))) continue
-      if (before) await rename(temp, file)
-      else await link(temp, file)
-      wrote?.()
-    } finally {
-      await rm(temp, { force: true })
-      wrote?.()
-    }
-  }
-  // Two-tree read-tree (without -u) locks the index and refuses conflicting entries.
-  // It retains unrelated staged work. Never reset even a single path on failure.
-  if ((await optionalRevision(tree.exec, root, "HEAD")) !== commit) return
-  const result = await retryOnIndexLock(retry, () => runGit(tree.exec, root, ["read-tree", "-i", "-m", head, commit]))
-  if (result.code !== 0) throw new Error(result.stderr.trim())
-}
-
 function swap(tree: ReflectionWorktree, to: string, from: string) {
   return compareAndSwapHead(tree.exec, tree.parent.dir, 30_000, "omo-reflection", to, from, NO_AUTO_MAINTENANCE)
 }
 
-// A writer can stage a change at the exact update-ref boundary. While no file or index
-// entry has been installed we can still withdraw our own commit by CAS. Persist the
-// distinction before touching files, so a crash here repeats the check, not the install.
-async function startInstall(tree: ReflectionWorktree, publication: Publication, plan: Change[]) {
+// Once every original is held, the remaining operations only fill empty slots.
+// Recovery enters here only with proof of custody for *all* displaced originals.
+async function finishAdditions(tree: ReflectionWorktree, attempt: Attempt, retry: IndexLockRetry) {
+  const { head, commit, kept, plan } = attempt
   const {
     exec,
     parent: { dir },
   } = tree
-  const { head, commit } = publication
-  const index = await runGit(exec, dir, ["diff", "--cached", "--quiet", head, "--"])
-  const working = await runGit(exec, dir, ["diff", "--quiet", "--"])
-  const files = await gitOrThrow(exec, dir, ["ls-files", "--others", "--exclude-standard", "-z"])
-  let dirty = index.code !== 0 || working.code !== 0 || files.stdout !== ""
-  for (const change of plan) if (!(await matches(dir, change.path, change.before))) dirty = true
-  if (dirty) {
-    await swap(tree, head, commit)
-    return false
+  if (!(await unchangedElsewhere(tree, attempt))) throw new PublicationConflict()
+  const missing: Change[] = []
+  for (const entry of plan) {
+    const { before, after, path } = entry
+    if (before && !(await matches(tree, kept, path, before))) throw new PublicationConflict()
+    if (await inspect(dir, path)) {
+      if (!(await matches(tree, dir, path, after))) throw new PublicationConflict()
+    } else if (after) missing.push(entry)
   }
-  await appendFile(publicationMarker(tree), "\ninstall")
+  for (const { path, after, mode, before } of missing) {
+    if (!after) continue
+    const source = before ? path : plan.find((entry) => !entry.after && entry.before === after)?.path
+    const original = source ? await inspect(kept, source) : undefined
+    await addCheckout(tree, path, after, original ? original.mode & 0o777 : mode & 0o700)
+  }
+  if (!(await unchangedElsewhere(tree, attempt))) throw new PublicationConflict()
+  for (const { path, before, after } of plan) {
+    if ((before && !(await matches(tree, kept, path, before))) || !(await matches(tree, dir, path, after)))
+      throw new PublicationConflict()
+  }
+  // -i updates only the index. A conflicting staged entry vetoes the two-tree operation.
+  const result = await retryOnIndexLock(retry, () => runGit(exec, dir, ["read-tree", "-i", "-m", head, commit]))
+  if (result.code !== 0 || !(await installed(tree, commit))) throw new PublicationConflict()
+}
+
+async function withdraw(tree: ReflectionWorktree, attempt: Attempt) {
+  await returnOriginals(tree, attempt.kept, attempt.plan)
+  if ((await optionalRevision(tree.exec, tree.parent.dir, "HEAD")) === attempt.commit)
+    await swap(tree, attempt.head, attempt.commit)
+}
+
+async function closeMarker(tree: ReflectionWorktree) {
+  await unlink(publicationMarker(tree))
   tree.afterPublicationWrite?.()
-  return true
+}
+
+// Reopening the same run must not start the destructive pass again, even if
+// recovery itself stops after the rollback. Pure additions can be recalculated.
+async function declineRemoval(tree: ReflectionWorktree, head: string, commit: string, refusal: string, plan: Change[]) {
+  if (existsSync(refusal)) return
+  const git = (argv: string[]) => gitOrThrow(tree.exec, tree.parent.dir, argv)
+  const stats = await git(["diff", "--numstat", "--no-renames", "-z", head, commit, "--"])
+  if (!plan.some((entry) => !entry.after) && !stats.stdout.split("\0").some((row) => row && row.split("\t")[1] !== "0"))
+    return
+  await writeFile(refusal, commit, { mode: 0o600, flag: "wx" })
+  tree.afterPublicationWrite?.()
 }
 
 export async function resumePublication(tree: ReflectionWorktree, retry: IndexLockRetry) {
-  const path = publicationMarker(tree)
-  const raw = await readFile(path, "utf8").catch((error: NodeJS.ErrnoException) => {
+  const raw = await readFile(publicationMarker(tree), "utf8").catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error
   })
   if (raw === undefined) return
-  const [head, commit, phase] = raw.split("\n")
+  const [head, commit, folder, phase] = raw.split("\n")
+  if (
+    !head ||
+    !commit ||
+    !/^([a-f0-9]{40}|[a-f0-9]{64})$/.test(commit) ||
+    (await optionalRevision(tree.exec, tree.parent.dir, commit + "^1")) !== head
+  ) {
+    await closeMarker(tree)
+    return
+  }
+  const plan = await changes(tree, head, commit)
   const current = await optionalRevision(tree.exec, tree.parent.dir, "HEAD")
-  if (head && commit && commit === current && (await optionalRevision(tree.exec, tree.parent.dir, "HEAD^1")) === head) {
-    const saved = { head, commit }
-    const plan = await changes(tree, saved)
-    if (phase === "install" || (await startInstall(tree, saved, plan))) {
-      if ((await optionalRevision(tree.exec, tree.parent.dir, "HEAD")) === commit)
-        await install(tree, plan, saved, retry)
+  const receipt = await gitOrThrow(tree.exec, tree.parent.dir, [
+    ...STABLE_LOG_OUTPUT,
+    "show",
+    "-s",
+    "--format=%(trailers:key=Omo-Run,valueonly)",
+    commit,
+  ])
+  const runId = receipt.stdout.trim()
+  if (!runId) throw new Error("Missing interrupted publication receipt")
+  const refusal = refusedPublication(tree, runId)
+  if (
+    !existsSync(refusal) &&
+    current &&
+    (await isAncestor(tree.exec, tree.parent.dir, commit, current)) &&
+    (await installed(tree, current))
+  ) {
+    await closeMarker(tree)
+    return
+  }
+  if (!folder || folder === "install") {
+    await declineRemoval(tree, head, commit, refusal, plan)
+    // V4 never retained displaced files. If it stranded a removal on disk,
+    // offer the old blob only to a vacant path. Never resume its destructive pass.
+    if (folder === "install") {
+      for (const { path, before, mode } of plan) {
+        if (before && !(await inspect(tree.parent.dir, path))) await addCheckout(tree, path, before, mode & 0o700)
+      }
+    }
+    if (current === commit) await swap(tree, head, commit)
+  } else {
+    if (!/^omo-kept\/[a-zA-Z0-9._-]+\/[a-f0-9-]{36}$/.test(folder) || folder.includes("/../"))
+      throw new Error("Invalid publication record")
+    await assertSafeParents(dirname(tree.commonConfigPath), folder + "/note")
+    const attempt = { head, commit, plan, kept: join(dirname(tree.commonConfigPath), folder) }
+    try {
+      if (existsSync(refusal) || current !== commit || phase !== "install") throw new PublicationConflict()
+      await finishAdditions(tree, attempt, retry)
+    } catch (error) {
+      if (!(error instanceof PublicationConflict) && !errorCode(error)) throw error
+      await declineRemoval(tree, head, commit, refusal, plan)
+      await withdraw(tree, attempt)
     }
   }
-  await unlink(path)
-  tree.afterPublicationWrite?.()
+  await closeMarker(tree)
 }
 
 export async function publish(
@@ -178,24 +169,39 @@ export async function publish(
   publication: Publication,
   retry: IndexLockRetry,
   owned: boolean,
+  runId: string,
 ) {
   const { head, commit } = publication
-  const plan = await changes(tree, publication)
-  const path = publicationMarker(tree)
-  // This intent alone is never permission to advance HEAD. Only an already landed
-  // first-parent pair may be replayed after process death.
-  await writeFile(path, head + "\n" + commit + (owned ? "\ninstall" : ""), { flag: "wx" })
+  const plan = await changes(tree, head, commit)
+  const folder = keptNotesFolder(runId).slice(".git/".length) + "/" + randomUUID()
+  await assertSafeParents(dirname(tree.commonConfigPath), folder + "/note")
+  const kept = join(dirname(tree.commonConfigPath), folder)
+  const attempt = { head, commit, plan, kept }
+  const marker = publicationMarker(tree)
+  await writeFile(marker, head + "\n" + commit + "\n" + folder, { flag: "wx" })
   tree.afterPublicationWrite?.()
-  const finish = async <T extends string>(result: T) => {
-    await unlink(path)
-    tree.afterPublicationWrite?.()
-    return result
+  if (!(await swap(tree, commit, head))) {
+    await closeMarker(tree)
+    return "retry"
   }
-  if (!(await swap(tree, commit, head))) return finish("retry")
-  if (!owned) {
-    if (!(await startInstall(tree, publication, plan))) return finish("dirty")
-    if ((await optionalRevision(tree.exec, tree.parent.dir, "HEAD")) === commit)
-      await install(tree, plan, publication, retry)
+  try {
+    if (!owned) {
+      if (!(await installed(tree, commit, head))) throw new PublicationConflict()
+      await appendFile(marker, "\ninstall")
+      tree.afterPublicationWrite?.()
+      if (plan.some((entry) => entry.before)) {
+        await mkdir(kept, { recursive: true, mode: 0o700 })
+        tree.afterPublicationWrite?.()
+      }
+      for (const entry of plan) if (entry.before) await takeOriginal(tree, kept, entry)
+      await finishAdditions(tree, attempt, retry)
+    } else if (!(await installed(tree, commit))) throw new PublicationConflict()
+  } catch (error) {
+    if (!(error instanceof PublicationConflict) && !errorCode(error)) throw error
+    await withdraw(tree, attempt)
+    await closeMarker(tree)
+    return "dirty"
   }
-  return finish("landed")
+  await closeMarker(tree)
+  return "landed"
 }

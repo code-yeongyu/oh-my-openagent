@@ -102,7 +102,7 @@ export async function mergeValidatedTip(
       ).stdout
       if (status) return stale(describeDirtyParent(status))
     }
-    const result = await publish(tree, { head, commit }, retry, owned)
+    const result = await publish(tree, { head, commit }, retry, owned, runId)
     if (result === "retry") continue
     if (result === "dirty") return stale("Memory changed during publication")
     if (owned) await clearOwnedMerge(tree, tipSha)

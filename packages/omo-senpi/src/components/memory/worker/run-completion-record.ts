@@ -1,6 +1,7 @@
 import { join } from "node:path"
 
-import type { ReservedRun } from "@oh-my-opencode/memory-core"
+import { existsSync } from "@oh-my-opencode/memory-core/fs"
+import { keptNotesFolder, type ReservedRun } from "@oh-my-opencode/memory-core"
 
 import type { ReflectionCompletionRecord } from "./completion"
 import { readRunJson } from "./run-artifacts"
@@ -38,10 +39,14 @@ export function ledgerCompletionRecord(input: {
   readonly finishedAt: string
   readonly consecutiveFailures: number
   readonly staleDreamCount?: number
+  readonly notifyDirtyParent?: boolean
 }): ReflectionCompletionRecord {
   const { current, decision, finishedAt } = input
+  const retainedFolder = keptNotesFolder(current.runId)
   return {
     schemaVersion: 1,
+    ...(input.notifyDirtyParent ? { notifyDirtyParent: true } : {}),
+    ...(existsSync(join(input.context.identity.paths.repo, retainedFolder)) ? { retainedFolder } : {}),
     runId: current.runId,
     identity: input.context.identity.id,
     category: input.identity.category,

@@ -184,3 +184,41 @@ test("#given a saved proposal #when recovery still holds its launch ledger and t
   expect(retry).toEqual(first)
   expect((await load()).proposalTipSha).toBe(saved)
 })
+
+test("#given a 2fa689cd soft reset and staged remainder without a refusal #then never treat that remainder as a fresh dream", async () => {
+  const { worktree, context, ledger, runDir, repo, git, load } = await fixture()
+  const dest = "people/new.md"
+  await writeFile(join(worktree.dir, dest), invalid)
+  await writeFile(join(worktree.dir, source), note("Keep this."))
+  await git("add", "-A")
+  await git("commit", "--no-verify", "-qm", "Move the Friday instruction")
+  await git("reset", "--soft", ledger.baseSha)
+  await git("rm", "-rf", "-q", "--ignore-unmatch", "--", dest)
+  const result = await finalizeRecordedOutcome(context, runDir, ledger)
+  expect(await readFile(join(repo.dir, source), "utf8")).toBe(original)
+  expect(result?.outcome).not.toBe("merged")
+  expect((await load()).proposalTipSha).toBeUndefined()
+})
+
+test("#given a file still open in an editor #when a dream lands #then the notice locates the retained save", async () => {
+  const { open, readdir } = await import("node:fs/promises")
+  const { worktree, context, ledger, runDir, repo } = await fixture()
+  await writeFile(join(worktree.dir, source), original + "Review.\n")
+  const fd = await open(join(repo.dir, source), "r+")
+  const result = await finalizeRecordedOutcome(context, runDir, ledger).finally(async () => {
+    await fd.write("Late editor save")
+    await fd.close()
+  })
+  expect(result?.outcome).toBe("merged")
+  const theme = { fg: (_: string, s: string) => s, bg: (_: string, s: string) => s }
+  const view = renderReflectionCompletionEntry(
+    { data: result?.completion } as never,
+    { expanded: false },
+    theme as never,
+  )
+  const folder = ".git/omo-kept/" + ledger.runId
+  expect(view?.render(160).join("")).toContain(folder)
+  const copies = (await readdir(join(repo.dir, folder), { recursive: true })).filter((p) => p.endsWith("source.md"))
+  expect(copies).toHaveLength(1)
+  expect(await readFile(join(repo.dir, folder, copies[0] ?? ""), "utf8")).toContain("Late editor save")
+})

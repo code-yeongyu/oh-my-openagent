@@ -22,12 +22,23 @@ type ReflectionCompletionEntry = ReflectionCompletionRecord & { readonly recap?:
 export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletionEntry> = (entry, options, theme) => {
   const record = entry.data
   if (record === undefined) return undefined
-  if (record.reason === "stale_dream" && record.staleDreamCount === 3)
-    return buildNoticeBox(
-      { title: "Your notes changed during tidying. I’ll try again later.", why: "", tone: "accent" },
+  const retained = record.retainedFolder
+    ? "Earlier versions and any later saves to them are in " + normalizeRendererText(record.retainedFolder)
+    : undefined
+  const notice = (spec: NoticeSpec) =>
+    buildNoticeBox(
+      retained ? { ...spec, extra: [...(spec.extra ?? []), { text: retained, tone: "dim" }] } : spec,
       options,
       theme,
     )
+  if (record.notifyDirtyParent)
+    return notice({
+      title: "Reflection is waiting for your edits.",
+      why: "Commit or move your changes in the memory folder so reflection can finish.",
+      tone: "accent",
+    })
+  if (record.reason === "stale_dream" && record.staleDreamCount === 3)
+    return notice({ title: "Your notes changed during tidying. I’ll try again later.", why: "", tone: "accent" })
   const droppedCount = record.droppedCount ?? 0
   const drop =
     droppedCount > 0
@@ -37,15 +48,16 @@ export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletion
         }
       : undefined
   if (record.outcome !== "merged") {
-    return drop === undefined ? undefined : buildNoticeBox({ ...drop, tone: "warning" }, options, theme)
+    if (drop) return notice({ ...drop, tone: "warning" })
+    return retained
+      ? notice({ title: "Your notes changed while memory was being updated.", why: "", tone: "accent" })
+      : undefined
   }
   const spec = reflectionNoticeSpec(record)
-  return buildNoticeBox(
+  return notice(
     drop === undefined
       ? spec
       : { ...spec, extra: [...(spec.extra ?? []), { text: `${drop.title}: ${drop.why}`, tone: "warning" }] },
-    options,
-    theme,
   )
 }
 

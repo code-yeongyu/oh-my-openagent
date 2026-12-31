@@ -49,6 +49,8 @@ export async function settleReservationRun(
           decision.reason === "stale_dream",
         )
       : undefined
+  const notifyDirtyParent =
+    existing === null && (await recordHold(context.identity.paths.reflection, current, decision))
   let launch
   let park
   if (active?.runId === current.runId) {
@@ -87,6 +89,7 @@ export async function settleReservationRun(
         identity,
         finishedAt: finalizedAt,
         staleDreamCount,
+        notifyDirtyParent,
         consecutiveFailures: allEntriesDropped
           ? (healthBefore?.streak ?? 0)
           : decision.outcome === "failed"
@@ -144,4 +147,20 @@ async function recordDreamAttempt(runtime: string, runId: string, finishedAt: st
     staleCount: count,
   })
   return count
+}
+
+// Only a settled, expired hold is visible. Remember the first run until the
+// repository is writable again, including when settlement itself is retried.
+async function recordHold(dir: string, ledger: ReservationRunLedger, decision: DurableFinalizationDecision) {
+  const held = decision.outcome === "parent_dirty" && ledger.integrationDeferredAt !== undefined
+  if (!held && decision.outcome !== "merged") return false
+  const path = join(dir, "dirty-parent.json")
+  const prior = await readRunJson<{ first?: string }>(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error
+  })
+  if (held) {
+    if (prior?.first) return prior.first === ledger.runId
+    await writeRunJsonAtomic(path, { first: ledger.runId })
+  } else if (prior?.first) await writeRunJsonAtomic(path, {})
+  return held
 }

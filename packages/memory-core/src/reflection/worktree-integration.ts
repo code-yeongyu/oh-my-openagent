@@ -3,10 +3,9 @@ import { rm } from "../fs/resilient"
 import { resolve } from "node:path"
 import type { GitExec } from "../git"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
-import type { ReflectionCleanupReceipt, ReflectionWorktree } from "./worktree"
+import { refusedPublication, type ReflectionCleanupReceipt, type ReflectionWorktree } from "./worktree"
 import {
   DEFAULT_INDEX_LOCK_RETRY,
-  gitOrThrow as git,
   isAncestor,
   optionalRevision,
   runGit as run,
@@ -66,10 +65,17 @@ export async function probeLegacyAutoRunReceipt(
   worktree: ReflectionWorktree,
   runId: string,
 ): Promise<LegacyAutoRunReceiptProbe> {
-  const integrationSha = await findExactRunReceipt(worktree, runId)
-  return integrationSha === null
+  const head = await optionalRevision(worktree.exec, worktree.parent.dir, "HEAD")
+  if (!head || existsSync(refusedPublication(worktree, runId))) return { status: "not_integrated" }
+  const integrationSha = await findExactRunReceipt(worktree, head, runId)
+  return integrationSha === null || !(await checkoutVerified(worktree, head))
     ? { status: "not_integrated" }
     : { status: "integrated", evidence: "receipt", integrationSha }
+}
+
+async function checkoutVerified(tree: ReflectionWorktree, head: string) {
+  const { installed, publicationMarker } = await import("#memory-completion-links")
+  return !existsSync(publicationMarker(tree)) && (await installed(tree, head))
 }
 
 export async function probeReflectionIntegration(
@@ -81,17 +87,20 @@ export async function probeReflectionIntegration(
     if (existsSync(publicationMarker(worktree)))
       await input.withWriterLock(() => resumePublication(worktree, DEFAULT_INDEX_LOCK_RETRY))
   }
+  const head = await optionalRevision(worktree.exec, worktree.parent.dir, "HEAD")
+  if (!head || existsSync(refusedPublication(worktree, input.runId))) return { status: "not_integrated" }
   if (input.mode === "auto") {
-    const receipt = await findExactRunReceipt(worktree, input.runId, input.validatedTipSha)
-    if (receipt !== null) {
+    const receipt = await findExactRunReceipt(worktree, head, input.runId, input.validatedTipSha)
+    if (receipt !== null && (await checkoutVerified(worktree, head))) {
       return { status: "integrated", evidence: "receipt", integrationSha: receipt }
     }
   }
 
-  if (await isAncestor(worktree.exec, worktree.parent.dir, input.validatedTipSha, "HEAD")) {
-    const head = await git(worktree.exec, worktree.parent.dir, ["rev-parse", "--verify", "HEAD"])
-    return { status: "integrated", evidence: "ancestry", integrationSha: head.stdout.trim() }
-  }
+  if (
+    (await isAncestor(worktree.exec, worktree.parent.dir, input.validatedTipSha, head)) &&
+    (await checkoutVerified(worktree, head))
+  )
+    return { status: "integrated", evidence: "ancestry", integrationSha: head }
   return { status: "not_integrated" }
 }
 
@@ -103,6 +112,10 @@ export async function integrateValidatedReflection(
   return input.withWriterLock(async () => {
     const { resumePublication, healStrandedMerge, mergeValidatedTip } = await import("#memory-completion-links")
     await resumePublication(worktree, retry)
+    if (existsSync(refusedPublication(worktree, input.runId)))
+      return input.validated.dream
+        ? { outcome: "no_changes", reason: "stale_dream" }
+        : { outcome: "merge_conflict", detail: "An interrupted publication was withdrawn" }
     await healStrandedMerge(worktree, retry)
     const existing = await probeReflectionIntegration(worktree, {
       mode: input.mode,
@@ -144,10 +157,11 @@ export async function cleanupReflectionWorktree(worktree: ReflectionWorktree): P
 
 async function findExactRunReceipt(
   worktree: ReflectionWorktree,
+  head: string,
   runId: string,
   validatedTipSha?: string,
 ): Promise<string | null> {
-  const commits = await run(worktree.exec, worktree.parent.dir, ["rev-list", `${worktree.baseSha}..HEAD`])
+  const commits = await run(worktree.exec, worktree.parent.dir, ["rev-list", `${worktree.baseSha}..${head}`])
   if (commits.code !== 0) return null
   for (const commit of commits.stdout.split(/\r?\n/).filter(Boolean)) {
     if (!(await hasExactRunReceipt(worktree.exec, worktree.parent.dir, commit, runId))) continue

@@ -41,12 +41,20 @@ export async function consumePendingReflectionCompletions(
   pending.sort((left, right) => Date.parse(right.finishedAt) - Date.parse(left.finishedAt))
 
   const cutoff = nowMs - COMPLETION_MAX_AGE_MS
-  const fresh = pending.filter((record) => Date.parse(record.finishedAt) >= cutoff)
-  const stale = pending.filter((record) => Date.parse(record.finishedAt) < cutoff)
+  const expired = (record: ReflectionCompletionRecord) =>
+    !record.retainedFolder && !record.notifyDirtyParent && Date.parse(record.finishedAt) < cutoff
+  const fresh = pending.filter((record) => !expired(record))
+  const stale = pending.filter(expired)
   const consumed: ReflectionCompletionRecord[] = []
   const collapsed: ReflectionCompletionRecord[] = []
   for (const [index, record] of fresh.entries()) {
-    if (index < DETAILED_DRAIN_LIMIT || (record.droppedCount ?? 0) > 0 || record.staleDreamCount === 3) {
+    if (
+      index < DETAILED_DRAIN_LIMIT ||
+      (record.droppedCount ?? 0) > 0 ||
+      record.staleDreamCount === 3 ||
+      record.notifyDirtyParent ||
+      record.retainedFolder
+    ) {
       consumed.push(await deliverReflectionCompletion(completionsDir, record, live))
     } else {
       collapsed.push(record)

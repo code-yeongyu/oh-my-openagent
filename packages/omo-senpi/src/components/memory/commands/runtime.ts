@@ -30,6 +30,7 @@ export { formatStaleLockFixLines, reclaimDeadOwnerLocks, runStaleLockReaper } fr
 export {
   applyLinkRepair,
   calculateDream,
+  installed,
   publicationMarker,
   resumePublication,
   healStrandedMerge,

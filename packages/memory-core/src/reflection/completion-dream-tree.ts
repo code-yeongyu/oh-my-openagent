@@ -38,6 +38,19 @@ export async function calculateDream(
   if (!proposal) {
     const head = (await run(["rev-parse", "--verify", "HEAD"])).trim()
     const dirty = await run(["--no-optional-locks", "status", "--porcelain"])
+    // Older validators rewound HEAD to the base, leaving staged fragments
+    // between a soft reset and a repair commit. A file-only child cannot do
+    // this. Never snapshot those fragments as a fresh proposal.
+    if (dirty && head === base && options.child) {
+      const git = (args: string[]) => exec.run(args, { cwd: dir, timeoutMs: 30_000 })
+      const prior = await git(["rev-parse", "--verify", "-q", "ORIG_HEAD"])
+      if (
+        prior.code === 0 &&
+        prior.stdout.trim() !== head &&
+        (await git(["diff", "--cached", "--quiet", base, "--"])).code !== 0
+      )
+        return { status: "failed", detail: "An interrupted earlier repair left an incomplete dream proposal" }
+    }
     if (dirty && !options.child) return { status: "dirty_uncommitted", detail: dirty }
     proposal = dirty && options.child ? await snapshotProposal(tree, run, head, options.child.message) : head
     await options.onDreamProposal?.(proposal)

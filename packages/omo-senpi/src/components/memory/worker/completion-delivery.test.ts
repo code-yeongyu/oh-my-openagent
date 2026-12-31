@@ -205,3 +205,30 @@ test("#given an offline third stale dream #when newer attempts fill the summary 
   for (let i = 0; i < 2; i++) await consumePendingReflectionCompletions(root, "agent-test", live, 13000)
   expect(seen).toEqual(["stale-3"])
 })
+
+test("names a retained editor copy even after an extended absence", async () => {
+  const root = await mkdtemp(join(tmpdir(), "reflection-copy-delivery-"))
+  roots.push(root)
+  const retainedFolder = ".git/omo-kept/reflection-run-7"
+  const record = failedRecord({ retainedFolder })
+  await recordReflectionCompletion(root, record)
+  const entries: unknown[] = []
+  const live = {
+    sessionId: "next-session",
+    api: {
+      appendEntry(_type: string, data: unknown) {
+        entries.push(data)
+      },
+      registerEntryRenderer() {},
+    },
+  }
+  for (let i = 0; i < 2; i++)
+    await consumePendingReflectionCompletions(
+      root,
+      record.identity,
+      live,
+      Date.parse(record.finishedAt) + 10 * 86400000,
+    )
+  expect(entries).toHaveLength(1)
+  expect(entries[0]).toMatchObject({ retainedFolder })
+})
