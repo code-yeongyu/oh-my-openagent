@@ -20,7 +20,7 @@ jobs:
           set -uo pipefail
           sw_vers -productVersion
           swiftc -O winfacts.swift -F /System/Library/PrivateFrameworks -framework SkyLight -o winfacts || exit 1
-          swiftc -O script/qa/computer/probes/hosted-macos-spaces-fixture.swift -o fixture -F /System/Library/PrivateFrameworks -framework SkyLight || swiftc -O script/qa/computer/probes/hosted-macos-spaces-fixture.swift -o fixture
+          P=script/qa/computer/probes; xcrun swiftc -o fixture $P/hosted-macos-live/{accessibility,capture,output,symbols}.swift $P/hosted-macos-spaces-{fixture,read}.swift || exit 1
           ./fixture target "$RUNNER_TEMP/ready" > /dev/null 2>&1 &
           echo one > a.txt; echo two > b.txt
           open -a TextEdit a.txt b.txt
