@@ -1,6 +1,6 @@
 import type { CreateAgentSessionOptions, ToolDefinition } from "@code-yeongyu/senpi"
 
-import type { ResolvedModelRecord } from "../state"
+import type { ChildContextOrigin, ResolvedModelRecord } from "../state"
 import type { KernelToolBindingRegistry } from "../kernel-tools/bindings"
 import type { KernelToolGrant } from "../kernel-tools/resolve"
 import { loadSenpiBarrel } from "../lazy/senpi-barrel"
@@ -146,6 +146,12 @@ export type ChildSpec = {
    * How the settled turn is judged: final-text (default) requires assistant text, turn treats any normally settled turn as completion - for tool-only children whose deliverable is a side effect.
    */
   readonly completion?: ChildCompletionPolicy
+  /**
+   * Present: the child reads the instruction files (AGENTS.md) a session started in its folder reads (#18158). Absent:
+   * none, for internal workers whose `systemPrompt` is all they need. "denied": the parent session may read none, so the
+   * rules and nested AGENTS.md builtins stay off as well.
+   */
+  readonly contextFiles?: { readonly origin?: ChildContextOrigin } | "denied"
 }
 
 export { defaultCreateChildSession, type CreateChildSession } from "./in-process/create-child-session"
