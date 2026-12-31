@@ -1,69 +1,43 @@
 import { createHash } from "node:crypto"
 import { join } from "node:path"
-
 import { lstat, readFile, readdir } from "@oh-my-opencode/memory-core/fs"
 
-export function noticeError(path: string, error: unknown) {
-  const source = error instanceof Error && "path" in error && typeof error.path === "string" ? error.path : path
-  const reason =
-    error instanceof SyntaxError
-      ? "invalid JSON"
-      : error instanceof Error && "code" in error
-        ? String(error.code)
-        : String(error)
-  // Atomic writes and lock attempts use a fresh name each time. Report the stable destination.
-  return source.replace(/\.(?:tmp|candidate)-\d+-[a-f0-9-]+$/u, "") + " (" + reason + ")"
+export function missing(error: unknown) {
+  return error instanceof Error && "code" in error && error.code === "ENOENT"
 }
 
-// Receipt and lock writes change directory timestamps. Identify the directory
-// itself by its creation and file ids, then hash only the saved note tree.
-export async function retainedSnapshot(folder: string, repo: string, problem?: string) {
-  const hash = createHash("sha256")
-  const errors: string[] = problem ? [problem] : []
+// A sync may replace a note with the same bytes. Only the run directory's
+// identity, the saved paths and their contents identify a version.
+export async function retainedSnapshot(folder: string, repo: string) {
+  const root = await lstat(folder, { bigint: true })
+  if (!root.isDirectory()) throw new Error("Invalid saved folder")
+  const hash = createHash("sha256").update(
+    JSON.stringify([folder, String(root.dev), String(root.ino), String(root.birthtimeNs)]),
+  )
   let changed = false
-  let files = 0
-  function include(...parts: string[]) {
-    hash.update(JSON.stringify(parts))
-  }
-  async function visit(saved: string, current: string | undefined, root = false) {
+  async function visit(saved: string, current: string | undefined, run = false) {
     const entries = await readdir(saved, { withFileTypes: true })
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     for (const entry of entries) {
-      if (root && !entry.isDirectory()) continue
       const copy = join(saved, entry.name)
-      const path = root ? repo : current && join(current, entry.name)
-      try {
-        const info = await lstat(copy, { bigint: true })
-        include(copy, String(info.dev), String(info.ino), String(info.birthtimeNs))
-        const existing =
-          path && !root
-            ? await lstat(path).catch((error: NodeJS.ErrnoException) => {
-                if (error.code !== "ENOENT") errors.push(noticeError(path, error))
-                return undefined
-              })
-            : undefined
-        if (info.isDirectory()) {
-          await visit(copy, root || existing?.isDirectory() ? path : undefined)
-        } else if (info.isFile()) {
-          files++
-          const body = await readFile(copy)
-          include(createHash("sha256").update(body).digest("hex"))
-          if (!path || !existing?.isFile() || !body.equals(await readFile(path))) changed = true
-        } else errors.push(copy + " (not a regular note)")
-      } catch (error) {
-        errors.push(noticeError(copy, error))
-      }
+      // Each attempt mirrors the repository. Receipt and old bookkeeping files live beside the attempts.
+      if (run && entry.isFile() && !entry.name.endsWith(".md")) continue
+      const path = run && entry.isDirectory() ? repo : current && join(current, entry.name)
+      const existing = path
+        ? await lstat(path).catch((error: unknown) => {
+            if (!missing(error)) throw error
+            return undefined
+          })
+        : undefined
+      if (entry.isDirectory()) {
+        await visit(copy, existing?.isDirectory() ? path : undefined)
+      } else if (entry.isFile()) {
+        const body = await readFile(copy)
+        hash.update(JSON.stringify([copy, createHash("sha256").update(body).digest("hex")]))
+        if (!path || !existing?.isFile() || !body.equals(await readFile(path))) changed = true
+      } else throw new Error("Invalid saved note")
     }
   }
-  include(folder)
-  try {
-    const info = await lstat(folder, { bigint: true })
-    include(String(info.dev), String(info.ino), String(info.birthtimeNs))
-    if (info.isDirectory()) await visit(folder, repo, true)
-    else errors.push(folder + " (not a directory)")
-  } catch (error) {
-    errors.push(noticeError(folder, error))
-  }
-  include(...errors)
-  return { version: hash.digest("hex"), errors, changed, files }
+  await visit(folder, repo, true)
+  return changed ? JSON.stringify({ folder, version: hash.digest("hex") }) : undefined
 }

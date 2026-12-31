@@ -12,7 +12,6 @@ import { readCompletionRecord, writeCompletionRecord } from "./completion-record
 import { failureFingerprint } from "./failure-detail"
 import { readCachedRecords } from "./health"
 import { readReflectionRecap } from "./reflection-recap"
-import { deliverRetainedNotice, recoverRetainedNotices } from "./retained-notice"
 
 const DETAILED_DRAIN_LIMIT = 5
 const COMPLETION_MAX_AGE_MS = 7 * 24 * 60 * 60_000
@@ -27,32 +26,23 @@ export async function consumePendingReflectionCompletions(
   try {
     names = (await readdir(completionsDir)).filter((name) => name.endsWith(".json")).sort()
   } catch (error) {
-    if (errorCode(error) !== "ENOENT") throw error
-    names = []
+    if (errorCode(error) === "ENOENT") return []
+    throw error
   }
 
   const pending: ReflectionCompletionRecord[] = []
-  const problems = new Map<string, string>()
   const scanned = await readCachedRecords(completionsDir, names)
   for (const [index, name] of names.entries()) {
     // One the health reader cannot read is still tried here, such as an outcome a newer version wrote.
     if (scanned[index]?.record?.pending === false) continue
-    const path = join(completionsDir, name)
-    const record = await readCompletionRecord(path, (reason) =>
-      problems.set(name.slice(0, -5), path + " (" + reason + ")"),
-    )
+    const record = await readCompletionRecord(join(completionsDir, name))
     if (record?.identity === identity && record.delivery.status === "pending") pending.push(record)
-  }
-  try {
-    await recoverRetainedNotices(live, pending, problems)
-  } catch (error) {
-    await reportFailure(live, "omo-kept", error)
   }
   pending.sort((left, right) => Date.parse(right.finishedAt) - Date.parse(left.finishedAt))
 
   const cutoff = nowMs - COMPLETION_MAX_AGE_MS
   const expired = (record: ReflectionCompletionRecord) =>
-    !record.retainedFolder && !record.notifyDirtyParent && Date.parse(record.finishedAt) < cutoff
+    !record.notifyDirtyParent && Date.parse(record.finishedAt) < cutoff
   const fresh = pending.filter((record) => !expired(record))
   const stale = pending.filter(expired)
   const consumed: ReflectionCompletionRecord[] = []
@@ -62,14 +52,12 @@ export async function consumePendingReflectionCompletions(
       index < DETAILED_DRAIN_LIMIT ||
       (record.droppedCount ?? 0) > 0 ||
       record.staleDreamCount === 3 ||
-      record.notifyDirtyParent ||
-      record.retainedFolder
+      record.notifyDirtyParent
     ) {
       try {
-        const result = await deliverReflectionCompletion(completionsDir, record, live)
-        if (result.delivery.status === "consumed") consumed.push(result)
+        consumed.push(await deliverReflectionCompletion(completionsDir, record, live))
       } catch (error) {
-        await reportFailure(live, record.runId, error)
+        live.logger?.warn("Could not deliver reflection completion", { runId: record.runId, error: describe(error) })
       }
     } else {
       collapsed.push(record)
@@ -83,34 +71,10 @@ export async function consumePendingReflectionCompletions(
     try {
       consumed.push(await markDelivered(completionsDir, record, live.sessionId))
     } catch (error) {
-      await reportFailure(live, record.runId, error)
+      live.logger?.warn("Could not deliver reflection completion", { runId: record.runId, error: describe(error) })
     }
   }
   return consumed
-}
-
-async function reportFailure(live: ReflectionLiveSession, runId: string, error: unknown) {
-  try {
-    const { reportNoticeFailure } = await import("#omo-memory-commands-runtime")
-    const path =
-      error instanceof Error && "dest" in error
-        ? error.dest
-        : error instanceof Error && "path" in error
-          ? error.path
-          : undefined
-    const reason = errorCode(error) ?? describe(error)
-    await reportNoticeFailure(
-      live,
-      runId,
-      typeof path === "string" ? path.replace(/\.tmp-[a-f0-9-]+$/u, "") + " (" + reason + ")" : reason,
-    )
-  } catch (loadError) {
-    live.logger?.warn("Could not load memory notice handler", {
-      runId,
-      error: describe(error),
-      loadError: describe(loadError),
-    })
-  }
 }
 
 export async function deliverReflectionCompletion(
@@ -121,14 +85,8 @@ export async function deliverReflectionCompletion(
   const delivered = { ...record, delivery: deliveryFor(live.sessionId) }
   const recap =
     live.identityContext === undefined ? undefined : await readReflectionRecap(live.identityContext, delivered)
-  const entry = recap === undefined ? delivered : { ...delivered, recap }
-  if (record.retainedFolder) {
-    const proof = await deliverRetainedNotice(live, entry)
-    if (!proof) return record
-    delivered.delivery = proof
-  } else {
-    live.api.appendEntry(REFLECTION_COMPLETION_ENTRY_TYPE, entry)
-  }
+  const { retainedFolder: _folder, ...entry } = delivered
+  live.api.appendEntry(REFLECTION_COMPLETION_ENTRY_TYPE, recap === undefined ? entry : { ...entry, recap })
   await writeCompletionRecord(completionsDir, delivered)
   return delivered
 }

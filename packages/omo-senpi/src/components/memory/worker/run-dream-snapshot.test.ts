@@ -210,14 +210,20 @@ test("#given a file still open in an editor #when a dream lands #then the notice
     await fd.close()
   })
   expect(result?.outcome).toBe("merged")
-  const theme = { fg: (_: string, s: string) => s, bg: (_: string, s: string) => s }
-  const view = renderReflectionCompletionEntry(
-    { data: result?.completion } as never,
-    { expanded: false },
-    theme as never,
+  expect(result?.completion).not.toHaveProperty("retainedFolder")
+  const { notifyRetainedCopies } = await import("./retained-notice")
+  const messages: string[] = []
+  await notifyRetainedCopies(
+    repo.dir,
+    {
+      notify(message) {
+        messages.push(message)
+      },
+    },
+    () => true,
   )
   const folder = join(".git", "omo-kept", ledger.runId)
-  expect(view?.render(160).join("")).toContain(folder)
+  expect(messages.join(" ")).toContain(folder)
   const copies = (await readdir(join(repo.dir, folder), { recursive: true })).filter((p) => p.endsWith("source.md"))
   expect(copies).toHaveLength(1)
   expect(await readFile(join(repo.dir, folder, copies[0] ?? ""), "utf8")).toContain("Late editor save")

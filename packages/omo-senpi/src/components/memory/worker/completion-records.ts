@@ -42,25 +42,20 @@ export async function writeCompletionRecord(completionsDir: string, record: Refl
   }
 }
 
-export async function readCompletionRecord(
-  path: string,
-  onFailure?: (reason: string) => void,
-): Promise<ReflectionCompletionRecord | null> {
+export async function readCompletionRecord(path: string): Promise<ReflectionCompletionRecord | null> {
   try {
     const parsed: unknown = JSON.parse(await readFile(path, "utf8"))
-    if (isCompletionRecord(parsed)) return parsed
-    onFailure?.("invalid completion record")
-    return null
-  } catch (error) {
-    if (error instanceof Error && "code" in error) {
-      if (error.code !== "ENOENT") onFailure?.(String(error.code))
-    } else onFailure?.("invalid JSON")
+    return isCompletionRecord(parsed) ? parsed : null
+  } catch {
     return null
   }
 }
 
 function sameCompletion(left: ReflectionCompletionRecord, right: ReflectionCompletionRecord): boolean {
-  return JSON.stringify({ ...left, delivery: undefined }) === JSON.stringify({ ...right, delivery: undefined })
+  // Older workers also attached the location of saved copies to the record.
+  const fields = (record: ReflectionCompletionRecord) =>
+    JSON.stringify({ ...record, delivery: undefined, retainedFolder: undefined })
+  return fields(left) === fields(right)
 }
 
 function isCompletionRecord(value: unknown): value is ReflectionCompletionRecord {

@@ -1,200 +1,149 @@
 import { expect, spyOn, test } from "bun:test"
-import { appendFileSync, chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-
 import * as fs from "@oh-my-opencode/memory-core/fs"
-import { consumePendingReflectionCompletions, renderReflectionCompletionEntry } from "./completion"
-import { recoverRetainedNotices } from "./retained-notice"
-import { deny, retainedFixture } from "./retained-recovery.test-support"
+import { retainedFixture } from "./retained-recovery.test-support"
 
-type Fixture = Awaited<ReturnType<typeof retainedFixture>>
-function queue(f: Fixture, id: string) {
-  const path = join(f.completionsDir, id + ".json")
-  writeFileSync(path, JSON.stringify({ ...f.record, runId: id, retainedFolder: join(f.kept, id) }))
-  return path
+function denied(path: string, code = "EACCES") {
+  return Object.assign(new Error("Access denied"), { code, path })
 }
-function damage(path: string, fault: string) {
-  if (fault === "unreadable") return deny(path)
-  if (fault === "read-only") {
-    chmodSync(path, 0o400)
-    const restore = deny(path, true)
-    return () => {
-      restore()
-      if (existsSync(path)) chmodSync(path, 0o600)
+
+test.each(["EACCES", "ENOTDIR"])(
+  "#given %s listing completions #when starting #then the independent UI still names both saves",
+  async (code) => {
+    const f = await retainedFixture()
+    f.save("alpha")
+    f.save("beta")
+    const list = fs.readdir
+    const spy = spyOn(fs, "readdir").mockImplementation((async (path: string, ...args: []) => {
+      if (path === f.completionsDir) throw denied(path, code)
+      return list(path, ...args)
+    }) as typeof list)
+    try {
+      await f.start()
+    } finally {
+      spy.mockRestore()
     }
-  }
-  if (fault === "missing") rmSync(path)
-  else writeFileSync(path, fault === "empty" ? "" : readFileSync(path).subarray(0, 4))
-  return () => undefined
-}
-async function start(f: Fixture, id: string) {
-  const live = f.session(id, (entry, file) => appendFileSync(file, JSON.stringify(entry) + "\n"))
+    for (const name of ["alpha", "beta"]) expect(f.notices.join(" ")).toContain(name)
+  },
+)
+
+test("#given an unreadable kept root #when starting #then report its path and still deliver other completions", async () => {
+  const f = await retainedFixture()
+  f.save("alpha")
+  const list = fs.readdir
+  const spy = spyOn(fs, "readdir").mockImplementation((async (path: string, ...args: []) => {
+    if (path === f.kept) throw denied(path)
+    return list(path, ...args)
+  }) as typeof list)
   try {
-    await consumePendingReflectionCompletions(f.completionsDir, f.context.identity, live)
-    await Promise.all(f.scans)
+    await f.start()
   } finally {
-    await live.retainedSession.close()
+    spy.mockRestore()
   }
-}
-const files = [
-  "saved copy",
-  "notifying.json",
-  "notified.json",
-  "original session",
-  "completion record",
-  "old index",
-  "notice.lock",
-] as const
-for (const fault of ["missing", "empty", "truncated", "unreadable", "read-only"]) {
-  test.each(files)(
-    "#given " + fault + " %s #when two runs are pending #then the other notice arrives exactly once",
-    async (file) => {
+  expect(f.notices.join(" ")).toContain(f.kept)
+  expect(f.entries).toContainEqual(expect.objectContaining({ runId: f.record.runId }))
+})
+
+test("#given Git and reflection metadata are both read-only #when showing a saved copy #then every UI sees the path even when writes fail", async () => {
+  const f = await retainedFixture()
+  f.save("saved")
+  const blocked = [f.common, f.context.identityPaths.reflection, join(f.kept, "saved")]
+  const open = fs.open
+  const spy = spyOn(fs, "open").mockImplementation(async (path, flags, mode) => {
+    if (flags !== "r" && blocked.some((dir) => String(path).startsWith(dir))) throw denied(String(path), "EROFS")
+    return open(path, flags, mode)
+  })
+  try {
+    for (const path of blocked) chmodSync(path, 0o500)
+    for (let i = 0; i < 3; i++) await f.start()
+  } finally {
+    spy.mockRestore()
+    for (const path of blocked) chmodSync(path, 0o700)
+  }
+  expect(f.notices).toHaveLength(3)
+  for (const text of f.notices) expect(text).toContain(join(f.kept, "saved"))
+})
+
+for (const fault of ["missing", "damaged", "read-only", "unreadable", "foreign"]) {
+  test.each(["receipt", "run", "attempt", "copy"])(
+    "#given " + fault + " storage for %s #when checking two runs #then all surviving distinct copies are reported",
+    async (target) => {
       const f = await retainedFixture()
-      const copy = f.save("a")
-      const folder = join(f.kept, "a")
-      const index = join(f.kept, "+notified")
-      const interrupted = f.session("earlier", (entry, path) => {
-        appendFileSync(path, JSON.stringify(entry) + "\n")
-        if (file !== "notified.json") throw new Error("Interrupted")
-      })
-      await recoverRetainedNotices(interrupted, [])
-      await interrupted.retainedSession.close()
-      expect(f.entries).toHaveLength(1)
-      f.entries.length = 0
-      const record = queue(f, "a")
-      writeFileSync(index, '"a"\n')
-      const lock = join(folder, "notice.lock")
-      if (file === "notice.lock") writeFileSync(lock, "abandoned")
-      const path = {
-        "saved copy": copy,
-        "notifying.json": join(folder, "notifying.json"),
-        "notified.json": join(folder, "notified.json"),
-        "original session": join(f.root, "earlier.jsonl"),
-        "completion record": record,
-        "old index": index,
-        "notice.lock": lock,
-      }[file]
-      const restore = damage(path, fault)
-      try {
-        f.save("b")
-        const other = queue(f, "b")
-        for (const id of ["next", "later"]) await start(f, id)
-        expect(f.entries.filter((item) => (item as { runId: string }).runId === "b")).toHaveLength(1)
-        expect(JSON.parse(readFileSync(other, "utf8")).delivery.status).toBe("consumed")
-        const reports = f.entries.filter((item) => (item as { runId: string }).runId === "a")
-        expect(reports.length).toBeLessThanOrEqual(1)
-        if (
-          ["unreadable", "empty", "truncated"].includes(fault) &&
-          ["original session", "notifying.json", "notified.json", "saved copy", "completion record"].includes(file)
-        ) {
-          expect(reports).toHaveLength(1)
-          if (fault === "unreadable" || file !== "saved copy")
-            expect(JSON.stringify(reports)).toContain(JSON.stringify(path).slice(1, -1))
+      const folder = join(f.kept, "alpha")
+      const receipt = join(folder, "notified.json")
+      const copy = f.save("alpha", "old text", "removed-dir")
+      f.queue("alpha")
+      await f.start()
+      const old = readFileSync(receipt)
+      f.notices.length = 0
+      f.save("beta")
+      writeFileSync(copy, "new text")
+      const path = { run: folder, receipt, copy, attempt: join(folder, "attempt") }[target]
+      if (!path) throw Error("Missing test path")
+      const directory = target === "run" || target === "attempt"
+      if (fault === "missing") rmSync(path, { recursive: true })
+      if (fault === "damaged") {
+        if (directory) {
+          rmSync(path, { recursive: true })
+          mkdirSync(path)
+          writeFileSync(join(path, "note.md"), "damaged")
+        } else writeFileSync(path, "{")
+      }
+      if (fault === "foreign") {
+        if (target === "receipt") writeFileSync(path, old)
+        else if (target === "copy") writeFileSync(path, "Different save")
+        else {
+          rmSync(path, { recursive: true })
+          f.save("alpha", "Foreign save")
         }
+      }
+      const list = fs.readdir
+      const read = fs.readFile
+      const a = spyOn(fs, "readdir").mockImplementation((async (p: string, ...args: []) => {
+        if (fault === "unreadable" && p === path) throw denied(p)
+        return list(p, ...args)
+      }) as typeof list)
+      const b = spyOn(fs, "readFile").mockImplementation((async (p: string, ...args: []) => {
+        if (fault === "unreadable" && p === path) throw denied(p)
+        return read(p, ...args)
+      }) as typeof read)
+      try {
+        if (fault === "read-only") chmodSync(path, directory ? 0o500 : 0o400)
+        await f.start()
+        if (fault === "read-only" && (target === "receipt" || target === "run")) await f.start()
       } finally {
-        restore()
+        a.mockRestore()
+        b.mockRestore()
+        if (fault === "read-only" && existsSync(path)) chmodSync(path, directory ? 0o700 : 0o600)
+      }
+      expect(f.notices.filter((text) => text.includes("beta"))).toHaveLength(1)
+      if (fault !== "missing" || target === "receipt") {
+        const repeated = fault === "read-only" && (target === "receipt" || target === "run")
+        expect(f.notices.filter((text) => text.includes("alpha"))).toHaveLength(repeated ? 2 : 1)
       }
     },
   )
 }
 
-test.each(["folder", "notified.json", "notifying.json", "completion"] as const)(
-  "#given a read-only %s #when the first delivery cannot be recorded there #then warn once and drain the rest",
-  async (file) => {
-    const f = await retainedFixture()
-    f.save("a")
-    f.save("b")
-    const path = queue(f, "a")
-    queue(f, "b")
-    const folder = join(f.kept, "a")
-    const target = file === "folder" ? folder : file === "completion" ? path : join(folder, file)
-    const restore = deny(target, true)
-    const warnings: string[] = []
-    try {
-      for (const id of ["next", "later"]) {
-        const live = f.session(id, (entry, path) => appendFileSync(path, JSON.stringify(entry) + "\n"))
-        try {
-          await consumePendingReflectionCompletions(f.completionsDir, f.context.identity, {
-            ...live,
-            ui: {
-              notify(message) {
-                warnings.push(message)
-              },
-            },
-          })
-        } finally {
-          await live.retainedSession.close()
-        }
-      }
-      for (const id of ["a", "b"])
-        expect(f.entries.filter((item) => (item as { runId: string }).runId === id)).toHaveLength(1)
-      expect(
-        [...warnings, ...f.entries.map((entry) => JSON.stringify(entry))].filter((text) => text.includes("EROFS")),
-      ).toHaveLength(1)
-    } finally {
-      restore()
-    }
-  },
-)
-
-test("#given a read-only run that becomes writable #when its saved file changes #then confirm each version only once", async () => {
+test("#given a receipt write fails after display #when the next UI opens #then repeat only that folder until writing succeeds", async () => {
   const f = await retainedFixture()
-  const copy = f.save("a")
-  const restore = deny(join(f.kept, "a"), true)
+  f.save("alpha")
+  f.save("beta")
+  const target = join(f.kept, "alpha", "notified.json")
+  const rename = fs.rename
+  const spy = spyOn(fs, "rename").mockImplementation(async (from, to, admit) => {
+    if (to === target) throw denied(target, "EROFS")
+    return rename(from, to, admit)
+  })
   try {
-    await start(f, "first")
-  } finally {
-    restore()
-  }
-  writeFileSync(copy, "A different save")
-  for (const id of ["second", "third"]) await start(f, id)
-  expect(f.entries.filter((item) => (item as { runId: string }).runId === "a")).toHaveLength(2)
-})
-
-test("#given an inaccessible retained root #when draining #then other completions still arrive and one warning names the root", async () => {
-  const f = await retainedFixture()
-  const list = fs.readdir
-  const spy = spyOn(fs, "readdir").mockImplementation(((path: string, ...args: []) => {
-    if (path === f.kept) throw Object.assign(new Error("Access denied"), { code: "EACCES", path })
-    return list(path, ...args)
-  }) as typeof list)
-  const warnings: string[] = []
-  try {
-    for (const id of ["first", "second"]) {
-      await consumePendingReflectionCompletions(f.completionsDir, f.context.identity, {
-        ...f.session(id),
-        ui: {
-          notify(text) {
-            warnings.push(text)
-          },
-        },
-      })
-    }
+    await f.start()
   } finally {
     spy.mockRestore()
   }
-  expect(f.entries).toHaveLength(1)
-  expect(warnings).toHaveLength(1)
-  expect(warnings[0]).toContain(f.kept)
-  expect(warnings[0]).toContain("EACCES")
-})
-
-test("#given no UI callback #when recording proof fails after append #then the session shows the write error once", async () => {
-  const f = await retainedFixture()
-  f.save("a")
-  queue(f, "a")
-  const target = join(f.kept, "a", "notified.json")
-  const restore = deny(target, true)
-  try {
-    for (const id of ["first", "second"]) await start(f, id)
-  } finally {
-    restore()
-  }
-  const theme = { fg: (_: string, t: string) => t, bg: (_: string, t: string) => t }
-  const lines = f.entries.map((data) =>
-    renderReflectionCompletionEntry({ data } as never, { expanded: false }, theme as never)
-      ?.render(400)
-      .join(""),
-  )
-  expect(lines.filter((text) => text?.includes(target) && text.includes("EROFS"))).toHaveLength(1)
+  expect(existsSync(target)).toBe(false)
+  await f.start()
+  await f.start()
+  expect(f.notices.filter((t) => t.includes("alpha"))).toHaveLength(2)
+  expect(f.notices.filter((t) => t.includes("beta"))).toHaveLength(1)
 })

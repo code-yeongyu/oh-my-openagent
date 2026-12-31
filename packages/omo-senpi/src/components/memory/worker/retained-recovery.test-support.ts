@@ -1,21 +1,26 @@
-import * as fs from "@oh-my-opencode/memory-core/fs"
-import { onTestFinished, spyOn } from "bun:test"
+import { onTestFinished } from "bun:test"
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import { FakeExtensionAPI } from "../../../../test-support/fake-extension-api"
+import { loadedMemoryConfig, memorySettings } from "../memory.test-support"
+import { createMemoryReflectionLiveWiring } from "../wiring-reflection-live"
 import { recapFixture } from "./reflection-recap.test-support"
-import { createRetainedSession } from "./retained-session"
 
-export async function retainedFixture() {
+export async function retainedFixture(separate = false) {
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "kept-session-")))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
-  const { context, completionsDir, record } = await recapFixture(root, { finishedAt: new Date().toISOString() })
+  const item = await recapFixture(root, { outcome: "no_changes", finishedAt: new Date().toISOString() })
+  const { context, completionsDir, record } = item
   const repo = context.identityPaths.repo
-  const kept = join(repo, ".git", "omo-kept")
+  const common = separate ? join(root, "git metadata") : join(repo, ".git")
+  const init = Bun.spawnSync(["git", "init", "-q", ...(separate ? ["--separate-git-dir", common] : []), repo])
+  if (init.exitCode) throw new Error(init.stderr.toString())
+  const kept = join(common, "omo-kept")
+  mkdirSync(kept)
   const current = join(repo, "work.md")
-  mkdirSync(kept, { recursive: true })
   writeFileSync(current, "New text")
   function save(id: string, text = "Editor save", subdir = "") {
     const folder = join(kept, id, "attempt", subdir)
@@ -24,55 +29,66 @@ export async function retainedFixture() {
     writeFileSync(path, text)
     return path
   }
+  function queue(id: string) {
+    mkdirSync(completionsDir, { recursive: true })
+    writeFileSync(
+      join(completionsDir, id + ".json"),
+      JSON.stringify({ ...record, runId: id, retainedFolder: join(kept, id) }),
+    )
+  }
   const entries: unknown[] = []
-  const scans: Promise<unknown>[] = []
-  function session(id: string, write?: (entry: unknown, file: string) => void) {
-    const file = join(root, id + ".jsonl")
+  const notices: string[] = []
+  let counter = 0
+  async function start(
+    mode = "interactive",
+    onNotice?: (message: string, close: () => void) => void,
+    bound?: () => void,
+  ) {
+    const sessionId = "session-" + ++counter
+    const identity = { ...context, oneShot: mode === "one-shot" }
+    const wiring = createMemoryReflectionLiveWiring(
+      {
+        sessions: new Map([[sessionId, { context: identity }]]),
+        loadConfig: () => loadedMemoryConfig(memorySettings()),
+        cwd: () => repo,
+        env: {},
+      },
+      { current: sessionId },
+      {},
+    )
     let leaf: unknown
-    const sessionManager = { getLeafEntry: async () => leaf, getSessionFile: () => write && file }
-    return {
-      identityContext: context,
-      sessionId: id,
-      trackNoticeScan: (scan: Promise<unknown>) => scans.push(scan),
-      retainedSession: createRetainedSession({ sessionManager }, () => true),
-      api: {
-        registerEntryRenderer() {},
-        appendEntry(customType: string, data?: unknown) {
-          entries.push(data)
-          leaf = { type: "custom", customType, data, id: "entry-" + entries.length }
-          write?.(leaf, file)
-        },
+    const pi = Object.assign(new FakeExtensionAPI(), {
+      registerEntryRenderer() {},
+      appendEntry(customType: string, data?: unknown) {
+        entries.push(data)
+        leaf = { type: "custom", customType, data }
+      },
+    })
+    const sessionManager = { getSessionId: () => sessionId, getLeafEntry: async () => leaf }
+    const ui = {
+      setStatus() {},
+      notify(message: string) {
+        if (!message.includes("omo-kept")) return
+        if (mode === "failed") throw new Error("Display failed")
+        notices.push(message)
+        onNotice?.(message, () => wiring.retire(sessionId))
       },
     }
+    try {
+      await wiring.bind(
+        pi,
+        sessionId,
+        identity,
+        { sessionManager, hasUI: mode !== "headless", ui: mode === "no-ui" ? undefined : ui },
+        () => {},
+      )
+      bound?.()
+      if (mode === "closed") wiring.retire(sessionId)
+      await wiring.settled()
+    } finally {
+      wiring.retire(sessionId)
+      wiring.shutdown(identity.identity)
+    }
   }
-  return { root, repo, kept, entries, scans, session, save, context, completionsDir, record }
-}
-
-export function deny(path: string, write = false) {
-  const failure = Object.assign(new Error("Access denied"), { code: write ? "EROFS" : "EACCES", path })
-  const open = fs.open
-  const read = fs.readFile
-  const rename = fs.rename
-  const block = (file: unknown) =>
-    String(file) === path ||
-    String(file).startsWith(path + ".tmp-") ||
-    String(file).startsWith(join(path, "notifying.json")) ||
-    String(file).startsWith(join(path, "notified.json"))
-  const a = spyOn(fs, "open").mockImplementation(async (file, flags, mode) => {
-    if (block(file) && (!write || flags !== "r")) throw failure
-    return open(file, flags, mode)
-  })
-  const b = spyOn(fs, "readFile").mockImplementation(((file: string, ...args: []) => {
-    if (!write && block(file)) throw failure
-    return read(file, ...args)
-  }) as typeof read)
-  const c = spyOn(fs, "rename").mockImplementation(async (from, to, admit) => {
-    if (write && block(to)) throw failure
-    return rename(from, to, admit)
-  })
-  return () => {
-    a.mockRestore()
-    b.mockRestore()
-    c.mockRestore()
-  }
+  return { ...item, root, repo, common, kept, current, save, queue, entries, notices, start }
 }

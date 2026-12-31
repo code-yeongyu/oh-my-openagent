@@ -51,6 +51,18 @@ async function backupNames(root: string): Promise<string[]> {
 }
 
 describe("/memfs status", () => {
+  test("#given previously reported and unreported folders #when checking status #then include every path and the count", async () => {
+    const { identity, pi, ctx } = await harness()
+    const root = join(identity.identityPaths.repo, ".git", "omo-kept")
+    expect(await invoke(pi, "memfs", "status", ctx)).toContain("Kept folders: 0")
+    for (const name of ["old", "new", "other", "fourth"]) await mkdir(join(root, name), { recursive: true })
+    await writeFile(join(root, "old", "notified.json"), JSON.stringify({ status: "consumed" }))
+    await writeFile(join(root, "+notified"), '"old"')
+    const text = await invoke(pi, "memfs", "status", ctx)
+    expect(text).toContain("Kept folders: 4")
+    for (const name of ["old", "new", "other", "fourth"]) expect(text).toContain(join(root, name))
+  })
+
   test("#given a clean repo #when status runs #then HEAD and a clean tree are reported at info level", async () => {
     // given
     const { pi, ctx } = await harness()

@@ -7,6 +7,7 @@
 
 import { readFile } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
+import { keptFolderStatus } from "../worker/retained-notice"
 import { memoryHookChecker } from "../worker/spawn-supervisor-support"
 import { rm } from "@oh-my-opencode/memory-core/fs"
 
@@ -27,6 +28,8 @@ import {
   type MemoryCommandDeps,
 } from "./types"
 
+export { notifyRetainedCopies } from "../worker/retained-notice"
+
 const SUBCOMMANDS = ["status", "init", "sync", "repair", "reset", "backup", "restore", "diff", "tokens"] as const
 
 const memfsStatus: MemfsSubcommand = async ({ deps, ctx, identity }) => {
@@ -45,6 +48,7 @@ const memfsStatus: MemfsSubcommand = async ({ deps, ctx, identity }) => {
     `Working tree: ${dirty ? `dirty - ${porcelain.length} entr${porcelain.length === 1 ? "y" : "ies"}` : "clean"}`,
     `Mirror: ${mirror.redactedUrl ?? "not configured"}${mirror.url === undefined ? "" : ` (${mirror.aheadCount} ahead)`}`,
   ]
+  lines.push(...(await keptFolderStatus(identity.identityPaths.repo)))
   if (dirty) {
     lines.push(
       "",
