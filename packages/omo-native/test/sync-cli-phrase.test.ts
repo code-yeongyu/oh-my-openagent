@@ -311,9 +311,9 @@ test("#given the service names devices that block phrase keys on its state route
     productionFloor: true,
   })
   expect(r.exit).toBe(EXIT_UNSUPPORTED_HERE)
-  expect(r.err.filter((line) => line.startsWith("Update OmO"))).toEqual([
-    "Update OmO on Work MacBook first (it is older than 5.1.74), then run `omo sync enable` again.",
-    "Update OmO on build box first (it is older than 5.1.74), then run `omo sync enable` again.",
+  expect(r.err.filter((line) => line.includes("is blocking recovery phrase setup"))).toEqual([
+    "Work MacBook (desktop app) is blocking recovery phrase setup (last seen 2026-11-19). Update OmO there and let it sync, or revoke it in `omo remote devices`, then run `omo sync enable` again.",
+    "build box (CLI) is blocking recovery phrase setup (last seen 2026-11-18). Update OmO there and let it sync, or revoke it in `omo remote devices`, then run `omo sync enable` again.",
   ])
   expect(terminal.opened()).toBe(0)
   expect(r.f.entries).toEqual([])
@@ -328,19 +328,24 @@ test("#given the service refuses the phrase append naming a device to update #wh
   })
   expect(r.exit).toBe(EXIT_UNSUPPORTED_HERE)
   expect(r.err).toContain(
-    "Update OmO on Work MacBook first (it is older than 5.1.74), then run `omo sync enable` again.",
+    "Work MacBook (desktop app) is blocking recovery phrase setup (last seen x). Update OmO there and let it sync, or revoke it in `omo remote devices`, then run `omo sync enable` again.",
   )
   expect(r.f.entries).toEqual([])
 })
 
-test("#given a hostile blocker list with escape sequences and far too many rows #when enable is refused #then each printed label is stripped of control characters and the list is capped (review L2)", async () => {
-  const hostile = Array.from({ length: 50 }, (_, i) => ({ label: `\u001b[2J\u001b]8;;x\u0007box ${i}`, kind: "cli" }))
+test("#given a hostile blocker list with escape sequences and far too many rows #when enable is refused #then each printed field is stripped of control characters and the list is capped (review L2)", async () => {
+  const escapes = "\u001b[2J\u001b]8;;x\u0007"
+  const hostile = Array.from({ length: 50 }, (_, i) => ({
+    label: `${escapes}box ${i}`,
+    kind: `${escapes}cli`,
+    last_sync_at: `${escapes}2026`,
+  }))
   const r = await runEnable({ env: {}, terminal: scriptedTerminal().open }, undefined, {
     server: { acceptsPhraseKeys: false, extraState: { phrase_key_blockers: hostile } },
     productionFloor: true,
   })
-  const lines = r.err.filter((line) => line.startsWith("Update OmO"))
+  const lines = r.err.filter((line) => line.includes("is blocking recovery phrase setup"))
   expect(lines.length).toBe(20)
-  expect(lines.some((line) => /[\u0000-\u001f\u007f-\u009f]/.test(line))).toBe(false)
+  expect(r.err.some((line) => /[\u0000-\u001f\u007f-\u009f]/.test(line))).toBe(false)
   expect(lines[0]).toContain("box 0")
 })
