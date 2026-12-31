@@ -105,16 +105,18 @@ async function findSession(
     primary.kind === "refused" && (primary.reason === "no_primary_endpoint" || primary.reason === "route_unlisted")
   // After a live row loses its route, finding its file on the primary does not establish that it
   // is parked: the primary's open flag only covers its own registry.
-  const absent = saysUnknown(primary)
+  // A success that says neither is no answer: the others are asked, and unless one has the session nobody can say.
+  const isSilent = primary.kind === "ok" && !isFound(primary) && !saysUnknown(primary)
+  const absent = saysUnknown(primary) || isSilent
   const seekOwner = unlisted || absent || (listedLive && diskOnly(primary))
   if ((!seekOwner && !lacksFindSession(primary)) || endpointKeys === undefined)
-    return { outcome: primary, listed: false, uncertain: false }
+    return { outcome: primary, listed: false, uncertain: absent }
   const list = () => endpointKeys(device).catch(() => undefined)
   const listed = await list()
   // Listing its engines failed: the device answers only through its primary. Its refusal is the answer, an absence is not.
   if (listed === undefined) return { outcome: primary, listed: false, uncertain: absent }
   const deadline = Date.now() + FALLBACK_TOTAL_MS
-  let uncertain = false
+  let uncertain = isSilent
   let disk = diskOnly(primary) ? primary : undefined
   // Skip a primary that answered. An unlisted route reached no engine, a freshly listed primary may itself be the owner
   // that just came back, and an absence needs every engine's own answer: the primary may be another one by now.
@@ -265,10 +267,10 @@ export async function sessionFileOf(
       "Open the thread on that device, where its files can be told apart.",
       details,
     )
-  if (uncertain)
+  if (uncertain || !saysUnknown(outcome))
     return refusal(
       "device_unavailable",
-      `Device ${row.device} did not ask every engine it lists, so it cannot say whether it holds thread ${thread}.`,
+      `Not every engine of device ${row.device} said whether it holds thread ${thread}, so nobody can say that it does not.`,
       "Retry after details.retry_after_ms.",
       { ...details, reason: "lookup_incomplete", ...BUSY_DEVICE },
     )

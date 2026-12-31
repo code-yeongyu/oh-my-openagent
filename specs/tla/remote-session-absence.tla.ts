@@ -1,7 +1,8 @@
 // #18325. When openRemote() may say that a session does not exist. The session exists for the whole lookup: an engine runs
 // it, its transcript lies in one of two folders, or both. It may be parked, opened again by either engine, and its file may
 // be renamed, moved or unreadable for a while, in any await gap. The second engine may die, come back and register late.
-// Assumed: a transcript moves by a rename, which marks the folder it leaves, and its header names one session for good.
+// Assumed: a transcript moves by a rename, which marks the folder it leaves, or with its own folder, which marks that folder,
+// and its header names one session for good. A folder further up that changes places and comes back is left out.
 // Left out: which refusal the caller gets, and the time a lookup takes.
 type Place = "none" | "a" | "b"
 type Engine = "none" | "operator" | "shard"

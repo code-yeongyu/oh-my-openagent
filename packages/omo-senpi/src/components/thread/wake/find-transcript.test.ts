@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 import {
+  statSync,
   appendFileSync,
   chmodSync,
   mkdirSync,
@@ -31,8 +32,10 @@ function sessions() {
 }
 const hourAgo = Date.now() / 1000 - 3600
 /** Folders nobody touched lately: the state a real miss is judged in. */
+/** A folder's change mark cannot be set back, so this waits until the last change is old enough to be told from a new one. */
 const settle = (...folders: string[]) => {
-  for (const folder of folders) utimesSync(folder, hourAgo, hourAgo)
+  const last = Math.max(...folders.map((folder) => statSync(folder).ctimeMs))
+  while (Date.now() < last + 25) Bun.sleepSync(1)
 }
 const header = (id: string) =>
   `${JSON.stringify({ type: "session", version: 3, id, timestamp: "2026-12-31T00:00:00.000Z", cwd: "/w" })}\n`
@@ -233,3 +236,38 @@ test("#given a parked transcript in any folder of the sessions directory #then i
   expect(findTranscript(root, ID)).toMatchObject({ kind: "found", session_path: join(archive, `t_${ID}.jsonl`) })
   expect(findTranscript(root, OTHER)).toEqual({ kind: "gone" })
 })
+
+test.skipIf(process.platform === "win32")(
+  "#given links into folders that change places and come back #when each is looked at in the other's moment #then the session is not absent",
+  () => {
+    const { root, a, b } = sessions()
+    const elsewhere = mkdtempSync(join(tmpdir(), "find-elsewhere-"))
+    roots.push(elsewhere)
+    const [x, y, spare] = ["x", "y", "spare"].map((name) => join(elsewhere, name)) as [string, string, string]
+    for (const [folder, id, link] of [
+      [x, OTHER, join(a, "one.jsonl")],
+      [y, ID, join(b, "two.jsonl")],
+    ] as const) {
+      mkdirSync(folder)
+      writeFileSync(join(folder, "lane.jsonl"), header(id))
+      symlinkSync(join(folder, "lane.jsonl"), link)
+    }
+    settle(a, b, root, x, y)
+    const swap = () => {
+      renameSync(x, spare)
+      renameSync(y, x)
+      renameSync(spare, y)
+    }
+    const files = {
+      ...transcriptFiles,
+      header: (path: string, id: string) => {
+        const isSecond = path.endsWith("two.jsonl")
+        if (isSecond) swap()
+        const seen = transcriptFiles.header(path, id)
+        if (isSecond) swap()
+        return seen
+      },
+    }
+    expect(findTranscript(root, ID, files)).toEqual({ kind: "unreadable" })
+  },
+)

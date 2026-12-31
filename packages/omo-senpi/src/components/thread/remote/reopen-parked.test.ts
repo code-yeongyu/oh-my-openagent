@@ -183,6 +183,8 @@ describe("a device with more than one engine", () => {
       { late: HOLDS },
       [both, { keys: ["old", "second", "late"], primary: "old" }],
     ],
+    ["the first engine answers nothing and the second holds it", { old: found({}), second: HOLDS }, [both]],
+    ["the first engine cannot say and the second holds it", { old: found({ unknown: false }), second: HOLDS }, [both]],
   ])("#given %s #when it is reopened #then it is found", async (_name, answers, listings) => {
     expect(await reopenParkedRow(engines(answers, listings), row())).toMatchObject({
       row: { session_id: "located-key" },
@@ -208,6 +210,8 @@ describe("a device with more than one engine", () => {
       { second: { kind: "ok", response: { success: true, data: { unknown: false } } } },
       [both],
     ],
+    ["the first engine answers nothing", { old: found({}) }, [both]],
+    ["an engine names no file for what it found", { second: found({ found: { open: false } }) }, [both]],
     ["the engines cannot be listed", {}, ["lost"]],
     ["the engines cannot be listed again", {}, [both, "lost"]],
   ] as const)(

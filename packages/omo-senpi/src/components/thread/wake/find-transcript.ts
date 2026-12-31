@@ -12,14 +12,12 @@ import {
 } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 
-import { resolveWakeTarget, type WakeTarget, wakeTargetAt } from "./session-target"
+import { HEADER_BYTES, resolveWakeTarget, type WakeTarget, wakeTargetAt } from "./session-target"
 
 /** `unreadable`: no transcript was found, and the files gave no clear picture: one could not be read, or they moved. */
 export type TranscriptLookup = WakeTarget | { readonly kind: "unreadable" }
 
 const PROBE_BYTES = 4096
-/** The engine's own bound for the search of a header (senpi session-header-cwd.ts). */
-const HEADER_BYTES = 1024 * 1024
 /** Pictures a lookup takes while files come and go. After the last one it says that it cannot tell. */
 const PICTURES = 3
 /** The engine writes a transcript's first line at once. One still unfinished after this time is a crash's. */
@@ -31,7 +29,10 @@ const MAX_LINKS = 40
 
 /** A transcript's own id and folder; `none` for a file that is not this session's, `unclear` for one that may be. */
 type Header = { readonly id: string; readonly cwd: string } | "none" | "unclear"
-/** `changedNs`: when the file, or the folder, last changed. A folder changes when a file comes, goes or is replaced. */
+/**
+ * `changedNs`: when the file, or the folder, last changed. A folder changes when a file in it comes, goes or is replaced, and
+ * when the folder itself is moved, so this is its change time, not the modification time, which a move leaves alone.
+ */
 type Name = { readonly name: string; readonly changedNs: bigint }
 type Folder = { readonly path: string; readonly changedNs: bigint; readonly names: readonly Name[] }
 /** The file system as the lookup sees it; a test moves files between the two. */
@@ -58,14 +59,14 @@ function foldersBehind(link: string): readonly Folder[] {
   for (let path = link; folders.length < MAX_LINKS;) {
     if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() !== true) return folders
     path = resolve(dirname(path), readlinkSync(path))
-    folders.push({ path: dirname(path), changedNs: statOf(dirname(path))?.mtimeNs ?? 0n, names: [] })
+    folders.push({ path: dirname(path), changedNs: statOf(dirname(path))?.ctimeNs ?? 0n, names: [] })
   }
   return folders
 }
 
 /** Each folder's own mark is read before what lies in it, so a change made meanwhile shows in the next picture. */
 function foldersAt(path: string): { readonly folders: readonly Folder[]; readonly inside: readonly string[] } {
-  const { mtimeNs } = statSync(path, { bigint: true })
+  const { ctimeNs } = statSync(path, { bigint: true })
   const entries = readdirSync(path, { withFileTypes: true })
   const transcripts = entries.filter((entry) => entry.name.endsWith(".jsonl"))
   const behind = transcripts
@@ -73,7 +74,7 @@ function foldersAt(path: string): { readonly folders: readonly Folder[]; readonl
     .flatMap(({ name }) => foldersBehind(join(path, name)))
   const names = transcripts.map(({ name }) => ({ name, changedNs: statOf(join(path, name))?.ctimeNs ?? 0n }))
   return {
-    folders: [{ path, changedNs: mtimeNs, names }, ...behind],
+    folders: [{ path, changedNs: ctimeNs, names }, ...behind],
     inside: entries
       .filter(
         (entry) => entry.isDirectory() || (entry.isSymbolicLink() && statOf(join(path, entry.name))?.isDirectory()),
@@ -161,7 +162,8 @@ const isSame = (before: readonly Folder[], after: readonly Folder[]): boolean =>
  * when no file was unclear and no folder changed meanwhile, neither the listed ones nor those a link leads to: then no
  * transcript came, went or was replaced while the headers were read (specs/tla/remote-session-absence.tla.ts). A file that
  * was written in that time, as a running session's is, is read once more. This rests on the engine's own ways: it moves and
- * replaces transcripts by a rename, and never writes another session's header into one (senpi session-file-replace.ts).
+ * replaces transcripts by a rename, and never writes another session's header into one (senpi session-file-replace.ts). A
+ * folder ABOVE a link's own target that changes places and comes back is not seen. The engine never moves such a folder.
  */
 export function findTranscript(
   sessionsDirectory: string,

@@ -1,4 +1,14 @@
-import { linkSync, mkdirSync, realpathSync, renameSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
+import {
+  rmSync,
+  statSync,
+  linkSync,
+  mkdirSync,
+  realpathSync,
+  renameSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs"
 import { join } from "node:path"
 import { afterEach, expect, test } from "bun:test"
 import { withContractHost } from "../../senpi-task/src/runners/rpc-host/testing/contract-host"
@@ -107,6 +117,15 @@ test.each([
     "parked",
   ],
   [
+    "with a byte order mark and a long first line under another name",
+    (root: string) => {
+      rmSync(transcriptIn(root))
+      const path = join(root, "sessions", "--work--", "renamed.jsonl")
+      writeFileSync(path, `\uFEFF${header(root, { note: "x".repeat(70_000) })}`)
+    },
+    "parked",
+  ],
+  [
     "directly under sessions",
     (root: string) => renameSync(transcriptIn(root), join(root, "sessions", `2026-12-31T00-00-00-000Z_${ID}.jsonl`)),
     "parked",
@@ -140,7 +159,10 @@ test("#given files that are no transcript of it #when an unknown id is addressed
     writeFileSync(join(dir, "note.jsonl"), "{}\n")
     writeFileSync(join(dir, "empty.jsonl"), "")
     const hourAgo = Date.now() / 1000 - 3600
-    for (const path of [join(dir, "empty.jsonl"), dir, join(host.root, "sessions")]) utimesSync(path, hourAgo, hourAgo)
+    utimesSync(join(dir, "empty.jsonl"), hourAgo, hourAgo)
+    // A folder that changed a moment ago proves nothing yet, and its change mark cannot be set back.
+    const last = Math.max(...[dir, join(host.root, "sessions")].map((path) => statSync(path).ctimeMs))
+    while (Date.now() < last + 25) Bun.sleepSync(1)
     expect(await clientOn(host).attach(local)).toMatchObject({ code: "not_found" })
   }))
 
