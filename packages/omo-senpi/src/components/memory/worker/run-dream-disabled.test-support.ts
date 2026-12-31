@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { loadSenpiOmoConfig } from "../../config-resolution"
 import { CapturedCompletionApi } from "./runner.test-support"
@@ -79,6 +80,6 @@ export async function pending(origin: DreamOrigin, landed = false) {
     warnings,
     logs,
     disable,
-    final: () => Bun.file(join(runDir, "final.json")).json(),
+    final: async () => JSON.parse(await readFile(join(runDir, "final.json"), "utf8")),
   }
 }
