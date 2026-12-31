@@ -160,7 +160,7 @@ export class FactsExtractorRunner {
     runtime: typeof import("./facts-run-runtime"),
     isAborted: () => boolean,
   ): Promise<FactsLaunchResult> {
-    const { selectCappedFactsBatch, admitOversizedFacts, classifyOversizePayload, launchFactsInProcess } = runtime
+    const { selectFactsRequest, admitOversizedFacts, classifyOversizePayload, launchFactsInProcess } = runtime
     const loaded = this.options.loadConfig()
     const deadlineMs = this.options.deadlineMs ?? FACTS_DEADLINE_MS
     const modelRegistry = modelSelection.registry
@@ -201,11 +201,11 @@ export class FactsExtractorRunner {
       { envelope: base, entries, model, now },
     )
     const envelope = { ...base, ...agreements.payload }
-    const capped = selectCappedFactsBatch({ entries, envelope, now })
-    const oversizedModel = capped.oversized.length === 0 ? undefined : model()
+    const capacity = model()
+    const capped = selectFactsRequest({ entries, envelope, now }, capacity)
     const admitted = capped.envelopeOversized
       ? []
-      : capped.oversized.filter((entry) => admitOversizedFacts({ ...envelope, entries: [entry] }, oversizedModel))
+      : capped.oversized.filter((entry) => admitOversizedFacts({ ...envelope, entries: [entry] }, capacity))
     const envelopeRefused = await classifyOversizePayload({
       terminal: this.terminal,
       envelope,

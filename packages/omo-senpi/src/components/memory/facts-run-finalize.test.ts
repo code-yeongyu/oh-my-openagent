@@ -79,6 +79,7 @@ test.each(["ordinary-missing", "ordinary-older", "unplanned", "planned", "rechec
       { kind: "user", source_message_id: "C-reply", text: "ok" },
     ]
     await writeRunJsonAtomic(join(runDir, "facts-payload.json"), {
+      ...(stage === "unplanned" && { agreementEventVersion: 2 }),
       entries: [{ ...queued, entries: stage === "planned" ? legacy : [...entries, ...legacy] }],
     })
     const facts = (stage === "planned" || ordinary ? ["C"] : ["A", "B", "C"]).map((id) => ({

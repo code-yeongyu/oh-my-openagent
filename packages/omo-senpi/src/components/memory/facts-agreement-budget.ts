@@ -1,7 +1,6 @@
 import {
   agreementModelText,
   ended,
-  selectCappedFactsBatch,
   MAX_FACTS_PAYLOAD_BYTES,
   measureFactsPayloadBytes,
   type AgreementItem,
@@ -9,7 +8,7 @@ import {
   type FactsPayloadEnvelope,
   type FactsQueueEntry,
 } from "@oh-my-opencode/memory-core"
-import { admitOversizedFacts, childRequestFits } from "./facts-oversized-budget"
+import { admitOversizedFacts, childRequestFits, selectFactsRequest } from "./facts-oversized-budget"
 
 export interface AgreementBatch {
   readonly envelope: FactsPayloadEnvelope
@@ -22,7 +21,7 @@ type List = { agreements: FactsKnownAgreement[]; agreements_omitted: number }
 
 function admission({ envelope, entries, model, now = new Date() }: AgreementBatch) {
   const capacity = model?.()
-  const { selected } = selectCappedFactsBatch({ entries, envelope, now })
+  const { selected } = selectFactsRequest({ entries, envelope, now }, capacity)
   const baseBytes = measureFactsPayloadBytes({ ...envelope, entries: [] })
   let reserved = measureFactsPayloadBytes({ ...envelope, entries: selected })
   const large: FactsQueueEntry[] = []
@@ -30,9 +29,10 @@ function admission({ envelope, entries, model, now = new Date() }: AgreementBatc
     const payload = { ...envelope, entries: [entry] }
     const bytes = measureFactsPayloadBytes(payload)
     if (bytes <= MAX_FACTS_PAYLOAD_BYTES) reserved = Math.max(bytes, reserved)
-    else if (admitOversizedFacts(payload, capacity)) large.push(entry)
+    if (!selected.includes(entry) && admitOversizedFacts(payload, capacity)) large.push(entry)
   }
   return (list: List) => {
+    if (entries.length && !selected.length && !large.length) return false
     const base = { ...envelope, ...list }
     const extra = measureFactsPayloadBytes({ ...base, entries: [] }) - baseBytes
     const required = list.agreements.length ? Math.max(reserved, baseBytes + 8192) : reserved

@@ -89,8 +89,8 @@ export function registrySnapshot(
       reasoning: false,
       input: ["text"],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      contextWindow: model.contextWindow ?? 1,
-      maxTokens: model.maxTokens ?? 1,
+      contextWindow: model.contextWindow ?? 128_000,
+      maxTokens: model.maxTokens ?? 8192,
     })),
   })
   return registry

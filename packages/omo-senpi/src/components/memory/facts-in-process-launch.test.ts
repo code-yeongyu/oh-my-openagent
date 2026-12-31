@@ -105,7 +105,12 @@ async function launchFactsChild(
       dispose: () => undefined,
     }
   }
-  const registry = registrySnapshot([{ id: "mock-1" }, { id: "mock-2" }, { id: "mock-3" }])
+  const registry = registrySnapshot([
+    { id: "mock-1" },
+    { id: "mock-2" },
+    { id: "mock-3" },
+    { id: "tiny", contextWindow: 12000 },
+  ])
   const options = runnerOptions(root, identity, queue, "empty", { createRunner: undefined, createSession })
   const cancelled = await launchFactsInProcess({
     runId,
@@ -177,6 +182,12 @@ describe("launchFactsInProcess quick chain", () => {
 
     expect(captured).toHaveLength(1)
     expect(captured[0]?.settingsManager?.getRetrySettings().maxRetries).toBe(1)
+  })
+
+  test("#given a smaller fallback #when the child starts #then it can retry only on models that fit the request", async () => {
+    const captured = await launchSessionOptions([{ model: "omo-mock/tiny" }, { model: FALLBACK }], "create-failed")
+    expect(captured.map((options) => options.model?.id)).toEqual(["mock-1", "mock-2"])
+    expect(captured[0]?.settingsManager?.getRetryFallbackSettings().chains[PRIMARY]).toEqual([FALLBACK])
   })
 
   test("#given no fallback #when the facts child is created #then model fallback stays disabled", async () => {

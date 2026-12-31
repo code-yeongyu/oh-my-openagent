@@ -1,6 +1,6 @@
 import { expect, onTestFinished, test } from "bun:test"
 import type { CreateAgentSessionRuntimeFactory } from "@code-yeongyu/senpi"
-import { GitMemoryRepo, buildDefaultSeedFiles } from "@oh-my-opencode/memory-core"
+import { GitMemoryRepo, buildDefaultSeedFiles, projectTranscriptEntries, readLedger } from "@oh-my-opencode/memory-core"
 import { join } from "node:path"
 import {
   ModelRegistry,
@@ -18,16 +18,17 @@ import { enqueue, fixture, FactsExtractorRunner } from "./facts-runner.test-supp
 import { componentContext, memorySettings } from "./memory.test-support"
 import { createMemoryWiring } from "./wiring"
 import type { MemorySessionStateLike } from "./wiring-types"
+import { FACTS_AGREEMENT_TOOL_NAME } from "./facts-agreements"
 import { FACTS_RECORD_TOOL_NAME } from "./facts-record-tool"
 import { sessionIdFrom } from "./wiring-context"
 
-type RecordFactArgs = Readonly<Record<string, unknown>>
+type ExtractionArgs = Readonly<Record<string, unknown>>
 
 async function engineFixture(
   options: {
     readonly holdFirstExtraction?: boolean
-    /** The record_fact calls answered to each extraction request, in order; a request past the end answers "Done.". */
-    readonly extractionCalls?: readonly (readonly RecordFactArgs[])[]
+    /** The extraction calls answered to each extraction request, in order; a request past the end answers "Done.". */
+    readonly extractionCalls?: readonly (readonly ExtractionArgs[])[]
   } = {},
 ) {
   const { root, identity, queue, cleanup } = await fixture(undefined, { registerCleanup: false })
@@ -65,7 +66,10 @@ async function engineFixture(
               index,
               id: `record-fact-${extractionCalls}-${index}`,
               type: "function",
-              function: { name: FACTS_RECORD_TOOL_NAME, arguments: JSON.stringify(args) },
+              function: {
+                name: "action" in args ? FACTS_AGREEMENT_TOOL_NAME : FACTS_RECORD_TOOL_NAME,
+                arguments: JSON.stringify(args),
+              },
             })),
           }
         : { role: "assistant", content: "Done." }
@@ -238,6 +242,7 @@ async function engineFixture(
   }
   return {
     start,
+    identity,
     requests,
     queue,
     repo,
@@ -374,4 +379,40 @@ test("#given a facts child that resends a refused record_fact call #when the sec
   // then: the run settled as completed: its entry left the queue and the fact recorded before the refusals committed
   expect(await f.queue.listPending()).toHaveLength(0)
   expect(await f.repo.head()).not.toBe(f.headBefore)
+})
+
+test("#given a second wrong quote beside a fact #when the child tries again #then only the fact is recorded", async () => {
+  // given
+  const date = "2026-10-11"
+  const text = "Review first"
+  const source = { sessionId: "reviews", messageId: "rule" }
+  const rule = { action: "new", applies: "global", date, text, about: "reviews", source }
+  const fact = { scope: "project", date, text: "The project uses Bun." }
+  const f = await engineFixture({
+    extractionCalls: [
+      [{ ...rule, quote: "Wrong" }],
+      [{ ...rule, quote: "Still wrong" }, fact],
+      [{ ...rule, quote: text }],
+    ],
+  })
+  const sent_at = date + "T10:00:00Z"
+  await f.queue.enqueue({
+    identity: f.identity.id,
+    sessionId: source.sessionId,
+    conversationId: source.sessionId,
+    entries: projectTranscriptEntries(
+      { kind: "user", messageId: source.messageId, origin: "person", text, sent_at },
+      sent_at,
+    ),
+  })
+  // when
+  const run = await f.start()
+  await run.session.prompt("Continue.", { source: "rpc" })
+  await run.session.waitForIdle()
+  await run.drain()
+  // then
+  expect((await readLedger(f.repo)).rows).toEqual([])
+  expect(f.requests.filter((request) => request.extraction)).toHaveLength(3)
+  expect(await Bun.file(join(f.repo.dir, "notes/facts/2026-10.md")).text()).toContain(fact.text)
+  expect(await f.queue.listPending()).toHaveLength(0)
 })

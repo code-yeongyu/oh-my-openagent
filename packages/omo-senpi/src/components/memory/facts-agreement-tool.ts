@@ -2,6 +2,8 @@ import { appendFile } from "@oh-my-opencode/memory-core/fs"
 import {
   admitAgreement,
   agreementEvidence,
+  decode,
+  normalizeAgreementText,
   parseAgreementProposal,
   DEFAULT_AGREEMENTS_POLICY,
   type AdmissionResult,
@@ -9,12 +11,15 @@ import {
 } from "@oh-my-opencode/memory-core"
 import { Type, type Static } from "typebox"
 
-import { FACTS_AGREEMENT_TOOL_NAME, type AgreementCapacity } from "./facts-agreements"
+import {
+  AGREEMENT_RECORD_BYTES,
+  AGREEMENT_RECORD_LIMIT,
+  FACTS_AGREEMENT_TOOL_NAME,
+  type AgreementCapacity,
+} from "./facts-agreements"
 import { canonicalCall, type FactsRecordTool, type FactsRecordToolResult } from "./facts-record-tool"
 
 export { FACTS_AGREEMENT_TOOL_NAME }
-const AGREEMENT_RECORD_LIMIT = 32
-const AGREEMENT_RECORD_BYTES = 16 * 1024
 
 const FactsAgreementParams = Type.Object(
   {
@@ -80,7 +85,6 @@ export type FactsAgreementTool = Omit<FactsRecordTool, "parameters" | "execute">
 
 type FactsAgreementToolInput = {
   readonly extractionPath: string
-  readonly knownIds: ReadonlySet<string>
   readonly payload: FactsPayload
   readonly capacity?: AgreementCapacity | undefined
   readonly onFailure?: (reason: string) => void
@@ -95,7 +99,8 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
   let active = true
   let count = 0
   let bytes = 0
-  const writes = new Map<string, Promise<FactsRecordToolResult>>()
+  const writes = new Map<string, FactsRecordToolResult>()
+  const wrongQuotes = new Map<string, number>()
   const refused = new Set<string>()
   const refuse = (key: string, reply: FactsRecordToolResult): FactsRecordToolResult => {
     const repeated = refused.has(key)
@@ -115,34 +120,26 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
     execute: async (_toolCallId, params) => {
       if (!active || input.state?.cancelled === true)
         return result("Agreement rejected: the facts run is no longer active", true)
-      // An existing id makes the intended action unclear. Allow a corrected call even in a guarded run.
       const args = { ...params }
-      if (args.action === "new") {
-        if (args.id !== undefined && input.knownIds.has(args.id)) {
-          const known = input.payload.agreements?.find((item) => item.id === args.id)
-          return refuse(
-            canonicalCall(args),
-            result(
-              `For ${args.id} (${JSON.stringify(known?.text)}) use restate or broken, or omit id for a new rule.`,
-              true,
-            ),
-          )
-        }
-        delete args.id
-      } else if (args.action === "broken") {
-        delete args.applies
-      }
+      if (args.action === "broken") delete args.applies
       try {
         const candidate = parseAgreementProposal(args, count)
+        if (candidate.action === "new" && !candidate.id) delete args.id
         const line = canonicalCall(args) + "\n"
-        const prior = writes.get(line)
-        if (prior) {
-          const answer = await prior
-          return answer.isError ? { ...answer, terminate: true } : answer
-        }
+        const subject =
+          candidate.action === "new" ? normalizeAgreementText(decode(candidate.text ?? "").text) : candidate.id
+        const claim = canonicalCall([candidate.action, candidate.source, subject])
         const write = tail
           .then(async () => {
+            const mistakes = wrongQuotes.get(claim) ?? 0
+            if (mistakes >= 2) return closedClaim()
+            const prior = writes.get(line)
+            if (prior) return prior.isError ? { ...prior, terminate: true } : prior
             const decision = admitAgreement(candidate, { ops, policy, evidence, picture: input.capacity?.picture })
+            if (decision.outcome === "held_not_said") {
+              wrongQuotes.set(claim, mistakes + 1)
+              if (mistakes) return closedClaim()
+            }
             if (decision.ops.length) {
               if (count >= AGREEMENT_RECORD_LIMIT)
                 return reject(`the agreement limit (${AGREEMENT_RECORD_LIMIT}) has been reached`)
@@ -154,17 +151,13 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
               bytes += lineBytes
               ops.push(...decision.ops)
             }
-            const reply = answer(decision, policy.maxItems, candidate.text)
-            if (decision.outcome !== "held_not_said") return reply
-            const { quote: _quote, ...claim } = args
-            return refuse(canonicalCall(claim), reply)
+            const reply = answer(decision, policy.maxItems, candidate.text, candidate.id, input.payload)
+            if (decision.outcome === "held_not_said") return reply
+            writes.set(line, reply)
+            return reply
           })
-          .catch((error: unknown) => {
-            writes.delete(line)
-            return reject(error instanceof Error ? error.message : String(error))
-          })
+          .catch((error: unknown) => reject(error instanceof Error ? error.message : String(error)))
         tail = write.then(() => undefined)
-        writes.set(line, write)
         return write
       } catch (error) {
         if (error instanceof Error && error.name === "AgreementRecordValidationError")
@@ -179,7 +172,17 @@ function result(text: string, isError: boolean): FactsRecordToolResult {
   return { content: [{ type: "text", text }], details: undefined, ...(isError ? { isError: true } : {}) }
 }
 
-function answer({ outcome, id, ops }: AdmissionResult, limit: number, text?: string): FactsRecordToolResult {
+function closedClaim(): FactsRecordToolResult {
+  return { ...result("The quote failed twice, so skip this claim.", true), terminate: true }
+}
+
+function answer(
+  { outcome, id, ops }: AdmissionResult,
+  limit: number,
+  text: string | undefined,
+  named: string | undefined,
+  payload: FactsPayload,
+): FactsRecordToolResult {
   switch (outcome) {
     case "admitted":
       return result(`Kept the rule as ${id}.`, false)
@@ -207,13 +210,30 @@ function answer({ outcome, id, ops }: AdmissionResult, limit: number, text?: str
         true,
       )
     }
+    case "unclear_action": {
+      const known = payload.agreements?.find((item) => item.id === named)
+      return result(
+        `For ${named}${known ? " (" + JSON.stringify(known.text) + ")" : ""} use restate or broken, or omit id for a new rule.`,
+        true,
+      )
+    }
     case "unknown_rule":
       return result("Use an existing rule id.", true)
     case "held_not_said":
       return result("Check the quote once because the cited message does not say that.", true)
     case "held_no_target":
+      return result("Asked the person about the subject, so cite the message that identifies it if available.", false)
     case "held_conflict":
+      return result(
+        "Asked the person about a conflict, so use replaces only for a clear change that preserves the limits.",
+        false,
+      )
     case "held_unknown_speaker":
-      return result(id ? "Asked the person to clarify the rule." : "The speaker or message time is unknown.", false)
+      return result(
+        id
+          ? "Asked the person to confirm the speaker or time, so skip this proposal."
+          : "The speaker or time is unknown, so skip this proposal.",
+        false,
+      )
   }
 }

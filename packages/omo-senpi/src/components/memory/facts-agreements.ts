@@ -9,6 +9,8 @@ import {
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
 
 export const FACTS_AGREEMENT_TOOL_NAME = "record_agreement"
+export const AGREEMENT_RECORD_LIMIT = 32
+export const AGREEMENT_RECORD_BYTES = 16 * 1024
 export const FACTS_AGREEMENTS_FILENAME = "agreements.jsonl"
 
 export interface FactsAgreementsSettings {

@@ -1,4 +1,10 @@
-import { loadFactsPersona, serializeFactsPayload, type FactsPayload } from "@oh-my-opencode/memory-core"
+import {
+  selectCappedFactsBatch,
+  type CappedFactsBatchInput,
+  loadFactsPersona,
+  serializeFactsPayload,
+  type FactsPayload,
+} from "@oh-my-opencode/memory-core"
 
 import { factsAgreementContract } from "./facts-agreement-tool"
 import { FACTS_RECORD_TOOL_NAME, factsRecordContract } from "./facts-record-tool"
@@ -33,6 +39,10 @@ export function factsContextFits(context: unknown, model: FactsModelCapacity): b
       CONTEXT_FRAMING_RESERVE <=
       model.contextWindow
   )
+}
+
+export function selectFactsRequest(input: CappedFactsBatchInput, model: unknown) {
+  return selectCappedFactsBatch({ ...input, requestFits: (payload) => childRequestFits(payload, model) !== false })
 }
 
 export function admitOversizedFacts(payload: FactsPayload, model: unknown): boolean {

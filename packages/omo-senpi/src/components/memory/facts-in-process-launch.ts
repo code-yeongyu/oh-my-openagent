@@ -25,7 +25,13 @@ import type { ChildModelRegistry } from "@oh-my-opencode/senpi-task"
 import { childModelChainSpec } from "./memory-child-model-chain"
 import { updateRunLedger, writeRunJsonAtomic, type RunOutcome } from "./worker/run-artifacts"
 import type { FactsExtractorRunnerOptions } from "./facts-runner-types"
-import { admitOversizedFacts, FACTS_RECORD_BYTES, FACTS_RECORD_LIMIT, factsPrompt } from "./facts-oversized-budget"
+import {
+  admitOversizedFacts,
+  childRequestFits,
+  FACTS_RECORD_BYTES,
+  FACTS_RECORD_LIMIT,
+  factsPrompt,
+} from "./facts-oversized-budget"
 import { createOversizedFactsGuard } from "./facts-oversized-child"
 
 type ResolvedChildModel = NonNullable<StartChildInput["model"]>
@@ -55,15 +61,19 @@ type FactsInProcessLaunchInput = {
 }
 
 export async function launchFactsInProcess(input: FactsInProcessLaunchInput): Promise<boolean> {
-  const candidates: readonly [ReflectionModelCandidate, ...ReflectionModelCandidate[]] = [
+  const registry = input.modelRegistry
+  const taskRuntime = await import("#omo-task-runtime")
+  const candidates = [
     {
       model: input.resolution.model,
       ...(input.resolution.thinking === undefined ? {} : { thinking: input.resolution.thinking }),
     },
     ...(input.oversized === true ? [] : input.resolution.fallbacks),
-  ]
-  const registry = input.modelRegistry
-  const taskRuntime = await import("#omo-task-runtime")
+  ].filter((candidate) => {
+    if (typeof input.payload === "string" || !isModelFinder(registry)) return true
+    const model = taskRuntime.findModelReference<ResolvedChildModel>(registry, candidate.model)
+    return childRequestFits(input.payload, model) !== false
+  })
   // Onboarding digests have no proposal and reply turns.
   const exchanges =
     typeof input.payload === "string" || !input.transcripts
@@ -140,7 +150,6 @@ async function launchCandidate(
           extractionPath: agreementsPath,
           capacity: input.agreementCapacity,
           state,
-          knownIds: new Set(known.map((item) => item.id)),
           payload: payloadForAgreements(payloadText, payload),
           ...(guard === undefined ? {} : { onFailure: guard.fail }),
         })

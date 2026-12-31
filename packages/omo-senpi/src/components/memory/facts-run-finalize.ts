@@ -54,6 +54,10 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
     await terminal.succeed(runDir, runId, "committed", batch, receipt.sha)
     return { status: "committed", runId, sha: receipt.sha }
   }
+  if (!ledger.applyRecovery && payload.agreementEventVersion !== 2) {
+    await terminal.abandon(runDir, ledger, "released_extraction")
+    return { status: "skipped" }
+  }
   const outcome = await readRunJson<RunOutcome>(join(runDir, "outcome.json"))
   if (outcome.timedOut || outcome.childExit.code !== 0) {
     await fail(outcome.timedOut ? "deadline_exceeded" : "child_exit", "facts child did not exit successfully")

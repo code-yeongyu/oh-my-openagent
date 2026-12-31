@@ -42,6 +42,7 @@ const payload: FactsPayload = {
       lead: { ...message("user", "lead"), origin: "person" },
       entries: [
         { ...message("user", "u1"), origin: "person" },
+        { ...message("user", "u2"), origin: "person", sent_at: "2026-10-01T00:00:00Z" },
         { ...message("user", "agent"), origin: "agent" },
         { ...message("user", "unknown"), origin: "unknown" },
         message("user", "legacy"),
@@ -83,7 +84,6 @@ async function fixture(
       picture: undefined,
       policy: { needsHumanThreshold: 3, maxItems: 128 },
     },
-    knownIds: new Set(agreements.map((item) => item.id)),
     payload: { ...payload, agreements },
     onFailure,
   }
@@ -143,7 +143,7 @@ test("source validation identifies the actual failing record index", () => {
   expect(() => validateAgreementSource(unsourced, payload)).toThrow(/record 1:/)
 })
 
-test("#given a new rule with a stray id #when resent concurrently without it #then only the canonical record is written", async () => {
+test("#given a new rule with a stray id #when resent concurrently without it #then the writer can recheck the original id once", async () => {
   const { tool, extractionPath } = await fixture([known])
   const rule = params("u1")
   const results = await Promise.all([
@@ -157,7 +157,7 @@ test("#given a new rule with a stray id #when resent concurrently without it #th
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line)),
-  ).toEqual([rule])
+  ).toEqual([{ ...rule, id: "0000000000" }])
 })
 
 test("#given a breach #when a resend changes only applies #then it records one event and keeps stronger text", async () => {
@@ -370,4 +370,88 @@ test("#given a full list #when another quote supports the same rule #then the an
   // then
   expect(retried.isError).toBe(true)
   expect(JSON.stringify(retried.content)).toContain(rule.text)
+})
+
+test.each(["new", "broken"] as const)(
+  "#given two wrong quotes for %s #when another call keeps the turn open #then the claim stays closed",
+  async (action) => {
+    // given
+    const { tool, extractionPath } = await fixture([known])
+    const rule = params("u1")
+    const claim = action === "new" ? rule : { action, id: known.id, date: rule.date, source: rule.source, quote }
+    // when
+    const [first, second, third] = await Promise.all([
+      tool.execute("one", { ...claim, quote: "Not in this message" }),
+      tool.execute("two", { ...claim, quote: "Still wrong", except: [], text: rule.text.toUpperCase() }),
+      tool.execute("three", claim),
+    ])
+    // then
+    expect(first.terminate).not.toBe(true)
+    expect(second.terminate).toBe(true)
+    expect(third.isError).toBe(true)
+    expect(third.terminate).toBe(true)
+    expect(await Bun.file(extractionPath).exists()).toBe(false)
+    expect((await tool.execute("other", { ...rule, text: "Check fixtures" })).isError).not.toBe(true)
+  },
+)
+
+test("#given a new rule naming a known id #when the writer reads it too #then both ask for a clear action", async () => {
+  // given
+  const { tool } = await fixture([known])
+  const ambiguous = { ...params("u1"), id: known.id }
+  const before = { picture: "", log: line({ ...known, op: "seen", t: 0 }) + "\n" }
+  const refused: number[] = []
+  const records = parseAgreementProposalsJsonl(JSON.stringify(ambiguous), payload, (index) => refused.push(index))
+  // when
+  const reply = await tool.execute("ambiguous", ambiguous)
+  const result = previewAgreementRecords(before, records, { maxItems: 128, needsHumanThreshold: 3 })
+  // then
+  expect(reply.isError).toBe(true)
+  expect(result.images).toBeUndefined()
+  expect(refused).toEqual([0])
+})
+
+test("#given missing information #when the person is asked #then the answer explains what the extractor can do", async () => {
+  // given
+  const { tool } = await fixture([known])
+  // when
+  const replies = await Promise.all([
+    tool.execute("subject", { ...params("u1"), about: undefined }),
+    tool.execute("conflict", { ...params("u1"), conflicts_with: known.id }),
+    tool.execute("speaker", params("unknown")),
+  ])
+  // then
+  expect(JSON.stringify(replies[0]?.content)).toMatch(/subject.*cite/i)
+  expect(JSON.stringify(replies[1]?.content)).toMatch(/conflict.*replaces/i)
+  expect(JSON.stringify(replies[2]?.content)).toMatch(/speaker.*skip/i)
+})
+
+test("#given a concurrent copy of a new rule #when the next proposal replaces it #then the writer retires the copy", async () => {
+  // given
+  const { tool, extractionPath } = await fixture()
+  const rule = params("u1")
+  const first = await tool.execute("rule", rule)
+  const replaces = JSON.stringify(first.content).match(/[0-9a-f]{10}/)?.[0]
+  if (!replaces) throw Error("Missing provisional id")
+  const change = { ...params("u2"), replaces, text: "Check the fixture twice" }
+  await tool.execute("change", change)
+  const log =
+    line({
+      op: "new",
+      scope: "global",
+      id: known.id,
+      text: rule.text + ' [about "fixtures"]',
+      t: 1,
+      key: '["other",1]',
+    }) + "\n"
+  const records = parseAgreementProposalsJsonl(await readFile(extractionPath, "utf8"), payload, () => {
+    throw Error("proposal refused")
+  })
+  // when
+  const result = previewAgreementRecords({ picture: "", log }, records, { maxItems: 128, needsHumanThreshold: 3 })
+  // then
+  expect(records).toHaveLength(2)
+  const { ops } = parseLog(result.images?.log ?? "")
+  expect(ops.filter((op) => op.op === "retire")).toMatchObject([{ id: known.id }])
+  expect(projectAgreements(ops, { threshold: 3 }).rows).toMatchObject([{ text: change.text + ' [about "fixtures"]' }])
 })

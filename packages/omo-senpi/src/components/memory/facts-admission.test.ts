@@ -4,6 +4,8 @@ import { join } from "node:path"
 import {
   AGREEMENTS_LOG_PATH,
   GitMemoryRepo,
+  changeLedger,
+  decideCommand,
   decode,
   line,
   projectTranscriptEntries,
@@ -32,7 +34,8 @@ async function extractor(script: Script, rules: (typeof cases)[number]["existing
   await repo.init({ seedFiles: [{ relativePath: AGREEMENTS_LOG_PATH, content: ops.map(line).join("\n") + "\n" }] })
   const options = runnerOptions(root, identity, queue, "empty")
   const createRunner = () => {
-    const runner = options.createRunner!({})
+    const runner = options.createRunner?.({})
+    if (!runner) throw Error("Missing scripted runner")
     return {
       ...runner,
       start: async (spec: Parameters<typeof runner.start>[0]) => {
@@ -294,7 +297,11 @@ test("#given a rule with an exception and an end #when it changes #then widening
   ]
   const { options, repo, enqueue } = await extractor(async (tool) => {
     const fields = { date: day, action: "new", applies: "global", about: "code" } as const
-    const cite = (index: number) => ({ quote: words[index]!, source: { ...source, messageId: String(index) } })
+    const cite = (index: number) => {
+      const quote = words[index]
+      if (!quote) throw Error("Missing quote")
+      return { quote, source: { ...source, messageId: String(index) } }
+    }
     const call = async (args: Parameters<FactsAgreementTool["execute"]>[1]) => {
       const reply = await tool.execute(args.source.messageId, args)
       const answer = JSON.stringify(reply.content)
@@ -334,3 +341,98 @@ test("#given a rule with an exception and an end #when it changes #then widening
   expect(rows.map((row) => decode(row.text))).toEqual([{ ...limits, about: "code", text: "Review twice" }])
   expect(ops.filter((op) => op.op === "refuse").map((op) => op.why)).toEqual(["conflict", "conflict"])
 })
+
+test("#given a rule and a breach #when the person adds the rule before restart #then the breach follows their rule", async () => {
+  // given
+  const text = "Review first"
+  let provisional: string | undefined
+  const { options, identity, enqueue, repo } = await extractor(async (tool) => {
+    const reply = await tool.execute("first", {
+      action: "new",
+      applies: "global",
+      date: day,
+      text,
+      about: "reviews",
+      quote: text,
+      source: { ...source, messageId: "rule" },
+    })
+    provisional = JSON.stringify(reply.content).match(/[0-9a-f]{10}/)?.[0]
+    await tool.execute("second", {
+      action: "broken",
+      id: provisional,
+      date: day,
+      source,
+      quote: "You forgot the review",
+    })
+  })
+  await enqueue(
+    "first",
+    [text, "You forgot the review"].flatMap((words, i) =>
+      projectTranscriptEntries(
+        {
+          kind: "user",
+          origin: "person",
+          text: words,
+          messageId: i ? "report" : "rule",
+          sent_at: new Date(Date.parse(sent_at) + i * 2000).toISOString(),
+        },
+        sent_at,
+      ),
+    ),
+  )
+  const stopped = new FactsExtractorRunner({
+    ...options,
+    withWriterLock: async () => {
+      throw Object.assign(Error("stopped before the commit"), { waiting: true })
+    },
+  })
+  await expect(stopped.launchPending()).rejects.toThrow("stopped before the commit")
+  // when
+  await changeLedger(repo, { authorName: "test", agentId: identity.id }, (ops) =>
+    decideCommand(
+      ops,
+      { op: "add", scope: "global", text: 'Review first [about "reviews"]' },
+      Date.parse(sent_at) + 1000,
+    ),
+  )
+  await new FactsExtractorRunner(options).reconcilePending()
+  // then
+  const { rows, ops } = await readLedger(repo)
+  expect(provisional).toBeDefined()
+  expect(rows[0]?.id).not.toBe(provisional)
+  expect(rows).toMatchObject([{ by: "human", n: 1 }])
+  expect(ops.filter((op) => op.op === "breach")).toMatchObject([{ id: rows[0]?.id }])
+})
+
+test.each([32, 33, 16384, 16385])(
+  "#given a proposal file of size %i #when reopened #then the writer enforces the tool limits",
+  async (size) => {
+    // given
+    const { options, repo, identity, enqueue } = await extractor(async (tool) => {
+      await tool.execute("review", {
+        action: "new",
+        applies: "global",
+        date: day,
+        text: "Review first",
+        about: "code",
+        quote,
+        source,
+      })
+    })
+    await enqueue("first", report)
+    const stopped = new FactsExtractorRunner({
+      ...options,
+      withWriterLock: async () => {
+        throw Object.assign(Error("interrupted"), { waiting: true })
+      },
+    })
+    await expect(stopped.launchPending()).rejects.toThrow("interrupted")
+    const file = join(await onlyRunDir(identity), FACTS_AGREEMENTS_FILENAME)
+    const first = await readFile(file, "utf8")
+    await appendFile(file, size < 100 ? first.repeat(size - 1) : " ".repeat(size - Buffer.byteLength(first)))
+    // when
+    await new FactsExtractorRunner(options).reconcilePending()
+    // then
+    expect((await readLedger(repo)).rows).toHaveLength(size === 32 || size === 16384 ? 1 : 0)
+  },
+)

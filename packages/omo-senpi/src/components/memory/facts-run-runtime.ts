@@ -13,15 +13,14 @@ import {
 } from "@oh-my-opencode/memory-core"
 
 import type { ComponentLogger } from "../../extension/types"
-import { FACTS_AGREEMENTS_FILENAME } from "./facts-agreements"
+import { AGREEMENT_RECORD_BYTES, AGREEMENT_RECORD_LIMIT, FACTS_AGREEMENTS_FILENAME } from "./facts-agreements"
 import { journalExchanges, payloadExchanges } from "./facts-record-tool"
 import { describe } from "./facts-run-storage"
 import type { FactsRunLedger } from "./facts-runner-types"
 
-export { selectCappedFactsBatch } from "@oh-my-opencode/memory-core"
 export { launchFactsInProcess } from "./facts-in-process-launch"
 export { classifyOversizePayload } from "./facts-oversize"
-export { admitOversizedFacts } from "./facts-oversized-budget"
+export { admitOversizedFacts, selectFactsRequest } from "./facts-oversized-budget"
 
 export async function prepareFactsExtraction(
   runDir: string,
@@ -32,6 +31,12 @@ export async function prepareFactsExtraction(
 ) {
   const extracted = parseFactsExtractionJsonl(await readFile(join(runDir, "extraction.jsonl"), "utf8"))
   const raw = await readOptional(join(runDir, FACTS_AGREEMENTS_FILENAME))
+  if (
+    payload.agreementEventVersion === 2 &&
+    (Buffer.byteLength(raw) > AGREEMENT_RECORD_BYTES ||
+      raw.split("\n").filter((line) => line.trim()).length > AGREEMENT_RECORD_LIMIT)
+  )
+    throw new Error("Agreement proposals exceed the extraction limits")
   const claimsUser = extracted.some((record) => record.receipt?.source === "user")
   if (!ledger.applyRecovery && !claimsUser && !raw.trim()) return extracted.length ? { records: extracted } : undefined
 

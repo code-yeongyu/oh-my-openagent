@@ -249,7 +249,7 @@ export function parseAgreementProposal(value: unknown, index: number): Agreement
     if (typeof field !== "string" || !field.trim()) throw invalid(index, "invalid " + key)
     return field
   }
-  const id = optional("id")
+  const id = action === "new" && typeof r.id === "string" && !/^[a-f0-9]{10}$/.test(r.id) ? undefined : optional("id")
   const replaces = optional("replaces")
   const conflictsWith = optional("conflicts_with")
   for (const target of [id, replaces, conflictsWith])

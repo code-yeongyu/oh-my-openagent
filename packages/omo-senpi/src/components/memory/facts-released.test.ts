@@ -88,3 +88,61 @@ test.each(["alone", "mixed", "Verify", "Ask"])(
     expect(await repo.status()).toBe("")
   },
 )
+
+test("#given a released extraction without a plan #when the parent restarts #then the whole conversation runs again", async () => {
+  // given
+  const { root, identity, queue } = await fixture()
+  const [queued] = await queue.listPending()
+  if (!queued) throw Error("missing conversation")
+  const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
+  await repo.init({ seedFiles: [{ relativePath: AGREEMENTS_PATH, content: "---\ndescription: Rules\n---\n" }] })
+  const runId = "released"
+  const dir = join(identity.paths.facts, "runs", runId)
+  await mkdir(dir, { recursive: true })
+  const date = "2026-08-10"
+  const entries = queued.entries.map((entry) => {
+    if (entry.kind !== "user") return entry
+    const { sent_at: _time, ...row } = entry
+    return row
+  })
+  await writeRunJsonAtomic(join(dir, "facts-payload.json"), {
+    version: 1,
+    agreementEventVersion: 1,
+    identity: identity.id,
+    today: date,
+    knownPeople: [],
+    primaryHuman: { slug: "human", aliases: [] },
+    entries: [{ ...queued, entries }],
+    agreements: [],
+  })
+  await writeRunJsonAtomic(join(dir, "ledger.json"), {
+    version: 1,
+    runId,
+    batchId: crypto.randomUUID(),
+    kind: "facts",
+    queued: [{ conversationId: queued.conversationId, ...queued.range }],
+  })
+  await writeRunJsonAtomic(join(dir, "outcome.json"), { runId, timedOut: false, childExit: { code: 0 } })
+  await writeFile(
+    join(dir, "agreements.jsonl"),
+    JSON.stringify({
+      action: "new",
+      applies: "project",
+      text: "Use Bun",
+      date,
+      source: { sessionId: queued.sessionId, messageId: "m1" },
+    }),
+  )
+  await writeFile(join(dir, "extraction.jsonl"), JSON.stringify({ scope: "project", text: "Old extraction", date }))
+  // when
+  const runner = new FactsExtractorRunner(runnerOptions(root, identity, queue, "fact"))
+  await runner.reconcilePending()
+  // then
+  expect(await queue.listPending()).toEqual([queued])
+  expect((await runner.launchPending()).status).toBe("committed")
+  expect(await queue.listPending()).toHaveLength(0)
+  expect((await readLedger(repo)).rows).toHaveLength(0)
+  const facts = await readFile(join(repo.dir, "notes/facts/2026-08.md"), "utf8")
+  expect(facts).not.toContain("Old extraction")
+  expect(facts).toContain("fixture consumed 1 queue entries")
+})

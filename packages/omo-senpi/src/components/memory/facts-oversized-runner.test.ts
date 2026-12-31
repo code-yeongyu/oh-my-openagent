@@ -13,7 +13,7 @@ import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import { ModelRegistry, ModelRuntime } from "../../senpi-test-runtime"
-import { admitOversizedFacts } from "./facts-oversized-budget"
+import { admitOversizedFacts, childRequestFits } from "./facts-oversized-budget"
 import type { FactsRecordTool } from "./facts-record-tool"
 import {
   enqueue,
@@ -266,3 +266,33 @@ test("#given a small and an oversized entry #when real children extract both #th
   const required = oversized.bytes + 8192 + 4096
   expect(admitOversizedFacts(oversized.payload, { contextWindow: required - 1, maxTokens: 8192 })).toBe(false)
 })
+
+test.each([{ sizes: [96600] }, { sizes: [49000, 49000] }])(
+  "#given a tight model window #when extracting %j bytes #then only fitting requests leave the queue",
+  async ({ sizes }) => {
+    // given
+    const { root, identity, queue } = await fixture()
+    await queue.markConsumed(await queue.listPending())
+    for (const [i, size] of sizes.entries()) await enqueue(queue, identity, "tight-" + i, "m" + i, "x".repeat(size))
+    const model = { id: "mock-1", contextWindow: 120000, maxTokens: 8192 }
+    const registry = registrySnapshot([model])
+    const prompts: string[] = []
+    const options = runnerOptions(root, identity, queue, "empty", {
+      env: { HOME: root },
+      createRunner: undefined,
+      createSession: childFactory("success", [], prompts),
+      resolveModelRegistry: () => registry,
+    })
+    // when
+    await new FactsExtractorRunner(options).launchPending()
+    // then
+    const payloads = prompts.map((prompt) => JSON.parse(prompt.slice(prompt.indexOf("{"))) as FactsPayload)
+    expect(payloads.every((payload) => childRequestFits(payload, model))).toBe(true)
+    expect(payloads.map((p) => p.entries.length)).toEqual(sizes.length === 1 ? [] : [1, 1])
+    expect(await queue.listPending()).toEqual([])
+    const failures = await new FactsFailureStore({ identityPaths: identity.paths }).readFailures()
+    expect(failures.entries).toMatchObject(
+      sizes.length === 1 ? [{ conversationId: "tight-0", state: "parked", lastReason: "payload_entry_oversize" }] : [],
+    )
+  },
+)

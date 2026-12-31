@@ -1,4 +1,4 @@
-import { admitAgreement } from "../agreements/admission"
+import { admitAgreement, proposedId } from "../agreements/admission"
 import type { AgreementProposal } from "../agreements/record"
 import { decideMessage, type AgreementMessage } from "../agreements/decide"
 import { agreementEventKey } from "../agreements/events"
@@ -32,12 +32,23 @@ export function renderAgreementsTarget(
   const additions: RuleOp[] = []
   const receipts: string[] = []
   const events: AgreementEvent[] = []
+  const aliases = new Map<string, string>()
   for (const record of records) {
     if ("candidate" in record) {
-      const { candidate, evidence } = record
+      const { candidate: proposal, evidence } = record
+      const candidate = { ...proposal }
+      for (const field of ["id", "replaces", "conflictsWith"] as const) {
+        const target = proposal[field]
+        if (target) candidate[field] = aliases.get(target) ?? target
+      }
       const decision = admitAgreement(candidate, { ops, policy, evidence, picture: before.picture })
+      if (candidate.action === "new" && decision.id) {
+        const provisional = proposedId(candidate, evidence)
+        if (provisional) aliases.set(provisional, decision.id)
+      }
       const { date, id } = candidate
       if (
+        decision.outcome === "unclear_action" ||
         decision.outcome === "held_not_said" ||
         decision.outcome === "held_not_person" ||
         decision.outcome === "held_other_speaker"
