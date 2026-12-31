@@ -106,11 +106,10 @@ export async function fireDream(input: {
   }
   if (result.status === "busy" || result.status === "unchanged_system")
     return { fired: false, rejection: result.status }
-  if (input.isStopping?.() === true) {
+  if (stopped()) {
     if (result.status === "active") await session.store.complete(result.run.runId, "failed", { deferPending: true })
     return { fired: false, rejection: "aborted" }
   }
-  if (expired()) return { fired: false, rejection: "aborted" }
   if (result.status === "parked") return { fired: false, rejection: "parked" }
   if (result.status === "active") {
     try {

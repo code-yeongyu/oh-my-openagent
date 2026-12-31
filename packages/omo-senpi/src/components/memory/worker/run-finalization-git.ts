@@ -2,24 +2,21 @@ import { existsSync } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
 import {
-  cleanupReflectionWorktree,
-  createLockRecord,
   describeDroppedEntries,
   integrateValidatedReflection,
   maybeKillAt,
-  memoryWriterLockPath,
   pathsOutsideTarget,
   probeLegacyAutoRunReceipt,
   probeReflectionIntegration,
   preflightReflectionDescriptions,
   readDroppedTrailers,
   validateCompletion,
-  withLock,
   type ReflectionOutcome,
   type ValidatedReflectionTip,
 } from "@oh-my-opencode/memory-core"
 
-import { isSystemMarkdown } from "../status"
+import { validateSystemBudget } from "./system-budget"
+import { cleanupAndRecord } from "./run-finalization-settlement"
 import { commitReflectionChildEdits } from "./child-edits-commit"
 import { childFailureCause } from "./failure-detail"
 import { readRunJson, readRunTextTail, updateRunLedger, type RunOutcome } from "./run-artifacts"
@@ -28,11 +25,11 @@ import type { DurableFinalizationDecision, RunFinalizationContext } from "./run-
 import { parseReservationRunLedger, worktreeFromLedger, type ReservationRunLedger } from "./reservation-run-ledger"
 
 export async function resolveFinalizationDecision(
-  context: RunFinalizationContext,
+  context: RunFinalizationContext & Required<Pick<RunFinalizationContext, "withWriterLock">>,
   runDir: string,
   inputLedger: ReservationRunLedger,
   child: RunOutcome,
-): Promise<DurableFinalizationDecision | IntegrationHold> {
+): Promise<DurableFinalizationDecision | IntegrationHold | undefined> {
   const ledgerPath = join(runDir, "ledger.json")
   let ledger = parseReservationRunLedger(await readRunJson<unknown>(ledgerPath))
   if (ledger.runId !== inputLedger.runId || child.runId !== ledger.runId) {
@@ -58,7 +55,44 @@ export async function resolveFinalizationDecision(
 
   const worktree = worktreeFromLedger(context.identity, ledger)
   let validated = validatedFromLedger(ledger)
-  if (validated === undefined && existsSync(worktree.dir)) {
+  const mode = ledger.mergePolicy === "auto" ? "auto" : "integration"
+  const finishIfPublished = async () => {
+    if (!validated || validated.tipSha === ledger.baseSha) return
+    const probe = await probeReflectionIntegration(worktree, {
+      mode,
+      runId: ledger.runId,
+      validatedTipSha: validated.tipSha,
+    })
+    if (probe.status !== "integrated") return
+    const budget = await validateSystemBudget(
+      context,
+      ledger,
+      worktree,
+      validated,
+      probe.evidence === "receipt" ? probe.integrationSha : undefined,
+      child.finishedAt,
+    )
+    const decision = {
+      outcome: "merged" as const,
+      integrationSha: probe.integrationSha,
+      ...ledgerDrop(ledger),
+      ...budget,
+    }
+    await checkpointIntegrated(ledgerPath, decision)
+    await cleanupAndRecord(context, ledger, runDir)
+    return decision
+  }
+  const discard = async () => {
+    const decision = { outcome: "no_changes" as const, reason: "stale_dream" }
+    await checkpointDecision(ledgerPath, decision)
+    context.automaticDream?.logDisabled(ledger.runId)
+    await cleanupAndRecord(context, ledger, runDir)
+    return decision
+  }
+  const disabled = context.automaticDream?.disabled(ledger)
+  if (disabled === "hold") return
+  if (disabled && validated) return (await finishIfPublished()) ?? discard()
+  if (!disabled && validated === undefined && existsSync(worktree.dir)) {
     const committed = await commitReflectionChildEdits(worktree, {
       runDir,
       agentId: context.identity.id,
@@ -141,6 +175,7 @@ export async function resolveFinalizationDecision(
         return decision
       }
     }
+    if (disabled) return discard()
     const decision = { outcome: "failed" as const, reason: "missing_validated_tip" }
     await checkpointDecision(ledgerPath, decision)
     await cleanupAndRecord(context, ledger, runDir)
@@ -156,31 +191,8 @@ export async function resolveFinalizationDecision(
     await cleanupAndRecord(context, ledger, runDir)
     return decision
   }
-  const mode = ledger.mergePolicy === "auto" ? "auto" : "integration"
-  const probe = await probeReflectionIntegration(worktree, {
-    mode,
-    runId: ledger.runId,
-    validatedTipSha: validated.tipSha,
-  })
-  if (probe.status === "integrated") {
-    const budget = await validateSystemBudget(
-      context,
-      ledger,
-      worktree,
-      validated,
-      probe.evidence === "receipt" ? probe.integrationSha : undefined,
-      child.finishedAt,
-    )
-    const decision = {
-      outcome: "merged" as const,
-      integrationSha: probe.integrationSha,
-      ...ledgerDrop(ledger),
-      ...budget,
-    }
-    await checkpointIntegrated(ledgerPath, decision)
-    await cleanupAndRecord(context, ledger, runDir)
-    return decision
-  }
+  const published = await finishIfPublished()
+  if (published) return published
   if (!existsSync(worktree.dir)) {
     const decision = { outcome: "failed" as const, reason: "missing_worktree" }
     await checkpointDecision(ledgerPath, decision)
@@ -189,13 +201,20 @@ export async function resolveFinalizationDecision(
   // Keep the existing diagnostic detail for a partial drop, including for older validated checkpoints.
   const dropped = await readDroppedTrailers(worktree.exec, worktree.dir, ledger.baseSha, validated.tipSha)
   const droppedNote = dropped.length > 0 ? describeDroppedEntries(dropped) : undefined
-  const integrated = await integrateValidatedReflection(worktree, {
-    mode,
-    runId: ledger.runId,
-    summary: `${ledger.trigger} ${ledger.runId}`,
-    validated,
-    withWriterLock: (operation) => writerLock(context, operation),
+  const tip = validated
+  const integrated = await context.withWriterLock(async () => {
+    const stopped = context.automaticDream?.disabled(ledger)
+    if (stopped) return stopped
+    return integrateValidatedReflection(worktree, {
+      mode,
+      runId: ledger.runId,
+      summary: `${ledger.trigger} ${ledger.runId}`,
+      validated: tip,
+      withWriterLock: (operation) => operation(),
+    })
   })
+  if (integrated === "hold") return
+  if (integrated === true) return (await finishIfPublished()) ?? discard()
   maybeKillAt("after-merge")
   if (integrated.outcome === "parent_dirty") {
     const held = await holdIntegration(context, runDir, ledger, integrated.detail)
@@ -278,50 +297,5 @@ async function checkpointIntegrated(path: string, decision: DurableFinalizationD
     ...(decision.reason === undefined ? {} : { finalizeReason: decision.reason }),
     ...(decision.detail === undefined ? {} : { finalizeDetail: decision.detail }),
     integrationSha: decision.integrationSha,
-  })
-}
-
-async function validateSystemBudget(
-  context: RunFinalizationContext,
-  ledger: ReservationRunLedger,
-  worktree: ReturnType<typeof worktreeFromLedger>,
-  validated: ValidatedReflectionTip,
-  revision: string | undefined,
-  finishedAt: string,
-): Promise<Pick<DurableFinalizationDecision, "reason" | "detail">> {
-  if (ledger.systemTokenTarget === undefined) return {}
-  if (ledger.kind !== "dream" && !validated.changedPaths.some(isSystemMarkdown)) return {}
-  let runtime: typeof import("../commands/runtime")
-  try {
-    runtime = await import("#omo-memory-commands-runtime")
-    if (!runtime.validateSystemBudget) throw new Error("Missing system budget validation")
-  } catch (error) {
-    console.warn("Could not load system budget validation", error)
-    return {}
-  }
-  return runtime.validateSystemBudget(context, ledger, worktree, validated, revision, finishedAt)
-}
-
-/**
- * Cleanup is bookkeeping that runs after the decision is durable. A leftover worktree or branch
- * used to throw here, which left an already-merged run unsettled until a later reconciliation and
- * re-reflected the same content. The run now settles on its real outcome, the ledger records the
- * leftover, and the reflection orphan sweep reclaims it.
- */
-export async function cleanupAndRecord(
-  context: RunFinalizationContext,
-  ledger: ReservationRunLedger,
-  runDir: string,
-): Promise<void> {
-  const cleanup = await cleanupReflectionWorktree(worktreeFromLedger(context.identity, ledger))
-  if (cleanup.worktreeRemoved && cleanup.branchRemoved) return
-  await updateRunLedger(join(runDir, "ledger.json"), { cleanupIncomplete: true })
-}
-
-async function writerLock<T>(context: RunFinalizationContext, operation: () => Promise<T>): Promise<T> {
-  if (context.withWriterLock !== undefined) return await context.withWriterLock(operation)
-  const record = await createLockRecord("memory-write")
-  return await withLock(memoryWriterLockPath(context.identity.paths.locks), record, operation, {
-    waitTimeoutMs: 5_000,
   })
 }
