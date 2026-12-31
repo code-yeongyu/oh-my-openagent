@@ -1,5 +1,6 @@
 import { canonicalInput as cleanAgreementText, decode, encode } from "./row-fields"
 import type { FactsPayload } from "../facts/extraction"
+import { project } from "./project"
 import type { AdmissionContext, AdmissionEvidence, AgreementCandidate } from "./admission"
 import { isTranscriptTimestamp, transcriptOriginOf, transcriptSenderOf } from "../journal/entries"
 import { AGREEMENT_TEXT_MAX_CHARS, type AgreementExtractionRecord, type AgreementSourceEvent } from "./types"
@@ -208,26 +209,24 @@ export function agreementEvidence(payload: FactsPayload): AdmissionContext["evid
 export function parseAgreementProposal(value: unknown, index: number): AgreementCandidate {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid(index, "expected a proposal")
   const r: Record<string, unknown> = { ...value }
-  assertKeys(
-    r,
-    [
-      "action",
-      "date",
-      "source",
-      "id",
-      "applies",
-      "text",
-      "reason",
-      "quote",
-      "about",
-      "about_message_id",
-      "except",
-      "until",
-      "replaces",
-      "conflicts_with",
-    ],
-    index,
-  )
+  const fields = [
+    "id",
+    "applies",
+    "text",
+    "reason",
+    "about",
+    "about_message_id",
+    "except",
+    "until",
+    "replaces",
+    "conflicts_with",
+  ]
+  assertKeys(r, ["action", "date", "source", "quote", ...fields], index)
+  for (const key of fields) {
+    const field = r[key]
+    if (field === null || (typeof field === "string" && !field.trim()) || (Array.isArray(field) && !field.length))
+      delete r[key]
+  }
   const { action, applies, quote, except } = r
   if (action !== "new" && action !== "restate" && action !== "broken" && action !== "propose-retire")
     throw invalid(index, "unknown action")
@@ -247,8 +246,7 @@ export function parseAgreementProposal(value: unknown, index: number): Agreement
   const id = action === "new" && typeof r.id === "string" && !/^[a-f0-9]{10}$/.test(r.id) ? undefined : optional("id")
   const replaces = optional("replaces")
   const conflictsWith = optional("conflicts_with")
-  for (const target of [id, replaces, conflictsWith])
-    if (target !== undefined && !/^[a-f0-9]{10}$/.test(target)) throw invalid(index, "use an existing agreement id")
+  if (id && !/^[a-f0-9]{10}$/.test(id)) throw invalid(index, "use an existing agreement id")
   const text = boundedText(r.text, index)
   const reason = boundedText(r.reason, index)
   if (action === "new" && (!text || !applies)) throw invalid(index, "new requires text and applies")
@@ -286,4 +284,23 @@ export function parseAgreementProposal(value: unknown, index: number): Agreement
     ...(replaces && { replaces }),
     ...(conflictsWith && { conflictsWith }),
   }
+}
+
+// Resolve after earlier calls in this batch and any provisional ids have been applied.
+export function resolveAgreementTargets(
+  candidate: AgreementCandidate,
+  { ops, policy }: Pick<AdmissionContext, "ops" | "policy">,
+): AgreementCandidate | string {
+  const { action, id, replaces, conflictsWith } = candidate
+  if (!replaces && !conflictsWith && !(action === "new" && id)) return candidate
+  const { rules } = project(ops, { threshold: policy.needsHumanThreshold })
+  const known = (target: string) => rules.has(target) && rules.get(target)?.state !== "gone"
+  if (replaces && !known(replaces)) return "replaces must be an id from agreements; leave it out for a new rule"
+  if (conflictsWith && !known(conflictsWith))
+    return "conflicts_with must be an id from agreements; leave it out for a new rule"
+  if (action === "new" && id && !known(id)) {
+    const { id: _ignored, ...rule } = candidate
+    return rule
+  }
+  return candidate
 }

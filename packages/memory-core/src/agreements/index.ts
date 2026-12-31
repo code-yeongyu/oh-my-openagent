@@ -45,6 +45,7 @@ export {
   cleanAgreementText,
   agreementEvidence,
   parseAgreementProposal,
+  resolveAgreementTargets,
   parseAgreementProposalsJsonl,
   parseAgreementRecord,
   parseAgreementRecordsJsonl,

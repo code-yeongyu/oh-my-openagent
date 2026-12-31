@@ -146,11 +146,12 @@ test.each(["ordinary", "oversized", "context"])(
 )
 
 test.each([
-  [60000, 212000],
-  [60170, 212000],
-  [30085, 120000],
-  [30000, 120000],
-])("the full child request fits with both tools at %i characters", async (length, contextWindow) => {
+  [60000, 212000, true],
+  [60170, 212000, true],
+  [30085, 120000, false],
+  [30000, 120000, false],
+  [29500, 120000, true],
+] as const)("the full child request fits with both tools at %i characters", async (length, contextWindow, fitsRule) => {
   // given
   const { identity, queue } = await fixture()
   await enqueue(queue, identity, "large", "large", "文".repeat(length))
@@ -176,7 +177,8 @@ test.each([
   const text = factsPrompt(serializeFactsPayload({ ...envelope, ...payload, entries, agreementEventVersion: 2 }))
   await checkRequest(text, model)
   // then
-  expect(payload.agreements?.length).toBeGreaterThan(0)
+  if (fitsRule) expect(payload.agreements?.length).toBeGreaterThan(0)
+  else expect(payload).toEqual({ agreements: [], agreements_omitted: 100 })
 })
 
 async function checkRequest(text: string, model: { maxTokens: number; contextWindow: number }) {

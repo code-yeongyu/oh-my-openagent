@@ -5,6 +5,7 @@ import {
   decode,
   normalizeAgreementText,
   parseAgreementProposal,
+  resolveAgreementTargets,
   DEFAULT_AGREEMENTS_POLICY,
   type AdmissionResult,
   type FactsPayload,
@@ -21,6 +22,11 @@ import { canonicalCall, type FactsRecordTool, type FactsRecordToolResult } from 
 
 export { FACTS_AGREEMENT_TOOL_NAME }
 
+const emptyList = Type.Array(Type.String(), { maxItems: 0 })
+const blank = Type.String({ pattern: "^\\s*$" })
+const optionalText = (description?: string) =>
+  Type.Optional(Type.Union([Type.String(), Type.Null(), emptyList], { description }))
+
 const FactsAgreementParams = Type.Object(
   {
     action: Type.Union([
@@ -29,30 +35,22 @@ const FactsAgreementParams = Type.Object(
       Type.Literal("broken"),
       Type.Literal("propose-retire"),
     ]),
-    reason: Type.Optional(
-      Type.String({ description: "Why this rule may no longer apply. Required for propose-retire." }),
-    ),
-    id: Type.Optional(Type.String()),
+    reason: optionalText("Why this rule may no longer apply. Required for propose-retire."),
+    id: optionalText(),
     applies: Type.Optional(
-      Type.Union([Type.Literal("global"), Type.Literal("project")], {
+      Type.Union([Type.Literal("global"), Type.Literal("project"), blank, Type.Null(), emptyList], {
         description:
           "Use project only for a specific project, repository or something unique to it. General ways of working are global wherever discussed.",
       }),
     ),
-    text: Type.Optional(
-      Type.String({
-        description: "One reusable imperative in the person's language. Exclude single-task or PR orders.",
-      }),
-    ),
+    text: optionalText("One reusable imperative in the person's language. Exclude single-task or PR orders."),
     quote: Type.String({ description: "A word-for-word excerpt of the cited message." }),
-    about: Type.Optional(Type.String({ description: "What this rule applies to." })),
-    about_message_id: Type.Optional(
-      Type.String({ description: "Message identifying the subject, including a previous question." }),
-    ),
-    except: Type.Optional(Type.Array(Type.String(), { maxItems: 3 })),
-    until: Type.Optional(Type.String({ description: "ISO end date only if the person gave an end." })),
-    replaces: Type.Optional(Type.String({ description: "ID of the rule this instruction changes." })),
-    conflicts_with: Type.Optional(Type.String({ description: "ID of a rule in doubt." })),
+    about: optionalText("What this rule applies to."),
+    about_message_id: optionalText("Message identifying the subject, including a previous question."),
+    except: Type.Optional(Type.Union([Type.Array(Type.String(), { maxItems: 3 }), blank, Type.Null()])),
+    until: optionalText("ISO end date only if the person gave an end."),
+    replaces: optionalText("ID of the rule this instruction changes."),
+    conflicts_with: optionalText("ID of a rule in doubt."),
     date: Type.String(),
     source: Type.Object(
       {
@@ -123,16 +121,18 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
       const args = { ...params }
       if (args.action === "broken") delete args.applies
       try {
-        const candidate = parseAgreementProposal(args, count)
-        if (candidate.action === "new" && !candidate.id) delete args.id
-        const line = canonicalCall(args) + "\n"
-        const subject =
-          candidate.action === "new" ? normalizeAgreementText(decode(candidate.text ?? "").text) : candidate.id
-        const claim = canonicalCall([candidate.action, candidate.source, subject])
+        const parsed = parseAgreementProposal(args, count)
+        const subject = parsed.action === "new" ? normalizeAgreementText(decode(parsed.text ?? "").text) : parsed.id
+        const claim = canonicalCall([parsed.action, parsed.source, subject])
         const write = tail
           .then(async () => {
             const mistakes = wrongQuotes.get(claim) ?? 0
             if (mistakes >= 2) return closedClaim()
+            const candidate = resolveAgreementTargets(parsed, { ops, policy })
+            if (typeof candidate === "string") return refuse(canonicalCall(parsed), result(candidate, true))
+            const { aboutMessageId, conflictsWith, ...fields } = candidate
+            const line =
+              canonicalCall({ ...fields, about_message_id: aboutMessageId, conflicts_with: conflictsWith }) + "\n"
             const prior = writes.get(line)
             if (prior) return prior.isError ? { ...prior, terminate: true } : prior
             const decision = admitAgreement(candidate, { ops, policy, evidence, picture: input.capacity?.picture })

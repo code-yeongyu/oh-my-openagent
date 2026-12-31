@@ -1,5 +1,5 @@
 import { admitAgreement, proposedId } from "../agreements/admission"
-import type { AgreementProposal } from "../agreements/record"
+import { resolveAgreementTargets, type AgreementProposal } from "../agreements/record"
 import { decideMessage, type AgreementMessage } from "../agreements/decide"
 import { agreementEventKey } from "../agreements/events"
 import { agreementId } from "../agreements/format"
@@ -34,10 +34,15 @@ export function renderAgreementsTarget(
   for (const record of records) {
     if ("candidate" in record) {
       const { candidate: proposal, evidence } = record
-      const candidate = { ...proposal }
+      const mapped = { ...proposal }
       for (const field of ["id", "replaces", "conflictsWith"] as const) {
         const target = proposal[field]
-        if (target) candidate[field] = aliases.get(target) ?? target
+        if (target) mapped[field] = aliases.get(target) ?? target
+      }
+      const candidate = resolveAgreementTargets(mapped, { ops, policy })
+      if (typeof candidate === "string") {
+        record.onRefused()
+        continue
       }
       const decision = admitAgreement(candidate, { ops, policy, evidence, picture: before.picture })
       if (candidate.action === "new" && decision.id) {

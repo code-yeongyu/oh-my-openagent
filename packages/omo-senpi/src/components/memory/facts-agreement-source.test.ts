@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from "bun:test"
 import { createHash } from "node:crypto"
+import { Value } from "typebox/value"
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -143,7 +144,7 @@ test("source validation identifies the actual failing record index", () => {
   expect(() => validateAgreementSource(unsourced, payload)).toThrow(/record 1:/)
 })
 
-test("#given a new rule with a stray id #when resent concurrently without it #then the writer can recheck the original id once", async () => {
+test("#given a new rule with a stray id #when resent concurrently without it #then only the rule without the stray id is written", async () => {
   const { tool, extractionPath } = await fixture([known])
   const rule = params("u1")
   const results = await Promise.all([
@@ -157,7 +158,7 @@ test("#given a new rule with a stray id #when resent concurrently without it #th
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line)),
-  ).toEqual([{ ...rule, id: "0000000000" }])
+  ).toEqual([rule])
 })
 
 test("#given a breach #when a resend changes only applies #then it records one event and keeps stronger text", async () => {
@@ -463,4 +464,90 @@ test("#given a concurrent copy of a new rule #when the next proposal replaces it
   const { ops } = parseLog(result.images?.log ?? "")
   expect(ops.filter((op) => op.op === "retire")).toMatchObject([{ id: known.id }])
   expect(projectAgreements(ops, { threshold: 3 }).rows).toMatchObject([{ text: change.text + ' [about "fixtures"]' }])
+})
+
+test.each([{ empty: "" }, { empty: "  " }, { empty: null }, { empty: Array<string>() }])(
+  "#given unused fields filled with %j #when the extractor sends a rule #then both readers see only the supplied values",
+  async ({ empty }) => {
+    // given
+    const { tool, extractionPath } = await fixture()
+    const rule = params("u1")
+    const call = {
+      ...rule,
+      id: "R6-2",
+      reason: empty,
+      about_message_id: empty,
+      until: empty,
+      except: empty,
+      replaces: empty,
+      conflicts_with: empty,
+    }
+    // when
+    const reply = await tool.execute("rule", call)
+    const records = parseAgreementProposalsJsonl(JSON.stringify(call), payload, () => {})
+    // then
+    expect(Value.Check(tool.parameters, call)).toBe(true)
+    expect(reply.isError).not.toBe(true)
+    expect(records.map((record) => record.candidate)).toEqual([rule])
+    expect(JSON.parse(await readFile(extractionPath, "utf8"))).toEqual(rule)
+  },
+)
+
+test.each(["replaces", "conflicts_with"])(
+  "#given an invented %s #when a rule is proposed #then neither reader guesses a target",
+  async (field) => {
+    // given
+    const { tool, extractionPath } = await fixture([known])
+    const refused: number[] = []
+    const before = { picture: "", log: line({ ...known, op: "seen", t: 0 }) + "\n" }
+    for (const target of ["none", "agreement-none", "0000000000"]) {
+      const call = { ...params("u1"), [field]: target }
+      // when
+      const reply = await tool.execute(target, call)
+      const records = parseAgreementProposalsJsonl(JSON.stringify(call), payload, (index) => refused.push(index))
+      const result = previewAgreementRecords(before, records, { maxItems: 128, needsHumanThreshold: 3 })
+      // then
+      expect(reply.isError).toBe(true)
+      expect(JSON.stringify(reply.content)).toContain(
+        field + " must be an id from agreements; leave it out for a new rule",
+      )
+      expect(result.images).toBeUndefined()
+    }
+    expect(refused).toEqual([0, 0, 0])
+    expect(await Bun.file(extractionPath).exists()).toBe(false)
+  },
+)
+
+test("#given a known rule #when a repeat has empty optional fields #then required fields still need values", async () => {
+  // given
+  const { tool, extractionPath } = await fixture([known])
+  const { source, date } = params("u1")
+  const repeat = { action: "restate", id: known.id, source, date, quote } as const
+  const call = {
+    ...repeat,
+    text: null,
+    about: "",
+    except: [],
+    applies: "",
+    reason: [],
+    until: null,
+    replaces: "",
+    conflicts_with: "",
+  }
+  // when
+  const reply = await tool.execute("repeat", call)
+  // then
+  expect(Value.Check(tool.parameters, call)).toBe(true)
+  expect(reply.isError).not.toBe(true)
+  expect(JSON.parse(await readFile(extractionPath, "utf8"))).toEqual(repeat)
+  for (const invalid of [
+    { ...call, id: null },
+    { ...call, quote: " " },
+    { ...call, date: "" },
+    { ...call, source: null },
+    { ...call, action: "propose-retire" },
+    { ...params("u1"), text: [] },
+    { ...params("u1"), applies: null },
+  ])
+    expect(parseAgreementProposalsJsonl(JSON.stringify(invalid), payload, () => {})).toEqual([])
 })
