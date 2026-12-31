@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url"
 import {
   AGREEMENTS_PATH,
   GitMemoryRepo,
+  type FactsQueue,
   agreementId,
   parseAgreementsLedger,
   parseMemoryFile,
@@ -27,11 +28,30 @@ import { readFactsAgreementsPayload } from "./facts-agreements"
 import type { FactsAgreementTool } from "./facts-agreement-tool"
 import { FACTS_AGREEMENT_TOOL_NAME } from "./facts-agreement-tool"
 import type { FactsExtractorRunnerOptions } from "./facts-runner-types"
-import { enqueue, fixture, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
+import { fixture, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
 
 const MONITOR = "Never filter the message monitor output"
 const MONITOR_ID = agreementId(MONITOR)
 const LEDGER = `---\ndescription: Agreements\n---\n\n- [global] ${MONITOR} <!-- id: ${MONITOR_ID}; by: agent; n: 2; since: 2026-08-01; last: 2026-08-09; status: active -->\n`
+
+function enqueueRule(queue: FactsQueue, identity: string, id: string, text: string, conversationId = "session-1") {
+  return queue.enqueue({
+    identity,
+    sessionId: "session-1",
+    conversationId,
+    entries: [
+      {
+        kind: "user",
+        origin: "person",
+        sent_at: "2026-08-10T00:00:00.000Z",
+        text,
+        captured_at: "2026-08-10T00:00:00.000Z",
+        source_message_id: id,
+        source_line_id: id + ":user",
+      },
+    ],
+  })
+}
 
 function withMaxItems(
   load: FactsExtractorRunnerOptions["loadConfig"],
@@ -67,35 +87,44 @@ function handle(spec: ChildSpec): ChildHandle {
 }
 
 describe("facts lane: a repeat correction counts against its agreement", () => {
-  test.each([
-    ["foreign", { sessionId: "foreign-session", messageId: "m1" }],
-    ["missing", undefined],
-  ] as const)("finalization refuses a %s source identity in a fresh extraction", async (_kind, source) => {
+  test("finalization drops only refused agreements and logs no rule text", async () => {
+    // given
     const { root, identity, queue } = await fixture()
+    await enqueueRule(queue, identity.id, "m2", "Use the fixture convention")
+    const warnings: unknown[] = []
+    const logger = { info: () => undefined, error: () => undefined, warn: (...args: unknown[]) => warnings.push(args) }
     const createRunner = (): InProcessRunnerLike => ({
       start: async (spec: ChildSpec) => {
-        await writeFile(
-          join(spec.sessionDir, "agreements.jsonl"),
-          `${JSON.stringify({
-            action: "new",
-            applies: "global",
-            text: "Use the fixture convention",
-            date: "2026-08-10",
-            source,
-          })}\n`,
-        )
+        const rule = { action: "new", applies: "global", date: "2026-08-10" }
+        const records = [
+          { ...rule, text: "Rejected foreign", source: { sessionId: "foreign-session", messageId: "m1" } },
+          { ...rule, text: "Rejected missing" },
+          { ...rule, text: "Rejected malformed", source: {} },
+          { ...rule, text: "Rejected legacy", source: { sessionId: "session-1", messageId: "m1" } },
+          { ...rule, text: "Use the fixture convention", source: { sessionId: "session-1", messageId: "m2" } },
+        ]
+        await writeFile(join(spec.sessionDir, "agreements.jsonl"), records.map((r) => JSON.stringify(r)).join("\n"))
         return handle(spec)
       },
     })
-    const runner = new FactsExtractorRunner(runnerOptions(root, identity, queue, "empty", { createRunner }))
-    expect((await runner.launchPending()).status).toBe("failed")
+    const runner = new FactsExtractorRunner(runnerOptions(root, identity, queue, "empty", { createRunner, logger }))
+
+    // when
+    const result = await runner.launchPending()
+
+    // then
+    expect(result.status).toBe("committed")
     const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
-    expect((await repo.log()).some((commit) => commit.trailers["Generated-By"] === "facts-extractor")).toBe(false)
+    const head = await repo.head()
+    if (!head) throw new Error("missing HEAD")
+    expect((await readLedger(repo, head)).rows.map((item) => item.text)).toEqual(["Use the fixture convention"])
+    expect(warnings).toHaveLength(4)
+    expect(JSON.stringify(warnings)).not.toContain("Rejected")
   })
 
   test("the runner journals distinct declarations without counting them and deduplicates replay", async () => {
     const { root, identity, queue } = await fixture()
-    await enqueue(queue, identity, "session-1", "m2", "Use the fixture convention")
+    await enqueueRule(queue, identity.id, "m2", "Use the fixture convention")
     let messageId = "m2"
     const createRunner = (): InProcessRunnerLike => ({
       start: async (spec: ChildSpec) => {
@@ -121,24 +150,10 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     })
     const runner = new FactsExtractorRunner(runnerOptions(root, identity, queue, "empty", { createRunner }))
     expect((await runner.launchPending()).status).toBe("committed")
-    await queue.enqueue({
-      identity: identity.id,
-      sessionId: "session-1",
-      conversationId: "re-extraction",
-      entries: [
-        {
-          kind: "user",
-          text: "Use the fixture convention",
-          captured_at: "2026-08-10T00:00:00.000Z",
-          sent_at: "2026-08-10T00:00:00.000Z",
-          source_message_id: "m2",
-          source_line_id: "m2:user",
-        },
-      ],
-    })
+    await enqueueRule(queue, identity.id, "m2", "Use the fixture convention", "re-extraction")
     expect((await runner.launchPending()).status).toBe("no_facts")
     messageId = "m3"
-    await enqueue(queue, identity, "session-1", "m3", "Use the fixture convention")
+    await enqueueRule(queue, identity.id, "m3", "Use the fixture convention")
     expect((await runner.launchPending()).status).toBe("committed")
     const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
     const head = await repo.head()
@@ -151,7 +166,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
   test("#given an agreement corrected twice and a third correction in the transcript #when the extractor reaffirms it through the real tool #then the committed ledger reads n 3 needs-human, an unknown id is refused, and the flag is announced once", async () => {
     // given
     const { root, identity, queue } = await fixture()
-    await enqueue(queue, identity, "session-1", "m2", "또 모니터 필터링했네, 하지 말라고 했잖아")
+    await enqueueRule(queue, identity.id, "m2", "또 모니터 필터링했네, 하지 말라고 했잖아")
     const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
     await repo.init({ seedFiles: [...buildDefaultSeedFiles(), { relativePath: AGREEMENTS_PATH, content: LEDGER }] })
     const seen: {
@@ -246,7 +261,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
   test("#given the person drops an agreement while the extractor is reaffirming it #when the run finalizes #then nothing is committed, the run ends no_facts instead of failing, and the stale reaffirm is logged", async () => {
     // given
     const { root, identity, queue } = await fixture()
-    await enqueue(queue, identity, "session-1", "m2", "또 모니터 필터링했네")
+    await enqueueRule(queue, identity.id, "m2", "또 모니터 필터링했네")
     const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
     await repo.init({ seedFiles: [...buildDefaultSeedFiles(), { relativePath: AGREEMENTS_PATH, content: LEDGER }] })
     const warnings: Array<{ message: string; details?: unknown }> = []
@@ -295,7 +310,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
   test("#given a full ledger #when the extractor records a new agreement #then the oldest unreaffirmed one is evicted and named in the facts commit", async () => {
     // given
     const { root, identity, queue } = await fixture()
-    await enqueue(queue, identity, "session-1", "m2", "run roots never go in tmp")
+    await enqueueRule(queue, identity.id, "m2", "run roots never go in tmp")
     const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
     const old = "Use bun, never npm"
     const reaffirmed = [
@@ -366,7 +381,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
 async function fullLedgerRefusal(staged: boolean, flagged = false) {
   const { root, identity, queue } = await fixture()
   const text = "Always ask before merging"
-  await enqueue(queue, identity, "session-1", "m2", text)
+  await enqueueRule(queue, identity.id, "m2", text)
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
   const rules = Array.from({ length: 128 }, (_, i) => `Check release gate ${i}`)
   const lines = rules.map(
@@ -416,21 +431,7 @@ async function fullLedgerRefusal(staged: boolean, flagged = false) {
     }).resolveAgreementsNotice(repo, session, identity.id)
   const requeue = async (id: string) => {
     messageId = id
-    await queue.enqueue({
-      identity: identity.id,
-      sessionId: "session-1",
-      conversationId: `retry-${id}`,
-      entries: [
-        {
-          kind: "user",
-          text,
-          captured_at: "2026-08-10T00:00:00.000Z",
-          sent_at: "2026-08-10T00:00:00.000Z",
-          source_message_id: id,
-          source_line_id: `${id}:user`,
-        },
-      ],
-    })
+    await enqueueRule(queue, identity.id, id, text, "retry-" + id)
   }
   return { runner, resolve, pi, context, text, rules, answers, repo, root, requeue }
 }

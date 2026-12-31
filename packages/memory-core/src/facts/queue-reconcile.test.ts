@@ -4,8 +4,10 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { realpathSync } from "node:fs"
 
+import { mkdir } from "../fs/resilient"
 import { buildIdentityPaths, type MemoryIdentityPaths } from "../identity"
-import type { TranscriptEntry } from "../journal"
+import { TranscriptJournal, transcriptOriginOf, transcriptSenderOf, type TranscriptEntry } from "../journal"
+import { serializeFactsPayload } from "./payload-cap"
 import { FactsQueue, factsQueuePaths, type FactsEnqueueRequest } from "./queue"
 import { removeTree } from "../../../../test-support/remove-tree"
 
@@ -23,7 +25,7 @@ async function identityFixture(): Promise<MemoryIdentityPaths> {
   return buildIdentityPaths(join(dir, "memory"), IDENTITY)
 }
 
-function entry(kind: "user" | "assistant", messageId: string, text: string): TranscriptEntry {
+function entry<Kind extends "user" | "assistant">(kind: Kind, messageId: string, text: string) {
   return {
     kind,
     text,
@@ -67,6 +69,132 @@ async function queueFileNames(paths: MemoryIdentityPaths): Promise<string[]> {
 }
 
 describe("facts queue reconcile", () => {
+  test("a shorter journal retaining the old endpoint queues all three new pairs", async () => {
+    // given
+    const paths = await identityFixture()
+    const queue = new FactsQueue({ identityPaths: paths, now: clockFrom(0) })
+    const journalDir = join(paths.transcripts, CONVERSATION)
+    const original = new TranscriptJournal({ journalDir })
+    await original.append(journal(3))
+    await queue.enqueue(request(await original.readEntries()))
+    await queue.markConsumed(await queue.listPending())
+    await removeTree(journalDir)
+    const rebuilt = new TranscriptJournal({ journalDir })
+    await rebuilt.append(journal(3).slice(-2))
+
+    // when
+    for (const count of [4, 5, 6]) {
+      await rebuilt.append(journal(count).slice(-2))
+      await queue.enqueue(request(await rebuilt.readEntries()))
+    }
+
+    // then
+    const pending = await queue.listPending()
+    expect(pending.map((batch) => batch.entries.map((row) => row.source_message_id))).toEqual([
+      ["m4", "m4"],
+      ["m5", "m5"],
+      ["m6", "m6"],
+    ])
+  })
+
+  test("5.1.207 expanded text stays unchanged and unknown in both journal and queue", async () => {
+    // given
+    const paths = await identityFixture()
+    await mkdir(paths.factsQueue, { recursive: true })
+    const file = factsQueuePaths(paths).entryPath(CONVERSATION, "m1", new Date(0))
+    const raw = `{
+      "version":1,"identity":"facts-queue-agent","sessionId":"s","conversationId":"conversation-alpha",
+      "enqueuedAt":"1970-01-01T00:00:00.000Z",
+      "range":{"start_message_id":"m1","end_message_id":"m1","start_line":0,"end_snapshot_line":1},
+      "entries":[{"kind":"user","text":"expanded","captured_at":"2026-01-01T00:00:00Z","source_message_id":"m1","source_line_id":"m1:user"}]
+    }`
+    await writeFile(file, raw)
+    const store = new TranscriptJournal({ journalDir: join(paths.transcripts, CONVERSATION) })
+    await mkdir(store.options.journalDir, { recursive: true })
+    const original = JSON.stringify(JSON.parse(raw).entries[0]) + "\n"
+    await writeFile(store.transcriptPath, original)
+    const queue = new FactsQueue({ identityPaths: paths })
+
+    // when
+    const result = await store.reconcile([{ kind: "user", messageId: "m1", text: "/review", origin: "person" }])
+    const rows = await store.readEntries()
+    const enqueue = await queue.enqueue(request(rows))
+    const [batch] = await queue.listPending()
+
+    // then
+    expect(result).toEqual({ appended: 0, skipped: 1 })
+    expect(enqueue.enqueued).toBe(false)
+    expect(rows).toEqual(JSON.parse(raw).entries)
+    expect(batch?.entries).toEqual(rows)
+    expect(rows.map(transcriptOriginOf)).toEqual(["unknown"])
+    expect(await readFile(store.transcriptPath, "utf8")).toBe(original)
+    expect(batch?.entries.map(transcriptOriginOf)).toEqual(["unknown"])
+    expect(batch?.entries[0]).not.toHaveProperty("origin")
+    expect(batch?.entries[0]).not.toHaveProperty("sent_at")
+    expect(await readFile(file, "utf8")).toBe(raw)
+  })
+
+  test("invalid attribution in a queue row and lead loses authority without losing the batch", async () => {
+    // given
+    const paths = await identityFixture()
+    const queue = new FactsQueue({ identityPaths: paths, now: clockFrom(0) })
+    const result = await queue.enqueue(request(journal(1)))
+    if (!result.enqueued) throw new Error("missing batch")
+    const file = factsQueuePaths(paths).entryPath(CONVERSATION, "m1", new Date(result.entry.enqueuedAt))
+    const lead = entry("user", "m0", "previous")
+    const reply = entry("user", "m1", "ok")
+    const marked = entry("user", "m3", "<hc>ok")
+    const automated = entry("user", "m4", "ok")
+    const sender = { id: "token=fixture-value", label: "reviewer password=fixture-value", extra: "omit" }
+    const next = { ...entry("user", "m2", "more"), origin: "person" as const, sender }
+    const store = new TranscriptJournal({ journalDir: join(paths.transcripts, CONVERSATION) })
+    await store.append([next])
+    const damaged = JSON.stringify({
+      ...result.entry,
+      lead: { ...lead, origin: "person", sender: { id: 1 } },
+      entries: [
+        { ...reply, origin: "invalid", sender: { id: "external" } },
+        { ...next, sent_at: "invalid" },
+        { ...marked, origin: "person" },
+        { ...automated, origin: "agent", sender: null },
+      ],
+    })
+    const stored = JSON.parse(damaged)
+    await writeFile(file, damaged)
+
+    // when
+    const [batch] = await queue.listPending()
+    if (!batch?.lead) throw new Error("missing batch lead")
+    const payload = JSON.parse(
+      serializeFactsPayload({
+        version: 1,
+        identity: IDENTITY,
+        today: "2026-01-01",
+        entries: [batch],
+        knownPeople: [],
+        primaryHuman: { slug: "human", aliases: [] },
+      }),
+    )
+
+    const snapshot = await store.captureReflectionSnapshot()
+
+    // then
+    const masked = { ...next, sender: { id: "***", label: "reviewer ***" } }
+    expect(await store.readEntries()).toEqual([next])
+    expect(snapshot?.entries).toEqual([masked])
+    expect(batch.lead).toEqual(stored.lead)
+    expect(batch.entries).toEqual(stored.entries)
+    expect(transcriptOriginOf(batch.lead)).toBe("unknown")
+    expect(transcriptSenderOf(batch.lead)).toBeUndefined()
+    expect(batch.entries.map(transcriptSenderOf)).toEqual([undefined, next.sender, undefined, undefined])
+    expect(payload.entries[0].entries).toEqual([
+      { ...reply, origin: "unknown" },
+      masked,
+      { ...marked, origin: "agent" },
+      { ...automated, origin: "agent" },
+    ])
+  })
+
   test("#given a crashed owner leaves its claim #when a fresh process retries #then only expiry permits reclaim and the old owner cannot release it", async () => {
     let now = Date.parse("2026-01-01T00:00:00.000Z")
     const paths = await identityFixture()

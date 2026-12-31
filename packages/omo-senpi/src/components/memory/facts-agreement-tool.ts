@@ -83,11 +83,15 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
   let bytes = 0
   const writes = new Map<string, Promise<FactsRecordToolResult>>()
   const refused = new Set<string>()
-  const refuse = (args: FactsAgreementParams, reason: string, clarify = false): FactsRecordToolResult => {
+  const refuse = (
+    args: FactsAgreementParams,
+    reason: string,
+    mode: "fatal" | "clarify" | "record" = "fatal",
+  ): FactsRecordToolResult => {
     const key = canonicalCall(args)
     const repeated = refused.has(key)
     refused.add(key)
-    if (!clarify || repeated) input.onFailure?.(reason)
+    if (mode === "fatal" || (mode === "clarify" && repeated)) input.onFailure?.(reason)
     return { ...result(`Agreement rejected: ${reason}`, true), ...(repeated ? { terminate: true } : {}) }
   }
   const reject = (reason: string): FactsRecordToolResult => {
@@ -112,7 +116,7 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
             args,
             `Existing agreement ${args.id} is ${JSON.stringify(known?.text)}. ` +
               `If the person says you broke it, use reaffirm with that id. For a distinct rule, use new without an id. Skip a reminder.`,
-            true,
+            "clarify",
           )
         }
         delete args.id
@@ -178,7 +182,7 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
         return write
       } catch (error) {
         if (error instanceof Error && error.name === "AgreementRecordValidationError")
-          return refuse(args, error.message)
+          return refuse(args, error.message, "record")
         return reject(error instanceof Error ? error.message : String(error))
       }
     },

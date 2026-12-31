@@ -3,14 +3,12 @@
 // through the ordered terminal writes. Every failure branch names its own reason - the reason
 // is the run's diagnosis, never a guess re-derived from a message string.
 
-import { existsSync, readFile } from "@oh-my-opencode/memory-core/fs"
+import { existsSync } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
 import {
   AGREEMENTS_PATH,
   findFactsBatchReceipt,
-  parseFactsExtractionJsonl,
-  type AgreementExtractionRecord,
   type FactsFailureReason,
   type FactsPayload,
   type GitMemoryRepo,
@@ -18,8 +16,8 @@ import {
 } from "@oh-my-opencode/memory-core"
 
 import type { ComponentLogger } from "../../extension/types"
-import { applyFactsWithRetries, resolveFactsPeopleRouting } from "./facts-batch-apply"
-import { FACTS_AGREEMENTS_FILENAME, resolveFactsAgreements } from "./facts-agreements"
+import { applyFactsWithRetries, loadFactsRuntime, resolveFactsPeopleRouting } from "./facts-batch-apply"
+import { resolveFactsAgreements } from "./facts-agreements"
 import { ledgerTargets } from "./facts-failure-recording"
 import { describe } from "./facts-run-storage"
 import type { FactsExtractorRunnerOptions, FactsLaunchResult, FactsRunLedger } from "./facts-runner-types"
@@ -68,26 +66,42 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
     return { status: "failed", runId }
   }
 
-  let records: ReturnType<typeof parseFactsExtractionJsonl>
-  let agreements: readonly AgreementExtractionRecord[]
+  // A missing runtime leaves the run pending. Only the extraction itself can be invalid.
+  const { factsRun } = await loadFactsRuntime(ledger.applyRecovery)
+  let extraction
   try {
-    records = parseFactsExtractionJsonl(await readFile(join(runDir, "extraction.jsonl"), "utf8"))
-    const { parseAgreementRecordsJsonl, bindAgreementSource } = await import("#omo-memory-commands-runtime")
-    agreements = parseAgreementRecordsJsonl(await readOptional(join(runDir, FACTS_AGREEMENTS_FILENAME)))
-    if (!ledger.applyRecovery || ledger.applyRecovery.agreementLogVersion)
-      agreements = agreements.map((record, index) => bindAgreementSource(record, payload, index))
+    extraction = await factsRun.prepareFactsExtraction(
+      runDir,
+      ledger,
+      payload,
+      input.identity.paths.transcripts,
+      input.logger,
+    )
   } catch (error) {
     await fail("invalid_extraction", describe(error))
     return { status: "failed", runId }
   }
-  if (records.length === 0 && agreements.length === 0) {
+  if (!extraction) {
     await terminal.succeed(runDir, runId, "no_facts", batch)
     return { status: "no_facts", runId }
   }
 
   let applied
   try {
-    applied = await applyWithRetries(input, records, agreements)
+    const config = input.options.loadConfig().config
+    applied = await applyFactsWithRetries({
+      runDir,
+      ledger,
+      repo,
+      ...extraction,
+      agreementsPolicy: resolveFactsAgreements(config, input.identity.id).policy,
+      people: resolveFactsPeopleRouting(config, input.identity.id),
+      identity: input.identity,
+      logger: input.logger,
+      withWriterLock: input.withWriterLock,
+      retryDelay: input.options.retryDelay,
+      random: input.options.random,
+    })
   } catch (error) {
     // Another process still works in the repository. A final record would drop the stored recovery, the only thing
     // that can finish or undo this run's staged write; without one, reconciliation tries the run again.
@@ -113,35 +127,4 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
   }
   await terminal.succeed(runDir, runId, "committed", batch, applied.sha)
   return { status: "committed", runId, sha: applied.sha }
-}
-
-async function readOptional(path: string): Promise<string> {
-  try {
-    return await readFile(path, "utf8")
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return ""
-    throw error
-  }
-}
-
-function applyWithRetries(
-  input: FinalizeClaimedFactsRunInput,
-  records: ReturnType<typeof parseFactsExtractionJsonl>,
-  agreements: readonly AgreementExtractionRecord[],
-) {
-  const config = input.options.loadConfig().config
-  return applyFactsWithRetries({
-    runDir: input.runDir,
-    ledger: input.ledger,
-    repo: input.repo,
-    records,
-    agreements,
-    agreementsPolicy: resolveFactsAgreements(config, input.identity.id).policy,
-    people: resolveFactsPeopleRouting(config, input.identity.id),
-    identity: input.identity,
-    logger: input.logger,
-    withWriterLock: input.withWriterLock,
-    retryDelay: input.options.retryDelay,
-    random: input.options.random,
-  })
 }

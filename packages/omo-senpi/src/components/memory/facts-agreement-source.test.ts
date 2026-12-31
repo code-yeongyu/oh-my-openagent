@@ -3,12 +3,12 @@ import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import type { FactsPayload, TranscriptEntry, Op } from "@oh-my-opencode/memory-core"
+import type { FactsPayload, Op } from "@oh-my-opencode/memory-core"
 import { validateAgreementSource } from "@oh-my-opencode/memory-core"
 
 import { createFactsAgreementTool } from "./facts-agreement-tool"
 
-const message = (kind: "user" | "assistant", id: string): TranscriptEntry => ({
+const message = <K extends "user" | "assistant">(kind: K, id: string) => ({
   kind,
   text: "Use the fixture convention",
   ...(id !== "undated" && { sent_at: "2026-09-30T23:00:00.000Z" }),
@@ -30,9 +30,20 @@ const payload: FactsPayload = {
       sessionId: "session-a",
       conversationId: "session-a",
       enqueuedAt: "2026-10-01T00:00:00.000Z",
-      range: { start_message_id: "u1", end_message_id: "a1", start_line: 0, end_snapshot_line: 2 },
-      lead: message("user", "lead"),
-      entries: [message("user", "u1"), message("user", "undated"), message("assistant", "a1")],
+      range: { start_message_id: "u1", end_message_id: "a1", start_line: 0, end_snapshot_line: 9 },
+      lead: { ...message("user", "lead"), origin: "person" },
+      entries: [
+        { ...message("user", "u1"), origin: "person" },
+        { ...message("user", "agent"), origin: "agent" },
+        { ...message("user", "unknown"), origin: "unknown" },
+        message("user", "legacy"),
+        { ...message("user", "empty"), origin: "person", text: "" },
+        { ...message("user", "blank"), origin: "person", text: " \n " },
+        { ...message("user", "relay"), origin: "person", text: "<hc>ok" },
+        { ...message("user", "outside"), origin: "person", sender: { id: "external" } },
+        { ...message("user", "undated"), origin: "person" },
+        message("assistant", "a1"),
+      ],
     },
   ],
 }
@@ -77,6 +88,27 @@ test("record_agreement binds only a user message in the actual payload", async (
   })
 })
 
+test("only the person can supply a rule or a breach and a refused source leaves the run active", async () => {
+  // given
+  const failures: string[] = []
+  const { tool, extractionPath } = await fixture([known], (reason) => failures.push(reason))
+  // when
+  for (const id of ["agent", "unknown", "legacy", "relay", "outside", "empty", "blank"]) {
+    const rule = params(id)
+    const breach = { action: "reaffirm", id: known.id, date: rule.date, source: rule.source } as const
+    for (const call of [rule, breach]) {
+      const response = await tool.execute(id, call)
+      expect(response.isError).toBe(true)
+      expect(JSON.stringify(response.content)).toMatch(/person/i)
+    }
+  }
+  const accepted = await tool.execute("typed", params("u1"))
+  // then
+  expect(accepted.isError).not.toBe(true)
+  expect(failures).toEqual([])
+  expect(JSON.parse(await readFile(extractionPath, "utf8"))).toEqual(params("u1"))
+})
+
 test("assistant messages, lead context and foreign sessions cannot supply event identity", async () => {
   const { tool } = await fixture()
   for (const candidate of [
@@ -90,11 +122,20 @@ test("assistant messages, lead context and foreign sessions cannot supply event 
   }
 })
 
+test("the same source check applies to a proposed retirement", () => {
+  // given
+  const retirement = (id: string) => ({ action: "propose-retire", source: params(id).source })
+  // when / then
+  expect(() => validateAgreementSource(retirement("agent"), payload)).toThrow()
+  expect(() => validateAgreementSource(retirement("outside"), payload)).toThrow()
+  expect(() => validateAgreementSource(retirement("u1"), payload)).not.toThrow()
+})
+
 test("source validation identifies the actual failing record index", () => {
   expect(() => validateAgreementSource(params("missing"), payload, 2)).toThrow(/record 3:/)
   const { source: _source, ...unsourced } = params("u1")
   expect(() => validateAgreementSource(unsourced, { ...payload, agreementEventVersion: 1 }, 1)).toThrow(/record 2:/)
-  expect(() => validateAgreementSource(unsourced, payload)).not.toThrow()
+  expect(() => validateAgreementSource(unsourced, payload)).toThrow(/record 1:/)
 })
 
 test("#given a new rule with a stray id #when resent concurrently without it #then only the canonical record is written", async () => {

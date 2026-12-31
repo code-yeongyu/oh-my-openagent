@@ -1,3 +1,6 @@
+import { redactSecretLikeMaterial } from "../sync/redact"
+import { transcriptAttribution } from "./attribution"
+
 export const TOOL_ARGS_TRUNCATE_LIMIT = 300
 /**
  * Tool results are the dominant term in transcript growth: a single `read` of a large file used
@@ -7,8 +10,22 @@ export const TOOL_ARGS_TRUNCATE_LIMIT = 300
 export const TOOL_RESULT_TRUNCATE_LIMIT = 4096
 export const REDACTED_REASONING_TEXT = "[REDACTED REASONING]"
 
-export type TextTranscriptEntry = {
-  readonly kind: "user" | "assistant" | "reasoning" | "error"
+export type TranscriptOrigin = "person" | "agent" | "unknown"
+
+export interface TranscriptSender {
+  readonly id: string
+  readonly label?: string
+}
+
+type UserInput = {
+  readonly kind: "user"
+  readonly origin?: TranscriptOrigin
+  readonly sender?: TranscriptSender
+  readonly sent_at?: string
+  readonly previous_message_id?: string
+}
+
+export type TextTranscriptEntry = (UserInput | { readonly kind: "assistant" | "reasoning" | "error" }) & {
   readonly text: string
   readonly sent_at?: string
   readonly captured_at: string
@@ -29,6 +46,61 @@ export type ToolCallTranscriptEntry = {
 
 export type TranscriptEntry = TextTranscriptEntry | ToolCallTranscriptEntry
 
+// Legacy journal and queue rows keep their expanded text, with unknown origin and no proof of consent.
+export function transcriptOriginOf(entry: TranscriptEntry): TranscriptOrigin {
+  return entry.kind === "user" ? transcriptAttribution(entry.origin, entry.sender, entry.text).origin : "unknown"
+}
+
+export function transcriptSenderOf(entry: TranscriptEntry): TranscriptSender | undefined {
+  return entry.kind === "user" ? transcriptAttribution(entry.origin, entry.sender, entry.text).sender : undefined
+}
+
+const ISO_TIMESTAMP =
+  /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/
+
+export function isTranscriptTimestamp(value: unknown): value is string {
+  if (typeof value !== "string" || !ISO_TIMESTAMP.test(value) || !Number.isFinite(Date.parse(value))) return false
+  // Check the calendar day before applying the zone. Date accepts February 30 by rolling into March.
+  return new Date(value.slice(0, 10)).getUTCDate() === Number(value.slice(8, 10))
+}
+
+export function normalizeTranscriptEntry(row: TranscriptEntry & Record<string, unknown>): TranscriptEntry {
+  const { origin, sender, sent_at, previous_message_id } = row
+  if (row.kind !== "user") {
+    if (origin === undefined && sender === undefined && sent_at === undefined && previous_message_id === undefined)
+      return row
+    const { origin: _origin, sender: _sender, sent_at: _time, previous_message_id: _previous, ...body } = row
+    return body
+  }
+
+  const attribution = transcriptAttribution(origin, sender, row.text)
+  const unchanged = attribution.origin === (origin === undefined ? "unknown" : origin) && attribution.sender === sender
+  const validTime = isTranscriptTimestamp(sent_at)
+  const validPrevious = typeof previous_message_id === "string" && previous_message_id.length > 0
+  if (
+    sender === undefined &&
+    unchanged &&
+    (sent_at === undefined || validTime) &&
+    (previous_message_id === undefined || validPrevious)
+  )
+    return row
+
+  const { origin: _origin, sender: _sender, sent_at: _time, previous_message_id: _previous, ...body } = row
+  const outside = attribution.sender
+  return {
+    ...body,
+    ...(unchanged && origin === undefined ? {} : { origin: attribution.origin }),
+    ...(outside && {
+      sender: {
+        id: redactSecretLikeMaterial(outside.id),
+        ...(outside.label === undefined ? {} : { label: redactSecretLikeMaterial(outside.label) }),
+      },
+    }),
+    ...(validTime ? { sent_at } : {}),
+    ...(validPrevious ? { previous_message_id } : {}),
+  }
+}
+
 export type ProjectedToolCall = {
   readonly callId: string
   readonly name?: string
@@ -40,7 +112,7 @@ export type ProjectedToolCall = {
 export type ProjectedReasoning = string | { readonly redacted: true }
 
 export type TranscriptProjection =
-  | { readonly kind: "user"; readonly sentAt?: string; readonly messageId: string; readonly text: string }
+  | (UserInput & { readonly messageId: string; readonly text: string })
   | { readonly kind: "error"; readonly messageId: string; readonly text: string }
   | {
       readonly kind: "assistant"
@@ -80,14 +152,18 @@ export function projectTranscriptEntries(message: TranscriptProjection, captured
     // An image-only user message is still a user turn: it is kept as an empty, non-canonical row so consent binding
     // (#10488) sees that it broke the adjacency between a proposal and the next reply. An empty error is dropped.
     if (message.kind === "error" && message.text.trim().length === 0) return []
-    const row = textRow(
-      message.kind,
-      message.text,
-      capturedAt,
-      message.messageId + ":" + message.kind,
-      message.messageId,
-    )
-    return [message.kind === "user" && message.sentAt ? { ...row, sent_at: message.sentAt } : row]
+    const { kind, text, messageId } = message
+    const row = textRow(kind, text, capturedAt, `${messageId}:${kind}`, messageId)
+    if (message.kind === "error") return [row]
+    return [
+      {
+        ...row,
+        kind: "user",
+        ...transcriptAttribution(message.origin, message.sender, text),
+        ...(message.previous_message_id ? { previous_message_id: message.previous_message_id } : {}),
+        ...(isTranscriptTimestamp(message.sent_at) ? { sent_at: message.sent_at } : {}),
+      },
+    ]
   }
 
   const entries: TranscriptEntry[] = []

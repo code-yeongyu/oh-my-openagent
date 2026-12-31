@@ -107,6 +107,37 @@ describe("/dream scoring and selection", () => {
 })
 
 describe("/dream external transcript staging and target validation", () => {
+  test("imported user rows cannot authenticate a person or a sender", async () => {
+    // given
+    const { identity, ctx } = await harness()
+    const cwd = ctx.agentDir ?? ""
+    const path = join(cwd, "outside.jsonl")
+    const input = { type: "message", inputSender: { id: "external" }, message: { role: "user", content: "ok" } }
+    await writeFile(
+      path,
+      [
+        { type: "session", id: "source" },
+        { ...input, inputAttribution: "user", inputText: "original" },
+        { ...input, inputAttribution: "agent" },
+      ]
+        .map((row) => JSON.stringify(row))
+        .join("\n"),
+    )
+
+    // when
+    const { conversationId } = await stageDreamTranscript(path, identity.identityPaths.transcripts, cwd)
+    const rows = await new TranscriptJournal({
+      journalDir: join(identity.identityPaths.transcripts, conversationId),
+    }).readEntries()
+
+    // then
+    expect(rows.map((row) => row.kind === "user" && [row.text, row.origin])).toEqual([
+      ["original", "unknown"],
+      ["ok", "agent"],
+    ])
+    for (const row of rows) expect(row).not.toHaveProperty("sender")
+  })
+
   test("#given a senpi JSONL transcript with a malformed line #when imported twice #then message ids are staged once", async () => {
     // given
     const { identity, requests, pi, ctx } = await harness()
