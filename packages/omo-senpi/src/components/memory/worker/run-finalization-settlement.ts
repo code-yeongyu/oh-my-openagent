@@ -9,7 +9,7 @@ import { classifyReflectionFailure } from "./failure-policy"
 import { readReflectionHealth } from "./health"
 import { REFLECTION_HOST_STOPPING } from "./launcher-identity"
 import { ledgerCompletionRecord, resolveCompletionIdentity } from "./run-completion-record"
-import { readRunJson, updateRunLedger, writeRunJsonAtomic } from "./run-artifacts"
+import { readRunJson, unlinkRunArtifact, updateRunLedger, writeRunJsonAtomic } from "./run-artifacts"
 import type {
   DurableFinalizationDecision,
   ReservationRunResult,
@@ -49,8 +49,7 @@ export async function settleReservationRun(
           decision.reason === "stale_dream",
         )
       : undefined
-  const notifyDirtyParent =
-    existing === null && (await recordHold(context.identity.paths.reflection, current, decision))
+  const notifyDirtyParent = existing === null && (await recordHold(context, current, decision))
   let launch
   let park
   if (active?.runId === current.runId) {
@@ -151,16 +150,23 @@ async function recordDreamAttempt(runtime: string, runId: string, finishedAt: st
 
 // Only a settled, expired hold is visible. Remember the first run until the
 // repository is writable again, including when settlement itself is retried.
-async function recordHold(dir: string, ledger: ReservationRunLedger, decision: DurableFinalizationDecision) {
+async function recordHold(
+  context: RunFinalizationContext,
+  ledger: ReservationRunLedger,
+  decision: DurableFinalizationDecision,
+) {
   const held = decision.outcome === "parent_dirty" && ledger.integrationDeferredAt !== undefined
-  if (!held && decision.outcome !== "merged") return false
-  const path = join(dir, "dirty-parent.json")
-  const prior = await readRunJson<{ first?: string }>(path).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== "ENOENT") throw error
-  })
-  if (held) {
-    if (prior?.first) return prior.first === ledger.runId
+  const path = join(context.identity.paths.reflection, "dirty-parent.json")
+  try {
+    if (decision.outcome === "merged") await unlinkRunArtifact(path)
+    if (!held) return false
+    const prior = await readRunJson<{ first?: unknown }>(path).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error
+    })
+    if (typeof prior?.first === "string" && prior.first) return prior.first === ledger.runId
     await writeRunJsonAtomic(path, { first: ledger.runId })
-  } else if (prior?.first) await writeRunJsonAtomic(path, {})
+  } catch (error) {
+    context.warn?.("Could not update the dirty parent notice", { runId: ledger.runId, error: String(error) })
+  }
   return held
 }

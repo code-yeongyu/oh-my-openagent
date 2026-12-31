@@ -86,16 +86,19 @@ describe("held reflection integration ends through the normal failure path (#154
   })
 })
 
-test("#given a persistent dirty parent #when a hold expires and delivery replays #then notify once", async () => {
+test("#given a damaged notice file #when a hold expires and delivery replays #then notify once", async () => {
   // given
   const item = await startLedgerAfterReservation(await fixture(false))
   await holdOnDirtyParent(item)
   const now = BASE + REFLECTION_ORPHAN_GRACE_MS
+  const notice = join(item.identity.paths.reflection, "dirty-parent.json")
+  await writeFile(notice, "{")
   await reconcileAt(item, now)
   // when
   const seen = await deliver(item, now, 120)
   // then
   expect(seen).toHaveLength(1)
+  expect(JSON.parse(await readFile(notice, "utf8"))).toEqual({ first: item.ledger.runId })
 })
 
 async function deliver(item: Item, now: number, width = 512) {
