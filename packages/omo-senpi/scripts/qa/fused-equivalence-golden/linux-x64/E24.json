@@ -5769,7 +5769,8 @@
         ],
         "timestamp": "<ts:message.timestamp:7>"
        },
-       "inputSource": "rpc"
+       "inputSource": "rpc",
+       "inputAttribution": "agent"
       }
      },
      {
@@ -9363,7 +9364,7 @@
     {
      "type": "session",
      "version": 3,
-     "engineVersion": "2026.12.30-9",
+     "engineVersion": "2026.12.31-3",
      "id": "<uuid:1>",
      "timestamp": "<ts:entries.timestamp:1>",
      "cwd": "<sandbox>/work"
@@ -9476,7 +9477,8 @@
       ],
       "timestamp": "<ts:message.timestamp:1>"
      },
-     "inputSource": "rpc"
+     "inputSource": "rpc",
+     "inputAttribution": "agent"
     },
     {
      "type": "custom_message",
