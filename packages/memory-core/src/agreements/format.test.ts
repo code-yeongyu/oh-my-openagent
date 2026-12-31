@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { agreementId, parseAgreementsLedger, serializeAgreementsLedger } from "./format"
-import { agreementItemsOf, renderAgreementsFile } from "./ledger-file"
+import { draw, takeOver } from "./picture"
 
 describe("agreement ids and the ledger line format (storage contract)", () => {
   test("#given the same lesson with NFKC, case, whitespace and trailing punctuation variants #when ids are minted #then they are one id", () => {
@@ -63,13 +63,13 @@ describe("agreement ids and the ledger line format (storage contract)", () => {
       "---\ndescription: Agreements\n---\n\n- [global] Ask before force-pushing\nhand-written note the person typed\n"
 
     // when
-    const rendered = renderAgreementsFile(
+    const rendered = draw(
       existing,
-      agreementItemsOf(existing).map((item) => ({ ...item, n: 1 })),
+      takeOver(existing, []).map((op) => (op.op === "seen" ? { ...op, n: 1 } : op)),
     )
 
     // then
     expect(rendered).toContain("\nhand-written note the person typed\n")
-    expect(agreementItemsOf(rendered)[0]?.n).toBe(1)
+    expect(parseAgreementsLedger(rendered).items[0]?.n).toBe(1)
   })
 })

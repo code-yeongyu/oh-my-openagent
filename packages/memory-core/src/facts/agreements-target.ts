@@ -1,13 +1,10 @@
 import { decideMessage, type AgreementMessage } from "../agreements/decide"
 import { agreementEventKey } from "../agreements/events"
-import { agreementId, parseAgreementsLedger } from "../agreements/format"
+import { agreementId } from "../agreements/format"
 import { ledgerInput, renderChange, type Images, type RequiredImages } from "../agreements/images"
-import { agreementItemsOf, renderAgreementsFile } from "../agreements/ledger-file"
-import { applyAgreementRecords, type AgreementEvent } from "../agreements/mutate"
 import type { RuleOp } from "../agreements/ops"
 import { project } from "../agreements/project"
-import type { AgreementExtractionRecord, AgreementsPolicy } from "../agreements/types"
-import { parseMemoryFile } from "../memfs"
+import type { AgreementEvent, AgreementExtractionRecord, AgreementsPolicy } from "../agreements/types"
 
 function messageOf(record: AgreementExtractionRecord): AgreementMessage | undefined {
   const { source } = record
@@ -59,16 +56,4 @@ export function renderAgreementsTarget(
   if (!additions.length) return { events }
   const images = renderChange(before, { ops: additions, receipts }, options.threshold)
   return { images, events }
-}
-
-// Only pre-source recovery envelopes require replay with the released, date-based receipt scheme.
-export function renderAgreementsContent(
-  existing: string | undefined,
-  records: readonly AgreementExtractionRecord[],
-  policy: AgreementsPolicy,
-) {
-  const priorReceipts = existing === undefined ? [] : parseAgreementsLedger(parseMemoryFile(existing).body).receipts
-  const { items, events, receipts } = applyAgreementRecords(agreementItemsOf(existing), records, policy, priorReceipts)
-  const content = renderAgreementsFile(existing, items, receipts)
-  return { content: content === existing ? undefined : content, events }
 }

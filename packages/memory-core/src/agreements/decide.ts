@@ -32,7 +32,12 @@ function matches(view: Projection, text: string): Rule[] {
     .sort((a, b) => (a.id < b.id ? -1 : 1))
 }
 
+function checkText(text: string | undefined) {
+  if (text && /<!--|-->/.test(text)) throw new TypeError("Agreement text cannot contain HTML comment markers.")
+}
+
 export function decideCommand(ops: readonly Op[], command: AgreementCommand, now: number): Decision {
+  if (command.op === "add") checkText(command.text)
   const view = project(ops, { threshold: DEFAULT_AGREEMENTS_POLICY.needsHumanThreshold })
   let t = now
   for (const op of ops) if ("t" in op) t = Math.max(t, op.t + 1)
@@ -78,6 +83,7 @@ export function decideMessage(
   { threshold, limit }: { threshold: number; limit: number },
   picture?: string,
 ): Decision {
+  if ("text" in message) checkText(message.text)
   const sent = message.sentAt ?? message.source.sentAt
   const t = typeof sent === "string" && /T\d\d:\d\d.*(?:Z|[+-]\d\d:\d\d)$/.test(sent) ? Date.parse(sent) : sent
   if (!validTime(t)) return { outcome: "unknown-time", ops: [] }

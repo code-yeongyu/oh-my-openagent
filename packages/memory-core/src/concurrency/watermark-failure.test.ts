@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { removeTree } from "../../../../test-support/remove-tree"
-import { AGREEMENTS_NOTICE_WATERMARK_FILENAME, consumeAgreementsNoticeDelta } from "../agreements/notice-watermark"
+import { EPISODES_FILENAME, readEpisodes, publishEpisodes } from "../agreements/notice-watermark"
 import * as fs from "../fs/resilient"
 import { GitMemoryRepo } from "../git"
 import * as durability from "../journal/fsync"
@@ -31,10 +31,15 @@ async function fixture(kind: "agreements" | "soul") {
       warnings.push(args)
     },
   }
-  const consume = async () =>
-    kind === "agreements"
-      ? (await consumeAgreementsNoticeDelta(repo, withWarn)).map((item) => item.id)
-      : (await consumeSoulNoticeDelta(repo, withWarn))?.sha
+  const consume = async () => {
+    if (kind === "soul") return (await consumeSoulNoticeDelta(repo, withWarn))?.sha
+    const { sent } = await readEpisodes(withWarn)
+    const key = "3f9a1c0b2e"
+    if (sent.has(key)) return []
+    sent.add(key)
+    await publishEpisodes(withWarn, sent)
+    return [key]
+  }
   const path = kind === "agreements" ? "system/agreements.md" : "system/persona.md"
   const body =
     kind === "agreements"
@@ -133,7 +138,7 @@ for (const kind of ["agreements", "soul"] as const) {
       const renameFailure = Object.assign(new Error("injected rename failure"), { code: "EIO" })
       const originalWarn = console.warn
       const warn = spyOn(console, "warn").mockImplementation(() => undefined)
-      const watermark = kind === "agreements" ? AGREEMENTS_NOTICE_WATERMARK_FILENAME : SOUL_NOTICE_WATERMARK_FILENAME
+      const watermark = kind === "agreements" ? EPISODES_FILENAME : SOUL_NOTICE_WATERMARK_FILENAME
       let renameSpy: { readonly mockRestore: () => void } | undefined
       let consoleCalls: number | undefined
       let caught: unknown

@@ -9,6 +9,7 @@ import { parseAgreementsLedger, sortAgreements } from "../agreements/format"
 import { parseMemoryFile } from "../memfs"
 import { GitMemoryRepo } from "../git"
 import { removeTree } from "../../../../test-support/remove-tree"
+import { MemoryBlockCache } from "./cache"
 import { compileMemoryBlockAtRevision } from "./compile"
 
 const COMPILED_ITEM = /^- \[([^\]]+)\] \[([^\]]+)\] \[[^\]\d]*(\d+)\](?: ([A-Z-]+):)? (.+)$/
@@ -155,4 +156,35 @@ it("omits the operation log and preserves literal words around controls", async 
       .map((item) => item.text)
       .sort(),
   ).toEqual(["Do [Not send", "]0;Never delete data"])
+})
+
+it("uses the log over a stale picture and keys flags by the reading threshold", async () => {
+  // given
+  const id = "3f9a1c0b2e"
+  const rule = { op: "retire", t: Date.parse("2026-11-01"), id, by: "human", text: "Retired", scope: "global" }
+  const repo = await repoWith({ [AGREEMENTS_PATH]: LEDGER, "agreements.ops": JSON.stringify(rule) + "\n" })
+  const cache = new MemoryBlockCache()
+  // when
+  const low = await cache.compile(repo, "template", { agentId: "agent-one", agreementThreshold: 1 })
+  const high = await cache.compile(repo, "template", { agentId: "agent-one", agreementThreshold: 2 })
+  // then
+  expect(compiledAgreementItems(low)).toEqual([expect.objectContaining({ n: 1, flagged: true })])
+  expect(compiledAgreementItems(high)).toEqual([expect.objectContaining({ n: 1, flagged: false })])
+})
+
+it("keeps the live rule and flag when a breach pushes a legacy count beyond the picture parser's range", async () => {
+  // given
+  const id = "123456789a"
+  const text = "Review every publish"
+  const ops = [
+    { op: "seen", t: 0, id, by: "human", text, scope: "global", n: Number.MAX_SAFE_INTEGER },
+    { op: "breach", t: 1, key: "message", id },
+  ]
+  const repo = await repoWith({ "agreements.ops": ops.map((op) => JSON.stringify(op)).join("\n") + "\n" })
+  // when
+  const block = await new MemoryBlockCache().compile(repo, "template", { agentId: "agent-one" })
+  // then
+  expect(compiledAgreementItems(block)).toEqual([
+    expect.objectContaining({ text, flagged: true, n: 1_000_000 }),
+  ])
 })

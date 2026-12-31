@@ -1,4 +1,5 @@
-import { memoryExpiresAtMs, parseMemoryFile } from "../memfs"
+import { pictureFile } from "./picture"
+import { memoryExpiresAtMs } from "../memfs"
 import { sourceEventKey } from "./events"
 import { parseAgreementsLedger } from "./format"
 import type { Projection } from "./project"
@@ -19,7 +20,7 @@ export function explainAgreement(
 ): AgreementExplanation {
   const projection = typeof content === "object" ? content : undefined
   const picture = typeof content === "object" ? content.picture : content
-  const file = picture === undefined ? undefined : parseMemoryFile(picture)
+  const file = picture === undefined ? undefined : pictureFile(picture)
   const ledger = parseAgreementsLedger(file?.body ?? "")
   const row =
     projection &&

@@ -1,5 +1,6 @@
+import { agreementCount } from "./types"
 import { createHash } from "node:crypto"
-import { normalizeAgreementText } from "./format"
+import { normalizeAgreementText, validDay } from "./format"
 import type { AgreementAuthor, AgreementScope } from "./types"
 
 export { AGREEMENTS_LOG_PATH } from "./types"
@@ -32,7 +33,17 @@ export function messageRuleId(text: string, key: string): string {
     .slice(0, 10)
 }
 
-export function line(value: Op): string {
+function bounded(op: Op): Op {
+  if (op.op === "seen") return { ...op, n: agreementCount(op.n) }
+  if (op.op === "ack" || op.op === "drop") return { ...op, seen: agreementCount(op.seen) }
+  return op
+}
+
+export function line(op: Op): string {
+  return encode(bounded(op))
+}
+
+function encode(value: Op): string {
   const { op } = value
   if (op === "used") return JSON.stringify({ op, ev: value.ev })
   const { t, id } = value
@@ -81,7 +92,7 @@ export function validTime(t: unknown): t is number {
 }
 
 function count(n: unknown): boolean {
-  return typeof n === "number" && Number.isSafeInteger(n) && n >= 0
+  return typeof n === "number" && Number.isInteger(n) && n >= 0
 }
 
 function nonempty(s: unknown): boolean {
@@ -107,10 +118,7 @@ function known(input: unknown): input is Op {
       return author() && words()
     case "seen":
       return (
-        author() &&
-        words() &&
-        count(v.n) &&
-        (v.last === undefined || (typeof v.last === "string" && /^\d{4}-\d\d-\d\d$/.test(v.last)))
+        author() && words() && count(v.n) && (v.last === undefined || (typeof v.last === "string" && validDay(v.last)))
       )
     case "drop":
     case "ack":
@@ -140,8 +148,8 @@ export function parseLog(text: string): { ops: Op[]; bad: number[] } {
     if (found.has(raw)) continue
     try {
       const value: unknown = JSON.parse(raw)
-      if (known(value) && line(value) === raw) {
-        ops.push(value)
+      if (known(value) && encode(value) === raw) {
+        ops.push(bounded(value))
         found.add(raw)
         continue
       }

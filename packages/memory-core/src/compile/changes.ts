@@ -1,4 +1,4 @@
-import { isAgreementLog } from "../agreements/types"
+import { isAgreementLog } from "../memfs/agreement-paths"
 import { GitCommandError, type GitMemoryRepo, type MemoryCommit } from "../git"
 
 export const MEMORY_SESSION_TRAILER = "Omo-Session"

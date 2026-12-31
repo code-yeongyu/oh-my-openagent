@@ -4,9 +4,8 @@ export const ledgerPaths = [AGREEMENTS_LOG_PATH, AGREEMENTS_PATH]
 export const AGREEMENTS_DESCRIPTION = "Working agreements and their recorded counts"
 export const AGREEMENT_TEXT_MAX_CHARS = 240
 
-export function isAgreementLog(path: string): boolean {
-  const relative = path.toLowerCase()
-  return relative === AGREEMENTS_LOG_PATH || relative.startsWith(AGREEMENTS_LOG_PATH + "/")
+export function agreementCount(n: number): number {
+  return Math.min(n, 1_000_000)
 }
 
 export type AgreementScope = "global" | "project"
@@ -52,3 +51,8 @@ export type AgreementExtractionRecord = (
   | { readonly action: "reaffirm"; readonly id: string; readonly date: string; readonly text?: string }
   | { readonly action: "propose-retire"; readonly id: string; readonly reason: string; readonly date: string }
 ) & { readonly source?: AgreementSourceEvent }
+
+export type AgreementEvent =
+  | { readonly kind: "evicted"; readonly date: string; readonly item: AgreementItem; readonly forText: string }
+  | { readonly kind: "refused"; readonly date: string; readonly text: string; readonly eventKey?: string }
+  | { readonly kind: "stale-reaffirm"; readonly date: string; readonly id: string }

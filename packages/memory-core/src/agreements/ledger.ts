@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto"
 import { basename, dirname, join, resolve } from "node:path"
 import { mkdir, readFile, rename, rm, writeFile } from "../fs/resilient"
-import { FactsMutationTransaction } from "../facts/recovery-mutation"
+import { assertNoUnrelatedChanges } from "../git/repo-status"
+import { finishPublication, publishVerified } from "./publish-verified"
 import type { GitCommitAuthor, GitMemoryRepo } from "../git"
 import { REPO_DIRNAME, RUNTIME_DIRNAME } from "../identity/layout"
 import { syncJournalDirectory } from "../journal/fsync"
@@ -10,7 +11,7 @@ import { provenanceStrippedTrailers, strippedLegacyUserHeader } from "../tools/c
 import type { Decision } from "./decide"
 import { calculate, ledgerInput, reconcile, renderChange, type Images, type RequiredImages } from "./images"
 import { AGREEMENTS_LOG_PATH, type Op } from "./ops"
-import { ledgerPaths, planImages, readImages, sameLedgerInput, stillMatches } from "./publication"
+import { ledgerPaths, planImages, readImage, readSurfaces, sameLedgerInput } from "./publication"
 import { AGREEMENTS_PATH, DEFAULT_AGREEMENTS_POLICY } from "./types"
 
 export type Ledger = ReturnType<typeof calculate>
@@ -29,25 +30,22 @@ export async function readLedger(
   const key = JSON.stringify([resolve(repo.dir), log, picture, threshold])
   const cache = (shared[cacheKey] ??= new Map())
   const cached = cache.get(key)
-  if (cached) return cached
-  const pending = repo.readBlobs([log, picture].filter((oid) => oid !== undefined)).then((blobs) => {
-    function read(oid?: string) {
-      if (!oid) return
-      const value = blobs.get(oid)
-      if (value === undefined) throw new Error("Missing agreement blob " + oid)
-      return value
-    }
-    return calculate({ log: read(log), picture: read(picture) }, threshold)
-  })
+  if (cached) return structuredClone(await cached)
+  const pending = Promise.all([readImage(repo, log), readImage(repo, picture)]).then(([log, picture]) =>
+    calculate({ log, picture }, threshold),
+  )
   cache.set(key, pending)
   if (cache.size > 2) cache.delete(cache.keys().next().value ?? "")
   pending.catch(() => {
     if (cache.get(key) === pending) cache.delete(key)
   })
-  return pending
+  return structuredClone(await pending)
 }
 
+type Provenance = { sessionId: string; userTurns: number }
+
 interface Pending {
+  provenance?: Provenance | undefined
   version: 1
   before: Images
   plan: RequiredImages
@@ -87,61 +85,52 @@ async function publish(
   threshold: number,
   decide?: Decide,
   recovery?: Pending,
-) {
+  provenance = recovery?.provenance,
+): Promise<{ decision: Decision | undefined; sha?: string | undefined }> {
+  let decision: Decision | undefined
   for (let attempt = 0; attempt < 3; attempt++) {
-    await repo.statusAfterSwapRecovery()
+    await finishPublication(repo)
+    await assertNoUnrelatedChanges(repo.dir, ledgerPaths, () => repo.statusAfterSwapRecovery())
+    const parent = await repo.head()
+    if (!parent) throw new Error("Missing agreement HEAD")
     const states = await repo.pathState.captureAll(ledgerPaths)
-    const before = await readImages(repo, states)
-    const decision = await decide?.(ledgerInput(before).ops, before.picture)
+    const owned = recovery ? await planImages(repo, states, recovery.plan) : []
+    const before = await readSurfaces(repo, parent, states, owned, false)
+    if (!recovery) decision = await decide?.(ledgerInput(before).ops, before.picture)
     if (!recovery && !decision?.ops.length) {
-      if (!(await sameLedgerInput(repo, states))) continue
+      if (!(await sameLedgerInput(repo, states)) || (await repo.head()) !== parent) continue
       return { decision }
     }
     const plan = recovery
       ? reconcile(before, recovery.before, recovery.plan, recovery.threshold)
       : renderChange(before, decision ?? { ops: [] }, threshold)
     const paths = await planImages(repo, states, plan)
-    if (!(await stillMatches(repo, paths, "pre"))) continue
     if (before.log === plan.log && before.picture === plan.picture && !(await repo.status(ledgerPaths)).trim()) {
       if (recovery) await rm(path)
       return { decision }
     }
-    if (!recovery) await savePending(path, { version: 1, before, plan, threshold })
-    const transaction = new FactsMutationTransaction(repo, { paths }, states)
-    let sha: string
-    try {
-      await transaction.applyPostState()
-      if (!(await stillMatches(repo, paths, "post"))) {
-        await transaction.rollback()
-        if (!recovery) await rm(path)
-        continue
-      }
-      const stripped = strippedLegacyUserHeader(before.picture, plan.picture) ? [AGREEMENTS_PATH] : []
-      const message = [
-        "Update working agreements",
-        "",
-        "Omo-Writer: human-command",
-        ...provenanceStrippedTrailers(stripped),
-      ]
-      sha = (await repo.commitPrepared(ledgerPaths, message.join("\n"), author)).sha
-    } catch (error) {
-      await transaction.rollback()
-      if (
-        !recovery &&
-        error instanceof Error &&
-        (error.name === "MemorySecretError" || error.name === "GitCommandError")
-      ) {
-        await rm(path)
-      }
-      if (error instanceof Error && error.name === "FactsOwnershipLostError") {
-        if (!recovery) await rm(path)
-        continue
-      }
-      throw error
+    const stripped = strippedLegacyUserHeader(before.picture, plan.picture) ? [AGREEMENTS_PATH] : []
+    const message = [
+      "Update working agreements",
+      "",
+      "Omo-Writer: human-command",
+      ...(provenance ? ["Omo-Session: " + provenance.sessionId, "Omo-Turn: " + provenance.userTurns] : []),
+      ...provenanceStrippedTrailers(stripped),
+    ]
+    const pending: Pending = { version: 1, before, plan, threshold, provenance }
+    const save = () => savePending(path, pending)
+    const result = await publishVerified(repo, parent, paths, message.join("\n"), author, recovery ? undefined : save)
+    if (!result) {
+      if (!recovery) await rm(path, { force: true })
+      continue
+    }
+    if (!result.matched) {
+      recovery ??= pending
+      continue
     }
     await rm(path)
     await syncJournalDirectory(dirname(path))
-    return { decision, sha }
+    return { decision, sha: result.sha }
   }
   throw new Error("Agreement files changed during three write attempts")
 }
@@ -153,7 +142,8 @@ export async function changeLedger(
   {
     threshold = DEFAULT_AGREEMENTS_POLICY.needsHumanThreshold,
     locksDir,
-  }: { threshold?: number; locksDir?: string } = {},
+    provenance,
+  }: { provenance?: Provenance; threshold?: number; locksDir?: string } = {},
 ) {
   const git = join(repo.dir, ".git")
   const locks =
@@ -162,10 +152,10 @@ export async function changeLedger(
   await mkdir(locks, { recursive: true, mode: 0o700 })
   return withLock(memoryWriterLockPath(locks), await createLockRecord("agreements"), async () => {
     const path = join(git, "omo-agreement-recovery.json")
+    await repo.prepareWrite()
     const pending = await loadPending(path)
     if (pending) await publish(repo, author, path, threshold, undefined, pending)
-    await repo.cleanCheck()
-    const { decision, sha } = await publish(repo, author, path, threshold, decide)
+    const { decision, sha } = await publish(repo, author, path, threshold, decide, undefined, provenance)
     if (!decision) throw new Error("Missing agreement decision")
     return { ...decision, sha }
   })

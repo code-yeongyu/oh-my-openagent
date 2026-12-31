@@ -21,6 +21,7 @@ import type { MemoryCommandContext, MemoryCommandDeps, MemoryCommandHandler } fr
 export {
   auditMemoryRepo,
   applyFactsRecovery,
+  finishPublication,
   planFactsMutation,
   FactsPlanParentDirtyError,
 } from "@oh-my-opencode/memory-core"
@@ -41,6 +42,10 @@ export {
   findShrunkNotes,
   recognizeLinkRepair,
 } from "@oh-my-opencode/memory-core/completion-links"
+export { readLedger } from "@oh-my-opencode/memory-core"
+export { displayLine } from "./types"
+export { deliverNotices } from "../agreement-delivery"
+export { createFactsAgreementTool } from "../facts-agreement-tool"
 export { estimateSystemTokens } from "./tokens"
 export { validateSystemBudget, writeSystemTokenEstimate } from "../worker/system-budget"
 export { deliverDreamBudgetNotice } from "../dream-budget-delivery"

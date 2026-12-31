@@ -13,7 +13,7 @@ export const MEMORY_TEMPLATE_STRUCTURE_VERSION = "senpi-memory-v2"
  * Bump with ANY change to the bytes `compileMemoryBlockAtRevision` produces for the same inputs: persisted blocks
  * are keyed by it and by the caller's `build`, and a block compiled by older code must never be served.
  */
-export const MEMORY_BLOCK_COMPILER_VERSION = 6
+export const MEMORY_BLOCK_COMPILER_VERSION = 7
 
 export function hashMemoryTemplate(template: string): string {
   return createHash("sha256").update(MEMORY_TEMPLATE_STRUCTURE_VERSION).update("\0").update(template).digest("hex")
@@ -129,6 +129,7 @@ export class MemoryBlockCache {
       repo.dir,
       hashMemoryTemplate(template),
       options.agentId,
+      options.agreementThreshold,
       limits.maxEntriesPerDirectory,
       limits.maxBytes,
     ])

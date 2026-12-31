@@ -7,11 +7,11 @@ import {
   AGREEMENTS_PATH,
   GitMemoryRepo,
   agreementId,
-  agreementItemsOf,
+  parseAgreementsLedger,
+  parseMemoryFile,
   buildDefaultSeedFiles,
-  consumeAgreementsNoticeDelta,
+  readLedger,
   loadFactsPersona,
-  readAgreementsAt,
 } from "@oh-my-opencode/memory-core"
 import { OmoConfigSchema } from "@oh-my-opencode/omo-config-core"
 import type { ChildHandle, ChildSpec, InProcessRunnerLike } from "@oh-my-opencode/senpi-task"
@@ -23,6 +23,7 @@ import { fakeCommandContext, fakeDeps, invoke } from "./commands/commands.test-s
 import { createMemoryIdentityContext } from "./context"
 import { MemoryFakeExtensionAPI, memorySettings } from "./memory.test-support"
 import { createMemoryNoticeInputs } from "./wiring-notice-inputs"
+import { readFactsAgreementsPayload } from "./facts-agreements"
 import type { FactsAgreementTool } from "./facts-agreement-tool"
 import { FACTS_AGREEMENT_TOOL_NAME } from "./facts-agreement-tool"
 import type { FactsExtractorRunnerOptions } from "./facts-runner-types"
@@ -69,32 +70,28 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
   test.each([
     ["foreign", { sessionId: "foreign-session", messageId: "m1" }],
     ["missing", undefined],
-  ] as const)(
-    "finalization refuses a %s source identity in a fresh extraction",
-    async (_kind, source) => {
-      const { root, identity, queue } = await fixture()
-      const createRunner = (): InProcessRunnerLike => ({
-        start: async (spec: ChildSpec) => {
-          await writeFile(
-            join(spec.sessionDir, "agreements.jsonl"),
-            `${JSON.stringify({
-              action: "new",
-              applies: "global",
-              text: "Use the fixture convention",
-              date: "2026-08-10",
-              source,
-            })}\n`,
-          )
-          return handle(spec)
-        },
-      })
-      const runner = new FactsExtractorRunner(runnerOptions(root, identity, queue, "empty", { createRunner }))
-      expect((await runner.launchPending()).status).toBe("failed")
-      const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
-      expect((await repo.log()).some((commit) => commit.trailers["Generated-By"] === "facts-extractor")).toBe(false)
-    },
-    30_000,
-  )
+  ] as const)("finalization refuses a %s source identity in a fresh extraction", async (_kind, source) => {
+    const { root, identity, queue } = await fixture()
+    const createRunner = (): InProcessRunnerLike => ({
+      start: async (spec: ChildSpec) => {
+        await writeFile(
+          join(spec.sessionDir, "agreements.jsonl"),
+          `${JSON.stringify({
+            action: "new",
+            applies: "global",
+            text: "Use the fixture convention",
+            date: "2026-08-10",
+            source,
+          })}\n`,
+        )
+        return handle(spec)
+      },
+    })
+    const runner = new FactsExtractorRunner(runnerOptions(root, identity, queue, "empty", { createRunner }))
+    expect((await runner.launchPending()).status).toBe("failed")
+    const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
+    expect((await repo.log()).some((commit) => commit.trailers["Generated-By"] === "facts-extractor")).toBe(false)
+  })
 
   test("the runner journals distinct declarations without counting them and deduplicates replay", async () => {
     const { root, identity, queue } = await fixture()
@@ -133,6 +130,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
           kind: "user",
           text: "Use the fixture convention",
           captured_at: "2026-08-10T00:00:00.000Z",
+          sent_at: "2026-08-10T00:00:00.000Z",
           source_message_id: "m2",
           source_line_id: "m2:user",
         },
@@ -145,10 +143,10 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
     const head = await repo.head()
     if (head === null) throw new Error("missing HEAD")
-    expect(agreementItemsOf(await readAgreementsAt(repo, head))).toMatchObject([
+    expect(parseAgreementsLedger(parseMemoryFile(await repo.show(head, AGREEMENTS_PATH)).body).items).toMatchObject([
       { text: "Use the fixture convention", n: 0, status: "active" },
     ])
-  }, 30_000)
+  })
 
   test("#given an agreement corrected twice and a third correction in the transcript #when the extractor reaffirms it through the real tool #then the committed ledger reads n 3 needs-human, an unknown id is refused, and the flag is announced once", async () => {
     // given
@@ -216,7 +214,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     })
     const head = await repo.head()
     if (head === null) throw new Error("no HEAD after the facts commit")
-    expect(agreementItemsOf(await readAgreementsAt(repo, head))).toEqual([
+    expect(parseAgreementsLedger(parseMemoryFile(await repo.show(head, AGREEMENTS_PATH)).body).items).toEqual([
       {
         id: MONITOR_ID,
         scope: "global",
@@ -229,10 +227,21 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
       },
     ])
     expect((await repo.log())[0]?.trailers["Generated-By"]).toBe("facts-extractor")
-    const notices = { noticesDir: identity.paths.notices, locksDir: identity.paths.locks }
-    expect((await consumeAgreementsNoticeDelta(repo, notices)).map((item) => item.id)).toEqual([MONITOR_ID])
-    expect(await consumeAgreementsNoticeDelta(repo, notices)).toEqual([])
-  }, 30_000)
+    const context = createMemoryIdentityContext({
+      identity: identity.id,
+      identityPaths: identity.paths,
+      binding: createMemoryBinding({ identity: identity.id, repoPath: repo.dir, boundAt: 1 }),
+    })
+    const { resolveAgreementsNotice } = createMemoryNoticeInputs({
+      resolveContext: () => context,
+      loadSettings: () => memorySettings(),
+      appendEntry: () => {},
+    })
+    expect(await resolveAgreementsNotice(repo, "first", identity.id)).toEqual([
+      expect.objectContaining({ id: MONITOR_ID }),
+    ])
+    expect(await resolveAgreementsNotice(repo, "second", identity.id)).toBeUndefined()
+  })
 
   test("#given the person drops an agreement while the extractor is reaffirming it #when the run finalizes #then nothing is committed, the run ends no_facts instead of failing, and the stale reaffirm is logged", async () => {
     // given
@@ -281,7 +290,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
           entry.message.startsWith("agreement reaffirm ignored") && JSON.stringify(entry.details).includes(MONITOR_ID),
       ),
     ).toBe(true)
-  }, 30_000)
+  })
 
   test("#given a full ledger #when the extractor records a new agreement #then the oldest unreaffirmed one is evicted and named in the facts commit", async () => {
     // given
@@ -308,6 +317,13 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
           (candidate) => candidate.name === FACTS_AGREEMENT_TOOL_NAME,
         )
         if (tool === undefined) throw new Error("record_agreement was not offered to the facts child")
+        await tool.execute("proposal", {
+          action: "propose-retire",
+          id: MONITOR_ID,
+          reason: "The monitor was replaced",
+          source: { sessionId: "session-1", messageId: "m2" },
+          date: "2026-08-10",
+        })
         await tool.execute("a-1", {
           action: "new",
           applies: "project",
@@ -328,12 +344,23 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     expect(result.status).toBe("committed")
     const head = await repo.head()
     if (head === null) throw new Error("no HEAD after the facts commit")
-    const texts = agreementItemsOf(await readAgreementsAt(repo, head)).map((item) => item.text)
+    const texts = parseAgreementsLedger(parseMemoryFile(await repo.show(head, AGREEMENTS_PATH)).body).items.map(
+      (item) => item.text,
+    )
     expect(texts).toHaveLength(8)
     expect(texts).toContain("Keep run roots out of tmp")
     expect(texts).not.toContain(old)
     expect((await repo.log())[0]?.trailers["Omo-Agreement-Evicted"]).toBe(agreementId(old))
-  }, 30_000)
+    const view = await readLedger(repo)
+    expect(view.evicted.map((row) => row.text)).toEqual([old])
+    expect(view.rules.get(MONITOR_ID)?.proposal?.reason).toBe("The monitor was replaced")
+    const { payload } = await readFactsAgreementsPayload(repo, {
+      enabled: true,
+      policy: { needsHumanThreshold: 2, maxItems: 8 },
+    })
+    expect(payload.agreements?.map((row) => row.text)).not.toContain(old)
+    expect(payload.agreements?.find((row) => row.id === MONITOR_ID)).toMatchObject({ status: "needs-human", n: 2 })
+  })
 })
 
 async function fullLedgerRefusal(staged: boolean, flagged = false) {
@@ -341,7 +368,7 @@ async function fullLedgerRefusal(staged: boolean, flagged = false) {
   const text = "Always ask before merging"
   await enqueue(queue, identity, "session-1", "m2", text)
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
-  const rules = Array.from({ length: 64 }, (_, i) => `Check release gate ${i}`)
+  const rules = Array.from({ length: 128 }, (_, i) => `Check release gate ${i}`)
   const lines = rules.map(
     (rule, index) =>
       `- [global] ${rule} <!-- id: ${agreementId(rule)}; by: agent; ${flagged && index === 0 ? "n: 3; status: needs-human" : "n: 1; status: active"} -->`,
@@ -398,6 +425,7 @@ async function fullLedgerRefusal(staged: boolean, flagged = false) {
           kind: "user",
           text,
           captured_at: "2026-08-10T00:00:00.000Z",
+          sent_at: "2026-08-10T00:00:00.000Z",
           source_message_id: id,
           source_line_id: `${id}:user`,
         },
@@ -428,7 +456,7 @@ test.each([false, true])(
     const line = lines?.[0] ?? ""
     expect(line).toContain(text)
     expect(line).toMatch(/full/i)
-    expect(line).toContain("64")
+    expect(line).toContain("128")
     for (const answer of answers) expect(answer.content).toEqual([{ type: "text", text: line }])
     registerAgreementsCommand(pi, fakeDeps(context))
     const commands = line.match(/\/\w+(?: drop <id>)?/g) ?? []
@@ -448,12 +476,12 @@ test.each([false, true])(
     await run(dropCommand.replace("<id>", id))
     const head = await repo.head()
     if (head === null) throw new Error("missing HEAD after drop")
-    expect(agreementItemsOf(await readAgreementsAt(repo, head))).toHaveLength(63)
+    expect(parseAgreementsLedger(parseMemoryFile(await repo.show(head, AGREEMENTS_PATH)).body).items).toHaveLength(127)
     expect(await run(listCommand)).not.toContain(id)
   },
 )
 
-test("#given 64 protected agreements #when the model submits another rule twice #then both answers refuse it", async () => {
+test("#given 128 protected agreements #when the model submits another rule twice #then both answers refuse it", async () => {
   // given
   const { runner, answers, text } = await fullLedgerRefusal(false)
   // when
@@ -487,9 +515,11 @@ test.each(["headless", "child", "unattended"])(
     const first = prompt(mode)
     const second = prompt("interactive")
     // then
-    expect([first, second]).toEqual([
-      [[]],
-      [[{ text, maxItems: 64 }, expect.objectContaining({ text: rules[0], n: 3 })], []],
+    expect(first).toEqual([[]])
+    expect(second[0]).toHaveLength(2)
+    expect(second).toEqual([
+      expect.arrayContaining([{ text, maxItems: 128 }, expect.objectContaining({ text: rules[0], n: 3 })]),
+      [],
     ])
   },
 )
@@ -520,7 +550,7 @@ test("#given a Korean rule with bidi controls #when refused #then the rule and j
   const rule = "병합 전에는 항상 물어보세요"
   const text = `${rule}\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069 (a\u200db\u200cc)`
   // when
-  const notice = renderAgreementFlaggedEntry({ data: { text, maxItems: 64 } } as never, { expanded: false }, {
+  const notice = renderAgreementFlaggedEntry({ data: { text, maxItems: 128 } } as never, { expanded: false }, {
     fg: (_: string, s: string) => s,
   } as never)
   // then

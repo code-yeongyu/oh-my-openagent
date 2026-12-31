@@ -6,13 +6,29 @@ import { line, type Op } from "./ops"
 import { creation, day, project } from "./project"
 import { AGREEMENTS_DESCRIPTION, DEFAULT_AGREEMENTS_POLICY, type AgreementItem } from "./types"
 
+export function pictureFile(content: string) {
+  try {
+    const file = parseMemoryFile(content)
+    renderMemoryFile(file.frontmatter, "")
+    return { ...file, damaged: false }
+  } catch {
+    return { frontmatter: { description: AGREEMENTS_DESCRIPTION }, body: content, damaged: true }
+  }
+}
+
 function inspect(content?: string) {
-  const file = content ? parseMemoryFile(content) : undefined
+  const file = content ? pictureFile(content) : undefined
+  const offset = file && content ? content.slice(0, content.length - file.body.length).split("\n").length : 1
+  const bad: number[] = file?.damaged ? [1] : []
+  const broken = file?.damaged ? /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(file.body)?.[0] : undefined
   const ids = new Set<string>()
   const receipts = new Set<string>()
   const rows: { item: AgreementItem; raw: string }[] = []
   const other: string[] = []
-  for (const raw of file?.body.split(/\r?\n/) ?? []) {
+  const prefix = broken?.replace(/\n$/, "").split("\n") ?? []
+  if (broken) other.push(...prefix)
+  const body = file?.body.slice(broken?.length ?? 0) ?? ""
+  for (const [i, raw] of body.split("\n").entries()) {
     const trimmed = raw.trim()
     if (!trimmed) continue
     const marker = AGREEMENT_MARKER.exec(trimmed)?.[1]
@@ -22,12 +38,20 @@ function inspect(content?: string) {
     else {
       const item = parseAgreementsLedger(trimmed).items[0]
       if (item) rows.push({ item, raw })
-      else other.push(raw)
+      else {
+        const number = i + offset + prefix.length
+        if (bad.at(-1) !== number) bad.push(number)
+        other.push(raw)
+      }
       continue
     }
     other.push(raw)
   }
-  return { file, ids, receipts, rows, other }
+  return { file, ids, receipts, rows, other, bad }
+}
+
+export function pictureDiagnostics(content: string) {
+  return inspect(content).bad
 }
 
 function created(ops: readonly Op[]): Set<string> {

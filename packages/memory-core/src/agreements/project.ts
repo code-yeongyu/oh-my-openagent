@@ -1,3 +1,4 @@
+import { agreementCount } from "./types"
 import { normalizeAgreementText } from "./format"
 import { compareOps, line, type Op, type RuleOp } from "./ops"
 import type { AgreementItem } from "./types"
@@ -57,9 +58,9 @@ function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, num
     if (op.op === "ack" || op.op === "drop") {
       for (const key of op.keys) cleared.add(key)
       clears.add(line(op))
-      reset = Math.max(reset, op.seen)
+      reset = Math.max(reset, agreementCount(op.seen))
     }
-    if (op.op === "seen") seen = Math.max(seen, op.n)
+    if (op.op === "seen") seen = Math.max(seen, agreementCount(op.n))
     const date =
       op.op === "seen" ? op.last : op.op === "new" || op.op === "again" || op.op === "breach" ? day(op.t) : undefined
     if (date && date > last) last = date
@@ -108,7 +109,7 @@ function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, num
       drops.set(normalized, Math.max(drop, drops.get(normalized) ?? -Infinity))
     }
   let n = Math.max(0, seen - reset)
-  for (const key of keys) if (!cleared.has(key)) n++
+  for (const key of keys) if (!cleared.has(key)) n = agreementCount(n + 1)
   return {
     id,
     text,

@@ -141,6 +141,7 @@ describe("memory journal wiring", () => {
     expect(results).toEqual([{ appended: 7, skipped: 0 }])
     const journal = wiring.journalFor("session-alpha")
     const rows = await journal.readEntries()
+    expect(rows[0]).toMatchObject({ sent_at: "1970-01-01T00:00:00.001Z" })
     expect(rows.map((row) => row.kind)).toEqual([
       "user",
       "assistant",

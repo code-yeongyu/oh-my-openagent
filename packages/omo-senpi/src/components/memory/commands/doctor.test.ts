@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test"
-import { mkdir, writeFile } from "node:fs/promises"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { hostname } from "node:os"
 import { join } from "node:path"
 
@@ -20,8 +20,6 @@ import { checkRuntimeSize } from "./doctor-checks"
 import { removeTree } from "../../../../../../test-support/remove-tree"
 
 const tempDirs: string[] = []
-
-setDefaultTimeout(process.platform === "win32" ? 30000 : 5000)
 
 afterEach(async () => {
   await Promise.all(tempDirs.splice(0).map((dir) => removeTree(dir, { maxRetries: 10, retryDelay: 200 })))
@@ -74,6 +72,34 @@ Changes to these files only take effect after a git commit. Use the memory tools
 const V1_PERSONA_SEED = `---\ndescription: Persona - who I am\n---\n${V1_PERSONA_BODY}`
 
 describe("/doctor", () => {
+  test("reports damaged or unknown log lines by number without revealing or changing them", async () => {
+    // given
+    const { identity, pi, ctx } = await harness()
+    const path = join(identity.identityPaths.repo, "agreements.ops")
+    const valid = '{"op":"add","t":1,"id":"1234567890","text":"Check first","scope":"project"}'
+    const log = [valid, "{damaged", valid, '{"op":"future","text":"opaque payload"}', '{"op":"new"}', valid].join("\n")
+    await writeFile(path, log)
+    const picture = join(identity.identityPaths.repo, "system/agreements.md")
+    const damaged = "---\nbroken\n---\n- [global] A --> B\n- [global] C <!-- last: 2026-13-34 -->\n"
+    await writeFile(picture, damaged)
+    // when
+    const result = await invoke(pi, "doctor", "--json", ctx)
+    // then
+    expect(JSON.parse(result).checks).toContainEqual({
+      name: "agreements.ops",
+      level: "warn",
+      detail: "Invalid or unknown operations on lines 2, 4, 5, 6",
+    })
+    expect(JSON.parse(result).checks).toContainEqual({
+      name: "system/agreements.md",
+      level: "warn",
+      detail: "Damaged header or agreement rows on lines 1, 4, 5",
+    })
+    expect(await readFile(picture, "utf8")).toBe(damaged)
+    expect(result).not.toContain("opaque payload")
+    expect(await readFile(path, "utf8")).toBe(log)
+  })
+
   test("#given a dangling target #when doctor runs #then audit warns", async () => {
     const { identity, pi, ctx } = await harness()
     await mkdir(join(identity.identityPaths.repo, "reference"))

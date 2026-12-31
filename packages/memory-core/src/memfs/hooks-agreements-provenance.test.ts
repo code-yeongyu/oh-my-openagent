@@ -2,8 +2,7 @@ import { afterEach, describe, expect, it, setDefaultTimeout } from "bun:test"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import { addHumanAgreement } from "../agreements/mutate"
-import { agreementItemsOf, renderAgreementsFile } from "../agreements/ledger-file"
+import { draw } from "../agreements/picture"
 import { AGREEMENTS_PATH } from "../agreements/types"
 import type { ClaimReceipt } from "../provenance"
 import { MIXED_PROVENANCE, readHeader, stampReceipt } from "../tools/claim-frontmatter"
@@ -36,17 +35,20 @@ const EXPECTED_HEADER = { "a user-record header": MIXED_PROVENANCE, "a legacy us
 describe("memory hooks with the engine checker: the agreement ledger writers follow the header rule (#10498 x #10780)", () => {
   for (const [seedName, seed] of Object.entries(SEEDS) as [keyof typeof SEEDS, string][]) {
     for (const [writer, message] of Object.entries(WRITERS)) {
-      it(`#given a ledger with ${seedName} #when the ${writer} writes it through renderAgreementsFile #then the commit lands and the header follows the rule`, async () => {
+      it(`#given a ledger with ${seedName} #when the ${writer} writes it through draw #then the commit lands and the header follows the rule`, async () => {
         const dir = await createRepo({ checker })
         expect((await commit(dir, { [AGREEMENTS_PATH]: seed }, "ledger\n\nOmo-Writer: memory-tool")).code).toBe(0)
         const existing = await readFile(join(dir, AGREEMENTS_PATH), "utf8")
-        const next = addHumanAgreement(
-          agreementItemsOf(existing),
-          "Ask before deleting a branch.",
-          "global",
-          "2026-10-22",
-        )
-        const result = await commit(dir, { [AGREEMENTS_PATH]: renderAgreementsFile(existing, next) }, message)
+        const next = draw(existing, [
+          {
+            op: "add",
+            id: "abcdefabcd",
+            t: Date.parse("2026-10-22"),
+            text: "Ask before deleting a branch.",
+            scope: "global",
+          },
+        ])
+        const result = await commit(dir, { [AGREEMENTS_PATH]: next }, message)
         expect({
           seedName,
           writer,

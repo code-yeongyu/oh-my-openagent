@@ -10,6 +10,7 @@ export const REDACTED_REASONING_TEXT = "[REDACTED REASONING]"
 export type TextTranscriptEntry = {
   readonly kind: "user" | "assistant" | "reasoning" | "error"
   readonly text: string
+  readonly sent_at?: string
   readonly captured_at: string
   readonly source_line_id: string
   readonly source_message_id: string
@@ -39,7 +40,7 @@ export type ProjectedToolCall = {
 export type ProjectedReasoning = string | { readonly redacted: true }
 
 export type TranscriptProjection =
-  | { readonly kind: "user"; readonly messageId: string; readonly text: string }
+  | { readonly kind: "user"; readonly sentAt?: string; readonly messageId: string; readonly text: string }
   | { readonly kind: "error"; readonly messageId: string; readonly text: string }
   | {
       readonly kind: "assistant"
@@ -79,7 +80,14 @@ export function projectTranscriptEntries(message: TranscriptProjection, captured
     // An image-only user message is still a user turn: it is kept as an empty, non-canonical row so consent binding
     // (#10488) sees that it broke the adjacency between a proposal and the next reply. An empty error is dropped.
     if (message.kind === "error" && message.text.trim().length === 0) return []
-    return [textRow(message.kind, message.text, capturedAt, `${message.messageId}:${message.kind}`, message.messageId)]
+    const row = textRow(
+      message.kind,
+      message.text,
+      capturedAt,
+      message.messageId + ":" + message.kind,
+      message.messageId,
+    )
+    return [message.kind === "user" && message.sentAt ? { ...row, sent_at: message.sentAt } : row]
   }
 
   const entries: TranscriptEntry[] = []

@@ -143,7 +143,17 @@ export function projectSessionEntries(entries: readonly unknown[]): TranscriptPr
     const message = sessionMessageOf(entry)
     if (message === undefined) continue
     if (message.role === "user") {
-      projections.push({ kind: "user", messageId: message.id, text: userTextOf(message.body.content) })
+      const timestamp = message.body.timestamp
+      const sentAt =
+        typeof timestamp === "number" && Number.isFinite(new Date(timestamp).getTime())
+          ? new Date(timestamp).toISOString()
+          : undefined
+      projections.push({
+        kind: "user",
+        messageId: message.id,
+        text: userTextOf(message.body.content),
+        ...(sentAt && { sentAt }),
+      })
       continue
     }
     if (message.role !== "assistant") continue

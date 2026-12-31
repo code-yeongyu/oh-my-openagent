@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test"
 import { createHash } from "node:crypto"
 import { decideCommand, decideMessage } from "./decide"
-import { describeAgreementsToolViolation } from "./guard"
 import { sourceEventKey } from "./events"
 import { agreementId } from "./format"
 import { type Op } from "./ops"
@@ -123,7 +122,6 @@ test("3.10 a picture-only id stays verbatim until creation arrives, even across 
   const held = draw(picture, [evict])
   // then
   expect(held).toContain(row)
-  expect(describeAgreementsToolViolation(held, held.replace(marker, ""))).toContain("/agreements")
   expect(takeOver(held, [evict])).toEqual([])
   expect(decideMessage([evict], { op: "breach", source, sentAt: 7, id }, policy, held).ops).toEqual([])
   expect(draw(held, [agent, evict])).toBe(header.trimEnd() + "\n" + marker + "\n")

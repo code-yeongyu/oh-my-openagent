@@ -28,7 +28,7 @@ export function renderChange(
 
 export type RequiredImages = { log: string; picture: string }
 
-function unionLog(now: string, others: readonly string[]): string {
+export function unionLog(now: string, others: readonly string[]): string {
   const present = new Set(now.split("\n"))
   let log = now && !now.endsWith("\n") ? now + "\n" : now
   for (const image of others)

@@ -18,7 +18,7 @@ import { GitPathStateError } from "./path-state"
 export async function writeWorktreeFile(
   root: string,
   path: string,
-  content: string,
+  content: string | Buffer,
   mode: number,
   exclusive: boolean,
 ): Promise<boolean> {

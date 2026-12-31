@@ -147,3 +147,20 @@ test("3.1 a missing final LF never loses a complete operation or joins a fragmen
   expect(separated).toBe(line(human) + "\n" + fragment + "\n" + line(breach) + "\n")
   expect(parseLog(separated)).toEqual({ ops: [human, breach], bad: [2] })
 })
+
+test("3.5 oversized counts saturate on read, calculation, acknowledgement and write", () => {
+  // given
+  const seen = { op: "seen", t: 0, id, by: "human", text, scope, n: Number.MAX_SAFE_INTEGER } as const
+  const raw = JSON.stringify(seen)
+  // when
+  const parsed = parseLog(raw + "\n")
+  const current = [...parsed.ops, breach]
+  const ack = decideCommand(current, { op: "ack", id }, 5)
+  // then
+  expect(parsed.bad).toEqual([])
+  expect(parsed.ops).toMatchObject([{ n: 1_000_000 }])
+  expect(JSON.parse(line(seen)).n).toBe(1_000_000)
+  expect(project(current, policy).rows[0]?.n).toBe(1_000_000)
+  expect(ack.ops).toMatchObject([{ op: "ack", seen: 1_000_000, keys: ["b"] }])
+  expect(project([...current, ...ack.ops], policy).rows[0]?.n).toBe(0)
+})

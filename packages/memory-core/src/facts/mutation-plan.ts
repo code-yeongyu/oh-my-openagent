@@ -3,9 +3,10 @@ import { existsSync, readFile } from "../fs/resilient"
 import { join } from "node:path"
 
 import { AGREEMENTS_LOG_PATH } from "../agreements/ops"
-import { ledgerPaths, planPath, readImages, sameLedgerInput } from "../agreements/publication"
+import { ledgerPaths, planPath, readSurfaces, sameLedgerInput } from "../agreements/publication"
+import { finishPublication } from "../agreements/publish-verified"
 import { renderAgreementsTarget } from "./agreements-target"
-import type { AgreementEvent } from "../agreements/mutate"
+import type { AgreementEvent } from "../agreements/types"
 import {
   AGREEMENTS_PATH,
   DEFAULT_AGREEMENTS_POLICY,
@@ -46,6 +47,8 @@ export interface FactsApplyRecovery {
   readonly agreementEventVersion?: 1
   readonly agreementLogVersion?: 1
   readonly agreementThreshold?: number
+  readonly noteRecords?: readonly FactsExtractionRecord[]
+  readonly notesDeferred?: boolean
   readonly batchId: string
   readonly headBeforeApply: string
   readonly recordsHash: string
@@ -61,7 +64,9 @@ export async function planFactsMutation(
   agreements: AgreementsPolicy = DEFAULT_AGREEMENTS_POLICY,
   onAgreementEvent?: (event: AgreementEvent) => void,
   attempt = 1,
+  notesOnly = false,
 ): Promise<FactsApplyRecovery> {
+  if (batch.agreements?.length) await finishPublication(repo)
   const headBeforeApply = await repo.head()
   if (headBeforeApply === null) throw new Error("facts repository has no HEAD")
   // Swap debris is settled before the pre-state is captured, so a restored target is captured as restored; the
@@ -72,23 +77,25 @@ export async function planFactsMutation(
   })
   const routing = await withLiveLedgers(repo, await planFactsRouting(repo.dir, batch.records, people, onAliasTie))
   const agreementRecords = batch.agreements ?? []
-  const paths = factsRoutingPaths(routing).slice()
+  let paths = factsRoutingPaths(routing).slice()
   const pre = await repo.pathState.captureAll(agreementRecords.length ? [...paths, ...ledgerPaths] : paths)
   const ledger = agreementRecords.length
-    ? renderAgreementsTarget(await readImages(repo, pre), agreementRecords, agreements)
+    ? renderAgreementsTarget(await readSurfaces(repo, headBeforeApply, pre), agreementRecords, agreements)
     : undefined
   if (ledger?.images) paths.push(...ledgerPaths)
   paths.sort()
   const parentStatus = (await repo.status())
     .split(/\r?\n/)
-    .filter((line) => line && !(ledger?.images && ledgerPaths.includes(line.slice(3))))
+    .filter((line) => line && !((ledger?.images || notesOnly) && ledgerPaths.includes(line.slice(3))))
     .join("\n")
-  if (parentStatus.trim()) throw new FactsPlanParentDirtyError(describeDirtyParent(parentStatus))
+  const deferred = !!ledger?.images && batch.records.length > 0 && !!parentStatus.trim()
+  if (parentStatus.trim() && !deferred) throw new FactsPlanParentDirtyError(describeDirtyParent(parentStatus))
+  if (deferred) paths = ledgerPaths.slice()
   const content = new Map<string, string>()
-  for (const [path, records] of routing.notes) {
+  for (const [path, records] of deferred ? [] : routing.notes) {
     content.set(path, await renderFactsNote(repo.dir, path, records))
   }
-  if (people?.enabled === true) {
+  if (!deferred && people?.enabled === true) {
     const rendered = await renderPersonTargets(repo.dir, routing, people)
     for (const [path, value] of rendered) content.set(path, value)
   }
@@ -111,6 +118,7 @@ export async function planFactsMutation(
   return {
     version: 1,
     ...(agreementRecords.length === 0 ? {} : { agreementEventVersion: 1 as const }),
+    ...(ledger?.images && batch.records.length && { noteRecords: batch.records, notesDeferred: deferred }),
     ...(ledger?.images && { agreementLogVersion: 1 as const, agreementThreshold: agreements.needsHumanThreshold }),
     batchId: batch.batchId,
     headBeforeApply,

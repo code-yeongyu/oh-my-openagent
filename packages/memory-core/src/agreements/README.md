@@ -11,7 +11,7 @@ Each log line is a complete JSON operation followed by LF. `line` fixes field
 order and sorts and deduplicates key arrays. Writers append. Sync can shuffle
 or duplicate lines. `parseLog` keeps one copy of each valid operation in memory
 and reports the one-based line numbers of unknown records in `bad`. Unknown
-lines stay on disk. A complete operation without a final LF still counts.
+lines keep their original bytes on disk. A complete operation without a final LF still counts.
 The next append first terminates that line, even if it was incomplete.
 There is no pruning.
 
@@ -30,7 +30,8 @@ can bring it back as an agent rule. A breach can reword an agent rule and
 cannot change its scope. A proposal to retire is informational.
 
 A rule counts distinct breach keys left after acknowledgements and drops,
-plus the uncovered part of the largest migrated count. An eviction that
+plus the uncovered part of the largest migrated count. Counts saturate at
+1,000,000 on input, calculation and output. An eviction that
 missed a breach key is permanently void. A live rule at or above the configured
 threshold is flagged. The projection exposes `rules` by ID and separate
 `rows`, `retired`, `evicted` and `refused` lists. Rows group normalized wording
@@ -41,7 +42,8 @@ agent ID if no human contributed. The row shows the highest count.
 ## Readers and writers
 
 `readLedger(repo, revision, { threshold })` reads both blobs at one revision.
-The cache uses repository, both blob IDs and threshold. Reads calculate legacy
+The cache uses repository, both blob IDs and threshold. Each caller receives
+a private copy. Reads calculate legacy
 intake in memory without touching the repository. `waiting` contains marked
 picture rows whose creations have yet to arrive. These cannot be targeted.
 
@@ -88,7 +90,20 @@ Facts plans use `agreementLogVersion: 1` and store both pre- and post-image
 identities. This is distinct from the released `agreementEventVersion`.
 Recovery keeps current log bytes, appends missing lines from the other images,
 collects markers and receipts from all three pictures, takes over eligible
-rows and draws again. Other facts paths retain their original ownership checks.
+rows and draws again. For a released plan the saved picture supplies the
+decided rows and EVENT receipts even when the source has no timestamp.
+
+Writers include log lines from HEAD, the index and the working tree. They
+refuse a staged edit outside the saved plan. A private Git index holds the
+verified blobs for the commit. HEAD advances only from the revision read.
+A journal under Git metadata lets the next writer finish updating the public
+index and working files without overwriting a person's edits.
+
+When a mixed batch meets a newer monthly note, recovery plans the ordinary
+records again against HEAD. If that note has an uncommitted edit, recovery
+publishes the agreements alone. The batch receipt waits for the notes.
+Damaged rows and headers remain available for repair in the picture.
+Doctor reports their physical line numbers without quoting the contents.
 
 `episodes` identifies current flags, proposals, evictions and refusals.
 The adapter groups pending episodes by wording and records only the keys

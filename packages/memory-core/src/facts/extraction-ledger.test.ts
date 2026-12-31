@@ -3,14 +3,19 @@ import { randomUUID } from "node:crypto"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { mkdtemp, readFile, rm } from "../fs/resilient"
-import { agreementEventKey } from "../agreements/events"
-import { agreementItemsOf, renderAgreementsFile } from "../agreements/ledger-file"
+import { agreementEventKey, serializeAgreementEvents } from "../agreements/events"
+import { parseAgreementsLedger, serializeAgreementsLedger } from "../agreements/format"
+import { parseMemoryFile, renderMemoryFile } from "../memfs"
 import { agreementId } from "../agreements/format"
 import { parseAgreementRecord } from "../agreements/record"
 import { AGREEMENTS_PATH, DEFAULT_AGREEMENTS_POLICY, type AgreementExtractionRecord } from "../agreements/types"
 import { GitMemoryRepo } from "../git"
 import { renderAgreementsTarget } from "./agreements-target"
 import { applyFactsBatch } from "./extraction"
+
+function agreementItemsOf(content: string) {
+  return parseAgreementsLedger(parseMemoryFile(content).body).items
+}
 
 const AUTHOR = { agentId: "fixture", authorName: "Fixture" }
 const cap = { ...DEFAULT_AGREEMENTS_POLICY, maxItems: 64 }
@@ -82,19 +87,21 @@ test("#given 64 legacy rules at one #when a new rule arrives #then it is refused
   const { root, path } = await fixture()
   const repo = new GitMemoryRepo({ dir: root, agentId: "fixture" })
   const rules = Array.from({ length: 64 }, (_, i) => learnRule(i))
-  const ledger = renderAgreementsFile(
-    undefined,
-    rules.map(({ text, date }) => ({
-      id: agreementId(text),
-      scope: "global",
-      by: "agent",
-      text,
-      n: 1,
-      since: date,
-      last: date,
-      status: "active",
-    })),
-    rules.map((rule) => agreementEventKey(agreementId(rule.text), rule)),
+  const ledger = renderMemoryFile(
+    { description: "Agreements" },
+    serializeAgreementsLedger(
+      rules.map(({ text, date }) => ({
+        id: agreementId(text),
+        scope: "global",
+        by: "agent",
+        text,
+        n: 1,
+        since: date,
+        last: date,
+        status: "active",
+      })),
+      serializeAgreementEvents(rules.map((rule) => agreementEventKey(agreementId(rule.text), rule))),
+    ),
   )
   await repo.init({ seedFiles: [{ relativePath: AGREEMENTS_PATH, content: ledger }] })
   const head = await repo.head()

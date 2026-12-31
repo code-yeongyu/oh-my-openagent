@@ -112,7 +112,7 @@ export function validateFactsRecovery(recovery: FactsApplyRecovery, batch: Facts
         !ledgerPaths.every((path) => recovery.paths.some((entry) => entry.path === path)))) ||
     recovery.batchId !== batch.batchId ||
     recovery.recordsHash !== factsRecordsHash(batch.records, batch.agreements) ||
-    recovery.paths.some((entry, index) => index > 0 && recovery.paths[index - 1]!.path >= entry.path)
+    recovery.paths.some((entry, index) => index > 0 && (recovery.paths[index - 1]?.path ?? "") >= entry.path)
   ) {
     throw new TypeError("Invalid facts applyRecovery envelope")
   }

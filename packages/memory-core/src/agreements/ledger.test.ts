@@ -36,7 +36,12 @@ test("3.9 and 3.15 reading is side-effect free and caches the calculation by bot
   await writeFile(join(repo.dir, "other"), "unrelated")
   await repo.commitWrite(["other"], "other", author)
   // then
-  expect(await readLedger(repo)).toBe(changed)
+  const read = repo.pathState.readBlobBytes.bind(repo.pathState)
+  repo.pathState.readBlobBytes = async () => {
+    throw new Error("cache miss")
+  }
+  expect(await readLedger(repo)).toEqual(changed)
+  repo.pathState.readBlobBytes = read
   expect(changed.ops.map((op) => op.op)).toEqual(["seen", "add"])
   expect((await readLedger(repo, "HEAD", { threshold: 2 })).rows.find((row) => row.text === "Ask")?.status).toBe(
     "needs-human",
@@ -71,8 +76,9 @@ test.each([AGREEMENTS_LOG_PATH, AGREEMENTS_PATH])("3.10 reruns the decision afte
 test("3.11 a failed command is recovered before the next command, with its EVENTs", async () => {
   // given
   const repo = await fixture()
-  const commit = repo.commitPrepared.bind(repo)
-  repo.commitPrepared = async () => {
+  const git = repo.git.run.bind(repo.git)
+  repo.git.run = async (args, ...options) => {
+    if (!args.includes("update-ref")) return git(args, ...options)
     throw new Error("interrupted")
   }
   const message = { op: "breach", source: { sessionId: "s", messageId: "m" }, sentAt: 1, id: "1234567890" } as const
@@ -80,7 +86,7 @@ test("3.11 a failed command is recovered before the next command, with its EVENT
   await expect(
     changeLedger(repo, author, (ops) => decideMessage(ops, message, { threshold: 3, limit: 1 })),
   ).rejects.toThrow("interrupted")
-  repo.commitPrepared = commit
+  repo.git.run = git
   await changeLedger(repo, author, (ops) => decideCommand(ops, command, 2))
   // then
   const result = await readLedger(repo)
@@ -114,4 +120,55 @@ test("3.12 a proposal and flag remain separate episodes across unrelated ledger 
   expect(before.map((item) => item.kind).sort()).toEqual(["flag", "proposal"])
   expect(after.map((item) => item.key)).toEqual(before.map((item) => item.key))
   expect(new Set(after.map((item) => item.key)).size).toBe(2)
+})
+
+test.each([1, 2, 3, 4])("3.11 finish a committed command after interruption at setter %i", async (step) => {
+  // given
+  const repo = await fixture()
+  const index = repo.pathState.writeIndexIfIdentity.bind(repo.pathState)
+  const work = repo.pathState.writeWorktreeIfIdentity.bind(repo.pathState)
+  let count = 0
+  const interrupt = () => {
+    if (++count === step) throw new Error("writer stopped")
+  }
+  repo.pathState.writeIndexIfIdentity = async (...args) => {
+    interrupt()
+    return index(...args)
+  }
+  repo.pathState.writeWorktreeIfIdentity = async (...args) => {
+    interrupt()
+    return work(...args)
+  }
+  // when
+  await expect(changeLedger(repo, author, (ops) => decideCommand(ops, command, 1))).rejects.toThrow("writer stopped")
+  const restart = new GitMemoryRepo({ dir: repo.dir, agentId: author.agentId })
+  await changeLedger(restart, author, (ops) => decideCommand(ops, { op: "retire", id: "1234567890" }, 2))
+  // then
+  const result = await readLedger(restart)
+  expect(result.rows).toMatchObject([{ text: command.text }])
+  expect(result.retired).toMatchObject([{ text: "Ask" }])
+  expect(result.ops.map((op) => op.op)).toEqual(["seen", "add", "retire"])
+  expect((await restart.status()).trim()).toBe("")
+})
+
+test("3.10 a HEAD change before update-ref requires a new decision", async () => {
+  // given
+  const repo = await fixture()
+  const git = repo.git.run.bind(repo.git)
+  let changed = false
+  let decisions = 0
+  repo.git.run = async (args, ...options) => {
+    if (!changed && args.includes("update-ref")) {
+      changed = true
+      await writeFile(join(repo.dir, "other"), "remote")
+      await repo.commitWrite(["other"], "remote", author)
+    }
+    return git(args, ...options)
+  }
+  // when
+  await changeLedger(repo, author, (ops) => decideCommand(ops, command, ++decisions))
+  // then
+  expect(decisions).toBe(2)
+  expect(await repo.show("HEAD", "other")).toBe("remote")
+  expect((await readLedger(repo)).ops.filter((op) => op.op === "add")).toMatchObject([{ t: 2 }])
 })

@@ -179,9 +179,12 @@ export class FactsExtractorRunner {
     }
     const people = await readFactsPeoplePayload(repo.dir)
     const agreements = await readFactsAgreementsPayload(
-      this.options.identity.paths,
+      repo,
       resolveFactsAgreements(loaded.config, this.options.identity.id),
-    )
+    ).catch(async (error) => {
+      await releaseClaim()
+      throw error
+    })
     const envelope = {
       version: 1,
       agreementEventVersion: 1,

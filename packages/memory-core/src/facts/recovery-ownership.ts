@@ -9,12 +9,11 @@ export async function captureOwnedFactsState(
   repo: GitMemoryRepo,
   recovery: FactsApplyRecovery,
 ): Promise<FactsOwnedState | undefined> {
-  if (!recovery.agreementLogVersion && (await repo.head()) !== recovery.headBeforeApply) return undefined
+  if ((await repo.head()) !== recovery.headBeforeApply) return undefined
   const allowed = new Set(recovery.paths.map((entry) => entry.path))
   const dirty = (await repo.statusAfterSwapRecovery()).split(/\r?\n/).filter(Boolean)
   if (
     dirty.some((line) => {
-      if (recovery.agreementLogVersion && ledgerPaths.includes(line.slice(3))) return false
       const path = parsePorcelainPath(line)
       return path === null || !allowed.has(path)
     })
@@ -25,9 +24,8 @@ export async function captureOwnedFactsState(
     const state = current.get(entry.path)
     return (
       state !== undefined &&
-      ((recovery.agreementLogVersion === 1 && ledgerPaths.includes(entry.path)) ||
-        (ownedIdentity(state.index, entry.pre.index, entry.post.index) &&
-          ownedIdentity(state.worktree, entry.pre.worktree, entry.post.worktree)))
+      ownedIdentity(state.index, entry.pre.index, entry.post.index) &&
+      ownedIdentity(state.worktree, entry.pre.worktree, entry.post.worktree)
     )
   })
     ? current
@@ -43,7 +41,7 @@ export async function isUnappliedStaleFactsRecovery(
   repo: GitMemoryRepo,
   recovery: FactsApplyRecovery,
 ): Promise<boolean> {
-  if (recovery.agreementLogVersion === 1) return false
+  if (recovery.paths.some((entry) => ledgerPaths.includes(entry.path))) return false
   if ((await repo.head()) === recovery.headBeforeApply) return false
   const current = await repo.pathState.captureAll(recovery.paths.map((entry) => entry.path))
   return recovery.paths.every((entry) => {
