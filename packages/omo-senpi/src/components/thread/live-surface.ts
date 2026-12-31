@@ -155,6 +155,7 @@ export function createLiveThreadSurface(
       return Array.isArray(info.capabilities) ? info.capabilities.filter((name) => typeof name === "string") : []
     },
     listView,
+    endpointSockets: async () => (await endpoints()).map((endpoint) => endpoint.socket),
     endpoint: (socket) =>
       sessionMethods(dialer, socket, (type, data, durableId) => callOn(socket, type, data, undefined, durableId)),
     gateway,
