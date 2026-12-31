@@ -83,8 +83,6 @@ export const DEFAULT_RUNNER_FACTORIES: TaskRunnerFactories = {
 
 export { resolveTaskAgents } from "@oh-my-opencode/senpi-task"
 
-const NO_CONTEXT_FILES_FLAGS = ["--no-context-files", "-nc"]
-
 function buildInProcessRunner(build: RunnerBuildContext): ManagedRunner {
   const inProcess = new InProcessRunner({
     get sharedParentTools(): readonly ToolDefinition[] {
@@ -105,10 +103,7 @@ function buildInProcessRunner(build: RunnerBuildContext): ManagedRunner {
     () => build.excludeModels?.(),
   )
   return withoutExcludedFallbacks(
-    createInProcessManagedRunner(inProcess, context, () => {
-      if (!build.runtime.readsContextFiles()) return "denied"
-      return NO_CONTEXT_FILES_FLAGS.some((flag) => process.argv.includes(flag)) ? "skip" : "read"
-    }),
+    createInProcessManagedRunner(inProcess, context),
     build.excludeModels,
     build.allowedProviders,
   )

@@ -11,12 +11,6 @@ export type TaskIsolationSpec = {
   readonly apply: boolean
 }
 
-/** Where an isolated child was started from; its own cwd is the clone, which has none of these parent folders. */
-export type ChildContextOrigin = {
-  readonly cwd: string
-  readonly repoRoot: string
-}
-
 export type IsolationMergeKind =
   "applied" | "already-applied" | "not-applied" | "branch-merged" | "branch-merge-failed" | "no-changes" | "retained"
 
