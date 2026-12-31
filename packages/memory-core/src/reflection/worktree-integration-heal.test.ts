@@ -9,9 +9,7 @@ afterEach(cleanupLinkFixtures)
 
 for (const separate of [false, true]) {
   test.each(["reflection", "commit", "abort", "undo", "undo without MERGE_HEAD", "commit without MERGE_HEAD"])(
-    "#given a legacy %s (separate " +
-      separate +
-      ") #when two more reflections run #then clear only the settled marker and merge both",
+    `#given a legacy %s (separate ${separate}) #when two reflections run #then clear only the settled marker`,
     async (action) => {
       // given
       const { root, marker, mergeHead, integrate, tipSha } = await legacy(
@@ -40,9 +38,7 @@ for (const separate of [false, true]) {
   )
 
   test.each(["staged", "file", "hidden", "aborted", "markerless"])(
-    "#given %s residue beside other edits (separate " +
-      separate +
-      ") #when retrying #then preserve the index and all files",
+    `#given %s residue (separate ${separate}) #when retrying #then preserve the index and files`,
     async (state) => {
       // given
       const { root, marker, mergeHead, index, integrate } = await legacy(separate, "dream", state !== "markerless")
@@ -52,7 +48,7 @@ for (const separate of [false, true]) {
         await git(root, "update-index", "--assume-unchanged", "rule.md")
         await put(root, "rule.md", "changed\n")
       }
-      if (state === "file") await put(root, "added.md", "addition\n")
+      if (state === "file") await put(root, "system/draft.md", "addition\n")
       await put(root, "other.md", "staged\n")
       await git(root, "add", "other.md")
       await put(root, "other.md", "unsaved\n")
@@ -61,7 +57,7 @@ for (const separate of [false, true]) {
         index,
         marker,
         mergeHead,
-        ...["other.md", "new.md", "rule.md", "added.md"].map((p) => join(root, p)),
+        ...["other.md", "new.md", "rule.md", "system/draft.md"].map((p) => join(root, p)),
       ]
       const snapshot = () => Promise.all(files.map((file) => (existsSync(file) ? readFile(file) : undefined)))
       const before = await snapshot()
@@ -75,9 +71,7 @@ for (const separate of [false, true]) {
     },
   )
   test.each([true, false])(
-    "#given a dream mislabeled as reflection (marked %s, separate " +
-      separate +
-      ") #when integrating #then reject the inconsistent ledger",
+    `#given a mislabeled dream (marked %s, separate ${separate}) #when integrating #then reject its ledger`,
     async (marked) => {
       // given
       const { root, ledger, integrate, marker, mergeHead, index } = await legacy(separate, "dream", marked)
@@ -96,13 +90,13 @@ for (const separate of [false, true]) {
   )
 
   test.each(["truncated", "pruned"])(
-    "#given a %s legacy marker (separate " +
-      separate +
-      ") #when the last leftover disappears #then release only the clean checkout",
+    `#given a %s marker (separate ${separate}) #when an excluded draft remains #then wait for manual removal`,
     async (state) => {
       // given
       const { root, marker, tree, index, tipSha, integrate } = await legacy(separate)
-      await git(root, "reset", "--merge")
+      await put(dirname(marker), "info/exclude", "system/draft.md\n")
+      await git(root, "reset", "--mixed", "HEAD")
+      await git(root, "restore", "rule.md")
       if (state === "truncated") await writeFile(marker, '{"head":')
       else {
         await git(root, "worktree", "remove", tree.dir)
@@ -134,8 +128,18 @@ for (const separate of [false, true]) {
           await git(root, "restore", "--staged", "--worktree", "--", path)
         }
       }
-      expect((await integrate("clean")).outcome).toBe("merged")
-      expect(existsSync(marker)).toBe(false)
+      expect(await git(root, "--no-optional-locks", "status", "--porcelain")).toBe("")
+      const before = await snapshot()
+      const held = await integrate("excluded")
+      expect(held.outcome).toBe("parent_dirty")
+      expect(await snapshot()).toEqual(before)
+      expect(await read(root, "system/draft.md")).toBe("addition\n")
+      await rm(join(root, "system/draft.md"))
+      const clean = await integrate("clean")
+      expect(clean.outcome).toBe("parent_dirty")
+      expect(clean.detail).toContain(marker)
+      await rm(marker)
+      for (const id of ["next", "later"]) expect((await integrate(id)).outcome).toBe("merged")
     },
   )
 
@@ -158,11 +162,7 @@ for (const separate of [false, true]) {
 
   for (const merging of [true, false])
     test.each(["undo", "keep"])(
-      "#given a hand-resolved UU file (separate " +
-        separate +
-        ", merging " +
-        merging +
-        ") #when following the %s instructions #then preserve the resolution and unblock the next reflection",
+      `#given a UU file (separate ${separate}, merging ${merging}) #when following %s #then preserve the resolution`,
       async (action) => {
         // given
         const { root, tipSha, marker, integrate } = await legacy(separate)

@@ -51,7 +51,7 @@ export async function legacy(separate: boolean, kind = "dream", marked = true) {
   }
   const runId = "run-1"
   await put(tree.dir, "rule.md", "changed\n")
-  await put(tree.dir, "added.md", "addition\n")
+  await put(tree.dir, "system/draft.md", "addition\n")
   await commitAll(tree.dir, "legacy edit")
   const tipSha = await git(tree.dir, "rev-parse", "HEAD")
   const ledger = await writeLedger(tree, runId, kind, tipSha)
