@@ -49,7 +49,8 @@ const faults = {
     ["if (watching) held = false", "if (watching) held = held", "closeLeavesNoAttach", "clientCloses"],
   ],
   "remote-session-absence": [
-    ['changed === before ? "not_found" : "cannot_say"', '"not_found"', "existingIsNeverAbsent", "opens"],
+    ["folders === before && ", "", "existingIsNeverAbsent", "opens"],
+    [" && behind === behindBefore", "", "existingIsNeverAbsent", "opens"],
     ['  if (unclear) return settle("cannot_say")\n', "", "existingIsNeverAbsent", "opens"],
     [
       '  if (asked !== "absent" && shard === "alive" && busy) return settle("cannot_say")\n',

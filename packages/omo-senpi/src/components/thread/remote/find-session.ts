@@ -133,7 +133,8 @@ async function findSession(
         if (seekOwner && diskOnly(outcome)) disk ??= outcome
         else return { outcome, listed: true, uncertain: false }
       }
-      if (isNonAnswer(outcome) || (absent && lacksFindSession(outcome))) uncertain = true
+      // An absence needs every engine to say that it does not know the session. An answer that says nothing is none.
+      if (absent ? !isFound(outcome) && !saysUnknown(outcome) : isNonAnswer(outcome)) uncertain = true
     }
     // An engine that came while the others were asked is asked too. Only a list with no new one settles an absence.
     if (!absent || uncertain || disk !== undefined) break

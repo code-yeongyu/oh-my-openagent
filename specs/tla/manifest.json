@@ -166,6 +166,7 @@
       "watch": [
         "packages/omo-senpi/src/components/remote/local-owner.ts",
         "packages/omo-senpi/src/components/remote/local-sessions.ts",
+        "packages/omo-senpi/src/components/thread/remote/find-session.ts",
         "packages/omo-senpi/src/components/thread/wake/find-transcript.ts"
       ],
       "description": "openRemote() never says that a session which exists does not"

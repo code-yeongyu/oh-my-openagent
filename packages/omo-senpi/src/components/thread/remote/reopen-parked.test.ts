@@ -202,6 +202,12 @@ describe("a device with more than one engine", () => {
       { second: { kind: "refused", reason: "method_unclassified" } },
       [both],
     ],
+    ["the second engine answers nothing", { second: { kind: "ok", response: { success: true, data: {} } } }, [both]],
+    [
+      "the second engine does not know whether it holds it",
+      { second: { kind: "ok", response: { success: true, data: { unknown: false } } } },
+      [both],
+    ],
     ["the engines cannot be listed", {}, ["lost"]],
     ["the engines cannot be listed again", {}, [both, "lost"]],
   ] as const)(

@@ -1,5 +1,15 @@
 import { afterEach, expect, test } from "bun:test"
-import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
+import {
+  appendFileSync,
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { findTranscript, type TranscriptFiles, transcriptFiles } from "./find-transcript"
@@ -30,9 +40,9 @@ const moving = (move: (seen: number) => void): TranscriptFiles => {
   let seen = 0
   return {
     ...transcriptFiles,
-    header: (path) => {
+    header: (path, id) => {
       move(++seen)
-      return transcriptFiles.header(path)
+      return transcriptFiles.header(path, id)
     },
   }
 }
@@ -57,12 +67,12 @@ test("#given a transcript that moves ahead of every look #then the answer is unc
     folders: (directory) =>
       transcriptFiles
         .folders(directory)
-        .map((folder) => ({ ...folder, names: folder.names.filter((name) => name !== "s.jsonl") })),
-    header: (path) => {
+        .map((folder) => ({ ...folder, names: folder.names.filter(({ name }) => name !== "s.jsonl") })),
+    header: (path, id) => {
       const to = at === a ? b : a
       renameSync(join(at, "s.jsonl"), join(to, "s.jsonl"))
       at = to
-      return transcriptFiles.header(path)
+      return transcriptFiles.header(path, id)
     },
   }
   expect(findTranscript(root, ID, files)).toEqual({ kind: "unreadable" })
@@ -96,6 +106,7 @@ test("#given old broken files, a folder, a dangling link and other sessions #the
   writeFileSync(join(b, `t_${OTHER}.jsonl`), header(OTHER))
   mkdirSync(join(b, "folder.jsonl"))
   if (process.platform !== "win32") symlinkSync(join(root, "gone"), join(b, `product_${OTHER}.jsonl`))
+  if (process.platform !== "win32") symlinkSync(join(b, "circle.jsonl"), join(b, "circle.jsonl"))
   settle(a, b, root)
   expect(findTranscript(root, ID)).toEqual({ kind: "gone" })
   expect(findTranscript(join(root, "never"), ID)).toEqual({ kind: "gone" })
@@ -116,3 +127,98 @@ test.each(["folder", "broken file"])("#given a %s named for the session #then it
   settle(a, b, root)
   expect(findTranscript(root, ID)).toEqual({ kind: "unreadable" })
 })
+
+test.each(["links to files elsewhere", "ordinary files rewritten in place"])(
+  "#given %s #when the transcript moves from the second to the first between two reads #then it is found, not absent",
+  (kind) => {
+    if (kind.startsWith("links") && process.platform === "win32") return
+    const { root, a, b } = sessions()
+    const elsewhere = mkdtempSync(join(tmpdir(), "find-elsewhere-"))
+    roots.push(elsewhere)
+    const [x, y] = kind.startsWith("links")
+      ? [join(elsewhere, "x"), join(elsewhere, "y")]
+      : [join(a, "one.jsonl"), join(b, "two.jsonl")]
+    writeFileSync(x, header(OTHER))
+    writeFileSync(y, header(ID))
+    if (kind.startsWith("links")) {
+      symlinkSync(x, join(a, "one.jsonl"))
+      symlinkSync(y, join(b, "two.jsonl"))
+    }
+    settle(a, b, root)
+    const files = moving((seen) => {
+      if (seen !== 2) return
+      if (kind.startsWith("links")) renameSync(y, x)
+      else {
+        writeFileSync(x, header(ID))
+        writeFileSync(y, header(OTHER))
+      }
+    })
+    expect(findTranscript(root, ID, files)).toMatchObject({ kind: "found" })
+  },
+)
+
+test.each([
+  ["a byte order mark", (id: string) => `\uFEFF${header(id)}`],
+  ["a first line over 64 KiB", (id: string) => header(id).replace('"cwd"', `"note":"${"x".repeat(70_000)}","cwd"`)],
+])("#given a renamed transcript with %s #then it is found as the engine finds it", (_name, content) => {
+  const { root, a, b } = sessions()
+  writeFileSync(join(a, "renamed.jsonl"), content(ID))
+  settle(a, b, root)
+  expect(findTranscript(root, ID)).toMatchObject({ kind: "found", session_path: join(a, "renamed.jsonl") })
+  expect(findTranscript(root, OTHER)).toEqual({ kind: "gone" })
+})
+
+test("#given an old file with a broken first line #then it stands in the way only of the session it names", () => {
+  const { root, a, b } = sessions()
+  const path = join(a, "torn.jsonl")
+  writeFileSync(path, `{"torn\n${header(ID)}`)
+  utimesSync(path, hourAgo, hourAgo)
+  settle(a, b, root)
+  expect(findTranscript(root, ID)).toEqual({ kind: "unreadable" })
+  expect(findTranscript(root, OTHER)).toEqual({ kind: "gone" })
+})
+
+test("#given another session that writes all the time #then an unknown id is still absent", () => {
+  const { root, a, b } = sessions()
+  const busy = join(a, `t_${OTHER}.jsonl`)
+  writeFileSync(busy, header(OTHER))
+  settle(a, b, root)
+  expect(
+    findTranscript(
+      root,
+      ID,
+      moving(() => appendFileSync(busy, "{}\n")),
+    ),
+  ).toEqual({ kind: "gone" })
+})
+
+test.skipIf(process.platform === "win32")(
+  "#given links whose files change places and come back #when each is looked at in the other's moment #then the session is not absent",
+  () => {
+    const { root, a, b } = sessions()
+    const elsewhere = mkdtempSync(join(tmpdir(), "find-elsewhere-"))
+    roots.push(elsewhere)
+    const [x, y, spare] = ["x", "y", "spare"].map((name) => join(elsewhere, name)) as [string, string, string]
+    writeFileSync(x, header(OTHER))
+    writeFileSync(y, header(ID))
+    symlinkSync(x, join(a, "one.jsonl"))
+    symlinkSync(y, join(b, "two.jsonl"))
+    settle(a, b, root)
+    const swap = () => {
+      renameSync(x, spare)
+      renameSync(y, x)
+      renameSync(spare, y)
+    }
+    const files = {
+      ...transcriptFiles,
+      header: (path: string, id: string) => {
+        const isSecond = path.endsWith("two.jsonl")
+        if (isSecond) swap()
+        const seen = transcriptFiles.header(path, id)
+        if (isSecond) swap()
+        return seen
+      },
+    }
+    expect(findTranscript(root, ID, files)).toEqual({ kind: "unreadable" })
+  },
+)

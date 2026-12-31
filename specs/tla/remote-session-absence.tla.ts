@@ -1,6 +1,7 @@
 // #18325. When openRemote() may say that a session does not exist. The session exists for the whole lookup: an engine runs
 // it, its transcript lies in one of two folders, or both. It may be parked, opened again by either engine, and its file may
 // be renamed, moved or unreadable for a while, in any await gap. The second engine may die, come back and register late.
+// Assumed: a transcript moves by a rename, which marks the folder it leaves, and its header names one session for good.
 // Left out: which refusal the caller gets, and the time a lookup takes.
 type Place = "none" | "a" | "b"
 type Engine = "none" | "operator" | "shard"
@@ -12,7 +13,8 @@ let shard: "dead" | "alive" = "alive"
 let registered = false // the second engine is in the registry
 let busy = false // it runs and does not answer now
 let moves = 0 // folder changes, bounded by the environment
-let changed = 0 // the folders' own change marks
+let folders = 0 // the folders' own change marks
+let behind = 0 // the marks of the folders a link leads through
 
 let step: Step = "engines"
 let asked: "absent" | "dead" | "alive" = "absent" // what this round knows of the second engine
@@ -20,6 +22,7 @@ let sawA = false
 let sawB = false
 let unclear = false
 let before = 0 // the folders' marks as the reading began
+let behindBefore = 0 // the same for the folders behind links
 let round = 0
 let answer: "none" | "found" | "cannot_say" | "not_found" = "none"
 
@@ -33,7 +36,7 @@ export function startsOnShard() {
 export function engineWrites() {
   if (runs === "none" || file !== "none") return
   file = "a"
-  changed++
+  folders++
 }
 export function parks() {
   if (runs === "none" || file === "none") return
@@ -46,7 +49,14 @@ export function opensAgain(on: "operator" | "shard") {
 export function fileMoves() {
   if (file === "none" || moves >= 4) return
   moves++
-  changed++
+  folders++
+  file = file === "a" ? "b" : "a"
+}
+// Both names are links that stay, and the file behind them moves. No folder that is listed changes.
+export function movesBehindLinks() {
+  if (file === "none" || moves >= 4) return
+  moves++
+  behind++
   file = file === "a" ? "b" : "a"
 }
 export function fileUnreadable() {
@@ -99,7 +109,8 @@ export function checksRegistry() {
     step = "engines"
     return
   }
-  before = changed
+  before = folders
+  behindBefore = behind
   step = "listA"
 }
 export function listsA() {
@@ -120,7 +131,7 @@ export function opens() {
     unclear = true
   }
   if (unclear) return settle("cannot_say")
-  settle(changed === before ? "not_found" : "cannot_say")
+  settle(folders === before && behind === behindBefore ? "not_found" : "cannot_say")
 }
 
 export const existingIsNeverAbsent = () => answer !== "not_found"
