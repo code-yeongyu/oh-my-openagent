@@ -1,7 +1,8 @@
 import { dirname, join, resolve } from "node:path"
 import { existsSync, readFile, rm, writeFile } from "../fs/resilient"
 import { readEntries } from "./completion-dream-index"
-import type { ReservationRunLedger } from "./run-ledger"
+import { parseReservationRunLedger } from "./run-ledger"
+import { installed } from "./worktree-publication-checks"
 import { changes, matches } from "./worktree-publication-files"
 import { mergeValidatedTip } from "./worktree-integration-merge"
 import type { ReflectionWorktree } from "./worktree"
@@ -41,6 +42,8 @@ function parseStranded(raw: string): StrandedReflectionMerge | null {
     if (typeof value !== "object" || value === null) return null
     const { head, tipSha, runId } = value as Record<string, unknown>
     if (typeof head !== "string" || typeof tipSha !== "string" || typeof runId !== "string") return null
+    const sha = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
+    if (!sha.test(head) || !sha.test(tipSha)) return null
     return { head, tipSha, runId, pending: "pending" in value && value.pending === true }
   } catch {
     return null
@@ -62,9 +65,9 @@ async function reflectionOwner(tree: ReflectionWorktree, runId: string, tip: str
   if (!/^[a-zA-Z0-9._-]+$/.test(runId) || runId === "." || runId === "..") return false
   try {
     const file = join(dirname(dirname(tree.dir)), "reflection", "runs", runId, "ledger.json")
-    const ledger: Partial<ReservationRunLedger> | null = JSON.parse(await readFile(file, "utf8"))
+    const ledger = parseReservationRunLedger(JSON.parse(await readFile(file, "utf8")))
     return (
-      ledger?.runId === runId &&
+      ledger.runId === runId &&
       ledger.kind === "reflection" &&
       (ledger.validatedTipSha === undefined || ledger.validatedTipSha === tip)
     )
@@ -73,11 +76,27 @@ async function reflectionOwner(tree: ReflectionWorktree, runId: string, tip: str
   }
 }
 
-// Compare the actual files too. Git can hide edits marked assume-unchanged and additions now untracked.
-async function settled(tree: ReflectionWorktree, marker: StrandedReflectionMerge, head: string) {
+// Batch mode reports a pruned object on stdout. A failed Git command never proves absence.
+async function missingTip(tree: ReflectionWorktree, tip: string) {
+  const result = await tree.exec.run(["cat-file", "--batch-check=%(objecttype)"], {
+    cwd: tree.parent.dir,
+    timeoutMs: 30_000,
+    stdin: tip + "\n",
+  })
+  if (result.code !== 0 || result.stderr) throw new Error("Cannot verify interrupted merge tip")
+  return result.stdout.trim() === tip + " missing"
+}
+
+async function settled(tree: ReflectionWorktree, marker: StrandedReflectionMerge | null, head: string) {
   const dir = tree.parent.dir
-  if (await isAncestor(tree.exec, dir, marker.tipSha, head)) return true
   const git = async (args: readonly string[]) => (await gitOrThrow(tree.exec, dir, args)).stdout
+  if (!marker || (await missingTip(tree, marker.tipSha))) {
+    return !(await git(["ls-files", "--unmerged", "-z"])) && (await installed(tree, head))
+  }
+  const ancestor = await runGit(tree.exec, dir, ["merge-base", "--is-ancestor", marker.tipSha, head])
+  if (ancestor.code === 0) return true
+  if (ancestor.code !== 1) throw new Error("Cannot verify interrupted merge ancestry")
+  // Compare actual files too. Git can hide edits marked assume-unchanged and additions now untracked.
   const paths = (await changes(tree, marker.head, marker.tipSha)).map((entry) => entry.path)
   const flags = ["--no-optional-locks", "--literal-pathspecs"]
   if (paths.length && (await git([...flags, "status", "--porcelain", "--", ...paths]))) return false
@@ -98,7 +117,7 @@ export async function healStrandedMerge(
   const hold = {
     outcome: "parent_dirty",
     reason: "legacy_merge",
-    detail: `An older version left a memory change half finished in ${dir}. It was never checked. Undo it with git reset --merge (this also discards anything else you have staged), or keep it with git commit.`,
+    detail: `An older version left a memory change half finished in ${dir}. It was never checked. To undo it, first copy that folder somewhere safe. Then run git reset --merge in the original folder. This discards staged changes and conflicts you resolved by hand. To keep it, resolve any conflicts, run git add on those files, then run git commit.`,
   } as const
   const path = await gitPath(worktree, STRANDED_MERGE)
   const merging = existsSync(await gitPath(worktree, "MERGE_HEAD"))
@@ -118,12 +137,17 @@ export async function healStrandedMerge(
     return hold
   }
   const stranded = parseStranded(await readFile(path, "utf8").catch(() => ""))
-  if (!stranded || (merging && (stranded.pending || mergeHead !== stranded.tipSha))) return hold
   const head = await optionalRevision(exec, dir, "HEAD")
-  if (!stranded.pending && !merging && head && (await settled(worktree, stranded, head).catch(() => false))) {
-    await rm(path, { force: true })
-    return
+  if (!head) return hold
+  if (!merging && !stranded?.pending) {
+    const resolved = await settled(worktree, stranded, head).catch(() => undefined)
+    if (resolved === undefined) return hold
+    if (resolved) {
+      await rm(path, { force: true })
+      return
+    }
   }
+  if (!stranded || (merging && (stranded.pending || mergeHead !== stranded.tipSha))) return hold
   if (!stranded.pending) {
     if (!(await reflectionOwner(worktree, stranded.runId, stranded.tipSha))) return hold
     if (head !== stranded.head || !(await isAncestor(exec, dir, stranded.head, stranded.tipSha))) return hold

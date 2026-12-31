@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it } from "bun:test"
 import { existsSync, realpathSync } from "node:fs"
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises"
+import { mkdtemp, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { GitMemoryRepo, createNodeGitExec } from "../git"
 import { NO_AUTO_MAINTENANCE } from "../git/no-auto-maintenance"
 import { disableFixtureAutoMaintenance } from "../git/test-repo-config.test-support"
+import { writeLedger } from "./worktree-integration-heal.test-support"
 import { validateCompletion } from "./completion-validation"
 import {
   cleanupReflectionWorktree,
@@ -216,10 +217,8 @@ describe("reflection worktree integration", () => {
 
   it("#given an owned interrupted merge #when auto integration retries #then it aborts that merge and lands one clean merge", async () => {
     // given
-    const { root, parentDir, worktree } = await fixture("owned")
-    const run = join(root, "reflection", "runs", "owned")
-    await mkdir(run, { recursive: true })
-    await writeFile(join(run, "ledger.json"), JSON.stringify({ runId: "owned", kind: "reflection" }))
+    const { parentDir, worktree } = await fixture("owned")
+    await writeLedger(worktree, "owned", "reflection")
     await commit(worktree, "owned.md", "owned\n")
     const validation = await validateCompletion(worktree, worktree.baseSha, worktree.exec)
     if (validation.status !== "valid") throw new Error("expected valid reflection")
