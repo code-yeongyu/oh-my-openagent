@@ -10,10 +10,12 @@ import {
   type LadderMatch,
   type LadderView,
 } from "@oh-my-opencode/thread-address-core"
-import { type ClientCore, listingNamedDevice, ok, type Outcome, type RemoteClient } from "./client"
+import { type ClientCore, ok, type Outcome, type RemoteClient } from "./client"
+import { localSelfRow } from "./device-connection"
 import { DEADLINES } from "./deadlines"
 import { nextActionFor, remoteFailure } from "./codes"
 import { canonicalizeThreadHandle, type CanonicalThread } from "./seams"
+import { listingNamedDevice } from "./sessions-list"
 import type { DeviceRow, Opts, RemoteFailure, Scope, SessionRow, SessionsList } from "./types"
 import { held } from "../thread/remote/held-answers"
 
@@ -192,7 +194,8 @@ export async function resolveRemoteDevice(
     }
   | RemoteFailure
 > {
-  const roster = await core.devicesList(stage(DEADLINES.devices))
+  const roster =
+    text === "local" && core.deps.ownDevice ? ok([localSelfRow()]) : await core.devicesList(stage(DEADLINES.devices))
   if (roster.kind === "error") return roster
   const here = roster.value.find((row) => row.self === true)?.id
   // What the core resolver sees: the roster, plus the listing-named device when one is added. It answered the listing
@@ -273,7 +276,10 @@ export function resolveMember(core: ClientCore): RemoteClient["sessions"]["resol
       let found = match(rows, text, named)
       let aliasMiss: RemoteFailure | undefined
       if (found.kind === "none" || (found.step !== "id" && found.step !== "session_id")) {
-        const alias = await aliasHolder(core, text, stage)
+        const alias =
+          core.deps.ownDevice && target.target.kind === "device_session" && target.target.device === "local"
+            ? undefined
+            : await aliasHolder(core, text, stage)
         if (alias !== undefined && "kind" in alias) aliasMiss = alias
         else if (alias !== undefined) {
           const aliased = match(rows, text, named, alias)

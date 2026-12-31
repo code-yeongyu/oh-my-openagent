@@ -13,7 +13,6 @@ function Install-Omo {
   $ErrorActionPreference = 'Stop'
   $ProgressPreference = 'SilentlyContinue' # Invoke-WebRequest is many times slower with the progress bar on 5.1
   $GitHubDownload = 'https://github.com/code-yeongyu/oh-my-openagent/releases/download'
-  $NpmDistTags = 'https://registry.npmjs.org/-/package/omo-ai/dist-tags'
   $UserAgent = 'omo-install.ps1/1'
   if ($env:OMO_INSTALL_QA -eq '1') { $UserAgent += ' omo-install-qa' } # QA runs stay out of the public count
 
@@ -23,11 +22,6 @@ function Install-Omo {
   function Test-OmoVersion([string]$Value) {
     # \z, not $: .NET's $ also matches before a trailing newline
     return $Value -cmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?\z'
-  }
-
-  function ConvertFrom-OmoNpmVersion([string]$Value) {
-    # npm publishes 5.2.0-0.beta.3 for the GitHub tag v5.2.0-beta.3
-    return $Value -creplace '^([0-9]+\.[0-9]+\.[0-9]+)-0\.', '$1-'
   }
 
   function Get-OmoExpectedHash([string]$Sums, [string]$Asset) {
@@ -193,20 +187,9 @@ public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, UIntPtr wP
     } catch {
       $got = ''
     }
+    # No second source: any other could name an older release and install it without a word.
     if (-not (Test-OmoVersion $got)) {
-      Write-OmoSay "  $Base did not answer for channel $Want; asking the npm registry"
-      $why = 'no version in the answer'
-      try {
-        Invoke-OmoFetch $NpmDistTags "$file.npm"
-        $tags = Get-Content -LiteralPath "$file.npm" -Raw | ConvertFrom-Json
-        $got = ConvertFrom-OmoNpmVersion ([string]$tags.$Want)
-      } catch {
-        $why = $_.Exception.Message
-        $got = ''
-      }
-      if (-not (Test-OmoVersion $got)) {
-        Stop-OmoInstall "could not resolve the $Want channel (mirror and npm registry both failed: $why)"
-      }
+      Stop-OmoInstall "$Base does not name the $Want version right now. Nothing was installed. Try again later"
     }
     return $got
   }

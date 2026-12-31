@@ -16,7 +16,7 @@ import {
 } from "./in-process-memory-child"
 import { createFactsRecordTool, FACTS_RECORD_TOOL_NAME, payloadExchanges } from "./facts-record-tool"
 import { createFactsAgreementTool, FACTS_AGREEMENT_TOOL_NAME, type FactsAgreementTool } from "./facts-agreement-tool"
-import { FACTS_AGREEMENTS_FILENAME } from "./facts-agreements"
+import { FACTS_AGREEMENTS_FILENAME, type AgreementCapacity } from "./facts-agreements"
 import type { FactsQueuedKey } from "./facts-failure-recording"
 import { type ReflectionModelCandidate, type ReflectionModelResolution } from "./worker/resolve-model"
 import type { ChildModelRegistry } from "@oh-my-opencode/senpi-task"
@@ -35,6 +35,7 @@ type FactsInProcessLaunchInput = {
   readonly childWorkDir: string
   /** A conversation batch, or text that is already the extractor's input (onboarding's session digests). */
   readonly payload: FactsPayload | string
+  readonly agreementCapacity?: AgreementCapacity | undefined
   readonly oversized?: boolean
   /** Caps on this run's `record_fact` tool calls; `onCall` sees every call. */
   readonly recordLimits?: { readonly maxCalls: number; readonly onCall: () => void }
@@ -129,6 +130,7 @@ async function launchCandidate(
       ? undefined
       : createFactsAgreementTool({
           extractionPath: agreementsPath,
+          capacity: input.agreementCapacity,
           state,
           knownIds: new Set(known.map((item) => item.id)),
           payload,

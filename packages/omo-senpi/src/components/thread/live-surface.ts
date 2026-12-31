@@ -1,4 +1,5 @@
 import { preparesMutation } from "../call-budget/call-deadline"
+import { ownDeviceOn } from "../remote/admin"
 import { createConnection } from "node:net"
 import { existsSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -154,6 +155,7 @@ export function createLiveThreadSurface(
       return Array.isArray(info.capabilities) ? info.capabilities.filter((name) => typeof name === "string") : []
     },
     listView,
+    endpoints,
     endpoint: (socket) =>
       sessionMethods(dialer, socket, (type, data, durableId) => callOn(socket, type, data, undefined, durableId)),
     gateway,
@@ -207,6 +209,11 @@ export function createLiveThreadSurface(
   }
 }
 
+/** This device's own sessions for `openRemote()`, on this surface. */
+export const createOwnDevice = (
+  engine: Parameters<typeof ownDeviceOn>[1],
+  ApiError: Parameters<typeof ownDeviceOn>[2],
+) => ownDeviceOn(createLiveThreadSurface, engine, ApiError)
 export { createServiceAliasRegistry } from "./remote/alias-registry"
 export { remoteClient, remoteSessionsPort } from "../remote/index"
 export { createCliRemoteSurface } from "./remote/cli-remote-surface"

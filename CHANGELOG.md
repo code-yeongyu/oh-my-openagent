@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.207] - 2026-12-31
+
+### Changed
+
+- Senpi moves to 2026.12.30-9 ([#18280](https://github.com/code-yeongyu/oh-my-openagent/pull/18280)):
+  - When a login reaches its usage limit in the middle of an answer, the same model goes on with your next login for that provider. Before, a child task ended with an error.
+  - A spent Anthropic API limit now counts as used up: the fallback model takes over and stays.
+  - An extension named `herdr-*` no longer silences OmO's herdr status, unless it reports the status itself ([#18274](https://github.com/code-yeongyu/oh-my-openagent/issues/18274)).
+  - A goal you paused stays paused until you resume it yourself.
+  - An entry that another program writes to the same session is no longer lost while the session file is being repaired.
+  - `"shellPath": "system"` in `settings.json` puts your machine's own shell before the bundled one.
+  - Requests to model providers now carry `omo (...)` as User-Agent instead of `pi (...)`; child tasks in a process of their own carry `senpi (...)`. This matters if a gateway of yours filters by that name.
+
+### Fixed
+
+- Deleting a team no longer removes the directory of another team next to it. If omo made a member's directory together with its parents, it removes only the empty ones, and `team_delete` names a member directory that stays because files are in it. After an interruption, omo removes only empty member directories; before, it could also remove one that was there before the team. Members still need separate directories. ([#18269](https://github.com/code-yeongyu/oh-my-openagent/pull/18269), reported by @liuyi-academic)
+
 ## [5.1.206] - 2026-12-31
 
 **The next computer-use engine ends a cancelled call at once and gives the desktop back.** It says how far the input got, lets go of held keys and buttons, and asks for a new approval after the user stepped in. No desktop is registered yet, so no command uses this. ([#18149](https://github.com/code-yeongyu/oh-my-openagent/pull/18149))

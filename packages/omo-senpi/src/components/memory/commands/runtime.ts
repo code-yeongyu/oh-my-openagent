@@ -17,7 +17,13 @@ import { registerSearchCommand } from "./search"
 import { registerSleeptimeCommand } from "./sleeptime"
 import type { MemoryCommandContext, MemoryCommandDeps, MemoryCommandHandler } from "./types"
 
-export { planFactsMutation, FactsPlanParentDirtyError } from "@oh-my-opencode/memory-core"
+// Applying and finishing a facts batch happens only after an extraction, so the entry bundle loads it from here.
+export {
+  auditMemoryRepo,
+  applyFactsRecovery,
+  planFactsMutation,
+  FactsPlanParentDirtyError,
+} from "@oh-my-opencode/memory-core"
 // Dream conversation loading and selection run only when a dream fires, so the entry bundle loads them from here.
 export { computeUnreflectedVolumeFast, loadConversations, selectLoadedConversations } from "../dream-selector"
 // The background maintenance pass runs runtime retention and the host sweep only when one is due, so the entry bundle loads them from here.
@@ -25,8 +31,8 @@ export { retentionResumePending, runMaintenanceHostSweep, runMaintenanceRetentio
 // The stale reflection-lock reaper runs once per session on the first settled turn, on a stuck holder, and from
 // /doctor fix, so the entry bundle loads it from here.
 export { formatStaleLockFixLines, reclaimDeadOwnerLocks, runStaleLockReaper } from "@oh-my-opencode/memory-core"
-// memory-core's `#memory-completion-links` (the dream archive link repair, #12642, and the secret, protected-note and shrunk-note checks, #16207) maps here in the plugin manifest:
-// it runs only when a dream or reflection run is finalized, so the entry bundle loads it from here.
+// The plugin maps memory-core's #memory-completion-links here for completion checks
+// and dream budget history. Both stay out of the startup bundle.
 export {
   applyLinkRepair,
   calculateDream,
@@ -35,6 +41,7 @@ export {
   resumePublication,
   healStrandedMerge,
   mergeValidatedTip,
+  dreamBudget,
   findProtectedNotes,
   findSecretLikeFailures,
   findShrunkNotes,
@@ -42,8 +49,12 @@ export {
   isStaleDream,
   recognizeLinkRepair,
 } from "@oh-my-opencode/memory-core/completion-links"
-// The reflection child's write guard is a file written when a run starts, so the entry bundle loads its text from here.
+export { estimateSystemTokens } from "./tokens"
+export { validateSystemBudget, writeSystemTokenEstimate } from "../worker/system-budget"
+export { deliverDreamBudgetNotice } from "../dream-budget-delivery"
+// Older entry bundles still request the guard directly.
 export { writeChildWriteConfinement } from "../worker/child-write-confinement"
+export { prepareSpawnFiles } from "../worker/spawn-files"
 
 type CommandRegistrar = (pi: MemoryCommandPort, deps: MemoryCommandDeps) => void
 

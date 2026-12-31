@@ -9,8 +9,8 @@ export const DREAM_VOLUME_GATE_BYTES = 8192
 
 /**
  * Pressure dreams keep their own short spacing instead of `min_hours_between` (#15054): an idle dream that
- * ended `no_changes` must not hold the corrective trim back for a day, yet a trim that keeps missing its
- * target must not relaunch on every settled turn either.
+ * ended `no_changes` must not hold pressure back for a day. A pressure miss blocks the same system tree
+ * even after this spacing elapses.
  */
 const PRESSURE_DREAM_SPACING_MS = 3_600_000
 
@@ -46,7 +46,8 @@ export function resolveDreamTriggerSettings(settings: OmoMemorySettings, agentNa
   }
 }
 
-export type DreamGateRejection = "disabled" | "shutdown_disabled" | "too_soon" | "insufficient_volume"
+export type DreamGateRejection =
+  "unchanged_system" | "disabled" | "shutdown_disabled" | "too_soon" | "insufficient_volume"
 
 export type DreamGateDecision =
   { readonly allowed: true } | { readonly allowed: false; readonly rejection: DreamGateRejection }
@@ -74,7 +75,7 @@ export async function evaluateDreamGates(
   if (origin === "shutdown" && !settings.shutdownLaunch) return { allowed: false, rejection: "shutdown_disabled" }
   const lastDreamAtMs = await probe.lastDreamAtMs()
   const spacingMs = origin === "pressure" ? PRESSURE_DREAM_SPACING_MS : settings.minHoursBetween * 3_600_000
-  if (lastDreamAtMs !== null && probe.nowMs - lastDreamAtMs <= spacingMs) {
+  if (lastDreamAtMs !== null && lastDreamAtMs <= probe.nowMs && probe.nowMs - lastDreamAtMs <= spacingMs) {
     return { allowed: false, rejection: "too_soon" }
   }
   if (origin !== "pressure" && (await probe.unreflectedBytes()) <= DREAM_VOLUME_GATE_BYTES) {

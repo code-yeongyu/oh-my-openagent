@@ -151,6 +151,16 @@
       "description": "Coalesce forced reads across three overflow batches while retaining a queued end or snapshot"
     },
     {
+      "id": "remote-attach-open",
+      "spec": "specs/tla/remote-attach-open.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/remote/attach-open.ts",
+        "packages/omo-senpi/src/components/remote/own-device.ts",
+        "packages/omo-senpi/src/components/remote/deadlines.ts"
+      ],
+      "description": "An attach that failed, was cancelled or outlived its client leaves nothing attached at the engine"
+    },
+    {
       "id": "attach-history",
       "spec": "specs/tla/attach-history.tla.ts",
       "watch": [
@@ -787,6 +797,27 @@
         "packages/omo-senpi/src/components/memory/sync-runner.test.ts"
       ],
       "description": "A session that opens while sync is on gets a running engine, also after another process turned sync off and on, and a repository never has two engines"
+    },
+    {
+      "id": "computer-macos-key-stroke",
+      "spec": "specs/tla/computer-macos-key-stroke.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/keys/hand_back.rs",
+        "crates/omo-computer-backend-macos/src/keys/priming.rs",
+        "crates/omo-computer-backend-macos/src/keys/route.rs",
+        "crates/omo-computer-backend-macos/src/keys/tests/*.rs"
+      ],
+      "description": "Background key stroke priming, per-key focus proof, user takeover and one hand-back of the borrowed focus"
+    },
+    {
+      "id": "computer-macos-background-pointer",
+      "spec": "specs/tla/computer-macos-background-pointer.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/pointer/route.rs",
+        "crates/omo-computer-backend-macos/src/pointer/tests/admission.rs",
+        "crates/omo-computer-backend-macos/src/pointer/tests/holds.rs"
+      ],
+      "description": "macOS background pointer: a press needs a live aim on an unchanged window on the current Space and owes exactly one release, which a stop pays"
     },
     {
       "id": "computer-lease-end",

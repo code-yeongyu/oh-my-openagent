@@ -5,7 +5,9 @@ import { existsSync, mkdir, rm } from "@oh-my-opencode/memory-core/fs"
 import {
   GitMemoryRepo,
   LockContentionError,
-  applyFactsRecovery,
+  DEFAULT_AGREEMENTS_POLICY,
+  queueAgreementRefusals,
+  type AgreementRefusal,
   buildDefaultSeedFiles,
   createLockRecord,
   findFactsBatchReceipt,
@@ -182,6 +184,20 @@ export async function applyFactsWithRetries(
   return undefined
 }
 
+/** Without its lazy part, for example during an update, a write already planned waits and keeps its recovery. */
+async function loadFactsRuntime(planned: FactsApplyRecovery | undefined) {
+  try {
+    const runtime = await import("#omo-memory-commands-runtime")
+    if (typeof runtime.applyFactsRecovery !== "function") throw new TypeError("The memory runtime is outdated")
+    return runtime
+  } catch (error) {
+    if (planned === undefined) throw error
+    throw Object.assign(new Error("Waiting for the memory runtime to finish a facts write", { cause: error }), {
+      waiting: true,
+    })
+  }
+}
+
 async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
   const receipt = await findFactsBatchReceipt(options.repo, options.ledger.batchId)
   if (receipt !== undefined)
@@ -198,9 +214,12 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
   }
   let recovery: FactsApplyRecovery | undefined = options.ledger.applyRecovery
   if (recovery !== undefined) validateFactsRecovery(recovery, batch)
+  const { planFactsMutation, FactsPlanParentDirtyError, applyFactsRecovery } = await loadFactsRuntime(recovery)
   // A stored plan from an older HEAD that wrote nothing is re-planned, never left to fail for good (#15417).
   if (recovery === undefined || (await isUnappliedStaleFactsRecovery(options.repo, recovery))) {
-    const { planFactsMutation, FactsPlanParentDirtyError } = await import("#omo-memory-commands-runtime")
+    // Capacity may have changed after extraction, or this may be a recovered run.
+    const refusals: AgreementRefusal[] = []
+    const policy = options.agreementsPolicy ?? DEFAULT_AGREEMENTS_POLICY
     try {
       recovery = await planFactsMutation(
         options.repo,
@@ -212,13 +231,21 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
             slugs: tie.slugs.join(","),
             chosen: tie.chosen,
           }),
-        options.agreementsPolicy,
-        (event) => logAgreementEvent(options.logger, options.ledger.batchId, event),
+        policy,
+        (event) => {
+          logAgreementEvent(options.logger, options.ledger.batchId, event)
+          if (event.kind === "refused")
+            refusals.push({ text: event.text, maxItems: policy.maxItems, eventKey: event.eventKey })
+        },
       )
     } catch (error) {
       if (error instanceof FactsPlanParentDirtyError) return { outcome: "parent_dirty", detail: error.message }
       throw error
     }
+    await queueAgreementRefusals(
+      { noticesDir: options.identity.paths.notices, locksDir: options.identity.paths.locks },
+      refusals,
+    )
     if (recovery.paths.length === 0) return { outcome: "unchanged" }
     await updateRunLedger(`${options.runDir}/ledger.json`, {
       headBeforeApply: recovery.headBeforeApply,

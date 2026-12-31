@@ -33,6 +33,7 @@
         "**/*.test-d.ts",
         "scripts/qa/computer-eval-e2e.mjs",
         "scripts/qa/computer-eval-extension.ts",
+        "scripts/qa/facts-agreements.ts",
         "scripts/qa/fused-equivalence-e2e.mjs",
         // run by path as live QA drivers whose scenario modules are unit-tested by team-e2e-isolation.test.ts
         "scripts/qa/isolation-e2e.mjs",

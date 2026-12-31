@@ -15,14 +15,12 @@ import {
   readDroppedTrailers,
   redactSecretLikeMaterial,
   validateCompletion,
-  validateDreamTokenBudget,
   withLock,
   type ReflectionOutcome,
   type ValidatedReflectionTip,
 } from "@oh-my-opencode/memory-core"
 
-import { estimateSystemTokens } from "../commands/tokens"
-import { committedSystemProjection, isSystemMarkdown } from "../status"
+import { isSystemMarkdown } from "../status"
 import { commitReflectionChildEdits, dreamChildInput } from "./child-edits-commit"
 import { childFailureCause } from "./failure-detail"
 import { readRunJson, readRunTextTail, updateRunLedger, type RunOutcome } from "./run-artifacts"
@@ -145,7 +143,7 @@ export async function resolveFinalizationDecision(
     } else if (validation.status === "no_changes") {
       // Every entry the run wrote was refused: say so instead of reading as "nothing to do".
       const note = validation.dropped?.length ? describeDroppedEntries(validation.dropped) : undefined
-      const budget = await validateSystemBudget(context, ledger, worktree, [])
+      const budget = await validateSystemBudget(context, ledger, worktree, validation, ledger.baseSha, child.finishedAt)
       const detail = [note, budget.detail].filter(Boolean).join("; ") || undefined
       const decision = {
         outcome: "no_changes" as const,
@@ -181,8 +179,7 @@ export async function resolveFinalizationDecision(
     if (ledger.mergePolicy === "auto") {
       const legacy = await probeLegacyAutoRunReceipt(worktree, ledger.runId)
       if (legacy.status === "integrated") {
-        const budget = await validateSystemBudget(context, ledger, worktree, undefined)
-        const decision = { outcome: "merged" as const, integrationSha: legacy.integrationSha, ...budget }
+        const decision = { outcome: "merged" as const, integrationSha: legacy.integrationSha }
         await checkpointIntegrated(ledgerPath, decision)
         await cleanupAndRecord(context, ledger, runDir)
         return decision
@@ -195,7 +192,10 @@ export async function resolveFinalizationDecision(
   }
 
   if (validated.tipSha === ledger.baseSha) {
-    const decision = { outcome: "no_changes" as const, ...(await validateSystemBudget(context, ledger, worktree, [])) }
+    const decision = {
+      outcome: "no_changes" as const,
+      ...(await validateSystemBudget(context, ledger, worktree, validated, ledger.baseSha, child.finishedAt)),
+    }
     await checkpointDecision(ledgerPath, decision)
     await cleanupAndRecord(context, ledger, runDir)
     return decision
@@ -208,7 +208,14 @@ export async function resolveFinalizationDecision(
     validatedTipSha: validated.tipSha,
   })
   if (probe.status === "integrated") {
-    const budget = await validateSystemBudget(context, ledger, worktree, validated.changedPaths)
+    const budget = await validateSystemBudget(
+      context,
+      ledger,
+      worktree,
+      validated,
+      probe.evidence === "receipt" ? probe.integrationSha : undefined,
+      child.finishedAt,
+    )
     const decision = {
       outcome: "merged" as const,
       integrationSha: probe.integrationSha,
@@ -247,7 +254,9 @@ export async function resolveFinalizationDecision(
     if (held !== undefined) return held
   }
   const budget =
-    integrated.outcome === "merged" ? await validateSystemBudget(context, ledger, worktree, validated.changedPaths) : {}
+    integrated.outcome === "merged"
+      ? await validateSystemBudget(context, ledger, worktree, validated, integrated.integrationSha, child.finishedAt)
+      : {}
   const decision: DurableFinalizationDecision = {
     outcome: integrated.outcome,
     ...dropMetadata(dropped),
@@ -330,43 +339,25 @@ async function checkpointIntegrated(path: string, decision: DurableFinalizationD
   })
 }
 
-/**
- * The committed system/ estimate against the run's target (#15054). Every dream owns the target, merged or
- * not, except a document-maintenance dream that may only touch its target doc. A reflection is held to it
- * only when it changed system/ and grew it: one that leaves system/ alone or shrinks it is not the cause.
- */
 async function validateSystemBudget(
   context: RunFinalizationContext,
   ledger: ReservationRunLedger,
   worktree: ReturnType<typeof worktreeFromLedger>,
-  changedPaths: readonly string[] | undefined,
+  validated: ValidatedReflectionTip,
+  revision: string | undefined,
+  finishedAt: string,
 ): Promise<Pick<DurableFinalizationDecision, "reason" | "detail">> {
   if (ledger.systemTokenTarget === undefined) return {}
-  if (ledger.kind !== "dream") {
-    if (changedPaths === undefined || !changedPaths.some(isSystemMarkdown)) return {}
-    const asOfMs = context.now()
-    const estimate = await estimateSystemTokens(context.identity.paths.repo, asOfMs)
-    if (estimate.totalTokens < ledger.systemTokenTarget) return {}
-    const base = Math.ceil((await committedSystemProjection(worktree.parent, ledger.baseSha, asOfMs)).totalBytes / 4)
-    if (estimate.totalTokens <= base) return {}
-    return {
-      reason: "budget_not_met",
-      detail: `Reflection grew committed system/ from ${base} to ${estimate.totalTokens} tokens; target is below ${ledger.systemTokenTarget} tokens`,
-    }
+  if (ledger.kind !== "dream" && !validated.changedPaths.some(isSystemMarkdown)) return {}
+  let runtime: typeof import("../commands/runtime")
+  try {
+    runtime = await import("#omo-memory-commands-runtime")
+    if (!runtime.validateSystemBudget) throw new Error("Missing system budget validation")
+  } catch (error) {
+    console.warn("Could not load system budget validation", error)
+    return {}
   }
-  if (ledger.origin === undefined || ledger.targetDoc !== undefined) return {}
-  const estimate = await estimateSystemTokens(context.identity.paths.repo)
-  const validation = validateDreamTokenBudget({
-    origin: ledger.origin,
-    totalTokens: estimate.totalTokens,
-    targetTokens: ledger.systemTokenTarget,
-  })
-  if (validation.status === "budget_not_met") {
-    return { reason: "budget_not_met", detail: validation.detail }
-  }
-  return {
-    detail: `Committed system/ estimate is ${validation.totalTokens} tokens; dream target is below ${validation.targetTokens} tokens`,
-  }
+  return runtime.validateSystemBudget(context, ledger, worktree, validated, revision, finishedAt)
 }
 
 /**
