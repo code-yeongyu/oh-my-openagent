@@ -137,62 +137,65 @@ test("#given an interruption after removing an invalid card but before committin
   expect(result?.completion?.droppedPaths).toContain(newCard)
 })
 
-test("#given unstaged child edits #when interrupted at each snapshot write #then a retry reads exactly the same proposal", async () => {
-  const item = await fixture()
-  const { worktree, load, context, runDir, ledger, git, save } = item
-  await writeFile(join(worktree.dir, "people/new.md"), invalid)
-  await writeFile(join(worktree.dir, source), note("Keep this."))
-  const originalStatus = await git("status", "--porcelain")
-  let count = 0
-  for (let stop = 1; ; stop++) {
-    await save({})
-    let step = 0
-    const exec: GitExec = {
-      async run(argv, options) {
-        const result = await worktree.exec.run(argv, options)
-        if (
-          argv.some((arg) =>
-            [
-              "add",
-              "read-tree",
-              "write-tree",
-              "commit-tree",
-              "commit",
-              "update-index",
-              "hash-object",
-              "reset",
-              "checkout",
-              "rm",
-            ].includes(arg),
-          ) &&
-          ++step === stop
-        )
-          throw new Error("interrupted")
-        return result
-      },
-    }
-    const run = () =>
-      validateChildEdits(context, runDir, ledger, {
-        ...worktree,
-        exec,
-        afterPublicationWrite() {
-          if (++step === stop) throw new Error("interrupted")
+const groups = 4
+for (let group = 1; group <= groups; group++) {
+  test(`#given unstaged child edits #when interrupted at each snapshot write (group ${group} of ${groups}) #then a retry reads exactly the same proposal`, async () => {
+    const item = await fixture()
+    const { worktree, load, context, runDir, ledger, git, save } = item
+    await writeFile(join(worktree.dir, "people/new.md"), invalid)
+    await writeFile(join(worktree.dir, source), note("Keep this."))
+    const originalStatus = await git("status", "--porcelain")
+    for (let stop = group; ; stop += groups) {
+      await save({})
+      let step = 0
+      const exec: GitExec = {
+        async run(argv, options) {
+          const result = await worktree.exec.run(argv, options)
+          if (
+            argv.some((arg) =>
+              [
+                "add",
+                "read-tree",
+                "write-tree",
+                "commit-tree",
+                "commit",
+                "update-index",
+                "hash-object",
+                "reset",
+                "checkout",
+                "rm",
+              ].includes(arg),
+            ) &&
+            ++step === stop
+          )
+            throw new Error("interrupted")
+          return result
         },
-      })
-    const result = await run().catch(() => ({ status: "failed" }))
-    expect(await git("status", "--porcelain")).toBe(originalStatus)
-    expect(await git("rev-parse", "HEAD")).toBe(ledger.baseSha)
-    if (step < stop) break
-    count++
-    expect(result.status).toBe("failed")
-    const retry = await validateChildEdits(context, runDir, await load(), worktree)
-    expect(retry.status).toBe("no_changes")
-    expect("dropped" in retry && retry.dropped?.map((entry) => entry.path)).toContain(source)
-    const saved = await load()
-    expect(await git("show", saved.proposalTipSha + ":people/new.md")).toBe(invalid.trim())
-  }
-  expect(count).toBeGreaterThan(3)
-})
+      }
+      const run = () =>
+        validateChildEdits(context, runDir, ledger, {
+          ...worktree,
+          exec,
+          afterPublicationWrite() {
+            if (++step === stop) throw new Error("interrupted")
+          },
+        })
+      const result = await run().catch(() => ({ status: "failed" }))
+      expect(await git("status", "--porcelain")).toBe(originalStatus)
+      expect(await git("rev-parse", "HEAD")).toBe(ledger.baseSha)
+      if (step < stop) {
+        expect(step).toBeGreaterThan(3)
+        break
+      }
+      expect(result.status).toBe("failed")
+      const retry = await validateChildEdits(context, runDir, await load(), worktree)
+      expect(retry.status).toBe("no_changes")
+      expect("dropped" in retry && retry.dropped?.map((entry) => entry.path)).toContain(source)
+      const saved = await load()
+      expect(await git("show", saved.proposalTipSha + ":people/new.md")).toBe(invalid.trim())
+    }
+  })
+}
 
 test("#given consecutive outdated dreams #then the third alone draws a notice and successful work resets the count", async () => {
   const { context, ledger, runDir, save } = await fixture()

@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { appendFileSync, existsSync, utimesSync, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { publicationNotice } from "../git/git-dir"
 import { cleanupLinkFixtures, commitAll, git, linkFixture } from "./completion-links.test-support"
@@ -43,39 +43,50 @@ for (const size of [10, 200]) {
 }
 
 for (const stopped of [false, true]) {
-  test(`#given a merge refused during a save #when ${stopped ? "recovering" : "finishing"} #then abort and retry brings in the other branch`, async () => {
-    const { run, root, call, lock, other, recover } = await setupLock(false, "move")
-    appendFileSync(join(root, "mine.md"), "Diverge.\n")
-    await commitAll(root, "independent")
-    let refused = false
-    const attempt = () => {
-      expect(existsSync(lock)).toBe(true)
-      refused = true
-      const merge = call("merge", "--no-edit", other)
-      expect(existsSync(join(dirname(lock), "MERGE_HEAD")), merge.stderr.toString() + merge.stdout.toString()).toBe(
-        true,
-      )
-    }
-    const save = run({
-      afterPublicationWrite() {
-        if (!existsSync(lock) || refused) return
-        if (stopped) throw Error("stop")
+  for (const state of ["as Git left it", "with MERGE_HEAD", "without MERGE_HEAD"]) {
+    test(`#given a merge refused during a save ${state} #when ${stopped ? "recovering" : "finishing"} #then advise abort only for an unfinished merge and allow retry`, async () => {
+      const { run, root, call, lock, other, recover } = await setupLock(false, "move")
+      appendFileSync(join(root, "mine.md"), "Diverge.\n")
+      await commitAll(root, "independent")
+      const mergeHead = join(dirname(lock), "MERGE_HEAD")
+      let unfinished: boolean | undefined
+      const attempt = () => {
+        expect(existsSync(lock)).toBe(true)
+        const merge = call("merge", "--no-edit", other)
+        expect(merge.exitCode).not.toBe(0)
+        expect(existsSync(lock)).toBe(true)
+        if (state === "with MERGE_HEAD") writeFileSync(mergeHead, other + "\n")
+        if (state === "without MERGE_HEAD") rmSync(mergeHead, { force: true })
+        unfinished = existsSync(mergeHead)
+      }
+      const save = run({
+        afterPublicationWrite() {
+          if (!existsSync(lock) || unfinished !== undefined) return
+          if (stopped) throw Error("stop")
+          attempt()
+        },
+      })
+      if (stopped) {
+        await expect(save).rejects.toThrow("stop")
         attempt()
-      },
+        expect(publicationNotice(root)).toContain("index.lock")
+        expect(publicationNotice(root).includes("git merge --abort")).toBe(unfinished)
+        await recover()
+      } else {
+        const result = await save
+        expect(result.outcome).toBe(unfinished ? "parent_dirty" : "merged")
+      }
+      expect(unfinished).toBeDefined()
+      expect(existsSync(mergeHead)).toBe(unfinished)
+      expect(publicationNotice(root).includes("git merge --abort")).toBe(unfinished)
+      if (unfinished) await git(root, "merge", "--abort")
+      expect(publicationNotice(root)).toBe("")
+      await git(root, "merge", "--no-edit", other)
+      expect(await git(root, "show", "HEAD:other.md")).toContain("Independent merge.")
+      expect(await git(root, "show", "HEAD:mine.md")).toContain("Diverge.")
+      expect(await git(root, "status", "--porcelain")).toBe("")
     })
-    if (stopped) {
-      await expect(save).rejects.toThrow("stop")
-      attempt()
-      expect(publicationNotice(root)).toContain("index.lock")
-      await recover()
-    } else expect((await save).outcome).toBe("parent_dirty")
-    expect(refused).toBe(true)
-    expect(publicationNotice(root)).toContain("git merge --abort")
-    await git(root, "merge", "--abort")
-    expect(publicationNotice(root)).toBe("")
-    await git(root, "merge", "--no-edit", other)
-    expect(await git(root, "show", "HEAD:other.md")).toContain("Independent merge.")
-  })
+  }
 }
 for (const option of ["split", "sparse", "assume-unchanged", "fsmonitor"]) {
   test(`#given ${option} #when publishing #then respect hidden changes and leave nothing staged`, async () => {
