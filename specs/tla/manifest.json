@@ -831,7 +831,6 @@
       "spec": "specs/tla/memory-journal-lock.tla.ts",
       "watch": [
         "packages/memory-core/src/journal/lock.ts",
-        "packages/memory-core/src/journal/lock-file.ts",
         "packages/memory-core/src/journal/lock.test.ts",
         "packages/memory-core/src/journal/lock-recovery.test.ts",
         "packages/memory-core/src/journal/lock-directory-guard.test.ts"
