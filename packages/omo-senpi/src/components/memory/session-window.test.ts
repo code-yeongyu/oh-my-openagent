@@ -241,3 +241,43 @@ describe("session window bounds", () => {
     expect(JSON.parse(JSON.stringify(window.mentionWindow[0]))).toEqual(JSON.parse(JSON.stringify(entries[40])))
   })
 })
+
+describe("images in the session window", () => {
+  const picture = Buffer.alloc(60_000, 7).toString("base64")
+  const imageResult = (toolCallId: string) => ({
+    role: "toolResult" as const,
+    toolCallId,
+    toolName: "read",
+    content: [
+      { type: "text" as const, text: "Read image file [image/png]" },
+      { type: "image" as const, data: picture, mimeType: "image/png" },
+    ],
+    isError: false,
+    timestamp: 1,
+  })
+  const imagesOf = (window: SessionWindow | undefined): unknown[] =>
+    (window?.mentionWindow ?? []).flatMap((entry) => {
+      const content = isRecord(entry) && isRecord(entry.message) ? entry.message.content : undefined
+      return Array.isArray(content) ? content.filter((part) => isRecord(part) && part.type === "image") : []
+    })
+
+  test("#given tool results with screenshots #when the window is read whole and then by its new entries #then it keeps their parts without the data", async () => {
+    const { manager } = await tempSession("omo-window-images-")
+    const ctx = { sessionManager: manager }
+    manager.appendMessage(userMessage("look at the screenshot"))
+    manager.appendMessage(imageResult("call-1"))
+    manager.appendMessage(assistantMessage("seen"))
+
+    const whole = await readSessionWindow(ctx)
+    manager.appendMessage(imageResult("call-2"))
+    manager.appendMessage(assistantMessage("seen again"))
+    const appended = await readSessionWindow(ctx)
+
+    expect(imagesOf(whole)).toEqual([{ type: "image", data: "", mimeType: "image/png" }])
+    expect(imagesOf(appended)).toEqual([
+      { type: "image", data: "", mimeType: "image/png" },
+      { type: "image", data: "", mimeType: "image/png" },
+    ])
+    expect(appended?.mentionWindow).toHaveLength(5)
+  })
+})

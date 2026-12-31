@@ -9,5 +9,7 @@ pub mod capture;
 pub mod displays;
 pub mod foreground;
 pub mod guard;
+// A module that nothing calls yet: the backend that registers it comes later.
+pub mod keys;
 pub mod permissions;
 pub mod presence;

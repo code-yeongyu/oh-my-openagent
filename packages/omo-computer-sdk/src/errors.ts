@@ -14,24 +14,37 @@ export const NOT_SENT: Disposition = { delivery: "not_delivered", retry: "safe" 
 /** The request left this process and no usable reply came back, so a resend could act twice. */
 export const UNCERTAIN: Disposition = { delivery: "delivery_uncertain", retry: "unsafe" }
 
+/** How far an input got: `count` of its `of` events or characters went out. */
+export interface Delivered {
+  readonly count: number
+  readonly of: number
+}
+
 /** The transport ended a call; the engine did not refuse it. */
 export class EngineTransportError extends Error {
   readonly code: EngineTransportCode
   readonly disposition: Disposition
   /** What a cancelled call had already done, when the engine still said so. */
   readonly report: ActionReport | null
+  /** The same for an input the engine stopped midway. */
+  readonly delivered: Delivered | null
 
   constructor(
     code: EngineTransportCode,
     message: string,
     disposition: Disposition,
-    options: { readonly cause?: unknown; readonly report?: ActionReport | null } = {},
+    options: {
+      readonly cause?: unknown
+      readonly report?: ActionReport | null
+      readonly delivered?: Delivered | undefined
+    } = {},
   ) {
     super(message, "cause" in options ? { cause: options.cause } : undefined)
     this.name = "EngineTransportError"
     this.code = code
     this.disposition = disposition
     this.report = options.report ?? null
+    this.delivered = options.delivered ?? null
   }
 }
 
@@ -39,10 +52,12 @@ export function cancelled(
   signal: AbortSignal | undefined,
   disposition: Disposition,
   report: ActionReport | null = null,
+  delivered?: Delivered,
 ): EngineTransportError {
   return new EngineTransportError("COMPUTER_CANCELLED", "The call was cancelled", disposition, {
     cause: signal?.reason,
     report,
+    delivered,
   })
 }
 
@@ -85,6 +100,8 @@ export class EngineRefusal extends Error {
   declare readonly candidates?: readonly unknown[]
   /** What the call had already done when it was refused. */
   declare readonly report?: ActionReport
+  /** How far an input got before it was stopped. */
+  declare readonly delivered?: Delivered
 
   constructor(refusal: {
     readonly code: string
@@ -93,6 +110,7 @@ export class EngineRefusal extends Error {
     readonly observation?: unknown
     readonly candidates?: readonly unknown[]
     readonly report?: ActionReport
+    readonly delivered?: Delivered
   }) {
     super(refusal.reason === null ? refusal.code : `${refusal.code}: ${refusal.reason}`)
     this.name = "EngineRefusal"
@@ -102,5 +120,6 @@ export class EngineRefusal extends Error {
     if (refusal.observation !== undefined) this.observation = refusal.observation
     if (refusal.candidates !== undefined) this.candidates = refusal.candidates
     if (refusal.report !== undefined) this.report = refusal.report
+    if (refusal.delivered !== undefined) this.delivered = refusal.delivered
   }
 }

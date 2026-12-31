@@ -50,4 +50,18 @@ describe("launcherSignInProcess", () => {
     // then
     expect(await settled).toEqual({ code: null })
   })
+
+  test("#given a child that ends before it reads its input #when it is asked to sign in #then the run answers with its exit code", async () => {
+    const run = launcherSignInProcess(launcher("process.exit(3)"))
+    if (run === undefined) throw new Error("an absolute launcher path must give a sign-in process")
+    const ended = await run({
+      args: ["account", "sign-in", "--stdin"],
+      // More than a pipe holds, so that the end of the child always meets a write that is still under way.
+      stdin: "x".repeat(4 * 1024 * 1024),
+      env: { PATH: process.env["PATH"] },
+      onLine: () => undefined,
+      signal: new AbortController().signal,
+    })
+    expect(ended).toEqual({ code: 3 })
+  })
 })

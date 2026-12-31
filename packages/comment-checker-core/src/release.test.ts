@@ -29,18 +29,13 @@ describe("comment-checker release descriptor", () => {
       ext,
       assetName,
       url: `${RELEASE_BASE}${assetName}`,
+      sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
     })
   })
 
   it("#given an unsupported platform #when resolving the asset #then there is none", () => {
     expect(resolveCommentCheckerReleaseAsset("freebsd", "x64")).toBeNull()
     expect(resolveCommentCheckerReleaseAsset("win32", "arm64")).toBeNull()
-  })
-
-  it("#given a different version #when resolving the asset #then the version threads into name and url", () => {
-    const asset = resolveCommentCheckerReleaseAsset("linux", "x64", "9.9.9")
-    expect(asset?.assetName).toBe("comment-checker_v9.9.9_linux_amd64.tar.gz")
-    expect(asset?.url).toContain("/releases/download/v9.9.9/")
   })
 
   it("#given each platform #when naming the binary #then only win32 carries .exe", () => {

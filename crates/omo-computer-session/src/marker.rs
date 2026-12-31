@@ -223,10 +223,10 @@ fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// own (primary) error, and a removal that fails for any reason but "not there" is logged.
 fn discard(path: &Path) {
     if let Some(error) = removal_failed(path) {
-        eprintln!(
+        omo_computer_core::log::line(format_args!(
             "omo-computer-engine: warn marker cleanup {}: {error}",
             path.display()
-        );
+        ));
     }
 }
 

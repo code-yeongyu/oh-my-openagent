@@ -67,6 +67,7 @@ fn schema_rejects_free_form_strings_and_unknown_members() {
             "stopped",
             "escaped",
             "takeover",
+            "cancelled",
             "idle",
             "deadline",
             "guard_blind"

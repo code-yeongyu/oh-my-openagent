@@ -2,6 +2,12 @@
   "version": 1,
   "models": [
     {
+      "id": "native-entry",
+      "spec": "specs/tla/native-entry.tla.ts",
+      "watch": ["packages/omo-native/bin/*.js"],
+      "description": "Load only the selected command after home cleanup, early help and runtime handoff"
+    },
+    {
       "id": "post-mutation-formatter",
       "spec": "specs/tla/post-mutation-formatter.tla.ts",
       "watch": [
@@ -781,6 +787,45 @@
         "packages/omo-senpi/src/components/memory/sync-runner.test.ts"
       ],
       "description": "A session that opens while sync is on gets a running engine, also after another process turned sync off and on, and a repository never has two engines"
+    },
+    {
+      "id": "computer-macos-key-stroke",
+      "spec": "specs/tla/computer-macos-key-stroke.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/keys/hand_back.rs",
+        "crates/omo-computer-backend-macos/src/keys/priming.rs",
+        "crates/omo-computer-backend-macos/src/keys/route.rs",
+        "crates/omo-computer-backend-macos/src/keys/tests/*.rs"
+      ],
+      "description": "Background key stroke priming, per-key focus proof, user takeover and one hand-back of the borrowed focus"
+    },
+    {
+      "id": "computer-lease-end",
+      "spec": "specs/tla/computer-lease-end.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/foreground/restore.rs",
+        "crates/omo-computer-session/src/grant/host.rs",
+        "crates/omo-computer-session/src/grant/input_guard.rs",
+        "crates/omo-computer-session/src/grant/mod.rs",
+        "crates/omo-computer-session/src/grant/origin.rs",
+        "crates/omo-computer-session/src/grant/release.rs",
+        "crates/omo-computer-session/src/intervention/lease_hook.rs",
+        "crates/omo-computer-session/src/presence.rs"
+      ],
+      "description": "The steps that end a foreground lease in order, with the user's input, a stop, a cancel, a lost border or a display release between any two of them"
+    },
+    {
+      "id": "computer-failed-return",
+      "spec": "specs/tla/computer-failed-return.tla.ts",
+      "watch": [
+        "crates/omo-computer-engine/src/stdio.rs",
+        "crates/omo-computer-session/src/grant/host.rs",
+        "crates/omo-computer-session/src/grant/origin.rs",
+        "crates/omo-computer-session/src/grant/release.rs",
+        "crates/omo-computer-session/src/mutate/funnel/delivered.rs",
+        "crates/omo-computer-session/src/mutate/funnel/mod.rs"
+      ],
+      "description": "A desktop that was not given back is said once by the next answer, whatever leases and sessions come before it"
     },
     {
       "id": "startup-request-gate",

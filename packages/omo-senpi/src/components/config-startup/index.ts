@@ -21,11 +21,15 @@ import { categoryShadowedAgentNames, categoryShadowMessage } from "@oh-my-openco
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
 import { loadSenpiOmoConfig, type SenpiOmoConfigResult } from "../config-resolution"
 import { isMetadataOnlyLaunch } from "./metadata-launch"
-import { createOpenCodeRoutingNoticePlan } from "./opencode-routing-notice"
+import { loadOnboardingScanRuntime } from "../onboarding/scan-runtime-loader"
+import { mayReportOpenCodeRouting } from "./opencode-routing-gate"
+import type { createOpenCodeRoutingNoticePlan } from "./opencode-routing-notice"
 
 export type SenpiStartupMigrationOptions = {
   readonly backupTimestamp?: string
   readonly clock?: MigrationClock
+  /** The OpenCode routing notice, loaded by the caller; without it the migration runs without that plan. */
+  readonly createRoutingNoticePlan?: typeof createOpenCodeRoutingNoticePlan
   readonly cwd: string
   readonly discoveryFileSystem?: ConfigMigrationDiscoveryFileSystem
   readonly env?: MigrationEnvironment
@@ -51,7 +55,9 @@ export type SenpiStartupMigrationResult = {
 
 export interface ConfigStartupComponentOptions {
   readonly argv?: readonly string[]
+  readonly environment?: Readonly<Record<string, string | undefined>>
   readonly loadConfig?: typeof loadSenpiOmoConfig
+  readonly loadRoutingNoticePlan?: LoadRoutingNoticePlan
   readonly resolveCwd?: () => string
   readonly runMigration?: (options: SenpiStartupMigrationOptions) => SenpiStartupMigrationResult
 }
@@ -115,11 +121,15 @@ export function runSenpiStartupMigration(options: SenpiStartupMigrationOptions):
       discover: () => [
         ...createLegacyConfigMigrationPlans(legacyPlanOptions(options, homeDir)),
         // Native-only: what it reports is what the native harness ignores.
-        createOpenCodeRoutingNoticePlan({
-          environment,
-          homeDir,
-          targetPath: userConfigPath(homeDir, pathOperations, options.fileSystem),
-        }),
+        ...(options.createRoutingNoticePlan === undefined
+          ? []
+          : [
+              options.createRoutingNoticePlan({
+                environment,
+                homeDir,
+                targetPath: userConfigPath(homeDir, pathOperations, options.fileSystem),
+              }),
+            ]),
       ],
     })
     return {
@@ -151,17 +161,46 @@ function userConfigPath(
   return exists(jsonc) || !exists(json) ? jsonc : json
 }
 
+type LoadRoutingNoticePlan = () => Promise<typeof createOpenCodeRoutingNoticePlan>
+
+async function routingNoticePlan(
+  load: LoadRoutingNoticePlan,
+  environment: Readonly<Record<string, string | undefined>>,
+  ctx: ComponentContext,
+): Promise<typeof createOpenCodeRoutingNoticePlan | undefined> {
+  const homeDir = homeDirectory({ cwd: "", environment })
+  if (homeDir.length === 0) return undefined
+  try {
+    const targetPath = userConfigPath(homeDir, process.platform === "win32" ? win32 : posix, undefined)
+    return mayReportOpenCodeRouting({ environment, homeDir, targetPath }) ? await load() : undefined
+  } catch (error) {
+    // The notice is advice: a start must not fail on it, and the next start tries again.
+    ctx.logger.warn("OmO Native: the OpenCode routing notice could not be prepared", { error: String(error) })
+    return undefined
+  }
+}
+
 export function createConfigStartupComponent(options: ConfigStartupComponentOptions = {}): OmoSenpiComponent {
   const loadConfig = options.loadConfig ?? loadSenpiOmoConfig
   const resolveCwd = options.resolveCwd ?? (() => process.cwd())
   const runMigration = options.runMigration ?? runSenpiStartupMigration
   const argv = options.argv ?? process.argv.slice(2)
+  const loadRoutingNoticePlan =
+    options.loadRoutingNoticePlan ?? (async () => (await loadOnboardingScanRuntime()).createOpenCodeRoutingNoticePlan)
   return {
     name: "config-startup",
     async register(pi: SenpiExtensionAPI, ctx: ComponentContext): Promise<void> {
       if (isMetadataOnlyLaunch(argv)) return
       const cwd = resolveCwd()
-      const migration = runMigration({ cwd })
+      const createRoutingNoticePlan = await routingNoticePlan(
+        loadRoutingNoticePlan,
+        options.environment ?? process.env,
+        ctx,
+      )
+      const migration = runMigration({
+        cwd,
+        ...(createRoutingNoticePlan === undefined ? {} : { createRoutingNoticePlan }),
+      })
       if (migration.peerMigrating === true)
         ctx.logger.debug?.("OmO Native: configuration migration skipped; another host holds the migration lock")
       const config = loadConfig({ cwd })
