@@ -7,14 +7,23 @@ import { parseCodexInstallerArtifact } from "./build-codex-install"
 import { classifyCiMode } from "./ci-fast-path.mjs"
 import { platformsOfChange } from "./ci-platform-rules.mjs"
 
-const none = () => undefined
+function added(content?: string) {
+  return content === undefined
+    ? undefined
+    : hunk(
+        ...content
+          .trimEnd()
+          .split("\n")
+          .map((line) => "+" + line),
+      )
+}
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url))
 
 function legs(paths: readonly string[], files: Record<string, string> = {}, diffs: Record<string, string> = {}) {
   const { macos, windows } = platformsOfChange(
     paths,
     (path) => files[path],
-    (path) => diffs[path],
+    (path) => diffs[path] ?? added(files[path]),
   )
   return { macos, windows }
 }
@@ -28,7 +37,7 @@ function pullRequest(changedPaths: readonly string[], files: Record<string, stri
     diffAvailable: true,
     mergeParentCount: 2,
     readChangedFile: (path) => files[path],
-    readChangedDiff: none,
+    readChangedDiff: (path) => added(files[path]),
   })
 }
 
@@ -51,43 +60,91 @@ describe("R1: the Linux legs are not scoped", () => {
   })
 })
 
-describe("R2/R3: global inputs and unmapped paths run every OS", () => {
+describe("R2/R3: global inputs run every OS and unrecognized paths keep Linux coverage", () => {
   test.each([
     "package.json",
     "packages/omo-senpi/plugin/package.json",
     "bun.lock",
+    "new/file.unknown",
+    "src/code.test.ts",
+    "src/code.windows.ts",
+  ])("#given no changed-line diff for %s #then both legs run", (path) => {
+    expect(legs([path])).toEqual(every)
+    expect(legs([path], {}, { [path]: "diff --git a/b b/b\nold mode 100644\nnew mode 100755" })).toEqual(every)
+  })
+  test.each([
     "bunfig.win2.parallel.toml",
-    "tsconfig.json",
-    "packages/utils/tsconfig.build.json",
-    "Cargo.toml",
-    "Cargo.lock",
     "rust-toolchain.toml",
     ".gitattributes",
     ".gitmodules",
     ".github/workflows/ci.yml",
-    ".github/workflows/publish-platform.yml",
-    ".github/scripts/ci-root-shard-2.sh",
-    ".github/actions/setup/action.yml",
-    ".github/actionlint.yaml",
+    ".github/workflows/ci-platform.yml",
     "script/ci-fast-path.mjs",
     "script/ci-platform-signals.mjs",
     "test-setup.ts",
     "test-env.ts",
-    "test-support/posthog-test-guard.ts",
     "postinstall.mjs",
+    "packages/omo-native/vendor/helper.node",
+    "packages/omo-native/bin/omo-launcher",
+  ])("#given %s #then both OS legs run", (path) => {
+    expect(legs([path], { [path]: "plain" })).toEqual(every)
+  })
+
+  test.each([
+    "tsconfig.json",
+    "packages/utils/tsconfig.build.json",
+    "Cargo.toml",
+    "Cargo.lock",
+    ".github/scripts/instabox-start-watch.mjs",
+    "script/regenerate-generated.ts",
+    ".github/workflows/publish-platform.yml",
+    ".github/actions/setup/action.yml",
+    ".github/actionlint.yaml",
+    "test-support/posthog-test-guard.ts",
     "knip.workspace.jsonc",
     "packages/memory-core/knip.workspace.jsonc",
     "packages/shared-skills/skills/github/SKILL.md",
     "packages/omo-senpi/prompts/ulw.md",
-    "packages/omo-native/vendor/helper.node",
-    "packages/omo-native/bin/omo-launcher",
-  ])("#given %s #then both OS legs run", (path) => {
-    expect(legs([path])).toEqual(every)
+    "new/future.unknown",
+    ".github/dependabot.yml",
+    ".github/ISSUE_TEMPLATE/windows.md",
+    ".github/CODEOWNERS",
+    ".github/misc/config.yml",
+  ])("#given %s with no platform signal #then run the full Linux suite only", (path) => {
+    expect(pullRequest([path], { [path]: "plain" })).toMatchObject({
+      runHeavy: true,
+      runTests: true,
+      webDocTests: false,
+      macosMatrix: false,
+      windowsMatrix: false,
+    })
   })
 
-  test("#given a module the test preload imports #then both OS legs run", () => {
-    expect(legs(["packages/memory-core/src/git/exec-environment.ts"])).toEqual(every)
-    expect(legs(["test-support/environment-integrity.ts"])).toEqual(every)
+  test("#given a reference to a Windows test in a manifest #then only a changed command selects Windows", () => {
+    const path = "specs/tla/manifest.json"
+    expect(legs([path], { [path]: '"packages/foo/windows.test.ts"' })).toEqual(linuxOnly)
+    expect(legs([path], { [path]: '"commandWindows": "powershell.exe"' })).toEqual({ macos: false, windows: true })
+  })
+
+  test("#given metadata followed by a Windows change #then only the source selects a platform", () => {
+    const path = "packages/utils/src/sample.ts"
+    const mode = pullRequest([".github/dependabot.yml", path], {
+      ".github/dependabot.yml": "windows: darwin",
+      [path]: 'export const shell = "powershell"',
+    })
+    expect(mode).toMatchObject({ runTests: true, macosMatrix: false, windowsMatrix: true })
+    expect(mode.osReasons.windows).toContain(path)
+  })
+
+  test("#given a neutral change to a module the test preload imports #then import reach does not select an OS", () => {
+    expect(
+      legs(["packages/memory-core/src/git/exec-environment.ts"], {
+        "packages/memory-core/src/git/exec-environment.ts": "plain",
+      }),
+    ).toEqual(linuxOnly)
+    expect(
+      legs(["test-support/environment-integrity.ts"], { "test-support/environment-integrity.ts": "plain" }),
+    ).toEqual(linuxOnly)
   })
 
   test.each([
@@ -110,7 +167,7 @@ describe("R4: bundles follow their mapped sources", () => {
     ["packages/omo-native/bin/lib/service-auth.generated.js", "packages/omo-native/launcher-commands.ts"],
     ["packages/omo-native/bin/lib/brand-logo.generated.js", "script/build-brand-logo.ts"],
   ])("#given %s changed with its source %s #then the bundle selects no OS by itself", (bundle, source) => {
-    // The source itself may still need an OS through what it imports; no reason may name the bundle.
+    // The source itself may still need an OS through its changed lines; no reason may name the bundle.
     const { reasons } = platformsOfChange(
       [bundle, source],
       (path) => (path === source ? "export const a = 1\n" : undefined),
@@ -150,7 +207,7 @@ describe("R4: bundles follow their mapped sources", () => {
   })
 })
 
-describe("R5/R6: macOS at least as wide as the former full-matrix rule; Windows never narrowed", () => {
+describe("R5/R6: platform paths, tokens and branches", () => {
   const path = "packages/utils/src/feature/run.ts"
   test.each([
     { name: "a darwin token", content: 'export const unit = "launchctl"\n', os: { macos: true, windows: false } },
@@ -162,7 +219,11 @@ describe("R5/R6: macOS at least as wide as the former full-matrix rule; Windows 
       content: 'import { renameSync } from "node:fs"\nexport const m = () => renameSync("a", "b")\n',
       os: every,
     },
-    { name: "a darwin platform branch", content: 'export const mac = process.platform === "darwin"\n', os: every },
+    {
+      name: "a darwin platform branch",
+      content: 'export const mac = process.platform === "darwin"\n',
+      os: { macos: true, windows: false },
+    },
     { name: "a not-linux branch", content: 'export const notLinux = process.platform !== "linux"\n', os: every },
     { name: "plain logic", content: "export const add = (a: number, b: number) => a + b\n", os: linuxOnly },
   ])("#given a source file with $name #then it selects $os", ({ content, os }) => {
@@ -187,21 +248,28 @@ describe("R5/R6: macOS at least as wide as the former full-matrix rule; Windows 
   })
 
   test("#given a deleted source file #then the lines it removed decide", () => {
-    expect(legs([path], {}, { [path]: hunk('-export const mac = process.platform === "darwin"') })).toEqual(every)
+    expect(legs([path], {}, { [path]: hunk('-export const mac = process.platform === "darwin"') })).toEqual({
+      macos: true,
+      windows: false,
+    })
   })
 
+  const mac = { macos: true, windows: false }
+  const win = { macos: false, windows: true }
   test.each([
-    "packages/account-core/src/keychain-helper/darwin-backend.ts",
-    "packages/memory-core/src/sync/rename.posix.test.ts",
-    "packages/omo-codex/src/install/shim.windows.test.ts",
-    "packages/omo-senpi/scripts/qa/fused-equivalence-golden/darwin-arm64/E21.json",
-    "packages/memory-core/src/fs/remove-tree.ts",
-    "packages/omo-codex/plugin/hooks/session-start.json",
-    "packages/omo-native/install.ps1",
-    ".github/scripts/ci-codex-platform-node.sh",
-    "crates/senpi-desktop-engine/src/main.rs",
-  ])("#given the platform path %s #then both OS legs run", (platformPath) => {
-    expect(legs([platformPath])).toEqual(every)
+    ["packages/account-core/src/keychain-helper/darwin-backend.ts", mac],
+    ["packages/memory-core/src/sync/rename.posix.test.ts", mac],
+    ["packages/omo-codex/src/install/shim.windows.test.ts", win],
+    ["packages/omo-senpi/scripts/qa/fused-equivalence-golden/darwin-arm64/E21.json", mac],
+    ["packages/memory-core/src/fs/remove-tree.ts", linuxOnly],
+    ["packages/omo-codex/plugin/hooks/session-start.json", linuxOnly],
+    ["packages/omo-native/install.ps1", win],
+    [".github/scripts/ci-codex-platform-node.sh", every],
+    [".github/scripts/ci-root-shard-2.sh", mac],
+    [".github/scripts/windows-ci-telemetry.ps1", win],
+    ["crates/senpi-desktop-engine/src/main.rs", every],
+  ] as const)("#given a neutral edit to %s #then select the owning platforms", (platformPath, expected) => {
+    expect(legs([platformPath], { [platformPath]: "plain" })).toEqual(expected)
   })
 })
 
@@ -219,11 +287,11 @@ describe("#16738 review: test files are probed like code", () => {
 })
 
 describe("R2: data files are read for platform tokens", () => {
-  test("#given a component's Codex hook manifest (a commandWindows PowerShell line) #then both OS legs run", () => {
+  test("#given a component's Codex hook manifest (a commandWindows PowerShell line) #then Windows runs", () => {
     const path = "packages/omo-codex/plugin/components/bootstrap/hooks/hooks.json"
     const manifest =
       '{"hooks": [{"command": "bootstrap.sh", "commandWindows": "powershell.exe -File bootstrap.ps1"}]}\n'
-    expect(legs([path], { [path]: manifest })).toEqual(every)
+    expect(legs([path], { [path]: manifest })).toEqual({ macos: false, windows: true })
   })
 
   const fixture = "packages/omo-senpi/scripts/qa/fixture/install.json"
@@ -252,11 +320,114 @@ describe("R2: data files are read for platform tokens", () => {
 describe("R10: every decision names its path and rule", () => {
   test("#given a pull request #then each OS reason names the deciding path, or says none needed it", () => {
     const needed = pullRequest(["bun.lock"])
-    expect(needed.osReasons).toEqual({ macos: "bun.lock (global input)", windows: "bun.lock (global input)" })
+    expect(needed.osReasons).toEqual({
+      macos: "bun.lock (lock diff unavailable)",
+      windows: "bun.lock (lock diff unavailable)",
+    })
     const skipped = pullRequest(["packages/utils/src/a.ts"], { "packages/utils/src/a.ts": "export const a = 1\n" })
     expect(skipped.osReasons).toEqual({
       macos: "no changed path needs macOS",
       windows: "no changed path needs Windows",
     })
+  })
+})
+
+describe("Bun dependency changes", () => {
+  const plain = ["plain@1", "", {}]
+  const win = ["native@1", "", { os: ["win32"], cpu: "x64" }]
+  const windows = { macos: false, windows: true }
+  const lock = (packages: Record<string, unknown>, dependencies = {}) =>
+    JSON.stringify({ workspaces: { "": { dependencies } }, packages })
+  const parent = ["parent@1", "", { dependencies: { mid: "1" } }]
+  const mid = ["mid@1", "", { optionalDependencies: { native: "1", parent: "1" } }]
+  const graph = { parent, mid, native: win, plain }
+  const original = lock(graph)
+  test("#given only a manifest dependency edit #then the unchanged lock resolves transitive native code", () => {
+    const path = "packages/x/package.json"
+    const file = JSON.stringify({ dependencies: { parent: "^1" } })
+    expect(legs([path], { [path]: file, "bun.lock": original })).toEqual(windows)
+  })
+  test.each([
+    { change: {}, os: linuxOnly },
+    { change: { scripts: { test: "bun test" } }, os: linuxOnly },
+    { change: { scripts: { postinstall: "bun setup" } }, os: every },
+    { change: { scripts: { check: "pwsh ./test.ps1" } }, os: windows },
+    { change: { version: "2" }, os: linuxOnly },
+    { change: { cpu: ["x64"] }, os: every },
+  ])("#given a matching workspace update and $change #then select only affected platforms", ({ change, os }) => {
+    const before = { plain: "1" }
+    const after = { plain: "2" }
+    const diffs = {
+      "package.json": hunk(
+        "-" + JSON.stringify({ dependencies: before }),
+        "+" + JSON.stringify({ dependencies: after, ...change }),
+      ),
+      "bun.lock": hunk("-" + lock(graph, before), "+" + lock(graph, after)),
+    }
+    expect(legs(["package.json", "bun.lock"], {}, diffs)).toEqual(os)
+  })
+
+  test.each([
+    {
+      name: "pure JS beside native packages",
+      before: original,
+      after: lock({ ...graph, plain: ["plain@2", "", {}] }),
+      os: linuxOnly,
+    },
+    {
+      name: "a changed transitive parent",
+      before: original,
+      after: lock({ ...graph, parent: [...parent, "new"] }),
+      os: windows,
+    },
+    { name: "a removed native edge", before: original, after: lock({ ...graph, mid: ["mid@2", "", {}] }), os: windows },
+    {
+      name: "a scoped nested resolution",
+      before: lock({}),
+      after: lock({ "@x/p": ["@x/p@1", "", { dependencies: { native: "1" } }], "@x/p/native": win, native: plain }),
+      os: windows,
+    },
+    { name: "a changed workspace range", before: original, after: lock(graph, { parent: "^1" }), os: windows },
+    {
+      name: "a native addon",
+      before: lock({}),
+      after: lock({ addon: ["addon@1", "", { dependencies: { "node-addon-api": "1" } }] }),
+      os: every,
+    },
+    {
+      name: "a binary command",
+      before: lock({}),
+      after: lock({ tool: ["tool@1", "", { bin: "tool.exe" }] }),
+      os: every,
+    },
+    { name: "a Linux build", before: lock({}), after: lock({ tool: ["tool@1", "", { os: "linux" }] }), os: linuxOnly },
+    { name: "a deleted package", before: original, after: lock({ plain }), os: windows },
+    { name: "an invalid lockfile", before: original, after: "{", os: every },
+  ])("#given $name #then inspect both revisions and select $os", ({ before, after, os }) => {
+    const path = "bun.lock"
+    expect(legs([path], { [path]: after }, { [path]: hunk("-" + before, "+" + after) })).toEqual(os)
+  })
+})
+
+describe("changed-line decisions", () => {
+  const path = "pkg/lock.test.ts"
+  test.each([
+    { body: [" // win32", "-const a = 1", "+const a = 2"], os: linuxOnly },
+    { body: ["+// renameSync on macOS"], os: linuxOnly },
+    { body: ["+rmSync(root, { recursive: true, force: true })"], os: linuxOnly },
+    { body: ["+unlinkSync(lockPath)"], os: every },
+    { body: ["-const old = 'darwin'", "+const os = 'win32'"], os: every },
+  ])("#given $body in a test #then only the edits decide each OS", ({ body, os }) => {
+    expect(legs([path], { [path]: "Bun.spawn([])" }, { [path]: hunk(...body) })).toEqual(os)
+  })
+
+  test("#given two hunks #then each reason names the file, side and line", () => {
+    const diff = hunk(" context", "-const a = 'launchd'", "+const a = 1", "@@ -50 +80 @@", "-a()", "+powershell()")
+    const result = platformsOfChange(
+      [path],
+      () => undefined,
+      () => diff,
+    )
+    expect(result.reasons).toEqual({ macos: path + " (macOS token at -2)", windows: path + " (Windows token at +80)" })
   })
 })

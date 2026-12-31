@@ -1,5 +1,6 @@
 import { isPlainRecord } from "@oh-my-opencode/utils/record-type-guard"
 
+import type { createOpenCodeRoutingNoticePlan } from "../config-startup/opencode-routing-notice"
 import type { applyMemoryFacts } from "../memory/facts-apply-runtime"
 import type { reconcileAppliedFactsBatches } from "../memory/facts-applied-reconcile"
 import { reinstallStep } from "../reinstall/reinstall-step"
@@ -35,6 +36,7 @@ export interface OnboardingScanRuntime extends TuiMemoryToolsRuntime {
   readonly executeOnboardingSessionHistory: typeof executeOnboardingSessionHistory
   readonly applyMemoryFacts: typeof applyMemoryFacts
   readonly reconcileAppliedFactsBatches: typeof reconcileAppliedFactsBatches
+  readonly createOpenCodeRoutingNoticePlan: typeof createOpenCodeRoutingNoticePlan
 }
 
 /**
@@ -73,4 +75,5 @@ const RUNTIME_EXPORTS: readonly (keyof OnboardingScanRuntime)[] = [
   "reconcileAppliedFactsBatches",
   "executeOnboardingUnderstand",
   "executeOnboardingMemoryApply",
+  "createOpenCodeRoutingNoticePlan",
 ]

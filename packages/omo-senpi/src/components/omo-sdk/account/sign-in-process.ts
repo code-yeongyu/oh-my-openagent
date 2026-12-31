@@ -1,3 +1,4 @@
+import { inheritedRuntimeArgs } from "@oh-my-opencode/utils/inherited-runtime-args"
 import { spawn } from "node:child_process"
 import { isAbsolute } from "node:path"
 import { createInterface } from "node:readline"
@@ -20,13 +21,17 @@ export function launcherSignInProcess(
   const bin = omoBin?.trim()
   if (bin === undefined || bin === "" || !isAbsolute(bin)) return undefined
   return ({ args, stdin, env, onLine, signal }) => {
-    const [command, ...argv] = bin.endsWith(".js") ? [execPath, bin, ...args] : [bin, ...args]
+    const [command, ...argv] = bin.endsWith(".js")
+      ? [execPath, ...inheritedRuntimeArgs(), bin, ...args]
+      : [bin, ...args]
     return new Promise((resolve, reject) => {
       const child = spawn(command ?? bin, argv, {
         stdio: ["pipe", "pipe", "ignore"],
         env: { ...env },
         windowsHide: true,
       })
+      // An omo that ends before it reads its input breaks the pipe. Its exit code says so; unhandled, it ends this process.
+      child.stdin.on("error", () => {})
       child.stdin.end(`${stdin}\n`)
       createInterface({ input: child.stdout }).on("line", onLine)
       let forceKill: ReturnType<typeof setTimeout> | undefined

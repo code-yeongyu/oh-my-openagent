@@ -26,9 +26,14 @@ function runCli(t, { failures = 0, strict = true, strictEnv = false, skip = fals
   const shared = join(root, "packages", "shared-skills")
   mkdirSync(entry, { recursive: true })
   mkdirSync(join(shared, "scripts"), { recursive: true })
+  mkdirSync(join(root, "packages", "memory-core", "src", "concurrency"), { recursive: true })
   for (const name of ["materialize-shared-upstreams.mjs", "entry-guard.mjs"]) {
     copyFileSync(join(scripts, name), join(entry, name))
   }
+  copyFileSync(
+    join(scripts, "..", "..", "..", "memory-core", "src", "concurrency", "windows-process-tree.mjs"),
+    join(root, "packages", "memory-core", "src", "concurrency", "windows-process-tree.mjs"),
+  )
   writeFileSync(
     join(shared, "scripts", "materialize-frontend-refs.mjs"),
     'export async function materializeFrontendRefs({ strict }) { globalThis.record({ op: "materialize", strict }); return { skipped: false }; }\n',
@@ -248,34 +253,26 @@ const alive = (pid) => {
   }
 }
 
-test(
-  "#given a download that hangs in CI #when its limit passes #then everything it started ends and the next attempt runs",
-  { skip: process.platform === "win32" },
-  (t) => {
-    const r = runCli(t, { hangs: 1 })
-    assert.equal(r.status, 0, r.stderr)
-    assertFetchContract(r, 2)
-    assert.deepEqual(operations(r), ["submodule", "limit", "sleep", "wake", "submodule", "materialize", "stage"])
-    assert.deepEqual(
-      attempts(r).map(({ args }) => args.includes("--force")),
-      [false, true],
-    )
-    const pids = readFileSync(join(r.root, "hung-1"), "utf8").split(" ").map(Number)
-    assert.equal(pids.length, 2)
-    assert.deepEqual(pids.map(alive), [false, false])
-  },
-)
+test("#given a download that hangs in CI #when its limit passes #then everything it started ends and the next attempt runs", (t) => {
+  const r = runCli(t, { hangs: 1 })
+  assert.equal(r.status, 0, r.stderr)
+  assertFetchContract(r, 2)
+  assert.deepEqual(operations(r), ["submodule", "limit", "sleep", "wake", "submodule", "materialize", "stage"])
+  assert.deepEqual(
+    attempts(r).map(({ args }) => args.includes("--force")),
+    [false, true],
+  )
+  const pids = readFileSync(join(r.root, "hung-1"), "utf8").split(" ").map(Number)
+  assert.equal(pids.length, 2)
+  assert.deepEqual(pids.map(alive), [false, false])
+})
 
-test(
-  "#given a download that always hangs in CI #when strict materialization runs #then it fails and says why",
-  { skip: process.platform === "win32" },
-  (t) => {
-    const r = runCli(t, { hangs: 3 })
-    assert.equal(r.status, 1)
-    assertFetchContract(r, 3)
-    assert.match(r.stderr, /failed after 3 attempts: git submodule update did not end within 120 s/)
-  },
-)
+test("#given a download that always hangs in CI #when strict materialization runs #then it fails and says why", (t) => {
+  const r = runCli(t, { hangs: 3 })
+  assert.equal(r.status, 1)
+  assertFetchContract(r, 3)
+  assert.match(r.stderr, /failed after 3 attempts: git submodule update did not end within 120 s/)
+})
 
 test("#given a real download that ends after the clones but before the first folder is filled #when CI tries again #then every folder is filled", (t) => {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "omo-materialize-real-")))
@@ -311,8 +308,13 @@ test("#given a real download that ends after the clones but before the first fol
   const shared = join(checkout, "packages", "shared-skills")
   mkdirSync(entry, { recursive: true })
   mkdirSync(join(shared, "scripts"), { recursive: true })
+  mkdirSync(join(checkout, "packages", "memory-core", "src", "concurrency"), { recursive: true })
   for (const name of ["materialize-shared-upstreams.mjs", "entry-guard.mjs"])
     copyFileSync(join(scripts, name), join(entry, name))
+  copyFileSync(
+    join(scripts, "..", "..", "..", "memory-core", "src", "concurrency", "windows-process-tree.mjs"),
+    join(checkout, "packages", "memory-core", "src", "concurrency", "windows-process-tree.mjs"),
+  )
   writeFileSync(
     join(shared, "scripts", "materialize-frontend-refs.mjs"),
     "export const materializeFrontendRefs = async () => ({ skipped: false })\n",

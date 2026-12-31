@@ -2,7 +2,7 @@
 // Do not edit by hand; run `bun run --cwd packages/omo-computer-protocol generate`.
 
 /** sha256 of the schema file this module was generated from; the schema-drift test compares it. */
-export const SCHEMA_SHA256 = "ac667dcb1ffca57c0a24599bd4b7553afdb3218cbebb39899fd3755bf55449a6" as const
+export const SCHEMA_SHA256 = "3dda6b5c43801cddbb87ca343b263247542d50effcd842db328b1e02cac35773" as const
 
 /** The wire protocol version `engine.hello` reports. */
 export const PROTOCOL_VERSION = "1" as const
@@ -71,6 +71,7 @@ export const METHODS = [
 	{ name: "control.revoke", effect: "exec", exposure: "hostOnly(authority)" },
 	{ name: "control.acquire", effect: "exec", exposure: "hostOnly(authority)" },
 	{ name: "control.release", effect: "read", exposure: "hostOnly(session)" },
+	{ name: "control.userMessage", effect: "exec", exposure: "hostOnly(authority)" },
 	{ name: "display.release", effect: "exec", exposure: "hostOnly(session)" },
 	{ name: "display.resume", effect: "exec", exposure: "hostOnly(session)" },
 	{ name: "preview.subscribe", effect: "read", exposure: "hostOnly(session)" },
@@ -94,7 +95,7 @@ export const NOTIFICATIONS = ["audit","stopPath.changed","epoch.changed","contro
 export const ONESHOT = {"prefix":"desktop.","aliases":{"desktop.stop":"stopPath.stop"}} as const
 
 /** The environment seams; no other OMO_COMPUTER_* variable is read. */
-export const ENV_SEAMS = ["OMO_COMPUTER_BACKEND","OMO_COMPUTER_FAKE_CLOCK","OMO_COMPUTER_FAKE_STOP_PATH","OMO_COMPUTER_FAKE_SCENARIO","OMO_COMPUTER_RUNTIME_DIR","OMO_COMPUTER_DISABLE_SKYLIGHT","OMO_COMPUTER_UPDATE_SCHEMA","OMO_COMPUTER_CONFORMANCE_DIR","OMO_COMPUTER_BUILD_SHA"] as const
+export const ENV_SEAMS = ["OMO_COMPUTER_BACKEND","OMO_COMPUTER_CONSENT_FILE","OMO_COMPUTER_CONSENT_KEY","OMO_COMPUTER_CAPTURE_HELPER","OMO_COMPUTER_PRESENCE_HELPER","OMO_COMPUTER_FAKE_CLOCK","OMO_COMPUTER_FAKE_STOP_PATH","OMO_COMPUTER_FAKE_SCENARIO","OMO_COMPUTER_RUNTIME_DIR","OMO_COMPUTER_DISABLE_SKYLIGHT","OMO_COMPUTER_UPDATE_SCHEMA","OMO_COMPUTER_CONFORMANCE_DIR","OMO_COMPUTER_BUILD_SHA"] as const
 
 /** The computer.* settings table: key, reader and whether it is a fingerprinted admission key. */
 export const SETTINGS_TABLE = [
@@ -409,6 +410,7 @@ export type ActionReport = {
 	paused?: Pause[]
 	session?: SessionState | null
 	target?: TargetLiveness | null
+	cellStop?: CellStop | null
 }
 
 export type AdvanceClockParams = {
@@ -634,6 +636,10 @@ export type CaptureReply = LegacyFrame | Frame
 
 export type CaptureRoute = "skylight" | "sck_window" | "sck_display" | "wgc" | "print_window" | "composite" | "root_crop" | "screencast" | "screencast_crop" | "screenshot_portal"
 
+export type CellStop = {
+	generation?: number | null
+}
+
 export type ChainLink = {
 	role: ChainRole
 	pid: number
@@ -698,6 +704,8 @@ export type ConcealedReason = "concealed"
 
 export type ConsentAuthority = "host" | "file_only"
 
+export type ConsentFault = "missing" | "unreadable" | "not_a_file" | "foreign_owner" | "too_large" | "malformed" | "not_handed_over" | "no_runtime_directory" | "linked" | "open_to_others" | "tampered" | "unsupported"
+
 export type ControlGrantParams = {
 	reason: string
 	confirmationId?: string | null
@@ -761,6 +769,8 @@ export type Diagnosis = {
 	permissions: Record<string, PermissionReport>
 	identity: IdentityReport
 	consentAuthority: ConsentAuthority
+	consentFault?: ConsentFault | null
+	hostFaults?: HostFault[]
 	session: SessionState
 	lockPolicy: string
 	stopPath: StopPathCapability
@@ -912,6 +922,8 @@ export type Frame = {
 	coordinateHeight: number
 	scale: number
 	cursor: CursorMode
+	image?: FrameImage | null
+	imageWithheld?: ImageWithheld | null
 	path?: string | null
 	artifact?: FrameArtifact | null
 	occludersVisible?: boolean | null
@@ -925,6 +937,11 @@ export type FrameArtifact = {
 	size: number
 	mime: ImageMime
 	ttlMs: number
+}
+
+export type FrameImage = {
+	mime: ImageMime
+	data: string
 }
 
 export type FullLiteral = "full"
@@ -979,6 +996,8 @@ export type HoldMouseParams = {
 	duration: number
 }
 
+export type HostFault = "capture_helper_missing" | "presence_helper_missing" | "ax_answers_application"
+
 export type IdentityMatch = "match" | "mismatch" | "unknown"
 
 export type IdentityReport = {
@@ -987,6 +1006,8 @@ export type IdentityReport = {
 }
 
 export type ImageMime = "image/png" | "image/jpeg"
+
+export type ImageWithheld = "screen_locked" | "secure_input"
 
 export type InputMode = "pointer" | "keyboard" | "ax"
 
@@ -1793,6 +1814,7 @@ export type MethodParams = {
 	"control.revoke": EmptyParams
 	"control.acquire": EmptyParams
 	"control.release": EmptyParams
+	"control.userMessage": EmptyParams
 	"display.release": EmptyParams
 	"display.resume": EmptyParams
 	"preview.subscribe": EmptyParams
@@ -1868,6 +1890,7 @@ export type MethodResults = {
 	"control.revoke": null
 	"control.acquire": ControlState
 	"control.release": null
+	"control.userMessage": null
 	"display.release": null
 	"display.resume": null
 	"preview.subscribe": null

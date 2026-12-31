@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test"
 
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { join } from "node:path"
+
 import { resolveOmoComputerSettings } from "./settings"
 
 describe("computer settings bridge", () => {
@@ -30,5 +33,11 @@ describe("computer settings bridge", () => {
       macosKeyPriming: "off",
       trace: false,
     })
+  })
+
+  test("#given a relative engine_path #when resolved #then it is looked up in the home directory", () => {
+    expect(resolveOmoComputerSettings({ engine_path: "tools/engine" }, "darwin").enginePath).toBe(
+      join(userHomeDir(), "tools", "engine"),
+    )
   })
 })

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { posix } from "node:path"
+import { ownRuntimeArgs } from "../bin/lib/own-runtime.js"
 import { bunTooOldMessage, maybeReexecUnderBun, resolveBunReexec } from "../bin/lib/bun-runtime.js"
 
 const POSIX_HOME = "/home/dev"
@@ -229,7 +230,9 @@ describe("bun runtime re-exec decision", () => {
       })
       // then
       expect(consumed).toBe(true)
-      expect(execs.map(([file, argv]) => [file, argv])).toEqual([[bunPath, [bunPath, treeScript, "say", "hi"]]])
+      expect(execs.map(([file, argv]) => [file, argv])).toEqual([
+        [bunPath, [bunPath, ...ownRuntimeArgs(true), treeScript, "say", "hi"]],
+      ])
       // input.env controls runtime discovery; the existing runChild path inherits process.env.
       expect(execs[0]?.[2] === process.env).toBe(true)
       expect(spawns).toEqual([])
@@ -273,7 +276,7 @@ describe("bun runtime re-exec decision", () => {
         expect(consumed).toBe(true)
         expect(execs).toBe(mode === "throw" ? 1 : 0)
         expect(calls).toHaveLength(1)
-        expect(calls[0]?.[1]).toEqual([treeScript, "say", "hi"])
+        expect(calls[0]?.[1]).toEqual([...ownRuntimeArgs(true), treeScript, "say", "hi"])
         expect(calls[0]?.[2]).toEqual({ stdio: "inherit", windowsHide: true })
         expect(propagated).toEqual([{ status: 37, signal: null }])
       })
@@ -307,7 +310,7 @@ describe("bun runtime re-exec decision", () => {
       expect(consumed).toBe(true)
       expect(calls).toHaveLength(1)
       expect(calls[0]?.command).toBe(bunPath)
-      expect(calls[0]?.args).toEqual([treeScript, "say", "hi"])
+      expect(calls[0]?.args).toEqual([...ownRuntimeArgs(true), treeScript, "say", "hi"])
       expect(calls[0]?.options).toMatchObject({ stdio: "inherit", windowsHide: true })
       expect(propagated).toEqual([{ status: 0, signal: null }])
     })

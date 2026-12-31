@@ -220,8 +220,8 @@ function expectFallbackAnswered(run: RunResult): void {
   expect(switchMarkers(run.entries)).toHaveLength(1)
 }
 
-// The pinned turn ends on the named model's own error. senpi 2026.12.8 reports it as the provider's generic text
-// ("Request timed out."); a typed pinned failure naming the model is code-yeongyu/senpi#8455.
+// The pinned turn ends on the named model's own error; its sentence is Senpi's and may change. A typed pinned failure
+// is code-yeongyu/senpi#8455.
 function expectPinnedFailure(run: RunResult): void {
   expect(fallbackChanges(run.entries)).toEqual([])
   expect(switchMarkers(run.entries)).toEqual([])
@@ -229,7 +229,7 @@ function expectPinnedFailure(run: RunResult): void {
   expect(new Set(assistantModels(run.entries))).toEqual(new Set([PRIMARY_REF]))
   expect(run.stdout).not.toContain(FALLBACK_ANSWER)
   expect(run.code).toBe(1)
-  expect(run.stderr).toContain("Request timed out.")
+  expect(run.stderr).toMatch(/timed out/i)
 }
 
 describe.skipIf(process.platform === "win32")("packaged senpi engine: a model pin is opt-in", () => {

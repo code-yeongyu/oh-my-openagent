@@ -1,4 +1,5 @@
 import type { SettingsManager } from "@code-yeongyu/senpi"
+import { log } from "@oh-my-opencode/utils"
 
 import { senpiBarrel } from "../../lazy/senpi-barrel"
 import type { ResolvedModelRecord } from "../../state"
@@ -11,10 +12,13 @@ export type ChildRetryOverride = {
   readonly baseDelayMs?: number
 }
 
+/** `"saved"`: the decision the person saved for the child's own folder, where the parent session's does not apply. */
+export type ChildProjectTrust = boolean | "saved"
+
 export type CallerSettingsSource = {
   readonly cwd: string
   readonly agentDir: string
-  readonly projectTrusted: boolean
+  readonly projectTrusted: ChildProjectTrust
 }
 
 type SettingsSnapshot = ReturnType<SettingsManager["getGlobalSettings"]>
@@ -37,7 +41,11 @@ export function createRuntimeFallbackSettings(
   // buildChildSessionOptions inside InProcessRunner.start/resume, which already awaited
   // loadSenpiBarrel().
   const { SettingsManager: manager } = senpiBarrel()
-  const source = manager.create(caller.cwd, caller.agentDir, { projectTrusted: caller.projectTrusted })
+  // Only a saved yes counts, read here: what an engine takes a missing decision for has changed (senpi#8334).
+  const savedYes = caller.projectTrusted === "saved" && isSavedAsTrusted(caller)
+  const projectTrusted = savedYes || caller.projectTrusted === true
+  // With a saved yes the engine reads that decision itself, so it also counts for settings that start a program.
+  const source = manager.create(caller.cwd, caller.agentDir, ...(savedYes ? [] : [{ projectTrusted }]))
   const retryOverride = {
     ...(retry?.maxRetries === undefined ? {} : { maxRetries: retry.maxRetries }),
     ...(retry?.baseDelayMs === undefined ? {} : { baseDelayMs: retry.baseDelayMs }),
@@ -67,8 +75,20 @@ export function createRuntimeFallbackSettings(
   // The child holds the caller's decision, never the engine's default: a manager given none is trusted on older senpi
   // and untrusted since senpi#8334, and either default would be wrong for one side (project MCP, hooks, packages).
   return manager.fromStorage(new SnapshotSettingsStorage(childGlobal, project), {
-    projectTrusted: caller.projectTrusted,
+    projectTrusted,
   })
+}
+
+function isSavedAsTrusted({ cwd, agentDir }: CallerSettingsSource): boolean {
+  try {
+    return new (senpiBarrel().ProjectTrustStore)(agentDir).get(cwd) === true
+  } catch (error) {
+    log("senpi-task could not read the saved project trust; the child's folder is not trusted", {
+      cwd,
+      error: String(error),
+    })
+    return false
+  }
 }
 
 // The keys the child's own fallback policy owns. A project layer merges over global, so a child-owned key left there

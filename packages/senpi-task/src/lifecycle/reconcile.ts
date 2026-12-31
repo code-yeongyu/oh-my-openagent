@@ -2,7 +2,8 @@ import { log } from "@oh-my-opencode/utils"
 
 import { markRecordLostForReconciliation, type TaskRecord } from "../state"
 import { withDroppedSteeringNotice } from "../state/queued-steering"
-import { nowIso, reconciliationActive, TERMINAL_STATUSES, type LifecycleContext } from "./context"
+import { delay, nowIso, reconciliationActive, TERMINAL_STATUSES, type LifecycleContext } from "./context"
+import { childState } from "./child-identity"
 import { destroyResidentTask } from "./destroy"
 import { isFallbackHandoff } from "./fallback-handoff"
 import { hostSessionResumePath, isHostSessionRecord } from "./host-session"
@@ -13,11 +14,11 @@ import { getLifecycleReattachPorts } from "./port"
 import { beginLocalReclamation, reconcileScopedRevival } from "./reconcile-revival"
 import { reclaimOrphanedResident } from "./residency"
 import { newestSessionPath } from "./session-path"
-import { reconcileLegacyTerminal, terminateClaimedPid } from "./reconcile-terminal"
+import { reconcileLegacyTerminal } from "./reconcile-terminal"
 import type { ReconcileOutcome, ReconcileResult } from "./types"
 import { reconcileProvisionalExit, settleProvisionalExitLoss } from "./provisional-exit"
 import { hasForeignLiveOwner } from "./reconcile-owner"
-import { holdsClaim, rollbackOrDeferred } from "./revive-rollback"
+import { holdsClaim, rollbackOrDeferred, terminateClaimedChild } from "./revive-rollback"
 import { suspendHandle } from "./shutdown"
 
 const HEARTBEAT_FRESH_MS = 30_000
@@ -247,7 +248,9 @@ async function reconcileLegacyRecordExclusive(
     return { task_id: record.task_id, kind: "lost", reason: "no recorded pid" }
   }
 
-  const alive = context.signaller.isAlive(pid)
+  const state = record.child_start === undefined ? undefined : childState(context, record)
+  if (state === "unreadable") return { task_id: record.task_id, kind: "deferred", reason: "session_unavailable" }
+  const alive = state === undefined ? context.signaller.isAlive(pid) : state === "ours"
   if (context.config.reattach_on_reconcile === false) {
     if (!alive) {
       await markLost(context, record.task_id, `rpc pid=${pid} is dead; mapping exit facts only`)
@@ -270,7 +273,7 @@ async function reconcileLegacyRecordExclusive(
   }
 
   const heartbeat = heartbeatState(context, record)
-  const terminated = await terminateClaimedPid(context, record)
+  const terminated = await terminateClaimedChild(context, record, () => delay(context.orphanKillDelayMs))
   if (!reconciliationActive(context))
     return rollbackOrDeferred(context, record.task_id, "rpc_detached", "session_unavailable", record)
   const fresh = context.store.load(record.task_id)

@@ -330,6 +330,7 @@ const MACOS =
   "macOS: hosted; the OMO_MACOS_RUNNER switch covers ci.yml's compute legs only, where the start watchdog runs (#16412)"
 const RELEASE_LANE =
   "release path: placed by the omo-release lane (#16569); hosted keeps npm provenance (OIDC) and publish keys"
+const DARWIN_REBUILD = "Darwin provenance requires GitHub-hosted runners throughout the rebuild"
 const RELEASE_KEYLESS =
   "keyless half of a release job split from its key job (#16569): publish.yml also runs on workflow_run, which a fork's CI run can start, so the file names no dedicated runner"
 const PR_EVENT_SIGNAL =
@@ -366,6 +367,8 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "ci.yml/macos-start-watchdog ubuntu-26.04": PUBLIC_CI,
   "ci.yml/macos-test-1-status ubuntu-26.04": PUBLIC_CI,
   "ci.yml/macos-test-2-status ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/native-binary-parity ubuntu-26.04":
+    "Only reports status for the unselected OS on a single-platform PR (#18156)",
   "ci.yml/omo-ai-payload-check ubuntu-26.04": PUBLIC_CI,
   "ci.yml/save-shard-timings ubuntu-26.04": PUBLIC_CI,
   "ci.yml/senpi-bundle-check ubuntu-26.04": PUBLIC_CI,
@@ -477,6 +480,7 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "publish-platform.yml/desktop-engine ubuntu-22.04-arm": ARM64,
   "publish-platform.yml/desktop-engine windows-11-arm": WINDOWS,
   "publish-platform.yml/desktop-engine windows-latest": WINDOWS,
+  "publish-platform.yml/instabox-start-watch ubuntu-24.04": RELEASE_LANE,
   "publish-platform.yml/operator-darwin ubuntu-24.04": RELEASE_LANE,
   "publish-platform.yml/publish ubuntu-24.04": RELEASE_LANE,
   "publish-platform.yml/smoke-linux-arm64 ubuntu-24.04-arm": ARM64,
@@ -500,6 +504,11 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "publish.yml/tag-prepared-source ubuntu-24.04": RELEASE_LANE,
   "publish.yml/unpin-ci ubuntu-24.04": RELEASE_LANE,
   "publish.yml/verify-exact-pinned-stamp ubuntu-24.04": RELEASE_LANE,
+  "rebuild-darwin-hosted.yml/attest ubuntu-24.04": DARWIN_REBUILD,
+  "rebuild-darwin-hosted.yml/build ubuntu-24.04": DARWIN_REBUILD,
+  "rebuild-darwin-hosted.yml/engine macos-26": DARWIN_REBUILD,
+  "rebuild-darwin-hosted.yml/helpers macos-26": DARWIN_REBUILD,
+  "rebuild-darwin-hosted.yml/validate ubuntu-24.04": DARWIN_REBUILD,
   "windows-flake-soak.yml/soak windows-latest": WINDOWS,
 }
 

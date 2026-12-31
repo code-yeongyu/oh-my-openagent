@@ -171,7 +171,8 @@ impl InputGuard for Hooks {
         Ok(Some(GuardSignal::Escape))
     }
 
-    fn disarm(&mut self) {
+    fn disarm(&mut self) -> Option<GuardSignal> {
         self.0.log("disarm".to_owned());
+        None
     }
 }

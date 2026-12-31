@@ -13,20 +13,26 @@ interface EngineCommand {
   readonly env?: NodeJS.ProcessEnv
 }
 
+export interface EngineExit {
+  readonly reason: string
+  /** It ended by itself and without a fault, so it had closed its session. */
+  readonly isClean: boolean
+}
+
 interface ProcessEvents {
   /** The most bytes one line may hold, read for every chunk because the handshake raises it. */
   readonly maxLineBytes: () => number
   readonly onLine: (line: Uint8Array) => void
   readonly onOversizedLine: () => void
   /** Called once, after every line the process wrote. */
-  readonly onExit: (reason: string) => void
+  readonly onExit: (exit: EngineExit) => void
 }
 
 export interface EngineProcess {
   readonly pid: number | undefined
   readonly exited: Promise<void>
   write(line: string): void
-  /** Ends stdin. The engine finishes the call it is running, closes its session and exits. */
+  /** Ends stdin. The engine cancels the call it is running, gives the desktop back, closes its session and exits. */
   end(): void
   /** Stops the process at once and drops whatever it still had to say. */
   kill(): void
@@ -81,16 +87,16 @@ export function spawnEngine({ command, args = [], cwd, env }: EngineCommand, eve
 
   const exited = new Promise<void>((resolve) => {
     let done = false
-    const finish = (reason: string) => {
+    const finish = (reason: string, isClean: boolean) => {
       if (done) return
       done = true
-      events.onExit(reason)
+      events.onExit({ reason, isClean })
       resolve()
     }
     child.on("error", (error) => {
       failure ||= error.message
       // A command that never started has no exit to wait for.
-      if (child.pid === undefined) finish(`The engine did not start: ${error.message}`)
+      if (child.pid === undefined) finish(`The engine did not start: ${error.message}`, false)
     })
     let lastOutput: NodeJS.Timeout | undefined
     child.on("exit", () => {
@@ -99,7 +105,7 @@ export function spawnEngine({ command, args = [], cwd, env }: EngineCommand, eve
     child.on("close", (code, signal) => {
       clearTimeout(lastOutput)
       const detail = [failure, stderr.toString("utf8").trim()].filter(Boolean).join("; ")
-      finish(`The engine exited (${signal ?? `code ${code}`})${detail && `: ${detail}`}`)
+      finish(`The engine exited (${signal ?? `code ${code}`})${detail && `: ${detail}`}`, code === 0)
     })
   })
 

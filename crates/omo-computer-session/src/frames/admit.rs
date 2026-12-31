@@ -3,17 +3,31 @@
 //! the funnel refuses on its verdict before any input is sent.
 
 use omo_computer_core::backend::WindowFilter;
-use omo_computer_core::frame::FrameRefusal;
-use omo_computer_core::listing::WindowInfo;
+use omo_computer_core::frame::{FrameGeometry, FrameRefusal};
+use omo_computer_core::listing::{Rect, WindowInfo};
 use omo_computer_core::params::Point;
+use omo_computer_core::requests::At;
 
 use crate::Session;
 
-/// The frame a call is admitted against and the desktop point its coordinate maps to.
+/// The frame a call is admitted against, and where its window was then. Every point of one call
+/// maps through the same admission.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct FrameAdmission {
     pub(crate) frame_id: String,
-    pub(crate) point: Point,
+    geometry: FrameGeometry,
+    current: Option<Rect>,
+}
+
+impl FrameAdmission {
+    /// The desktop point the frame coordinate `at` maps to.
+    ///
+    /// # Errors
+    /// The coordinate or the window no longer fits the frame.
+    pub(crate) fn map(&self, at: At) -> Result<Point, FrameRefusal> {
+        let (x, y) = self.geometry.map_point(at.x, at.y, self.current.as_ref())?;
+        Ok(Point { x, y })
+    }
 }
 
 /// The frame key of a call's target: a call with no target aims at the desktop.
@@ -30,17 +44,14 @@ impl Session {
             .and_then(|list| list.windows.into_iter().find(|window| window.id == id))
     }
 
-    /// Admits the frame coordinate `(x, y)` of a call on `target` (after any pending epoch
-    /// change is applied).
+    /// Admits the frame of a call on `target` (after any pending epoch change is applied).
     ///
     /// # Errors
-    /// The first of the nine frame refusals that holds.
+    /// The first of the frame refusals that holds before a coordinate is looked at.
     pub(crate) fn admit_frame(
         &mut self,
         target: &str,
         frame_id: Option<&str>,
-        x: f64,
-        y: f64,
     ) -> Result<FrameAdmission, FrameRefusal> {
         self.poll_epoch();
         let frame = self.frames.admit(target, frame_id)?.clone();
@@ -51,10 +62,10 @@ impl Session {
                 _ => return Err(FrameRefusal::IdentityChanged),
             },
         };
-        let (x, y) = frame.geometry.map_point(x, y, current.as_ref())?;
         Ok(FrameAdmission {
             frame_id: frame.id,
-            point: Point { x, y },
+            geometry: frame.geometry,
+            current,
         })
     }
 }

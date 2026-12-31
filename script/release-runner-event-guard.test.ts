@@ -3,7 +3,8 @@
 import { describe, expect, test } from "bun:test"
 import { readdirSync, readFileSync } from "node:fs"
 import { z } from "zod"
-import { TRUSTED_EVENT } from "./ci-trusted-runner"
+import { commandsOf } from "./fixtures/publish-workflow-graph"
+import { releaseRunner, TRUSTED_EVENT } from "./ci-trusted-runner"
 
 /**
  * Security contract (#16569): release and deploy jobs may run on third-party runners (InstaBox) because this public repository
@@ -75,6 +76,22 @@ describe("dedicated release runners (#16569)", () => {
     })
   }
 
+  test("#then no job that can run on a dedicated runner has a write permission", () => {
+    for (const { file, job, workflow } of allDedicated) {
+      const definition = workflow.jobs[job]
+      // A pull-request-only job cannot take the workflow_dispatch branch of releaseRunner.
+      if (
+        definition.if === "github.event_name == 'pull_request'" &&
+        (["small", "medium", "large"] as const).some((size) => definition["runs-on"] === releaseRunner(size))
+      )
+        continue
+      const permissions = definition.permissions ?? workflow.permissions
+      expect(permissions, file + "/" + job).toBeDefined()
+      expect(permissions, file + "/" + job).not.toBe("write-all")
+      if (typeof permissions === "object") expect(Object.values(permissions), file + "/" + job).not.toContain("write")
+    }
+  })
+
   test("#then the hosted npm publisher retains OIDC for provenance", () => {
     const platform = workflows.find(({ name }) => name === "publish-platform.yml")?.workflow
     if (!platform) throw new Error("publish-platform.yml is missing")
@@ -90,7 +107,6 @@ describe("dedicated release runners (#16569)", () => {
       "publish-platform.yml/darwin-helpers",
       "publish-platform.yml/darwin-smoke",
       "publish-platform.yml/desktop-engine-darwin",
-      "publish-platform.yml/instabox-start-watch",
     ])
   })
 
@@ -149,5 +165,247 @@ describe("dedicated release runners (#16569)", () => {
           gate: expect.stringContaining("github.event_name == 'workflow_dispatch'"),
         })
     }
+  })
+})
+
+const publishers = ["publish.yml", "publish-platform.yml"]
+const releaseWorkflows = new Map<string, z.infer<typeof Workflow>>()
+function visitRelease(file: string) {
+  if (releaseWorkflows.has(file)) return
+  const workflow = workflows.find(({ name }) => name === file)?.workflow
+  if (!workflow) throw new Error(`Missing release workflow ${file}`)
+  releaseWorkflows.set(file, workflow)
+  const local = "./.github/workflows/"
+  for (const job of Object.values(workflow.jobs)) {
+    if (job.uses?.startsWith(local)) visitRelease(job.uses.slice(local.length))
+  }
+}
+publishers.forEach(visitRelease)
+
+const releaseSteps = z.array(
+  z.object({
+    uses: z.string().optional(),
+    run: z.string().optional(),
+    with: z.record(z.string(), z.unknown()).optional(),
+    env: z.record(z.string(), z.unknown()).optional(),
+  }),
+)
+const cacheSettings = /type\s*=\s*gha\b|SCCACHE_GHA/i
+function cacheRisk(step: z.infer<typeof releaseSteps>[number]): boolean {
+  if (cacheSettings.test([step.run, JSON.stringify(step.env), JSON.stringify(step.with)].join(" "))) return true
+  const action = step.uses?.split("@")[0].toLowerCase()
+  if (!action) return false
+  const inputs = step.with ?? {}
+  return (
+    action.startsWith("./") ||
+    /^actions\/cache(?:\/|$)|\/rust-cache(?:\/|$)/.test(action) ||
+    (action === "oven-sh/setup-bun" && inputs["no-cache"] !== true) ||
+    (action === "actions/setup-node" && inputs["package-manager-cache"] !== false) ||
+    (/^actions\/setup-(node|python|java)$/.test(action) && "cache" in inputs) ||
+    (action.endsWith("/setup-go") && inputs.cache !== false) ||
+    (action.endsWith("/setup-uv") && inputs["enable-cache"] !== false) ||
+    (action.endsWith("/setup-ruby") &&
+      Object.entries(inputs).some(([key, value]) => key.includes("cache") && value !== false))
+  )
+}
+
+describe("release job permissions and caches", () => {
+  test.each(publishers)("#then %s grants permissions only at job level", (file) => {
+    const workflow = releaseWorkflows.get(file)
+    expect(workflow?.permissions).toEqual({})
+    for (const [name, job] of Object.entries(workflow?.jobs ?? {})) {
+      expect({ name, permissions: job.permissions }).toEqual({ name, permissions: expect.any(Object) })
+    }
+  })
+
+  test("#then only trusted publishing, promotion and preflight receive OIDC", () => {
+    const recipients: string[] = []
+    for (const [file, workflow] of releaseWorkflows) {
+      for (const [name, job] of Object.entries(workflow.jobs)) {
+        if (canRequestOidc(workflow, job)) recipients.push(`${file}/${name}`)
+      }
+    }
+    expect(recipients.sort()).toEqual([
+      "publish-platform.yml/publish",
+      "publish.yml/preflight-trust",
+      "publish.yml/promote",
+      "publish.yml/publish-main",
+      "publish.yml/publish-platform",
+      "publish.yml/publish-wrapper",
+    ])
+    expect(releaseWorkflows.get("publish.yml")?.jobs["publish-platform"].uses).toBe(
+      "./.github/workflows/publish-platform.yml",
+    )
+  })
+
+  test("#then release asset writes, note verification and arm64 smoke use only contents", () => {
+    const jobs = releaseWorkflows.get("publish.yml")?.jobs
+    expect(jobs?.release.permissions).toEqual({ contents: "write" })
+    expect(jobs?.["verify-release-notes"].permissions).toEqual({ contents: "read" })
+    expect(releaseWorkflows.get("publish-platform.yml")?.jobs["smoke-linux-arm64"].permissions).toEqual({
+      contents: "read",
+    })
+  })
+
+  test("#then every release job has the reviewed effective permission map", () => {
+    const read = { contents: "read" }
+    const publish = { ...read, "id-token": "write" }
+    const refs = { actions: "write", contents: "write" }
+    const grants = Object.fromEntries(
+      Array.from(releaseWorkflows, ([file, workflow]) => [
+        file,
+        Object.fromEntries(
+          Object.entries(workflow.jobs).map(([name, job]) => [name, job.permissions ?? workflow.permissions]),
+        ),
+      ]),
+    )
+    expect(grants).toStrictEqual({
+      "publish.yml": {
+        "beta-pick": { ...read, actions: "read", statuses: "read" },
+        "beta-from-green-dev": { ...read, actions: "write", statuses: "write" },
+        "pin-ci": refs,
+        "gate-reuse": { ...read, actions: "read" },
+        "unpin-ci": refs,
+        "preflight-trust": publish,
+        "release-metadata": { ...read, "pull-requests": "read" },
+        "generate-release-state": read,
+        "prepare-release-state": read,
+        "verify-exact-pinned-stamp": read,
+        "dispatch-provenance-safe-publish": refs,
+        "tag-prepared-source": { contents: "write" },
+        "publish-main": publish,
+        "publish-wrapper": publish,
+        "verify-release-notes": read,
+        "release-notes": read,
+        "publish-platform": { ...refs, "id-token": "write" },
+        "release-build": read,
+        release: { contents: "write" },
+        "release-announce": read,
+        "release-announce-recovery": {},
+        "installer-mirror-assets": read,
+        "installer-mirror": read,
+        "installer-mirror-beta": read,
+        "registry-wait": read,
+        "move-omo-ai-beta": read,
+        "post-publish-verify": read,
+        "land-release-state": { actions: "write" },
+        "landing-alert": { issues: "write" },
+        "emergency-verify": { ...read, actions: "write", issues: "write" },
+        promote: publish,
+        "promote-installer": read,
+        "promote-finish": refs,
+        "beta-alert": { issues: "write", statuses: "write" },
+      },
+      "publish-platform.yml": {
+        "desktop-engine": read,
+        "instabox-start-watch": { ...read, actions: "write" },
+        "darwin-helpers": read,
+        "sign-capture-helpers": read,
+        "sign-keychain-helper": read,
+        "desktop-engine-darwin": read,
+        "sign-desktop-engine-darwin": read,
+        "operator-darwin": { contents: "write" },
+        build: read,
+        "build-darwin": read,
+        "sign-darwin": read,
+        "darwin-smoke": read,
+        publish,
+        "smoke-linux-arm64": read,
+      },
+      "installer-mirror.yml": { mirror: read, "channel-maintenance": read },
+      "release-announce.yml": { announce: read },
+    })
+  })
+
+  test("#then every npm package install in a release job disables lifecycle scripts", () => {
+    const installs: string[] = []
+    for (const [file, workflow] of releaseWorkflows) {
+      for (const [name, job] of Object.entries(workflow.jobs)) {
+        for (const step of releaseSteps.parse(job.steps ?? [])) {
+          for (const { bare } of commandsOf(step.run ?? "")) {
+            if (!/^npm\s(?:.*\s)?ci(?:\s|$)/.test(bare)) continue
+            installs.push(file + "/" + name)
+            expect(bare.split(/\s+/), file + "/" + name).toContain("--ignore-scripts")
+          }
+        }
+      }
+    }
+    expect(installs.sort()).toEqual(["publish.yml/publish-main", "publish.yml/release-build"])
+  })
+
+  test("#then a job with a publishing identity that builds packages turns lifecycle scripts off for all of it", () => {
+    const builders: string[] = []
+    for (const [file, workflow] of releaseWorkflows) {
+      for (const [name, job] of Object.entries(workflow.jobs)) {
+        if (!canRequestOidc(workflow, job)) continue
+        const commands = releaseSteps.parse(job.steps ?? []).flatMap((step) => commandsOf(step.run ?? ""))
+        if (!commands.some(({ bare }) => /^bun\s+run\b.*\bbuild\b/.test(bare))) continue
+        builders.push(file + "/" + name)
+        expect(job.env, file + "/" + name).toMatchObject({ npm_config_ignore_scripts: "true" })
+      }
+    }
+    expect(builders).toEqual(["publish.yml/publish-main"])
+  })
+
+  test("#then every npm upload with a publishing identity disables lifecycle scripts", () => {
+    const uploads: string[] = []
+    for (const [file, workflow] of releaseWorkflows) {
+      for (const [name, job] of Object.entries(workflow.jobs)) {
+        if (!canRequestOidc(workflow, job)) continue
+        for (const step of releaseSteps.parse(job.steps ?? [])) {
+          for (const { bare } of commandsOf(step.run ?? "")) {
+            if (!/\b(?:npm\s+publish|release_npm_publish)\b/.test(bare)) continue
+            uploads.push(file + "/" + name)
+            expect(
+              bare.split(/\s+/).filter((arg) => /^--(?:no-)?ignore-scripts\b/.test(arg)),
+              file + "/" + name,
+            ).toEqual(["--ignore-scripts"])
+          }
+        }
+      }
+    }
+    expect(uploads.sort()).toEqual([
+      "publish-platform.yml/publish",
+      "publish.yml/publish-main",
+      "publish.yml/publish-main",
+      "publish.yml/publish-main",
+      "publish.yml/publish-wrapper",
+    ])
+  })
+
+  test.each([
+    { uses: "actions/setup-go@v6" },
+    { uses: "actions/setup-go@v6", with: { cache: true } },
+    { uses: "astral-sh/setup-uv@v7" },
+    { uses: "astral-sh/setup-uv@v7", with: { "enable-cache": "auto" } },
+    { uses: "actions/setup-java@v5", with: { cache: "gradle" } },
+    { uses: "ruby/setup-ruby@v1", with: { "bundler-cache": true } },
+    { uses: "./.github/actions/setup" },
+    { run: "docker buildx build --cache-from type=gha ." },
+    { run: "export SCCACHE_GHA_ENABLED=true" },
+    { run: "cargo build", env: { SCCACHE_GHA_ENABLED: "true" } },
+  ])("#given %j #then release cache checks refuse the step", (step) => {
+    expect(cacheRisk(step)).toBe(true)
+  })
+  test.each([
+    { uses: "actions/setup-go@v6", with: { cache: false } },
+    { uses: "astral-sh/setup-uv@v7", with: { "enable-cache": false } },
+    { uses: "actions/setup-java@v5" },
+    { uses: "ruby/setup-ruby@v1", with: { "bundler-cache": false } },
+  ])("#given %j #then explicitly uncached setup is allowed", (step) => {
+    expect(cacheRisk(step)).toBe(false)
+  })
+
+  test("#then release workflows and their local callees disable action caches", () => {
+    const cached: string[] = []
+    for (const [file, workflow] of releaseWorkflows) {
+      for (const [name, job] of Object.entries(workflow.jobs)) {
+        expect(JSON.stringify([workflow.env, job.env]), file + "/" + name).not.toMatch(cacheSettings)
+        for (const step of releaseSteps.parse(job.steps ?? [])) {
+          if (cacheRisk(step)) cached.push(`${file}/${name}: ${step.uses ?? "run"}`)
+        }
+      }
+    }
+    expect(cached).toEqual([])
   })
 })

@@ -6,7 +6,7 @@
 //! thread blocks on the next registration; otherwise it runs the run loop in short slices only
 //! so a new registration request is picked up. A registration is settled through
 //! [`Registration`]: the caller's answer and the kept set always agree, each AX IPC it makes is
-//! bounded by the time the caller still waits, and an already-kept pid is not registered again.
+//! bounded by the time the caller still waits, and an already-kept process is not registered again.
 
 use std::ffi::{c_void, CString};
 use std::sync::mpsc::{
@@ -18,7 +18,7 @@ use super::ffi;
 use crate::ax::registration::{Kept, Registration};
 use crate::ax::seam::NOTIFICATIONS;
 use crate::capture::os::cf::{self, cf_string, CfRef, Owned};
-use crate::capture::os::symbols;
+use crate::capture::os::{process, symbols};
 
 /// Run-loop slice between registration checks.
 const RUN_LOOP_SLICE_S: f64 = 0.05;
@@ -111,9 +111,25 @@ pub(super) fn run_slice() -> i32 {
 }
 
 fn register(kept: &mut Kept<Observer>, (pid, registration): Request, sink: &SyncSender<Raw>) {
-    let Some((observer, _, _)) = kept.register(pid, &registration, |r| add(pid, r, sink)) else {
+    // A process that is gone has no start, and nothing to observe; the caller's wait ends by itself.
+    let Some(start) = process::start(pid) else {
         return;
     };
+    let kept = kept.register((pid, start), &registration, |r| add(pid, r, sink));
+    let Some(((observer, _, _), replaced)) = kept else {
+        return;
+    };
+    if let Some((old, _, _)) = &replaced {
+        // SAFETY: this thread's run loop and a live observer. Its source goes before its refcon does.
+        unsafe {
+            let source = ffi::AXObserverGetRunLoopSource(old.get());
+            ffi::CFRunLoopRemoveSource(
+                ffi::CFRunLoopGetCurrent(),
+                source,
+                ffi::kCFRunLoopDefaultMode,
+            );
+        }
+    }
     // SAFETY: this thread's run loop and the kept observer's source; only a kept observer's
     // source is added, so a discarded one never fires.
     unsafe {

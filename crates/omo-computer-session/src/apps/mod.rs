@@ -73,7 +73,7 @@ impl Session {
         let control = &self.funnel.control;
         Permissions {
             consent: control.consent.revision(),
-            grant: control.grant.revision(),
+            lost_grants: control.grant.losses(),
             stop_epoch: self.guard.supervisor().stop_epoch(),
         }
     }

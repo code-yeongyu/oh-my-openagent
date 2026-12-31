@@ -1,3 +1,4 @@
+import type { ChildStopOutcome } from "./child-identity"
 import type { AgentLimitReached } from "./errors"
 import type { TaskRecord } from "../state"
 import type { HostSessionCancelPort } from "./host-session"
@@ -85,7 +86,7 @@ export type SuspendSummary = {
 }
 
 export type TaskLifecycle = {
-  destroyResidentTask(taskId: string, cause: DestroyCause): Promise<void>
+  destroyResidentTask(taskId: string, cause: DestroyCause): Promise<ChildStopOutcome | void>
   rollbackDetachedRevival(prior: TaskRecord): DetachedRevivalRollbackResult
   reclaimIdleResidents?(): Promise<readonly string[]>
   // Release a finished child still resident here (task_cancel on a terminal task, omo#9785); false when there is none.

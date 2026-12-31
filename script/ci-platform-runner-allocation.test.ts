@@ -592,3 +592,56 @@ describe("#given ci.yml's runner routing for a release's own CI run", () => {
     expect(runners).toEqual([])
   })
 })
+
+describe("single-platform PR parity rows", () => {
+  test.each(["macos-15", "windows-latest"])("#given only %s #then the other row only reports on Linux", (selected) => {
+    const parity = job("ci.yml", "native-binary-parity")
+    const outputs = {
+      macos_matrix: String(selected === "macos-15"),
+      windows_matrix: String(selected === "windows-latest"),
+      macos_selected: String(selected === "macos-15"),
+      windows_selected: String(selected === "windows-latest"),
+      macos_15_runner: "macos-15",
+      windows_runner: "windows-latest",
+      linux_runner: '"ubuntu-26.04"',
+    }
+    const needs = { "ci-mode": { outputs } }
+    for (const matrix of matrixLegs(parity, { github: pullRequest(), needs })) {
+      const label = evaluate(parity["runs-on"], { github: pullRequest(), needs, matrix })
+      expect(label).toBe(matrix["os"] === selected ? selected : "ubuntu-26.04")
+      const env = parity["env"]
+      if (!isRecord(env)) throw new Error("missing parity scope")
+      const scope = (full: boolean) => {
+        const input = {
+          ...outputs,
+          macos_matrix: String(full && selected === "macos-15"),
+          windows_matrix: String(full && selected === "windows-latest"),
+        }
+        return evaluate(env["FULL_SUITE"], { github: pullRequest(), needs: { "ci-mode": { outputs: input } }, matrix })
+      }
+      const steps = parity["steps"]
+      if (!Array.isArray(steps)) throw new Error("missing parity steps")
+      const build = steps.filter(isRecord).find((step) => step["name"] === "Build the desktop engine the binary embeds")
+      for (const full of [true, false]) {
+        const shouldBuild = full && matrix["os"] === selected
+        expect(scope(full)).toBe(shouldBuild)
+        const condition = String(build?.["if"]).replace("env.FULL_SUITE", "'" + String(scope(full)) + "'")
+        expect(evaluate(condition, { github: pullRequest(), needs, matrix })).toBe(shouldBuild)
+      }
+    }
+  })
+})
+
+test("related PR tests run after prepare and use the native Windows shell and temp directory", () => {
+  const parity = job("ci.yml", "native-binary-parity")
+  const steps = parity["steps"]
+  if (!Array.isArray(steps)) throw new Error("missing parity steps")
+  const runs = steps.filter(isRecord)
+  const install = runs.findIndex((step) => step["run"] === "bun install --frozen-lockfile")
+  const related = runs.findIndex((step) => step["run"] === "node script/ci-fast-path.mjs run-related")
+  expect(install).toBeGreaterThanOrEqual(0)
+  expect(related).toBeGreaterThan(install)
+  expect(parity["defaults"]).toBeUndefined()
+  expect(runs[related]?.["shell"]).toBeUndefined()
+  expect(runs[related]?.["env"]).toEqual({ TEMP: "${{ runner.temp }}", TMP: "${{ runner.temp }}" })
+})

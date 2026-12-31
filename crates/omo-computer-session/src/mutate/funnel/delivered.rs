@@ -3,7 +3,6 @@
 
 use omo_computer_core::methods::Method;
 use omo_computer_core::params::ReportMode;
-use omo_computer_core::report::Disposition;
 use omo_computer_core::results::ExecReply;
 
 use super::super::record::Record;
@@ -22,12 +21,8 @@ impl Session {
         record.sent(
             sent.count,
             sent.of,
-            Disposition::DELIVERED_UNVERIFIED,
-            if sent.effect == omo_computer_core::report::Effect::SuspectedNoop {
-                "suspected_noop"
-            } else {
-                "unverifiable"
-            },
+            sent.proof.disposition,
+            sent.proof.effect.wire(),
             None,
         );
         let appended = self.funnel.audit().append(record.event.clone());
@@ -49,7 +44,9 @@ impl Session {
             });
         sent.audit_id = appended.ok();
         let reply = report::reply(report_mode, method, sent).unwrap_or_else(|rejection| {
-            eprintln!("omo-computer-engine: action report rejected: {rejection:?}");
+            omo_computer_core::log::line(format_args!(
+                "omo-computer-engine: action report rejected: {rejection:?}"
+            ));
             ExecReply(None)
         });
         let receipt = self.funnel.receipt_of(&reply);

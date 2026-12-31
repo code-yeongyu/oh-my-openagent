@@ -6,11 +6,12 @@ use std::time::Duration;
 use omo_computer_backend_fake::FakeBackend;
 use omo_computer_core::backend::foreground::Foreground;
 use omo_computer_core::backend::input_guard::{GuardPolicy, GuardSignal, InputGuard};
-use omo_computer_core::backend::{Backend, BackendResult};
+use omo_computer_core::backend::{Backend, BackendResult, Refusal};
+use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::paths::Roots;
 use serde_json::json;
 
-use super::input_guard_rig::{Rig, STOPPED};
+use super::input_guard_rig::{Rig, NEEDS_GRANT, STOPPED};
 use super::origin_tests::visit;
 use super::session_tests::{capture, params, reason, scenario};
 use super::Control;
@@ -123,6 +124,32 @@ fn escape_while_a_background_click_glides_sends_none_of_it() {
     let reply = rig.s.click(params(json!({"target":"1","x":5,"y":5})));
     assert_eq!(reason(&reply), STOPPED);
     assert_eq!(rig.count("post_input"), 0);
+}
+
+/// A button let go after the lease ended would drop what it drags on the user's own desktop.
+#[test]
+fn a_drag_the_user_interrupts_lets_go_before_the_lease_ends() {
+    for (kind, refused) in [("key", Some(("UserIntervened", None))), ("escape", STOPPED)] {
+        let mut rig = Rig::scripted(json!({
+            "delay_ms": {"click": 1000},
+            "input_tap_timeline": [{"t_ms": 900, "kind": kind}]
+        }));
+        rig.s.control_acquire().expect("lease");
+        capture(&mut rig.s, "desktop");
+        let dragged = rig.s.drag(params(json!({
+            "target": "desktop", "from": {"x": 5, "y": 5}, "to": {"x": 9, "y": 9}
+        })));
+        assert_eq!(reason(&dragged), refused, "{kind}");
+        assert!(!rig.s.holds_lease());
+        let lines = rig.sink.lines();
+        let at = |end: &str| lines.iter().position(|line| line.ends_with(end));
+        let up = at("button left down=false").expect("the button went up");
+        assert!(at("button left down=true").expect("pressed") < up);
+        assert!(
+            up < at("presence hide").expect("the lease ended"),
+            "{lines:?}"
+        );
+    }
 }
 
 #[test]
@@ -290,7 +317,16 @@ impl InputGuard for WhileWaiting {
         })
     }
 
-    fn disarm(&mut self) {}
+    fn disarm(&mut self) -> Option<GuardSignal> {
+        match self.due.take() {
+            Some(Due::Input(signal)) => Some(signal),
+            Some(Due::StopChord) => {
+                self.fake.press_stop_chord();
+                None
+            }
+            None => None,
+        }
+    }
 }
 
 /// Another engine types a long text and keeps the lock. It lets go after `BOUND`, so a wait that
@@ -318,6 +354,7 @@ fn the_user_ends_the_wait_for_another_engines_lock() {
         let mut rig = Rig::build(
             scenario(&spaces),
             json!({"reportMode":"object"}),
+            None,
             |backend| Session::for_roots(backend, &roots),
         );
         let guard = WhileWaiting::new(rig.fake.handle(), due);
@@ -346,20 +383,28 @@ struct AfterTheRestore {
     told: bool,
 }
 
+impl AfterTheRestore {
+    fn due(&mut self) -> Option<GuardSignal> {
+        let is_front = self.fake.origin().ok()?.front_window.as_deref() == Some("2");
+        self.visited |= is_front;
+        let is_due = self.visited && !is_front && !self.told;
+        self.told |= is_due;
+        is_due.then_some(GuardSignal::Human)
+    }
+}
+
 impl InputGuard for AfterTheRestore {
     fn arm(&mut self, _policy: GuardPolicy) -> BackendResult<()> {
         Ok(())
     }
 
     fn poll(&mut self) -> BackendResult<Option<GuardSignal>> {
-        let is_front = self.fake.origin()?.front_window.as_deref() == Some("2");
-        self.visited |= is_front;
-        let is_due = self.visited && !is_front && !self.told;
-        self.told |= is_due;
-        Ok(is_due.then_some(GuardSignal::Human))
+        Ok(self.due())
     }
 
-    fn disarm(&mut self) {}
+    fn disarm(&mut self) -> Option<GuardSignal> {
+        self.due()
+    }
 }
 
 /// The idle window ends the lease under a slow activation, and the call would visit again. The user
@@ -415,13 +460,52 @@ fn escape_while_a_lease_cannot_begin_is_kept() {
     }
 }
 
+/// The setup fails and the guard is lost meanwhile: the call hears of the guard, unless the user's own
+/// input outranks it.
+#[test]
+fn a_guard_lost_while_a_lease_cannot_begin_is_the_reason_of_the_refusal() {
+    struct Lost(Option<GuardSignal>);
+    impl InputGuard for Lost {
+        fn arm(&mut self, _policy: GuardPolicy) -> BackendResult<()> {
+            Ok(())
+        }
+
+        fn poll(&mut self) -> BackendResult<Option<GuardSignal>> {
+            Err(Refusal::new(
+                EngineCode::StopPathUnavailable,
+                Reason::NoListener,
+            ))
+        }
+
+        fn disarm(&mut self) -> Option<GuardSignal> {
+            self.0.take()
+        }
+    }
+    struct NoForeground;
+    impl Backend for NoForeground {}
+    let blind = Some(("StopPathUnavailable", Some("no_listener")));
+    for (unread, expected, end) in [
+        (None, blind, LeaseEnd::GuardBlind),
+        (Some(GuardSignal::Escape), STOPPED, LeaseEnd::Escape),
+    ] {
+        let mut control = Control {
+            input_guard: Some(Box::new(Lost(unread))),
+            ..Control::default()
+        };
+        let refused = control.begin_lease(&mut NoForeground, 0, None);
+        assert_eq!(reason(&refused), expected);
+        assert_eq!(control.interrupted, Some(end));
+        assert!(control.lease.is_none());
+    }
+}
+
 /// The typing interrupt reads the guard while the backend still types. The lease then ends for
 /// another reason, for example because the backend failed the text by itself.
 #[test]
 fn input_the_session_has_read_outlives_another_end() {
     for (kind, end, next) in [
         ("escape", LeaseEnd::Escape, STOPPED),
-        ("key", LeaseEnd::Takeover, None),
+        ("key", LeaseEnd::Takeover, NEEDS_GRANT),
     ] {
         for why in [LeaseEnd::Takeover, LeaseEnd::Release, LeaseEnd::Idle] {
             let mut rig = Rig::scripted(json!({"input_tap_timeline":[{"t_ms":50,"kind":kind}]}));
@@ -459,4 +543,70 @@ fn a_key_during_a_display_release_still_parks_the_hold() {
         .click(params(json!({"target":"1","x":5,"y":5})))
         .expect("a background click");
     assert!(!rig.s.display_awake.get().holds_display_awake());
+}
+
+/// The guard's disarm answer is the last word: an Escape it read after the last poll ends the
+/// lease and suspends the approval.
+#[test]
+fn an_escape_answered_by_disarm_ends_the_lease_and_suspends_the_approval() {
+    let mut rig = Rig::scripted(json!({"input_tap_timeline":[{"t_ms":50,"kind":"escape"}]}));
+    rig.s.control_acquire().expect("lease");
+    rig.fake.clock().advance(50);
+    rig.s.control_release();
+    assert_eq!(rig.ended(), Some(LeaseEnd::Escape));
+    assert!(rig.s.consent().is_foreground_stopped());
+    assert_eq!(reason(&rig.s.control_acquire()), STOPPED);
+}
+
+/// An Escape the session has read before the host ends the lease still ends it: the release records
+/// Escape and suspends the approval.
+#[test]
+fn an_escape_read_before_a_release_is_the_end_and_suspends_the_approval() {
+    let mut rig = Rig::scripted(json!({"input_tap_timeline":[{"t_ms":50,"kind":"escape"}]}));
+    rig.s.control_acquire().expect("lease");
+    rig.fake.clock().advance(50);
+    rig.s.funnel.control.observe_guard();
+    rig.s.control_release();
+    assert_eq!(rig.ended(), Some(LeaseEnd::Escape));
+    assert!(rig.s.consent().is_foreground_stopped());
+    assert_eq!(reason(&rig.s.control_acquire()), STOPPED);
+}
+
+/// The guard is lost during the activation, so the user's click reaches the desktop. The entry knows of
+/// it and the guard does not: the lease still ends as his, and no later call takes the desktop back.
+#[test]
+fn a_click_that_ends_an_activation_is_the_users_takeover_also_without_the_guard() {
+    for is_lost in [false, true] {
+        let mut rig = Rig::new(
+            scenario(&json!({
+                "foreground": {
+                    "spaces": {"1":"A"}, "window_spaces": {"1":"A","2":"B"},
+                    "user_clicks": "3"
+                },
+                "windows": [
+                    {"id":"1","title":"One","app":"Notes","pid":1,"x":0,"y":0,"width":100,"height":100,"focused":true},
+                    {"id":"2","title":"Two","app":"Mail","pid":2,"x":0,"y":0,"width":100,"height":100,"focused":false},
+                    {"id":"3","title":"Three","app":"Mail","pid":2,"x":0,"y":0,"width":100,"height":100,"focused":false}
+                ]
+            })),
+            json!({"reportMode":"object"}),
+        );
+        rig.s.control_acquire().expect("lease");
+        rig.lost.store(is_lost, Ordering::SeqCst);
+        let refused = rig
+            .s
+            .funnel
+            .control
+            .visit(rig.s.backend.as_mut(), Some("2"))
+            .expect_err("the user chose");
+        assert_eq!(refused.code, EngineCode::UserIntervened, "lost: {is_lost}");
+        assert!(rig.s.funnel.control.lease.is_none(), "lost: {is_lost}");
+        assert_eq!(rig.ended(), Some(LeaseEnd::Takeover), "lost: {is_lost}");
+        let now = rig.fake.origin().expect("after");
+        assert_eq!(now.front_window.as_deref(), Some("3"), "lost: {is_lost}");
+        assert_eq!(rig.count("restore_space"), 0, "lost: {is_lost}");
+        rig.lost.store(false, Ordering::SeqCst);
+        assert_eq!(reason(&visit(&mut rig.s)), NEEDS_GRANT, "lost: {is_lost}");
+        assert_eq!(rig.count("post_input"), 0);
+    }
 }

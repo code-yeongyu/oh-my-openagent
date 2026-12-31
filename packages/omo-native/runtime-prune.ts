@@ -1,4 +1,4 @@
-import { readdirSync, renameSync, rmSync } from "node:fs"
+import { closeSync, lstatSync, openSync, readdirSync, renameSync, rmSync } from "node:fs"
 import { basename, dirname, join, sep } from "node:path"
 import { listProcesses } from "./bin/lib/process-list.js"
 import { RELEASE_VERSION } from "./release-version"
@@ -8,6 +8,7 @@ import { RELEASE_VERSION } from "./release-version"
 // own, keeping the newest older one for a rollback and any runtime a live process runs.
 const RETAINED_PREVIOUS_RUNTIMES = 1
 const PRUNE_PREFIX = ".prune-"
+const WINDOWS_LAUNCHER = "omo.exe"
 
 export type RuntimePruneResult = {
   readonly removed: readonly string[]
@@ -38,12 +39,13 @@ export function pruneProvisionedRuntimes(options: {
   } catch {
     return result
   }
-  // A prune interrupted between its rename and its delete leaves a renamed tree that nothing runs from.
-  // A live pruner's tree is skipped: it may still rename that tree back to a runtime in use.
+  // A live pruner may still restore its tree. On Windows a program can run even from an abandoned one.
   for (const entry of entries.filter((name) => name.startsWith(PRUNE_PREFIX))) {
     if (pruneOwnerAlive(entry)) continue
+    const directory = join(options.root, entry)
     try {
-      rmSync(join(options.root, entry), { recursive: true, force: true })
+      if (platform === "win32" && (windowsRuntimeInUse(directory) || !removeWindowsLauncher(directory))) continue
+      rmSync(directory, { recursive: true, force: true })
     } catch {
       // Still held (a Windows handle closes late); the next prune retries it.
     }
@@ -58,8 +60,8 @@ export function pruneProvisionedRuntimes(options: {
   result.kept.push(...unnamed.slice(0, RETAINED_PREVIOUS_RUNTIMES))
   const candidates = unnamed.slice(RETAINED_PREVIOUS_RUNTIMES)
   if (candidates.length === 0) return result
-  // Windows refuses to rename a directory while a file inside it is open, which covers a running
-  // runtime without a CIM query that costs seconds on every launch.
+  // Windows lets a directory move while a program in it runs, so its programs are checked instead: a process
+  // listing would cost seconds on every launch.
   const list = platform === "win32" ? () => [] : (options.listRunning ?? listRunningCommands)
   const running = list()
   if (running === undefined) {
@@ -69,7 +71,7 @@ export function pruneProvisionedRuntimes(options: {
   const renamed: { version: string; directory: string; pruning: string }[] = []
   for (const version of candidates) {
     const directory = join(options.root, version)
-    if (runsFrom(running, directory)) {
+    if (runsFrom(running, directory) || (platform === "win32" && windowsRuntimeInUse(directory))) {
       result.kept.push(version)
       continue
     }
@@ -90,12 +92,15 @@ export function pruneProvisionedRuntimes(options: {
     }
   }
   if (renamed.length === 0) return result
-  // A runtime started between the listing above and its rename still runs from the old path. Once
-  // renamed, nothing new can start there, so one more listing catches every such process; its runtime
-  // goes back before it loads a file lazily. An unreadable second listing keeps every runtime.
+  // Catch a start between the first check and the rename. POSIX argv still names the original
+  // directory, while the Windows image must be checked at its new path.
   const after = list()
   for (const { version, directory, pruning } of renamed) {
-    if (after === undefined || runsFrom(after, directory)) {
+    if (
+      after === undefined ||
+      runsFrom(after, directory) ||
+      (platform === "win32" && (windowsRuntimeInUse(pruning) || !removeWindowsLauncher(pruning)))
+    ) {
       try {
         renameSync(pruning, directory)
         result.kept.push(version)
@@ -112,6 +117,48 @@ export function pruneProvisionedRuntimes(options: {
     }
   }
   return result
+}
+
+/**
+ * Whether a program runs from this folder on Windows: its image can't be opened for writing then. The launcher is
+ * looked at first, so an open session costs one failed open per launch. The other programs (engine, helpers, the
+ * bundled shell) can outlive it.
+ */
+function windowsRuntimeInUse(directory: string): boolean {
+  try {
+    if (!isRealDirectory(directory)) return false
+    if (imageRuns(join(directory, WINDOWS_LAUNCHER))) return true
+    return readdirSync(directory, { recursive: true, encoding: "utf8" }).some(
+      (name) => name.toLowerCase().endsWith(".exe") && imageRuns(join(directory, name)),
+    )
+  } catch (error) {
+    // Gone since the listing: a concurrent pruner has it. Anything else is unclear, so the runtime stays.
+    return errorCode(error) !== "ENOENT"
+  }
+}
+
+function imageRuns(executable: string): boolean {
+  try {
+    closeSync(openSync(executable, "r+"))
+    return false
+  } catch (error) {
+    return errorCode(error) !== "ENOENT"
+  }
+}
+
+/** Without its launcher nobody can start the runtime any more. False: it was started just now, and nothing is gone. */
+function removeWindowsLauncher(directory: string): boolean {
+  try {
+    if (isRealDirectory(directory)) rmSync(join(directory, WINDOWS_LAUNCHER), { force: true })
+    return true
+  } catch {
+    return false
+  }
+}
+
+// A link in the runtime root is removed itself; nothing in its target is looked at or deleted.
+function isRealDirectory(directory: string): boolean {
+  return lstatSync(directory, { throwIfNoEntry: false })?.isDirectory() === true
 }
 
 // The launcher execs the runtime by its absolute path, so argv[0] starts with the runtime directory.

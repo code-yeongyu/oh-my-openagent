@@ -10,6 +10,19 @@ export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
     tokens: ["alias", "device"],
     reason: "the local API's command target fields",
   },
+  "packages/omo-config-core/src/loader/user-only-keys.ts": {
+    tokens: [
+      "claude_code",
+      "computer",
+      "device_service",
+      "git_master",
+      "memory",
+      "model_capabilities",
+      "monitor",
+      "openclaw",
+    ],
+    reason: "sections of omo.jsonc whose keys a project's file cannot set freely",
+  },
   "packages/omo-native/account-sign-in-events.ts": {
     tokens: ["code", "invite"],
     reason:
@@ -38,6 +51,10 @@ export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
   "packages/omo-senpi/src/components/memory/desktop-sync/bootGate.ts": {
     tokens: ["--inspect"],
     reason: "reads NODE_OPTIONS of the running runtime",
+  },
+  "packages/omo-senpi/src/components/remote/attach.ts": {
+    tokens: ["set_project_setting", "set_project_trust"],
+    reason: "engine RPC record types an attach refuses to send",
   },
   "packages/omo-senpi/src/components/remote/sessions.ts": {
     tokens: ["device"],

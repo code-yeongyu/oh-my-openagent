@@ -1,3 +1,11 @@
+## 2026-12-29 - An in-process child's project trust follows its own folder (#18172)
+
+`createParentRegistrySessionContext` asks for the trust with the child's folder, and `TaskRuntimeContext.projectTrustFor` hands the session's yes to the same real folder only. For any other folder the answer is `"saved"`: `createRuntimeFallbackSettings` reads the saved decision and takes only a yes for one, on every supported engine. An unknown decision stays no trust.
+
+## 2026-12-28 - Keep shared instructions ahead of per-task metadata (#18111)
+
+The in-process runner now places nonblank instructions directly after the agent identity. Task ID, parent and root sessions, depth and the request follow. Bare prompts and resume behavior are unchanged.
+
 ## 2026-12-27 - A refused follow-up does not settle a running turn (#18034)
 
 `createInputDelivery` remembers that the child accepted a turn, or was found at one after a restart. Until that turn

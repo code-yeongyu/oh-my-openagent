@@ -1,10 +1,12 @@
 //! Recover before the last safety pass and write the marker before sending any input.
 
+use omo_computer_core::params::ReportMode;
 use omo_computer_safety::gate::verdicts::LeaseRefusal;
 
+use super::super::act::Act;
 use super::super::record::target_id;
 use super::super::recovery::Verdict;
-use super::super::{MARKER_UNAVAILABLE, TRANSACTION_FAILED};
+use super::super::{Refused, MARKER_UNAVAILABLE, TRANSACTION_FAILED};
 use super::{Admitted, Attempted};
 use crate::budget::PermitKind;
 use crate::intervention::MidSend;
@@ -21,6 +23,14 @@ impl Session {
                 TRANSACTION_FAILED.into(),
             ));
         };
+        if let Err(still_down) = self.admit_beside_holds() {
+            let refused = Refused::from(still_down).with_input_still_down();
+            return Attempted::before_send(self.refuse(
+                call.record,
+                Some("Holds".to_owned()),
+                refused,
+            ));
+        }
         match self.funnel.recover(&call.call_id) {
             Err(refused) => {
                 return Attempted::before_send(self.refuse(
@@ -44,6 +54,11 @@ impl Session {
         let aim = self.cursor_aim(&call);
         let previous = self.offer_cursor(call.mutation.method, aim);
         let glide = self.wait_for_landing(&call, previous, aim);
+        if let (ReportMode::Object, Some(window)) =
+            (call.report_mode, target_id(&call.mutation.call.target))
+        {
+            call.page = self.page_before(&call.mutation.events, window, call.waited);
+        }
         // Time passes between the first gate and here (the busy wait, another holder of the
         // interaction lock, a takeover wait): the last pass runs the gate again under the lock,
         // after every wait, and nothing is SENT before it. (The exec permit and the marker
@@ -135,8 +150,8 @@ impl Session {
             .admission
             .pid
             .and_then(|pid| MidSend::start(self.backend.as_ref(), pid, call.policy));
-        let outcome = match call.mutation.opens {
-            Some(app) => self.open_watched(app),
+        let outcome = match &call.mutation.act {
+            Some(act) => self.act(act),
             None => self.send_watched(
                 std::mem::take(&mut call.mutation.events),
                 call.route.clone(),
@@ -148,7 +163,7 @@ impl Session {
         drop(lock);
         // A refused open did nothing, and an app without a window is no target an observation
         // could unblock.
-        let sent = call.mutation.opens.is_none() || outcome.count > 0;
+        let sent = !matches!(call.mutation.act, Some(Act::Open(_))) || outcome.count > 0;
         Attempted {
             result: self.finish_mutation(call, outcome),
             sent,

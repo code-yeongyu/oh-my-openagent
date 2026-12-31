@@ -84,21 +84,6 @@ impl<S: HookServer> Win32InputGuard<S> {
         }
     }
 
-    /// Ends the lease and answers the strongest signal no poll did, also when the guard was lost.
-    /// `None` when nothing was armed. What was withheld and is still down stays so until it comes
-    /// up or [`DRAIN_WITHIN`] has passed.
-    #[must_use = "an unread Escape is the user's stop"]
-    pub fn disarm(&mut self) -> Option<GuardSignal> {
-        let armed = self.armed.take()?;
-        let now = self.server.now();
-        let unread = armed.report.end(now + DRAIN_WITHIN);
-        if armed.report.is_over(now) {
-            armed.give_back();
-        }
-        self.last = Some(armed);
-        unread
-    }
-
     /// Gives all of the input back at once.
     fn let_go(&mut self) {
         for hooks in [self.armed.take(), self.last.take()].into_iter().flatten() {
@@ -170,9 +155,16 @@ impl<S: HookServer> InputGuard for Win32InputGuard<S> {
         }
     }
 
-    /// The trait has no answer for the unread signal yet; the inherent method has.
-    fn disarm(&mut self) {
-        let _unread = Self::disarm(self);
+    /// Withholds for [`DRAIN_WITHIN`] at most after the lease.
+    fn disarm(&mut self) -> Option<GuardSignal> {
+        let armed = self.armed.take()?;
+        let now = self.server.now();
+        let unread = armed.report.end(now + DRAIN_WITHIN);
+        if armed.report.is_over(now) {
+            armed.give_back();
+        }
+        self.last = Some(armed);
+        unread
     }
 }
 
