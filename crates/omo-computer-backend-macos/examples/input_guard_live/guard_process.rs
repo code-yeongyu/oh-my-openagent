@@ -129,10 +129,9 @@ impl GuardProcess {
         self.answers
             .read_line(&mut line)
             .map_err(|error| error.to_string())?;
-        if !line.ends_with('\n') {
-            return Err(format!("the process ended within an answer: {line:?}"));
-        }
-        Ok(line.trim_end().to_owned())
+        line.strip_suffix('\n')
+            .map(str::to_owned)
+            .ok_or_else(|| format!("the process ended within an answer: {line:?}"))
     }
 
     pub fn ask(&mut self, command: &str) -> Result<String, String> {
