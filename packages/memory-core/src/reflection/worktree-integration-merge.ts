@@ -5,7 +5,13 @@ import { NO_AUTO_MAINTENANCE } from "../git/no-auto-maintenance"
 import { describeDirtyParent } from "../git/porcelain"
 import { commitTree } from "../git/private-tree"
 import type { ReflectionWorktree } from "./worktree"
-import { clearOwnedMerge, holdsExactlyTip, recordStrandedMerge } from "./worktree-integration-heal"
+import {
+  clearOwnedMerge,
+  gitPath,
+  holdsExactlyTip,
+  recordStrandedMerge,
+  singleMergeHead,
+} from "./worktree-integration-heal"
 import {
   gitOrThrow,
   isIndexLockFailure,
@@ -58,6 +64,8 @@ export async function mergeValidatedTip(
     retry,
     runId,
   } = request
+  const mergePath = await gitPath(tree, "MERGE_HEAD")
+  const foreignMerge = async () => existsSync(mergePath) && (!owned || (await singleMergeHead(mergePath)) !== tipSha)
   const message = "merge(reflection): " + request.summary + "\n\nOmo-Run: " + runId + "\n"
   const stale = (
     detail: string,
@@ -102,7 +110,11 @@ export async function mergeValidatedTip(
       ).stdout
       if (status) return stale(describeDirtyParent(status))
     }
-    const result = await publish(tree, { head, commit }, retry, owned, runId)
+    const result = (await foreignMerge())
+      ? "foreign"
+      : await publish(tree, { head, commit }, retry, owned, runId, foreignMerge)
+    if (result === "foreign")
+      return { outcome: "parent_dirty", detail: "Parent repository contains another interrupted merge" }
     if (result === "retry") continue
     if (result === "dirty") return stale("Memory changed during publication")
     if (owned) await clearOwnedMerge(tree, tipSha)

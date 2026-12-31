@@ -1,18 +1,14 @@
 import { dirname, join, resolve } from "node:path"
 import { existsSync, readFile, rm, writeFile } from "../fs/resilient"
 import { readEntries } from "./completion-dream-index"
-import type { ReservationRunLedger } from "./run-ledger"
-import { changes, matches } from "./worktree-publication-files"
+import { parseReservationRunLedger } from "./run-ledger"
+import { inspect, matches } from "./worktree-publication-files"
 import { mergeValidatedTip } from "./worktree-integration-merge"
 import type { ReflectionWorktree } from "./worktree"
 import type { IntegrateValidatedReflectionInput, WriterLock } from "./worktree-integration"
 import { gitOrThrow, isAncestor, optionalRevision, runGit, type IndexLockRetry } from "./worktree-integration-git"
 
-// A reflection merge whose index could not be put back (index.lock held through every retry) leaves
-// the validated tip staged in the parent (omo #11993). It records that tip here, inside .git, and
-// we finish legacy residue only when it is intact. New attempts interrupted by an index lock
-// leave the real index alone and retry publication only against the recorded HEAD.
-
+// Legacy merges staged the tip. New pending merges leave the index alone (#11993).
 const STRANDED_MERGE = "omo-stranded-reflection-merge.json"
 
 interface StrandedReflectionMerge {
@@ -22,10 +18,15 @@ interface StrandedReflectionMerge {
   readonly runId: string
 }
 
-async function gitPath(tree: ReflectionWorktree, name: string) {
+export async function gitPath(tree: ReflectionWorktree, name: string) {
   const dir = tree.parent.dir
   const result = await gitOrThrow(tree.exec, dir, ["rev-parse", "--git-path", name])
   return resolve(dir, result.stdout.replace(/\r?\n$/, ""))
+}
+
+export async function singleMergeHead(path: string) {
+  const raw = await readFile(path, "utf8").catch(() => "")
+  return /^([a-f0-9]{40}|[a-f0-9]{64})(?:\r?\n)?$/.exec(raw)?.[1]
 }
 
 export async function recordStrandedMerge(
@@ -41,6 +42,8 @@ function parseStranded(raw: string): StrandedReflectionMerge | null {
     if (typeof value !== "object" || value === null) return null
     const { head, tipSha, runId } = value as Record<string, unknown>
     if (typeof head !== "string" || typeof tipSha !== "string" || typeof runId !== "string") return null
+    const sha = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
+    if (!sha.test(head) || !sha.test(tipSha)) return null
     return { head, tipSha, runId, pending: "pending" in value && value.pending === true }
   } catch {
     return null
@@ -62,9 +65,9 @@ async function reflectionOwner(tree: ReflectionWorktree, runId: string, tip: str
   if (!/^[a-zA-Z0-9._-]+$/.test(runId) || runId === "." || runId === "..") return false
   try {
     const file = join(dirname(dirname(tree.dir)), "reflection", "runs", runId, "ledger.json")
-    const ledger: Partial<ReservationRunLedger> | null = JSON.parse(await readFile(file, "utf8"))
+    const ledger = parseReservationRunLedger(JSON.parse(await readFile(file, "utf8")))
     return (
-      ledger?.runId === runId &&
+      ledger.runId === runId &&
       ledger.kind === "reflection" &&
       (ledger.validatedTipSha === undefined || ledger.validatedTipSha === tip)
     )
@@ -73,17 +76,39 @@ async function reflectionOwner(tree: ReflectionWorktree, runId: string, tip: str
   }
 }
 
-// Compare the actual files too. Git can hide edits marked assume-unchanged and additions now untracked.
 async function settled(tree: ReflectionWorktree, marker: StrandedReflectionMerge, head: string) {
+  if (marker.pending) return head !== marker.head
   const dir = tree.parent.dir
-  if (await isAncestor(tree.exec, dir, marker.tipSha, head)) return true
   const git = async (args: readonly string[]) => (await gitOrThrow(tree.exec, dir, args)).stdout
-  const paths = (await changes(tree, marker.head, marker.tipSha)).map((entry) => entry.path)
-  const flags = ["--no-optional-locks", "--literal-pathspecs"]
-  if (paths.length && (await git([...flags, "status", "--porcelain", "--", ...paths]))) return false
+  const ancestor = await runGit(tree.exec, dir, ["merge-base", "--is-ancestor", marker.tipSha, head])
+  if (ancestor.code === 0) return true
+  if (ancestor.code !== 1) return undefined
+  // A configured submodule ignore rule can hide a gitlink even from git diff.
+  const before = await readEntries(git, marker.head)
+  const after = await readEntries(git, marker.tipSha)
+  const paths = [...new Set([...before.keys(), ...after.keys()])].filter((p) => before.get(p) !== after.get(p))
+  // Check the index and file contents separately so a mode-only change can be reviewed.
+  const staged = ["--literal-pathspecs", "diff", "--cached", "--name-only", "--ignore-submodules=none"]
+  if (paths.length && (await git([...staged, "--", ...paths]))) return false
   const entries = await readEntries(git, head)
-  for (const path of paths) if (!(await matches(tree, dir, path, entries.get(path)?.split(" ")[1]))) return false
-  return (await optionalRevision(tree.exec, dir, "HEAD")) === head
+  const config = await runGit(tree.exec, dir, ["config", "--type=bool", "--get", "core.fileMode"])
+  const unset = config.code === 1 && !config.stderr
+  const checkMode = process.platform !== "win32" && (unset || config.stdout.trim() === "true")
+  let uncertain = config.code !== 0 && !unset
+  for (const path of paths) {
+    if ([before, after].some((revision) => revision.get(path)?.startsWith("160000 "))) {
+      uncertain = true
+      continue
+    }
+    const [mode, oid] = entries.get(path)?.split(" ") ?? []
+    if (!(await matches(tree, dir, path, oid))) return false
+    if (checkMode && oid) {
+      const file = await inspect(dir, path)
+      if (!file || Boolean(file.mode & 0o100) !== (mode === "100755")) uncertain = true
+    }
+  }
+  if (uncertain || (await optionalRevision(tree.exec, dir, "HEAD")) !== head) return undefined
+  return true
 }
 
 // A recovering dream checks before revalidation replaces the old tip. Take the lock only for actual residue.
@@ -98,14 +123,15 @@ export async function healStrandedMerge(
   const hold = {
     outcome: "parent_dirty",
     reason: "legacy_merge",
-    detail: `An older version left a memory change half finished in ${dir}. It was never checked. Undo it with git reset --merge (this also discards anything else you have staged), or keep it with git commit.`,
+    detail: `An older version left a memory change half finished in ${dir}. It was never checked. To undo it, first copy that folder somewhere safe. Then run git reset --merge in the original folder. This discards staged changes and conflicts you resolved by hand. To keep it, resolve any conflicts, run git add on those files, then run git commit.`,
   } as const
   const path = await gitPath(worktree, STRANDED_MERGE)
-  const merging = existsSync(await gitPath(worktree, "MERGE_HEAD"))
+  const mergePath = await gitPath(worktree, "MERGE_HEAD")
+  const merging = existsSync(mergePath)
   const marked = existsSync(path)
   if (!marked && !merging) return
   if (lock) return lock(() => healStrandedMerge(worktree, input))
-  const mergeHead = merging ? await optionalRevision(exec, dir, "MERGE_HEAD") : null
+  const mergeHead = merging ? await singleMergeHead(mergePath) : undefined
   if (!marked) {
     if (mergeHead !== input.validated.tipSha) {
       // A trailer can identify the notice for a later run. It never authorizes publication.
@@ -117,20 +143,35 @@ export async function healStrandedMerge(
     }
     return hold
   }
+  const undecided = () =>
+    existsSync(mergePath)
+      ? hold
+      : { ...hold, detail: hold.detail + ` Once the folder looks right, delete ${path} to resume reflections.` }
   const stranded = parseStranded(await readFile(path, "utf8").catch(() => ""))
-  if (!stranded || (merging && (stranded.pending || mergeHead !== stranded.tipSha))) return hold
-  const head = await optionalRevision(exec, dir, "HEAD")
-  if (!stranded.pending && !merging && head && (await settled(worktree, stranded, head).catch(() => false))) {
-    await rm(path, { force: true })
-    return
+  const commit = (sha: string) => optionalRevision(exec, dir, sha + "^{commit}")
+  if (!stranded || !(await commit(stranded.tipSha)) || !(await commit(stranded.head))) {
+    // Without the old paths, staged work could still be the merge.
+    const staged = await runGit(exec, dir, ["diff", "--cached", "--quiet", "--ignore-submodules=none", "--"])
+    return staged.code === 1 ? hold : undecided()
   }
+  const head = await optionalRevision(exec, dir, "HEAD")
+  if (!head) return undecided()
+  if (merging && (stranded.pending || mergeHead !== stranded.tipSha)) return hold
+  const clear = async () => {
+    const conflicts = await runGit(exec, dir, ["ls-files", "--unmerged", "-z"])
+    if (conflicts.code !== 0) return undecided()
+    if (conflicts.stdout || existsSync(mergePath)) return hold
+    await rm(path, { force: true })
+  }
+  if (!merging) {
+    const resolved = await settled(worktree, stranded, head).catch(() => undefined)
+    if (resolved === undefined) return undecided()
+    if (resolved) return clear()
+  }
+  if (!(await reflectionOwner(worktree, stranded.runId, stranded.tipSha))) return stranded.pending ? clear() : hold
   if (!stranded.pending) {
-    if (!(await reflectionOwner(worktree, stranded.runId, stranded.tipSha))) return hold
     if (head !== stranded.head || !(await isAncestor(exec, dir, stranded.head, stranded.tipSha))) return hold
     if (!(await holdsExactlyTip(worktree, stranded.tipSha))) return hold
-  } else if (head !== stranded.head) {
-    await rm(path, { force: true })
-    return
   }
   if (!retry || (stranded.pending && (await worktree.parent.status()).trim())) return
   const outcome = await mergeValidatedTip(
@@ -145,13 +186,15 @@ export async function healStrandedMerge(
       withWriterLock: (op) => op(),
     },
   )
-  if (outcome.outcome === "merged") await rm(path, { force: true })
-  else if (merging) return hold
+  if (outcome.outcome === "merged") return clear()
+  if (merging) return hold
 }
 
 export async function clearOwnedMerge(tree: ReflectionWorktree, tip: string) {
-  if ((await optionalRevision(tree.exec, tree.parent.dir, "MERGE_HEAD")) !== tip) return
+  const mergePath = await gitPath(tree, "MERGE_HEAD")
   for (const name of ["MERGE_MSG", "MERGE_MODE", "AUTO_MERGE", "MERGE_HEAD"]) {
-    await rm(await gitPath(tree, name), { force: true })
+    const path = name === "MERGE_HEAD" ? mergePath : await gitPath(tree, name)
+    if ((await singleMergeHead(mergePath)) !== tip) return
+    await rm(path, { force: true })
   }
 }
