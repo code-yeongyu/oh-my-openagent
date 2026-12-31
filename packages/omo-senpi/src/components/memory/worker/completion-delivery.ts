@@ -12,7 +12,6 @@ import { readCompletionRecord, writeCompletionRecord } from "./completion-record
 import { failureFingerprint } from "./failure-detail"
 import { readCachedRecords } from "./health"
 import { readReflectionRecap } from "./reflection-recap"
-import { deliverRetainedNotice, recoverRetainedNotices } from "./retained-notice"
 
 const DETAILED_DRAIN_LIMIT = 5
 const COMPLETION_MAX_AGE_MS = 7 * 24 * 60 * 60_000
@@ -27,8 +26,8 @@ export async function consumePendingReflectionCompletions(
   try {
     names = (await readdir(completionsDir)).filter((name) => name.endsWith(".json")).sort()
   } catch (error) {
-    if (errorCode(error) !== "ENOENT") throw error
-    names = []
+    if (errorCode(error) === "ENOENT") return []
+    throw error
   }
 
   const pending: ReflectionCompletionRecord[] = []
@@ -39,12 +38,11 @@ export async function consumePendingReflectionCompletions(
     const record = await readCompletionRecord(join(completionsDir, name))
     if (record?.identity === identity && record.delivery.status === "pending") pending.push(record)
   }
-  await recoverRetainedNotices(live, pending)
   pending.sort((left, right) => Date.parse(right.finishedAt) - Date.parse(left.finishedAt))
 
   const cutoff = nowMs - COMPLETION_MAX_AGE_MS
   const expired = (record: ReflectionCompletionRecord) =>
-    !record.retainedFolder && !record.notifyDirtyParent && Date.parse(record.finishedAt) < cutoff
+    !record.notifyDirtyParent && Date.parse(record.finishedAt) < cutoff
   const fresh = pending.filter((record) => !expired(record))
   const stale = pending.filter(expired)
   const consumed: ReflectionCompletionRecord[] = []
@@ -54,11 +52,13 @@ export async function consumePendingReflectionCompletions(
       index < DETAILED_DRAIN_LIMIT ||
       (record.droppedCount ?? 0) > 0 ||
       record.staleDreamCount === 3 ||
-      record.notifyDirtyParent ||
-      record.retainedFolder
+      record.notifyDirtyParent
     ) {
-      const result = await deliverReflectionCompletion(completionsDir, record, live)
-      if (result.delivery.status === "consumed") consumed.push(result)
+      try {
+        consumed.push(await deliverReflectionCompletion(completionsDir, record, live))
+      } catch (error) {
+        live.logger?.warn("Could not deliver reflection completion", { runId: record.runId, error: describe(error) })
+      }
     } else {
       collapsed.push(record)
     }
@@ -66,9 +66,14 @@ export async function consumePendingReflectionCompletions(
 
   if (collapsed.length > 0) {
     live.api.appendEntry(REFLECTION_SUMMARY_ENTRY_TYPE, summarize(collapsed))
-    for (const record of collapsed) consumed.push(await markDelivered(completionsDir, record, live.sessionId))
   }
-  for (const record of stale) consumed.push(await markDelivered(completionsDir, record, live.sessionId))
+  for (const record of [...collapsed, ...stale]) {
+    try {
+      consumed.push(await markDelivered(completionsDir, record, live.sessionId))
+    } catch (error) {
+      live.logger?.warn("Could not deliver reflection completion", { runId: record.runId, error: describe(error) })
+    }
+  }
   return consumed
 }
 
@@ -80,14 +85,8 @@ export async function deliverReflectionCompletion(
   const delivered = { ...record, delivery: deliveryFor(live.sessionId) }
   const recap =
     live.identityContext === undefined ? undefined : await readReflectionRecap(live.identityContext, delivered)
-  const entry = recap === undefined ? delivered : { ...delivered, recap }
-  if (record.retainedFolder) {
-    const proof = await deliverRetainedNotice(live, entry)
-    if (!proof) return record
-    delivered.delivery = proof
-  } else {
-    live.api.appendEntry(REFLECTION_COMPLETION_ENTRY_TYPE, entry)
-  }
+  const { retainedFolder: _folder, ...entry } = delivered
+  live.api.appendEntry(REFLECTION_COMPLETION_ENTRY_TYPE, recap === undefined ? entry : { ...entry, recap })
   await writeCompletionRecord(completionsDir, delivered)
   return delivered
 }

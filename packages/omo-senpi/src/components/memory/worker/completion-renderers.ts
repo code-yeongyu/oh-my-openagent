@@ -1,6 +1,6 @@
 import type { EntryRenderer } from "@code-yeongyu/senpi"
 import { buildNoticeBox, type NoticeSpec } from "@oh-my-opencode/senpi-task/notice-box"
-import { normalizeRendererText, stripTerminalControls } from "@oh-my-opencode/senpi-task/renderer-text"
+import { normalizeRendererText } from "@oh-my-opencode/senpi-task/renderer-text"
 
 import { rememberedTitle, shortSha } from "../memory-notice-spec"
 import {
@@ -19,33 +19,12 @@ import { sanitizeReflectionReport, type ReflectionRecap } from "./reflection-rec
 
 type ReflectionCompletionEntry = ReflectionCompletionRecord & {
   readonly recap?: ReflectionRecap
-  readonly retainedErrors?: readonly string[]
 }
 
 export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletionEntry> = (entry, options, theme) => {
   const record = entry.data
   if (record === undefined) return undefined
-  const retained = record.retainedFolder
-    ? "Earlier versions and any later saves to them are in " + stripTerminalControls(record.retainedFolder)
-    : undefined
-  const notice = (spec: NoticeSpec) =>
-    buildNoticeBox(
-      retained
-        ? {
-            ...spec,
-            extra: [
-              ...(spec.extra ?? []),
-              { text: retained, tone: "dim" },
-              ...(record.retainedErrors ?? []).map((error) => ({
-                text: "Could not check " + stripTerminalControls(error),
-                tone: "warning" as const,
-              })),
-            ],
-          }
-        : spec,
-      options,
-      theme,
-    )
+  const notice = (spec: NoticeSpec) => buildNoticeBox(spec, options, theme)
   if (record.notifyDirtyParent && record.reason === "legacy_merge" && record.detail)
     return notice({ title: stripTerminalControls(record.detail), why: "" })
   if (record.notifyDirtyParent)
@@ -66,9 +45,7 @@ export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletion
       : undefined
   if (record.outcome !== "merged") {
     if (drop) return notice({ ...drop, tone: "warning" })
-    return retained
-      ? notice({ title: "Your notes changed while memory was being updated.", why: "", tone: "accent" })
-      : undefined
+    return undefined
   }
   const spec = reflectionNoticeSpec(record)
   return notice(

@@ -1,4 +1,3 @@
-import { createRetainedSession } from "./retained-session"
 import { afterEach, describe, expect, test } from "bun:test"
 import { realpathSync } from "node:fs"
 import { mkdtemp, readFile } from "node:fs/promises"
@@ -207,7 +206,7 @@ test("#given an offline third stale dream #when newer attempts fill the summary 
   expect(seen).toEqual(["stale-3"])
 })
 
-test("names a retained editor copy even after an extended absence", async () => {
+test("#given a legacy saved folder #when delivering the completion #then leave the path to the UI scan", async () => {
   const root = await mkdtemp(join(tmpdir(), "reflection-copy-delivery-"))
   roots.push(root)
   const retainedFolder = ".git/omo-kept/reflection-run-7"
@@ -216,18 +215,6 @@ test("names a retained editor copy even after an extended absence", async () => 
   const entries: unknown[] = []
   const live = {
     sessionId: "next-session",
-    retainedSession: createRetainedSession(
-      {
-        sessionManager: {
-          getLeafEntry: async () => ({
-            type: "custom",
-            customType: REFLECTION_COMPLETION_ENTRY_TYPE,
-            data: entries.at(-1),
-          }),
-        },
-      },
-      () => true,
-    ),
     api: {
       appendEntry(_type: string, data: unknown) {
         entries.push(data)
@@ -236,12 +223,8 @@ test("names a retained editor copy even after an extended absence", async () => 
     },
   }
   for (let i = 0; i < 2; i++)
-    await consumePendingReflectionCompletions(
-      root,
-      record.identity,
-      live,
-      Date.parse(record.finishedAt) + 10 * 86400000,
-    )
+    await consumePendingReflectionCompletions(root, record.identity, live, Date.parse(record.finishedAt))
   expect(entries).toHaveLength(1)
-  expect(entries[0]).toMatchObject({ retainedFolder })
+  expect(entries[0]).toMatchObject({ runId: record.runId })
+  expect(entries[0]).not.toHaveProperty("retainedFolder")
 })

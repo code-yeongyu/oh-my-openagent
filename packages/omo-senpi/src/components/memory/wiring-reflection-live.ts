@@ -23,8 +23,7 @@ import {
   type ReflectionLiveSession,
 } from "./worker"
 import { describeReflectionLauncher } from "./worker/launcher-identity"
-import { createRetainedSession } from "./worker/retained-session"
-import { guardedStatus, readUi, sessionIdFrom } from "./wiring-context"
+import { guardedStatus, isRecord, readUi } from "./wiring-context"
 import type { MemoryWiringOptions, StatusUi } from "./wiring-types"
 
 export interface MemoryReflectionLiveWiring {
@@ -96,15 +95,6 @@ export function createMemoryReflectionLiveWiring(
     const tracked: Promise<unknown> = refresh.catch(() => {}).finally(() => statusRefreshes.delete(tracked))
     statusRefreshes.add(tracked)
   }
-  function releaseNotices() {
-    const session = liveSession.current?.retainedSession
-    if (session)
-      track(
-        session
-          .close()
-          .catch((error) => options.logger?.warn("memory notice release failed", { error: describe(error) })),
-      )
-  }
   const footerLive = createMemoryFooterStatusLive({
     resolveContext: (sessionId) => options.sessions.get(sessionId)?.context,
     isActive: (identity) => activeRuns.isActive(identity),
@@ -152,7 +142,6 @@ export function createMemoryReflectionLiveWiring(
       }
       outstandingBinds.delete(sessionId)
       if (activeSession.current !== sessionId) return false
-      releaseNotices()
       liveSession.current = undefined
       return true
     },
@@ -160,7 +149,6 @@ export function createMemoryReflectionLiveWiring(
       const ui = readUi(eventCtx)
       // The engine emits transitions only; a failure may have started before this session became active.
       await syncNotifier?.changed(identity.identityPaths.repo, ui)
-      releaseNotices()
       const api = createReflectionCompletionApi(pi)
       liveSession.current =
         api === undefined
@@ -169,16 +157,10 @@ export function createMemoryReflectionLiveWiring(
               sessionId,
               api,
               identityContext: identity,
-              trackNoticeScan: track,
-              retainedSession: identity.oneShot
-                ? undefined
-                : createRetainedSession(
-                    eventCtx,
-                    () => liveSession.current?.api === api && sessionIdFrom(eventCtx) === sessionId,
-                  ),
               ...(ui === undefined ? {} : { ui }),
               ...(options.logger === undefined ? {} : { logger: options.logger }),
             }
+      const bound = liveSession.current
       const initialStatus = refreshInitialStatus(options, sessionId, identity, ui, requestPressureDream)
       if (initialStatus !== undefined) track(initialStatus)
       if (liveSession.current !== undefined) {
@@ -203,6 +185,21 @@ export function createMemoryReflectionLiveWiring(
         }
       }
       await rpcBridge.current?.sync()
+      if (ui && !identity.oneShot && !(isRecord(eventCtx) && eventCtx.hasUI === false)) {
+        const current = () => activeSession.current === sessionId && liveSession.current === bound
+        track(
+          new Promise<void>((resolve) => setImmediate(resolve)).then(async () => {
+            if (!current()) return
+            try {
+              const { notifyRetainedCopies } = await import("#omo-memory-memfs-runtime")
+              const terminal = isRecord(eventCtx) && eventCtx.mode === "tui"
+              await notifyRetainedCopies(identity.identityPaths.repo, ui, current, terminal)
+            } catch (error) {
+              options.logger?.warn("Could not show saved memory copies", { error: describe(error) })
+            }
+          }),
+        )
+      }
     },
     onReflectionLaunched,
     onLiveReflectionCompleted,
@@ -218,15 +215,6 @@ export function createMemoryReflectionLiveWiring(
             : guardedStatus(ui, () => !signal?.aborted && options.sessions.get(sessionId)?.context === identity),
         ),
       )
-      const live = liveSession.current
-      if (identity && live?.sessionId === sessionId && live.retainedSession?.pending) {
-        live.retainedSession.retry()
-        await consumePendingReflectionCompletions(
-          join(identity.identityPaths.reflection, "completions"),
-          identity.identity,
-          live,
-        )
-      }
       await rpcBridge.current?.sync(signal)
     },
     async syncRpc(): Promise<void> {

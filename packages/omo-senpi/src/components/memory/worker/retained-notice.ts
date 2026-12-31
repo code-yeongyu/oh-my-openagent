@@ -1,58 +1,156 @@
 import { join } from "node:path"
+import { resolveCommonGitDir } from "@oh-my-opencode/memory-core"
+import { lstat, readFile, readdir, realpathSync } from "@oh-my-opencode/memory-core/fs"
+import { stripTerminalControls } from "@oh-my-opencode/senpi-task/renderer-text"
+import type { ReflectionCompletionUi } from "./completion-contracts"
+import { missing, retainedSnapshot } from "./retained-snapshot"
+import { writeRunTextAtomic } from "./run-artifacts"
 
-import { keptNotesFolder, resolveCommonGitDir } from "@oh-my-opencode/memory-core"
-import { existsSync, lstatSync, readFile, readdir, realpathSync } from "@oh-my-opencode/memory-core/fs"
-
-import type { ReflectionCompletionRecord, ReflectionLiveSession } from "./completion-contracts"
-
-export type Notice = Pick<ReflectionCompletionRecord, "identity" | "runId" | "retainedFolder" | "delivery">
-
-export function retainedNotesFolder(repo: string, runId: string) {
-  const folder = join(resolveCommonGitDir(repo), keptNotesFolder(runId).slice(".git/".length))
-  return existsSync(folder) && lstatSync(folder).isDirectory() ? realpathSync(folder) : undefined
+function reason(error: unknown) {
+  return error instanceof Error && "code" in error ? String(error.code) : "unreadable"
 }
 
-export async function deliverRetainedNotice(live: ReflectionLiveSession, notice: Notice) {
-  const context = live.identityContext
-  if (context?.oneShot || !live.retainedSession) return undefined
-  const folder = context && retainedNotesFolder(context.identityPaths.repo, notice.runId)
-  const { deliverCopyNotice } = await import("#omo-memory-commands-runtime")
-  return deliverCopyNotice(live, folder ? { ...notice, retainedFolder: folder } : notice, folder)
-}
+const unclear = "symbolic link is unclear, please look"
 
-export async function recoverRetainedNotices(
-  live: ReflectionLiveSession,
-  pending: readonly ReflectionCompletionRecord[],
-) {
-  const context = live.identityContext
-  if (!context || context.oneShot || !live.retainedSession) return
-  const root = join(resolveCommonGitDir(context.identityPaths.repo), "omo-kept")
-  if (!existsSync(root) || !lstatSync(root).isDirectory()) return
-  const index = join(root, "+notified")
-  const known = new Set(pending.filter((record) => record.retainedFolder).map((record) => record.runId))
-  // Only complete, quoted names count. A torn append leaves the per-run receipt authoritative.
-  const reported = new Set(
-    (
-      await readFile(index, "utf8").catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== "ENOENT") live.logger?.warn("Could not read retained notice index", { error: String(error) })
-        return ""
-      })
-    ).split("\n"),
-  )
-  const runs = (await readdir(root, { withFileTypes: true }))
-    .filter((run) => run.isDirectory() && !known.has(run.name) && !reported.has(JSON.stringify(run.name)))
-    .map((run) => run.name)
-  if (!runs.length) return
-
-  async function scan() {
-    const { scanRetainedCopies } = await import("#omo-memory-commands-runtime")
-    await scanRetainedCopies(live, realpathSync(root), runs)
+async function keptFolders(repo: string) {
+  let root = join(repo, ".git", "omo-kept")
+  try {
+    root = join(resolveCommonGitDir(repo), "omo-kept")
+    if ((await lstat(root)).isSymbolicLink()) return { root, folders: [], error: unclear }
+    const entries = await readdir(root, { withFileTypes: true })
+    root = realpathSync(root)
+    const folders = entries.filter((entry) => entry.isDirectory()).map((entry) => join(root, entry.name))
+    const links = entries.filter((entry) => entry.isSymbolicLink()).map((entry) => join(root, entry.name))
+    return { root, folders, links }
+  } catch (error) {
+    return { root, folders: [], error: missing(error) ? undefined : reason(error) }
   }
-  // A late write through an open descriptor can change even an old, identical copy.
-  // Recheck these on every start, but never make startup wait for a backlog.
-  if (runs.length <= 8) return scan()
-  const task = new Promise<void>((resolve) => setImmediate(resolve)).then(scan).catch((error) => {
-    live.logger?.warn("Retained notice scan failed", { error: String(error) })
-  })
-  live.trackNoticeScan?.(task)
+}
+
+export async function keptFolderStatus(repo: string) {
+  const { root, folders, links = [], error } = await keptFolders(repo)
+  if (error) return [stripTerminalControls(`Cannot list ${root} (${error})`)]
+  const paths = [...folders, ...links.map((path) => path + " (" + unclear + ")")]
+  return [`Kept folders: ${paths.length}`, ...paths.sort().map((folder) => stripTerminalControls(folder))]
+}
+
+const receiptPath = (folder: string) => join(folder, "notified.json")
+async function priority(folder: string) {
+  const [dir, receipt] = await Promise.all([
+    lstat(folder).catch(() => undefined),
+    lstat(receiptPath(folder)).catch(() => undefined),
+  ])
+  return {
+    folder,
+    time: dir?.mtimeMs ?? 0,
+    receipt: receipt?.isFile() ?? false,
+    writable: !!(dir && dir.mode & 0o222 && (!receipt || (receipt.isFile() && receipt.mode & 0o222))),
+  }
+}
+
+type Saved = { folder: string; version?: string; error?: string }
+async function inspect(item: Awaited<ReturnType<typeof priority>>, repo: string): Promise<Saved | undefined> {
+  const { folder, receipt, writable } = item
+  try {
+    const version = await retainedSnapshot(folder, repo)
+    if (!version) return
+    if (!writable) return { folder }
+    if (receipt && (await readFile(receiptPath(folder), "utf8")) === version) return
+    return { folder, version }
+  } catch (error) {
+    return { folder, error: reason(error) }
+  }
+}
+
+// RPC clients may ignore notify. Share only an in-memory reminder across engine sessions and reloads.
+const rpcKey = Symbol.for("omo.memory.retained-rpc")
+const rpcShown = ((globalThis as { [rpcKey]?: Set<string> })[rpcKey] ??= new Set<string>())
+
+async function show(ui: ReflectionCompletionUi, root: string, batch: Saved[], terminal: boolean) {
+  if (!terminal) batch = batch.filter(({ folder }) => !rpcShown.has(folder))
+  if (!batch.length) return
+  const list = batch.slice(0, 3).map(({ folder, error }) => (error ? `${folder} (${error})` : folder))
+  if (batch.length > 3) list.push(`and ${batch.length - 3} more in ${root}`)
+  try {
+    const shown = ui.notify(stripTerminalControls("Check saved memory copies in " + list.join(", ")), "warning")
+    if (!terminal) for (const { folder } of batch) rpcShown.add(folder)
+    await shown
+    if (!terminal) return
+  } catch {
+    if (!terminal) for (const { folder } of batch) rpcShown.delete(folder)
+    return
+  }
+  // A crash or a failed write can repeat the notice. Neither can hide a save.
+  for (let start = 0; start < batch.length; start += 32) {
+    await Promise.allSettled(
+      batch
+        .slice(start, start + 32)
+        .map(({ folder, version }) => (version ? writeRunTextAtomic(receiptPath(folder), version) : undefined)),
+    )
+  }
+}
+
+export async function notifyRetainedCopies(
+  repo: string,
+  ui: ReflectionCompletionUi,
+  current: () => boolean,
+  terminal = false,
+) {
+  const { root, folders, links = [], error } = await keptFolders(repo)
+  const ready = new Map<number, Saved>()
+  if (error) ready.set(-1, { folder: root, error })
+  links.forEach((folder, i) => ready.set(i - links.length, { folder, error: unclear }))
+  const queue: Awaited<ReturnType<typeof priority>>[] = []
+  const pending = new Set<ReturnType<typeof priority>>()
+  let index = 0
+  async function collect() {
+    while (current() && index < folders.length) {
+      const folder = folders[index++]
+      if (!folder) break
+      const job = priority(folder)
+      pending.add(job)
+      queue.push(await job)
+      pending.delete(job)
+    }
+  }
+  // Once every folder has a lookup, let readers start even if some lookups are still outstanding.
+  const lookups = Array.from({ length: Math.min(64, folders.length) }, collect)
+  if (folders.length > lookups.length) await Promise.race(lookups)
+  const stalled = Promise.withResolvers<void>()
+  const deadline = setTimeout(stalled.resolve, 50)
+  await Promise.race([Promise.all(lookups), stalled.promise])
+  clearTimeout(deadline)
+  queue.sort((a, b) => Number(a.receipt) - Number(b.receipt) || b.time - a.time)
+  const work = [...queue, ...pending]
+  const writes: Promise<void>[] = []
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function flush() {
+    clearTimeout(timer)
+    timer = undefined
+    if (!ready.size || !current()) return
+    const batch = [...ready].sort(([a], [b]) => a - b).map(([, item]) => item)
+    ready.clear()
+    writes.push(show(ui, root, batch, terminal))
+  }
+  if (ready.size) timer = setTimeout(flush, 50)
+  let next = 0
+  async function reader() {
+    while (current() && next < work.length) {
+      const index = next++
+      const item = await work[index]
+      if (!item) break
+      const saved = await inspect(item, repo)
+      if (!saved) continue
+      ready.set(index, saved)
+      // Send the first group promptly. Coalesce the rest until the scan ends or stalls.
+      if (writes.length) {
+        clearTimeout(timer)
+        timer = undefined
+      }
+      timer ??= setTimeout(flush, 50)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(16, work.length) }, reader))
+  flush()
+  await Promise.all(writes)
 }

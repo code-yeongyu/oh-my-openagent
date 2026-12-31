@@ -52,7 +52,10 @@ export async function readCompletionRecord(path: string): Promise<ReflectionComp
 }
 
 function sameCompletion(left: ReflectionCompletionRecord, right: ReflectionCompletionRecord): boolean {
-  return JSON.stringify({ ...left, delivery: undefined }) === JSON.stringify({ ...right, delivery: undefined })
+  // Older workers also attached the location of saved copies to the record.
+  const fields = (record: ReflectionCompletionRecord) =>
+    JSON.stringify({ ...record, delivery: undefined, retainedFolder: undefined })
+  return fields(left) === fields(right)
 }
 
 function isCompletionRecord(value: unknown): value is ReflectionCompletionRecord {
