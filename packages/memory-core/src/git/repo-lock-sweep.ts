@@ -215,7 +215,8 @@ export async function withStrandedGitLockRecovery<T>(
     if (!isGitLockError(error)) throw error
     const report = await sweepStrandedGitLockFiles(dir, GIT_LOCK_SETTLE_MS, scans)
     if (report.removed.length === 0) {
-      if (report.kept.length > 0) throw new StrandedGitLockError(report.kept)
+      const foreign = report.kept.filter(({ path }) => !isPublicationLock(dir, path))
+      if (foreign.length > 0) throw new StrandedGitLockError(foreign)
       throw error
     }
     // Keep the transient-contention budget on the retry that follows the sweep.

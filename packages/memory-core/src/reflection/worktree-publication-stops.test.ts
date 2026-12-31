@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
-import { existsSync, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import * as fs from "../fs/resilient"
 import { publicationNotice } from "../git/publication-pending"
@@ -86,6 +86,36 @@ test("#given a save that stopped before its lock #when another program left inde
   expect(existsSync(lock) || existsSync(marker)).toBe(false)
   expect(disk(a)).toBe(first)
   expect(await git(root, "status", "--porcelain")).toBe("")
+})
+
+test("#given a stop while a person's edit is kept #when a dead git left HEAD.lock #then recovery names it and finishes once it is gone", async () => {
+  // given
+  const { root, run, marker, recover, disk } = await setupLock(false, "move")
+  let saved = false
+  await expect(
+    run({
+      afterPublicationWrite() {
+        if (!saved && !existsSync(join(root, a))) {
+          appendFileSync(join(root, a), "Mine.\n")
+          saved = true
+        }
+        if (saved && readFileSync(marker, "utf8").includes('"child"')) throw new Error("stop")
+      },
+    }),
+  ).rejects.toThrow("stop")
+  const lock = join(root, ".git", "HEAD.lock")
+  writeFileSync(lock, "")
+  await expect(recover()).rejects.toThrow("/memory unlock " + lock)
+  expect(publicationNotice(root)).toContain("/memory unlock " + lock)
+  // when
+  const found = await inspectStrandedGitLock(root, lock, nobody)
+  if (found.kind !== "found") throw new Error(found.kind)
+  expect((await unlockStrandedGitLock(root, found, nobody)).kind).toBe("removed")
+  await recover()
+  // then
+  expect(existsSync(marker)).toBe(false)
+  expect(disk(a)).toBe("Mine.\n")
+  expect(await git(root, "diff", "--cached", "--name-only")).toBe("")
 })
 
 test("#given a save that stopped with its own lock #when unlock and the sweep look at it #then both leave it to recovery", async () => {

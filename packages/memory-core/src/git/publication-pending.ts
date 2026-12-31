@@ -1,4 +1,4 @@
-import { dirname, join } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { existsSync, lstatSync, readFileSync } from "../fs/resilient"
 import { resolveCommonGitDir } from "./git-dir"
 
@@ -26,7 +26,7 @@ export function isPreparedIndex(index: string, prepared: string) {
 
 /** Only the save's own lock waits for its recovery. Another program's lock would keep that recovery waiting. */
 export function isPublicationLock(dir: string, lock: string) {
-  if (!lock.endsWith("index.lock") || !publicationPending(dir)) return false
+  if (resolve(lock) !== resolve(resolveCommonGitDir(dir), "index.lock") || !publicationPending(dir)) return false
   try {
     const marker = readFileSync(markerPath(dir), "utf8")
     return marker.startsWith("{") && isPreparedIndex(lock.slice(0, -".lock".length), JSON.parse(marker).prepared)
@@ -53,13 +53,16 @@ export function publicationNotice(dir: string) {
     }
   }
   const pending = read("omo-reflection-publication")
-  const lock = join(git, "index.lock")
-  if (pending)
+  if (pending) {
+    const lock = ["index", "HEAD", read("HEAD").replace("ref: ", "")]
+      .map((name) => join(git, name + ".lock"))
+      .find((path) => existsSync(path) && !isPublicationLock(dir, path))
     messages.push(
-      existsSync(lock) && !isPublicationLock(dir, lock)
+      lock
         ? `OmO can't finish saving your notes while another program's ${lock} is there. If no Git command is running, remove it with /memory unlock ${lock}.`
         : "OmO will finish saving your notes at its next start. Leave index.lock in place.",
     )
+  }
   const merge = read("MERGE_HEAD")
   if (merge && ((pending && !pending.includes('"owned":true')) || read("omo-interrupted-merge") === merge)) {
     messages.push(
