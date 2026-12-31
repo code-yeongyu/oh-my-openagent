@@ -10,6 +10,12 @@ import { isCanonicalEntry, type TranscriptEntry } from "../journal"
 
 export const FACTS_QUEUE_VERSION = 1 as const
 
+const LEDGER_FILES = new Set(["consumed.json", "failures.json", "claims.json"])
+
+export function isFactsQueueBatchFile(name: string): boolean {
+  return name.endsWith(".json") && !LEDGER_FILES.has(name)
+}
+
 /** Real reflection-cursor fields; ranges are positional, ids are opaque. */
 export interface FactsQueueRange {
   readonly start_message_id: string
