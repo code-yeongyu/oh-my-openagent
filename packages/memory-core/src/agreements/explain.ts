@@ -1,9 +1,9 @@
 import { decode, ended } from "./row-fields"
-import type { Op } from "./ops"
-import { pictureFile, releasedIds, takeOver } from "./picture"
+import { messageKey, type Op } from "./ops"
+import { pictureFile } from "./picture"
 import { memoryExpiresAtMs } from "../memfs"
 import { sourceEventKey } from "./events"
-import { parseAgreementsLedger } from "./format"
+import { AGREEMENT_MARKER, parseAgreementsLedger } from "./format"
 import type { Projection } from "./project"
 import type { AgreementItem, AgreementSourceEvent } from "./types"
 
@@ -44,6 +44,10 @@ export interface AgreementExplanation {
   readonly sourceMatch: boolean | "uncertain" | undefined
 }
 
+function details({ scope, by, status, n, since, last }: AgreementItem) {
+  return { scope, by, status, n, ...(since && { since }), ...(last && { last }) }
+}
+
 /** Receipts survive ack and drop, so check the journal independently of the current item. */
 export function explainAgreement(
   content: string | undefined | (Projection & { picture?: string; ops?: readonly Op[] }),
@@ -60,37 +64,36 @@ export function explainAgreement(
     [...projection.rows, ...projection.evicted, ...projection.retired].find((entry) => entry.ids.includes(id))
   const item = projection ? row : ledger.items.find((entry) => entry.id === id)
   const members = row?.ids.map((key) => ({ id: key, n: projection?.rules.get(key)?.n ?? 0 }))
-  const until = item && decode(item.text).until
+  const until = row && !row.literal && decode(row.text).until
   return {
     ...(projection?.ops && { sources: origins(projection.ops, row?.ids ?? [id]) }),
     ...(until && item && { until, ended: ended(item, now) }),
     ...(members && { members }),
-    item:
-      item === undefined
-        ? undefined
-        : {
-            scope: item.scope,
-            by: item.by,
-            status: item.status,
-            n: item.n,
-            ...(item.since === undefined ? {} : { since: item.since }),
-            ...(item.last === undefined ? {} : { last: item.last }),
-          },
+    item: item && details(item),
     fileExpiresAtMs: file === undefined ? undefined : memoryExpiresAtMs(file.frontmatter),
-    sourceMatch: source && receiptMatch(projection?.ops ?? takeOver(picture, []), ledger.receipts, id, source),
+    sourceMatch: source && receiptMatch(projection?.ops, ledger, id, source),
   }
 }
 
-function receiptMatch(ops: readonly Op[], receipts: readonly string[], id: string, source: AgreementSourceEvent) {
-  const aliases = releasedIds(ops)
-  const prior = aliases.get(id)
-  const matches = (target: string) => receipts.includes(sourceEventKey(target, source))
-  if (!prior) return matches(id)
-  const shared = [...aliases].filter(([, alias]) => alias === prior)
-  const legacy = sourceEventKey(prior, source)
-  if (ops.some((op) => op.op === "used" && op.ev === legacy)) return shared.length > 1 ? "uncertain" : true
-  if (shared.length === 1) return matches(id) || matches(prior)
-  // New writers also leave a compatibility EVENT for the literal id beside the precise receipt.
-  if (id === prior && shared.some(([other]) => other !== id && matches(other))) return false
-  return matches(id)
+function receiptMatch(
+  ops: readonly Op[] | undefined,
+  { receipts, unparsed }: ReturnType<typeof parseAgreementsLedger>,
+  id: string,
+  source: AgreementSourceEvent,
+) {
+  const event = sourceEventKey(id, source)
+  if (!ops) return receipts.includes(event)
+  if (ops.some((op) => op.op === "used" && op.ev === event)) return true
+  if (!receipts.includes(event)) return false
+  let other = false
+  for (const op of ops) {
+    if (!("key" in op) || op.op === "refuse" || op.op === "source" || op.key !== messageKey(source.messageId, op.t))
+      continue
+    if (op.id === id) return true
+    if (receipts.includes(sourceEventKey(op.id, source))) other = true
+  }
+  if (other) return false
+  if (unparsed.some((raw) => AGREEMENT_MARKER.exec(raw)?.[1] === id) && !ops.some((op) => "id" in op && op.id === id))
+    return "uncertain"
+  return true
 }

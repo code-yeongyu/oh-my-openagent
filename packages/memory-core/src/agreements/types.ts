@@ -1,4 +1,4 @@
-export const AGREEMENT_RULES_VERSION = 3
+export const AGREEMENT_RULES_VERSION = 4
 export const AGREEMENTS_PATH = "system/agreements.md"
 export const AGREEMENTS_LOG_PATH = "agreements.ops"
 export const ledgerPaths = [AGREEMENTS_LOG_PATH, AGREEMENTS_PATH]
@@ -14,6 +14,7 @@ export type AgreementAuthor = "human" | "agent"
 export type AgreementStatus = "active" | "needs-human"
 
 export interface AgreementItem {
+  readonly literal?: true
   readonly id: string
   readonly scope: AgreementScope
   readonly by: AgreementAuthor

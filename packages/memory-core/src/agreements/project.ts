@@ -40,6 +40,7 @@ function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, num
   const first = history.find((op) => op.op === "add" || op.op === "new" || op.op === "seen")
   if (!first || !("scope" in first)) return
   const { id } = first
+  const literal = first.op === "seen"
   const keys = new Set<string>()
   for (const op of history) if (op.op === "breach") keys.add(op.key)
   const cleared = new Set<string>()
@@ -105,13 +106,14 @@ function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, num
   if (drop !== undefined)
     for (const op of history) {
       if (!("text" in op) || op.text === undefined) continue
-      const normalized = normalizeAgreementText(op.text)
+      const normalized = normalizeAgreementText(op.text, literal)
       drops.set(normalized, Math.max(drop, drops.get(normalized) ?? -Infinity))
     }
   let n = Math.max(0, seen - reset)
   for (const key of keys) if (!cleared.has(key)) n = agreementCount(n + 1)
   return {
     id,
+    ...(literal && { literal: true }),
     text,
     scope,
     by,
@@ -135,11 +137,11 @@ function order(a: AgreementItem, b: AgreementItem): number {
 function show(rules: Rule[]): Row[] {
   const groups = new Map<string, Row & { ids: string[] }>()
   for (const rule of rules.sort(order)) {
-    const { id, text, scope, by, since, last, n, status, proposal } = rule
-    const key = normalizeAgreementText(text)
+    const { id, text, scope, by, since, last, n, status, proposal, literal } = rule
+    const key = normalizeAgreementText(text, literal)
     const row = groups.get(key)
     if (!row) {
-      groups.set(key, { id, text, scope, by, since, last, n, status, proposal, ids: [id] })
+      groups.set(key, { id, text, scope, by, since, last, n, status, proposal, literal, ids: [id] })
       continue
     }
     row.ids.push(id)
@@ -162,7 +164,7 @@ export function project(ops: readonly Op[], { threshold }: { threshold: number }
   const admitted = new Set<string>()
   const repeated = new Set<string>()
   for (const op of ops) {
-    if (op.op === "used" || op.op === "source" || op.op === "released") continue
+    if (op.op === "used" || op.op === "source") continue
     if (op.op === "refuse") {
       const prior = refused.get(op.id)
       if (!prior || compareOps(op, prior) > 0) refused.set(op.id, op)

@@ -139,39 +139,45 @@ test("a released rewording keeps its explicit id for receipts even after a redra
     { threshold: 3, limit: 1 },
   )
   // then
-  expect(row.id).not.toBe(ID)
+  expect(row.id).toBe(ID)
   expect(view.rows).toEqual([row])
   expect(replay.ops).toEqual([])
   expect(explainAgreement(view, row.id, SOURCE).sourceMatch).toBe(true)
 })
 
-test.each(['Stop [about "docs!"]', 'Stop [about "docs"].'])(
-  "a released receipt shared with %s counts for both but a new receipt has a precise target",
-  (other) => {
-    // given
-    const prior = "1c520b6155"
-    const words = 'Stop [about "docs"]'
-    const old = sourceEventKey(prior, SOURCE)
-    const picture = renderMemoryFile(
-      { description: "Rules" },
-      [words, other].map((text) => `- [global] ${text} <!-- id: ${prior}; by: human; n: 1 -->\n`).join("") +
-        `<!-- agreement-event: ${old} -->\n`,
+test("two exact breaches from one message remain distinct from compatibility receipts", () => {
+  // given
+  const prior = "1c520b6155"
+  const text = 'Stop [about "docs"]'
+  const logId = "1234567890"
+  const first = {
+    picture: renderMemoryFile({ description: "Rules" }, `- [global] ${text}. <!-- id: ${prior} -->\n`),
+    log: undefined,
+  }
+  const added = renderChange(first, { ops: [{ op: "add", id: logId, t: 1, text, scope: "global" }] })
+  const record = (images: typeof added, id: string) =>
+    renderChange(
+      images,
+      decideMessage(
+        calculate(images, 3).ops,
+        { op: "breach", id, source: SOURCE, sentAt: 5 },
+        { threshold: 3, limit: 128 },
+      ),
     )
-    const first = { picture, log: undefined }
-    const { ops, rows } = calculate(first, 3)
-    const id = rows.find((row) => row.text === words)?.id
-    if (!id) throw Error("missing target")
-    const breach = (id: string, source: typeof SOURCE) =>
-      decideMessage(ops, { op: "breach", id, source, sentAt: 5 }, { threshold: 3, limit: 128 })
-    const fresh = { ...SOURCE, messageId: "fresh" }
-    // when
-    const view = calculate(renderChange(first, breach(id, fresh)), 3)
-    // then
-    expect(view.rows).toHaveLength(2)
-    for (const row of view.rows) {
-      expect(breach(row.id, SOURCE).ops).toEqual([])
-      expect(explainAgreement(view, row.id, SOURCE).sourceMatch).toBe("uncertain")
-      expect(explainAgreement(view, row.id, fresh).sourceMatch).toBe(row.id === id)
-    }
-  },
-)
+  // when
+  const one = record(added, logId)
+  const both = calculate(record(one, prior), 3)
+  // then
+  expect(explainAgreement(calculate(one, 3), prior, SOURCE).sourceMatch).toBe(false)
+  expect(both.rows.map((row) => row.n)).toEqual([1, 1])
+  for (const id of [prior, logId]) expect(explainAgreement(both, id, SOURCE).sourceMatch).toBe(true)
+})
+
+test("a marked receipt without its log waits for evidence", () => {
+  // given
+  const pending = picture(1) + "\n<!-- agreement-id: " + ID + " -->\n"
+  // when
+  const view = calculate({ picture: pending, log: undefined }, 1)
+  // then
+  expect(explainAgreement(view, ID, SOURCE).sourceMatch).toBe("uncertain")
+})

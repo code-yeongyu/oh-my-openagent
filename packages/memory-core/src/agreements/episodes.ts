@@ -23,7 +23,7 @@ export function episodes(projection: Projection, now = Date.now()): Episode[] {
 export function groupNotices(fresh: readonly Episode[]): Episode[][] {
   const groups = new Map<string, Episode[]>()
   for (const episode of fresh) {
-    const key = normalizeAgreementText(episode.rule.text)
+    const key = normalizeAgreementText(episode.rule.text, episode.kind !== "refusal" && episode.rule.literal)
     const group = groups.get(key)
     if (group) group.push(episode)
     else groups.set(key, [episode])

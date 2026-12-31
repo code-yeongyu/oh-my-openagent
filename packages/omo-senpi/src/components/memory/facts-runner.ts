@@ -192,16 +192,16 @@ export class FactsExtractorRunner {
       today: this.now().toISOString().slice(0, 10),
       ...people,
     } as const
-    // Resolve capacity only for oversized entries, using the same model for budgeting and admission.
+    const now = this.now()
     const { findModelReference } = await import("#omo-task-runtime")
     const model = () => findModelReference(childModelRegistry, resolution.model)
     const agreements = await readFactsAgreementsPayload(
       repo,
       resolveFactsAgreements(loaded.config, this.options.identity.id),
-      { envelope: base, entries, model },
+      { envelope: base, entries, model, now },
     )
     const envelope = { ...base, ...agreements.payload }
-    const capped = selectCappedFactsBatch({ entries, envelope, now: this.now() })
+    const capped = selectCappedFactsBatch({ entries, envelope, now })
     const oversizedModel = capped.oversized.length === 0 ? undefined : model()
     const admitted = capped.envelopeOversized
       ? []

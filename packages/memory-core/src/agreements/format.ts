@@ -1,10 +1,10 @@
-import { canonicalInput, decode } from "./row-fields"
+import { decode } from "./row-fields"
 import { agreementCount } from "./types"
 import { createHash } from "node:crypto"
 
 import { normalizeObservationText } from "../facts/person-routing"
 import { parseAgreementEventLine } from "./events"
-import type { AgreementAuthor, AgreementItem, AgreementScope, AgreementStatus } from "./types"
+import type { AgreementAuthor, AgreementItem, AgreementScope } from "./types"
 
 export interface AgreementsLedgerParse {
   readonly items: readonly AgreementItem[]
@@ -18,7 +18,8 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const ID_RE = /^[0-9a-f]{10}$/
 export const AGREEMENT_MARKER = /^<!-- agreement-id: ([0-9a-f]{10}) -->$/
 
-export function normalizeAgreementText(text: string): string {
+export function normalizeAgreementText(text: string, literal = false): string {
+  if (literal) return normalizeObservationText(text)
   const row = decode(text)
   if (row.text === text) return normalizeObservationText(text)
   // A released normalizer strips punctuation even inside the last quoted field.
@@ -40,18 +41,7 @@ export function releasedAgreementId(text: string): string {
   return createHash("sha256").update(normalizeObservationText(text)).digest("hex").slice(0, 10)
 }
 
-// A released id can name several canonical suffixes, even on independently upgraded devices.
-export function intakeId(id: string, text: string): string {
-  const base = decode(text).text
-  if (base === text) return id
-  const suffix = text.slice(base.length + 1)
-  return createHash("sha256")
-    .update(JSON.stringify([id, suffix]))
-    .digest("hex")
-    .slice(0, 10)
-}
-
-export function parseAgreementsLedger(body: string, mode: "physical" | "intake" = "intake"): AgreementsLedgerParse {
+export function parseAgreementsLedger(body: string): AgreementsLedgerParse {
   const items: AgreementItem[] = []
   const diagnostics: string[] = []
   const unparsed: string[] = []
@@ -77,20 +67,19 @@ export function parseAgreementsLedger(body: string, mode: "physical" | "intake" 
       unparsed.push(line)
       continue
     }
-    const parsed = parseMeta(match?.[3] ?? "", text, scope, mode === "physical")
+    const parsed = parseMeta(match?.[3] ?? "", text, scope)
     if (typeof parsed === "string") {
       diagnostics.push(`line ${index + 1}: ${parsed}`)
       unparsed.push(line)
       continue
     }
     const { id } = parsed
-    const key = JSON.stringify([id, parsed.text.slice(decode(parsed.text).text.length)])
-    if (seen.has(key)) {
+    if (seen.has(id)) {
       diagnostics.push(`line ${index + 1}: duplicate agreement id ${id}`)
       unparsed.push(line)
       continue
     }
-    seen.add(key)
+    seen.add(id)
     items.push(parsed)
   }
   return { items, diagnostics, unparsed, receipts: [...receipts] }
@@ -129,7 +118,7 @@ export function validDay(value: string): boolean {
   return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === value
 }
 
-function parseMeta(raw: string, text: string, scope: AgreementScope, physical: boolean): AgreementItem | string {
+function parseMeta(raw: string, text: string, scope: AgreementScope): AgreementItem | string {
   if (/<!--|-->|[\r\n]/.test(text) || /<!--|-->/.test(raw)) return "unexpected comment in agreement"
   const fields = new Map<string, string>()
   for (const segment of raw.split(";")) {
@@ -138,13 +127,7 @@ function parseMeta(raw: string, text: string, scope: AgreementScope, physical: b
     if (at <= 0) return `metadata segment "${segment.trim()}" is not key: value`
     fields.set(segment.slice(0, at).trim(), segment.slice(at + 1).trim())
   }
-  const rawText = text
-  text = canonicalInput(text)
-  let id = fields.get("id")
-  if (id === undefined) {
-    const prior = releasedAgreementId(rawText)
-    id = physical ? prior : intakeId(prior, text)
-  }
+  const id = fields.get("id") ?? releasedAgreementId(text)
   if (!ID_RE.test(id)) return `id must be 10 lowercase hex characters`
   const by = fields.get("by") ?? "agent"
   if (by !== "human" && by !== "agent") return `by must be human or agent`
@@ -156,15 +139,5 @@ function parseMeta(raw: string, text: string, scope: AgreementScope, physical: b
   const last = fields.get("last")
   if (since !== undefined && !validDay(since)) return `since must be YYYY-MM-DD`
   if (last !== undefined && !validDay(last)) return `last must be YYYY-MM-DD`
-  const statusValue: AgreementStatus = status
-  return {
-    id,
-    scope,
-    by,
-    text,
-    n,
-    status: statusValue,
-    ...(since === undefined ? {} : { since }),
-    ...(last === undefined ? {} : { last }),
-  }
+  return { id, scope, by, text, n, status, ...(since && { since }), ...(last && { last }) }
 }

@@ -32,7 +32,7 @@ export async function prepareFactsExtraction(
   const extracted = parseFactsExtractionJsonl(await readFile(join(runDir, "extraction.jsonl"), "utf8"))
   const raw = await readOptional(join(runDir, FACTS_AGREEMENTS_FILENAME))
   const claimsUser = extracted.some((record) => record.receipt?.source === "user")
-  if (!claimsUser && !raw.trim()) return extracted.length ? { records: extracted } : undefined
+  if (!ledger.applyRecovery && !claimsUser && !raw.trim()) return extracted.length ? { records: extracted } : undefined
 
   // A new plan needs the journal as it stands after acquiring the writer lock, including on retry.
   if (!ledger.applyRecovery) return { records: extracted, recheck: checkSources }
@@ -44,7 +44,9 @@ export async function prepareFactsExtraction(
     const onRefused = (index: number) => refused.add(index + 1)
     // Finish a released version's plan whether it used raw receipts or rechecked them before planning.
     const planned = ledger.applyRecovery?.recordsHash
-    let agreements = planned ? parseAgreementRecordsJsonl(raw, { onRefused }) : []
+    let agreements = planned
+      ? parseAgreementRecordsJsonl(raw, { onRefused, released: ledger.applyRecovery?.agreementEventVersion === 1 })
+      : []
     if (!planned || planned !== factsRecordsHash(records, agreements)) {
       const saved = planned && ledger.downgradedReceipts ? new Set(ledger.downgradedReceipts) : undefined
       const exchanges =

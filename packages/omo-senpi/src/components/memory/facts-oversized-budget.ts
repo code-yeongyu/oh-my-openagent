@@ -1,5 +1,6 @@
 import { loadFactsPersona, serializeFactsPayload, type FactsPayload } from "@oh-my-opencode/memory-core"
 
+import { factsAgreementContract } from "./facts-agreement-tool"
 import { FACTS_RECORD_TOOL_NAME, factsRecordContract } from "./facts-record-tool"
 
 // A bounded exception for one indivisible entry; ordinary batching stays at 128 KiB.
@@ -31,8 +32,11 @@ export function factsContextFits(context: unknown, model: FactsModelCapacity): b
 }
 
 export function admitOversizedFacts(payload: FactsPayload, model: unknown): boolean {
+  return payload.entries.length === 1 && childRequestFits(payload, model) === true
+}
+
+export function childRequestFits(payload: FactsPayload, model: unknown) {
   if (
-    payload.entries.length !== 1 ||
     model === null ||
     typeof model !== "object" ||
     !("contextWindow" in model) ||
@@ -40,15 +44,15 @@ export function admitOversizedFacts(payload: FactsPayload, model: unknown): bool
     !("maxTokens" in model) ||
     typeof model.maxTokens !== "number"
   )
-    return false
-  const text = serializeFactsPayload(payload)
+    return undefined
+  const text = serializeFactsPayload({ ...payload, agreementEventVersion: 1 })
   return (
     Buffer.byteLength(text, "utf8") <= FACTS_OVERSIZED_BYTES &&
     factsContextFits(
       {
         systemPrompt: loadFactsPersona(),
         messages: [{ role: "user", content: [{ type: "text", text: factsPrompt(text) }] }],
-        tools: [factsRecordContract],
+        tools: payload.agreements === undefined ? [factsRecordContract] : [factsRecordContract, factsAgreementContract],
       },
       { contextWindow: model.contextWindow, maxTokens: model.maxTokens },
     )

@@ -303,11 +303,10 @@ test.each(["Check [about us]", "Use [until further notice]", undefined])(
       },
     })
     const picture = `---\ndescription: Rules\n---\n- [global] ${original} <!-- id: ${rule.id}; by: agent; n: 0 -->\n<!-- agreement-id: ${rule.id} -->\n`
-    const log =
-      JSON.stringify({ op: "seen", t: 0, id: rule.id, by: "agent", text: original, scope: "global", n: 0 }) + "\n"
+    const log = JSON.stringify({ op: "new", t: 0, key: "first", id: rule.id, text: original, scope: "global" }) + "\n"
     const result = previewAgreementRecords({ picture, log }, records, { maxItems: 128, needsHumanThreshold: 3 })
     const { ops } = parseLog(result.images?.log ?? "")
-    expect(ops.map((o) => o.op)).toEqual(["seen", "breach", "source"])
+    expect(ops.map((o) => o.op)).toEqual(["new", "breach", "source"])
     expect(ops[2]).toMatchObject({ speaker: "person" })
     expect(projectAgreements(ops, { threshold: 3 }).rows[0]).toMatchObject({ n: 1, text: original })
   },

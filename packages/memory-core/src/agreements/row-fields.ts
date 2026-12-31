@@ -1,3 +1,4 @@
+import { plainText } from "../display-text"
 import { parseExpiryInstant } from "../memfs/expiry"
 import { AGREEMENT_TEXT_MAX_CHARS } from "./types"
 
@@ -77,7 +78,10 @@ export function decode(rowText: string): RowFields {
 // Accept the actual characters at entry, but only inside otherwise canonical fields.
 export function canonicalInput(text: string): string {
   const fields = parseFields(text, true)
-  return fields.text === text ? text : canonical(fields)
+  const base = plainText(fields.text)
+    .replace(/[\t\n]/g, " ")
+    .trim()
+  return fields.text === text ? base : encode({ ...fields, text: base })
 }
 
 function parseFields(rowText: string, input: boolean): RowFields {
@@ -108,7 +112,8 @@ function parseFields(rowText: string, input: boolean): RowFields {
   }
 }
 
-export function endInstant(row: RowFields): number | undefined {
+export function endInstant(row: RowFields & { literal?: true }): number | undefined {
+  if (row.literal) return
   const until = row.until ?? decode(row.text).until
   if (!until) return
   const end = parseExpiryInstant(until)
@@ -118,7 +123,7 @@ export function endInstant(row: RowFields): number | undefined {
   return remainder && /[1-9]/.test(remainder) ? end + 1 : end
 }
 
-export function ended(row: RowFields, now: number): boolean {
+export function ended(row: RowFields & { literal?: true }, now: number): boolean {
   const end = endInstant(row)
   return end !== undefined && now >= end
 }

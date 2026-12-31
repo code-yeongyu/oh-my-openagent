@@ -4,6 +4,8 @@ import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import { decideCommand } from "../agreements/decide"
+import { line } from "../agreements/ops"
 import { AGREEMENTS_PATH } from "../agreements/types"
 import { parseAgreementsLedger, sortAgreements } from "../agreements/format"
 import { parseMemoryFile } from "../memfs"
@@ -288,8 +290,8 @@ it.each(["", "ends:[],", "ends:[],rulesVersion:-1,"])(
     const cache = new MemoryBlockCache({ store: () => import("./block-persist") })
     const current = await cache.compile(repo, "test", { agentId: "fixture" })
     await cache.settled()
-    expect(compiledAgreementItems(current)).toHaveLength(4)
-    expect(count).toBe(4)
+    expect(compiledAgreementItems(current)).toHaveLength(3)
+    expect(count).toBe(3)
   },
 )
 
@@ -297,11 +299,33 @@ it("invisible characters in targets and exceptions remain distinct in the compil
   // given
   const texts = ["AB", "A\u200bB"].map((value) => `Review [about "${value}"] [except "${value}"]`)
   const repo = await repoWith({
-    [AGREEMENTS_PATH]: "---\ndescription: Rules\n---\n" + texts.map((text) => "- [global] " + text).join("\n") + "\n",
+    "agreements.ops":
+      texts
+        .flatMap((text) => decideCommand([], { op: "add", text, scope: "global" }, 1).ops)
+        .map(line)
+        .join("\n") + "\n",
   })
   // when
   const block = await new MemoryBlockCache().compile(repo, "test", { agentId: "fixture" })
   // then
   expect(block).toContain('Review [about "AB"] [except "AB"]')
   expect(block).toContain('Review [about "A\\u200bB"] [except "A\\u200bB"]')
+})
+
+it("only the logged rule expires when a released literal has identical wording", async () => {
+  // given
+  const text = 'Review [about "docs"] [until 2028-02-29]'
+  const end = Date.parse("2028-03-01T00:00Z")
+  const repo = await repoWith({
+    [AGREEMENTS_PATH]: `---\ndescription: Rules\n---\n- [global] ${text} <!-- id: 1234567890; n: 3 -->\n`,
+    "agreements.ops": line({ op: "add", t: 0, id: "1111111111", text, scope: "global" }) + "\n",
+  })
+  const cache = new MemoryBlockCache()
+  const counts = async (now: number) =>
+    compiledAgreementItems(await cache.compile(repo, "template", { agentId: "fixture" }, undefined, now)).map(
+      (item) => item.n,
+    )
+  // when / then
+  expect(await counts(end - 1)).toEqual([0, 3])
+  expect(await counts(end)).toEqual([3])
 })

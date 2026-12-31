@@ -100,9 +100,9 @@ export async function applyFactsUnderLock(
 ): Promise<ApplyFactsBatchResult> {
   validateFactsBatchId(batch.batchId)
   const count = factsBatchSize(batch)
-  if (count === 0) return { outcome: "no_facts", affectedPaths: [] }
   let recovery = options.recovery
   if (recovery) validateFactsRecovery(recovery, batch)
+  if (count === 0) return { outcome: "no_facts", affectedPaths: [] }
   const prior = await findFactsBatchReceipt(repo, batch.batchId)
   if (prior) {
     const commits = await repo.log({ includePaths: true, grep: [batch.batchId] })

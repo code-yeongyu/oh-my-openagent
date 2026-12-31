@@ -1,6 +1,7 @@
 import {
   agreementModelText,
   ended,
+  selectCappedFactsBatch,
   MAX_FACTS_PAYLOAD_BYTES,
   measureFactsPayloadBytes,
   type AgreementItem,
@@ -8,33 +9,36 @@ import {
   type FactsPayloadEnvelope,
   type FactsQueueEntry,
 } from "@oh-my-opencode/memory-core"
-import { admitOversizedFacts } from "./facts-oversized-budget"
+import { admitOversizedFacts, childRequestFits } from "./facts-oversized-budget"
 
 export interface AgreementBatch {
   readonly envelope: FactsPayloadEnvelope
   readonly entries: readonly FactsQueueEntry[]
+  readonly now?: Date
   readonly model?: () => unknown
 }
 
 type List = { agreements: FactsKnownAgreement[]; agreements_omitted: number }
 
-// The extra envelope bytes are the same for every entry. Oversized entries also have
-// to fit the model's framed context, where JSON escapes cost additional bytes.
-function admission({ envelope, entries, model }: AgreementBatch) {
-  const base = measureFactsPayloadBytes({ ...envelope, entries: [] })
-  let reserved = base
+function admission({ envelope, entries, model, now = new Date() }: AgreementBatch) {
+  const capacity = model?.()
+  const { selected } = selectCappedFactsBatch({ entries, envelope, now })
+  const baseBytes = measureFactsPayloadBytes({ ...envelope, entries: [] })
+  let reserved = measureFactsPayloadBytes({ ...envelope, entries: selected })
   const large: FactsQueueEntry[] = []
   for (const entry of entries) {
     const payload = { ...envelope, entries: [entry] }
     const bytes = measureFactsPayloadBytes(payload)
-    if (bytes <= MAX_FACTS_PAYLOAD_BYTES) reserved = Math.max(reserved, bytes)
-    else if (admitOversizedFacts(payload, model?.())) large.push(entry)
+    if (bytes <= MAX_FACTS_PAYLOAD_BYTES) reserved = Math.max(bytes, reserved)
+    else if (admitOversizedFacts(payload, capacity)) large.push(entry)
   }
   return (list: List) => {
-    const bytes = measureFactsPayloadBytes({ ...envelope, ...list, entries: [] })
-    if (bytes + reserved - base > MAX_FACTS_PAYLOAD_BYTES) return false
-    if (list.agreements.length && bytes + 8192 > MAX_FACTS_PAYLOAD_BYTES) return false
-    return large.every((entry) => admitOversizedFacts({ ...envelope, ...list, entries: [entry] }, model?.()))
+    const base = { ...envelope, ...list }
+    const extra = measureFactsPayloadBytes({ ...base, entries: [] }) - baseBytes
+    const required = list.agreements.length ? Math.max(reserved, baseBytes + 8192) : reserved
+    if (required + extra > MAX_FACTS_PAYLOAD_BYTES) return false
+    if (selected.length && childRequestFits({ ...base, entries: selected }, capacity) === false) return false
+    return large.every((entry) => admitOversizedFacts({ ...base, entries: [entry] }, capacity))
   }
 }
 
@@ -50,8 +54,9 @@ export function budgetAgreements(rows: readonly AgreementItem[], batch?: Agreeme
   )
   const agreements: FactsKnownAgreement[] = []
   const list = (count: number) => ({ agreements: agreements.slice(0, count), agreements_omitted: live.length - count })
-  for (const { id, scope, by, text, n, status } of live) {
-    agreements.push({ id, scope, by, text: agreementModelText(text), n, status })
+  for (const row of live) {
+    const { id, scope, by, n, status } = row
+    agreements.push({ id, scope, by, text: agreementModelText(row), n, status })
     if (Buffer.byteLength(JSON.stringify(list(agreements.length), null, 2)) > 48 * 1024) {
       agreements.pop()
       break

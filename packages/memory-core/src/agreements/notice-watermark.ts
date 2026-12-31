@@ -1,5 +1,3 @@
-import type { Op } from "./ops"
-import { releasedIds } from "./picture"
 import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { mkdir, readFile, rename, rm, writeFile } from "../fs/resilient"
@@ -38,11 +36,11 @@ async function importReleased(options: Store, sent: Set<string>) {
     !strings(prior.announced)
   )
     throw new Error("Invalid released agreement watermark")
-  for (const id of prior.announced) sent.add("released:" + id)
+  for (const id of prior.announced) sent.add(JSON.stringify([id, []]))
 }
 
 /** Read and publish under the device notice lock. Keep all previously delivered episode keys. */
-export async function readEpisodes(options: Store, ops: readonly Op[] = []) {
+export async function readEpisodes(options: Store) {
   const path = join(options.noticesDir, EPISODES_FILENAME)
   let prior: string[] | undefined
   try {
@@ -61,19 +59,7 @@ export async function readEpisodes(options: Store, ops: readonly Op[] = []) {
   await importReleased(options, sent).catch((error) =>
     options.onWarn?.("[memory] Cannot read released agreements watermark", error),
   )
-  // A later sync can reveal a second owner. Never persist an inferred match as a delivered episode.
-  const unique = new Map<string, string | undefined>()
-  for (const op of ops) {
-    if (op.op === "add" || op.op === "new" || op.op === "seen") unique.set(op.id, op.id)
-  }
-  for (const [current, prior] of releasedIds(ops)) {
-    if (prior !== current) unique.set(prior, unique.has(prior) ? undefined : current)
-  }
-  const inherited = new Set<string>()
-  for (const [prior, current] of unique) {
-    if (current && sent.has("released:" + prior)) inherited.add(JSON.stringify([current, []]))
-  }
-  return { sent, inherited, changed: prior === undefined || oldSize !== sent.size }
+  return { sent, changed: prior === undefined || oldSize !== sent.size }
 }
 
 export async function publishEpisodes({ noticesDir, onWarn }: Store, sent: ReadonlySet<string>): Promise<void> {

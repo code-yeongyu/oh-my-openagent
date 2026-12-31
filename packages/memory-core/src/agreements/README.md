@@ -24,16 +24,12 @@ the JSON array of normalized wording and the message key. The key encodes
 the message ID and sent milliseconds as a JSON array. A fork carrying the same
 message has the same key. A missing send time prevents admission. Wording
 includes the complete suffix. Targets and exceptions keep their punctuation during comparison.
-A released row without a suffix keeps its ID. With a suffix its ID becomes the first
-ten hexadecimal digits of SHA-256 of the JSON array of the released ID and the
-canonical suffix without the separating space. A released rewording may have kept
-an earlier ID. In that case a separate `released` operation binds the migrated ID
-to that earlier ID for receipt and notice lookup. When several migrated rules
-share a released ID, a released receipt prevents replay on all of them.
-Explain reports the match as uncertain. A released announcement suppresses
-none of their flags, so a flag may repeat after sync.
-Invisible and control characters in quoted fields use JSON Unicode escapes
-in storage and on display. Copying a listed rule preserves its fields.
+A released row keeps its original ID and literal wording, even if it ends
+in `[about "docs"]` or `[until 2020-01-01]`. The list identifies these as
+older rules without an end. Pasting those words into `/agreements add` creates
+a separate structured rule. Retire the older ID to stop applying it.
+New input loses display controls in its base text. Invisible characters
+inside fields use JSON Unicode escapes so copying a new rule keeps its fields.
 Older writers can combine distinct targets such as `docs` and `docs!`.
 Ship #17790 and C4 together before enabling writes with suffixes.
 
@@ -93,12 +89,16 @@ the released ID of the resulting wording. The session ID is used to create
 these digests at admission and is absent from the log.
 
 Source lines identify speakers for explanation only and do not establish a rule.
-The first write with no other log operations or markers imports existing receipts as `used`.
-Only those receipts can suppress messages on migrated IDs. Unmarked rows
-without a logged creation become `seen`, except stale agent rows matching
-dropped wording. Missing since dates use the Unix epoch. Marked rows survive
-unchanged while their creations are missing. A later drawing replaces edits
-made by released clients to a logged rule.
+The first migration records existing receipts as `used`. A later intake
+also imports receipts arriving with released rows. Released receipts and
+announcements belong to the released ID. Unmarked rows become literal
+`seen` operations, except stale agent rows matching dropped wording.
+Missing since dates use the Unix epoch. Two sightings of one ID keep the
+higher count. For equal creation times the later last day, then the higher
+count, then canonical line order decide the wording. A marked row waits
+unchanged for a missing creation. A released reaffirmation of a migrated
+literal can advance its wording and count while it has no logged breaches
+or clears. Released edits never supply fields or replace a logged end.
 
 Writers read HEAD, the index and the working tree. They collect log lines,
 markers and EVENT receipts before taking over eligible rows. They finish a
@@ -124,7 +124,8 @@ then carries the batch receipt and saves only ordinary paths in its plan.
 Without ordinary facts the ledger commit carries the receipt. A retry between
 the two commits decides the messages again under the repetition rules.
 For a released plan, the saved picture supplies the decided rows and EVENT
-receipts even without a send time. The ordinary transaction retains its
+receipts even without a send time. A saved rewording replaces its exact
+pre-image before intake, even when its message date is earlier. The ordinary transaction retains its
 ownership checks and may report a dirty parent if a note has moved.
 
 Damaged rows and headers remain available for repair in the picture.

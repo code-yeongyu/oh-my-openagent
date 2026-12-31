@@ -1,3 +1,4 @@
+import { releasedStep } from "../agreements/picture"
 import { renderChange } from "../agreements/images"
 import { publish, readImage } from "../agreements/publication"
 import { AGREEMENTS_PATH, DEFAULT_AGREEMENTS_POLICY, ledgerPaths, type AgreementEvent } from "../agreements/types"
@@ -47,13 +48,14 @@ export async function recoverReleased(
     (commit) => commit.trailers["Omo-Facts-Batch"] === recovery.batchId,
   )
   if (prior) return { outcome: "committed", sha: prior.sha, affectedPaths: recovery.paths.map((p) => p.path) }
+  const pre = await readImage(repo, picture.pre.index?.oid)
   const result = await publish(
     repo,
     author,
     async (before) => ({
       value: true,
       receipt: paths.length === 0,
-      images: renderChange(before, { ops: [] }),
+      images: renderChange({ ...before, picture: releasedStep(before.picture, pre, saved) }, { ops: [] }),
       message: message(recovery.batchId, !!paths.length, []),
     }),
     saved,

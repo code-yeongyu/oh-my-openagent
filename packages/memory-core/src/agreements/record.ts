@@ -7,7 +7,7 @@ export class AgreementRecordValidationError extends Error {
   override readonly name = "AgreementRecordValidationError"
 }
 
-export function parseAgreementRecord(value: unknown, index: number): AgreementExtractionRecord {
+export function parseAgreementRecord(value: unknown, index: number, released = false): AgreementExtractionRecord {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     throw invalid(index, "record must be an object")
   const record: Record<string, unknown> = { ...value }
@@ -17,7 +17,7 @@ export function parseAgreementRecord(value: unknown, index: number): AgreementEx
   const withSource = source === undefined ? {} : { source }
   if (record.action === "new") {
     assertKeys(record, ["action", "applies", "text", "date", "source"], index)
-    const text = boundedText(record.text, index)
+    const text = boundedText(record.text, index, released)
     if (text === undefined) throw invalid(index, "text must be non-empty")
     if (record.applies !== "global" && record.applies !== "project")
       throw invalid(index, "applies must be global or project")
@@ -34,7 +34,7 @@ export function parseAgreementRecord(value: unknown, index: number): AgreementEx
     if (Array.from(reason).length > AGREEMENT_TEXT_MAX_CHARS) throw invalid(index, "reason is too long")
     return { action: "propose-retire", id: record.id, reason, date, ...withSource }
   }
-  const text = record.text === undefined ? undefined : boundedText(record.text, index)
+  const text = record.text === undefined ? undefined : boundedText(record.text, index, released)
   return { action: "reaffirm", id: record.id, date, ...(text === undefined ? {} : { text }), ...withSource }
 }
 
@@ -84,7 +84,7 @@ function parseSource(value: unknown, index: number): AgreementSourceEvent {
 
 export function parseAgreementRecordsJsonl(
   raw: string,
-  options?: { payload?: FactsPayload; onRefused: (index: number) => void },
+  options?: { released?: boolean; payload?: FactsPayload; onRefused: (index: number) => void },
 ): AgreementExtractionRecord[] {
   const records: AgreementExtractionRecord[] = []
   for (const [index, line] of raw.split(/\r?\n/).entries()) {
@@ -96,7 +96,7 @@ export function parseAgreementRecordsJsonl(
       throw invalid(index, "line is not valid JSON")
     }
     try {
-      const record = parseAgreementRecord(value, index)
+      const record = parseAgreementRecord(value, index, options?.released)
       records.push(
         options?.payload ? { ...record, source: validateAgreementSource(record, options.payload, index) } : record,
       )
@@ -112,22 +112,22 @@ export function cleanAgreementText(value: string): string {
   const text = value.trim()
   // Whitespace repair could turn literal text into an end or change a quoted target.
   if (text.endsWith("]") && /\s\[(?:about|except|until)\b/u.test(text)) return canonicalInput(text)
-  return text.replace(/\s+/g, " ")
+  return canonicalInput(text.replace(/\s+/g, " "))
 }
 
-export function agreementTextProblem(text: string): string | undefined {
+export function agreementTextProblem(text: string, released = false): string | undefined {
   if (text.length === 0) return "text must be non-empty"
   if (/[\r\n\u2028\u2029]/u.test(text)) return "text must fit on one line"
   if (text.includes("<!--") || text.includes("-->")) return "text must not contain HTML comment markers"
-  if (Array.from(decode(text).text).length > AGREEMENT_TEXT_MAX_CHARS)
+  if ((released ? text.length : Array.from(decode(text).text).length) > AGREEMENT_TEXT_MAX_CHARS)
     return `text must be at most ${AGREEMENT_TEXT_MAX_CHARS} characters`
   return undefined
 }
 
-function boundedText(value: unknown, index: number): string | undefined {
+function boundedText(value: unknown, index: number, released = false): string | undefined {
   if (typeof value !== "string" || value.trim().length === 0) return undefined
-  const text = cleanAgreementText(value)
-  const problem = agreementTextProblem(text)
+  const text = released ? value.trim().replace(/\s+/g, " ") : cleanAgreementText(value)
+  const problem = agreementTextProblem(text, released)
   if (problem !== undefined) throw invalid(index, problem)
   return text
 }

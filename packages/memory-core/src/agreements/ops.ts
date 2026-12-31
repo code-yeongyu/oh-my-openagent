@@ -26,10 +26,7 @@ export type RuleOp =
   | (Message & { readonly op: "refuse"; readonly text: string })
   | (Target & Words & { readonly op: "seen"; readonly by: AgreementAuthor; readonly n: number; readonly last?: string })
 
-export type Op =
-  | RuleOp
-  | { readonly op: "released"; readonly id: string; readonly prior: string }
-  | { readonly op: "used"; readonly ev: string }
+export type Op = RuleOp | { readonly op: "used"; readonly ev: string }
 
 export function messageKey(messageId: string, sent: number): string {
   return JSON.stringify([messageId, sent])
@@ -54,7 +51,6 @@ export function line(op: Op): string {
 
 function encode(value: Op): string {
   const { op } = value
-  if (op === "released") return JSON.stringify({ op, id: value.id, prior: value.prior })
   if (op === "used") return JSON.stringify({ op, ev: value.ev })
   const { t, id } = value
   switch (op) {
@@ -94,6 +90,10 @@ function encode(value: Op): string {
 
 export function compareOps(a: RuleOp, b: RuleOp): number {
   if (a.t !== b.t) return a.t - b.t
+  if (a.op === "seen" && b.op === "seen") {
+    const order = (a.last ?? "").localeCompare(b.last ?? "") || a.n - b.n
+    if (order) return order
+  }
   const left = line(a)
   const right = line(b)
   return left < right ? -1 : left > right ? 1 : 0
@@ -118,7 +118,6 @@ function wording(s: unknown): boolean {
 function known(input: unknown): input is Op {
   if (!input || typeof input !== "object") return false
   const v = input as Record<string, unknown>
-  if (v.op === "released") return [v.id, v.prior].every((id) => typeof id === "string" && /^[0-9a-f]{10}$/.test(id))
   if (v.op === "used") return typeof v.ev === "string" && /^[a-f0-9]{64}$/.test(v.ev)
   if (!validTime(v.t) || typeof v.id !== "string" || !/^[0-9a-f]{10}$/.test(v.id)) return false
   const words = () => wording(v.text) && (v.scope === "global" || v.scope === "project")

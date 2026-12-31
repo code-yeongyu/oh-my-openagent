@@ -35,8 +35,8 @@ test("a released acknowledgement after an offline retirement cannot create anoth
   await sync()
   // then
   expect(await new MemoryBlockCache().compile(a, "fixture", { agentId: "fixture" })).not.toContain(text)
-  expect((await readLedger(a)).retired[0]?.id).toBe("80c7e09257")
-  expect(target.id).toBe("80c7e09257")
+  expect((await readLedger(a)).retired[0]?.id).toBe(id)
+  expect(target.id).toBe(id)
 })
 
 test("a synced source-only log leaves first migration receipts effective", async () => {
@@ -95,11 +95,10 @@ test("independent released adds with the same explicit id reach a third device a
   // then
   expect(before.picture).toContain(text)
   expect(before.picture).toContain(other)
-  expect(before.rows).toHaveLength(2)
+  expect(before.rows).toHaveLength(1)
   const after = await readLedger(c.repo)
-  expect(after.rows).toHaveLength(3)
-  expect(after.picture).toContain(text)
-  expect(after.picture).toContain(other)
+  expect(after.rows).toHaveLength(2)
+  expect(after.rows).toContainEqual(before.rows[0])
 })
 
 test.each([false, true])("independent migrations preserve breach targets, both rows visible = %s", async (both) => {
@@ -117,23 +116,18 @@ test.each([false, true])("independent migrations preserve breach targets, both r
     [a, text],
     [b, other],
   ] as const) {
-    const row = (await readLedger(repo)).rows.find((r) => r.text === words)
+    const row = (await readLedger(repo)).rows.find((r) => r.id === id)
     if (!row) throw Error("lost target before sync")
     await changeLedger(repo, author, (ops) =>
-      decideMessage(
-        ops,
-        { op: "breach", id: row.id, sentAt: Date.parse("2026-12-02"), source: opts(row.text) },
-        policy,
-      ),
+      decideMessage(ops, { op: "breach", id: row.id, sentAt: Date.parse("2026-12-02"), source: opts(words) }, policy),
     )
   }
   await sync()
   // then
   for (const repo of [a, b]) {
     const view = await readLedger(repo)
-    expect(view.rules.get("80c7e09257")).toMatchObject({ text, n: 1 })
-    expect(view.rules.get("b18d314699")).toMatchObject({ text: other, n: both ? 6 : 1 })
-    expect(view.rows).toHaveLength(2)
+    expect(view.rules.get(id)).toMatchObject({ n: both ? 7 : 2 })
+    expect(view.rows).toHaveLength(1)
   }
 })
 
@@ -141,7 +135,7 @@ test.each([
   ["about", "docs", "docs!"],
   ["except", "docs", "docs!"],
   ["about", "A", "Ａ"],
-])("a bare %s %s and an explicit %s keep their own counts", (field, left, right) => {
+])("a bare %s %s and an explicit %s share the released count", (field, left, right) => {
   // given
   const words = `Stop [${field} "${left}"]`
   const distinct = `Stop [${field} "${right}"]`
@@ -150,8 +144,7 @@ test.each([
   // when
   const view = calculate({ picture, log: undefined }, 3)
   // then
-  expect(view.rows.find((row) => row.text === words)).toMatchObject({ n: 0, status: "active" })
-  expect(view.rows.find((row) => row.text === distinct)).toMatchObject({ n: 5, status: "needs-human" })
+  expect(view.rows).toMatchObject([{ id: released, n: 5, status: "needs-human" }])
 })
 
 test.each(["", '{"op":"future"}\n'])(

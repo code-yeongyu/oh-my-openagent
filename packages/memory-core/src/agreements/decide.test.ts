@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { createHash } from "node:crypto"
 import { decideCommand, decideMessage } from "./decide"
 import { sourceEventKey } from "./events"
-import { agreementId, intakeId } from "./format"
+import { agreementId } from "./format"
 import { type Op } from "./ops"
 import { draw, takeOver } from "./picture"
 import { episodes, project } from "./project"
@@ -186,14 +186,18 @@ test("3.8 seed 16814: a merged retirement cannot erase the wording dropped on th
   expect(decideMessage(joined, { ...y, sentAt: 154110585 }, options).outcome).toBe("new")
 })
 
-test("a marker for a migrated suffix holds its released picture until the log arrives", () => {
+test("a marked drawing waits for its log and cannot become a standing rule", () => {
   // given
-  const words = 'Check [about "docs"]'
+  const words = 'Check [about "docs"] [until 2020-01-01]'
   const prior = row.replace(text, words)
-  const picture = header + prior + "\n" + marker.replace(id, intakeId(id, words)) + "\n"
+  const picture = header + prior + "\n" + marker + "\n"
+  const logged = [{ ...agent, text: words }]
   // when
   const held = draw(picture, [])
+  const edited = held.replace(words, "Check")
   // then
   expect(takeOver(held, [])).toEqual([])
   expect(held).toContain(prior)
+  expect(takeOver(edited, logged)).toEqual([])
+  expect(draw(edited, logged)).not.toContain("Check")
 })

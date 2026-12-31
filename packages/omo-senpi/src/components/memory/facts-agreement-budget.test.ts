@@ -1,4 +1,7 @@
-import { admitOversizedFacts } from "./facts-oversized-budget"
+import { factsAgreementContract } from "./facts-agreement-tool"
+import { factsRecordContract } from "./facts-record-tool"
+import { loadFactsPersona, serializeFactsPayload } from "@oh-my-opencode/memory-core"
+import { admitOversizedFacts, factsContextFits, factsPrompt } from "./facts-oversized-budget"
 import { expect, test } from "bun:test"
 import {
   FactsFailureStore,
@@ -139,3 +142,44 @@ test.each(["ordinary", "oversized", "context"])(
     }
   },
 )
+
+test.each([
+  [60000, 212000],
+  [30000, 120000],
+])("the full child request fits with both tools at %i characters", async (length, contextWindow) => {
+  // given
+  const { identity, queue } = await fixture()
+  await enqueue(queue, identity, "large", "large", "文".repeat(length))
+  const entries = (await queue.listPending()).filter((e) => e.sessionId === "large")
+  const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
+  await repo.init({
+    seedFiles: [{ relativePath: "agreements.ops", content: hundredRules().map(line).join("\n") + "\n" }],
+  })
+  const envelope = {
+    version: 1,
+    identity: identity.id,
+    today: "2026-08-10",
+    knownPeople: [],
+    primaryHuman: { slug: "human", aliases: [] },
+  } as const
+  const model = { contextWindow, maxTokens: 8192 }
+  // when
+  const { payload } = await readFactsAgreementsPayload(
+    repo,
+    { enabled: true, policy: { maxItems: 128, needsHumanThreshold: 3 } },
+    { entries, envelope, model: () => model },
+  )
+  const text = factsPrompt(serializeFactsPayload({ ...envelope, ...payload, entries, agreementEventVersion: 1 }))
+  // then
+  expect(payload.agreements?.length).toBeGreaterThan(0)
+  expect(
+    factsContextFits(
+      {
+        systemPrompt: loadFactsPersona(),
+        messages: [{ role: "user", content: [{ type: "text", text }] }],
+        tools: [factsRecordContract, factsAgreementContract],
+      },
+      model,
+    ),
+  ).toBe(true)
+})

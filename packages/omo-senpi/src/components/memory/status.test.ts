@@ -1150,7 +1150,8 @@ describe("estimateSystemTokensCached", () => {
     // given
     const repo = countingRepo(
       committedFiles({
-        [AGREEMENTS_PATH]: renderMemoryFile({ description: "Rules" }, "- [global] Check [until 2028-02-29]\n"),
+        [AGREEMENTS_LOG_PATH]:
+          line({ op: "add", t: 1, id: "1111111111", text: "Check [until 2028-02-29]", scope: "global" }) + "\n",
       }),
     )
     const cache = new Map<string, number>()

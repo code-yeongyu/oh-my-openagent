@@ -71,7 +71,7 @@ test("a change to just one field creates a distinct rule even at the last punctu
     ops.push(...decideMessage(ops, { ...request, text }, { ...options, limit: 6 }).ops)
   }
   // then
-  expect(parseAgreementsLedger(bare.join("\n")).items).toHaveLength(6)
+  expect(parseAgreementsLedger(bare.join("\n")).items).toHaveLength(5)
   expect(project(ops, options).rows).toHaveLength(6)
   expect(new Set(ops.flatMap((o) => ("id" in o ? [o.id] : []))).size).toBe(6)
 })
@@ -80,8 +80,8 @@ test("an end affects readers, never the projection or the decision clock", () =>
   // given
   const now = Date.parse("2028-03-01T00:00Z")
   const text = "Old [until 2028-02-29]"
-  const rule = { op: "seen", t: 0, id, text, by: "human", scope: "global", n: 2 } as const
-  const view = project([rule], options)
+  const rule = { op: "add", t: 0, id, text, scope: "global" } as const
+  const view = project([rule, { op: "breach", t: 1, id, key: "count" }], options)
   // when / then
   for (const row of [rule, { text: "Old [until 2028-03-01T09:00+09:00]" }]) {
     expect(ended(row, now - 1)).toBe(false)

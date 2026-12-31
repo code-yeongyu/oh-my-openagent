@@ -101,16 +101,23 @@ function renderList(view: Ledger, now: number): string {
     if (!rows.length) continue
     lines.push(label)
     for (const row of rows) {
+      const shown = agreementModelText(row)
       const flag = label !== "Ended" && row.status === "needs-human" ? "  NEEDS-HUMAN" : ""
       lines.push(
         `${row.id}  [${row.scope}] [${row.by}] recorded x${row.n}${flag}`,
-        `  ${agreementModelText(row.text)}`,
+        `  ${shown}`,
         `  since ${row.since ?? "?"}, last ${row.last ?? "never"}`,
       )
+      if (row.literal && /\s\[(about|except|until)\b/.test(shown))
+        lines.push(
+          label === "Live"
+            ? `  Older rule, still applies without end. To retire it use /agreements retire ${row.id}`
+            : "  Older rule without an end.",
+        )
       if (label !== "Ended" && row.proposal) lines.push("  Proposed retirement: " + displayLine(row.proposal.reason))
     }
   }
   const waiting = view.waiting.filter(current)
-  if (waiting.length) lines.push("Waiting for sync", ...waiting.map((item) => agreementModelText(item.text)))
+  if (waiting.length) lines.push("Waiting for sync", ...waiting.map(agreementModelText))
   return lines.join("\n") || "no agreements yet; /agreements add <text> records one in your words"
 }

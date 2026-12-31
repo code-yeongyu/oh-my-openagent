@@ -566,8 +566,14 @@ test("the facts payload omits an ended rule while the ledger keeps its count", a
   // given
   const { identity } = await fixture()
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
-  const content = LEDGER.replace(MONITOR, MONITOR + " [until 2020-01-01]")
-  await repo.init({ seedFiles: [{ relativePath: AGREEMENTS_PATH, content }] })
+  const content =
+    [
+      { op: "add", t: 1, id: MONITOR_ID, text: MONITOR + " [until 2020-01-01]", scope: "global" },
+      ...[2, 3].map((t) => ({ op: "breach", t, key: String(t), id: MONITOR_ID })),
+    ]
+      .map((o) => JSON.stringify(o))
+      .join("\n") + "\n"
+  await repo.init({ seedFiles: [{ relativePath: "agreements.ops", content }] })
   // when
   const { payload } = await readFactsAgreementsPayload(repo, {
     enabled: true,

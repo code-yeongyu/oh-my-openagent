@@ -3,7 +3,7 @@ import { sourceEventKey } from "./events"
 import { releasedAgreementId, normalizeAgreementText } from "./format"
 import { canonicalInput, decode, encode, ended, validateNewText } from "./row-fields"
 import { isPerson, messageKey, messageRuleId, validTime, type Op, type RuleOp } from "./ops"
-import { releasedIds, waitingRows } from "./picture"
+import { waitingRows } from "./picture"
 import { project, type Projection, type Row, type Rule } from "./project"
 import { DEFAULT_AGREEMENTS_POLICY, type AgreementScope, type AgreementSourceEvent } from "./types"
 
@@ -29,7 +29,7 @@ function rowTargets(view: Projection, id: string, allowRetired: boolean): Rule[]
 function matches(view: Projection, text: string): Rule[] {
   const normalized = normalizeAgreementText(text)
   return [...view.rules.values()]
-    .filter((rule) => rule.state !== "gone" && normalizeAgreementText(rule.text) === normalized)
+    .filter((rule) => rule.state !== "gone" && normalizeAgreementText(rule.text, rule.literal) === normalized)
     .sort((a, b) => (a.id < b.id ? -1 : 1))
 }
 
@@ -74,7 +74,7 @@ function victim(view: Projection, touched: Set<string>, waiting: string[], now: 
         row.by === "agent" &&
         row.n === 0 &&
         !row.proposal &&
-        !waiting.includes(normalizeAgreementText(row.text)) &&
+        !waiting.includes(normalizeAgreementText(row.text, row.literal)) &&
         row.ids.every((id) => !touched.has(id)),
     )
     .sort((a, b) => (a.last ?? "").localeCompare(b.last ?? "") || a.id.localeCompare(b.id))[0]
@@ -88,9 +88,12 @@ function evict(ops: readonly Op[], row: Row, view: Projection, sent: number): Ru
   })
 }
 
-function breachWording(text: string, stronger: string) {
+function breachWording(rule: Rule, stronger?: string) {
+  if (!stronger) return
+  const text = decode(stronger).text
+  if (rule.literal) return text
   try {
-    return encode({ ...decode(text), text: decode(stronger).text })
+    return encode({ ...decode(rule.text), text })
   } catch (error) {
     if (!(error instanceof TypeError)) throw error
     // An ambiguous suffix prevents only the optional rewording.
@@ -115,11 +118,7 @@ export function decideMessage(
   const key = messageKey(source.messageId, t)
   const before = project(ops, { threshold })
   const used = new Set(ops.flatMap((op) => (op.op === "used" ? [op.ev] : [])))
-  const priorIds = used.size ? releasedIds(ops) : undefined
-  const migrated = (id: string) => {
-    const prior = priorIds?.get(id)
-    return prior !== undefined && used.has(sourceEventKey(prior, source))
-  }
+  const migrated = (id: string) => before.rules.get(id)?.literal && used.has(sourceEventKey(id, source))
   const duplicate = (op: "refuse" | "breach" | "propose", id: string) =>
     ops.some((candidate) => "key" in candidate && candidate.op === op && candidate.key === key && candidate.id === id)
   const ignored: Decision = { outcome: "ignored", ops: [] }
@@ -136,7 +135,7 @@ export function decideMessage(
       return ignored
     const targets = matches(before, text)
     if (targets.length === 0) {
-      if (t < (before.drops.get(normalizeAgreementText(text)) ?? -Infinity)) return ignored
+      if (t < (before.drops.get(normalized) ?? -Infinity)) return ignored
       const id = messageRuleId(text, key)
       changes.push({ op: "new", t, key, id, text, scope })
     } else
@@ -144,12 +143,13 @@ export function decideMessage(
         if (!migrated(id)) changes.push({ op: "again", t, key, id, text, scope })
       }
   } else
-    for (const { id, text } of rowTargets(before, message.id, false)) {
+    for (const rule of rowTargets(before, message.id, false)) {
+      const { id } = rule
       if (duplicate(message.op, id)) return ignored
       if (migrated(id)) continue
       if (message.op === "propose") changes.push({ op: "propose", t, key, id, reason: message.reason })
       else {
-        const wording = message.text === undefined ? undefined : breachWording(text, message.text)
+        const wording = breachWording(rule, message.text)
         changes.push({ op: "breach", t, key, id, ...(wording !== undefined && { text: wording }) })
       }
     }
@@ -169,7 +169,7 @@ export function decideMessage(
     const size = (view: Projection) =>
       new Set([
         ...waiting,
-        ...view.rows.filter((row) => !ended(row, now)).map((row) => normalizeAgreementText(row.text)),
+        ...view.rows.filter((row) => !ended(row, now)).map((row) => normalizeAgreementText(row.text, row.literal)),
       ]).size
     if (size(after) > limit && size(after) > size(before)) {
       const row = victim(after, new Set(changes.map((op) => op.id)), waiting, now)

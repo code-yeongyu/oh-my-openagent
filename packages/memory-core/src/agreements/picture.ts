@@ -1,14 +1,7 @@
 import { parseMemoryFile, renderMemoryFile } from "../memfs/frontmatter"
 import { stampReceipt } from "../tools/claim-frontmatter"
 import { parseAgreementEventLine, serializeAgreementEvents } from "./events"
-import {
-  AGREEMENT_MARKER,
-  intakeId,
-  releasedAgreementId,
-  normalizeAgreementText,
-  parseAgreementsLedger,
-  serializeAgreementsLedger,
-} from "./format"
+import { AGREEMENT_MARKER, normalizeAgreementText, parseAgreementsLedger, serializeAgreementsLedger } from "./format"
 import { ended } from "./row-fields"
 import { line, type Op } from "./ops"
 import { creation, day, project } from "./project"
@@ -44,7 +37,7 @@ function inspect(content?: string) {
     if (marker) ids.add(marker)
     else if (receipt) receipts.add(receipt)
     else {
-      const item = parseAgreementsLedger(trimmed, "physical").items[0]
+      const item = parseAgreementsLedger(trimmed).items[0]
       if (item) rows.push({ item, raw })
       else {
         const number = i + offset + prefix.length
@@ -62,60 +55,36 @@ export function pictureDiagnostics(content: string) {
   return inspect(content).bad
 }
 
-// Only released rows need a suffix-specific id. A drawing already carries its log id.
-// A marker can arrive before its creation, so keep that drawing pending until sync.
-function identities(ops: readonly Op[], ids: ReadonlySet<string>) {
-  const known = new Set<string>()
-  const literal = new Set<string>()
-  for (const op of ops) {
-    if (!("id" in op) || !creation(op)) continue
-    known.add(op.id)
-    if (op.op === "seen" && intakeId(op.id, op.text) === op.id) literal.add(op.id)
-  }
-  function resolve({ id, text }: AgreementItem) {
-    const candidate = intakeId(id, text)
-    if (candidate === id || ids.has(candidate) || known.has(candidate)) return candidate
-    if (known.has(id)) return literal.has(id) ? candidate : id
-    return ids.has(id) && id !== releasedAgreementId(text) ? id : candidate
-  }
-  return { known, resolve }
-}
-
 export function waitingRows(picture: string | undefined, ops: readonly Op[]): AgreementItem[] {
   const { ids, rows } = inspect(picture)
-  const { known, resolve } = identities(ops, ids)
-  return rows.flatMap(({ item }) => {
-    const id = resolve(item)
-    return ids.has(id) && !known.has(id) ? [{ ...item, id }] : []
-  })
+  const known = new Set(ops.flatMap((op) => ("id" in op && creation(op) ? [op.id] : [])))
+  return rows.flatMap(({ item }) => (ids.has(item.id) && !known.has(item.id) ? [item] : []))
 }
 
 export function takeOver(picture: string | undefined, ops: readonly Op[]): Op[] {
   const { ids, receipts, rows } = inspect(picture)
-  const additions = new Map<string, Op>()
-  if (ids.size === 0 && ops.every((op) => op.op === "source")) {
-    for (const ev of receipts) additions.set(ev, { op: "used", ev })
-  }
-  const { known, resolve } = identities(ops, ids)
-  const candidates = rows
-    .map(({ item }) => ({ item, id: resolve(item) }))
-    .filter(({ id }) => !ids.has(id) && !known.has(id))
-  if (!candidates.length) return [...additions.values()]
-  const { drops } = project(ops, { threshold: 1 })
-  for (const { item, id } of candidates) {
-    const { by, scope, text, since, last, n } = item
-    const t = since ? Date.parse(since) : 0
-    const drop = drops.get(normalizeAgreementText(text))
-    if (by === "agent" && drop !== undefined && day(t) <= day(drop)) continue
-    const seen: Op = { op: "seen", t, id, by, text, scope, n, ...(last && { last }) }
-    additions.set(line(seen), seen)
-    // A released rewording can carry an explicit id unrelated to the wording it now shows.
-    if (id !== item.id && item.id !== releasedAgreementId(text)) {
-      const binding: Op = { op: "released", id, prior: item.id }
-      additions.set(line(binding), binding)
+  const { rules, drops } = project(ops, { threshold: 1 })
+  const seen = new Map<string, Op>()
+  for (const { item } of rows) {
+    const { id, by, scope, text, since, last, n } = item
+    const known = rules.get(id)
+    if (!known && ids.has(id)) continue
+    if (known) {
+      if (!known.literal || known.state !== "live" || known.keys.length || known.clears.length) continue
+      if (n <= known.n && (last ?? "") <= (known.last ?? "") && (since ?? "") <= (known.since ?? "")) continue
     }
+    const t = since ? Date.parse(since) : 0
+    const drop = drops.get(normalizeAgreementText(text, true))
+    if (by === "agent" && drop !== undefined && day(t) <= day(drop)) continue
+    const next = { op: "seen", t, id, by, text, scope, n, ...(last && { last }) } as const
+    seen.set(line(next), next)
   }
-  return [...additions.values()]
+  const additions: Op[] = []
+  if (seen.size || (!ids.size && ops.every((op) => op.op === "source"))) {
+    for (const op of ops) if (op.op === "used") receipts.delete(op.ev)
+    for (const ev of receipts) additions.push({ op: "used", ev })
+  }
+  return additions.concat([...seen.values()])
 }
 
 export function draw(
@@ -128,11 +97,7 @@ export function draw(
   const { file, rows, ids, receipts, other } = inspect(existing)
   const { rules } = project(ops, { threshold })
   const live = [...rules.values()].filter((rule) => rule.state === "live" && !ended(rule, now))
-  const { resolve } = identities(ops, ids)
-  const pending = rows.filter(({ item }) => {
-    const id = resolve(item)
-    return ids.has(id) && !rules.has(id)
-  })
+  const pending = rows.filter(({ item }) => ids.has(item.id) && !rules.has(item.id))
   const newIds = new Set<string>()
   const additional = new Set(events)
   for (const op of ops) {
@@ -169,21 +134,17 @@ export function unionPictures(pictures: readonly (string | undefined)[]): string
   return renderMemoryFile(current.file.frontmatter, lines.join("\n") + "\n")
 }
 
-// Bind only to a matching creation. A standalone binding cannot establish a rule or claim a receipt.
-export function releasedIds(ops: readonly Op[]) {
-  const texts = new Map<string, string>()
-  const ids = new Map<string, string>()
-  for (const op of ops) {
-    if (op.op !== "seen") continue
-    const { id, text } = op
-    texts.set(id, text)
-    const prior = releasedAgreementId(text)
-    ids.set(id, intakeId(prior, text) === id ? prior : id)
-  }
-  for (const op of ops) {
-    if (op.op !== "released") continue
-    const text = texts.get(op.id)
-    if (text && intakeId(op.prior, text) === op.id) ids.set(op.id, op.prior)
-  }
-  return ids
+// The released planner already resolved the old row. Keep unrelated rows, including missing victims.
+export function releasedStep(picture: string | undefined, pre: string | undefined, post: string | undefined) {
+  if (!picture || !pre || !post) return picture
+  const saved = new Map(inspect(post).rows.map(({ item }) => [item.id, item.text]))
+  const old = new Set(
+    inspect(pre)
+      .rows.filter(({ item }) => saved.has(item.id) && saved.get(item.id) !== item.text)
+      .map((row) => row.raw),
+  )
+  return picture
+    .split("\n")
+    .filter((raw) => !old.has(raw))
+    .join("\n")
 }

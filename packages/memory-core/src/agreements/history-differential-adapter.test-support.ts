@@ -41,7 +41,6 @@ function operation(o: RuleOp): RuleOperation {
 }
 function convert(ops: readonly Op[]): Operation[] {
   return ops.map((o) => {
-    if (o.op === "released") throw Error("Unexpected suffix binding in a plain history")
     return o.op === "used" ? o : operation(o)
   })
 }

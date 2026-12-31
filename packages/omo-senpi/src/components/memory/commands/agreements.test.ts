@@ -337,11 +337,14 @@ test("commands target every id behind a row and report each count", async () => 
 
 test("ended rules remain inspectable but cannot be restored or added with an elapsed end", async () => {
   // given
-  const id = "b052f02da6"
+  const id = "1234567890"
   const text = "Check links [until 2020-01-01]"
-  const { repo, run, ctx } = await setup(
-    "---\ndescription: Rules\n---\n- [global] " + text + " <!-- id: 1234567890 -->\n",
+  const { repo, run, ctx } = await setup()
+  await writeFile(
+    join(repo.dir, AGREEMENTS_LOG_PATH),
+    JSON.stringify({ op: "add", t: 0, id, text, scope: "global" }) + "\n",
   )
+  await repo.commitWrite([AGREEMENTS_LOG_PATH], "import", { agentId: "fixture", authorName: "Fixture" })
   const before = await repo.head()
   // when
   const list = await run("list")
@@ -388,3 +391,35 @@ test.each(["\u200c", "\u200b", "\ufe0f"])(
     expect(rows.filter((row) => !ended(row, Date.parse("2100-01-01")))).toHaveLength(0)
   },
 )
+
+test.each(["\u200b", "\u2060", "\u00ad"])("copying a cleaned base with %j keeps the end", async (char) => {
+  // given
+  const { run, repo } = await setup()
+  const suffix = '[about "docs"] [except "draft"] [until 2099-01-02]'
+  await run(`add Check ${char} ${suffix}`)
+  const shown = (await run("list"))
+    .split("\n")
+    .find((l) => l.includes("Check"))
+    ?.trim()
+  // when
+  await run("add " + shown)
+  const { rows } = await readLedger(repo)
+  // then
+  expect(rows.map((r) => r.text)).toEqual(["Check " + suffix])
+  expect(rows.filter((r) => !ended(r, Date.parse("2100-01-01")))).toEqual([])
+})
+
+test("pasting a released literal adds a separate finite rule and identifies the standing one", async () => {
+  // given
+  const words = 'Check [about "docs"] [until 2099-01-02]'
+  const { run, repo } = await setup("---\ndescription: Rules\n---\n- [global] " + words + " <!-- id: 1234567890 -->\n")
+  // when
+  const reply = await run("add " + words)
+  const { rows } = await readLedger(repo)
+  // then
+  expect(rows.map((row) => row.text)).toEqual([words, words])
+  expect(rows.filter((row) => !ended(row, Date.parse("2100-01-01"))).map((row) => row.id)).toEqual(["1234567890"])
+  expect(reply).toContain("/agreements retire 1234567890")
+  await run("retire 1234567890")
+  expect((await readLedger(repo)).rows.filter((row) => !ended(row, Date.parse("2100-01-01")))).toEqual([])
+})

@@ -3,8 +3,8 @@ import { redactSecretLikeMaterial } from "../sync/redact"
 import { plainText } from "../display-text"
 import { agreementCount, type AgreementItem } from "./types"
 
-export function agreementModelText(text: string): string {
-  const fields = decode(text)
+export function agreementModelText({ text, literal }: Pick<AgreementItem, "text" | "literal">): string {
+  const fields = literal ? { text } : decode(text)
   if (fields.text !== text) {
     // Scan the decoded values as well as the stored row, including credentials split by invisible characters.
     text = encode({
@@ -18,7 +18,7 @@ export function agreementModelText(text: string): string {
 
 export function renderAgreementLine(item: AgreementItem): string {
   const flag = item.status === "needs-human" ? " NEEDS-HUMAN:" : ""
-  return `- [${item.scope}] [${item.by}] [recorded x${agreementCount(item.n)}]${flag} ${agreementModelText(item.text)}`
+  return `- [${item.scope}] [${item.by}] [recorded x${agreementCount(item.n)}]${flag} ${agreementModelText(item)}`
 }
 
 export interface AgreementRefusal {
