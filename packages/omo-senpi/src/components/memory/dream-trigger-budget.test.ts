@@ -2,7 +2,8 @@ import { expect, spyOn, test } from "bun:test"
 import { readFile, readdir, writeFile, symlink, lstat } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import * as fs from "@oh-my-opencode/memory-core/fs"
-import { createNodeGitExec, GitMemoryRepo } from "@oh-my-opencode/memory-core"
+import { createNodeGitExec, deliverDreamBudgetMiss, GitMemoryRepo } from "@oh-my-opencode/memory-core"
+import { fixture } from "./dream-trigger.test-support"
 import { budgetFixture, note } from "./dream-trigger-budget.test-support"
 
 test("#given a failed miss write #when a dream settles #then it logs and releases the reservation", async () => {
@@ -142,40 +143,64 @@ test.each(["directory", "link", "oversized"])(
   },
 )
 
-for (const deferred of [false, true]) {
-  test.each(["pressure-first", "pressure-last"])(
-    "#given a shared pending slot #when %s and deferred=" + deferred + " #then snapshots and the other trigger survive",
-    async (order) => {
-      for (const trigger of ["manual", "step-count"] as const) {
-        // given
-        const f = await budgetFixture()
-        await f.check()
-        if (deferred) {
-          await f.finish()
-          await f.commit("system/100.md", note(125))
-          await f.manual()
-        }
-        await f.journal.reconcile([{ kind: "assistant", messageId: "entry", textBlocks: ["note"] }])
-        const snapshot = await f.journal.captureReflectionSnapshot()
-        if (!snapshot) throw new Error("Missing snapshot")
-        const request = { trigger, conversationIds: ["pending"], snapshots: [{ conversationId: "pending", snapshot }] }
-        if (order === "pressure-first") await f.pressure()
-        await f.store.tryReserve(request)
-        if (order === "pressure-last") await f.pressure()
-        // when
-        if (deferred) {
-          await f.commit("system/100.md", note(100))
-          const { active } = await f.store.readState()
-          if (!active) throw new Error("Missing active run")
-          await f.store.complete(active.runId, "failed", { deferPending: true })
-          await f.store.promotePending()
-        } else await f.finish()
-        // then
-        const state = await f.store.readState()
-        expect(state.pending).toBeUndefined()
-        expect(state.active?.request).toMatchObject(request)
-        expect(state.active?.request.origin).toBeUndefined()
-      }
-    },
-  )
-}
+test.each(["record", "mark", "repair"])(
+  "#given a nearly full history #when writing a %s #then the latest tree still fits and blocks pressure",
+  async (operation) => {
+    // given
+    const f = await budgetFixture()
+    await f.check()
+    await f.finish()
+    const [current] = await f.misses()
+    const file = { path: "system/", tokens: 1 }
+    const older = { ...current, systemTree: "a".repeat(40), files: [file] }
+    const records =
+      operation === "record" ? [older] : operation === "repair" ? [older, current, null] : [older, current]
+    const limit = 256 * 1024
+    file.path += "é".repeat(Math.floor((limit - Buffer.byteLength(JSON.stringify(records))) / 2))
+    await writeFile(f.history, JSON.stringify(records))
+    // when
+    if (operation === "record") {
+      await f.manual()
+      await f.finish()
+    } else if (operation === "mark") {
+      await deliverDreamBudgetMiss(f.paths, () => undefined)
+    } else expect(await f.pressure()).toEqual({ status: "unchanged_system" })
+    // then
+    expect((await lstat(f.history)).size).toBeLessThanOrEqual(limit)
+    expect(await f.misses()).toEqual([operation === "mark" ? { ...current, shown: true } : current])
+    expect(await f.pressure()).toEqual({ status: "unchanged_system" })
+  },
+)
+
+test("#given no budget history #when checking notices #then no scheduler lock directory is needed", async () => {
+  // given
+  const { identity } = await fixture({ conversationText: null })
+  // when
+  const done = await deliverDreamBudgetMiss(identity.paths, () => {
+    throw new Error("unexpected notice")
+  })
+  // then
+  expect(done).toBe(true)
+  expect(fs.existsSync(identity.paths.locks)).toBe(false)
+})
+
+test.each([false, true])(
+  "#given legacy pending pressure #when deferred=%s #then ordinary promotion still applies",
+  async (deferred) => {
+    // given
+    const f = await budgetFixture()
+    await f.check()
+    await f.finish()
+    await f.manual()
+    const { active } = await f.store.readState()
+    if (!active) throw new Error("Missing active run")
+    const legacy = { runId: "legacy", request: { ...active.request, origin: "pressure" } }
+    await writeFile(join(f.paths.reflection, "pending.json"), JSON.stringify(legacy))
+    // when
+    if (deferred) await f.store.complete(active.runId, "no_changes", { deferPending: true })
+    else await f.finish()
+    if (deferred) await f.store.promotePending()
+    // then
+    expect((await f.store.readState()).active).toMatchObject(legacy)
+  },
+)

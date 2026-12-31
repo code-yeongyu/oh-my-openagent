@@ -1,55 +1,22 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import type { ReservedRun } from "@oh-my-opencode/memory-core"
-
 import { budgetFixture, note } from "./dream-trigger-budget.test-support"
-import { fireDream } from "./dream-trigger-fire"
-import { NOW_MS, fixture, triggerSettings } from "./dream-trigger.test-support"
+import { CONVERSATION, NOW_MS, fixture } from "./dream-trigger.test-support"
 
 describe("pressure dream origin", () => {
   test("#given no unreflected transcripts #when pressure fires past spacing #then it attempts one reservation through the shared store", async () => {
-    const reservations: ReservedRun["request"][] = []
-    const run: ReservedRun = {
-      runId: "run-pressure",
-      request: {
-        trigger: "dream",
-        origin: "pressure",
-        conversationIds: [],
-        snapshots: [],
-      },
-    }
-    const f = await fixture({
-      conversationText: null,
-      reservationStore: {
-        readState: async () => ({}),
-        tryReserve: async (request) => {
-          reservations.push(request)
-          return { status: "active", run }
-        },
-      },
-    })
-
-    const outcome = await fireDream({
-      session: f.session,
-      origin: "pressure",
-      settings: triggerSettings(),
-      request: {},
-      now: () => NOW_MS,
-      warnLaunchFailure: () => {},
-    })
-
-    expect(outcome).toEqual({ fired: true, runId: "run-pressure", status: "active" })
-    expect(reservations).toEqual([
-      {
-        trigger: "dream",
-        origin: "pressure",
-        conversationIds: [],
-        snapshots: [],
-      },
-    ])
-    expect(f.launches).toEqual([run])
+    // given
+    const f = await fixture({ conversationText: null })
+    const reserve = spyOn(f.store, "tryReserve")
+    // when
+    const outcome = await f.wiring.requestPressureDream(CONVERSATION)
+    // then
+    expect(outcome).toEqual({ fired: true, runId: "run-1", status: "active" })
+    expect(reserve).toHaveBeenCalledTimes(1)
+    expect(f.launches).toEqual([(await f.store.readState()).active])
+    expect(f.launches[0]?.request).toEqual({ trigger: "dream", origin: "pressure", conversationIds: [], snapshots: [] })
   })
 
   test("#given a pressure miss #when the same tree recurs #then only a different system tree permits another run", async () => {
@@ -142,34 +109,79 @@ test("#given two missed trees #when the first returns after a legacy state write
   expect(keys).toEqual(["lastRunId", "last_dream_at"])
 })
 
-test.each(["complete", "recover", "manual"])(
-  "#given pending pressure #when promoting via %s #then only other work launches",
-  async (mode) => {
-    // given
-    const f = await budgetFixture()
-    await f.check()
-    if (mode === "recover") {
-      await f.finish()
-      await f.commit("system/100.md", note(110))
-      await f.manual()
-    }
-    expect((await f.pressure()).status).toBe("pending")
-    if (mode === "manual") await f.manual()
-    // when
-    if (mode === "recover") {
-      await f.commit("system/100.md", note(100))
-      const { active } = await f.store.readState()
-      if (!active) throw new Error("Missing active run")
-      await f.store.complete(active.runId, "failed", { deferPending: true })
-      expect(await f.store.promotePending()).toBeUndefined()
-    } else {
-      const result = await f.finish()
-      expect(result?.launch?.request.origin).toBe(mode === "manual" ? "manual" : undefined)
-    }
-    // then
-    const current = await f.store.readState()
-    expect(current.pending).toBeUndefined()
-    expect(current.active?.request.origin).toBe(mode === "manual" ? "manual" : undefined)
-    expect(await f.pressure()).toEqual({ status: "unchanged_system" })
-  },
-)
+test("#given an active reflection #when pressure is busy #then it can retry immediately without a warning or spent run id", async () => {
+  // given
+  const f = await fixture({ conversationText: null })
+  const active = await f.store.tryReserve({ trigger: "manual", conversationIds: [], snapshots: [] })
+  if (active.status !== "active") throw new Error("Expected active reflection")
+  // when
+  const outcome = await f.wiring.requestPressureDream(CONVERSATION)
+  // then
+  expect(outcome).toEqual({ fired: false, rejection: "busy" })
+  expect(await f.store.readState()).toEqual({ active: active.run })
+  expect(f.warnings).toEqual([])
+  expect(f.launches).toEqual([])
+  await f.store.complete(active.run.runId, "no_changes")
+  expect(await f.wiring.requestPressureDream(CONVERSATION)).toEqual({ fired: true, status: "active", runId: "run-2" })
+  expect(f.launches).toHaveLength(1)
+})
+
+test("#given an older queued snapshot #when pressure intervenes #then the journal cursor never goes back", async () => {
+  // given
+  const f = await budgetFixture()
+  const first = { kind: "assistant" as const, messageId: "first", textBlocks: ["one"] }
+  await f.journal.reconcile([first])
+  const older = await f.journal.captureReflectionSnapshot()
+  await f.journal.reconcile([first, { ...first, messageId: "last", textBlocks: ["two"] }])
+  const latest = await f.journal.captureReflectionSnapshot()
+  if (!older || !latest) throw new Error("Missing snapshots")
+  const active = await f.store.tryReserve({
+    trigger: "manual",
+    conversationIds: ["pending"],
+    snapshots: [{ conversationId: "pending", snapshot: latest }],
+  })
+  if (active.status !== "active") throw new Error("Missing active run")
+  await f.store.tryReserve({
+    trigger: "step-count",
+    conversationIds: ["pending"],
+    snapshots: [{ conversationId: "pending", snapshot: older }],
+  })
+  const before = await f.store.readState()
+  // when
+  const pressure = await f.pressure()
+  const after = await f.store.readState()
+  const { launch } = await f.store.complete(active.run.runId, "merged")
+  if (launch) await f.store.complete(launch.runId, "merged")
+  // then
+  expect((await f.journal.getState()).reflected_through_message_id).toBe("last")
+  expect(launch).toBeUndefined()
+  expect(after).toEqual(before)
+  expect(pressure).toEqual({ status: "busy" })
+})
+
+test("#given a queued idle dream #when pressure finds active or deferred work #then the idle request stays intact", async () => {
+  // given
+  const f = await budgetFixture()
+  const active = await f.manual()
+  if (active.status !== "active") throw new Error("Missing active run")
+  await f.journal.reconcile([{ kind: "assistant", messageId: "entry", textBlocks: ["note"] }])
+  const snapshot = await f.journal.captureReflectionSnapshot()
+  if (!snapshot) throw new Error("Missing snapshot")
+  const idle = await f.store.tryReserve({
+    trigger: "dream",
+    origin: "idle",
+    conversationIds: ["pending"],
+    snapshots: [{ conversationId: "pending", snapshot }],
+  })
+  if (idle.status !== "pending") throw new Error("Missing pending dream")
+  const file = join(f.paths.reflection, "pending.json")
+  const before = await readFile(file, "utf8")
+  // when
+  const busy = await f.pressure()
+  await f.store.complete(active.run.runId, "no_changes", { deferPending: true })
+  const deferred = await f.pressure()
+  // then
+  expect(await readFile(file, "utf8")).toEqual(before)
+  expect(await f.store.promotePending()).toMatchObject(idle.run)
+  expect([busy, deferred]).toEqual([{ status: "busy" }, { status: "busy" }])
+})
