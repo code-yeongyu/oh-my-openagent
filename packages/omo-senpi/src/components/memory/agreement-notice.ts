@@ -2,6 +2,8 @@
 // (appendEntry + registerEntryRenderer); sendMessage is never used because senpi turns it into
 // user-role model context. The agent learns about the same flag through the <memory_notice> line.
 
+import { wrapTextWithAnsi } from "@earendil-works/pi-tui"
+import { renderAgreementRefusal, type AgreementRefusal } from "@oh-my-opencode/memory-core"
 import type { EntryRenderer } from "@code-yeongyu/senpi"
 
 import { joinFields, noticeComponent, normalizeRendererText } from "./worker/entry-renderers"
@@ -15,9 +17,18 @@ export interface AgreementFlaggedRecord {
   readonly by: "human" | "agent"
 }
 
-export const renderAgreementFlaggedEntry: EntryRenderer<AgreementFlaggedRecord> = (entry, options, theme) => {
+export type AgreementNoticeRecord = AgreementFlaggedRecord | AgreementRefusal
+
+export const renderAgreementFlaggedEntry: EntryRenderer<AgreementNoticeRecord> = (entry, options, theme) => {
   const record = entry.data
   if (!record) return undefined
+  if ("maxItems" in record) {
+    const line = renderAgreementRefusal({ ...record, text: normalizeRendererText(record.text) })
+    return {
+      render: (width: number) => wrapTextWithAnsi(theme.fg("warning", line), width),
+      invalidate: () => {},
+    }
+  }
   const id = normalizeRendererText(record.id)
   return noticeComponent(
     {

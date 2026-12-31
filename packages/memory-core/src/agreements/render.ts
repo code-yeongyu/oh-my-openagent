@@ -20,3 +20,12 @@ function renderLine(item: AgreementItem): string {
   const flag = item.status === "needs-human" ? " NEEDS-HUMAN:" : ""
   return `- [${item.scope}] [${item.by}] [broken x${item.n}]${flag} ${item.text}`
 }
+
+export interface AgreementRefusal {
+  readonly text: string
+  readonly maxItems: number
+}
+
+export function renderAgreementRefusal({ text, maxItems }: AgreementRefusal): string {
+  return `Could not keep “${text}”. The agreement list is full (${maxItems}). /agreements shows the list. /agreements drop <id> makes room.`
+}

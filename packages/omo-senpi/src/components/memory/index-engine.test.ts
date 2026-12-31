@@ -142,8 +142,8 @@ const declaredCases: readonly (readonly [string, boolean, (launch: Launch) => Pr
     "a bootstrap reply that lands after the selection's bound expired is discarded, never adopted (#16040)",
     false,
     async (launch) => {
-      // The selection, the claim and the channel's exchange each armed one bound on the injected clock.
-      expect((await launch.call("fixture.memory-sync.expire-selection-bound")).data).toEqual({ armed: 3 })
+      // The sidecar load, the selection, the claim and the channel's exchange each armed one bound on the injected clock.
+      expect((await launch.call("fixture.memory-sync.expire-selection-bound")).data).toEqual({ armed: 4 })
       expect(await selection(launch)).toEqual({ kind: "unavailable", reason: "private_channel_unavailable" })
       // The late reply connects the claim, which the expired selection discards (closing it is hostSelection's
       // late-connected case): resolving the account then reaches the desktop with no request.

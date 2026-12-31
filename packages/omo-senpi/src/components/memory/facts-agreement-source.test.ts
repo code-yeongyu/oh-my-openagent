@@ -149,3 +149,21 @@ test("#given a failed append #when the same rule is retried #then a failed write
   expect((await tool.execute("retry", { ...params("u1"), id: "" })).isError).not.toBe(true)
   expect(JSON.parse(await readFile(extractionPath, "utf8"))).toEqual(params("u1"))
 })
+
+test("#given one open slot #when two distinct rules arrive in a batch #then only the first is accepted", async () => {
+  // given
+  const existing = Array.from({ length: 63 }, (_, i) => ({
+    ...known,
+    id: String(i).padStart(10, "0"),
+    text: `Rule ${i}`,
+    n: 1,
+  }))
+  const { tool, extractionPath } = await fixture(existing)
+  // when
+  const first = await tool.execute("first", params("u1"))
+  const second = await tool.execute("second", { ...params("u1"), text: "Always check the release gate" })
+  // then
+  expect(first.isError).not.toBe(true)
+  expect(second.isError).toBe(true)
+  expect(JSON.parse(await readFile(extractionPath, "utf8"))).toEqual(params("u1"))
+})

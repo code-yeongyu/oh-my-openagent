@@ -79,3 +79,15 @@ describe("body line update edit bound (#12526)", () => {
     expect(merged).not.toContain("old ")
   })
 })
+
+test("#16138: brand-new large file (3,000 lines) captures in linear time without falling into Myers O(M^2)", async () => {
+  const { LoroDoc } = await import("../../crdt/loro-runtime").then((m) => m.loadLoroRuntime())
+  const doc = new LoroDoc()
+  const text = doc.getText("body")
+  const large = Array.from({ length: 3_000 }, (_, i) => `line-${i}: memory sync content payload`).join("\n") + "\n"
+  const start = performance.now()
+  updateBodyText(text, large)
+  const elapsed = performance.now() - start
+  expect(text.toString()).toBe(large)
+  expect(elapsed).toBeLessThan(1_000)
+})

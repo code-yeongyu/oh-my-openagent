@@ -32,6 +32,7 @@ import { type CycleRecord, fromBase64, type RenderRecord, type SyncJournal } fro
 import { fsRefusal, prepareLanding, readWorking } from "./landing"
 import { adoptLegacyRenders } from "./legacy-cycle"
 import { type ItemPaths, itemPathsOnDisk, landingPath } from "./working-tree"
+import { yieldToEventLoop } from "./yield"
 
 export interface Applied {
   readonly batches: number
@@ -83,10 +84,11 @@ export async function applyVerified(
   deps: EngineDeps,
   journal: SyncJournal,
   held: ReadonlySet<string> = new Set(),
+  onProgress?: (completed: number, total: number) => void,
 ): Promise<Applied> {
   const resumed = (await journal.state()).cycle
   if (resumed !== null) {
-    await advance(deps, journal, resumed, held)
+    await advance(deps, journal, resumed, held, onProgress)
     return { batches: 0, memories: resumed.keys.length }
   }
   const records = (await journal.incoming()).filter((r) => r.stage === "verified")
@@ -104,7 +106,11 @@ export async function applyVerified(
       ops: fromBase64(i.ops),
     }))
     if (record.snapshot) await deps.store.applySnapshot({ items })
-    else for (const item of items) await deps.store.apply(item.key, item.ops)
+    else
+      for (const item of items) {
+        await deps.store.apply(item.key, item.ops)
+        await yieldToEventLoop()
+      }
     for (const item of items) keys.add(item.key)
   }
   await deps.store.persist()
@@ -122,7 +128,7 @@ export async function applyVerified(
   }
   await journal.updateState({ cycle })
   deps.fault?.("merged")
-  await advance(deps, journal, cycle, held)
+  await advance(deps, journal, cycle, held, onProgress)
   return { batches: records.filter((r) => !r.snapshot).length, memories: keys.size }
 }
 
@@ -155,6 +161,7 @@ export async function advance(
   journal: SyncJournal,
   start: CycleRecord,
   held: ReadonlySet<string> = new Set(),
+  onProgress?: (completed: number, total: number) => void,
 ): Promise<void> {
   let cycle = start
   // A cycle an older build journaled may list a key the grammar refuses; it is dropped durably
@@ -195,7 +202,13 @@ export async function advance(
     // Records are append-only and only this loop appends them, so the next seq is counted here,
     // never re-read from the journal per key: that read parses every earlier record (#12285).
     let seq = records.at(-1)?.seq ?? 0
+    const renderTotal = cycle.keys.length
+    let renderedCount = 0
+    onProgress?.(0, renderTotal)
     for (const key of [...cycle.keys]) {
+      if (renderedCount > 0) await yieldToEventLoop()
+      renderedCount += 1
+      onProgress?.(renderedCount, renderTotal)
       // A held key's file carries an edit capture could not take (#12284): rendering the doc over it
       // would erase that edit, so the key leaves the cycle and is owed this cycle's render instead, in
       // one write so no crash can leave it dropped and not owed (review H1).

@@ -55,9 +55,15 @@ function safeJson(text: string): unknown {
 
 async function persistedNames(eventCtx: unknown): Promise<readonly string[] | undefined> {
   const manager = (
-    eventCtx as { readonly sessionManager?: { readonly getEntries?: () => Promise<readonly unknown[]> } } | undefined
+    eventCtx as
+      | {
+          readonly sessionManager?: {
+            readonly getEntries?: (options?: { readonly withoutImages?: boolean }) => Promise<readonly unknown[]>
+          }
+        }
+      | undefined
   )?.sessionManager
-  const entries = typeof manager?.getEntries === "function" ? await manager.getEntries() : []
+  const entries = typeof manager?.getEntries === "function" ? await manager.getEntries({ withoutImages: true }) : []
   for (let index = entries.length - 1; index >= 0; index -= 1) {
     const entry = entries[index] as
       | { readonly type?: unknown; readonly customType?: unknown; readonly data?: { readonly names?: unknown } }

@@ -15,6 +15,14 @@ import {
 import { OmoConfigSchema } from "@oh-my-opencode/omo-config-core"
 import type { ChildHandle, ChildSpec, InProcessRunnerLike } from "@oh-my-opencode/senpi-task"
 
+import { AGREEMENT_FLAGGED_ENTRY_TYPE, renderAgreementFlaggedEntry } from "./agreement-notice"
+import { createMemoryBinding } from "./binding"
+import { registerAgreementsCommand } from "./commands/agreements"
+import { fakeCommandContext, fakeDeps, invoke } from "./commands/commands.test-support"
+import { createMemoryIdentityContext } from "./context"
+import { MemoryFakeExtensionAPI, memorySettings } from "./memory.test-support"
+import { createMemoryNoticeInputs } from "./wiring-notice-inputs"
+import type { FactsAgreementTool } from "./facts-agreement-tool"
 import { FACTS_AGREEMENT_TOOL_NAME } from "./facts-agreement-tool"
 import type { FactsExtractorRunnerOptions } from "./facts-runner-types"
 import { enqueue, fixture, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
@@ -325,4 +333,113 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     expect(texts).not.toContain(old)
     expect((await repo.log())[0]?.trailers["Omo-Agreement-Evicted"]).toBe(agreementId(old))
   }, 30_000)
+})
+
+async function fullLedgerRefusal(staged: boolean) {
+  const { root, identity, queue } = await fixture()
+  const text = "Always ask before merging"
+  await enqueue(queue, identity, "session-1", "m2", text)
+  const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
+  const rules = Array.from({ length: 64 }, (_, i) => `Check release gate ${i}`)
+  const lines = rules.map(
+    (rule) => `- [global] ${rule} <!-- id: ${agreementId(rule)}; by: agent; n: 1; status: active -->`,
+  )
+  const content = `---\ndescription: Agreements\n---\n\n${lines.join("\n")}\n`
+  await repo.init({ seedFiles: [...buildDefaultSeedFiles(), { relativePath: AGREEMENTS_PATH, content }] })
+  const record = {
+    action: "new",
+    applies: "global",
+    text,
+    date: "2026-08-10",
+    source: { sessionId: "session-1", messageId: "m2" },
+  } as const
+  const answers: Awaited<ReturnType<FactsAgreementTool["execute"]>>[] = []
+  const createRunner = (): InProcessRunnerLike => ({
+    start: async (spec: ChildSpec) => {
+      if (staged) {
+        // A run may have staged a proposal while there was still room.
+        await writeFile(join(spec.sessionDir, "agreements.jsonl"), `${JSON.stringify(record)}\n`)
+      } else {
+        const tool = (spec.memberScopedTools as readonly FactsAgreementTool[]).find(
+          (t) => t.name === FACTS_AGREEMENT_TOOL_NAME,
+        )
+        if (!tool) throw new Error("missing agreement tool")
+        answers.push(await tool.execute("first", record), await tool.execute("retry", record))
+      }
+      return handle(spec)
+    },
+  })
+  const runner = new FactsExtractorRunner(runnerOptions(root, identity, queue, "empty", { createRunner }))
+  const pi = new MemoryFakeExtensionAPI()
+  const context = createMemoryIdentityContext({
+    identity: identity.id,
+    identityPaths: identity.paths,
+    binding: createMemoryBinding({ identity: identity.id, repoPath: repo.dir, boundAt: 1 }),
+  })
+  const resolve = (session: string) =>
+    createMemoryNoticeInputs({
+      resolveContext: () => context,
+      loadSettings: () => memorySettings(),
+      appendEntry: (kind, data) => pi.appendEntry(kind, data),
+    }).resolveAgreementsNotice(repo, session, identity.id)
+  return { runner, resolve, pi, context, text, rules, answers, repo }
+}
+
+test.each([false, true])(
+  "#given a full legacy ledger (already staged: %s) #when a rule is refused #then its one notice offers working commands",
+  async (staged) => {
+    // given
+    const { runner, resolve, pi, context, text, rules, answers, repo } = await fullLedgerRefusal(staged)
+    // when
+    const result = await runner.launchPending()
+    expect(["no_facts", "committed"]).toContain(result.status)
+    await Promise.all([resolve("session-1"), resolve("session-2")])
+    await resolve("session-3")
+    // then
+    expect(pi.entries).toHaveLength(1)
+    expect(pi.entries[0]?.customType).toBe(AGREEMENT_FLAGGED_ENTRY_TYPE)
+    const notice = renderAgreementFlaggedEntry({ data: pi.entries[0]?.data } as never, { expanded: false }, {
+      fg: (_: string, s: string) => s,
+    } as never)
+    const lines = notice?.render(400)
+    expect(lines).toHaveLength(1)
+    const line = lines?.[0] ?? ""
+    expect(line).toContain(text)
+    expect(line).toMatch(/full/i)
+    expect(line).toContain("64")
+    for (const answer of answers) expect(answer.content).toEqual([{ type: "text", text: line }])
+    registerAgreementsCommand(pi, fakeDeps(context))
+    const commands = line.match(/\/\w+(?: drop <id>)?/g) ?? []
+    expect(commands).toHaveLength(2)
+    const [listCommand, dropCommand] = commands
+    const [firstRule] = rules
+    if (!listCommand || !dropCommand || !firstRule) throw new Error("missing command or rule")
+    const run = (command: string) => {
+      const [name, ...args] = command.slice(1).split(" ")
+      if (!name) throw new Error("empty command name")
+      return invoke(pi, name, args.join(" "), fakeCommandContext())
+    }
+    const list = await run(listCommand)
+    expect(list).not.toContain(text)
+    const id = agreementId(firstRule)
+    expect(list).toContain(id)
+    await run(dropCommand.replace("<id>", id))
+    const head = await repo.head()
+    if (head === null) throw new Error("missing HEAD after drop")
+    expect(agreementItemsOf(await readAgreementsAt(repo, head))).toHaveLength(63)
+    expect(await run(listCommand)).not.toContain(id)
+  },
+)
+
+test("#given 64 protected agreements #when the model submits another rule twice #then both answers refuse it", async () => {
+  // given
+  const { runner, answers, text } = await fullLedgerRefusal(false)
+  // when
+  await runner.launchPending()
+  // then
+  expect(answers).toHaveLength(2)
+  for (const answer of answers) {
+    expect(answer.isError).toBe(true)
+    expect(answer.content).toEqual([{ type: "text", text: expect.stringContaining(text) }])
+  }
 })
