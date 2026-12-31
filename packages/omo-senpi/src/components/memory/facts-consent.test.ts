@@ -31,10 +31,7 @@ const imageOnly: RawMessage = {
 
 const prompts: string[] = []
 
-async function settleReply(
-  after: readonly RawMessage[],
-  options: { readonly now?: () => Date; readonly consume?: boolean; readonly replacement?: RawMessage },
-) {
+async function conversationFixture(now?: () => Date) {
   const { root, identity, queue } = await fixture()
   const conversation = "conv-consent"
   const journal = createMemoryJournalWiring({ identityPaths: identity.paths })
@@ -42,7 +39,7 @@ async function settleReply(
     identity: identity.id,
     identityPaths: identity.paths,
     factsEnabled: () => true,
-    ...(options.now === undefined ? {} : { now: options.now }),
+    ...(now === undefined ? {} : { now }),
   })
   const branch: unknown[] = []
   let nextId = 1
@@ -56,14 +53,18 @@ async function settleReply(
     })
     await facts.enqueueSettled(conversation)
   }
-  await settle([text("user", "Clean up the plugins."), text("assistant", PROPOSAL)])
-  if (options.consume) await queue.markConsumed(await queue.listPending())
-  await settle([...after, text("assistant", "Done.")])
-  if (options.replacement) {
-    branch.splice(2)
-    await settle([options.replacement, text("assistant", "Received.")])
-  }
-  return { root, identity, queue, conversation }
+  return { root, identity, queue, conversation, branch, settle, journal }
+}
+
+async function settleReply(
+  after: readonly RawMessage[],
+  options: { readonly now?: () => Date; readonly consume?: boolean },
+) {
+  const fx = await conversationFixture(options.now)
+  await fx.settle([text("user", "Clean up the plugins."), text("assistant", PROPOSAL)])
+  if (options.consume) await fx.queue.markConsumed(await fx.queue.listPending())
+  await fx.settle([...after, text("assistant", "Done.")])
+  return fx
 }
 
 async function recordedReceipt(
@@ -96,7 +97,7 @@ async function recordedReceipt(
   )
 }
 
-function recordingSession(quote: string): CreateChildSession {
+function recordingSession(quote: string, afterRecord?: () => Promise<void>): CreateChildSession {
   return async (options: CreateAgentSessionOptions) => {
     const listeners = new Set<ChildSessionListener>()
     const recordFact = (options.customTools ?? []).find((tool) => tool.name === FACTS_RECORD_TOOL_NAME)
@@ -115,6 +116,7 @@ function recordingSession(quote: string): CreateChildSession {
             user_quote: quote,
           },
         ])
+        await afterRecord?.()
         for (const listener of listeners)
           listener({ type: "message_end", message: { role: "assistant", content: [], stopReason: "stop" } })
       },
@@ -151,6 +153,7 @@ async function launchAndRead(
     runId,
     runDir,
     childWorkDir: identity.paths.childWork,
+    transcripts: identity.paths.transcripts,
     payload,
     resolution: { kind: "resolved", category: "quick", model: "omo-mock/mock-1", fallbacks: [] },
     modelRegistry: registrySnapshot([{ id: "mock-1" }]),
@@ -170,24 +173,67 @@ async function launchAndRead(
 }
 
 describe("facts consent end to end", () => {
-  test.each([imageOnly, text("user", "  ")])(
-    "a blank replacement in a later settle withdraws approval %#",
-    async (replacement) => {
+  test.each(["plain", "rebuilt", "returned", "image error", "blank", "twice", "during", "missing", "unreadable"])(
+    "approval requires one answer at launch and finalization: %s",
+    async (mode) => {
       // given
-      const { root, identity, queue } = await settleReply([text("user", "ok")], { consume: true, replacement })
-      const options = runnerOptions(root, identity, queue, "empty", {
-        createRunner: undefined,
-        createSession: recordingSession("ok"),
-        resolveModelRegistry: () => registrySnapshot(),
-        env: { HOME: root },
-      })
+      const pair = [text("user", "Review"), text("assistant", "Reviewed")]
+      const history = mode === "rebuilt" ? [...pair, ...pair] : []
+      const first = text("user", mode === "returned" ? "no" : "ok")
+      const { root, identity, queue, conversation, branch, settle, journal } = await conversationFixture()
+      await queue.markConsumed(await queue.listPending())
+      await settle([...history, text("user", "Review"), text("assistant", PROPOSAL), first, text("assistant", "Done")])
+      const path = journal.journalFor(conversation).transcriptPath
+      const error = { role: "assistant", content: [], stopReason: "error", errorMessage: "unavailable" } as const
+      const withdraw = async () => {
+        branch.splice(2)
+        await settle([imageOnly, error])
+        expect((await journal.journalFor(conversation).readEntries()).at(-1)?.kind).toBe("error")
+      }
+      if (mode === "rebuilt") {
+        journal.release(conversation)
+        await rm(join(identity.paths.transcripts, conversation), { recursive: true })
+        branch.splice(0, history.length)
+        branch.splice(2)
+        await settle([text("user", "no"), text("assistant", "Understood")])
+        expect((await queue.listPending()).map((entry) => entry.entries.length).sort()).toEqual([4, 8])
+      } else if (mode === "returned") {
+        const refusal = branch.splice(2)
+        await settle([text("user", "ok"), text("assistant", "Done")])
+        branch.splice(2, 2, ...refusal)
+        await settle([text("user", "continue"), text("assistant", "Done")])
+      } else if (mode === "image error") await withdraw()
+      else if (mode === "blank" || mode === "twice") {
+        branch.splice(2)
+        await settle([text("user", mode === "blank" ? "  " : "ok"), text("assistant", "Received")])
+      } else if (mode === "missing" || mode === "unreadable") {
+        await rm(path)
+        if (mode === "unreadable") await mkdir(path)
+      }
 
       // when
+      let source: unknown
+      const options = runnerOptions(root, identity, queue, "empty", {
+        createRunner: undefined,
+        createSession: recordingSession("ok", async () => {
+          const file = join(await onlyRunDir(identity), "extraction.jsonl")
+          source = JSON.parse(await readFile(file, "utf8")).receipt.source
+          if (mode === "during") await withdraw()
+        }),
+        env: { HOME: root },
+      })
       expect((await new FactsExtractorRunner(options).launchPending()).status).toBe("committed")
 
       // then
+      expect(source).toBe(mode === "plain" || mode === "during" ? "user" : "agent")
       const note = await readFile(join(identity.paths.repo, "notes/facts/2026-10.md"), "utf8")
-      expect(note).toContain(renderClaimReceipt({ source: "agent", downgraded: true }))
+      expect(note).toContain(
+        renderClaimReceipt(
+          mode === "plain"
+            ? { source: "user", userQuote: "ok", approves: proposalId(PROPOSAL) }
+            : { source: "agent", downgraded: true },
+        ),
+      )
     },
   )
 

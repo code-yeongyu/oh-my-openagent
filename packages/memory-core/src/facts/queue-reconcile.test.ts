@@ -69,6 +69,34 @@ async function queueFileNames(paths: MemoryIdentityPaths): Promise<string[]> {
 }
 
 describe("facts queue reconcile", () => {
+  test("a shorter journal retaining the old endpoint queues all three new pairs", async () => {
+    // given
+    const paths = await identityFixture()
+    const queue = new FactsQueue({ identityPaths: paths, now: clockFrom(0) })
+    const journalDir = join(paths.transcripts, CONVERSATION)
+    const original = new TranscriptJournal({ journalDir })
+    await original.append(journal(3))
+    await queue.enqueue(request(await original.readEntries()))
+    await queue.markConsumed(await queue.listPending())
+    await removeTree(journalDir)
+    const rebuilt = new TranscriptJournal({ journalDir })
+    await rebuilt.append(journal(3).slice(-2))
+
+    // when
+    for (const count of [4, 5, 6]) {
+      await rebuilt.append(journal(count).slice(-2))
+      await queue.enqueue(request(await rebuilt.readEntries()))
+    }
+
+    // then
+    const pending = await queue.listPending()
+    expect(pending.map((batch) => batch.entries.map((row) => row.source_message_id))).toEqual([
+      ["m4", "m4"],
+      ["m5", "m5"],
+      ["m6", "m6"],
+    ])
+  })
+
   test("5.1.207 expanded text stays unchanged and unknown in both journal and queue", async () => {
     // given
     const paths = await identityFixture()

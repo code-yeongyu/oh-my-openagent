@@ -13,7 +13,7 @@ import {
 
 import type { ComponentLogger } from "../../extension/types"
 import { FACTS_AGREEMENTS_FILENAME } from "./facts-agreements"
-import { payloadExchanges } from "./facts-record-tool"
+import { journalExchanges, payloadExchanges } from "./facts-record-tool"
 import { describe } from "./facts-run-storage"
 import type { FactsRunLedger } from "./facts-runner-types"
 
@@ -26,6 +26,7 @@ export async function readFactsExtraction(
   runDir: string,
   ledger: FactsRunLedger,
   payload: FactsPayload,
+  transcripts: string,
   logger?: ComponentLogger,
 ) {
   let records = parseFactsExtractionJsonl(await readFile(join(runDir, "extraction.jsonl"), "utf8"))
@@ -36,10 +37,11 @@ export async function readFactsExtraction(
   const planned = ledger.applyRecovery?.recordsHash
   let agreements = planned ? parseAgreementRecordsJsonl(raw, { onRefused }) : []
   if (!planned || planned !== factsRecordsHash(records, agreements)) {
-    const exchanges = await recordedExchanges(runDir, payload, logger)
-    records = records.map((record) => {
+    const saved = planned && ledger.downgradedReceipts ? new Set(ledger.downgradedReceipts) : undefined
+    const exchanges = saved ? [] : await recordedExchanges(runDir, payload, planned ? undefined : transcripts, logger)
+    records = records.map((record, index) => {
       const claim = record.receipt
-      if (claim?.source !== "user") return record
+      if (claim?.source !== "user" || (saved && !saved.has(index))) return record
       const matching = exchanges.filter((exchange) => proposalId(exchange.proposal) === claim.approves)
       return { ...record, receipt: resolveClaimReceipt(claim, matching) }
     })
@@ -52,7 +54,12 @@ export async function readFactsExtraction(
 }
 
 // Only a matching private lead can supply the first reply's missing predecessor.
-async function recordedExchanges(runDir: string, payload: FactsPayload, logger: ComponentLogger | undefined) {
+async function recordedExchanges(
+  runDir: string,
+  payload: FactsPayload,
+  transcripts: string | undefined,
+  logger: ComponentLogger | undefined,
+) {
   const leads = new Map<string, TranscriptEntry>()
   const key = (session: string, conversation: string, reply: string, proposal: string) =>
     JSON.stringify([session, conversation, reply, proposal])
@@ -80,7 +87,9 @@ async function recordedExchanges(runDir: string, payload: FactsPayload, logger: 
     )
     return lead ? { ...entry, lead } : entry
   })
-  return payloadExchanges({ ...payload, entries })
+  // Older plans can only be matched against the payload they recorded.
+  const recorded = { ...payload, entries }
+  return transcripts === undefined ? payloadExchanges(recorded) : journalExchanges(recorded, transcripts)
 }
 
 async function readOptional(path: string): Promise<string> {

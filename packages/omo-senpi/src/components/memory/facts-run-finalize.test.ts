@@ -5,6 +5,7 @@ import { join } from "node:path"
 import {
   buildDefaultSeedFiles,
   GitMemoryRepo,
+  TranscriptJournal,
   parseAgreementRecordsJsonl,
   parseFactsExtractionJsonl,
   agreementItemsOf,
@@ -17,7 +18,7 @@ import {
 import { FactsExtractorRunner, fixture, runnerOptions } from "./facts-runner.test-support"
 import { writeRunJsonAtomic } from "./worker/run-artifacts"
 
-test.each(["unplanned", "planned", "rechecked", "filtered"])(
+test.each(["unplanned", "planned", "rechecked", "filtered", "withdrawn"])(
   "reconcile finishes a %s run and keeps the plan it finds",
   async (stage) => {
     // given
@@ -40,6 +41,13 @@ test.each(["unplanned", "planned", "rechecked", "filtered"])(
         origin: id === "A" ? "agent" : "person",
       },
     ])
+    if (stage === "unplanned" || stage === "withdrawn") {
+      const journal = new TranscriptJournal({ journalDir: join(identity.paths.transcripts, queued.conversationId) })
+      await journal.reconcile([
+        { kind: "assistant", messageId: "B", textBlocks: ["B"] },
+        { kind: "user", messageId: "B-reply", previous_message_id: "B", text: "ok", origin: "person" },
+      ])
+    }
     const legacy = [
       { kind: "assistant", source_message_id: "C", text: "C" },
       { kind: "user", source_message_id: "C-reply", text: "ok" },
@@ -64,10 +72,10 @@ test.each(["unplanned", "planned", "rechecked", "filtered"])(
     }
     const raw = JSON.stringify(rule)
     await writeFile(join(runDir, "agreements.jsonl"), raw)
-    const agreements = stage === "filtered" ? [] : parseAgreementRecordsJsonl(raw)
+    const agreements = stage === "filtered" || stage === "withdrawn" ? [] : parseAgreementRecordsJsonl(raw)
     // A run of this version plans from the records after its own recheck, not from the extraction file.
     const records = parseFactsExtractionJsonl(extraction).map((record) =>
-      (stage === "rechecked" || stage === "filtered") && record.text !== "Decision B"
+      stage === "withdrawn" || ((stage === "rechecked" || stage === "filtered") && record.text !== "Decision B")
         ? { ...record, receipt: { source: "agent" as const, downgraded: true as const } }
         : record,
     )
@@ -82,6 +90,8 @@ test.each(["unplanned", "planned", "rechecked", "filtered"])(
       batchId,
       kind: "facts",
       applyRecovery,
+      // A rebuild after planning lost the second answer to B. Its downgrade must still stand.
+      downgradedReceipts: stage === "withdrawn" ? [0, 1, 2] : undefined,
       queued: [{ conversationId: queued.conversationId, ...queued.range }],
     })
     await writeRunJsonAtomic(join(runDir, "outcome.json"), { runId, timedOut: false, childExit: { code: 0 } })
@@ -104,7 +114,7 @@ test.each(["unplanned", "planned", "rechecked", "filtered"])(
     expect(await queue.listPending()).toHaveLength(0)
     for (const fact of facts) {
       const expected =
-        stage === "planned" || fact.text === "Decision B"
+        stage === "planned" || (stage !== "withdrawn" && fact.text === "Decision B")
           ? renderClaimReceipt({ source: "user", userQuote: "ok", approves: fact.receipt.approves })
           : renderClaimReceipt({ source: "agent", downgraded: true })
       expect(note).toContain(fact.text + " (source: " + expected + ")")

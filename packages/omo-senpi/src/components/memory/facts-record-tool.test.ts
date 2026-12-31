@@ -350,7 +350,7 @@ describe("payload consent exchanges", () => {
     ).toEqual([{ proposal: "Shall I delete plugin X?", reply: "yes delete it" }])
   })
 
-  test("an in-batch reply after navigation approves the predecessor on its branch", () => {
+  test("two answers to a proposal in one batch leave consent unproven", () => {
     // given
     const rows = [
       line("assistant", "Save A?", "a"),
@@ -363,10 +363,10 @@ describe("payload consent exchanges", () => {
     const exchanges = payloadExchanges(payload(rows))
 
     // then
-    expect(exchanges).toEqual([{ proposal: "Save A?", reply: "ok" }])
+    expect(exchanges).toEqual([])
   })
 
-  test("a later answer withdraws approval in journal order even when the payload is reversed", () => {
+  test("two answers in different entries leave consent unproven in either order", () => {
     // given
     const first = payload([line("assistant", "Save?", "a"), line("user", "ok", "u", "a")])
     const [original] = first.entries
@@ -381,7 +381,8 @@ describe("payload consent exchanges", () => {
     const exchanges = payloadExchanges({ ...first, entries: [later, original] })
 
     // then
-    expect(exchanges).toEqual([{ proposal: "Save?", reply: "no" }])
+    expect(exchanges).toEqual([])
+    expect(payloadExchanges({ ...first, entries: [original, later] })).toEqual([])
     const empty = { ...later, entries: [line("user", "", "v", "a")] }
     expect(payloadExchanges({ ...first, entries: [original, empty] })).toEqual([])
     const fork = { ...original, conversationId: "fork" }

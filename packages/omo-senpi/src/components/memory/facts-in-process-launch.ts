@@ -4,6 +4,7 @@ import {
   loadFactsPersona,
   redactSecretLikeMaterial,
   serializeFactsPayload,
+  type ConsentExchange,
   type FactsPayload,
 } from "@oh-my-opencode/memory-core"
 import { join } from "node:path"
@@ -15,7 +16,7 @@ import {
   type MemoryChildResult,
   type StartChildInput,
 } from "./in-process-memory-child"
-import { createFactsRecordTool, FACTS_RECORD_TOOL_NAME, payloadExchanges } from "./facts-record-tool"
+import { createFactsRecordTool, FACTS_RECORD_TOOL_NAME, journalExchanges } from "./facts-record-tool"
 import { createFactsAgreementTool, FACTS_AGREEMENT_TOOL_NAME, type FactsAgreementTool } from "./facts-agreement-tool"
 import { FACTS_AGREEMENTS_FILENAME, type AgreementCapacity } from "./facts-agreements"
 import type { FactsQueuedKey } from "./facts-failure-recording"
@@ -34,6 +35,7 @@ type FactsInProcessLaunchInput = {
   readonly runDir: string
   /** The identity's stable child work dir (`MemoryIdentityPaths.childWork`), used as the child's cwd. */
   readonly childWorkDir: string
+  readonly transcripts?: string
   /** A conversation batch, or text that is already the extractor's input (onboarding's session digests). */
   readonly payload: FactsPayload | string
   readonly agreementCapacity?: AgreementCapacity | undefined
@@ -62,6 +64,11 @@ export async function launchFactsInProcess(input: FactsInProcessLaunchInput): Pr
   ]
   const registry = input.modelRegistry
   const taskRuntime = await import("#omo-task-runtime")
+  // Onboarding digests have no proposal and reply turns.
+  const exchanges =
+    typeof input.payload === "string" || !input.transcripts
+      ? []
+      : await journalExchanges(input.payload, input.transcripts)
   const tried: string[] = []
   for (const [index, candidate] of candidates.entries()) {
     const attempt = index + 1
@@ -77,7 +84,7 @@ export async function launchFactsInProcess(input: FactsInProcessLaunchInput): Pr
       })
       continue
     }
-    const result = await launchCandidate(input, candidate, model, attempt, candidates.slice(index + 1))
+    const result = await launchCandidate(input, candidate, model, attempt, candidates.slice(index + 1), exchanges)
     if (result.status === "completed") return false
     if (result.cause === "cancelled") return true
     if (result.cause !== "session_create_failed") return false
@@ -93,6 +100,7 @@ async function launchCandidate(
   model: ResolvedChildModel,
   attempt: number,
   fallbacks: readonly ReflectionModelCandidate[],
+  exchanges: readonly ConsentExchange[],
 ): Promise<MemoryChildResult> {
   const payload =
     typeof input.payload === "string" ? input.payload : { ...input.payload, agreementEventVersion: 1 as const }
@@ -118,8 +126,7 @@ async function launchCandidate(
   const tool = createFactsRecordTool({
     extractionPath,
     state,
-    // A text payload (onboarding session digests) has no proposal and reply turns, so it can never carry consent.
-    exchanges: typeof input.payload === "string" ? [] : payloadExchanges(input.payload),
+    exchanges,
     ...(guard === undefined
       ? {}
       : { maxBytes: FACTS_RECORD_BYTES, maxRecords: FACTS_RECORD_LIMIT, onFailure: guard.fail }),

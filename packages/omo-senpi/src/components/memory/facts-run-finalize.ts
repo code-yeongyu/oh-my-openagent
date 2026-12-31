@@ -68,7 +68,13 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
   const { factsRun } = await loadFactsRuntime(ledger.applyRecovery)
   let extraction
   try {
-    extraction = await factsRun.readFactsExtraction(runDir, ledger, payload, input.logger)
+    extraction = await factsRun.readFactsExtraction(
+      runDir,
+      ledger,
+      payload,
+      input.identity.paths.transcripts,
+      input.logger,
+    )
   } catch (error) {
     await fail("invalid_extraction", describe(error))
     return { status: "failed", runId }

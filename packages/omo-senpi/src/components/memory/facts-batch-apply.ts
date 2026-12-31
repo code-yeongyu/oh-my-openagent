@@ -250,6 +250,10 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
     if (recovery.paths.length === 0) return { outcome: "unchanged" }
     await updateRunLedger(`${options.runDir}/ledger.json`, {
       headBeforeApply: recovery.headBeforeApply,
+      // The journal can change after planning. Keep just the receipt decisions needed to replay the records.
+      downgradedReceipts: options.records.flatMap(({ receipt }, i) =>
+        receipt?.source === "agent" && receipt.downgraded ? [i] : [],
+      ),
       applyRecovery: recovery,
     })
   }
