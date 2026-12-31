@@ -175,9 +175,10 @@ export function createLocalAttach(
       if (end !== undefined || routing === undefined || line["sessionId"] !== routing) return
       const type = line["type"]
       // The engine takes its snapshot, then writes this marker, then the answer (get-snapshot.js): the records held
-      // before it are already in the snapshot, so only the ones after it stream as new.
-      if (type === "snapshot_marker") {
-        if (!snapshotted) early.length = 0
+      // before it are already in the snapshot, so only the ones after it stream as new. A later marker belongs to a
+      // snapshot the client asked for itself (`command`) and tells it the same, so it goes on as a record.
+      if (type === "snapshot_marker" && !snapshotted) {
+        early.length = 0
         return
       }
       if (type === "session_closed") return finish("session_closed")
