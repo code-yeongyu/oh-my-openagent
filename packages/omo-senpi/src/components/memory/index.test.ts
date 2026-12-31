@@ -173,6 +173,7 @@ describe("createMemoryComponent", () => {
       "senpi-memory.reflection-parked",
       SOUL_UPDATED_ENTRY_TYPE,
       AGREEMENT_FLAGGED_ENTRY_TYPE,
+      "omo-memory:dream-budget",
       RECALL_CUSTOM_TYPE,
       NUDGED_ENTRY_TYPE,
       GATE_ENTRY_TYPE,

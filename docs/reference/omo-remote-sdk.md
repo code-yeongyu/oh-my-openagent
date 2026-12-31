@@ -40,8 +40,11 @@ of `sessions.open` means that the session does not exist.
 If a lookup returns `device_unavailable` with `details.reason === "listing_incomplete"`, keep the handle and retry.
 The operator did not answer or another endpoint was silent. A lookup returns `not_found` only when the operator
 answered, every other endpoint answered or was confirmed gone, and no transcript in the engine's sessions directory carries
-the id, whatever the file is called. If one that may be the session's cannot be read, the answer is `device_unavailable`
-with `details.reason === "transcripts_unreadable"`. On another device it needs every engine the device lists.
+the id, whatever the file is called. If one that may be the session's cannot be read, or if transcripts keep moving while
+they are read, the answer is `device_unavailable` with `details.reason === "transcripts_unreadable"`. The lookup trusts
+that a transcript moves by a rename and that its header is never rewritten for another session; the engine does neither
+otherwise. If you link transcripts from another place, do not swap folders above theirs during a lookup. While something keeps changing such a folder, its permissions too, a miss
+stays `transcripts_unreadable`: each lookup reads three times and then answers, so ask again once the folder is quiet. On another device every engine the device lists has to say that it does not know the session.
 
 ## Results and errors
 
@@ -54,6 +57,12 @@ Every member settles with data and never throws:
 
 Every member takes an optional last argument `{ signal?: AbortSignal, deadlineMs?: number }`. An abort answers
 `cancelled`; a member that runs past its deadline answers `timeout`.
+
+The `command` and `read` of an attach take it too. A command waits 125 s by default, on this device and on another one. Nothing
+is reported while it waits, but the attach's `events` go on. The engine answers a `prompt` only once it has taken it, after it
+shortened a long conversation, which can take minutes: name a longer `deadlineMs` there. When the wait ends, by its deadline or
+its `signal`, the command itself is not taken back. Send the same `prompt` with the same `clientMessageId` to learn what became
+of it: it does not run twice.
 
 ## Members
 

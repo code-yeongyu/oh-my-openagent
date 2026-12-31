@@ -67,3 +67,19 @@ export const parked = (device: string, session: string): RemoteFailure =>
     "Call sessions.open with this device and session, then retry.",
     { details: { device, reason: "parked" } },
   )
+
+/**
+ * The answer to a refusal of a session that this very lookup found listed: its transcript decides. With none the session
+ * is a new one that starts or ends just now, so one refusal does not prove that it is gone.
+ */
+export function refusedAfterListing(find: FindTranscript | undefined, device: string, session: string): RemoteFailure {
+  const transcript = transcriptOf(find, device, session)
+  if (transcript.kind === "found") return parked(device, session)
+  if (transcript.code !== "not_found") return transcript
+  return remoteFailure(
+    "device_unavailable",
+    `Session ${session} was listed on device ${device} and refused a moment later.`,
+    "Retry the request.",
+    { details: { device, reason: "session_changing" } },
+  )
+}

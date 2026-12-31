@@ -7,7 +7,7 @@ import { ok, type Outcome } from "./client"
 import { incompleteEngineListing, nextActionFor, remoteFailure } from "./codes"
 import { probing, wireFailure, type WireProbe } from "./local-wire"
 import { localOwner } from "./local-owner"
-import { type FindTranscript, parked, transcriptOf } from "./local-transcript"
+import { type FindTranscript, parked, refusedAfterListing, transcriptOf } from "./local-transcript"
 import { named } from "./sessions-list"
 import { localSessionRow } from "./sessions-local-list"
 import { sessionDetail } from "./session-detail"
@@ -64,8 +64,7 @@ export function localSessionMembers(hostOn: HostOn, ownDevice = false, transcrip
     const parkedSince = (outcome: Outcome<T>): Outcome<T> => {
       if (transcripts === undefined || outcome.kind === "ok") return outcome
       if (outcome.code !== "not_found" || outcome.details?.["kind"] !== "session") return outcome
-      const transcript = transcriptOf(transcripts, target.device, durable)
-      return transcript.kind === "found" ? parked(target.device, durable) : transcript
+      return refusedAfterListing(transcripts, target.device, durable)
     }
     try {
       const { owner: found, host } = await localOwner(() => hostOn(probing(probe, CHANGING)), durable, {

@@ -2,7 +2,7 @@ import { createConnection, type Socket } from "node:net"
 import { LocalApiError } from "@oh-my-opencode/device-service-core/device-service"
 import type { createLiveThreadSurface, LiveThreadSurfaceOptions } from "../thread/live-surface"
 import type { ThreadSocketConnect } from "../thread/live-surface-wire"
-import { engineErrorCode } from "./codes"
+import { engineErrorCode, NOT_LISTED } from "./codes"
 import { createLocalAttach, type LocalAttachTarget } from "./local-attach"
 import { localOwner } from "./local-owner"
 import { createLocalSessions } from "./local-sessions"
@@ -63,7 +63,7 @@ export function ownDeviceOn(
         signal,
       })
       if (owner === "listing_incomplete") throw new ApiError("closed", "listing_incomplete")
-      if (owner === "not_found") throw new LocalApiError("session_not_found", "No endpoint holds this session.")
+      if (owner === "not_found") throw new LocalApiError("session_not_found", NOT_LISTED)
       if (owner.endpoint_kind === "tui") throw new LocalApiError("unsupported", "A terminal cannot be attached.")
       if (!owner.socket) throw new ApiError("closed", "listing_incomplete")
       const attached = await createLocalAttach({ socket: owner.socket, keyRoot: engine?.agentDir, connect })(target)

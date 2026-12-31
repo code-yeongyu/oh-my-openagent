@@ -1,4 +1,14 @@
-import { linkSync, mkdirSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+  rmSync,
+  statSync,
+  linkSync,
+  mkdirSync,
+  realpathSync,
+  renameSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs"
 import { join } from "node:path"
 import { afterEach, expect, test } from "bun:test"
 import { withContractHost } from "../../senpi-task/src/runners/rpc-host/testing/contract-host"
@@ -47,7 +57,10 @@ test.each(["own file", "linked file"])(
         writeFileSync(file, header(host.root))
         const link = join(host.root, "sessions", "--linked--")
         mkdirSync(link)
-        writeFileSync(transcriptIn(host.root), "")
+        // An empty file under the engine's name, left by a crash long ago. A fresh one may be a transcript being written.
+        const crashed = transcriptIn(host.root)
+        writeFileSync(crashed, "")
+        utimesSync(crashed, new Date(0), new Date(0))
         const linked = join(link, `product_${ID}.jsonl`)
         // Windows lets an ordinary user make a hard link only, which is the file under a second name.
         if (process.platform === "win32") linkSync(file, linked)
@@ -107,6 +120,15 @@ test.each([
     "parked",
   ],
   [
+    "with a byte order mark and a long first line under another name",
+    (root: string) => {
+      rmSync(transcriptIn(root))
+      const path = join(root, "sessions", "--work--", "renamed.jsonl")
+      writeFileSync(path, `\uFEFF${header(root, { note: "x".repeat(70_000) })}`)
+    },
+    "parked",
+  ],
+  [
     "directly under sessions",
     (root: string) => renameSync(transcriptIn(root), join(root, "sessions", `2026-12-31T00-00-00-000Z_${ID}.jsonl`)),
     "parked",
@@ -139,6 +161,11 @@ test("#given files that are no transcript of it #when an unknown id is addressed
     mkdirSync(join(dir, "2026-12-31T00-00-00-000Z_01a2cb2a-5250-7875-9d1a-c5e3abe98484.jsonl"), { recursive: true })
     writeFileSync(join(dir, "note.jsonl"), "{}\n")
     writeFileSync(join(dir, "empty.jsonl"), "")
+    const hourAgo = Date.now() / 1000 - 3600
+    utimesSync(join(dir, "empty.jsonl"), hourAgo, hourAgo)
+    // A folder that changed a moment ago proves nothing yet, and its change mark cannot be set back.
+    const last = Math.max(...[dir, join(host.root, "sessions")].map((path) => statSync(path).ctimeMs))
+    while (Date.now() < last + 25) Bun.sleepSync(1)
     expect(await clientOn(host).attach(local)).toMatchObject({ code: "not_found" })
   }))
 
@@ -162,5 +189,22 @@ test("#given a session unloaded after it was listed #when its first message is r
     const asked = attaches()
     expect(asked).toBeGreaterThan(0)
     await sessions.open(request)
+    expect(attaches()).toBeGreaterThan(asked)
+  }))
+
+test("#given a listed session with no transcript yet #when the engine refuses it #then it is not called absent, and the same key tries again", () =>
+  withContractHost({ attachRefusal: "unknown_session" }, async (host) => {
+    const remote = clientOn(host)
+    const changing = { code: "device_unavailable", details: { reason: "session_changing" } }
+    const attaches = () => host.frames.filter(({ frame }) => frame.type === "attach_session").length
+    const request = { device: "local", session: ID, first: { text: "hello" }, idempotency_key: "once" }
+    for (const answer of [
+      await remote.attach(local),
+      await remote.sessions.send(local, { text: "x" }),
+      await remote.sessions.open(request),
+    ])
+      expect(answer).toMatchObject(changing)
+    const asked = attaches()
+    await remote.sessions.open(request)
     expect(attaches()).toBeGreaterThan(asked)
   }))

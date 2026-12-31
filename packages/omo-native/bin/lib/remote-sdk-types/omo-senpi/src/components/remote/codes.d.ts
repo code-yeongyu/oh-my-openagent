@@ -14,6 +14,8 @@ type Mapped = {
     readonly code: RemoteCode;
     readonly details?: Readonly<Record<string, unknown>>;
 };
+/** Why an own-device attach found no session: no engine listed it. Any other reason is a refusal after one did. */
+export declare const NOT_LISTED = "not_listed";
 /** What an engine that is shutting down or being replaced refuses with. */
 export declare const LEAVING_ENGINE: readonly ["host_stopping", "host_draining"];
 /** `model_unavailable` becomes `model_ambiguous` when the host names candidates (B1). */
