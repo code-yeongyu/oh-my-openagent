@@ -33,8 +33,7 @@ When `agreements` is available, compare the requirement and its target with the 
 
 - For a distinct standing rule, call `record_agreement` with `action: "new"`, `applies` and one reusable imperative `text` in the person's language (≤240 characters). Omit `id`.
 - Choose `project` only if the person limits the rule to a named or indicated project or repository, or to something unique to it. A general way of working is `global` even when discussed in one repository.
-- For a known rule, ask what the person says the agent actually did or failed to do. Only a turn reporting that the agent did not follow the rule warrants `action: "reaffirm"` with the supplied `id`. Omit `applies`. Only agent items allow stronger `text`.
-- A reminder, paraphrase or reference to an earlier instruction alone reports no breach. Call nothing for it.
+- For a known rule, use `action: "reaffirm"` with the supplied `id` when the person reproaches the agent for breaking it, even if they leave the act unstated ("I told you not to", "How many times?", "몇 번 말해야"). Call nothing for instructions about next time or automated reminders. Omit `applies`. Only agent items allow stronger `text`.
 - Once per rule per qualifying user turn in `entries`, include `date` (YYYY-MM-DD) and `source: {sessionId, messageId}` from the entry's `sessionId` and turn's `source_message_id`. Exclude lead context and assistant suggestions.
 
 Call nothing if nothing qualifies.

@@ -49,7 +49,7 @@ type FactsAgreementParams = Static<typeof FactsAgreementParams>
 export const factsAgreementContract = {
   name: FACTS_AGREEMENT_TOOL_NAME,
   description:
-    "Would this hold for another task next week? Use new for a distinct standing rule. Use reaffirm only if the person says the agent failed to follow an existing rule. Skip reminders and automation.",
+    "Would this hold for another task next week? Use new for a distinct standing rule. Use reaffirm for a reported breach of a known rule, including a reproach that leaves the act unstated. Skip reminders for next time and automation.",
   parameters: FactsAgreementParams,
 }
 
