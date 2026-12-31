@@ -789,6 +789,17 @@
       "description": "A session that opens while sync is on gets a running engine, also after another process turned sync off and on, and a repository never has two engines"
     },
     {
+      "id": "computer-macos-key-stroke",
+      "spec": "specs/tla/computer-macos-key-stroke.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/keys/hand_back.rs",
+        "crates/omo-computer-backend-macos/src/keys/priming.rs",
+        "crates/omo-computer-backend-macos/src/keys/route.rs",
+        "crates/omo-computer-backend-macos/src/keys/tests/*.rs"
+      ],
+      "description": "Background key stroke priming, per-key focus proof, user takeover and one hand-back of the borrowed focus"
+    },
+    {
       "id": "computer-lease-end",
       "spec": "specs/tla/computer-lease-end.tla.ts",
       "watch": [
