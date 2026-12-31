@@ -1,6 +1,6 @@
 import { join } from "node:path"
 
-import { maybeKillAt } from "@oh-my-opencode/memory-core"
+import { cleanupReflectionWorktree, maybeKillAt } from "@oh-my-opencode/memory-core"
 
 import { emitMemoryReceipt, runOutcomeReceipt } from "../receipts-port"
 import { ensureReflectionCompletion, readReflectionCompletion } from "./completion"
@@ -14,7 +14,7 @@ import type {
   ReservationRunResult,
   RunFinalizationContext,
 } from "./run-finalization-types"
-import { parseReservationRunLedger, type ReservationRunLedger } from "./reservation-run-ledger"
+import { parseReservationRunLedger, worktreeFromLedger, type ReservationRunLedger } from "./reservation-run-ledger"
 
 export async function settleReservationRun(
   context: RunFinalizationContext,
@@ -42,7 +42,7 @@ export async function settleReservationRun(
   let launch
   let park
   if (active?.runId === current.runId) {
-    const deferred = decision.reason === REFLECTION_HOST_STOPPING
+    const deferred = decision.reason === REFLECTION_HOST_STOPPING || decision.reason === "stale_dream"
     const failure = deferred ? undefined : classifyReflectionFailure(decision)
     const transition = await context.reservation.complete(
       current.runId,
@@ -110,4 +110,20 @@ export async function settleReservationRun(
     ...(launch === undefined ? {} : { launch }),
     ...(park === undefined ? {} : { park }),
   }
+}
+
+/**
+ * Cleanup is bookkeeping that runs after the decision is durable. A leftover worktree or branch
+ * used to throw here, which left an already-merged run unsettled until a later reconciliation and
+ * re-reflected the same content. The run now settles on its real outcome, the ledger records the
+ * leftover, and the reflection orphan sweep reclaims it.
+ */
+export async function cleanupAndRecord(
+  context: RunFinalizationContext,
+  ledger: ReservationRunLedger,
+  runDir: string,
+): Promise<void> {
+  const cleanup = await cleanupReflectionWorktree(worktreeFromLedger(context.identity, ledger))
+  if (cleanup.worktreeRemoved && cleanup.branchRemoved) return
+  await updateRunLedger(join(runDir, "ledger.json"), { cleanupIncomplete: true })
 }

@@ -1,7 +1,13 @@
 import { existsSync } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
-import { preflightReflectionDescriptions, validateCompletion } from "@oh-my-opencode/memory-core"
+import {
+  createLockRecord,
+  memoryWriterLockPath,
+  withLock,
+  preflightReflectionDescriptions,
+  validateCompletion,
+} from "@oh-my-opencode/memory-core"
 
 import { emitMemoryReceipt, runReceipt } from "../receipts-port"
 import { commitReflectionChildEdits } from "./child-edits-commit"
@@ -18,8 +24,7 @@ import {
 } from "./run-artifacts"
 import { REFLECTION_HOST_STOPPING } from "./launcher-identity"
 import { withRunFinalizationClaim, type ClaimedRunResult } from "./run-finalization-claim"
-import { cleanupAndRecord, resolveFinalizationDecision } from "./run-finalization-git"
-import { settleReservationRun } from "./run-finalization-settlement"
+import { cleanupAndRecord, settleReservationRun } from "./run-finalization-settlement"
 import { heldRunResult } from "./run-integration-hold"
 import { withRunTerminalGate } from "./run-terminal-gate"
 import { checkRunAbandonmentPrecedence } from "./run-terminal-precedence"
@@ -254,7 +259,13 @@ async function finalizeClaimedOutcome(
   if (!runOutcomeMatchesLedger(ledger, outcome)) {
     throw new Error(`Run outcome attempt ${outcome.attempt ?? "legacy"} does not match ${ledger.attempt ?? "legacy"}`)
   }
-  const decision = await resolveFinalizationDecision(context, runDir, ledger, outcome)
+  const { resolveFinalizationDecision } = await import("#omo-memory-commands-runtime")
+  const decision = await resolveFinalizationDecision(
+    { ...context, withWriterLock: (operation) => writerLock(context, operation) },
+    runDir,
+    ledger,
+    outcome,
+  )
   if ("kind" in decision) return heldRunResult(context, runDir, ledger, decision)
   return settleReservationRun(
     context,
@@ -293,4 +304,12 @@ async function checkpointFailure(runDir: string, decision: DurableFinalizationDe
 
 function claimedValue(claimed: ClaimedRunResult<ReservationRunResult | undefined>): ReservationRunResult | undefined {
   return claimed.status === "busy" ? undefined : claimed.value
+}
+
+async function writerLock<T>(context: RunFinalizationContext, operation: () => Promise<T>): Promise<T> {
+  if (context.withWriterLock !== undefined) return await context.withWriterLock(operation)
+  const record = await createLockRecord("memory-write")
+  return await withLock(memoryWriterLockPath(context.identity.paths.locks), record, operation, {
+    waitTimeoutMs: 5_000,
+  })
 }
