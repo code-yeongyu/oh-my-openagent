@@ -166,6 +166,8 @@ export interface SenpiExtensionAPI {
   /** `options.startupBookkeeping` (senpi#3329): older hosts ignore the third argument. */
   appendEntry?(customType: string, data?: unknown, options?: { readonly startupBookkeeping?: boolean }): void
   registerMcpServer?(name: string, config: Record<string, unknown>): void
+  /** Every MCP server registered by extensions (`pi.getMcpServers()`); feature-detected. */
+  getMcpServers?(): readonly unknown[]
   /**
    * Every subscription account's latest limit windows, polled and kept by the engine (senpi#3684).
    * Feature-detected: older hosts expose nothing, and the panel then shows no usage section.

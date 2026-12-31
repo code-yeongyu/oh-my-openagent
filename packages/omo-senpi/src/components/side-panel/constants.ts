@@ -61,6 +61,8 @@ export const TOOL_VISIBLE_ROWS = 6
 
 /** Repaint cadence while a child is running, so its elapsed time actually ticks. */
 export const LIVE_REFRESH_MS = 1_000
+/** A task tool has created no child record at tool_start; look again once it has. */
+export const TASK_REFRESH_MS = 300
 
 /** Git reads sit on the refresh path, so they are given a short leash. */
 export const GIT_TIMEOUT_MS = 5_000

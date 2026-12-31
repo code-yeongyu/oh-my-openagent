@@ -84,18 +84,27 @@ function childHost(record: PanelTaskRecord): string | undefined {
   return record.execution_mode
 }
 
+/** `provider/model:effort` is too wide for the column; the tail is what identifies the model. */
+function shortModelLabel(model: string | undefined): string | undefined {
+  if (model === undefined) return undefined
+  const slash = model.lastIndexOf("/")
+  return slash === -1 ? model : model.slice(slash + 1)
+}
+
 /** Map one persisted record onto a panel row update. */
 export function panelChildFromRecord(record: PanelTaskRecord): PanelChildUpdate {
   const stats = record.run_stats
   // The model the child actually runs on, so a fallback hop shows the fallback, not the plan.
-  const model = formatTaskModel({
+  const model = shortModelLabel(formatTaskModel({
     effectiveModel: record.effective_model,
     resolvedModel: record.resolved_model,
     model: record.model,
-  })
+  }))
+  const agent = record.agent_type ?? record.category
   return {
     id: record.task_id,
     name: label(record),
+    ...(agent === undefined ? {} : { agent }),
     ...(record.category === undefined ? {} : { category: record.category }),
     ...(model === undefined ? {} : { model }),
     status: childStatus(record),

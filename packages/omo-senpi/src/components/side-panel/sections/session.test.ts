@@ -22,7 +22,7 @@ describe("buildSessionRows", () => {
     const rows = buildSessionRows(facts, 40)
 
     // then
-    expect(rows[0]?.text).toBe("SESSION  $1.50 · 16.8K")
+    expect(rows[0]?.text).toBe("Session")
   })
 
   test("#given a session that knows nothing yet #when built #then the block stays silent", () => {
@@ -44,20 +44,20 @@ describe("buildSessionRows", () => {
     const rows = buildSessionRows(facts, 40)
 
     // then
-    expect(rows[0]?.text).toBe("SESSION")
+    expect(rows[0]?.text).toBe("Session")
     expect(rows[1]?.text).toBe("elapsed 1s")
   })
 
-  test("#given a model and a start time #when built #then model and elapsed rows are present", () => {
+  test("#given a name and a start time #when built #then the name heads the block and elapsed shows", () => {
     // given
-    const facts = { now: 300_000, startedAt: 30_000, model: "claude-opus-5", childSpend: 0 }
+    const facts = { now: 300_000, startedAt: 30_000, name: "fix the startup page", childSpend: 0 }
 
     // when
     const rows = texts(buildSessionRows(facts, 40))
 
     // then
-    expect(rows).toContain("model   claude-opus-5")
-    expect(rows).toContain("elapsed 4m30")
+    expect(rows[0]).toContain("fix the startup page")
+    expect(rows.join("\n")).toContain("elapsed 4m30")
   })
 
   test("#given a host cache hit rate #when built #then the percentage is not scaled again", () => {
@@ -68,7 +68,7 @@ describe("buildSessionRows", () => {
     const rows = texts(buildSessionRows(facts, 40))
 
     // then
-    expect(rows).toContain("cache   92% hit")
+    expect(rows.join("\n")).not.toContain("cache")
   })
 
   test("#given no child spend #when built #then no agents row appears", () => {
@@ -90,7 +90,7 @@ describe("buildSessionRows", () => {
     const rows = texts(buildSessionRows(facts, 40))
 
     // then
-    expect(rows).toContain("agents  $0.42")
+    expect(rows.join("\n")).not.toContain("agents")
   })
 
   test("#given no width #when built #then nothing is rendered", () => {
@@ -118,7 +118,7 @@ describe("buildSessionRows", () => {
     const rows = texts(buildSessionRows(facts, 40))
 
     // then
-    expect(rows[0]).toBe("SESSION")
+    expect(rows[0]).toBe("Session")
     expect(rows.some((row) => row.startsWith("tokens"))).toBe(false)
   })
 })

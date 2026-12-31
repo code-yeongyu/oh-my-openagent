@@ -12,6 +12,8 @@ export interface PanelHostFacts {
   readonly usage?: PanelContextUsage
   readonly totals?: PanelSessionTotals
   readonly sessionId?: string
+  /** The session's own name, when the host publishes one. */
+  readonly sessionName?: string
   /** Absolute path of this session's goal store, when the host publishes one. */
   readonly goalStoreFile?: string
 }
@@ -22,12 +24,25 @@ export function panelFactsFrom(value: unknown): PanelHostFacts {
     ...optional("model", modelName(value["model"])),
     ...optional("usage", contextUsage(call(value, "getContextUsage"))),
     ...optional("sessionId", sessionId(value["sessionManager"])),
+    ...optional("sessionName", sessionName(value["sessionManager"])),
     ...optional("goalStoreFile", nonEmptyString(value["goalStoreFile"])),
     ...optional("totals", usageTotals(value["sessionManager"])),
   }
 }
 
 /** `provider/model-id` reads as noise in a narrow column; the tail identifies the model. */
+function sessionName(value: unknown): string | undefined {
+	if (!isRecord(value)) return undefined
+	const getter = value["getSessionName"]
+	if (typeof getter !== "function") return undefined
+	try {
+		const name = getter.call(value)
+		return typeof name === "string" && name.trim() !== "" ? name.trim() : undefined
+	} catch {
+		return undefined
+	}
+}
+
 function modelName(value: unknown): string | undefined {
   if (typeof value === "string") return shortModel(value)
   if (!isRecord(value)) return undefined

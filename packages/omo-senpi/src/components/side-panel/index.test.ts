@@ -54,7 +54,12 @@ function settings(overrides: Partial<OmoSidePanelSettings> = {}): OmoSidePanelSe
   // off unless a test asks for it and hands over its own ports.
   // Clicks paint OSC 8 links over the rows and claim the host url hook, so they are off
   // unless a test asks for them: the row assertions here read plain text.
-  return { ...parsed, clickable: false, sections: { ...parsed.sections, usage: false }, ...overrides }
+  return {
+    ...parsed,
+    clickable: false,
+    sections: { ...parsed.sections, usage: false, files: true, ...overrides.sections },
+    ...overrides,
+  }
 }
 
 describe("side panel component", () => {
@@ -234,7 +239,16 @@ function columnRows(tui: FakeTui, width = 52): string[] {
   const node = accessor() as { entries: ReadonlyArray<{ component: { render(width: number): string[] } }> }
   const panel = node.entries[1]?.component
   if (panel === undefined) throw new Error("no panel entry")
-  return panel.render(width).map((line) => line.trimEnd())
+  // Rows carry SGR (white labels, muted values) and OSC 8 links; assertions read plain text.
+  return panel
+    .render(width)
+    .map((line) =>
+      line
+        .replace(/\u001b\]8;;[^\u0007]*\u0007/g, "")
+        .replace(/\u001b\[[0-9;]*m/g, "")
+        .replace(/^ {2}/, "")
+        .trimEnd(),
+    )
 }
 
 function mounted(
@@ -254,6 +268,8 @@ function mounted(
     timers,
     now: () => clock,
     readTaskRecords: () => [],
+    // Configured agents come from the developer's own files on a real run; tests pin the list.
+    readConfiguredAgents: () => [],
     // Memory resolves a real identity from the developer's omo.json; only memory tests opt in.
     resolveMemory: () => undefined,
     // The panel starts its refreshes without the host waiting; the harness waits for them, so every
@@ -312,15 +328,9 @@ function mounted(
 }
 
 describe("side panel wiring", () => {
-  test.each([
-    { cwd: "/repo", location: "/repo" },
-    {
-      cwd: "/workspaces/long-nested-directory/another-directory/oh-my-openagent-test-worktree",
-      location: "…ory/another-directory/oh-my-openagent-test-worktree",
-    },
-  ])(
-    "#given a mounted panel at $cwd #when the column renders #then it carries the session facts and the location",
-    async ({ cwd, location }) => {
+  test.each([{ cwd: "/repo" }, { cwd: "/workspaces/long-nested-directory/another-directory/oh-my-openagent-test-worktree" }])(
+    "#given a mounted panel at $cwd #when the column renders #then it carries the session facts and the product footer",
+    async ({ cwd }) => {
       // given
       const harness = mounted({}, {}, cwd)
       await harness.pi.dispatch("session_start", {}, harness.host)
@@ -329,17 +339,19 @@ describe("side panel wiring", () => {
       harness.attach()
       const rows = columnRows(harness.tui)
 
-      // then
-      expect(rows[0]).toBe("SESSION  $1.20 · 16.8K")
-      expect(rows).toContain("model   claude-opus-5")
-      expect(rows).toContain("CONTEXT  29K/1M")
-      expect(rows[rows.length - 1]).toBe(location)
+      // then the column opens with one blank line, so the title never touches the top edge
+      expect(rows[0]).toBe("")
+      expect(rows[1]?.startsWith("Session")).toBe(true)
+      // The model now lives under the editor in the status line, so the block no longer repeats it.
+      expect(rows).toContain("Context  29K/1M")
+      // Memory owns the project slot now; the footer keeps only the product line.
+      expect(rows.join("\n")).toContain("● OmO ")
     },
   )
 
   test("#given a tool starts #when the column renders #then the tool row appears with its target", async () => {
     // given
-    const harness = mounted()
+    const harness = mounted({ loadSettings: () => settings({ enabled: true, sections: { ...allSections(), tools: true } }) })
     await harness.pi.dispatch("session_start", {}, harness.host)
     harness.attach()
 
@@ -352,8 +364,21 @@ describe("side panel wiring", () => {
     const rows = columnRows(harness.tui)
 
     // then
-    expect(rows).toContain("TOOLS  1")
+    expect(rows).toContain("Tools  1")
     expect(rows).toContain("read  src/index.ts")
+  })
+
+  test("#given tools are not explicitly enabled #when a tool starts #then the tools section stays hidden", async () => {
+    // given
+    const harness = mounted()
+    await harness.pi.dispatch("session_start", {}, harness.host)
+    harness.attach()
+
+    // when
+    await harness.pi.dispatch("tool_execution_start", { toolName: "read" }, harness.host)
+
+    // then
+    expect(columnRows(harness.tui).some((row) => row.startsWith("Tools"))).toBe(false)
   })
 
   test("#given recorded tools #when the next user input arrives #then the tool section is cleared", async () => {
@@ -368,7 +393,7 @@ describe("side panel wiring", () => {
     const rows = columnRows(harness.tui)
 
     // then
-    expect(rows.some((row) => row.startsWith("TOOLS"))).toBe(false)
+    expect(rows.some((row) => row.startsWith("Tools"))).toBe(false)
   })
 
   test("#given a running child in the task store #when the column renders #then its row shows live elapsed time", async () => {
@@ -391,8 +416,117 @@ describe("side panel wiring", () => {
     const rows = columnRows(harness.tui)
 
     // then
-    expect(rows).toContain("AGENTS  1 running · 0 done")
-    expect(rows.some((row) => row.startsWith("● map the seams  1m00"))).toBe(true)
+    expect(rows).toContain("Agents  1 running")
+    expect(rows.some((row) => row.startsWith("● map the seams"))).toBe(true)
+  })
+
+  test("#given a running child with an agent type #when the column renders #then the light lands on the agent row", async () => {
+    // given
+    const harness = mounted({
+      readTaskRecords: () => [
+        {
+          task_id: "t1",
+          status: "running",
+          created_at: new Date(40_000).toISOString(),
+          parent_session_id: "session-1",
+          task_summary: "Reply hello (explore agent)",
+          agent_type: "explore",
+        },
+      ],
+    })
+
+    // when
+    await harness.pi.dispatch("session_start", {}, harness.host)
+    harness.attach()
+    const rows = columnRows(harness.tui)
+
+    // then the row is the agent, not the task summary that used to create a second row
+    expect(rows.some((row) => row.startsWith("● explore"))).toBe(true)
+    expect(rows.some((row) => row.includes("Reply hello"))).toBe(false)
+  })
+
+  test("#given a todo list appears mid-session #when a message ends #then the column shows it", async () => {
+    // given
+    let branch: unknown[] = []
+    const sessionManager = {
+      getSessionId: () => "session-1",
+      getUsageTotals: () => ({ input: 12_300, output: 4_500, cacheRead: 0, cacheWrite: 0, cost: 1.2 }),
+      getBranch: () => branch,
+    }
+    const harness = mounted({}, { sessionManager })
+    await harness.pi.dispatch("session_start", {}, harness.host)
+    harness.attach()
+    expect(columnRows(harness.tui).some((row) => row.startsWith("Todo"))).toBe(false)
+
+    // when
+    branch = [
+      {
+        type: "custom",
+        customType: "senpi.todo-state",
+        data: { phases: [{ tasks: [{ content: "refresh todos", status: "in_progress" }] }] },
+      },
+    ]
+    await harness.pi.dispatch("message_end", {}, harness.host)
+    const rows = columnRows(harness.tui)
+
+    // then
+    expect(rows.some((row) => row.startsWith("Todo"))).toBe(true)
+    expect(rows).toContain("◐ refresh todos")
+  })
+
+  test("#given a task tool starts before its child record exists #when the task refresh fires #then the running child appears", async () => {
+    // given
+    let records: PanelTaskRecord[] = []
+    const harness = mounted({ readTaskRecords: () => records })
+    await harness.pi.dispatch("session_start", {}, harness.host)
+    harness.attach()
+    expect(columnRows(harness.tui).some((row) => row.startsWith("Agents"))).toBe(false)
+
+    // when
+    await harness.pi.dispatch("tool_execution_start", { toolName: "task" }, harness.host)
+    records = [
+      {
+        task_id: "t1",
+        status: "running",
+        created_at: new Date(0).toISOString(),
+        parent_session_id: "session-1",
+        task_summary: "slow child",
+      },
+    ]
+    harness.timers.fire()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const rows = columnRows(harness.tui)
+
+    // then
+    expect(rows.some((row) => row.startsWith("Agents"))).toBe(true)
+    expect(rows.some((row) => row.startsWith("● slow child"))).toBe(true)
+  })
+
+  test("#given an eval tool that spawns a child later #when the live timer fires #then the agent row lights", async () => {
+    // given the record lands after tool_start, the way eval's agent() bridge behaves
+    let records: Parameters<typeof Object>[0] = []
+    const harness = mounted({ readTaskRecords: () => records as never })
+    await harness.pi.dispatch("session_start", {}, harness.host)
+    harness.attach()
+    await harness.pi.dispatch("tool_execution_start", { toolName: "eval", toolCallId: "e1", args: {} }, harness.host)
+    records = [
+      {
+        task_id: "t1",
+        status: "running",
+        created_at: new Date(0).toISOString(),
+        parent_session_id: "session-1",
+        agent_type: "explore",
+        task_summary: "hello",
+      },
+    ]
+
+    // when
+    harness.timers.fire()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    // then
+    const rows = columnRows(harness.tui)
+    expect(rows.some((row) => row.startsWith("● explore"))).toBe(true)
   })
 
   test("#given another session's child #when the column renders #then it is not shown", async () => {
@@ -409,7 +543,7 @@ describe("side panel wiring", () => {
     const rows = columnRows(harness.tui)
 
     // then
-    expect(rows.some((row) => row.startsWith("AGENTS"))).toBe(false)
+    expect(rows.some((row) => row.startsWith("Agents"))).toBe(false)
   })
 
   test("#given a running child #when the live timer fires #then the panel repaints and rearms", async () => {
@@ -423,8 +557,9 @@ describe("side panel wiring", () => {
     harness.attach()
     const before = harness.tui.renders
 
-    // when
+    // when the tick re-reads the store before it repaints
     harness.timers.fire()
+    await new Promise((resolve) => setTimeout(resolve, 0))
 
     // then
     expect(harness.tui.renders).toBeGreaterThan(before)
@@ -478,10 +613,14 @@ function gitExec(calls: string[][] = []) {
 }
 
 describe("side panel git wiring", () => {
-  test("#given a repository and a host exec #when the column renders #then changed files and the branch appear", async () => {
+  test("#given a repository and a host exec #when the column renders #then changed files appear and the project address is gone", async () => {
     // given
     const { exec } = gitExec()
-    const harness = mounted({ exec, findGitRoot: () => "/repo", readGitBranch: () => "feat/side-panel" })
+    const harness = mounted(
+      { exec, findGitRoot: () => "/repo", readGitBranch: () => "feat/side-panel" },
+      {},
+      "/repo",
+    )
 
     // when
     await harness.pi.dispatch("session_start", {}, harness.host)
@@ -489,10 +628,12 @@ describe("side panel git wiring", () => {
     const rows = columnRows(harness.tui)
 
     // then
-    expect(rows).toContain("FILES  2 changed")
+    expect(rows).toContain("Files  2 changed")
     expect(rows).toContain(" M tracked.txt  +2/-1")
     expect(rows).toContain("?? brand-new.txt")
-    expect(rows[rows.length - 1]?.endsWith("· feat/side-panel")).toBe(true)
+    // Memory now owns the project slot; the cwd:branch row is intentionally gone.
+    expect(rows.some((row) => row.endsWith(":feat/side-panel"))).toBe(false)
+    expect(rows.some((row) => row.startsWith("● OmO "))).toBe(true)
   })
 
   test("#given two tool ends inside the floor #when git refreshes #then only one read happens", async () => {
@@ -538,7 +679,7 @@ describe("side panel git wiring", () => {
     const rows = columnRows(harness.tui)
 
     // then
-    expect(rows.some((row) => row.startsWith("FILES"))).toBe(false)
+    expect(rows.some((row) => row.startsWith("Files"))).toBe(false)
   })
 
   test("#given a directory outside any repository #when mounted #then git is never invoked", async () => {
@@ -552,7 +693,7 @@ describe("side panel git wiring", () => {
 
     // then
     expect(calls).toEqual([])
-    expect(columnRows(harness.tui).some((row) => row.startsWith("FILES"))).toBe(false)
+    expect(columnRows(harness.tui).some((row) => row.startsWith("Files"))).toBe(false)
   })
 })
 
@@ -724,7 +865,7 @@ describe("side panel goal wiring", () => {
     harness.attach()
 
     // then
-    expect(columnRows(harness.tui).some((row) => row.startsWith("GOAL"))).toBe(false)
+    expect(columnRows(harness.tui).some((row) => row.startsWith("Goal"))).toBe(false)
     expect(asked.every((path) => path === undefined)).toBe(true)
   })
 
@@ -738,7 +879,7 @@ describe("side panel goal wiring", () => {
 
     // then
     const rows = columnRows(harness.tui)
-    expect(rows.some((row) => row.startsWith("GOAL  active"))).toBe(true)
+    expect(rows.some((row) => row.startsWith("Goal  active"))).toBe(true)
     expect(rows.some((row) => row.includes("Extend the side panel"))).toBe(true)
   })
 
@@ -749,14 +890,14 @@ describe("side panel goal wiring", () => {
     const harness = mounted({ readGoal: () => ({ ...goal, status }) }, { goalStoreFile: GOAL_PATH })
     await harness.pi.dispatch("session_start", {}, harness.host)
     harness.attach()
-    expect(columnRows(harness.tui).some((row) => row.startsWith("GOAL  active"))).toBe(true)
+    expect(columnRows(harness.tui).some((row) => row.startsWith("Goal  active"))).toBe(true)
 
     // when
     status = "complete"
     await harness.pi.dispatch("turn_end", {}, harness.host)
 
     // then
-    expect(columnRows(harness.tui).some((row) => row.startsWith("GOAL  complete"))).toBe(true)
+    expect(columnRows(harness.tui).some((row) => row.startsWith("Goal  complete"))).toBe(true)
   })
 
   test("#given the goal row is clicked #when the host activates it #then the whole objective opens", async () => {
@@ -825,7 +966,7 @@ describe("side panel memory wiring", () => {
 
     // then
     expect(resolved).toEqual([])
-    expect(columnRows(harness.tui).some((row) => row.startsWith("MEMORY"))).toBe(false)
+    expect(columnRows(harness.tui).some((row) => row.startsWith("Memory"))).toBe(false)
   })
 
   test("#given a resolved identity #when mounted #then the memory block is on screen", async () => {
@@ -838,7 +979,7 @@ describe("side panel memory wiring", () => {
 
     // then
     const rows = columnRows(harness.tui)
-    expect(rows.some((row) => row.startsWith("MEMORY  notwork-09334074"))).toBe(true)
+    expect(rows.some((row) => row.startsWith("Memory  notwork-09334074"))).toBe(true)
     expect(rows.some((row) => row.startsWith("reflect") && row.includes("parked"))).toBe(true)
     expect(rows.some((row) => row.startsWith("facts") && row.includes("3 queued"))).toBe(true)
   })
@@ -860,7 +1001,7 @@ describe("side panel memory wiring", () => {
 
     // then
     expect(reads).toBe(0)
-    expect(columnRows(harness.tui).some((row) => row.startsWith("MEMORY"))).toBe(false)
+    expect(columnRows(harness.tui).some((row) => row.startsWith("Memory"))).toBe(false)
   })
 
   test("#given a burst of turns #when they land inside the floor #then memory is read once", async () => {
@@ -933,7 +1074,7 @@ describe("side panel session boundaries and section gates", () => {
     const harness = mounted({ readTaskRecords: () => records })
     await harness.pi.dispatch("session_start", {}, harness.host)
     harness.attach()
-    expect(columnRows(harness.tui).some((row) => row.startsWith("AGENTS"))).toBe(true)
+    expect(columnRows(harness.tui).some((row) => row.startsWith("Agents"))).toBe(true)
 
     // when
     await harness.pi.dispatch("session_shutdown", {}, harness.host)
@@ -942,7 +1083,7 @@ describe("side panel session boundaries and section gates", () => {
     harness.attach()
 
     // then
-    expect(columnRows(harness.tui).some((row) => row.startsWith("AGENTS"))).toBe(false)
+    expect(columnRows(harness.tui).some((row) => row.startsWith("Agents"))).toBe(false)
   })
 
   test("#given the files section is off #when the panel mounts and refreshes #then git is never run", async () => {
@@ -994,7 +1135,7 @@ describe("side panel session boundaries and section gates", () => {
     expect(
       harness.widgets.filter((call) => call.key === SIDE_PANEL_ANCHOR_WIDGET_KEY && call.content !== undefined).length,
     ).toBe(anchorsBefore + 1)
-    expect(columnRows(harness.tui).some((row) => row.startsWith("SESSION"))).toBe(true)
+    expect(columnRows(harness.tui).some((row) => row.startsWith("Session"))).toBe(true)
   })
 
   test("#given a widget block because the renderer had no root yet #when a root appears #then the column replaces the block", async () => {
@@ -1017,7 +1158,7 @@ describe("side panel session boundaries and section gates", () => {
     expect(
       harness.widgets.filter((call) => call.key === SIDE_PANEL_ANCHOR_WIDGET_KEY && call.content !== undefined).length,
     ).toBe(anchorsBefore + 1)
-    expect(columnRows(harness.tui).some((row) => row.startsWith("SESSION"))).toBe(true)
+    expect(columnRows(harness.tui).some((row) => row.startsWith("Session"))).toBe(true)
   })
 
   test("#given the session ends before the deferred attach runs #when it finally runs #then nothing is installed", async () => {
@@ -1120,7 +1261,7 @@ describe("side panel lifecycle and guards", () => {
     await harness.pi.dispatch("session_before_switch", {}, harness.host)
 
     // then
-    expect(columnRows(harness.tui).some((row) => row.startsWith("SESSION"))).toBe(true)
+    expect(columnRows(harness.tui).some((row) => row.startsWith("Session"))).toBe(true)
   })
 
   test("#given reads that never answer #when tool, message and turn events fire #then their handlers return at once", async () => {
@@ -1307,7 +1448,7 @@ describe("side panel lifecycle and guards", () => {
     harness.attach()
 
     // then
-    expect(columnRows(harness.tui).some((row) => row.startsWith("AGENTS"))).toBe(false)
+    expect(columnRows(harness.tui).some((row) => row.startsWith("Agents"))).toBe(false)
   })
 
   test("#given the implementation is still loading when the session ends #when it loads #then nothing is mounted", async () => {
@@ -1429,8 +1570,8 @@ describe("side panel lifecycle and guards", () => {
     const panel = node.entries[1]
 
     // then: a quarter-ish column beside the transcript, and the classic layout on a small screen
-    expect(panel?.visible?.({ width: 200, height: 50 })).toBe(true)
-    expect(panel?.visible?.({ width: 100, height: 50 })).toBe(false)
+    expect(panel?.visible?.({ width: 100, height: 50 })).toBe(true)
+    expect(panel?.visible?.({ width: 70, height: 50 })).toBe(false)
     expect(panel?.basis ?? 0).toBeGreaterThanOrEqual(32)
     expect(panel?.basis ?? 0).toBeLessThan(100)
   })

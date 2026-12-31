@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs"
 import { userHomeDir } from "./agent-dir.js"
-import { basename, dirname, join, parse } from "node:path"
+import { basename, dirname, isAbsolute, join, parse } from "node:path"
 import { fileURLToPath } from "node:url"
 
 export const packageRoot = fileURLToPath(new URL("../..", import.meta.url))
@@ -96,17 +96,34 @@ export function updateTarget(
   }
 }
 
+/** Points every launcher path at a locally built engine instead of the pinned npm package. */
+export const ENGINE_ROOT_ENV = "OMO_SENPI_PACKAGE_ROOT"
+
+function defaultManifestResolver(env) {
+  const override = (env[ENGINE_ROOT_ENV] ?? "").trim()
+  if (override === "") return fileURLToPath(import.meta.resolve("@code-yeongyu/senpi/runtime-manifest.json"))
+  if (!isAbsolute(override)) {
+    throw new Error(`${ENGINE_ROOT_ENV} must be an absolute path to a built senpi package, got: ${override}`)
+  }
+  return join(override, "dist", "bundle", "runtime-manifest.json")
+}
+
 export function resolveSenpi(options = {}) {
+  const env = options.env ?? process.env
   const {
-    resolveManifest = () => fileURLToPath(import.meta.resolve("@code-yeongyu/senpi/runtime-manifest.json")),
-    platform = process.platform,
+    resolveManifest = () => defaultManifestResolver(env),
+    platform = options.platform ?? process.platform,
   } = options
+  const engineRoot = (env[ENGINE_ROOT_ENV] ?? "").trim()
+  const recovery = engineRoot === "" ? `reinstall with: ${updateTarget().command}` : `build it (bun run build) or unset ${ENGINE_ROOT_ENV}`
   let manifestPath
   try {
     manifestPath = resolveManifest()
   } catch (error) {
     throw new Error(
-      `could not resolve @code-yeongyu/senpi; reinstall with: ${updateTarget().command} (${error.message})`,
+      engineRoot === ""
+        ? `could not resolve @code-yeongyu/senpi; ${recovery} (${error.message})`
+        : `could not resolve the engine named by ${ENGINE_ROOT_ENV}=${engineRoot}: ${error.message}`,
     )
   }
 
@@ -121,12 +138,12 @@ export function resolveSenpi(options = {}) {
         ? " (close every running omo/senpi process first: Windows locks loaded native modules, so npm fails with EBUSY mid-upgrade and leaves exactly this partial state)"
         : ""
     throw new Error(
-      `senpi engine files are incomplete: ${manifestPath} is missing, which usually means an interrupted or failed omo-ai upgrade; reinstall with: ${updateTarget().command}${windowsHint}`,
+      `senpi engine files are incomplete: ${manifestPath} is missing, which usually means an interrupted or failed omo-ai upgrade; ${recovery}${windowsHint}`,
     )
   }
   const cliPath = join(dirname(manifestPath), "cli.js")
   if (!existsSync(cliPath)) {
-    throw new Error(`senpi CLI is missing at ${cliPath}; reinstall with: ${updateTarget().command}`)
+    throw new Error(`senpi CLI is missing at ${cliPath}; ${recovery}`)
   }
   // <senpi>/dist/bundle/runtime-manifest.json
   return { cliPath, packageRoot: dirname(dirname(dirname(manifestPath))) }

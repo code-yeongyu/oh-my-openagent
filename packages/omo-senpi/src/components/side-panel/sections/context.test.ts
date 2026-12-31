@@ -11,7 +11,7 @@ describe("buildContextRows", () => {
     const rows = buildContextRows(usage, 40)
 
     // then
-    expect(rows[0]?.text).toBe("CONTEXT  29K/1M")
+    expect(rows[0]?.text).toBe("Context  29K/1M")
   })
 
   test("#given usage #when built #then a bar row carries the percentage", () => {
@@ -22,7 +22,7 @@ describe("buildContextRows", () => {
     const rows = buildContextRows(usage, 40)
 
     // then
-    expect(rows[1]?.text.startsWith("used    ")).toBe(true)
+    expect(rows[1]?.text.startsWith("        ")).toBe(true)
     expect(rows[1]?.text.endsWith(" 50%")).toBe(true)
     expect(rows[1]?.text).toContain("█")
   })
@@ -35,7 +35,7 @@ describe("buildContextRows", () => {
     const rows = buildContextRows(usage, 40)
 
     // then
-    expect(rows.map((row) => row.text)).toEqual(["CONTEXT", "window  measuring"])
+    expect(rows.map((row) => row.text)).toEqual(["Context", "window  measuring"])
   })
 
   test("#given a missing percent #when built #then it is derived from tokens and window", () => {

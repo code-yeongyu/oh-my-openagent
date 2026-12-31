@@ -1,250 +1,145 @@
 import { describe, expect, test } from "bun:test"
 
 import type { PanelChild } from "../store"
-import { buildAgentCardRows, buildAgentRows } from "./agents"
+import { buildAgentCardRows, buildAgentRows, groupAgents, type PanelConfiguredAgent } from "./agents"
 
 const child = (overrides: Partial<PanelChild> = {}): PanelChild => ({
-  id: "c1",
-  name: "explore",
-  status: "running",
-  startedAt: 0,
-  ...overrides,
+	id: "c1",
+	name: "explore",
+	status: "running",
+	startedAt: 0,
+	...overrides,
 })
+
+const configured: readonly PanelConfiguredAgent[] = [
+	{ name: "sisyphus", model: "my-provider-codex/gpt-6.2-sol" },
+	{ name: "explore", model: "my-provider/deepseek-v4.1-flash" },
+	{ name: "oracle", model: "my-provider-codex/gpt-6.2-sol" },
+]
 
 const texts = (rows: readonly { text: string }[]): string[] => rows.map((row) => row.text)
 
-describe("buildAgentRows", () => {
-  test("#given no children #when built #then the section stays empty", () => {
-    // given
-    const children: readonly PanelChild[] = []
+describe("agent rows", () => {
+	describe("#given a configuration whose agents never ran", () => {
+		describe("#when the section builds", () => {
+			test("#then every configured agent gets a row with its configured model", () => {
+				const rows = buildAgentRows([], 1_000, 60, configured)
 
-    // when
-    const rows = buildAgentRows(children, 1_000, 40)
+				expect(rows[0]?.text).toBe("Agents  3 idle")
+				expect(texts(rows).slice(1)).toEqual([
+					"○ explore  my-provider/deepseek-v4.1-flash",
+					"○ oracle  my-provider-codex/gpt-6.2-sol",
+					"○ sisyphus  my-provider-codex/gpt-6.2-sol",
+				])
+			})
+		})
+	})
 
-    // then
-    expect(rows).toEqual([])
-  })
+	describe("#given a running child and its configured entry", () => {
+		describe("#when the section builds", () => {
+			test("#then there is one row, showing the model the task actually runs", () => {
+				const rows = buildAgentRows(
+					[child({ model: "fallback/model" })],
+					1_000,
+					60,
+					configured,
+				)
 
-  test("#given running and finished children #when built #then the heading counts both", () => {
-    // given
-    const children = [child({ id: "a" }), child({ id: "b", status: "finished", finishedAt: 500 })]
+				expect(rows[0]?.text).toBe("Agents  1 running · 2 idle")
+				expect(texts(rows)).toContain("● explore  fallback/model")
+				expect(texts(rows).filter((text) => text.includes("explore"))).toHaveLength(1)
+			})
 
-    // when
-    const rows = buildAgentRows(children, 1_000, 40)
+			test("#then two tasks of one agent count as concurrency on that single row", () => {
+				const rows = buildAgentRows(
+					[child({ id: "a" }), child({ id: "b" })],
+					1_000,
+					60,
+					configured,
+				)
 
-    // then
-    expect(rows[0]?.text).toBe("AGENTS  1 running · 1 done")
-  })
+				expect(texts(rows).filter((text) => text.includes("explore"))).toEqual(["● explore  ×2"])
+			})
+		})
+	})
 
-  test("#given only finished children #when built #then the heading drops the running count", () => {
-    // given
-    const children = [child({ status: "finished", finishedAt: 500 })]
+	describe("#given failed, running and waiting work together", () => {
+		describe("#when the rows are ordered", () => {
+			test("#then error sorts before running before waiting before idle", () => {
+				const rows = buildAgentRows(
+					[
+						child({ id: "a", name: "zeta", status: "finished", finishedAt: 5 }),
+						child({ id: "b", name: "beta", status: "failed" }),
+						child({ id: "c", name: "alpha", status: "queued" }),
+					],
+					1_000,
+					60,
+					[{ name: "omega", model: "m/1" }],
+				)
 
-    // when
-    const rows = buildAgentRows(children, 1_000, 40)
+				expect(texts(rows).slice(1).map((text) => text.slice(2).split("  ")[0])).toEqual([
+					"beta",
+					"alpha",
+					"omega",
+					"zeta",
+				])
+			})
+		})
+	})
 
-    // then
-    expect(rows[0]?.text).toBe("AGENTS  1 done")
-  })
+	describe("#given a parked task", () => {
+		describe("#when the section builds", () => {
+			test("#then it shows the error light instead of idle", () => {
+				const parked = child({ status: "resuming", parkedReason: "timeout" })
 
-  test("#given a running child #when built #then its row shows live elapsed time and current activity", () => {
-    // given
-    const children = [child({ activity: "reading files", startedAt: 40_000 })]
+				expect(groupAgents([parked], configured)[0]?.light).toBe("error")
 
-    // when
-    const rows = texts(buildAgentRows(children, 130_000, 60))
+				const rows = buildAgentRows([parked], 1_000, 60, configured)
 
-    // then
-    expect(rows[1]).toBe("● explore  1m30  reading files")
-  })
+				expect(rows[0]?.text).toContain("1 failed")
+				expect(texts(rows)).toContain("✖ explore")
+			})
 
-  test("#given a finished child #when built #then its row freezes at the time it took", () => {
-    // given
-    const children = [child({ status: "finished", startedAt: 10_000, finishedAt: 70_000, activity: "stale" })]
+			test("#then a live running task stays green", () => {
+				expect(groupAgents([child()], configured)[0]?.light).toBe("running")
+			})
+		})
+	})
 
-    // when
-    const rows = texts(buildAgentRows(children, 999_000, 60))
-
-    // then
-    expect(rows[1]).toBe("✓ explore  1m00")
-  })
-
-  test("#given each status #when built #then the glyph and colour differ per state", () => {
-    // given
-    const children = [
-      child({ id: "q", status: "queued" }),
-      child({ id: "r", status: "running" }),
-      child({ id: "f", status: "finished", finishedAt: 1 }),
-      child({ id: "x", status: "failed", finishedAt: 1 }),
-      child({ id: "c", status: "cancelled", finishedAt: 1 }),
-    ]
-
-    // when
-    const rows = buildAgentRows(children, 1_000, 40).slice(1)
-
-    // then
-    expect(rows.map((row) => row.text[0])).toEqual(["◦", "●", "✓", "✗", "-"])
-    expect(rows[3]?.color).toBe("error")
-  })
-
-  test("#given a row wider than the column #when built #then it is cut to the column", () => {
-    // given
-    const children = [child({ name: "a-very-long-child-name", activity: "doing something lengthy" })]
-
-    // when
-    const rows = buildAgentRows(children, 1_000, 20)
-
-    // then
-    expect(rows[1]?.text.length).toBeLessThanOrEqual(20)
-  })
+	describe("#given nothing configured and nothing running", () => {
+		describe("#when the section builds", () => {
+			test("#then it contributes no heading", () => {
+				expect(buildAgentRows([], 1_000, 60)).toEqual([])
+				expect(buildAgentRows([], 1_000, 0, configured)).toEqual([])
+			})
+		})
+	})
 })
 
-describe("agent clicks and card", () => {
-  const child = {
-    id: "st_1",
-    name: "explore",
-    status: "running" as const,
-    startedAt: 0,
-    category: "deep",
-    activity: "read a.ts",
-    turns: 3,
-    tokens: 1_200,
-    cost: 0.42,
-  }
+describe("agent card", () => {
+	describe("#given a configured agent that never ran", () => {
+		describe("#when the viewer builds it", () => {
+			test("#then it reports idle, the configured model and no tasks", () => {
+				const group = groupAgents([], configured).find((entry) => entry.name === "sisyphus")!
 
-  test("#given a child row #when built #then the click carries its id", () => {
-    // when
-    const rows = buildAgentRows([child], 60_000, 40)
+				const rows = buildAgentCardRows(group, 100)
 
-    // then
-    expect(rows[1]?.action).toEqual({ kind: "agent", id: "st_1" })
-    expect(rows[0]?.action).toBeUndefined()
-  })
+				expect(texts(rows)[0]).toBe("status  ○ idle")
+				expect(texts(rows)).toContain("model   my-provider-codex/gpt-6.2-sol")
+				expect(texts(rows)).toContain("tasks   none yet")
+			})
+		})
+	})
 
-  test("#given a child #when the card is built #then it carries what the narrow row could not", () => {
-    // when
-    const texts = buildAgentCardRows(child, 60_000).map((row) => row.text)
+	describe("#given a failed agent", () => {
+		describe("#when the viewer builds it", () => {
+			test("#then the raw status is kept so the failure stays visible", () => {
+				const group = groupAgents([child({ status: "failed" })])[0]!
 
-    // then
-    expect(texts.some((text) => text.startsWith("status"))).toBe(true)
-    expect(texts.some((text) => text.startsWith("category"))).toBe(true)
-    expect(texts.some((text) => text.startsWith("cost"))).toBe(true)
-    expect(texts.some((text) => text.includes("st_1"))).toBe(true)
-  })
+				const rows = buildAgentCardRows(group, 100)
 
-  test("#given a category this panel never heard of #when the card is built #then it passes through verbatim", () => {
-    // given a category name invented after this panel shipped. The column
-    // keeps `category` as an opaque string exactly so a vocabulary change upstream is not a code
-    // change here; this pins that, because the tempting "fix" is a lookup table that would have to
-    // be edited for every new category and would blank the row for the ones it missed.
-    const texts = buildAgentCardRows({ ...child, category: "future-lane" }, 60_000).map((row) => row.text)
-
-    // then
-    expect(texts.some((text) => text.startsWith("category") && text.includes("future-lane"))).toBe(true)
-  })
-
-  test("#given a child with a category and a model #when the card is built #then the model sits right after the category", () => {
-    // when
-    const texts = buildAgentCardRows({ ...child, model: "anthropic/claude-opus-5-5:high" }, 60_000).map(
-      (row) => row.text,
-    )
-
-    // then
-    const category = texts.findIndex((text) => text.startsWith("category"))
-    expect(category).toBeGreaterThanOrEqual(0)
-    expect(texts[category + 1]).toMatch(/^model\s+anthropic\/claude-opus-5-5:high$/)
-  })
-
-  test("#given a child that knows little #when the card is built #then absent fields are omitted", () => {
-    // when
-    const texts = buildAgentCardRows(
-      { id: "st_2", name: "x", category: "quick", status: "queued", startedAt: 0 },
-      1_000,
-    ).map((r) => r.text)
-
-    // then
-    expect(texts.some((text) => text.startsWith("category"))).toBe(true)
-    expect(texts.some((text) => text.startsWith("model") || text.includes("undefined"))).toBe(false)
-    expect(texts.some((text) => text.startsWith("cost"))).toBe(false)
-    expect(texts.some((text) => text.startsWith("turns"))).toBe(false)
-  })
-})
-
-describe("suspended children in the heading", () => {
-  test("#given a parked child #when built #then the heading counts it apart from running and done", () => {
-    // given a parked child is neither working nor over, and counting it as either is a lie
-    const children = [
-      child({ id: "a" }),
-      child({ id: "b", status: "resuming" }),
-      child({ id: "c", status: "finished", finishedAt: 500 }),
-    ]
-
-    // when
-    const rows = buildAgentRows(children, 1_000, 60)
-
-    // then
-    expect(rows[0]?.text).toContain("1 running")
-    expect(rows[0]?.text).toContain("1 parked")
-    expect(rows[0]?.text).toContain("1 done")
-  })
-
-  test("#given a parked child #when its row is drawn #then it reads as something to notice", () => {
-    // given
-    const rows = buildAgentRows([child({ id: "b", status: "resuming" })], 1_000, 60)
-
-    // then
-    expect(rows[1]?.color).toBe("muted")
-  })
-
-  test("#given a parked child without a suspension timestamp #when redrawn #then elapsed time does not keep ticking", () => {
-    // given the task record has no timestamp for when suspension began
-    const parked = child({ id: "b", status: "resuming", startedAt: 0 })
-
-    // when
-    const first = texts(buildAgentRows([parked], 60_000, 60))
-    const later = texts(buildAgentRows([parked], 600_000, 60))
-
-    // then
-    expect(first[1]).toBe("‖ explore")
-    expect(later[1]).toBe(first[1])
-    expect(texts(buildAgentCardRows(parked, 600_000)).some((text) => text.startsWith("elapsed"))).toBe(false)
-  })
-})
-
-describe("why a child is parked", () => {
-  test("#given a parked child #when its card is opened #then the card says what is holding it", () => {
-    // given "resuming" on its own leaves the obvious question unanswered, and the engine already
-    // knows the answer: a dead daemon and a draining host need different things from the user
-    const parked = child({ status: "resuming", parkedReason: "daemon_unavailable" })
-
-    // when
-    const rows = buildAgentCardRows(parked, 1_000)
-
-    // then
-    expect(texts(rows).join("\n")).toContain("daemon_unavailable")
-  })
-})
-
-describe("where a child runs", () => {
-  test("#given a daemon-hosted child #when the card is built #then it names the lane", () => {
-    // given a child in the shared daemon survives this process and fails in its own ways; the
-    // card is where that belongs, because the narrow row has no space for it
-    const texts = buildAgentCardRows(
-      { id: "st_9", name: "deep", status: "running", startedAt: 0, host: "daemon session" },
-      60_000,
-    ).map((row) => row.text)
-
-    // then
-    expect(texts.some((text) => text.startsWith("runs") && text.includes("daemon session"))).toBe(true)
-  })
-
-  test("#given a child whose lane was never recorded #when the card is built #then no lane row appears", () => {
-    // given records written before runner_kind shipped carry none
-    const texts = buildAgentCardRows({ id: "st_10", name: "x", status: "running", startedAt: 0 }, 60_000).map(
-      (r) => r.text,
-    )
-
-    // then
-    expect(texts.some((text) => text.startsWith("runs"))).toBe(false)
-  })
+				expect(texts(rows)[0]).toBe("status  ✖ failed")
+			})
+		})
+	})
 })

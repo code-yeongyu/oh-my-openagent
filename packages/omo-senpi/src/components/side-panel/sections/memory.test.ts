@@ -23,8 +23,8 @@ describe("buildMemoryRows", () => {
     const rows = buildMemoryRows(memory(), NOW, 40)
 
     // then
-    expect(rows[0]?.text).toBe("MEMORY  notwork-09334074")
-    expect(rows[0]?.color).toBe("accent")
+    expect(rows[0]?.text).toBe("Memory  notwork-09334074")
+    expect(rows[0]?.color).toBeUndefined()
   })
 
   test("#given healthy memory with an empty backlog #when built #then the heading stands alone", () => {

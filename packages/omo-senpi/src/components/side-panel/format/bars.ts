@@ -5,8 +5,6 @@
 
 const FULL = "\u2588"
 const EMPTY = "\u2591"
-/** Eighth-width blocks, so a bar 11 cells wide still resolves ~1% steps. */
-const PARTIAL = ["", "\u258f", "\u258e", "\u258d", "\u258c", "\u258b", "\u258a", "\u2589"]
 /** Marks a reference point inside the bar, such as where a rolling window should be by now. */
 const MARKER = "\u250a"
 
@@ -19,18 +17,12 @@ export interface BarOptions {
 export function bar(ratio: number, width: number, options: BarOptions = {}): string {
   if (!Number.isFinite(width) || width <= 0) return ""
   const clamped = clamp(ratio)
-  const exact = clamped * width
-  const whole = Math.floor(exact)
-  const eighths = Math.round((exact - whole) * 8)
-  let cells: string[] = []
-  if (eighths === 8) {
-    cells = [...FULL.repeat(Math.min(whole + 1, width))]
-  } else {
-    cells = [...FULL.repeat(whole)]
-    if (whole < width && eighths > 0) cells.push(PARTIAL[eighths] ?? "")
-  }
+  // Whole cells only: the eighth-width blocks render as a blank cell in some terminal fonts,
+  // which showed up as a hole inside the bar. Rounding keeps the bar readable everywhere.
+  const filled = Math.min(width, Math.round(clamped * width))
+  let cells: string[] = [...FULL.repeat(filled)]
   // A ratio that rounds to nothing would read as "idle" when it is not.
-  if (cells.length === 0 && clamped > 0) cells = [PARTIAL[1] ?? FULL]
+  if (cells.length === 0 && clamped > 0) cells = [FULL]
   while (cells.length < width) cells.push(EMPTY)
   const rendered = cells.slice(0, width)
   const marker = options.marker

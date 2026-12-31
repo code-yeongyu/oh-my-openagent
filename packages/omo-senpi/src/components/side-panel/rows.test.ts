@@ -16,7 +16,7 @@ function input(overrides: Partial<PanelRowsInput> = {}): PanelRowsInput {
     sections: allSections(),
     facts: {},
     state: store.state(),
-    location: { cwd: "/srv/app" },
+    location: { cwd: "/srv/app", product: "OmO 5.1.106" },
     now: 1_000,
     toolRows: 4,
     fileRows: 8,
@@ -27,7 +27,7 @@ function input(overrides: Partial<PanelRowsInput> = {}): PanelRowsInput {
 const texts = (rows: readonly { text: string }[]): string[] => rows.map((row) => row.text)
 
 describe("buildPanelRows", () => {
-  test("#given a session that knows nothing yet #when assembled #then only the location line remains", () => {
+  test("#given a session that knows nothing yet #when assembled #then only the product footer remains", () => {
     // given
     const source = input()
 
@@ -35,7 +35,7 @@ describe("buildPanelRows", () => {
     const rows = texts(buildPanelRows(source, 40))
 
     // then
-    expect(rows).toEqual(["/srv/app"])
+    expect(rows).toEqual(["", "● OmO 5.1.106"])
   })
 
   test("#given every section has content #when assembled #then blocks are separated by one blank row each", () => {
@@ -57,12 +57,13 @@ describe("buildPanelRows", () => {
     const rows = texts(buildPanelRows(source, 46))
 
     // then
-    expect(rows.filter((row) => row === "")).toHaveLength(4)
-    expect(rows[0]?.startsWith("SESSION")).toBe(true)
-    expect(rows).toContain("CONTEXT  1K/100K")
-    expect(rows.some((row) => row.startsWith("AGENTS"))).toBe(true)
-    expect(rows.some((row) => row.startsWith("TOOLS"))).toBe(true)
-    expect(rows[rows.length - 1]).toBe("/srv/app")
+    expect(rows.filter((row) => row === "")).toHaveLength(5)
+    expect(rows[0]).toBe("")
+    expect(rows[1]?.startsWith("Session")).toBe(true)
+    expect(rows).toContain("Context  1K/100K")
+      expect(rows.some((row) => row.startsWith("Agents"))).toBe(true)
+    expect(rows.some((row) => row.startsWith("Tools"))).toBe(false)
+    expect(rows[rows.length - 1]).toBe("● OmO 5.1.106")
   })
 
   test("#given a disabled section #when assembled #then it contributes nothing at all", () => {
@@ -76,7 +77,7 @@ describe("buildPanelRows", () => {
     const rows = texts(buildPanelRows(source, 40))
 
     // then
-    expect(rows.some((row) => row.startsWith("CONTEXT"))).toBe(false)
+    expect(rows.some((row) => row.startsWith("Context"))).toBe(false)
   })
 
   test("#given every section disabled #when assembled #then the location line still closes the column", () => {
@@ -98,7 +99,28 @@ describe("buildPanelRows", () => {
     const rows = texts(buildPanelRows(source, 40))
 
     // then
-    expect(rows).toEqual(["/srv/app"])
+    expect(rows).toEqual(["", "● OmO 5.1.106"])
+  })
+
+  test("#given todos and memory #when assembled #then todo sits above the sticky memory and product footer", () => {
+    // given
+    const source = input({
+      todos: { items: [{ content: "port panel", status: "in_progress" }], total: 1, done: 0 },
+      memory: { identity: "notwork-1", factsQueued: 0, recallSurfaced: 0, recallPending: 0 },
+    })
+
+    // when
+    const rows = buildPanelRows(source, 60)
+    const plain = rows.map((row) => row.text)
+
+    // then
+    const todoIndex = plain.findIndex((text) => text.startsWith("Todo"))
+    const memoryIndex = plain.findIndex((text) => text.startsWith("Memory"))
+    expect(todoIndex).toBeGreaterThan(-1)
+    expect(memoryIndex).toBeGreaterThan(todoIndex)
+    expect(plain[plain.length - 1]).toBe("● OmO 5.1.106")
+    expect(rows[memoryIndex]?.sticky).toBe(true)
+    expect(rows[plain.length - 1]?.sticky).toBe(true)
   })
 
   test("#given no width #when assembled #then nothing is produced", () => {

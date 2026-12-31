@@ -102,6 +102,32 @@ describe("createPanelBody", () => {
     expect(widths).toEqual([0])
   })
 
+  test("#given a body taller than the screen #when rendered #then the sticky rows survive at the bottom", () => {
+    // given
+    const descriptor = Object.getOwnPropertyDescriptor(process.stdout, "rows")
+    Object.defineProperty(process.stdout, "rows", { configurable: true, value: 4 })
+    try {
+      const rows = [
+        { text: "a" },
+        { text: "b" },
+        { text: "c" },
+        { text: "x", sticky: true },
+        { text: "y", sticky: true },
+      ]
+      const body = createPanelBody(source(rows), noTheme, () => false)
+
+      // when
+      const painted = body.render(5)
+
+      // then the sticky rows survive, the dropped row leaves a scrollbar track, and the thumb
+      // sits at the bottom because the viewport follows the end
+      expect(painted).toEqual(["b   │", "c   █", "x   █", "y   █"])
+    } finally {
+      if (descriptor === undefined) delete (process.stdout as { rows?: number }).rows
+      else Object.defineProperty(process.stdout, "rows", descriptor)
+    }
+  })
+
   test("#given a row with an action #when clicks are on #then the whole line is one hyperlink", () => {
     // given
     const rows = [{ text: "M a.ts", action: { kind: "file", path: "src/a.ts" } } as const]
@@ -131,9 +157,9 @@ describe("createPanelBody", () => {
 
   test("#given a row carrying no action #when clicks are on #then it stays plain", () => {
     // given a heading is not a link
-    const body = createPanelBody(source([{ text: "FILES" }]), noTheme, () => true)
+    const body = createPanelBody(source([{ text: "Files" }]), noTheme, () => true)
 
     // when / then
-    expect(body.render(10)[0]).toBe("FILES     ")
+    expect(body.render(10)[0]).toBe("Files     ")
   })
 })

@@ -26,13 +26,24 @@ export type PanelAction =
   | { readonly kind: "goal" }
   // Likewise: one session is bound to exactly one memory identity.
   | { readonly kind: "memory" }
+  /** A section heading: a click collapses or expands that block. */
+  | { readonly kind: "section"; readonly id: string }
+  /** Every discovered skill, in one popup. */
+  | { readonly kind: "skills" }
 
 /**
  * Percent-encoding is not cosmetic here: a value carrying BEL or ESC would terminate the
  * escape sequence early and paint the rest of the row as garbage.
  */
 export function panelActionUrl(action: PanelAction): string {
-  const value = action.kind === "file" ? action.path : action.kind === "agent" ? action.id : "current"
+  const value =
+    action.kind === "file"
+      ? action.path
+      : action.kind === "agent"
+        ? action.id
+        : action.kind === "section"
+          ? action.id
+          : "current"
   return `${SCHEME}${action.kind}/${encodeURIComponent(value)}`
 }
 
@@ -57,6 +68,8 @@ export function parsePanelActionUrl(url: string): PanelAction | undefined {
   if (kind === "agent") return { kind, id: value }
   if (kind === "goal" && value === "current") return { kind }
   if (kind === "memory" && value === "current") return { kind }
+  if (kind === "skills" && value === "current") return { kind }
+  if (kind === "section") return { kind, id: value }
   return undefined
 }
 
