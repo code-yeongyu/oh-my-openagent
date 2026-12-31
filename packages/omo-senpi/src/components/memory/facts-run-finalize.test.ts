@@ -5,7 +5,10 @@ import { join } from "node:path"
 import {
   buildDefaultSeedFiles,
   GitMemoryRepo,
+  parseAgreementRecordsJsonl,
   parseFactsExtractionJsonl,
+  agreementItemsOf,
+  readAgreementsAt,
   planFactsMutation,
   proposalId,
   renderClaimReceipt,
@@ -14,7 +17,7 @@ import {
 import { FactsExtractorRunner, fixture, runnerOptions } from "./facts-runner.test-support"
 import { writeRunJsonAtomic } from "./worker/run-artifacts"
 
-test.each(["unplanned", "planned", "rechecked"])(
+test.each(["unplanned", "planned", "rechecked", "filtered"])(
   "reconcile finishes a %s run and keeps the plan it finds",
   async (stage) => {
     // given
@@ -52,14 +55,24 @@ test.each(["unplanned", "planned", "rechecked"])(
     }))
     const extraction = facts.map((fact) => JSON.stringify(fact)).join("\n")
     await writeFile(join(runDir, "extraction.jsonl"), extraction)
+    const rule = {
+      action: "new",
+      applies: "global",
+      text: "Keep fixture output",
+      date: "2026-08-10",
+      source: { sessionId: queued.sessionId, messageId: "C-reply" },
+    }
+    const raw = JSON.stringify(rule)
+    await writeFile(join(runDir, "agreements.jsonl"), raw)
+    const agreements = stage === "filtered" ? [] : parseAgreementRecordsJsonl(raw)
     // A run of this version plans from the records after its own recheck, not from the extraction file.
     const records = parseFactsExtractionJsonl(extraction).map((record) =>
-      stage === "rechecked" && record.text !== "Decision B"
+      (stage === "rechecked" || stage === "filtered") && record.text !== "Decision B"
         ? { ...record, receipt: { source: "agent" as const, downgraded: true as const } }
         : record,
     )
     const applyRecovery =
-      stage === "unplanned" ? undefined : await planFactsMutation(repo, { batchId, records }, undefined)
+      stage === "unplanned" ? undefined : await planFactsMutation(repo, { batchId, records, agreements }, undefined)
     for (const path of applyRecovery?.paths ?? []) {
       expect(await repo.pathState.writeIndexIfIdentity(path.path, path.pre.index, path.post.index)).toBe(true)
     }
@@ -86,6 +99,10 @@ test.each(["unplanned", "planned", "rechecked"])(
           : renderClaimReceipt({ source: "agent", downgraded: true })
       expect(note).toContain(fact.text + " (source: " + expected + ")")
     }
+    const head = await repo.head()
+    if (!head) throw new Error("missing HEAD")
+    const rules = agreementItemsOf(await readAgreementsAt(repo, head))
+    expect(rules.map((item) => item.text)).toEqual(stage === "planned" || stage === "rechecked" ? [rule.text] : [])
     expect(await repo.status()).toBe("")
   },
   30_000,

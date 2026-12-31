@@ -386,17 +386,19 @@ describe("payload consent exchanges", () => {
     expect(payloadExchanges({ ...replies, entries: [...replies.entries, ...other] })).toEqual([])
   })
 
-  test("a proposal from an abandoned branch or an unknown predecessor cannot grant consent in one batch", () => {
+  test("a future, abandoned or unknown proposal cannot grant consent in one batch", () => {
     // given
     const proposal = line("assistant", "Save this?", "old")
 
     // when
     const mismatched = payloadExchanges(payload([proposal, line("user", "ok", "u", "active")]))
     const missing = payloadExchanges(payload([proposal, line("user", "ok", "u")]))
+    const future = payloadExchanges(payload([line("user", "ok", "u", "old"), proposal]))
 
     // then
     expect(mismatched).toEqual([])
     expect(missing).toEqual([])
+    expect(future).toEqual([])
   })
 
   test("unknown and legacy replies cannot approve a facts proposal", () => {

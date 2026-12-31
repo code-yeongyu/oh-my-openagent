@@ -117,7 +117,10 @@ describe("facts queue reconcile", () => {
     const reply = entry("user", "m1", "ok")
     const marked = entry("user", "m3", "<hc>ok")
     const automated = entry("user", "m4", "ok")
-    const next = { ...entry("user", "m2", "more"), origin: "person" as const, sender: { id: "external" } }
+    const sender = { id: "token=fixture-value", label: "reviewer password=fixture-value", extra: "omit" }
+    const next = { ...entry("user", "m2", "more"), origin: "person" as const, sender }
+    const store = new TranscriptJournal({ journalDir: join(paths.transcripts, CONVERSATION) })
+    await store.append([next])
     const damaged = JSON.stringify({
       ...result.entry,
       lead: { ...lead, origin: "person", sender: { id: 1 } },
@@ -145,7 +148,12 @@ describe("facts queue reconcile", () => {
       }),
     )
 
+    const snapshot = await store.captureReflectionSnapshot()
+
     // then
+    const masked = { ...next, sender: { id: "***", label: "reviewer ***" } }
+    expect(await store.readEntries()).toEqual([next])
+    expect(snapshot?.entries).toEqual([masked])
     expect(batch.lead).toEqual(stored.lead)
     expect(batch.entries).toEqual(stored.entries)
     expect(transcriptOriginOf(batch.lead)).toBe("unknown")
@@ -153,7 +161,7 @@ describe("facts queue reconcile", () => {
     expect(batch.entries.map(transcriptSenderOf)).toEqual([undefined, next.sender, undefined, undefined])
     expect(payload.entries[0].entries).toEqual([
       { ...reply, origin: "unknown" },
-      next,
+      masked,
       { ...marked, origin: "agent" },
       { ...automated, origin: "agent" },
     ])

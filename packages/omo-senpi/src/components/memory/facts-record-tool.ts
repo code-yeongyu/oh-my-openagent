@@ -155,6 +155,7 @@ export function payloadExchanges(payload: FactsPayload): ConsentExchange[] {
       const previous = messages?.get(item.previous_message_id) ?? (index === 0 ? lead : undefined)
       if (
         previous?.kind === "assistant" &&
+        entries.indexOf(previous) < index &&
         previous.source_message_id === item.previous_message_id &&
         previous.text.trim() &&
         transcriptOriginOf(item) === "person" &&

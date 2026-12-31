@@ -10,7 +10,6 @@ import {
   factsRecordsHash,
   findFactsBatchReceipt,
   parseAgreementRecordsJsonl,
-  validateAgreementSource,
   parseFactsExtractionJsonl,
   isTranscriptEntry,
   proposalId,
@@ -77,10 +76,13 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
   let agreements: readonly AgreementExtractionRecord[]
   try {
     records = parseFactsExtractionJsonl(await readFile(join(runDir, "extraction.jsonl"), "utf8"))
-    agreements = parseAgreementRecordsJsonl(await readOptional(join(runDir, FACTS_AGREEMENTS_FILENAME)))
-    for (const [index, record] of agreements.entries()) validateAgreementSource(record, payload, index)
-    // A write already planned from the records as extracted, as released versions do, is finished as planned.
-    if (ledger.applyRecovery?.recordsHash !== factsRecordsHash(records, agreements)) {
+    const raw = await readOptional(join(runDir, FACTS_AGREEMENTS_FILENAME))
+    const refused = new Set<number>()
+    const onRefused = (index: number) => refused.add(index + 1)
+    // Finish a released version's plan whether it used raw receipts or rechecked them before planning.
+    const planned = ledger.applyRecovery?.recordsHash
+    agreements = planned ? parseAgreementRecordsJsonl(raw, { onRefused }) : []
+    if (!planned || planned !== factsRecordsHash(records, agreements)) {
       const exchanges = await recordedExchanges(runDir, payload, input.logger)
       records = records.map((record) => {
         const claim = record.receipt
@@ -88,7 +90,11 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
         const matching = exchanges.filter((exchange) => proposalId(exchange.proposal) === claim.approves)
         return { ...record, receipt: resolveClaimReceipt(claim, matching) }
       })
+      if (!planned || planned !== factsRecordsHash(records, agreements)) {
+        agreements = parseAgreementRecordsJsonl(raw, { payload, onRefused })
+      }
     }
+    for (const record of refused) input.logger?.warn("agreement record refused", { runId, record })
   } catch (error) {
     await fail("invalid_extraction", describe(error))
     return { status: "failed", runId }

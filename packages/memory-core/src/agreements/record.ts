@@ -1,4 +1,5 @@
 import type { FactsPayload } from "../facts/extraction"
+import { transcriptOriginOf, transcriptSenderOf } from "../journal/entries"
 import { AGREEMENT_TEXT_MAX_CHARS, type AgreementExtractionRecord, type AgreementSourceEvent } from "./types"
 
 export class AgreementRecordValidationError extends Error {
@@ -29,21 +30,22 @@ export function parseAgreementRecord(value: unknown, index: number): AgreementEx
   return { action: "reaffirm", id: record.id, date, ...(text === undefined ? {} : { text }), ...withSource }
 }
 
-export function validateAgreementSource(record: AgreementExtractionRecord, payload: FactsPayload, index = 0): void {
-  if (record.source === undefined) {
-    if (payload.agreementEventVersion !== undefined) throw invalid(index, "source user-message identity is required")
-    return
+export function validateAgreementSource(
+  record: { readonly action: string; readonly source?: AgreementSourceEvent },
+  payload: FactsPayload,
+  index = 0,
+): void {
+  const { source } = record
+  if (!source) throw invalid(index, "source user-message identity is required")
+  for (const entry of payload.entries) {
+    if (entry.sessionId !== source.sessionId) continue
+    for (const row of entry.entries) {
+      if (row.kind !== "user" || row.source_message_id !== source.messageId) continue
+      if (transcriptOriginOf(row) === "person" && transcriptSenderOf(row) === undefined) return
+      throw invalid(index, "an agreement requires the person's own message with no outside sender")
+    }
   }
-  const source = record.source
-  if (
-    !payload.entries.some(
-      (entry) =>
-        entry.sessionId === source.sessionId &&
-        entry.entries.some((message) => message.kind === "user" && message.source_message_id === source.messageId),
-    )
-  ) {
-    throw invalid(index, "source must identify a user message in the extraction payload, not lead context")
-  }
+  throw invalid(index, "source must identify a user message in the extraction payload, not lead context")
 }
 
 function parseSource(value: unknown, index: number): AgreementSourceEvent {
@@ -62,7 +64,10 @@ function parseSource(value: unknown, index: number): AgreementSourceEvent {
   return { sessionId: source.sessionId, messageId: source.messageId }
 }
 
-export function parseAgreementRecordsJsonl(raw: string): AgreementExtractionRecord[] {
+export function parseAgreementRecordsJsonl(
+  raw: string,
+  options?: { payload?: FactsPayload; onRefused: (index: number) => void },
+): AgreementExtractionRecord[] {
   const records: AgreementExtractionRecord[] = []
   for (const [index, line] of raw.split(/\r?\n/).entries()) {
     if (line.trim().length === 0) continue
@@ -72,7 +77,14 @@ export function parseAgreementRecordsJsonl(raw: string): AgreementExtractionReco
     } catch {
       throw invalid(index, "line is not valid JSON")
     }
-    records.push(parseAgreementRecord(value, index))
+    try {
+      const record = parseAgreementRecord(value, index)
+      if (options?.payload) validateAgreementSource(record, options.payload, index)
+      records.push(record)
+    } catch (error) {
+      if (!options || !(error instanceof AgreementRecordValidationError)) throw error
+      options.onRefused(index)
+    }
   }
   return records
 }

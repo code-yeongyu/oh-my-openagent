@@ -1,3 +1,4 @@
+import { redactSecretLikeMaterial } from "../sync/redact"
 import { transcriptAttribution } from "./attribution"
 
 export const TOOL_ARGS_TRUNCATE_LIMIT = 300
@@ -75,14 +76,25 @@ export function normalizeTranscriptEntry(row: TranscriptEntry & Record<string, u
   const unchanged = attribution.origin === (origin === undefined ? "unknown" : origin) && attribution.sender === sender
   const validTime = isTranscriptTimestamp(sent_at)
   const validPrevious = typeof previous_message_id === "string" && previous_message_id.length > 0
-  if (unchanged && (sent_at === undefined || validTime) && (previous_message_id === undefined || validPrevious))
+  if (
+    sender === undefined &&
+    unchanged &&
+    (sent_at === undefined || validTime) &&
+    (previous_message_id === undefined || validPrevious)
+  )
     return row
 
   const { origin: _origin, sender: _sender, sent_at: _time, previous_message_id: _previous, ...body } = row
+  const outside = attribution.sender
   return {
     ...body,
     ...(unchanged && origin === undefined ? {} : { origin: attribution.origin }),
-    ...(attribution.sender === undefined ? {} : { sender: attribution.sender }),
+    ...(outside && {
+      sender: {
+        id: redactSecretLikeMaterial(outside.id),
+        ...(outside.label === undefined ? {} : { label: redactSecretLikeMaterial(outside.label) }),
+      },
+    }),
     ...(validTime ? { sent_at } : {}),
     ...(validPrevious ? { previous_message_id } : {}),
   }
