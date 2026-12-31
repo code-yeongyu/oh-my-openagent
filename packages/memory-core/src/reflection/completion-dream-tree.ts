@@ -36,7 +36,8 @@ export async function calculatePrivateProposal(
   tree: ReflectionWorktree,
   base: string,
   options: CompletionValidationOptions,
-): Promise<CompletionValidation | undefined> {
+  finishReflection: () => Promise<CompletionValidation>,
+): Promise<CompletionValidation> {
   const kind = options.kind ?? "reflection"
   const { dir, exec } = tree
   const run = dreamGit(tree)
@@ -59,7 +60,7 @@ export async function calculatePrivateProposal(
     }
     if (dirty && !options.child) return { status: "dirty_uncommitted", detail: dirty }
     proposal = dirty && options.child ? await snapshotProposal(tree, run, head, options.child.message) : head
-    if (kind === "dream") await options.onDreamProposal?.(proposal)
+    await options.onProposal?.(proposal)
   }
   if (
     !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(proposal) ||
@@ -80,13 +81,24 @@ export async function calculatePrivateProposal(
     if (!isConfinedRepoPath(tree.parent.dir, path) || path.split("/").includes(".git"))
       return { status: "failed", detail: "Changed path escapes the memory repository" }
   }
-  const { before, proposal: original, refused } = await screenAgreements(tree, run, base, rawTip, changed, options)
-  if (!refused && kind === "reflection") return undefined
+  const {
+    before,
+    proposal: original,
+    refused,
+    finalCopies,
+  } = await screenAgreements(tree, run, base, rawTip, changed, options)
+  if (!refused && kind === "reflection") {
+    const finished = await finishReflection()
+    if (finished.status !== "valid") return finished
+    if (finished.tipSha === rawTip || !(await finalCopies(finished.tipSha, true)).length) return finished
+    // A repair commit would publish a copy. Rebuild from the unmodified proposal.
+    await options.onAgreementRefusal?.(rawTip)
+  }
   const literal = literalPathspecRunner(exec, dir)
   const aliases = await renameSources(literal, base, original)
   const paths = refused ? await changes(original) : changed
   const dropped = new Map<string, string>()
-  if (refused) dropped.set(agreementDrop.path, agreementDrop.reason)
+  if (refused || kind === "reflection") dropped.set(agreementDrop.path, agreementDrop.reason)
   for (const path of options.restoredPaths ?? [])
     if (!isAgreementFile(path)) dropped.set(path, "the dream previously omitted the note")
   const report = () => {
@@ -152,31 +164,45 @@ export async function calculatePrivateProposal(
       }
       // Restoring a rename can bring back its source as well. Recheck against the launch
       // tree until every remaining source has a surviving copy. Never advance the base.
+      const omitted = new Set<string>()
       for (;;) {
         const losses = await findLostLines(git, base, candidate, dropped.size > 0)
         if (kind === "reflection")
           for (const [path, reason] of await findShrunkReflectionNotes(git, base, candidate)) losses.set(path, reason)
-        if (!losses.size) break
-        for (const [path, reason] of losses) dropped.set(path, reason)
-        await restore(losses.keys())
-        const next = (await writeTree()).trim()
-        if (next === candidate) throw new Error("Cannot restore a protected dream entry")
-        candidate = next
-      }
-      const byChild = new Set(await changes(candidate))
-      if (!byChild.size) return none()
-      const repairs = await planLinkRepair(literal, base, candidate, new Set(dropped.keys()))
-      await writeBodies(index, repairs, proposed, base.length)
-      const result = (await writeTree()).trim()
-      const linkRepairs = [...repairs.keys()].filter((path) => !byChild.has(path)).sort()
-      const tipSha = await finalTip(run, base, rawTip, result, report().dropped ?? [], kind, options.child?.agentId)
-      return {
-        status: "valid",
-        tipSha,
-        changedPaths: await listReflectionChangedPaths(exec, dir, base, tipSha),
-        ...(kind === "dream" ? { dream: { proposalTipSha: rawTip, restoredPaths: [...dropped.keys()] } } : {}),
-        ...report(),
-        ...(linkRepairs.length ? { linkRepairs } : {}),
+        if (losses.size) {
+          for (const [path, reason] of losses) dropped.set(path, reason)
+          await restore(losses.keys())
+          const next = (await writeTree()).trim()
+          if (next === candidate) throw new Error("Cannot restore a protected dream entry")
+          candidate = next
+          continue
+        }
+        const byChild = new Set(await changes(candidate))
+        if (!byChild.size) return none()
+        const repairs = await planLinkRepair(literal, base, candidate, new Set([...dropped.keys(), ...omitted]))
+        await writeBodies(index, repairs, proposed, base.length)
+        const result = (await writeTree()).trim()
+        const copies = await finalCopies(result)
+        if (copies.length) {
+          // Undo the repair plan before restoring notes. Their return may change other links.
+          if (!dropped.has(agreementDrop.path)) await options.onAgreementRefusal?.(rawTip)
+          dropped.set(agreementDrop.path, agreementDrop.reason)
+          for (const path of copies) omitted.add(path)
+          await index(["read-tree", candidate])
+          await restore(copies)
+          candidate = (await writeTree()).trim()
+          continue
+        }
+        const linkRepairs = [...repairs.keys()].filter((path) => !byChild.has(path)).sort()
+        const tipSha = await finalTip(run, base, rawTip, result, report().dropped ?? [], kind, options.child?.agentId)
+        return {
+          status: "valid",
+          tipSha,
+          changedPaths: await listReflectionChangedPaths(exec, dir, base, tipSha),
+          ...(kind === "dream" ? { dream: { proposalTipSha: rawTip, restoredPaths: [...dropped.keys()] } } : {}),
+          ...report(),
+          ...(linkRepairs.length ? { linkRepairs } : {}),
+        }
       }
     },
   )

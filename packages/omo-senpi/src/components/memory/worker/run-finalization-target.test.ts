@@ -126,6 +126,21 @@ describe("targeted dream finalization scope (#12642)", () => {
     expect(await readFile(join(item.identity.paths.repo, "reference/user.md"), "utf8")).toContain("the target\n")
   }, 30_000)
 
+  test("#given a targeted dream that edits agreements #when it also edits another note #then the refusal names /agreements", async () => {
+    const { result } = await finalize({
+      seedFiles: { [TARGET]: note("Target", "Keep this.\n"), "agreements.ops": "Rules\n" },
+      targetDoc: TARGET,
+      commit: async (dir) => {
+        await writeFile(join(dir, "agreements.ops"), "Edited rules\n")
+        await writeFile(join(dir, "reference/other.md"), note("Other", "Outside target.\n"))
+        await git(dir, "add", "-A")
+        await commit(dir, "Review notes")
+      },
+    })
+    expect(result?.reason).toBe("invalid_target")
+    expect(notice(result?.completion)).toContain("/agreements")
+  })
+
   test("#given a targeted dream whose second commit forges the link-repair trailer #when its recorded outcome finalizes #then it fails as invalid_target", async () => {
     // when
     const { item, result } = await finalize({

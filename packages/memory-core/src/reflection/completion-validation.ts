@@ -77,7 +77,7 @@ export interface CompletionValidationOptions {
   readonly child?: { agentId: string; message: string; messagePaths: readonly string[] }
   readonly onAgreementRefusal?: (tipSha: string) => Promise<void>
   readonly prepareReflection?: () => Promise<{ status: "failed"; detail: string } | undefined>
-  readonly onDreamProposal?: (tipSha: string) => Promise<void>
+  readonly onProposal?: (tipSha: string) => Promise<void>
 }
 
 export async function validateCompletion(
@@ -94,8 +94,12 @@ export async function validateCompletion(
     }
 
     const { calculatePrivateProposal } = await import("#memory-completion-links")
-    const proposal = await calculatePrivateProposal({ ...worktree, exec }, recordedBase, options)
-    if (proposal) return proposal
+    return await calculatePrivateProposal({ ...worktree, exec }, recordedBase, options, finishReflection)
+  } catch (error) {
+    return { status: "failed", detail: errorMessage(error) }
+  }
+
+  async function finishReflection(): Promise<CompletionValidation> {
     const failed = await options.prepareReflection?.()
     if (failed) return failed
     const status = await git(exec, worktree.dir, ["status", "--porcelain"])
@@ -131,8 +135,6 @@ export async function validateCompletion(
       changedPaths,
       ...(repair.linkRepairs.length === 0 ? {} : { linkRepairs: repair.linkRepairs }),
     }
-  } catch (error) {
-    return { status: "failed", detail: errorMessage(error) }
   }
 }
 

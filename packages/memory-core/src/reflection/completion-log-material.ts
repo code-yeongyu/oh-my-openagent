@@ -31,26 +31,25 @@ export class LogMaterial {
   }
 
   // Match literal text. Rewritten JSON with different spacing or punctuation is the child's own text.
+  exclude(text: string) {
+    this.match(text, true)
+  }
+
   contains(text: string) {
+    return this.match(text, false)
+  }
+
+  private match(text: string, exclude: boolean) {
     for (let i = 0; i <= text.length - MIN_LENGTH; i++) {
       if (!this.starts.has(text.charCodeAt(i))) continue
       const lengths = this.lengths.get(text.slice(i, i + MIN_LENGTH))
       if (!lengths) continue
-      for (const length of lengths)
-        if (i + length <= text.length && this.rows.has(text.slice(i, i + length))) return true
-    }
-    return false
-  }
-
-  introduced(before: string, after: string) {
-    if (!before) return this.contains(after)
-    if (before === after || !this.contains(after)) return false
-    const remaining = new Map<string, number>()
-    for (const line of before.split(/\r?\n/)) remaining.set(line, (remaining.get(line) ?? 0) + 1)
-    for (const line of after.split(/\r?\n/)) {
-      const count = remaining.get(line) ?? 0
-      if (count) remaining.set(line, count - 1)
-      else if (this.contains(line)) return true
+      for (const length of lengths) {
+        if (i + length > text.length) continue
+        const row = text.slice(i, i + length)
+        if (exclude) this.rows.delete(row)
+        else if (this.rows.has(row)) return true
+      }
     }
     return false
   }
@@ -59,9 +58,12 @@ export class LogMaterial {
 export async function logMaterial(run: TreeGit, ...trees: ReadonlyMap<string, string>[]) {
   const material = new LogMaterial()
   let previous = ""
-  for (const entry of new Set(trees.map((tree) => tree.get(AGREEMENTS_LOG_PATH)))) {
-    if (!entry?.startsWith("100")) continue
-    const text = await run(["cat-file", "blob", entry.slice(entry.indexOf(" ") + 1)])
+  const logs = new Set<string>()
+  for (const tree of trees) {
+    const entry = tree.get(AGREEMENTS_LOG_PATH)
+    if (entry?.startsWith("100")) logs.add(entry.slice(7))
+  }
+  for (const text of await Promise.all([...logs].map((oid) => run(["cat-file", "blob", oid])))) {
     // A normal append repeats all the complete rows of the launch log.
     const complete = previous.slice(0, previous.lastIndexOf("\n") + 1)
     material.add(text.startsWith(complete) ? text.slice(complete.length) : text)

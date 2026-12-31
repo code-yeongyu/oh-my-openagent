@@ -110,12 +110,21 @@ export async function finalizeReflectionWorktree(
   worktree: ReflectionWorktree,
   options: ReflectionFinalizeOptions,
   retries = 2,
+  proposalTipSha?: string,
 ): Promise<ReflectionFinalizeResult> {
   let status: ReflectionOutcome = "failed"
   let detail: string | undefined
 
   try {
+    let refused = false
     const validation = await validateCompletion(worktree, worktree.baseSha, worktree.exec, {
+      proposalTipSha,
+      onProposal: async (tip) => {
+        proposalTipSha = tip
+      },
+      onAgreementRefusal: async () => {
+        refused = true
+      },
       prepareReflection: async () => {
         await preflightReflectionDescriptions(worktree, worktree.baseSha, worktree.exec, options.warn)
         return undefined
@@ -131,19 +140,24 @@ export async function finalizeReflectionWorktree(
       options.allowedPaths !== undefined &&
       pathsOutsideTarget(validation, options.allowedPaths).length > 0
     ) {
-      detail = `Dream document maintenance changed paths outside its target: ${validation.changedPaths.join(", ")}`
+      detail = [
+        `Dream document maintenance changed paths outside its target: ${validation.changedPaths.join(", ")}`,
+        droppedNote,
+      ]
+        .filter(Boolean)
+        .join(" ")
     } else {
       const integrated = await integrateValidatedReflection(worktree, {
         mode: options.mode === "auto" ? "auto" : "integration",
         runId: options.mode === "auto" ? (options.runId ?? worktree.branch) : worktree.branch,
         summary: options.mode === "auto" ? options.summary : "external integration",
-        validated: validation,
+        validated: refused ? validation : { ...validation, messageTip: proposalTipSha },
         withWriterLock: options.withWriterLock,
       })
       if (integrated.reason === "agreement_log_changed" && retries > 0)
-        return finalizeReflectionWorktree(worktree, options, retries - 1)
+        return finalizeReflectionWorktree(worktree, options, retries - 1, proposalTipSha)
       status = integrated.outcome
-      detail = [integrated.detail, droppedNote].filter(Boolean).join("; ") || undefined
+      detail = [...new Set([integrated.detail, droppedNote])].filter(Boolean).join("; ") || undefined
     }
   } catch (error) {
     detail = errorMessage(error)

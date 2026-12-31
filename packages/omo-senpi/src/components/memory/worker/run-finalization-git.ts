@@ -184,7 +184,7 @@ export async function resolveFinalizationDecision(
     integrated.outcome === "merged"
       ? await validateSystemBudget(context, ledger, worktree, validated, integrated.integrationSha, child.finishedAt)
       : {}
-  const detail = [integrated.detail, droppedNote, budget.detail].filter(Boolean).join(" ")
+  const detail = [...new Set([integrated.detail, droppedNote, budget.detail])].filter(Boolean).join(" ")
   const decision: DurableFinalizationDecision = {
     outcome: integrated.outcome,
     ...dropMetadata(dropped),

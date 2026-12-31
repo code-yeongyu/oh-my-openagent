@@ -27,10 +27,11 @@ export async function validateChildEdits(
   const latest = parseReservationRunLedger(await readRunJson<unknown>(path))
   if (latest.runId !== ledger.runId || latest.baseSha !== ledger.baseSha) throw new Error("Run launch changed")
   const { proposalTipSha, kind } = latest
-  const child = await proposalChildInput(worktree, runDir, context.identity.id, proposalTipSha !== undefined, kind)
+  const child = await proposalChildInput(worktree, runDir, context.identity.id, proposalTipSha !== undefined)
   if ("status" in child) return child
   const dropped = latest.droppedPaths ?? []
-  return validateCompletion(worktree, ledger.baseSha, worktree.exec, {
+  let messageTip = proposalTipSha
+  const validation = await validateCompletion(worktree, ledger.baseSha, worktree.exec, {
     kind,
     child,
     proposalTipSha,
@@ -38,11 +39,13 @@ export async function validateChildEdits(
       ...(latest.emptiedPaths ?? []),
       ...dropped.filter((p) => p === agreementDrop.path || (kind === "dream" && !latest.validationRules)),
     ],
-    onDreamProposal: async (proposalTipSha) => {
+    onProposal: async (proposalTipSha) => {
+      messageTip = proposalTipSha
       await updateRunLedger(path, { proposalTipSha })
       worktree.afterPublicationWrite?.()
     },
     onAgreementRefusal: async (proposalTipSha) => {
+      messageTip = undefined
       await updateRunLedger(path, { proposalTipSha, droppedPaths: [agreementDrop.path] })
       worktree.afterPublicationWrite?.()
     },
@@ -58,6 +61,7 @@ export async function validateChildEdits(
       return undefined
     },
   })
+  return validation.status === "valid" && messageTip ? { ...validation, messageTip } : validation
 }
 
 export async function checkpointValidation(
@@ -98,7 +102,10 @@ export async function checkpointValidation(
     const decision = {
       outcome: "failed" as const,
       reason: "invalid_target",
-      detail: "Dream changed paths outside targetDoc",
+      ...drop,
+      detail:
+        "Dream changed paths outside targetDoc" +
+        (drop.droppedPaths?.includes(agreementDrop.path) ? ". " + agreementDrop.reason : ""),
     }
     await checkpointDecision(path, decision)
     return decision

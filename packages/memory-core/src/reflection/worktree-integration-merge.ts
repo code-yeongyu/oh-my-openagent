@@ -67,13 +67,13 @@ export async function mergeValidatedTip(
   ): ReflectionIntegrationResult => (dream ? { outcome: "no_changes", reason: "stale_dream" } : { outcome, detail })
   for (let attempt = 0; attempt < 3; attempt++) {
     const head = (await gitOrThrow(exec, dir, ["rev-parse", "--verify", "HEAD"])).stdout.trim()
-    if (head !== tree.baseSha && (await containsParentOperation(tree, head, tipSha)))
-      return { outcome: "failed", reason: "agreement_log_changed", detail: agreementDrop.reason }
     const preview = await runGit(exec, dir, ["merge-tree", "--write-tree", head, tipSha])
     if (preview.code === 1) return stale("Concurrent edits conflict with reflection", "merge_conflict")
     if (preview.code !== 0) return { outcome: "failed", detail: preview.stderr.trim() }
     const merged = preview.stdout.trim()
     if (head !== tree.baseSha) {
+      if (await containsParentOperation(tree, head, tipSha, merged, request.validated.messageTip))
+        return { outcome: "failed", reason: "agreement_log_changed", detail: agreementDrop.reason }
       const { isStaleDream } = await import("#memory-completion-links")
       if (await isStaleDream(tree, tipSha, dream, head, merged))
         return stale("Memory changed during reflection", "merge_conflict")

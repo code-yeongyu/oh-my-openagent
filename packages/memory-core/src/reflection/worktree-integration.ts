@@ -15,6 +15,8 @@ import {
 export type { IndexLockRetry } from "./worktree-integration-git"
 
 export interface ValidatedReflectionTip {
+  /** Original child commits whose messages need a final check against the current log. */
+  readonly messageTip?: string
   readonly tipSha: string
   readonly changedPaths: readonly string[]
   readonly dream?: {

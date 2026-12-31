@@ -60,7 +60,7 @@ export async function commitReflectionChildEdits(
   if (added.code !== 0) return failed("git add", added.stderr)
   const staged = await git(worktree, ["diff", "--cached", "--quiet"])
   if (staged.code === 0) return { status: "untouched" }
-  const message = await childMessage(input.runDir, input.kind, misplaced.message)
+  const message = (await childMessage(input.runDir, misplaced.message)) || `chore(${input.kind}): update memory\n`
   const committed = await git(worktree, ["commit", "-q", "-F", "-", "--trailer", `Agent-ID: ${input.agentId}`], message)
   if (committed.code !== 0) return failed("git commit", committed.stderr || committed.stdout)
   return { status: "committed" }
@@ -140,7 +140,7 @@ async function takeMisplacedMessage(
   return { message, restore }
 }
 
-async function childMessage(runDir: string, kind: "reflection" | "dream", misplaced: string): Promise<string> {
+async function childMessage(runDir: string, misplaced: string): Promise<string> {
   const written = (await readOptional(join(runDir, CHILD_COMMIT_MESSAGE_FILENAME))) || misplaced
   const lines = written
     .slice(0, MAX_MESSAGE_CHARS)
@@ -148,7 +148,7 @@ async function childMessage(runDir: string, kind: "reflection" | "dream", mispla
     .split("\n")
     .filter((line) => !/^agent-id:/i.test(line.trim()))
   const message = lines.join("\n").trim()
-  return `${message || `chore(${kind}): update memory`}\n`
+  return message ? message + "\n" : ""
 }
 
 function git(worktree: ReflectionWorktree, argv: readonly string[], stdin?: string) {
@@ -171,13 +171,7 @@ function errorCode(error: unknown): string | undefined {
 
 // Snapshot the child's files intact, including an accidentally misplaced message.
 // Its text is read only to label the snapshot. The private index excludes these paths.
-export async function proposalChildInput(
-  tree: ReflectionWorktree,
-  runDir: string,
-  agentId: string,
-  saved: boolean,
-  kind: "dream" | "reflection",
-) {
+export async function proposalChildInput(tree: ReflectionWorktree, runDir: string, agentId: string, saved: boolean) {
   const input = { agentId, message: "", messagePaths: MISPLACED_MESSAGE_FILENAMES }
   if (await gitAdministrationChanged(tree)) return input
   if ((await readOptional(join(runDir, CHILD_CONFINEMENT_LOADED_FILENAME))) === null && !saved)
@@ -198,6 +192,6 @@ export async function proposalChildInput(
       if (errorCode(error) !== "ENOENT") throw error
     }
   }
-  input.message = await childMessage(runDir, kind, input.message)
+  input.message = await childMessage(runDir, input.message)
   return input
 }

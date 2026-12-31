@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises"
+import { appendFile, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import {
   AGREEMENTS_LOG_PATH as log,
@@ -108,16 +108,108 @@ for (const kind of ["dream", "reflection"] as const) {
     expect(await readFile(f.parent("example.json"), "utf8")).toBe(example)
   })
 
+  test(`#given a ${kind} #when quoting a description recreates a log line #then only safe notes land`, async () => {
+    const description = "Release: check the deployment window"
+    const f = await fixture(kind, { [log]: initial + 'description: "' + description + '"\n' })
+    await writeFile(f.child(archive), "---\ndescription: " + description + "\n---\nNotes\n")
+    const result = await f.finish()
+    expect(result?.outcome).toBe("merged")
+    expect(await readFile(f.parent(persona), "utf8")).toBe(independent)
+    expect(await Bun.file(f.parent(archive)).exists()).toBe(false)
+    expect(result?.detail).toContain("/agreements")
+  })
+
+  for (const editPicture of [false, true]) {
+    test(`#given a ${kind} ${editPicture ? "editing the picture" : "with intact agreements"} #when link repair recreates a log line #then only safe notes land`, async () => {
+      const f = await fixture(kind, { [source]: minutes, [dest]: minutes })
+      await unlink(f.child(source))
+      await writeFile(f.child(archive), note(row.replace("deploying.", "[deploying.](minutes.md)")))
+      if (editPicture) {
+        await appendFile(f.child(picture), "edit\n")
+        await f.save("system/owner.md", note("Unrelated"))
+      }
+      const result = await f.finish()
+      expect(result?.outcome).toBe("merged")
+      expect(await readFile(f.parent(persona), "utf8")).toBe(independent)
+      expect(await compileMemoryBlock(f.repo, { agentId: f.identity.id })).not.toContain(row)
+      expect((await collectHistory(f.repo)).commits.map((commit) => commit.diff).join("\n")).not.toContain(row)
+      expect(await Bun.file(f.parent(archive)).exists()).toBe(false)
+      expect(result?.detail).toContain("/agreements")
+    })
+
+    test(`#given a ${kind} ${editPicture ? "editing the picture" : "with intact agreements"} #when minutes share a log heading #then the whole note moves`, async () => {
+      const heading = "## Action items for next week"
+      const content = note(heading + "\n" + "Retain the weekly minutes. ".repeat(127))
+      const f = await fixture(kind, { [source]: content, [log]: initial + heading + "\n" })
+      await mkdir(f.child("reference"), { recursive: true })
+      await rename(f.child(source), f.child(dest))
+      if (editPicture) await appendFile(f.child(picture), "edit\n")
+      if (kind === "dream")
+        await writeFile(
+          join(f.runDir, "ledger.json"),
+          JSON.stringify({ ...f.ledger, origin: "pressure", systemTokenBudget: 400, systemTokenTarget: 300 }),
+        )
+      const result = await f.finish()
+      expect(result?.outcome).toBe("merged")
+      expect(result?.reason).not.toBe("budget_not_met")
+      expect(await Bun.file(f.parent(source)).exists()).toBe(false)
+      expect(await readFile(f.parent(dest), "utf8")).toBe(content)
+      expect(result?.completion?.droppedCount).toBe(editPicture ? 1 : undefined)
+    })
+
+    const generated = editPicture ? "Omo-Completion-Dropped" : `chore(${kind}): update memory`
+    test(`#given a ${kind} and ${generated} in the log #when the parent advances #then the generated message lands`, async () => {
+      const f = await fixture(kind, { [log]: initial + generated + "\n" })
+      if (editPicture) await appendFile(f.child(picture), "edit\n")
+      await f.save("system/owner.md", note("Unrelated"))
+      const result = await f.finish()
+      expect(result?.outcome).toBe("merged")
+      expect(await readFile(f.parent(persona), "utf8")).toBe(independent)
+      expect(result?.completion?.droppedCount).toBe(editPicture ? 1 : undefined)
+      expect(await f.git(f.repo.dir, "log", "--format=%B", f.ledger.baseSha + "..HEAD")).toContain(generated)
+    })
+  }
+
+  for (const move of [false, true]) {
+    test(`#given a ${kind} #when a ${move ? "renamed" : "new"} path contains a log line #then keep it out of the prompt and history`, async () => {
+      const f = await fixture(kind, { [source]: minutes })
+      const material = process.platform === "win32" ? boundary : row
+      const path = `system/${material}.md`
+      if (move) {
+        await rename(f.child(source), f.child(path))
+        await f.save("system/owner.md", note("Unrelated"))
+      } else await writeFile(f.child(path), note("Ordinary note"))
+      const result = await f.finish()
+      expect(result?.outcome).toBe("merged")
+      expect(await readFile(f.parent(persona), "utf8")).toBe(independent)
+      expect(await compileMemoryBlock(f.repo, { agentId: f.identity.id })).not.toContain(material)
+      expect(await f.git(f.repo.dir, "log", "--name-only", "-z", f.ledger.baseSha + "..HEAD")).not.toContain(material)
+      expect(await readFile(f.parent(source), "utf8")).toBe(minutes)
+      expect(result?.detail).toContain("/agreements")
+    })
+  }
+
+  test(`#given a ${kind} #when the owner already uses a log heading elsewhere #then a new note can use it too`, async () => {
+    const heading = "## Action items for next week"
+    const f = await fixture(kind, { [log]: initial + heading + "\n" })
+    await f.save(source, note(heading))
+    await writeFile(f.child(archive), note(heading + " and beyond"))
+    const result = await f.finish()
+    expect(result?.outcome).toBe("merged")
+    expect(result?.completion?.droppedCount).toBeUndefined()
+    expect(await readFile(f.parent(archive), "utf8")).toBe(note(heading + " and beyond"))
+  })
+
   for (const duplicate of [false, true]) {
-    test(`#given a ${kind} editing a legacy note #when a copied line is ${duplicate ? "duplicated" : "unchanged"} #then screen only added occurrences`, async () => {
+    test(`#given a ${kind} editing a legacy note #when a copied line is ${duplicate ? "duplicated" : "unchanged"} #then keep text already in a note`, async () => {
       const prior = note("> " + row)
       const f = await fixture(kind, { [dest]: prior })
       const extra = duplicate ? "> " + row + "\n" : "Update the filing date.\n"
       await appendFile(f.child(dest), extra)
       const result = await f.finish()
       expect(result?.outcome).toBe("merged")
-      expect(await readFile(f.parent(dest), "utf8")).toBe(duplicate ? prior : prior + extra)
-      expect(result?.completion?.droppedCount).toBe(duplicate ? 1 : undefined)
+      expect(await readFile(f.parent(dest), "utf8")).toBe(prior + extra)
+      expect(result?.completion?.droppedCount).toBe(undefined)
     })
   }
 
