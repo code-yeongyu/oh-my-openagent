@@ -7,9 +7,19 @@
  */
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
-import { isAbsolute, join, relative } from "node:path"
+import { basename, isAbsolute, join, relative, sep } from "node:path"
 import { readRuntimeBuildId } from "../packages/omo-senpi/scripts/qa/fused-equivalence-support.mjs"
 
 const SENPI = "@code-yeongyu/senpi"
@@ -109,8 +119,9 @@ export function assertSingleSenpiVersion(root, expectedVersion) {
 
 /** A stale cache can put an old tarball's hash into the lockfile, which then fails every clean install (#17491). */
 export async function assertPublishedIntegrity(root, published = publishedIntegrity) {
-  const entries = senpiLockEntries(readFileSync(join(root, "bun.lock"), "utf8")).filter(({ version }) =>
-    CALVER.test(version),
+  // The bundled shell packages have versions of their own (1.1.0) and are checked as well. Only a local workspace is not on npm.
+  const entries = senpiLockEntries(readFileSync(join(root, "bun.lock"), "utf8")).filter(
+    ({ version }) => !version.startsWith("workspace:"),
   )
   const wrong = await Promise.all(
     entries.map(async ({ name, version, integrity }) =>
@@ -129,7 +140,8 @@ async function publishedIntegrity(name, version) {
 
 /**
  * The digests of the shell packages a Windows release embeds, taken from npm's files at the version the pinned Senpi depends
- * on. The build refuses a fixture that names another version, but only a Windows build looks (#18321).
+ * on. The build refuses a fixture that names another version, but only a Windows build looks (#18321). bun.lock's checksums
+ * have to be npm's before this runs (assertPublishedIntegrity).
  */
 export function writeShellFixture(root, unpack = unpackPublished) {
   const path = join(root, SHELL_FIXTURE)
@@ -142,52 +154,71 @@ export function writeShellFixture(root, unpack = unpackPublished) {
   const fixture = JSON.parse(readFileSync(path, "utf8"))
   const lock = senpiLockEntries(readFileSync(join(root, "bun.lock"), "utf8"))
   const versions = new Set()
-  const recorded = new Map()
+  const packages = new Map()
   for (const target of Object.values(fixture.targets)) {
     const name = `@code-yeongyu/senpi-shell-${target.host}`
     const version = senpi.optionalDependencies?.[name]
     if (version === undefined) throw new Error(`the pinned ${SENPI} does not depend on ${name}`)
     versions.add(version)
-    if (!recorded.has(name)) {
+    if (!packages.has(name)) {
       const integrity = lock.find((entry) => entry.name === name && entry.version === version)?.integrity
       if (!integrity) throw new Error(`bun.lock has no integrity for ${name}@${version}`)
       const directory = mkdtempSync(join(tmpdir(), "senpi-shell-"))
       try {
-        const files = unpack(name, version, integrity, directory)
-        recorded.set(
-          name,
-          Object.fromEntries(Object.keys(target.files).map((file) => [file, digest(join(files, file))])),
-        )
+        packages.set(name, packageDigests(unpack(name, version, integrity, directory)))
       } finally {
         rmSync(directory, { recursive: true, force: true })
       }
     }
-    target.files = recorded.get(name)
+    target.files = promisedDigests(name, Object.keys(target.files), packages.get(name))
   }
   if (versions.size !== 1)
     throw new Error(`the bundled shell packages have different versions: ${[...versions].join(", ")}`)
   fixture.version = [...versions][0]
-  writeFileSync(
-    path,
-    `${JSON.stringify(fixture, null, 2)}
-`,
-  )
+  // Renamed into place, so that a failed write leaves the old promise and never half of a new one.
+  writeFileSync(`${path}.new`, `${JSON.stringify(fixture, null, 2)}\n`)
+  renameSync(`${path}.new`, path)
   return fixture.version
 }
 
-function digest(path) {
-  const bytes = readFileSync(path)
-  return { sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length }
+/** Every file of an unpacked package except its package.json, by its path there. A link, hard or symbolic, and a device are refused. */
+function packageDigests(directory) {
+  const digests = new Map()
+  for (const entry of readdirSync(directory, { recursive: true, withFileTypes: true })) {
+    if (entry.isDirectory()) continue
+    const path = join(entry.parentPath, entry.name)
+    // Only the separator of this system: elsewhere a backslash is part of a file's name, which no promised file has.
+    const name = relative(directory, path).split(sep).join("/")
+    if (!entry.isFile() || lstatSync(path).nlink > 1)
+      throw new Error(`the shell package has ${name}, which is not a plain file`)
+    const bytes = readFileSync(path)
+    if (name !== "package.json")
+      digests.set(name, { sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length })
+  }
+  return digests
+}
+
+/** The release embeds exactly the promised files, so a package that ships more or fewer needs a person to look. */
+function promisedDigests(name, files, digests) {
+  const differing = [
+    ...files.filter((file) => !digests.has(file)).map((file) => `${file} is missing`),
+    ...[...digests.keys()].filter((file) => !files.includes(file)).map((file) => `${file} is new`),
+  ]
+  if (differing.length > 0) throw new Error(`${name} has other files than ${SHELL_FIXTURE}: ${differing.join(", ")}`)
+  return Object.fromEntries(files.map((file) => [file, digests.get(file)]))
 }
 
 function unpackPublished(name, version, integrity, directory) {
-  const spec = `${name}@${version}`
-  const [packed] = JSON.parse(
-    execFileSync("npm", ["pack", spec, "--json", "--pack-destination", directory], { encoding: "utf8" }),
-  )
-  const tarball = join(directory, packed.filename.replace("@", "").replace("/", "-"))
+  execFileSync("npm", ["pack", `${name}@${version}`, "--silent", "--pack-destination", directory], { stdio: "ignore" })
+  const tarball = readdirSync(directory).find((file) => file.endsWith(".tgz"))
+  if (tarball === undefined) throw new Error(`npm pack produced no tarball for ${name}@${version}`)
+  return unpackVerified(join(directory, tarball), integrity, directory)
+}
+
+/** Unpacks an npm tarball whose bytes have the checksum bun.lock names. */
+export function unpackVerified(tarball, integrity, directory) {
   const actual = `sha512-${createHash("sha512").update(readFileSync(tarball)).digest("base64")}`
-  if (actual !== integrity) throw new Error(`npm's ${spec} has another integrity than bun.lock`)
+  if (actual !== integrity) throw new Error(`${basename(tarball)} has another checksum than bun.lock: ${actual}`)
   execFileSync("tar", ["-xzf", tarball, "-C", directory])
   return join(directory, "package")
 }
