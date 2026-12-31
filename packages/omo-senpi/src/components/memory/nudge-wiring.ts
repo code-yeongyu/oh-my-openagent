@@ -1,6 +1,7 @@
 import type { EntryRenderer } from "@code-yeongyu/senpi"
 import type { GitMemoryRepo, MemoryToolProvenance } from "@oh-my-opencode/memory-core"
 
+import { sessionFold } from "../../extension/session-fold"
 import type { MemoryExtensionAPI } from "./capabilities"
 import type { MemoryIdentityContext } from "./context"
 import { activeBranchEntries, memoryToolProvenance } from "./memory-tool-provenance"
@@ -114,21 +115,21 @@ export function createMemoryNudgeWiring(options: MemoryNudgeWiringOptions): Memo
   return {
     register(pi): void {
       pi.on("session_start", async (_payload, eventCtx) => {
-        const session = await readSession(eventCtx)
-        if (session === undefined) return
-        sessionStarts.set(session.id, sessionStartedAt(eventCtx, session.entries) ?? new Date())
-        scans.delete(session.id)
-        const hydrated = findLatestAcceptedTurns(session.entries, session.id)
-        if (hydrated !== undefined) {
-          sessions.set(session.id, hydrated)
-          return
-        }
-        sessions.set(session.id, {
-          version: 1,
-          sessionId: session.id,
-          priorUserTurns: 0,
-          sessionBaselineTurns: 0,
-        })
+        const sessionId = readSessionId(eventCtx)
+        if (sessionId === undefined || !isRecord(eventCtx) || !isRecord(eventCtx.sessionManager)) return
+        const history = await readTurnHistory(eventCtx.sessionManager)
+        if (history === undefined) return
+        sessionStarts.set(sessionId, sessionStartedAt(eventCtx.sessionManager, history.earliest) ?? new Date())
+        scans.delete(sessionId)
+        sessions.set(
+          sessionId,
+          history.accepted.get(sessionId) ?? {
+            version: 1,
+            sessionId,
+            priorUserTurns: 0,
+            sessionBaselineTurns: 0,
+          },
+        )
       })
 
       pi.on("session_shutdown", (_payload, eventCtx) => {
@@ -205,13 +206,27 @@ export function createMemoryNudgeWiring(options: MemoryNudgeWiringOptions): Memo
   }
 }
 
-function findLatestAcceptedTurns(entries: readonly unknown[], sessionId: string): AcceptedTurnsRecord | undefined {
-  for (let index = entries.length - 1; index >= 0; index -= 1) {
-    const entry = entries[index]
-    if (!isRecord(entry) || entry.type !== "custom" || entry.customType !== ACCEPTED_TURNS_ENTRY_TYPE) continue
-    if (isAcceptedTurnsRecord(entry.data) && entry.data.sessionId === sessionId) return entry.data
-  }
-  return undefined
+interface TurnHistory {
+  /** The oldest entry's time. */
+  earliest: number | undefined
+  /** The newest accepted-turns record of each session: a fork carries its parent's records too. */
+  readonly accepted: Map<string, AcceptedTurnsRecord>
+}
+
+const readTurnHistory = sessionFold({
+  initial: (): TurnHistory => ({ earliest: undefined, accepted: new Map() }),
+  add: (history: TurnHistory, entry: unknown): TurnHistory => {
+    if (!isRecord(entry)) return history
+    history.earliest = earlier(history.earliest, entry.timestamp)
+    if (entry.type === "custom" && entry.customType === ACCEPTED_TURNS_ENTRY_TYPE && isAcceptedTurnsRecord(entry.data))
+      history.accepted.set(entry.data.sessionId, entry.data)
+    return history
+  },
+})
+
+function earlier(known: number | undefined, stamp: unknown): number | undefined {
+  const time = typeof stamp === "string" ? Date.parse(stamp) : typeof stamp === "number" ? stamp : Number.NaN
+  return Number.isFinite(time) && (known === undefined || time < known) ? time : known
 }
 
 function isAcceptedTurnsRecord(value: unknown): value is AcceptedTurnsRecord {
@@ -237,19 +252,10 @@ async function readSession(eventCtx: unknown): Promise<{ id: string; entries: re
 }
 
 /** When the session began: its header, else its oldest entry. Undefined when neither carries a time. */
-function sessionStartedAt(eventCtx: unknown, entries: readonly unknown[]): Date | undefined {
-  const manager = isRecord(eventCtx) && isRecord(eventCtx.sessionManager) ? eventCtx.sessionManager : undefined
-  const getHeader = manager?.getHeader
-  const header = typeof getHeader === "function" ? Reflect.apply(getHeader, manager, []) : undefined
-  const stamps = [
-    isRecord(header) ? header.timestamp : undefined,
-    ...entries.map((entry) => (isRecord(entry) ? entry.timestamp : undefined)),
-  ]
-  let earliest: number | undefined
-  for (const stamp of stamps) {
-    const time = typeof stamp === "string" ? Date.parse(stamp) : typeof stamp === "number" ? stamp : Number.NaN
-    if (Number.isFinite(time) && (earliest === undefined || time < earliest)) earliest = time
-  }
+function sessionStartedAt(manager: Record<string, unknown>, oldestEntry: number | undefined): Date | undefined {
+  const getHeader = manager.getHeader
+  const header: unknown = typeof getHeader === "function" ? Reflect.apply(getHeader, manager, []) : undefined
+  const earliest = isRecord(header) ? earlier(oldestEntry, header.timestamp) : oldestEntry
   return earliest === undefined ? undefined : new Date(earliest)
 }
 

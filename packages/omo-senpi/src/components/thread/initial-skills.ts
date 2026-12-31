@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 
+import { latestCustomData } from "../../extension/session-fold"
 import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
 
 /**
@@ -53,24 +54,12 @@ function safeJson(text: string): unknown {
   }
 }
 
+const recordedSkills = latestCustomData(INITIAL_SKILLS_ENTRY)
+
 async function persistedNames(eventCtx: unknown): Promise<readonly string[] | undefined> {
-  const manager = (
-    eventCtx as
-      | {
-          readonly sessionManager?: {
-            readonly getEntries?: (options?: { readonly withoutImages?: boolean }) => Promise<readonly unknown[]>
-          }
-        }
-      | undefined
-  )?.sessionManager
-  const entries = typeof manager?.getEntries === "function" ? await manager.getEntries({ withoutImages: true }) : []
-  for (let index = entries.length - 1; index >= 0; index -= 1) {
-    const entry = entries[index] as
-      | { readonly type?: unknown; readonly customType?: unknown; readonly data?: { readonly names?: unknown } }
-      | undefined
-    if (entry?.type === "custom" && entry.customType === INITIAL_SKILLS_ENTRY) return namesFrom(entry.data?.names)
-  }
-  return undefined
+  const manager = (eventCtx as { readonly sessionManager?: object } | undefined)?.sessionManager
+  const recorded = manager === undefined ? undefined : await recordedSkills(manager)
+  return typeof recorded === "object" && recorded !== null ? namesFrom(Reflect.get(recorded, "names")) : undefined
 }
 
 function skillBodyWithoutFrontmatter(filePath: string): string {
