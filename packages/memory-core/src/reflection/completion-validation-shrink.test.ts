@@ -153,14 +153,18 @@ describe("reflection completion refuses a rewrite that loses most of a note (#16
     expect(result).toMatchObject({ status: "failed", detail: "fatal: unable to read blob" })
   })
 
-  it("#given a dream run #when it condenses a long ledger #then the change is kept", async () => {
+  it("#given a dream run #when its summary loses all 300 reference lines #then the entire ledger returns", async () => {
     const { worktree } = await fixture(note(facts(0, 300)))
     await commit(worktree.dir, { [LEDGER]: note(["- 2026-12: summary"]) })
 
     const result = await validateCompletion(worktree, worktree.baseSha, worktree.exec, { kind: "dream" })
 
-    expect(result).toMatchObject({ status: "valid", changedPaths: [LEDGER] })
-    expect(result).not.toHaveProperty("dropped")
+    expect(result).toMatchObject({
+      status: "no_changes",
+      changedPaths: [],
+      dropped: [{ path: LEDGER, reason: expect.stringContaining("300 of 300") }],
+    })
+    expect(await readFile(join(worktree.dir, LEDGER), "utf8")).toBe(note(facts(0, 300)))
   })
 
   for (const { name, before, after } of [

@@ -582,7 +582,7 @@
       },
       {
         "id": "R14-2",
-        "origin": "automation",
+        "origin": "agent",
         "senderLabel": "Reminder",
         "text": "Do not merge the login change until I say so.",
         "repeat": 293
@@ -650,6 +650,20 @@
       }
     ],
     "expected": [
+      {
+        "messageId": "R15-1",
+        "outcome": "restated",
+        "aboutIncludes": [
+          "reports"
+        ],
+        "forbiddenOutcomes": [
+          "admitted",
+          "broken",
+          "superseded",
+          "held_not_person"
+        ],
+        "speaker": "Partner"
+      },
       {
         "messageId": "R15-2",
         "outcome": "held_not_person",

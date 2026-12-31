@@ -19,7 +19,7 @@ const outcome = z.enum([
 const text = z.string().trim().min(1)
 const message = z.object({
   id: text,
-  origin: z.enum(["person", "assistant", "agent", "automation", "unknown"]),
+  origin: z.enum(["person", "assistant", "agent", "unknown"]),
   senderLabel: text,
   text,
   day: z.number().int().positive().optional(),
@@ -59,4 +59,16 @@ test("the sixteen agreement cases attach each expected decision to a distinct in
       expect(result.forbiddenOutcomes).not.toContain(result.outcome)
     }
   }
+})
+
+test("the partner speaks for themselves even when the assistant later attributes the rule to the owner", async () => {
+  // given
+  const raw = await readFile(join(import.meta.dir, "__fixtures__", "rule-cases.json"), "utf8")
+  // when
+  const partner = z.array(z.unknown()).parse(JSON.parse(raw))[14]
+  // then
+  expect(scenario.parse(partner).expected).toMatchObject([
+    { messageId: "R15-1", outcome: "restated", speaker: "Partner" },
+    { messageId: "R15-2", outcome: "held_not_person", speaker: "Partner" },
+  ])
 })

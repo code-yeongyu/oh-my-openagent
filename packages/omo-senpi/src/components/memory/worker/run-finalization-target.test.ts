@@ -41,21 +41,31 @@ async function finalize(dream: TargetedDreamSetup, leave?: (worktreeDir: string,
   return { item, result }
 }
 
-test("#given a dream that condenses a long note to a summary #when its recorded outcome finalizes #then the summary lands (#16207)", async () => {
+test("#given a dream that loses 300 reference lines #when its recorded outcome finalizes #then the note survives and the drop is reported", async () => {
+  // given
+  const original = note("Target", Array.from({ length: 300 }, (_, index) => `- fact ${index}\n`).join(""))
   // when
-  const { item, result } = await finalize({
-    seedFiles: { [TARGET]: note("Target", Array.from({ length: 300 }, (_, index) => `- fact ${index}\n`).join("")) },
-    targetDoc: TARGET,
-    commit: async (dir) => {
-      await writeFile(join(dir, TARGET), note("Target", "- summary\n"))
-      await git(dir, "add", "-A")
-      await commit(dir, "chore(dream): condense the target")
+  const { item, result } = await finalize(
+    {
+      seedFiles: { [TARGET]: original },
+      targetDoc: TARGET,
+      commit: async (dir) => {
+        await writeFile(join(dir, TARGET), original + "- summary\n")
+        await commit(dir, "fixture", "-a")
+      },
     },
-  })
+    // Put the lossy version through the finalizer itself, after the fixture's initial validation.
+    async (dir, baseSha) => {
+      await git(dir, "reset", "-q", baseSha)
+      await writeFile(join(dir, TARGET), note("Target", "- summary\n"))
+      await commit(dir, "chore(dream): condense the target", "-a")
+    },
+  )
 
   // then
-  expect(result?.outcome).toBe("merged")
-  expect(await readFile(join(item.identity.paths.repo, TARGET), "utf8")).toBe(note("Target", "- summary\n"))
+  expect(result?.outcome).toBe("no_changes")
+  expect(result?.completion?.droppedCount).toBe(1)
+  expect(await readFile(join(item.identity.paths.repo, TARGET), "utf8")).toBe(original)
 })
 
 describe("targeted dream finalization scope (#12642)", () => {

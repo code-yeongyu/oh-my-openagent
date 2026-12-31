@@ -1,4 +1,4 @@
-import { posix } from "node:path"
+import { prose, replaceLocalLinks } from "./completion-note-text"
 
 const MAX_HOPS = 5
 
@@ -6,20 +6,12 @@ const MAX_HOPS = 5
 function linksOnly(path: string, body: string, tree: ReadonlyMap<string, string>): string[] | undefined {
   const targets: string[] = []
   for (const line of body.split(/\r?\n/)) {
-    const text = line.trim()
-    if (!text || /^#{1,6}(?:\s|$)/.test(text)) continue
-    const rest = text
-      .replace(/^(?:[-+*]|\d+[.)])\s+/, "")
-      .replace(/\[\[([^\]\n]+)\]\]/g, (_, inner: string) => {
-        const target = posix.normalize(inner.split(/[|#]/, 1)[0]?.trim() || path)
-        targets.push(tree.has(target) ? target : target + ".md")
-        return ""
-      })
-      .replace(/(?<!!)\[[^\]\n]*\]\((<[^>]+>|[^)\s]+)(?:\s+"[^"]*")?\)/g, (_, inner: string) => {
-        const target = inner.replace(/^<|>$/g, "").split("#", 1)[0]
-        targets.push(target ? posix.join(posix.dirname(path), target) : path)
-        return ""
-      })
+    const text = prose(line.trim())
+    if (!text) continue
+    const rest = replaceLocalLinks(path, text.replace(/^(?:[-+*]|\d+[.)])\s+/, ""), (target, _, wiki) => {
+      targets.push(wiki && !tree.has(target) ? target + ".md" : target)
+      return ""
+    })
     if (rest.trim()) return undefined
   }
   return targets

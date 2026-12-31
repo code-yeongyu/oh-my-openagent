@@ -194,7 +194,7 @@ async function screenEntries(
     if (secrets.length === 0 && invalid.size === 0) {
       const losses =
         kind === "dream"
-          ? await findLostLines((argv, stdin) => git(exec, dir, argv, stdin), recordedBase, tipSha)
+          ? await findLostLines((argv, stdin) => git(exec, dir, argv, stdin), recordedBase, tipSha, startTip)
           : await findShrunkNotes((argv) => git(exec, dir, argv), recordedBase, tipSha)
       for (const [path, reason] of losses) invalid.set(path, reason)
     }
