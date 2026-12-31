@@ -93,20 +93,16 @@ export function canonicalInput(text: string): string {
   return clean === text ? text : canonicalInput(clean)
 }
 
-const QUOTED_OR_SPACE = /"(?:[^"\\]|\\.)*"|“[^”]*”|`[^`]*`|\s+/gu
-
 // Accept the actual characters at entry, but only inside otherwise canonical fields.
 function cleanOnce(text: string): string {
   const candidate = text.trim().replace(FINAL_PUNCTUATION, "")
   const fields = parseFields(candidate, true)
   const structured = fields.text !== candidate
-  const base = plainText(structured ? fields.text : text)
+  const words = structured ? fields.text : text
+  const base = plainText(words.replace(/\r\n|[\u0085\u2028\u2029]/g, "\n"))
     .replace(/[\t\n]/g, " ")
     .trim()
-  if (structured) return encode({ ...fields, text: base })
-  // Whitespace repair could turn a malformed suffix into a different rule.
-  if (candidate.endsWith("]") && /\s\[(?:about|except|until)\b/u.test(candidate)) return base
-  return base.replace(QUOTED_OR_SPACE, (part) => (part.trim() ? part : " "))
+  return structured ? encode({ ...fields, text: base }) : base
 }
 
 function parseFields(rowText: string, input: boolean): RowFields {
