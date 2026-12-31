@@ -12,9 +12,13 @@ export async function syncStores() {
   }
   const a = await open("a")
   const b = await open("b")
+  const third = async () => {
+    const c = await open("c")
+    return { repo: c.repo, pull: () => c.device.engine.runCycle() }
+  }
   const sync = async () => {
     for (const store of [a, b, a, b])
       expect(await store.device.engine.runCycle()).toMatchObject({ refused: 0, rejectedItems: 0, held: [] })
   }
-  return { a: a.repo, b: b.repo, sync, write: a.device.write.bind(a.device) }
+  return { third, a: a.repo, b: b.repo, sync, write: a.device.write.bind(a.device) }
 }

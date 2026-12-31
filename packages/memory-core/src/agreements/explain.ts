@@ -1,6 +1,6 @@
 import { decode, ended } from "./row-fields"
 import type { Op } from "./ops"
-import { pictureFile } from "./picture"
+import { pictureFile, releasedIds, takeOver } from "./picture"
 import { memoryExpiresAtMs } from "../memfs"
 import { sourceEventKey } from "./events"
 import { parseAgreementsLedger } from "./format"
@@ -61,6 +61,7 @@ export function explainAgreement(
   const item = projection ? row : ledger.items.find((entry) => entry.id === id)
   const members = row?.ids.map((key) => ({ id: key, n: projection?.rules.get(key)?.n ?? 0 }))
   const until = item && decode(item.text).until
+  const prior = source && releasedIds(projection?.ops ?? takeOver(picture, [])).get(id)
   return {
     ...(projection?.ops && { sources: origins(projection.ops, row?.ids ?? [id]) }),
     ...(until && item && { until, ended: ended(item, now) }),
@@ -77,6 +78,10 @@ export function explainAgreement(
             ...(item.last === undefined ? {} : { last: item.last }),
           },
     fileExpiresAtMs: file === undefined ? undefined : memoryExpiresAtMs(file.frontmatter),
-    sourceMatch: source === undefined ? undefined : ledger.receipts.includes(sourceEventKey(id, source)),
+    sourceMatch:
+      source === undefined
+        ? undefined
+        : ledger.receipts.includes(sourceEventKey(id, source)) ||
+          (prior !== undefined && ledger.receipts.includes(sourceEventKey(prior, source))),
   }
 }

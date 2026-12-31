@@ -10,7 +10,7 @@ export interface Images {
 
 export function ledgerInput({ log, picture }: Images) {
   const { ops, bad } = parseLog(log ?? "")
-  const migration = takeOver(picture, ops, log === undefined)
+  const migration = takeOver(picture, ops)
   return { ops: ops.concat(migration), migration, bad }
 }
 
@@ -45,7 +45,7 @@ export function reconcile(now: Images, before: Images, plan: Images, threshold?:
   const log = unionLog(now.log ?? "", [before.log ?? "", plan.log ?? ""])
   const picture = unionPictures([now.picture, plan.picture, before.picture])
   const { ops } = parseLog(log)
-  const additional = takeOver(picture, ops, now.log === undefined && before.log === undefined && plan.log === undefined)
+  const additional = takeOver(picture, ops)
   return { log: appendLog(log, additional), picture: draw(picture, [...ops, ...additional], [], threshold) }
 }
 

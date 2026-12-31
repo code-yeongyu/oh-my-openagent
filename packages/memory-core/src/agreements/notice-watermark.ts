@@ -1,3 +1,5 @@
+import type { Op } from "./ops"
+import { releasedIds } from "./picture"
 import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { mkdir, readFile, rename, rm, writeFile } from "../fs/resilient"
@@ -40,7 +42,7 @@ async function importReleased(options: Store, sent: Set<string>) {
 }
 
 /** Read and publish under the device notice lock. Keep all previously delivered episode keys. */
-export async function readEpisodes(options: Store) {
+export async function readEpisodes(options: Store, ops: readonly Op[] = []) {
   const path = join(options.noticesDir, EPISODES_FILENAME)
   let prior: string[] | undefined
   try {
@@ -59,6 +61,16 @@ export async function readEpisodes(options: Store) {
   await importReleased(options, sent).catch((error) =>
     options.onWarn?.("[memory] Cannot read released agreements watermark", error),
   )
+  // Released watermarks distinguish only the first row their reader accepted.
+  const aliases = releasedIds(ops)
+  const matched = new Set<string>()
+  const flag = (id: string) => JSON.stringify([id, []])
+  for (const [current, id] of aliases) if (sent.has(flag(current))) matched.add(id)
+  for (const [current, id] of aliases) {
+    if (matched.has(id)) continue
+    matched.add(id)
+    if (sent.has(flag(id))) sent.add(flag(current))
+  }
   return { sent, changed: prior === undefined || oldSize !== sent.size }
 }
 

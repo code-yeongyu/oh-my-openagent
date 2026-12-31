@@ -335,10 +335,10 @@ test("commands target every id behind a row and report each count", async () => 
 
 test("ended rules remain inspectable but cannot be restored or added with an elapsed end", async () => {
   // given
-  const id = "1234567890"
+  const id = "b052f02da6"
   const text = "Check links [until 2020-01-01]"
   const { repo, run, ctx } = await setup(
-    "---\ndescription: Rules\n---\n- [global] " + text + " <!-- id: " + id + " -->\n",
+    "---\ndescription: Rules\n---\n- [global] " + text + " <!-- id: 1234567890 -->\n",
   )
   const before = await repo.head()
   // when
@@ -350,6 +350,7 @@ test("ended rules remain inspectable but cannot be restored or added with an ela
   expect(await repo.head()).toBe(before)
   expect(ctx.ui.notifications.slice(-2).map((n) => n.level)).toEqual(["error", "error"])
   expect(list).toContain("Ended")
+  expect(list).toContain(id)
   expect(explanation).toContain("ended")
   expect(explanation).toContain("2020-01-01")
 })

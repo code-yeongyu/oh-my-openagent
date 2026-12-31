@@ -1,6 +1,8 @@
 import {
+  agreementModelText,
   createLockRecord,
   episodes,
+  ended,
   groupNotices,
   readEpisodes,
   publishEpisodes,
@@ -27,7 +29,7 @@ interface Delivery {
 function notice(group: readonly Episode[], limit: number): AgreementNoticeRecord | undefined {
   const first = group[0]
   if (!first) return
-  const text = displayLine(first.rule.text)
+  const text = agreementModelText(first.rule.text)
   if (group.every((item) => item.kind === "refusal")) return { text, maxItems: limit }
   if (first.kind === "flag" && group.length === 1) {
     const { id, n, by } = first.rule
@@ -64,17 +66,18 @@ export async function deliverNotices(repo: GitMemoryRepo, options: Delivery) {
     await createLockRecord("agreement notices"),
     async () => {
       const view = await readLedger(repo, "HEAD", { threshold })
-      const { sent, changed } = await readEpisodes(options)
+      const { sent, changed } = await readEpisodes(options, view.ops)
       const groups = groupNotices(episodes(view).filter((item) => !sent.has(item.key)))
       const delivered: AgreementNoticeRecord[] = []
       try {
         if (!groups.length && changed) await publishEpisodes(options, sent)
         for (const group of groups) {
-          const record = notice(group, options.limit)
+          const current = group.filter((item) => !ended(item.rule, Date.now()))
+          const record = notice(current, options.limit)
           if (!record) continue
           await options.append(record)
           delivered.push(record)
-          for (const item of group) sent.add(item.key)
+          for (const item of current) sent.add(item.key)
           await publishEpisodes(options, sent)
         }
       } catch (error) {

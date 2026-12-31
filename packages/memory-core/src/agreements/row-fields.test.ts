@@ -167,3 +167,13 @@ test("a breach changes just the imperative, including when it supplies a differe
     )
   }
 })
+
+test("a submillisecond end holds through the last representable instant before it", () => {
+  // given
+  const row = { text: "Check [until 2028-03-01T00:00:00.0009Z]" }
+  const now = Date.parse("2028-03-01T00:00Z")
+  // when / then
+  expect(ended(row, now)).toBe(false)
+  expect(ended(row, now + 1)).toBe(true)
+  expect(ended({ text: "Check [until 2028-03-01T00:00:00.001000Z]" }, now + 1)).toBe(true)
+})

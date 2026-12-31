@@ -193,7 +193,7 @@ function parseSystemFile(relativePath: string, content: string, now = Date.now()
     const rows = relativePath === AGREEMENTS_PATH ? parseAgreementsLedger(parsed.body).items : undefined
     return {
       relativePath,
-      ...(rows && { pendingEnd: rows.some((row) => (endInstant(row) ?? -Infinity) > now) }),
+      ...(rows && { hasEnd: rows.some((row) => endInstant(row) !== undefined) }),
       body: rows ? renderAgreementRows(rows, now) : redactSecretLikeMaterial(parsed.body),
       description: redactSecretLikeMaterial(parsed.frontmatter.description),
       ...(expiresAtMs === undefined ? {} : { expiresAtMs }),
@@ -212,9 +212,7 @@ export function measureSystemProjection(
   const files = sources.map(({ path, content }) => parseSystemFile(path, content, agreementNow))
   return {
     totalBytes: Buffer.byteLength(renderProjection(files, asOfMs, "")),
-    hasPendingExpiry: files.some(
-      (file) => file?.pendingEnd || (file?.expiresAtMs !== undefined && file.expiresAtMs > asOfMs),
-    ),
+    hasExpiry: files.some((file) => file?.hasEnd || file?.expiresAtMs !== undefined),
     // Standalone sizes include each file's wrappers. The combined projection shares them.
     fileSizes: () =>
       sources.map(({ path }, i) => ({ path, bytes: Buffer.byteLength(renderProjection([files[i]], asOfMs, "")) })),
@@ -258,7 +256,7 @@ function renderProjection(
 }
 
 interface SystemFileRead extends CompiledSystemFile {
-  readonly pendingEnd?: boolean
+  readonly hasEnd?: boolean
   readonly expiresAtMs?: number
 }
 

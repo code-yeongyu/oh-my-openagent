@@ -4,7 +4,13 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import type { FactsPayload, Op } from "@oh-my-opencode/memory-core"
-import { validateAgreementSource } from "@oh-my-opencode/memory-core"
+import {
+  parseAgreementRecordsJsonl,
+  previewAgreementRecords,
+  parseLog,
+  projectAgreements,
+  validateAgreementSource,
+} from "@oh-my-opencode/memory-core"
 
 import { createFactsAgreementTool } from "./facts-agreement-tool"
 
@@ -275,3 +281,34 @@ test("an orphan source cannot make an unknown breach target valid", async () => 
   // then
   expect(result.isError).toBe(true)
 })
+
+test.each(["Check [about us]", "Use [until further notice]", undefined])(
+  "a breach keeps count and speaker even with optional wording %s",
+  async (text) => {
+    // given
+    const original = 'Confirm [about "publishing"] [except "docs"] [until 2099-01-02]'
+    const rule = { ...known, text: original }
+    const failures: string[] = []
+    const { tool, extractionPath } = await fixture([rule], (failure) => failures.push(failure))
+    const { source, date } = params("u1")
+    // when
+    const answer = await tool.execute("breach", { action: "reaffirm", source, date, id: rule.id, text })
+    // then
+    expect(failures).toEqual([])
+    expect(answer.isError).not.toBe(true)
+    const records = parseAgreementRecordsJsonl(await readFile(extractionPath, "utf8"), {
+      payload,
+      onRefused: () => {
+        throw Error("refused breach")
+      },
+    })
+    const picture = `---\ndescription: Rules\n---\n- [global] ${original} <!-- id: ${rule.id}; by: agent; n: 0 -->\n<!-- agreement-id: ${rule.id} -->\n`
+    const log =
+      JSON.stringify({ op: "seen", t: 0, id: rule.id, by: "agent", text: original, scope: "global", n: 0 }) + "\n"
+    const result = previewAgreementRecords({ picture, log }, records, { maxItems: 128, needsHumanThreshold: 3 })
+    const { ops } = parseLog(result.images?.log ?? "")
+    expect(ops.map((o) => o.op)).toEqual(["seen", "breach", "source"])
+    expect(ops[2]).toMatchObject({ speaker: "person" })
+    expect(projectAgreements(ops, { threshold: 3 }).rows[0]).toMatchObject({ n: 1, text: original })
+  },
+)

@@ -148,3 +148,43 @@ test("3b interruption after the append permits a repeat and cannot lose the flag
   // then
   expect(entries).toMatchObject([{ id: ID }, { id: ID }])
 })
+
+test("a notice ending during the preceding append is neither shown nor consumed", async () => {
+  // given
+  const { repo, context } = await fixture()
+  const { deliverNotices } = await import("./agreement-delivery")
+  const end = Date.parse("2028-03-01T00:00Z")
+  const ops: Op[] = ["1111111111", "2222222222"].map((id) => ({
+    op: "seen",
+    id,
+    by: "human",
+    t: 1,
+    scope: "global",
+    text: id + " [until 2028-02-29]",
+    n: 3,
+  }))
+  await writeFile(join(repo.dir, AGREEMENTS_LOG_PATH), ops.map(line).join("\n") + "\n")
+  await repo.commitWrite([AGREEMENTS_LOG_PATH], "import", { authorName: "Fixture", agentId: "fixture" })
+  const clock = spyOn(Date, "now").mockReturnValue(end - 1)
+  const deliver = () =>
+    deliverNotices(repo, {
+      noticesDir: context.identityPaths.notices,
+      locksDir: context.identityPaths.locks,
+      threshold: 3,
+      limit: 128,
+      append: () => {
+        clock.mockReturnValue(end)
+      },
+    })
+  try {
+    // when
+    const first = await deliver()
+    clock.mockReturnValue(end - 1)
+    const second = await deliver()
+    // then
+    expect(first).toMatchObject([{ id: "1111111111" }])
+    expect(second).toMatchObject([{ id: "2222222222" }])
+  } finally {
+    clock.mockRestore()
+  }
+})

@@ -247,7 +247,7 @@ export function compareHistory(api: Adapter, model: Model, history: History): Di
     const ops = parse(d)
     paragraph = "3.9"
     const want = model.takeOver(d.log, rows, new Set(markers), new Set(events))
-    const got = api.takeOver(d.markdown, ops, d.bytes.length > 0)
+    const got = api.takeOver(d.markdown, ops)
     append(d, want, got, [...want, ...got].some((o) => o.op === "used") ? "3.8" : "3.9")
   }
   function inspect(d: Device, read = false, events: string[] = []) {

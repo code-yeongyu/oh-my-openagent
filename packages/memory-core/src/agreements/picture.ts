@@ -1,7 +1,14 @@
 import { parseMemoryFile, renderMemoryFile } from "../memfs/frontmatter"
 import { stampReceipt } from "../tools/claim-frontmatter"
 import { parseAgreementEventLine, serializeAgreementEvents } from "./events"
-import { AGREEMENT_MARKER, normalizeAgreementText, parseAgreementsLedger, serializeAgreementsLedger } from "./format"
+import {
+  AGREEMENT_MARKER,
+  intakeId,
+  releasedAgreementId,
+  normalizeAgreementText,
+  parseAgreementsLedger,
+  serializeAgreementsLedger,
+} from "./format"
 import { ended } from "./row-fields"
 import { line, type Op } from "./ops"
 import { creation, day, project } from "./project"
@@ -25,7 +32,6 @@ function inspect(content?: string) {
   const ids = new Set<string>()
   const receipts = new Set<string>()
   const rows: { item: AgreementItem; raw: string }[] = []
-  const owners = new Map<string, string>()
   const other: string[] = []
   const prefix = broken?.replace(/\n$/, "").split("\n") ?? []
   if (broken) other.push(...prefix)
@@ -38,7 +44,7 @@ function inspect(content?: string) {
     if (marker) ids.add(marker)
     else if (receipt) receipts.add(receipt)
     else {
-      const item = parseAgreementsLedger(trimmed, owners).items[0]
+      const item = parseAgreementsLedger(trimmed, "physical").items[0]
       if (item) rows.push({ item, raw })
       else {
         const number = i + offset + prefix.length
@@ -56,6 +62,10 @@ export function pictureDiagnostics(content: string) {
   return inspect(content).bad
 }
 
+function markedId(item: AgreementItem, ids: ReadonlySet<string>) {
+  return ids.has(item.id) ? item.id : intakeId(item.id, item.text)
+}
+
 function created(ops: readonly Op[]): Set<string> {
   return new Set(ops.flatMap((op) => ("id" in op && creation(op) ? [op.id] : [])))
 }
@@ -63,13 +73,16 @@ function created(ops: readonly Op[]): Set<string> {
 export function waitingRows(picture: string | undefined, ops: readonly Op[]): AgreementItem[] {
   const { ids, rows } = inspect(picture)
   const known = created(ops)
-  return rows.flatMap(({ item }) => (ids.has(item.id) && !known.has(item.id) ? [item] : []))
+  return rows.flatMap(({ item }) => {
+    const id = markedId(item, ids)
+    return ids.has(id) && !known.has(id) ? [{ ...item, id }] : []
+  })
 }
 
-export function takeOver(picture: string | undefined, ops: readonly Op[], first = ops.length === 0): Op[] {
+export function takeOver(picture: string | undefined, ops: readonly Op[]): Op[] {
   const { ids, receipts, rows } = inspect(picture)
   const additions = new Map<string, Op>()
-  if (ids.size === 0 && (ops.length ? ops.every((op) => op.op === "source") : first)) {
+  if (ids.size === 0 && ops.every((op) => op.op === "source")) {
     for (const ev of receipts) additions.set(ev, { op: "used", ev })
   }
   const known = created(ops)
@@ -77,12 +90,19 @@ export function takeOver(picture: string | undefined, ops: readonly Op[], first 
   if (!candidates.length) return [...additions.values()]
   const { drops } = project(ops, { threshold: 1 })
   for (const { item } of candidates) {
-    const { id, by, scope, text, since, last, n } = item
+    const { by, scope, text, since, last, n } = item
+    const id = intakeId(item.id, text)
+    if (ids.has(id) || known.has(id)) continue
     const t = since ? Date.parse(since) : 0
     const drop = drops.get(normalizeAgreementText(text))
     if (by === "agent" && drop !== undefined && day(t) <= day(drop)) continue
     const seen: Op = { op: "seen", t, id, by, text, scope, n, ...(last && { last }) }
     additions.set(line(seen), seen)
+    // A released rewording can carry an explicit id unrelated to the wording it now shows.
+    if (id !== item.id && item.id !== releasedAgreementId(text)) {
+      const binding: Op = { op: "released", id, prior: item.id }
+      additions.set(line(binding), binding)
+    }
   }
   return [...additions.values()]
 }
@@ -97,7 +117,10 @@ export function draw(
   const { file, rows, ids, receipts, other } = inspect(existing)
   const { rules } = project(ops, { threshold })
   const live = [...rules.values()].filter((rule) => rule.state === "live" && !ended(rule, now))
-  const pending = rows.filter(({ item }) => ids.has(item.id) && !rules.has(item.id))
+  const pending = rows.filter(({ item }) => {
+    const id = markedId(item, ids)
+    return ids.has(id) && !rules.has(id)
+  })
   const newIds = new Set<string>()
   const additional = new Set(events)
   for (const op of ops) {
@@ -132,4 +155,23 @@ export function unionPictures(pictures: readonly (string | undefined)[]): string
     }
   }
   return renderMemoryFile(current.file.frontmatter, lines.join("\n") + "\n")
+}
+
+// Bind only to a matching creation. A standalone binding cannot establish a rule or claim a receipt.
+export function releasedIds(ops: readonly Op[]) {
+  const texts = new Map<string, string>()
+  const ids = new Map<string, string>()
+  for (const op of ops) {
+    if (op.op !== "seen") continue
+    const { id, text } = op
+    texts.set(id, text)
+    const prior = releasedAgreementId(text)
+    ids.set(id, intakeId(prior, text) === id ? prior : id)
+  }
+  for (const op of ops) {
+    if (op.op !== "released") continue
+    const text = texts.get(op.id)
+    if (text && intakeId(op.prior, text) === op.id) ids.set(op.id, op.prior)
+  }
+  return ids
 }

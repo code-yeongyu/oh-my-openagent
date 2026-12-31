@@ -15,7 +15,7 @@ import { ledgerPaths, planImages, readImage, readSurfaces, sameLedgerInput } fro
 import { AGREEMENTS_PATH, DEFAULT_AGREEMENTS_POLICY } from "./types"
 
 export type Ledger = ReturnType<typeof calculate>
-const cacheKey = Symbol.for("omo.memory.agreements.blobs.v1")
+const cacheKey = Symbol.for("omo.memory.agreements.blobs.v2")
 type Cache = Map<string, Promise<Ledger>>
 const shared = globalThis as typeof globalThis & { [cacheKey]?: Cache }
 

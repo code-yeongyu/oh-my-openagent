@@ -66,13 +66,15 @@ test("a released flag on the first of two colliding targets stays announced afte
   ].join("\n")
   // when
   const view = calculate({ picture, log: undefined }, 3)
-  const { sent } = await readEpisodes(options)
+  const { sent } = await readEpisodes(options, view.ops)
   // then
   expect(view.rows).toHaveLength(2)
-  expect(view.rules.get(id)?.text).toBe('Stop [about "docs"]')
+  expect(view.rules.get("80c7e09257")?.text).toBe('Stop [about "docs"]')
   expect(
     episodes(view)
       .filter((e) => !sent.has(e.key))
       .map((e) => e.rule.text),
   ).toEqual(['Stop [about "docs!"]'])
+  await publishEpisodes(options, sent)
+  expect((await readEpisodes(options, [...view.ops].reverse())).sent).toEqual(sent)
 })

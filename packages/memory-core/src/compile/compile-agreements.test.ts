@@ -230,7 +230,18 @@ it("3b a failed agreement read warns once and does not cache the degraded block"
 it("a pre-C4 projection without expiry data preserves the persona and degrades the block", async () => {
   // given
   const repo = await repoWith({
-    [AGREEMENTS_PATH]: LEDGER,
+    "agreements.ops":
+      ["docs", "docs!"]
+        .map((target, i) =>
+          JSON.stringify({
+            op: "add",
+            t: 1,
+            id: String(i).repeat(10),
+            text: `Check [about "${target}"]`,
+            scope: "global",
+          }),
+        )
+        .join("\n") + "\n",
     "system/persona.md": "---\ndescription: Persona\n---\nFixture persona\n",
   })
   // Isolate the stale module from every other projection test.
@@ -241,13 +252,20 @@ it("a pre-C4 projection without expiry data preserves the persona and degrades t
       `
  Bun.plugin({name:"old-projection",setup(build){
  build.module("#memory-external-projection",()=>({loader:"object",exports:{
- readAgreementProjection:async()=>({relativePath:"system/agreements.md",description:"",body:"stale rule"})
+ readAgreementProjection:async(repo,revision,threshold=3)=>{
+ const log=(await repo.lsTreeBlobs(revision)).find(row=>row.path==="agreements.ops").oid
+ const key=JSON.stringify([repo.dir,log,null,threshold])
+ globalThis[Symbol.for("omo.memory.agreements.blobs.v1")]=new Map([[key,Promise.resolve({rows:[{text:"Check",id:"0000000000"}]})]])
+ return {relativePath:"system/agreements.md",description:"",body:"stale rule"}
+ }
  }}))
  }})
  const {GitMemoryRepo}=await import("./packages/memory-core/src/git")
  const {MemoryBlockCache}=await import("./packages/memory-core/src/compile/cache")
  const repo=new GitMemoryRepo({dir:process.argv[1],agentId:"fixture"})
- console.log(JSON.stringify(await new MemoryBlockCache().compileWithExpiries(repo,"test",{agentId:"fixture"})))
+ const compiled=await new MemoryBlockCache().compileWithExpiries(repo,"test",{agentId:"fixture"})
+ const {readLedger}=await import("./packages/memory-core/src/agreements/ledger")
+ console.log(JSON.stringify({...compiled,count:(await readLedger(repo)).rows.length}))
  `,
       repo.dir,
     ],
@@ -257,8 +275,22 @@ it("a pre-C4 projection without expiry data preserves the persona and degrades t
   const result = await new Response(child.stdout).text()
   // then
   expect(await child.exited, await new Response(child.stderr).text()).toBe(0)
-  const { block, degraded } = JSON.parse(result)
+  const { block, degraded, count } = JSON.parse(result)
   expect(block).toContain("Fixture persona")
   expect(block).not.toContain("stale rule")
   expect(degraded).toHaveLength(1)
+  expect(count).toBe(2)
+})
+
+it("invisible characters in targets and exceptions remain distinct in the compiled rows", async () => {
+  // given
+  const texts = ["AB", "A\u200bB"].map((value) => `Review [about "${value}"] [except "${value}"]`)
+  const repo = await repoWith({
+    [AGREEMENTS_PATH]: "---\ndescription: Rules\n---\n" + texts.map((text) => "- [global] " + text).join("\n") + "\n",
+  })
+  // when
+  const block = await new MemoryBlockCache().compile(repo, "test", { agentId: "fixture" })
+  // then
+  expect(block).toContain('Review [about "AB"] [except "AB"]')
+  expect(block).toContain('Review [about "A\\u200bB"] [except "A\\u200bB"]')
 })

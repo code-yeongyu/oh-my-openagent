@@ -5,6 +5,8 @@ import {
   type AgreementsPolicy,
   type FactsPayload,
   type FactsKnownAgreement,
+  type FactsPayloadEnvelope,
+  type FactsQueueEntry,
 } from "@oh-my-opencode/memory-core"
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
 
@@ -39,9 +41,10 @@ export interface AgreementCapacity {
 export async function readFactsAgreementsPayload(
   repo: GitMemoryRepo,
   settings: FactsAgreementsSettings,
+  batch?: { envelope: FactsPayloadEnvelope; entries: readonly FactsQueueEntry[] },
 ): Promise<{ payload: Pick<FactsPayload, "agreements" | "agreements_omitted">; capacity?: AgreementCapacity }> {
   if (!settings.enabled) return { payload: {} }
-  const { readLedger, displayLine, ended } = await import("#omo-memory-commands-runtime")
+  const { readLedger, agreementModelText, ended, factsRun } = await import("#omo-memory-commands-runtime")
   const { rows, ops, picture } = await readLedger(repo, "HEAD", { threshold: settings.policy.needsHumanThreshold })
   const now = Date.now()
   const live = rows.filter((row) => !ended(row, now))
@@ -52,13 +55,14 @@ export async function readFactsAgreementsPayload(
       (b.last ?? b.since ?? "").localeCompare(a.last ?? a.since ?? "") ||
       a.id.localeCompare(b.id),
   )
+  const budget = batch && live.length ? factsRun.agreementBudget(batch.envelope, batch.entries) : 48 * 1024
   const agreements: FactsKnownAgreement[] = []
   // Measure the indented JSON used by serializeFactsPayload, including the omission count.
   const envelope = () => ({ agreements, agreements_omitted: live.length - agreements.length })
   const bytes = () => Buffer.byteLength(JSON.stringify(envelope(), null, 2))
   for (const { id, scope, by, text, n, status } of live) {
-    agreements.push({ id, scope, by, text: displayLine(text), n, status })
-    if (bytes() > 48 * 1024) {
+    agreements.push({ id, scope, by, text: agreementModelText(text), n, status })
+    if (bytes() > budget) {
       agreements.pop()
       break
     }

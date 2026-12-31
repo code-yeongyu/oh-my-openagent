@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { createHash } from "node:crypto"
 import { decideCommand, decideMessage } from "./decide"
 import { sourceEventKey } from "./events"
-import { agreementId } from "./format"
+import { agreementId, intakeId } from "./format"
 import { type Op } from "./ops"
 import { draw, takeOver } from "./picture"
 import { episodes, project } from "./project"
@@ -184,4 +184,16 @@ test("3.8 seed 16814: a merged retirement cannot erase the wording dropped on th
   expect(a.map((op) => op.op)).toEqual(["new", "breach", "drop"])
   expect(result.ops).toEqual([])
   expect(decideMessage(joined, { ...y, sentAt: 154110585 }, options).outcome).toBe("new")
+})
+
+test("a marker for a migrated suffix holds its released picture until the log arrives", () => {
+  // given
+  const words = 'Check [about "docs"]'
+  const prior = row.replace(text, words)
+  const picture = header + prior + "\n" + marker.replace(id, intakeId(id, words)) + "\n"
+  // when
+  const held = draw(picture, [])
+  // then
+  expect(takeOver(held, [])).toEqual([])
+  expect(held).toContain(prior)
 })

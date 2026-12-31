@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
+import { calculate, renderChange } from "./images"
+import { decideMessage } from "./decide"
 import { project } from "./project"
 import type { Op } from "./ops"
 import { explainAgreement } from "./explain"
@@ -121,4 +123,24 @@ test("sources describe only matching messages and conflicting speakers stay unkn
     expect(explain([rule, ...pair])).toEqual([{ id: ID, key: "m", speaker: "unknown" }])
   }
   expect(explain([rule, { ...source, t: 2 }])).toEqual([])
+})
+
+test("a released rewording keeps its explicit id for receipts even after a redraw", () => {
+  // given
+  const original = picture(1).replace("Private revision", 'Revision [about "docs"]')
+  const before = { picture: original, log: undefined }
+  const row = calculate(before, 3).rows[0]
+  if (!row) throw Error("missing rule")
+  // when
+  const view = calculate(renderChange(before, { ops: [] }), 3)
+  const replay = decideMessage(
+    view.ops,
+    { op: "breach", id: row.id, source: SOURCE, sentAt: 5 },
+    { threshold: 3, limit: 1 },
+  )
+  // then
+  expect(row.id).not.toBe(ID)
+  expect(view.rows).toEqual([row])
+  expect(replay.ops).toEqual([])
+  expect(explainAgreement(view, row.id, SOURCE).sourceMatch).toBe(true)
 })

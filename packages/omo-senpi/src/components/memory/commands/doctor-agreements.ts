@@ -45,7 +45,7 @@ export async function checkAgreements(repoDir: string, now: number): Promise<Doc
         level: "warn",
         detail: "Damaged header or agreement rows on lines " + damaged.join(", "),
       })
-    ops.push(...takeOver(picture, ops, log === undefined))
+    ops.push(...takeOver(picture, ops))
   }
   const { rows, retired, evicted } = projectAgreements(ops, { threshold: 1 })
   const ids = [...rows, ...retired, ...evicted].filter((row) => ended(row, now)).flatMap((row) => row.ids)

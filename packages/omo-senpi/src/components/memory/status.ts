@@ -225,7 +225,7 @@ async function readStreak(context: MemoryIdentityContext): Promise<number> {
 }
 
 /**
- * Pressure checks can reuse HEAD until a file expires. Only cache revisions with no pending expiry;
+ * A clock rollback can make expired content visible again. Cache only revisions without expiries;
  * pinned prompts have their own cache keyed by the pin's expiry slot.
  *
  * A failed read is NOT cached and NOT swallowed. Reporting zero for a repository whose size is merely
@@ -238,9 +238,9 @@ export async function estimateSystemTokensCached(
 ): Promise<number> {
   const cached = cache.get(head)
   if (cached !== undefined) return cached
-  const { totalBytes, hasPendingExpiry } = await committedSystemProjection(repo, head)
+  const { totalBytes, hasExpiry } = await committedSystemProjection(repo, head)
   const estimate = Math.floor(totalBytes / 4)
-  if (!hasPendingExpiry) cache.set(head, estimate)
+  if (!hasExpiry) cache.set(head, estimate)
   return estimate
 }
 

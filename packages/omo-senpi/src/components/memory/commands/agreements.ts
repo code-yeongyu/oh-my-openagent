@@ -1,4 +1,5 @@
 import {
+  agreementModelText,
   agreementTextProblem,
   ended,
   cleanAgreementText,
@@ -103,13 +104,13 @@ function renderList(view: Ledger, now: number): string {
       const flag = label !== "Ended" && row.status === "needs-human" ? "  NEEDS-HUMAN" : ""
       lines.push(
         `${row.id}  [${row.scope}] [${row.by}] recorded x${row.n}${flag}`,
-        `  ${displayLine(row.text)}`,
+        `  ${agreementModelText(row.text)}`,
         `  since ${row.since ?? "?"}, last ${row.last ?? "never"}`,
       )
       if (label !== "Ended" && row.proposal) lines.push("  Proposed retirement: " + displayLine(row.proposal.reason))
     }
   }
   const waiting = view.waiting.filter(current)
-  if (waiting.length) lines.push("Waiting for sync", ...waiting.map((item) => displayLine(item.text)))
+  if (waiting.length) lines.push("Waiting for sync", ...waiting.map((item) => agreementModelText(item.text)))
   return lines.join("\n") || "no agreements yet; /agreements add <text> records one in your words"
 }

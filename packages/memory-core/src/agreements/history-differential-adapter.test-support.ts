@@ -40,7 +40,10 @@ function operation(o: RuleOp): RuleOperation {
   return "keys" in o ? { ...o, keys: [...o.keys] } : o
 }
 function convert(ops: readonly Op[]): Operation[] {
-  return ops.map((o) => (o.op === "used" ? o : operation(o)))
+  return ops.map((o) => {
+    if (o.op === "released") throw Error("Unexpected suffix binding in a plain history")
+    return o.op === "used" ? o : operation(o)
+  })
 }
 function item(r: PictureRow) {
   const { id, by, scope, text, n, last } = r
@@ -114,7 +117,7 @@ export function loadAdapter() {
     },
     draw,
     unionPictures,
-    takeOver: (picture: string, ops: Operation[], hasLog: boolean) => convert(takeOver(picture, ops, !hasLog)),
+    takeOver: (picture: string, ops: Operation[]) => convert(takeOver(picture, ops)),
     readPicture(text: string) {
       const p = parseAgreementsLedger(text)
       const markers = text.split("\n").flatMap((s) => s.match(AGREEMENT_MARKER)?.slice(1) ?? [])

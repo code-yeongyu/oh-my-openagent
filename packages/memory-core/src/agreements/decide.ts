@@ -3,7 +3,7 @@ import { sourceEventKey } from "./events"
 import { releasedAgreementId, normalizeAgreementText } from "./format"
 import { decode, encode, ended, validateNewText } from "./row-fields"
 import { isPerson, messageKey, messageRuleId, validTime, type Op, type RuleOp } from "./ops"
-import { waitingRows } from "./picture"
+import { releasedIds, waitingRows } from "./picture"
 import { project, type Projection, type Row, type Rule } from "./project"
 import { DEFAULT_AGREEMENTS_POLICY, type AgreementScope, type AgreementSourceEvent } from "./types"
 
@@ -81,9 +81,19 @@ function victim(view: Projection, touched: Set<string>, waiting: string[], now: 
 function evict(ops: readonly Op[], row: Row, view: Projection, sent: number): RuleOp[] {
   return row.ids.map((id) => {
     let t = sent
-    for (const op of ops) if ("id" in op && op.op !== "source" && op.id === id) t = Math.max(t, op.t + 1)
+    for (const op of ops) if ("t" in op && op.op !== "source" && op.id === id) t = Math.max(t, op.t + 1)
     return { op: "evict", t, id, keys: view.rules.get(id)?.keys ?? [] }
   })
+}
+
+function breachWording(text: string, stronger: string) {
+  try {
+    return encode({ ...decode(text), text: decode(stronger).text })
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error
+    // An ambiguous suffix prevents only the optional rewording.
+    return undefined
+  }
 }
 
 export function decideMessage(
@@ -100,10 +110,11 @@ export function decideMessage(
   const key = messageKey(source.messageId, t)
   const before = project(ops, { threshold })
   const used = new Set(ops.flatMap((op) => (op.op === "used" ? [op.ev] : [])))
-  const migrated = (id: string) =>
-    used.size > 0 &&
-    used.has(sourceEventKey(id, source)) &&
-    ops.some((candidate) => candidate.op === "seen" && candidate.id === id)
+  const priorIds = used.size ? releasedIds(ops) : undefined
+  const migrated = (id: string) => {
+    const prior = priorIds?.get(id)
+    return prior !== undefined && used.has(sourceEventKey(prior, source))
+  }
   const duplicate = (op: "refuse" | "breach" | "propose", id: string) =>
     ops.some((candidate) => "key" in candidate && candidate.op === op && candidate.key === key && candidate.id === id)
   const ignored: Decision = { outcome: "ignored", ops: [] }
@@ -133,8 +144,7 @@ export function decideMessage(
       if (migrated(id)) continue
       if (message.op === "propose") changes.push({ op: "propose", t, key, id, reason: message.reason })
       else {
-        const wording =
-          message.text === undefined ? undefined : encode({ ...decode(text), text: decode(message.text).text })
+        const wording = message.text === undefined ? undefined : breachWording(text, message.text)
         changes.push({ op: "breach", t, key, id, ...(wording !== undefined && { text: wording }) })
       }
     }

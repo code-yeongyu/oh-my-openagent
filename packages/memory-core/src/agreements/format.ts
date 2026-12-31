@@ -40,7 +40,19 @@ export function releasedAgreementId(text: string): string {
   return createHash("sha256").update(normalizeObservationText(text)).digest("hex").slice(0, 10)
 }
 
-export function parseAgreementsLedger(body: string, owners = new Map<string, string>()): AgreementsLedgerParse {
+// A released id can name several canonical suffixes, even on independently upgraded devices.
+export function intakeId(id: string, text: string): string {
+  const base = decode(text).text
+  if (base === text) return id
+  const suffix = text.slice(base.length + 1)
+  return createHash("sha256")
+    .update(JSON.stringify([id, suffix]))
+    .digest("hex")
+    .slice(0, 10)
+}
+
+export function parseAgreementsLedger(body: string, mode: "physical" | "intake" = "intake"): AgreementsLedgerParse {
+  const marked = new Set(body.split("\n").flatMap((line) => AGREEMENT_MARKER.exec(line.trim())?.slice(1) ?? []))
   const items: AgreementItem[] = []
   const diagnostics: string[] = []
   const unparsed: string[] = []
@@ -66,20 +78,20 @@ export function parseAgreementsLedger(body: string, owners = new Map<string, str
       unparsed.push(line)
       continue
     }
-    const parsed = parseMeta(match?.[3] ?? "", text, scope, owners)
+    const parsed = parseMeta(match?.[3] ?? "", text, scope)
     if (typeof parsed === "string") {
       diagnostics.push(`line ${index + 1}: ${parsed}`)
       unparsed.push(line)
       continue
     }
-    if (seen.has(parsed.id)) {
-      diagnostics.push(`line ${index + 1}: duplicate agreement id ${parsed.id}`)
+    const id = mode === "physical" || marked.has(parsed.id) ? parsed.id : intakeId(parsed.id, text)
+    if (seen.has(id)) {
+      diagnostics.push(`line ${index + 1}: duplicate agreement id ${id}`)
       unparsed.push(line)
       continue
     }
-    if (!owners.has(parsed.id)) owners.set(parsed.id, normalizeAgreementText(text))
-    seen.add(parsed.id)
-    items.push(parsed)
+    seen.add(id)
+    items.push({ ...parsed, id })
   }
   return { items, diagnostics, unparsed, receipts: [...receipts] }
 }
@@ -117,12 +129,7 @@ export function validDay(value: string): boolean {
   return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === value
 }
 
-function parseMeta(
-  raw: string,
-  text: string,
-  scope: AgreementScope,
-  owners: ReadonlyMap<string, string>,
-): AgreementItem | string {
+function parseMeta(raw: string, text: string, scope: AgreementScope): AgreementItem | string {
   if (/<!--|-->|[\r\n]/.test(text) || /<!--|-->/.test(raw)) return "unexpected comment in agreement"
   const fields = new Map<string, string>()
   for (const segment of raw.split(";")) {
@@ -131,7 +138,7 @@ function parseMeta(
     if (at <= 0) return `metadata segment "${segment.trim()}" is not key: value`
     fields.set(segment.slice(0, at).trim(), segment.slice(at + 1).trim())
   }
-  const id = fields.get("id") ?? legacyRowId(text, owners)
+  const id = fields.get("id") ?? releasedAgreementId(text)
   if (!ID_RE.test(id)) return `id must be 10 lowercase hex characters`
   const by = fields.get("by") ?? "agent"
   if (by !== "human" && by !== "agent") return `by must be human or agent`
@@ -154,19 +161,4 @@ function parseMeta(
     ...(since === undefined ? {} : { since }),
     ...(last === undefined ? {} : { last }),
   }
-}
-
-// Released readers take the first row with this id. Only an id-less collision needs a new id.
-function legacyRowId(text: string, owners: ReadonlyMap<string, string>): string {
-  const released = releasedAgreementId(text)
-  const owner = owners.get(released)
-  if (owner === undefined || owner === normalizeAgreementText(text)) return released
-  const key = normalizeAgreementText(text)
-  let id = agreementId(text)
-  for (let i = 1; owners.has(id) && owners.get(id) !== key; i++)
-    id = createHash("sha256")
-      .update(JSON.stringify([key, i]))
-      .digest("hex")
-      .slice(0, 10)
-  return id
 }

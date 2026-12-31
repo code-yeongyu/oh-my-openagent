@@ -24,7 +24,11 @@ the JSON array of normalized wording and the message key. The key encodes
 the message ID and sent milliseconds as a JSON array. A fork carrying the same
 message has the same key. A missing send time prevents admission. Wording
 includes the complete suffix. Targets and exceptions keep their punctuation during comparison.
-An id-less picture row keeps the released ID, with the first row keeping it on a collision.
+A released row without a suffix keeps its ID. With a suffix its ID becomes the first
+ten hexadecimal digits of SHA-256 of the JSON array of the released ID and the
+canonical suffix without the separating space. A released rewording may have kept
+an earlier ID. In that case a separate `released` operation binds the migrated ID
+to that earlier ID for receipt and notice lookup.
 Older writers can combine distinct targets such as `docs` and `docs!`.
 Ship #17790 and C4 together before enabling writes with suffixes.
 
@@ -48,7 +52,7 @@ agent ID if no human contributed. The row shows the highest count.
 ## Readers and writers
 
 `readLedger(repo, revision, { threshold })` reads both blobs at one revision.
-The cache uses repository, both blob IDs and threshold. Each caller receives
+The cache uses calculation version, repository, both blob IDs and threshold. Each caller receives
 a private copy. Reads calculate legacy
 intake in memory without touching the repository. `waiting` contains marked
 picture rows whose creations have yet to arrive. These cannot be targeted.

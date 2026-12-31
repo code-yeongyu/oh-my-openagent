@@ -95,7 +95,9 @@ export function endInstant(row: RowFields): number | undefined {
   if (!until) return
   const end = parseExpiryInstant(until)
   if (end === undefined) return
-  return until.length === 10 ? end + 86400000 : end
+  if (until.length === 10) return end + 86400000
+  const remainder = /\.\d{3}(\d+)/.exec(until)?.[1]
+  return remainder && /[1-9]/.test(remainder) ? end + 1 : end
 }
 
 export function ended(row: RowFields, now: number): boolean {
