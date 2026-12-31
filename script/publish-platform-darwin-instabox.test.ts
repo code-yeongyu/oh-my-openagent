@@ -248,7 +248,7 @@ describe("publish-platform darwin chain (#16569)", () => {
       const signing = entry.steps.find((step) => step.name?.startsWith("Sign"))
       expect(signing?.env?.MACOS_SIGNING_REQUIRED, name).toBe("true")
       const verification = entry.steps.find((step) => step.name?.startsWith("Verify"))
-      expect(verification?.if, name).toBe(name === "sign-darwin" ? "steps.inputs.outputs.files != ''" : undefined)
+      expect(verification?.if, name).toBeUndefined()
     }
   })
 
@@ -367,7 +367,7 @@ describe("publish-platform darwin chain (#16569)", () => {
     const digest = stepIndex(smoke, runIncludes("shasum -a 256 -c SHA256SUMS"), "signed digest check")
     const gatekeeper = stepIndex(smoke, runIncludes("codesign --verify --strict"), "codesign and Gatekeeper")
     expect(smoke.steps[gatekeeper]?.run ?? "").toContain('bash .github/scripts/await-gatekeeper.sh "${files[@]}"')
-    expect(smoke.steps[gatekeeper]?.run ?? "").toContain('(${#files[@]} == 0)')
+    expect(smoke.steps[gatekeeper]?.run ?? "").toContain("(${#files[@]} == 0)")
     expect(smoke.steps[gatekeeper]?.env).toEqual({ MACOS_SIGNING_REQUIRED: "true" })
     const run = stepIndex(smoke, runIncludes('"$BIN" --version'), "release binary smoke")
     expect(smoke.steps[run]?.run ?? "").toContain("bun script/keychain-helper-release.ts verify")
@@ -399,6 +399,7 @@ describe("publish-platform darwin chain (#16569)", () => {
       const files = [
         ".omo/release-binaries/omo-darwin-arm64",
         ".omo/release-binaries/omo-darwin-x64",
+        ".omo/release-binaries/omo-darwin-x64-baseline",
         ".omo/desktop-engine-assets/senpi-desktop-engine-darwin-arm64",
         ".omo/desktop-engine-assets/senpi-desktop-engine-darwin-x64",
       ]
@@ -463,6 +464,67 @@ printf '%s\\n' "$@" > "${join(root, "gatekeeper-args")}"
       expect(() => readFileSync(join(root, "gatekeeper-called"))).toThrow()
     } finally {
       rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  posixBashTest("#then darwin-smoke refuses Gatekeeper when the CLI binaries are absent", () => {
+    const root = mkdtempSync(join(tmpdir(), "darwin-smoke-cli-"))
+    try {
+      const release = join(root, ".omo", "release-binaries")
+      const engines = join(root, ".omo", "desktop-engine-assets")
+      const scripts = join(root, ".github", "scripts")
+      const bin = join(root, "bin")
+      mkdirSync(release, { recursive: true })
+      mkdirSync(engines, { recursive: true })
+      mkdirSync(scripts, { recursive: true })
+      mkdirSync(bin, { recursive: true })
+      writeFileSync(join(engines, "senpi-desktop-engine-darwin-arm64"), "signed")
+      writeFileSync(join(engines, "senpi-desktop-engine-darwin-x64"), "signed")
+      writeFileSync(
+        join(bin, "codesign"),
+        "#!/bin/bash\necho Identifier=test\necho TeamIdentifier=test\necho Timestamp=test\necho 'Runtime Version=test'\n",
+      )
+      writeFileSync(join(scripts, "await-gatekeeper.sh"), "#!/bin/bash\necho called > gatekeeper-called\n")
+      chmodSync(join(bin, "codesign"), 0o755)
+      chmodSync(join(scripts, "await-gatekeeper.sh"), 0o755)
+      const step = job("darwin-smoke").steps.find((entry) => (entry.run ?? "").includes("files+=("))
+      const result = spawnSync("bash", ["-c", step?.run ?? ""], {
+        cwd: root,
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, MACOS_SIGNING_REQUIRED: "true" },
+        encoding: "utf8",
+      })
+      expect(result.status).not.toBe(0)
+      expect(result.stderr).toContain("No signed Darwin CLI binary")
+      expect(() => readFileSync(join(root, "gatekeeper-called"))).toThrow()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  posixBashTest("#then the x64 runtime smoke requires both x64 binaries", () => {
+    const root = mkdtempSync(join(tmpdir(), "darwin-smoke-x64-"))
+    try {
+      mkdirSync(join(root, ".omo", "release-binaries"), { recursive: true })
+      const step = job("darwin-smoke").steps.find((entry) => entry.name === "Check the unpacked x64 Darwin runtimes")
+      const result = spawnSync("bash", ["-c", step?.run ?? ""], {
+        cwd: root,
+        env: { ...process.env, OMO_AI_VERSION: "9.9.9" },
+        encoding: "utf8",
+      })
+      expect(result.status).not.toBe(0)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("#then darwin-smoke has no conditional smoke step for the release binary", () => {
+    const smoke = job("darwin-smoke")
+    for (const name of [
+      "Smoke the signed darwin-arm64 release binary",
+      "Check the unpacked x64 Darwin runtimes",
+      "Check signatures and Gatekeeper",
+    ]) {
+      expect(smoke.steps.find((step) => step.name === name)?.if, name).toBeUndefined()
     }
   })
 

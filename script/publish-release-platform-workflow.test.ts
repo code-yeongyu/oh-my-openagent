@@ -320,7 +320,7 @@ describe("release binary asset lane in the platform publish workflow", () => {
         expect(missing.status, missing.stderr).toBe(0)
         expect(readFileSync(output, "utf8")).toContain("binary_exists=false")
 
-        // When the shared engine is also present, the release bytes are reused.
+        // When the release page already lists both assets, the hosted leg still builds and smokes.
         writeFileSync(names, "omo-darwin-x64-baseline\nsenpi-desktop-engine-darwin-x64\n")
         writeFileSync(output, "")
         const complete = spawnSync("bash", ["-e", "-c", check], {
@@ -330,7 +330,7 @@ describe("release binary asset lane in the platform publish workflow", () => {
           timeout: SUBPROCESS_SPAWN_TIMEOUT_MS,
         })
         expect(complete.status, complete.stderr).toBe(0)
-        expect(readFileSync(output, "utf8")).toContain("binary_exists=true")
+        expect(readFileSync(output, "utf8")).toContain("binary_exists=false")
       } finally {
         removeTreeSync(root, { maxRetries: 10, retryDelay: 200 })
       }

@@ -143,7 +143,9 @@ if [ "$1" = sign ]; then printf 'signature' >> "\${@: -1}"; fi
       chmodSync(join(bin, "rcodesign"), 0o755)
       const binaries = join(root, ".omo", "release-binaries")
       mkdirSync(binaries, { recursive: true })
-      writeFileSync(join(binaries, "omo-darwin-arm64"), "unsigned build output")
+      writeFileSync(join(binaries, "omo-runtime-capabilities.json"), '{"keychainHandoff":1}\n')
+      const platforms = ["darwin-arm64", "darwin-x64", "darwin-x64-baseline"]
+      for (const platform of platforms) writeFileSync(join(binaries, `omo-${platform}`), "unsigned build output")
       const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` }
       for (const name of [...signingMaterial, "MACOS_SIGNING_REQUIRED"]) delete env[name]
       const workflow = readFileSync(workflowPath, "utf8")
@@ -156,48 +158,64 @@ if [ "$1" = sign ]; then printf 'signature' >> "\${@: -1}"; fi
         writeFileSync(join(bin, "sha256sum"), '#!/bin/bash\nexec shasum -a 256 "$@"\n', { mode: 0o755 })
       }
       const inputs = join(root, "github-inputs")
-      const checkBuild = (sha: string) =>
+      const digest = (platform: string) =>
+        createHash("sha256")
+          .update(readFileSync(join(binaries, `omo-${platform}`)))
+          .digest("hex")
+      const checkBuild = (overrides: Record<string, string> = {}) =>
         spawnSync("bash", ["-c", check], {
           cwd: root,
-          env: { ...env, DARWIN_ARM64: sha, DARWIN_X64: "", DARWIN_X64_BASELINE: "", GITHUB_OUTPUT: inputs },
+          env: {
+            ...env,
+            DARWIN_ARM64: digest("darwin-arm64"),
+            DARWIN_X64: digest("darwin-x64"),
+            DARWIN_X64_BASELINE: digest("darwin-x64-baseline"),
+            ...overrides,
+            GITHUB_OUTPUT: inputs,
+          },
           encoding: "utf8",
         })
-      rmSync(join(binaries, "omo-darwin-arm64"))
-      const empty = checkBuild("")
-      expect(empty.status, empty.stderr).toBe(0)
-      expect(readFileSync(inputs, "utf8")).toBe("files=\n")
-      rmSync(inputs)
-      writeFileSync(join(binaries, "omo-darwin-arm64"), "unsigned build output")
-      expect(checkBuild("0".repeat(64)).status).toBe(1)
+      const empty = checkBuild({ DARWIN_ARM64: "" })
+      expect(empty.status).not.toBe(0)
       expect(existsSync(inputs)).toBe(false)
-      const checked = checkBuild(createHash("sha256").update("unsigned build output").digest("hex"))
+      const wrong = checkBuild({ DARWIN_ARM64: "0".repeat(64) })
+      expect(wrong.status).not.toBe(0)
+      expect(existsSync(inputs)).toBe(false)
+      const checked = checkBuild()
       expect(checked.status, checked.stderr).toBe(0)
       const file = ".omo/release-binaries/omo-darwin-arm64"
-      expect(readFileSync(inputs, "utf8")).toBe(`files=${file}\n`)
+      const files = platforms.map((platform) => `.omo/release-binaries/omo-${platform}`).join(" ")
+      expect(readFileSync(inputs, "utf8")).toBe(`files=${files}\n`)
       const sign = runBlock(
         workflow,
         "      - name: Sign and notarize darwin release binaries\n",
         "      - name: Verify darwin release binary signatures and notarization\n",
       )
-      const digest = runBlock(
+      const digestStep = runBlock(
         workflow,
         "      - name: Record signed digests\n",
         "      - name: Upload release-binary-darwin-arm64\n",
       )
       const output = join(root, "github-output")
 
-      const result = spawnSync("bash", ["-e", "-c", `${sign}\n${digest}`], {
+      const result = spawnSync("bash", ["-e", "-c", `${sign}\n${digestStep}`], {
         cwd: root,
-        env: { ...env, FILES: ".omo/release-binaries/omo-darwin-arm64", GITHUB_OUTPUT: output },
+        env: { ...env, FILES: files, GITHUB_OUTPUT: output },
         encoding: "utf8",
       })
 
       expect(result.status, result.stderr).toBe(0)
       const signed = readFileSync(join(binaries, "omo-darwin-arm64"))
       expect(signed.toString()).toBe("unsigned build outputsignature")
-      const sum = `${createHash("sha256").update(signed).digest("hex")}  omo-darwin-arm64\n`
-      expect(readFileSync(join(binaries, "SHA256SUMS"), "utf8")).toBe(sum)
-      expect(readFileSync(output, "utf8")).toBe(`sha256sums<<EOF\n${sum}EOF\n`)
+      const lines = platforms
+        .map((platform) => {
+          const bytes = readFileSync(join(binaries, `omo-${platform}`))
+          return `${createHash("sha256").update(bytes).digest("hex")}  omo-${platform}\n`
+        })
+        .join("")
+      expect(readFileSync(join(binaries, "SHA256SUMS"), "utf8")).toBe(lines)
+      expect(readFileSync(output, "utf8")).toBe(`sha256sums<<EOF\n${lines}EOF\n`)
+      expect(file).toBe(".omo/release-binaries/omo-darwin-arm64")
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
@@ -236,7 +254,13 @@ if [ "$1" = sign ]; then printf 'signature' >> "\${@: -1}"; fi
         writeFileSync(binary, "unsigned build output")
         const result = spawnSync(
           "bash",
-          [join(root, ".github", "scripts", "rcodesign-sign-and-notarize.sh"), "--sign-only", "--identifier", "x.y", binary],
+          [
+            join(root, ".github", "scripts", "rcodesign-sign-and-notarize.sh"),
+            "--sign-only",
+            "--identifier",
+            "x.y",
+            binary,
+          ],
           { cwd: root, env: { ...env, MACOS_SIGNING_REQUIRED: "true" }, encoding: "utf8" },
         )
         expect(result.status, job).toBe(1)

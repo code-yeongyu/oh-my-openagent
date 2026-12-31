@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test"
-import { readFileSync, readdirSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { z } from "zod"
 import { RELEASE_BINARY_TARGETS, collectStagedFiles, resolveExpectedSidecarRelPaths } from "./build-omo-binary"
 import { engineSidecarSources } from "./engine-sidecar-sources"
+import { runBlock } from "./release-workflow-test-steps"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 const repoRoot = join(import.meta.dir, "..")
 const packageSchema = z.object({
@@ -95,7 +99,7 @@ describe("compiled eval target manifests", () => {
       workflow.indexOf("          verify_checksum"),
     )
     const arm64 = workflow.slice(workflow.indexOf("  smoke-linux-arm64:"))
-    const arm64Musl = arm64.slice(arm64.indexOf('if [ "$MUSL_EXISTS" != "true" ]'))
+    const arm64Musl = arm64.slice(arm64.indexOf("      - name: Smoke linux-arm64 binaries"))
     // An x64 musl leg reaches its container through the case branch that names it.
     const x64MuslSmoke = (leg: string) => {
       const branch = [...native.matchAll(/^\s+([a-z0-9|-]+)\)\n([\s\S]*?);;/gm)].find((match) =>
@@ -126,6 +130,29 @@ describe("compiled eval target manifests", () => {
       for (const prerequisite of ["libstdc++", "python3", "nodejs", "procps"]) {
         expect(packages, `${leg} provisions ${prerequisite}`).toContain(prerequisite)
       }
+    }
+  })
+
+  test.skipIf(POSIX_WORKFLOW_ONLY)("smoke-linux-arm64 runs both binaries without a release-asset skip", () => {
+    const workflow = readFileSync(join(repoRoot, ".github/workflows/publish-platform.yml"), "utf8")
+    const arm64 = workflow.slice(workflow.indexOf("  smoke-linux-arm64:"))
+    const step = runBlock(arm64, "      - name: Smoke linux-arm64 binaries\n", "      - name: Write job summary\n")
+    const root = mkdtempSync(join(tmpdir(), "smoke-linux-arm64-"))
+    try {
+      mkdirSync(join(root, ".omo", "release-binaries"), { recursive: true })
+      mkdirSync(join(root, "packages", "omo-native"), { recursive: true })
+      writeFileSync(
+        join(root, "packages", "omo-native", "package.json"),
+        JSON.stringify({ dependencies: { "@code-yeongyu/senpi": "9.9.9" } }),
+      )
+      const result = spawnSync("bash", ["-e", "-c", step], {
+        cwd: root,
+        env: { ...process.env, OMO_AI_VERSION: "9.9.9", GLIBC_EXISTS: "true", MUSL_EXISTS: "true" },
+        encoding: "utf8",
+      })
+      expect(result.status).not.toBe(0)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
     }
   })
 })

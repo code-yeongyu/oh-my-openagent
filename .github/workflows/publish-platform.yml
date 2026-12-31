@@ -1360,8 +1360,6 @@ jobs:
       - name: Check release assets
         id: release-assets
         env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.validate.outputs.version }}
           OMO_AI_VERSION: ${{ inputs.omo_ai_version }}
           OPERATOR_DARWIN_ARTIFACTS: ${{ inputs.operator_darwin_artifacts }}
         run: |
@@ -1378,28 +1376,9 @@ jobs:
             echo "✓ omo-${PLATFORM} comes from verified operator-built artifacts ${OPERATOR_DARWIN_ARTIFACTS}"
             exit 0
           fi
-          BINARY="omo-${PLATFORM}"
-          if [[ "$PLATFORM" == windows-* ]]; then
-            BINARY="omo-${PLATFORM}.exe"
-          fi
-          ENGINE_ASSET="$(bun script/release-desktop-engine-target.ts --target "$PLATFORM" | jq -r '.asset // empty')"
-
-          # The binary lane has its own idempotency key: the release asset on
-          # the GitHub release. An available target with a missing engine must
-          # rebuild even when its omo executable is already present.
-          if ASSET_NAMES="$(gh release view "v${VERSION}" --json assets --jq '.assets[].name' 2>/dev/null)"; then
-            if grep -Fxq "$BINARY" <<<"$ASSET_NAMES" &&
-               { [ -z "$ENGINE_ASSET" ] || grep -Fxq "$ENGINE_ASSET" <<<"$ASSET_NAMES"; }; then
-              echo "binary_exists=true" >> "$GITHUB_OUTPUT"
-              echo "✓ release assets ${BINARY} and ${ENGINE_ASSET:-unavailable engine} already exist on v${VERSION}"
-            else
-              echo "binary_exists=false" >> "$GITHUB_OUTPUT"
-              echo "→ release asset ${BINARY} or ${ENGINE_ASSET:-unavailable engine} missing on v${VERSION}; building release binary"
-            fi
-          else
-            echo "binary_exists=false" >> "$GITHUB_OUTPUT"
-            echo "→ release v${VERSION} not found or lists no assets; building release binary"
-          fi
+          # Hosted legs always build and smoke their own CLI; an existing release-page file must not skip checks.
+          echo "binary_exists=false" >> "$GITHUB_OUTPUT"
+          echo "→ hosted leg ${PLATFORM} builds its release binary"
 
       - name: Resolve desktop engine availability
         id: desktop-engine-target
@@ -1922,20 +1901,22 @@ jobs:
           for pair in "darwin-arm64:${DARWIN_ARM64}" "darwin-x64:${DARWIN_X64}" "darwin-x64-baseline:${DARWIN_X64_BASELINE}"; do
             platform="${pair%%:*}"; expected="${pair#*:}"
             file=".omo/release-binaries/omo-${platform}"
-            if [ -z "$expected" ]; then
-              # The leg built nothing because the release already carries this asset; an unexpected file is refused.
-              [ ! -e "$file" ] || { echo "::error::omo-${platform} arrived without a digest from build-darwin" >&2; exit 1; }
-              echo "omo-${platform}: already on the release, nothing to sign"
-              continue
-            fi
-            [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+            [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || {
+              echo "::error::build-darwin produced no digest for omo-${platform}" >&2
+              exit 1
+            }
             echo "${expected}  ${file}" | sha256sum -c -
             files+=("$file")
           done
+          capability=".omo/release-binaries/omo-runtime-capabilities.json"
+          if [ ! -f "$capability" ] || [ -L "$capability" ]; then
+            echo "::error::Missing regular omo-runtime-capabilities.json from build-darwin" >&2
+            exit 1
+          fi
+          printf '{"keychainHandoff":1}\n' | cmp - "$capability"
           echo "files=${files[*]}" >> "$GITHUB_OUTPUT"
 
       - name: Sign and notarize darwin release binaries
-        if: steps.inputs.outputs.files != ''
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
@@ -1954,7 +1935,6 @@ jobs:
             "${files[@]}"
 
       - name: Verify darwin release binary signatures and notarization
-        if: steps.inputs.outputs.files != ''
         env:
           FILES: ${{ steps.inputs.outputs.files }}
         run: |
@@ -1965,7 +1945,6 @@ jobs:
 
       - name: Record signed digests
         id: digest
-        if: steps.inputs.outputs.files != ''
         run: |
           set -euo pipefail
           (cd .omo/release-binaries && sha256sum omo-darwin-* > SHA256SUMS)
@@ -2244,10 +2223,18 @@ jobs:
           EXPECTED: ${{ needs.sign-darwin.outputs.sha256sums }}
         run: |
           set -euo pipefail
-          if [ -n "$EXPECTED" ]; then
-            printf '%s\n' "$EXPECTED" > .omo/release-binaries/SHA256SUMS
-            (cd .omo/release-binaries && shasum -a 256 -c SHA256SUMS)
-          fi
+          [ -n "$EXPECTED" ] || { echo "::error::sign-darwin produced no signed binary checksums" >&2; exit 1; }
+          printf '%s\n' "$EXPECTED" > .omo/release-binaries/SHA256SUMS
+          actual_inventory="$(awk '{print $2}' .omo/release-binaries/SHA256SUMS | sort)"
+          expected_inventory="$(printf '%s\n' omo-darwin-arm64 omo-darwin-x64 omo-darwin-x64-baseline | sort)"
+          [ "$actual_inventory" = "$expected_inventory" ] || {
+            echo "::error::signed Darwin CLI inventory differs from the three release targets" >&2
+            exit 1
+          }
+          for platform in darwin-arm64 darwin-x64 darwin-x64-baseline; do
+            test -f ".omo/release-binaries/omo-${platform}"
+          done
+          (cd .omo/release-binaries && shasum -a 256 -c SHA256SUMS)
           # upload-artifact drops the mode bits.
           chmod +x .omo/release-binaries/omo-darwin-* .omo/desktop-engine-assets/senpi-desktop-engine-* \
             .omo/desktop-engine-assets/engine-trust-helper-*/omo-engine-trust-helper \
@@ -2268,6 +2255,18 @@ jobs:
             echo "::error::No signed Darwin files were available for Gatekeeper verification" >&2
             exit 1
           fi
+          for platform in darwin-arm64 darwin-x64 darwin-x64-baseline; do
+            [ -f ".omo/release-binaries/omo-${platform}" ] || {
+              echo "::error::No signed Darwin CLI binary for ${platform}" >&2
+              exit 1
+            }
+          done
+          for host in darwin-arm64 darwin-x64; do
+            [ -f ".omo/desktop-engine-assets/senpi-desktop-engine-${host}" ] || {
+              echo "::error::No signed Darwin engine for ${host}" >&2
+              exit 1
+            }
+          done
           bash .github/scripts/await-gatekeeper.sh "${files[@]}"
         env:
           MACOS_SIGNING_REQUIRED: "true"
@@ -2293,7 +2292,6 @@ jobs:
           done
 
       - name: Smoke the signed darwin-arm64 release binary
-        if: hashFiles('.omo/release-binaries/omo-darwin-arm64') != ''
         timeout-minutes: 20
         env:
           OMO_AI_VERSION: ${{ inputs.omo_ai_version }}
@@ -2329,8 +2327,8 @@ jobs:
           OMO_AI_VERSION: ${{ inputs.omo_ai_version }}
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          for bin in .omo/release-binaries/omo-darwin-x64*; do
+          for bin in .omo/release-binaries/omo-darwin-x64 .omo/release-binaries/omo-darwin-x64-baseline; do
+            test -f "$bin"
             root="$(mktemp -d)"
             HOME="$root" OMO_HOME="$root/.omo" OMO_CODING_AGENT_DIR="$root/agent" arch -x86_64 "$bin" --version
             bun .github/scripts/darwin-runtime-verify.ts "$root/.omo/binary-runtime/$OMO_AI_VERSION"
@@ -2673,44 +2671,21 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Check release assets
-        id: release-assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
-        run: |
-          for LEG in linux-arm64 linux-arm64-musl; do
-            if ASSET_NAMES="$(gh release view "v${VERSION}" --json assets --jq '.assets[].name' 2>/dev/null)"; then
-              if grep -Fxq "omo-${LEG}" <<<"$ASSET_NAMES"; then
-                echo "${LEG//-/_}_exists=true" >> "$GITHUB_OUTPUT"
-                echo "✓ release asset omo-${LEG} already exists on v${VERSION}"
-                continue
-              fi
-            fi
-            echo "${LEG//-/_}_exists=false" >> "$GITHUB_OUTPUT"
-            echo "→ release asset omo-${LEG} missing on v${VERSION}; smoking it"
-          done
-
       - name: Download linux-arm64 release binary artifact
-        if: steps.release-assets.outputs.linux_arm64_exists != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-binary-linux-arm64
           path: .omo/release-binaries
 
       - name: Download linux-arm64-musl release binary artifact
-        if: steps.release-assets.outputs.linux_arm64_musl_exists != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-binary-linux-arm64-musl
           path: .omo/release-binaries
 
       - name: Smoke linux-arm64 binaries
-        if: steps.release-assets.outputs.linux_arm64_exists != 'true' || steps.release-assets.outputs.linux_arm64_musl_exists != 'true'
         env:
           OMO_AI_VERSION: ${{ inputs.omo_ai_version }}
-          GLIBC_EXISTS: ${{ steps.release-assets.outputs.linux_arm64_exists }}
-          MUSL_EXISTS: ${{ steps.release-assets.outputs.linux_arm64_musl_exists }}
         run: |
           set -euo pipefail
           ENGINE_PIN="$(jq -r '.dependencies["@code-yeongyu/senpi"]' packages/omo-native/package.json)"
@@ -2731,30 +2706,26 @@ jobs:
             export OMO_CODING_AGENT_DIR="${SMOKE_ROOT}/agent"
           }
 
-          if [ "$GLIBC_EXISTS" != "true" ]; then
-            # Native arm64 exec (glibc).
-            chmod +x .omo/release-binaries/omo-linux-arm64
-            isolate
-            actual="$(.omo/release-binaries/omo-linux-arm64 --version)"
-            case "$actual" in
-              "${EXPECTED_VERSION_LINE}"*")") ;;
-              *)
-                echo "version mismatch for omo-linux-arm64: expected '${EXPECTED_VERSION_LINE}...)', got '${actual}'"
-                exit 1
-                ;;
-            esac
-            test -f "${HOME}/.omo/binary-runtime/${OMO_AI_VERSION}/omo"
-            bun script/qa/omo-native-eval-smoke.mjs .omo/release-binaries/omo-linux-arm64
-          fi
+          # Native arm64 exec (glibc).
+          chmod +x .omo/release-binaries/omo-linux-arm64
+          isolate
+          actual="$(.omo/release-binaries/omo-linux-arm64 --version)"
+          case "$actual" in
+            "${EXPECTED_VERSION_LINE}"*")") ;;
+            *)
+              echo "version mismatch for omo-linux-arm64: expected '${EXPECTED_VERSION_LINE}...)', got '${actual}'"
+              exit 1
+              ;;
+          esac
+          test -f "${HOME}/.omo/binary-runtime/${OMO_AI_VERSION}/omo"
+          bun script/qa/omo-native-eval-smoke.mjs .omo/release-binaries/omo-linux-arm64
 
-          if [ "$MUSL_EXISTS" != "true" ]; then
-            # alpine container for the musl binary.
-            docker run --rm -v "${PWD}:/work" -w /work -e HOME=/tmp/omo-smoke-home \
-              alpine:3.21 sh -c "apk add --no-cache libstdc++ >/dev/null && chmod +x .omo/release-binaries/omo-linux-arm64-musl && .omo/release-binaries/omo-linux-arm64-musl --version" \
-              | grep -F "$EXPECTED_VERSION_LINE"
-            docker run --rm --init -v "${PWD}/..:/workspace" -w "/workspace/$(basename "$PWD")" \
-              alpine:3.21 sh -c "apk add --no-cache libstdc++ python3 nodejs procps >/dev/null && node script/qa/omo-native-eval-smoke.mjs .omo/release-binaries/omo-linux-arm64-musl"
-          fi
+          # alpine container for the musl binary.
+          docker run --rm -v "${PWD}:/work" -w /work -e HOME=/tmp/omo-smoke-home \
+            alpine:3.21 sh -c "apk add --no-cache libstdc++ >/dev/null && chmod +x .omo/release-binaries/omo-linux-arm64-musl && .omo/release-binaries/omo-linux-arm64-musl --version" \
+            | grep -F "$EXPECTED_VERSION_LINE"
+          docker run --rm --init -v "${PWD}/..:/workspace" -w "/workspace/$(basename "$PWD")" \
+            alpine:3.21 sh -c "apk add --no-cache libstdc++ python3 nodejs procps >/dev/null && node script/qa/omo-native-eval-smoke.mjs .omo/release-binaries/omo-linux-arm64-musl"
 
       - name: Write job summary
         if: always()
