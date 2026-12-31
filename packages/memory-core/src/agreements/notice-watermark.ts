@@ -28,10 +28,14 @@ export interface ConsumeAgreementsNoticeOptions {
   readonly onWarn?: (message: string, detail?: unknown) => void
 }
 
+const MAX_REFUSAL_KEYS = 256
+
 interface FlaggedWatermark {
   readonly version: 1
   readonly announced: readonly string[]
   readonly pending?: readonly AgreementRefusal[]
+  readonly pendingKeys?: readonly string[]
+  readonly delivered?: readonly string[]
 }
 
 // Refusing a rule need not create a commit. Keep the pending text only until a
@@ -46,11 +50,25 @@ export async function queueAgreementRefusals(
     await createLockRecord("agreement refusal notice"),
     async () => {
       const current = readWatermark(options.noticesDir)
+      const delivered = new Set(current?.delivered)
       const pending = new Map((current?.pending ?? []).map((item) => [agreementId(item.text), item]))
-      for (const item of refusals) pending.set(agreementId(item.text), item)
+      // Refusals drain together. Coalesce the text per rule but keep distinct source keys.
+      const pendingKeys = new Set(current?.pendingKeys)
+      for (const { eventKey, text, maxItems } of refusals) {
+        if (eventKey && delivered.has(eventKey)) continue
+        if (eventKey) pendingKeys.add(eventKey)
+        pending.set(agreementId(text), { text, maxItems })
+      }
+      if (pending.size === 0) return
       await writeWatermark(
         options.noticesDir,
-        { version: 1, announced: current?.announced ?? [], pending: [...pending.values()] },
+        {
+          version: 1,
+          announced: current?.announced ?? [],
+          pending: [...pending.values()],
+          pendingKeys: [...pendingKeys].slice(-MAX_REFUSAL_KEYS),
+          delivered: [...delivered],
+        },
         options.onWarn,
       )
     },
@@ -107,13 +125,21 @@ async function consumeUnderLock(
   const fresh = flagged.filter((item) => !announced?.has(item.id))
   const next = [...new Set(flagged.map((item) => item.id))].sort()
   const pending = current?.pending
+  const pendingKeys = current?.pendingKeys ?? []
+  const delivered = [...(current?.delivered ?? [])]
   if (pending && onRefusal) {
     for (const notice of pending) onRefusal(notice)
+    delivered.push(...pendingKeys)
   }
   if (fresh.length > 0 || next.length !== announced?.size || (pending && onRefusal)) {
     await writeWatermark(
       noticesDir,
-      { version: 1, announced: next, ...(!onRefusal && pending ? { pending } : {}) },
+      {
+        version: 1,
+        announced: next,
+        ...(!onRefusal && pending ? { pending, pendingKeys } : {}),
+        ...(delivered.length > 0 && { delivered: delivered.slice(-MAX_REFUSAL_KEYS) }),
+      },
       onWarn,
     )
   }
@@ -136,6 +162,8 @@ function readWatermark(noticesDir: string): FlaggedWatermark | undefined {
 function isWatermark(value: unknown): value is FlaggedWatermark {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false
   if (!("version" in value) || value.version !== 1 || !("announced" in value)) return false
+  if ("delivered" in value && !isKeyList(value.delivered)) return false
+  if ("pendingKeys" in value && !isKeyList(value.pendingKeys)) return false
   if (
     "pending" in value &&
     !(
@@ -147,6 +175,10 @@ function isWatermark(value: unknown): value is FlaggedWatermark {
   )
     return false
   return Array.isArray(value.announced) && value.announced.every((id) => typeof id === "string")
+}
+
+function isKeyList(value: unknown): boolean {
+  return Array.isArray(value) && value.length <= MAX_REFUSAL_KEYS && value.every((key) => typeof key === "string")
 }
 
 async function writeWatermark(noticesDir: string, watermark: FlaggedWatermark, onWarn?: WarnSink): Promise<void> {

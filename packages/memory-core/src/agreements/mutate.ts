@@ -11,7 +11,7 @@ export interface AgreementsMutation {
 
 export type AgreementEvent =
   | { readonly kind: "evicted"; readonly date: string; readonly item: AgreementItem; readonly forText: string }
-  | { readonly kind: "refused"; readonly date: string; readonly text: string }
+  | { readonly kind: "refused"; readonly date: string; readonly text: string; readonly eventKey?: string }
   | { readonly kind: "stale-reaffirm"; readonly date: string; readonly id: string }
 
 export function applyAgreementRecords(
@@ -83,7 +83,12 @@ export function applyAgreementRecords(
     if (items.length >= policy.maxItems) {
       const victim = evictionCandidate(items.filter((item) => committed.has(item.id)))
       if (victim === undefined) {
-        events.push({ kind: "refused", date: record.date, text: record.text })
+        events.push({
+          kind: "refused",
+          date: record.date,
+          text: record.text,
+          ...(record.source && { eventKey: agreementEventKey(created.id, record) }),
+        })
         continue
       }
       items = items.filter((item) => item.id !== victim.id)

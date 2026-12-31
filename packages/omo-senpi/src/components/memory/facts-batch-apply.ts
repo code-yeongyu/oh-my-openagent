@@ -221,7 +221,8 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
         policy,
         (event) => {
           logAgreementEvent(options.logger, options.ledger.batchId, event)
-          if (event.kind === "refused") refusals.push({ text: event.text, maxItems: policy.maxItems })
+          if (event.kind === "refused")
+            refusals.push({ text: event.text, maxItems: policy.maxItems, eventKey: event.eventKey })
         },
       )
     } catch (error) {

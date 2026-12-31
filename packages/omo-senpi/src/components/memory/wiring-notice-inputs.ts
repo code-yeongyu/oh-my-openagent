@@ -20,6 +20,7 @@ export interface MemoryNoticeInputs {
 export function createMemoryNoticeInputs(input: {
   readonly resolveContext: (sessionId: string) => MemoryIdentityContext | undefined
   readonly loadSettings: () => OmoMemorySettings
+  readonly canDeliverAgreements?: (sessionId: string) => boolean
   readonly appendEntry?: (customType: string, data: AgreementNoticeRecord) => void
   /** Receives memory-core's non-fatal watermark warnings; the host wires its component logger here. */
   readonly onWarn?: (message: string, detail?: unknown) => void
@@ -41,7 +42,10 @@ export function createMemoryNoticeInputs(input: {
     },
     resolveAgreementsNotice: async (repo, sessionId, identity) => {
       const context = bound(sessionId, identity)
-      if (context === undefined || !agreementsEnabled(input.loadSettings(), identity)) return undefined
+      // Both the refusal and the warning at three spend the identity's one notice for the person.
+      if (context === undefined || context.oneShot || input.canDeliverAgreements?.(sessionId) === false)
+        return undefined
+      if (!agreementsEnabled(input.loadSettings(), identity)) return undefined
       const append = input.appendEntry
       const flagged = await consumeAgreementsNoticeDelta(repo, {
         noticesDir: context.identityPaths.notices,

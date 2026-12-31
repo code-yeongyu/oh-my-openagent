@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 
 import {
   AGREEMENTS_PATH,
@@ -335,23 +336,27 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
   }, 30_000)
 })
 
-async function fullLedgerRefusal(staged: boolean) {
+async function fullLedgerRefusal(staged: boolean, flagged = false) {
   const { root, identity, queue } = await fixture()
   const text = "Always ask before merging"
   await enqueue(queue, identity, "session-1", "m2", text)
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
   const rules = Array.from({ length: 64 }, (_, i) => `Check release gate ${i}`)
   const lines = rules.map(
-    (rule) => `- [global] ${rule} <!-- id: ${agreementId(rule)}; by: agent; n: 1; status: active -->`,
+    (rule, index) =>
+      `- [global] ${rule} <!-- id: ${agreementId(rule)}; by: agent; ${flagged && index === 0 ? "n: 3; status: needs-human" : "n: 1; status: active"} -->`,
   )
   const content = `---\ndescription: Agreements\n---\n\n${lines.join("\n")}\n`
   await repo.init({ seedFiles: [...buildDefaultSeedFiles(), { relativePath: AGREEMENTS_PATH, content }] })
+  let messageId = "m2"
   const record = {
     action: "new",
     applies: "global",
     text,
     date: "2026-08-10",
-    source: { sessionId: "session-1", messageId: "m2" },
+    get source() {
+      return { sessionId: "session-1", messageId }
+    },
   } as const
   const answers: Awaited<ReturnType<FactsAgreementTool["execute"]>>[] = []
   const createRunner = (): InProcessRunnerLike => ({
@@ -382,7 +387,24 @@ async function fullLedgerRefusal(staged: boolean) {
       loadSettings: () => memorySettings(),
       appendEntry: (kind, data) => pi.appendEntry(kind, data),
     }).resolveAgreementsNotice(repo, session, identity.id)
-  return { runner, resolve, pi, context, text, rules, answers, repo }
+  const requeue = async (id: string) => {
+    messageId = id
+    await queue.enqueue({
+      identity: identity.id,
+      sessionId: "session-1",
+      conversationId: `retry-${id}`,
+      entries: [
+        {
+          kind: "user",
+          text,
+          captured_at: "2026-08-10T00:00:00.000Z",
+          source_message_id: id,
+          source_line_id: `${id}:user`,
+        },
+      ],
+    })
+  }
+  return { runner, resolve, pi, context, text, rules, answers, repo, root, requeue }
 }
 
 test.each([false, true])(
@@ -442,4 +464,67 @@ test("#given 64 protected agreements #when the model submits another rule twice 
     expect(answer.isError).toBe(true)
     expect(answer.content).toEqual([{ type: "text", text: expect.stringContaining(text) }])
   }
+})
+
+test.each(["headless", "child", "unattended"])(
+  "#given a refusal and a third breach #when the %s process prompts first #then the interactive process gets both once",
+  async (mode) => {
+    // given
+    const { root, runner, text, rules, context } = await fullLedgerRefusal(false, true)
+    await runner.launchPending()
+    const prompt = (surface: string) => {
+      const child = Bun.spawnSync([
+        process.execPath,
+        fileURLToPath(new URL("./agreement-notice.fixture.ts", import.meta.url)),
+        root,
+        surface,
+        JSON.stringify(context.binding),
+      ])
+      if (child.exitCode !== 0) throw new Error(child.stderr.toString())
+      return JSON.parse(child.stdout.toString())
+    }
+    // when
+    const first = prompt(mode)
+    const second = prompt("interactive")
+    // then
+    expect([first, second]).toEqual([
+      [[]],
+      [[{ text, maxItems: 64 }, expect.objectContaining({ text: rules[0], n: 3 })], []],
+    ])
+  },
+)
+
+test.each([false, true])(
+  "#given a delivered refusal (already staged: %s) #when replayed and then requested again #then only the new message notifies",
+  async (staged) => {
+    // given
+    const { runner, resolve, requeue, pi } = await fullLedgerRefusal(staged)
+    const deliver = async () => {
+      await runner.launchPending()
+      await resolve("interactive")
+      return pi.entries.length
+    }
+    // when
+    const original = await deliver()
+    await requeue("m2")
+    const replay = await deliver()
+    await requeue("m3")
+    const fresh = await deliver()
+    // then
+    expect([original, replay, fresh]).toEqual([1, 1, 2])
+  },
+)
+
+test("#given a Korean rule with bidi controls #when refused #then the rule and joiners survive in command order", () => {
+  // given: "Always ask before merging"
+  const rule = "병합 전에는 항상 물어보세요"
+  const text = `${rule}\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069 (a\u200db\u200cc)`
+  // when
+  const notice = renderAgreementFlaggedEntry({ data: { text, maxItems: 64 } } as never, { expanded: false }, {
+    fg: (_: string, s: string) => s,
+  } as never)
+  // then
+  const line = notice?.render(400).join("")
+  expect(line).toContain(`${rule} (a\u200db\u200cc)`)
+  expect(line).toContain("/agreements drop <id>")
 })

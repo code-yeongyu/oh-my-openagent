@@ -302,6 +302,11 @@ test("#given 64 legacy rules at one #when a new rule arrives #then it is refused
   expect(await repo.head()).toBe(head)
   expect(await readFile(path, "utf8")).toBe(ledger)
   expect((await renderAgreementsTarget(root, [incoming], DEFAULT_AGREEMENTS_POLICY)).events).toEqual([
-    { kind: "refused", date: incoming.date, text: incoming.text },
+    {
+      kind: "refused",
+      date: incoming.date,
+      text: incoming.text,
+      eventKey: agreementEventKey(agreementId(incoming.text), incoming),
+    },
   ])
 })

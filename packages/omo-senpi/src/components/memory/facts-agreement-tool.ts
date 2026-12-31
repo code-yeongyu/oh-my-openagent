@@ -140,8 +140,9 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
         // candidates and source receipts as the parent, including any earlier reaffirmations.
         if (record.action === "new" && items.length + staged.length >= policy.maxItems) {
           const preview = applyAgreementRecords(items, [...staged, record], policy, input.capacity?.receipts)
-          if (preview.events.some((event) => event.kind === "refused")) {
-            const notice = { text: record.text, maxItems: policy.maxItems }
+          const refusal = preview.events.find((event) => event.kind === "refused")
+          if (refusal) {
+            const notice = { text: record.text, maxItems: policy.maxItems, eventKey: refusal.eventKey }
             const repeated = refused.has(line)
             refused.add(line)
             if (!repeated) await input.capacity?.onRefusal(notice)

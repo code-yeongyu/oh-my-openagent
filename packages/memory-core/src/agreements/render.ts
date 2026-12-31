@@ -22,6 +22,7 @@ function renderLine(item: AgreementItem): string {
 }
 
 export interface AgreementRefusal {
+  readonly eventKey?: string | undefined
   readonly text: string
   readonly maxItems: number
 }

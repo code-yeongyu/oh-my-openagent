@@ -3,7 +3,7 @@
 // user-role model context. The agent learns about the same flag through the <memory_notice> line.
 
 import { wrapTextWithAnsi } from "@earendil-works/pi-tui"
-import { renderAgreementRefusal, type AgreementRefusal } from "@oh-my-opencode/memory-core"
+import { renderAgreementRefusal, stripDisplayControls, type AgreementRefusal } from "@oh-my-opencode/memory-core"
 import type { EntryRenderer } from "@code-yeongyu/senpi"
 
 import { joinFields, noticeComponent, normalizeRendererText } from "./worker/entry-renderers"
@@ -22,8 +22,9 @@ export type AgreementNoticeRecord = AgreementFlaggedRecord | AgreementRefusal
 export const renderAgreementFlaggedEntry: EntryRenderer<AgreementNoticeRecord> = (entry, options, theme) => {
   const record = entry.data
   if (!record) return undefined
+  const text = stripDisplayControls(normalizeRendererText(record.text))
   if ("maxItems" in record) {
-    const line = renderAgreementRefusal({ ...record, text: normalizeRendererText(record.text) })
+    const line = renderAgreementRefusal({ ...record, text })
     return {
       render: (width: number) => wrapTextWithAnsi(theme.fg("warning", line), width),
       invalidate: () => {},
@@ -35,7 +36,7 @@ export const renderAgreementFlaggedEntry: EntryRenderer<AgreementNoticeRecord> =
       glyph: "!",
       title: joinFields(["Agreement", "keeps being broken"]),
       tone: "warning",
-      why: `"${normalizeRendererText(record.text)}" was broken ${record.n} times.`,
+      why: `"${text}" was broken ${record.n} times.`,
       extra: [{ text: `/agreements ack ${id} resets it; /agreements drop ${id} removes it.`, tone: "dim" as const }],
       detail: joinFields([id, record.by === "human" ? "written by you" : "learned by the agent"]),
     },
