@@ -1,4 +1,7 @@
 import { expect, onTestFinished, test } from "bun:test"
+import { writeFile } from "node:fs/promises"
+import { join } from "node:path"
+import { decode, encode } from "./row-fields"
 import { randomUUID } from "node:crypto"
 import { planFactsMutation } from "../facts/mutation-plan"
 import { applyFactsRecovery } from "../facts/recovery"
@@ -25,7 +28,7 @@ const released = [
   "",
 ].join("\n")
 
-async function stores() {
+async function stores(seed = true) {
   const server = new FakeSyncServer()
   const open = async (name: string) => {
     const device = await makeDevice(server, name, undefined, { realStore: true })
@@ -39,9 +42,11 @@ async function stores() {
     for (const store of [a, b, a, b])
       expect(await store.device.engine.runCycle()).toMatchObject({ refused: 0, rejectedItems: 0, held: [] })
   }
-  await a.device.write(AGREEMENTS_PATH, released)
-  await a.repo.commitWrite([AGREEMENTS_PATH], "released ledger", author)
-  await sync()
+  if (seed) {
+    await a.device.write(AGREEMENTS_PATH, released)
+    await a.repo.commitWrite([AGREEMENTS_PATH], "released ledger", author)
+    await sync()
+  }
   return { a: a.repo, b: b.repo, sync }
 }
 
@@ -121,4 +126,62 @@ test("3.11 a real sync after the log write and before the picture write keeps bo
   expect(left.rows.find((row) => row.id === id)?.n).toBe(1)
   expect(left.picture?.match(/<!-- agreement-event:/g)).toHaveLength(3)
   expect((await readLedger(b)).rows).toEqual(left.rows)
+})
+
+test("C4.6 the v5.1.206 and v5.1.207 count rewrite survives sync without changing fields or importing its count", async () => {
+  // given
+  const { a, b, sync } = await stores(false)
+  const fields = { text: "Review", about: "docs", except: ["drafts", "notes"], until: "2099-01-01" }
+  const text = encode(fields)
+  const policy = { threshold: 3, limit: 128 }
+  const message = {
+    op: "instruction",
+    text,
+    scope: "project",
+    sentAt: t,
+    source: { sessionId: "s", messageId: "instruction" },
+    speaker: "person",
+  } as const
+  await changeLedger(a, author, (ops) => decideMessage(ops, message, policy))
+  await sync()
+  const before = (await readLedger(b)).picture
+  // Both tags produced these exact bytes for a reaffirm on December 2.
+  const after = [
+    "---",
+    "description: Working agreements and their recorded counts",
+    "---",
+    '- [project] Review [about "docs"] [except "drafts" "notes"] [until 2099-01-01] <!-- id: e06ea83ddd; by: agent; n: 1; since: 2026-12-01; last: 2026-12-02; status: active -->',
+    "<!-- agreement-id: e06ea83ddd -->",
+    "<!-- agreement-event: 892770753ce761e926807ea25d11756f06c37481355791f7649da73fb8da2ca5 -->",
+    "<!-- agreement-event: d4eba864d4da2f10c4e573fd061277a83123de9692d9b57e1b4e2355e9c89186 -->",
+    "<!-- agreement-event: f2bbd50219bd962da05412e0d4d30194668e31fd78090374f63b8016d4df1dd4 -->",
+    "",
+  ].join("\n")
+  expect(before).toBe(
+    after
+      .replace("n: 1;", "n: 0;")
+      .replace("12-02", "12-01")
+      .replace(/<!-- agreement-event: .*?-->\n/, ""),
+  )
+  // when
+  await writeFile(join(b.dir, AGREEMENTS_PATH), after)
+  await b.commitWrite([AGREEMENTS_PATH], "released count", author)
+  await sync()
+  const back = await readLedger(a)
+  expect(back.picture).toBe(after)
+  expect(back.rows[0]).toMatchObject({ text, n: 0 })
+  await changeLedger(a, author, (ops) =>
+    decideMessage(
+      ops,
+      { op: "breach", id: "e06ea83ddd", sentAt: t + 1, source: { sessionId: "s", messageId: "next" } },
+      policy,
+    ),
+  )
+  await sync()
+  // then
+  const view = await readLedger(b)
+  expect(view.rows).toEqual([expect.objectContaining({ text, n: 1 })])
+  expect(decode(view.rows[0]?.text ?? "")).toEqual(fields)
+  expect(view.ops.filter((o) => o.op === "source")).toEqual([expect.objectContaining({ speaker: "person" })])
+  expect(view.picture).toContain(text)
 })

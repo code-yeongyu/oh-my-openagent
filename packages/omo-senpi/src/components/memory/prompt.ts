@@ -1,6 +1,7 @@
 import type { BeforeAgentStartEventResult } from "@code-yeongyu/senpi"
 import { join } from "node:path"
 import {
+  expirySlot,
   GitMemoryRepo,
   MemoryBlockCache,
   markMemoryBlock,
@@ -103,19 +104,20 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
     revision: string,
     expiries: readonly MemoryExpiry[],
     asOfMs: number,
+    agreementNow: number,
     degraded: readonly string[],
   ): Promise<number> => {
     // A degraded compile may have dropped an unreadable file from the expiry catalogue, so the slot derived
     // now could be an earlier slot of a complete compile. Estimate for this moment without the shared cache.
-    if (degraded.length > 0) return cache.track(() => estimateSystemTokens(repo, revision, asOfMs))
-    const slot = expiries.filter(({ expiresAtMs }) => expiresAtMs <= asOfMs).length
+    if (degraded.length > 0) return cache.track(() => estimateSystemTokens(repo, revision, asOfMs, agreementNow))
+    const slot = expirySlot(expiries, asOfMs, agreementNow)
     const key = `system-projection:${revision}:${slot}`
     let pending = pressureEstimates.get(key)
     if (pending === undefined) {
       // estimateSystemTokens throws on a failed read, so a stored estimate is always the commit's own.
       pending = cache
         .remember(repo, key, revision, async () => ({
-          value: String(await estimateSystemTokens(repo, revision, asOfMs)),
+          value: String(await estimateSystemTokens(repo, revision, asOfMs, agreementNow)),
           persist: true,
         }))
         .then(Number)
@@ -161,12 +163,13 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
       blockOptions(context),
       turn.revision,
       turn.asOfMs,
+      turn.nowMs,
     )
     const pressureBlock = await addMemoryPressureMetadata(
       block,
       turn.revision,
       options.resolveCompileWarnTokens?.(context.identity),
-      (revision) => estimatePressure(repo, revision, expiries, turn.asOfMs, degraded),
+      (revision) => estimatePressure(repo, revision, expiries, turn.asOfMs, turn.nowMs, degraded),
     )
     return { turn, expiries, pressureBlock }
   }
@@ -253,7 +256,7 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
           at,
         )
         if (options.resolveCompileWarnTokens?.(context.identity) !== undefined)
-          await estimatePressure(repo, head, expiries, at, degraded)
+          await estimatePressure(repo, head, expiries, at, at, degraded)
       })
     },
   })
@@ -281,8 +284,8 @@ async function previewTurn(
   pins: ProjectionPins,
   input: Parameters<ProjectionPins["peek"]>[0],
 ): Promise<ProjectionTurn> {
-  const { revision, asOfMs } = await pins.peek(input)
-  return { revision, asOfMs, expiryNoticedThroughMs: asOfMs, nowMs: asOfMs }
+  const preview = await pins.peek(input)
+  return { ...preview, expiryNoticedThroughMs: preview.asOfMs }
 }
 
 function defaultCreateRepo(context: MemoryIdentityContext): GitMemoryRepo {

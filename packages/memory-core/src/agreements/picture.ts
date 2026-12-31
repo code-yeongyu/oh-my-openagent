@@ -2,6 +2,7 @@ import { parseMemoryFile, renderMemoryFile } from "../memfs/frontmatter"
 import { stampReceipt } from "../tools/claim-frontmatter"
 import { parseAgreementEventLine, serializeAgreementEvents } from "./events"
 import { AGREEMENT_MARKER, normalizeAgreementText, parseAgreementsLedger, serializeAgreementsLedger } from "./format"
+import { ended } from "./row-fields"
 import { line, type Op } from "./ops"
 import { creation, day, project } from "./project"
 import { AGREEMENTS_DESCRIPTION, DEFAULT_AGREEMENTS_POLICY, type AgreementItem } from "./types"
@@ -90,16 +91,17 @@ export function draw(
   ops: readonly Op[],
   events: readonly string[] = [],
   threshold = DEFAULT_AGREEMENTS_POLICY.needsHumanThreshold,
+  now = Date.now(),
 ): string {
   const { file, rows, ids, receipts, other } = inspect(existing)
   const { rules } = project(ops, { threshold })
-  const live = [...rules.values()].filter((rule) => rule.state === "live")
+  const live = [...rules.values()].filter((rule) => rule.state === "live" && !ended(rule, now))
   const pending = rows.filter(({ item }) => ids.has(item.id) && !rules.has(item.id))
   const newIds = new Set<string>()
   const additional = new Set(events)
   for (const op of ops) {
     if (op.op === "used") additional.add(op.ev)
-    else if (!ids.has(op.id)) newIds.add(op.id)
+    else if (op.op !== "source" && !ids.has(op.id)) newIds.add(op.id)
   }
   const body =
     serializeAgreementsLedger(live, [

@@ -28,7 +28,8 @@ test("3.1 and 3.3 preserve unknown lines, canonicalize keys and deduplicate phys
 
 test("3.2 full wording, code-unit ties, monotone person clock and required send time", () => {
   // given
-  const same = { ...human, text: 'ＣHECK   FILES [about "reports"]!' }
+  const same = { ...human, text: 'ＣHECK   FILES [about "REPORTS"]' }
+  const literal = { ...human, id: other, text: 'ＣHECK   FILES [about "reports"]!' }
   const later = { ...human, text: "a" }
   const earlier = { ...human, text: "Z" }
   // when
@@ -36,6 +37,9 @@ test("3.2 full wording, code-unit ties, monotone person clock and required send 
   const unknown = decideMessage([agent], { op: "breach", source, id }, policy)
   // then
   expect(add.ops).toEqual([{ ...human, op: "restore", t: 3 }])
+  // C4.2 requires the canonical suffix to reach the end of the wording.
+  expect(decideCommand([literal], { op: "add", text, scope }, 1).outcome).toBe("add")
+  expect(project([literal, agent], policy).rows).toHaveLength(2)
   expect(decideCommand([same], { op: "add", text: "Check files", scope }, 6).outcome).toBe("add")
   expect(project([later, earlier], policy).rows[0]?.text).toBe("a")
   expect(unknown.ops).toEqual([])

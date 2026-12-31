@@ -162,7 +162,7 @@ export function project(ops: readonly Op[], { threshold }: { threshold: number }
   const admitted = new Set<string>()
   const repeated = new Set<string>()
   for (const op of ops) {
-    if (op.op === "used") continue
+    if (op.op === "used" || op.op === "source") continue
     if (op.op === "refuse") {
       const prior = refused.get(op.id)
       if (!prior || compareOps(op, prior) > 0) refused.set(op.id, op)

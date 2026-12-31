@@ -186,3 +186,25 @@ it("keeps the live rule and flag when a breach pushes a legacy count beyond the 
   // then
   expect(compiledAgreementItems(block)).toEqual([expect.objectContaining({ text, flagged: true, n: 1_000_000 })])
 })
+
+it("removes each ended row at its instant with one revision and one cache", async () => {
+  // given
+  const ends = ["2028-02-29", "2028-03-01T01:00:00+00:00"]
+  const text = ends.map((end, i) => "Check " + i + " [until " + end + "]")
+  const log =
+    text
+      .map((text, i) => JSON.stringify({ op: "add", t: 0, id: String(i).repeat(10), text, scope: "global" }))
+      .join("\n") + "\n"
+  const repo = await repoWith({ "agreements.ops": log })
+  const cache = new MemoryBlockCache()
+  const midnight = Date.parse("2028-03-01T00:00:00Z")
+  const at = async (now: number) =>
+    compiledAgreementItems(await cache.compile(repo, "template", { agentId: "agent-one" }, undefined, now)).map(
+      (row) => row.text,
+    )
+  // when / then
+  expect(await at(midnight - 1)).toEqual(text)
+  expect(await at(midnight)).toEqual(text.slice(1))
+  expect(await at(midnight + 3600000)).toEqual([])
+  expect(await at(midnight - 1)).toEqual(text)
+})

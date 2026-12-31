@@ -1,14 +1,15 @@
 import { randomBytes } from "node:crypto"
 import { sourceEventKey } from "./events"
-import { agreementId, normalizeAgreementText } from "./format"
-import { messageKey, messageRuleId, validTime, type Op, type RuleOp } from "./ops"
+import { releasedAgreementId, normalizeAgreementText } from "./format"
+import { decode, ended, validateNewText } from "./row-fields"
+import { isPerson, messageKey, messageRuleId, validTime, type Op, type RuleOp } from "./ops"
 import { waitingRows } from "./picture"
 import { project, type Projection, type Row, type Rule } from "./project"
 import { DEFAULT_AGREEMENTS_POLICY, type AgreementScope, type AgreementSourceEvent } from "./types"
 
 type Words = { text: string; scope: AgreementScope }
 export type AgreementCommand = ({ op: "add" } & Words) | { op: "restore" | "retire" | "drop" | "ack"; id: string }
-export type AgreementMessage = { source: AgreementSourceEvent; sentAt?: number | string } & (
+export type AgreementMessage = { source: AgreementSourceEvent; sentAt?: number | string; speaker?: string } & (
   | ({ op: "instruction" } & Words)
   | { op: "breach"; id: string; text?: string }
   | { op: "propose"; id: string; reason: string }
@@ -33,16 +34,21 @@ function matches(view: Projection, text: string): Rule[] {
 }
 
 function checkText(text: string | undefined) {
-  if (text && /<!--|-->/.test(text)) throw new TypeError("Agreement text cannot contain HTML comment markers.")
+  if (text !== undefined) validateNewText(decode(text).text)
 }
 
 export function decideCommand(ops: readonly Op[], command: AgreementCommand, now: number): Decision {
   if (command.op === "add") checkText(command.text)
   const view = project(ops, { threshold: DEFAULT_AGREEMENTS_POLICY.needsHumanThreshold })
   let t = now
-  for (const op of ops) if ("t" in op) t = Math.max(t, op.t + 1)
+  for (const op of ops) if ("t" in op && op.op !== "source") t = Math.max(t, op.t + 1)
   if (!validTime(t)) throw new RangeError("Invalid agreement clock")
   const targets = command.op === "add" ? matches(view, command.text) : rowTargets(view, command.id, true)
+  if (
+    (command.op === "add" && ended(command, now)) ||
+    (command.op === "restore" && targets.some((row) => ended(row, now)))
+  )
+    throw new Error("This agreement has ended. Add it with a new end or without one.")
   if (command.op === "add" && targets.length === 0) {
     return { outcome: "add", ops: [{ ...command, id: randomBytes(5).toString("hex"), t }] }
   }
@@ -56,10 +62,11 @@ export function decideCommand(ops: readonly Op[], command: AgreementCommand, now
   return { outcome: changes[0]?.op ?? "ignored", ops: changes }
 }
 
-function victim(view: Projection, touched: Set<string>, waiting: string[]): Row | undefined {
+function victim(view: Projection, touched: Set<string>, waiting: string[], now: number): Row | undefined {
   return view.rows
     .filter(
       (row) =>
+        !ended(row, now) &&
         row.by === "agent" &&
         row.n === 0 &&
         !row.proposal &&
@@ -72,7 +79,7 @@ function victim(view: Projection, touched: Set<string>, waiting: string[]): Row 
 function evict(ops: readonly Op[], row: Row, view: Projection, sent: number): RuleOp[] {
   return row.ids.map((id) => {
     let t = sent
-    for (const op of ops) if ("id" in op && op.id === id) t = Math.max(t, op.t + 1)
+    for (const op of ops) if ("id" in op && op.op !== "source" && op.id === id) t = Math.max(t, op.t + 1)
     return { op: "evict", t, id, keys: view.rules.get(id)?.keys ?? [] }
   })
 }
@@ -80,7 +87,7 @@ function evict(ops: readonly Op[], row: Row, view: Projection, sent: number): Ru
 export function decideMessage(
   ops: readonly Op[],
   message: AgreementMessage,
-  { threshold, limit }: { threshold: number; limit: number },
+  { threshold, limit, now = Date.now() }: { threshold: number; limit: number; now?: number },
   picture?: string,
 ): Decision {
   if ("text" in message) checkText(message.text)
@@ -132,20 +139,32 @@ export function decideMessage(
   for (const { id } of changes) {
     const rule = after.rules.get(id)
     receipts.add(sourceEventKey(id, source))
-    if (rule) receipts.add(sourceEventKey(agreementId(rule.text), source))
+    if (rule) receipts.add(sourceEventKey(releasedAgreementId(rule.text), source))
   }
   if (message.op === "instruction") {
-    const waiting = waitingRows(picture, ops).map((item) => normalizeAgreementText(item.text))
+    const waiting = waitingRows(picture, ops)
+      .filter((row) => !ended(row, now))
+      .map((item) => normalizeAgreementText(item.text))
     const size = (view: Projection) =>
-      new Set([...waiting, ...view.rows.map((row) => normalizeAgreementText(row.text))]).size
+      new Set([
+        ...waiting,
+        ...view.rows.filter((row) => !ended(row, now)).map((row) => normalizeAgreementText(row.text)),
+      ]).size
     if (size(after) > limit && size(after) > size(before)) {
-      const row = victim(after, new Set(changes.map((op) => op.id)), waiting)
+      const row = victim(after, new Set(changes.map((op) => op.id)), waiting, now)
       if (!row) {
         const { text } = message
         const id = messageRuleId(text, key)
         return { outcome: "refuse", ops: duplicate("refuse", id) ? [] : [{ op: "refuse", t, key, id, text }] }
       }
       changes.push(...evict(ops, row, after, t))
+    }
+  }
+  const { speaker } = message
+  if (isPerson(speaker)) {
+    for (const change of changes.slice()) {
+      if (change.op === "new" || change.op === "again" || change.op === "breach")
+        changes.push({ op: "source", t, key, id: change.id, speaker })
     }
   }
   return { outcome: first.op, ops: changes, receipts: [...receipts] }

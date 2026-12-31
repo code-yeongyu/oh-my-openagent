@@ -1,5 +1,6 @@
 import {
   agreementTextProblem,
+  ended,
   cleanAgreementText,
   readLedger,
   changeLedger,
@@ -21,21 +22,16 @@ import { LAZY_MEMORY_COMMANDS, type MemoryCommandPort } from "./metadata"
 
 const USAGE = "usage: /agreements " + LAZY_MEMORY_COMMANDS.agreements.argumentHint
 
-function commandFor(verb: string, words: string[]): AgreementCommand | string {
+function commandFor(verb: string, args: string): AgreementCommand | string {
   if (verb === "add") {
-    const project = words[0] === "--project"
-    const text = cleanAgreementText((project ? words.slice(1) : words).join(" "))
+    const project = /^--project(?:\s|$)/.test(args)
+    const text = cleanAgreementText(project ? args.slice("--project".length) : args)
     const problem = agreementTextProblem(text)
     if (problem) return problem + "\n" + USAGE
     return { op: "add", text, scope: project ? "project" : "global" }
   }
-  const [id] = words
-  if (
-    (verb === "drop" || verb === "ack" || verb === "retire" || verb === "restore") &&
-    words.length === 1 &&
-    id &&
-    /^[0-9a-f]{10}$/.test(id)
-  )
+  const id = args
+  if ((verb === "drop" || verb === "ack" || verb === "retire" || verb === "restore") && id && /^[0-9a-f]{10}$/.test(id))
     return { op: verb, id }
   return USAGE
 }
@@ -54,18 +50,19 @@ export function registerAgreementsCommand(pi: MemoryCommandPort, deps: MemoryCom
       const threshold =
         settings.agents[identity.identity]?.agreements?.needs_human_threshold ??
         settings.agreements.needs_human_threshold
-      if (verb === "explain") return explain(repo, ctx, rest, threshold)
-      const list = async () => renderList(await readLedger(repo, "HEAD", { threshold }))
+      const clock = () => deps.now?.() ?? Date.now()
+      if (verb === "explain") return explain(repo, ctx, rest, threshold, clock())
+      const list = async () => renderList(await readLedger(repo, "HEAD", { threshold }), clock())
       try {
         if (verb === "list" && !rest.length) return respond(ctx, await list())
-        const command = commandFor(verb, rest)
+        const command = commandFor(verb, args.trim().slice(verb.length).trim())
         if (typeof command === "string") return respond(ctx, command, "error")
         const sessionId = sessionIdOf(ctx)
         const result = await changeLedger(
           repo,
           { agentId: identity.identity, authorName: "Human" },
           (ops) => {
-            const decision = decideCommand(ops, command, deps.now?.() ?? Date.now())
+            const decision = decideCommand(ops, command, clock())
             if (!decision.ops.length && command.op !== "add") throw new Error("no agreement has id " + command.id)
             return decision
           },
@@ -91,25 +88,28 @@ export function registerAgreementsCommand(pi: MemoryCommandPort, deps: MemoryCom
   })
 }
 
-function renderList(view: Ledger): string {
+function renderList(view: Ledger, now: number): string {
+  const current = (row: { text: string }) => !ended(row, now)
   const lines: string[] = []
   for (const [label, rows] of [
-    ["Live", view.rows],
-    ["Retired", view.retired],
-    ["Evicted", view.evicted],
+    ["Live", view.rows.filter(current)],
+    ["Retired", view.retired.filter(current)],
+    ["Evicted", view.evicted.filter(current)],
+    ["Ended", [...view.rows, ...view.retired, ...view.evicted].filter((row) => ended(row, now))],
   ] as const) {
     if (!rows.length) continue
     lines.push(label)
     for (const row of rows) {
-      const flag = row.status === "needs-human" ? "  NEEDS-HUMAN" : ""
+      const flag = label !== "Ended" && row.status === "needs-human" ? "  NEEDS-HUMAN" : ""
       lines.push(
         `${row.id}  [${row.scope}] [${row.by}] recorded x${row.n}${flag}`,
         `  ${displayLine(row.text)}`,
         `  since ${row.since ?? "?"}, last ${row.last ?? "never"}`,
       )
-      if (row.proposal) lines.push("  Proposed retirement: " + displayLine(row.proposal.reason))
+      if (label !== "Ended" && row.proposal) lines.push("  Proposed retirement: " + displayLine(row.proposal.reason))
     }
   }
-  if (view.waiting.length) lines.push("Waiting for sync", ...view.waiting.map((item) => displayLine(item.text)))
+  const waiting = view.waiting.filter(current)
+  if (waiting.length) lines.push("Waiting for sync", ...waiting.map((item) => displayLine(item.text)))
   return lines.join("\n") || "no agreements yet; /agreements add <text> records one in your words"
 }

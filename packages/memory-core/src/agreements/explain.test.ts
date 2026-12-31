@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
+import { project } from "./project"
+import type { Op } from "./ops"
 import { explainAgreement } from "./explain"
 import { agreementId } from "./format"
 import { sourceEventKey } from "./events"
@@ -101,4 +103,22 @@ describe("explainAgreement: recorded counts and receipt membership", () => {
     expect(result.item?.n).toBe(0)
     expect(result.sourceMatch).toBeUndefined()
   })
+})
+
+test("sources describe only matching messages and conflicting speakers stay unknown", () => {
+  // given
+  const rule = { op: "new", id: ID, text: TEXT, t: 1, scope: "global", key: "m" } as const
+  const source = { op: "source", id: ID, t: 1, key: "m", speaker: "person" } as const
+  const other = { ...source, speaker: "person:fixture" } as const
+  // when
+  const explain = (ops: Op[]) => explainAgreement({ ...project(ops, { threshold: 1 }), ops }, ID).sources
+  // then
+  expect(explain([rule, source])).toEqual([{ id: ID, key: "m", speaker: "person" }])
+  for (const pair of [
+    [source, other],
+    [other, source],
+  ]) {
+    expect(explain([rule, ...pair])).toEqual([{ id: ID, key: "m", speaker: "unknown" }])
+  }
+  expect(explain([rule, { ...source, t: 2 }])).toEqual([])
 })

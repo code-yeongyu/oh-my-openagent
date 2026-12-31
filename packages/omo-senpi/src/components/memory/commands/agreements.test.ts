@@ -332,3 +332,34 @@ test("commands target every id behind a row and report each count", async () => 
   await run("drop 1234567890")
   expect((await readLedger(repo)).rows).toHaveLength(0)
 })
+
+test("ended rules remain inspectable but cannot be restored or added with an elapsed end", async () => {
+  // given
+  const id = "1234567890"
+  const text = "Check links [until 2020-01-01]"
+  const { repo, run, ctx } = await setup(
+    "---\ndescription: Rules\n---\n- [global] " + text + " <!-- id: " + id + " -->\n",
+  )
+  const before = await repo.head()
+  // when
+  const list = await run("list")
+  const explanation = await run("explain " + id)
+  await run("restore " + id)
+  await run("add " + text)
+  // then
+  expect(await repo.head()).toBe(before)
+  expect(ctx.ui.notifications.slice(-2).map((n) => n.level)).toEqual(["error", "error"])
+  expect(list).toContain("Ended")
+  expect(explanation).toContain("ended")
+  expect(explanation).toContain("2020-01-01")
+})
+
+test("adding literal suffix-like text and a canonical target preserves their spaces", async () => {
+  // given
+  const { repo, run } = await setup()
+  const words = ["Check [until  2020-01-01]", 'Check [about "local  files"]']
+  // when
+  for (const text of words) await run("add --project " + text)
+  // then
+  expect((await readLedger(repo)).rows.map((row) => row.text).sort()).toEqual(words.sort())
+})

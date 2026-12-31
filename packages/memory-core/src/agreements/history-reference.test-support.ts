@@ -10,6 +10,7 @@ export type RuleOperation = { id: string; t: number } & (
   | ({ op: "ack" | "drop" } & Snapshot)
   | ({ op: "new" | "again"; key: string } & Words)
   | { op: "breach"; key: string; text?: string }
+  | { op: "source"; key: string; speaker: "person" | `person:${string}` }
   | { op: "propose"; key: string; reason: string }
   | { op: "evict"; keys: string[] }
   | { op: "refuse"; key: string; text: string }
@@ -33,6 +34,7 @@ const unique = (xs: string[]) => [...new Set(xs)].sort()
 const day = (t: number) => new Date(t).toISOString().slice(0, 10)
 const fields = {
   used: "op ev",
+  source: "op t key id speaker",
   add: "op t id text scope",
   restore: "op t id text scope",
   retire: "op t id by text scope",
@@ -56,7 +58,7 @@ function canonical(o: RuleOperation): RuleOperation {
 export function line(o: Operation) {
   return JSON.stringify(o.op === "used" ? o : canonical(o), fields[o.op].split(" ")) + "\n"
 }
-const named = (log: Log) => [...log].filter((o) => o.op !== "used")
+const named = (log: Log) => [...log].filter((o) => o.op !== "used" && o.op !== "source")
 const cmp = (a: string, b: string) => (a > b ? 1 : a < b ? -1 : 0)
 const compare = (a: RuleOperation, b: RuleOperation) => a.t - b.t || cmp(line(a), line(b))
 const after = (a: RuleOperation, b?: RuleOperation) => !b || compare(a, b) > 0

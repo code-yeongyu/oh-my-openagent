@@ -1,6 +1,7 @@
 import { isAgreementLog } from "../memfs/agreement-paths"
 import { AGREEMENTS_PATH } from "../agreements/types"
 import { parseAgreementsLedger } from "../agreements/format"
+import { endInstant } from "../agreements/row-fields"
 import { renderAgreementRows } from "./agreement-section"
 import type { GitMemoryRepo } from "../git"
 import { isMemoryExpired, memoryExpiresAtMs } from "../memfs/expiry"
@@ -63,6 +64,7 @@ export async function compileMemoryBlockWithReads(
   options: CompileMemoryBlockOptions,
   asOfMs: number = Date.now(),
   loadRenderer = loadExternalProjectionRenderer,
+  agreementNow = asOfMs,
 ): Promise<{
   readonly block: string
   readonly degraded: readonly string[]
@@ -77,7 +79,7 @@ export async function compileMemoryBlockWithReads(
   const agreements =
     revision && (paths.includes(AGREEMENTS_PATH) || paths.some(isAgreementLog))
       ? await import("#memory-external-projection")
-          .then((runtime) => runtime.readAgreementProjection(repo, revision, options.agreementThreshold))
+          .then((runtime) => runtime.readAgreementProjection(repo, revision, options.agreementThreshold, agreementNow))
           .catch(() => {
             reads.degraded.push("Agreement projection unavailable")
             return undefined
@@ -87,6 +89,7 @@ export async function compileMemoryBlockWithReads(
   const expiries = [persona, identity, agreements, ...systemFiles].flatMap((file) =>
     file?.expiresAtMs === undefined ? [] : [{ path: file.relativePath, expiresAtMs: file.expiresAtMs }],
   )
+  if (agreements) expiries.push(...agreements.ends)
   const externalPaths = paths.filter(isExternalPath)
   const external = await projectionInput(repo, revision, externalPaths, options.projection)
   if (external.recencyUnavailable === true)
@@ -168,16 +171,15 @@ async function readSystemFile(
   return parseSystemFile(relativePath, content)
 }
 
-function parseSystemFile(relativePath: string, content: string): SystemFileRead | undefined {
+function parseSystemFile(relativePath: string, content: string, now = Date.now()): SystemFileRead | undefined {
   try {
     const parsed = parseMemoryFile(content)
     const expiresAtMs = memoryExpiresAtMs(parsed.frontmatter)
+    const rows = relativePath === AGREEMENTS_PATH ? parseAgreementsLedger(parsed.body).items : undefined
     return {
       relativePath,
-      body:
-        relativePath === AGREEMENTS_PATH
-          ? renderAgreementRows(parseAgreementsLedger(parsed.body).items)
-          : redactSecretLikeMaterial(parsed.body),
+      ...(rows && { pendingEnd: rows.some((row) => (endInstant(row) ?? -Infinity) > now) }),
+      body: rows ? renderAgreementRows(rows, now) : redactSecretLikeMaterial(parsed.body),
       description: redactSecretLikeMaterial(parsed.frontmatter.description),
       ...(expiresAtMs === undefined ? {} : { expiresAtMs }),
     }
@@ -187,11 +189,17 @@ function parseSystemFile(relativePath: string, content: string): SystemFileRead 
 }
 
 /** Only the sections contributed by system/, without the shared reminder, external listing or agent metadata. */
-export function measureSystemProjection(sources: readonly { path: string; content: string }[], asOfMs = Date.now()) {
-  const files = sources.map(({ path, content }) => parseSystemFile(path, content))
+export function measureSystemProjection(
+  sources: readonly { path: string; content: string }[],
+  asOfMs = Date.now(),
+  agreementNow = asOfMs,
+) {
+  const files = sources.map(({ path, content }) => parseSystemFile(path, content, agreementNow))
   return {
     totalBytes: Buffer.byteLength(renderProjection(files, asOfMs, "")),
-    hasPendingExpiry: files.some((file) => file?.expiresAtMs !== undefined && file.expiresAtMs > asOfMs),
+    hasPendingExpiry: files.some(
+      (file) => file?.pendingEnd || (file?.expiresAtMs !== undefined && file.expiresAtMs > asOfMs),
+    ),
     // Standalone sizes include each file's wrappers. The combined projection shares them.
     fileSizes: () =>
       sources.map(({ path }, i) => ({ path, bytes: Buffer.byteLength(renderProjection([files[i]], asOfMs, "")) })),
@@ -235,6 +243,7 @@ function renderProjection(
 }
 
 interface SystemFileRead extends CompiledSystemFile {
+  readonly pendingEnd?: boolean
   readonly expiresAtMs?: number
 }
 

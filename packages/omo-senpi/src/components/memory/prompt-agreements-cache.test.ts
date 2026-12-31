@@ -157,3 +157,37 @@ test("an eviction and a proposal reach both the person and the model once while 
     expect(second?.message?.content ?? "").not.toContain(part)
   }
 })
+
+test("a pinned prompt follows individual rule ends while other files stay pinned", async () => {
+  // given
+  const { repo, context } = await fixture()
+  const midnight = Date.parse("2028-03-01")
+  let now = midnight - 1
+  const path = "system/check.md"
+  const other = "Review local notes"
+  const op: Op = { op: "add", id: ID, t: 1, text: TEXT + " [until 2028-02-29]", scope: "global" }
+  await writeFile(join(repo.dir, AGREEMENTS_LOG_PATH), line(op) + "\n")
+  await writeFile(join(repo.dir, path), "---\ndescription: Notes\nexpires: 2028-03-01\n---\n" + other + "\n")
+  await repo.commitWrite([path, AGREEMENTS_LOG_PATH], "rules", { authorName: "Fixture", agentId: "fixture" })
+  const pi = new FakeExtensionAPI()
+  pi.on(
+    "before_agent_start",
+    createMemoryPromptHandler({
+      resolveContext: () => context,
+      createRepo: () => repo,
+      cache: new MemoryBlockCache(),
+      pins: createProjectionPins({ now: () => now }),
+    }),
+  )
+  const turn = (n: number) => dispatchEvent(pi, beforeAgentStart("base"), eventContext(SESSION, liveBranch(n)))
+  // when
+  const before = await turn(1)
+  now = midnight
+  const after = await turn(2)
+  // then
+  expect(before?.systemPrompt).toContain(TEXT)
+  expect(after?.systemPrompt).not.toContain(TEXT)
+  expect(after?.systemPrompt).toContain(other)
+  expect(after?.message?.content).toContain(path)
+  expect(after?.message?.content).not.toContain(AGREEMENTS_LOG_PATH)
+})

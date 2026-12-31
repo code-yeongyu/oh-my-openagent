@@ -13,7 +13,7 @@ export const MEMORY_TEMPLATE_STRUCTURE_VERSION = "senpi-memory-v2"
  * Bump with ANY change to the bytes `compileMemoryBlockAtRevision` produces for the same inputs: persisted blocks
  * are keyed by it and by the caller's `build`, and a block compiled by older code must never be served.
  */
-export const MEMORY_BLOCK_COMPILER_VERSION = 7
+export const MEMORY_BLOCK_COMPILER_VERSION = 8
 
 export function hashMemoryTemplate(template: string): string {
   return createHash("sha256").update(MEMORY_TEMPLATE_STRUCTURE_VERSION).update("\0").update(template).digest("hex")
@@ -111,8 +111,9 @@ export class MemoryBlockCache {
     options: CompileMemoryBlockOptions,
     pinnedRevision?: string | null,
     asOfMs?: number,
+    agreementNow?: number,
   ): Promise<CompiledMemoryBlock> {
-    return this.track(() => this.compileWithExpiriesAt(repo, template, options, pinnedRevision, asOfMs))
+    return this.track(() => this.compileWithExpiriesAt(repo, template, options, pinnedRevision, asOfMs, agreementNow))
   }
 
   private async compileWithExpiriesAt(
@@ -121,6 +122,7 @@ export class MemoryBlockCache {
     options: CompileMemoryBlockOptions,
     pinnedRevision: string | null | undefined,
     asOfMs: number | undefined,
+    agreementNow?: number,
   ): Promise<CompiledMemoryBlock> {
     const revision = pinnedRevision === undefined ? await repo.head() : pinnedRevision
     const at = asOfMs ?? (this.options.now ?? Date.now)()
@@ -135,18 +137,18 @@ export class MemoryBlockCache {
     ])
     const entry = this.entryFor(key, revision ?? "no-head")
     if (entry.expiries === undefined && entry.first !== undefined) await entry.first.catch(() => undefined)
-    const slot = entry.expiries === undefined ? undefined : expirySlot(entry.expiries, at)
+    const slot = entry.expiries === undefined ? undefined : expirySlot(entry.expiries, at, agreementNow)
     const existing = slot === undefined ? undefined : entry.blocks.get(slot)
     if (existing !== undefined) return existing
 
     const computing =
       revision === null
         ? compileMemoryBlockWithReads(repo, null, options, at)
-        : this.compileStored(repo, `block:${key}:${JSON.stringify(options)}`, revision, options, at)
+        : this.compileStored(repo, `block:${key}:${JSON.stringify(options)}`, revision, options, at, agreementNow)
     const pending = computing.then(({ block, expiries, degraded }) => {
       if (degraded.length === 0) {
         entry.expiries ??= expiries
-        entry.blocks.set(expirySlot(expiries, at), pending)
+        entry.blocks.set(expirySlot(expiries, at, agreementNow), pending)
       } else if (slot !== undefined && entry.blocks.get(slot) === pending) {
         entry.blocks.delete(slot)
       }
@@ -183,11 +185,12 @@ export class MemoryBlockCache {
     revision: string,
     options: CompileMemoryBlockOptions,
     asOfMs: number,
+    agreementNow?: number,
   ): Promise<CompiledMemoryBlock> {
     const store = this.options.store === undefined ? undefined : await this.storeWithin(repo.dir)
     const key = this.persistKey(revision, name)
     const stored = store === undefined ? undefined : await store.getBlock(key)
-    if (stored !== undefined && stored.slot === expirySlot(stored.expiries, asOfMs)) {
+    if (stored !== undefined && stored.slot === expirySlot(stored.expiries, asOfMs, agreementNow)) {
       return { block: stored.block, expiries: stored.expiries, degraded: [] }
     }
     const { block, degraded, expiries } = await compileMemoryBlockWithReads(
@@ -196,9 +199,10 @@ export class MemoryBlockCache {
       options,
       asOfMs,
       this.options.loadExternalProjectionRenderer,
+      agreementNow,
     )
     if (degraded.length > 0) this.options.onDegraded?.({ dir: repo.dir, revision, reasons: degraded })
-    else store?.putBlock(key, { block, expiries, slot: expirySlot(expiries, asOfMs) })
+    else store?.putBlock(key, { block, expiries, slot: expirySlot(expiries, asOfMs, agreementNow) })
     return { block, expiries, degraded }
   }
 

@@ -5,13 +5,14 @@ import {
   type GitMemoryRepo,
 } from "@oh-my-opencode/memory-core"
 
-import { respond, type MemoryCommandContext } from "./types"
+import { displayLine, respond, type MemoryCommandContext } from "./types"
 
 export async function explain(
   repo: GitMemoryRepo,
   ctx: MemoryCommandContext,
   args: readonly string[],
   threshold: number,
+  now: number,
 ): Promise<string> {
   const [id, sessionId, messageId] = args
   if ((args.length !== 1 && args.length !== 3) || id === undefined || !/^[0-9a-f]{10}$/.test(id)) {
@@ -25,7 +26,7 @@ export async function explain(
     if (head === null) return respond(ctx, "No readable HEAD for the local memory repository.", "error")
     const ledger = await readLedger(repo, head, { threshold })
     state = ledger.rules.get(id)?.state
-    result = explainAgreement(ledger, id, source)
+    result = explainAgreement(ledger, id, source, now)
   } catch {
     // Git and frontmatter errors may contain paths or raw ledger lines.
     return respond(ctx, "Cannot read the committed agreements ledger. Try /doctor.", "error")
@@ -38,14 +39,15 @@ export async function explain(
   }
   const expiry = fileExpiresAtMs === undefined ? "none" : new Date(fileExpiresAtMs).toISOString()
   const lines = [
-    "State: " + state,
+    "State: " + (result.ended ? "ended" : state),
+    ...(result.sources ?? []).map((o) => `${o.id} speaker ${displayLine(o.speaker)}`),
     ...(result.members ?? []).map((member) => member.id + " recorded x" + member.n),
     `Local HEAD | scope: ${item.scope} | status: ${item.status}`,
     `recorded by: ${item.by} (ledger label, not a verified speaker)`,
     "authority: this record grants no permission.",
     `recorded x${item.n}: new rules start at zero. Only reported breaches increase the count. Older counts may include first observations and repeats.`,
     `since: ${item.since ?? "unknown"} | last: ${item.last ?? "unknown"}`,
-    `lifetime: no individual expiry. The whole ledger's projection expires: ${expiry}.`,
+    `lifetime: ${result.until ?? "no individual expiry"}. The whole ledger's projection expires: ${expiry}.`,
     evidence,
     "/agreements ack <id> resets the count and flag.",
     "/agreements drop <id> removes the item. Both commands retain receipts.",

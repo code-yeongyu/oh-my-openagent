@@ -1,3 +1,4 @@
+import { decode } from "./row-fields"
 import type { FactsPayload } from "../facts/extraction"
 import { AGREEMENT_TEXT_MAX_CHARS, type AgreementExtractionRecord, type AgreementSourceEvent } from "./types"
 
@@ -29,6 +30,7 @@ export function parseAgreementRecord(value: unknown, index: number): AgreementEx
   if (record.action === "propose-retire") {
     const reason = boundedText(record.reason, index)
     if (!reason) throw invalid(index, "reason must be non-empty")
+    if (Array.from(reason).length > AGREEMENT_TEXT_MAX_CHARS) throw invalid(index, "reason is too long")
     return { action: "propose-retire", id: record.id, reason, date, ...withSource }
   }
   const text = record.text === undefined ? undefined : boundedText(record.text, index)
@@ -87,13 +89,18 @@ export function parseAgreementRecordsJsonl(raw: string): AgreementExtractionReco
 }
 
 export function cleanAgreementText(value: string): string {
-  return value.trim().replace(/\s+/g, " ")
+  const text = value.trim()
+  // Whitespace repair could turn literal text into an end or change a quoted target.
+  if (text.endsWith("]") && /\s\[(?:about|except|until)\b/u.test(text)) return text
+  return text.replace(/\s+/g, " ")
 }
 
 export function agreementTextProblem(text: string): string | undefined {
   if (text.length === 0) return "text must be non-empty"
+  if (/[\r\n\u2028\u2029]/u.test(text)) return "text must fit on one line"
   if (text.includes("<!--") || text.includes("-->")) return "text must not contain HTML comment markers"
-  if (text.length > AGREEMENT_TEXT_MAX_CHARS) return `text must be at most ${AGREEMENT_TEXT_MAX_CHARS} characters`
+  if (Array.from(decode(text).text).length > AGREEMENT_TEXT_MAX_CHARS)
+    return `text must be at most ${AGREEMENT_TEXT_MAX_CHARS} characters`
   return undefined
 }
 

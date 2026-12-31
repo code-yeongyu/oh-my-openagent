@@ -42,7 +42,8 @@ export {
   findShrunkNotes,
   recognizeLinkRepair,
 } from "@oh-my-opencode/memory-core/completion-links"
-export { readLedger } from "@oh-my-opencode/memory-core"
+export { bindAgreementSource } from "../facts-agreements"
+export { readLedger, ended, parseAgreementRecordsJsonl } from "@oh-my-opencode/memory-core"
 export { displayLine } from "./types"
 export { deliverNotices } from "../agreement-delivery"
 export { createFactsAgreementTool } from "../facts-agreement-tool"

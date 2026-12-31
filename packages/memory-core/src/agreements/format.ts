@@ -1,3 +1,4 @@
+import { decode } from "./row-fields"
 import { agreementCount } from "./types"
 import { createHash } from "node:crypto"
 
@@ -18,11 +19,25 @@ const ID_RE = /^[0-9a-f]{10}$/
 export const AGREEMENT_MARKER = /^<!-- agreement-id: ([0-9a-f]{10}) -->$/
 
 export function normalizeAgreementText(text: string): string {
-  return normalizeObservationText(text)
+  const row = decode(text)
+  if (row.text === text) return normalizeObservationText(text)
+  // A released normalizer strips punctuation even inside the last quoted field.
+  const fold = (s: string) => s.toLowerCase().trim().replace(/\s+/gu, " ")
+  return JSON.stringify([
+    fold(row.text.normalize("NFKC")),
+    row.about && fold(row.about),
+    row.except?.map(fold),
+    row.until,
+  ])
 }
 
 export function agreementId(text: string): string {
   return createHash("sha256").update(normalizeAgreementText(text)).digest("hex").slice(0, 10)
+}
+
+// Released readers derive their EVENT key from the original whole-string normalization.
+export function releasedAgreementId(text: string): string {
+  return createHash("sha256").update(normalizeObservationText(text)).digest("hex").slice(0, 10)
 }
 
 export function parseAgreementsLedger(body: string): AgreementsLedgerParse {

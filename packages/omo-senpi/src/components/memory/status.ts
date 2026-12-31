@@ -258,14 +258,20 @@ export async function systemPressureReached(
   )
 }
 
-export async function estimateSystemTokens(repo: GitRepoForStatus, head: string, asOfMs?: number): Promise<number> {
-  return Math.floor((await committedSystemProjection(repo, head, asOfMs)).totalBytes / 4)
+export async function estimateSystemTokens(
+  repo: GitRepoForStatus,
+  head: string,
+  asOfMs?: number,
+  agreementNow?: number,
+): Promise<number> {
+  return Math.floor((await committedSystemProjection(repo, head, asOfMs, agreementNow)).totalBytes / 4)
 }
 
 export async function committedSystemProjection(
   repo: Pick<GitRepoForStatus, "lsTreeBlobs" | "readBlobs">,
   head: string,
   asOfMs?: number,
+  agreementNow?: number,
 ) {
   const files = (await repo.lsTreeBlobs(head)).filter(({ path }) => isSystemMarkdown(path))
   const contents = await repo.readBlobs(files.map(({ oid }) => oid))
@@ -274,7 +280,7 @@ export async function committedSystemProjection(
     if (content === undefined) throw new Error(`memory blob ${oid} is missing`)
     return { path, content }
   })
-  return measureSystemProjection(sources, asOfMs)
+  return measureSystemProjection(sources, asOfMs, agreementNow)
 }
 
 export function isSystemMarkdown(path: string): boolean {

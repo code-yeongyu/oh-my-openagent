@@ -1,0 +1,105 @@
+import { parseExpiryInstant } from "../memfs/expiry"
+import { AGREEMENT_TEXT_MAX_CHARS } from "./types"
+
+export interface RowFields {
+  readonly text: string
+  readonly about?: string
+  readonly except?: readonly string[]
+  readonly until?: string
+}
+
+// The released row parser treats literal Unicode line separators as line breaks.
+function quoted(value: string): string {
+  return JSON.stringify(value)
+    .replaceAll("<", "\\u003c")
+    .replaceAll(">", "\\u003e")
+    .replaceAll("\u2028", "\\u2028")
+    .replaceAll("\u2029", "\\u2029")
+}
+
+function bounded(value: string, limit: number): boolean {
+  return typeof value === "string" && value.trim().length > 0 && Array.from(value).length <= limit
+}
+
+function validEnd(value: string): boolean {
+  return parseExpiryInstant(value) !== undefined
+}
+
+export function encode(fields: RowFields): string {
+  const row = canonical(fields)
+  // Reject ambiguous input rather than silently hiding one of the supplied fields.
+  if (fields.text.endsWith("]") && decode(row).text !== fields.text)
+    throw new TypeError("agreement text conflicts with the rule suffix")
+  return row
+}
+
+export function validateNewText(text: string): void {
+  if (!bounded(text, AGREEMENT_TEXT_MAX_CHARS)) throw new TypeError("Agreement text must have 1 to 240 characters.")
+  if (/<!--|-->/.test(text)) throw new TypeError("Agreement text cannot contain HTML comment markers.")
+  if (text.trim() !== text || /[\r\n\u2028\u2029]/u.test(text))
+    throw new TypeError("agreement text must fit on one line")
+}
+
+function canonical({ text, about, except, until }: RowFields): string {
+  validateNewText(text)
+  const parts = [text]
+  if (about !== undefined) {
+    if (!bounded(about, 120)) throw new TypeError("invalid agreement about")
+    parts.push(`[about ${quoted(about)}]`)
+  }
+  if (except !== undefined) {
+    if (!Array.isArray(except) || except.length > 3 || !except.every((part) => bounded(part, 80)))
+      throw new TypeError("invalid agreement except")
+    if (except.length) parts.push(`[except ${except.map(quoted).join(" ")}]`)
+  }
+  if (until !== undefined && until !== "standing") {
+    if (!validEnd(until)) throw new TypeError("invalid agreement until")
+    parts.push(`[until ${until}]`)
+  }
+  return parts.join(" ")
+}
+
+// Read the entire trailing group, including noncanonical separators and ordering.
+// A valid last part must not turn a malformed group into a different rule.
+const PART = /\s+\[(about|except|until)\b((?:[^"\]]|"(?:[^"\\]|\\.)*")*)\]/gu
+const STRING = /"(?:[^"\\]|\\.)*"/gu
+
+export function decode(rowText: string): RowFields {
+  const plain = { text: rowText }
+  if (!rowText.endsWith("]")) return plain
+  let fields: RowFields = plain
+  let previous = 0
+  for (const part of rowText.matchAll(PART)) {
+    if (part.index !== previous) fields = { text: rowText.slice(0, part.index) }
+    previous = part.index + part[0].length
+    const raw = part[2] ?? ""
+    try {
+      if (part[1] === "until") fields = { ...fields, until: raw.trim() }
+      else {
+        const values = Array.from(raw.matchAll(STRING), ([literal]): string => JSON.parse(literal))
+        fields = part[1] === "about" ? { ...fields, about: values[0] ?? "" } : { ...fields, except: values }
+      }
+    } catch {
+      fields = plain
+    }
+  }
+  if (previous !== rowText.length || fields === plain) return plain
+  try {
+    return canonical(fields) === rowText ? fields : plain
+  } catch {
+    return plain
+  }
+}
+
+export function endInstant(row: RowFields): number | undefined {
+  const until = row.until ?? decode(row.text).until
+  if (!until) return
+  const end = parseExpiryInstant(until)
+  if (end === undefined) return
+  return until.length === 10 ? end + 86400000 : end
+}
+
+export function ended(row: RowFields, now: number): boolean {
+  const end = endInstant(row)
+  return end !== undefined && now >= end
+}

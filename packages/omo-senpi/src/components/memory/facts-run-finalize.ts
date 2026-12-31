@@ -8,7 +8,6 @@ import { join } from "node:path"
 
 import {
   findFactsBatchReceipt,
-  parseAgreementRecordsJsonl,
   parseFactsExtractionJsonl,
   type AgreementExtractionRecord,
   type FactsFailureReason,
@@ -19,7 +18,7 @@ import {
 
 import type { ComponentLogger } from "../../extension/types"
 import { applyFactsWithRetries, resolveFactsPeopleRouting } from "./facts-batch-apply"
-import { bindAgreementSource, FACTS_AGREEMENTS_FILENAME, resolveFactsAgreements } from "./facts-agreements"
+import { FACTS_AGREEMENTS_FILENAME, resolveFactsAgreements } from "./facts-agreements"
 import { ledgerTargets } from "./facts-failure-recording"
 import { describe } from "./facts-run-storage"
 import type { FactsExtractorRunnerOptions, FactsLaunchResult, FactsRunLedger } from "./facts-runner-types"
@@ -68,6 +67,7 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
   let agreements: readonly AgreementExtractionRecord[]
   try {
     records = parseFactsExtractionJsonl(await readFile(join(runDir, "extraction.jsonl"), "utf8"))
+    const { parseAgreementRecordsJsonl, bindAgreementSource } = await import("#omo-memory-commands-runtime")
     agreements = parseAgreementRecordsJsonl(await readOptional(join(runDir, FACTS_AGREEMENTS_FILENAME)))
     if (!ledger.applyRecovery || ledger.applyRecovery.agreementLogVersion)
       agreements = agreements.map((record, index) => bindAgreementSource(record, payload, index))

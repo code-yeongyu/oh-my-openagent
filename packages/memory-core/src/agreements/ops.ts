@@ -9,7 +9,13 @@ type Target = { readonly t: number; readonly id: string }
 type Words = { readonly text: string; readonly scope: AgreementScope }
 type Message = Target & { readonly key: string }
 
+export type AgreementSpeaker = "person" | `person:${string}`
+export function isPerson(value: unknown): value is AgreementSpeaker {
+  return typeof value === "string" && (value === "person" || /^person:\S+$/u.test(value))
+}
+
 export type RuleOp =
+  | (Message & { readonly op: "source"; readonly speaker: AgreementSpeaker })
   | (Target & Words & { readonly op: "add" | "restore" })
   | (Target & Words & { readonly op: "retire"; readonly by: AgreementAuthor })
   | (Target & { readonly op: "drop" | "ack"; readonly keys: readonly string[]; readonly seen: number })
@@ -48,6 +54,8 @@ function encode(value: Op): string {
   if (op === "used") return JSON.stringify({ op, ev: value.ev })
   const { t, id } = value
   switch (op) {
+    case "source":
+      return JSON.stringify({ op, t, key: value.key, id, speaker: value.speaker })
     case "add":
     case "restore":
       return JSON.stringify({ op, t, id, text: value.text, scope: value.scope })
@@ -111,6 +119,8 @@ function known(input: unknown): input is Op {
   const words = () => wording(v.text) && (v.scope === "global" || v.scope === "project")
   const author = () => v.by === "agent" || v.by === "human"
   switch (v.op) {
+    case "source":
+      return nonempty(v.key) && isPerson(v.speaker)
     case "add":
     case "restore":
       return words()

@@ -558,3 +558,19 @@ test("#given a Korean rule with bidi controls #when refused #then the rule and j
   expect(line).toContain(`${rule} (a\u200db\u200cc)`)
   expect(line).toContain("/agreements drop <id>")
 })
+
+test("the facts payload omits an ended rule while the ledger keeps its count", async () => {
+  // given
+  const { identity } = await fixture()
+  const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
+  const content = LEDGER.replace(MONITOR, MONITOR + " [until 2020-01-01]")
+  await repo.init({ seedFiles: [{ relativePath: AGREEMENTS_PATH, content }] })
+  // when
+  const { payload } = await readFactsAgreementsPayload(repo, {
+    enabled: true,
+    policy: { needsHumanThreshold: 1, maxItems: 1 },
+  })
+  // then
+  expect(payload.agreements).toEqual([])
+  expect((await readLedger(repo)).rows[0]?.n).toBe(2)
+})

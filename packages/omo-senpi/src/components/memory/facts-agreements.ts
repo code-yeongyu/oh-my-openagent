@@ -39,16 +39,19 @@ export interface AgreementCapacity {
 
 export async function readFactsAgreementsPayload(repo: GitMemoryRepo, settings: FactsAgreementsSettings) {
   if (!settings.enabled) return { payload: {} }
-  const { readLedger, displayLine } = await import("#omo-memory-commands-runtime")
+  const { readLedger, displayLine, ended } = await import("#omo-memory-commands-runtime")
   const { rows, ops, picture } = await readLedger(repo, "HEAD", { threshold: settings.policy.needsHumanThreshold })
-  const agreements = rows.map(({ id, scope, by, text, n, status }) => ({
-    id,
-    scope,
-    by,
-    text: displayLine(text),
-    n,
-    status,
-  }))
+  const now = Date.now()
+  const agreements = rows
+    .filter((row) => !ended(row, now))
+    .map(({ id, scope, by, text, n, status }) => ({
+      id,
+      scope,
+      by,
+      text: displayLine(text),
+      n,
+      status,
+    }))
   return { payload: { agreements }, capacity: { ops, picture, policy: settings.policy } }
 }
 

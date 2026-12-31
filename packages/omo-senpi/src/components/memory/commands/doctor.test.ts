@@ -72,6 +72,25 @@ Changes to these files only take effect after a git commit. Use the memory tools
 const V1_PERSONA_SEED = `---\ndescription: Persona - who I am\n---\n${V1_PERSONA_BODY}`
 
 describe("/doctor", () => {
+  test("identifies ended rules without exposing their wording", async () => {
+    // given
+    const { identity, pi, ctx } = await harness({ deps: { now: () => Date.parse("2028-03-01") } })
+    const path = join(identity.identityPaths.repo, "agreements.ops")
+    const ops = ["2028-02-29", "2028-03-01"].map((end, i) => ({
+      op: "add",
+      t: 1,
+      id: String(i).repeat(10),
+      text: "Check [until " + end + "]",
+      scope: "project",
+    }))
+    await writeFile(path, ops.map((o) => JSON.stringify(o)).join("\n") + "\n")
+    // when
+    const result = await invoke(pi, "doctor", "--json", ctx)
+    // then
+    expect(JSON.parse(result).checks).toContainEqual({ name: "Ended agreements", level: "ok", detail: "0000000000" })
+    expect(result).not.toContain("Check [until")
+  })
+
   test("reports damaged or unknown log lines by number without revealing or changing them", async () => {
     // given
     const { identity, pi, ctx } = await harness()

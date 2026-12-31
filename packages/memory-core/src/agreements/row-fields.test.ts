@@ -1,0 +1,132 @@
+import { expect, test } from "bun:test"
+import { decode, encode, ended } from "./row-fields"
+import { decideCommand, decideMessage } from "./decide"
+import { line, parseLog, type Op } from "./ops"
+import { draw } from "./picture"
+import { project, episodes } from "./project"
+import { parseMemoryFile } from "../memfs"
+import { parseAgreementsLedger } from "./format"
+
+const options = { limit: 1, threshold: 1 }
+const request = {
+  op: "instruction",
+  text: "Check",
+  scope: "global",
+  sentAt: 1,
+  source: { sessionId: "s", messageId: "m" },
+} as const
+const id = "0123456789"
+
+test.each([
+  '[about  "x"] [until 2027-01-10]',
+  '[except "a"] [about "b"]',
+  '[about "x"] [about "y"]',
+  '[about "\\u0078"]',
+  '[about "<x>"]',
+  "[until standing]",
+  "[until 2027-02-29]",
+  ' [except "x"]',
+])("malformed group %s stays literal", (ending) => {
+  // given
+  const text = "Check " + ending
+  // when / then
+  expect(decode(text)).toEqual({ text })
+})
+test("canonical fields have separate Unicode limits and survive JSON punctuation", () => {
+  // given
+  const text = "𐐀".repeat(240)
+  const about = "묻".repeat(120)
+  const except = ["말".repeat(80), 'x] " \\ <!--\n\u2029', "y -->"]
+  // when
+  const row = encode({ text, about, except, until: "standing" })
+  // then
+  expect(row).not.toMatch(/[<>\n\u2029]/)
+  expect(decode(row)).toEqual({ text, about, except })
+  for (const invalid of [
+    { text: text + "a" },
+    { about: about + "a" },
+    { except: [...except, "a"] },
+    { except: ["a".repeat(81)] },
+    { until: "2027-02-29" },
+  ])
+    expect(() => encode({ text, ...invalid })).toThrow()
+})
+
+test("a change to just one field creates a distinct rule even at the last punctuation", () => {
+  // given
+  const fields = { text: "Check", about: "docs", except: ["drafts"], until: "2030-01-01" }
+  const ops: Op[] = []
+  const bare: string[] = []
+  // when
+  for (const variant of [
+    fields,
+    { ...fields, about: "docs!" },
+    { ...fields, except: ["drafts!"] },
+    { ...fields, until: "2030-01-02" },
+    { text: "Check", about: "docs" },
+    { text: "Check", about: "docs!" },
+  ]) {
+    const text = encode(variant)
+    bare.push("- [project] " + text)
+    ops.push(...decideMessage(ops, { ...request, text }, { ...options, limit: 6 }).ops)
+  }
+  // then
+  expect(parseAgreementsLedger(bare.join("\n")).items).toHaveLength(6)
+  expect(project(ops, options).rows).toHaveLength(6)
+  expect(new Set(ops.flatMap((o) => ("id" in o ? [o.id] : []))).size).toBe(6)
+})
+
+test("an end affects readers, never the projection or the decision clock", () => {
+  // given
+  const now = Date.parse("2028-03-01T00:00Z")
+  const text = "Old [until 2028-02-29]"
+  const rule = { op: "seen", t: 0, id, text, by: "human", scope: "global", n: 2 } as const
+  const view = project([rule], options)
+  // when / then
+  for (const row of [rule, { text: "Old [until 2028-03-01T09:00+09:00]" }]) {
+    expect(ended(row, now - 1)).toBe(false)
+    expect(ended(row, now)).toBe(true)
+  }
+  expect(episodes(view, now - 1)).toHaveLength(1)
+  expect(episodes(view, now)).toEqual([])
+  expect(view.rows).toHaveLength(1)
+  expect(decideMessage([rule], request, { ...options, now: now - 1 }).outcome).toBe("refuse")
+  expect(decideMessage([rule], request, { ...options, now }).outcome).toBe("new")
+  expect(decideMessage([rule], { ...request, text }, { ...options, now }).outcome).toBe("again")
+  expect(() => decideCommand([rule], { op: "restore", id }, now)).toThrow()
+  expect(() => decideCommand([], { op: "add", text, scope: "global" }, now)).toThrow()
+  expect(parseAgreementsLedger(parseMemoryFile(draw(undefined, [rule], [], 1, now)).body).items).toHaveLength(0)
+})
+
+test("a known person gets separate canonical provenance for each message operation, never an agent or proposal", () => {
+  // given
+  const ops: Op[] = []
+  const speaker = "person:fixture"
+  const original = { ...request, speaker }
+  // when
+  const first = decideMessage([], original, options)
+  const target = first.ops[0]?.id
+  if (!target) throw new Error("missing target")
+  ops.push(...first.ops, ...decideMessage(first.ops, { ...original, sentAt: 2 }, options).ops)
+  for (const op of ["breach", "propose"] as const)
+    ops.push(...decideMessage(ops, { ...original, op, id: target, reason: "Check", sentAt: 3 }, options).ops)
+  // then
+  expect(ops.map((o) => o.op)).toEqual(["new", "source", "again", "source", "breach", "source", "propose"])
+  expect(decideMessage([], { ...request, speaker: "agent" }, options).ops.map((o) => o.op)).toEqual(["new"])
+  const log = ops.map(line).join("\n") + "\n"
+  expect(parseLog(log)).toEqual({ ops, bad: [] })
+  const stripped = ops.filter((o) => o.op !== "source")
+  // The dc44fb53fc parser accepts these operations only with the original field order and no additional keys.
+  expect(stripped.map(line)).toEqual([
+    JSON.stringify({ op: "new", t: 1, key: '["m",1]', id: target, text: "Check", scope: "global" }),
+    JSON.stringify({ op: "again", t: 2, key: '["m",2]', id: target, text: "Check", scope: "global" }),
+    JSON.stringify({ op: "breach", t: 3, key: '["m",3]', id: target, text: "Check" }),
+    JSON.stringify({ op: "propose", t: 3, key: '["m",3]', id: target, reason: "Check" }),
+  ])
+  expect(project(ops, options)).toEqual(project(stripped, options))
+  const orphan: Op = { op: "source", id: target, t: 99, key: "missing", speaker }
+  const command = { op: "retire", id: target } as const
+  expect(decideCommand([...ops, orphan], command, 4)).toEqual(decideCommand(stripped, command, 4))
+  expect(draw(undefined, ops)).toEqual(draw(undefined, stripped))
+  expect(first.ops.map(line)[1]).toBe(JSON.stringify({ op: "source", t: 1, key: '["m",1]', id: target, speaker }))
+})
