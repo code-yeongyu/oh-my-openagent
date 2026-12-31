@@ -1,10 +1,12 @@
 import { expect, onTestFinished, test } from "bun:test"
+import { createHash } from "node:crypto"
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import type { FactsPayload, Op } from "@oh-my-opencode/memory-core"
 import {
+  line,
   parseAgreementRecordsJsonl,
   previewAgreementRecords,
   parseLog,
@@ -271,15 +273,27 @@ test("preview holds a delayed instruction after drop and takes a breach against 
   expect(JSON.parse(await readFile(extractionPath, "utf8"))).toEqual(breach)
 })
 
-test("an orphan source cannot make an unknown breach target valid", async () => {
+test("an orphan source or replaced sightings cannot make an unknown breach target valid", async () => {
   // given
   const id = "ffffffffff"
-  const { tool } = await fixture([], undefined, [{ op: "source", id, key: "other", t: 0, speaker: "person" }])
-  // when
-  const { date, source } = params("u1")
-  const result = await tool.execute("unknown", { action: "reaffirm", id, date, source })
-  // then
-  expect(result.isError).toBe(true)
+  const first = { ...known, id, op: "seen", t: 0 } as const
+  const second = { ...first, text: "Confirm" }
+  const digest = (op: Op) => createHash("sha256").update(line(op)).digest("hex")
+  const histories: Op[][] = [
+    [{ op: "source", id, key: "other", t: 0, speaker: "person" }],
+    [
+      { ...first, over: digest(second) },
+      { ...second, over: digest(first) },
+    ],
+  ]
+  for (const history of histories) {
+    const { tool } = await fixture([], undefined, history)
+    // when
+    const { date, source } = params("u1")
+    const result = await tool.execute("unknown", { action: "reaffirm", id, date, source })
+    // then
+    expect(result.isError).toBe(true)
+  }
 })
 
 test.each(["Check [about us]", "Use [until further notice]", undefined])(

@@ -32,16 +32,18 @@ function digest(parts: readonly string[]): string {
 }
 
 // A picture can arrive before its log. The owner wins even if intake already recorded a used line.
-export function releasedReceipts(ops: readonly Op[]): Set<string> {
-  const released = new Set<string>()
-  for (const op of ops) if (op.op === "used") released.add(op.ev)
+export function releasedReceipts(ops: readonly Op[]) {
+  const used = new Set<string>()
+  for (const op of ops) if (op.op === "used") used.add(op.ev)
+  const released = new Set(used)
   for (const op of ops) if ("events" in op) for (const ev of op.events ?? []) released.delete(ev)
-  return released
+  return { used, released }
 }
 
 export function recordReceipts(
   changes: RuleOp[],
   source: AgreementSourceEvent,
+  used: ReadonlySet<string>,
   alias: (id: string) => string | undefined,
 ) {
   const receipts = new Set<string>()
@@ -50,7 +52,7 @@ export function recordReceipts(
     const events = new Set([sourceEventKey(change.id, source)])
     const other = alias(change.id)
     if (other) events.add(sourceEventKey(other, source))
-    changes[i] = { ...change, events: [...events].sort() }
+    changes[i] = { ...change, events: [...events].filter((ev) => !used.has(ev)).sort() }
     for (const event of events) receipts.add(event)
   }
   return [...receipts]

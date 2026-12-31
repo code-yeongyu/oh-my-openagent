@@ -269,7 +269,7 @@ else
       expect(seen).toMatchObject([{ op: "seen", id: "legacy", t: 0, n: 4 }])
       expect(takeOver(log(), [row], new Set([row.id]))).toEqual([])
       expect(takeOver(log(...seen), [row], new Set())).toEqual([])
-      expect(takeOver(log(alpha, drop), [row], new Set())).toEqual([])
+      expect(takeOver(log(alpha, drop), [row], new Set())).toEqual(seen)
       expect(takeOver(log(alpha, drop), [{ ...row, since: "1970-01-02" }], new Set())).toHaveLength(1)
     })
 

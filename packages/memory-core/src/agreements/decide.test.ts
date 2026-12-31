@@ -99,7 +99,7 @@ test("H6 all migrations record released receipts independently of the row", () =
   expect(takeOver(draw(picture, ops), ops)).toEqual([])
 })
 
-test("3.8 and 3.9 an earlier instruction or released agent row with old words cannot undo a drop", () => {
+test("sixth seed 18: drops block earlier instructions but allow independent released rules", () => {
   // given
   const ops: Op[] = [
     agent,
@@ -112,7 +112,10 @@ test("3.8 and 3.9 an earlier instruction or released agent row with old words ca
   // then
   expect(early.ops).toEqual([])
   expect(decideMessage(ops, { ...instruction, sentAt: 6 }, policy).outcome).toBe("new")
-  expect(takeOver(picture, ops)).toEqual([])
+  const imported = takeOver(picture, ops)
+  expect(imported).toEqual(takeOver(picture, []))
+  expect(project([...ops, ...imported], policy).rows).toMatchObject([{ id: "cccccccccc" }])
+  expect(project([...ops, ...takeOver(header + row, ops)], policy).rules.get(id)?.state).toBe("gone")
   expect(takeOver(picture.replace("agent", "human"), ops)).toMatchObject([{ by: "human" }])
   expect(takeOver(picture.replace("01-01", "01-02"), ops)).toMatchObject([{ by: "agent" }])
 })

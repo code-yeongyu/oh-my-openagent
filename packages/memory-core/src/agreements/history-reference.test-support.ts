@@ -214,9 +214,12 @@ export function reference({ normalize, key: messageKey, event, releasedId } = re
   function admit(log: Log, request: Request, limit = 4): RuleOperation[] {
     const writes = decisions(log, request, limit)
     if (!("message" in request)) return writes
+    const used = new Set([...log].flatMap((o) => (o.op === "used" ? [o.ev] : [])))
     const after = new Set([...log, ...writes])
     return writes.map((o) =>
-      "key" in o && o.op !== "refuse" ? { ...o, events: releasedEvents(request, [o], after) } : o,
+      "key" in o && o.op !== "refuse"
+        ? { ...o, events: releasedEvents(request, [o], after).filter((key) => !used.has(key)) }
+        : o,
     )
   }
   function decisions(log: Log, request: Request, limit: number): RuleOperation[] {
@@ -322,8 +325,6 @@ export function reference({ normalize, key: messageKey, event, releasedId } = re
     const seen = rows.flatMap(({ id, by, text, scope, n, since, last }): RuleOperation[] => {
       if (markers.has(id)) return []
       const t = since ? Date.parse(since) : 0
-      const drop = droppedAt(log, text)
-      if (by === "agent" && Number.isFinite(drop) && day(t) <= day(drop)) return []
       const next = { op: "seen", t, id, by, text, scope, n: count(n), last } as const
       return named(log).some((o) => line(o) === line(next)) ? [] : [next]
     })

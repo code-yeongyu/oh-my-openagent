@@ -5,7 +5,7 @@ import { canonicalInput, decode, encode, ended, validateNewText } from "./row-fi
 import { isPerson, messageKey, messageRuleId, validTime, type Op, type RuleOp } from "./ops"
 import { waitingRows } from "./picture"
 import { project, type Projection, type Row, type Rule } from "./project"
-import { clearTime } from "./sightings"
+import { clearTime, currentHistory } from "./sightings"
 import { redactSecretLikeMaterial } from "../sync/redact"
 import { DEFAULT_AGREEMENTS_POLICY, type AgreementScope, type AgreementSourceEvent } from "./types"
 
@@ -49,6 +49,7 @@ export function decideCommand(ops: readonly Op[], command: AgreementCommand, now
     command = { ...command, text: canonicalInput(command.text) }
     checkText(command.text)
   }
+  ops = currentHistory(ops)
   const view = project(ops, { threshold: DEFAULT_AGREEMENTS_POLICY.needsHumanThreshold })
   let t = now
   for (const op of ops) if ("t" in op && op.op !== "source") t = Math.max(t, op.t + 1)
@@ -125,9 +126,10 @@ export function decideMessage(
   if (!validTime(t)) return { outcome: "unknown-time", ops: [] }
   const { source } = message
   const key = messageKey(source.messageId, t)
+  ops = currentHistory(ops)
   const before = project(ops, { threshold })
-  const used = releasedReceipts(ops)
-  const migrated = (id: string) => used.has(sourceEventKey(id, source))
+  const { used, released } = releasedReceipts(ops)
+  const migrated = (id: string) => released.has(sourceEventKey(id, source))
   const duplicate = (op: "refuse" | "breach" | "propose", id: string) =>
     ops.some((candidate) => "key" in candidate && candidate.op === op && candidate.key === key && candidate.id === id)
   const ignored: Decision = { outcome: "ignored", ops: [] }
@@ -165,7 +167,7 @@ export function decideMessage(
   const first = changes[0]
   if (!first) return ignored
   const after = project([...ops, ...changes], { threshold })
-  const receipts = recordReceipts(changes, source, (id) => {
+  const receipts = recordReceipts(changes, source, used, (id) => {
     const rule = after.rules.get(id)
     return rule && releasedAgreementId(rule.text)
   })

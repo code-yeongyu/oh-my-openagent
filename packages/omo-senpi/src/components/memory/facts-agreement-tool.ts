@@ -1,6 +1,7 @@
 import { appendFile } from "@oh-my-opencode/memory-core/fs"
 import {
   decideMessage,
+  projectAgreements,
   agreementMessageOf,
   validateAgreementSource,
   DEFAULT_AGREEMENTS_POLICY,
@@ -153,7 +154,7 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
               if (
                 record.action !== "new" &&
                 !input.knownIds.has(record.id) &&
-                !ops.some((op) => (op.op === "seen" || op.op === "new" || op.op === "add") && op.id === record.id)
+                !projectAgreements(ops, options).rules.has(record.id)
               )
                 return refuse(args, `no agreement has id ${record.id}. Use a known id or action "new".`)
               return result("No change for this message.", false)
