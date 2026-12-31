@@ -28,17 +28,6 @@ describe("TaskRuntimeContext session facts", () => {
     })
   }
 
-  test("#given session grants #when captured #then only a session barred from context files reports that it reads none", () => {
-    const readsWith = (grants: ReadonlySet<string> | undefined) => {
-      const runtime = new TaskRuntimeContext("/project")
-      runtime.captureFrom({ session: { grants } })
-      runtime.captureFrom({ cwd: "/project" })
-      return runtime.readsContextFiles()
-    }
-
-    expect([undefined, new Set(["context.files"]), new Set(["skills"])].map(readsWith)).toEqual([true, true, false])
-  })
-
   test("#given a live session manager with its file #when captured #then the exact file path is retained", () => {
     // given
     const runtime = new TaskRuntimeContext("/project")

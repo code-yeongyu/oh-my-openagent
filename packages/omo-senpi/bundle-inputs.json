@@ -2877,7 +2877,6 @@
     "packages/senpi-task/src/runners/engine-spawned-by.ts",
     "packages/senpi-task/src/runners/in-process.ts",
     "packages/senpi-task/src/runners/in-process/async-work-turn.ts",
-    "packages/senpi-task/src/runners/in-process/child-context-files.ts",
     "packages/senpi-task/src/runners/in-process/child-handle.ts",
     "packages/senpi-task/src/runners/in-process/child-loader.ts",
     "packages/senpi-task/src/runners/in-process/child-options.ts",
