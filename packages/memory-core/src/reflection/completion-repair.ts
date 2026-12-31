@@ -123,8 +123,9 @@ async function renameSources(run: Run, baseSha: string, tipSha: string): Promise
 }
 
 export async function commitCount(exec: GitExec, dir: string, baseSha: string, tipSha: string): Promise<number> {
-  const out = await must(literalPathspecRunner(exec, dir), ["rev-list", "--count", `${baseSha}..${tipSha}`])
-  return Number.parseInt(out.trim(), 10)
+  // Spelled as the secret scan lists the same commits, so one check asks git once.
+  const out = await must(literalPathspecRunner(exec, dir), ["rev-list", "--reverse", `${baseSha}..${tipSha}`])
+  return out.split("\n").filter(Boolean).length
 }
 
 /**

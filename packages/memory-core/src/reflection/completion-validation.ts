@@ -2,6 +2,7 @@ import { isAbsolute, relative, resolve, sep } from "node:path"
 import { AGREEMENTS_PATH } from "../agreements/types"
 import { readFile } from "../fs/resilient"
 import { createNodeGitExec, type GitExec } from "../git"
+import { rememberObjectReads } from "../git/remembered-reads"
 import { parseCatFileBatch } from "../git/repo-tree"
 import { FRONTMATTER_RE } from "../memfs/frontmatter-scalar"
 import { describeFrontmatterViolation } from "../memfs/frontmatter-validation"
@@ -66,9 +67,11 @@ export interface CompletionValidationOptions {
 export async function validateCompletion(
   worktree: ReflectionWorktree,
   recordedBase: string,
-  exec: GitExec = createNodeGitExec(),
+  everyRead: GitExec = createNodeGitExec(),
   options: CompletionValidationOptions = {},
 ): Promise<CompletionValidation> {
+  // The steps below ask for the same tree listings, diffs and blobs: each is read once for this check.
+  const exec = rememberObjectReads(everyRead)
   try {
     const gitFile = await readFile(worktree.gitFilePath, "utf8")
     const commonConfig = await readOptional(worktree.commonConfigPath)

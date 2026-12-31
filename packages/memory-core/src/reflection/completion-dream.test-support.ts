@@ -1,4 +1,6 @@
 import { expect } from "bun:test"
+import { createNodeGitExec } from "../git"
+import { parseCatFileBatch } from "../git/repo-tree"
 import { commitAll, git, linkFixture, note as describedNote, put, read } from "./completion-links.test-support"
 import { validateCompletion } from "./completion-validation"
 
@@ -9,19 +11,31 @@ export const records = (name: string, count: number): string[] =>
 type Edits = Readonly<Record<string, string | null>>
 
 export async function applyEdits(dir: string, edits: Edits, message = "chore(dream): tidy the notes"): Promise<void> {
-  for (const [path, text] of Object.entries(edits)) {
-    if (text === null) await git(dir, "rm", "-q", "--", path)
-    else await put(dir, path, text)
-  }
+  const removed = Object.keys(edits).filter((path) => edits[path] === null)
+  if (removed.length > 0) await git(dir, "rm", "-q", "--", ...removed)
+  for (const [path, text] of Object.entries(edits)) if (text !== null) await put(dir, path, text)
   await commitAll(dir, message)
 }
 
 /** How often each line stands in the notes at `revision`, by the test's own reading: every non-empty body line. */
 async function linesAt(dir: string, revision: string): Promise<Map<string, number>> {
-  const paths = (await git(dir, "ls-tree", "-r", "--name-only", revision)).split("\n").filter(Boolean)
+  const ids = (await git(dir, "ls-tree", "-r", revision))
+    .split("\n")
+    .filter(Boolean)
+    .map((record) => record.split(/[ \t]/)[2] ?? "")
   const counts = new Map<string, number>()
-  for (const path of paths) {
-    const text = await git(dir, "cat-file", "blob", `${revision}:${path}`)
+  if (ids.length === 0) return counts
+  // Every note in one git process: one process for each costs a test of 36 notes seconds on Windows.
+  const batch = await createNodeGitExec().run(["cat-file", "--batch"], {
+    cwd: dir,
+    timeoutMs: 30_000,
+    stdin: `${ids.join("\n")}\n`,
+  })
+  if (batch.code !== 0) throw new Error(batch.stderr)
+  const texts = parseCatFileBatch(batch.stdoutBytes ?? Buffer.from(batch.stdout))
+  for (const id of ids) {
+    const text = texts.get(id)?.trim()
+    if (text === undefined) throw new Error(`Cannot read ${id}`)
     for (const line of text.replace(/^---\n[\s\S]*?\n---\n/, "").split("\n")) {
       if (line.trim()) counts.set(line.trim(), (counts.get(line.trim()) ?? 0) + 1)
     }

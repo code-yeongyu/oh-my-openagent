@@ -110,7 +110,9 @@ async function run(
 ) {
   const item: Fixture =
     dream.checkedBy === undefined ? await recordedRun(dream) : await finalizationFixture(false, dream)
-  return settle(item, before, ports)
+  await before?.(item)
+  const parent = await notes(item.identity.paths.repo)
+  return { ...(await settle(item, undefined, ports)), parent }
 }
 
 /** Settles a prepared run. */
@@ -127,9 +129,8 @@ async function settle(
     ...ports,
   }
   await before?.(item)
-  const parent = await notes(item.identity.paths.repo)
   const result = await finalizeRecordedOutcome(context, item.runDir, item.ledger)
-  return { item, context, parent, result, paths: item.identity.paths }
+  return { item, context, result, paths: item.identity.paths }
 }
 
 /** The idle gate a day (or less) after the last dream, read from the real dream state and notes. */
