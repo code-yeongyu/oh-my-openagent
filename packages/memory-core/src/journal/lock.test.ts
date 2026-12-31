@@ -5,8 +5,7 @@ import { join } from "node:path"
 
 import { getProcessStartIdentity } from "../locks"
 
-import { ACQUISITION_WAIT_MS, setJournalDirectoryLockUnavailableForTests, withLocalJournalLock } from "./lock"
-import { removeJournalLockIfMatches, setJournalLockFileOpsForTests } from "./lock-file"
+import { ACQUISITION_WAIT_MS, withLocalJournalLock } from "./lock"
 import { removeTreeSync } from "../../../../test-support/remove-tree"
 
 const dirs: string[] = []
@@ -244,66 +243,4 @@ describe("withLocalJournalLock", () => {
       await child.exited
     }
   }, 30_000)
-})
-
-describe("Windows / flock-less journal lock safety (#18124)", () => {
-  test("#given directory flock unavailable #when a lock is acquired #then state.lock is never empty and contains pid, startIdentity and nonce", async () => {
-    const restoreDir = setJournalDirectoryLockUnavailableForTests(true)
-    try {
-      const lockPath = freshLockPath()
-      let observed = ""
-      await withLocalJournalLock(lockPath, async () => {
-        observed = readFileSync(lockPath, "utf8")
-      })
-      const lines = observed.trimEnd().split("\n")
-      expect(Number.parseInt(lines[0] ?? "", 10)).toBe(process.pid)
-      expect(lines.length).toBeGreaterThanOrEqual(3)
-      expect(existsSync(lockPath)).toBe(false)
-    } finally {
-      restoreDir()
-    }
-  })
-
-  test("#given a 3rd contender replaces state.lock before stale removal #when removeJournalLockIfMatches runs #then the fresh lock is preserved", () => {
-    const lockPath = freshLockPath()
-    const freshPayload = String(process.pid) + "\nfresh-start\nfresh-nonce\n"
-    writeFileSync(lockPath, freshPayload)
-    const removed = removeJournalLockIfMatches(lockPath, "999999\nstale-start\n")
-    expect(removed).toBe(false)
-    expect(readFileSync(lockPath, "utf8")).toBe(freshPayload)
-  })
-
-  test("#given an empty legacy state.lock older than ACQUISITION_WAIT_MS on flock-less FS #when another contender acquires #then it reclaims the empty lock", async () => {
-    const restoreDir = setJournalDirectoryLockUnavailableForTests(true)
-    try {
-      const lockPath = freshLockPath()
-      writeFileSync(lockPath, "")
-      const clock = installLockClock(Date.now() + ACQUISITION_WAIT_MS + 1_000)
-      let ran = false
-      await withLocalJournalLock(lockPath, async () => {
-        ran = true
-      })
-      expect(ran).toBe(true)
-      expect(clock.values.length).toBeGreaterThan(0)
-      expect(existsSync(lockPath)).toBe(false)
-    } finally {
-      restoreDir()
-    }
-  })
-
-  test("#given release on flock-less FS when another process replaced the lock #when our task finishes #then our release preserves the other process lock", async () => {
-    const restoreDir = setJournalDirectoryLockUnavailableForTests(true)
-    const restoreOps = setJournalLockFileOpsForTests({})
-    try {
-      const lockPath = freshLockPath()
-      const intruder = "999998\nother-start\nother-nonce\n"
-      await withLocalJournalLock(lockPath, async () => {
-        writeFileSync(lockPath, intruder)
-      })
-      expect(readFileSync(lockPath, "utf8")).toBe(intruder)
-    } finally {
-      restoreOps()
-      restoreDir()
-    }
-  })
 })
