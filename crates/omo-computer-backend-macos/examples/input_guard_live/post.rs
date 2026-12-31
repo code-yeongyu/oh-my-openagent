@@ -82,7 +82,7 @@ fn is_on_console() -> Result<bool, String> {
 }
 
 /// Posts `event` with `tag` when this session has the console; releases it either way.
-fn send(event: CfRef, tag: i64) -> Result<(), String> {
+fn send(event: CfRef, tag: i64) -> Result<u64, String> {
     if event.is_null() {
         return Err("no event".into());
     }
@@ -91,15 +91,17 @@ fn send(event: CfRef, tag: i64) -> Result<(), String> {
             .then_some(())
             .ok_or_else(|| "this login session does not have the console".to_owned())
     });
+    let mut posted = 0;
     // SAFETY: a +1 event, released once.
     unsafe {
         if may_post.is_ok() {
             CGEventSetIntegerValueField(event, SOURCE_USER_DATA, tag);
+            posted = now_ns();
             CGEventPost(HID_TAP, event);
         }
         CFRelease(event);
     }
-    may_post
+    may_post.map(|()| posted)
 }
 
 fn number<T: std::str::FromStr>(text: &str) -> Result<T, String> {
@@ -108,6 +110,11 @@ fn number<T: std::str::FromStr>(text: &str) -> Result<T, String> {
 
 /// Posts one key stroke from this very process, with `flags` down.
 pub fn stroke(keycode: u16, tag: i64, flags: u64) -> Result<(), String> {
+    timed_stroke(keycode, tag, flags).map(drop)
+}
+
+fn timed_stroke(keycode: u16, tag: i64, flags: u64) -> Result<u64, String> {
+    let mut began = 0;
     for down in [true, false] {
         // SAFETY: the default source; the flags are set on a live event and `send` takes the +1.
         let event = unsafe {
@@ -117,9 +124,12 @@ pub fn stroke(keycode: u16, tag: i64, flags: u64) -> Result<(), String> {
             }
             event
         };
-        send(event, tag)?;
+        let at = send(event, tag)?;
+        if down {
+            began = at;
+        }
     }
-    Ok(())
+    Ok(began)
 }
 
 /// Posts one event of a key that is held from this very process: its press, a repeat of it or its release.
@@ -132,7 +142,7 @@ pub fn hold(keycode: u16, down: bool, is_repeat: bool) -> Result<(), String> {
         }
         event
     };
-    send(event, 0)
+    send(event, 0).map(drop)
 }
 
 /// Posts one left click from this very process.
@@ -158,12 +168,17 @@ pub fn is_held_down(keycode: u16) -> bool {
 
 /// Posts one stroke, down and up, and prints when it began.
 pub fn serve(what: &[&str]) -> Result<(), String> {
-    let began = now_ns();
-    match what {
-        ["key", keycode, tag, flags] => stroke(number(keycode)?, number(tag)?, number(flags)?)?,
-        ["click", x, y] => click_here((number(x)?, number(y)?))?,
+    let began = match what {
+        ["key", keycode, tag, flags] => {
+            timed_stroke(number(keycode)?, number(tag)?, number(flags)?)?
+        }
+        ["click", x, y] => {
+            let at = now_ns();
+            click_here((number(x)?, number(y)?))?;
+            at
+        }
         _ => return Err("usage: post key <keycode> <tag> <flags> | post click <x> <y>".into()),
-    }
+    };
     println!("{began}");
     Ok(())
 }

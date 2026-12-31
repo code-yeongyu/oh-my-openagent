@@ -11,10 +11,14 @@
 //! `live_session end <window> <escape|key|cancel|turn-end>` types a long text under a lease until that
 //! ends it: press the key yourself for the first two. It prints how long the end took and the desktop
 //! before and after. `turn-end` types nothing.
+//! `end <window> series-<kind>` runs until interrupted by the kit's second process.
 
 #[cfg(target_os = "macos")]
 #[path = "live_session/open.rs"]
 mod live;
+#[cfg(target_os = "macos")]
+#[path = "live_session/series.rs"]
+mod series;
 
 #[cfg(target_os = "macos")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -87,15 +91,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("{typed:?}");
         }
         "lease" => {
-            session.control_grant(from_value(json!({ "reason": "live check" }))?);
-            let frame = session
-                .capture_frame(window, true, None)
-                .map_err(|refusal| format!("{refusal:?}"))?;
-            let to = json!({
-                "target": window, "x": 20, "y": 60, "frameId": frame.frame_id,
-                "delivery": "foreground"
-            });
-            println!("{:?}", session.move_pointer(from_value(to)?));
+            let to = live::entry(&mut session, window, 20, 60)?;
+            println!("{:?}", session.move_pointer(to));
             let call = json!({ "target": "desktop", "text": text });
             println!("{:?}", session.type_text(from_value(call)?));
             let mut ended = view.ended_at();
@@ -107,6 +104,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let ms = ended.map(|ended| ended.elapsed().as_millis());
             println!("{}", json!({ "overAfterMs": ms }));
         }
+        "end" if rest.starts_with("series-") => {
+            let to = live::entry(&mut session, window, 100, 140)?;
+            session.move_pointer(to).map_err(|e| format!("{e:?}"))?;
+            series::run(&mut session, window, &rest[7..])?;
+        }
         "end" => {
             // Reads the desktop only: its own guard is never armed.
             let (mut reader, _) = open();
@@ -114,16 +116,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let surface = reader.foreground().ok_or("no foreground surface")?;
                 surface.origin().map_err(|refusal| format!("{refusal:?}"))
             };
-            session.control_grant(from_value(json!({ "reason": "live check" }))?);
-            let frame = session
-                .capture_frame(window, true, None)
-                .map_err(|refusal| format!("{refusal:?}"))?;
+            let to = live::entry(&mut session, window, 20, 60)?;
             let before = desktop()?;
-            let to = json!({
-                "target": window, "x": 20, "y": 60, "frameId": frame.frame_id,
-                "delivery": "foreground"
-            });
-            println!("{:?}", session.move_pointer(from_value(to)?));
+            println!("{:?}", session.move_pointer(to));
             let ended = if rest == "turn-end" {
                 let ended = Instant::now();
                 session.control_revoke();

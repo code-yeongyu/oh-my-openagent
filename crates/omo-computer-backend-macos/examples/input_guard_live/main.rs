@@ -12,6 +12,8 @@ mod cases;
 #[cfg(target_os = "macos")]
 mod click_age;
 #[cfg(target_os = "macos")]
+mod displays;
+#[cfg(target_os = "macos")]
 mod end_cases;
 #[cfg(target_os = "macos")]
 mod entry_cases;
@@ -64,6 +66,7 @@ fn main() -> Result<(), String> {
             entry_cases::click_during_entry(how, by, seconds, scene)
         }
         ["click-age", by, seconds, scene @ ..] => click_age::run(by, seconds, scene),
+        ["displays", by, target, user] => displays::run(by, target, user),
         ["entry-times", count, scene @ ..] => click_age::times(count, scene),
         ["stop"] => stop_process::serve(),
         ["guard", policy] => guard_process::serve(*policy == "hold"),
