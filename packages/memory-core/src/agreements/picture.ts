@@ -1,11 +1,11 @@
 import { parseMemoryFile, renderMemoryFile } from "../memfs/frontmatter"
 import { stampReceipt } from "../tools/claim-frontmatter"
 import { parseAgreementEventLine, serializeAgreementEvents } from "./events"
-import { normalizeAgreementText, parseAgreementsLedger, serializeAgreementsLedger } from "./format"
-import { sightingDigest, sighting, type Sighting } from "./sightings"
+import { parseAgreementsLedger, serializeAgreementsLedger } from "./format"
+import { currentHistory, sightingDigest, sighting, type Sighting } from "./sightings"
 import { ended } from "./row-fields"
 import { line, type Op } from "./ops"
-import { creation, day, project } from "./project"
+import { creation, project } from "./project"
 import { AGREEMENTS_DESCRIPTION, DEFAULT_AGREEMENTS_POLICY, type AgreementItem } from "./types"
 
 export function pictureFile(content: string) {
@@ -55,7 +55,7 @@ export function pictureDiagnostics(content: string) {
 
 export function waitingRows(picture: string | undefined, ops: readonly Op[]): AgreementItem[] {
   const { rows } = inspect(picture)
-  const known = new Set(ops.flatMap((op) => ("id" in op && creation(op) ? [op.id] : [])))
+  const known = new Set(currentHistory(ops).flatMap((op) => ("id" in op && creation(op) ? [op.id] : [])))
   return rows.flatMap(({ item }) => (item.log && !known.has(item.id) ? [item] : []))
 }
 
@@ -70,30 +70,24 @@ export function corrections(pre?: string, post?: string): Sighting[] {
 
 export function takeOver(picture: string | undefined, ops: readonly Op[], corrections: readonly Sighting[] = []): Op[] {
   const { receipts, rows } = inspect(picture)
-  const replaced = new Set<string>()
+  const history = [...ops, ...corrections]
   const known = new Set<string>()
   const additions: Op[] = []
-  for (const op of [...ops, ...corrections]) {
+  for (const op of history) {
     if (op.op === "used") receipts.delete(op.ev)
     if ("events" in op) for (const ev of op.events ?? []) receipts.delete(ev)
-    if (op.op === "seen") {
-      if (op.over) replaced.add(op.over)
-      known.add(line({ ...op, over: undefined }))
-    }
+    if (op.op === "seen") known.add(line({ ...op, over: undefined }))
   }
   for (const ev of receipts) additions.push({ op: "used", ev })
-  const drops = ops.some((o) => o.op === "drop") ? project(ops, { threshold: 1 }).drops : undefined
   for (const { item } of rows) {
     if (item.log) continue
     const next = sighting(item)
     const raw = line(next)
-    if (known.has(raw) || (replaced.size && replaced.has(sightingDigest(next)))) continue
-    const drop = drops?.get(normalizeAgreementText(item.text, true))
-    if (item.by === "agent" && drop !== undefined && (item.last ?? day(next.t)) <= day(drop)) continue
+    if (known.has(raw)) continue
     known.add(raw)
     additions.push(next)
   }
-  return additions.concat(corrections)
+  return currentHistory(history, additions).concat(corrections)
 }
 
 export function draw(

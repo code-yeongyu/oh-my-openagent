@@ -1,5 +1,6 @@
 import { decode, ended } from "./row-fields"
 import { type Op } from "./ops"
+import { currentHistory } from "./sightings"
 import { pictureFile } from "./picture"
 import { memoryExpiresAtMs } from "../memfs"
 import { sourceEventKey } from "./events"
@@ -92,7 +93,7 @@ function receiptMatch(
   if (owned) return false
   if (
     items.some((item) => item.id === id && item.log) &&
-    !ops.some((op) => "id" in op && op.id === id) &&
+    !currentHistory(ops).some((op) => "id" in op && op.id === id) &&
     receipts.includes(event)
   )
     return "uncertain"

@@ -1,5 +1,6 @@
 import { currentHistory, estimateCount, latestSighting } from "./sightings"
 import { normalizeAgreementText } from "./format"
+import { withCreationFields } from "./row-fields"
 import { compareOps, type Op, type RuleOp } from "./ops"
 import type { AgreementItem } from "./types"
 
@@ -36,11 +37,14 @@ export function creation(op: Op): boolean {
 }
 
 function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, number>): Rule | undefined {
-  history = currentHistory(history).sort(compareOps)
+  history.sort(compareOps)
   const first = history.find((op) => op.op === "add" || op.op === "new" || op.op === "seen")
   if (!first || !("scope" in first)) return
   const { id } = first
-  const literal = !history.some((o) => o.op === "new" || o.op === "add")
+  const own = history.find((o) => o.op === "new" || o.op === "add")
+  const original = own && "scope" in own ? own.text : undefined
+  const literal = original === undefined
+  const wording = (words: string) => (literal ? words : withCreationFields(original, words))
   const sightings = history.filter((o) => o.op === "seen")
   const winner = literal ? latestSighting(sightings) : undefined
   const { keys, clears, n, seen } = estimateCount(history, sightings)
@@ -48,7 +52,7 @@ function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, num
   let drop: number | undefined
   let by: Rule["by"] = "agent"
   let state: Rule["state"] = "live"
-  let text = winner?.text ?? first.text
+  let text = winner?.text ?? original ?? first.text
   let scope = winner?.scope ?? first.scope
   let proposal: Rule["proposal"]
   let cause: Rule["cause"]
@@ -66,9 +70,12 @@ function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, num
       cause = undefined
     } else if (op.op === "retire") {
       state = "retired"
-      by = op.by
-      text = op.text
-      scope = op.scope
+      // A retirement made on the agent copy cannot demote a human rule received later.
+      if (winner?.by !== "human" || by !== "human" || op.by === "human") {
+        by = op.by
+        text = op.text
+        scope = op.scope
+      }
       cause = undefined
     } else if (op.op === "add" || op.op === "restore" || (op.op === "seen" && op.by === "human")) {
       state = "live"
@@ -98,13 +105,15 @@ function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, num
   if (drop !== undefined)
     for (const op of history) {
       if (!("text" in op) || op.text === undefined) continue
-      const normalized = normalizeAgreementText(op.text, literal)
-      drops.set(normalized, Math.max(drop, drops.get(normalized) ?? -Infinity))
+      for (const value of [op.text, wording(op.text)]) {
+        const normalized = normalizeAgreementText(value, literal)
+        drops.set(normalized, Math.max(drop, drops.get(normalized) ?? -Infinity))
+      }
     }
   return {
     id,
     ...(literal && { literal: true }),
-    text,
+    text: wording(text),
     scope,
     by,
     state,
@@ -153,7 +162,7 @@ export function project(ops: readonly Op[], { threshold }: { threshold: number }
   const refused = new Map<string, Refusal>()
   const admitted = new Set<string>()
   const repeated = new Set<string>()
-  for (const op of ops) {
+  for (const op of currentHistory(ops)) {
     if (op.op === "used" || op.op === "source") continue
     if (op.op === "refuse") {
       const prior = refused.get(op.id)

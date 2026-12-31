@@ -96,13 +96,23 @@ can exceed the limit.
 Each live row carries `log: s` for a structured rule or `log: l` for a
 literal rule. Such rows wait for a missing creation and never become sightings.
 A released rewrite strips those keys. Every distinct unmarked row becomes a
-sighting except superseded rows and stale observations of dropped rules.
+sighting unless superseded. A drop applies only to its ID. An independent
+released rule with the same words survives. A correction excludes its
+superseded sighting from the count, the rule and all clock calculations.
 A missing creation date means the Unix epoch. The earliest creation day wins.
 For released wording, compare the last day, count and text in that order.
-A logged add or new always supplies the original wording and structure.
+If a person wrote any copy, only their copies compete for wording and scope.
+An agent copy can still contribute to the count.
+
+The first logged `add` or `new` fixes the target, exceptions and end for that
+ID. Later operations can change the words before those fields. This holds
+even if the writer saw only a released copy while the log was missing.
+Restoring a released rule without an `add` or `new` leaves its text literal.
 
 A message operation stores the EVENT digests for its own ID and the released
-ID of the resulting wording. The session ID stays out of the log. Each intake
+ID of the resulting wording, except digests already recorded as `used`.
+This preserves an earlier released receipt for a literal rule when the same
+message also applies to its structured twin. The session ID stays out of the log. Each intake
 imports other EVENT digests as `used` for the released ID. If the picture
 arrives first, the message operation establishes ownership when it arrives.
 Source lines identify speakers for explanation only and do not establish a rule.

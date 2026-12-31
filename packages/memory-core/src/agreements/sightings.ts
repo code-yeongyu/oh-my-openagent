@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { line, type RuleOp } from "./ops"
+import { line, type Op, type RuleOp } from "./ops"
 import { agreementCount, type AgreementItem } from "./types"
 
 export type Sighting = Extract<RuleOp, { op: "seen" }>
@@ -18,14 +18,16 @@ export function sightingDigest(row: Sighting): string {
     .digest("hex")
 }
 
-export function currentHistory(history: RuleOp[]) {
-  const replaced = new Set(history.flatMap((o) => (o.op === "seen" && o.over ? [o.over] : [])))
-  return replaced.size ? history.filter((o) => o.op !== "seen" || !replaced.has(sightingDigest(o))) : history
+export function currentHistory(history: readonly Op[], candidates = history): readonly Op[] {
+  const replaced = new Set<string>()
+  for (const op of history) if (op.op === "seen" && op.over) replaced.add(op.over)
+  return replaced.size ? candidates.filter((o) => o.op !== "seen" || !replaced.has(sightingDigest(o))) : candidates
 }
 
 export function latestSighting(rows: Sighting[]) {
   return rows
     .sort((a, b) => {
+      if (a.by !== b.by) return a.by === "human" ? 1 : -1
       const order = (a.last ?? "").localeCompare(b.last ?? "") || a.n - b.n
       return order || (a.text < b.text ? -1 : a.text > b.text ? 1 : 0)
     })

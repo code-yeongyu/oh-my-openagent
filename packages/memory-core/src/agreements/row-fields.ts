@@ -75,6 +75,18 @@ export function decode(rowText: string): RowFields {
   return parseFields(rowText, false)
 }
 
+// A later writer may have seen only a released copy, with no knowledge of the fields.
+export function withCreationFields(original: string, wording: string): string {
+  if (wording === original) return original
+  const fields = decode(original)
+  const suffix = original.slice(fields.text.length)
+  // A literal match may repeat the entire original with punctuation after the suffix.
+  if (suffix && wording.startsWith(original) && /^\p{P}+$/u.test(wording.slice(original.length))) return original
+  const text = decode(wording).text
+  const result = text + suffix
+  return decode(result).text === text ? result : original
+}
+
 // Accept the actual characters at entry, but only inside otherwise canonical fields.
 export function canonicalInput(text: string): string {
   const fields = parseFields(text, true)
@@ -96,7 +108,9 @@ function parseFields(rowText: string, input: boolean): RowFields {
     try {
       if (part[1] === "until") fields = { ...fields, until: raw.trim() }
       else {
-        const values = Array.from(raw.matchAll(STRING), ([literal]): string => JSON.parse(literal))
+        const values = Array.from(raw.matchAll(STRING), ([literal]): string =>
+          JSON.parse(input ? escapeInvisible(literal) : literal),
+        )
         fields = part[1] === "about" ? { ...fields, about: values[0] ?? "" } : { ...fields, except: values }
       }
     } catch {

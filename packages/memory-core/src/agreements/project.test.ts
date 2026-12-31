@@ -56,7 +56,11 @@ test("3.4 person register survives rewording, retire carries authorship, drop al
   expect(state(retired)).toMatchObject({ text, scope, state: "retired", n: 1 })
   expect(state(again, retired)).toMatchObject({ text, scope, by: "human", state: "live" })
   expect(state(dropped, { ...agent, t: 7 })).toMatchObject({ state: "gone" })
-  expect(state(again, dropped, { ...breach, t: 6 })).toMatchObject({ text: "Verify", scope: "global", by: "agent" })
+  expect(state(again, dropped, { ...breach, t: 6 })).toMatchObject({
+    text: 'Verify [about "reports"]',
+    scope: "global",
+    by: "agent",
+  })
 })
 
 test("3.4 an unseen breach voids even a later eviction permanently, despite ack", () => {
@@ -193,4 +197,19 @@ test("3b a clock beyond year 9999 is unknown and cannot prevent the next command
   expect(read.bad).toEqual([2])
   expect(change.ops).toMatchObject([{ t: 50 }])
   expect(appendLog(data, change.ops).startsWith(data)).toBe(true)
+})
+
+test("a drop covers the actual wording shown after the original fields arrive", () => {
+  // given
+  const updated = 'Verify [about "reports"]'
+  const known = [agent, breach]
+  const dropped = decideCommand(known, { op: "drop", id }, 5)
+  // when
+  const delayed = decideMessage(
+    [...known, ...dropped.ops],
+    { op: "instruction", text: updated, scope, source, sentAt: 4 },
+    policy,
+  )
+  // then
+  expect(delayed.outcome).toBe("ignored")
 })

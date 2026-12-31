@@ -157,14 +157,19 @@ test("a breach changes just the imperative, including when it supplies a differe
   const initial = decideMessage([], rule, options).ops
   const id = initial[0]?.id
   if (!id) throw Error("missing rule")
-  for (const text of ["Always confirm", 'Always confirm [about "other"]']) {
+  const quoted = "Explain the example" + rule.text.slice("Confirm".length) + "."
+  for (const [text, expected] of [
+    ["Always confirm", "Always confirm"],
+    ['Always confirm [about "other"]', "Always confirm"],
+    [quoted, quoted],
+  ]) {
     // when
     const result = decideMessage(initial, { op: "breach", id, text, source: request.source, sentAt: 2 }, options)
     // then
-    expect(result.ops[0]).toMatchObject({ text: encode({ text: "Always confirm", ...fields }) })
-    expect(ended(project([...initial, ...result.ops], options).rows[0] ?? { text: "" }, Date.parse("2100-01-01"))).toBe(
-      true,
-    )
+    const row = project([...initial, ...result.ops], options).rows[0]
+    expect(result.ops[0]).toMatchObject({ text: encode({ text: expected, ...fields }) })
+    expect(decode(row?.text ?? "")).toEqual({ text: expected, ...fields })
+    expect(ended(row ?? { text: "" }, Date.parse("2100-01-01"))).toBe(true)
   }
 })
 
@@ -188,8 +193,11 @@ test("canonical JSON escapes invisible and control characters without changing l
     'Check [about "a\\u200b\\u200c\\ufe0f\\udb40\\udd00"] [except "a\\u0009\\u000a\\u0008\\\\n\\u0000\\u007f"]',
   )
   expect(decode(stored)).toEqual(fields)
-  const text = 'Check [about "a\u200cb"] [until 2099-01-01]'
-  const expected = encode({ text: "Check", about: "a\u200cb", until: "2099-01-01" })
-  expect(decideCommand([], { op: "add", text, scope: "global" }, 1).ops[0]).toMatchObject({ text: expected })
-  expect(decideMessage([], { ...request, text }, options).ops[0]).toMatchObject({ text: expected })
+  for (const about of ["a\u200cb", "a\tb!", "a\nb!"]) {
+    const text = `Check [about "${about}"] [until 2099-01-01]`
+    const expected = encode({ text: "Check", about, until: "2099-01-01" })
+    expect(decode(text)).toEqual({ text })
+    expect(decideCommand([], { op: "add", text, scope: "global" }, 1).ops[0]).toMatchObject({ text: expected })
+    expect(decideMessage([], { ...request, text }, options).ops[0]).toMatchObject({ text: expected })
+  }
 })
