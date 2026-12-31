@@ -254,12 +254,15 @@ export function createLocalAttach(
       read: async (page = {}) => {
         live()
         const data = dataOf(
-          await connection.request({
-            type: "get_entries",
-            sessionId: session(),
-            tail: page.tail ?? READ_TAIL,
-            ...(page.before === undefined ? {} : { before: page.before }),
-          }),
+          await connection.request(
+            {
+              type: "get_entries",
+              sessionId: session(),
+              tail: page.tail ?? READ_TAIL,
+              ...(page.before === undefined ? {} : { before: page.before }),
+            },
+            page.waitMs,
+          ),
           "get_entries",
         )
         const entries = (Array.isArray(data["entries"]) ? data["entries"] : []).filter(isObject)

@@ -362,7 +362,7 @@ export function createAttachment(core: ClientCore, attached: RemoteAttach, threa
     command,
     read: (page, opts) =>
       withinDeadline(core.timers, opts, DEADLINES.observeRead, false, async () =>
-        attached.read(page).then(ok, readFailureFromError),
+        attached.read({ ...page, waitMs: opts?.deadlineMs }).then(ok, readFailureFromError),
       ),
     // The endpoint server is the caller's (RemoteClientDeps.serveAttach): it is a net server, and `omo remote`'s
     // local-only graph reaches no network but the local API transport (#13440).

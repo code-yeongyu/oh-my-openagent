@@ -551,6 +551,10 @@ test("#given a command that names a deadline #when it is sent #then the connecti
             waits.push(options?.waitMs)
             return attached.command(rpc, options)
           },
+          read: (page) => {
+            waits.push(page?.waitMs)
+            return attached.read(page)
+          },
         }
       },
     })
@@ -558,6 +562,38 @@ test("#given a command that names a deadline #when it is sent #then the connecti
     if (opened.kind !== "ok") throw Error(JSON.stringify(opened))
     await opened.value.command({ type: "get_state" }, { deadlineMs: 600_000 })
     await opened.value.command({ type: "get_state" })
-    expect(waits).toEqual([600_000, undefined])
+    await opened.value.read({ tail: 1 }, { deadlineMs: 600_000 })
+    expect(waits).toEqual([600_000, undefined, 600_000])
   })
 })
+
+test("#given a page the engine answers late #when a read names its wait #then the connection gives up after that wait", () =>
+  withContractHost({ silent: ["get_entries"] }, async (host) => {
+    const attached = await createLocalAttach({ socket: host.socket, keyRoot: host.root })({
+      device: SELF,
+      session: KEY,
+      durableId: "dur-selected",
+    })
+    await expect(attached.read({ tail: 1, waitMs: 20 })).rejects.toMatchObject({
+      code: "request_timeout",
+      message: expect.stringContaining("20 ms"),
+    })
+    await attached.detach()
+  }))
+
+test("#given a command without an end to its wait #when the engine answers after other work #then its answer comes", () =>
+  withContractHost({ silent: ["prompt"] }, async (host) => {
+    const attached = await createLocalAttach({ socket: host.socket, keyRoot: host.root })({
+      device: SELF,
+      session: KEY,
+      durableId: "dur-selected",
+    })
+    const endless = attached.command({ type: "prompt", message: "late" }, { waitMs: Number.POSITIVE_INFINITY }).then(
+      () => "answered",
+      (error: unknown) => (error instanceof LocalApiError ? error.reason : String(error)),
+    )
+    const short = attached.command({ type: "prompt", message: "late" }, { waitMs: 20 }).catch(() => "short")
+    expect(await Promise.race([endless, short])).toBe("short")
+    await attached.detach()
+    expect(await endless).toContain("closed")
+  }))
