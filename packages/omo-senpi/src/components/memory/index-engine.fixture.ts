@@ -9,7 +9,7 @@ const HOST_KEY = Symbol.for("omo.memory-sync.host-selection.v10")
 
 export default function memoryEngineFixture(pi: SenpiExtensionAPI): void {
   // Every bootstrap bound runs on this clock and none fires on its own, so no case depends on runner speed (#16040);
-  // the test expires the selection's bound, the first one armed (before the sidecar loads), on an observed frame.
+  // the test expires the selection's bound, armed second: after the sidecar's load bound, before the claim's own, on an observed frame.
   const armed: (() => void)[] = []
   const bootstrapTimer: BootstrapTimer = {
     after: (_ms, fire) => {
@@ -26,7 +26,7 @@ export default function memoryEngineFixture(pi: SenpiExtensionAPI): void {
     sweepTransientRuns: async () => ({ removedRuns: 0, removedIdentities: 0, promoted: 0, stranded: 0, kept: 0 }),
   }).register(pi, componentContext())
   pi.rpc?.handle?.("fixture.memory-sync.expire-selection-bound", async () => {
-    armed[0]?.()
+    armed[1]?.()
     return { armed: armed.length }
   })
   pi.rpc?.handle?.("fixture.memory-sync.selection", async () => {

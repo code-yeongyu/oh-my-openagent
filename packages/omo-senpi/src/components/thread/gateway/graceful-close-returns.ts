@@ -17,7 +17,7 @@ export async function returnedAtClose(eventCtx: unknown): Promise<readonly strin
   const manager = record(eventCtx) ? eventCtx["sessionManager"] : undefined
   const getEntries = record(manager) ? manager["getEntries"] : undefined
   if (typeof getEntries !== "function") return []
-  const entries = (await getEntries.call(manager)) as readonly SessionEntry[]
+  const entries = (await getEntries.call(manager, { withoutImages: true })) as readonly SessionEntry[]
   for (let index = entries.length - 1; index >= 0; index--) {
     const entry = entries[index]
     if (entry?.type !== "custom" || entry.customType !== SESSION_CLOSED_ENTRY || !record(entry.data)) continue

@@ -2533,7 +2533,6 @@
     "packages/shared-skills/skills/visual-qa/scripts/skill-doc-fields.test.ts": 2,
     "packages/shared-skills/skills/visual-qa/scripts/tui-grid.test.ts": 2,
     "packages/shared-skills/stage-omowright-runtime.test.ts": 67,
-    "packages/shared-skills/ultimate-browsing-runtime-pins.test.ts": 1,
     "packages/shared-skills/upstreams.test.ts": 2,
     "packages/skills-loader-core/src/features/builtin-skills/shared-skill-extraction.test.ts": 11,
     "packages/skills-loader-core/src/features/builtin-skills/skill-file-loader.test.ts": 4,

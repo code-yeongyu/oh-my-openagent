@@ -923,3 +923,40 @@ test("#given one desktop account kept across engines #when three engines start a
   expect(fake.closed).toEqual([paths.repo, paths.repo, paths.repo])
   expect(listening).toBe(0)
 })
+
+test("#17183: watchHeadLog arms before logs/HEAD exists and fires when the first and later commits land", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omo-watch-17183-"))
+  dirs.push(root)
+  const gitDir = join(root, ".git")
+  await mkdir(gitDir, { recursive: true })
+  const warnings: string[] = []
+  let hits = 0
+  const firstHit = Promise.withResolvers<undefined>()
+  const secondHit = Promise.withResolvers<undefined>()
+  const stop = watchHeadLog(
+    gitDir,
+    () => {
+      hits += 1
+      if (hits === 1) firstHit.resolve(undefined)
+      else if (hits >= 2) secondHit.resolve(undefined)
+    },
+    (m) => warnings.push(m),
+  )
+  try {
+    expect(warnings).toEqual([])
+    await mkdir(join(gitDir, "logs"), { recursive: true })
+    await writeFile(join(gitDir, "logs", "HEAD"), "0000 1111 commit 1\n")
+    await Promise.race([
+      firstHit.promise,
+      new Promise<never>((_, rej) => setTimeout(() => rej(new Error("first commit watch did not fire")), 3_000)),
+    ])
+    await writeFile(join(gitDir, "logs", "HEAD"), "0000 1111 commit 1\n1111 2222 commit 2\n")
+    await Promise.race([
+      secondHit.promise,
+      new Promise<never>((_, rej) => setTimeout(() => rej(new Error("second commit watch did not fire")), 3_000)),
+    ])
+    expect(hits).toBeGreaterThanOrEqual(2)
+  } finally {
+    stop()
+  }
+})

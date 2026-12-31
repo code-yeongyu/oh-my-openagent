@@ -44,7 +44,9 @@ impl Session {
             });
         sent.audit_id = appended.ok();
         let reply = report::reply(report_mode, method, sent).unwrap_or_else(|rejection| {
-            eprintln!("omo-computer-engine: action report rejected: {rejection:?}");
+            omo_computer_core::log::line(format_args!(
+                "omo-computer-engine: action report rejected: {rejection:?}"
+            ));
             ExecReply(None)
         });
         let receipt = self.funnel.receipt_of(&reply);

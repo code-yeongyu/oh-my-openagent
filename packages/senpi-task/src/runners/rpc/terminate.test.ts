@@ -1,10 +1,10 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process"
-import { once } from "node:events"
+import { EventEmitter, once } from "node:events"
 import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 
 import { spawnFakeChild } from "./__fixtures__/spawn-fake"
 import { terminateRpcChild, terminateWindowsProcessTree } from "./terminate"
@@ -211,6 +211,36 @@ describe("terminateRpcChild", () => {
         if (isRunning(pid)) {
           child.kill("SIGKILL")
         }
+      }
+    },
+  )
+
+  test.skipIf(isWin32)(
+    "#given a root the kernel cannot end #when terminating #then it gives up after one observation window",
+    async () => {
+      // given: a group that stays alive, and a root that never reports its exit. Signals are recorded, not sent.
+      const child = Object.assign(new EventEmitter(), {
+        pid: process.pid,
+        exitCode: null,
+        signalCode: null,
+      }) as unknown as ChildProcess
+      const kill = spyOn(process, "kill").mockImplementation(() => true)
+      let bound: ReturnType<typeof setTimeout> | undefined
+      try {
+        // when
+        const outcome = await Promise.race([
+          terminateRpcChild(child, { sigkillDelayMs: 1 }).then(() => "gave up"),
+          new Promise<string>((resolve) => {
+            bound = setTimeout(() => resolve("still waiting"), 4_000)
+          }),
+        ])
+
+        // then
+        expect(outcome).toBe("gave up")
+        expect(kill.mock.calls).toContainEqual([-process.pid, "SIGKILL"])
+      } finally {
+        clearTimeout(bound)
+        kill.mockRestore()
       }
     },
   )

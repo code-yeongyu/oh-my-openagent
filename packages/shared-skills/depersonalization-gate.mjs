@@ -1,9 +1,5 @@
 #!/usr/bin/env node
-// De-personalization deny-list gate for shared skills that were vendored from a
-// personal machine. Scans for PERSONAL IDENTITY and CREDENTIAL leakage only.
-// It is deliberately NOT the engine's bias_check.py (a no-site-name scanner) and
-// it deliberately does NOT deny intentionally-kept tier/tool names like
-// `agent-reach`, `xhs`, or `mcporter`.
+// Scan shared skills for personal identifiers and credentials. Tool names are allowed.
 import { readdir, readFile, stat } from "node:fs/promises"
 import { dirname, join, relative } from "node:path"
 import { fileURLToPath } from "node:url"

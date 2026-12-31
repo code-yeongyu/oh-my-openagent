@@ -10,5 +10,6 @@ export function platformsOfChange(
   changedPaths: readonly string[],
   readChangedFile: (path: string) => string | undefined,
   readChangedDiff: (path: string) => string | undefined,
+  collect?: (os: "macos" | "windows", path: string | null) => void,
 ): OsLegs
 export function isPlatformSensitivePath(path: string): boolean

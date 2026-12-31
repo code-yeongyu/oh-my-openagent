@@ -14,6 +14,7 @@ import { createRpcModelAdmission, type RpcModelAdmission } from "./rpc/model-adm
 import { type MalformedLineHandler, RpcProtocolClient } from "./rpc/protocol-client"
 import { type RpcSpawnDescriptor, buildRpcSpawn } from "./rpc/spawn"
 import { discardUnstartedRpcHandle } from "./rpc/start-cleanup"
+import { rememberRpcChildRootStart } from "./rpc/terminate"
 import { readProcessTreeCpuSeconds } from "../platform/process-tree-cpu"
 import { type StartupBounds, engineAcceptsFallbackChain, withDeadline, withStartupProgress } from "./rpc/startup-bounds"
 import { applyProcessModelScope } from "./rpc/model-scope"
@@ -123,6 +124,7 @@ export class RpcProcessRunner {
     )
     const descriptor = this.buildSpawn(parent.named(spec))
     const child = this.spawnChild(descriptor)
+    rememberRpcChildRootStart(child)
     const client = new RpcProtocolClient({ child, onMalformedLine: this.onMalformedLine, parent })
     const handle = createRpcChildHandle({
       client,

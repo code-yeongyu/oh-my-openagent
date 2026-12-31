@@ -189,7 +189,7 @@ fn closing_a_session_emits_one_lease_end_for_a_held_lease() {
     let mut s = rig.open();
     s.control_grant(params(json!({"reason": "qa"})));
     s.control_acquire().expect("lease");
-    s.close();
+    s.close().expect("closes");
     assert_eq!(
         s.drain_telemetry(),
         [Observation::LeaseEnd {

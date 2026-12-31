@@ -5,8 +5,7 @@ import {
   openCodeRoutingNotice,
   readEditionRouting,
 } from "../../../../omo-native/bin/lib/setup-opencode-models.js"
-
-export const OPENCODE_ROUTING_NOTICE_MIGRATION_ID = "2026-09-opencode-routing-notice"
+import { OPENCODE_ROUTING_NOTICE_MIGRATION_ID } from "./opencode-routing-gate"
 
 type RoutingNoticePlanOptions = {
   readonly environment: Readonly<Record<string, string | undefined>>

@@ -53,7 +53,10 @@ async function cliAccessToken(
 
 export interface FeedbackSessionLike {
   readonly cwd?: unknown
-  readonly sessionManager?: { getSessionId?(): string; getBranch?(): Promise<readonly unknown[]> }
+  readonly sessionManager?: {
+    getSessionId?(): string
+    getBranch?(fromId?: string, options?: { readonly withoutImages?: boolean }): Promise<readonly unknown[]>
+  }
   readonly model?: { readonly provider?: unknown; readonly id?: unknown }
 }
 
@@ -101,7 +104,7 @@ const sessionView = async (ctx: FeedbackSessionLike | undefined): Promise<HostSe
   if (ctx?.sessionManager?.getBranch === undefined) return undefined
   let entries: readonly unknown[]
   try {
-    entries = await ctx.sessionManager.getBranch()
+    entries = await ctx.sessionManager.getBranch(undefined, { withoutImages: true })
   } catch {
     return undefined
   }

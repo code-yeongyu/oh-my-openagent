@@ -38,6 +38,12 @@ on:
         required: false
         type: boolean
         default: true
+      # TEMPORARY (#17310): remove with publish.yml's input once npm restores trusted publishing for omo-ai.
+      skip_omo_ai:
+        description: "TEMPORARY: leave every omo-ai tag alone, for a version omo-ai was not published at. The installer channels then stay; move them with installer-mirror.yml op=recreate."
+        required: false
+        type: boolean
+        default: false
       installer_channel:
         description: "Also move the get.omo.dev installer channel (latest/beta) to the version"
         required: false
@@ -82,6 +88,7 @@ jobs:
           INCIDENT: ${{ inputs.incident }}
           MOVE_BETA: ${{ inputs.move_beta }}
           INSTALLER_CHANNEL: ${{ inputs.installer_channel }}
+          SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
           DRY_RUN: ${{ inputs.dry_run }}
           ACTOR: ${{ github.actor }}
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}

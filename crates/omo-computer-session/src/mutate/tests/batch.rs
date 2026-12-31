@@ -68,7 +68,7 @@ fn batch_halts_with_skip_text_and_one_frame() {
 fn session_open_and_idle_exit_sweep_the_artifact_dir() {
     let run = Run::new();
     let mut session = run.session(Box::new(run.fake()));
-    session.close();
+    session.close().expect("nothing is down");
     let triggers: Vec<SweepTrigger> = session
         .artifacts()
         .expect("an engine session keeps artifacts")

@@ -30,12 +30,33 @@ export function findFileRecursive(dir: string, filename: string): string | null 
 
 const RG_VERSION = "14.1.1"
 
-const PLATFORM_CONFIG: Record<string, { platform: string; extension: "tar.gz" | "zip" } | undefined> = {
-  "arm64-darwin": { platform: "aarch64-apple-darwin", extension: "tar.gz" },
-  "arm64-linux": { platform: "aarch64-unknown-linux-gnu", extension: "tar.gz" },
-  "x64-darwin": { platform: "x86_64-apple-darwin", extension: "tar.gz" },
-  "x64-linux": { platform: "x86_64-unknown-linux-musl", extension: "tar.gz" },
-  "x64-win32": { platform: "x86_64-pc-windows-msvc", extension: "zip" },
+/** The checksums belong to RG_VERSION: change both together. */
+const PLATFORM_CONFIG: Record<string, { platform: string; extension: "tar.gz" | "zip"; sha256: string } | undefined> = {
+  "arm64-darwin": {
+    platform: "aarch64-apple-darwin",
+    extension: "tar.gz",
+    sha256: "24ad76777745fbff131c8fbc466742b011f925bfa4fffa2ded6def23b5b937be",
+  },
+  "arm64-linux": {
+    platform: "aarch64-unknown-linux-gnu",
+    extension: "tar.gz",
+    sha256: "c827481c4ff4ea10c9dc7a4022c8de5db34a5737cb74484d62eb94a95841ab2f",
+  },
+  "x64-darwin": {
+    platform: "x86_64-apple-darwin",
+    extension: "tar.gz",
+    sha256: "fc87e78f7cb3fea12d69072e7ef3b21509754717b746368fd40d88963630e2b3",
+  },
+  "x64-linux": {
+    platform: "x86_64-unknown-linux-musl",
+    extension: "tar.gz",
+    sha256: "4cf9f2741e6c465ffdb7c26f38056a59e2a2544b51f7cc128ef28337eeae4d8e",
+  },
+  "x64-win32": {
+    platform: "x86_64-pc-windows-msvc",
+    extension: "zip",
+    sha256: "d0f534024c42afd6cb4d38907c25cd2b249b79bbe6cc1dbee8e3e37c2b6e25a1",
+  },
 }
 
 function getPlatformKey(): string {
@@ -102,7 +123,7 @@ export async function downloadAndInstallRipgrep(): Promise<string> {
   const archivePath = join(installDir, filename)
 
   try {
-    await downloadArchive(url, archivePath)
+    await downloadArchive(url, archivePath, config.sha256)
 
     if (config.extension === "tar.gz") {
       await extractTarGz(archivePath, installDir)

@@ -202,6 +202,15 @@ export function readProcessStartIdentity(pid: number): string | null {
   return start === null || prefix === undefined ? null : `${prefix}:${start}`
 }
 
+export function readProcessBootId(): string | null {
+  if (process.platform !== "linux") return null
+  try {
+    return readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim() || null
+  } catch {
+    return null
+  }
+}
+
 const PROC_PIDTASKINFO = 4
 /** sizeof(struct proc_taskinfo) on 64-bit darwin. */
 const PROC_TASKINFO_SIZE = 96

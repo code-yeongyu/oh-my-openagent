@@ -29,6 +29,7 @@ interface PrewarmHistory {
 // lifecycle edge folds only the entries appended since (#15434). Most sessions never get a prewarm entry, so a
 // scan that re-read the history until it found one re-parsed the whole transcript on every turn.
 const prewarmHistory = {
+  withoutImages: true,
   initial: (): PrewarmHistory => ({ count: 0, last: -1 }),
   add: (state: PrewarmHistory, entry: unknown): PrewarmHistory => {
     const position = state.count++

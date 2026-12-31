@@ -27,6 +27,7 @@ export interface KibitzerReseedInput {
   /** Paths already delivered to the parent; they can never be nudged again. */
   readonly deliveredPaths: readonly string[]
   readonly toolBudget?: number
+  readonly fileAccess?: boolean
   readonly caps?: Partial<KibitzerFieldCaps>
   /** Whole-envelope bound; defaults to {@link KIBITZER_RESEED_MAX_CHARS}. */
   readonly maxChars?: number
@@ -49,7 +50,7 @@ export function renderKibitzerReseedPrompt(input: KibitzerReseedInput): string {
       ["max-items", input.maxItems],
       ...(input.toolBudget === undefined ? [] : [["tool-budget", input.toolBudget] as const]),
     ]),
-    renderContract(),
+    renderContract(input.fileAccess),
     renderTask(input.taskSummary, caps),
   ].join("\n")
   const rejected = input.rejectedPaths.map((path) => `<path>${escapeText(path)}</path>`)

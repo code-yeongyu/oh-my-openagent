@@ -4,10 +4,16 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import type { FactsFailureRecord } from "@oh-my-opencode/memory-core"
+import { FactsQueue, buildIdentityPaths, factsQueuePaths, type FactsFailureRecord } from "@oh-my-opencode/memory-core"
 
 import { factsParkedCauseSummary } from "./facts-failure-cause"
-import { factsRemediationHint, formatFactsAdvisory, formatFactsStatus, type FactsOverview } from "./facts-status"
+import {
+  factsRemediationHint,
+  formatFactsAdvisory,
+  formatFactsStatus,
+  readFactsOverview,
+  type FactsOverview,
+} from "./facts-status"
 
 const NOW = new Date("2026-08-16T12:00:00.000Z")
 
@@ -71,6 +77,47 @@ async function tempFactsDir(): Promise<string> {
   tempFactsDirs.push(dir)
   return dir
 }
+
+describe("readFactsOverview", () => {
+  test.each([
+    ["ledgers only", 0],
+    ["one queued batch", 1],
+    ["one claimed batch", 1],
+  ] as const)("#given %s #when reading the overview #then pending is %d", async (state, expected) => {
+    // given
+    const identityPaths = buildIdentityPaths(await tempFactsDir(), "agent-x")
+    const layout = factsQueuePaths(identityPaths)
+    await mkdir(layout.queueDir, { recursive: true })
+    await writeFile(layout.consumedPath, JSON.stringify({ version: 1, consumed: {} }))
+    await writeFile(layout.failuresPath, JSON.stringify({ version: 1, updatedAt: NOW.toISOString(), entries: [] }))
+    await writeFile(join(layout.queueDir, "claims.json"), "{}")
+    if (state !== "ledgers only") {
+      const queue = new FactsQueue({ identityPaths, now: () => NOW })
+      const result = await queue.enqueue({
+        identity: "agent-x",
+        sessionId: "session-1",
+        conversationId: "conv-a",
+        entries: [
+          {
+            kind: "user",
+            text: "Use Bun.",
+            captured_at: NOW.toISOString(),
+            source_line_id: "1",
+            source_message_id: "m1",
+          },
+        ],
+      })
+      if (!result.enqueued) throw new Error("Expected a queued batch")
+      if (state === "one claimed batch") expect(await queue.claim([result.entry], "run-1")).toHaveLength(1)
+    }
+
+    // when
+    const status = await readFactsOverview({ identityPaths, now: NOW })
+
+    // then
+    expect(status.pending).toBe(expected)
+  })
+})
 
 describe("facts status rendering", () => {
   test("#given parked and backoff records #when rendering the advisory #then one bounded line names both counts", () => {
