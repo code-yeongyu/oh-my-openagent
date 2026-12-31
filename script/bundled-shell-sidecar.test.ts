@@ -11,7 +11,12 @@ import {
   RELEASE_BINARY_TARGETS,
   resolveExpectedSidecarRelPaths,
 } from "./build-omo-binary"
-import { bundledShellSidecarSources, stageBundledShell, type BundledShellInputs } from "./bundled-shell-sidecar"
+import {
+  bundledShellRelPaths,
+  bundledShellSidecarSources,
+  stageBundledShell,
+  type BundledShellInputs,
+} from "./bundled-shell-sidecar"
 
 const HOSTS = { "windows-x64": "win32-x64", "windows-x64-baseline": "win32-x64", "windows-arm64": "win32-arm64" }
 const FILES = {
@@ -88,6 +93,14 @@ describe("bundled shell sidecar", () => {
       ...Object.fromEntries(Object.entries(HOSTS).map(([target, host]) => [target, stagedPaths(host)])),
     })
   })
+
+  // Only a Windows build reads the fixture, and that runs after a merge: a pin that forgot it stopped the release (#18321).
+  test.each(Object.keys(HOSTS))(
+    "the committed fixture names the shell the pinned senpi depends on for %s",
+    (target) => {
+      expect(bundledShellRelPaths(target)).toHaveLength(6)
+    },
+  )
 
   test("neither a shell dependency nor a fixture leaves every target's payload unchanged", () => {
     const before = inputs({ senpiManifest: { version: "2026.12.22-5" }, fixture: undefined })

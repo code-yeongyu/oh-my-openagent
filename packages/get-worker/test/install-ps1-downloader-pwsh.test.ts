@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterAll, afterEach, describe, expect, test } from "bun:test"
 import { spawn, spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -18,9 +18,10 @@ import { startFixtureServer, stopFixtureServer, type FixtureServer } from "./ins
 
 const script = readFileSync(join(import.meta.dir, "..", "scripts", "install.ps1"), "utf8")
 
+const PWSH_START_MS = 10_000
 const pwshProbe = spawnSync("pwsh", ["-NoProfile", "-Command", "$PSVersionTable.PSVersion.ToString()"], {
   encoding: "utf8",
-  timeout: 10_000,
+  timeout: PWSH_START_MS,
 })
 const hasPwsh = pwshProbe.status === 0
 
@@ -43,7 +44,6 @@ function writeHarness(root: string): { harness: string; isolatedPathDir: string 
   mkdirSync(isolatedPathDir, { recursive: true })
   const harness = join(root, "harness.ps1")
   const program = [
-    "param([string]$Mode, [string]$Url, [string]$OutFile)",
     "$ErrorActionPreference = 'Stop'",
     "$ProgressPreference = 'SilentlyContinue'",
     "$UserAgent = 'omo-install-test'",
@@ -52,6 +52,10 @@ function writeHarness(root: string): { harness: string; isolatedPathDir: string 
     'function Stop-OmoInstall([string]$Message) { throw "STOP $Message" }',
     downloaderFunctions(),
     "$env:PATH = $env:HARNESS_PATH",
+    // One request first, so that .NET's HTTP stack is loaded before the download that is timed.
+    "try { [void][Net.WebRequest]::Create('http://127.0.0.1:1/').GetResponse() } catch { }",
+    "Write-Output 'READY'",
+    "$Mode, $Url, $OutFile = [Console]::In.ReadLine() -split '\t'",
     "try {",
     "  if ($Mode -eq 'size') { Write-Output (\"SIZE \" + (Get-OmoFileSize '1.0.0' 'asset' $Url)) }",
     "  else { Invoke-OmoFetch $Url $OutFile; Write-Output 'FETCH-OK' }",
@@ -65,44 +69,75 @@ function writeHarness(root: string): { harness: string; isolatedPathDir: string 
 }
 
 type PwshRun = { code: number | null; breakerFired: boolean; output: string; elapsedMs: number }
-
-function runHarness(harness: string, args: string[], isolatedPathDir: string): Promise<PwshRun> {
-  return new Promise((resolve) => {
-    const startedAt = Date.now()
-    const child = spawn("pwsh", ["-NoProfile", "-NonInteractive", "-File", harness, ...args], {
-      env: { ...process.env, HARNESS_PATH: isolatedPathDir },
-      stdio: ["ignore", "pipe", "pipe"],
-    })
-    let output = ""
-    child.stdout.on("data", (data) => {
-      output += String(data)
-    })
-    child.stderr.on("data", (data) => {
-      output += String(data)
-    })
-    let breakerFired = false
-    const breaker = setTimeout(() => {
-      breakerFired = true
-      child.kill("SIGKILL")
-    }, PWSH_CIRCUIT_BREAKER_MS)
-    child.on("error", (error) => {
-      clearTimeout(breaker)
-      resolve({ code: null, breakerFired, output: `${output}${String(error)}`, elapsedMs: Date.now() - startedAt })
-    })
-    child.on("close", (code) => {
-      clearTimeout(breaker)
-      resolve({ code, breakerFired, output, elapsedMs: Date.now() - startedAt })
-    })
-  })
-}
+type PwshHarness = { root: string; run: (mode: string, url: string, outFile?: string) => Promise<PwshRun> }
 
 const roots: string[] = []
+
+/** A pwsh that has loaded the harness and waits for its one download. */
+async function startHarness(): Promise<PwshHarness> {
+  const root = mkdtempSync(join(tmpdir(), "omo-ps1-pwsh-"))
+  roots.push(root)
+  const { harness, isolatedPathDir } = writeHarness(root)
+  const child = spawn("pwsh", ["-NoProfile", "-NonInteractive", "-File", harness], {
+    env: { ...process.env, HARNESS_PATH: isolatedPathDir },
+    stdio: ["pipe", "pipe", "pipe"],
+  })
+  let output = ""
+  const ready = Promise.withResolvers<void>()
+  const closed = Promise.withResolvers<number | null>()
+  child.stdout.on("data", (data) => {
+    output += String(data)
+    if (/^READY\r?$/m.test(output)) ready.resolve()
+  })
+  child.stderr.on("data", (data) => {
+    output += String(data)
+  })
+  const failed = (why: string) => {
+    ready.reject(new Error(`pwsh did not get ready: ${why}\n${output}`))
+    closed.resolve(null)
+  }
+  child.on("error", (error) => failed(String(error)))
+  child.on("close", (code) => {
+    closed.resolve(code)
+    failed(`exit ${code}`)
+  })
+  const start = setTimeout(() => child.kill("SIGKILL"), PWSH_START_MS)
+  await ready.promise.finally(() => clearTimeout(start))
+  return {
+    root,
+    async run(mode, url, outFile = "") {
+      const startedAt = Date.now()
+      let breakerFired = false
+      const breaker = setTimeout(() => {
+        breakerFired = true
+        child.kill("SIGKILL")
+      }, PWSH_CIRCUIT_BREAKER_MS)
+      child.stdin.end(`${mode}\t${url}\t${outFile}\n`)
+      const code = await closed.promise
+      clearTimeout(breaker)
+      return { code, breakerFired, output, elapsedMs: Date.now() - startedAt }
+    },
+  }
+}
+
+// Started before the first test: pwsh's cold start takes seconds on a busy machine, and the breaker times the download.
+const harnesses = hasPwsh ? await Promise.all([startHarness(), startHarness(), startHarness()]) : []
+
+function nextHarness(): PwshHarness {
+  const harness = harnesses.pop()
+  if (!harness) throw new Error("one harness per test")
+  return harness
+}
+
 let fixture: FixtureServer | undefined
 
 afterEach(() => {
   stopFixtureServer(fixture)
   fixture = undefined
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
+})
+
+afterAll(() => {
+  for (const root of roots) rmSync(root, { recursive: true, force: true })
 })
 
 describe("install.ps1 Invoke-OmoFetch executed under pwsh (#12344)", () => {
@@ -110,15 +145,8 @@ describe("install.ps1 Invoke-OmoFetch executed under pwsh (#12344)", () => {
     "the streaming fallback aborts a stalled transfer on inactivity with the stall message",
     async () => {
       fixture = await startFixtureServer(SLOW_FIXTURE)
-      const root = mkdtempSync(join(tmpdir(), "omo-ps1-pwsh-"))
-      roots.push(root)
-      const { harness, isolatedPathDir } = writeHarness(root)
-      const outFile = join(root, "stalled.out")
-      const result = await runHarness(
-        harness,
-        ["-Mode", "fetch", "-Url", `${fixture.origin}/stall`, "-OutFile", outFile],
-        isolatedPathDir,
-      )
+      const { root, run } = nextHarness()
+      const result = await run("fetch", `${fixture.origin}/stall`, join(root, "stalled.out"))
       expect(
         result.breakerFired,
         `the fallback downloader outlived ${PWSH_CIRCUIT_BREAKER_MS} ms against a stalled transfer:\n${result.output}`,
@@ -136,15 +164,9 @@ describe("install.ps1 Invoke-OmoFetch executed under pwsh (#12344)", () => {
     "the streaming fallback completes a progressing transfer and emits byte-progress notes",
     async () => {
       fixture = await startFixtureServer(SLOW_FIXTURE)
-      const root = mkdtempSync(join(tmpdir(), "omo-ps1-pwsh-"))
-      roots.push(root)
-      const { harness, isolatedPathDir } = writeHarness(root)
+      const { root, run } = nextHarness()
       const outFile = join(root, "slow.out")
-      const result = await runHarness(
-        harness,
-        ["-Mode", "fetch", "-Url", `${fixture.origin}/slow`, "-OutFile", outFile],
-        isolatedPathDir,
-      )
+      const result = await run("fetch", `${fixture.origin}/slow`, outFile)
       expect(result.breakerFired).toBe(false)
       expect(result.output).toContain("FETCH-OK")
       expect(result.output, "progress must be visible during the body transfer").toMatch(
@@ -156,10 +178,8 @@ describe("install.ps1 Invoke-OmoFetch executed under pwsh (#12344)", () => {
 
   test.skipIf(!hasPwsh)("the size lookup follows the redirect to the final asset's length", async () => {
     fixture = await startFixtureServer(SLOW_FIXTURE)
-    const root = mkdtempSync(join(tmpdir(), "omo-ps1-pwsh-"))
-    roots.push(root)
-    const { harness, isolatedPathDir } = writeHarness(root)
-    const result = await runHarness(harness, ["-Mode", "size", "-Url", `${fixture.origin}/r`], isolatedPathDir)
+    const { run } = nextHarness()
+    const result = await run("size", `${fixture.origin}/r`)
     expect(result.breakerFired).toBe(false)
     expect(result.output).toContain("SIZE 123456")
   })

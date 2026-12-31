@@ -17,6 +17,7 @@ import { parseCommandArgs } from "./args"
 import { runMemoryUnlock } from "./memory-unlock"
 import { hasGitRepo, openRepo, shortSha } from "./repo"
 import {
+  displayLine,
   requireIdentity,
   respond,
   sessionIdOf,
@@ -50,7 +51,7 @@ async function renderSystemSection(repo: GitMemoryRepo, head: string, paths: rea
     } catch {
       heading = `### ${path} - (invalid frontmatter)`
     }
-    lines.push("", heading, "", body.trimEnd())
+    lines.push("", displayLine(heading), "", body.trimEnd())
   }
   return lines
 }
@@ -58,7 +59,7 @@ async function renderSystemSection(repo: GitMemoryRepo, head: string, paths: rea
 function renderNameSection(title: string, paths: readonly string[]): string[] {
   if (paths.length === 0) return []
   const sorted = [...paths].sort((left, right) => left.localeCompare(right))
-  return ["", `## ${title}`, ...sorted.map((path) => `- ${path}`)]
+  return ["", `## ${title}`, ...sorted.map((path) => `- ${displayLine(path)}`)]
 }
 
 export function registerMemoryCommand(pi: MemoryCommandPort, deps: MemoryCommandDeps): void {
@@ -152,7 +153,10 @@ async function runMemoryAdopt(
     if (result.status === "clean") return respond(ctx, "memory repository is clean; nothing to adopt")
     return respond(
       ctx,
-      [`adopted the external edit as ${shortSha(result.sha)}:`, ...result.paths.map((path) => `- ${path}`)].join("\n"),
+      [
+        `adopted the external edit as ${shortSha(result.sha)}:`,
+        ...result.paths.map((path) => `- ${displayLine(path)}`),
+      ].join("\n"),
     )
   } catch (error) {
     return respond(ctx, error instanceof Error ? error.message : String(error), "error")
