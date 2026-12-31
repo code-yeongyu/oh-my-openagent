@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { connectDeviceService } from "@oh-my-opencode/device-service-core/device-service"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync, realpathSync } from "node:fs"
 import { Socket } from "node:net"
 import { tmpdir, userInfo } from "node:os"
 import { join } from "node:path"
@@ -1001,7 +1001,7 @@ describe("an open on this device", () => {
           reason: "worktree_left_behind",
           path: worktree,
           branch: "rs-l5",
-          repository: repo,
+          repository: expect.toSatisfy((path) => realpathSync.native(path) === realpathSync.native(repo)),
           left: { folder: true, branch: true },
         },
       })
