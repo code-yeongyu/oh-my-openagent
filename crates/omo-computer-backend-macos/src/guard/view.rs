@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use omo_computer_core::backend::cancel::Cancel;
 
+use super::chord::StopLatch;
 use super::report::Report;
 use super::seam::Tap;
 use super::watch::Fate;
@@ -26,9 +27,17 @@ pub struct GuardView {
     armed: Arc<Mutex<Option<Armed>>>,
     /// The session's handle, set once when the session is built.
     cancel: Arc<OnceLock<Cancel>>,
+    stop: Arc<StopLatch>,
 }
 
 impl GuardView {
+    pub(super) fn of(stop: Arc<StopLatch>) -> Self {
+        Self {
+            stop,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn show(&self, armed: Option<Armed>) {
         *self.armed.lock().unwrap_or_else(PoisonError::into_inner) = armed;
     }
@@ -58,6 +67,13 @@ impl GuardView {
     #[must_use]
     pub fn has_ended(&self) -> bool {
         self.ended_at().is_some()
+    }
+
+    /// Whether a call has to send nothing more: its lease is over, the host cancelled it, or the user
+    /// pressed the stop chord and the session has not read it yet.
+    #[must_use]
+    pub fn is_call_over(&self) -> bool {
+        self.has_ended() || self.stop.is_pressed()
     }
 
     /// Whether the user's last click, made at `click`, reached the apps, as far as it is known at `now`.

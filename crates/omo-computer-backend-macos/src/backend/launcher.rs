@@ -50,7 +50,7 @@ impl<D: Desktop> AppLauncher for MacBackend<D> {
         let request = Request {
             target: &bundle.path,
             admit: &mut |now| (now == bundle).then_some(()).ok_or(NOT_FOUND_BEFORE),
-            interrupted: &mut || self.guard.has_ended() || self.stop.is_pressed(),
+            interrupted: &mut || self.guard.is_call_over(),
         };
         D::on_apps(self.ax.lock().server_mut(), |desk| {
             apps::open(desk, request)

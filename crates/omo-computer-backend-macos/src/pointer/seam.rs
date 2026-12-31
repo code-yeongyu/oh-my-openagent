@@ -3,12 +3,17 @@
 
 use std::time::Duration;
 
-use omo_computer_core::backend::BackendResult;
+use omo_computer_core::backend::{BackendResult, Refusal};
+use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::listing::Rect;
 use omo_computer_core::params::Point;
 
 use super::recipe::Step;
 use crate::capture::types::CgWindow;
+
+pub(super) const IDENTITY_CHANGED: Refusal =
+    Refusal::new(EngineCode::WindowNotFound, Reason::IdentityChanged);
+const RESIZED: Refusal = Refusal::new(EngineCode::InvalidCoordinateFrame, Reason::Resized);
 
 /// The window a gesture was aimed at, with the process generation that owned it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -17,6 +22,19 @@ pub struct Target {
     pub pid: u32,
     pub process_start: u64,
     pub bounds: Rect,
+}
+
+impl Target {
+    /// Whether it is the same window of the same process, in the same place, as `aimed`.
+    pub fn unchanged_from(&self, aimed: &Self) -> BackendResult<()> {
+        if (self.pid, self.process_start) != (aimed.pid, aimed.process_start) {
+            Err(IDENTITY_CHANGED)
+        } else if self.bounds != aimed.bounds {
+            Err(RESIZED)
+        } else {
+            Ok(())
+        }
+    }
 }
 
 pub trait PointerOs: Send {
@@ -33,6 +51,8 @@ pub trait PointerOs: Send {
     fn app_window_at(&self, pid: u32, point: Point) -> Option<u32>;
     /// A new gesture id.
     fn gesture(&mut self) -> i64;
+    /// The call is over, by the user's stop or the host's cancel: nothing more is pressed.
+    fn is_interrupted(&self) -> bool;
     /// Lets a measured pause of the recipe pass.
     fn wait(&mut self, pause: Duration);
     /// Posts every step in order, each exactly once.

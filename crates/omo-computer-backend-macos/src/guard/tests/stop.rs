@@ -132,6 +132,17 @@ fn the_configured_chord_replaces_the_default_and_one_no_press_can_be_is_refused(
 }
 
 #[test]
+fn a_call_beside_no_lease_is_over_from_the_chord_until_the_session_read_it() {
+    let mut armed = Armed::on(Desk::new());
+    let view = armed.guard.view();
+    assert!(!view.is_call_over());
+    assert!(armed.desk.send(0, escape_with(CHORD_FLAGS)));
+    assert!(view.is_call_over());
+    assert_eq!(armed.poll(), Ok(true));
+    assert!(!view.is_call_over(), "the session has it now");
+}
+
+#[test]
 fn a_chord_the_guard_withholds_ends_the_lease_and_is_heard_all_the_same() {
     for hold in [false, true] {
         let mut armed = Armed::on(Desk::new());

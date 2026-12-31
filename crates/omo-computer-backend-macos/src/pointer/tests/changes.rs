@@ -59,6 +59,20 @@ fn a_window_that_changes_in_the_pause_before_the_press_is_not_pressed() {
 }
 
 #[test]
+fn a_call_that_ends_in_the_pause_before_the_press_presses_nothing() {
+    let to = at(Placement::Current);
+    let mut pointer = route();
+    pointer.post(&to, &hover(BODY)).expect("aimed");
+    pointer.os_mut().during_wait = Some(|server| server.is_over = true);
+    assert!(pointer.post(&to, &button(true)).is_err());
+    assert_eq!(received(&pointer), [(Kind::Move, BODY)]);
+    assert!(
+        pointer.post(&to, &button(false)).is_err(),
+        "nothing is held"
+    );
+}
+
+#[test]
 fn dropping_the_pointer_releases_the_button() {
     let mut pointer = route();
     let ups = Arc::clone(&pointer.os().ups);

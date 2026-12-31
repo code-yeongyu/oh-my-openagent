@@ -102,7 +102,7 @@ impl KeyDesk for Desk {
     }
 
     fn is_interrupted(&self) -> bool {
-        self.guard.has_ended()
+        self.guard.is_call_over()
     }
 
     fn window_exists(&mut self, target: KeyTarget) -> bool {

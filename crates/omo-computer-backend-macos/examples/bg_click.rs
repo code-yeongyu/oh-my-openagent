@@ -5,6 +5,7 @@
 
 #[cfg(target_os = "macos")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    use omo_computer_backend_macos::guard::GuardView;
     use omo_computer_backend_macos::pointer::{Address, BackgroundPointer};
     use omo_computer_core::backend::{InputEvent, TaggedInput};
     use omo_computer_core::params::{Button, Point};
@@ -27,7 +28,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         button: Button::Left,
         down,
     };
-    let mut pointer = BackgroundPointer::open().ok_or("the background pointer is unavailable")?;
+    let mut pointer = BackgroundPointer::open(GuardView::default())
+        .ok_or("the background pointer is unavailable")?;
     let mut accepted = 0;
     for event in [InputEvent::PointerMove(point), button(true), button(false)] {
         if let Err(refusal) = pointer.post(&address, &TaggedInput { event, tag }) {
