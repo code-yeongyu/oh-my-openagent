@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { renderMemoryFile, type GitExec } from "@oh-my-opencode/memory-core"
+import { renderMemoryFile, validateCompletion, type GitExec } from "@oh-my-opencode/memory-core"
 import { finalizeRecordedOutcome } from "./run-finalization"
 import { validateChildEdits } from "./run-finalization-git"
 import { cleanupFinalizationFixtures, finalizationFixture } from "./run-finalization.test-support"
@@ -61,6 +61,53 @@ for (const version of ["dev", "2fa689cd"]) {
     expect(await readFile(join(repo.dir, card), "utf8")).toBe(note("금지"))
     expect(result?.completion?.droppedPaths).toContain(card)
     expect(result?.outcome).toBe("no_changes")
+  })
+}
+
+for (const checkpoint of [false, true]) {
+  test(`#given a move to a rejected card #when recovery starts ${checkpoint ? "after" : "before"} the old checkpoint #then the guide keeps the sentence`, async () => {
+    // given the old validator kept the shorter guide and rejected the card
+    const { worktree, git, context, runDir, repo, save, load } = await fixture()
+    const other = "reference/other.md"
+    await writeFile(join(worktree.dir, source), note("Keep this."))
+    await writeFile(join(worktree.dir, card), invalid)
+    if (checkpoint) await writeFile(join(worktree.dir, other), note("A separate edit."))
+    await git("add", "-A")
+    await git("commit", "--no-verify", "-qm", "Move the Friday instruction")
+    const old = await validateCompletion(worktree, worktree.baseSha, worktree.exec)
+    if (old.status !== "valid") throw new Error("Expected a partially accepted move")
+    expect(old.dropped?.map((entry) => entry.path)).toEqual([card])
+    expect(await git("show", "HEAD:" + source)).toBe(note("Keep this.").trim())
+
+    // when recovery stops repeatedly before integration
+    if (checkpoint) {
+      await save({
+        finalizePhase: "validated",
+        validatedTipSha: old.tipSha,
+        validatedChangedPaths: old.changedPaths,
+        droppedCount: 1,
+        droppedPaths: [card],
+      })
+      const interrupted = {
+        ...context,
+        async withWriterLock(): Promise<never> {
+          throw new Error("Stopped before integration")
+        },
+      }
+      for (let i = 0; i < 3; i++) {
+        await expect(finalizeRecordedOutcome(interrupted, runDir, await load())).rejects.toThrow(
+          "Stopped before integration",
+        )
+      }
+    }
+    const result = await finalizeRecordedOutcome(context, runDir, await load())
+
+    // then the guide and card keep their original text and independent edits can land
+    expect(await readFile(join(repo.dir, source), "utf8")).toBe(original)
+    expect(await readFile(join(repo.dir, card), "utf8")).toBe(note("금지"))
+    expect(result?.completion?.droppedPaths).toContain(source)
+    expect(result?.outcome).toBe(checkpoint ? "merged" : "no_changes")
+    if (checkpoint) expect(await readFile(join(repo.dir, other), "utf8")).toBe(note("A separate edit."))
   })
 }
 
