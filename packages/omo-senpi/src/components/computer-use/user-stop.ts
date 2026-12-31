@@ -62,7 +62,7 @@ export function explained(receipt: CallReceipt): CallReceipt {
 }
 
 /**
- * Tells the user why the agent is refused, where only they can change it: each cause once in a run, and a stop again
+ * Tells the user why the agent is refused, where only they can change it: a changed app once in a run, and a stop again
  * after every message, because a message the engine did not get looks to them like one that let it go on.
  */
 export class RefusalNotices {
@@ -94,7 +94,8 @@ export class RefusalNotices {
     this.#told.delete("stop_key")
   }
 
+  /** A stop outlives the run, and so does what the user was told about it. */
   runEnded(): void {
-    this.#told.clear()
+    this.#told.delete("identity_changed")
   }
 }

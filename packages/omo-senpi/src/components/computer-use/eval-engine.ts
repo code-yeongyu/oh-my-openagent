@@ -246,6 +246,7 @@ export function createComputerEvalRuntime(
         // A rule the user took back also ends what an earlier call left, whatever becomes of this one.
         await tellEngine()
         const needs = callNeeds(input)
+        if (needs.foreground) screen.refuseStopped()
         await approvals.admit(needs.tier, signal)
         const { engine, tools } = await session(signal)
         await tellEngine()
@@ -296,6 +297,7 @@ export function createComputerEvalRuntime(
         answers.end()
         answers.reopen()
       }
+      notices.userWrote()
       await starting?.catch(() => undefined)
       users.clear()
       // The engine gives the desktop back before it exits, and its exit says when it could not.

@@ -47,6 +47,12 @@ export class ForegroundApproval {
     return this.#granting !== undefined
   }
 
+  /** Before any other question for the screen: while it is the user's until they act, none is worth asking. */
+  refuseStopped(): void {
+    const why = this.#question.stopped
+    if (why !== undefined) throw new ComputerNotAllowed(why)
+  }
+
   /** Resolves when the engine has the user's approval. */
   async take(engine: Engine, signal: AbortSignal): Promise<void> {
     if (this.#engine !== engine) this.#follow(engine)

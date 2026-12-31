@@ -37,7 +37,8 @@ export class RunQuestion {
     return this.#asked !== undefined
   }
 
-  get #stop(): Stop | undefined {
+  /** Why nothing may be asked before the user acts, whatever run it is. */
+  get stopped(): Stop | undefined {
     if (this.#stops.has("stop_key")) return "stop_key"
     if (this.#stops.has("user_stopped")) return "user_stopped"
     return this.#stops.has("engine_lost") ? "engine_lost" : undefined
@@ -46,7 +47,7 @@ export class RunQuestion {
   /** The answer of this run, asked for when there is none. A caller that gives up rejects as cancelled. */
   async answer(caller: AbortSignal): Promise<Answer> {
     if (caller.aborted) throw cancelled(caller, NOT_SENT)
-    const known = this.#stop ?? this.#answer
+    const known = this.stopped ?? this.#answer
     if (known !== undefined) return known
     const asked = (this.#asked ??= this.#begin())
     const gaveUp = Promise.withResolvers<never>()
@@ -66,7 +67,7 @@ export class RunQuestion {
     const withdraw = new AbortController()
     const answer = this.#ask(withdraw.signal).then((isYes): Answer => {
       // An answer to a question that is no longer asked approves nothing.
-      if (this.#asked !== asked) return this.#stop ?? "declined"
+      if (this.#asked !== asked) return this.stopped ?? "declined"
       this.#asked = undefined
       return (this.#answer = isYes ? "approved" : "declined")
     })
