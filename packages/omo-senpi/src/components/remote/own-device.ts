@@ -70,7 +70,7 @@ export function ownDeviceOn(
       return {
         ...attached,
         read: (page: Parameters<typeof attached.read>[0]) => attached.read(page).catch(translate),
-        command: (rpc: Parameters<typeof attached.command>[0]) => attached.command(rpc).catch(translate),
+        command: (...asked: Parameters<typeof attached.command>) => attached.command(...asked).catch(translate),
       }
     } catch (error) {
       return translate(error)

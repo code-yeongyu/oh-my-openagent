@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { createOwnDevice } from "../thread/live-surface"
 import { DEADLINES } from "./deadlines"
 import { randomBytes } from "node:crypto"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
@@ -522,6 +523,16 @@ test("#given a command with its own wait #when the engine does not answer #then 
     await expect(attached.command({ type: "prompt", message: "late" }, { waitMs: 20 })).rejects.toMatchObject({
       code: "request_timeout",
       message: expect.stringContaining("20 ms"),
+    })
+    await attached.detach()
+  }))
+
+test("#given openRemote's own engine leg #when a command names its wait #then it reaches the connection", () =>
+  withContractHost({ silent: ["prompt"] }, async (host) => {
+    const { attach } = createOwnDevice({ agentDir: host.root, socket: host.socket }, LocalApiError)
+    const attached = await attach({ device: "local", session: "dur-selected", durableId: "dur-selected" })
+    await expect(attached.command({ type: "prompt", message: "late" }, { waitMs: 20 })).rejects.toMatchObject({
+      code: "request_timeout",
     })
     await attached.detach()
   }))
