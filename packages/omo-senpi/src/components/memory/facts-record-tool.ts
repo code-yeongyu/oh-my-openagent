@@ -62,7 +62,8 @@ type FactsRecordToolInput = {
   /** Every call counts, rejected ones too: it bounds the model's tool turns, not only the records kept. */
   readonly maxCalls?: number
   readonly onCall?: () => void
-  readonly onFailure?: (reason: string) => void
+  /** `local` only for a typed, deterministic rejection of this run alone; I/O and unknown errors stay shared (#18239). */
+  readonly onFailure?: (reason: string, kind?: "local" | "shared") => void
   readonly state?: { readonly cancelled: boolean }
 }
 
@@ -75,8 +76,8 @@ export function createFactsRecordTool(input: FactsRecordToolInput): FactsRecordT
   // A model that resends a call the validator already refused will resend it until the deadline
   // (#10918). The second identical refusal ends the run instead; the facts recorded so far commit.
   const refused = new Set<string>()
-  const reject = (reason: string): FactsRecordToolResult => {
-    input.onFailure?.(reason)
+  const reject = (reason: string, kind: "local" | "shared" = "shared"): FactsRecordToolResult => {
+    input.onFailure?.(reason, kind)
     return errorResult(reason)
   }
   return {
@@ -89,12 +90,12 @@ export function createFactsRecordTool(input: FactsRecordToolInput): FactsRecordT
       if (!active || input.state?.cancelled === true) return errorResult("the facts run is no longer active")
       if (ended) return { ...errorResult("the facts run has ended; stop calling record_fact"), terminate: true }
       if (input.maxCalls !== undefined && calls >= input.maxCalls) {
-        return reject(`the facts tool-call limit (${input.maxCalls}) has been reached`)
+        return reject(`the facts tool-call limit (${input.maxCalls}) has been reached`, "local")
       }
       calls += 1
       input.onCall?.()
       if (input.maxRecords !== undefined && count >= input.maxRecords) {
-        return reject(`the facts run limit (${input.maxRecords}) has been reached`)
+        return reject(`the facts run limit (${input.maxRecords}) has been reached`, "local")
       }
       try {
         const { source, user_quote: userQuote, ...fact } = params
@@ -103,7 +104,7 @@ export function createFactsRecordTool(input: FactsRecordToolInput): FactsRecordT
         const line = `${JSON.stringify(record)}\n`
         const lineBytes = Buffer.byteLength(line, "utf8")
         if (input.maxBytes !== undefined && bytes + lineBytes > input.maxBytes) {
-          return reject(`the facts byte limit (${input.maxBytes}) has been reached`)
+          return reject(`the facts byte limit (${input.maxBytes}) has been reached`, "local")
         }
         // Reserve before the asynchronous append: parallel tool calls share the same budget.
         count += 1
@@ -116,16 +117,19 @@ export function createFactsRecordTool(input: FactsRecordToolInput): FactsRecordT
         }
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
+        // Only the typed validation error is local; an append I/O failure (EISDIR, ENOSPC, ...)
+        // or any unknown error is shared and must not earn an extra selection (#18239).
         if (!(error instanceof FactsExtractionValidationError)) return reject(reason)
         const call = canonicalCall(params)
         if (!refused.has(call)) {
           refused.add(call)
-          return reject(`${reason}. Fix this call or skip this fact; the same call will not be accepted`)
+          return reject(`${reason}. Fix this call or skip this fact; the same call will not be accepted`, "local")
         }
         ended = true
         return {
           ...reject(
             `${reason}. This exact call was already refused, so the facts run ends here; facts recorded so far are kept`,
+            "local",
           ),
           terminate: true,
         }

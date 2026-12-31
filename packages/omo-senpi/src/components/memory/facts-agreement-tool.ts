@@ -68,7 +68,8 @@ type FactsAgreementToolInput = {
   readonly knownIds: ReadonlySet<string>
   readonly payload: FactsPayload
   readonly capacity?: AgreementCapacity | undefined
-  readonly onFailure?: (reason: string) => void
+  /** `local` only for a typed, deterministic rejection of this run alone; I/O and unknown errors stay shared (#18239). */
+  readonly onFailure?: (reason: string, kind?: "local" | "shared") => void
   readonly state?: { readonly cancelled: boolean }
 }
 
@@ -82,15 +83,19 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
   let bytes = 0
   const writes = new Map<string, Promise<FactsRecordToolResult>>()
   const refused = new Set<string>()
-  const refuse = (args: FactsAgreementParams, reason: string, clarify = false): FactsRecordToolResult => {
+  const refuse = (
+    args: FactsAgreementParams,
+    reason: string,
+    clarify: boolean | "local" = false,
+  ): FactsRecordToolResult => {
     const key = canonicalCall(args)
     const repeated = refused.has(key)
     refused.add(key)
-    if (!clarify || repeated) input.onFailure?.(reason)
+    if (clarify !== true || repeated) input.onFailure?.(reason, "local")
     return { ...result(`Agreement rejected: ${reason}`, true), ...(repeated ? { terminate: true } : {}) }
   }
-  const reject = (reason: string): FactsRecordToolResult => {
-    input.onFailure?.(reason)
+  const reject = (reason: string, kind: "local" | "shared" = "shared"): FactsRecordToolResult => {
+    input.onFailure?.(reason, kind)
     return result(`Agreement rejected: ${reason}`, true)
   }
   return {
@@ -125,6 +130,7 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
           return refuse(
             args,
             `no agreement has id ${record.id}; use one of the ids in the payload's agreements, or action "new"`,
+            "local",
           )
         }
         const line = `${JSON.stringify(record)}\n`
@@ -132,10 +138,10 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
         const prior = writes.get(line)
         if (prior) return prior
         if (count >= AGREEMENT_RECORD_LIMIT)
-          return reject(`the agreement limit (${AGREEMENT_RECORD_LIMIT}) has been reached`)
+          return reject(`the agreement limit (${AGREEMENT_RECORD_LIMIT}) has been reached`, "local")
         const lineBytes = Buffer.byteLength(line, "utf8")
         if (bytes + lineBytes > AGREEMENT_RECORD_BYTES)
-          return reject(`the agreement byte limit (${AGREEMENT_RECORD_BYTES}) has been reached`)
+          return reject(`the agreement byte limit (${AGREEMENT_RECORD_BYTES}) has been reached`, "local")
         // A slot can be taken by an earlier call in this batch. Use the same committed
         // candidates and source receipts as the parent, including any earlier reaffirmations.
         if (record.action === "new" && items.length + staged.length >= policy.maxItems) {
@@ -164,6 +170,8 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
         writes.set(line, write)
         return write
       } catch (error) {
+        // Only the typed validation error is local; an unknown error is shared and
+        // must not earn an extra selection (#18239).
         if (error instanceof AgreementRecordValidationError) return refuse(args, error.message)
         return reject(error instanceof Error ? error.message : String(error))
       }

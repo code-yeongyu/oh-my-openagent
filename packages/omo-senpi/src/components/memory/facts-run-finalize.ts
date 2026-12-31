@@ -73,11 +73,23 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
     return { result: { status: "failed", runId } }
   }
 
+  // Reads stay apart from parse/validation (#18239): a missing or unreadable extraction file
+  // (ENOENT, EIO, ...) is a shared/unknown I/O failure, recorded the same but never local.
+  // Only deterministic rejection of the bytes that were read earns the extra selection.
+  let extractionText: string
+  let agreementsText: string
+  try {
+    extractionText = await readFile(join(runDir, "extraction.jsonl"), "utf8")
+    agreementsText = await readOptional(join(runDir, FACTS_AGREEMENTS_FILENAME))
+  } catch (error) {
+    await fail("invalid_extraction", describe(error))
+    return { result: { status: "failed", runId } }
+  }
   let records: ReturnType<typeof parseFactsExtractionJsonl>
   let agreements: readonly AgreementExtractionRecord[]
   try {
-    records = parseFactsExtractionJsonl(await readFile(join(runDir, "extraction.jsonl"), "utf8"))
-    agreements = parseAgreementRecordsJsonl(await readOptional(join(runDir, FACTS_AGREEMENTS_FILENAME)))
+    records = parseFactsExtractionJsonl(extractionText)
+    agreements = parseAgreementRecordsJsonl(agreementsText)
     for (const [index, record] of agreements.entries()) validateAgreementSource(record, payload, index)
   } catch (error) {
     await fail("invalid_extraction", describe(error))

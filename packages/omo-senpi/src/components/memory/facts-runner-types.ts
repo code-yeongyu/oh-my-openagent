@@ -19,9 +19,10 @@ export type FactsLaunchResult =
 /**
  * One launch attempt as the drain sees it. `localRejectionConversationIds` is set ONLY when the
  * failure is positively classified as local to those conversations' batch (a deterministic
- * rejection such as secret-like content, an invalid extraction, or the oversized-input guard),
- * its failure record is already persisted, and the claim is released before the drain reads it
- * (#18239). Generic child exits, shared infrastructure failures, corrupt ledgers, cancellation
+ * rejection such as secret-like content, a deterministically invalid extraction, or the
+ * oversized-input guard), its failure record is already persisted, and the claim is released
+ * before the drain reads it (#18239). Generic child exits, I/O failures, shared infrastructure
+ * failures, corrupt ledgers, cancellation
  * and ownership conflicts never carry it, so they still stop the drain.
  */
 export interface FactsLaunchAttempt {

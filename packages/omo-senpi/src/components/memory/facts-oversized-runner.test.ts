@@ -8,7 +8,7 @@ import {
   loadFactsPersona,
 } from "@oh-my-opencode/memory-core"
 import type { ChildSessionEvent, ChildSessionListener, CreateChildSession } from "@oh-my-opencode/senpi-task"
-import { readFile } from "node:fs/promises"
+import { mkdir, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
 
 import { ModelRegistry, ModelRuntime } from "../../senpi-test-runtime"
@@ -24,13 +24,25 @@ import {
 } from "./facts-runner.test-support"
 
 const SOURCE = `Old preference: tabs.\n${'context é🌍\\"\n'.repeat(12_000)}\nCorrection: spaces supersedes tabs.`
-type Mode = "success" | "compaction_start" | "resume_context_reduced" | "length" | "bytes" | "hang" | "create-failed"
+type Mode =
+  | "success"
+  | "compaction_start"
+  | "resume_context_reduced"
+  | "length"
+  | "bytes"
+  | "hang"
+  | "create-failed"
+  | "missing-extraction"
+  | "append-directory"
 
 function childFactory(
   modes: Mode | readonly Mode[],
   captured: CreateAgentSessionOptions[],
   prompts: string[],
   started: () => void = () => undefined,
+  extractionPath: () => Promise<string> = async () => {
+    throw new Error("fixture has no extraction path")
+  },
 ): CreateChildSession {
   return async (options) => {
     const mode = Array.isArray(modes) ? (modes[captured.length] ?? "success") : modes
@@ -61,6 +73,16 @@ function childFactory(
         if (mode === "compaction_start" || mode === "resume_context_reduced") emit({ type: mode })
         if (mode === "length")
           emit({ type: "message_end", message: { role: "assistant", stopReason: "length", content: [] } })
+        if (mode === "missing-extraction") await rm(await extractionPath())
+        if (mode === "append-directory") {
+          const path = await extractionPath()
+          await rm(path)
+          await mkdir(path)
+        }
+        if (mode === "missing-extraction") {
+          emit({ type: "message_end", message: { role: "assistant", content: [], stopReason: "stop" } })
+          return
+        }
         const result = await tool.execute("fact", {
           scope: "project",
           text: mode === "bytes" ? "x".repeat(131_072) : "spaces supersedes tabs",
@@ -99,7 +121,9 @@ async function setup(mode: Mode | readonly Mode[] = "success", started?: () => v
   const options = runnerOptions(f.root, f.identity, f.queue, "empty", {
     env: { HOME: f.root },
     createRunner: undefined,
-    createSession: childFactory(mode, captured, prompts, started),
+    createSession: childFactory(mode, captured, prompts, started, async () =>
+      join(await onlyRunDir(f.identity), "extraction.jsonl"),
+    ),
     resolveModelRegistry: () => registry,
     loadConfig: () => ({
       config: { categories: { quick: { models: [{ model: "omo-mock/mock-1" }, { model: "omo-mock/mock-2" }] } } },
@@ -133,13 +157,18 @@ test("#given ordinary work and two eligible oversized entries #when draining #th
   expect((await new FactsFailureStore({ identityPaths: f.identity.paths }).readFailures()).entries).toHaveLength(0)
 }, 30_000)
 
-test("#given two oversized heads with smaller successors and a local guard rejection on the first #when draining #then one extra selection launches the other oversized head, not the failed successor (#18239)", async () => {
-  // given: no ordinary head fits (both heads are oversized), so the first launch is one
-  // admitted oversized entry and its guard rejection is local to that conversation.
-  const f = await setup(["compaction_start", "success"])
+async function setupTwoOversizedHeads(modes: readonly Mode[]) {
+  const f = await setup(modes)
   await enqueue(f.queue, f.identity, "large", "large-small", "small successor of the failed head")
   await enqueue(f.queue, f.identity, "large-two", "last-two", SOURCE)
   await enqueue(f.queue, f.identity, "large-two", "large-two-small", "small successor of the other head")
+  return f
+}
+
+test("#given two oversized heads with smaller successors and a local guard rejection on the first #when draining #then one extra selection launches the other oversized head, not the failed successor (#18239)", async () => {
+  // given: no ordinary head fits (both heads are oversized), so the first launch is one
+  // admitted oversized entry and its guard rejection is local to that conversation.
+  const f = await setupTwoOversizedHeads(["compaction_start", "success"])
 
   // when
   const result = await new FactsExtractorRunner(f.options).launchPending()
@@ -157,6 +186,42 @@ test("#given two oversized heads with smaller successors and a local guard rejec
   expect(pending.map((entry) => entry.range.end_message_id).sort()).toEqual(
     ["large-small", "large-two-small", failures[0]?.end_message_id].sort(),
   )
+}, 30_000)
+
+test("#given two oversized heads and extraction.jsonl missing at finalize #when draining #then the ENOENT stops the drain with no extra selection (#18239)", async () => {
+  // given: the first child settles cleanly but its extraction file is gone, so finalize reads
+  // ENOENT - a shared/unknown I/O failure, not a deterministic rejection of that batch.
+  const f = await setupTwoOversizedHeads(["missing-extraction", "success"])
+
+  // when
+  const result = await new FactsExtractorRunner(f.options).launchPending()
+
+  // then: the failure is recorded as before, but no extra selection launches the other head.
+  expect(result.status).toBe("failed")
+  expect(f.prompts).toHaveLength(1)
+  expect(await runLedgers(f.identity)).toHaveLength(1)
+  const failures = (await new FactsFailureStore({ identityPaths: f.identity.paths }).readFailures()).entries
+  expect(failures).toHaveLength(1)
+  expect(failures[0]?.lastReason).toBe("invalid_extraction")
+  expect(await f.queue.listPending()).toHaveLength(4)
+}, 30_000)
+
+test("#given two oversized heads and record_fact appending to a directory #when draining #then the EISDIR stops the drain with no extra selection (#18239)", async () => {
+  // given: the oversized child's record_fact append hits EISDIR - an I/O failure the guard
+  // must classify shared/unknown, never as a local rejection of that entry.
+  const f = await setupTwoOversizedHeads(["append-directory", "success"])
+
+  // when
+  const result = await new FactsExtractorRunner(f.options).launchPending()
+
+  // then: recorded as a child exit, and no extra selection launches the other head.
+  expect(result.status).toBe("failed")
+  expect(f.prompts).toHaveLength(1)
+  expect(await runLedgers(f.identity)).toHaveLength(1)
+  const failures = (await new FactsFailureStore({ identityPaths: f.identity.paths }).readFailures()).entries
+  expect(failures).toHaveLength(1)
+  expect(failures[0]?.lastReason).toBe("child_exit")
+  expect(await f.queue.listPending()).toHaveLength(4)
 }, 30_000)
 
 test("#given a first-prompt guard failure or constructor crash #when the child settles #then original queue and watermarks survive with no smaller fallback", async () => {

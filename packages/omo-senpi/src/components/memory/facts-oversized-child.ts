@@ -18,12 +18,14 @@ export function createOversizedFactsGuard(input: {
 }) {
   let failed = false
   // #18239: whether the refusal is local to this entry (its records, budget, or context) or a
-  // shared condition (the guards cannot be enforced, the pinned model changed) other work would
-  // hit too. Only a local refusal may earn the drain its one extra selection.
+  // shared condition (the guards cannot be enforced, the pinned model changed, an I/O error
+  // appending a record) other work would hit too. Only a local refusal may earn the drain its
+  // one extra selection, so the default is shared/unknown: a call site opts into local only
+  // where the rejection is a typed, deterministic validation of this entry alone.
   let failureKind: "local" | "shared" | undefined
   let installed = false
   let session: GuardedSession | undefined
-  const fail = (reason: string, kind: "local" | "shared" = "local"): void => {
+  const fail = (reason: string, kind: "local" | "shared" = "shared"): void => {
     if (failed) return
     failed = true
     failureKind = kind
@@ -77,7 +79,7 @@ export function createOversizedFactsGuard(input: {
     // The first prompt starts inside runner.start(), before the caller receives its handle.
     const unsubscribe = session.subscribe((event) => {
       if (event.type === "compaction_start" || event.type === "resume_context_reduced") {
-        fail("facts child attempted to discard complete source context")
+        fail("facts child attempted to discard complete source context", "local")
       }
       if (
         event.type === "message_end" &&
@@ -86,7 +88,7 @@ export function createOversizedFactsGuard(input: {
         "stopReason" in event.message &&
         event.message.stopReason === "length"
       ) {
-        fail("facts child output was truncated")
+        fail("facts child output was truncated", "local")
       }
     })
     const dispose = child.dispose.bind(child)
