@@ -191,6 +191,18 @@ describe("a device with more than one engine", () => {
     })
   })
 
+  test.each([
+    ["says that it does not know the session", { unknown: true }, "not_found"],
+    ["answers nothing", {}, "device_unavailable"],
+  ])(
+    "#given a device whose other engines cannot be asked #when its only one %s #then %p is %s",
+    async (_name, data, code) => {
+      expect(await reopenParkedRow(remoteStub({ findOutcome: found(data) }), row())).toMatchObject({
+        result: { error: { code } },
+      })
+    },
+  )
+
   test("#given every engine answers unknown #when it is reopened #then it is not found", async () => {
     expect(await reopenParkedRow(engines({}, [both]), row())).toMatchObject({
       result: { error: { code: "not_found" } },

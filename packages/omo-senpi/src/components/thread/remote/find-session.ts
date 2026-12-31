@@ -110,7 +110,7 @@ async function findSession(
   const absent = saysUnknown(primary) || isSilent
   const seekOwner = unlisted || absent || (listedLive && diskOnly(primary))
   if ((!seekOwner && !lacksFindSession(primary)) || endpointKeys === undefined)
-    return { outcome: primary, listed: false, uncertain: absent }
+    return { outcome: primary, listed: false, uncertain: isSilent }
   const list = () => endpointKeys(device).catch(() => undefined)
   const listed = await list()
   // Listing its engines failed: the device answers only through its primary. Its refusal is the answer, an absence is not.
