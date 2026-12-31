@@ -1,6 +1,5 @@
 export const AGREEMENTS_PATH = "system/agreements.md"
-export const AGREEMENTS_DESCRIPTION =
-  "Agreements - standing working agreements with my person, with how often each was broken"
+export const AGREEMENTS_DESCRIPTION = "Working agreements and their recorded counts"
 export const AGREEMENT_TEXT_MAX_CHARS = 240
 
 export type AgreementScope = "global" | "project"

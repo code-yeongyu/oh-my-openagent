@@ -3,12 +3,12 @@
 //! pair behind its probe.
 
 pub(crate) mod ffi;
-mod observer;
+pub(crate) mod observer;
 mod process_query;
 mod server;
 #[cfg(test)]
 mod tests;
 mod token;
-mod values;
+pub(crate) mod values;
 
 pub use server::Server;

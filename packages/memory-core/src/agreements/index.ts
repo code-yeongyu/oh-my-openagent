@@ -20,6 +20,7 @@ export {
   sortAgreements,
   type AgreementsLedgerParse,
 } from "./format"
+export { explainAgreement, type AgreementExplanation } from "./explain"
 export {
   ackAgreement,
   addHumanAgreement,
