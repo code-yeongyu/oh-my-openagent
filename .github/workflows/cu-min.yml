@@ -1,0 +1,31 @@
+# Where macOS puts a minimised window. Test branch only, never for dev.
+name: CU minimised windows
+on:
+  push:
+    branches: ["ci/cu1225-minimise"]
+permissions:
+  contents: read
+jobs:
+  facts:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - name: Read
+        run: |
+          set -uo pipefail
+          swiftc -O winfacts.swift -F /System/Library/PrivateFrameworks -framework SkyLight -o winfacts || exit 1
+          swiftc -O minimise.swift -o minimise || exit 1
+          echo one > a.txt; echo two > b.txt
+          open -a TextEdit a.txt b.txt; open -a Safari; open -a Finder .
+          sleep 12
+          for a in TextEdit Safari Finder; do ./minimise "$a"; done
+          sleep 3
+          ./winfacts min | grep -E "TextEdit|Safari|Finder" | grep -vE "h=(24|30) "
+          kill -STOP "$(pgrep -x TextEdit)"; sleep 1
+          ./winfacts hung | grep TextEdit | grep -vE "h=(24|30) "
+          kill -CONT "$(pgrep -x TextEdit)"
