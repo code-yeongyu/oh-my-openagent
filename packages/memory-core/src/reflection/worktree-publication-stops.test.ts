@@ -2,7 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test"
 import { existsSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import * as fs from "../fs/resilient"
-import { publicationNotice } from "../git/publication-pending"
+import { publicationNotice } from "../git/git-dir"
 import { sweepStrandedGitLockFiles } from "../git/repo-lock-sweep"
 import { inspectStrandedGitLock, unlockStrandedGitLock } from "../git/repo-lock-unlock"
 import { cleanupLinkFixtures, git } from "./completion-links.test-support"
@@ -16,7 +16,7 @@ for (const failing of ["mkdir", "rename"] as const) {
     // given
     const { root, run, lock, marker, disk } = await setupLock(false, "move")
     let failed = false
-    const original: (...args: unknown[]) => Promise<unknown> = fs[failing] as never
+    const original: (...args: unknown[]) => Promise<unknown> = (failing === "mkdir" ? fs.mkdir : fs.rename) as never
     const spy = spyOn(fs, failing).mockImplementation((async (...args: unknown[]) => {
       const target = String(args[failing === "mkdir" ? 0 : 1])
       if (!failed && target.includes(".1" + join("/", "reference"))) {

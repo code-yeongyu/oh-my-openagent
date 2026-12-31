@@ -1,7 +1,7 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test"
 import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { publicationNotice } from "../git/publication-pending"
+import { publicationNotice } from "../git/git-dir"
 import { cleanupLinkFixtures, git, read } from "./completion-links.test-support"
 import { a, b, first, second, setupLock } from "./worktree-publication-lock.test-support"
 

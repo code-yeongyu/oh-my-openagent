@@ -11,6 +11,7 @@ import {
   createReflectionWorktree,
   integrateValidatedReflection,
   validateCompletion,
+  type DreamOrigin,
   type MemoryIdentity,
 } from "@oh-my-opencode/memory-core"
 
@@ -37,6 +38,7 @@ export interface TargetedDreamSetup extends RunSetup {
 export async function finalizationFixture(
   integrate = true,
   setup?: TargetedDreamSetup | (RunSetup & { readonly kind: "reflection" }),
+  origin?: DreamOrigin,
 ) {
   const root = await mkdtemp(join(tmpdir(), "run-finalization-"))
   roots.push(root)
@@ -63,11 +65,11 @@ export async function finalizationFixture(
   const snapshot = await journal.captureReflectionSnapshot()
   if (snapshot === null) throw new Error("expected snapshot")
   const reserved = await store.tryReserve({
-    trigger: "step-count",
+    ...(origin ? { trigger: "dream" as const, origin } : { trigger: "step-count" as const }),
     conversationIds: ["conversation-a"],
     snapshots: [{ conversationId: "conversation-a", snapshot }],
   })
-  if (reserved.status === "parked") throw new Error("fixture reservation was parked")
+  if (reserved.status !== "active") throw new Error("Expected an active reservation")
   const worktree = await createReflectionWorktree(repo, reserved.run.runId, identity.paths.worktrees)
   if (setup === undefined) {
     await mkdir(join(worktree.dir, "system"), { recursive: true })

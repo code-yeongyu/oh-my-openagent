@@ -34,8 +34,11 @@ export type LegacyAutoRunReceiptProbe =
   | { readonly status: "integrated"; readonly evidence: "receipt"; readonly integrationSha: string }
   | { readonly status: "not_integrated" }
 
+type PublicationStop = "publication_held" | "publication_cancelled"
+export type PublicationVeto = () => PublicationStop | undefined
+
 export interface ReflectionIntegrationResult {
-  readonly reason?: "stale_dream" | "legacy_merge"
+  readonly reason?: "outdated_dream" | "legacy_merge" | PublicationStop
   readonly outcome: "merged" | "no_changes" | "parent_dirty" | "merge_conflict" | "failed"
   readonly integrationSha?: string
   readonly detail?: string
@@ -56,6 +59,8 @@ export interface IntegrateValidatedReflectionInput {
   readonly summary: string
   readonly validated: ValidatedReflectionTip
   readonly withWriterLock: WriterLock
+  /** Last veto under the index lock, before HEAD moves. Recovery must always finish a landed save. */
+  readonly publicationVeto?: PublicationVeto
   /** How long a held index.lock is waited out; tests inject the sleep. */
   readonly indexLockRetry?: IndexLockRetry
 }

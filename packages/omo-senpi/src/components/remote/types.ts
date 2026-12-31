@@ -224,8 +224,8 @@ export type AttachEvent =
 export type AttachHandle = {
   readonly snapshot: SnapshotBody
   readonly events: RemoteStream<AttachEvent>
-  readonly command: (rpc: EngineRecord) => R<CommandResult>
-  readonly read: (page: { readonly before?: string; readonly tail?: number }) => R<ReadPage>
+  readonly command: (rpc: EngineRecord, opts?: Opts) => R<CommandResult>
+  readonly read: (page: { readonly before?: string; readonly tail?: number }, opts?: Opts) => R<ReadPage>
   readonly serveEndpoint: () => R<{ readonly socketPath: string; readonly sessionRef: string }>
   /**
    * The session's pending UI requests from the latest snapshot (dialogs and questions; raiser-only ones such as secret
@@ -282,6 +282,8 @@ export type { PermissionPreset }
  */
 export type OpenRequest = {
   readonly device: string
+  /** The durable id of an existing session to open again. It keeps its own settings, so only `first` may go with it. */
+  readonly session?: string
   readonly workspace?: string
   readonly name?: string
   readonly worktree?: { readonly branch?: string; readonly base?: string }

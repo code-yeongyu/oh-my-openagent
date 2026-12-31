@@ -3,12 +3,7 @@ import {
   probeReflectionIntegration,
   type ReflectionWorktree,
 } from "@oh-my-opencode/memory-core"
-import type { RunFinalizationContext } from "./run-finalization-types"
 import type { ReservationRunLedger } from "./reservation-run-ledger"
-
-export function automaticDreamDisabled(context: RunFinalizationContext, ledger: ReservationRunLedger) {
-  return ledger.kind === "dream" && ledger.origin !== "manual" && context.automaticDream?.enabled() === false
-}
 
 // Publication recovery has already run under the writer lock. Never start a new merge here.
 export async function checkDisabledDream(worktree: ReflectionWorktree, ledger: ReservationRunLedger) {

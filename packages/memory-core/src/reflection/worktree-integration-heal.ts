@@ -5,7 +5,7 @@ import { parseReservationRunLedger } from "./run-ledger"
 import { inspect, matches } from "./worktree-publication-files"
 import { mergeValidatedTip } from "./worktree-integration-merge"
 import type { ReflectionWorktree } from "./worktree"
-import type { IntegrateValidatedReflectionInput, WriterLock } from "./worktree-integration"
+import type { ValidatedReflectionTip, WriterLock } from "./worktree-integration"
 import { gitOrThrow, isAncestor, optionalRevision, runGit, type IndexLockRetry } from "./worktree-integration-git"
 
 // Legacy merges staged the tip. New pending merges leave the index alone (#11993).
@@ -114,7 +114,7 @@ async function settled(tree: ReflectionWorktree, marker: StrandedReflectionMerge
 // A recovering dream checks before revalidation replaces the old tip. Take the lock only for actual residue.
 export async function healStrandedMerge(
   worktree: ReflectionWorktree,
-  input: Pick<IntegrateValidatedReflectionInput, "runId" | "validated">,
+  input: { readonly runId: string; readonly validated?: ValidatedReflectionTip },
   retry?: IndexLockRetry,
   lock?: WriterLock,
 ): Promise<{ owned: true } | { outcome: "parent_dirty"; reason?: "legacy_merge"; detail: string } | undefined> {
@@ -133,7 +133,7 @@ export async function healStrandedMerge(
   if (lock) return lock(() => healStrandedMerge(worktree, input))
   const mergeHead = merging ? await singleMergeHead(mergePath) : undefined
   if (!marked) {
-    if (mergeHead !== input.validated.tipSha) {
+    if (!input.validated || mergeHead !== input.validated.tipSha) {
       // A trailer can identify the notice for a later run. It never authorizes publication.
       const message = await readFile(await gitPath(worktree, "MERGE_MSG"), "utf8").catch(() => "")
       if (!/^Omo-Run: .+/m.test(message))

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import { createNodeGitExec } from "@oh-my-opencode/memory-core"
+import { createNodeGitExec, readMemoryReceipts } from "@oh-my-opencode/memory-core"
 
 import { renderReflectionCompletionEntry } from "./completion-renderers"
 import { finalizeRecordedOutcome } from "./run-finalization"
@@ -266,7 +266,10 @@ test("#given a validated dream checkpoint #when the owner changes a restored pat
   expect(await readFile(join(parent, TARGET), "utf8")).toBe(original)
   expect(await readFile(join(parent, card), "utf8")).toContain("Skip review.")
   expect(result?.outcome).toBe("no_changes")
-  expect(result?.reason).toBe("stale_dream")
+  expect(result?.reason).toBe("outdated_dream")
+  expect((await readMemoryReceipts(item.identity.paths.runtime, {})).receipts).toContainEqual(
+    expect.objectContaining({ runId: ledger.runId, event: "no_changes", reason: "outdated_dream" }),
+  )
   expect(result?.completion?.droppedCount).toBeUndefined()
   expect(notice(result?.completion)).toBeUndefined()
   expect((await item.store.readState()).active).toBeUndefined()
@@ -298,7 +301,7 @@ test("#given a card emptied before commit #when the owner edits its other copy #
     item.runDir,
     item.ledger,
   )
-  expect(result?.reason).toBe("stale_dream")
+  expect(result?.reason).toBe("outdated_dream")
   expect(await readFile(join(parent, TARGET), "utf8")).toBe(original)
   expect(notice(result?.completion)).toBeUndefined()
 })

@@ -73,7 +73,7 @@ for (const kind of ["dream", "reflection"] as const) {
         expect(await read(parent, a)).toBe(both)
         expect(await git(parent, "rev-parse", "HEAD")).toBe(owner)
         expect(result.outcome).not.toBe("merged")
-        if (kind === "dream") expect(result.reason).toBe("stale_dream")
+        if (kind === "dream") expect(result.reason).toBe("outdated_dream")
       }
       expect(steps.some((argv) => argv.includes("merge") || argv.includes("--merge"))).toBe(false)
     })
@@ -105,7 +105,7 @@ test("#given a restored source #when a raw commit removes its instruction just b
     await commitAll(parent, "Delete the original")
   })
   expect(changed).toBe(true)
-  expect(result.reason).toBe("stale_dream")
+  expect(result.reason).toBe("outdated_dream")
   expect(await read(parent, a)).toBe(shorter)
   expect(await git(parent, "ls-files", "reference/guide.md")).toBe("")
 })
@@ -123,7 +123,7 @@ test("#given disjoint commits #when preparing the index #then retry on the write
     })
     expect(attempts).toBeGreaterThanOrEqual(1)
     if (always) {
-      expect(result.reason).toBe("stale_dream")
+      expect(result.reason).toBe("outdated_dream")
       expect(attempts).toBeGreaterThan(1)
       expect(attempts).toBeLessThanOrEqual(5)
       expect(await git(parent, "rev-parse", "HEAD")).toBe(owner)
@@ -170,5 +170,5 @@ test("#given an overlapping staged edit #when preparation stops #then recovery p
   expect(await git(parent, "show", ":" + b)).toBe(shorter.trim())
   expect(await read(parent, a)).toBe(both)
   expect(await git(parent, "rev-parse", "HEAD")).toBe(tree.baseSha)
-  expect(result.reason).toBe("stale_dream")
+  expect(result.reason).toBe("outdated_dream")
 })

@@ -37,7 +37,7 @@ export async function land(
     withWriterLock: (operation) => operation(),
   })
   if (concurrent) {
-    expect(result).toEqual({ outcome: "no_changes", reason: "stale_dream" })
+    expect(result).toEqual({ outcome: "no_changes", reason: "outdated_dream" })
     expect(await git(parent, "ls-files", "--", independent)).toBe("")
   } else {
     expect(result.outcome).toBe("merged")

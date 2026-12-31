@@ -13,7 +13,7 @@ const other = "reference/other.md"
 const rule = "Send the draft to the editor."
 const keep = "Check the release date."
 const both = note(rule + "\n" + keep)
-const stale = { outcome: "no_changes", reason: "stale_dream" } as const
+const stale = { outcome: "no_changes", reason: "outdated_dream" } as const
 
 async function race(
   seed: Record<string, string>,

@@ -33,7 +33,7 @@ export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletion
       why: "Commit or move your changes in the memory folder so reflection can finish.",
       tone: "accent",
     })
-  if (record.reason === "stale_dream" && record.staleDreamCount === 3)
+  if (record.reason === "outdated_dream" && record.staleDreamCount === 3)
     return notice({ title: "Your notes changed during tidying. I’ll try again later.", why: "", tone: "accent" })
   const droppedCount = record.droppedCount ?? 0
   const drop =

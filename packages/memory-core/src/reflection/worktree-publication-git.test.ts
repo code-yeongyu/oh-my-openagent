@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import { appendFileSync, existsSync, utimesSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
-import { publicationNotice } from "../git/publication-pending"
+import { publicationNotice } from "../git/git-dir"
 import { cleanupLinkFixtures, commitAll, git, linkFixture } from "./completion-links.test-support"
 import { note } from "./completion-dream.test-support"
 import { a, b, setupLock } from "./worktree-publication-lock.test-support"
@@ -89,7 +89,7 @@ for (const option of ["split", "sparse", "assume-unchanged", "fsmonitor"]) {
     if (option === "fsmonitor") await git(root, "config", "core.fsmonitor", "true")
     const result = await run()
     if (option === "sparse" || option === "assume-unchanged") {
-      expect(result.reason).toBe("stale_dream")
+      expect(result.reason).toBe("outdated_dream")
       expect(await git(root, "rev-parse", "HEAD")).toBe(tree.baseSha)
       if (option === "sparse") expect(disk(a)).toBe("")
       else expect(disk(a)).toContain("Mine.")

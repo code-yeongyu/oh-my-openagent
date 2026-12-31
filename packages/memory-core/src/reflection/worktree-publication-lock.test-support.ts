@@ -7,7 +7,7 @@ import { integrateValidatedReflection } from "./worktree-integration"
 import { publicationMarker, resumePublication } from "./worktree-publication"
 import type { ReflectionWorktree } from "./worktree"
 
-export const paths = ["reference/a.md", "reference/b.md"] as const
+const paths = ["reference/a.md", "reference/b.md"] as const
 export const [a, b] = paths
 export const first = note("Line A.\nMoving line.")
 export const second = note("Line B.")

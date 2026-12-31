@@ -171,8 +171,16 @@ export function createIdentityRuntime(
   }
   const launchInScope = (run: ReservedRun): Promise<void> => {
     const tracked: Promise<void> = ensureRuntimeDirsOnce()
-      .then(() => runner.launch(run))
-      .then((result) => {
+      .then(async () => {
+        // A live settlement can promote a waiting dream without a reconciliation pass.
+        const disabled = runner.automaticDream.disabled(run.request)
+        if (disabled) {
+          const next = await store.releaseFailedLaunch(run, disabled === "hold" ? "requeue" : "promote")
+          if (disabled === true) runner.automaticDream.logDisabled(run.runId)
+          if (next) void launch(next)
+          return
+        }
+        const result = await runner.launch(run)
         if (result.launch !== undefined) void launch(result.launch)
       })
       .catch((error: unknown) => {

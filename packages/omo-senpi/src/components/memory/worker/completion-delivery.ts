@@ -51,7 +51,7 @@ export async function consumePendingReflectionCompletions(
     if (
       index < DETAILED_DRAIN_LIMIT ||
       (record.droppedCount ?? 0) > 0 ||
-      record.staleDreamCount === 3 ||
+      (record.reason === "outdated_dream" && record.staleDreamCount === 3) ||
       record.notifyDirtyParent
     ) {
       try {

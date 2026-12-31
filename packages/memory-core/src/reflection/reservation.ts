@@ -81,6 +81,8 @@ export interface ReflectionCompletionOptions extends ReflectionReservationLockOp
   readonly allEntriesDropped?: boolean
   /** A declined launch clears its active reservation, leaving pending work for a healthy launcher. */
   readonly deferPending?: true
+  /** Release without consuming transcripts or changing health, then promote the queue. */
+  readonly discarded?: true
 }
 
 export interface CompletionResult {
@@ -183,9 +185,9 @@ export class ReflectionReservationStore {
     )
   }
 
-  /** No worker took ownership. Leave the journal and pending request for a healthy launcher. */
-  async releaseFailedLaunch(run: ReservedRun): Promise<void> {
-    await this.locked(run.runId, async () => {
+  /** No worker took ownership. By default leave the queue for a healthy launcher. */
+  async releaseFailedLaunch(run: ReservedRun, action?: "requeue" | "promote"): Promise<ReservedRun | void> {
+    return this.locked(run.runId, async () => {
       const active = await readRun(this.activePath)
       // A late rejection may refer to a prior generation of the same legacy run ID.
       if (
@@ -196,6 +198,12 @@ export class ReflectionReservationStore {
         active.launcherMachineId === run.launcherMachineId &&
         active.launcherProcessStart === run.launcherProcessStart
       ) {
+        const pending = action && ((await readRun(this.pendingPath)) ?? undefined)
+        if (action === "promote" && pending) return this.promoteUnlocked(pending)
+        if (action === "requeue") {
+          const queued = reserveTransition({ active, pending }, run.request, run.runId)
+          await writeOptionalRun(this.pendingPath, queued.state.pending)
+        }
         await writeOptionalRun(this.activePath, undefined)
       }
     })
@@ -210,11 +218,17 @@ export class ReflectionReservationStore {
       runId,
       async () => {
         const current = await this.readStateUnlocked()
-        if (options?.deferPending === true) {
+        if (options?.deferPending || options?.discarded) {
           if (current.active?.runId !== runId) throw new Error(`Reflection run is not active: ${runId}`)
           const state = await this.parkFile.read()
-          await writeOptionalRun(this.activePath, undefined)
-          return { outcome, park: { state, parked: state.parkedAt !== undefined, justParked: false } }
+          let launch
+          if (!options.deferPending && current.pending) launch = await this.promoteUnlocked(current.pending)
+          else await writeOptionalRun(this.activePath, undefined)
+          return {
+            outcome,
+            ...(launch ? { launch } : {}),
+            park: { state, parked: state.parkedAt !== undefined, justParked: false },
+          }
         }
         const conversationIds = new Set([
           ...(current.active?.request.conversationIds ?? []),
@@ -284,31 +298,33 @@ export class ReflectionReservationStore {
       async () => {
         const current = await this.readStateUnlocked()
         if (current.active !== undefined || current.pending === undefined) return undefined
-        const snapshots = new Map<string, JournalSnapshot>()
-        for (const conversationId of current.pending.request.conversationIds) {
-          const journal = await this.options.getJournal(conversationId)
-          snapshots.set(conversationId, { conversationId, state: await journal.getState(), snapshot: null })
-        }
-        const transition = promoteTransition(current, snapshots, this.options.config)
-        // The same park gate tryReserve applies (DESIGN.r3 c.17): a parked identity drops an automatic run.
-        const now = this.now().toISOString()
-        const park = await this.parkFile.read()
-        const gate =
-          transition.launch === undefined ? undefined : gateReflectionRequest(park, transition.launch.request, now)
-        if (gate?.kind === "parked") {
-          await this.writeStateUnlocked({})
-          return undefined
-        }
-        if (gate?.kind === "probe") await this.parkFile.write(markReflectionProbe(park, now))
-        const promoted = await this.withLaunchOwner(transition.launch)
-        await this.writeStateUnlocked(
-          promoted === undefined ? transition.state : { ...transition.state, active: promoted },
-        )
-        return promoted
+        return this.promoteUnlocked(current.pending)
       },
       undefined,
       lockOptions,
     )
+  }
+
+  private async promoteUnlocked(pending: ReservedRun): Promise<ReservedRun | undefined> {
+    const snapshots = new Map<string, JournalSnapshot>()
+    for (const conversationId of pending.request.conversationIds) {
+      const journal = await this.options.getJournal(conversationId)
+      snapshots.set(conversationId, { conversationId, state: await journal.getState(), snapshot: null })
+    }
+    const transition = promoteTransition({ pending }, snapshots, this.options.config)
+    // The same park gate tryReserve applies (DESIGN.r3 c.17): a parked identity drops an automatic run.
+    const now = this.now().toISOString()
+    const park = await this.parkFile.read()
+    const gate =
+      transition.launch === undefined ? undefined : gateReflectionRequest(park, transition.launch.request, now)
+    if (gate?.kind === "parked") {
+      await this.writeStateUnlocked({})
+      return undefined
+    }
+    if (gate?.kind === "probe") await this.parkFile.write(markReflectionProbe(park, now))
+    const promoted = await this.withLaunchOwner(transition.launch)
+    await this.writeStateUnlocked(promoted === undefined ? transition.state : { ...transition.state, active: promoted })
+    return promoted
   }
 
   /**

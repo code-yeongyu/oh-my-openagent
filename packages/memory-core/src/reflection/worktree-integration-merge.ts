@@ -70,7 +70,7 @@ export async function mergeValidatedTip(
   const stale = (
     detail: string,
     outcome: "parent_dirty" | "merge_conflict" = "parent_dirty",
-  ): ReflectionIntegrationResult => (dream ? { outcome: "no_changes", reason: "stale_dream" } : { outcome, detail })
+  ): ReflectionIntegrationResult => (dream ? { outcome: "no_changes", reason: "outdated_dream" } : { outcome, detail })
   for (let attempt = 0; attempt < 3; attempt++) {
     const head = (await gitOrThrow(exec, dir, ["rev-parse", "--verify", "HEAD"])).stdout.trim()
     const preview = await runGit(exec, dir, ["merge-tree", "--write-tree", head, tipSha])
@@ -112,7 +112,9 @@ export async function mergeValidatedTip(
     }
     const result = (await foreignMerge())
       ? "foreign"
-      : await publish(tree, { head, commit }, retry, owned, runId, foreignMerge)
+      : await publish(tree, { head, commit }, retry, owned, runId, foreignMerge, request.publicationVeto)
+    if (result === "publication_held" || result === "publication_cancelled")
+      return { outcome: "no_changes", reason: result }
     if (result === "unsupported")
       return { outcome: "failed", detail: "Memory publication needs hard links on this filesystem." }
     if (result === "foreign")

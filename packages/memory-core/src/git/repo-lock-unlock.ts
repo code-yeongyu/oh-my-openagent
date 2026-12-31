@@ -1,4 +1,4 @@
-import { isPublicationLock } from "./publication-pending"
+import { isPublicationLock } from "./git-dir"
 import { hostname } from "node:os"
 import { join, resolve } from "node:path"
 

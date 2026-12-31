@@ -818,6 +818,26 @@ describe("#13756 review", () => {
   })
 })
 
+test("#given a session another device parked #when opened by its durable id #then its holder reopens it and the key it runs under is the handle", async () => {
+  const owner = await startOwner(world())
+  const asked: { readonly device: string; readonly durable: string | undefined }[] = []
+  const client = clientOn(owner.stateDir, fakeClock(), undefined, {
+    reopenParked: async (_remote, device, durable) => {
+      asked.push({ device, durable })
+      return {
+        row: {
+          ...openedRow(world().listing.revisions.flatMap((revision) => revision.rows)),
+          device,
+          session_id: NEW_KEY,
+        },
+      }
+    },
+  })
+  const opened = await client.sessions.open({ device: PEER, session: ENGINE_ID })
+  expect(opened).toMatchObject({ kind: "ok", value: { thread: handleOf(PEER, NEW_KEY) } })
+  expect(asked).toEqual([{ device: PEER, durable: ENGINE_ID }])
+})
+
 describe("an open on this device", () => {
   // The two-device proofs' field failures: the account listing (devices()) leaves out this device, which only
   // thisDevice() names, and the relay cannot route to the device that asks. A session here is served by this device's

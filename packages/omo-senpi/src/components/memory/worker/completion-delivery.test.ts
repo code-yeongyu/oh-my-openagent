@@ -173,7 +173,7 @@ describe("deliverReflectionCompletion", () => {
   )
 })
 
-test("#given an offline third stale dream #when newer attempts fill the summary #then the person gets one notice", async () => {
+test("#given an offline third outdated dream #when newer attempts fill the summary #then the person gets one notice", async () => {
   const root = await mkdtemp(join(tmpdir(), "stale-delivery-"))
   roots.push(root)
   for (let i = 1; i <= 12; i++) {
@@ -181,9 +181,9 @@ test("#given an offline third stale dream #when newer attempts fill the summary 
       root,
       failedRecord({
         runId: "stale-" + i,
-        reason: "stale_dream",
+        reason: i === 2 || i === 12 ? "stale_dream" : "outdated_dream",
         outcome: "no_changes",
-        staleDreamCount: i,
+        staleDreamCount: i === 2 || i === 12 ? 3 : i,
         finishedAt: new Date(1000 * i).toISOString(),
       }),
     )

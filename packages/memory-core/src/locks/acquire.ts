@@ -1,4 +1,4 @@
-import { finishPendingPublication } from "../git/publication-pending"
+import { publicationPending } from "../git/git-dir"
 import { stat } from "../fs/resilient"
 import path from "node:path"
 
@@ -70,8 +70,13 @@ export async function withLock<T>(
 ): Promise<T> {
   await acquireLock(lockPath, record, options)
   try {
-    if (path.basename(lockPath) === "memory-write.lock")
-      await finishPendingPublication(path.resolve(lockPath, "../../../repo"))
+    if (path.basename(lockPath) === "memory-write.lock") {
+      const dir = path.resolve(lockPath, "../../../repo")
+      if (publicationPending(dir)) {
+        const { resumeRepository } = await import("#memory-completion-links")
+        await resumeRepository(dir)
+      }
+    }
     return await fn()
   } finally {
     await releaseLock(lockPath, record)

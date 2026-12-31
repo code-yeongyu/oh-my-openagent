@@ -4,7 +4,8 @@ import { existsSync, link, lstat, readFile, rename, rm, unlink, writeFile } from
 import { errorCode, syncDirectory } from "../git/path-state-files"
 import { compareAndSwapHead } from "../git/private-tree"
 import { NO_AUTO_MAINTENANCE } from "../git/no-auto-maintenance"
-import { isPreparedIndex } from "../git/publication-pending"
+import { isPreparedIndex } from "../git/git-dir"
+import type { PublicationVeto } from "./worktree-integration"
 import { gitOrThrow, type IndexLockRetry } from "./worktree-integration-git"
 import { keepFiles, saveRecord, sync } from "./worktree-publication-held"
 import type { Kept } from "./worktree-publication-rescue"
@@ -125,6 +126,7 @@ export async function publishWithIndexLock(
   retry: IndexLockRetry,
   check: () => Promise<"dirty" | "foreign" | "retry" | undefined>,
   install: () => Promise<Kept>,
+  publicationVeto?: PublicationVeto,
 ) {
   const { exec, parent } = tree
   const { dir } = parent
@@ -167,7 +169,7 @@ export async function publishWithIndexLock(
   tree.afterPublicationWrite?.()
   if ((await lockState(index, record)) !== "ours") throw new Error("Cannot verify publication lock")
   // A foreign git merge can fail on index.lock and still leave MERGE_HEAD for the next commit.
-  const veto = (await check()) ?? (!(await readFile(index)).equals(original) ? "dirty" : undefined)
+  const veto = (await check()) ?? (!(await readFile(index)).equals(original) ? "dirty" : publicationVeto?.())
   if (veto || !(await compareAndSwapHead(exec, dir, 30_000, "omo-reflection", commit, head, NO_AUTO_MAINTENANCE))) {
     await releaseIndex(tree, index, record, false)
     await closePublication(tree, index, record)

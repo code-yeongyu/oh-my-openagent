@@ -5,6 +5,7 @@ import { dirname, join } from "node:path"
 import { existsSync, readFile, unlink, writeFile } from "../fs/resilient"
 import { assertSafeParents } from "../git/path-state-files"
 import { keptNotesFolder } from "./worktree"
+import type { PublicationVeto } from "./worktree-integration"
 import { gitOrThrow, type IndexLockRetry } from "./worktree-integration-git"
 import { changes, offer, sameBytes, type PublicationTarget } from "./worktree-publication-files"
 import { installed } from "./worktree-publication-checks"
@@ -113,6 +114,7 @@ export async function publish(
   owned: boolean,
   runId: string,
   foreignMerge: () => Promise<boolean>,
+  publicationVeto?: PublicationVeto,
 ) {
   const { head, commit } = publication
   const folder = keptNotesFolder(runId).slice(".git/".length) + "/" + randomUUID()
@@ -140,6 +142,7 @@ export async function publish(
           if (!(await sameBytes(tree.parent.dir, change.path, (owned ? change.next : change.old).hash))) return "dirty"
       },
       () => (owned ? Promise.resolve(new Map()) : installFiles(tree, join(common, folder), prepared)),
+      publicationVeto,
     ),
   )
 }

@@ -109,7 +109,13 @@ describe("tip recovery after a dead supervisor", () => {
       reservation: store,
       now: () => HARD_DEADLINE_AT + 60_000,
       getPidLiveness: () => "dead",
-      automaticDream: { enabled: () => false, logDisabled: (id) => disabled.push(id) },
+      automaticDream: {
+        disabled: () => true,
+        warnHeld: () => {
+          throw new Error("Unexpected hold")
+        },
+        logDisabled: (id) => disabled.push(id),
+      },
     })
     expect(await readRunJson(join(runDir, "final.json"))).toMatchObject({
       outcome: "no_changes",
@@ -118,6 +124,9 @@ describe("tip recovery after a dead supervisor", () => {
     expect(await repo.head()).toBe(ledger.baseSha)
     expect((await store.readState()).active).toBeUndefined()
     expect(disabled).toEqual([ledger.runId])
+    expect((await readMemoryReceipts(identity.paths.runtime, {})).receipts).toContainEqual(
+      expect.objectContaining({ runId: ledger.runId, event: "no_changes", reason: "stale_dream" }),
+    )
     const misses: unknown[] = []
     await deliverDreamBudgetMiss(identity.paths, (miss) => {
       misses.push(miss)

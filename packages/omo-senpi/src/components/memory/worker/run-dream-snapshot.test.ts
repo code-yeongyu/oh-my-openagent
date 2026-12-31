@@ -194,19 +194,20 @@ test("#given unstaged child edits #when interrupted at each snapshot write #then
   expect(count).toBeGreaterThan(3)
 })
 
-test("#given consecutive stale dreams #then the third alone draws a notice and successful work resets the count", async () => {
+test("#given consecutive outdated dreams #then the third alone draws a notice and successful work resets the count", async () => {
   const { context, ledger, runDir, save } = await fixture()
   const theme = { fg: (_: string, s: string) => s, bg: (_: string, s: string) => s }
   const seen: number[] = []
-  for (let i = 1; i <= 8; i++) {
+  for (let i = 1; i <= 9; i++) {
     const runId = "stale-" + i
     await save({ runId })
     const result = await settleReservationRun(
       context,
       runDir,
       { ...ledger, runId },
-      { outcome: "no_changes", ...(i === 5 ? {} : { reason: "stale_dream" }) },
+      { outcome: "no_changes", ...(i === 6 ? {} : { reason: i === 3 ? "stale_dream" : "outdated_dream" }) },
     )
+    if (i === 3) expect(result.completion?.staleDreamCount).toBeUndefined()
     const view = renderReflectionCompletionEntry(
       { data: result.completion } as never,
       { expanded: false },
@@ -214,7 +215,7 @@ test("#given consecutive stale dreams #then the third alone draws a notice and s
     )
     if (view?.render(120).length) seen.push(i)
   }
-  expect(seen).toEqual([3, 8])
+  expect(seen).toEqual([4, 9])
   expect(await readLastDreamAtMs(context.identity.paths.runtime)).toBe(context.now())
 })
 
