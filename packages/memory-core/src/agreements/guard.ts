@@ -1,5 +1,5 @@
 import { parseMemoryFile } from "../memfs"
-import { parseAgreementsLedger, type AgreementsLedgerParse } from "./format"
+import { AGREEMENT_MARKER, parseAgreementsLedger, type AgreementsLedgerParse } from "./format"
 import type { AgreementItem } from "./types"
 
 export function readAgreementsBody(content: string | undefined): readonly AgreementItem[] {
@@ -7,14 +7,16 @@ export function readAgreementsBody(content: string | undefined): readonly Agreem
   return parseAgreementsLedger(parseMemoryFile(content).body).items
 }
 
-/**
- * Automation (the memory tools, reflection, dream) may count and reword agent items but must never
- * create, change, or remove an item the person wrote. Returns the reason a write breaks that rule.
- */
+function hasMarker(content?: string): boolean {
+  return content?.split("\n").some((line) => AGREEMENT_MARKER.test(line.trim())) ?? false
+}
+
 export function describeAgreementsToolViolation(
   before: string | undefined,
   after: string | undefined,
 ): string | undefined {
+  if (before === after) return
+  if (hasMarker(before) || hasMarker(after)) return "Use /agreements to change the agreement ledger."
   const itemsBefore = readAgreementsBody(before)
   const humanBefore = itemsBefore.filter((item) => item.by === "human")
   if (after === undefined) {

@@ -1,0 +1,108 @@
+import { parseMemoryFile, renderMemoryFile } from "../memfs/frontmatter"
+import { stampReceipt } from "../tools/claim-frontmatter"
+import { parseAgreementEventLine, serializeAgreementEvents } from "./events"
+import { AGREEMENT_MARKER, normalizeAgreementText, parseAgreementsLedger, serializeAgreementsLedger } from "./format"
+import { line, type Op } from "./ops"
+import { creation, day, project } from "./project"
+import { AGREEMENTS_DESCRIPTION, DEFAULT_AGREEMENTS_POLICY, type AgreementItem } from "./types"
+
+function inspect(content?: string) {
+  const file = content ? parseMemoryFile(content) : undefined
+  const ids = new Set<string>()
+  const receipts = new Set<string>()
+  const rows: { item: AgreementItem; raw: string }[] = []
+  const other: string[] = []
+  for (const raw of file?.body.split(/\r?\n/) ?? []) {
+    const trimmed = raw.trim()
+    if (!trimmed) continue
+    const marker = AGREEMENT_MARKER.exec(trimmed)?.[1]
+    const receipt = parseAgreementEventLine(trimmed)
+    if (marker) ids.add(marker)
+    else if (receipt) receipts.add(receipt)
+    else {
+      const item = parseAgreementsLedger(trimmed).items[0]
+      if (item) rows.push({ item, raw })
+      else other.push(raw)
+      continue
+    }
+    other.push(raw)
+  }
+  return { file, ids, receipts, rows, other }
+}
+
+function created(ops: readonly Op[]): Set<string> {
+  return new Set(ops.flatMap((op) => ("id" in op && creation(op) ? [op.id] : [])))
+}
+
+export function waitingRows(picture: string | undefined, ops: readonly Op[]): AgreementItem[] {
+  const { ids, rows } = inspect(picture)
+  const known = created(ops)
+  return rows.flatMap(({ item }) => (ids.has(item.id) && !known.has(item.id) ? [item] : []))
+}
+
+export function takeOver(picture: string | undefined, ops: readonly Op[], first = ops.length === 0): Op[] {
+  const { ids, receipts, rows } = inspect(picture)
+  const additions = new Map<string, Op>()
+  if (first && ids.size === 0 && ops.length === 0) {
+    for (const ev of receipts) additions.set(ev, { op: "used", ev })
+  }
+  const known = created(ops)
+  const candidates = rows.filter(({ item }) => !ids.has(item.id) && !known.has(item.id))
+  if (!candidates.length) return [...additions.values()]
+  const { drops } = project(ops, { threshold: 1 })
+  for (const { item } of candidates) {
+    const { id, by, scope, text, since, last, n } = item
+    const t = since ? Date.parse(since) : 0
+    const drop = drops.get(normalizeAgreementText(text))
+    if (by === "agent" && drop !== undefined && day(t) <= day(drop)) continue
+    const seen: Op = { op: "seen", t, id, by, text, scope, n, ...(last && { last }) }
+    additions.set(line(seen), seen)
+  }
+  return [...additions.values()]
+}
+
+export function draw(
+  existing: string | undefined,
+  ops: readonly Op[],
+  events: readonly string[] = [],
+  threshold = DEFAULT_AGREEMENTS_POLICY.needsHumanThreshold,
+): string {
+  const { file, rows, ids, receipts, other } = inspect(existing)
+  const { rules } = project(ops, { threshold })
+  const live = [...rules.values()].filter((rule) => rule.state === "live")
+  const pending = rows.filter(({ item }) => ids.has(item.id) && !rules.has(item.id))
+  const newIds = new Set<string>()
+  const additional = new Set(events)
+  for (const op of ops) {
+    if (op.op === "used") additional.add(op.ev)
+    else if (!ids.has(op.id)) newIds.add(op.id)
+  }
+  const body =
+    serializeAgreementsLedger(live, [
+      ...pending.map((row) => row.raw),
+      ...other,
+      ...[...newIds].sort().map((id) => "<!-- agreement-id: " + id + " -->"),
+      ...serializeAgreementEvents([...additional].filter((key) => !receipts.has(key))),
+    ]) + "\n"
+  const header = file ? stampReceipt(file, file.frontmatter, body, undefined) : { description: AGREEMENTS_DESCRIPTION }
+  return renderMemoryFile(header, body)
+}
+
+// Keep the current header and annotations. Collect markers from every image before considering a single row.
+export function unionPictures(pictures: readonly (string | undefined)[]): string | undefined {
+  const [current, ...others] = pictures.filter((picture): picture is string => !!picture).map(inspect)
+  if (!current?.file) return
+  const lines = [...current.rows.map((row) => row.raw), ...current.other]
+  const present = new Set(lines)
+  for (const picture of others) {
+    const permanent = picture.other.filter(
+      (raw) => AGREEMENT_MARKER.test(raw.trim()) || parseAgreementEventLine(raw.trim()),
+    )
+    for (const raw of [...picture.rows.map((row) => row.raw), ...permanent]) {
+      if (present.has(raw)) continue
+      present.add(raw)
+      lines.push(raw)
+    }
+  }
+  return renderMemoryFile(current.file.frontmatter, lines.join("\n") + "\n")
+}

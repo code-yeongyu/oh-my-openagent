@@ -8,7 +8,10 @@ import { parseAgreementsLedger, serializeAgreementsLedger } from "./format"
 import { legacyAgreementEvents, serializeAgreementEvents } from "./events"
 import { AGREEMENTS_DESCRIPTION, AGREEMENTS_PATH, type AgreementItem, type FactsKnownAgreement } from "./types"
 
-const committedLedgers = new Map<string, Promise<string | undefined>>()
+const pictureCache = Symbol.for("omo.memory.agreements.pictures.v1")
+type PictureCache = Map<string, Promise<string | undefined>>
+const shared = globalThis as typeof globalThis & { [pictureCache]?: PictureCache }
+const committedLedgers = (shared[pictureCache] ??= new Map())
 const LEDGER_CACHE_SIZE = 32
 
 export async function readAgreementsWorktree(repoDir: string): Promise<string | undefined> {

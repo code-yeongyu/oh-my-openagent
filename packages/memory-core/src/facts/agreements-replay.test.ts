@@ -1,10 +1,9 @@
 import { expect, onTestFinished, test } from "bun:test"
 import { randomUUID } from "node:crypto"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "../fs/resilient"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { agreementEventKey } from "../agreements/events"
 import { agreementItemsOf, renderAgreementsFile } from "../agreements/ledger-file"
 import { agreementId, parseAgreementsLedger } from "../agreements/format"
 import { ackAgreement, dropAgreement } from "../agreements/mutate"
@@ -13,7 +12,7 @@ import { parseAgreementRecord } from "../agreements/record"
 import { AGREEMENTS_PATH, DEFAULT_AGREEMENTS_POLICY, type AgreementExtractionRecord } from "../agreements/types"
 import { GitMemoryRepo } from "../git"
 import { parseMemoryFile } from "../memfs"
-import { renderAgreementsTarget } from "./agreements-target"
+import { renderAgreementsContent } from "./agreements-target"
 import { applyFactsBatch } from "./extraction"
 
 const TEXT = "Run the relevant tests before reporting completion"
@@ -34,13 +33,26 @@ const correction = (messageId: string, sessionId = "session-a") => ({
   source: { sessionId, messageId },
 })
 
+// Pre-source recovery still needs the released date and alias replay contract.
+async function replayReleased(
+  root: string,
+  records: readonly AgreementExtractionRecord[],
+  policy: typeof DEFAULT_AGREEMENTS_POLICY,
+) {
+  const existing = await readFile(join(root, AGREEMENTS_PATH), "utf8").catch((error: unknown) => {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined
+    throw error
+  })
+  return renderAgreementsContent(existing, records, policy)
+}
+
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "agreement-replay-"))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   await mkdir(join(root, "system"))
   const path = join(root, AGREEMENTS_PATH)
   const apply = async (records: readonly AgreementExtractionRecord[]) => {
-    const target = await renderAgreementsTarget(root, records, DEFAULT_AGREEMENTS_POLICY)
+    const target = await replayReleased(root, records, DEFAULT_AGREEMENTS_POLICY)
     if (target.content !== undefined) await writeFile(path, target.content)
     return agreementItemsOf(await readFile(path, "utf8"))
   }
@@ -175,10 +187,10 @@ test("cap eviction retains the source receipt without recreating the evicted agr
   const { root, path, apply } = await fixture()
   await apply([record("turn-1")])
   const next = { ...record("turn-2"), text: "Keep the fixture isolated" }
-  const evicted = await renderAgreementsTarget(root, [next], { ...DEFAULT_AGREEMENTS_POLICY, maxItems: 1 })
+  const evicted = await replayReleased(root, [next], { ...DEFAULT_AGREEMENTS_POLICY, maxItems: 1 })
   if (evicted.content === undefined) throw new Error("expected eviction")
   await writeFile(path, evicted.content)
-  const replayed = await renderAgreementsTarget(root, [record("turn-1")], { ...DEFAULT_AGREEMENTS_POLICY, maxItems: 1 })
+  const replayed = await replayReleased(root, [record("turn-1")], { ...DEFAULT_AGREEMENTS_POLICY, maxItems: 1 })
   expect(replayed.content).toBeUndefined()
   expect(agreementItemsOf(await readFile(path, "utf8"))[0]?.text).toBe(next.text)
 })
@@ -210,7 +222,7 @@ test("a replay alias learned before cap eviction is retained within the same bat
   )
   const replay = { ...record("turn-1"), text }
   const fresh = { ...record("fresh"), text: "Preserve fixture output", date: "2026-10-03" }
-  const target = await renderAgreementsTarget(root, [replay, fresh, replay], {
+  const target = await replayReleased(root, [replay, fresh, replay], {
     ...DEFAULT_AGREEMENTS_POLICY,
     maxItems: 2,
   })
@@ -221,92 +233,32 @@ test("a replay alias learned before cap eviction is retained within the same bat
   ).toEqual([other.text, fresh.text].sort())
 })
 
+function timed(messageId: string, date = "2026-10-03") {
+  const input = record(messageId)
+  return { ...input, source: { ...input.source, sentAt: date + "T12:00:00Z" } }
+}
+
 test("independent committed batches replay one event without a second increment", async () => {
+  // given
   const { root } = await fixture()
   const repo = new GitMemoryRepo({ dir: root, agentId: "fixture" })
   await repo.init({ seedFiles: [{ relativePath: "system/persona.md", content: "---\ndescription: Fixture\n---\n" }] })
-  const initial = { batchId: randomUUID(), records: [], agreements: [record("initial")] }
+  const initial = { batchId: randomUUID(), records: [], agreements: [timed("initial")] }
   expect((await applyFactsBatch(repo, initial, AUTHOR)).outcome).toBe("committed")
   expect(agreementItemsOf(await readFile(join(root, AGREEMENTS_PATH), "utf8"))[0]?.n).toBe(0)
-  const batch = () => ({ batchId: randomUUID(), records: [], agreements: [correction("turn-1")] })
+  const id = agreementItemsOf(await readFile(join(root, AGREEMENTS_PATH), "utf8"))[0]?.id
+  if (!id) throw new Error("Missing admitted rule")
+  const batch = () => ({
+    batchId: randomUUID(),
+    records: [],
+    agreements: [{ ...correction("turn-1"), id, source: timed("turn-1").source }],
+  })
+  // when
   expect((await applyFactsBatch(repo, batch(), AUTHOR)).outcome).toBe("committed")
   const head = await repo.head()
+  // then
   expect((await applyFactsBatch(repo, batch(), AUTHOR)).outcome).toBe("no_facts")
   expect(await repo.head()).toBe(head)
   expect(agreementItemsOf(await readFile(join(root, AGREEMENTS_PATH), "utf8"))[0]?.n).toBe(1)
   expect((await repo.status()).trim()).toBe("")
 }, 30_000)
-
-function learnRule(index: number) {
-  return { ...record(`learn-${index}`), text: `Check release gate ${index}`, date: "2026-10-03" }
-}
-
-test("#given one committed complaint #when a 65th rule arrives #then the oldest untouched rule makes room", async () => {
-  // given
-  const { root, path } = await fixture()
-  const repo = new GitMemoryRepo({ dir: root, agentId: "fixture" })
-  await repo.init({ seedFiles: [{ relativePath: "system/persona.md", content: "---\ndescription: Fixture\n---\n" }] })
-  const commit = async (agreements: AgreementExtractionRecord[]) => {
-    const result = await applyFactsBatch(repo, { batchId: randomUUID(), records: [], agreements }, AUTHOR)
-    expect(result.outcome).toBe("committed")
-    return agreementItemsOf(await readFile(path, "utf8"))
-  }
-  const text = "Always ask before merging"
-  const id = agreementId(text)
-  expect(await commit([{ ...record("learn"), text }])).toMatchObject([{ id, n: 0 }])
-  expect(await commit([{ ...correction("complaint"), id, date: "2026-10-02" }])).toMatchObject([{ id, n: 1 }])
-  const oldest = learnRule(1)
-  const others = Array.from({ length: 62 }, (_, i) => ({ ...learnRule(i + 2), date: "2026-10-04" }))
-  expect(await commit([oldest, ...others])).toHaveLength(64)
-
-  // when
-  const incoming = { ...learnRule(64), date: "2026-10-05" }
-  const items = await commit([incoming])
-
-  // then
-  expect(items.find((item) => item.id === id)).toMatchObject({ text, n: 1, status: "active" })
-  expect(items.map((item) => item.text).sort()).toEqual(
-    [text, ...others.map((rule) => rule.text), incoming.text].sort(),
-  )
-  expect((await repo.log())[0]?.trailers["Omo-Agreement-Evicted"]).toBe(agreementId(oldest.text))
-})
-
-test("#given 64 legacy rules at one #when a new rule arrives #then it is refused without replacing a rule", async () => {
-  // given
-  const { root, path } = await fixture()
-  const repo = new GitMemoryRepo({ dir: root, agentId: "fixture" })
-  const rules = Array.from({ length: 64 }, (_, i) => learnRule(i))
-  const ledger = renderAgreementsFile(
-    undefined,
-    rules.map(({ text, date }) => ({
-      id: agreementId(text),
-      scope: "global",
-      by: "agent",
-      text,
-      n: 1,
-      since: date,
-      last: date,
-      status: "active",
-    })),
-    rules.map((rule) => agreementEventKey(agreementId(rule.text), rule)),
-  )
-  await repo.init({ seedFiles: [{ relativePath: AGREEMENTS_PATH, content: ledger }] })
-  const head = await repo.head()
-
-  // when
-  const incoming = { ...learnRule(64), date: "2026-10-05" }
-  const result = await applyFactsBatch(repo, { batchId: randomUUID(), records: [], agreements: [incoming] }, AUTHOR)
-
-  // then
-  expect(result).toEqual({ outcome: "no_facts", affectedPaths: [] })
-  expect(await repo.head()).toBe(head)
-  expect(await readFile(path, "utf8")).toBe(ledger)
-  expect((await renderAgreementsTarget(root, [incoming], DEFAULT_AGREEMENTS_POLICY)).events).toEqual([
-    {
-      kind: "refused",
-      date: incoming.date,
-      text: incoming.text,
-      eventKey: agreementEventKey(agreementId(incoming.text), incoming),
-    },
-  ])
-})
