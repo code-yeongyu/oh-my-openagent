@@ -5,9 +5,9 @@ import { explore, runSweep } from "./history-reference-runner.test-support"
 const alpha = { op: "new", id: "a", t: 1, text: "Alpha", scope: "global", key: "a1" } as const
 const beta = { op: "new", id: "b", t: 2, text: "Beta", scope: "project", key: "b1" } as const
 const human = { op: "add", id: "h", t: 3, text: " ALPHA ", scope: "project" } as const
-const hit = { op: "breach", id: "a", t: 4, key: "m4" } as const
+const hit = { op: "breach", base: 0, id: "a", t: 4, key: "m4" } as const
 const eviction: Operation = { op: "evict", t: 2, id: "a", keys: [] }
-const drop: Operation = { op: "drop", t: 5, id: "a", keys: ["m4"], seen: 0 }
+const drop: Operation = { op: "drop", t: 5, id: "a", keys: ["m4"], shown: 0 }
 const log = (...ops: Operation[]) => new Set(ops)
 
 // Bun also marks a single file selected by bun test as main.
@@ -16,12 +16,12 @@ else
   describe("version 12 operation set", () => {
     test("3.1-3.3 canonical bytes break ties and collapse duplicate operations", () => {
       // given
-      const one: Operation = { op: "breach", id: "a", key: "same", t: 3, text: ">" }
+      const one: Operation = { op: "breach", base: 0, id: "a", key: "same", t: 3, text: ">" }
       const two: Operation = { ...one, text: "A" }
       // when
       const state = calculate(log(alpha, two, one, { ...one }))
       // then
-      expect(line(one)).toBe('{"op":"breach","t":3,"key":"same","id":"a","text":">"}\n')
+      expect(line(one)).toBe('{"op":"breach","t":3,"key":"same","id":"a","text":">","base":0}\n')
       expect(line({ ...drop, keys: ["z", "a", "a"] })).toBe(line({ ...drop, keys: ["a", "z"] }))
       expect(state.rules).toMatchObject([{ text: "A", n: 1 }])
     })
@@ -87,20 +87,20 @@ else
         scope: "project",
         by: "agent",
         n: 8,
-        last: "2026-01-01",
+        last: "1970-01-01",
       } as const
       const prior = log(
         imported,
         { ...imported, n: 5 },
-        hit,
-        { ...hit },
-        { op: "ack", t: 5, id: "a", keys: [], seen: 6 },
+        { ...hit, base: 8 },
+        { ...hit, base: 8 },
+        { op: "ack", t: 5, id: "a", keys: [], shown: 6 },
       )
       // when
       const ack = admit(prior, { op: "ack", id: "a", clock: 2 })
       // then
-      expect(calculate(prior).rules).toMatchObject([{ n: 3, flag: true, last: "2026-01-01" }])
-      expect(ack).toEqual([{ op: "ack", id: "a", keys: ["m4"], seen: 8, t: 6 }])
+      expect(calculate(prior).rules).toMatchObject([{ n: 3, flag: true, last: "1970-01-01" }])
+      expect(ack).toEqual([{ op: "ack", id: "a", keys: ["m4"], shown: 8, t: 6 }])
       expect(calculate(log(...prior, ...ack, { ...hit, key: "unseen", t: 2 })).rules).toMatchObject([
         { n: 1, flag: false },
       ])
@@ -109,7 +109,7 @@ else
     test("3.5 caps imported counts before subtraction and totals before flagging or writing", () => {
       // given
       const imported = { ...alpha, op: "seen", by: "agent", n: 1_000_005 } as const
-      const reset: Operation = { op: "ack", t: 2, id: "a", keys: [], seen: 999_999 }
+      const reset: Operation = { op: "ack", t: 2, id: "a", keys: [], shown: 999_999 }
       const prior = log(imported, hit)
       // when
       const view = calculate(prior, new Set(), 1_000_001)
@@ -118,12 +118,12 @@ else
       expect(view.rules).toMatchObject([{ n: 1_000_000, flag: false, counting: ["m4"] }])
       expect(view.rows).toMatchObject([{ n: 1_000_000, flag: false }])
       expect(calculate(log(imported, reset)).rules[0]?.n).toBe(1)
-      expect(ack).toEqual([{ op: "ack", id: "a", t: 5, keys: ["m4"], seen: 1_000_000 }])
-      expect(admit(prior, { op: "drop", id: "a", clock: 5 })).toMatchObject([{ seen: 1_000_000 }])
+      expect(ack).toEqual([{ op: "ack", id: "a", t: 5, keys: ["m4"], shown: 1_000_000 }])
+      expect(admit(prior, { op: "drop", id: "a", clock: 5 })).toMatchObject([{ shown: 1_000_000 }])
       expect(calculate(log(...prior, ...ack)).rules[0]?.n).toBe(0)
       expect(takeOver(log(), [imported], new Set())).toMatchObject([{ n: 1_000_000 }])
       expect(line(imported)).toBe(line({ ...imported, n: 1_000_000 }))
-      expect(line({ ...reset, seen: 1_000_001 })).toBe(line({ ...reset, seen: 1_000_000 }))
+      expect(line({ ...reset, shown: 1_000_001 })).toBe(line({ ...reset, shown: 1_000_000 }))
     })
 
     test("3.8 a breach on a person's rule contributes wording even when the displayed text stays human", () => {
@@ -150,8 +150,8 @@ else
       expect(displayed.rules.map((r) => r.n)).toEqual([2, 1])
       expect(displayed.rows).toMatchObject([{ id: "h", ids: ["a", "h"], by: "human", n: 2, flag: true }])
       expect(drops).toEqual([
-        { op: "drop", id: "a", t: 5, keys: ["k", "m4"], seen: 0 },
-        { op: "drop", id: "h", t: 5, keys: ["m4"], seen: 0 },
+        { op: "drop", id: "a", t: 5, keys: ["k", "m4"], shown: 2 },
+        { op: "drop", id: "h", t: 5, keys: ["m4"], shown: 1 },
       ])
       expect(calculate(log(...prior, ...drops)).rows).toEqual([])
       expect(admit(prior, { op: "add", clock: 0, text: "alpha", scope: "global" }).map((o) => o.op)).toEqual([
@@ -204,7 +204,7 @@ else
     test("3.3, 3.6, 3.8 one eviction per id in a victim row, including cleared keys, with local times", () => {
       // given
       const twin = { ...alpha, id: "b", t: 12, key: "twin" }
-      const prior = log(alpha, twin, hit, { op: "ack", id: "a", t: 10, keys: ["m4"], seen: 0 })
+      const prior = log(alpha, twin, hit, { op: "ack", id: "a", t: 10, keys: ["m4"], shown: 0 })
       const instruction = { op: "instruction", message: "m", sent: 5, scope: "project", text: "Other" } as const
       // when
       const writes = admit(prior, instruction, 1)
@@ -223,24 +223,24 @@ else
       expect(admit(log(alpha, twin), instruction, 2)).toMatchObject([{ op: "new" }])
     })
 
-    test("3.8-3.9 only first migration stores events, and only seen ids use them", () => {
+    test("H6 intake takes released events even when the log exists", () => {
       // given
       const msg = { op: "breach", session: "s", message: "m", id: "a", sent: 123 } as const
       const events = new Set(releasedEvents(msg, admit(log(alpha), msg), log(alpha)))
       const row = { id: "a", text: "Alpha", by: "agent", scope: "project", n: 1 } as const
       // when
       const first = takeOver(log(), [row], new Set(), events)
-      const later = takeOver(log(), [row], new Set(), events, true)
+      const later = takeOver(log(beta), [row], new Set(), events)
       // then
       expect(line({ op: "used", ev: "old" })).toBe('{"op":"used","ev":"old"}\n')
       expect(first.map((o) => o.op)).toEqual(["used", "used", "seen"])
-      expect(later.map((o) => o.op)).toEqual(["seen"])
+      expect(later).toEqual(first)
       expect(admit(log(...first), msg)).toEqual([])
       expect(admit(log(...first.toReversed()), msg)).toEqual([])
       expect(admit(log(...first), { ...msg, session: "other" })).toHaveLength(1)
-      expect(admit(log(...later), msg)).toHaveLength(1)
-      expect(admit(log(alpha, ...first.filter((o) => o.op === "used")), msg)).toHaveLength(1)
-      expect(takeOver(log(), [], new Set(["a"]), events)).toEqual([])
+      expect(admit(log(...later), msg)).toEqual([])
+      expect(admit(log(alpha, ...first.filter((o) => o.op === "used")), msg)).toEqual([])
+      expect(takeOver(log(), [], new Set(["a"]), events)).toEqual(first.filter((o) => o.op === "used"))
     })
 
     test("3.12 only a matching again or new closes refusal, and each reset set is a flag episode", () => {
@@ -250,7 +250,7 @@ else
       const before = calculate(log(alpha, hit), new Set(), 1)
       const told = new Set(before.notices.flat().map((n) => n.token))
       // when
-      const next = calculate(log(alpha, hit, { op: "ack", id: "a", t: 5, keys: [], seen: 0 }), told, 1)
+      const next = calculate(log(alpha, hit, { op: "ack", id: "a", t: 5, keys: [], shown: 0 }), told, 1)
       // then
       expect(next.notices.flat().map((n) => n.kind)).toEqual(["flag"])
       expect(calculate(log(alpha, hit, { ...hit, key: "extra" }), told, 1).notices).toEqual([])

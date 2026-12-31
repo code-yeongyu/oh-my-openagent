@@ -175,7 +175,7 @@ test("two exact breaches from one message remain distinct from compatibility rec
 
 test("a marked receipt without its log waits for evidence", () => {
   // given
-  const pending = picture(1) + "\n<!-- agreement-id: " + ID + " -->\n"
+  const pending = picture(1).replace(" -->", "; log: l -->")
   // when
   const view = calculate({ picture: pending, log: undefined }, 1)
   // then

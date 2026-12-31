@@ -63,7 +63,7 @@ test("a released announcement covers the literal id and leaves a current flag pe
   const log =
     [
       { op: "add", t: 1, id: current, text, scope: "global" },
-      { op: "breach", t: 2, key: "m", id: current },
+      { op: "breach", t: 2, key: "m", id: current, base: 0 },
     ]
       .map((o) => JSON.stringify(o))
       .join("\n") + "\n"

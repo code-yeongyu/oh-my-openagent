@@ -205,7 +205,7 @@ export function compareHistory(api: Adapter, model: Model, history: History): Di
   // 3.5. Check raw values before the reference line encoder caps them.
   function checkCounts(ops: Operation[]) {
     for (const o of ops) {
-      const n = o.op === "seen" ? o.n : "seen" in o ? o.seen : 0
+      const n = o.op === "seen" ? o.n : "shown" in o ? o.shown : o.op === "breach" ? o.base : 0
       if (n > 1_000_000) check("3.5", "operation count", 1_000_000, n)
     }
   }
@@ -290,8 +290,11 @@ export function compareHistory(api: Adapter, model: Model, history: History): Di
       (r) => !expected.rules.some((rule) => rule.id === r.id) && d.picture.markers.includes(r.id),
     )
     d.picture.rows = [...expected.rules.filter((r) => r.state === "live").map(row), ...missing]
-    d.picture.markers = unique([...d.picture.markers, ...expected.markers])
-    d.picture.events = unique([...d.picture.events, ...[...d.log].flatMap((o) => (o.op === "used" ? [o.ev] : []))])
+    d.picture.markers = unique(d.picture.rows.map((r) => r.id))
+    d.picture.events = unique([
+      ...d.picture.events,
+      ...[...d.log].flatMap((o) => (o.op === "used" ? [o.ev] : (o.events ?? []))),
+    ])
     d.markdown = api.draw(d.markdown, ops, events, threshold)
     const picture = api.readPicture(d.markdown)
     check("3.10", "picture rows", byId(d.picture.rows), byId(picture.rows.map(row)))
@@ -304,7 +307,7 @@ export function compareHistory(api: Adapter, model: Model, history: History): Di
         .sort(),
       picture.flags,
     )
-    check("3.1", "agreement-id", d.picture.markers, unique(picture.markers))
+    check("3.1", "marked ids", d.picture.markers, unique(picture.markers))
     check("3.9", "EVENT", d.picture.events, unique(picture.events))
   }
   function receive(receiver: string, remote: Device, first: "picture" | "log", shuffle: number) {

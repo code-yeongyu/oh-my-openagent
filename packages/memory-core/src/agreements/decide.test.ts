@@ -17,7 +17,7 @@ const policy = { threshold: 1, limit: 1 }
 const evict = { op: "evict", id, t: 2, keys: [] } as const
 const header = "---\ndescription: Agreements\n---\n\n"
 const row = "- [global] Use Bun <!-- id: abcdefabcd; by: agent; n: 3; since: 1970-01-01; status: needs-human -->"
-const marker = "<!-- agreement-id: abcdefabcd -->"
+const marked = row.replace(" -->", "; log: s -->")
 
 test("3.3 and 3.8 derive repeatable ids from message and time, ignoring fork session", () => {
   // given
@@ -30,8 +30,10 @@ test("3.3 and 3.8 derive repeatable ids from message and time, ignoring fork ses
   const created = decideMessage([], instruction, policy)
   const fork = decideMessage([], { ...instruction, source: { ...source, sessionId: "fork" } }, policy)
   // then
-  expect(created.ops).toEqual([{ op: "new", id: expected, scope, text, key, t: 3 }])
-  expect(created.ops).toEqual(fork.ops)
+  expect(created.ops).toEqual([
+    { op: "new", id: expected, scope, text, key, t: 3, events: created.receipts?.slice().sort() },
+  ])
+  expect(fork.ops).toEqual([{ op: "new", id: expected, scope, text, key, t: 3, events: fork.receipts?.slice().sort() }])
   expect(new Set(created.receipts)).toEqual(
     new Set([sourceEventKey(expected, source), sourceEventKey(agreementId(text), source)]),
   )
@@ -77,7 +79,7 @@ test("3.8 a breach revives over capacity and deduplicates by op, id and key", ()
   expect(decideMessage(joined, instruction, policy).outcome).toBe("again")
 })
 
-test("3.8 and 3.9 first migration records used receipts, later EVENT lines alone prove nothing", () => {
+test("H6 all migrations record released receipts independently of the row", () => {
   // given
   const event = sourceEventKey(id, source)
   const picture = header + row + "\n<!-- agreement-event: " + event + " -->\n"
@@ -92,8 +94,8 @@ test("3.8 and 3.9 first migration records used receipts, later EVENT lines alone
   ])
   expect(decideMessage(ops, message, policy, picture).ops).toEqual([])
   expect(decideMessage(later, message, policy, picture).outcome).toBe("breach")
-  expect(takeOver(picture + marker + "\n", [])).toEqual([])
-  expect(draw(picture, ops)).toContain(marker)
+  expect(takeOver(picture.replace(row, marked), later)).toEqual([{ op: "used", ev: event }])
+  expect(draw(picture, ops)).toContain("log: l")
   expect(takeOver(draw(picture, ops), ops)).toEqual([])
 })
 
@@ -101,8 +103,8 @@ test("3.8 and 3.9 an earlier instruction or released agent row with old words ca
   // given
   const ops: Op[] = [
     agent,
-    { op: "breach", id, t: 2, key: "b", text: "Check tests" },
-    { op: "drop", t: 5, id, keys: ["b"], seen: 0 },
+    { op: "breach", base: 0, id, t: 2, key: "b", text: "Check tests" },
+    { op: "drop", t: 5, id, keys: ["b"], shown: 0 },
   ]
   const picture = header + row.replace(id, "cccccccccc")
   // when
@@ -117,14 +119,14 @@ test("3.8 and 3.9 an earlier instruction or released agent row with old words ca
 
 test("3.10 a picture-only id stays verbatim until creation arrives, even across a redraw", () => {
   // given
-  const picture = header + row + "\n" + marker + "\n"
+  const picture = header + marked + "\n"
   // when
   const held = draw(picture, [evict])
   // then
-  expect(held).toContain(row)
+  expect(held).toContain(marked)
   expect(takeOver(held, [evict])).toEqual([])
   expect(decideMessage([evict], { op: "breach", source, sentAt: 7, id }, policy, held).ops).toEqual([])
-  expect(draw(held, [agent, evict])).toBe(header.trimEnd() + "\n" + marker + "\n")
+  expect(draw(held, [agent, evict])).toBe(header.trimEnd() + "\n\n")
 })
 
 test("3.8 replay survives drop and joining a second id behind a row", () => {
@@ -132,7 +134,7 @@ test("3.8 replay survives drop and joining a second id behind a row", () => {
   const first = decideMessage([], instruction, policy).ops
   const created = first[0]
   if (!created) throw new Error("missing creation")
-  const dropped: Op = { op: "drop", id: created.id, t: 4, keys: [], seen: 0 }
+  const dropped: Op = { op: "drop", id: created.id, t: 4, keys: [], shown: 0 }
   // when
   const replay = decideMessage([...first, dropped, agent], { ...instruction, text: "USE BUN!" }, policy)
   // then
@@ -189,8 +191,8 @@ test("3.8 seed 16814: a merged retirement cannot erase the wording dropped on th
 test("a marked drawing waits for its log and cannot become a standing rule", () => {
   // given
   const words = 'Check [about "docs"] [until 2020-01-01]'
-  const prior = row.replace(text, words)
-  const picture = header + prior + "\n" + marker + "\n"
+  const prior = marked.replace(text, words)
+  const picture = header + prior + "\n"
   const logged = [{ ...agent, text: words }]
   // when
   const held = draw(picture, [])

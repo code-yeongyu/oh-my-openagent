@@ -79,9 +79,9 @@ test("a released flag migrates once and a later ack opens another episode even w
   await writeFile(legacy, JSON.stringify({ version: 1, announced: [] }))
   expect(await resolve("second")).toBeUndefined()
   ops.push(
-    { op: "ack", id: ID, t: 2, seen: 2, keys: [] },
-    { op: "breach", t: 3, id: ID, key: "a" },
-    { op: "breach", t: 4, id: ID, key: "b" },
+    { op: "ack", id: ID, t: 2, shown: 2, keys: [] },
+    { op: "breach", base: 2, t: 3, id: ID, key: "a" },
+    { op: "breach", base: 2, t: 4, id: ID, key: "b" },
   )
   await commit()
   await Promise.all([resolve("third"), resolve("fourth")])
@@ -156,7 +156,7 @@ test("a notice ending during the preceding append is neither shown nor consumed"
   const end = Date.parse("2028-03-01T00:00Z")
   const ops: Op[] = ["1111111111", "2222222222"].flatMap<Op>((id) => [
     { op: "add", id, t: 1, scope: "global", text: id + " [until 2028-02-29]" },
-    { op: "breach", id, t: 2, key: "count" },
+    { op: "breach", base: 0, id, t: 2, key: "count" },
   ])
   await writeFile(join(repo.dir, AGREEMENTS_LOG_PATH), ops.map(line).join("\n") + "\n")
   await repo.commitWrite([AGREEMENTS_LOG_PATH], "import", { authorName: "Fixture", agentId: "fixture" })

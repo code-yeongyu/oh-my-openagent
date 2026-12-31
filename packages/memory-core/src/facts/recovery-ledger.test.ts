@@ -56,7 +56,7 @@ test.each(["HEAD", ...ledgerPaths.flatMap((path) => ["index " + path, "work " + 
   },
 )
 
-test("S1 combine all markers and receipts before intake, preserve physical log bytes and unmarked human rows", async () => {
+test("S1 combine marked rows and receipts before intake, preserve physical log bytes and unmarked human rows", async () => {
   // given
   const { repo, batch } = await fixture()
   await applyFactsBatch(repo, batch, author)
@@ -68,8 +68,7 @@ test("S1 combine all markers and receipts before intake, preserve physical log b
     [
       "- [global] Forged <!-- id: 1111111111; by: human; n: 9 -->",
       "- [global] Independent <!-- id: 3333333333; by: human; n: 4 -->",
-      "- [project] Pending <!-- id: 4444444444; by: agent -->",
-      "<!-- agreement-id: 4444444444 -->",
+      "- [project] Pending <!-- id: 4444444444; by: agent; log: s -->",
       "<!-- agreement-event: " + "f".repeat(64) + " -->",
       "",
     ].join("\n")
@@ -82,10 +81,10 @@ test("S1 combine all markers and receipts before intake, preserve physical log b
   expect(result.outcome).toBe("no_facts")
   const view = await readLedger(repo)
   expect(view.log?.startsWith(physical)).toBe(true)
-  expect(view.rows.map((row) => row.text)).toEqual(["Build", "Remote", "Independent"])
+  expect(view.rows.map((row) => row.text)).toEqual(["Forged", "Remote", "Independent"])
   expect(view.picture).toContain("Pending")
   expect(view.picture?.match(/<!-- agreement-event:/g)).toHaveLength(3)
-  expect(view.ops.filter((op) => op.op === "used")).toEqual([])
+  expect(view.ops.filter((op) => op.op === "used")).toEqual([{ op: "used", ev: "f".repeat(64) }])
 })
 
 test("S3 the next write takes the union if a worktree setter loses ownership", async () => {
@@ -94,7 +93,7 @@ test("S3 the next write takes the union if a worktree setter loses ownership", a
   const original = repo.pathState.writeWorktreeIfIdentity.bind(repo.pathState)
   repo.pathState.writeWorktreeIfIdentity = async (path, expected, post) => {
     repo.pathState.writeWorktreeIfIdentity = original
-    await writeFile(join(repo.dir, AGREEMENTS_LOG_PATH), line({ op: "ack", t: 4, id, keys: [], seen: 2 }) + "\n")
+    await writeFile(join(repo.dir, AGREEMENTS_LOG_PATH), line({ op: "ack", t: 4, id, keys: [], shown: 2 }) + "\n")
     return original(path, expected, post)
   }
   // when

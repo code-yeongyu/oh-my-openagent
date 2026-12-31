@@ -40,9 +40,20 @@ counts and removes the rule from view. A later restatement of a dropped ID
 can bring it back as an agent rule. A breach can reword an agent rule and
 keeps its target, exceptions, end and scope. A proposal to retire is informational.
 
-A rule counts distinct breach keys left after acknowledgements and drops,
-plus the uncovered part of the largest migrated count. Counts saturate at
-1,000,000 on input, calculation and output. An eviction that
+Each breach records the highest imported count it has seen, and each clear records
+the greater of the displayed and highest imported counts, plus the keys it clears.
+The clear takes effect no earlier than the latest observation day it saw.
+For each imported total, subtract the largest clear on or after its last day,
+down to zero, then add distinct uncleared breaches that knew at least that
+total. Use the maximum of these estimates and the number of distinct
+uncleared breaches.
+The count is exact if every device starts with all released counts and only
+current versions write afterwards. While older versions still write, the
+estimate covers the highest released total until an acknowledgement, but it
+can include our breaches twice after a rewrite or miss a concurrent breach
+that did not see that total.
+
+Counts saturate at 1,000,000 on input, calculation and output. An eviction that
 missed a breach key is permanently void. A live rule at or above the configured
 threshold is flagged. The projection exposes `rules` by ID and separate
 `rows`, `retired`, `evicted` and `refused` lists. Rows group normalized wording
@@ -82,26 +93,22 @@ can exceed the limit.
 
 ## Released pictures and recovery
 
-The picture has one released-format row per live ID, permanent
-`<!-- agreement-id: <id> -->` markers and `<!-- agreement-event: <digest> -->`
-receipts. Each accepted message supplies released digests for its ID and
-the released ID of the resulting wording. The session ID is used to create
-these digests at admission and is absent from the log.
+Each live row carries `log: s` for a structured rule or `log: l` for a
+literal rule. Such rows wait for a missing creation and never become sightings.
+A released rewrite strips those keys. Every distinct unmarked row becomes a
+sighting except superseded rows and stale observations of dropped rules.
+A missing creation date means the Unix epoch. The earliest creation day wins.
+For released wording, compare the last day, count and text in that order.
+A logged add or new always supplies the original wording and structure.
 
+A message operation stores the EVENT digests for its own ID and the released
+ID of the resulting wording. The session ID stays out of the log. Each intake
+imports other EVENT digests as `used` for the released ID. If the picture
+arrives first, the message operation establishes ownership when it arrives.
 Source lines identify speakers for explanation only and do not establish a rule.
-The first migration records existing receipts as `used`. A later intake
-also imports receipts arriving with released rows. Released receipts and
-announcements belong to the released ID. Unmarked rows become literal
-`seen` operations, except stale agent rows matching dropped wording.
-Missing since dates use the Unix epoch. Two sightings of one ID keep the
-higher count. For equal creation times the later last day, then the higher
-count, then canonical line order decide the wording. A marked row waits
-unchanged for a missing creation. A released reaffirmation of a migrated
-literal can advance its wording and count while it has no logged breaches
-or clears. Released edits never supply fields or replace a logged end.
 
-Writers read HEAD, the index and the working tree. They collect log lines,
-markers and EVENT receipts before taking over eligible rows. They finish a
+Writers read HEAD, the index and the working tree. They collect log lines
+and EVENT receipts before taking over eligible rows. They finish a
 cut line before deciding, including a CR missing its LF. A private Git index
 holds the two verified blobs. A change to either input or HEAD requires a
 fresh decision. A command that fails before advancing HEAD leaves no request
@@ -110,7 +117,7 @@ update fails. Readers use the requested commit and never repair files.
 
 Before a ledger write, ordinary facts planning or sync capture, the writer
 checks the checkout under the memory writer lock using a fresh repository.
-If a log line, agreement-id or EVENT from HEAD is missing from the index or
+If a log line or EVENT from HEAD is missing from the index or
 working files, it restores both files from their union. A difference in
 derived rows alone waits for the next drawing.
 
@@ -124,9 +131,10 @@ then carries the batch receipt and saves only ordinary paths in its plan.
 Without ordinary facts the ledger commit carries the receipt. A retry between
 the two commits decides the messages again under the repetition rules.
 For a released plan, the saved picture supplies the decided rows and EVENT
-receipts even without a send time. A saved rewording replaces its exact
-pre-image before intake, even when its message date is earlier. The ordinary transaction retains its
-ownership checks and may report a dirty parent if a note has moved.
+receipts even without a send time. A saved rewording names the digest of the
+sighting it supersedes on every device, even when its message date is earlier.
+The ordinary transaction retains its ownership checks and may report a dirty
+parent if a note has moved.
 
 Damaged rows and headers remain available for repair in the picture.
 Doctor reports their physical line numbers without quoting the contents.

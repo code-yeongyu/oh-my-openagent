@@ -1,4 +1,4 @@
-import { releasedStep } from "../agreements/picture"
+import { corrections } from "../agreements/picture"
 import { renderChange } from "../agreements/images"
 import { publish, readImage } from "../agreements/publication"
 import { AGREEMENTS_PATH, DEFAULT_AGREEMENTS_POLICY, ledgerPaths, type AgreementEvent } from "../agreements/types"
@@ -55,7 +55,7 @@ export async function recoverReleased(
     async (before) => ({
       value: true,
       receipt: paths.length === 0,
-      images: renderChange({ ...before, picture: releasedStep(before.picture, pre, saved) }, { ops: [] }),
+      images: renderChange(before, { ops: [], corrections: corrections(pre, saved) }),
       message: message(recovery.batchId, !!paths.length, []),
     }),
     saved,

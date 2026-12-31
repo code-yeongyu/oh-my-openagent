@@ -81,7 +81,7 @@ test("an end affects readers, never the projection or the decision clock", () =>
   const now = Date.parse("2028-03-01T00:00Z")
   const text = "Old [until 2028-02-29]"
   const rule = { op: "add", t: 0, id, text, scope: "global" } as const
-  const view = project([rule, { op: "breach", t: 1, id, key: "count" }], options)
+  const view = project([rule, { op: "breach", base: 0, t: 1, id, key: "count" }], options)
   // when / then
   for (const row of [rule, { text: "Old [until 2028-03-01T09:00+09:00]" }]) {
     expect(ended(row, now - 1)).toBe(false)
@@ -116,12 +116,12 @@ test("a known person gets separate canonical provenance for each message operati
   const log = ops.map(line).join("\n") + "\n"
   expect(parseLog(log)).toEqual({ ops, bad: [] })
   const stripped = ops.filter((o) => o.op !== "source")
-  // The dc44fb53fc parser accepts these operations only with the original field order and no additional keys.
+  const events = first.receipts?.slice().sort()
   expect(stripped.map(line)).toEqual([
-    JSON.stringify({ op: "new", t: 1, key: '["m",1]', id: target, text: "Check", scope: "global" }),
-    JSON.stringify({ op: "again", t: 2, key: '["m",2]', id: target, text: "Check", scope: "global" }),
-    JSON.stringify({ op: "breach", t: 3, key: '["m",3]', id: target, text: "Check" }),
-    JSON.stringify({ op: "propose", t: 3, key: '["m",3]', id: target, reason: "Check" }),
+    JSON.stringify({ op: "new", t: 1, key: '["m",1]', id: target, text: "Check", scope: "global", events }),
+    JSON.stringify({ op: "again", t: 2, key: '["m",2]', id: target, text: "Check", scope: "global", events }),
+    JSON.stringify({ op: "breach", t: 3, key: '["m",3]', id: target, text: "Check", base: 0, events }),
+    JSON.stringify({ op: "propose", t: 3, key: '["m",3]', id: target, reason: "Check", events }),
   ])
   expect(project(ops, options)).toEqual(project(stripped, options))
   const orphan: Op = { op: "source", id: target, t: 99, key: "missing", speaker }

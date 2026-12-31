@@ -237,6 +237,8 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
         scope: "global",
         by: "agent",
         text: MONITOR,
+        log: "l",
+        literal: true,
         n: 3,
         since: "2026-08-01",
         last: "2026-08-10",
@@ -569,7 +571,7 @@ test("the facts payload omits an ended rule while the ledger keeps its count", a
   const content =
     [
       { op: "add", t: 1, id: MONITOR_ID, text: MONITOR + " [until 2020-01-01]", scope: "global" },
-      ...[2, 3].map((t) => ({ op: "breach", t, key: String(t), id: MONITOR_ID })),
+      ...[2, 3].map((t) => ({ op: "breach", t, key: String(t), id: MONITOR_ID, base: 0 })),
     ]
       .map((o) => JSON.stringify(o))
       .join("\n") + "\n"

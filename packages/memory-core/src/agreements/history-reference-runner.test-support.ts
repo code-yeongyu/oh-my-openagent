@@ -250,15 +250,10 @@ function verify(scenario: Scenario, report: Report, enumerate: boolean) {
             if (o.t !== t)
               fail(8, "eviction time", "3.3 Evict takes the maximum of sent and highest t of its id plus one.", o)
           }
-          if (
-            o.op !== "evict" &&
-            o.seen !==
-              Math.min(
-                1_000_000,
-                Math.max(0, ...[...d.log].flatMap((p) => (p.op === "seen" && p.id === o.id ? [p.n] : []))),
-              )
-          )
-            fail(6, "wrong seen snapshot", "3.3 Seen is the highest n of its seen, whole.", o)
+          const maxSeen = Math.max(0, ...[...d.log].flatMap((p) => (p.op === "seen" && p.id === o.id ? [p.n] : [])))
+          const displayed = prior.rules.find((r) => r.id === o.id)?.n ?? 0
+          if (o.op !== "evict" && o.shown !== Math.min(1_000_000, Math.max(maxSeen, displayed)))
+            fail(6, "wrong clear", "H3c A clear covers the whole displayed and imported totals.", o)
           if (!isDeepStrictEqual(keys, o.keys))
             fail(6, "wrong snapshot", "3.3 keys = the breach keys of this id that the writer saw.", o)
         }
@@ -341,12 +336,21 @@ function audit(
     }
     const hits = sorted(history.flatMap((o) => (o.op === "breach" ? [o.key] : [])))
     const counting = hits.filter((k) => !history.some((o) => (o.op === "ack" || o.op === "drop") && o.keys.includes(k)))
-    const residual = Math.max(
-      0,
-      Math.min(1_000_000, Math.max(0, ...history.map((o) => (o.op === "seen" ? o.n : 0)))) -
-        Math.max(0, ...history.map((o) => ("seen" in o ? o.seen : 0))),
-    )
-    const expectedCount = Math.min(1_000_000, counting.length + residual) // 3.5
+    let expectedCount = counting.length
+    for (const row of history) {
+      if (row.op !== "seen") continue
+      const clear = Math.max(
+        0,
+        ...history.flatMap((o) => ("shown" in o && (!row.last || Date.parse(row.last) <= o.t) ? [o.shown] : [])),
+      )
+      const extra = counting.filter((key) =>
+        history.some((o) => o.op === "breach" && o.key === key && o.base >= row.n),
+      ).length
+      expectedCount = Math.max(
+        expectedCount,
+        Math.min(1_000_000, Math.max(0, Math.min(row.n, 1_000_000) - clear) + extra),
+      )
+    }
     if (!isDeepStrictEqual(counting, r.counting) || r.n !== expectedCount)
       fail(6, "per-id count", "3.5 keys that no ack and no drop of the id names.", r)
     const valid: RuleOperation[] = []
@@ -405,13 +409,12 @@ function audit(
       fail(7, "repeat notice", "3.12 one atomic union per delivery.", due)
   }
   const picture = view.rows.filter((row) => row.state === "live")
-  if (items.some((o) => !view.markers.has(o.id)))
-    fail(9, "missing marker", "3.1 Every id in the log gets an agreement-id line.", items)
+  if (picture.some((o) => !view.markers.has(o.id))) fail(9, "missing marker", "H1 Every drawn row is marked.", items)
   if (d.log.size) {
     const markers = view.markers
     report.pictureChecks++
     const original = new Set(all.map(line))
-    const extra = takeOver(new Set(), picture, markers, d.events).filter((o) => !original.has(line(o)))
+    const extra = takeOver(new Set(), picture, markers).filter((o) => !original.has(line(o)))
     if (extra.length)
       fail(
         9,

@@ -1,5 +1,6 @@
 import {
   agreementModelText,
+  agreementDisplayText,
   agreementTextProblem,
   ended,
   cleanAgreementText,
@@ -101,7 +102,7 @@ function renderList(view: Ledger, now: number): string {
     if (!rows.length) continue
     lines.push(label)
     for (const row of rows) {
-      const shown = agreementModelText(row)
+      const shown = agreementDisplayText(row)
       const flag = label !== "Ended" && row.status === "needs-human" ? "  NEEDS-HUMAN" : ""
       lines.push(
         `${row.id}  [${row.scope}] [${row.by}] recorded x${row.n}${flag}`,

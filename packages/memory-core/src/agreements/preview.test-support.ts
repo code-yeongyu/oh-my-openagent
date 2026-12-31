@@ -8,17 +8,17 @@ export function preview(
   existing: readonly AgreementItem[],
   inputs: readonly AgreementExtractionRecord[],
   policy: AgreementsPolicy,
-  prior: readonly string[] = [],
+  prior?: { receipts: readonly string[]; log?: string },
 ) {
   const picture = renderMemoryFile(
     { description: "Agreements" },
-    serializeAgreementsLedger(existing, serializeAgreementEvents(prior)),
+    serializeAgreementsLedger(existing, serializeAgreementEvents(prior?.receipts ?? [])),
   )
   const records = inputs.map((record, i) => ({
     ...record,
     source: { ...(record.source ?? { sessionId: "test", messageId: String(i) }), sentAt: record.date + "T12:00:00Z" },
   }))
-  const { images, events } = renderAgreementsTarget({ picture, log: undefined }, records, policy)
+  const { images, events } = renderAgreementsTarget({ picture, log: prior?.log }, records, policy)
   const { items, receipts } = parseAgreementsLedger(parseMemoryFile(images?.picture ?? picture).body)
-  return { items, receipts, events }
+  return { items, receipts, events, log: images?.log ?? prior?.log }
 }

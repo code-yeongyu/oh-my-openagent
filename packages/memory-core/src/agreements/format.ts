@@ -16,8 +16,6 @@ export interface AgreementsLedgerParse {
 const LINE_RE = /^-\s+\[(global|project)\]\s+(.+?)\s*(?:<!--\s*(.*?)\s*-->)?\s*$/
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const ID_RE = /^[0-9a-f]{10}$/
-export const AGREEMENT_MARKER = /^<!-- agreement-id: ([0-9a-f]{10}) -->$/
-
 export function normalizeAgreementText(text: string, literal = false): string {
   if (literal) return normalizeObservationText(text)
   const row = decode(text)
@@ -50,10 +48,6 @@ export function parseAgreementsLedger(body: string): AgreementsLedgerParse {
   for (const [index, raw] of body.split(/\r?\n/).entries()) {
     const line = raw.trim()
     if (line.length === 0) continue
-    if (AGREEMENT_MARKER.test(line)) {
-      unparsed.push(line)
-      continue
-    }
     const receipt = parseAgreementEventLine(line)
     if (receipt !== undefined) {
       receipts.add(receipt)
@@ -104,6 +98,7 @@ function serializeItem(item: AgreementItem): string {
     ...(item.since === undefined ? [] : [`since: ${item.since}`]),
     ...(item.last === undefined ? [] : [`last: ${item.last}`]),
     `status: ${item.status}`,
+    ...(item.log ? [`log: ${item.log}`] : []),
   ]
   return `- [${item.scope}] ${item.text} <!-- ${meta.join("; ")} -->`
 }
@@ -139,5 +134,17 @@ function parseMeta(raw: string, text: string, scope: AgreementScope): AgreementI
   const last = fields.get("last")
   if (since !== undefined && !validDay(since)) return `since must be YYYY-MM-DD`
   if (last !== undefined && !validDay(last)) return `last must be YYYY-MM-DD`
-  return { id, scope, by, text, n, status, ...(since && { since }), ...(last && { last }) }
+  const log = fields.get("log")
+  return {
+    id,
+    scope,
+    by,
+    text,
+    n,
+    status,
+    ...(log === "l" || log === "s" ? { log } : {}),
+    ...(log === "l" && { literal: true }),
+    ...(since && { since }),
+    ...(last && { last }),
+  }
 }

@@ -225,6 +225,7 @@ describe("/agreements: the person's own write path", () => {
     expect(await ledger()).toEqual([
       {
         id: expect.stringMatching(/^[a-f0-9]{10}$/),
+        log: "s",
         scope: "project",
         by: "human",
         text: "Never filter the message monitor output",

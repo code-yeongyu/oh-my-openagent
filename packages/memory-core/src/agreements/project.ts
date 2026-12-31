@@ -1,6 +1,6 @@
-import { agreementCount } from "./types"
+import { currentHistory, estimateCount, latestSighting } from "./sightings"
 import { normalizeAgreementText } from "./format"
-import { compareOps, line, type Op, type RuleOp } from "./ops"
+import { compareOps, type Op, type RuleOp } from "./ops"
 import type { AgreementItem } from "./types"
 
 export type Refusal = Extract<RuleOp, { op: "refuse" }>
@@ -36,35 +36,27 @@ export function creation(op: Op): boolean {
 }
 
 function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, number>): Rule | undefined {
-  history.sort(compareOps)
+  history = currentHistory(history).sort(compareOps)
   const first = history.find((op) => op.op === "add" || op.op === "new" || op.op === "seen")
   if (!first || !("scope" in first)) return
   const { id } = first
-  const literal = first.op === "seen"
-  const keys = new Set<string>()
-  for (const op of history) if (op.op === "breach") keys.add(op.key)
-  const cleared = new Set<string>()
-  const clears = new Set<string>()
-  let seen = 0
-  let reset = 0
+  const literal = !history.some((o) => o.op === "new" || o.op === "add")
+  const sightings = history.filter((o) => o.op === "seen")
+  const winner = literal ? latestSighting(sightings) : undefined
+  const { keys, clears, n, seen } = estimateCount(history, sightings)
   let last = ""
   let drop: number | undefined
   let by: Rule["by"] = "agent"
   let state: Rule["state"] = "live"
-  let text = first.text
-  let scope = first.scope
+  let text = winner?.text ?? first.text
+  let scope = winner?.scope ?? first.scope
   let proposal: Rule["proposal"]
   let cause: Rule["cause"]
   for (const op of history) {
-    if (op.op === "ack" || op.op === "drop") {
-      for (const key of op.keys) cleared.add(key)
-      clears.add(line(op))
-      reset = Math.max(reset, agreementCount(op.seen))
-    }
-    if (op.op === "seen") seen = Math.max(seen, agreementCount(op.n))
     const date =
       op.op === "seen" ? op.last : op.op === "new" || op.op === "again" || op.op === "breach" ? day(op.t) : undefined
     if (date && date > last) last = date
+    if (op.op === "seen" && op !== winner) continue
     if (creation(op) || op.op === "restore" || op.op === "again") proposal = undefined
     if (op.op === "propose") proposal = op
     if (op.op === "drop") {
@@ -95,7 +87,7 @@ function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, num
           scope = op.scope
         }
         if (op.op === "breach" && op.text !== undefined) text = op.text
-        if (op.op === "evict" && new Set(op.keys).isSupersetOf(keys)) {
+        if (op.op === "evict" && new Set(op.keys).isSupersetOf(new Set(keys))) {
           state = "evicted"
           cause = op
         }
@@ -109,8 +101,6 @@ function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, num
       const normalized = normalizeAgreementText(op.text, literal)
       drops.set(normalized, Math.max(drop, drops.get(normalized) ?? -Infinity))
     }
-  let n = Math.max(0, seen - reset)
-  for (const key of keys) if (!cleared.has(key)) n = agreementCount(n + 1)
   return {
     id,
     ...(literal && { literal: true }),
@@ -122,9 +112,9 @@ function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, num
     since: day(first.t),
     ...(last && { last }),
     status: state === "live" && n >= threshold ? "needs-human" : "active",
-    keys: [...keys].sort(),
+    keys,
     seen,
-    clears: [...clears].sort(),
+    clears,
     ...(state === "live" && proposal && { proposal }),
     ...(cause && { cause }),
   }

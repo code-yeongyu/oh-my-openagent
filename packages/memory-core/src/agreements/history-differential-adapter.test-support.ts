@@ -3,13 +3,7 @@ import { AGREEMENTS_DESCRIPTION } from "./types"
 import { decideCommand, decideMessage } from "./decide"
 import { episodes, groupNotices, type Episode } from "./episodes"
 import { serializeAgreementEvents, sourceEventKey } from "./events"
-import {
-  AGREEMENT_MARKER,
-  agreementId,
-  normalizeAgreementText,
-  parseAgreementsLedger,
-  serializeAgreementsLedger,
-} from "./format"
+import { agreementId, normalizeAgreementText, parseAgreementsLedger, serializeAgreementsLedger } from "./format"
 import { line, messageKey, parseLog, type Op, type RuleOp } from "./ops"
 import { draw, takeOver, unionPictures } from "./picture"
 import { project, type Row } from "./project"
@@ -119,7 +113,7 @@ export function loadAdapter() {
     takeOver: (picture: string, ops: Operation[]) => convert(takeOver(picture, ops)),
     readPicture(text: string) {
       const p = parseAgreementsLedger(text)
-      const markers = text.split("\n").flatMap((s) => s.match(AGREEMENT_MARKER)?.slice(1) ?? [])
+      const markers = p.items.flatMap((r) => (r.log ? [r.id] : []))
       return {
         rows: p.items.map(item),
         markers,

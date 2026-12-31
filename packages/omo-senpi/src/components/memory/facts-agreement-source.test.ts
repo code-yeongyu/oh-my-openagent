@@ -258,7 +258,7 @@ test("preview holds a delayed instruction after drop and takes a breach against 
   const id = "2222222222"
   const { tool, extractionPath } = await fixture([], undefined, [
     { op: "add", t: 1, id, text: rule.text, scope: rule.applies },
-    { op: "drop", t: Date.parse("2026-09-30T23:30:00Z"), id, keys: [], seen: 0 },
+    { op: "drop", t: Date.parse("2026-09-30T23:30:00Z"), id, keys: [], shown: 0 },
     { op: "seen", t: 1, ...known },
     { op: "evict", t: 2, id: known.id, keys: [] },
   ])
@@ -302,7 +302,7 @@ test.each(["Check [about us]", "Use [until further notice]", undefined])(
         throw Error("refused breach")
       },
     })
-    const picture = `---\ndescription: Rules\n---\n- [global] ${original} <!-- id: ${rule.id}; by: agent; n: 0 -->\n<!-- agreement-id: ${rule.id} -->\n`
+    const picture = `---\ndescription: Rules\n---\n- [global] ${original} <!-- id: ${rule.id}; by: agent; n: 0; log: s -->\n`
     const log = JSON.stringify({ op: "new", t: 0, key: "first", id: rule.id, text: original, scope: "global" }) + "\n"
     const result = previewAgreementRecords({ picture, log }, records, { maxItems: 128, needsHumanThreshold: 3 })
     const { ops } = parseLog(result.images?.log ?? "")

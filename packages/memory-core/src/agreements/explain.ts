@@ -1,9 +1,9 @@
 import { decode, ended } from "./row-fields"
-import { messageKey, type Op } from "./ops"
+import { type Op } from "./ops"
 import { pictureFile } from "./picture"
 import { memoryExpiresAtMs } from "../memfs"
 import { sourceEventKey } from "./events"
-import { AGREEMENT_MARKER, parseAgreementsLedger } from "./format"
+import { parseAgreementsLedger } from "./format"
 import type { Projection } from "./project"
 import type { AgreementItem, AgreementSourceEvent } from "./types"
 
@@ -77,23 +77,24 @@ export function explainAgreement(
 
 function receiptMatch(
   ops: readonly Op[] | undefined,
-  { receipts, unparsed }: ReturnType<typeof parseAgreementsLedger>,
+  { receipts, items }: ReturnType<typeof parseAgreementsLedger>,
   id: string,
   source: AgreementSourceEvent,
 ) {
   const event = sourceEventKey(id, source)
   if (!ops) return receipts.includes(event)
-  if (ops.some((op) => op.op === "used" && op.ev === event)) return true
-  if (!receipts.includes(event)) return false
-  let other = false
+  let owned = false
   for (const op of ops) {
-    if (!("key" in op) || op.op === "refuse" || op.op === "source" || op.key !== messageKey(source.messageId, op.t))
-      continue
+    if (!("events" in op) || !op.events?.includes(event)) continue
     if (op.id === id) return true
-    if (receipts.includes(sourceEventKey(op.id, source))) other = true
+    owned = true
   }
-  if (other) return false
-  if (unparsed.some((raw) => AGREEMENT_MARKER.exec(raw)?.[1] === id) && !ops.some((op) => "id" in op && op.id === id))
+  if (owned) return false
+  if (
+    items.some((item) => item.id === id && item.log) &&
+    !ops.some((op) => "id" in op && op.id === id) &&
+    receipts.includes(event)
+  )
     return "uncertain"
-  return true
+  return ops.some((op) => op.op === "used" && op.ev === event)
 }

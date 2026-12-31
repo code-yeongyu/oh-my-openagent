@@ -132,13 +132,15 @@ test.each(["separate", "linked"])("S7 a %s Git directory supports commands and b
   expect((await repo.status()).trim()).toBe("")
 })
 
-test("S3 restores a missing marker but leaves row-only edits for the next write", async () => {
+test("S3 restores a missing receipt but leaves row-only edits for the next write", async () => {
   // given
   const { a, sync } = await devices()
   await command(a, { op: "add", scope: "global", text: "Other" })
   const file = join(a.dir, AGREEMENTS_PATH)
-  const marker = "<!-- agreement-id: " + id + " -->"
+  await applyFactsBatch(a, mixed("Fact"), author)
   const original = await a.show("HEAD", AGREEMENTS_PATH)
+  const marker = original.match(/<!-- agreement-event: \w+ -->/)?.[0]
+  if (!marker) throw new Error("Missing receipt")
   expect(original).toContain(marker)
   await writeFile(file, original.replace(marker, ""))
   // when

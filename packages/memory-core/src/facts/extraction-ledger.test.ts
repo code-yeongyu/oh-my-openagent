@@ -115,7 +115,9 @@ test("#given 64 legacy rules at one #when a new rule arrives #then it is refused
   // then
   expect(result.outcome).toBe("committed")
   expect(await repo.head()).not.toBe(head)
-  expect(agreementItemsOf(await readFile(path, "utf8"))).toEqual(agreementItemsOf(ledger))
+  expect(agreementItemsOf(await readFile(path, "utf8"))).toEqual(
+    agreementItemsOf(ledger).map((row) => ({ ...row, literal: true, log: "l" })),
+  )
   expect(await repo.show("HEAD", "agreements.ops")).toContain('"op":"refuse"')
   expect(renderAgreementsTarget({ picture: ledger, log: undefined }, [incoming], cap).events).toEqual([
     {

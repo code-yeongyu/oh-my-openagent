@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { randomUUID } from "node:crypto"
 import { author, command, date, devices, id, killWriter, mixed, note } from "../agreements/devices.test-support"
+import { parseAgreementEventLine } from "../agreements/events"
 import { readLedger } from "../agreements/ledger"
 import { AGREEMENTS_PATH, AGREEMENTS_LOG_PATH, ledgerPaths } from "../agreements/types"
 import { applyFactsBatch } from "./extraction"
@@ -31,12 +32,13 @@ test.each(["ordinary plan", "sync"])(
     await sync()
     const log = await a.show("HEAD", AGREEMENTS_LOG_PATH)
     await killWriter(a, "HEAD", { batch, saved: pending })
-    expect(await a.show("HEAD", AGREEMENTS_LOG_PATH)).toBe(log)
     expect(await a.status()).toContain(AGREEMENTS_PATH)
     const event = (await a.show("HEAD", AGREEMENTS_PATH))
       .split("\n")
       .find((line) => line.startsWith("<!-- agreement-event:"))
-    if (!event) throw Error("missing released EVENT")
+    const ev = event && parseAgreementEventLine(event)
+    if (!ev) throw Error("missing released EVENT")
+    expect(await a.show("HEAD", AGREEMENTS_LOG_PATH)).toBe(log + JSON.stringify({ op: "used", ev }) + "\n")
     if (next === "ordinary plan") {
       const paths: string[] = []
       const result = await applyFactsBatch(a, { batchId: randomUUID(), records: [note("After")] }, author, {

@@ -1,10 +1,11 @@
 import { randomBytes } from "node:crypto"
-import { sourceEventKey } from "./events"
+import { sourceEventKey, releasedReceipts, recordReceipts } from "./events"
 import { releasedAgreementId, normalizeAgreementText } from "./format"
 import { canonicalInput, decode, encode, ended, validateNewText } from "./row-fields"
 import { isPerson, messageKey, messageRuleId, validTime, type Op, type RuleOp } from "./ops"
 import { waitingRows } from "./picture"
 import { project, type Projection, type Row, type Rule } from "./project"
+import { clearTime } from "./sightings"
 import { DEFAULT_AGREEMENTS_POLICY, type AgreementScope, type AgreementSourceEvent } from "./types"
 
 type Words = { text: string; scope: AgreementScope }
@@ -56,12 +57,13 @@ export function decideCommand(ops: readonly Op[], command: AgreementCommand, now
   if (command.op === "add" && targets.length === 0) {
     return { outcome: "add", ops: [{ ...command, id: randomBytes(5).toString("hex"), t }] }
   }
-  const changes = targets.map<RuleOp>(({ id, by, text, scope, keys, seen }) => {
+  const changes = targets.map<RuleOp>(({ id, by, text, scope, keys, n, seen }) => {
     const op = command.op
     if (op === "add") return { op: "restore", t, id, text: command.text, scope: command.scope }
     if (op === "retire") return { op, t, id, by, text, scope }
     if (op === "restore") return { op, t, id, text, scope }
-    return { op, t, id, keys, seen }
+    const rows = ops.filter((o) => o.op === "seen").filter((row) => row.id === id)
+    return { op, t: clearTime(t, rows), id, keys, shown: Math.max(n, seen) }
   })
   return { outcome: changes[0]?.op ?? "ignored", ops: changes }
 }
@@ -117,8 +119,8 @@ export function decideMessage(
   const { source } = message
   const key = messageKey(source.messageId, t)
   const before = project(ops, { threshold })
-  const used = new Set(ops.flatMap((op) => (op.op === "used" ? [op.ev] : [])))
-  const migrated = (id: string) => before.rules.get(id)?.literal && used.has(sourceEventKey(id, source))
+  const used = releasedReceipts(ops)
+  const migrated = (id: string) => used.has(sourceEventKey(id, source))
   const duplicate = (op: "refuse" | "breach" | "propose", id: string) =>
     ops.some((candidate) => "key" in candidate && candidate.op === op && candidate.key === key && candidate.id === id)
   const ignored: Decision = { outcome: "ignored", ops: [] }
@@ -150,22 +152,20 @@ export function decideMessage(
       if (message.op === "propose") changes.push({ op: "propose", t, key, id, reason: message.reason })
       else {
         const wording = breachWording(rule, message.text)
-        changes.push({ op: "breach", t, key, id, ...(wording !== undefined && { text: wording }) })
+        changes.push({ op: "breach", t, key, id, base: rule.seen, ...(wording !== undefined && { text: wording }) })
       }
     }
   const first = changes[0]
   if (!first) return ignored
   const after = project([...ops, ...changes], { threshold })
-  const receipts = new Set<string>()
-  for (const { id } of changes) {
+  const receipts = recordReceipts(changes, source, (id) => {
     const rule = after.rules.get(id)
-    receipts.add(sourceEventKey(id, source))
-    if (rule) receipts.add(sourceEventKey(releasedAgreementId(rule.text), source))
-  }
+    return rule && releasedAgreementId(rule.text)
+  })
   if (message.op === "instruction") {
     const waiting = waitingRows(picture, ops)
       .filter((row) => !ended(row, now))
-      .map((item) => normalizeAgreementText(item.text))
+      .map((item) => normalizeAgreementText(item.text, item.literal))
     const size = (view: Projection) =>
       new Set([
         ...waiting,
@@ -191,5 +191,5 @@ export function decideMessage(
         changes.push({ op: "source", t, key, id: change.id, speaker })
     }
   }
-  return { outcome: first.op, ops: changes, receipts: [...receipts] }
+  return { outcome: first.op, ops: changes, receipts }
 }

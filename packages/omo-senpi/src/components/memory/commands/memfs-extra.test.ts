@@ -119,7 +119,7 @@ describe("/memfs restore", () => {
     const { identityRoot, repoDir, pi, ctx } = await harness()
     await invoke(pi, "memfs", "backup", ctx)
     const [name = ""] = await backupNames(identityRoot)
-    const current = path === "agreements.ops" ? LOG + "{}\n" : "<!-- agreement-id: abcdef0123 -->\n"
+    const current = path === "agreements.ops" ? LOG + "{}\n" : "- [global] Check <!-- id: abcdef0123; log: s -->\n"
     await writeFile(join(repoDir, path), current)
     // when
     await invoke(pi, "memfs", "restore " + name, ctx)

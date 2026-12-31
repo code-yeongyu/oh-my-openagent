@@ -97,7 +97,10 @@ test("a released reaffirmation of a marked literal keeps its id after redraw", a
   await changeLedger(a, author, (ops) => decideCommand(ops, { op: "add", text: "Another", scope: "global" }, 1))
   await sync()
   const base = await b.show("HEAD", AGREEMENTS_PATH)
-  const update = base.replace("Ask", 'Confirm [about "docs"]').replace("by: agent; n: 1", "by: agent; n: 2")
+  const update = base
+    .replaceAll(/; log: [ls]/g, "")
+    .replace("Ask", 'Confirm [about "docs"]')
+    .replace("by: agent; n: 1", "by: agent; n: 2")
   // when
   await writeFile(join(b.dir, AGREEMENTS_PATH), update)
   await b.commitWrite([AGREEMENTS_PATH], "reaffirm", author)

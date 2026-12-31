@@ -1,4 +1,7 @@
+import { spawn } from "node:child_process"
+import { once } from "node:events"
 import { join } from "node:path"
+import { createInterface } from "node:readline"
 import type { FactsApplyRecovery } from "../facts/mutation-plan"
 import { expect, onTestFinished } from "bun:test"
 import { randomUUID } from "node:crypto"
@@ -70,25 +73,24 @@ export function interrupt(repo: GitMemoryRepo, boundary: string) {
 }
 
 export async function killWriter(repo: GitMemoryRepo, step: string, input: object) {
-  const child = Bun.spawn(
-    [
-      process.execPath,
-      join(import.meta.dir, "publication-kill.test-support.ts"),
-      JSON.stringify({ dir: repo.dir, step, ...input }),
-    ],
-    { stdin: "pipe", stdout: "pipe", stderr: "inherit" },
-  )
+  const script = join(import.meta.dir, "publication-kill.test-support.ts")
+  const args = JSON.stringify({ dir: repo.dir, step, ...input })
+  const child = spawn(process.execPath, [script, args], { stdio: ["pipe", "pipe", "inherit"] })
+  const exited = once(child, "exit")
+  const output = createInterface({ input: child.stdout })
   try {
-    const { value } = await child.stdout.getReader().read()
-    const message: { at: string; recovery?: FactsApplyRecovery } = JSON.parse(new TextDecoder().decode(value))
+    const { value, done } = await output[Symbol.asyncIterator]().next()
+    if (done) throw Error("Writer exited before " + step)
+    const message: { at: string; recovery?: FactsApplyRecovery } = JSON.parse(value)
     expect(message.at).toBe(step)
     // The second process may read at every boundary, but cannot take the writer's place.
     expect((await readLedger(repo)).bad).toEqual([])
     await expect(command(repo, { op: "ack", id })).rejects.toMatchObject({ name: "LockContentionError" })
     return message.recovery
   } finally {
+    output.close()
     child.kill("SIGKILL")
-    await child.exited
+    await exited
     expect(child.signalCode).toBe("SIGKILL")
   }
 }

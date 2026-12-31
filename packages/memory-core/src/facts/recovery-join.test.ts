@@ -77,12 +77,11 @@ test.each([false, true])("S6 recover v5.1.206/207 picture without sentAt after s
   expect(result.outcome).toBe("committed")
   expect(await findFactsBatchReceipt(repo, batch.batchId)).toBeDefined()
   const view = await readLedger(repo)
-  // 3.9 excludes even a released reaffirmation when migration already marked this ID.
-  expect(view.rows.find((r) => r.id === id)?.n).toBe(migrated ? 2 : 3)
+  expect(view.rows.find((r) => r.id === id)?.n).toBe(3)
   expect(view.rows.map((r) => r.text)).toContain("No deploy")
   expect(view.picture).toContain(ev)
   if (migrated) expect(view.rows.map((r) => r.text)).toContain("Remote")
-  else expect(view.ops).toContainEqual({ op: "used", ev })
+  expect(view.ops).toContainEqual({ op: "used", ev })
   expect((await repo.status()).trim()).toBe("")
 })
 

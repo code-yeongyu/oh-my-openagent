@@ -27,10 +27,12 @@ describe("preview: counting and the needs-human threshold", () => {
 
     // when
     const third = preview([monitor], [{ action: "reaffirm", id: monitor.id, date: "2026-10-21" }], POLICY)
-    const fourth = preview(third.items, [{ action: "reaffirm", id: monitor.id, date: "2026-10-22" }], POLICY)
+    const fourth = preview(third.items, [{ action: "reaffirm", id: monitor.id, date: "2026-10-22" }], POLICY, third)
 
     // then
-    expect(third.items).toEqual([{ ...monitor, n: 3, last: "2026-10-21", status: "needs-human" }])
+    expect(third.items).toEqual([
+      { ...monitor, literal: true, log: "l", n: 3, last: "2026-10-21", status: "needs-human" },
+    ])
     expect(third.items[0]?.status).toBe("needs-human")
     expect(fourth.items[0]?.n).toBe(4)
     expect(fourth.items[0]?.status).toBe("needs-human")
@@ -54,13 +56,15 @@ describe("preview: counting and the needs-human threshold", () => {
     )
     const id = declared.items[0]?.id ?? ""
     const complaint = { action: "reaffirm", id, date, source: source("complaint") } as const
-    const corrected = preview(declared.items, [complaint, complaint], policy, declared.receipts)
+    const corrected = preview(declared.items, [complaint, complaint], policy, declared)
 
     // then
-    expect(declared.items).toEqual([item(text, { id, n: 0, since: date, last: date })])
+    expect(declared.items).toEqual([item(text, { id, log: "s", n: 0, since: date, last: date })])
     expect(declared.items[0]?.status).toBe("active")
     expect(declared.receipts).toHaveLength(4)
-    expect(corrected.items).toEqual([item(text, { id, n: 1, since: date, last: date, status: "needs-human" })])
+    expect(corrected.items).toEqual([
+      item(text, { id, log: "s", n: 1, since: date, last: date, status: "needs-human" }),
+    ])
     expect(corrected.items[0]?.status).toBe("needs-human")
     expect(corrected.receipts).toHaveLength(6)
   })
@@ -77,7 +81,9 @@ describe("preview: counting and the needs-human threshold", () => {
     )
 
     // then
-    expect(result.items).toEqual([{ ...monitor, text: "never filter the message monitor output!", last: "2026-10-21" }])
+    expect(result.items).toEqual([
+      { ...monitor, literal: true, log: "l", text: "never filter the message monitor output!", last: "2026-10-21" },
+    ])
     expect(result.items.filter((entry) => entry.status === "needs-human")).toHaveLength(0)
     expect(result.receipts).toHaveLength(1)
   })
@@ -128,7 +134,7 @@ describe("preview: human-written items are immutable to automation", () => {
 
     // then
     const kept = result.items.find((entry) => entry.id === human.id)
-    expect(kept).toEqual({ ...human, n: 3, last: "2026-10-21", status: "needs-human" })
+    expect(kept).toEqual({ ...human, literal: true, log: "l", n: 3, last: "2026-10-21", status: "needs-human" })
     expect(result.items.filter((entry) => entry.by === "agent").map((entry) => entry.text)).toEqual([
       "Never filter the monitor output",
     ])
@@ -180,7 +186,7 @@ describe("preview: the cap", () => {
 
     // then
     expect([...result.items].sort((a, b) => a.id.localeCompare(b.id))).toEqual(
-      [...full].sort((a, b) => a.id.localeCompare(b.id)),
+      full.map<AgreementItem>((row) => ({ ...row, literal: true, log: "l" })).sort((a, b) => a.id.localeCompare(b.id)),
     )
     expect(result.events).toMatchObject([{ kind: "refused", date: "2026-10-21", text: "Keep run roots out of tmp" }])
     expect(result.items.filter((entry) => entry.status === "needs-human")).toHaveLength(2)

@@ -10,6 +10,8 @@ export const FACTS_REQUEST_LIMIT = 8
 export const FACTS_RECORD_BYTES = 128 * 1024
 export const FACTS_RECORD_LIMIT = 256
 const CONTEXT_FRAMING_RESERVE = 8192
+// Runtime message timestamps and provider framing added after admission.
+const NORMALIZATION_BYTES = 128
 
 export type FactsModelCapacity = { readonly contextWindow: number; readonly maxTokens: number }
 
@@ -54,7 +56,7 @@ export function childRequestFits(payload: FactsPayload, model: unknown) {
         messages: [{ role: "user", content: [{ type: "text", text: factsPrompt(text) }] }],
         tools: payload.agreements === undefined ? [factsRecordContract] : [factsRecordContract, factsAgreementContract],
       },
-      { contextWindow: model.contextWindow, maxTokens: model.maxTokens },
+      { contextWindow: model.contextWindow - NORMALIZATION_BYTES, maxTokens: model.maxTokens },
     )
   )
 }

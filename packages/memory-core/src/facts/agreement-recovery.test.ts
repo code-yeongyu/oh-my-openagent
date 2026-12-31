@@ -98,7 +98,7 @@ test("a restart after moving HEAD finishes the files without a second receipt", 
   expect(result.outcome).toBe("committed")
   expect(await restart.head()).toBe(committed)
   expect((await readLedger(restart)).rows[0]?.n).toBe(2)
-  expect(await readFile(join(root, AGREEMENTS_PATH), "utf8")).toContain("agreement-id:")
+  expect(await readFile(join(root, AGREEMENTS_PATH), "utf8")).toContain("log: l")
   expect((await restart.status()).trim()).toBe("")
 })
 

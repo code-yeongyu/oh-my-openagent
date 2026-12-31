@@ -10,19 +10,19 @@ const scope = "project"
 const text = 'Check files [about "reports"]'
 const agent = { op: "new", t: 1, id, key: "a", scope, text } as const
 const human = { op: "add", t: 2, id, scope, text } as const
-const breach = { op: "breach", t: 3, key: "b", id, text: "Verify" } as const
+const breach = { op: "breach", base: 0, t: 3, key: "b", id, text: "Verify" } as const
 const policy = { threshold: 2, limit: 1 }
 const source = { sessionId: "session", messageId: "same" }
 
 test("3.1 and 3.3 preserve unknown lines, canonicalize keys and deduplicate physical copies", () => {
   // given
-  const raw = '{"op":"ack","t":4,"id":"1111111111","keys":["a","b"],"seen":1}'
+  const raw = '{"op":"ack","t":4,"id":"1111111111","keys":["a","b"],"shown":1}'
   const prior = raw + "\n" + raw + '\n{"op":"future"}\n{\n'
   // when
-  const next = appendLog(prior, [{ op: "ack", id, t: 4, keys: ["b", "a", "a"], seen: 1 }, breach])
+  const next = appendLog(prior, [{ op: "ack", id, t: 4, keys: ["b", "a", "a"], shown: 1 }, breach])
   // then
-  expect(next).toBe(prior + '{"op":"breach","t":3,"key":"b","id":"1111111111","text":"Verify"}\n')
-  expect(parseLog(next)).toEqual({ ops: [{ op: "ack", id, t: 4, keys: ["a", "b"], seen: 1 }, breach], bad: [3, 4] })
+  expect(next).toBe(prior + '{"op":"breach","t":3,"key":"b","id":"1111111111","text":"Verify","base":0}\n')
+  expect(parseLog(next)).toEqual({ ops: [{ op: "ack", id, t: 4, keys: ["a", "b"], shown: 1 }, breach], bad: [3, 4] })
   expect(project(parseLog(next).ops, policy).rules.size).toBe(0)
 })
 
@@ -49,7 +49,7 @@ test("3.4 person register survives rewording, retire carries authorship, drop al
   // given
   const retired = { ...human, op: "retire", by: "human", t: 4 } as const
   const again = { ...agent, op: "again", scope: "global", t: 5, key: "c", text: "Other" } as const
-  const dropped = { op: "drop", t: 4, id, keys: [], seen: 0 } as const
+  const dropped = { op: "drop", t: 4, id, keys: [], shown: 0 } as const
   // when
   const state = (...ops: Op[]) => project([...ops, breach, human], policy).rules.get(id)
   // then
@@ -62,7 +62,7 @@ test("3.4 person register survives rewording, retire carries authorship, drop al
 test("3.4 an unseen breach voids even a later eviction permanently, despite ack", () => {
   // given
   const evict = { op: "evict", t: 7, id, keys: [] } as const
-  const ack = { op: "ack", t: 8, id, keys: ["b"], seen: 0 } as const
+  const ack = { op: "ack", t: 8, id, keys: ["b"], shown: 0 } as const
   // when
   const joined = project([evict, ack, breach, agent], policy)
   // then
@@ -73,17 +73,17 @@ test("3.4 an unseen breach voids even a later eviction permanently, despite ack"
 
 test("3.5 ack and losing drop subtract only observed counts, flags follow policy, proposals expire on restore", () => {
   // given
-  const seen = { op: "seen", id, scope, t: 0, text, by: "agent", n: 6, last: "2026-01-02" } as const
+  const seen = { op: "seen", id, scope, t: 0, text, by: "agent", n: 6, last: "1970-01-01" } as const
   const proposal = { op: "propose", id, key: "c", t: 8, reason: "Old" } as const
   const ops: Op[] = [
     seen,
     { ...seen, n: 1 },
     breach,
     breach,
-    { ...breach, key: "d" },
-    { op: "drop", t: 1, id, keys: ["b"], seen: 4 },
+    { ...breach, key: "d", base: 6 },
+    { op: "drop", t: 1, id, keys: ["b"], shown: 4 },
     human,
-    { op: "ack", t: 7, id, keys: [], seen: 5 },
+    { op: "ack", t: 7, id, keys: [], shown: 5 },
     proposal,
   ]
   // when
@@ -92,12 +92,16 @@ test("3.5 ack and losing drop subtract only observed counts, flags follow policy
   expect(view.rows[0]).toMatchObject({ n: 2, since: "1970-01-01", last: seen.last, status: "needs-human", proposal })
   expect(project(ops, { threshold: 3 }).rows[0]?.status).toBe("active")
   expect(project([...ops, { ...human, op: "restore", t: 9 }], policy).rows[0]?.proposal).toBeUndefined()
-  expect(decideCommand(ops, { op: "ack", id }, 1).ops).toEqual([{ op: "ack", id, keys: ["b", "d"], seen: 6, t: 9 }])
+  expect(decideCommand(ops, { op: "ack", id }, 1).ops).toEqual([{ op: "ack", id, keys: ["b", "d"], shown: 6, t: 9 }])
 })
 
 test("3.6 and 3.7 show a single human-led row, address its members and restore every matching rule", () => {
   // given
-  const ops: Op[] = [human, { ...agent, id: other, scope: "global" }, { op: "breach", id: other, t: 3, key: "x" }]
+  const ops: Op[] = [
+    human,
+    { ...agent, id: other, scope: "global" },
+    { op: "breach", base: 0, id: other, t: 3, key: "x" },
+  ]
   // when
   const view = project(ops, policy)
   const retired = decideCommand(ops, { op: "retire", id: other }, 4)
@@ -125,7 +129,7 @@ test("3.12 only a matching again or new closes a refusal, each clear starts a fl
   const refusal = { op: "refuse", id, t: 1, key: "key", text } as const
   const again = { ...agent, op: "again", key: "key", id: other } as const
   const ops: Op[] = [agent, breach, { ...breach, key: "x" }]
-  const ack = { op: "ack", id, t: 4, keys: [], seen: 0 } as const
+  const ack = { op: "ack", id, t: 4, keys: [], shown: 0 } as const
   // when
   const flags = (all: Op[]) => episodes(project(all, policy)).map((item) => item.key)
   // then
@@ -165,7 +169,7 @@ test("3.5 oversized counts saturate on read, calculation, acknowledgement and wr
   expect(parsed.ops).toMatchObject([{ n: 1_000_000 }])
   expect(JSON.parse(line(seen)).n).toBe(1_000_000)
   expect(project(current, policy).rows[0]?.n).toBe(1_000_000)
-  expect(ack.ops).toMatchObject([{ op: "ack", seen: 1_000_000, keys: ["b"] }])
+  expect(ack.ops).toMatchObject([{ op: "ack", shown: 1_000_000, keys: ["b"] }])
   expect(project([...current, ...ack.ops], policy).rows[0]?.n).toBe(0)
 })
 
@@ -181,7 +185,7 @@ test("3b CRLF is physical and later writes keep it", () => {
 
 test("3b a clock beyond year 9999 is unknown and cannot prevent the next command", () => {
   // given
-  const data = line(agent) + "\n" + line({ op: "ack", id, t: 8640000000000000, keys: [], seen: 0 }) + "\n"
+  const data = line(agent) + "\n" + line({ op: "ack", id, t: 8640000000000000, keys: [], shown: 0 }) + "\n"
   // when
   const read = parseLog(data)
   const change = decideCommand(read.ops, { op: "retire", id }, 50)

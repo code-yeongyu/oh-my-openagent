@@ -111,7 +111,7 @@ test("S3 a real sync between the picture and log writes keeps both devices' oper
   expect((await readLedger(b)).rows).toEqual(left.rows)
 })
 
-test("C4.6 the v5.1.206 and v5.1.207 count rewrite survives sync without changing fields or importing its count", async () => {
+test("C4.6 the v5.1.206 and v5.1.207 count rewrite survives sync without changing fields and imports its count", async () => {
   // given
   const { a, b, sync } = await stores(false)
   const fields = { text: "Review", about: "docs", except: ["drafts", "notes"], until: "2099-01-01" }
@@ -134,7 +134,6 @@ test("C4.6 the v5.1.206 and v5.1.207 count rewrite survives sync without changin
     "description: Working agreements and their recorded counts",
     "---",
     '- [project] Review [about "docs"] [except "drafts" "notes"] [until 2099-01-01] <!-- id: e06ea83ddd; by: agent; n: 1; since: 2026-12-01; last: 2026-12-02; status: active -->',
-    "<!-- agreement-id: e06ea83ddd -->",
     "<!-- agreement-event: 892770753ce761e926807ea25d11756f06c37481355791f7649da73fb8da2ca5 -->",
     "<!-- agreement-event: d4eba864d4da2f10c4e573fd061277a83123de9692d9b57e1b4e2355e9c89186 -->",
     "<!-- agreement-event: f2bbd50219bd962da05412e0d4d30194668e31fd78090374f63b8016d4df1dd4 -->",
@@ -143,6 +142,7 @@ test("C4.6 the v5.1.206 and v5.1.207 count rewrite survives sync without changin
   expect(before).toBe(
     after
       .replace("n: 1;", "n: 0;")
+      .replace("status: active -->", "status: active; log: s -->")
       .replace("12-02", "12-01")
       .replace(/<!-- agreement-event: .*?-->\n/, ""),
   )
@@ -152,7 +152,7 @@ test("C4.6 the v5.1.206 and v5.1.207 count rewrite survives sync without changin
   await sync()
   const back = await readLedger(a)
   expect(back.picture).toBe(after)
-  expect(back.rows[0]).toMatchObject({ text, n: 0 })
+  expect(back.rows[0]).toMatchObject({ text, n: 1 })
   await changeLedger(a, author, (ops) =>
     decideMessage(
       ops,
@@ -163,7 +163,7 @@ test("C4.6 the v5.1.206 and v5.1.207 count rewrite survives sync without changin
   await sync()
   // then
   const view = await readLedger(b)
-  expect(view.rows).toEqual([expect.objectContaining({ text, n: 1 })])
+  expect(view.rows).toEqual([expect.objectContaining({ text, n: 2 })])
   expect(decode(view.rows[0]?.text ?? "")).toEqual(fields)
   expect(view.ops.filter((o) => o.op === "source")).toEqual([expect.objectContaining({ speaker: "person" })])
   expect(view.picture).toContain(text)

@@ -7,7 +7,7 @@ export { AGREEMENTS_LOG_PATH } from "./types"
 
 type Target = { readonly t: number; readonly id: string }
 type Words = { readonly text: string; readonly scope: AgreementScope }
-type Message = Target & { readonly key: string }
+type Message = Target & { readonly key: string; readonly events?: readonly string[] }
 
 export type AgreementSpeaker = "person" | `person:${string}`
 export function isPerson(value: unknown): value is AgreementSpeaker {
@@ -18,13 +18,20 @@ export type RuleOp =
   | (Message & { readonly op: "source"; readonly speaker: AgreementSpeaker })
   | (Target & Words & { readonly op: "add" | "restore" })
   | (Target & Words & { readonly op: "retire"; readonly by: AgreementAuthor })
-  | (Target & { readonly op: "drop" | "ack"; readonly keys: readonly string[]; readonly seen: number })
+  | (Target & { readonly op: "drop" | "ack"; readonly keys: readonly string[]; readonly shown: number })
   | (Message & Words & { readonly op: "new" | "again" })
-  | (Message & { readonly op: "breach"; readonly text?: string })
+  | (Message & { readonly op: "breach"; readonly base: number; readonly text?: string })
   | (Message & { readonly op: "propose"; readonly reason: string })
   | (Target & { readonly op: "evict"; readonly keys: readonly string[] })
   | (Message & { readonly op: "refuse"; readonly text: string })
-  | (Target & Words & { readonly op: "seen"; readonly by: AgreementAuthor; readonly n: number; readonly last?: string })
+  | (Target &
+      Words & {
+        readonly op: "seen"
+        readonly by: AgreementAuthor
+        readonly n: number
+        readonly last?: string
+        readonly over?: string
+      })
 
 export type Op = RuleOp | { readonly op: "used"; readonly ev: string }
 
@@ -41,7 +48,8 @@ export function messageRuleId(text: string, key: string): string {
 
 function bounded(op: Op): Op {
   if (op.op === "seen") return { ...op, n: agreementCount(op.n) }
-  if (op.op === "ack" || op.op === "drop") return { ...op, seen: agreementCount(op.seen) }
+  if (op.op === "ack" || op.op === "drop") return { ...op, shown: agreementCount(op.shown) }
+  if (op.op === "breach") return { ...op, base: agreementCount(op.base) }
   return op
 }
 
@@ -53,6 +61,7 @@ function encode(value: Op): string {
   const { op } = value
   if (op === "used") return JSON.stringify({ op, ev: value.ev })
   const { t, id } = value
+  const events = "events" in value && value.events ? [...new Set(value.events)].sort() : undefined
   switch (op) {
     case "source":
       return JSON.stringify({ op, t, key: value.key, id, speaker: value.speaker })
@@ -63,15 +72,16 @@ function encode(value: Op): string {
       return JSON.stringify({ op, t, id, by: value.by, text: value.text, scope: value.scope })
     case "drop":
     case "ack":
-      return JSON.stringify({ op, t, id, keys: [...new Set(value.keys)].sort(), seen: value.seen })
+      return JSON.stringify({ op, t, id, keys: [...new Set(value.keys)].sort(), shown: value.shown })
     case "new":
     case "again":
-      return JSON.stringify({ op, t, key: value.key, id, text: value.text, scope: value.scope })
+      return JSON.stringify({ op, t, key: value.key, id, text: value.text, scope: value.scope, events })
     case "breach":
+      return JSON.stringify({ op, t, key: value.key, id, text: value.text, base: value.base, events })
     case "refuse":
       return JSON.stringify({ op, t, key: value.key, id, text: value.text })
     case "propose":
-      return JSON.stringify({ op, t, key: value.key, id, reason: value.reason })
+      return JSON.stringify({ op, t, key: value.key, id, reason: value.reason, events })
     case "evict":
       return JSON.stringify({ op, t, id, keys: [...new Set(value.keys)].sort() })
     case "seen":
@@ -84,16 +94,13 @@ function encode(value: Op): string {
         scope: value.scope,
         n: value.n,
         last: value.last,
+        over: value.over,
       })
   }
 }
 
 export function compareOps(a: RuleOp, b: RuleOp): number {
   if (a.t !== b.t) return a.t - b.t
-  if (a.op === "seen" && b.op === "seen") {
-    const order = (a.last ?? "").localeCompare(b.last ?? "") || a.n - b.n
-    if (order) return order
-  }
   const left = line(a)
   const right = line(b)
   return left < right ? -1 : left > right ? 1 : 0
@@ -118,7 +125,9 @@ function wording(s: unknown): boolean {
 function known(input: unknown): input is Op {
   if (!input || typeof input !== "object") return false
   const v = input as Record<string, unknown>
-  if (v.op === "used") return typeof v.ev === "string" && /^[a-f0-9]{64}$/.test(v.ev)
+  const digest = (key: unknown) => typeof key === "string" && /^[a-f0-9]{64}$/.test(key)
+  if (v.op === "used") return digest(v.ev)
+  if (v.events !== undefined && (!Array.isArray(v.events) || !v.events.every(digest))) return false
   if (!validTime(v.t) || typeof v.id !== "string" || !/^[0-9a-f]{10}$/.test(v.id)) return false
   const words = () => wording(v.text) && (v.scope === "global" || v.scope === "project")
   const author = () => v.by === "agent" || v.by === "human"
@@ -132,17 +141,21 @@ function known(input: unknown): input is Op {
       return author() && words()
     case "seen":
       return (
-        author() && words() && count(v.n) && (v.last === undefined || (typeof v.last === "string" && validDay(v.last)))
+        author() &&
+        words() &&
+        (v.over === undefined || digest(v.over)) &&
+        count(v.n) &&
+        (v.last === undefined || (typeof v.last === "string" && validDay(v.last)))
       )
     case "drop":
     case "ack":
     case "evict":
-      return (v.op === "evict" || count(v.seen)) && Array.isArray(v.keys) && v.keys.every(nonempty)
+      return (v.op === "evict" || count(v.shown)) && Array.isArray(v.keys) && v.keys.every(nonempty)
     case "new":
     case "again":
       return nonempty(v.key) && words()
     case "breach":
-      return nonempty(v.key) && (v.text === undefined || wording(v.text))
+      return count(v.base) && nonempty(v.key) && (v.text === undefined || wording(v.text))
     case "refuse":
       return nonempty(v.key) && wording(v.text)
     case "propose":

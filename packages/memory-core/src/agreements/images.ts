@@ -1,6 +1,6 @@
 import { appendLog, parseLog, type Op } from "./ops"
 import { parseAgreementEventLine } from "./events"
-import { AGREEMENT_MARKER } from "./format"
+import type { Sighting } from "./sightings"
 import { draw, takeOver, unionPictures, waitingRows } from "./picture"
 import { project } from "./project"
 import { DEFAULT_AGREEMENTS_POLICY } from "./types"
@@ -10,18 +10,18 @@ export interface Images {
   readonly picture: string | undefined
 }
 
-export function ledgerInput({ log, picture }: Images) {
+export function ledgerInput({ log, picture }: Images, fixed?: readonly Sighting[]) {
   const { ops, bad } = parseLog(log ?? "")
-  const migration = takeOver(picture, ops)
+  const migration = takeOver(picture, ops, fixed)
   return { ops: ops.concat(migration), migration, bad }
 }
 
 export function renderChange(
   before: Images,
-  changes: { ops: readonly Op[]; receipts?: readonly string[] },
+  changes: { ops: readonly Op[]; receipts?: readonly string[]; corrections?: readonly Sighting[] },
   threshold = DEFAULT_AGREEMENTS_POLICY.needsHumanThreshold,
 ): RequiredImages {
-  const { ops, migration } = ledgerInput(before)
+  const { ops, migration } = ledgerInput(before, changes.corrections)
   return {
     log: appendLog(before.log ?? "", [...migration, ...changes.ops]),
     picture: draw(before.picture, [...ops, ...changes.ops], changes.receipts, threshold),
@@ -34,11 +34,11 @@ function lines(log = "") {
   return log.split("\n").map((raw) => (raw.endsWith("\r") ? raw.slice(0, -1) : raw))
 }
 
-function markers(picture = "") {
+function events(picture = "") {
   return picture
     .split("\n")
     .map((line) => line.trim())
-    .filter((line) => AGREEMENT_MARKER.test(line) || parseAgreementEventLine(line))
+    .filter((line) => parseAgreementEventLine(line))
 }
 
 function missing(required: string[], actual: string[]) {
@@ -49,7 +49,7 @@ function missing(required: string[], actual: string[]) {
 export function stale(head: Images, copy: Images) {
   return (
     (head.log !== copy.log && missing(lines(head.log), lines(copy.log))) ||
-    (head.picture !== copy.picture && missing(markers(head.picture), markers(copy.picture)))
+    (head.picture !== copy.picture && missing(events(head.picture), events(copy.picture)))
   )
 }
 

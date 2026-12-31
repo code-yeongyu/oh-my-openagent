@@ -180,7 +180,7 @@ it("keeps the live rule and flag when a breach pushes a legacy count beyond the 
   const text = "Review every publish"
   const ops = [
     { op: "seen", t: 0, id, by: "human", text, scope: "global", n: Number.MAX_SAFE_INTEGER },
-    { op: "breach", t: 1, key: "message", id },
+    { op: "breach", t: 1, key: "message", id, base: 1_000_000 },
   ]
   const repo = await repoWith({ "agreements.ops": ops.map((op) => JSON.stringify(op)).join("\n") + "\n" })
   // when

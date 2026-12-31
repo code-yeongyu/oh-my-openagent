@@ -2,14 +2,14 @@ import { createHash, randomBytes } from "node:crypto"
 
 type Words = { text: string; scope: "project" | "global" }
 type Author = "human" | "agent"
-type Snapshot = { keys: string[]; seen: number }
+type Snapshot = { keys: string[]; shown: number }
 export type Operation = RuleOperation | { op: "used"; ev: string }
-export type RuleOperation = { id: string; t: number } & (
+export type RuleOperation = { id: string; t: number; events?: readonly string[] } & (
   | ({ op: "add" | "restore" } & Words)
   | ({ op: "retire"; by: Author } & Words)
   | ({ op: "ack" | "drop" } & Snapshot)
   | ({ op: "new" | "again"; key: string } & Words)
-  | { op: "breach"; key: string; text?: string }
+  | { op: "breach"; key: string; base: number; text?: string }
   | { op: "source"; key: string; speaker: "person" | `person:${string}` }
   | { op: "propose"; key: string; reason: string }
   | { op: "evict"; keys: string[] }
@@ -38,13 +38,13 @@ const fields = {
   add: "op t id text scope",
   restore: "op t id text scope",
   retire: "op t id by text scope",
-  drop: "op t id keys seen",
-  ack: "op t id keys seen",
+  drop: "op t id keys shown",
+  ack: "op t id keys shown",
   evict: "op t id keys",
-  new: "op t key id text scope",
-  again: "op t key id text scope",
-  breach: "op t key id text",
-  propose: "op t key id reason",
+  new: "op t key id text scope events",
+  again: "op t key id text scope events",
+  breach: "op t key id text base events",
+  propose: "op t key id reason events",
   refuse: "op t key id text",
   seen: "op t id by text scope n last",
 }
@@ -52,7 +52,7 @@ const fields = {
 const count = (n: number) => Math.min(n, 1_000_000)
 function canonical(o: RuleOperation): RuleOperation {
   if (o.op === "seen") return { ...o, n: count(o.n) }
-  if ("seen" in o) return { ...o, seen: count(o.seen), keys: unique(o.keys) }
+  if ("shown" in o) return { ...o, shown: count(o.shown), keys: unique(o.keys) }
   return o.op === "evict" ? { ...o, keys: unique(o.keys) } : o
 }
 export function line(o: Operation) {
@@ -86,7 +86,7 @@ function resolve(ops: RuleOperation[], threshold: number) {
   const location = candidates.findLast((o) => "scope" in o)
   const text = words && "text" in words ? (words.text ?? carried.text) : carried.text
   const scope = location && "scope" in location ? location.scope : carried.scope
-  const { keys, seen } = snapshot(ops)
+  const { keys } = snapshot(ops)
   const evicts = ops.filter((o) => o.op === "evict")
   const voids = evicts.filter((e) => keys.some((k) => !e.keys.includes(k)))
   const eviction =
@@ -97,8 +97,15 @@ function resolve(ops: RuleOperation[], threshold: number) {
   const resets = ops.filter((o): o is RuleOperation & Snapshot => o.op === "drop" || o.op === "ack")
   const cleared = new Set(resets.flatMap((o) => o.keys))
   const counting = keys.filter((k) => !cleared.has(k))
-  const residual = Math.max(0, seen - Math.max(0, ...resets.map((o) => o.seen)))
-  const n = count(counting.length + residual) // 3.5 includes imported counts and distinct breaches.
+  const candidatesN = ops
+    .filter((o) => o.op === "seen")
+    .map((row) => {
+      const reset = Math.max(0, ...resets.filter((o) => !row.last || day(o.t) >= row.last).map((o) => o.shown))
+      const fresh = counting.filter((k) => ops.some((o) => o.op === "breach" && o.key === k && o.base >= row.n))
+      return Math.max(0, row.n - reset) + fresh.length
+    })
+  const n = count(Math.max(counting.length, ...candidatesN))
+  const residual = n - counting.length
   const last = ops
     .flatMap((o) =>
       o.op === "seen" ? (o.last ? [o.last] : []) : ["new", "again", "breach"].includes(o.op) ? [day(o.t)] : [],
@@ -205,6 +212,14 @@ export function reference({ normalize, key: messageKey, event, releasedId } = re
 
   // 3.7-3.8. Freeze the targets before previewing the whole admission.
   function admit(log: Log, request: Request, limit = 4): RuleOperation[] {
+    const writes = decisions(log, request, limit)
+    if (!("message" in request)) return writes
+    const after = new Set([...log, ...writes])
+    return writes.map((o) =>
+      "key" in o && o.op !== "refuse" ? { ...o, events: releasedEvents(request, [o], after) } : o,
+    )
+  }
+  function decisions(log: Log, request: Request, limit: number): RuleOperation[] {
     const ops = named(log)
     const { rules, rows } = calculate(log)
     const ids =
@@ -235,14 +250,17 @@ export function reference({ normalize, key: messageKey, event, releasedId } = re
         const { by, text, scope } = rule
         if (op === "retire") return { op, t, id, by, text, scope }
         if (op === "restore") return { op, t, id, text, scope }
-        return { op, t, id, ...snapshot(history(id)) }
+        const { keys, seen } = snapshot(history(id))
+        const days = history(id).flatMap((o) => (o.op === "seen" && o.last ? [Date.parse(o.last)] : []))
+        return { op, t: Math.max(t, ...days), id, keys, shown: Math.max(seen, rule.n) }
       })
     }
     const t = request.sent
     if (t === undefined) return []
     const key = messageKey(request, t)
     const migrated = (id: string) =>
-      history(id).some((o) => o.op === "seen") && [...log].some((u) => u.op === "used" && u.ev === event(id, request))
+      !ops.some((o) => o.events?.includes(event(id, request))) &&
+      [...log].some((u) => u.op === "used" && u.ev === event(id, request))
     if (request.op !== "instruction") {
       if (ops.some((o) => o.op === request.op && o.key === key && ids.includes(o.id))) return []
       const writes: RuleOperation[] = []
@@ -250,7 +268,7 @@ export function reference({ normalize, key: messageKey, event, releasedId } = re
         if (migrated(id) || rules.some((r) => r.id === id && r.state === "retired")) continue
         writes.push(
           request.op === "breach"
-            ? { op: "breach", t, key, id, text: request.text }
+            ? { op: "breach", t, key, id, text: request.text, base: snapshot(history(id)).seen }
             : { op: "propose", t, key, id, reason: request.reason },
         )
       }
@@ -298,20 +316,16 @@ export function reference({ normalize, key: messageKey, event, releasedId } = re
     )
   }
 
-  function takeOver(
-    log: Log,
-    rows: PictureRow[],
-    markers: RecordSet,
-    events: RecordSet = new Set(),
-    hasLog = log.size > 0,
-  ): Operation[] {
-    const used = !hasLog && !markers.size ? [...events].map((ev) => ({ op: "used", ev }) as const) : []
+  function takeOver(log: Log, rows: PictureRow[], markers: RecordSet, events: RecordSet = new Set()): Operation[] {
+    const known = new Set([...log].flatMap((o) => (o.op === "used" ? [o.ev] : (o.events ?? []))))
+    const used = [...events].filter((ev) => !known.has(ev)).map((ev) => ({ op: "used", ev }) as const)
     const seen = rows.flatMap(({ id, by, text, scope, n, since, last }): RuleOperation[] => {
-      if (markers.has(id) || named(log).some((o) => o.id === id && created(o))) return []
+      if (markers.has(id)) return []
       const t = since ? Date.parse(since) : 0
       const drop = droppedAt(log, text)
       if (by === "agent" && Number.isFinite(drop) && day(t) <= day(drop)) return []
-      return [{ op: "seen", t, id, by, text, scope, n: count(n), last }]
+      const next = { op: "seen", t, id, by, text, scope, n: count(n), last } as const
+      return named(log).some((o) => line(o) === line(next)) ? [] : [next]
     })
     return [...used, ...seen]
   }

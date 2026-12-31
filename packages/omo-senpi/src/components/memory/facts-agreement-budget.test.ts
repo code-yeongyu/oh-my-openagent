@@ -1,3 +1,5 @@
+import { budgetAgreements } from "./facts-agreement-budget"
+import { Agent } from "@code-yeongyu/senpi-agent-core"
 import { factsAgreementContract } from "./facts-agreement-tool"
 import { factsRecordContract } from "./facts-record-tool"
 import { loadFactsPersona, serializeFactsPayload } from "@oh-my-opencode/memory-core"
@@ -145,6 +147,8 @@ test.each(["ordinary", "oversized", "context"])(
 
 test.each([
   [60000, 212000],
+  [60170, 212000],
+  [30085, 120000],
   [30000, 120000],
 ])("the full child request fits with both tools at %i characters", async (length, contextWindow) => {
   // given
@@ -170,16 +174,52 @@ test.each([
     { entries, envelope, model: () => model },
   )
   const text = factsPrompt(serializeFactsPayload({ ...envelope, ...payload, entries, agreementEventVersion: 1 }))
+  await checkRequest(text, model)
   // then
   expect(payload.agreements?.length).toBeGreaterThan(0)
-  expect(
-    factsContextFits(
-      {
-        systemPrompt: loadFactsPersona(),
-        messages: [{ role: "user", content: [{ type: "text", text }] }],
-        tools: [factsRecordContract, factsAgreementContract],
-      },
-      model,
-    ),
-  ).toBe(true)
+})
+
+async function checkRequest(text: string, model: { maxTokens: number; contextWindow: number }) {
+  let fits = false
+  const tools = [factsRecordContract, factsAgreementContract].map((tool) => ({
+    ...tool,
+    label: tool.name,
+    execute: async () => ({ content: [], details: undefined }),
+  }))
+  const agent = new Agent({
+    initialState: { systemPrompt: loadFactsPersona(), tools },
+    streamFn(_model, context) {
+      fits = factsContextFits(context, model)
+      throw new Error("Captured request before transport")
+    },
+  })
+  await agent.prompt(text)
+  expect(fits).toBe(true)
+}
+
+test("seed 6: one agreement does not consume the room needed for message framing", async () => {
+  // given
+  const { identity, queue } = await fixture()
+  await enqueue(queue, identity, "large", "large", "文".repeat(28020))
+  const entries = (await queue.listPending()).filter((e) => e.sessionId === "large")
+  const envelope = {
+    version: 1,
+    identity: identity.id,
+    today: "2026-08-11",
+    knownPeople: [],
+    primaryHuman: { slug: "human", aliases: [] },
+  } as const
+  const rows = [
+    { id: "0000000000", text: 'Check [about "docs"]0', scope: "global", by: "human", n: 0, status: "active" },
+  ] as const
+  const prompt = (list: ReturnType<typeof budgetAgreements>) =>
+    factsPrompt(serializeFactsPayload({ ...envelope, ...list, entries, agreementEventVersion: 1 }))
+  const messages = [{ role: "user", content: [{ type: "text", text: prompt(budgetAgreements(rows)) }] }]
+  const before = { systemPrompt: loadFactsPersona(), messages, tools: [factsRecordContract, factsAgreementContract] }
+  const model = { contextWindow: Buffer.byteLength(JSON.stringify(before)) + 12288 + 45, maxTokens: 8192 }
+  // when
+  const selected = budgetAgreements(rows, { entries, envelope, model: () => model })
+  // then
+  expect(selected).toEqual({ agreements: [], agreements_omitted: 1 })
+  await checkRequest(prompt(selected), model)
 })
