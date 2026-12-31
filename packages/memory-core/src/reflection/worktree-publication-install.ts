@@ -37,11 +37,12 @@ export async function restoreVacancies(tree: PublicationTarget, kept: string, pl
       const staged = await inspect(moving, path)
       if (!staged) continue
       const source = join(moving, path)
+      const dest = await inspect(tree.parent.dir, path)
+      const placed = dest?.ino === staged.ino && dest.dev === staged.dev
       if (!before) {
-        const dest = await inspect(tree.parent.dir, path)
-        if (dest && dest.ino === staged.ino && dest.dev === staged.dev) await finish(tree, kept, path, pass)
+        if (placed) await finish(tree, kept, path, pass)
         else await unlink(source)
-      } else if (await offer(tree, path, source)) {
+      } else if (placed || (await offer(tree, path, source))) {
         await unlink(source)
         tree.afterPublicationWrite?.()
       } else await finish(tree, kept, path, pass)
@@ -68,7 +69,8 @@ async function addLines(tree: PublicationTarget, kept: string, change: PreparedC
   } catch (error) {
     if (!(error instanceof PublicationConflict) && !errorCode(error)) throw error
     await restoreVacancies(tree, kept, [change])
-    return false
+    // The new version may be in place although filing the old one failed.
+    return existsSync(join(done(kept, 1), path)) && (await sameBytes(tree.parent.dir, path, both.hash))
   }
 }
 

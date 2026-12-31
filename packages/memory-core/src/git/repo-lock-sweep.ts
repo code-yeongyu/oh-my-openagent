@@ -1,4 +1,4 @@
-import { publicationPending } from "./publication-pending"
+import { isPublicationLock } from "./publication-pending"
 import { hostname } from "node:os"
 import { join } from "node:path"
 
@@ -155,7 +155,8 @@ export async function sweepStrandedGitLockFiles(
 ): Promise<GitLockSweepReport> {
   const present = await presentLockFiles(join(dir, ".git"))
   if (present.size === 0) return { removed: [], kept: [] }
-  if (publicationPending(dir)) return keepAll(present, "repo-in-use")
+  const ours = [...present.keys()].find((path) => isPublicationLock(dir, path))
+  if (ours && present.size === 1) return keepAll(present, "repo-in-use")
   const previous = await authorizedPreviousOwner(dir)
   if (previous === null) return keepAll(present, "owner-not-proven-dead")
 
@@ -180,7 +181,10 @@ export async function sweepStrandedGitLockFiles(
     const removed: string[] = []
     const kept: KeptGitLock[] = []
     for (const [candidate, before] of present) {
-      const verdict = await settledVerdict(candidate, before, holders.get(candidate) ?? null, kernelVouches)
+      const verdict =
+        candidate === ours
+          ? "repo-in-use"
+          : await settledVerdict(candidate, before, holders.get(candidate) ?? null, kernelVouches)
       if (verdict !== "removable") {
         kept.push({ path: candidate, reason: verdict })
         continue

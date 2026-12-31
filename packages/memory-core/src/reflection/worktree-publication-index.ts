@@ -4,6 +4,7 @@ import { existsSync, link, lstat, readFile, rename, rm, unlink, writeFile } from
 import { errorCode, syncDirectory } from "../git/path-state-files"
 import { compareAndSwapHead } from "../git/private-tree"
 import { NO_AUTO_MAINTENANCE } from "../git/no-auto-maintenance"
+import { isPreparedIndex } from "../git/publication-pending"
 import { gitOrThrow, type IndexLockRetry } from "./worktree-integration-git"
 import { keepFiles, saveRecord, sync } from "./worktree-publication-held"
 import type { Kept } from "./worktree-publication-rescue"
@@ -39,18 +40,7 @@ export async function lockState(index: string, record: RecordOnDisk) {
     if (errorCode(error) !== "ENOENT") throw error
   })
   if (!info) return "absent"
-  const file = join(dirname(index), record.prepared)
-  const source = await lstat(existsSync(file) ? file : index, { bigint: true })
-  if (
-    !source.isFile() ||
-    !info.isFile() ||
-    info.nlink !== 2n ||
-    source.nlink !== 2n ||
-    !source.ino ||
-    source.dev !== info.dev ||
-    source.ino !== info.ino
-  )
-    return "foreign"
+  if (!isPreparedIndex(index, record.prepared)) return "foreign"
   if (info.size !== BigInt(record.size) || hashBytes(await readFile(lock)) !== record.hash)
     throw new Error("Damaged prepared index")
   return "ours"
@@ -61,7 +51,6 @@ async function acquire(index: string, prepared: string, retry: IndexLockRetry) {
   for (let n = 1; ; n++) {
     try {
       await link(prepared, lock)
-      await sync(lock)
       await syncDirectory(dirname(index))
       return true
     } catch (error) {

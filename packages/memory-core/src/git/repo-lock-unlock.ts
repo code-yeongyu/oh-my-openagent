@@ -1,4 +1,4 @@
-import { publicationPending } from "./publication-pending"
+import { isPublicationLock } from "./publication-pending"
 import { hostname } from "node:os"
 import { join, resolve } from "node:path"
 
@@ -97,7 +97,10 @@ export async function inspectStrandedGitLock(
   // An unknown writer refuses up front: the unlock must hold the writer lock, which it cannot take
   // over an unreadable or foreign record, so offering a confirm would only end in a refusal.
   const visiblyLive =
-    publicationPending(repoDir) || (holders?.length ?? 0) > 0 || (repoUsers?.length ?? 0) > 0 || writer.kind !== "none"
+    isPublicationLock(repoDir, target) ||
+    (holders?.length ?? 0) > 0 ||
+    (repoUsers?.length ?? 0) > 0 ||
+    writer.kind !== "none"
   return {
     kind: "found",
     lockPath: target,
