@@ -5,6 +5,7 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -38,10 +39,14 @@ const settle = (...folders: string[]) => {
 }
 const header = (id: string) =>
   `${JSON.stringify({ type: "session", version: 3, id, timestamp: "2026-12-31T00:00:00.000Z", cwd: "/w" })}\n`
-const moving = (move: (seen: number) => void): TranscriptFiles => {
+/** `fromLast`: the file system names the folders in any order, so a test of one order names it. */
+const moving = (move: (seen: number) => void, fromLast = false): TranscriptFiles => {
   let seen = 0
   return {
-    ...transcriptFiles,
+    folders: (path) => {
+      const folders = transcriptFiles.folders(path).toSorted((one, two) => (one.path < two.path ? -1 : 1))
+      return fromLast ? folders.reverse() : folders
+    },
     header: (path, id) => {
       move(++seen)
       return transcriptFiles.header(path, id)
@@ -135,9 +140,16 @@ test.each(["folder", "broken file"])("#given a %s named for the session #then it
   expect(findTranscript(root, ID)).toEqual({ kind: "unreadable" })
 })
 
-test.each(["links to files elsewhere", "ordinary files rewritten in place"])(
-  "#given %s #when the transcript moves from the second to the first between two reads #then it is found, not absent",
-  (kind) => {
+test.each([
+  ["links to files elsewhere", "one is read first", false],
+  ["links to files elsewhere", "two is read first", true],
+  ["ordinary files rewritten in place", "one is read first", false],
+  ["ordinary files rewritten in place", "two is read first", true],
+  ["a file that is renamed", "one is read first", false],
+  ["a file that is renamed", "two is read first", true],
+])(
+  "#given %s and %s #when the transcript moves from two to one between the reads #then it is found where it is now",
+  (kind, _order, fromLast) => {
     if (kind.startsWith("links") && process.platform === "win32") return
     const { root, a, b } = sessions()
     const elsewhere = mkdtempSync(join(tmpdir(), "find-elsewhere-"))
@@ -154,13 +166,13 @@ test.each(["links to files elsewhere", "ordinary files rewritten in place"])(
     settle(a, b, root)
     const files = moving((seen) => {
       if (seen !== 2) return
-      if (kind.startsWith("links")) renameSync(y, x)
-      else {
+      if (kind.startsWith("ordinary")) {
         writeFileSync(x, header(ID))
         writeFileSync(y, header(OTHER))
-      }
-    })
-    expect(findTranscript(root, ID, files)).toMatchObject({ kind: "found" })
+      } else renameSync(y, x)
+    }, fromLast)
+    const now = kind.startsWith("links") ? realpathSync(elsewhere) + "/x" : x
+    expect(findTranscript(root, ID, files)).toMatchObject({ kind: "found", session_path: now })
   },
 )
 

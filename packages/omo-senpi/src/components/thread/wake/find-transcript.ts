@@ -188,7 +188,9 @@ export function findTranscript(
   files: TranscriptFiles = transcriptFiles,
 ): TranscriptLookup {
   const named = resolveWakeTarget(sessionsDirectory, durableId)
-  if (named.kind !== "gone") return named.kind === "found" ? atItsOwnPath(named) : named
+  if (named.kind === "ambiguous") return named
+  const own = named.kind === "found" ? atItsOwnPath(named) : undefined
+  if (own) return own
   const picture = () => {
     try {
       return files.folders(sessionsDirectory)
@@ -207,7 +209,8 @@ export function findTranscript(
       const header = files.header(path, durableId)
       // A file named for this session that shows no other one's header may still be its transcript.
       if (header === "unclear" || (header === "none" && name.endsWith(`_${durableId}.jsonl`))) unclear = true
-      else if (header !== "none" && header.id === durableId) found.set(path, header.cwd)
+      if (typeof header === "object" && header.id === durableId) found.set(path, header.cwd)
+      else found.delete(path)
     }
     for (const { path, names } of before ?? []) for (const { name } of names) read(path, name)
     const start = Date.now()
@@ -215,14 +218,18 @@ export function findTranscript(
     const changed = new Map(
       before?.flatMap(({ path, names }) => names.map((at) => [join(path, at.name), at.changedNs])),
     )
+    // The later picture counts: a transcript that moved since it was read is where it is now, not at both places.
+    const listed = new Set(after?.flatMap(({ path, names }) => names.map(({ name }) => join(path, name))))
+    for (const path of found.keys()) if (!listed.has(path)) found.delete(path)
     for (const { path, names } of after ?? [])
       for (const { name, changedNs } of names)
         if (changed.get(join(path, name)) !== changedNs || !isSettled(changedNs)) read(path, name)
     const [only] = found
     if (found.size > 1) return { kind: "ambiguous", session_paths: [...found.keys()] }
-    if (only !== undefined)
-      return atItsOwnPath(wakeTargetAt(sessionsDirectory, durableId, { session_path: only[0], cwd: only[1] }))
-    if (!unclear && before && after && before.every((at) => isSettled(at.changedNs)) && isSame(before, after))
+    const target =
+      only && atItsOwnPath(wakeTargetAt(sessionsDirectory, durableId, { session_path: only[0], cwd: only[1] }))
+    if (target) return target
+    if (!only && !unclear && before && after && before.every((at) => isSettled(at.changedNs)) && isSame(before, after))
       return { kind: "gone" }
     since = start
     before = after
@@ -230,9 +237,14 @@ export function findTranscript(
   return { kind: "unreadable" }
 }
 
-/** A product may keep a transcript elsewhere and link it here. It is opened at its own path, where the engine knows it. */
-function atItsOwnPath<T extends { readonly session_path: string }>(target: T): T {
-  return lstatSync(target.session_path).isSymbolicLink()
-    ? { ...target, session_path: realpathSync(target.session_path) }
-    : target
+/**
+ * A product may keep a transcript elsewhere and link it here. It is opened at its own path, where the engine knows it.
+ * Undefined when it moved a moment ago.
+ */
+function atItsOwnPath<T extends { readonly session_path: string }>(target: T): T | undefined {
+  return ifThere(() =>
+    lstatSync(target.session_path).isSymbolicLink()
+      ? { ...target, session_path: realpathSync(target.session_path) }
+      : target,
+  )
 }
