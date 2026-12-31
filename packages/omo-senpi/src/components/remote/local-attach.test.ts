@@ -536,3 +536,28 @@ test("#given openRemote's own engine leg #when a command names its wait #then it
     })
     await attached.detach()
   }))
+
+test("#given a command that names a deadline #when it is sent #then the connection is told to wait as long", async () => {
+  const owner = await startOwner()
+  await withContractHost({}, async (host) => {
+    const waits: (number | undefined)[] = []
+    const open = createLocalAttach({ socket: host.socket, keyRoot: host.root })
+    const client = clientOn(owner.stateDir, fakeClock(), undefined, {
+      localAttach: async (target) => {
+        const attached = await open(target)
+        return {
+          ...attached,
+          command: (rpc, options) => {
+            waits.push(options?.waitMs)
+            return attached.command(rpc, options)
+          },
+        }
+      },
+    })
+    const opened = await client.attach(handleOf("local", "dur-selected"))
+    if (opened.kind !== "ok") throw Error(JSON.stringify(opened))
+    await opened.value.command({ type: "get_state" }, { deadlineMs: 600_000 })
+    await opened.value.command({ type: "get_state" })
+    expect(waits).toEqual([600_000, undefined])
+  })
+})
