@@ -80,7 +80,12 @@ export async function compileMemoryBlockWithReads(
           .then((runtime) => runtime.readAgreementProjection(repo, revision, options.agreementThreshold))
           .catch(() => {
             reads.degraded.push("Agreement projection unavailable")
-            return undefined
+            return {
+              relativePath: AGREEMENTS_PATH,
+              description: "",
+              body: "Working agreements could not be read this turn.",
+              expiresAtMs: undefined,
+            }
           })
       : undefined
   const systemFiles = revision ? await readSystemFiles(repo, revision, paths.filter(isOtherSystemMarkdown), reads) : []

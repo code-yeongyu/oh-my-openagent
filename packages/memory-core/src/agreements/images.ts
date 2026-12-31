@@ -29,12 +29,13 @@ export function renderChange(
 export type RequiredImages = { log: string; picture: string }
 
 export function unionLog(now: string, others: readonly string[]): string {
-  const present = new Set(now.split("\n"))
+  const present = new Set(now.split(/\r?\n/))
   let log = now && !now.endsWith("\n") ? now + "\n" : now
   for (const image of others)
     for (const raw of image.split("\n")) {
-      if (present.has(raw) || !raw) continue
-      present.add(raw)
+      const key = raw.endsWith("\r") ? raw.slice(0, -1) : raw
+      if (present.has(key) || !raw) continue
+      present.add(key)
       log += raw + "\n"
     }
   return log
@@ -44,7 +45,7 @@ export function reconcile(now: Images, before: Images, plan: Images, threshold?:
   const log = unionLog(now.log ?? "", [before.log ?? "", plan.log ?? ""])
   const picture = unionPictures([now.picture, plan.picture, before.picture])
   const { ops } = parseLog(log)
-  const additional = takeOver(picture, ops, false)
+  const additional = takeOver(picture, ops, now.log === undefined && before.log === undefined && plan.log === undefined)
   return { log: appendLog(log, additional), picture: draw(picture, [...ops, ...additional], [], threshold) }
 }
 

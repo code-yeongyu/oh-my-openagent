@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto"
 import { basename, dirname, join, resolve } from "node:path"
-import { mkdir, readFile, rename, rm, writeFile } from "../fs/resilient"
+import { existsSync, mkdir, readFile, rename, rm, writeFile } from "../fs/resilient"
 import { assertNoUnrelatedChanges } from "../git/repo-status"
-import { finishPublication, publishVerified } from "./publish-verified"
+import { finishPublication, publishVerified, settlePublication } from "./publish-verified"
 import type { GitCommitAuthor, GitMemoryRepo } from "../git"
 import { REPO_DIRNAME, RUNTIME_DIRNAME } from "../identity/layout"
 import { syncJournalDirectory } from "../journal/fsync"
 import { createLockRecord, memoryWriterLockPath, withLock } from "../locks"
 import { provenanceStrippedTrailers, strippedLegacyUserHeader } from "../tools/claim-frontmatter"
-import type { Decision } from "./decide"
+import { decideCommand, decideMessage, type Decision } from "./decide"
 import { calculate, ledgerInput, reconcile, renderChange, type Images, type RequiredImages } from "./images"
 import { AGREEMENTS_LOG_PATH, type Op } from "./ops"
 import { ledgerPaths, planImages, readImage, readSurfaces, sameLedgerInput } from "./publication"
@@ -24,6 +24,8 @@ export async function readLedger(
   revision = "HEAD",
   { threshold = DEFAULT_AGREEMENTS_POLICY.needsHumanThreshold } = {},
 ): Promise<Ledger> {
+  if (revision === "HEAD" && existsSync(join(repo.dir, ".git", "omo-agreement-publication.json")))
+    await withLedgerLock(repo, undefined, () => settlePublication(repo))
   const tree = await repo.lsTreeBlobs(revision)
   const picture = tree.find((entry) => entry.path === AGREEMENTS_PATH)?.oid
   const log = tree.find((entry) => entry.path === AGREEMENTS_LOG_PATH)?.oid
@@ -45,6 +47,8 @@ export async function readLedger(
 type Provenance = { sessionId: string; userTurns: number }
 
 interface Pending {
+  sha?: string
+  intent?: Decision["intent"]
   provenance?: Provenance | undefined
   version: 1
   before: Images
@@ -118,19 +122,15 @@ async function publish(
       ...provenanceStrippedTrailers(stripped),
     ]
     const pending: Pending = { version: 1, before, plan, threshold, provenance }
-    const save = () => savePending(path, pending)
+    const save = (sha: string) => savePending(path, { ...pending, sha, intent: decision?.intent })
     const result = await publishVerified(repo, parent, paths, message.join("\n"), author, recovery ? undefined : save)
     if (!result) {
       if (!recovery) await rm(path, { force: true })
       continue
     }
-    if (!result.matched) {
-      recovery ??= pending
-      continue
-    }
     await rm(path)
     await syncJournalDirectory(dirname(path))
-    return { decision, sha: result.sha }
+    return { decision, sha: result }
   }
   throw new Error("Agreement files changed during three write attempts")
 }
@@ -145,18 +145,35 @@ export async function changeLedger(
     provenance,
   }: { provenance?: Provenance; threshold?: number; locksDir?: string } = {},
 ) {
+  return withLedgerLock(repo, locksDir, async () => {
+    const path = join(repo.dir, ".git", "omo-agreement-recovery.json")
+    await repo.prepareWrite()
+    const pending = await loadPending(path)
+    if (pending) {
+      const { intent, sha } = pending
+      const status = sha && intent ? (await repo.git.result(["merge-base", "--is-ancestor", sha, "HEAD"])).code : 0
+      if (status === 1 && intent) {
+        // The process stopped before the ref moved. Only the request is durable.
+        const retry: Decide = (ops, picture) =>
+          "command" in intent
+            ? decideCommand(ops, intent.command, intent.now)
+            : decideMessage(ops, intent.message, intent, picture)
+        await publish(repo, author, path, pending.threshold, retry, undefined, pending.provenance)
+        await rm(path, { force: true })
+      } else if (status === 0) await publish(repo, author, path, pending.threshold, undefined, pending)
+      else throw new Error("Cannot verify interrupted agreement command")
+    }
+    const { decision, sha } = await publish(repo, author, path, threshold, decide, undefined, provenance)
+    if (!decision) throw new Error("Missing agreement decision")
+    return { ...decision, sha }
+  })
+}
+
+async function withLedgerLock<T>(repo: GitMemoryRepo, locksDir: string | undefined, fn: () => Promise<T>) {
   const git = join(repo.dir, ".git")
   const locks =
     locksDir ??
     (basename(repo.dir) === REPO_DIRNAME ? join(dirname(repo.dir), RUNTIME_DIRNAME, "locks") : join(git, "omo-locks"))
   await mkdir(locks, { recursive: true, mode: 0o700 })
-  return withLock(memoryWriterLockPath(locks), await createLockRecord("agreements"), async () => {
-    const path = join(git, "omo-agreement-recovery.json")
-    await repo.prepareWrite()
-    const pending = await loadPending(path)
-    if (pending) await publish(repo, author, path, threshold, undefined, pending)
-    const { decision, sha } = await publish(repo, author, path, threshold, decide, undefined, provenance)
-    if (!decision) throw new Error("Missing agreement decision")
-    return { ...decision, sha }
-  })
+  return withLock(memoryWriterLockPath(locks), await createLockRecord("agreements"), fn)
 }

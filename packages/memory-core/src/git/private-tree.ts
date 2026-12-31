@@ -49,18 +49,29 @@ export async function commitTree(
   }
 }
 
-export async function advanceHead(git: GitCommand, sha: string, parent: string) {
+export async function advanceHead(git: GitCommand, sha: string, parent: string, verify: () => Promise<boolean>) {
+  const moved = new Error("Publication inputs changed")
+  const beforeSpawn = async () => {
+    if (!(await verify())) throw moved
+  }
   const lock = join(git.dir, ".git", "index.lock")
   await withStrandedGitLockRecovery(git.dir, async () => {
     if (existsSync(lock)) throw new Error("Unable to create '" + lock + "'")
   })
   try {
-    await withStrandedGitLockRecovery(git.dir, () => git.run(["update-ref", "HEAD", sha, parent]))
+    await withStrandedGitLockRecovery(git.dir, () =>
+      git.run(["update-ref", "HEAD", sha, parent], undefined, undefined, { beforeSpawn }),
+    )
     return true
   } catch (error) {
+    if (error === moved) return false
     const current = (await git.run(["rev-parse", "HEAD"])).stdout.trim()
     if (current === sha) return true
-    if (current !== parent) return false
+    if (current !== parent) {
+      const ancestor = await git.result(["merge-base", "--is-ancestor", sha, current])
+      if (ancestor.code === 0) return true
+      if (ancestor.code === 1) return false
+    }
     throw error
   }
 }

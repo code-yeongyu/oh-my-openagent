@@ -23,7 +23,7 @@ export async function explain(
   try {
     const head = await repo.head()
     if (head === null) return respond(ctx, "No readable HEAD for the local memory repository.", "error")
-    const ledger = await readLedger(repo, head, { threshold })
+    const ledger = await readLedger(repo, "HEAD", { threshold })
     state = ledger.rules.get(id)?.state
     result = explainAgreement(ledger, id, source)
   } catch {

@@ -3,6 +3,7 @@ import { join } from "node:path"
 import { existsSync, mkdir, rm } from "@oh-my-opencode/memory-core/fs"
 
 import {
+  AGREEMENTS_PATH,
   GitMemoryRepo,
   DEFAULT_AGREEMENTS_POLICY,
   buildDefaultSeedFiles,
@@ -201,7 +202,7 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
     await runtime.finishPublication(options.repo)
   }
   const receipt = await findFactsBatchReceipt(options.repo, options.ledger.batchId)
-  if (receipt !== undefined)
+  if (receipt !== undefined && !options.ledger.applyRecovery?.paths.some((entry) => entry.path === AGREEMENTS_PATH))
     return {
       outcome: "committed",
       sha: receipt.sha,

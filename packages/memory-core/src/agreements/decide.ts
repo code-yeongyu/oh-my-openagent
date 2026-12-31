@@ -17,6 +17,7 @@ export interface Decision {
   ops: readonly RuleOp[]
   outcome: RuleOp["op"] | "ignored" | "unknown-time"
   receipts?: readonly string[]
+  intent?: { command: AgreementCommand; now: number } | { message: AgreementMessage; threshold: number; limit: number }
 }
 
 function rowTargets(view: Projection, id: string, allowRetired: boolean): Rule[] {
@@ -41,10 +42,11 @@ export function decideCommand(ops: readonly Op[], command: AgreementCommand, now
   const view = project(ops, { threshold: DEFAULT_AGREEMENTS_POLICY.needsHumanThreshold })
   let t = now
   for (const op of ops) if ("t" in op) t = Math.max(t, op.t + 1)
-  if (!validTime(t)) throw new RangeError("Invalid agreement clock")
+  if (!validTime(t))
+    throw new RangeError("Invalid agreement clock. No later millisecond is available through year 9999.")
   const targets = command.op === "add" ? matches(view, command.text) : rowTargets(view, command.id, true)
   if (command.op === "add" && targets.length === 0) {
-    return { outcome: "add", ops: [{ ...command, id: randomBytes(5).toString("hex"), t }] }
+    return { intent: { command, now }, outcome: "add", ops: [{ ...command, id: randomBytes(5).toString("hex"), t }] }
   }
   const changes = targets.map<RuleOp>(({ id, by, text, scope, keys, seen }) => {
     const op = command.op
@@ -53,7 +55,7 @@ export function decideCommand(ops: readonly Op[], command: AgreementCommand, now
     if (op === "restore") return { op, t, id, text, scope }
     return { op, t, id, keys, seen }
   })
-  return { outcome: changes[0]?.op ?? "ignored", ops: changes }
+  return { intent: { command, now }, outcome: changes[0]?.op ?? "ignored", ops: changes }
 }
 
 function victim(view: Projection, touched: Set<string>, waiting: string[]): Row | undefined {
@@ -143,10 +145,14 @@ export function decideMessage(
       if (!row) {
         const { text } = message
         const id = messageRuleId(text, key)
-        return { outcome: "refuse", ops: duplicate("refuse", id) ? [] : [{ op: "refuse", t, key, id, text }] }
+        return {
+          intent: { message, threshold, limit },
+          outcome: "refuse",
+          ops: duplicate("refuse", id) ? [] : [{ op: "refuse", t, key, id, text }],
+        }
       }
       changes.push(...evict(ops, row, after, t))
     }
   }
-  return { outcome: first.op, ops: changes, receipts: [...receipts] }
+  return { intent: { message, threshold, limit }, outcome: first.op, ops: changes, receipts: [...receipts] }
 }

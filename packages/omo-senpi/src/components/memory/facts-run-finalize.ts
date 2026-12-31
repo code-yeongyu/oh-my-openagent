@@ -7,6 +7,7 @@ import { existsSync, readFile } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
 import {
+  AGREEMENTS_PATH,
   findFactsBatchReceipt,
   parseAgreementRecordsJsonl,
   parseFactsExtractionJsonl,
@@ -54,7 +55,11 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
       ...(outcome === undefined ? {} : { outcome }),
     })
 
-  if (receipt !== undefined && !existsSync(join(repo.dir, ".git", "omo-agreement-publication.json"))) {
+  if (
+    receipt !== undefined &&
+    !ledger.applyRecovery?.paths.some((entry) => entry.path === AGREEMENTS_PATH) &&
+    !existsSync(join(repo.dir, ".git", "omo-agreement-publication.json"))
+  ) {
     await terminal.succeed(runDir, runId, "committed", batch, receipt.sha)
     return { status: "committed", runId, sha: receipt.sha }
   }

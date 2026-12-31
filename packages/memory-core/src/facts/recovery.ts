@@ -81,20 +81,33 @@ async function recoverLedgerBatch(
     await repo.statusAfterSwapRecovery()
     const parent = await repo.head()
     if (!parent) throw new Error("Missing facts HEAD")
-    const prior = await findFactsBatchReceipt(repo, recovery.batchId)
-    const agreements = await unionAgreementRecovery(repo, recovery, parent)
-    const notes = prior ? [] : await recoverNotes(repo, recovery, parent, input)
+    const history = await repo.log({ grep: [recovery.batchId], includePaths: true })
+    const prior = history.find((commit) => commit.trailers["Omo-Facts-Batch"] === recovery.batchId)
+    const committed = prior ?? history.find((commit) => commit.trailers["Omo-Agreements-Batch"] === recovery.batchId)
+    const { paths: agreements, revised } = await unionAgreementRecovery(repo, recovery, parent, committed, input)
+    const notes = await recoverNotes(repo, recovery, parent, input, prior)
     const paths = [...agreements, ...(notes ?? [])]
     const affectedPaths = paths.map((entry) => entry.path)
     const waiting = notes === undefined
+    const tree = await repo.lsTreeBlobs(parent)
     const unchanged = paths.every(
       (entry) =>
+        tree.find((item) => item.path === entry.path)?.oid === entry.post.index.oid &&
         entry.pre.index?.oid === entry.post.index.oid &&
         entry.pre.worktree.kind === "file" &&
         entry.pre.worktree.oid === entry.post.worktree.oid,
     )
     let sha = parent
     if (!unchanged || (!prior && !waiting)) {
+      if (revised || (notes && recovery.notesDeferred)) {
+        const saved = [...agreements, ...(notes ?? recovery.paths.filter((entry) => !ledgerPaths.includes(entry.path)))]
+        recovery = {
+          ...recovery,
+          paths: saved.sort((a, b) => (a.path < b.path ? -1 : 1)),
+          notesDeferred: waiting && !!recovery.notesDeferred,
+        }
+        await input?.publishRecovery?.(recovery)
+      }
       const merged = { ...recovery, paths }
       const message = commitMessage(
         waiting || prior ? undefined : recovery.batchId,
@@ -102,9 +115,10 @@ async function recoverLedgerBatch(
         await strippedHeaderPaths(repo, merged),
         await evictedAgreementIds(repo, merged, recovery),
       )
-      const published = await publishVerified(repo, parent, paths, message, author)
-      if (!published?.matched) continue
-      sha = published.sha
+      const trailer = waiting && !committed ? "\nOmo-Agreements-Batch: " + recovery.batchId : ""
+      const published = await publishVerified(repo, parent, paths, message + trailer, author)
+      if (!published) continue
+      sha = published
     }
     if (waiting) throw new Error("Waiting for uncommitted changes in the facts notes. Agreements are saved.")
     return { outcome: "committed", sha, affectedPaths }

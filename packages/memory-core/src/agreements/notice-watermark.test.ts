@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from "bun:test"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { observeWatermarkPublication } from "../concurrency/watermark-publication.test-support"
-import { mkdtemp, readFile, rm, writeFile } from "../fs/resilient"
+import { mkdtemp, readdir, readFile, rm, writeFile } from "../fs/resilient"
 import { EPISODES_FILENAME, publishEpisodes, readEpisodes } from "./notice-watermark"
 
 async function fixture() {
@@ -32,12 +32,20 @@ test("3.12 each publication shows the complete previous or next set, including r
   expect(new Set(temporaries).size).toBe(2)
 })
 
-test.each(["{", '{"version":2}', "[false]"])("3.12 a damaged episode record %s cannot reset delivery", async (bad) => {
-  // given
-  const options = await fixture()
-  await writeFile(options.target, bad)
-  // when
-  await expect(readEpisodes(options)).rejects.toThrow()
-  // then
-  expect(await readFile(options.target, "utf8")).toBe(bad)
-})
+test.each(["{", '{"version":2}', "[false]"])(
+  "3.12 a damaged episode record %s is preserved and delivery resumes",
+  async (bad) => {
+    // given
+    const options = await fixture()
+    await writeFile(options.target, bad)
+    // when
+    const { sent } = await readEpisodes(options)
+    sent.add("proposal")
+    await publishEpisodes(options, sent)
+    // then
+    const saved = (await readdir(options.noticesDir)).find((name) => name.startsWith(EPISODES_FILENAME + ".damaged-"))
+    if (!saved) throw Error("missing damaged file")
+    expect(await readFile(join(options.noticesDir, saved), "utf8")).toBe(bad)
+    expect([...(await readEpisodes(options)).sent]).toEqual(["proposal"])
+  },
+)

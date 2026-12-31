@@ -4,6 +4,8 @@ The memory repository stores decisions in `agreements.ops` and a readable
 picture in `system/agreements.md`. Both belong to the same Git write. The log
 can contain old wording, including dropped rules. Keep its contents out of
 prompts, file listings, change summaries and remote projections.
+Versions 5.1.206 and 5.1.207 may list the filename `agreements.ops` in a
+prompt without including the log contents.
 
 ## Storage and calculation
 
@@ -13,6 +15,7 @@ or duplicate lines. `parseLog` keeps one copy of each valid operation in memory
 and reports the one-based line numbers of unknown records in `bad`. Unknown
 lines keep their original bytes on disk. A complete operation without a final LF still counts.
 The next append first terminates that line, even if it was incomplete.
+CRLF is accepted on read. Times after the year 9999 are unknown.
 There is no pruning.
 
 Each rule has a ten-digit hexadecimal ID. A human add chooses a random ID.
@@ -96,16 +99,20 @@ decided rows and EVENT receipts even when the source has no timestamp.
 Writers include log lines from HEAD, the index and the working tree. They
 refuse a staged edit outside the saved plan. A private Git index holds the
 verified blobs for the commit. HEAD advances only from the revision read.
-A journal under Git metadata lets the next writer finish updating the public
-index and working files without overwriting a person's edits.
+A journal under Git metadata lets the next reader, writer or sync capture
+settle an interrupted publication before using the checkout. A receipt proves
+a commit happened. Recovery checks the log and note contents at HEAD too.
 
-When a mixed batch meets a newer monthly note, recovery plans the ordinary
-records again against HEAD. If that note has an uncommitted edit, recovery
+When a mixed batch meets a newer monthly note, recovery compares the original,
+planned and current line counts and appends only missing occurrences.
+If that note has an uncommitted edit, recovery
 publishes the agreements alone. The batch receipt waits for the notes.
 Damaged rows and headers remain available for repair in the picture.
 Doctor reports their physical line numbers without quoting the contents.
 
 `episodes` identifies current flags, proposals, evictions and refusals.
 The adapter groups pending episodes by wording and records only the keys
-actually delivered on that device. An acknowledgement or drop starts a new
+actually delivered on that device. A crash between delivery and recording can
+repeat a notice. A damaged record is renamed and reported by doctor.
+An acknowledgement or drop starts a new
 flag episode even if the count never falls below threshold on this device.

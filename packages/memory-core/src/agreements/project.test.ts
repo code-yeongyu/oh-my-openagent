@@ -164,3 +164,25 @@ test("3.5 oversized counts saturate on read, calculation, acknowledgement and wr
   expect(ack.ops).toMatchObject([{ op: "ack", seen: 1_000_000, keys: ["b"] }])
   expect(project([...current, ...ack.ops], policy).rows[0]?.n).toBe(0)
 })
+
+test("3b CRLF is physical and later writes keep it", () => {
+  // given
+  const data = line(agent) + "\r\n" + line(breach) + "\r\n"
+  // when
+  const appended = appendLog(data, [agent, human])
+  // then
+  expect(parseLog(data)).toEqual({ ops: [agent, breach], bad: [] })
+  expect(appended).toBe(data + line(human) + "\n")
+})
+
+test("3b a clock beyond year 9999 is unknown and cannot prevent the next command", () => {
+  // given
+  const data = line(agent) + "\n" + line({ op: "ack", id, t: 8640000000000000, keys: [], seen: 0 }) + "\n"
+  // when
+  const read = parseLog(data)
+  const change = decideCommand(read.ops, { op: "retire", id }, 50)
+  // then
+  expect(read.bad).toEqual([2])
+  expect(change.ops).toMatchObject([{ t: 50 }])
+  expect(appendLog(data, change.ops).startsWith(data)).toBe(true)
+})

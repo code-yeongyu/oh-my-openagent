@@ -157,3 +157,31 @@ test("an eviction and a proposal reach both the person and the model once while 
     expect(second?.message?.content ?? "").not.toContain(part)
   }
 })
+
+test("3b the Senpi prompt warns on an unreadable log and retries the pinned turn", async () => {
+  // given
+  const { repo, context } = await fixture()
+  await writeFile(
+    join(repo.dir, AGREEMENTS_LOG_PATH),
+    line({ op: "add", id: ID, t: 1, scope: "global", text: TEXT }) + "\n",
+  )
+  await repo.commitWrite([AGREEMENTS_LOG_PATH], "import", { authorName: "Fixture", agentId: "fixture" })
+  const pi = new FakeExtensionAPI()
+  pi.on(
+    "before_agent_start",
+    createMemoryPromptHandler({ resolveContext: () => context, createRepo: () => repo, cache: new MemoryBlockCache() }),
+  )
+  const turn = (n: number) => dispatchEvent(pi, beforeAgentStart("base"), eventContext(SESSION, liveBranch(n)))
+  const read = repo.pathState.readBlobBytes.bind(repo.pathState)
+  repo.pathState.readBlobBytes = async () => {
+    throw Error("unavailable")
+  }
+  // when
+  const first = await turn(1)
+  repo.pathState.readBlobBytes = read
+  const second = await turn(2)
+  // then
+  expect(first?.systemPrompt).toContain("Working agreements could not be read this turn.")
+  expect(second?.systemPrompt).toContain(TEXT)
+  expect(second?.systemPrompt).not.toContain("Working agreements could not be read this turn.")
+})

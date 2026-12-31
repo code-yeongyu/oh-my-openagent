@@ -41,8 +41,19 @@ async function importReleased(options: Store, sent: Set<string>) {
 
 /** Read and publish under the device notice lock. Keep all previously delivered episode keys. */
 export async function readEpisodes(options: Store) {
-  const prior = await readOptional(join(options.noticesDir, EPISODES_FILENAME))
-  if (prior !== undefined && !strings(prior)) throw new Error("Invalid agreement episodes")
+  const path = join(options.noticesDir, EPISODES_FILENAME)
+  let prior: string[] | undefined
+  try {
+    const data = await readOptional(path)
+    if (data !== undefined && !strings(data)) throw new SyntaxError("Invalid agreement episodes")
+    prior = data
+  } catch (error) {
+    if (!(error instanceof Error && error.name === "SyntaxError")) throw error
+    const damaged = path + ".damaged-" + randomUUID()
+    await rename(path, damaged)
+    await syncJournalDirectory(options.noticesDir)
+    options.onWarn?.("Damaged agreement episode record saved", damaged)
+  }
   const sent = new Set(prior)
   const oldSize = sent.size
   await importReleased(options, sent).catch((error) =>
