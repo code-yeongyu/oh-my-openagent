@@ -46,6 +46,8 @@ try {
   console.log("No public file of " + tag + " changes (" + published.size + " on the release)")
 } catch (error) {
   console.error("::error::Nothing was uploaded to " + tag + ". " + error.message.replaceAll("\n", " "))
-  console.error('Use "Re-run failed jobs" of the first run: it keeps that run\'s files. A new build needs a new version.')
+  console.error(
+    'Use "Re-run failed jobs" of the first run: it keeps that run\'s files. A new build needs a new version.',
+  )
   process.exitCode = 1
 }
