@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use super::app::App;
 use super::cases::{ensure, input_is_back, received, row, run_all, settle, Case};
-use super::guard_process::GuardProcess;
+use super::guard_process::{GuardProcess, REFUSED};
 use super::lease::ms;
 use super::post::{self, now_ns};
 
@@ -106,7 +106,7 @@ fn frozen(app: &App) -> Result<String, String> {
     let reason = engine.ask("reason")?;
     settle(app)?;
     ensure(
-        froze == "Ok(())" && poll.starts_with("Err(") && reason == "Some(HookInstallFailed)",
+        froze == "Ok(())" && poll == REFUSED && reason == "Some(HookInstallFailed)",
         format!("poll={poll} reason={reason}"),
     )
 }
@@ -153,7 +153,7 @@ fn hidden(_app: &App) -> Result<String, String> {
     let poll = engine.ask("poll")?;
     let reason = engine.ask("reason")?;
     ensure(
-        poll.starts_with("Err(") && reason == "Some(SecureInputActive)",
+        poll == REFUSED && reason == "Some(SecureInputActive)",
         format!("poll={poll} reason={reason}"),
     )
 }
@@ -192,7 +192,7 @@ pub fn ungranted() -> Result<(), String> {
     let poll = engine.ask("poll")?;
     let reason = engine.ask("reason")?;
     let result = ensure(
-        poll.starts_with("Err(") && reason == "Some(HookInstallFailed)",
+        poll == REFUSED && reason == "Some(HookInstallFailed)",
         format!("poll={poll} reason={reason}"),
     );
     row("stop-listener-ungranted", &result);
