@@ -228,38 +228,52 @@ describe("a session on this device (local watch)", () => {
     })
   })
 
-  test("#given a second marker before the snapshot's answer #when attach opens #then the records between them are kept", async () => {
+  test("#given another marker before the snapshot's answer #when attach opens #then only what lies before its own marker is left out", async () => {
     const owner = await startOwner(selfWorld())
-    const beforeSnapshot = [{ type: "snapshot_marker", markerId: "own" }, { type: "agent_start" }]
-    await withContractHost({ beforeSnapshot }, async (host) => {
+    const beforeSnapshot = [{ type: "agent_start", runId: "covered" }]
+    const afterMarker = [
+      { type: "agent_start", runId: "new" },
+      { type: "snapshot_marker", markerId: "other" },
+    ]
+    await withContractHost({ beforeSnapshot, afterMarker }, async (host) => {
       const client = clientOn(owner.stateDir, fakeClock(), undefined, {
         localAttach: createLocalAttach({ socket: host.socket, keyRoot: host.root }),
       })
       const opened = await client.attach(THREAD)
       if (opened.kind !== "ok") throw new Error(`expected an attach, got ${JSON.stringify(opened)}`)
       const events = reader(opened.value.events)
-      expect(await events.next("the record between the markers")).toMatchObject({ record: { type: "agent_start" } })
+      expect(await events.next("the first new record")).toMatchObject({ record: { type: "agent_start", runId: "new" } })
+      expect(await events.next("the other marker")).toMatchObject({
+        record: { type: "snapshot_marker", markerId: "other" },
+      })
       await opened.value.detach()
     })
   })
 
-  test("#given an open attach #when its client asks for a snapshot of its own #then that snapshot's marker is a record, in order", async () => {
-    const owner = await startOwner(selfWorld())
-    await withContractHost({}, async (host) => {
-      const client = clientOn(owner.stateDir, fakeClock(), undefined, {
-        localAttach: createLocalAttach({ socket: host.socket, keyRoot: host.root }),
+  // The engine marks a snapshot only for a connection that subscribed, so the attach's own comes without a marker.
+  test.each([
+    ["marked", {}],
+    ["came without a marker", { unmarkedSnapshot: true }],
+  ])(
+    "#given an attach whose own snapshot %s #when its client asks for one of its own #then that snapshot's marker is a record, in order",
+    async (_, options) => {
+      const owner = await startOwner(selfWorld())
+      await withContractHost(options, async (host) => {
+        const client = clientOn(owner.stateDir, fakeClock(), undefined, {
+          localAttach: createLocalAttach({ socket: host.socket, keyRoot: host.root }),
+        })
+        const opened = await client.attach(THREAD)
+        if (opened.kind !== "ok") throw new Error(`expected an attach, got ${JSON.stringify(opened)}`)
+        const events = reader(opened.value.events)
+        host.push([{ type: "agent_start" }, { type: "snapshot_marker", markerId: "mine" }, { type: "agent_settled" }])
+        const seen = [await events.next("before"), await events.next("the marker"), await events.next("after")]
+        expect(
+          seen.map((event) => (event !== "done" && event.kind === "record" ? event.record["type"] : event)),
+        ).toEqual(["agent_start", "snapshot_marker", "agent_settled"])
+        await opened.value.detach()
       })
-      const opened = await client.attach(THREAD)
-      if (opened.kind !== "ok") throw new Error(`expected an attach, got ${JSON.stringify(opened)}`)
-      const events = reader(opened.value.events)
-      host.push([{ type: "agent_start" }, { type: "snapshot_marker", markerId: "mine" }, { type: "agent_settled" }])
-      const seen = [await events.next("before"), await events.next("the marker"), await events.next("after")]
-      expect(seen.map((event) => (event !== "done" && event.kind === "record" ? event.record["type"] : event))).toEqual(
-        ["agent_start", "snapshot_marker", "agent_settled"],
-      )
-      await opened.value.detach()
-    })
-  })
+    },
+  )
 
   /** Attach and follow on a self session both answer device_unavailable{local_engine} with this cause. */
   const expectEngineFailure = async (
