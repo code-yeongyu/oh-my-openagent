@@ -35,7 +35,7 @@ describe("createSkillSourceCopyFilter", () => {
     expect(shouldCopy(join(root, ".gitignore"))).toBe(false)
     expect(shouldCopy(join(root, ".npmignore"))).toBe(false)
     expect(shouldCopy(join(root, "pyrightconfig.json"))).toBe(false)
-    expect(shouldCopy(join(root, "engine", "templates", "knip.workspace.jsonc"))).toBe(false)
+    expect(shouldCopy(join(root, "scripts", "nested", "knip.workspace.jsonc"))).toBe(false)
     expect(shouldCopy(join(root, "scripts", "helper.test.ts"))).toBe(false)
     expect(shouldCopy(join(root, "scripts", "__init__.pyc"))).toBe(false)
     expect(shouldCopy(join(root, "scripts", "helper.ts"))).toBe(true)
@@ -44,13 +44,13 @@ describe("createSkillSourceCopyFilter", () => {
   test("#given nested test directory shapes #when filtered #then every subtree is skipped at any depth", () => {
     const shouldCopy = createSkillSourceCopyFilter(root)
     for (const name of ["tests", "test", "__tests__", "parser_test"]) {
-      for (const parent of ["engine", join("scripts", "nested")]) {
+      for (const parent of ["lib", join("scripts", "nested")]) {
         expect(shouldCopy(join(root, parent, name))).toBe(false)
         expect(shouldCopy(join(root, parent, name, "fixtures", "page.html"))).toBe(false)
       }
     }
-    expect(shouldCopy(join(root, "engine", "test_helpers.py"))).toBe(true)
-    expect(shouldCopy(join(root, "engine", "contest", "runtime.py"))).toBe(true)
+    expect(shouldCopy(join(root, "lib", "test_helpers.py"))).toBe(true)
+    expect(shouldCopy(join(root, "lib", "contest", "runtime.py"))).toBe(true)
   })
 
   test("#given each top-level directory shape #when filtered #then only test and tests are exempt by name", () => {
@@ -61,7 +61,7 @@ describe("createSkillSourceCopyFilter", () => {
       { name: "__tests__", copied: false },
       { name: "foo_test", copied: false },
       { name: "spec", copied: true },
-      { name: "engine", copied: true },
+      { name: "lib", copied: true },
     ]
     for (const { name, copied } of shapes) {
       expect({ name, dir: shouldCopy(join(root, name)) }).toEqual({ name, dir: copied })

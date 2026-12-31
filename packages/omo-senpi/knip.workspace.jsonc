@@ -33,6 +33,7 @@
         "**/*.test-d.ts",
         "scripts/qa/computer-eval-e2e.mjs",
         "scripts/qa/computer-eval-extension.ts",
+        "scripts/qa/facts-agreements.ts",
         "scripts/qa/fused-equivalence-e2e.mjs",
         // run by path as live QA drivers whose scenario modules are unit-tested by team-e2e-isolation.test.ts
         "scripts/qa/isolation-e2e.mjs",
@@ -604,8 +605,6 @@
     "packages/omo-senpi/src/components/computer-use/index.ts": ["COMPUTER_USE_COMPONENT_NAME"],
     // pre-existing at origin dev 4686e425b5: unused export(s) toComputerSettingsInput
     "packages/omo-senpi/src/components/computer-use/settings.ts": ["toComputerSettingsInput"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) OPENCODE_ROUTING_NOTICE_MIGRATION_ID
-    "packages/omo-senpi/src/components/config-startup/opencode-routing-notice.ts": ["OPENCODE_ROUTING_NOTICE_MIGRATION_ID"],
     // pre-existing at origin dev 4686e425b5: unused export(s) PLAN9_FILE_SYSTEM_TYPE, OMO_CONFIG_FILE_FILTER_GLOBS, OMO_CONFIG_DIRECTORY_FILTER_GLOBS
     "packages/omo-senpi/src/components/config-watch/paths.ts": ["PLAN9_FILE_SYSTEM_TYPE", "OMO_CONFIG_FILE_FILTER_GLOBS", "OMO_CONFIG_DIRECTORY_FILTER_GLOBS"],
     // pre-existing at origin dev 4686e425b5: unused export(s) MERGED_OMO_CONFIG_DIAGNOSTIC_PATH

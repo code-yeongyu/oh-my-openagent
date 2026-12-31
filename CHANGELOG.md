@@ -7,6 +7,89 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.207] - 2026-12-31
+
+### Changed
+
+- Senpi moves to 2026.12.30-9 ([#18280](https://github.com/code-yeongyu/oh-my-openagent/pull/18280)):
+  - When a login reaches its usage limit in the middle of an answer, the same model goes on with your next login for that provider. Before, a child task ended with an error.
+  - A spent Anthropic API limit now counts as used up: the fallback model takes over and stays.
+  - An extension named `herdr-*` no longer silences OmO's herdr status, unless it reports the status itself ([#18274](https://github.com/code-yeongyu/oh-my-openagent/issues/18274)).
+  - A goal you paused stays paused until you resume it yourself.
+  - An entry that another program writes to the same session is no longer lost while the session file is being repaired.
+  - `"shellPath": "system"` in `settings.json` puts your machine's own shell before the bundled one.
+  - Requests to model providers now carry `omo (...)` as User-Agent instead of `pi (...)`; child tasks in a process of their own carry `senpi (...)`. This matters if a gateway of yours filters by that name.
+
+### Fixed
+
+- Deleting a team no longer removes the directory of another team next to it. If omo made a member's directory together with its parents, it removes only the empty ones, and `team_delete` names a member directory that stays because files are in it. After an interruption, omo removes only empty member directories; before, it could also remove one that was there before the team. Members still need separate directories. ([#18269](https://github.com/code-yeongyu/oh-my-openagent/pull/18269), reported by @liuyi-academic)
+
+## [5.1.206] - 2026-12-31
+
+**The next computer-use engine ends a cancelled call at once and gives the desktop back.** It says how far the input got, lets go of held keys and buttons, and asks for a new approval after the user stepped in. No desktop is registered yet, so no command uses this. ([#18149](https://github.com/code-yeongyu/oh-my-openagent/pull/18149))
+
+### Fixed
+
+- In the public SDK, a client from `connect()` can list, get and find machines and list their tools again. A change on `dev` had broken these calls; no released version has the fault. ([#18279](https://github.com/code-yeongyu/oh-my-openagent/pull/18279))
+- The comment checker and ripgrep that omo downloads on first use are compared with a checksum in omo before they are installed. A file that differs is not used. ([#18261](https://github.com/code-yeongyu/oh-my-openagent/pull/18261))
+- After the last signal, omo waits up to two seconds for a child process and its process group to exit, then goes on. ([#18258](https://github.com/code-yeongyu/oh-my-openagent/pull/18258))
+- In a session without an eval tool, OmO's instructions now say how to use the tools that skills call inside a cell: directly, by their name. (#18233) ([#18233](https://github.com/code-yeongyu/oh-my-openagent/pull/18233))
+- `omo doctor` shows control characters in a config key or path as escapes such as `\u001b`, so every finding stays one readable line. (#18233) ([#18233](https://github.com/code-yeongyu/oh-my-openagent/pull/18233))
+- Native `/facts` now reports zero pending batches when the queue is empty. It used to count the `claims.json` ledger as an extra batch ([#18209](https://github.com/code-yeongyu/oh-my-openagent/issues/18209)). (#18233) ([#18233](https://github.com/code-yeongyu/oh-my-openagent/pull/18233))
+- On Windows, starting a newer OmO keeps the files of an older version while a session or one of its helpers still runs from it. It used to remove part of them. ([#18210](https://github.com/code-yeongyu/oh-my-openagent/pull/18210))
+- The next computer engine's Windows backend puts a window it used back under the windows that covered it. Before, that window stayed right behind yours. Nothing uses this backend yet. ([#18203](https://github.com/code-yeongyu/oh-my-openagent/pull/18203))
+- The reminder to use the `github` skill instead of `gh` reaches the agent as OmO's own message, so agents stop dismissing it as text injected into the command's output. The command's result is left unchanged. ([#18197](https://github.com/code-yeongyu/oh-my-openagent/pull/18197), fixes [#18195](https://github.com/code-yeongyu/oh-my-openagent/issues/18195))
+- The hashline `edit` tool writes a one-line replacement of several lines as it was sent. It used to split lines that only contained the old ones, or that had a semicolon in a string or comment, which dropped the text in front (`if (ok) { a(); b(); }` became `a();` and `b(); }`) and lost indentation. Lines that were only joined are still split back. ([#18193](https://github.com/code-yeongyu/oh-my-openagent/pull/18193))
+- A fallback model with the level `max` written after a colon, such as `anthropic/claude-opus-5-6:max`, now runs that model at `max`. The `:max` used to stay in the model's name, so the fallback asked the provider for a model that doesn't exist. ([#18190](https://github.com/code-yeongyu/oh-my-openagent/pull/18190))
+- omo no longer goes down when a sign-in or the Linux keyring tool ends before it reads its input ([#18169](https://github.com/code-yeongyu/oh-my-openagent/pull/18169), fixes [#18163](https://github.com/code-yeongyu/oh-my-openagent/issues/18163)).
+- After a crash or a restart, omo ends only the child processes it started itself. It compares the start time and not only the process id, which the system can give to another program ([#18127](https://github.com/code-yeongyu/oh-my-openagent/pull/18127), fixes [#14534](https://github.com/code-yeongyu/oh-my-openagent/issues/14534)).
+- When the browser for signed-in sites is missing, omo now runs the doctor and the install steps it can do itself, and asks you only for the last one. It used to pass that on too early. (#17967) ([#17967](https://github.com/code-yeongyu/oh-my-openagent/pull/17967))
+- The public bunshin-ts SDK now reports typed offline, unsupported-capability, and unknown-machine errors when a machine hub operation is prechecked before transport. ([#17327](https://github.com/code-yeongyu/oh-my-openagent/pull/17327))
+
+### Changed
+
+- Senpi moves to 2026.12.30-3 ([#18246](https://github.com/code-yeongyu/oh-my-openagent/pull/18246)):
+  - A terminal command reports its end even if a program it left behind keeps the output open (Linux and macOS).
+  - `/login` checks the API key you have just entered. Before, one wrong key made every later key look wrong.
+  - Windows: `bash` commands run in the bundled shell first.
+  - `/resume` can take over a session that is open in a multi-session host. It ends only that session there.
+- The memory recall helper reads files only in a session that sets no file rules of its own, and only what that session may read. Sign-in files, transcripts and memory folders are never among them. (#18233) ([#18233](https://github.com/code-yeongyu/oh-my-openagent/pull/18233))
+- The engine is now senpi 2026.12.30-2. (#18233) ([#18233](https://github.com/code-yeongyu/oh-my-openagent/pull/18233))
+- `ultimate-browsing` keeps the warning about untrusted page text and drops the separate URL redaction instruction. ([#18231](https://github.com/code-yeongyu/oh-my-openagent/pull/18231))
+- Dependency update: `serde_json` 1.0.157, `url` 2.5.9 and `zbus` 5.19.1. ([#18224](https://github.com/code-yeongyu/oh-my-openagent/pull/18224))
+- The browser skill uses omowright 0.5.5 again. ([#18222](https://github.com/code-yeongyu/oh-my-openagent/pull/18222))
+- `ultimate-browsing` now picks its first step by the kind of page, then continues through the rest of known APIs, dated archive snapshots, open-source readers and the `browser` skill until it has the content. It also tells you when a page contains planted instructions, and leaves credentials out of the source links it writes. The bundled Python fetch command, browser templates and cookie export scripts have been removed. ([#18217](https://github.com/code-yeongyu/oh-my-openagent/pull/18217))
+
+### Performance
+
+- `omo host --help` and `omo daemon --help` start faster because the package entry no longer loads the launcher, remote attach or setup code to print help. ([#17372](https://github.com/code-yeongyu/oh-my-openagent/pull/17372))
+
+## [5.1.205] - 2026-12-30
+
+**The next computer-use engine notices when macOS gives an app's process ID to another app.** The new app gets its own accessibility observer, so waiting for its window no longer runs to the limit. No desktop is registered yet, so no command uses this. ([#18178](https://github.com/code-yeongyu/oh-my-openagent/pull/18178))
+
+**When a computer-use lease ends, the user's last input counts.** An Escape pressed in the last moment is recorded as the user's stop, on macOS and Windows. On macOS a key that was kept from the apps stays kept until it comes up, for two seconds at most, and a click of the user during the change of windows leaves him where he clicked. These backends are not registered yet, so no command uses this. ([#18015](https://github.com/code-yeongyu/oh-my-openagent/pull/18015))
+
+The `computer` helpers of eval cells have a skill that explains app handles, reads, placement, busy windows, the foreground lease and what to do when a cell stops. It is not registered yet, so the `computer` tool and its skill stay the default. ([#17909](https://github.com/code-yeongyu/oh-my-openagent/pull/17909))
+
+Computer use in eval cells can set a value, use an element's own action and press keys, and it stops a cell at the first step whose effect is not proven. The eval binding is not registered yet, so the `computer` tool stays the default. ([#17907](https://github.com/code-yeongyu/oh-my-openagent/pull/17907))
+
+### Changed
+
+- The `browser` skill solves CAPTCHAs with the same `createCaptcha` calls in the signed-in browser and in a browser it launches: it looks at the challenge, presses a checkbox or tile, and drags a slider. Asking a person is the last resort. Bundles omowright 0.6.0 ([#18198](https://github.com/code-yeongyu/oh-my-openagent/pull/18198)).
+- A failed answer that already contains a tool call isn't sent again by itself, because the call may have run already; OmO says what failed (senpi 2026.12.29-5, code-yeongyu/senpi#9991). ([#18185](https://github.com/code-yeongyu/oh-my-openagent/pull/18185))
+- A decision about a project holds in every open OmO session (senpi 2026.12.29-5, code-yeongyu/senpi#10057). ([#18185](https://github.com/code-yeongyu/oh-my-openagent/pull/18185))
+
+### Fixed
+
+- The `browser` skill has an agent try a CAPTCHA itself in the signed-in browser, including checkboxes and sliders inside a widget's frame, and asks a person only after two different approaches fail ([#18191](https://github.com/code-yeongyu/oh-my-openagent/pull/18191)).
+- The hashline `edit` tool refuses a call in which two edits touch the same lines: a one-line replace inside a replaced range, two replaces of one line, or an insert inside a replaced range. It used to apply them one after the other, so the second one overwrote lines the call never named and the tool still answered `Updated`. ([#18188](https://github.com/code-yeongyu/oh-my-openagent/pull/18188))
+- When OmO is killed or crashes while an eval cell runs in the background, the session says so the next time you open it (senpi 2026.12.29-5, code-yeongyu/senpi#10055). ([#18185](https://github.com/code-yeongyu/oh-my-openagent/pull/18185))
+- Long sessions that ended in the middle of an answer open in seconds instead of minutes (senpi 2026.12.29-5, code-yeongyu/senpi#10028). ([#18185](https://github.com/code-yeongyu/oh-my-openagent/pull/18185))
+- Windows with Git Bash: long commands run whole instead of being cut without an error (senpi 2026.12.29-5, code-yeongyu/senpi#9822). ([#18185](https://github.com/code-yeongyu/oh-my-openagent/pull/18185))
+- The TypeScript no-excuse check no longer waits for a compiler that outlives it: it starts the compiler with its own stdio and connects over the API pipe, so its caller gets the answer even when the compiler keeps running after `close()` ([#18151](https://github.com/code-yeongyu/oh-my-openagent/pull/18151), fixes [#18089](https://github.com/code-yeongyu/oh-my-openagent/issues/18089)).
+- CI submodule downloads on Windows now stop after the same two minutes as on Linux and macOS, ending the whole process tree before retrying ([#18150](https://github.com/code-yeongyu/oh-my-openagent/pull/18150), fixes [#18126](https://github.com/code-yeongyu/oh-my-openagent/issues/18126)).
+
 ## [5.1.203] - 2026-12-29
 
 ### Changed

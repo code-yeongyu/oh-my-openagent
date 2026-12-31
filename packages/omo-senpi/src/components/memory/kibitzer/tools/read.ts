@@ -4,7 +4,7 @@ import { Type, type Static } from "typebox"
 import type { WakeToolBudget } from "./budget"
 import type { KibitzerToolCaps } from "./caps"
 import { resolveWorkspacePath } from "./path-safety"
-import { boundedText, budgeted, okText, rejection, type KibitzerSidecarTool } from "./result"
+import { boundedText, budgeted, okText, refusedByRules, rejection, type KibitzerSidecarTool } from "./result"
 
 export const KIBITZER_READ_TOOL_NAME = "read"
 
@@ -19,6 +19,8 @@ export const KibitzerReadParams = Type.Object(
 
 export interface KibitzerReadToolInput {
   readonly workspaceRoot: string
+  /** The session's own rules for this canonical path; what they refuse the sidecar does not read either. */
+  readonly mayRead: (canonicalPath: string) => boolean
   readonly caps: KibitzerToolCaps
   readonly budget: () => WakeToolBudget
 }
@@ -32,6 +34,7 @@ export function createKibitzerReadTool(input: KibitzerReadToolInput): KibitzerSi
     execute: budgeted(input.budget, async (params: Static<typeof KibitzerReadParams>) => {
       const resolved = await resolveWorkspacePath(input.workspaceRoot, params.path)
       if (!resolved.ok) return rejection(resolved.code, resolved.message, params.path)
+      if (!input.mayRead(resolved.path)) return refusedByRules(params.path)
       let info
       try {
         info = await stat(resolved.path)

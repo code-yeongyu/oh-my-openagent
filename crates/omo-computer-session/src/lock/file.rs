@@ -30,9 +30,9 @@ impl Held {
 impl Drop for Held {
     fn drop(&mut self) {
         if let Err(error) = os::unlock(&self.file) {
-            eprintln!(
+            omo_computer_core::log::line(format_args!(
                 "omo-computer-engine: warn lock released by the handle's close only: {error}"
-            );
+            ));
         }
     }
 }

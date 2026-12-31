@@ -14,6 +14,8 @@ export type Remote = RemoteClient
 export type OpenRemoteOptions = {
   /** The device service state directory; defaults to this user's (`OMO_DEVICE_SERVICE_STATE_DIR` overrides it). */
   readonly stateDir?: string
+  /** The engine whose sessions are `this device` for the client; this process's own agent dir and socket by default. */
+  readonly engine?: { readonly agentDir: string; readonly socket?: string }
 }
 /** One remote client acting as the person running the script (the `omo` command's identity); call `close()` when done. */
 export type OpenRemote = (options?: OpenRemoteOptions) => Remote

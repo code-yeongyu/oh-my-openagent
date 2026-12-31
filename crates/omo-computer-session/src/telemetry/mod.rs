@@ -116,6 +116,7 @@ pub enum LeaseEndReason {
     Stopped,
     Escaped,
     Takeover,
+    Cancelled,
     Idle,
     Deadline,
     GuardBlind,
@@ -131,6 +132,7 @@ impl From<LeaseEnd> for LeaseEndReason {
             LeaseEnd::Stop => Self::Stopped,
             LeaseEnd::Escape => Self::Escaped,
             LeaseEnd::Takeover => Self::Takeover,
+            LeaseEnd::Cancelled => Self::Cancelled,
             LeaseEnd::Idle => Self::Idle,
             LeaseEnd::Deadline => Self::Deadline,
             LeaseEnd::GuardBlind => Self::GuardBlind,
@@ -225,7 +227,9 @@ impl Telemetry {
         };
         if let Err(error) = append_line(&path, &observation) {
             log.write_failures = log.write_failures.saturating_add(1);
-            eprintln!("omo-computer-engine: warn telemetry not written: {error}");
+            omo_computer_core::log::line(format_args!(
+                "omo-computer-engine: warn telemetry not written: {error}"
+            ));
         }
     }
 

@@ -239,6 +239,37 @@ describe("team-runtime shutdown", () => {
     expect(await readFile(path.join(existing, "work.txt"), "utf8")).toBe("unpushed work")
   })
 
+  test("#given a member left files in a directory made with its parent #when deleteTeam runs #then the result names it", async () => {
+    // given
+    const fixture = await createFixture()
+    temporaryDirectories.push(fixture.baseDir)
+    const nested = path.join(fixture.baseDir, "wt", "a")
+    const worktreeCreated = await mkdir(nested, { recursive: true })
+    await writeFile(path.join(nested, "result.txt"), "result")
+    await transitionRuntimeState(
+      fixture.teamRunId,
+      (runtimeState) => ({
+        ...runtimeState,
+        members: runtimeState.members.map((member) =>
+          member.name === "member-a" ? { ...member, worktreePath: nested, worktreeCreated } : member,
+        ),
+      }),
+      fixture.config,
+    )
+    await updateMemberStatuses(fixture.teamRunId, fixture.config, {
+      "member-a": "shutdown_approved",
+      "member-b": "shutdown_approved",
+    })
+
+    // when
+    const result = await deleteTeam(fixture.teamRunId, fixture.config)
+
+    // then
+    expect(result.keptWorktrees).toEqual([nested])
+    expect(result.removedWorktrees).not.toContain(nested)
+    expect(await readFile(path.join(nested, "result.txt"), "utf8")).toBe("result")
+  })
+
   test("#given a team run is tracked for session cleanup #when deleteTeam succeeds #then it unregisters the run", async () => {
     // given
     const fixture = await createFixture()
