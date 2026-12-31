@@ -24,5 +24,6 @@ export const openRemote: OpenRemote = ({ stateDir, engine } = {}) => {
     ownDevice: true,
     localSessions: async () => (await local()).sessions,
     localAttach: async (target, signal) => (await local()).attach(target, signal),
+    reopenParked: async (remote, row) => (await local()).reopenParked(remote, row),
   })
 }

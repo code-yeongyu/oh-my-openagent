@@ -1,8 +1,10 @@
 import { preparesMutation } from "../call-budget/call-deadline"
 import { ownDeviceOn } from "../remote/admin"
 import { createConnection } from "node:net"
-import { existsSync, readFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { resolveWakeTarget } from "./wake/session-target"
+import { reopenParkedRow } from "./remote/reopen-parked"
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs"
+import { join, resolve } from "node:path"
 import { resolveThreadSocket } from "./live-surface-paths"
 import type { SenpiExtensionAPI } from "../../extension/types"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
@@ -212,7 +214,19 @@ export function createLiveThreadSurface(
 export const createOwnDevice = (
   engine: Parameters<typeof ownDeviceOn>[1],
   ApiError: Parameters<typeof ownDeviceOn>[2],
-) => ownDeviceOn(createLiveThreadSurface, engine, ApiError)
+) => {
+  const sessions = join(engine?.agentDir ?? resolveAgentHome({ env: process.env }), "sessions")
+  // A product may keep a transcript elsewhere and link it here. It is opened at its own path, where the engine knows it.
+  const transcripts = (durableId: string) => {
+    const target = resolveWakeTarget(sessions, durableId)
+    if (target.kind !== "found" || !lstatSync(target.session_path).isSymbolicLink()) return target
+    return { ...target, session_path: realpathSync(target.session_path) }
+  }
+  return {
+    ...ownDeviceOn({ liveSurface: createLiveThreadSurface, transcripts }, engine, ApiError),
+    reopenParked: reopenParkedRow,
+  }
+}
 export { createServiceAliasRegistry } from "./remote/alias-registry"
 export { remoteClient, remoteSessionsPort } from "../remote/index"
 export { createCliRemoteSurface } from "./remote/cli-remote-surface"

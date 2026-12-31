@@ -1,0 +1,100 @@
+import { linkSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { afterEach, expect, test } from "bun:test"
+import { withContractHost } from "../../senpi-task/src/runners/rpc-host/testing/contract-host"
+import { freshStateDir } from "../../device-service-core/test/local-api/support.ts"
+import { clientOn, closeClients, local, openClient, valueOf } from "./remote-sdk-own-device.test-support"
+
+afterEach(closeClients)
+
+const ID = "dur-selected"
+const header = (cwd: string, extra: Readonly<Record<string, unknown>> = {}) =>
+  `${JSON.stringify({ type: "session", version: 3, id: ID, timestamp: "2026-12-31T00:00:00.000Z", cwd, ...extra })}\n`
+function transcriptIn(root: string, extra?: Readonly<Record<string, unknown>>, folder = "--work--"): string {
+  const dir = join(root, "sessions", folder)
+  mkdirSync(dir, { recursive: true })
+  const path = join(dir, `2026-12-31T00-00-00-000Z_${ID}.jsonl`)
+  writeFileSync(path, header(root, extra))
+  return path
+}
+
+test("#given a parked session #when it is addressed #then every member says parked and none says absent", () =>
+  withContractHost({ durableId: "other" }, async (host) => {
+    transcriptIn(host.root)
+    const remote = clientOn(host)
+    const { sessions } = remote
+    const parked = { code: "not_resumable", details: { reason: "parked" } }
+    expect(
+      await Promise.all([
+        remote.attach(local),
+        sessions.get(local),
+        sessions.read(local),
+        sessions.send(local, { text: "again" }),
+        sessions.wait(local),
+        Array.fromAsync(sessions.follow(local)),
+      ]),
+    ).toMatchObject([parked, parked, parked, parked, parked, [{ kind: "failed", failure: parked }]])
+  }))
+
+test.each(["own file", "linked file"])(
+  "#given a parked session in its %s #when opened by id #then the engine opens that file",
+  (place) =>
+    withContractHost({ durableId: "other" }, async (host) => {
+      let file = transcriptIn(host.root)
+      if (place === "linked file") {
+        const linkedRoot = freshStateDir()
+        file = join(linkedRoot, "lane.jsonl")
+        writeFileSync(file, header(host.root))
+        const link = join(host.root, "sessions", "--linked--")
+        mkdirSync(link)
+        writeFileSync(transcriptIn(host.root), "")
+        const linked = join(link, `product_${ID}.jsonl`)
+        // Windows lets an ordinary user make a hard link only, which is the file under a second name.
+        if (process.platform === "win32") linkSync(file, linked)
+        else symlinkSync(file, linked)
+        file = process.platform === "win32" ? linked : realpathSync(file)
+      }
+      await clientOn(host).sessions.open({ device: "local", session: ID })
+      const opened = host.frames.find(({ frame }) => frame.type === "open_session")?.frame
+      expect(opened).toMatchObject({ sessionPath: file, cwd: host.root })
+    }),
+)
+
+test("#given a session that runs #when opened by id #then its handle is answered and nothing is opened", () =>
+  withContractHost({}, async (host) => {
+    transcriptIn(host.root)
+    expect((await valueOf(clientOn(host).sessions.open({ device: "local", session: ID }))).thread).toBe(local)
+    expect(host.frames.map(({ frame }) => frame.type)).not.toContain("open_session")
+  }))
+
+test.each([
+  ["no transcript", undefined, { code: "not_found" }],
+  ["a worker's transcript", { kind: "worker" }, { code: "not_resumable", details: { reason: "not_interactive" } }],
+  [
+    "a task child's transcript",
+    { spawnedBy: { id: "p" } },
+    { code: "not_resumable", details: { reason: "not_interactive" } },
+  ],
+])("#given %s #when opened by id #then it is refused and nothing is opened", (_name, extra, refusal) =>
+  withContractHost({ durableId: "other" }, async (host) => {
+    if (extra !== undefined) transcriptIn(host.root, extra)
+    expect(await clientOn(host).sessions.open({ device: "local", session: ID })).toMatchObject(refusal)
+    expect(host.frames.map(({ frame }) => frame.type)).not.toContain("open_session")
+  }),
+)
+
+test("#given a stopped engine #when a parked session is opened #then the engine is named unavailable, not the session absent", async () => {
+  const agentDir = freshStateDir()
+  transcriptIn(agentDir)
+  expect(await openClient({ agentDir }).sessions.open({ device: "local", session: ID })).toMatchObject({
+    code: "device_unavailable",
+  })
+})
+
+test("#given an open that names a session #when it also carries a new session's settings #then it is refused by field", () =>
+  withContractHost({}, async (host) => {
+    expect(
+      await clientOn(host).sessions.open({ device: "local", session: ID, workspace: host.root, model: "p/m" }),
+    ).toMatchObject({ code: "invalid_arguments", details: { fields: ["workspace", "model"] } })
+    expect(host.frames).toHaveLength(0)
+  }))

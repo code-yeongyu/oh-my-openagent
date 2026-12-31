@@ -7,6 +7,7 @@ import { ok, type Outcome } from "./client"
 import { incompleteEngineListing, nextActionFor, remoteFailure } from "./codes"
 import { probing, wireFailure, type WireProbe } from "./local-wire"
 import { localOwner } from "./local-owner"
+import { type FindTranscript, parked, transcriptOf } from "./local-transcript"
 import { named } from "./sessions-list"
 import { localSessionRow } from "./sessions-local-list"
 import { sessionDetail } from "./session-detail"
@@ -46,20 +47,12 @@ const CHANGING: ReadonlySet<string> = new Set([
 
 const text = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined)
 
-const notHeld = (device: string, session: string): RemoteFailure =>
-  remoteFailure(
-    "not_found",
-    `Device ${device} holds no session ${session}.`,
-    "Call sessions.list or sessions.resolve for the session's current handle.",
-    { details: { kind: "session", device } },
-  )
-
 /**
  * The session members for a session on this device (#13787): the service's relay cannot route to the device that asks,
  * so each runs on this device's own operator endpoint, the same host a local open uses, and a failure is judged by the
  * wire (local-wire.ts). The session is found by its durable id (the listing row's, else the handle's own part).
  */
-export function localSessionMembers(hostOn: HostOn, ownDevice = false) {
+export function localSessionMembers(hostOn: HostOn, ownDevice = false, transcripts?: FindTranscript) {
   const run = async <T>(
     target: LocalTarget,
     what: string,
@@ -71,7 +64,10 @@ export function localSessionMembers(hostOn: HostOn, ownDevice = false) {
       const durable = target.row?.durable_id ?? target.session
       const found = await localOwner(host, durable, { requireOperator: ownDevice })
       if (found === "listing_incomplete") return incompleteEngineListing(target.device)
-      if (found === "not_found") return notHeld(target.device, target.session)
+      if (found === "not_found") {
+        const transcript = transcriptOf(transcripts, target.device, durable)
+        return transcript.kind === "found" ? parked(target.device, durable) : transcript
+      }
       if (ownDevice && found.endpoint_kind === "tui")
         return remoteFailure(
           "unsupported",

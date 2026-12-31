@@ -10,7 +10,7 @@ import {
 import { openRpcSocketStream, type RpcObject, RpcStreamError } from "@oh-my-opencode/senpi-task/rpc-socket-client"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { resolveThreadSocket } from "../thread/live-surface-paths"
-import { engineErrorCode, LocalEngineUnavailable } from "./codes"
+import { engineErrorCode, LEAVING_ENGINE, LocalEngineUnavailable } from "./codes"
 import type { JsonObject, SnapshotBody } from "./types"
 
 // A session on THIS device, attached through its owning engine endpoint (#13414 local watch). The device service
@@ -106,6 +106,9 @@ function dataOf(reply: JsonObject, what: string): JsonObject {
   const reason = engineErrorCode(reply["errorCode"]) ?? `${what} was refused`
   if (code === "unknown_session" || code === "session_identity_mismatch")
     throw new LocalApiError("session_not_found", reason)
+  const cause = isObject(reply["errorData"]) ? reply["errorData"]["reason"] : undefined
+  const leaving = LEAVING_ENGINE.find((known) => known === code || known === cause)
+  if (leaving !== undefined) throw new LocalApiError("closed", leaving)
   throw new LocalApiError(ARGUMENT_REFUSALS.has(code) ? "invalid_request" : "unsupported", reason)
 }
 

@@ -6,6 +6,7 @@ import { engineErrorCode } from "./codes"
 import { createLocalAttach, type LocalAttachTarget } from "./local-attach"
 import { localOwner } from "./local-owner"
 import { createLocalSessions } from "./local-sessions"
+import type { FindTranscript } from "./local-transcript"
 
 /**
  * The public client's private engine leg, loaded from the thread client sidecar. It gets the live surface passed in: the
@@ -13,7 +14,10 @@ import { createLocalSessions } from "./local-sessions"
  * sidecar that cannot be loaded.
  */
 export function ownDeviceOn(
-  liveSurface: typeof createLiveThreadSurface,
+  {
+    liveSurface,
+    transcripts,
+  }: { readonly liveSurface: typeof createLiveThreadSurface; readonly transcripts: FindTranscript },
   engine: { readonly agentDir: string; readonly socket?: string } | undefined,
   ApiError: typeof LocalApiError,
 ) {
@@ -39,7 +43,7 @@ export function ownDeviceOn(
   // session, and a miss would then be a false not_found.
   const surface = (connect: ThreadSocketConnect) =>
     liveSurface(undefined, { ...options, enumerations: new Map(), connect })
-  const sessions = createLocalSessions(async (connect) => surface(connect), { ownDevice: true })
+  const sessions = createLocalSessions(async (connect) => surface(connect), { ownDevice: true, transcripts })
   const attach = async (target: LocalAttachTarget, signal?: AbortSignal) => {
     const sockets = new Set<Socket>()
     const cancel = () => {

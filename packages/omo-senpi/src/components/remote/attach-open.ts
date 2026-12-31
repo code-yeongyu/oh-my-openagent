@@ -112,7 +112,11 @@ function attachLocal(core: ClientCore, { device, session }: LocalSession, opts: 
     handleOf(device, session),
     (attach) =>
       withinDeadline(core.timers, { ...opts, signal }, DEADLINES.attachOpen, false, () =>
-        attach(open).catch((error: unknown) => engineAttachFailure(error, device)),
+        attach(open).catch(async (error: unknown) => {
+          if (!(error instanceof LocalApiError && error.code === "session_not_found"))
+            return engineAttachFailure(error, device)
+          return (await core.localSessions())?.missing(device, session) ?? engineAttachFailure(error, device)
+        }),
       ),
     opening,
   )

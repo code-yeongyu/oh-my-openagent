@@ -14,6 +14,8 @@ type Mapped = {
     readonly code: RemoteCode;
     readonly details?: Readonly<Record<string, unknown>>;
 };
+/** What an engine that is shutting down or being replaced refuses with. */
+export declare const LEAVING_ENGINE: readonly ["host_stopping", "host_draining"];
 /** `model_unavailable` becomes `model_ambiguous` when the host names candidates (B1). */
 export declare const engineCode: (code: string, candidates?: readonly string[]) => Mapped;
 export declare const nextActionFor: (code: RemoteCode) => string;

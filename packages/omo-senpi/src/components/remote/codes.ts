@@ -92,6 +92,9 @@ const LOCAL_API_CODES: Readonly<Record<LocalApiCode, Mapped>> = {
   internal: { code: "internal_error" },
 }
 
+/** What an engine that is shutting down or being replaced refuses with. */
+export const LEAVING_ENGINE = ["host_stopping", "host_draining"] as const
+
 // The engine's own failure codes that are renamed on the way up (B1 mappings, R-05 restored). Every other engine code
 // keeps its name when it is already a remote code.
 // A Map, not an object literal: a wire code naming an Object prototype member must never resolve to that member.
@@ -100,6 +103,8 @@ const ENGINE_CODES: ReadonlyMap<string, Mapped> = new Map<string, Mapped>([
   ["invalid_level", { code: "thinking_level_unsupported" }],
   ["worktree_failed", { code: "unsupported", details: { feature: "worktree" } }],
   ["not_running", { code: "not_resumable" }],
+  // An engine that is shutting down or being replaced: the next one serves the session.
+  ...LEAVING_ENGINE.map((reason) => [reason, { code: "device_unavailable", details: { reason } }] as const),
   ["handle_lost", { code: "not_found", details: { kind: "handle" } }],
 ])
 
