@@ -33,7 +33,7 @@ test.each(kernels)("%s returns an app the host did not stop at, whatever its lau
     "source",
     async (input) => {
       const receipt = await dispatch("cell", input)
-      stops.push(receipt.stop)
+      stops.push("stop" in receipt ? receipt.stop : receipt)
       return receipt
     },
     SOURCE[name],

@@ -154,6 +154,6 @@ test("a stopped bridge exposes only a safe generation", async () => {
 
 test("a late replacement read keeps its mark through the prelude", async () => {
   const receipt = { stop: null, value: [{ generation: 4, readAfterStep: 2 }] }
-  const { batch } = createComputerPrelude(async () => receipt)
+  const { batch } = createComputerPrelude(async () => receipt, noPicture)
   expect(await batch([{ action: "screenshot" }])).toEqual(receipt)
 })
