@@ -123,7 +123,9 @@ describe("TranscriptJournal cache residency (code-yeongyu/senpi#8168)", () => {
     // given
     const { store } = journal()
     await resilient.mkdir(store.options.journalDir)
-    const raw = ["<hc from=worker>ok", "<hc>ok", "[Scheduled prompt 1] ok"]
+    const markers = ["<hc from=worker>ok", "<hc>ok", "[Scheduled prompt 1] ok"]
+    const raw = markers
+      .flatMap((text) => [text, " \t\n" + text])
       .map((text, index) =>
         JSON.stringify({
           kind: "user",
@@ -143,7 +145,8 @@ describe("TranscriptJournal cache residency (code-yeongyu/senpi#8168)", () => {
 
     // then
     for (const rows of [locked, dream]) {
-      expect(rows.map(transcriptOriginOf)).toEqual(["agent", "agent", "agent"])
+      expect(rows).toHaveLength(markers.length * 2)
+      for (const row of rows) expect(transcriptOriginOf(row)).toBe("agent")
     }
     expect(await resilient.readFile(store.transcriptPath, "utf8")).toBe(raw)
   })

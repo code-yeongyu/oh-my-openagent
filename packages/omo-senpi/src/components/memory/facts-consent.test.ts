@@ -222,7 +222,6 @@ describe("facts consent end to end", () => {
         ),
       )
     },
-    30_000,
   )
 
   test("#given a deletion proposal #when the user replies 'yes delete it' in the next turn #then the recorded fact carries a user receipt naming that proposal", async () => {

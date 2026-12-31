@@ -12,8 +12,9 @@ function isSender(value: unknown): value is TranscriptSender {
   )
 }
 
-function hasAgentMarker(text: string): boolean {
-  return text.startsWith("<hc from=") || text.startsWith("<hc>") || text.startsWith("[Scheduled prompt ")
+export function hasAgentMarker(text: string): boolean {
+  const start = text.trimStart()
+  return start.startsWith("<hc from=") || start.startsWith("<hc>") || start.startsWith("[Scheduled prompt ")
 }
 
 export function transcriptAttribution(

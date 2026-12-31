@@ -105,5 +105,4 @@ test.each(["unplanned", "planned", "rechecked", "filtered"])(
     expect(rules.map((item) => item.text)).toEqual(stage === "planned" || stage === "rechecked" ? [rule.text] : [])
     expect(await repo.status()).toBe("")
   },
-  30_000,
 )
