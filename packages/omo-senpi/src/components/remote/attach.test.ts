@@ -313,7 +313,7 @@ describe("attach rows: pending UI requests (#12750)", () => {
       title: "Code",
       placeholder: "http://localhost:1/cb",
     })
-    const request = { kind: "select", title: "How to sign in?", options: ["Browser", "Copy a code"] }
+    const request = { kind: "select" as const, title: "How to sign in?", options: ["Browser", "Copy a code"] }
     expect(await events.next("the choice")).toEqual({
       kind: "frame",
       request: { ...request, request_id: "ui-7", option_ids: ["browser", "copy_code"] },
