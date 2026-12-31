@@ -15,8 +15,6 @@ const DEFAULT_ASYNC_WORK_STALE_LIMIT_MS = 60 * 60_000
 const WAKE_DELIVERY_GRACE_MS = 60_000
 const DRAINED_SIGNATURE = "drained"
 
-type CompletedOutcome = Extract<RunnerOutcome, { readonly status: "completed" }>
-
 export type AsyncWorkHoldInput = {
   readonly pending: () => PendingAsyncWork | undefined
   /** `undefined`: the session state could not be read. A rejection reads the same. */
@@ -31,7 +29,7 @@ export type AsyncWorkHoldInput = {
 }
 
 export type AsyncWorkHold = {
-  readonly begin: (outcome: CompletedOutcome, work: PendingAsyncWork) => void
+  readonly begin: (outcome: RunnerOutcome, work: PendingAsyncWork) => void
   readonly activity: () => void
   readonly cancel: () => void
   // The turn ends now (an exit, a park, a teardown): no further confirmation runs, and `abandoned`
@@ -42,7 +40,7 @@ export type AsyncWorkHold = {
 }
 
 type Held = {
-  readonly outcome: CompletedOutcome
+  readonly outcome: RunnerOutcome
   work: PendingAsyncWork
 }
 

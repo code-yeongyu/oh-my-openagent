@@ -73,8 +73,8 @@ export function heldWorkSession(sessionId = "child-10487") {
     disposed: () => disposed,
     whenDisposed,
     agentStarts: () => agentStarts,
-    endTurnWithDetachedCell: () => {
-      emit(assistantEnd(PROGRESS_NOTE))
+    endTurnWithDetachedCell: (text = PROGRESS_NOTE) => {
+      emit(assistantEnd(text))
       endPrompt?.()
     },
     finishWork: () => {

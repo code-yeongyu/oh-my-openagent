@@ -94,7 +94,10 @@ export function agentEndOutcome(
   if (final !== undefined && final.length > 0) return { status: "completed", finalResponse: final }
   return {
     status: "error",
-    failure: { kind: "child-turn-failed", message: errorMessage ?? "RPC child turn produced no assistant output" },
+    failure:
+      errorMessage === undefined
+        ? { kind: "child-turn-failed", message: "RPC child turn produced no assistant output", no_output: true }
+        : { kind: "child-turn-failed", message: errorMessage },
   }
 }
 

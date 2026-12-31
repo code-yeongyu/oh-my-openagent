@@ -74,10 +74,10 @@ export function turnOutcome(
   return {
     status: "error",
     ...provenance,
-    failure: {
-      kind: "child-turn-failed",
-      message: observation.errorMessage ?? "child turn produced no assistant output",
-    },
+    failure:
+      observation.errorMessage === undefined
+        ? { kind: "child-turn-failed", message: "child turn produced no assistant output", no_output: true }
+        : { kind: "child-turn-failed", message: observation.errorMessage },
   }
 }
 

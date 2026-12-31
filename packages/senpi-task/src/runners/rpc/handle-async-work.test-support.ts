@@ -88,9 +88,9 @@ export function harness() {
     setWaits: (next: unknown) => {
       waits = next
     },
-    endTurnWithDetachedCell: async () => {
+    endTurnWithDetachedCell: async (text = PROGRESS_NOTE) => {
       emit(lifecycleRecord(DETACHED_CELL_WAITS))
-      for (const record of cleanTurnEnd(PROGRESS_NOTE)) emit(record)
+      for (const record of cleanTurnEnd(text)) emit(record)
       await flushSettlement()
     },
   }

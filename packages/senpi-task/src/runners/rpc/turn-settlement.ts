@@ -4,7 +4,8 @@ import { usageLimitScope } from "../../manager/credential-failure"
 import type { RunnerOutcome } from "../in-process/child-handle"
 import { createAsyncWorkHold } from "../async-work-hold"
 import {
-  finishedTurnOutcome,
+  abandonedAsyncWorkOutcome,
+  mayAwaitPendingWork,
   pendingWorkOf,
   type PendingAsyncWork,
   type PendingWorkEvidence,
@@ -219,8 +220,7 @@ export function createTurnSettlement(input: TurnSettlementInput): TurnSettlement
           rearm()
           return
         }
-        held = undefined
-        input.settle(outcome)
+        atIdle()
       })
       .catch(() => {
         // A rejected probe proves nothing about idleness; the error text is already known. But a
@@ -237,7 +237,7 @@ export function createTurnSettlement(input: TurnSettlementInput): TurnSettlement
   }
 
   const rearm = (): void => {
-    if (held === undefined || held.status !== "error") return
+    if (held === undefined || held.status !== "error" || asyncWork?.holding() === true) return
     if (input.probe === undefined || input.settleConfirmMs === undefined) return
     if (confirmation !== undefined) return
     confirmation = scheduleConfirmation(confirmHeld, input.settleConfirmMs + retryWaitMs)
@@ -261,8 +261,8 @@ export function createTurnSettlement(input: TurnSettlementInput): TurnSettlement
     if (asyncWork?.holding() === true) return
     clearConfirmation()
     const outcome = held
-    const work = outcome?.status === "completed" ? (answerWork() ?? durableWork) : undefined
-    if (asyncWork !== undefined && outcome?.status === "completed" && work !== undefined) {
+    const work = outcome !== undefined && mayAwaitPendingWork(outcome) ? (answerWork() ?? durableWork) : undefined
+    if (asyncWork !== undefined && outcome !== undefined && work !== undefined) {
       asyncWork.begin(outcome, work)
       return
     }
@@ -358,12 +358,12 @@ export function createTurnSettlement(input: TurnSettlementInput): TurnSettlement
       }
     },
     pending: (end) => {
-      // A held turn, or a completed answer whose agent_idle never came while the engine already
+      // A held turn, or a turn without an error whose agent_idle never came while the engine already
       // reported the child's own work pending: the turn ends now, so that work decides (omo#10487).
       if (asyncWork?.holding() === true) return end === "terminated" ? { status: "cancelled" } : asyncWork.abandoned()
-      const work = held?.status === "completed" ? answerWork() : undefined
-      if (held?.status !== "completed" || work === undefined) return held
-      return end === "terminated" ? { status: "cancelled" } : finishedTurnOutcome(held.finalResponse, work)
+      const work = held !== undefined && mayAwaitPendingWork(held) ? answerWork() : undefined
+      if (work === undefined) return held
+      return end === "terminated" ? { status: "cancelled" } : abandonedAsyncWorkOutcome(work)
     },
     cancelConfirmation: () => {
       asyncWork?.disarm()

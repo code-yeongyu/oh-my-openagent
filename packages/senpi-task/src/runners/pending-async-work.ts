@@ -90,6 +90,14 @@ function describePendingAsyncWork(work: PendingAsyncWork): string {
   return parts.join("; ")
 }
 
+/**
+ * A turn that ended on its own can leave its answer to the async work it still owns, whether it wrote a
+ * progress note (omo#10487) or nothing at all (omo#13383). A failed or stopped turn never does.
+ */
+export function mayAwaitPendingWork(outcome: RunnerOutcome): boolean {
+  return outcome.status === "completed" || (outcome.status === "error" && outcome.failure.no_output === true)
+}
+
 /** Any end of a turn but a completed answer. */
 export type UnfinishedOutcome = Exclude<RunnerOutcome, { readonly status: "completed" }>
 
