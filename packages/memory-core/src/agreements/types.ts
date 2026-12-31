@@ -4,6 +4,11 @@ export const ledgerPaths = [AGREEMENTS_LOG_PATH, AGREEMENTS_PATH]
 export const AGREEMENTS_DESCRIPTION = "Working agreements and their recorded counts"
 export const AGREEMENT_TEXT_MAX_CHARS = 240
 
+export function isAgreementLog(path: string): boolean {
+  const relative = path.toLowerCase()
+  return relative === AGREEMENTS_LOG_PATH || relative.startsWith(AGREEMENTS_LOG_PATH + "/")
+}
+
 export type AgreementScope = "global" | "project"
 export type AgreementAuthor = "human" | "agent"
 export type AgreementStatus = "active" | "needs-human"
@@ -27,6 +32,7 @@ export interface AgreementsPolicy {
 export const DEFAULT_AGREEMENTS_POLICY: AgreementsPolicy = { needsHumanThreshold: 3, maxItems: 128 }
 
 export interface FactsKnownAgreement {
+  readonly status?: AgreementStatus
   readonly id: string
   readonly scope: AgreementScope
   readonly by: AgreementAuthor

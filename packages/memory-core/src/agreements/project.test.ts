@@ -131,3 +131,19 @@ test("3.12 only a matching again or new closes a refusal, each clear starts a fl
   expect(flags(ops)).not.toEqual(flags([...ops, ack]))
   expect(flags([...ops, ack, ack])).toEqual([JSON.stringify([id, [line(ack)]])])
 })
+
+test("3.1 a missing final LF never loses a complete operation or joins a fragment to the next append", () => {
+  // given
+  const complete = line(agent)
+  const fragment = complete.slice(0, -1)
+  // when
+  const kept = appendLog(complete, [breach])
+  const separated = appendLog(line(human) + "\n" + fragment, [breach])
+  // then
+  expect(parseLog(complete)).toEqual({ ops: [agent], bad: [] })
+  expect(kept).toBe(complete + "\n" + line(breach) + "\n")
+  expect(parseLog(kept)).toEqual({ ops: [agent, breach], bad: [] })
+  expect(parseLog(fragment)).toEqual({ ops: [], bad: [1] })
+  expect(separated).toBe(line(human) + "\n" + fragment + "\n" + line(breach) + "\n")
+  expect(parseLog(separated)).toEqual({ ops: [human, breach], bad: [2] })
+})

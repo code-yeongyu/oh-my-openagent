@@ -1,3 +1,4 @@
+import { isAgreementLog } from "../agreements/types"
 import { GitCommandError, type GitMemoryRepo, type MemoryCommit } from "../git"
 
 export const MEMORY_SESSION_TRAILER = "Omo-Session"
@@ -74,7 +75,7 @@ export async function revisionExists(repo: GitMemoryRepo, revision: string): Pro
 }
 
 function isProjectedPath(path: string): boolean {
-  if (path.startsWith("skills/")) return false
+  if (isAgreementLog(path) || path.startsWith("skills/")) return false
   return !path.startsWith("system/") || isSystemBodyPath(path)
 }
 

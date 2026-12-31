@@ -7,6 +7,7 @@ import { decideCommand, decideMessage } from "./decide"
 import { readLedger, changeLedger } from "./ledger"
 import { AGREEMENTS_LOG_PATH, line } from "./ops"
 import { AGREEMENTS_PATH } from "./types"
+import { episodes } from "./project"
 
 const author = { agentId: "fixture", authorName: "Fixture" }
 const legacy =
@@ -88,24 +89,10 @@ test("3.11 a failed command is recovered before the next command, with its EVENT
   expect(result.ops.map((op) => op.op)).toEqual(["seen", "breach", "add"])
 })
 
-test("3.12 a device records only delivered episodes, grouped by text, even after restarting", async () => {
+test("3.12 a proposal and flag remain separate episodes across unrelated ledger writes", async () => {
   // given
   const repo = await fixture()
-  const { deliverAgreementNotices } = await import("./notices")
-  const options = {
-    locksDir: join(repo.dir, ".git", "locks"),
-    noticesDir: join(repo.dir, ".git", "notices"),
-    threshold: 1,
-  }
-  const groups: string[][] = []
-  const deliver = () =>
-    deliverAgreementNotices(repo, {
-      ...options,
-      tell: (group) => {
-        groups.push(group.map((item) => item.kind).sort())
-        return group.filter((item) => groups.length > 1 || item.kind === "proposal")
-      },
-    })
+  const current = async () => episodes(await readLedger(repo, "HEAD", { threshold: 1 }))
   await changeLedger(repo, author, (ops) =>
     decideMessage(
       ops,
@@ -119,19 +106,12 @@ test("3.12 a device records only delivered episodes, grouped by text, even after
       { threshold: 1, limit: 2 },
     ),
   )
+  const before = await current()
   // when
-  await deliver()
-  await deliver()
-  await deliver()
+  await changeLedger(repo, author, (ops) => decideCommand(ops, command, 6))
+  const after = await current()
   // then
-  expect(groups).toEqual([["flag", "proposal"], ["flag"]])
-  await deliverAgreementNotices(repo, {
-    ...options,
-    noticesDir: options.noticesDir + "2",
-    tell: (group) => {
-      groups.push(group.map((item) => item.kind).sort())
-      return group
-    },
-  })
-  expect(groups[2]).toEqual(["flag", "proposal"])
+  expect(before.map((item) => item.kind).sort()).toEqual(["flag", "proposal"])
+  expect(after.map((item) => item.key)).toEqual(before.map((item) => item.key))
+  expect(new Set(after.map((item) => item.key)).size).toBe(2)
 })

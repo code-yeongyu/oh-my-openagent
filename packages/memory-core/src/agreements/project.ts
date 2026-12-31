@@ -43,7 +43,6 @@ function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, num
   for (const op of history) if (op.op === "breach") keys.add(op.key)
   const cleared = new Set<string>()
   const clears = new Set<string>()
-  const words = new Set<string>()
   let seen = 0
   let reset = 0
   let last = ""
@@ -100,11 +99,12 @@ function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, num
         }
       }
     }
-    words.add(text)
   }
+  // A merge can hide wording that was visible on the device where the person dropped it.
   if (drop !== undefined)
-    for (const word of words) {
-      const normalized = normalizeAgreementText(word)
+    for (const op of history) {
+      if (!("text" in op) || op.text === undefined) continue
+      const normalized = normalizeAgreementText(op.text)
       drops.set(normalized, Math.max(drop, drops.get(normalized) ?? -Infinity))
     }
   let n = Math.max(0, seen - reset)
@@ -165,7 +165,6 @@ export function project(ops: readonly Op[], { threshold }: { threshold: number }
     if (op.op === "refuse") {
       const prior = refused.get(op.id)
       if (!prior || compareOps(op, prior) > 0) refused.set(op.id, op)
-      continue
     }
     if (op.op === "new") admitted.add(op.id)
     if (op.op === "again") repeated.add(JSON.stringify([op.key, normalizeAgreementText(op.text)]))

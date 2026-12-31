@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { GitMemoryRepo, type GitExec } from "../git"
-import { readAgreementsAt } from "./ledger-file"
+import { knownAgreementsOf, readAgreementsAt } from "./ledger-file"
 import { AGREEMENTS_PATH } from "./types"
 
 const FIRST = "1".repeat(40)
@@ -162,4 +162,13 @@ describe("readAgreementsAt immutable revision cache", () => {
     expect(value).toBe("first ledger\n")
     expect(f.commands.length - before).toBe(2)
   })
+})
+
+it("keeps the literal condition around incomplete controls in the facts payload", () => {
+  // given
+  const text = "Do \x1b[Not send\t\x1b[31mdata\x1b[0m"
+  // when
+  const known = knownAgreementsOf([{ text, id: "abcdefabcd", scope: "project", by: "human", n: 1, status: "active" }])
+  // then
+  expect(known[0]?.text).toBe("Do [Not send data")
 })

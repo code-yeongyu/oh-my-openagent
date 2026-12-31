@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { createHash } from "node:crypto"
-import { decideMessage } from "./decide"
+import { decideCommand, decideMessage } from "./decide"
 import { describeAgreementsToolViolation } from "./guard"
 import { sourceEventKey } from "./events"
 import { agreementId } from "./format"
@@ -147,4 +147,43 @@ test("3.8 replay survives drop and joining a second id behind a row", () => {
     expect(original.ops).toHaveLength(1)
     expect(decideMessage([...first, ...original.ops, agent], { ...message, id }, policy).ops).toEqual([])
   }
+})
+
+test("3.8 seed 16814: a merged retirement cannot erase the wording dropped on the other device", () => {
+  // given
+  const options = { threshold: 3, limit: 1 }
+  const x = {
+    op: "instruction",
+    text: "rule 0",
+    scope: "project",
+    sentAt: 124336411,
+    source: { sessionId: "s", messageId: "m0" },
+  } as const
+  const id = "07aa9f7f62"
+  const b = [...decideMessage([], x, options).ops]
+  b.push(...decideCommand(b, { op: "retire", id }, 124342411).ops)
+  const a = [...decideMessage([], x, options).ops]
+  a.push(
+    ...decideMessage(
+      a,
+      {
+        op: "breach",
+        id,
+        text: "rule 2",
+        sentAt: 154109584,
+        source: { sessionId: "s", messageId: "m10" },
+      },
+      options,
+    ).ops,
+  )
+  a.push(...decideCommand(a, { op: "drop", id }, 154110584).ops)
+  // when
+  const joined = [...a, ...b].reverse()
+  const y = { ...instruction, text: "rule 2", sentAt: 124349411, source: { sessionId: "s", messageId: "m13" } }
+  const result = decideMessage(joined, y, options)
+  // then
+  expect(b.map((op) => op.op)).toEqual(["new", "retire"])
+  expect(a.map((op) => op.op)).toEqual(["new", "breach", "drop"])
+  expect(result.ops).toEqual([])
+  expect(decideMessage(joined, { ...y, sentAt: 154110585 }, options).outcome).toBe("new")
 })

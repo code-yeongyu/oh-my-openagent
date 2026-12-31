@@ -1,3 +1,4 @@
+import { plainText } from "../display-text"
 import { parseAgreementsLedger, sortAgreements } from "./format"
 import { AGREEMENTS_PATH, type AgreementItem } from "./types"
 
@@ -16,9 +17,13 @@ export function renderAgreementsSection(body: string): string {
   ].join("\n")
 }
 
+export function agreementModelText(text: string): string {
+  return plainText(text).replace(/[\t\n]/g, " ")
+}
+
 function renderLine(item: AgreementItem): string {
   const flag = item.status === "needs-human" ? " NEEDS-HUMAN:" : ""
-  return `- [${item.scope}] [${item.by}] [recorded x${item.n}]${flag} ${item.text}`
+  return `- [${item.scope}] [${item.by}] [recorded x${item.n}]${flag} ${agreementModelText(item.text)}`
 }
 
 export interface AgreementRefusal {

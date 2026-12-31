@@ -11,7 +11,9 @@ Each log line is a complete JSON operation followed by LF. `line` fixes field
 order and sorts and deduplicates key arrays. Writers append. Sync can shuffle
 or duplicate lines. `parseLog` keeps one copy of each valid operation in memory
 and reports the one-based line numbers of unknown records in `bad`. Unknown
-lines stay on disk. There is no pruning.
+lines stay on disk. A complete operation without a final LF still counts.
+The next append first terminates that line, even if it was incomplete.
+There is no pruning.
 
 Each rule has a ten-digit hexadecimal ID. A human add chooses a random ID.
 An extracted instruction uses the first ten hexadecimal digits of SHA-256 of
@@ -56,7 +58,8 @@ and the policy. The extraction date cannot stand in for a send time.
 `new` means an instruction, `reaffirm` reports a breach and `propose-retire`
 carries a reason. Instruction replay checks every prior new or again with
 matching key and wording. Breach and proposal replay check all members of
-the targeted row.
+the targeted row. A drop blocks older instructions for every wording in
+that ID's operations, including wording a merge hides from view.
 
 The default limit is 128 shown live rows. Only an instruction increasing
 that number beyond the limit can evict. The oldest untouched agent-only row
@@ -88,8 +91,6 @@ collects markers and receipts from all three pictures, takes over eligible
 rows and draws again. Other facts paths retain their original ownership checks.
 
 `episodes` identifies current flags, proposals, evictions and refusals.
-`deliverAgreementNotices` groups pending episodes by wording under the
-device notice lock. Its callback returns the episodes actually shown in a
-notice. Each delivery atomically adds those keys to the local record.
-An acknowledgement or drop starts a new flag episode even if the count
-never falls below threshold on this device.
+The adapter groups pending episodes by wording and records only the keys
+actually delivered on that device. An acknowledgement or drop starts a new
+flag episode even if the count never falls below threshold on this device.

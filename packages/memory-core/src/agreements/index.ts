@@ -63,5 +63,4 @@ export {
 } from "./decide"
 export { draw, takeOver } from "./picture"
 export { readLedger, changeLedger, type Ledger } from "./ledger"
-export { deliverAgreementNotices } from "./notices"
 export { renderAgreementsTarget as previewAgreementRecords } from "../facts/agreements-target"

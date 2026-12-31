@@ -1,4 +1,4 @@
-import { AGREEMENTS_PATH } from "../agreements/types"
+import { AGREEMENTS_PATH, isAgreementLog } from "../agreements/types"
 import { renderAgreementsSection } from "../agreements/render"
 import type { GitMemoryRepo } from "../git"
 import { isMemoryExpired, memoryExpiresAtMs } from "../memfs/expiry"
@@ -238,7 +238,7 @@ function isOtherSystemMarkdown(path: string): boolean {
 }
 
 function isExternalPath(path: string): boolean {
-  return !path.startsWith("system/") && !path.startsWith("skills/")
+  return !isAgreementLog(path) && !path.startsWith("system/") && !path.startsWith("skills/")
 }
 
 /** Without a commit there is no note to open, and a one-shot run's directory is a throwaway: `memoryDir` is absent. */
