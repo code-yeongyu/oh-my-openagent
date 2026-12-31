@@ -15,6 +15,12 @@ export const computerDesktopMutations = {
       "handBack",
     ],
     [" || raised || picked", " || raised", "theWindowTheUserPickedStays", "handBack"],
+    [
+      'const rekey = lost && front === "own" && ownKey === "original"',
+      'const rekey = lost && front === "own"',
+      "theWindowPickedInTheUsersOwnAppStaysKey",
+      "handBack",
+    ],
     ['const posts = held && key === "target"', "const posts = held", "keysReachOnlyTheTarget", "finish"],
     [
       '  if (owed) owed = !works\n  if (owed) {\n    phase = "ending"\n    return\n  }\n',
