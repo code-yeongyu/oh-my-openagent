@@ -256,7 +256,7 @@ describe("a dream run (#16207)", () => {
     }
 
     const { landed, told } = await reflect("dream", seed, [
-      write("ARCHIVE.md", note(1)),
+      write("ARCHIVE.md", note(6)),
       on("delete_file", "notes/facts/2026-01.md"),
       write("reference/loose.md", note(3)),
       on("delete_file", "loose.md"),
@@ -265,7 +265,7 @@ describe("a dream run (#16207)", () => {
       on("delete_file", "system/boundaries.md"),
     ])
 
-    expect(await landed("ARCHIVE.md")).toBe(note(1))
+    expect(await landed("ARCHIVE.md")).toBe(note(6))
     expect(await landed("notes/facts/2026-01.md")).toBeUndefined()
     expect(await landed("reference/loose.md")).toBe(note(3))
     expect(await landed("loose.md")).toBeUndefined()
@@ -274,6 +274,26 @@ describe("a dream run (#16207)", () => {
     }
     for (const index of [4, 5]) expect(told[index]).toContain("read_only")
     expect(told[6]).toContain("boundaries.md")
+  })
+
+  test("#given two notes with a sample line #when the model adds its entry below one and writes it over the other #then the first lands and the second stays as it was", async () => {
+    const sample = '- [YYYY-MM-DD] cond: <when> | reaction: "<their words>" | next: <what you will check>'
+    const entry = '- [2026-12-30] cond: a late change | reaction: "ask first" | next: ask before the next one'
+    const body = (lines: string) => `---\ndescription: A note\n---\nHow you look from outside.\n\n${lines}\n`
+    const seed = { "system/self-aware.md": body(sample), "reference/self/observations.md": body(sample) }
+
+    const { validation, landed } = await reflect("dream", seed, [
+      edit("system/self-aware.md", sample, `${sample}\n${entry}`),
+      edit("reference/self/observations.md", sample, entry),
+    ])
+
+    expect(validation).toMatchObject({
+      status: "valid",
+      changedPaths: ["system/self-aware.md"],
+      dropped: [{ path: "reference/self/observations.md" }],
+    })
+    expect(await landed("system/self-aware.md")).toBe(body(`${sample}\n${entry}`))
+    expect(await landed("reference/self/observations.md")).toBe(seed["reference/self/observations.md"])
   })
 
   test("#given 36 old fact notes #when the model moves their lines word for word into the archive and removes them #then all of it lands and nothing is put back", async () => {

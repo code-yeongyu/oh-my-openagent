@@ -16,16 +16,17 @@ export async function applyEdits(dir: string, edits: Edits, message = "chore(dre
   await commitAll(dir, message)
 }
 
-/** The sentences of the notes at `revision`, by the test's own reading: every non-empty body line, as written. */
-async function sentencesAt(dir: string, revision: string): Promise<Set<string>> {
+/** How often each line stands in the notes at `revision`, by the test's own reading: every non-empty body line. */
+async function linesAt(dir: string, revision: string): Promise<Map<string, number>> {
   const paths = (await git(dir, "ls-tree", "-r", "--name-only", revision)).split("\n").filter(Boolean)
-  const sentences = new Set<string>()
+  const counts = new Map<string, number>()
   for (const path of paths) {
     const text = await git(dir, "cat-file", "blob", `${revision}:${path}`)
-    for (const line of text.replace(/^---\n[\s\S]*?\n---\n/, "").split("\n"))
-      if (line.trim()) sentences.add(line.trim())
+    for (const line of text.replace(/^---\n[\s\S]*?\n---\n/, "").split("\n")) {
+      if (line.trim()) counts.set(line.trim(), (counts.get(line.trim()) ?? 0) + 1)
+    }
   }
-  return sentences
+  return counts
 }
 
 /** Runs one dream through the completion check; a note it put back is byte for byte the old one. */
@@ -46,11 +47,12 @@ export async function screen(before: Readonly<Record<string, string>>, ...commit
   }
 }
 
-/** `screen`, and what the check promises: no sentence of the old notes is gone, read as written. */
+/** `screen`, and what the check promises: no line stands less often in the notes than before, read as written. */
 export async function dream(before: Readonly<Record<string, string>>, ...commits: readonly Edits[]) {
   const screened = await screen(before, ...commits)
   const { dir, baseSha } = screened.tree
-  const after = await sentencesAt(dir, screened.result.tipSha)
-  expect([...(await sentencesAt(dir, baseSha))].filter((sentence) => !after.has(sentence))).toEqual([])
+  const after = await linesAt(dir, screened.result.tipSha)
+  const fewer = [...(await linesAt(dir, baseSha))].filter(([line, count]) => (after.get(line) ?? 0) < count)
+  expect(fewer.map(([line]) => line)).toEqual([])
   return screened
 }

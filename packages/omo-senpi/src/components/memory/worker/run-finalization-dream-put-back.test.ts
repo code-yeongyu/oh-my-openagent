@@ -28,6 +28,8 @@ const note = (body: string): string => `---\ndescription: Test note\n---\n\n${bo
 const GUIDE = "reference/guide.md"
 const OTHER = "notes/other.md"
 const CARD = "people/ann/card.md"
+/** A new note of the dream with no line of an old note: left out once a note is put back, and no note "left as it was". */
+const REPORT = "reference/report.md"
 const guide = note("Build first.\nShip on Friday.")
 const other = note("Keep this too.")
 const tidied = note("Keep this too.\nA useful tidy-up.")
@@ -108,17 +110,18 @@ async function idleGate(
 }
 
 describe("a dream that would lose text of a note", () => {
-  test("#given one lossy note among two changes #when the run settles #then that note stays, the other lands, and nothing counts as a failure", async () => {
+  test("#given a lossy note, a good change and a new note without old lines #when the run settles #then one note is reported as left, the good change lands, and nothing counts as a failure", async () => {
     const { item, result, paths } = await run({
       seedFiles: { [GUIDE]: guide, [OTHER]: other },
       automatic: true,
       checkedBy: "reflection",
-      commit: edits({ [GUIDE]: note("Build first."), [OTHER]: tidied }),
+      commit: edits({ [GUIDE]: note("Build first."), [OTHER]: tidied, [REPORT]: note("The guide was shortened.") }),
     })
 
     expect(result).toMatchObject({ outcome: "merged", completion: { droppedCount: 1, dropReason: "lost_text" } })
     expect(await readFile(join(paths.repo, GUIDE), "utf8")).toBe(guide)
     expect(await readFile(join(paths.repo, OTHER), "utf8")).toBe(tidied)
+    expect(existsSync(join(paths.repo, REPORT))).toBe(false)
     expect(existsSync(item.worktree.dir)).toBe(false)
     expect(await readReflectionHealth(join(paths.reflection, "completions"))).toMatchObject({
       streak: 0,

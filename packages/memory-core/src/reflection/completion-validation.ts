@@ -7,29 +7,13 @@ import { describeFrontmatterViolation } from "../memfs/frontmatter-validation"
 import { isMemoryContentPath } from "../memfs/paths"
 import { SOUL_PATHS } from "../soul/paths"
 import { redactSecretLikeMaterial } from "../sync/redact"
-import {
-  commitCount,
-  readDroppedTrailers as readTrailersAt,
-  squashWithoutPaths,
-  type DroppedEntry,
-} from "./completion-repair"
+import { commitCount, readDroppedTrailers, type DroppedEntry } from "./completion-repair"
 import type { ReflectionWorktree } from "./worktree"
 
 const GIT_TIMEOUT_MS = 30_000
 
 export type { DroppedEntry }
-export { describeDroppedEntries } from "./completion-repair"
-
-/** The drop report a validated tip carries, read past the gate's own link-repair commit when one sits on top. */
-export async function readDroppedTrailers(
-  exec: GitExec,
-  dir: string,
-  baseSha: string,
-  tipSha: string,
-): Promise<DroppedEntry[]> {
-  const repair = await (await import("#memory-completion-links")).recognizeLinkRepair(exec, dir, baseSha, tipSha)
-  return await readTrailersAt(exec, dir, baseSha, repair?.runTip ?? tipSha)
-}
+export { describeDroppedEntries, readDroppedTrailers } from "./completion-repair"
 
 /**
  * `dropped` lists entries the gate removed so the valid ones could land; absent when nothing was dropped.
@@ -71,8 +55,8 @@ export function validateDreamTokenBudget(input: {
 
 export interface CompletionValidationOptions {
   /**
-   * In a dream, a note goes back to its old text when a line of it would stand in no note afterwards; the rest of the
-   * dream lands. In any other run (the default), a note cut to less than half that lost most of its lines is restored,
+   * In a dream, a note goes back to its old text when one of its lines would stand less often in the notes than
+   * before; the rest of the dream lands. In any other run (the default), a note cut to less than half that lost most of its lines is restored,
    * and so is everything under `notes/facts/` (#16207).
    */
   readonly kind?: "reflection" | "dream"
@@ -141,10 +125,11 @@ const MAX_REPAIR_ROUNDS = 3
 /**
  * One entry that fails validation must not discard the run's valid entries.
  *
- * This REWRITES the run's branch when an entry is dropped (reset --soft to the base, then one commit without
- * the dropped paths), also when a caller only probes eligibility, and also on a later failure: a run that then
+ * This REWRITES the run's branch when an entry is dropped (one commit on the base without the dropped paths),
+ * also when a caller only probes eligibility, and also on a later failure: a run that then
  * fails is discarded, so the rewrite is never merged. The squashed commit carries one
- * `Omo-Completion-Dropped` trailer per dropped entry, so validating the same tip again reports them. Each round collects
+ * `Omo-Completion-Dropped` trailer per dropped entry, so validating the branch again reports them and keeps them
+ * out, also when a stopped repair left some of them in the worktree and a recovery committed them again. Each round collects
  * every per-entry failure (secret-like content or name, invalid frontmatter, a protected note, most of a note lost or,
  * in a dream, any line of it; a removed note that a note left as it was still links to); when there are any,
  * the branch is rewritten without those entries and screened again. Structural refusals (a path
@@ -157,18 +142,30 @@ async function screenEntries(
   startTip: string,
   options: CompletionValidationOptions,
 ): Promise<CompletionValidation> {
-  const { findLinkedRemovals, findLostLines, findProtectedNotes, findSecretLikeFailures, findShrunkNotes } =
-    await import("#memory-completion-links")
+  const {
+    findLinkedRemovals,
+    findLostLines,
+    findProtectedNotes,
+    findSecretLikeFailures,
+    findShrunkNotes,
+    squashWithoutPaths,
+  } = await import("#memory-completion-links")
   const dir = worktree.dir
   const dropped = new Map<string, string>()
   // A retry can start on a repair commit: what that repair left out still counts, and is reported again.
-  for (const entry of await readTrailersAt(exec, dir, recordedBase, startTip)) dropped.set(entry.path, entry.reason)
+  for (const entry of await readDroppedTrailers(exec, dir, recordedBase, startTip)) {
+    dropped.set(entry.path, entry.reason)
+  }
   const droppedList = (): { dropped?: DroppedEntry[] } =>
     dropped.size === 0 ? {} : { dropped: [...dropped].map(([path, reason]) => ({ path, reason })) }
   let tipSha = startTip
   for (let round = 0; ; round += 1) {
     if (tipSha === recordedBase) return { status: "no_changes", tipSha, changedPaths: [], ...droppedList() }
     const changedPaths = await listReflectionChangedPaths(exec, dir, recordedBase, tipSha)
+    // Everything was taken out: the tip is a commit with the base's tree that only carries the report.
+    if (changedPaths.length === 0 && dropped.size > 0) {
+      return { status: "no_changes", tipSha, changedPaths: [], ...droppedList() }
+    }
     for (const path of changedPaths) {
       if (!isConfinedRepoPath(worktree.parent.dir, path) || path.split("/").includes(".git")) {
         return { status: "failed", detail: `Changed path escapes the memory repository: ${path}` }
@@ -195,6 +192,10 @@ async function screenEntries(
     const kind = options.kind ?? "reflection"
     const kept = await findProtectedNotes((argv) => git(exec, dir, argv), recordedBase, tipSha, kind)
     for (const [path, reason] of kept) invalid.set(path, reason)
+    for (const path of changedPaths) {
+      const reason = dropped.get(path)
+      if (reason !== undefined) invalid.set(path, reason)
+    }
     // Checked on the notes that will land: an entry about to be dropped is out of the branch in the next round.
     if (secrets.length === 0 && invalid.size === 0) {
       const shrunk =

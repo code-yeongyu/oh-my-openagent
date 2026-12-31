@@ -60,13 +60,11 @@ test("#given a dream that condenses a long note to a summary #when its recorded 
 })
 
 describe("targeted dream finalization scope (#12642)", () => {
-  test("#given a targeted dream that removes its linked target #when its recorded outcome finalizes #then it merges with the gate's link repair", async () => {
+  test("#given a targeted dream that removes its linked target, a note without text #when its recorded outcome finalizes #then it merges with the gate's link repair", async () => {
     // when
     const { item, result } = await finalize({
       seedFiles: {
-        [TARGET]: note("Target", "t\n"),
-        // The target's only line stands in another note, so removing the target loses no text.
-        "reference/kept.md": note("Kept", "t\n"),
+        [TARGET]: note("Target", ""),
         "reference/user.md": note("User", "[[reference/target.md|the target]]\n"),
       },
       targetDoc: TARGET,

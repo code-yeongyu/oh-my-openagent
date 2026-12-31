@@ -5,8 +5,10 @@ import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import { FRONTMATTER_RE } from "../memfs/frontmatter-scalar"
 import { describeFrontmatterViolation } from "../memfs/frontmatter-validation"
 import { isMemoryContentPath } from "../memfs/paths"
+import { parseCatFileBatch } from "../git/repo-tree"
 import { scanSecretLikeMaterial } from "../sync/redact"
 import { restampContent } from "../tools/claim-frontmatter"
+import { noteLines } from "./completion-note-text"
 import { isReadOnlyNote } from "./completion-protected"
 import { literalPathspecRunner, readDroppedTrailers, type Run } from "./completion-repair"
 import { listTree, must, removedPaths } from "./link-removals"
@@ -17,6 +19,7 @@ export { findSecretLikeFailures } from "./completion-secret-scan"
 export { findProtectedNotes } from "./completion-protected"
 export { findShrunkNotes } from "./completion-shrink"
 export { findLostLines } from "./completion-lost-lines"
+export { squashWithoutPaths } from "./completion-repair"
 
 /** The gate's link-repair commit sitting on a run tip, recognised by recomputing it (#12642). */
 export interface RecognizedLinkRepair {
@@ -153,28 +156,47 @@ export async function findLinkedRemovals(
   kept: ReadonlySet<string>,
 ): Promise<Map<string, string>> {
   const run = literalPathspecRunner(exec, dir)
-  const live = new Set((await listTree(run, runTip)).map((entry) => entry.path))
-  const { removed } = await removedPaths(run, baseSha, runTip, live)
+  const [after, before] = [await blobIds(run, runTip), await blobIds(run, baseSha)]
+  const { removed } = await removedPaths(run, baseSha, runTip, new Set(after.keys()))
   const needed = new Map<string, string>()
   if (removed.size === 0) return needed
-  const queue = [
-    ...(await notesNaming(run, runTip, [...removed.keys()])).map((path) => [runTip, path] as const),
-    ...[...kept].map((path) => [baseSha, path] as const),
+  // A kept note is read at its old text; one the run created has none and goes away.
+  let wave = [
+    ...(await notesNaming(run, runTip, [...removed.keys()])).map((path) => [path, after.get(path), false] as const),
+    ...[...kept].map((path) => [path, before.get(path), true] as const),
   ]
-  for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
-    const [revision, path] = next
-    // A kept note is read at its old text; one the run created has none and goes away.
-    if ((await run(["cat-file", "-e", `${revision}:${path}`])).code !== 0) continue
-    const text = await noteText(run, revision, path)
-    if (text === undefined || (revision === runTip && !isReadOnlyNote(text))) continue
-    for (const [gone, successor] of removed) {
-      if (needed.has(gone) || repointLinks(path, text, { live, removed: new Map([[gone, successor]]) }) === text)
-        continue
-      needed.set(gone, `${path} stays as it was and links to this note`)
-      queue.push([baseSha, gone])
+  while (wave.length > 0) {
+    const ids = [...new Set(wave.flatMap(([, id]) => id ?? []))]
+    const batch = await run(["cat-file", "--batch"], undefined, `${ids.join("\n")}\n`)
+    if (batch.code !== 0) throw new Error(batch.stderr.trim() || "git cat-file --batch failed")
+    const texts = parseCatFileBatch(batch.stdoutBytes ?? Buffer.from(batch.stdout))
+    const next: typeof wave = []
+    for (const [path, id, old] of wave) {
+      const text = id === undefined ? undefined : texts.get(id)
+      if (text === undefined || !(old || isReadOnlyNote(text))) continue
+      noteLines(path, FRONTMATTER_RE.exec(text)?.[2] ?? text, (target, wiki) => {
+        const gone = wiki && !removed.has(target) ? `${target}.md` : target
+        if (removed.has(gone) && !needed.has(gone)) {
+          needed.set(gone, `${path} stays as it was and links to this note`)
+          next.push([gone, before.get(gone), true])
+        }
+        return target
+      })
     }
+    wave = next
   }
   return needed
+}
+
+/** Path -> blob id of every file at `revision`. */
+async function blobIds(run: Run, revision: string): Promise<Map<string, string>> {
+  const ids = new Map<string, string>()
+  for (const record of (await must(run, ["ls-tree", "-r", "-z", "--full-tree", revision])).split("\0")) {
+    const tab = record.indexOf("\t")
+    const [, type, id] = record.slice(0, tab).split(" ")
+    if (type === "blob" && id !== undefined) ids.set(record.slice(tab + 1), id)
+  }
+  return ids
 }
 
 /** Notes whose text holds a removed note's file name; a link to it cannot be written without that name. */

@@ -43,6 +43,7 @@ export {
   findSecretLikeFailures,
   findShrunkNotes,
   recognizeLinkRepair,
+  squashWithoutPaths,
 } from "@oh-my-opencode/memory-core/completion-links"
 export { estimateSystemTokens } from "./tokens"
 export { validateSystemBudget, writeSystemTokenEstimate } from "../worker/system-budget"

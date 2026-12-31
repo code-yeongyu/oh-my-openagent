@@ -161,18 +161,17 @@ describe("reflection completion repoints links to the notes a run removed (#1264
     expect(second).toEqual(first)
   })
 
-  it("#given one run that archives a ledger and removes a note whose text stands elsewhere #when validated #then only the archived path links to ARCHIVE.md", async () => {
+  it("#given one run that archives a ledger and moves the only line of another note away #when validated #then only the archived path links to ARCHIVE.md", async () => {
     // given
     const worktree = await fixture({
       "ARCHIVE.md": "# Archive\n",
       "notes/facts/2026-01.md": note("Explicit facts for 2026-01", "- [2026-01-02] Old fact.\n"),
       "notes/secret-project.md": note("Secret", "forget me\n"),
-      "notes/user.md": note(
-        "User",
-        "[[notes/facts/2026-01.md]] and [[notes/secret-project.md|that project]].\nforget me\n",
-      ),
+      "notes/kept.md": note("Kept", "kept\n"),
+      "notes/user.md": note("User", "[[notes/facts/2026-01.md]] and [[notes/secret-project.md|that project]].\n"),
     })
     await git(worktree.dir, "rm", "-q", "notes/facts/2026-01.md", "notes/secret-project.md")
+    await put(worktree.dir, "notes/kept.md", note("Kept", "kept\nforget me\n"))
     await put(
       worktree.dir,
       "ARCHIVE.md",
