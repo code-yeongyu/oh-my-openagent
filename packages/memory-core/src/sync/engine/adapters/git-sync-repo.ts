@@ -105,10 +105,12 @@ export function createGitSyncRepo(options: GitSyncRepoOptions): SyncRepo {
       for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt += 1) {
         const parent = await head()
         const tree = await treeOnto(parent, paths)
-        const commit = await withGitLockRetry(() => run(["commit-tree", tree, ...(parent === null ? [] : ["-p", parent]), "-F", "-"], {
-          env: author,
-          stdin: message,
-        }))
+        const commit = await withGitLockRetry(() =>
+          run(["commit-tree", tree, ...(parent === null ? [] : ["-p", parent]), "-F", "-"], {
+            env: author,
+            stdin: message,
+          }),
+        )
         // A lock file a crashed writer left behind goes through the same recovery as a memory write:
         // reclaimed when its owner is proven dead, otherwise surfaced as StrandedGitLockError.
         const moved = await withStrandedGitLockRecovery(root, () => moveHead(commit, parent))
