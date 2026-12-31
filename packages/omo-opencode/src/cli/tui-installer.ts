@@ -194,7 +194,7 @@ export async function runTuiInstaller(args: InstallArgs, version: string): Promi
       p.outro(color.red("Installation failed."))
       return 1
     }
-    spinner.stop(nativeInstallSuccessLine(outcome.verified))
+    spinner.stop(nativeInstallSuccessLine(outcome))
     for (const note of outcome.notes) p.log.info(note)
     for (const warning of outcome.warnings) p.log.warn(warning)
     const setup = await offerNativeSetup(outcome, {
