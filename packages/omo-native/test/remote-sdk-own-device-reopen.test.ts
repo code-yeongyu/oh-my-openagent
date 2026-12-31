@@ -104,11 +104,21 @@ test("#given a stopped engine #when a parked session is opened #then the engine 
   })
 })
 
+test("#given a parked session whose folder is gone #when opened with a workspace #then it goes on there", () =>
+  withContractHost({ durableId: "other" }, async (host) => {
+    transcriptIn(host.root, { cwd: join(host.root, "gone") })
+    const { sessions } = clientOn(host)
+    expect((await sessions.open({ device: "local", session: ID })).kind).toBe("error")
+    expect(host.frames.map(({ frame }) => frame.type)).not.toContain("open_session")
+    await sessions.open({ device: "local", session: ID, workspace: host.root })
+    expect(host.frames.find(({ frame }) => frame.type === "open_session")?.frame).toMatchObject({ cwd: host.root })
+  }))
+
 test("#given an open that names a session #when it also carries a new session's settings #then it is refused by field", () =>
   withContractHost({}, async (host) => {
     expect(
       await clientOn(host).sessions.open({ device: "local", session: ID, workspace: host.root, model: "p/m" }),
-    ).toMatchObject({ code: "invalid_arguments", details: { fields: ["workspace", "model"] } })
+    ).toMatchObject({ code: "invalid_arguments", details: { fields: ["model"] } })
     expect(host.frames).toHaveLength(0)
   }))
 

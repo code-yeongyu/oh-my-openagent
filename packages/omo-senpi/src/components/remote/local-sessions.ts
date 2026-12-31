@@ -30,7 +30,7 @@ export const createLocalSessions = (
     return transcript.kind === "found" ? parked(self, session) : transcript
   },
   /** Opens the session a durable id names again; a session that runs already is answered as it is. */
-  reopen: async (self: string, session: string): Promise<LocalOpen> => {
+  reopen: async (self: string, session: string, workspace?: string): Promise<LocalOpen> => {
     const probe: WireProbe = { sent: false }
     try {
       const { owner } = await localOwner(() => hostOn(probing(probe, new Set())), session, {
@@ -43,7 +43,10 @@ export const createLocalSessions = (
     }
     const transcript = transcriptOf(transcripts, self, session)
     if (transcript.kind !== "found") return transcript
-    const opened = await openOnThisDevice(hostOn, self, { sessionPath: transcript.session_path, cwd: transcript.cwd })
+    const opened = await openOnThisDevice(hostOn, self, {
+      sessionPath: transcript.session_path,
+      cwd: workspace ?? transcript.cwd,
+    })
     // The engine opens what the file holds by then. Another session's handle is never answered for this one.
     if (opened.kind === "ok" && opened.key !== session)
       return remoteFailure(

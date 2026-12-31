@@ -286,8 +286,9 @@ export type { PermissionPreset }
  */
 export type OpenRequest = {
   readonly device: string
-  /** The durable id of an existing session to open again. It keeps its own settings, so only `first` may go with it. */
+  /** The durable id of an existing session to open again. It keeps its own settings; only `workspace` and `first` may go with it. */
   readonly session?: string
+  /** The folder. For an existing session on this device: where it goes on, by default the folder in its transcript. */
   readonly workspace?: string
   readonly name?: string
   readonly worktree?: { readonly branch?: string; readonly base?: string }
