@@ -28,6 +28,7 @@ export async function commitReflectionChildEdits(
   worktree: ReflectionWorktree,
   input: {
     readonly runDir: string
+    readonly onEmptiedNotes?: (paths: readonly string[]) => Promise<void>
     readonly agentId: string
     readonly kind: "reflection" | "dream"
     /** The one document the run may change: a message file an earlier run committed is not its to remove. */
@@ -47,6 +48,8 @@ export async function commitReflectionChildEdits(
   for (const { path, isNew } of paths) {
     if ((await settleEdit(join(worktree.dir, path), path, isNew)) === "emptied") restore.push(path)
   }
+  const emptied = restore.filter((path) => path.endsWith(".md"))
+  if (emptied.length > 0) await input.onEmptiedNotes?.(emptied)
   if (restore.length > 0) {
     const restored = await git(worktree, ["--literal-pathspecs", "checkout", "-q", "HEAD", "--", ...restore])
     if (restored.code !== 0) return failed("git checkout", restored.stderr)

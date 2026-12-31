@@ -62,28 +62,31 @@ test("#given a move to reference and a link update #when one separate line vanis
   expect(result.changedPaths).toEqual(["reference/move.md", "system/links.md"])
 })
 
-test("#given forgotten notes and old facts #when a dream also deletes protected notes #then only the facts and forgotten notes disappear", async () => {
+test("#given forgotten notes and old facts #when a dream also deletes protected notes #then only a clean proposal can remove text", async () => {
   const facts = "notes/facts/2025-01.md"
   const forgotten = "notes/temporary.md"
   const archive = "- 2025-01 (notes/facts/2025-01.md): released the package."
   const lost = ["people/partner.md", "reference/guide.md", "system/preferences.md"]
-  const { tree, result } = await dream(
-    {
-      [facts]: note("The package was released in January after review."),
-      [forgotten]: note("The user asked to forget this detail."),
-      "skills/build/SKILL.md": note("Run the tests after publishing."),
-      ...Object.fromEntries(lost.map((path) => [path, note("Keep the details from " + path)])),
-    },
-    {
-      [facts]: null,
-      [forgotten]: null,
-      "ARCHIVE.md": archive + "\n",
-      "skills/build/SKILL.md": note("Run the tests before publishing."),
-      ...Object.fromEntries(lost.map((path) => [path, null])),
-    },
-  )
-  expect(result.dropped?.map((entry) => entry.path).sort()).toEqual(lost)
-  expect(result.changedPaths).toEqual(["ARCHIVE.md", facts, forgotten, "skills/build/SKILL.md"])
+  const before = {
+    [facts]: note("The package was released in January after review."),
+    [forgotten]: note("The user asked to forget this detail."),
+    "skills/build/SKILL.md": note("Run the tests after publishing."),
+    ...Object.fromEntries(lost.map((path) => [path, note("Keep the details from " + path)])),
+  }
+  const edits = {
+    [facts]: null,
+    [forgotten]: null,
+    "ARCHIVE.md": archive + "\n",
+    "skills/build/SKILL.md": note("Run the tests before publishing."),
+  }
+  const clean = await dream(before, edits)
+  expect(clean.result.dropped).toBeUndefined()
+  expect(clean.result.changedPaths).toEqual(["ARCHIVE.md", facts, forgotten, "skills/build/SKILL.md"])
+  expect(await read(clean.tree.dir, "ARCHIVE.md")).toBe(archive + "\n")
+
+  const { tree, result } = await dream(before, { ...edits, ...Object.fromEntries(lost.map((path) => [path, null])) })
+  expect(result.dropped?.map((entry) => entry.path).sort()).toEqual(Object.keys(before).sort())
+  expect(result.changedPaths).toEqual(["ARCHIVE.md"])
   expect(await read(tree.dir, "ARCHIVE.md")).toBe(archive + "\n")
 })
 

@@ -14,15 +14,15 @@ const keeper = "This part stays in place."
 const instruction = "Always ask before posting."
 const typo = "Always ask before costing."
 
-test("#given two edited reference notes #when a card is restored #then recover only the move the dream kept", async () => {
+test("#given two edited reference notes #when a card is restored #then recover both the move and the separate cut", async () => {
   const other = "reference/other.md"
   const result = await land(
     { [source]: note(detail + "\n" + keeper), [card]: note(instruction), [other]: note("Retired build instructions.") },
     { [source]: note(keeper), [card]: note(typo + "\n" + detail), [other]: note(keeper) },
   )
   expect(await result.text(source)).toContain(detail)
-  expect(await result.text(other)).toBe(note(keeper))
-  expect(result.dropped).toEqual([card, source])
+  expect(await result.text(other)).toBe(note("Retired build instructions."))
+  expect(result.dropped).toEqual([card, other, source])
 })
 
 test("#given a three-note chain #when the last card is restored #then the handoff and the archive return too", async () => {

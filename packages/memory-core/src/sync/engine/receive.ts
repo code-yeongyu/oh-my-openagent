@@ -10,6 +10,7 @@ import type { EngineDeps } from "./engine-deps"
 import { acceptedItems } from "./item-keys"
 import { toBase64, type IncomingRecord, type SyncJournal } from "./journal"
 import type { PulledEntry, RefusalCode, SnapshotRef, Verdict } from "./ports"
+import { yieldToEventLoop } from "./yield"
 
 const PAGE = 100
 
@@ -117,6 +118,7 @@ export async function receive(deps: EngineDeps, journal: SyncJournal): Promise<R
         if (problem !== null) return refusal(entry, problem)
       }
       expected = entry.seq + 1
+      await yieldToEventLoop()
     }
     const last = page.entries.at(-1)
     if (!page.more || last === undefined) {

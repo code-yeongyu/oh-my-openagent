@@ -57,6 +57,7 @@ export interface DurableFinalizationDecision {
   readonly integrationSha?: string
   readonly droppedCount?: number
   readonly dropReason?: string
+  readonly droppedPaths?: readonly string[]
   /** The supervisor died before publishing; its child's committed tip was validated and recovered. */
   readonly recoveredFromWorktree?: true
 }

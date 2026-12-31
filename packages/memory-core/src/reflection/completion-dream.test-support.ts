@@ -8,14 +8,17 @@ export const note = (body: string) => renderMemoryFile({ description: "Project n
 
 export async function land(
   before: Record<string, string>,
-  edits: Record<string, string | null>,
+  edits: Record<string, string | null> | ((dir: string) => Promise<void>),
   concurrent?: Record<string, string>,
 ) {
   const tree = await linkFixture(before)
   const parent = tree.parent.dir
-  for (const [path, text] of Object.entries(edits)) {
-    if (text === null) await git(tree.dir, "rm", "-q", "--", path)
-    else await put(tree.dir, path, text)
+  if (typeof edits === "function") await edits(tree.dir)
+  else {
+    for (const [path, text] of Object.entries(edits)) {
+      if (text === null) await git(tree.dir, "rm", "-q", "--", path)
+      else await put(tree.dir, path, text)
+    }
   }
   const independent = "notes/independent.md"
   await put(tree.dir, independent, note("A separate update."))

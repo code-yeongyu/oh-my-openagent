@@ -59,7 +59,7 @@ export async function findLostLines(
   git: Git,
   baseSha: string,
   tipSha: string,
-  originalTipSha = tipSha,
+  alreadyRestored = false,
 ): Promise<Map<string, string>> {
   const base = await markdownTree(git, baseSha)
   const tip = await markdownTree(git, tipSha)
@@ -70,9 +70,7 @@ export async function findLostLines(
   )
   if (!checked.length && !changed.size) return dropped
 
-  // Earlier validation rounds may already have removed a destination with invalid frontmatter.
-  const originalTip = originalTipSha === tipSha ? tip : await markdownTree(git, originalTipSha)
-  const ids = new Set([...tip.values(), ...originalTip.values(), ...checked.map(([, oid]) => oid)])
+  const ids = new Set([...tip.values(), ...checked.map(([, oid]) => oid)])
   const batch = await git(["cat-file", "--batch"], [...ids].join("\n") + "\n")
   const blobs = parseCatFileBatch(batch.stdoutBytes ?? Buffer.from(batch.stdout))
   function body(oid: string): string {
@@ -90,11 +88,6 @@ export async function findLostLines(
     .filter(({ path }) => path.startsWith("reference/") && tip.has(path))
     .map(({ path, original }) => ({ path, before: new Set(original) }))
   const lines = new Map([...landing].map(([path, text]) => [path, bodyLines(path, text)]))
-  const held = new Set<string>()
-  for (const [path, oid] of originalTip) {
-    const values = tip.get(path) === oid ? lines.get(path) : bodyLines(path, body(oid))
-    for (const line of values ?? []) held.add(line)
-  }
 
   function restore(path: string, reason: string) {
     dropped.set(path, reason)
@@ -110,10 +103,13 @@ export async function findLostLines(
     }
   }
 
-  // A restore can erase the last copy of text moved from any note, including an edited archive.
+  // A destination can combine or paraphrase several sources. After any refusal, even a small
+  // cut elsewhere must have a replacement in the landing tree. Each retry restores at least
+  // one more path, and restored paths never re-enter the proposal.
   for (;;) {
     const kept = lineOwners(lines)
     const count = dropped.size
+    const preserveAll = alreadyRestored || count > 0
     for (const { path, old, original } of before) {
       if (dropped.has(path)) continue
       const owner = person(path)
@@ -121,8 +117,8 @@ export async function findLostLines(
         ? lostSoulLines(path, old, landing.get(path) ?? "")
         : original.filter((line) => {
             const locations = kept.get(line)
-            if (locations && (!owner || locations.has(owner) || locations.has(""))) return false
-            return held.has(line) || protectedLine(path, line, !tip.has(path))
+            if (locations) return !!owner && !locations.has(owner) && !locations.has("")
+            return preserveAll || protectedLine(path, line, !tip.has(path))
           }).length
       if (lost) restore(path, `the dream would lose ${lost} line${lost === 1 ? "" : "s"}`)
     }

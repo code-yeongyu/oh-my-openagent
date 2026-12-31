@@ -79,6 +79,8 @@ function isCompletionRecord(value: unknown): value is ReflectionCompletionRecord
     typeof record.outcome === "string" &&
     typeof record.startedAt === "string" &&
     typeof record.finishedAt === "string" &&
+    (record.droppedPaths === undefined ||
+      (Array.isArray(record.droppedPaths) && record.droppedPaths.every((path) => typeof path === "string"))) &&
     (record.droppedCount === undefined ||
       (Number.isSafeInteger(record.droppedCount) && Number(record.droppedCount) >= 0)) &&
     !!delivery &&

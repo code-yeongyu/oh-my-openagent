@@ -60,6 +60,7 @@ export function ledgerCompletionRecord(input: {
       : {}),
     ...(current.validatedChangedPaths === undefined ? {} : { filesChanged: current.validatedChangedPaths.length }),
     ...(decision.droppedCount === undefined ? {} : { droppedCount: decision.droppedCount }),
+    ...(decision.droppedPaths === undefined ? {} : { droppedPaths: decision.droppedPaths }),
     ...(decision.dropReason === undefined ? {} : { dropReason: decision.dropReason }),
     consecutiveFailures: input.consecutiveFailures,
     ...(current.launcher === undefined ? {} : { launcher: current.launcher }),

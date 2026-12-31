@@ -13,6 +13,7 @@ import {
   probeReflectionIntegration,
   preflightReflectionDescriptions,
   readDroppedTrailers,
+  redactSecretLikeMaterial,
   validateCompletion,
   validateDreamTokenBudget,
   withLock,
@@ -28,6 +29,31 @@ import { readRunJson, readRunTextTail, updateRunLedger, type RunOutcome } from "
 import { holdIntegration, type IntegrationHold } from "./run-integration-hold"
 import type { DurableFinalizationDecision, RunFinalizationContext } from "./run-finalization-types"
 import { parseReservationRunLedger, worktreeFromLedger, type ReservationRunLedger } from "./reservation-run-ledger"
+
+/** Recovery and normal completion must screen the same proposal, including pre-commit repairs. */
+export async function validateChildEdits(
+  context: RunFinalizationContext,
+  runDir: string,
+  ledger: ReservationRunLedger,
+  worktree: ReturnType<typeof worktreeFromLedger>,
+) {
+  let restoredPaths = ledger.emptiedPaths
+  const committed = await commitReflectionChildEdits(worktree, {
+    runDir,
+    agentId: context.identity.id,
+    kind: ledger.kind === "dream" ? "dream" : "reflection",
+    targetDoc: ledger.targetDoc,
+    async onEmptiedNotes(paths) {
+      if (ledger.kind !== "dream") return
+      // Record before checkout so a retry after a crash also knows this was a partial refusal.
+      restoredPaths = [...new Set([...(restoredPaths ?? []), ...paths.map((path) => redactSecretLikeMaterial(path))])]
+      await updateRunLedger(join(runDir, "ledger.json"), { emptiedPaths: restoredPaths })
+    },
+  })
+  if (committed.status === "failed") return committed
+  await preflightReflectionDescriptions(worktree, ledger.baseSha, worktree.exec, context.warn)
+  return validateCompletion(worktree, ledger.baseSha, worktree.exec, { kind: ledger.kind, restoredPaths })
+}
 
 export async function resolveFinalizationDecision(
   context: RunFinalizationContext,
@@ -61,22 +87,7 @@ export async function resolveFinalizationDecision(
   const worktree = worktreeFromLedger(context.identity, ledger)
   let validated = validatedFromLedger(ledger)
   if (validated === undefined && existsSync(worktree.dir)) {
-    const committed = await commitReflectionChildEdits(worktree, {
-      runDir,
-      agentId: context.identity.id,
-      kind: ledger.kind === "dream" ? "dream" : "reflection",
-      targetDoc: ledger.targetDoc,
-    })
-    if (committed.status === "failed") {
-      const decision = { outcome: "failed" as const, reason: "completion_validation", detail: committed.detail }
-      await checkpointDecision(ledgerPath, decision)
-      await cleanupAndRecord(context, ledger, runDir)
-      return decision
-    }
-    await preflightReflectionDescriptions(worktree, ledger.baseSha, worktree.exec, context.warn)
-    const validation = await validateCompletion(worktree, ledger.baseSha, worktree.exec, {
-      kind: ledger.kind,
-    })
+    const validation = await validateChildEdits(context, runDir, ledger, worktree)
     const dropped = "dropped" in validation ? (validation.dropped ?? []) : []
     const drop = dropMetadata(dropped)
     if (validation.status === "valid") {
@@ -213,22 +224,26 @@ export async function resolveFinalizationDecision(
 }
 
 function dropMetadata(
-  entries: readonly { readonly reason: string }[],
-): Pick<DurableFinalizationDecision, "droppedCount" | "dropReason"> {
+  entries: readonly { readonly path: string; readonly reason: string }[],
+): Pick<DurableFinalizationDecision, "droppedCount" | "dropReason" | "droppedPaths"> {
   if (entries.length === 0) return {}
   const causes = entries.map((entry) => childFailureCause(entry.reason))
   const frontmatter = causes.some((cause) => cause?.startsWith("invalid frontmatter:"))
   const secret = causes.some((cause) => cause?.startsWith("secret_like_content:"))
   return {
     droppedCount: entries.length,
+    droppedPaths: entries.slice(0, 3).map(({ path }) => redactSecretLikeMaterial(path)),
     dropReason:
       frontmatter && secret ? "mixed" : frontmatter ? "frontmatter" : secret ? "secret_like_content" : "validation",
   }
 }
 
-function ledgerDrop(ledger: ReservationRunLedger): Pick<DurableFinalizationDecision, "droppedCount" | "dropReason"> {
+function ledgerDrop(
+  ledger: ReservationRunLedger,
+): Pick<DurableFinalizationDecision, "droppedCount" | "dropReason" | "droppedPaths"> {
   return {
     ...(ledger.droppedCount === undefined ? {} : { droppedCount: ledger.droppedCount }),
+    ...(ledger.droppedPaths === undefined ? {} : { droppedPaths: ledger.droppedPaths }),
     ...(ledger.dropReason === undefined ? {} : { dropReason: ledger.dropReason }),
   }
 }
@@ -255,6 +270,7 @@ async function checkpointDecision(path: string, decision: DurableFinalizationDec
     finalizeOutcome: decision.outcome,
     droppedCount: decision.droppedCount,
     dropReason: decision.dropReason,
+    droppedPaths: decision.droppedPaths,
     ...(decision.reason === undefined ? {} : { finalizeReason: decision.reason }),
     ...(decision.detail === undefined ? {} : { finalizeDetail: decision.detail }),
   })
@@ -266,6 +282,7 @@ async function checkpointIntegrated(path: string, decision: DurableFinalizationD
     finalizeOutcome: decision.outcome,
     droppedCount: decision.droppedCount,
     dropReason: decision.dropReason,
+    droppedPaths: decision.droppedPaths,
     ...(decision.reason === undefined ? {} : { finalizeReason: decision.reason }),
     ...(decision.detail === undefined ? {} : { finalizeDetail: decision.detail }),
     integrationSha: decision.integrationSha,

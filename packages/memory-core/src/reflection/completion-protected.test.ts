@@ -74,18 +74,30 @@ describe("what a run may not do to an existing note (#16207)", () => {
     expect(await read("notes/facts/2027-01.md")).toBeUndefined()
   })
 
-  it("#given a dream #when it archives facts and touches a read_only note #then only the read_only note is restored", async () => {
-    const { result, read } = await land("dream", {
-      "notes/facts/2026-12.md": null,
-      "ARCHIVE.md": "# Archive\n\n- 2026-12 (notes/facts/2026-12.md): one fact, kept in short.\n",
-      "notes/locked.md": note("changed", "read_only: true\n"),
-    })
+  it("#given a read_only refusal #when a dream archives facts #then only a verbatim move may remove the source", async () => {
+    const facts = "notes/facts/2026-12.md"
+    const locked = "notes/locked.md"
+    const archive = "# Archive\n\n- 2026-12 (notes/facts/2026-12.md): one fact, kept in short.\n"
+    const changes = { [facts]: null, [locked]: note("changed", "read_only: true\n") }
 
-    expect(result).toMatchObject({
+    const moved = await land("dream", { ...changes, "ARCHIVE.md": archive + "- fact\n" })
+    expect(moved.result).toMatchObject({
       status: "valid",
-      changedPaths: ["ARCHIVE.md", "notes/facts/2026-12.md"],
-      dropped: [{ path: "notes/locked.md" }],
+      changedPaths: ["ARCHIVE.md", facts],
+      dropped: [{ path: locked }],
     })
-    expect(await read("notes/locked.md")).toBe(SEED["notes/locked.md"])
+    expect(await moved.read(locked)).toBe(SEED[locked])
+    expect(await moved.read(facts)).toBeUndefined()
+    expect(await moved.read("ARCHIVE.md")).toBe(archive + "- fact\n")
+
+    const summarized = await land("dream", { ...changes, "ARCHIVE.md": archive })
+    expect(summarized.result).toMatchObject({
+      status: "valid",
+      changedPaths: ["ARCHIVE.md"],
+      dropped: [{ path: locked }, { path: facts }],
+    })
+    expect(await summarized.read(locked)).toBe(SEED[locked])
+    expect(await summarized.read(facts)).toBe(SEED[facts])
+    expect(await summarized.read("ARCHIVE.md")).toBe(archive)
   })
 })

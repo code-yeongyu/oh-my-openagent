@@ -74,6 +74,8 @@ export interface CompletionValidationOptions {
    * half that lost most of its lines is restored, and so is everything under `notes/facts/` (#16207).
    */
   readonly kind?: "reflection" | "dream"
+  /** Existing notes the parent restored before committing a dream's file edits. */
+  readonly restoredPaths?: readonly string[]
 }
 
 export async function validateCompletion(
@@ -100,7 +102,10 @@ export async function validateCompletion(
     if (based.code !== 0) {
       return { status: "failed", detail: "Reflection branch is not based on the recorded launch SHA" }
     }
-    if (tipSha === recordedBase) return { status: "no_changes", tipSha, changedPaths: [] }
+    if (tipSha === recordedBase) {
+      const dropped = restoredEntries(options)
+      return { status: "no_changes", tipSha, changedPaths: [], ...(dropped.length ? { dropped } : {}) }
+    }
 
     // A tip that is provably the gate's own earlier link repair is set aside, so the run is screened alone and the
     // repair is recomputed on the screened tip; the screen never sees, drops or squashes the repair.
@@ -134,6 +139,11 @@ export function pathsOutsideTarget(
   return validation.changedPaths.filter((path) => !allowed.includes(path) && !repairs.has(path))
 }
 
+function restoredEntries(options: CompletionValidationOptions): DroppedEntry[] {
+  if (options.kind !== "dream") return []
+  return (options.restoredPaths ?? []).map((path) => ({ path, reason: "the dream emptied the note" }))
+}
+
 const MAX_REPAIR_ROUNDS = 3
 
 /**
@@ -157,7 +167,7 @@ async function screenEntries(
   const { findProtectedNotes, findSecretLikeFailures, findShrunkNotes, findLostLines } =
     await import("#memory-completion-links")
   const dir = worktree.dir
-  const dropped = new Map<string, string>()
+  const dropped = new Map(restoredEntries(options).map(({ path, reason }) => [path, reason]))
   const droppedList = (): { dropped?: DroppedEntry[] } =>
     dropped.size === 0 ? {} : { dropped: [...dropped].map(([path, reason]) => ({ path, reason })) }
   let tipSha = startTip
@@ -194,7 +204,7 @@ async function screenEntries(
     if (secrets.length === 0 && invalid.size === 0) {
       const losses =
         kind === "dream"
-          ? await findLostLines((argv, stdin) => git(exec, dir, argv, stdin), recordedBase, tipSha, startTip)
+          ? await findLostLines((argv, stdin) => git(exec, dir, argv, stdin), recordedBase, tipSha, dropped.size > 0)
           : await findShrunkNotes((argv) => git(exec, dir, argv), recordedBase, tipSha)
       for (const [path, reason] of losses) invalid.set(path, reason)
     }
@@ -202,7 +212,7 @@ async function screenEntries(
       return { status: "failed", detail: "Reflection commits contain no changed paths" }
     }
     if (secrets.length === 0 && invalid.size === 0) {
-      if (dropped.size === 0) {
+      if (round === 0) {
         for (const entry of await readTrailersAt(exec, dir, recordedBase, tipSha)) dropped.set(entry.path, entry.reason)
       }
       return { status: "valid", tipSha, changedPaths, ...droppedList() }

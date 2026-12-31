@@ -27,7 +27,7 @@ export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletion
     droppedCount > 0
       ? {
           title: `Reflection dropped ${droppedCount} memory ${droppedCount === 1 ? "entry" : "entries"}`,
-          why: dropWhy(record.dropReason),
+          why: keptNotes(record) ?? dropWhy(record.dropReason),
         }
       : undefined
   if (record.outcome !== "merged") {
@@ -41,6 +41,13 @@ export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletion
     options,
     theme,
   )
+}
+
+function keptNotes(record: ReflectionCompletionEntry): string | undefined {
+  if (record.trigger !== "dream" || !record.droppedPaths?.length) return undefined
+  const paths = record.droppedPaths.slice(0, 3).map((path) => normalizeRendererText(path))
+  const other = (record.droppedCount ?? 0) - paths.length
+  return `Kept ${paths.join(", ")}${other > 0 ? ` and ${other} more` : ""} unchanged.`
 }
 
 function dropWhy(reason: string | undefined): string {

@@ -49,6 +49,7 @@ export interface ReflectionCompletionRecord {
   readonly filesChanged?: number
   readonly droppedCount?: number
   readonly dropReason?: string
+  readonly droppedPaths?: readonly string[]
   readonly consecutiveFailures?: number
   readonly launcher?: ReflectionLauncher
   readonly delivery: {

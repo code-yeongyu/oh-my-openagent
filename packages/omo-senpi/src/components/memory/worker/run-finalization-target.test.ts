@@ -4,6 +4,7 @@ import { join } from "node:path"
 
 import { createNodeGitExec } from "@oh-my-opencode/memory-core"
 
+import { renderReflectionCompletionEntry } from "./completion-renderers"
 import { finalizeRecordedOutcome } from "./run-finalization"
 import {
   cleanupFinalizationFixtures,
@@ -41,6 +42,40 @@ async function finalize(dream: TargetedDreamSetup, leave?: (worktreeDir: string,
   return { item, result }
 }
 
+function notice(data: unknown) {
+  const theme = { fg: (_color: string, text: string) => text, bg: (_color: string, text: string) => text }
+  return renderReflectionCompletionEntry({ data } as never, { expanded: false }, theme as never)
+    ?.render(160)
+    .join("\n")
+}
+
+test("#given five restored notes #when another edit lands #then the same notice names three and counts the rest", async () => {
+  const paths = ["a", "b", "c", "d", "e"].map((name) => `people/${name}.md`)
+  const { result } = await finalize(
+    {
+      seedFiles: {
+        [TARGET]: note("Target", "Ready.\n"),
+        ...Object.fromEntries(paths.map((path) => [path, note("Card", "Keep this instruction for " + path + "\n")])),
+      },
+      targetDoc: TARGET,
+      commit: async (dir) => {
+        await writeFile(join(dir, TARGET), note("Target", "Ready.\nReviewed.\n"))
+        await commit(dir, "fixture", "-a")
+      },
+    },
+    async (dir) => {
+      for (const path of paths) await writeFile(join(dir, path), note("Card", "Summary.\n"))
+      await commit(dir, "condense the cards", "-a")
+    },
+  )
+  expect(result?.outcome).toBe("merged")
+  expect(result?.completion?.droppedCount).toBe(5)
+  const message = notice(result?.completion)
+  for (const path of paths.slice(0, 3)) expect(message).toContain(path)
+  for (const path of paths.slice(3)) expect(message).not.toContain(path)
+  expect(message).toContain("and 2 more")
+})
+
 test("#given a dream that loses 300 reference lines #when its recorded outcome finalizes #then the note survives and the drop is reported", async () => {
   // given
   const original = note("Target", Array.from({ length: 300 }, (_, index) => `- fact ${index}\n`).join(""))
@@ -66,6 +101,7 @@ test("#given a dream that loses 300 reference lines #when its recorded outcome f
   expect(result?.outcome).toBe("no_changes")
   expect(result?.completion?.droppedCount).toBe(1)
   expect(await readFile(join(item.identity.paths.repo, TARGET), "utf8")).toBe(original)
+  expect(notice(result?.completion)).toContain(TARGET)
 })
 
 describe("targeted dream finalization scope (#12642)", () => {
@@ -162,4 +198,28 @@ describe("a commit message file next to a targeted dream's edit", () => {
       changed: TARGET,
     })
   })
+})
+
+test("#given an emptied card #when the parent repairs it before committing #then a short reference cut also returns", async () => {
+  const card = "people/min.md"
+  const original = note("Target", "Release on Friday.\nKeep the handoff log.\n")
+  const { item, result } = await finalize(
+    {
+      seedFiles: { [TARGET]: original, [card]: note("Card", "Check the delivery.\n") },
+      targetDoc: TARGET,
+      commit: async (dir) => {
+        await writeFile(join(dir, TARGET), original + "Ready.\n")
+        await commit(dir, "fixture", "-a")
+      },
+    },
+    async (dir, baseSha) => {
+      await git(dir, "reset", "-q", baseSha)
+      await writeFile(join(dir, TARGET), note("Target", "Release on Friday.\n"))
+      await writeFile(join(dir, card), "")
+    },
+  )
+  expect(await readFile(join(item.identity.paths.repo, TARGET), "utf8")).toBe(original)
+  expect(result?.outcome).toBe("no_changes")
+  expect(notice(result?.completion)).toContain(TARGET)
+  expect(notice(result?.completion)).toContain(card)
 })
