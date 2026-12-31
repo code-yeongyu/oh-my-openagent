@@ -3,6 +3,7 @@ import type { SurfaceExits } from "."
 import { INSTALL_SETUP, INSTALL_UPDATE } from "./install"
 import { DOCTOR } from "./diagnostics"
 import { ACCOUNT_SURFACE_EXITS } from "./account"
+import { DAEMON_STOP } from "./daemon"
 
 import { THREAD_SURFACE_EXITS as THREAD } from "./surface-thread"
 
@@ -154,6 +155,7 @@ export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   "remote endpoints": ENDPOINTS,
   "remote endpoints forget": ENDPOINTS,
   doctor: DOCTOR,
+  "daemon stop": DAEMON_STOP,
   "host session list": HOST_SESSION,
   "host session read": HOST_SESSION,
   "host session state": HOST_SESSION,

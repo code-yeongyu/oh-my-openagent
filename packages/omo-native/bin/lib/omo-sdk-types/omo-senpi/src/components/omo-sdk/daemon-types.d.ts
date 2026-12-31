@@ -13,6 +13,7 @@ export type DaemonStopAll = {
         readonly denied?: readonly StopGeneration[];
         readonly unproven?: readonly StopGeneration[];
         readonly reason?: string;
+        readonly detail?: string;
         readonly probe?: string;
         readonly registration?: string;
         readonly diagnosis?: string;

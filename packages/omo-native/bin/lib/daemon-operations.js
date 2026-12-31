@@ -179,6 +179,7 @@ function forceSummary(row) {
   const parts = [
     row.state,
     row.reason,
+    row.detail,
     pids(row.exited ? "exited PIDs" : "signalled PIDs", row.stopped),
     pids("unproven", row.unproven),
     pids("denied", row.denied),

@@ -130,7 +130,9 @@ describe("the root's launcher-side cores", () => {
         { cores: { threads: async () => ({}) } },
       )
     expect(build).toThrow(
-      new TypeError("createOmoSdk: cores may only add diagnostics, install, sync; threads is served by the SDK itself"),
+      new TypeError(
+        "createOmoSdk: cores may only add daemon, diagnostics, install, sync; threads is served by the SDK itself",
+      ),
     )
   })
 })

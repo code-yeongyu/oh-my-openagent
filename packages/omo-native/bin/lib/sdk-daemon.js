@@ -1,4 +1,4 @@
-import { forceStop, forceResult } from "./daemon-force-stop.js"
+import { confirmableForceStop, forceResult, forceStop } from "./daemon-force-stop.js"
 import { hasOwners, inventoryIssue, ownershipEvidence } from "./daemon-inventory.js"
 
 function failure(code, message, endpoints = []) {
@@ -115,17 +115,20 @@ async function stopAll(ports, input, signal) {
       input.wait && request.outcome === "requested" ? await waitForExit(ports, request, input, signal, until) : request,
     )
   }
-  // On a hard stop dispatch to *every* endpoint before waiting on any.
+  // On a hard stop dispatch to *every* endpoint before waiting on any. A clean
+  // stop-all ledger is confirmed even when a generation exited before the stop.
   if (input.force && input.wait) {
     for (const [index, row] of endpoints.entries()) {
       if (signal?.aborted) return cancelled()
-      if (row.stopped?.length) endpoints[index] = await waitForExit(ports, row, input, signal, until)
+      if (row.stopped?.length || confirmableForceStop(row)) {
+        endpoints[index] = await waitForExit(ports, row, input, signal, until)
+      }
     }
   }
   return signal?.aborted ? cancelled() : answer(endpoints)
 }
 
-/** @returns {Required<Pick<import("../../../omo-senpi/src/components/omo-sdk/root/members").NamespaceCore<"daemon">, "stopAll">>} */
+/** @returns {Required<Pick<import("./daemon-contract").NamespaceCore<"daemon">, "stopAll">>} */
 export function createDaemonCore(ports) {
   return { stopAll: (input = {}, options) => stopAll(ports, input, options?.signal) }
 }

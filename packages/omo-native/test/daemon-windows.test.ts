@@ -56,14 +56,25 @@ async function run(
 for (const platform of ["win32", "linux", "darwin"] as const) {
   test(`#given ${platform} #when explicitly forcing #then report target and protected hosts`, async () => {
     const rows = [terminal, host, stale, unknown]
-    const r = await run([...force, "--json"], rows, () => reply(stopped([old, current])), undefined, platform)
+    const r = await run(
+      [...force, "--json"],
+      rows,
+      (args) =>
+        socketOf(args) === one
+          ? reply(stopped([old, current]))
+          : reply({ action: "refuse", reason: "unknown_owner" }, 3),
+      undefined,
+      platform,
+    )
     expect(r.code).toBe(3)
-    expect(r.calls.slice(1)).toEqual([["host", "stop", "--json", "--socket", one, "--all", "--force"]])
+    expect(r.calls.slice(1)).toEqual(
+      [one, unknown.socket].map((socket) => ["host", "stop", "--json", "--socket", socket, "--all", "--force"]),
+    )
     expect(JSON.parse(r.out).endpoints).toMatchObject([
       { socket: terminal.socket, state: "terminal" },
       { socket: one, state: "signalled", stopped: [old, current] },
       { socket: stale.socket, state: "stale" },
-      { socket: unknown.socket, state: "unproven" },
+      { socket: unknown.socket, state: "refused", reason: "unknown_owner" },
     ])
     const drain = await run(
       ["stop", "--all", "--drain"],
@@ -112,19 +123,32 @@ describe("Windows daemon inventory and confirmed hard stop", () => {
     expect(r.err).toMatch(/other clients/i)
   })
 
-  test("#given no start time #when confirmed #then show the unproven PID and still process a proven peer", async () => {
-    const r = await run([...force, "--json"], [unknown, host], () => reply(stopped([old, current])))
+  test("#given no start time #when confirmed #then delegate to the engine and keep its per-generation verdict", async () => {
+    const r = await run([...force, "--json"], [unknown, host], (args) =>
+      socketOf(args) === unknown.socket
+        ? reply({ action: "stopped_all", stopped: [], unproven: [current], denied: [] })
+        : reply(stopped([old, current])),
+    )
     expect(r.code).toBe(3)
-    expect(r.calls.slice(1).map(socketOf)).toEqual([one])
+    expect(r.calls.slice(1).map(socketOf)).toEqual([unknown.socket, one])
     expect(JSON.parse(r.out).endpoints).toMatchObject([
-      { socket: unknown.socket, state: "unproven", unproven: [{ pid: 201 }] },
+      { socket: unknown.socket, state: "partial", unproven: [{ pid: 201 }] },
       { socket: one, state: "signalled" },
     ])
     expect(r.err).toMatch(/other clients/i)
   })
 
+  test("#given a multi-generation endpoint without a start time #when forcing #then let the engine decide every generation", async () => {
+    const history = { ...host, processStartTime: null, generations: [{ ...old, alive: false }, current] }
+    const r = await run([...force, "--json"], [history], () => reply(stopped([current])))
+    expect(r.code).toBe(0)
+    expect(r.calls.slice(1).map(socketOf)).toEqual([one])
+    expect(JSON.parse(r.out).endpoints).toMatchObject([{ socket: one, state: "signalled", stopped: [current] }])
+  })
+
   test("#given an engine refusal and mixed generations #when stopping #then preserve every outcome even on exit zero", async () => {
     const facts = {
+      detail: "The system denied the signal for this generation.",
       probe: "answered",
       registration: "start_missing",
       diagnosis: "No start time.",
@@ -223,6 +247,60 @@ describe("Windows daemon inventory and confirmed hard stop", () => {
       expect(r.code).toBe(3)
       expect(r.calls).toHaveLength(1)
     }
+  })
+
+  test("#given a signal-denied ledger with detail #when stopping #then keep the detail in JSON and the summary line", async () => {
+    const detail = "The system denied the signal for this generation."
+    const body = {
+      action: "stopped_all",
+      reason: "signal_denied",
+      detail,
+      stopped: [],
+      unproven: [],
+      denied: [current],
+    }
+    const json = await run([...force, "--json"], [host], () => reply(body, 3))
+    expect(json.code).toBe(3)
+    expect(JSON.parse(json.out).endpoints[0]).toMatchObject({
+      socket: one,
+      state: "partial",
+      reason: "signal_denied",
+      detail,
+    })
+    const text = await run(force, [host], () => reply(body, 3))
+    expect(text.out).toContain("signal_denied")
+    expect(text.out).toContain(detail)
+  })
+
+  test("#given a generation that exits before the stop #when waiting #then confirm exit even with an empty ledger", async () => {
+    let polls = 0
+    const r = await run([...force, "--wait", "--json"], [host], (args) => {
+      if (args[1] === "stop") return reply(stopped([]))
+      polls++
+      return reply({ ...host, reachable: false, generations: [], claims_live: 0 }, 3)
+    })
+    expect(r.code).toBe(0)
+    expect(polls).toBe(1)
+    expect(JSON.parse(r.out).endpoints[0]).toMatchObject({ socket: one, state: "exited", exited: [] })
+  })
+
+  test("#given a ledger missing a generation that exited on its own #when waiting #then promote once status confirms exit", async () => {
+    const r = await run([...force, "--wait", "--json"], [host], (args) =>
+      args[1] === "stop"
+        ? reply(stopped([old]))
+        : reply({ ...host, reachable: false, generations: [], claims_live: 0 }, 3),
+    )
+    expect(r.code).toBe(0)
+    expect(JSON.parse(r.out).endpoints[0]).toMatchObject({ socket: one, state: "exited" })
+  })
+
+  test("#given an empty ledger while the host stays live #when waiting #then fail closed at the deadline", async () => {
+    const r = await run([...force, "--wait", "--timeout", "1"], [host], (args) =>
+      args[1] === "stop" ? reply(stopped([])) : reply(host),
+    )
+    expect(r.code).toBe(3)
+    expect(r.out).toMatch(/timeout/i)
+    expect(r.out).not.toMatch(/drained|exited|signalled/)
   })
 
   test("#given unsupported verbs or missing confirmation #then do not contact the engine", async () => {
