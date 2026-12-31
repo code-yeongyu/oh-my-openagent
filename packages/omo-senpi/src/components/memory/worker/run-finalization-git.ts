@@ -16,11 +16,13 @@ import {
   validateCompletion,
   validateDreamTokenBudget,
   withLock,
+  type DreamBudgetMiss,
   type ReflectionOutcome,
   type ValidatedReflectionTip,
 } from "@oh-my-opencode/memory-core"
 
 import { estimateSystemTokens } from "../commands/tokens"
+import { systemTreeId } from "../dream-trigger-budget"
 import { committedSystemProjection, isSystemMarkdown } from "../status"
 import { commitReflectionChildEdits } from "./child-edits-commit"
 import { childFailureCause } from "./failure-detail"
@@ -115,6 +117,7 @@ export async function resolveFinalizationDecision(
         validatedChangedPaths: [],
         finalizeOutcome: decision.outcome,
         ...drop,
+        budgetMiss: budget.budgetMiss,
         ...(budget.reason === undefined ? {} : { finalizeReason: budget.reason }),
         ...(detail === undefined ? {} : { finalizeDetail: detail }),
       })
@@ -137,7 +140,7 @@ export async function resolveFinalizationDecision(
     if (ledger.mergePolicy === "auto") {
       const legacy = await probeLegacyAutoRunReceipt(worktree, ledger.runId)
       if (legacy.status === "integrated") {
-        const budget = await validateSystemBudget(context, ledger, worktree, undefined)
+        const budget = await validateSystemBudget(context, ledger, worktree, undefined, legacy.integrationSha)
         const decision = { outcome: "merged" as const, integrationSha: legacy.integrationSha, ...budget }
         await checkpointIntegrated(ledgerPath, decision)
         await cleanupAndRecord(context, ledger, runDir)
@@ -163,7 +166,7 @@ export async function resolveFinalizationDecision(
     validatedTipSha: validated.tipSha,
   })
   if (probe.status === "integrated") {
-    const budget = await validateSystemBudget(context, ledger, worktree, validated.changedPaths)
+    const budget = await validateSystemBudget(context, ledger, worktree, validated.changedPaths, probe.integrationSha)
     const decision = {
       outcome: "merged" as const,
       integrationSha: probe.integrationSha,
@@ -195,7 +198,9 @@ export async function resolveFinalizationDecision(
     if (held !== undefined) return held
   }
   const budget =
-    integrated.outcome === "merged" ? await validateSystemBudget(context, ledger, worktree, validated.changedPaths) : {}
+    integrated.outcome === "merged"
+      ? await validateSystemBudget(context, ledger, worktree, validated.changedPaths, integrated.integrationSha)
+      : {}
   const decision: DurableFinalizationDecision = {
     outcome: integrated.outcome,
     ...dropMetadata(dropped),
@@ -250,9 +255,12 @@ function decisionFromLedger(ledger: ReservationRunLedger): DurableFinalizationDe
   }
 }
 
-async function checkpointDecision(path: string, decision: DurableFinalizationDecision): Promise<void> {
+type BudgetDecision = DurableFinalizationDecision & { readonly budgetMiss?: DreamBudgetMiss }
+
+async function checkpointDecision(path: string, decision: BudgetDecision): Promise<void> {
   await updateRunLedger(path, {
     finalizeOutcome: decision.outcome,
+    budgetMiss: decision.budgetMiss,
     droppedCount: decision.droppedCount,
     dropReason: decision.dropReason,
     ...(decision.reason === undefined ? {} : { finalizeReason: decision.reason }),
@@ -260,10 +268,11 @@ async function checkpointDecision(path: string, decision: DurableFinalizationDec
   })
 }
 
-async function checkpointIntegrated(path: string, decision: DurableFinalizationDecision): Promise<void> {
+async function checkpointIntegrated(path: string, decision: BudgetDecision): Promise<void> {
   await updateRunLedger(path, {
     finalizePhase: "integrated",
     finalizeOutcome: decision.outcome,
+    budgetMiss: decision.budgetMiss,
     droppedCount: decision.droppedCount,
     dropReason: decision.dropReason,
     ...(decision.reason === undefined ? {} : { finalizeReason: decision.reason }),
@@ -282,7 +291,8 @@ async function validateSystemBudget(
   ledger: ReservationRunLedger,
   worktree: ReturnType<typeof worktreeFromLedger>,
   changedPaths: readonly string[] | undefined,
-): Promise<Pick<DurableFinalizationDecision, "reason" | "detail">> {
+  revision = ledger.baseSha,
+): Promise<Pick<BudgetDecision, "reason" | "detail" | "budgetMiss">> {
   if (ledger.systemTokenTarget === undefined) return {}
   if (ledger.kind !== "dream") {
     if (changedPaths === undefined || !changedPaths.some(isSystemMarkdown)) return {}
@@ -297,14 +307,27 @@ async function validateSystemBudget(
     }
   }
   if (ledger.origin === undefined || ledger.targetDoc !== undefined) return {}
-  const estimate = await estimateSystemTokens(context.identity.paths.repo)
+  const projection = await committedSystemProjection(worktree.parent, revision, context.now())
   const validation = validateDreamTokenBudget({
     origin: ledger.origin,
-    totalTokens: estimate.totalTokens,
+    totalTokens: Math.ceil(projection.totalBytes / 4),
     targetTokens: ledger.systemTokenTarget,
   })
   if (validation.status === "budget_not_met") {
-    return { reason: "budget_not_met", detail: validation.detail }
+    const systemTree = await systemTreeId(context.identity.paths.repo, revision)
+    if (!systemTree) throw new Error("Missing system tree for dream budget miss")
+    const files = projection
+      .fileSizes()
+      .map(({ path, bytes }) => ({ path, tokens: Math.ceil(bytes / 4) }))
+      .sort((a, b) => b.tokens - a.tokens || a.path.localeCompare(b.path))
+      .slice(0, 3)
+    const budgetMiss: DreamBudgetMiss = {
+      systemTree,
+      totalTokens: validation.totalTokens,
+      targetTokens: validation.targetTokens,
+      files,
+    }
+    return { reason: "budget_not_met", detail: validation.detail, budgetMiss }
   }
   return {
     detail: `Committed system/ estimate is ${validation.totalTokens} tokens; dream target is below ${validation.targetTokens} tokens`,

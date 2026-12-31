@@ -12,6 +12,8 @@ import { rmEfaultTolerant } from "./teardown.test-support"
 
 import { buildIdentityPaths } from "@oh-my-opencode/memory-core"
 
+import { estimateSystemTokens } from "./commands/tokens"
+import { budgetFixture, note } from "./dream-trigger-budget.test-support"
 import { createMemoryBinding } from "./binding"
 import { createMemoryIdentityContext, type MemoryIdentityContext } from "./context"
 import { createMemoryNoticeWiring, type MemoryNoticeWiringOptions } from "./memory-notice-wiring"
@@ -33,13 +35,15 @@ afterEach(async () => {
 async function fixture(): Promise<{ context: MemoryIdentityContext }> {
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-memory-notice-")))
   roots.push(root)
-  const identityPaths = buildIdentityPaths(root, IDENTITY)
-  const context = createMemoryIdentityContext({
+  return { context: noticeContext(buildIdentityPaths(root, IDENTITY)) }
+}
+
+function noticeContext(identityPaths: MemoryIdentityContext["identityPaths"]) {
+  return createMemoryIdentityContext({
     identity: IDENTITY,
     identityPaths,
     binding: createMemoryBinding({ identity: IDENTITY, repoPath: identityPaths.repo, boundAt: 1 }),
   })
-  return { context }
 }
 
 const SOUL_COMMIT = {
@@ -150,4 +154,57 @@ describe("createMemoryNoticeWiring direct surface", () => {
       AGREEMENT_FLAGGED_ENTRY_TYPE,
     ])
   })
+})
+
+test("#given nothing can move #when an entry fails and sessions retry #then one non-model notice shows each missed tree", async () => {
+  // given
+  const f = await budgetFixture()
+  const pi = new MemoryFakeExtensionAPI()
+  wiringFor(noticeContext(f.paths)).register(pi)
+  const ctx = { sessionManager: { getSessionId: () => "session" } }
+  const deliver = () => pi.dispatch("input", { source: "interactive", attribution: "user" }, ctx)
+  const estimate = await estimateSystemTokens(f.paths.repo)
+  await f.check()
+  await f.finish()
+
+  // when
+  await pi.dispatch("input", { source: "rpc", attribution: "agent" }, ctx)
+  expect(pi.entries).toHaveLength(0)
+  const append = pi.appendEntry.bind(pi)
+  pi.appendEntry = () => {
+    throw new Error("entry unavailable")
+  }
+  await expect(deliver()).rejects.toThrow("entry unavailable")
+  pi.appendEntry = append
+  await Promise.all([deliver(), deliver()])
+  await f.manual()
+  await f.finish()
+  await deliver()
+
+  // then
+  expect(pi.entries).toHaveLength(1)
+  const entry = pi.entries[0]
+  if (!entry) throw new Error("missing notice")
+  const renderer = pi.entryRenderers.find(({ customType }) => customType === entry.customType)?.renderer
+  if (typeof renderer !== "function") throw new Error("missing renderer")
+  const plain = (_color: string, text: string) => text
+  const text = renderer(entry, { expanded: false }, { fg: plain, bg: plain }).render(120).join("\n")
+  expect(text).toContain(String(estimate.totalTokens))
+  expect(text).toContain("240")
+  for (const file of estimate.files.slice(0, 3)) expect(text).toContain(file.path)
+  expect(text).not.toContain("system/100.md")
+  f.advance(24 * 365)
+  expect(await f.check()).toMatchObject({ fired: false })
+  expect(f.launches).toHaveLength(1)
+
+  await f.commit("system/100.md", note(500))
+  await f.check()
+  await f.finish()
+  await deliver()
+  expect(pi.entries).toHaveLength(2)
+  expect(pi.entries[1]?.data).toMatchObject({
+    files: [{ path: "system/100.md" }, { path: "system/400.md" }, { path: "system/300.md" }],
+  })
+  expect(pi.messages).toEqual([])
+  expect(pi.userMessages).toEqual([])
 })

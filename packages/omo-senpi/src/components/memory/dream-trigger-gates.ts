@@ -1,6 +1,3 @@
-import { readFile } from "@oh-my-opencode/memory-core/fs"
-import { join } from "node:path"
-
 import type { DreamOrigin } from "@oh-my-opencode/memory-core"
 import type { OmoMemorySettings } from "@oh-my-opencode/omo-config-core"
 
@@ -9,8 +6,8 @@ export const DREAM_VOLUME_GATE_BYTES = 8192
 
 /**
  * Pressure dreams keep their own short spacing instead of `min_hours_between` (#15054): an idle dream that
- * ended `no_changes` must not hold the corrective trim back for a day, yet a trim that keeps missing its
- * target must not relaunch on every settled turn either.
+ * ended `no_changes` must not hold pressure back for a day. A pressure miss blocks the same system tree
+ * even after this spacing elapses.
  */
 const PRESSURE_DREAM_SPACING_MS = 3_600_000
 
@@ -46,7 +43,8 @@ export function resolveDreamTriggerSettings(settings: OmoMemorySettings, agentNa
   }
 }
 
-export type DreamGateRejection = "disabled" | "shutdown_disabled" | "too_soon" | "insufficient_volume"
+export type DreamGateRejection =
+  "unchanged_system" | "disabled" | "shutdown_disabled" | "too_soon" | "insufficient_volume"
 
 export type DreamGateDecision =
   { readonly allowed: true } | { readonly allowed: false; readonly rejection: DreamGateRejection }
@@ -55,6 +53,7 @@ export type DreamGateDecision =
 export interface DreamGateProbe {
   readonly nowMs: number
   readonly lastDreamAtMs: () => Promise<number | null>
+  readonly pressureMissUnchanged?: () => Promise<boolean>
   readonly unreflectedBytes: () => Promise<number>
 }
 
@@ -77,37 +76,11 @@ export async function evaluateDreamGates(
   if (lastDreamAtMs !== null && probe.nowMs - lastDreamAtMs <= spacingMs) {
     return { allowed: false, rejection: "too_soon" }
   }
+  if (origin === "pressure" && (await probe.pressureMissUnchanged?.())) {
+    return { allowed: false, rejection: "unchanged_system" }
+  }
   if (origin !== "pressure" && (await probe.unreflectedBytes()) <= DREAM_VOLUME_GATE_BYTES) {
     return { allowed: false, rejection: "insufficient_volume" }
   }
   return { allowed: true }
-}
-
-/** Reads the todo 13 dream ledger (runtime/dream/state.json); absent or malformed means never. */
-export async function readLastDreamAtMs(runtimeDir: string): Promise<number | null> {
-  let raw: string
-  try {
-    raw = await readFile(join(runtimeDir, "dream", "state.json"), "utf8")
-  } catch (error) {
-    if (errorCode(error) === "ENOENT") return null
-    throw error
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    if (!isRecord(parsed) || typeof parsed.last_dream_at !== "string") return null
-    const parsedMs = Date.parse(parsed.last_dream_at)
-    return Number.isFinite(parsedMs) ? parsedMs : null
-  } catch (error) {
-    if (error instanceof SyntaxError) return null
-    throw error
-  }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-}
-
-function errorCode(error: unknown): string | undefined {
-  if (!(error instanceof Error) || !("code" in error)) return undefined
-  return typeof error.code === "string" ? error.code : undefined
 }

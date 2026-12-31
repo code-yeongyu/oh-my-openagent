@@ -1,8 +1,9 @@
-import type { CapturedConversation, DreamOrigin } from "@oh-my-opencode/memory-core"
+import { readDreamState, type CapturedConversation, type DreamOrigin } from "@oh-my-opencode/memory-core"
 
 import type { LoadedConversation } from "./dream-selector"
 import { loadMemoryCommandsRuntime } from "./commands/runtime-loader"
-import { evaluateDreamGates, readLastDreamAtMs, type DreamTriggerSettings } from "./dream-trigger-gates"
+import { evaluateDreamGates, type DreamTriggerSettings } from "./dream-trigger-gates"
+import { systemTreeId } from "./dream-trigger-budget"
 import type { DreamFireOutcome, DreamTriggerSession, ManualDreamRequest } from "./dream-trigger"
 
 export async function fireDream(input: {
@@ -35,9 +36,15 @@ export async function fireDream(input: {
   const expired = () => isAborted(request.signal) || (request.deadlineAt !== undefined && now() >= request.deadlineAt)
   const stopped = () => expired() || input.isStopping?.() === true
   if (stopped()) return { fired: false, rejection: "aborted" }
+  let state: ReturnType<typeof readDreamState> | undefined
+  const dreamState = () => (state ??= readDreamState(session.identityPaths.runtime))
   const decision = await evaluateDreamGates(origin, settings, {
     nowMs: now(),
-    lastDreamAtMs: () => readLastDreamAtMs(session.identityPaths.runtime),
+    lastDreamAtMs: async () => (await dreamState()).lastDreamAtMs,
+    pressureMissUnchanged: async () => {
+      const previous = (await dreamState()).lastPressureMissTree
+      return previous !== undefined && previous === (await systemTreeId(session.identityPaths.repo, "HEAD"))
+    },
     unreflectedBytes: async () => {
       if (!shouldLoadConversations) return 0
       return (await loadSelection()).computeUnreflectedVolumeFast({

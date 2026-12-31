@@ -30,6 +30,7 @@ import { PARK_FILENAME, ReflectionParkFile, type ReflectionParkTransition } from
 import {
   currentLauncherIdentity,
   moveReservationFileAside,
+  readJsonOptional,
   readRun,
   sweepReservationTemporaries,
   writeJsonAtomic,
@@ -69,6 +70,42 @@ export interface CompletionResult {
   readonly outcome: ReflectionOutcome
   readonly launch?: ReservedRun
   readonly park: ReflectionParkTransition
+}
+
+export interface DreamBudgetMiss {
+  readonly systemTree: string
+  readonly totalTokens: number
+  readonly targetTokens: number
+  readonly files: readonly { readonly path: string; readonly tokens: number }[]
+}
+
+export function isDreamBudgetMiss(value: unknown): value is DreamBudgetMiss {
+  if (!value || typeof value !== "object") return false
+  const miss = value as Partial<DreamBudgetMiss>
+  return (
+    typeof miss.systemTree === "string" &&
+    /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(miss.systemTree) &&
+    Number.isSafeInteger(miss.totalTokens) &&
+    Number.isSafeInteger(miss.targetTokens) &&
+    Array.isArray(miss.files) &&
+    miss.files.length <= 3 &&
+    miss.files.every((file) => typeof file?.path === "string" && Number.isSafeInteger(file.tokens))
+  )
+}
+
+export async function readDreamState(runtime: string) {
+  let value: unknown
+  try {
+    value = await readJsonOptional(join(runtime, "dream", "state.json"))
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+  }
+  const state = value as { last_dream_at?: unknown; lastPressureMissTree?: unknown } | null
+  const time = typeof state?.last_dream_at === "string" ? Date.parse(state.last_dream_at) : NaN
+  return {
+    lastDreamAtMs: Number.isFinite(time) ? time : null,
+    lastPressureMissTree: typeof state?.lastPressureMissTree === "string" ? state.lastPressureMissTree : undefined,
+  }
 }
 
 const RESERVATION_FILES = ["active.lock", "pending.json", PARK_FILENAME] as const
@@ -219,10 +256,7 @@ export class ReflectionReservationStore {
           if (journal) await journal.setPendingCompaction(false)
         }
         if (succeeded && current.active?.request.trigger === "dream") {
-          await writeJsonAtomic(join(this.options.identity.paths.runtime, "dream", "state.json"), {
-            last_dream_at: this.now().toISOString(),
-            lastRunId: runId,
-          })
+          await this.recordDream(runId, current.active.request.origin)
         }
         const park = await this.parkFile.transition(current.active, runId, outcome, options)
         const launch =
@@ -320,6 +354,28 @@ export class ReflectionReservationStore {
 
   async readPark(lockOptions?: ReflectionReservationLockOptions): Promise<ReflectionParkState> {
     return this.locked(undefined, () => this.parkFile.read(), undefined, lockOptions)
+  }
+
+  // The ledger is checkpointed before completion. Only the active run may publish its result.
+  private async recordDream(runId: string, origin: ReflectionRequest["origin"]): Promise<void> {
+    const paths = this.options.identity.paths
+    const ledger = (await readJsonOptional(join(paths.reflection, "runs", runId, "ledger.json"))) as {
+      runId?: unknown
+      finalizeReason?: unknown
+      budgetMiss?: unknown
+    } | null
+    const miss = ledger?.runId === runId && ledger.finalizeReason === "budget_not_met" ? ledger.budgetMiss : undefined
+    if (miss !== undefined) {
+      if (!isDreamBudgetMiss(miss)) throw new Error("Invalid dream budget miss")
+      await writeJsonAtomic(join(paths.notices, "dream-budget", "pending", `${miss.systemTree}.json`), miss)
+    }
+    const lastPressureMissTree =
+      origin === "pressure" ? miss?.systemTree : (await readDreamState(paths.runtime)).lastPressureMissTree
+    await writeJsonAtomic(join(paths.runtime, "dream", "state.json"), {
+      last_dream_at: this.now().toISOString(),
+      lastRunId: runId,
+      lastPressureMissTree,
+    })
   }
 
   private async withLaunchOwner(run: ReservedRun | undefined): Promise<ReservedRun | undefined> {
