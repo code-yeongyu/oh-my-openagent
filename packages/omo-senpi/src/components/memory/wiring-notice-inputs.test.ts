@@ -121,3 +121,30 @@ test("an interrupted append leaves all same-wording proposals for the next sessi
   expect(JSON.stringify(retry)).toContain("Check 1111111111")
   expect(await resolve("third", () => {})).toBeUndefined()
 })
+
+test("3b interruption after the append permits a repeat and cannot lose the flag", async () => {
+  // given
+  const { repo, context } = await fixture()
+  const { deliverNotices } = await import("./agreement-delivery")
+  const ops: Op[] = [{ op: "seen", t: 1, id: ID, by: "agent", scope: "global", n: 3, text: TEXT }]
+  await writeFile(join(repo.dir, AGREEMENTS_LOG_PATH), ops.map(line).join("\n") + "\n")
+  await repo.commitWrite([AGREEMENTS_LOG_PATH], "import", { authorName: "Fixture", agentId: "fixture" })
+  const entries: unknown[] = []
+  const deliver = () =>
+    deliverNotices(repo, {
+      noticesDir: context.identityPaths.notices,
+      locksDir: context.identityPaths.locks,
+      threshold: 3,
+      limit: 128,
+      append: (record) => {
+        entries.push(record)
+        if (entries.length === 1) throw Error("interrupted")
+      },
+    })
+  // when
+  await expect(deliver()).rejects.toThrow("interrupted")
+  await deliver()
+  await deliver()
+  // then
+  expect(entries).toMatchObject([{ id: ID }, { id: ID }])
+})

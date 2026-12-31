@@ -101,6 +101,9 @@ describe("/doctor", () => {
     const picture = join(identity.identityPaths.repo, "system/agreements.md")
     const damaged = "---\nbroken\n---\n- [global] A --> B\n- [global] C <!-- last: 2026-13-34 -->\n"
     await writeFile(picture, damaged)
+    await mkdir(identity.identityPaths.notices, { recursive: true })
+    const saved = "agreement-episodes.json.damaged-123"
+    await writeFile(join(identity.identityPaths.notices, saved), "[")
     // when
     const result = await invoke(pi, "doctor", "--json", ctx)
     // then
@@ -115,6 +118,7 @@ describe("/doctor", () => {
       detail: "Damaged header or agreement rows on lines 1, 4, 5",
     })
     expect(await readFile(picture, "utf8")).toBe(damaged)
+    expect(result).toContain(saved)
     expect(result).not.toContain("opaque payload")
     expect(await readFile(path, "utf8")).toBe(log)
   })

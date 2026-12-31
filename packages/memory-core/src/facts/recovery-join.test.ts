@@ -73,7 +73,8 @@ test.each([false, true])(
     expect(stale).toBe(false)
     expect(result.outcome).toBe("committed")
     const view = await readLedger(repo)
-    expect(view.rows.find((r) => r.id === id)?.n).toBe(3)
+    // 3.9 excludes even a released reaffirmation when migration already marked this ID.
+    expect(view.rows.find((r) => r.id === id)?.n).toBe(migrated ? 2 : 3)
     expect(view.rows.map((r) => r.text)).toContain("No deploy")
     expect(view.picture).toContain(ev)
     if (migrated) expect(view.rows.map((r) => r.text)).toContain("Remote")
@@ -161,4 +162,23 @@ test("3.11 an edit already present at planning waits without blocking the agreem
   await applyFactsRecovery(repo, plan, 2, author, { batch })
   expect(await readFile(file, "utf8")).toContain("Local")
   expect(await findFactsBatchReceipt(repo, batch.batchId)).toBeDefined()
+})
+
+test("3b merge the planned multiplicity against a partially incorporated line", async () => {
+  // given
+  const { repo, batch, path } = await fixture()
+  const add = async (texts: string[]) =>
+    applyFactsBatch(repo, { batchId: randomUUID(), records: texts.map((text) => ({ ...note, text })) }, author)
+  await add(["Local", "Existing", "Local"])
+  const input = { ...batch, records: [note, note] }
+  const plan = await planFactsMutation(repo, input, undefined)
+  await add(["Remote", "Local"])
+  // when
+  await applyFactsRecovery(repo, plan, 3, author, { batch: input })
+  await applyFactsRecovery(repo, plan, 3, author, { batch: input })
+  // then
+  const body = await repo.show("HEAD", path)
+  expect(body.match(/Local/g)).toHaveLength(4)
+  expect(body.match(/Remote/g)).toHaveLength(1)
+  expect(body).toContain("Existing")
 })

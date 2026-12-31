@@ -1,5 +1,6 @@
 import {
   AGREEMENTS_LOG_FILE,
+  EPISODES_FILENAME,
   AGREEMENTS_PATH,
   decodeLedgerBytes,
   parseLog,
@@ -8,6 +9,7 @@ import {
   takeOver,
   pictureDiagnostics,
 } from "@oh-my-opencode/memory-core"
+import { readdir } from "@oh-my-opencode/memory-core/fs"
 import { readAgreementFile } from "./agreement-files"
 import type { DoctorCheck } from "./doctor-checks"
 
@@ -49,4 +51,20 @@ export async function checkAgreements(repoDir: string, now: number): Promise<Doc
   const ids = [...rows, ...retired, ...evicted].filter((row) => ended(row, now)).flatMap((row) => row.ids)
   if (ids.length) checks.push({ name: "Ended agreements", level: "ok", detail: ids.join(", ") })
   return checks
+}
+
+export async function checkDamagedEpisodes(dir: string): Promise<DoctorCheck[]> {
+  try {
+    const files = await readdir(dir)
+    return files
+      .filter((name) => name.startsWith(EPISODES_FILENAME + ".damaged-"))
+      .map((name) => ({
+        name,
+        level: "warn",
+        detail: "Saved damaged agreement notices record. Previously shown notices may repeat.",
+      }))
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return []
+    return [{ name: EPISODES_FILENAME, level: "fail", detail: "Cannot read the agreement notices directory." }]
+  }
 }

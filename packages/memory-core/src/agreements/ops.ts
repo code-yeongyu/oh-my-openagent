@@ -96,7 +96,7 @@ export function compareOps(a: RuleOp, b: RuleOp): number {
 }
 
 export function validTime(t: unknown): t is number {
-  return typeof t === "number" && Number.isSafeInteger(t) && Math.abs(t) <= 8_640_000_000_000_000
+  return typeof t === "number" && Number.isSafeInteger(t) && t >= -8_640_000_000_000_000 && t <= 253_402_300_799_999
 }
 
 function count(n: unknown): boolean {
@@ -154,7 +154,9 @@ export function parseLog(text: string): { ops: Op[]; bad: number[] } {
   const found = new Set<string>()
   const lines = text.split("\n")
   if (lines.at(-1) === "") lines.pop()
-  for (const [index, raw] of lines.entries()) {
+  for (const [index, physical] of lines.entries()) {
+    const raw =
+      physical.endsWith("\r") && (index + 1 < lines.length || text.endsWith("\n")) ? physical.slice(0, -1) : physical
     if (found.has(raw)) continue
     try {
       const value: unknown = JSON.parse(raw)
@@ -173,7 +175,7 @@ export function parseLog(text: string): { ops: Op[]; bad: number[] } {
 }
 
 export function appendLog(text: string, additions: readonly Op[]): string {
-  const present = new Set(text.split("\n"))
+  const present = new Set(text.split(/\r?\n/))
   let result = text && !text.endsWith("\n") ? text + "\n" : text
   for (const op of additions) {
     const raw = line(op)

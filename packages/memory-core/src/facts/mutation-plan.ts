@@ -47,6 +47,8 @@ export interface FactsApplyRecovery {
   readonly agreementEventVersion?: 1
   readonly agreementLogVersion?: 1
   readonly agreementThreshold?: number
+  readonly agreementRecords?: readonly AgreementExtractionRecord[]
+  readonly agreementLimit?: number
   readonly noteRecords?: readonly FactsExtractionRecord[]
   readonly notesDeferred?: boolean
   readonly batchId: string
@@ -66,7 +68,7 @@ export async function planFactsMutation(
   attempt = 1,
   notesOnly = false,
 ): Promise<FactsApplyRecovery> {
-  if (batch.agreements?.length) await finishPublication(repo)
+  await finishPublication(repo)
   const headBeforeApply = await repo.head()
   if (headBeforeApply === null) throw new Error("facts repository has no HEAD")
   // Swap debris is settled before the pre-state is captured, so a restored target is captured as restored; the
@@ -119,7 +121,12 @@ export async function planFactsMutation(
     version: 1,
     ...(agreementRecords.length === 0 ? {} : { agreementEventVersion: 1 as const }),
     ...(ledger?.images && batch.records.length && { noteRecords: batch.records, notesDeferred: deferred }),
-    ...(ledger?.images && { agreementLogVersion: 1 as const, agreementThreshold: agreements.needsHumanThreshold }),
+    ...(ledger?.images && {
+      agreementLogVersion: 1 as const,
+      agreementRecords,
+      agreementLimit: agreements.maxItems,
+      agreementThreshold: agreements.needsHumanThreshold,
+    }),
     batchId: batch.batchId,
     headBeforeApply,
     recordsHash: factsRecordsHash(batch.records, batch.agreements),

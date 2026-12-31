@@ -208,3 +208,21 @@ it("removes each ended row at its instant with one revision and one cache", asyn
   expect(await at(midnight + 3600000)).toEqual([])
   expect(await at(midnight - 1)).toEqual(text)
 })
+
+it("3b a failed agreement read warns once and does not cache the degraded block", async () => {
+  // given
+  const repo = await repoWith({ [AGREEMENTS_PATH]: LEDGER })
+  const read = repo.pathState.readBlobBytes.bind(repo.pathState)
+  repo.pathState.readBlobBytes = async () => {
+    throw Error("blob unavailable")
+  }
+  const cache = new MemoryBlockCache()
+  const prompt = () => cache.compile(repo, "template", { agentId: "agent-one" })
+  // when
+  const degraded = await prompt()
+  repo.pathState.readBlobBytes = read
+  const recovered = await prompt()
+  // then
+  expect(degraded).toContain("Working agreements could not be read this turn.")
+  expect(compiledAgreementItems(recovered).length).toBeGreaterThan(0)
+})

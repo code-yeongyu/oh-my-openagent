@@ -6,6 +6,7 @@ import { commandError } from "./repo-arguments"
 const GIT_TIMEOUT_MS = 30_000
 
 export interface GitSpawnOptions {
+  readonly beforeSpawn?: () => Promise<void>
   readonly indexFile?: string
   readonly processGroup?: boolean
 }

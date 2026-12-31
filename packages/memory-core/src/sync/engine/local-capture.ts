@@ -5,6 +5,8 @@
 // captured item's ops go into one outbox segment as they are captured, so a capture holds an index
 // entry per item, never the whole set's ops (#12286).
 
+import { join } from "node:path"
+import { existsSync } from "../../fs/resilient"
 import { isSyncItemKey } from "../item"
 import { adoptLandedRenders } from "./apply"
 import { planBatches } from "./batches"
@@ -163,6 +165,11 @@ export async function capture(
   resuming: CycleRecord | null = null,
   onProgress?: (completed: number, total: number) => void,
 ): Promise<CaptureHolds> {
+  if (existsSync(join(deps.repo.gitDir, "omo-agreement-publication.json"))) {
+    const { GitMemoryRepo } = await import("../../git/repo")
+    const { settlePublication } = await import("../../agreements/publish-verified")
+    await settlePublication(new GitMemoryRepo({ dir: deps.repo.root, agentId: "sync" }))
+  }
   await rewindQueued(deps, journal)
   const withheld = await adoptJournaled(deps, journal)
   const files = await workingFiles(deps, journal)
