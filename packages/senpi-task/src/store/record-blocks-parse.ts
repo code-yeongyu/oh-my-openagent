@@ -26,13 +26,8 @@ import {
   readString,
 } from "./scalar-read"
 import { IsolationBackendKindSchema } from "@oh-my-opencode/omo-config-core"
-import type { ChildContextOrigin, IsolationMergeResult, IsolationRecord, TaskIsolationSpec } from "../state"
+import type { IsolationMergeResult, IsolationRecord, TaskIsolationSpec } from "../state"
 export { parseOptionalHostSession, validateHostSessionConsistency } from "./host-session-parse"
-
-function parseContextOrigin(value: unknown): ChildContextOrigin {
-  if (!isRecord(value)) throw new Error("context_origin is not an object")
-  return { cwd: readString(value, "cwd"), repoRoot: readString(value, "repoRoot") }
-}
 
 function parseIsolationSpec(value: unknown): TaskIsolationSpec {
   if (!isRecord(value)) throw new Error("isolation is not an object")
@@ -166,7 +161,6 @@ export function parseOptionalSpawnSpec(record: Record<string, unknown>): TaskSpa
       prompt,
       ...(instructions === undefined ? {} : { instructions }),
       ...(memberScopedToolNames === undefined ? {} : { member_scoped_tool_names: memberScopedToolNames }),
-      ...(value["context_origin"] === undefined ? {} : { context_origin: parseContextOrigin(value["context_origin"]) }),
     }
   }
 

@@ -43,31 +43,11 @@ export type RpcRunnerLike = {
   settleTeardowns?(): Promise<void>
 }
 
-/**
- * What the parent session may do with instruction files. "skip": started without them, though its rules builtin still
- * runs. "denied": its grants withhold them, so the child's rules and nested AGENTS.md builtins stay off, too.
- */
-export type ContextFileAccess = "read" | "skip" | "denied"
-
-function childContextFiles(
-  access: ContextFileAccess,
-  origin: ManagedStartSpec["contextOrigin"],
-): Pick<ChildSpec, "contextFiles"> {
-  if (access === "skip") return {}
-  if (access === "denied") return { contextFiles: "denied" }
-  return { contextFiles: origin === undefined ? {} : { origin } }
-}
-
 export function createInProcessManagedRunner(
   runner: InProcessRunnerLike,
   context: InProcessSessionContextProvider = () => ({}),
-  contextFileAccess: () => ContextFileAccess = () => "read",
 ): ManagedRunner {
   const startStaged = runner.startStaged?.bind(runner)
-  const toChildSpec = (spec: ManagedStartSpec, session: InProcessSessionContext): ChildSpec => ({
-    ...toBaseChildSpec(spec, session),
-    ...childContextFiles(contextFileAccess(), spec.contextOrigin),
-  })
   return {
     async start(spec: ManagedStartSpec): Promise<ManagedChildHandle> {
       const childSpec = toChildSpec(spec, context(spec))
@@ -148,7 +128,7 @@ export function rpcPersona(spec: Pick<ManagedStartSpec, keyof RpcPersona>): RpcP
   return persona
 }
 
-function toBaseChildSpec(spec: ManagedStartSpec, context: InProcessSessionContext): ChildSpec {
+function toChildSpec(spec: ManagedStartSpec, context: InProcessSessionContext): ChildSpec {
   return {
     ...(spec.onProviderRequest === undefined ? {} : { onProviderRequest: spec.onProviderRequest }),
     taskId: spec.taskId,

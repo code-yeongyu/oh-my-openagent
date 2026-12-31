@@ -279,6 +279,7 @@ export function registerMemoryStatic(input: {
     resolvePalacePeople,
   )
   registerMemoryCommands(pi, {
+    logger: ctx.logger,
     contextForSession: (sessionId) => asCommandIdentity(resolveContext(sessionId)),
     resolveIdentity: () =>
       activeSession.current === undefined ? undefined : asCommandIdentity(resolveContext(activeSession.current)),
