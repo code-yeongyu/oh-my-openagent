@@ -5,12 +5,12 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { decideCommand } from "../agreements/decide"
 import { changeLedger, readLedger } from "../agreements/ledger"
-import { planPath } from "../agreements/publication"
+import { killWriter } from "../agreements/devices.test-support"
 import { AGREEMENTS_LOG_PATH, AGREEMENTS_PATH, ledgerPaths } from "../agreements/types"
 import { GitMemoryRepo } from "../git"
 import { applyFactsBatch } from "./extraction"
 import { factsRecordsHash, planFactsMutation } from "./mutation-plan"
-import { applyFactsRecovery, findFactsBatchReceipt } from "./recovery"
+import { findFactsBatchReceipt } from "./recovery"
 import { isUnappliedStaleFactsRecovery } from "./recovery-ownership"
 
 const author = { agentId: "fixture", authorName: "Fixture" }
@@ -36,96 +36,102 @@ async function fixture() {
   return { repo, batch, plan, path }
 }
 
-test.each([false, true])(
-  "3.11 recover v5.1.206/207 picture without sentAt after sync, migrated=%s",
-  async (migrated) => {
+test.each([false, true])("S6 recover v5.1.206/207 picture without sentAt after sync, migrated=%s", async (migrated) => {
+  // given
+  const { repo, plan, batch } = await fixture()
+  const old = {
+    ...batch,
+    records: [],
+    agreements: [{ action: "reaffirm" as const, id, date, source: { sessionId: "s", messageId: "m" } }],
+  }
+  const ev = "c".repeat(64)
+  const picture = initial.replace("n: 2", "n: 3") + "- [global] No deploy\n<!-- agreement-event: " + ev + " -->\n"
+  const pre = await repo.pathState.capture(AGREEMENTS_PATH)
+  const oid = await repo.pathState.hashWorktreeBlob(picture, true)
+  const path = {
+    path: AGREEMENTS_PATH,
+    pre,
+    post: { index: { mode: "100644", oid }, worktree: { kind: "file", mode: 0o600, oid } },
+  } as const
+  const recovery = {
+    version: 1 as const,
+    headBeforeApply: plan.headBeforeApply,
+    people: null,
+    batchId: batch.batchId,
+    agreementEventVersion: 1 as const,
+    recordsHash: factsRecordsHash([], old.agreements),
+    paths: [path],
+  }
+  if (migrated) {
+    await changeLedger(repo, author, (ops) => decideCommand(ops, { op: "add", text: "Remote", scope: "global" }, 5))
+    await repo.pathState.setIndex(path.path, path.post.index)
+  } else {
+    await writeFile(join(repo.dir, "other"), "unrelated")
+    await repo.commitWrite(["other"], "other", author)
+  }
+  // when
+  const stale = await isUnappliedStaleFactsRecovery(repo, recovery)
+  const result = await applyFactsBatch(repo, old, author, { recovery })
+  // then
+  expect(stale).toBe(false)
+  expect(result.outcome).toBe("committed")
+  expect(await findFactsBatchReceipt(repo, batch.batchId)).toBeDefined()
+  const view = await readLedger(repo)
+  // 3.9 excludes even a released reaffirmation when migration already marked this ID.
+  expect(view.rows.find((r) => r.id === id)?.n).toBe(migrated ? 2 : 3)
+  expect(view.rows.map((r) => r.text)).toContain("No deploy")
+  expect(view.picture).toContain(ev)
+  if (migrated) expect(view.rows.map((r) => r.text)).toContain("Remote")
+  else expect(view.ops).toContainEqual({ op: "used", ev })
+  expect((await repo.status()).trim()).toBe("")
+})
+
+test.each(["plan", "index note", "work note", "facts commit"])(
+  "S5 resume the ordinary transaction after %s",
+  async (step) => {
     // given
-    const { repo, plan, batch } = await fixture()
-    const old = {
-      ...batch,
-      records: [],
-      agreements: [{ action: "reaffirm" as const, id, date, source: { sessionId: "s", messageId: "m" } }],
-    }
-    const ev = "c".repeat(64)
-    const picture = initial.replace("n: 2", "n: 3") + "- [global] No deploy\n<!-- agreement-event: " + ev + " -->\n"
-    const pre = await repo.pathState.capture(AGREEMENTS_PATH)
-    const path = await planPath(repo, AGREEMENTS_PATH, pre, picture)
-    const recovery = {
-      version: 1 as const,
-      headBeforeApply: plan.headBeforeApply,
-      people: null,
-      batchId: batch.batchId,
-      agreementEventVersion: 1 as const,
-      recordsHash: factsRecordsHash([], old.agreements),
-      paths: [path],
-    }
-    if (migrated) {
-      await changeLedger(repo, author, (ops) => decideCommand(ops, { op: "add", text: "Remote", scope: "global" }, 5))
-      await repo.pathState.setIndex(path.path, path.post.index)
-    } else {
-      await writeFile(join(repo.dir, "other"), "unrelated")
-      await repo.commitWrite(["other"], "other", author)
-    }
+    const { repo, batch, path } = await fixture()
+    await applyFactsBatch(repo, { batchId: randomUUID(), records: [{ ...note, text: "Remote" }] }, author)
+    const recovery = await killWriter(repo, step, { batch })
+    if (!recovery) throw Error("missing ordinary recovery")
+    expect(recovery.paths.map((p) => p.path)).toEqual([path])
     // when
-    const stale = await isUnappliedStaleFactsRecovery(repo, recovery)
-    const result = await applyFactsRecovery(repo, recovery, 1, author, { batch: old })
+    const result = await applyFactsBatch(repo, batch, author, { recovery })
     // then
-    expect(stale).toBe(false)
     expect(result.outcome).toBe("committed")
-    const view = await readLedger(repo)
-    // 3.9 excludes even a released reaffirmation when migration already marked this ID.
-    expect(view.rows.find((r) => r.id === id)?.n).toBe(migrated ? 2 : 3)
-    expect(view.rows.map((r) => r.text)).toContain("No deploy")
-    expect(view.picture).toContain(ev)
-    if (migrated) expect(view.rows.map((r) => r.text)).toContain("Remote")
-    else expect(view.ops).toContainEqual({ op: "used", ev })
+    expect((await readLedger(repo)).rows[0]?.n).toBe(3)
+    const content = await readFile(join(repo.dir, path), "utf8")
+    expect(content).toContain("Remote")
+    expect(content.match(/Local/g)).toHaveLength(1)
+    expect(await findFactsBatchReceipt(repo, batch.batchId)).toBeDefined()
     expect((await repo.status()).trim()).toBe("")
   },
 )
 
-test.each([0, 3, 4, 6])("3.11 replan only the note after sync and %i interrupted setters", async (steps) => {
+test("S5 a person's note waits while the agreement lands without the receipt", async () => {
   // given
-  const { repo, batch, plan, path } = await fixture()
+  const { repo, batch, path } = await fixture()
   await applyFactsBatch(repo, { batchId: randomUUID(), records: [{ ...note, text: "Remote" }] }, author)
-  const setters = [
-    ...plan.paths.map((p) => () => repo.pathState.setIndex(p.path, p.post.index)),
-    ...plan.paths.map((p) => () => repo.pathState.writeWorktree(p.path, p.post.worktree)),
-  ]
-  for (const set of setters.slice(0, steps)) await set()
-  // when
-  const result = await applyFactsRecovery(repo, plan, 2, author, { batch })
-  // then
-  expect(result.outcome).toBe("committed")
-  expect((await readLedger(repo)).rows[0]?.n).toBe(3)
-  const content = await readFile(join(repo.dir, path), "utf8")
-  expect(content).toContain("Remote")
-  expect(content.match(/Local/g)).toHaveLength(1)
-  expect(await findFactsBatchReceipt(repo, batch.batchId)).toBeDefined()
-  expect((await repo.status()).trim()).toBe("")
-})
-
-test("3.11 a person's note waits while the agreement lands without the receipt", async () => {
-  // given
-  const { repo, batch, plan, path } = await fixture()
-  await applyFactsBatch(repo, { batchId: randomUUID(), records: [{ ...note, text: "Remote" }] }, author)
+  const recovery = await killWriter(repo, "plan", { batch })
+  if (!recovery) throw Error("missing ordinary recovery")
   const file = join(repo.dir, path)
   const remote = await readFile(file, "utf8")
   await writeFile(file, remote + "Mine\n")
   // when
-  const result = await applyFactsRecovery(repo, plan, 2, author, { batch }).catch((error) => error)
+  const result = await applyFactsBatch(repo, batch, author, { recovery })
   // then
   expect((await readLedger(repo)).rows[0]?.n).toBe(3)
-  expect(result).toMatchObject({ waiting: true })
+  expect(result.outcome).toBe("parent_dirty")
   expect(await readFile(file, "utf8")).toBe(remote + "Mine\n")
   expect(await findFactsBatchReceipt(repo, batch.batchId)).toBeUndefined()
   await writeFile(file, remote)
-  await applyFactsRecovery(repo, plan, 2, author, { batch })
+  await applyFactsBatch(repo, batch, author, { recovery })
   expect(await findFactsBatchReceipt(repo, batch.batchId)).toBeDefined()
   expect((await readLedger(repo)).rows[0]?.n).toBe(3)
   expect(await readFile(file, "utf8")).toContain("Local")
 })
 
-test("3.11 facts retain a committed retirement with a stale worktree", async () => {
+test("S3 facts retain a committed retirement with a stale worktree", async () => {
   // given
   const { repo, batch } = await fixture()
   await changeLedger(repo, author, (ops) => decideCommand(ops, { op: "add", text: "Other", scope: "global" }, 1))
@@ -144,7 +150,7 @@ test("3.11 facts retain a committed retirement with a stale worktree", async () 
   expect((await repo.status()).trim()).toBe("")
 })
 
-test("3.11 an edit already present at planning waits without blocking the agreement", async () => {
+test("S5 an edit already present at planning waits without blocking the agreement", async () => {
   // given
   const { repo, batch, path } = await fixture()
   await applyFactsBatch(repo, { batchId: randomUUID(), records: [{ ...note, text: "Remote" }] }, author)
@@ -152,30 +158,30 @@ test("3.11 an edit already present at planning waits without blocking the agreem
   const remote = await readFile(file, "utf8")
   await writeFile(file, remote + "Mine\n")
   // when
-  const plan = await planFactsMutation(repo, batch, undefined)
-  await expect(applyFactsRecovery(repo, plan, 2, author, { batch })).rejects.toMatchObject({ waiting: true })
+  expect((await applyFactsBatch(repo, batch, author)).outcome).toBe("parent_dirty")
   // then
   expect((await readLedger(repo)).rows[0]?.n).toBe(3)
   expect(await findFactsBatchReceipt(repo, batch.batchId)).toBeUndefined()
   expect(await readFile(file, "utf8")).toBe(remote + "Mine\n")
   await writeFile(file, remote)
-  await applyFactsRecovery(repo, plan, 2, author, { batch })
+  await applyFactsBatch(repo, batch, author)
   expect(await readFile(file, "utf8")).toContain("Local")
   expect(await findFactsBatchReceipt(repo, batch.batchId)).toBeDefined()
 })
 
-test("3b merge the planned multiplicity against a partially incorporated line", async () => {
+test("S5 the receipt prevents doubling identical facts on retry", async () => {
   // given
   const { repo, batch, path } = await fixture()
   const add = async (texts: string[]) =>
     applyFactsBatch(repo, { batchId: randomUUID(), records: texts.map((text) => ({ ...note, text })) }, author)
   await add(["Local", "Existing", "Local"])
   const input = { ...batch, records: [note, note] }
-  const plan = await planFactsMutation(repo, input, undefined)
-  await add(["Remote", "Local"])
+  const recovery = await killWriter(repo, "facts commit", { batch: input })
+  if (!recovery) throw Error("missing ordinary recovery")
+  await add(["Remote"])
   // when
-  await applyFactsRecovery(repo, plan, 3, author, { batch: input })
-  await applyFactsRecovery(repo, plan, 3, author, { batch: input })
+  await applyFactsBatch(repo, input, author, { recovery })
+  await applyFactsBatch(repo, input, author, { recovery })
   // then
   const body = await repo.show("HEAD", path)
   expect(body.match(/Local/g)).toHaveLength(4)

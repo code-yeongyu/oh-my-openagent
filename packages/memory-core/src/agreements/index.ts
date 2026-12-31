@@ -45,6 +45,5 @@ export {
 } from "./decide"
 export { decodeLedgerBytes } from "./bytes"
 export { draw, takeOver, pictureDiagnostics } from "./picture"
-export { finishPublication } from "./publish-verified"
 export { readLedger, changeLedger, type Ledger } from "./ledger"
 export { renderAgreementsTarget as previewAgreementRecords } from "../facts/agreements-target"

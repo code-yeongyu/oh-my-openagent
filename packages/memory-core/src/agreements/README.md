@@ -87,26 +87,33 @@ dropped wording. Missing since dates use the Unix epoch. Marked rows survive
 unchanged while their creations are missing. A later drawing replaces edits
 made by released clients to a logged rule.
 
-The command writer saves a private recovery plan under Git metadata before
-publishing either file. The next command finishes an interrupted plan first.
-Facts plans use `agreementLogVersion: 1` and store both pre- and post-image
-identities. This is distinct from the released `agreementEventVersion`.
-Recovery keeps current log bytes, appends missing lines from the other images,
-collects markers and receipts from all three pictures, takes over eligible
-rows and draws again. For a released plan the saved picture supplies the
-decided rows and EVENT receipts even when the source has no timestamp.
+Writers read HEAD, the index and the working tree. They collect log lines,
+markers and EVENT receipts before taking over eligible rows. They finish a
+cut line before deciding, including a CR missing its LF. A private Git index
+holds the two verified blobs. A change to either input or HEAD requires a
+fresh decision. A command that fails before advancing HEAD leaves no request
+to replay. Once HEAD moves, the command has succeeded, even if the checkout
+update fails. Readers use the requested commit and never repair files.
 
-Writers include log lines from HEAD, the index and the working tree. They
-refuse a staged edit outside the saved plan. A private Git index holds the
-verified blobs for the commit. HEAD advances only from the revision read.
-A journal under Git metadata lets the next reader, writer or sync capture
-settle an interrupted publication before using the checkout. A receipt proves
-a commit happened. Recovery checks the log and note contents at HEAD too.
+Before a ledger write, ordinary facts planning or sync capture, the writer
+checks the checkout under the memory writer lock using a fresh repository.
+If a log line, agreement-id or EVENT from HEAD is missing from the index or
+working files, it restores both files from their union. A difference in
+derived rows alone waits for the next drawing.
 
-When a mixed batch meets a newer monthly note, recovery compares the original,
-planned and current line counts and appends only missing occurrences.
-If that note has an uncommitted edit, recovery
-publishes the agreements alone. The batch receipt waits for the notes.
+There is a window after HEAD moves and before the index catches up. A plain
+`git commit` can include the staged reversal. After a crash, `git commit -a`
+before settlement can also commit older files. Those operations remain in
+history. Devices that have them can bring them back by sync.
+
+A mixed facts batch commits its messages first. The ordinary facts transaction
+then carries the batch receipt and saves only ordinary paths in its plan.
+Without ordinary facts the ledger commit carries the receipt. A retry between
+the two commits decides the messages again under the repetition rules.
+For a released plan, the saved picture supplies the decided rows and EVENT
+receipts even without a send time. The ordinary transaction retains its
+ownership checks and may report a dirty parent if a note has moved.
+
 Damaged rows and headers remain available for repair in the picture.
 Doctor reports their physical line numbers without quoting the contents.
 

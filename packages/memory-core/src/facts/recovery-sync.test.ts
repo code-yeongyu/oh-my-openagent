@@ -1,41 +1,63 @@
 import { expect, test } from "bun:test"
 import { randomUUID } from "node:crypto"
-import { author, command, date, devices, id, interrupt, mixed, note } from "../agreements/devices.test-support"
+import { author, command, date, devices, id, killWriter, mixed, note } from "../agreements/devices.test-support"
 import { readLedger } from "../agreements/ledger"
-import { ledgerPaths } from "../agreements/types"
+import { AGREEMENTS_PATH, AGREEMENTS_LOG_PATH, ledgerPaths } from "../agreements/types"
 import { applyFactsBatch } from "./extraction"
-import { planFactsMutation } from "./mutation-plan"
-import { applyFactsRecovery } from "./recovery"
+import type { planFactsMutation } from "./mutation-plan"
+import { applyFactsRecovery, findFactsBatchReceipt } from "./recovery"
 
 const {
   planFactsMutation: planReleased,
 }: { planFactsMutation: typeof planFactsMutation } = require("./fixtures/released-planner.mjs")
 
-test("3.11 and 3.9 stale released instruction cannot undo a known drop", async () => {
-  // given
-  const { a, b, sync } = await devices()
-  const text = "No deploy"
-  const pending = await planReleased(
-    a,
-    {
+test.each(["ordinary plan", "sync"])(
+  "S3/S6 stale released instruction cannot undo a known drop before %s",
+  async (next) => {
+    // given
+    const { a, b, sync } = await devices()
+    const text = "No deploy"
+    const batch = {
       batchId: randomUUID(),
       records: [],
       agreements: [{ action: "new", text, applies: "global", date, source: { sessionId: "s", messageId: "old" } }],
-    },
-    undefined,
-  )
-  await command(b, { op: "add", scope: "global", text })
-  const rule = (await readLedger(b)).rows.find((row) => row.text === text)
-  if (!rule) throw Error("missing rule")
-  await command(b, { op: "drop", id: rule.id })
-  // when
-  await sync()
-  await applyFactsRecovery(a, pending, 1, author)
-  // then
-  expect((await readLedger(a)).rows.map((row) => row.text)).toEqual(["Build"])
-})
+    } as const
+    const pending = await planReleased(a, batch, undefined)
+    await command(b, { op: "add", scope: "global", text })
+    const rule = (await readLedger(b)).rows.find((row) => row.text === text)
+    if (!rule) throw Error("missing rule")
+    await command(b, { op: "drop", id: rule.id })
+    // when
+    await sync()
+    const log = await a.show("HEAD", AGREEMENTS_LOG_PATH)
+    await killWriter(a, "HEAD", { batch, saved: pending })
+    expect(await a.show("HEAD", AGREEMENTS_LOG_PATH)).toBe(log)
+    expect(await a.status()).toContain(AGREEMENTS_PATH)
+    const event = (await a.show("HEAD", AGREEMENTS_PATH))
+      .split("\n")
+      .find((line) => line.startsWith("<!-- agreement-event:"))
+    if (!event) throw Error("missing released EVENT")
+    if (next === "ordinary plan") {
+      const paths: string[] = []
+      const result = await applyFactsBatch(a, { batchId: randomUUID(), records: [note("After")] }, author, {
+        publishRecovery: async (plan) => {
+          paths.push(...plan.paths.map((entry) => entry.path))
+        },
+      })
+      expect(result.outcome).toBe("committed")
+      expect(paths).toEqual(["notes/facts/2026-12.md"])
+      expect(await a.show("HEAD", "notes/facts/2026-12.md")).toContain("After")
+      expect((await a.status()).trim()).toBe("")
+    }
+    await command(b, { op: "add", scope: "global", text: "Remote" })
+    await sync()
+    // then
+    for (const repo of [a, b]) expect(await repo.show("HEAD", AGREEMENTS_PATH)).toContain(event)
+    expect((await readLedger(a)).rows.map((row) => row.text)).toEqual(["Remote", "Build"])
+  },
+)
 
-test("3.11 sync already incorporated a released note", async () => {
+test("S6 sync already incorporated a released note", async () => {
   // given
   const { a, b, sync } = await devices()
   const batch = {
@@ -51,29 +73,28 @@ test("3.11 sync already incorporated a released note", async () => {
   // when
   await sync()
   expect(await a.show("HEAD", path)).toContain("Fact one")
-  await applyFactsRecovery(a, pending, 2, author, { batch })
+  expect((await applyFactsRecovery(a, pending, 2, author)).outcome).toBe("parent_dirty")
   // then
   expect((await a.show("HEAD", path)).match(/Fact one/g)).toHaveLength(1)
   expect(await a.show("HEAD", path)).toContain("Fact two")
   expect((await readLedger(a)).rows[0]?.n).toBe(3)
 })
 
-test.each(["HEAD", "index", "agreements.ops"])(
-  "3b sync after %s must settle before capturing a mixed write",
+test.each(["HEAD", ...ledgerPaths.flatMap((p) => ["index " + p, "work " + p])])(
+  "S3/S5 sync after %s must settle before capturing a mixed write",
   async (step) => {
     // given
     const { a, b, sync } = await devices()
     const batch = mixed("Fact one")
-    const plan = await planFactsMutation(a, batch, undefined)
-    const path = plan.paths.find((p) => !ledgerPaths.includes(p.path))?.path
-    if (!path) throw Error("missing note")
-    interrupt(a, step)
-    await expect(applyFactsRecovery(a, plan, 2, author, { batch })).rejects.toThrow("power cut")
+    const path = "notes/facts/2026-12.md"
+    await killWriter(a, step, { batch })
+    expect(await findFactsBatchReceipt(a, batch.batchId)).toBeUndefined()
     await command(b, { op: "add", scope: "global", text: "Other" })
     await applyFactsBatch(b, { batchId: randomUUID(), records: [note("Fact two")] }, author)
     // when
     await sync()
-    await applyFactsRecovery(a, plan, 2, author, { batch })
+    expect((await applyFactsBatch(a, batch, author)).outcome).toBe("committed")
+    await sync()
     // then
     for (const repo of [b, a]) {
       expect((await readLedger(repo)).rows.find((row) => row.id === id)?.n).toBe(3)
@@ -84,22 +105,29 @@ test.each(["HEAD", "index", "agreements.ops"])(
   },
 )
 
-test("3b a retirement survives sync before the next read and facts write", async () => {
+test("S3 a retirement survives sync before the next read and facts write", async () => {
   // given
   const { a, b, sync } = await devices()
-  interrupt(a, "HEAD")
-  await expect(command(a, { op: "retire", id })).rejects.toThrow("power cut")
+  const pinned = await a.head()
+  if (!pinned) throw Error("no HEAD")
+  await killWriter(a, "HEAD", { command: { op: "retire", id } })
+  const status = await a.status()
+  expect(status.trim()).not.toBe("")
+  expect((await readLedger(a, pinned)).rows[0]?.n).toBe(2)
+  expect((await readLedger(a)).retired).toMatchObject([{ id }])
+  expect(await a.status()).toBe(status)
   await command(b, { op: "add", scope: "global", text: "Other" })
   // when
   await sync()
   const list = await readLedger(a)
+  expect((await readLedger(b)).retired).toMatchObject([{ id }])
   await applyFactsBatch(a, mixed("Fact"), author)
   // then
   expect(list.retired).toMatchObject([{ id }])
   expect((await readLedger(a)).retired).toMatchObject([{ id, n: 2 }])
 })
 
-test("3b released plan interrupted after publication must survive sync", async () => {
+test("S6 released plan settles its ledger and leaves moved notes to dev recovery", async () => {
   // given
   const { a, b, sync } = await devices()
   const batch = {
@@ -109,18 +137,18 @@ test("3b released plan interrupted after publication must survive sync", async (
   const pending = await planReleased(a, batch, undefined)
   const path = pending.paths.find((p) => !ledgerPaths.includes(p.path))?.path
   if (!path) throw Error("missing note")
-  interrupt(a, "HEAD")
-  await expect(applyFactsRecovery(a, pending, 2, author, { batch })).rejects.toThrow("power cut")
+  await killWriter(a, "HEAD", { batch, saved: pending })
   await command(b, { op: "add", scope: "global", text: "Other" })
   await applyFactsBatch(b, { batchId: randomUUID(), records: [note("Fact two")] }, author)
   // when
   await sync()
-  await applyFactsRecovery(a, pending, 2, author, { batch })
+  expect((await applyFactsRecovery(a, pending, 2, author)).outcome).toBe("parent_dirty")
+  expect(await findFactsBatchReceipt(a, batch.batchId)).toBeUndefined()
   // then
   for (const repo of [b, a]) {
     expect((await readLedger(repo)).rows.find((row) => row.id === id)?.n).toBe(3)
     const body = await repo.show("HEAD", path)
-    expect(body.match(/Fact one/g)).toHaveLength(1)
+    expect(body).not.toContain("Fact one")
     expect(body.match(/Fact two/g)).toHaveLength(1)
   }
 })

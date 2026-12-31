@@ -1,4 +1,4 @@
-import { ledgerPaths } from "../agreements/types"
+import { AGREEMENTS_PATH } from "../agreements/types"
 import type { GitMemoryRepo, GitPathState } from "../git"
 import { parsePorcelainPath } from "../git"
 import type { FactsApplyRecovery } from "./mutation-plan"
@@ -41,7 +41,7 @@ export async function isUnappliedStaleFactsRecovery(
   repo: GitMemoryRepo,
   recovery: FactsApplyRecovery,
 ): Promise<boolean> {
-  if (recovery.paths.some((entry) => ledgerPaths.includes(entry.path))) return false
+  if (recovery.paths.some((entry) => entry.path === AGREEMENTS_PATH)) return false
   if ((await repo.head()) === recovery.headBeforeApply) return false
   const current = await repo.pathState.captureAll(recovery.paths.map((entry) => entry.path))
   return recovery.paths.every((entry) => {

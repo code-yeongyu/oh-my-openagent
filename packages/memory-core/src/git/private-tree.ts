@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { join } from "node:path"
+import { gitPath } from "./git-dir"
 import { existsSync, rm, writeFile } from "../fs/resilient"
 import type { GitIndexIdentity } from "./path-state"
 import { authorFlags, commandError } from "./repo-arguments"
@@ -19,7 +19,7 @@ export async function commitTree(
   message: string,
   author: GitCommitAuthor,
 ) {
-  const indexFile = join(git.dir, ".git", "omo-private-" + randomUUID())
+  const indexFile = gitPath(git.dir, "omo-private-" + randomUUID())
   const messageFile = indexFile + ".msg"
   const run = (argv: string[]) => git.run(argv, undefined, undefined, { indexFile })
   const result = (argv: readonly string[], stdin?: string) =>
@@ -54,7 +54,7 @@ export async function advanceHead(git: GitCommand, sha: string, parent: string, 
   const beforeSpawn = async () => {
     if (!(await verify())) throw moved
   }
-  const lock = join(git.dir, ".git", "index.lock")
+  const lock = gitPath(git.dir, "index.lock")
   await withStrandedGitLockRecovery(git.dir, async () => {
     if (existsSync(lock)) throw new Error("Unable to create '" + lock + "'")
   })

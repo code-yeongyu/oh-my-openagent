@@ -1,4 +1,6 @@
 import { appendLog, parseLog, type Op } from "./ops"
+import { parseAgreementEventLine } from "./events"
+import { AGREEMENT_MARKER } from "./format"
 import { draw, takeOver, unionPictures, waitingRows } from "./picture"
 import { project } from "./project"
 import { DEFAULT_AGREEMENTS_POLICY } from "./types"
@@ -28,25 +30,51 @@ export function renderChange(
 
 export type RequiredImages = { log: string; picture: string }
 
-export function unionLog(now: string, others: readonly string[]): string {
-  const present = new Set(now.split(/\r?\n/))
-  let log = now && !now.endsWith("\n") ? now + "\n" : now
-  for (const image of others)
-    for (const raw of image.split("\n")) {
-      const key = raw.endsWith("\r") ? raw.slice(0, -1) : raw
-      if (present.has(key) || !raw) continue
-      present.add(key)
-      log += raw + "\n"
-    }
-  return log
+function lines(log = "") {
+  return log.split("\n").map((raw) => (raw.endsWith("\r") ? raw.slice(0, -1) : raw))
 }
 
-export function reconcile(now: Images, before: Images, plan: Images, threshold?: number): RequiredImages {
-  const log = unionLog(now.log ?? "", [before.log ?? "", plan.log ?? ""])
-  const picture = unionPictures([now.picture, plan.picture, before.picture])
-  const { ops } = parseLog(log)
-  const additional = takeOver(picture, ops, now.log === undefined && before.log === undefined && plan.log === undefined)
-  return { log: appendLog(log, additional), picture: draw(picture, [...ops, ...additional], [], threshold) }
+function markers(picture = "") {
+  return picture
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => AGREEMENT_MARKER.test(line) || parseAgreementEventLine(line))
+}
+
+function missing(required: string[], actual: string[]) {
+  const present = new Set(actual)
+  return required.some((line) => line && !present.has(line))
+}
+
+export function stale(head: Images, copy: Images) {
+  return (
+    (head.log !== copy.log && missing(lines(head.log), lines(copy.log))) ||
+    (head.picture !== copy.picture && missing(markers(head.picture), markers(copy.picture)))
+  )
+}
+
+export function union(head: Images, index: Images, work: Images, released?: string): Images {
+  const logs = [...new Set([head.log, work.log, index.log].filter((log) => log !== undefined))]
+  let log = logs.shift()
+  if (log !== undefined) {
+    log = appendLog(log, [])
+    const present = new Set(lines(log))
+    for (const image of logs) {
+      if (image.startsWith(log)) {
+        log = appendLog(image, [])
+        for (const raw of lines(log)) present.add(raw)
+        continue
+      }
+      for (const raw of image.split("\n")) {
+        const key = raw.endsWith("\r") ? raw.slice(0, -1) : raw
+        if (present.has(key) || !raw) continue
+        present.add(key)
+        log += raw + "\n"
+      }
+    }
+  }
+  const pictures = [...new Set([work.picture, head.picture, index.picture, released].filter((p) => p !== undefined))]
+  return { log, picture: pictures.length > 1 ? unionPictures(pictures) : pictures[0] }
 }
 
 export function calculate(images: Images, threshold: number) {

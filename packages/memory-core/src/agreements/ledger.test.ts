@@ -73,7 +73,7 @@ test.each([AGREEMENTS_LOG_PATH, AGREEMENTS_PATH])("3.10 reruns the decision afte
   expect((await repo.status()).trim()).toBe("")
 })
 
-test("3.11 a failed command is recovered before the next command, with its EVENTs", async () => {
+test("S4 a failed command leaves neither an operation nor EVENTs", async () => {
   // given
   const repo = await fixture()
   const git = repo.git.run.bind(repo.git)
@@ -90,9 +90,9 @@ test("3.11 a failed command is recovered before the next command, with its EVENT
   await changeLedger(repo, author, (ops) => decideCommand(ops, command, 2))
   // then
   const result = await readLedger(repo)
-  expect(result.rows.find((row) => row.text === "Ask")?.n).toBe(3)
-  expect(result.picture?.match(/<!-- agreement-event:/g)).toHaveLength(2)
-  expect(result.ops.map((op) => op.op)).toEqual(["seen", "breach", "add"])
+  expect(result.rows.find((row) => row.text === "Ask")?.n).toBe(2)
+  expect(result.picture).not.toContain("<!-- agreement-event:")
+  expect(result.ops.map((op) => op.op)).toEqual(["seen", "add"])
 })
 
 test("3.12 a proposal and flag remain separate episodes across unrelated ledger writes", async () => {
@@ -122,7 +122,7 @@ test("3.12 a proposal and flag remain separate episodes across unrelated ledger 
   expect(new Set(after.map((item) => item.key)).size).toBe(2)
 })
 
-test.each([1, 2, 3, 4])("3.11 finish a committed command after interruption at setter %i", async (step) => {
+test.each([1, 2, 3, 4])("S2 and S3 finish a committed command after interruption at setter %i", async (step) => {
   // given
   const repo = await fixture()
   const index = repo.pathState.writeIndexIfIdentity.bind(repo.pathState)
@@ -140,7 +140,10 @@ test.each([1, 2, 3, 4])("3.11 finish a committed command after interruption at s
     return work(...args)
   }
   // when
-  await expect(changeLedger(repo, author, (ops) => decideCommand(ops, command, 1))).rejects.toThrow("writer stopped")
+  const written = await changeLedger(repo, author, (ops) => decideCommand(ops, command, 1))
+  expect(count).toBe(step)
+  if (!written.sha) throw Error("missing ledger commit")
+  expect(await repo.head()).toBe(written.sha)
   const restart = new GitMemoryRepo({ dir: repo.dir, agentId: author.agentId })
   await changeLedger(restart, author, (ops) => decideCommand(ops, { op: "retire", id: "1234567890" }, 2))
   // then

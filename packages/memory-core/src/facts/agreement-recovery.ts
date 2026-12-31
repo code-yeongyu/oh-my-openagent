@@ -1,94 +1,73 @@
-import { line, parseLog } from "../agreements/ops"
-import { reconcile, renderChange, type Images } from "../agreements/images"
-import { readImage, ledgerPaths, planImages, readImages, readSurfaces } from "../agreements/publication"
-import {
-  AGREEMENTS_LOG_PATH,
-  AGREEMENTS_PATH,
-  DEFAULT_AGREEMENTS_POLICY,
-  type AgreementsPolicy,
-} from "../agreements/types"
-import type { GitMemoryRepo, MemoryCommit } from "../git"
-import { sameIdentity } from "./recovery-ownership"
+import { renderChange } from "../agreements/images"
+import { publish, readImage } from "../agreements/publication"
+import { AGREEMENTS_PATH, DEFAULT_AGREEMENTS_POLICY, ledgerPaths, type AgreementEvent } from "../agreements/types"
+import type { GitCommitAuthor, GitMemoryRepo } from "../git"
 import { renderAgreementsTarget } from "./agreements-target"
-import type { FactsBatch } from "./extraction"
-import type { FactsApplyRecovery } from "./mutation-plan"
+import type { ApplyFactsBatchOptions, FactsBatch } from "./extraction"
+import type { FactsApplyRecovery, FactsRecoveryPath } from "./mutation-plan"
+import type { FactsRecoveryResult } from "./recovery"
 
-export interface AgreementRecoveryInput {
-  readonly batch: FactsBatch
-  readonly agreementsPolicy?: AgreementsPolicy | undefined
-  readonly publishRecovery?: ((recovery: FactsApplyRecovery) => Promise<void>) | undefined
+function message(batchId: string, mixed: boolean, events: AgreementEvent[]) {
+  return [
+    "Update working agreements",
+    "",
+    "Generated-By: facts-extractor",
+    "Omo-Writer: facts-extractor",
+    ...(!mixed ? ["Omo-Facts-Batch: " + batchId] : []),
+    ...events.flatMap((event) => (event.kind === "evicted" ? ["Omo-Agreement-Evicted: " + event.item.id] : [])),
+  ].join("\n")
 }
 
-// An interrupted setter sequence can be captured by sync between the
-// log and picture writes. Its committed messages still own their EVENTs.
-async function messagesLanded(repo: GitMemoryRepo, parent: string, before: Images, plan: Images) {
-  const previous = new Set(parseLog(before.log ?? "").ops.map(line))
-  const additions = parseLog(plan.log ?? "").ops.filter(
-    (op) => op.op !== "seen" && op.op !== "used" && !previous.has(line(op)),
-  )
-  if (!additions.length) return false
-  const oid = (await repo.lsTreeBlobs(parent)).find((entry) => entry.path === AGREEMENTS_LOG_PATH)?.oid
-  const committed = new Set(parseLog((await readImage(repo, oid)) ?? "").ops.map(line))
-  return additions.every((op) => committed.has(line(op)))
+export async function writeAgreements(
+  repo: GitMemoryRepo,
+  batch: FactsBatch,
+  author: GitCommitAuthor,
+  options: ApplyFactsBatchOptions,
+) {
+  const records = batch.agreements
+  if (!records?.length) return
+  const result = await publish(repo, author, async (before) => {
+    const { images, events } = renderAgreementsTarget(before, records, options.agreements ?? DEFAULT_AGREEMENTS_POLICY)
+    return { value: events, ...(images && { images }), message: message(batch.batchId, !!batch.records.length, events) }
+  })
+  for (const event of result?.value ?? []) options.onAgreementEvent?.(event)
+  return result?.sha
 }
 
-export async function unionAgreementRecovery(
+// The old planner already decided. Its picture participates in intake alongside all local copies.
+export async function recoverReleased(
   repo: GitMemoryRepo,
   recovery: FactsApplyRecovery,
-  parent: string,
-  committed: MemoryCommit | undefined,
-  input?: AgreementRecoveryInput,
-) {
-  const entries = recovery.paths.filter((entry) => ledgerPaths.includes(entry.path))
-  const current = await repo.pathState.captureAll(ledgerPaths)
-  const read = (side: "pre" | "post") => readImages(repo, new Map(entries.map((entry) => [entry.path, entry[side]])))
-  const before = await read("pre")
-  let plan = await read("post")
-  // A retry may be holding an earlier envelope. The receipt identifies the
-  // decision that actually reached HEAD, including a released plan's intake.
-  if (committed) {
-    const tree = await repo.lsTreeBlobs(committed.sha)
-    const image = (path: string) => readImage(repo, tree.find((entry) => entry.path === path)?.oid)
-    const log = await image(AGREEMENTS_LOG_PATH)
-    if (log !== undefined) plan = { log, picture: await image(AGREEMENTS_PATH) }
-  }
-  const now = await readSurfaces(repo, parent, current, entries)
-  if (recovery.agreementLogVersion === 1 && entries.length !== ledgerPaths.length)
-    throw new TypeError("Incomplete agreement recovery")
-  const records = input?.batch.agreements ?? recovery.agreementRecords
-  const owned = entries.every((entry) => {
-    const state = current.get(entry.path)
-    return (
-      [entry.pre, entry.post].some((side) => sameIdentity(side.index, state?.index)) &&
-      [entry.pre, entry.post].some((side) => sameIdentity(side.worktree, state?.worktree))
-    )
-  })
-  const changed =
-    !owned || (parent !== recovery.headBeforeApply && (now.log !== before.log || now.picture !== before.picture))
-  // Released plans only have a picture. For modern, unpublished plans the
-  // stored messages are the intent. Re-evaluate them against the new rows.
-  if (
-    !committed &&
-    changed &&
-    recovery.agreementLogVersion === 1 &&
-    records?.length &&
-    !(await messagesLanded(repo, parent, before, plan))
-  ) {
-    const policy = {
-      needsHumanThreshold: recovery.agreementThreshold ?? DEFAULT_AGREEMENTS_POLICY.needsHumanThreshold,
-      maxItems: recovery.agreementLimit ?? DEFAULT_AGREEMENTS_POLICY.maxItems,
-    }
-    const base =
-      parent === recovery.headBeforeApply
-        ? now
-        : reconcile(now, before, renderChange(before, { ops: [] }), policy.needsHumanThreshold)
-    const images =
-      renderAgreementsTarget(base, records, policy).images ??
-      renderChange(base, { ops: [] }, policy.needsHumanThreshold)
-    return { paths: await planImages(repo, current, images), revised: true }
-  }
-  return {
-    paths: await planImages(repo, current, reconcile(now, before, plan, recovery.agreementThreshold)),
-    revised: false,
-  }
+  picture: FactsRecoveryPath,
+  author: GitCommitAuthor,
+): Promise<FactsRecoveryResult | FactsApplyRecovery> {
+  const paths = recovery.paths.filter((entry) => entry.path !== AGREEMENTS_PATH)
+  const saved = await readImage(repo, picture.post.worktree.oid)
+  const prior = (await repo.log({ grep: [recovery.batchId] })).find(
+    (commit) => commit.trailers["Omo-Facts-Batch"] === recovery.batchId,
+  )
+  if (prior) return { outcome: "committed", sha: prior.sha, affectedPaths: recovery.paths.map((p) => p.path) }
+  const result = await publish(
+    repo,
+    author,
+    async (before) => ({
+      value: true,
+      receipt: paths.length === 0,
+      images: renderChange(before, { ops: [] }),
+      message: message(recovery.batchId, !!paths.length, []),
+    }),
+    saved,
+  )
+  if (!result?.sha) throw new Error("Missing released ledger commit")
+  if (!paths.length) return { outcome: "committed", sha: result.sha, affectedPaths: ledgerPaths }
+  // Changing just the ledger cannot invalidate the released transaction's ordinary pre-images.
+  const diff = await repo.git.run([
+    "diff",
+    "--name-only",
+    recovery.headBeforeApply,
+    result.sha,
+    "--",
+    ...paths.map((p) => p.path),
+  ])
+  return { ...recovery, paths, headBeforeApply: diff.stdout ? recovery.headBeforeApply : result.sha }
 }

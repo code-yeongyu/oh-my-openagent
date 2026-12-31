@@ -145,8 +145,7 @@ export function parseLog(text: string): { ops: Op[]; bad: number[] } {
   const lines = text.split("\n")
   if (lines.at(-1) === "") lines.pop()
   for (const [index, physical] of lines.entries()) {
-    const raw =
-      physical.endsWith("\r") && (index + 1 < lines.length || text.endsWith("\n")) ? physical.slice(0, -1) : physical
+    const raw = physical.endsWith("\r") ? physical.slice(0, -1) : physical
     if (found.has(raw)) continue
     try {
       const value: unknown = JSON.parse(raw)
@@ -165,8 +164,8 @@ export function parseLog(text: string): { ops: Op[]; bad: number[] } {
 }
 
 export function appendLog(text: string, additions: readonly Op[]): string {
-  const present = new Set(text.split(/\r?\n/))
   let result = text && !text.endsWith("\n") ? text + "\n" : text
+  const present = new Set(result.split(/\r?\n/))
   for (const op of additions) {
     const raw = line(op)
     if (!known(op)) throw new TypeError("Invalid agreement operation")

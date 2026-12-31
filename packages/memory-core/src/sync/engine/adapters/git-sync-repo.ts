@@ -10,6 +10,7 @@ import { randomBytes } from "node:crypto"
 import { join } from "node:path"
 
 import { existsSync, mkdir, rm } from "../../../fs/resilient"
+import { gitPath } from "../../../git/git-dir"
 import { createNodeGitExec, type GitExec } from "../../../git/exec"
 import { withGitLockRetry } from "../../../git/config-lock"
 import { withStrandedGitLockRecovery } from "../../../git/repo-lock-sweep"
@@ -38,7 +39,7 @@ export interface GitSyncRepoOptions {
 export function createGitSyncRepo(options: GitSyncRepoOptions): SyncRepo {
   const { root } = options
   const exec = options.exec ?? createNodeGitExec()
-  const gitDir = join(root, ".git")
+  const gitDir = gitPath(root, ".")
   type RunExtras = { readonly env?: NodeJS.ProcessEnv; readonly stdin?: string; readonly indexFile?: string }
   const run = async (argv: readonly string[], { env, stdin, indexFile }: RunExtras = {}): Promise<string> => {
     const result = await exec.run(argv, {

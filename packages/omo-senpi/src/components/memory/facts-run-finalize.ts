@@ -3,7 +3,7 @@
 // through the ordered terminal writes. Every failure branch names its own reason - the reason
 // is the run's diagnosis, never a guess re-derived from a message string.
 
-import { existsSync, readFile } from "@oh-my-opencode/memory-core/fs"
+import { readFile } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
 import {
@@ -55,11 +55,7 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
       ...(outcome === undefined ? {} : { outcome }),
     })
 
-  if (
-    receipt !== undefined &&
-    !ledger.applyRecovery?.paths.some((entry) => entry.path === AGREEMENTS_PATH) &&
-    !existsSync(join(repo.dir, ".git", "omo-agreement-publication.json"))
-  ) {
+  if (receipt !== undefined) {
     await terminal.succeed(runDir, runId, "committed", batch, receipt.sha)
     return { status: "committed", runId, sha: receipt.sha }
   }
@@ -74,7 +70,7 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
   try {
     records = parseFactsExtractionJsonl(await readFile(join(runDir, "extraction.jsonl"), "utf8"))
     agreements = parseAgreementRecordsJsonl(await readOptional(join(runDir, FACTS_AGREEMENTS_FILENAME)))
-    if (!ledger.applyRecovery || ledger.applyRecovery.agreementLogVersion)
+    if (!ledger.applyRecovery?.paths.some((entry) => entry.path === AGREEMENTS_PATH))
       agreements = agreements.map((record, index) => bindAgreementSource(record, payload, index))
   } catch (error) {
     await fail("invalid_extraction", describe(error))
