@@ -184,7 +184,5 @@ it("keeps the live rule and flag when a breach pushes a legacy count beyond the 
   // when
   const block = await new MemoryBlockCache().compile(repo, "template", { agentId: "agent-one" })
   // then
-  expect(compiledAgreementItems(block)).toEqual([
-    expect.objectContaining({ text, flagged: true, n: 1_000_000 }),
-  ])
+  expect(compiledAgreementItems(block)).toEqual([expect.objectContaining({ text, flagged: true, n: 1_000_000 })])
 })
