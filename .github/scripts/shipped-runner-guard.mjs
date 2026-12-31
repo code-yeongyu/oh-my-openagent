@@ -31,10 +31,7 @@ const signers = [
 const mode = process.argv[2]
 const attempt = Number(process.env.GITHUB_RUN_ATTEMPT)
 const run = Number(process.env.GITHUB_RUN_ID)
-const producers = new Set([
-  ...matrix,
-  ...(process.env.OPERATOR_DARWIN ? ["operator-darwin"] : signers),
-])
+const producers = new Set([...matrix, ...(process.env.OPERATOR_DARWIN ? ["operator-darwin"] : signers)])
 const required = new Set(mode === "platform" ? producers : ["shipped-runner-guard"])
 if (mode === "main") {
   if (process.env.NOTES_RESULT === "success") required.add("release-notes")
@@ -93,7 +90,10 @@ function check(job, previous) {
   ) {
     throw Error("Expected a GitHub-hosted runner for " + name)
   }
-  if (name === "shipped-runner-guard" || (job.status === "completed" && job.conclusion === "success")) {
+  if (name === "shipped-runner-guard") {
+    // Only the guard running in this attempt can vouch for the jobs of this attempt.
+    if (!previous) required.delete(name)
+  } else if (job.status === "completed" && job.conclusion === "success") {
     required.delete(name)
   }
 }

@@ -45,7 +45,12 @@ const signers = [
 ]
 const dedicated = { runner_group_id: 1, runner_group_name: "Default", runner_name: "other", labels: ["ubuntu-latest"] }
 function guard(names: string[], changes: Record<string, unknown> = {}, operator = false) {
-  const jobs = names.map((n, i) => ({ ...hosted, id: i + 1, name: "publish-platform / " + n, ...(i === 0 ? changes : {}) }))
+  const jobs = names.map((n, i) => ({
+    ...hosted,
+    id: i + 1,
+    name: "publish-platform / " + n,
+    ...(i === 0 ? changes : {}),
+  }))
   return spawnSync("node", [join(import.meta.dir, "../.github/scripts/shipped-runner-guard.mjs"), "platform"], {
     encoding: "utf8",
     env: { ...process.env, GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "2", OPERATOR_DARWIN: operator ? "verified" : "" },
@@ -131,7 +136,9 @@ test("#given the platform workflow #then every matrix row has the name the guard
     .parse(Bun.YAML.parse(read(".github/workflows/publish-platform.yml")))
   const rows = ["build", "build-darwin", "desktop-engine"].flatMap((name) => {
     const { include, platform } = jobs[name]?.strategy?.matrix ?? {}
-    const values = (include ?? platform ?? []).map((row) => (typeof row === "string" ? [row] : Object.values(Object(row))))
+    const values = (include ?? platform ?? []).map((row) =>
+      typeof row === "string" ? [row] : Object.values(Object(row)),
+    )
     return values.map((row) => name + " (" + row.join(", ") + ")")
   })
   expect(rows.sort()).toEqual([...producers].sort())
@@ -140,18 +147,30 @@ test("#given the platform workflow #then every matrix row has the name the guard
 
 test("#given an empty or cut-off job list on a repeated run #then the older results do not fill the gap", () => {
   const root = mkdtempSync(join(tmpdir(), "shipped-runners-"))
-  const all = producers.concat(signers).map((name, index) => ({ ...hosted, id: index + 1, name: "publish-platform / " + name, run_attempt: 1 }))
+  const all = producers
+    .concat(signers)
+    .map((name, index) => ({ ...hosted, id: index + 1, name: "publish-platform / " + name, run_attempt: 1 }))
   const run = (current: unknown, history: unknown) => {
     const prior = join(root, "prior")
     writeFileSync(prior, JSON.stringify(history))
-    return spawnSync("node", [join(import.meta.dir, "../.github/scripts/shipped-runner-guard.mjs"), "platform", prior], {
-      encoding: "utf8",
-      env: { ...process.env, GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "2", OPERATOR_DARWIN: "" },
-      input: JSON.stringify(current),
-    }).status
+    return spawnSync(
+      "node",
+      [join(import.meta.dir, "../.github/scripts/shipped-runner-guard.mjs"), "platform", prior],
+      {
+        encoding: "utf8",
+        env: { ...process.env, GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "2", OPERATOR_DARWIN: "" },
+        input: JSON.stringify(current),
+      },
+    ).status
   }
   try {
-    const guardJob = { ...hosted, id: 100000, name: "publish-platform / shipped-runner-guard", status: "in_progress", conclusion: null }
+    const guardJob = {
+      ...hosted,
+      id: 100000,
+      name: "publish-platform / shipped-runner-guard",
+      status: "in_progress",
+      conclusion: null,
+    }
     const complete = [{ total_count: all.length, jobs: all }]
     expect(run([{ total_count: 1, jobs: [guardJob] }], complete)).toBe(0)
     expect(run([], complete)).toBe(1)
@@ -184,10 +203,14 @@ sed -n "${"${count}"}p" "${root}/responses"
 `,
     )
     chmodSync(join(bin, "gh"), 0o755)
-    const result = spawnSync("node", [join(import.meta.dir, "../.github/scripts/read-release-jobs.mjs"), "runs/1/jobs"], {
-      encoding: "utf8",
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, RELEASE_JOBS_RETRY_PAUSE_SECONDS: "0" },
-    })
+    const result = spawnSync(
+      "node",
+      [join(import.meta.dir, "../.github/scripts/read-release-jobs.mjs"), "runs/1/jobs"],
+      {
+        encoding: "utf8",
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, RELEASE_JOBS_RETRY_PAUSE_SECONDS: "0" },
+      },
+    )
     expect(result.status, result.stderr).toBe(0)
     expect(JSON.parse(result.stdout)[0].jobs).toHaveLength(2)
     expect(JSON.parse(result.stdout)[0].jobs.find((job: { id: number }) => job.id === 2).name).toBe("latest")
@@ -213,10 +236,14 @@ sed -n "${"${count}"}p" "${root}/responses"
 `,
       )
       chmodSync(join(bin, "gh"), 0o755)
-      const result = spawnSync("node", [join(import.meta.dir, "../.github/scripts/read-release-jobs.mjs"), "runs/1/jobs"], {
-        encoding: "utf8",
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, RELEASE_JOBS_RETRY_PAUSE_SECONDS: "0" },
-      })
+      const result = spawnSync(
+        "node",
+        [join(import.meta.dir, "../.github/scripts/read-release-jobs.mjs"), "runs/1/jobs"],
+        {
+          encoding: "utf8",
+          env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, RELEASE_JOBS_RETRY_PAUSE_SECONDS: "0" },
+        },
+      )
       return { result, questions: Number(readFileSync(join(root, "count"), "utf8")) }
     }
     const incomplete = JSON.stringify([{ total_count: 2, jobs: [{ id: 1 }] }])
@@ -239,10 +266,7 @@ sed -n "${"${count}"}p" "${root}/responses"
     expect(runReader([pageMismatch, complete]).result.status).toBe(0)
     expect(runReader([pageMismatch, complete]).questions).toBe(2)
 
-    const malformedPage = JSON.stringify([
-      { total_count: 2, jobs: [{ id: 1 }, { id: 2 }] },
-      { total_count: 2 },
-    ])
+    const malformedPage = JSON.stringify([{ total_count: 2, jobs: [{ id: 1 }, { id: 2 }] }, { total_count: 2 }])
     const emptyPage = JSON.stringify([
       { total_count: 2, jobs: [{ id: 1 }, { id: 2 }] },
       { total_count: 2, jobs: [] },
@@ -287,10 +311,14 @@ exit 1
 `,
     )
     chmodSync(join(bin, "gh"), 0o755)
-    const ghFails = spawnSync("node", [join(import.meta.dir, "../.github/scripts/read-release-jobs.mjs"), "runs/1/jobs"], {
-      encoding: "utf8",
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, RELEASE_JOBS_RETRY_PAUSE_SECONDS: "0" },
-    })
+    const ghFails = spawnSync(
+      "node",
+      [join(import.meta.dir, "../.github/scripts/read-release-jobs.mjs"), "runs/1/jobs"],
+      {
+        encoding: "utf8",
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, RELEASE_JOBS_RETRY_PAUSE_SECONDS: "0" },
+      },
+    )
     expect(ghFails.status).toBe(1)
     expect(Number(readFileSync(join(root, "count"), "utf8"))).toBe(3)
   } finally {
@@ -302,7 +330,14 @@ test("#given duplicate history rows from earlier attempts #then the newest earli
   const root = mkdtempSync(join(tmpdir(), "shipped-runners-history-order-"))
   try {
     const prior = join(root, "prior")
-    const current = { ...hosted, id: 1, name: "shipped-runner-guard", run_attempt: 3, status: "in_progress", conclusion: null }
+    const current = {
+      ...hosted,
+      id: 1,
+      name: "shipped-runner-guard",
+      run_attempt: 3,
+      status: "in_progress",
+      conclusion: null,
+    }
     const producer = { ...hosted, id: 2, name: "release-notes", run_attempt: 1 }
     const run = (history: unknown[]) => {
       writeFileSync(prior, JSON.stringify([{ total_count: history.length, jobs: history }]))
@@ -325,35 +360,78 @@ test("#given duplicate history rows from earlier attempts #then the newest earli
   }
 })
 
-test.skipIf(process.platform === "win32")("#given a list larger than a pipe or Node's default buffer #then the guard receives all of it", () => {
-  const root = mkdtempSync(join(tmpdir(), "release-jobs-large-"))
+test("#given a rerun #then the current attempt must carry its own runner guard", () => {
+  const root = mkdtempSync(join(tmpdir(), "shipped-runners-guard-attempt-"))
   try {
-    const scripts = join(import.meta.dir, "../.github/scripts")
-    const guardJob = { ...hosted, id: 1, name: "shipped-runner-guard", status: "in_progress", conclusion: null }
-    const runPipe = (bytes: number) => {
-      const jobs = [guardJob, { ...hosted, id: 2, name: "other", steps: "x".repeat(bytes) }]
-      writeFileSync(join(root, "answer"), JSON.stringify([{ total_count: jobs.length, jobs }]))
-      writeFileSync(join(root, "gh"), `#!/bin/sh\ncat "${root}/answer"\n`)
-      chmodSync(join(root, "gh"), 0o755)
-      // The pipe of publish.yml and publish-platform.yml, not a file.
-      const pipe = 'set -o pipefail; node "$1/read-release-jobs.mjs" jobs | node "$1/shipped-runner-guard.mjs" main'
-      return spawnSync("bash", ["-c", pipe, "bash", scripts], {
+    const prior = join(root, "prior")
+    const unrelated = { ...hosted, id: 1, name: "other", run_attempt: 2 }
+    const run = (current: unknown[], earlier: unknown) => {
+      writeFileSync(
+        prior,
+        JSON.stringify([{ total_count: earlier === null ? 0 : 1, jobs: earlier === null ? [] : [earlier] }]),
+      )
+      return spawnSync("node", [join(import.meta.dir, "../.github/scripts/shipped-runner-guard.mjs"), "main", prior], {
         encoding: "utf8",
-        env: {
-          ...process.env,
-          PATH: `${root}:${process.env.PATH ?? ""}`,
-          GITHUB_RUN_ID: "123",
-          GITHUB_RUN_ATTEMPT: "2",
-          RELEASE_JOBS_RETRY_PAUSE_SECONDS: "0",
-        },
-      })
+        env: { ...process.env, GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "2" },
+        input: JSON.stringify([{ total_count: current.length, jobs: current }]),
+      }).status
     }
-    for (const bytes of [512 * 1024, 3 * 1024 * 1024]) {
-      const result = runPipe(bytes)
-      expect(result.status, result.stderr).toBe(0)
-      expect(result.stdout).toContain("Verified")
-    }
+    const earlier = (conclusion: string) => ({
+      ...hosted,
+      id: 2,
+      name: "shipped-runner-guard",
+      run_attempt: 1,
+      status: "completed",
+      conclusion,
+    })
+    expect(run([unrelated], earlier("failure"))).toBe(1)
+    expect(run([unrelated], earlier("success"))).toBe(1)
+    expect(
+      run(
+        [
+          unrelated,
+          { ...hosted, id: 3, name: "shipped-runner-guard", run_attempt: 2, status: "in_progress", conclusion: null },
+        ],
+        null,
+      ),
+    ).toBe(0)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test.skipIf(process.platform === "win32")(
+  "#given a list larger than a pipe or Node's default buffer #then the guard receives all of it",
+  () => {
+    const root = mkdtempSync(join(tmpdir(), "release-jobs-large-"))
+    try {
+      const scripts = join(import.meta.dir, "../.github/scripts")
+      const guardJob = { ...hosted, id: 1, name: "shipped-runner-guard", status: "in_progress", conclusion: null }
+      const runPipe = (bytes: number) => {
+        const jobs = [guardJob, { ...hosted, id: 2, name: "other", steps: "x".repeat(bytes) }]
+        writeFileSync(join(root, "answer"), JSON.stringify([{ total_count: jobs.length, jobs }]))
+        writeFileSync(join(root, "gh"), `#!/bin/sh\ncat "${root}/answer"\n`)
+        chmodSync(join(root, "gh"), 0o755)
+        // The pipe of publish.yml and publish-platform.yml, not a file.
+        const pipe = 'set -o pipefail; node "$1/read-release-jobs.mjs" jobs | node "$1/shipped-runner-guard.mjs" main'
+        return spawnSync("bash", ["-c", pipe, "bash", scripts], {
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            PATH: `${root}:${process.env.PATH ?? ""}`,
+            GITHUB_RUN_ID: "123",
+            GITHUB_RUN_ATTEMPT: "2",
+            RELEASE_JOBS_RETRY_PAUSE_SECONDS: "0",
+          },
+        })
+      }
+      for (const bytes of [512 * 1024, 3 * 1024 * 1024]) {
+        const result = runPipe(bytes)
+        expect(result.status, result.stderr).toBe(0)
+        expect(result.stdout).toContain("Verified")
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  },
+)
