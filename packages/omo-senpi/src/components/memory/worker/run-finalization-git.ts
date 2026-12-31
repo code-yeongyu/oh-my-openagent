@@ -19,6 +19,7 @@ import {
   redactSecretLikeMaterial,
   validateCompletion,
   withLock,
+  type CompletionValidation,
   type ReflectionOutcome,
   type ValidatedReflectionTip,
 } from "@oh-my-opencode/memory-core"
@@ -163,8 +164,6 @@ export async function resolveFinalizationDecision(
   }
   if (validated === undefined && existsSync(worktree.dir)) {
     const validation = await validateChildEdits(context, runDir, ledger, worktree)
-    const dropped = "dropped" in validation ? (validation.dropped ?? []) : []
-    const drop = dropMetadata(dropped)
     if (validation.status === "valid") {
       maybeKillAt("after-validate")
       if (ledger.targetDoc !== undefined && pathsOutsideTarget(validation, [ledger.targetDoc]).length > 0) {
@@ -188,28 +187,10 @@ export async function resolveFinalizationDecision(
               dropReason: undefined,
             }
           : {}),
-        ...drop,
+        ...dropMetadata(validation.dropped ?? []),
       })
     } else if (validation.status === "no_changes") {
-      // Every entry the run wrote was refused: say so instead of reading as "nothing to do".
-      const note = validation.dropped?.length ? describeDroppedEntries(validation.dropped) : undefined
-      const budget = await validateSystemBudget(context, ledger, worktree, validation, ledger.baseSha, child.finishedAt)
-      const detail = [note, budget.detail].filter(Boolean).join("; ") || undefined
-      const decision = {
-        outcome: "no_changes" as const,
-        ...drop,
-        ...(budget.reason === undefined ? {} : { reason: budget.reason }),
-        ...(detail === undefined ? {} : { detail }),
-      }
-      await updateRunLedger(ledgerPath, {
-        finalizePhase: "validated",
-        validatedTipSha: validation.tipSha,
-        validatedChangedPaths: [],
-        finalizeOutcome: decision.outcome,
-        ...drop,
-        ...(budget.reason === undefined ? {} : { finalizeReason: budget.reason }),
-        ...(detail === undefined ? {} : { finalizeDetail: detail }),
-      })
+      const decision = await checkpointNoChanges(context, ledgerPath, ledger, worktree, validation, child.finishedAt)
       await cleanupAndRecord(context, ledger, runDir)
       return decision
     } else {
@@ -300,6 +281,38 @@ export async function resolveFinalizationDecision(
   if (decision.outcome === "merged") await checkpointIntegrated(ledgerPath, decision)
   else await checkpointDecision(ledgerPath, decision)
   await cleanupAndRecord(context, ledger, runDir)
+  return decision
+}
+
+// Screening a reflection can put its branch back at the base. Save the refusal
+// while the validator still knows which entries it removed.
+export async function checkpointNoChanges(
+  context: RunFinalizationContext,
+  ledgerPath: string,
+  ledger: ReservationRunLedger,
+  worktree: ReturnType<typeof worktreeFromLedger>,
+  validation: Extract<CompletionValidation, { status: "no_changes" }>,
+  finishedAt: string,
+) {
+  const drop = dropMetadata(validation.dropped ?? [])
+  const note = validation.dropped?.length ? describeDroppedEntries(validation.dropped) : undefined
+  const budget = await validateSystemBudget(context, ledger, worktree, validation, ledger.baseSha, finishedAt)
+  const detail = [note, budget.detail].filter(Boolean).join("; ") || undefined
+  const decision = {
+    outcome: "no_changes" as const,
+    ...drop,
+    ...(budget.reason === undefined ? {} : { reason: budget.reason }),
+    ...(detail === undefined ? {} : { detail }),
+  }
+  await updateRunLedger(ledgerPath, {
+    finalizePhase: "validated",
+    validatedTipSha: validation.tipSha,
+    validatedChangedPaths: [],
+    finalizeOutcome: decision.outcome,
+    ...drop,
+    ...(budget.reason === undefined ? {} : { finalizeReason: budget.reason }),
+    ...(detail === undefined ? {} : { finalizeDetail: detail }),
+  })
   return decision
 }
 

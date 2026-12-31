@@ -13,9 +13,15 @@ import {
   type RunChildExit,
   type RunOutcome,
 } from "./run-artifacts"
+import { automaticDreamDisabled } from "./run-disabled-dream"
 import { REFLECTION_HOST_STOPPING } from "./launcher-identity"
 import { withRunFinalizationClaim, type ClaimedRunResult } from "./run-finalization-claim"
-import { cleanupAndRecord, resolveFinalizationDecision, validateChildEdits } from "./run-finalization-git"
+import {
+  checkpointNoChanges,
+  cleanupAndRecord,
+  resolveFinalizationDecision,
+  validateChildEdits,
+} from "./run-finalization-git"
 import { settleReservationRun } from "./run-finalization-settlement"
 import { heldRunResult } from "./run-integration-hold"
 import { withRunTerminalGate } from "./run-terminal-gate"
@@ -44,11 +50,9 @@ export async function finalizeRecordedOutcome(
 }
 
 /**
- * A supervisor that died after its child exited never published `outcome.json`. Recovery trusts the
- * child's tip only when the bootstrap durably recorded that this attempt's child exited 0, by
- * itself, before the hard deadline, and the tip passes the same validation a successful child's tip
- * passes. The outcome then carries that recorded exit, marked `recoveredFromWorktree`, so the normal
- * validate, merge and settle path takes it. Anything less returns false and writes nothing.
+ * Recover only this attempt's clean exit before the deadline. A validated tip can
+ * land, and a refusal can settle even when it left no tip. An empty worktree
+ * without a refusal still gives no evidence of completed work.
  */
 export async function recoverUnpublishedWorktreeTip(
   context: RunFinalizationContext,
@@ -60,8 +64,14 @@ export async function recoverUnpublishedWorktreeTip(
   if (exit === undefined) return false
   const worktree = worktreeFromLedger(context.identity, ledger)
   if (!existsSync(worktree.dir)) return false
-  const validation = await validateChildEdits(context, runDir, ledger, worktree)
-  if (validation.status !== "valid") return false
+  const refused = ledger.finalizeOutcome === "no_changes" && (ledger.droppedCount ?? 0) > 0
+  // A disabled automatic run goes straight to the landed-or-stale decision.
+  if (!refused && !automaticDreamDisabled(context, ledger)) {
+    const validation = await validateChildEdits(context, runDir, ledger, worktree)
+    if (validation.status === "no_changes" && validation.dropped?.length) {
+      await checkpointNoChanges(context, join(runDir, "ledger.json"), ledger, worktree, validation, exit.finishedAt)
+    } else if (validation.status !== "valid") return false
+  }
   const outcome: RunOutcome = {
     version: 1,
     runId: ledger.runId,
