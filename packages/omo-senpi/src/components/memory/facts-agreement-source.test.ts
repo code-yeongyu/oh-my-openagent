@@ -152,7 +152,7 @@ test("#given a failed append #when the same rule is retried #then a failed write
 
 test("#given one open slot #when two distinct rules arrive in a batch #then only the first is accepted", async () => {
   // given
-  const existing = Array.from({ length: 63 }, (_, i) => ({
+  const existing = Array.from({ length: 127 }, (_, i) => ({
     ...known,
     id: String(i).padStart(10, "0"),
     text: `Rule ${i}`,
@@ -166,4 +166,21 @@ test("#given one open slot #when two distinct rules arrive in a batch #then only
   expect(first.isError).not.toBe(true)
   expect(second.isError).toBe(true)
   expect(JSON.parse(await readFile(extractionPath, "utf8"))).toEqual(params("u1"))
+})
+
+test("#given a finished rule #when the extractor proposes retirement #then only a bounded, sourced reason for a known id is recorded", async () => {
+  const { tool, extractionPath } = await fixture([known])
+  const { date, source } = params("u1")
+  const proposal = { action: "propose-retire", id: known.id, reason: "Migration completed", date, source } as const
+  for (const invalid of [
+    { id: "aaaaaaaaaa" },
+    { reason: " " },
+    { reason: "a".repeat(241) },
+    { reason: "--> " },
+    { source: { ...source, messageId: "lead" } },
+  ]) {
+    expect((await tool.execute("invalid", { ...proposal, ...invalid })).isError).toBe(true)
+  }
+  expect((await tool.execute("valid", proposal)).isError).not.toBe(true)
+  expect(JSON.parse(await readFile(extractionPath, "utf8"))).toEqual(proposal)
 })

@@ -1,20 +1,24 @@
 import {
   consumeAgreementsNoticeDelta,
   consumeSoulNoticeDelta,
-  type AgreementItem,
+  agreementId,
   type GitMemoryRepo,
   type SoulNotice,
 } from "@oh-my-opencode/memory-core"
 import type { OmoMemorySettings } from "@oh-my-opencode/omo-config-core"
 
-import { AGREEMENT_FLAGGED_ENTRY_TYPE, type AgreementNoticeRecord } from "./agreement-notice"
+import {
+  AGREEMENT_FLAGGED_ENTRY_TYPE,
+  type AgreementNoticeRecord,
+  type AgreementPromptNotice,
+} from "./agreement-notice"
 import type { MemoryIdentityContext } from "./context"
 
 type NoticeInput<T> = (repo: GitMemoryRepo, sessionId: string, identity: string) => Promise<T | undefined>
 
 export interface MemoryNoticeInputs {
   readonly resolveSoulNotice: NoticeInput<SoulNotice>
-  readonly resolveAgreementsNotice: NoticeInput<readonly AgreementItem[]>
+  readonly resolveAgreementsNotice: NoticeInput<readonly AgreementPromptNotice[]>
 }
 
 export function createMemoryNoticeInputs(input: {
@@ -42,21 +46,35 @@ export function createMemoryNoticeInputs(input: {
     },
     resolveAgreementsNotice: async (repo, sessionId, identity) => {
       const context = bound(sessionId, identity)
-      // Both the refusal and the warning at three spend the identity's one notice for the person.
+      // Only an interactive session may consume a person's pending notices.
       if (context === undefined || context.oneShot || input.canDeliverAgreements?.(sessionId) === false)
         return undefined
       if (!agreementsEnabled(input.loadSettings(), identity)) return undefined
       const append = input.appendEntry
+      const refusals: AgreementPromptNotice[] = []
       const flagged = await consumeAgreementsNoticeDelta(repo, {
         noticesDir: context.identityPaths.notices,
         locksDir: context.identityPaths.locks,
         ...warnSink,
-        ...(append && { onRefusal: (notice) => append(AGREEMENT_FLAGGED_ENTRY_TYPE, notice) }),
+        ...(append && {
+          onRefusal: (notice) => {
+            append(AGREEMENT_FLAGGED_ENTRY_TYPE, notice)
+            refusals.push({ ...notice, id: agreementId(notice.text) })
+          },
+        }),
       })
       for (const item of flagged) {
-        input.appendEntry?.(AGREEMENT_FLAGGED_ENTRY_TYPE, { id: item.id, text: item.text, n: item.n, by: item.by })
+        input.appendEntry?.(AGREEMENT_FLAGGED_ENTRY_TYPE, {
+          id: item.id,
+          text: item.text,
+          n: item.n,
+          by: item.by,
+          ...(item.proposal ? { proposal: item.proposal } : {}),
+          ...(item.cap ? { cap: item.cap } : {}),
+        })
       }
-      return flagged.length === 0 ? undefined : flagged
+      const modelNotices = [...refusals, ...flagged.filter((item) => !item.proposal)]
+      return modelNotices.length === 0 ? undefined : modelNotices
     },
   }
 }

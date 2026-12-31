@@ -11,6 +11,7 @@ import {
 } from "@oh-my-opencode/memory-core"
 import { Type, type Static } from "typebox"
 
+import { displayLine } from "./commands/types"
 import type { AgreementCapacity } from "./facts-agreements"
 import { canonicalCall, type FactsRecordTool, type FactsRecordToolResult } from "./facts-record-tool"
 
@@ -20,8 +21,14 @@ const AGREEMENT_RECORD_BYTES = 16 * 1024
 
 const FactsAgreementParams = Type.Object(
   {
-    action: Type.Union([Type.Literal("new"), Type.Literal("reaffirm")]),
+    action: Type.Union([Type.Literal("new"), Type.Literal("reaffirm"), Type.Literal("propose-retire")]),
     id: Type.Optional(Type.String()),
+    reason: Type.Optional(
+      Type.String({
+        description: "Use propose-retire with the known id and a short reason when a rule is finished or superseded.",
+        maxLength: 240,
+      }),
+    ),
     applies: Type.Optional(
       Type.Union([Type.Literal("global"), Type.Literal("project")], {
         description:
@@ -49,7 +56,7 @@ const FactsAgreementParams = Type.Object(
   { additionalProperties: false },
 )
 
-type FactsAgreementParams = Static<typeof FactsAgreementParams>
+type AgreementCall = Static<typeof FactsAgreementParams>
 
 export const factsAgreementContract = {
   name: FACTS_AGREEMENT_TOOL_NAME,
@@ -60,7 +67,7 @@ export const factsAgreementContract = {
 
 export type FactsAgreementTool = Omit<FactsRecordTool, "parameters" | "execute"> & {
   readonly parameters: typeof FactsAgreementParams
-  readonly execute: (toolCallId: string, params: FactsAgreementParams) => Promise<FactsRecordToolResult>
+  readonly execute: (toolCallId: string, params: AgreementCall) => Promise<FactsRecordToolResult>
 }
 
 type FactsAgreementToolInput = {
@@ -82,7 +89,7 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
   let bytes = 0
   const writes = new Map<string, Promise<FactsRecordToolResult>>()
   const refused = new Set<string>()
-  const refuse = (args: FactsAgreementParams, reason: string, clarify = false): FactsRecordToolResult => {
+  const refuse = (args: AgreementCall, reason: string, clarify = false): FactsRecordToolResult => {
     const key = canonicalCall(args)
     const repeated = refused.has(key)
     refused.add(key)
@@ -121,7 +128,7 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
       try {
         const record = parseAgreementRecord(args, count)
         validateAgreementSource(record, { ...input.payload, agreementEventVersion: 1 })
-        if (record.action === "reaffirm" && !input.knownIds.has(record.id)) {
+        if (record.action !== "new" && !input.knownIds.has(record.id)) {
           return refuse(
             args,
             `no agreement has id ${record.id}; use one of the ids in the payload's agreements, or action "new"`,
@@ -172,5 +179,9 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
 }
 
 function result(text: string, isError: boolean): FactsRecordToolResult {
-  return { content: [{ type: "text", text }], details: undefined, ...(isError ? { isError: true } : {}) }
+  return {
+    content: [{ type: "text", text: displayLine(text) }],
+    details: undefined,
+    ...(isError ? { isError: true } : {}),
+  }
 }

@@ -209,3 +209,31 @@ describe("memory tools cannot change agreements the person wrote (security contr
     expect(await repo.head()).not.toBe(head)
   })
 })
+
+it("#given a retired agent rule #when the memory tool reactivates it #then neither HEAD nor the worktree changes", async () => {
+  // given
+  const { repo, lock } = await fixture()
+  const path = join(repo.dir, AGREEMENTS_PATH)
+  const archived = HUMAN_LINE.replace("by: human", "by: agent").replace("active", "retired")
+  const file = renderMemoryFile({ description: "Agreements" }, archived + "\n")
+  await writeFile(path, file)
+  await repo.commitWrite([AGREEMENTS_PATH], "retire", AUTHOR)
+  const head = await repo.head()
+  // when
+  const change = runMemoryTool({
+    repo,
+    lock,
+    params: {
+      command: "str_replace",
+      file_path: AGREEMENTS_PATH,
+      author: AUTHOR,
+      reason: "bring it back",
+      old_string: "status: retired",
+      new_string: "status: active",
+    },
+  })
+  // then
+  await expect(change).rejects.toThrow(/retired agreements/)
+  expect(await repo.head()).toBe(head)
+  expect(await readFile(path, "utf8")).toBe(file)
+})

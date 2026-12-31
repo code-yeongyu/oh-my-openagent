@@ -15,6 +15,8 @@ import {
   commitMemoryWrite,
   createLockRecord,
   dropAgreement,
+  restoreAgreement,
+  retireAgreement,
   memoryWriterLockPath,
   readAgreementsWorktree,
   renderAgreementsFile,
@@ -29,6 +31,7 @@ import {
 import { explain } from "./agreements-explain"
 import { hasGitRepo, openRepo } from "./repo"
 import {
+  displayLine,
   requireIdentity,
   respond,
   sessionIdOf,
@@ -38,7 +41,7 @@ import {
 } from "./types"
 import { LAZY_MEMORY_COMMANDS, type MemoryCommandPort } from "./metadata"
 
-const USAGE = `usage: /agreements ${LAZY_MEMORY_COMMANDS.agreements.argumentHint}`
+const USAGE = "usage: /agreements " + LAZY_MEMORY_COMMANDS.agreements.argumentHint
 
 export function registerAgreementsCommand(pi: MemoryCommandPort, deps: MemoryCommandDeps): void {
   pi.registerCommand("agreements", {
@@ -51,11 +54,20 @@ export function registerAgreementsCommand(pi: MemoryCommandPort, deps: MemoryCom
       const [verb = "list", ...rest] = args.trim().split(/\s+/).filter(Boolean)
       const repo = openRepo(deps, identity)
       if (verb === "explain") return explain(repo, ctx, rest)
-      if (verb === "list") return respond(ctx, renderList(agreementItemsOf(await readAgreementsWorktree(repo.dir))))
+      if (verb === "list") {
+        if (rest.length && (rest.length !== 1 || rest[0] !== "--all")) return respond(ctx, USAGE, "error")
+        return respond(ctx, renderList(agreementItemsOf(await readAgreementsWorktree(repo.dir)), rest[0] === "--all"))
+      }
       if (verb === "add") return add(deps, ctx, identity, repo, rest)
-      if ((verb === "ack" || verb === "drop") && rest.length === 1 && rest[0] !== undefined) {
+      if (
+        (verb === "ack" || verb === "drop" || verb === "retire" || verb === "restore") &&
+        rest.length === 1 &&
+        rest[0] !== undefined
+      ) {
         const id = rest[0]
-        const change = verb === "ack" ? ackAgreement : dropAgreement
+        const change = { ack: ackAgreement, drop: dropAgreement, retire: retireAgreement, restore: restoreAgreement }[
+          verb
+        ]
         return write(
           deps,
           ctx,
@@ -63,7 +75,7 @@ export function registerAgreementsCommand(pi: MemoryCommandPort, deps: MemoryCom
           repo,
           `${verb} agreement ${id}`,
           (items) => change(items, id),
-          `no agreement has id ${id}`,
+          verb === "restore" ? `no retired agreement has id ${id}` : `no agreement has id ${id}`,
         )
       }
       return respond(ctx, USAGE, "error")
@@ -110,10 +122,21 @@ async function write(
       successLabel: `/agreements ${reason}`,
       apply: async () => {
         const existing = await readAgreementsWorktree(repo.dir)
-        const next = change(agreementItemsOf(existing))
+        const current = agreementItemsOf(existing)
+        const next = change(current)
         if (next === undefined) {
           unknown = true
           return { affectedPaths: [] }
+        }
+        const { settings } = deps.loadSettings()
+        const limit = settings.agents[identity.identity]?.agreements?.max_items ?? settings.agreements.max_items
+        const activeCount = (items: readonly AgreementItem[]) =>
+          items.filter((item) => item.status !== "retired").length
+        const count = activeCount(next)
+        if (count > limit && count > activeCount(current)) {
+          throw new Error(
+            `The agreement list is full (limit ${limit}). Use /agreements retire <id> to make room, then retry. No rules changed.`,
+          )
         }
         await mkdir(join(repo.dir, "system"), { recursive: true })
         const rendered = renderAgreementsFile(existing, next)
@@ -139,16 +162,20 @@ function writerLock(identity: MemoryCommandIdentity): MemoryWriteLock {
   }
 }
 
-function renderList(items: readonly AgreementItem[]): string {
+function renderList(items: readonly AgreementItem[], all = false): string {
   if (items.length === 0) return "no agreements yet; /agreements add <text> records one in your words"
-  const ordered = sortAgreements(items)
+  const ordered = sortAgreements(all ? items : items.filter((item) => item.status !== "retired"))
+  if (!ordered.length) return "All agreements are retired. See /agreements list --all."
   const flagged = ordered.filter((item) => item.status === "needs-human")
   return [...flagged, ...ordered.filter((item) => item.status !== "needs-human")]
     .map((item) =>
       [
-        `${item.id}  [${item.scope}] [${item.by}] recorded x${item.n}${item.status === "needs-human" ? "  NEEDS-HUMAN" : ""}`,
-        `  ${item.text}`,
+        `${item.id}  [${item.scope}] [${item.by}] recorded x${item.n}${item.status === "active" ? "" : "  " + item.status.toUpperCase()}`,
+        `  ${displayLine(item.text)}`,
         `  since ${item.since ?? "?"}, last ${item.last ?? "never"}`,
+        ...(item.proposal
+          ? [`  Proposed retirement: ${displayLine(item.proposal)} (/agreements retire ${item.id})`]
+          : []),
       ].join("\n"),
     )
     .join("\n")

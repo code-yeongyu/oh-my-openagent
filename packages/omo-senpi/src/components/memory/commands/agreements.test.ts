@@ -67,7 +67,8 @@ describe("/agreements explain", () => {
     // then
     expect(await explainAtHead(repo, id, reminder)).toMatchObject({ item: { n: 0 }, sourceMatch: true })
     expect(reply).toContain("recorded x0")
-    expect(reply).toMatch(/reported breaches/i)
+    expect(reply).toMatch(/extractor.*interpret.*breach/i)
+    expect(reply).toMatch(/receipt.*cannot.*(increase|raise).*count/i)
     expect(reply).toMatch(/older counts/i)
   })
 
@@ -284,4 +285,103 @@ test("agreement replies and notifications display plain Korean without changing 
     expect(reply).toContain("배포 전에 확인")
     expect(reply).not.toMatch(/[\u001b\u0007\u202e]|\[0m/)
   }
+})
+
+test("#given a counted agent rule #when retired and restored or added again #then the person owns one rule with its history", async () => {
+  const text = "Keep release notes"
+  const id = agreementId(text)
+  const { repo, run, ledger } = await setup(
+    "---\ndescription: Agreements\n---\n\n- [project] " + text + " <!-- by: agent; n: 3; status: needs-human -->\n",
+  )
+  await run("retire " + id)
+  expect((await ledger())[0]).toMatchObject({ id, n: 3, status: "retired", by: "agent" })
+  expect((await repo.log())[0]?.trailers["Omo-Writer"]).toBe("human-command")
+  expect(await run("list")).not.toContain(text)
+  expect(await run("list --all")).toContain(text)
+  const explanation = await run("explain " + id)
+  expect(explanation).toContain("status: retired")
+  expect(explanation).toContain("/agreements restore")
+  expect(explanation).not.toContain("/agreements ack")
+  expect(explanation).not.toContain(text)
+  await run("restore " + id)
+  expect(await ledger()).toEqual([{ id, text, n: 3, scope: "project", status: "active", by: "human" }])
+  expect((await repo.log())[0]?.trailers["Omo-Writer"]).toBe("human-command")
+  await run("retire " + id)
+  await run("add " + text)
+  expect(await ledger()).toEqual([{ id, text, n: 3, scope: "global", status: "active", by: "human" }])
+})
+
+test("#given a proposed retirement #when the person lists and confirms it #then the reason appears only until confirmation", async () => {
+  const id = "123456789a"
+  const reason = "이전 완료"
+  const stored = "\u001b[32m이전\u001b[0m 완료\u202e"
+  const { run, ledger } = await setup(
+    "---\ndescription: Agreements\n---\n- [global] Keep the old database <!-- id: " +
+      id +
+      "; by: human; n: 4; status: needs-human -->\n<!-- agreement-retirement: " +
+      id +
+      " " +
+      stored +
+      " -->\n",
+  )
+  const list = await run("list")
+  expect(list).toContain(reason)
+  expect(list).not.toMatch(/[\u001b\u202e]/)
+  expect((await ledger())[0]?.proposal).toBe(stored)
+  expect(list).toContain("/agreements retire " + id)
+  await run("retire " + id)
+  expect(await run("list --all")).not.toContain(reason)
+  await run("restore " + id)
+  expect((await ledger())[0]).toMatchObject({ id, n: 4, status: "active" })
+  expect(await run("list")).not.toContain(reason)
+})
+
+test("restore at the identity limit leaves every rule untouched until the person makes room", async () => {
+  // given
+  const text = "배포 전에 \u001b[32m확인\u001b[0m\u202e"
+  const id = agreementId(text)
+  const receipt = `<!-- agreement-event: ${"b".repeat(64)} -->`
+  const active = Array.from({ length: 8 }, (_, i) => `- [global] Rule ${i} <!-- by: agent; n: 0; status: active -->`)
+  const content = [
+    "---",
+    "description: Agreements",
+    "---",
+    "",
+    ...active,
+    `- [project] ${text} <!-- id: ${id}; by: agent; n: 2; since: 2026-01-01; last: 2026-02-01; status: retired -->`,
+    receipt,
+    "",
+  ].join("\n")
+  const { repo, run, ledger, deps } = await setup(content)
+  const identity = deps.contextForSession("session-1")?.identity
+  if (!identity) throw new Error("missing identity")
+  const { settings } = deps.loadSettings()
+  deps.loadSettings = () => ({ settings: { ...settings, agents: { [identity]: { agreements: { max_items: 8 } } } } })
+  const before = await repo.head()
+
+  // when
+  const full = await run("restore " + id)
+
+  // then
+  expect(full).toContain("/agreements retire")
+  expect(full).toContain("8")
+  expect(await repo.head()).toBe(before)
+  expect(await repo.show("HEAD", AGREEMENTS_PATH)).toBe(content)
+  await run("retire " + agreementId("Rule 0"))
+  const restored = await run("restore " + id)
+  expect(restored).toContain("배포 전에 확인")
+  expect(restored).not.toMatch(/[\u001b\u202e]/)
+  expect((await ledger()).find((item) => item.id === id)).toEqual({
+    id,
+    text,
+    scope: "project",
+    by: "human",
+    status: "active",
+    n: 2,
+    since: "2026-01-01",
+    last: "2026-02-01",
+  })
+  expect(
+    (await repo.show("HEAD", AGREEMENTS_PATH)).split("\n").filter((line) => line.startsWith("<!-- agreement-event:")),
+  ).toEqual([receipt])
 })

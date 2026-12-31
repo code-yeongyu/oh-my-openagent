@@ -949,15 +949,21 @@ Records about individuals, stored as cards with an observation ledger.
 
 #### Agreements
 
-Working agreements live in `system/agreements.md`. New rules start at zero. The count increases when you report that the agent broke the rule. Restating a rule can leave a receipt without increasing the count. Older counts may include first observations and repeats. When the count reaches the threshold, you see a notice and the agent must ask before acting against the rule.
+Working agreements live in `system/agreements.md`. New rules start at zero. The extractor counts what it interprets as a breach report. A receipt cannot tell you whether that message raised the count. Restating a rule can leave a receipt without increasing the count. Older counts may include first observations and repeats. When the count reaches the threshold, you see a notice and the agent must ask before acting against the rule.
 
-Manage the list with `/agreements` (`list`, `explain <id> [<session-id> <message-id>]`, `add [--project] <text>`, `ack <id>`, `drop <id>`). `explain` reads committed HEAD and can check a local receipt when both source IDs are supplied. A matching receipt alone cannot establish a breach. Agreements you add can only be changed by you.
+Manage the list with `/agreements` (`list [--all]`, `explain <id> [<session-id> <message-id>]`, `add [--project] <text>`, `ack <id>`, `drop <id>`). `explain` reads committed HEAD and can check a local receipt when both source IDs are supplied. A matching receipt alone cannot establish a breach. Agreements you add can only be changed by you.
+
+Use `/agreements retire <id>` when a rule no longer applies. Its history stays in the ledger, outside the prompt and the active limit. If the extractor suggests retirement, you see the reason once and in `/agreements list`. The rule stays in effect until you retire it.
+
+At the limit, a new rule can take the place of the oldest learned rule with a zero count. Rules you wrote, flagged rules, pending proposals and rules with a positive count stay active. If nothing qualifies, you get a notice to make room and try again. The ledger stays unchanged.
+
+Use `/agreements list --all` to find retired rules, including any retired automatically. Use `/agreements restore <id>` to bring one back as your own with its scope, dates, count and receipts intact. If the list is full, retire another rule first. Restoring never displaces another rule.
 
 | Option                             | Default | Description                                                    |
 | ---------------------------------- | ------- | -------------------------------------------------------------- |
 | `agreements.enabled`               | `true`  | Count reported breaches and announce flagged agreements |
 | `agreements.needs_human_threshold` | `3`     | Count at which an agreement is flagged for review (min 1) |
-| `agreements.max_items`             | `64`    | Ledger limit (8-256). Only active agent rules with a zero count can make room, oldest first. |
+| `agreements.max_items`             | `128`   | Active agreements, including flagged rules (8-256). |
 
 #### Soul
 

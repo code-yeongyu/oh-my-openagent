@@ -1,7 +1,5 @@
-// Identity-scoped needs-human watermark, modeled on soul/watermark.ts. The file records which
-// agreements were already announced as needs-human; each newly flagged item is returned exactly once,
-// and an item the person acknowledged (status back to active) leaves the watermark so a later
-// re-flag is announced again. Read, decision, and replacement run under the identity's notice lock.
+// Keep bare ids for existing needs-human notices and separate keys for other events.
+// Read, decision and replacement run under the identity's notice lock.
 
 import { randomUUID } from "node:crypto"
 import { join } from "node:path"
@@ -26,6 +24,21 @@ export interface ConsumeAgreementsNoticeOptions {
   readonly waitTimeoutMs?: number
   /** Receives non-fatal warnings; defaults to a no-op so a host TUI is never written to. */
   readonly onWarn?: (message: string, detail?: unknown) => void
+}
+
+function pendingNotices(content: string | undefined): AgreementItem[] {
+  const notices: AgreementItem[] = []
+  for (const item of agreementItemsOf(content)) {
+    const { proposal, ...rule } = item
+    if (item.status === "needs-human" || item.cap) notices.push(rule)
+    if (proposal) notices.push(item)
+  }
+  return notices
+}
+
+function noticeKey(item: AgreementItem): string {
+  if (item.proposal) return "proposal:" + item.id
+  return item.cap ? item.cap + ":" + item.id : item.id
 }
 
 const MAX_REFUSAL_KEYS = 256
@@ -82,7 +95,7 @@ export async function consumeAgreementsNoticeDelta(
 ): Promise<readonly AgreementItem[]> {
   const head = await repo.head()
   if (head !== null) {
-    const flagged = agreementItemsOf(await readAgreementsAt(repo, head)).filter((item) => item.status === "needs-human")
+    const flagged = pendingNotices(await readAgreementsAt(repo, head))
     let watermark: FlaggedWatermark | undefined
     try {
       watermark = readWatermark(options.noticesDir)
@@ -93,7 +106,7 @@ export async function consumeAgreementsNoticeDelta(
     // No mutation or notice is needed. A differing set, including an acknowledgement,
     // must still be read again under the lock before consuming or replacing the watermark.
     const announced = new Set(watermark?.announced)
-    const flaggedIds = new Set(flagged.map((item) => item.id))
+    const flaggedIds = new Set(flagged.map(noticeKey))
     if (
       watermark !== undefined &&
       !(options.onRefusal && watermark.pending?.length) &&
@@ -119,11 +132,11 @@ async function consumeUnderLock(
 ): Promise<readonly AgreementItem[]> {
   const head = await repo.head()
   if (head === null) return []
-  const flagged = agreementItemsOf(await readAgreementsAt(repo, head)).filter((item) => item.status === "needs-human")
+  const flagged = pendingNotices(await readAgreementsAt(repo, head))
   const current = readWatermark(noticesDir)
   const announced = current && new Set(current.announced)
-  const fresh = flagged.filter((item) => !announced?.has(item.id))
-  const next = [...new Set(flagged.map((item) => item.id))].sort()
+  const fresh = flagged.filter((item) => !announced?.has(noticeKey(item)))
+  const next = [...new Set(flagged.map(noticeKey))].sort()
   const pending = current?.pending
   const pendingKeys = current?.pendingKeys ?? []
   const delivered = [...(current?.delivered ?? [])]

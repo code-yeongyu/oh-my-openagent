@@ -5,7 +5,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { agreementEventKey } from "../agreements/events"
-import { agreementItemsOf, renderAgreementsFile } from "../agreements/ledger-file"
+import { renderAgreementsSection } from "../agreements/render"
+import { agreementItemsOf, knownAgreementsOf, renderAgreementsFile } from "../agreements/ledger-file"
 import { agreementId, parseAgreementsLedger } from "../agreements/format"
 import { ackAgreement, dropAgreement } from "../agreements/mutate"
 import { describeAgreementsToolViolation } from "../agreements/guard"
@@ -180,7 +181,12 @@ test("cap eviction retains the source receipt without recreating the evicted agr
   await writeFile(path, evicted.content)
   const replayed = await renderAgreementsTarget(root, [record("turn-1")], { ...DEFAULT_AGREEMENTS_POLICY, maxItems: 1 })
   expect(replayed.content).toBeUndefined()
-  expect(agreementItemsOf(await readFile(path, "utf8"))[0]?.text).toBe(next.text)
+  const items = agreementItemsOf(await readFile(path, "utf8"))
+  expect(items.find((item) => item.text === TEXT)?.status).toBe("retired")
+  expect(knownAgreementsOf(items).map((item) => item.text)).toEqual([next.text])
+  expect(renderAgreementsSection(parseMemoryFile(evicted.content).body)).not.toContain(TEXT)
+  const restored = await apply([record("turn-3")])
+  expect(restored.filter((item) => item.text === TEXT)).toEqual([expect.objectContaining({ status: "active", n: 0 })])
 })
 
 test("a new record matched by reworded text remains deduplicated after drop", async () => {
@@ -216,6 +222,7 @@ test("a replay alias learned before cap eviction is retained within the same bat
   })
   expect(
     agreementItemsOf(target.content)
+      .filter((item) => item.status !== "retired")
       .map((item) => item.text)
       .sort(),
   ).toEqual([other.text, fresh.text].sort())
@@ -241,7 +248,7 @@ function learnRule(index: number) {
   return { ...record(`learn-${index}`), text: `Check release gate ${index}`, date: "2026-10-03" }
 }
 
-test("#given one committed complaint #when a 65th rule arrives #then the oldest untouched rule makes room", async () => {
+test("#given one committed complaint #when a 129th rule arrives #then the oldest untouched rule makes room", async () => {
   // given
   const { root, path } = await fixture()
   const repo = new GitMemoryRepo({ dir: root, agentId: "fixture" })
@@ -256,26 +263,30 @@ test("#given one committed complaint #when a 65th rule arrives #then the oldest 
   expect(await commit([{ ...record("learn"), text }])).toMatchObject([{ id, n: 0 }])
   expect(await commit([{ ...correction("complaint"), id, date: "2026-10-02" }])).toMatchObject([{ id, n: 1 }])
   const oldest = learnRule(1)
-  const others = Array.from({ length: 62 }, (_, i) => ({ ...learnRule(i + 2), date: "2026-10-04" }))
-  expect(await commit([oldest, ...others])).toHaveLength(64)
+  const others = Array.from({ length: 126 }, (_, i) => ({ ...learnRule(i + 2), date: "2026-10-04" }))
+  expect(await commit([oldest, ...others])).toHaveLength(128)
 
   // when
-  const incoming = { ...learnRule(64), date: "2026-10-05" }
+  const incoming = { ...learnRule(128), date: "2026-10-05" }
   const items = await commit([incoming])
 
   // then
   expect(items.find((item) => item.id === id)).toMatchObject({ text, n: 1, status: "active" })
-  expect(items.map((item) => item.text).sort()).toEqual(
-    [text, ...others.map((rule) => rule.text), incoming.text].sort(),
-  )
+  expect(items.find((item) => item.text === oldest.text)).toMatchObject({ status: "retired", n: 0, cap: "evicted" })
+  expect(
+    items
+      .filter((item) => item.status !== "retired")
+      .map((item) => item.text)
+      .sort(),
+  ).toEqual([text, ...others.map((rule) => rule.text), incoming.text].sort())
   expect((await repo.log())[0]?.trailers["Omo-Agreement-Evicted"]).toBe(agreementId(oldest.text))
 })
 
-test("#given 64 legacy rules at one #when a new rule arrives #then it is refused without replacing a rule", async () => {
+test("#given 128 legacy rules at one #when a new rule arrives #then it is refused without replacing a rule", async () => {
   // given
   const { root, path } = await fixture()
   const repo = new GitMemoryRepo({ dir: root, agentId: "fixture" })
-  const rules = Array.from({ length: 64 }, (_, i) => learnRule(i))
+  const rules = Array.from({ length: 128 }, (_, i) => learnRule(i))
   const ledger = renderAgreementsFile(
     undefined,
     rules.map(({ text, date }) => ({
@@ -294,7 +305,7 @@ test("#given 64 legacy rules at one #when a new rule arrives #then it is refused
   const head = await repo.head()
 
   // when
-  const incoming = { ...learnRule(64), date: "2026-10-05" }
+  const incoming = { ...learnRule(128), date: "2026-10-05" }
   const result = await applyFactsBatch(repo, { batchId: randomUUID(), records: [], agreements: [incoming] }, AUTHOR)
 
   // then
@@ -309,4 +320,40 @@ test("#given 64 legacy rules at one #when a new rule arrives #then it is refused
       eventKey: agreementEventKey(agreementId(incoming.text), incoming),
     },
   ])
+})
+
+test("#given counted, flagged or human rules #when automation changes retirement #then it cannot retire or revive them", () => {
+  for (const fields of ["by: agent; n: 1", "by: human; n: 0", "by: agent; n: 0; status: needs-human"]) {
+    const original = "---\ndescription: Agreements\n---\n\n- [global] Test rule <!-- " + fields + " -->\n"
+    const retired = original.replace(/(; status: needs-human)? -->/, "; status: retired -->")
+    expect(describeAgreementsToolViolation(original, retired)).toBeDefined()
+    expect(describeAgreementsToolViolation(retired, original)).toBeDefined()
+    expect(describeAgreementsToolViolation(retired, undefined)).toBeDefined()
+    expect(describeAgreementsToolViolation(retired, retired)).toBeUndefined()
+  }
+})
+
+test("#given a pending proposal #when replayed or at capacity #then only a person can retire the proposed rule", async () => {
+  const { apply, path, root } = await fixture()
+  const [rule] = await apply([record("first")])
+  if (!rule) throw new Error("missing rule")
+  const proposal = {
+    action: "propose-retire",
+    id: rule.id,
+    date: DATE,
+    source: record("second").source,
+    reason: "Migration complete",
+  } as const
+  const proposed = await apply([proposal])
+  expect(proposed).toEqual([{ ...rule, proposal: proposal.reason }])
+  const raw = await readFile(path, "utf8")
+  expect(knownAgreementsOf(proposed)).toEqual(knownAgreementsOf([rule]))
+  expect(describeAgreementsToolViolation(raw, raw.replace(proposal.reason, "Edited"))).toBeDefined()
+  expect((await renderAgreementsTarget(root, [proposal], DEFAULT_AGREEMENTS_POLICY)).content).toBeUndefined()
+  const full = await renderAgreementsTarget(root, [{ ...record("third"), text: "Another rule" }], {
+    ...DEFAULT_AGREEMENTS_POLICY,
+    maxItems: 1,
+  })
+  expect(full.events[0]?.kind).toBe("refused")
+  expect(full.content).toBeUndefined()
 })

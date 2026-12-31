@@ -21,10 +21,18 @@ export function parseAgreementRecord(value: unknown, index: number): AgreementEx
       throw invalid(index, "applies must be global or project")
     return { action: "new", applies: record.applies, text, date, ...withSource }
   }
-  if (record.action !== "reaffirm") throw invalid(index, "action must be new or reaffirm")
-  assertKeys(record, ["action", "id", "date", "text", "source"], index)
+  if (record.action !== "reaffirm" && record.action !== "propose-retire")
+    throw invalid(index, "action must be new, reaffirm or propose-retire")
   if (typeof record.id !== "string" || !/^[0-9a-f]{10}$/.test(record.id))
     throw invalid(index, "id must name an existing agreement")
+  if (record.action === "propose-retire") {
+    assertKeys(record, ["action", "id", "date", "source", "reason"], index)
+    const reason = boundedText(record.reason, index)
+    if (!reason) throw invalid(index, "reason must be non-empty")
+    if (!source) throw invalid(index, "retirement proposals require a source")
+    return { action: "propose-retire", id: record.id, reason, date, source }
+  }
+  assertKeys(record, ["action", "id", "date", "text", "source"], index)
   const text = record.text === undefined ? undefined : boundedText(record.text, index)
   return { action: "reaffirm", id: record.id, date, ...(text === undefined ? {} : { text }), ...withSource }
 }
@@ -33,6 +41,9 @@ export function validateAgreementSource(record: AgreementExtractionRecord, paylo
   if (record.source === undefined) {
     if (payload.agreementEventVersion !== undefined) throw invalid(index, "source user-message identity is required")
     return
+  }
+  if (record.action === "propose-retire" && !payload.agreements?.some((item) => item.id === record.id)) {
+    throw invalid(index, "proposal must name a known agreement")
   }
   const source = record.source
   if (

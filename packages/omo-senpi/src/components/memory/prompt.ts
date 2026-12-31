@@ -6,12 +6,12 @@ import {
   markMemoryBlock,
   replaceMemoryBlock,
   stripMemoryBlock,
-  type AgreementItem,
   type ExternalProjectionLimits,
   type MemoryExpiry,
 } from "@oh-my-opencode/memory-core"
 import { existsSync } from "@oh-my-opencode/memory-core/fs"
 
+import type { AgreementPromptNotice } from "./agreement-notice"
 import type { MemoryIdentityContext } from "./context"
 import { MEMORY_NOTICE_CUSTOM_TYPE } from "./memory-notice-type"
 import { newlyExpired } from "./projection-expiry"
@@ -62,7 +62,7 @@ export interface MemoryPromptInjectionOptions {
     repo: GitMemoryRepo,
     sessionId: string,
     identity: string,
-  ) => Promise<readonly AgreementItem[] | undefined>
+  ) => Promise<readonly AgreementPromptNotice[] | undefined>
   /**
    * A notice input (the nudge count or the soul notice) failed or timed out. The turn goes on without
    * that notice; the failure is reported here, never thrown into the extension (#9667).

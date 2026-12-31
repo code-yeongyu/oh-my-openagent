@@ -4,7 +4,7 @@ export const AGREEMENT_TEXT_MAX_CHARS = 240
 
 export type AgreementScope = "global" | "project"
 export type AgreementAuthor = "human" | "agent"
-export type AgreementStatus = "active" | "needs-human"
+export type AgreementStatus = "active" | "needs-human" | "retired"
 
 export interface AgreementItem {
   readonly id: string
@@ -15,6 +15,8 @@ export interface AgreementItem {
   readonly since?: string
   readonly last?: string
   readonly status: AgreementStatus
+  readonly proposal?: string
+  readonly cap?: "evicted"
 }
 
 export interface AgreementsPolicy {
@@ -22,7 +24,7 @@ export interface AgreementsPolicy {
   readonly maxItems: number
 }
 
-export const DEFAULT_AGREEMENTS_POLICY: AgreementsPolicy = { needsHumanThreshold: 3, maxItems: 64 }
+export const DEFAULT_AGREEMENTS_POLICY: AgreementsPolicy = { needsHumanThreshold: 3, maxItems: 128 }
 
 export interface FactsKnownAgreement {
   readonly id: string
@@ -40,5 +42,6 @@ export interface AgreementSourceEvent {
 // Missing only on extraction/recovery artifacts written before source-event version 1.
 export type AgreementExtractionRecord = (
   | { readonly action: "new"; readonly applies: AgreementScope; readonly text: string; readonly date: string }
+  | { readonly action: "propose-retire"; readonly id: string; readonly reason: string; readonly date: string }
   | { readonly action: "reaffirm"; readonly id: string; readonly date: string; readonly text?: string }
 ) & { readonly source?: AgreementSourceEvent }

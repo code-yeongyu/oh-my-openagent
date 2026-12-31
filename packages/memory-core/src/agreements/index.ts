@@ -26,6 +26,8 @@ export {
   addHumanAgreement,
   applyAgreementRecords,
   dropAgreement,
+  retireAgreement,
+  restoreAgreement,
   type AgreementEvent,
   type AgreementsMutation,
 } from "./mutate"

@@ -154,3 +154,35 @@ identify turns.
 
 **Future direction.** A revision comparison could show how wording changed
 between the session's pinned copy and `HEAD`.
+
+## Retirement
+
+A retired entry keeps all original fields and receipts. Only its status changes
+for a manual retirement. The optional metadata field `cap: evicted` identifies an automatic retirement for one-time notices.
+Only committed, active agent rules with a count of zero are candidates,
+ordered by last date (falling back to creation date), then id. A count of
+one may be an old initial recording or a real complaint, so both stay active. The active
+limit includes flagged rules. When no rule qualifies, a refusal queues a notice
+without changing the ledger. Make room by retiring a rule, then try again.
+
+A fresh matching `new` can reactivate a retired rule in place subject to the
+limit. A replay or stale breach cannot. Explicit add and restore make the person
+the author. Neither can take another rule’s slot. If the list is full, retire a
+rule first. Restore keeps the original text and scope.
+
+Older readers keep an unknown status line as unparsed text. They omit it from
+the prompt and carry it through ordinary writes. A separate section comment
+keeps their memory-tool guard from accepting an edit that removes or revives
+the last retired line. They cannot see a collision
+when explicitly adding the same text. If the two lines meet again, the retired
+record takes precedence and the higher count survives.
+
+## Retirement proposals
+
+A sourced `propose-retire` record names a known agreement and gives a reason
+of up to 240 characters. The ledger stores the reason separately as
+`<!-- agreement-retirement: <id> <reason> -->` so older writers carry the
+line through without interpreting it. A proposal does not change the rule,
+its dates or count. It protects the slot pending human review. Only the
+person sees the reason in a one-time entry and in `/agreements list`.
+Retiring or dropping the rule clears the proposal and keeps the source receipt.

@@ -8,6 +8,7 @@ import {
   agreementId,
   agreementItemsOf,
   readAgreementsAt,
+  queueAgreementRefusals,
   type GitMemoryRepo,
 } from "@oh-my-opencode/memory-core"
 
@@ -106,4 +107,72 @@ describe("agreements and the cached prompt prefix (prompt-cache contract)", () =
     ])
     expect(compiledAgreement(refreshed?.systemPrompt)).toEqual({ n: 3, flagged: true, text: TEXT })
   }, 30_000)
+})
+
+test("#given a retirement and a refusal #when two turns start #then each event is reported once per surface", async () => {
+  const { repo, context } = await fixture()
+  await commitLedger(repo, 0, "retired; cap: evicted")
+  const refused = "Review the archive"
+  await queueAgreementRefusals({ noticesDir: context.identityPaths.notices, locksDir: context.identityPaths.locks }, [
+    { text: refused, maxItems: 8 },
+  ])
+  const entries: unknown[] = []
+  const pi = new FakeExtensionAPI()
+  const resolveContext = () => context
+  pi.on(
+    "before_agent_start",
+    createMemoryPromptHandler({
+      resolveContext,
+      createRepo: () => repo,
+      cache: new MemoryBlockCache(),
+      pins: createProjectionPins(),
+      ...createMemoryNoticeInputs({
+        resolveContext,
+        loadSettings: () => memorySettings(),
+        appendEntry: (_, data) => entries.push(data),
+      }),
+    }),
+  )
+  const turn = (n: number) => dispatchEvent(pi, beforeAgentStart("BASE"), eventContext(SESSION, liveBranch(n)))
+  const first = await turn(1)
+  expect(first?.systemPrompt).not.toContain(TEXT)
+  expect(first?.message?.content).toContain("/agreements restore " + ID)
+  expect(first?.message?.content).toContain(TEXT)
+  expect((await turn(2))?.message).toBeUndefined()
+  expect(first?.message?.content).toContain(refused)
+  expect(entries).toHaveLength(2)
+  expect(entries).toContainEqual(expect.objectContaining({ id: ID, text: TEXT, cap: "evicted" }))
+  expect(entries).toContainEqual({ text: refused, maxItems: 8 })
+})
+
+test("#given a flagged rule with a retirement proposal #when the host loads it twice #then only the person sees the reason, once", async () => {
+  const { repo, context } = await fixture()
+  const reason = "Monitor replaced"
+  await commitLedger(repo, 3, "needs-human -->\n<!-- agreement-retirement: " + ID + " " + reason)
+  const entries: unknown[] = []
+  const resolveContext = () => context
+  const inputs = createMemoryNoticeInputs({
+    resolveContext,
+    loadSettings: () => memorySettings(),
+    appendEntry: (_, data) => entries.push(data),
+  })
+  const pi = new FakeExtensionAPI()
+  pi.on(
+    "before_agent_start",
+    createMemoryPromptHandler({
+      resolveContext,
+      createRepo: () => repo,
+      cache: new MemoryBlockCache(),
+      pins: createProjectionPins(),
+      ...inputs,
+    }),
+  )
+  const turn = (n: number) => dispatchEvent(pi, beforeAgentStart("BASE"), eventContext(SESSION, liveBranch(n)))
+  const first = await turn(1)
+  expect(first?.systemPrompt).toContain(TEXT)
+  expect(first?.message?.content).toContain(MEMORY_AGREEMENT_METADATA_TOKEN)
+  expect(JSON.stringify(first)).not.toContain(reason)
+  await turn(2)
+  expect(entries).toHaveLength(2)
+  expect(entries).toContainEqual(expect.objectContaining({ id: ID, proposal: reason }))
 })

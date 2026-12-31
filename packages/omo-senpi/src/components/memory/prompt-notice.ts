@@ -1,5 +1,7 @@
-import type { AgreementItem, MemoryExpiry } from "@oh-my-opencode/memory-core"
+import type { MemoryExpiry } from "@oh-my-opencode/memory-core"
 
+import type { AgreementPromptNotice } from "./agreement-notice"
+import { displayLine } from "./commands/types"
 import { renderExpiredLine } from "./projection-expiry"
 import { renderProjectedChangesLine, type ProjectionTurn } from "./projection-pin"
 
@@ -13,7 +15,7 @@ export interface MemoryNoticeInputs {
   readonly soulNotice: { readonly sha: string } | undefined
   readonly turn: ProjectionTurn
   readonly expired: readonly MemoryExpiry[]
-  readonly flaggedAgreements: readonly AgreementItem[]
+  readonly flaggedAgreements: readonly AgreementPromptNotice[]
 }
 
 /**
@@ -36,10 +38,14 @@ export function renderMemoryNotice(inputs: MemoryNoticeInputs): string | undefin
       : [`- ${MEMORY_SOUL_METADATA_TOKEN} reflection ${soulNotice.sha.slice(0, 7)} since your last run`]),
     ...(turn.changes === undefined ? [] : [renderProjectedChangesLine(turn.changes, turn.revision, turn.sources)]),
     ...(expired.length === 0 ? [] : [renderExpiredLine(expired)]),
-    ...flaggedAgreements.map(
-      (item) =>
-        `- ${MEMORY_AGREEMENT_METADATA_TOKEN} (recorded x${item.n}): "${item.text}" If the task conflicts with this entry, stop and ask your person.`,
-    ),
+    ...flaggedAgreements.map((item) => {
+      const text = displayLine(item.text)
+      if ("maxItems" in item)
+        return `- Agreement ${item.id} refused at capacity: "${text}". It is not an active rule. Your person can make room and add it again.`
+      if (item.cap)
+        return `- Agreement ${item.id} retired at capacity: "${text}". Your person can use /agreements restore ${item.id}.`
+      return `- ${MEMORY_AGREEMENT_METADATA_TOKEN} (recorded x${item.n}): "${text}" If the task conflicts with this entry, stop and ask your person.`
+    }),
   ]
   if (lines.length === 0) return undefined
   return ["<memory_notice>", ...lines, "</memory_notice>"].join("\n")

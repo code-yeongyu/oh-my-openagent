@@ -31,6 +31,7 @@ Use absolute dates. Resolve relative dates against `today` in the payload. Omit 
 
 When `agreements` is available, compare the requirement and its target with the supplied agreements and earlier calls in this run.
 
+- If the person says a known rule has ended or been superseded, use `action: "propose-retire"` with its `id` and a short `reason`. Silence or age alone is insufficient. The rule stays in effect until the person retires it.
 - For a distinct standing rule, call `record_agreement` with `action: "new"`, `applies` and one reusable imperative `text` in the person's language (≤240 characters). Omit `id`.
 - Choose `project` only if the person limits the rule to a named or indicated project or repository, or to something unique to it. A general way of working is `global` even when discussed in one repository.
 - For a known rule, use `action: "reaffirm"` with the supplied `id` when the person reproaches the agent for breaking it, even if they leave the act unstated ("I told you not to", "How many times?", "몇 번 말해야"). Call nothing for instructions about next time or automated reminders. Omit `applies`. Only agent items allow stronger `text`.

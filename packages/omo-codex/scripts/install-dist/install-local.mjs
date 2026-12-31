@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:3ff520712cf8cb072a801351827d1cf49671b8c0eb4446da9a8eabd11fd181a5:ea7cfe06f114063f4019ce237bf74f05bd6981b2dd24d5ce93ef538414eec226
+// omo-codex-install:b3c82bd649464c77492a14ff5bcad2bbafb1373e85070b18b46484707278ca96:318b5848010e58ff7eecdce321e2e2da8fe6329394eb78dd6ad1813f5048a212
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -6641,7 +6641,7 @@ var init_harness = __esm(() => {
 var OMO_MEMORY_AGREEMENTS_DEFAULTS, OmoMemoryAgreementsSchema, OmoMemoryAgreementsLayerSchema;
 var init_memory_agreements = __esm(() => {
   init_zod();
-  OMO_MEMORY_AGREEMENTS_DEFAULTS = { enabled: true, needs_human_threshold: 3, max_items: 64 };
+  OMO_MEMORY_AGREEMENTS_DEFAULTS = { enabled: true, needs_human_threshold: 3, max_items: 128 };
   OmoMemoryAgreementsSchema = object({
     enabled: boolean2().default(OMO_MEMORY_AGREEMENTS_DEFAULTS.enabled),
     needs_human_threshold: number2().int().min(1).default(OMO_MEMORY_AGREEMENTS_DEFAULTS.needs_human_threshold),

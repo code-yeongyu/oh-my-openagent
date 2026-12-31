@@ -25,7 +25,7 @@ export async function applyFactsRecovery(
   author: GitCommitAuthor,
   agreementInput?: AgreementRecoveryInput,
 ): Promise<FactsRecoveryResult> {
-  let observed
+  let observed: Awaited<ReturnType<typeof captureOwnedFactsState>>
   try {
     observed = await captureOwnedFactsState(repo, recovery)
   } catch (error) {
@@ -73,12 +73,16 @@ export async function applyFactsRecovery(
   }
 }
 
-// The facts lane removes an agreement only by evicting it at the cap; each removal is named in the commit.
+// Compare committed membership, including recovery of a pre-retirement facts transaction.
 async function evictedAgreementIds(repo: GitMemoryRepo, recovery: FactsApplyRecovery): Promise<readonly string[]> {
   if (!recovery.paths.some((entry) => entry.path === AGREEMENTS_PATH)) return []
-  const after = new Set(agreementItemsOf(await readAgreementsWorktree(repo.dir)).map((item) => item.id))
+  const after = new Set(
+    agreementItemsOf(await readAgreementsWorktree(repo.dir))
+      .filter((item) => item.status !== "retired")
+      .map((item) => item.id),
+  )
   const before = agreementItemsOf(await readAgreementsAt(repo, recovery.headBeforeApply))
-  return before.filter((item) => !after.has(item.id)).map((item) => item.id)
+  return before.filter((item) => item.status !== "retired" && !after.has(item.id)).map((item) => item.id)
 }
 
 function commitMessage(

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import { agreementId } from "./format"
 import { applyAgreementRecords } from "./mutate"
-import type { AgreementItem, AgreementsPolicy } from "./types"
+import { DEFAULT_AGREEMENTS_POLICY, type AgreementItem, type AgreementsPolicy } from "./types"
 
 const POLICY: AgreementsPolicy = { needsHumanThreshold: 3, maxItems: 64 }
 
@@ -133,10 +133,15 @@ describe("applyAgreementRecords: human-written items are immutable to automation
     // then
     const kept = result.items.find((entry) => entry.id === human.id)
     expect(kept).toEqual({ ...human, n: 3, last: "2026-10-21", status: "needs-human" })
-    expect(result.items.filter((entry) => entry.by === "agent").map((entry) => entry.text)).toEqual([
-      "Never filter the monitor output",
-    ])
-    expect(result.items).toHaveLength(2)
+    expect(
+      result.items.filter((entry) => entry.by === "agent" && entry.status === "active").map((entry) => entry.text),
+    ).toEqual(["Never filter the monitor output"])
+    expect(result.items.filter((item) => item.status !== "retired")).toHaveLength(2)
+    expect(result.items.find((item) => item.id === overlapping.id)).toEqual({
+      ...overlapping,
+      status: "retired",
+      cap: "evicted",
+    })
   })
 })
 
@@ -156,7 +161,13 @@ describe("applyAgreementRecords: the cap", () => {
     )
 
     // then
-    expect(result.items.map((entry) => entry.text).sort()).toEqual([
+    expect(result.items.find((item) => item.id === oldest.id)).toEqual({ ...oldest, status: "retired", cap: "evicted" })
+    expect(
+      result.items
+        .filter((item) => item.status !== "retired")
+        .map((entry) => entry.text)
+        .sort(),
+    ).toEqual([
       "Answer in Korean in the chat room",
       "Keep run roots out of tmp",
       "Never push to dev",
@@ -227,4 +238,39 @@ describe("applyAgreementRecords: a reaffirm whose agreement was dropped meanwhil
     expect(result.items).toEqual([kept])
     expect(result.events).toEqual([{ kind: "stale-reaffirm", date: "2026-10-21", id: "0000000000" }])
   })
+})
+
+test("#given 128 protected slots and a retired item #when filling the default ledger #then only the 129th live rule is refused", () => {
+  const initial = Array.from({ length: 127 }, (_, i) => item("Protected " + i, { by: "human" }))
+  const records = ["First", "Second"].map((text) => ({
+    action: "new" as const,
+    applies: "project" as const,
+    text,
+    date: "2026-10-22",
+  }))
+  const result = applyAgreementRecords(
+    [...initial, item("Finished", { status: "retired" })],
+    records,
+    DEFAULT_AGREEMENTS_POLICY,
+  )
+  expect(result.events).toEqual([{ kind: "refused", date: "2026-10-22", text: "Second" }])
+  expect(result.items.filter((entry) => entry.status === "active")).toHaveLength(128)
+})
+
+test("a complaint keeps its target active even when the same batch adds another rule first", () => {
+  // given
+  const original = item("Review the diff", { n: 0 })
+  const other = item("Format the files", { n: 0, last: "2026-10-02" })
+  // when
+  const { items } = applyAgreementRecords(
+    [original, other],
+    [
+      { action: "new", applies: "global", text: "Check the tests", date: "2026-10-03" },
+      { action: "reaffirm", id: original.id, date: "2026-10-03" },
+    ],
+    { ...POLICY, maxItems: 2 },
+  )
+  // then
+  expect(items.find((rule) => rule.id === original.id)).toEqual({ ...original, n: 1, last: "2026-10-03" })
+  expect(items.find((rule) => rule.id === other.id)).toEqual({ ...other, status: "retired", cap: "evicted" })
 })

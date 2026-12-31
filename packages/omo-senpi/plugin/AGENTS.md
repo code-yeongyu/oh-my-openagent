@@ -35,7 +35,7 @@ The Pi package `@code-yeongyu/omo-senpi`. Only local-path installs are supported
 | `#omo-task-runtime` | `extension/omo-task.ts` | `omo-task.js` | When the `task` component registers. |
 | `#omo-thread-client-runtime`, `#omo-thread-session-runtime` | `components/thread/client-runtime.ts` | `omo-thread-client.js` | First asynchronous thread or gateway operation. |
 | `#omo-wake-runtime` | `components/thread/wake/wake-runtime.ts` | `omo-wake.js` | First wake of a parked session. |
-| `#omo-memory-commands-runtime`, `#memory-completion-links` | `components/memory/commands/runtime.ts` | `omo-memory-commands.js` | First memory slash command; also dream selection, a facts apply, stale-lock repair, a due maintenance pass, and dream or reflection finalization. |
+| `#omo-memory-commands-runtime`, `#memory-completion-links` | `components/memory/commands/runtime.ts` | `omo-memory-commands.js` | First memory slash command; also dream selection, agreement extraction, a facts apply, stale-lock repair, a due maintenance pass, and dream or reflection finalization. |
 | `#omo-memory-doctor-runtime` | `components/memory/commands/doctor-runtime.ts` | `omo-memory-doctor.js` | First `/doctor`. |
 | `#omo-memory-memfs-runtime` | `components/memory/commands/memfs-runtime.ts` | `omo-memory-memfs.js` | First `/memfs`. |
 | `#omo-memory-palace-runtime` | `components/memory/palace/runtime.ts` | `omo-memory-palace.js` | First `/palace` or `/people`. |

@@ -15,7 +15,8 @@ import {
   type StartChildInput,
 } from "./in-process-memory-child"
 import { createFactsRecordTool, FACTS_RECORD_TOOL_NAME, payloadExchanges } from "./facts-record-tool"
-import { createFactsAgreementTool, FACTS_AGREEMENT_TOOL_NAME, type FactsAgreementTool } from "./facts-agreement-tool"
+import { loadMemoryCommandsRuntime } from "./commands/runtime-loader"
+import type { FactsAgreementTool } from "./facts-agreement-tool"
 import { FACTS_AGREEMENTS_FILENAME, type AgreementCapacity } from "./facts-agreements"
 import type { FactsQueuedKey } from "./facts-failure-recording"
 import { type ReflectionModelCandidate, type ReflectionModelResolution } from "./worker/resolve-model"
@@ -128,7 +129,7 @@ async function launchCandidate(
   const agreementTool =
     known === undefined || typeof payload === "string"
       ? undefined
-      : createFactsAgreementTool({
+      : (await loadMemoryCommandsRuntime()).createFactsAgreementTool({
           extractionPath: agreementsPath,
           capacity: input.agreementCapacity,
           state,
@@ -209,8 +210,7 @@ function buildStart(
   agreementTool: FactsAgreementTool | undefined,
 ): StartChildInput {
   const childRegistry = isChildModelRegistry(input.modelRegistry) ? input.modelRegistry : undefined
-  const ownTools =
-    agreementTool === undefined ? [FACTS_RECORD_TOOL_NAME] : [FACTS_RECORD_TOOL_NAME, FACTS_AGREEMENT_TOOL_NAME]
+  const ownTools = agreementTool === undefined ? [FACTS_RECORD_TOOL_NAME] : [FACTS_RECORD_TOOL_NAME, agreementTool.name]
   return {
     taskId: `facts-${input.runId}`,
     // One stable, pre-created cwd and no persisted session: a background run leaves no session record or new

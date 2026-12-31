@@ -263,19 +263,17 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
 function logAgreementEvent(logger: ComponentLogger | undefined, batchId: string, event: AgreementEvent): void {
   switch (event.kind) {
     case "evicted":
-      logger?.warn("agreement ledger full: evicted the oldest unreaffirmed agreement", {
+      logger?.warn("agreement ledger full: retired the oldest eligible agreement", {
         batchId,
         id: event.item.id,
-        text: event.item.text,
         since: event.item.since,
-        forText: event.forText,
       })
       return
     case "refused":
-      logger?.warn("agreement ledger full: refused a new agreement (nothing evictable)", { batchId, text: event.text })
+      logger?.warn("agreement ledger full: refused a new agreement (nothing evictable)", { batchId })
       return
     case "stale-reaffirm":
-      logger?.warn("agreement reaffirm ignored: the agreement is no longer in the ledger", { batchId, id: event.id })
+      logger?.warn("agreement reaffirm ignored: the agreement was dropped or retired", { batchId, id: event.id })
       return
   }
 }

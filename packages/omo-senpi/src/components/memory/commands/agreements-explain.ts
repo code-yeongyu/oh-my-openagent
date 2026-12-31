@@ -37,20 +37,25 @@ export async function explain(
     `Local HEAD | scope: ${item.scope} | status: ${item.status}`,
     `recorded by: ${item.by} (ledger label, not a verified speaker)`,
     "authority: this record grants no permission.",
-    `recorded x${item.n}: new rules start at zero. Only reported breaches increase the count. Older counts may include first observations and repeats.`,
+    `recorded x${item.n}: new rules start at zero. The extractor counts what it interprets as a breach report. Older counts may include first observations and repeats.`,
     `since: ${item.since ?? "unknown"} | last: ${item.last ?? "unknown"}`,
     `lifetime: no individual expiry. The whole ledger's projection expires: ${expiry}.`,
     evidence,
-    "/agreements ack <id> resets the count and flag.",
+    item.status === "retired"
+      ? "/agreements restore <id> brings the rule back with its count."
+      : "/agreements ack <id> resets the count and flag.",
     "/agreements drop <id> removes the item. Both commands retain receipts.",
   ]
   return respond(ctx, lines.join("\n"))
 }
 
 function sourceEvidence(match: boolean | undefined): string {
-  if (match === undefined) return "source: not checked. Supply both source IDs to check local receipt membership."
+  const limitation = "A receipt cannot tell you whether that message raised the count."
+  if (match === undefined)
+    return "source: not checked. Supply both source IDs to check local receipt membership. " + limitation
   return [
     match ? "source: matching receipt" : "source: no matching receipt",
+    limitation,
     "Legacy dates alone cannot identify a session/message pair.",
     "Receipt membership does not prove consent, attribution, wording or a violation.",
   ].join("\n")

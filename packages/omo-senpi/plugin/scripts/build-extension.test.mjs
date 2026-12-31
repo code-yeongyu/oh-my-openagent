@@ -585,6 +585,7 @@ describe("checkExtensionCurrent", () => {
       "packages/omo-senpi/src/components/memory/commands/memory-unlock.ts",
       "packages/omo-senpi/src/components/memory/commands/search.ts",
       "packages/omo-senpi/src/components/memory/commands/facts.ts",
+      "packages/omo-senpi/src/components/memory/facts-agreement-tool.ts",
       // A dream fire loads its conversation selection from this sidecar (keeps omo.js inside its byte budget).
       "packages/omo-senpi/src/components/memory/dream-selector.ts",
       // The maintenance pass loads runtime retention and the host sweep from this sidecar when one is due (keeps omo.js inside its byte budget).

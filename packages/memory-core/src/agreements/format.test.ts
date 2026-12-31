@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test"
 
 import { agreementId, parseAgreementsLedger, serializeAgreementsLedger } from "./format"
-import { agreementItemsOf, renderAgreementsFile } from "./ledger-file"
+import { agreementItemsOf, knownAgreementsOf, renderAgreementsFile } from "./ledger-file"
+import { renderAgreementsSection } from "./render"
 
 describe("agreement ids and the ledger line format (storage contract)", () => {
   test("#given the same lesson with NFKC, case, whitespace and trailing punctuation variants #when ids are minted #then they are one id", () => {
@@ -72,4 +73,53 @@ describe("agreement ids and the ledger line format (storage contract)", () => {
     expect(rendered).toContain("\nhand-written note the person typed\n")
     expect(agreementItemsOf(rendered)[0]?.n).toBe(1)
   })
+})
+
+test("#given an older writer appended an unrecognized retirement after a duplicate #when saving again #then one retired rule keeps its history", () => {
+  // given
+  const id = "06effcd36f"
+  const body = [
+    "- [global] Keep signed releases <!-- id: " + id + "; by: human; n: 0; since: 2026-12-30; status: active -->",
+    "- [global] Keep signed releases <!-- id: " +
+      id +
+      "; by: agent; n: 1; since: 2026-12-12; last: 2026-12-12; status: retired -->",
+  ].join("\n")
+  // when
+  const parsed = parseAgreementsLedger(body)
+  // then
+  expect(parsed.items).toEqual([
+    {
+      id,
+      scope: "global",
+      text: "Keep signed releases",
+      by: "agent",
+      n: 1,
+      since: "2026-12-12",
+      last: "2026-12-12",
+      status: "retired",
+    },
+  ])
+  const serialized = serializeAgreementsLedger(parsed.items, parsed.unparsed)
+  expect(serialized.split("\n").filter((line) => line.startsWith("- "))).toEqual([body.split("\n")[1]])
+  expect(parseAgreementsLedger(serialized)).toEqual({
+    items: parsed.items,
+    diagnostics: [],
+    unparsed: [],
+    receipts: [],
+  })
+})
+
+test("a restored rule reaches the prompt and extractor as plain text while its stored wording stays intact", () => {
+  // given
+  const text = "배포 전 \u001b[32m확인\u001b[0m\u202e"
+  const body = `- [project] ${text} <!-- by: human; n: 1; status: active -->`
+  const { items } = parseAgreementsLedger(body)
+  // when
+  const prompt = renderAgreementsSection(body)
+  const known = knownAgreementsOf(items)
+  // then
+  expect(prompt).toContain("배포 전 확인")
+  expect(prompt).not.toMatch(/[\u001b\u202e]/)
+  expect(known[0]?.text).toBe("배포 전 확인")
+  expect(serializeAgreementsLedger(items)).toContain(text)
 })

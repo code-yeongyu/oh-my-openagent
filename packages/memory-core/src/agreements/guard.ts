@@ -18,6 +18,8 @@ export function describeAgreementsToolViolation(
   const itemsBefore = readAgreementsBody(before)
   const humanBefore = itemsBefore.filter((item) => item.by === "human")
   if (after === undefined) {
+    if (itemsBefore.some((item) => item.status === "retired" || item.proposal))
+      return "only your person can drop retired agreements or pending proposals"
     if (before !== undefined && parseAgreementsLedger(parseMemoryFile(before).body).receipts.length > 0) {
       return "agreement event receipts cannot be removed by memory tools"
     }
@@ -39,6 +41,19 @@ export function describeAgreementsToolViolation(
   const priorReceipts = before === undefined ? [] : parseAgreementsLedger(parseMemoryFile(before).body).receipts
   if (JSON.stringify([...priorReceipts].sort()) !== JSON.stringify([...parsed.receipts].sort())) {
     return "agreement event receipts are maintained by the facts extractor and cannot be edited by memory tools"
+  }
+  const proposals = (items: readonly AgreementItem[]) =>
+    items
+      .filter((item) => item.proposal)
+      .map((item) => [item.id, item.proposal])
+      .sort()
+  if (JSON.stringify(proposals(itemsBefore)) !== JSON.stringify(proposals(parsed.items))) {
+    return "memory tools cannot edit retirement proposals"
+  }
+  const archived = (items: readonly AgreementItem[]) =>
+    items.filter((item) => item.status === "retired").sort((a, b) => a.id.localeCompare(b.id))
+  if (JSON.stringify(archived(itemsBefore)) !== JSON.stringify(archived(parsed.items))) {
+    return "only your person can edit retired agreements (/agreements retire or restore)"
   }
   const counted = describeCountTampering(itemsBefore, parsed.items)
   if (counted !== undefined) return counted

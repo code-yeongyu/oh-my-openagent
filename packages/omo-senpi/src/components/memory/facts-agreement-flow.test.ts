@@ -328,7 +328,9 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     expect(result.status).toBe("committed")
     const head = await repo.head()
     if (head === null) throw new Error("no HEAD after the facts commit")
-    const texts = agreementItemsOf(await readAgreementsAt(repo, head)).map((item) => item.text)
+    const items = agreementItemsOf(await readAgreementsAt(repo, head))
+    expect(items.find((item) => item.text === old)).toMatchObject({ status: "retired", n: 0 })
+    const texts = items.filter((item) => item.status !== "retired").map((item) => item.text)
     expect(texts).toHaveLength(8)
     expect(texts).toContain("Keep run roots out of tmp")
     expect(texts).not.toContain(old)
@@ -341,7 +343,7 @@ async function fullLedgerRefusal(staged: boolean, flagged = false) {
   const text = "Always ask before merging"
   await enqueue(queue, identity, "session-1", "m2", text)
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
-  const rules = Array.from({ length: 64 }, (_, i) => `Check release gate ${i}`)
+  const rules = Array.from({ length: 128 }, (_, i) => `Check release gate ${i}`)
   const lines = rules.map(
     (rule, index) =>
       `- [global] ${rule} <!-- id: ${agreementId(rule)}; by: agent; ${flagged && index === 0 ? "n: 3; status: needs-human" : "n: 1; status: active"} -->`,
@@ -427,15 +429,16 @@ test.each([false, true])(
     expect(lines).toHaveLength(1)
     const line = lines?.[0] ?? ""
     expect(line).toContain(text)
+    expect(line).toContain(agreementId(text))
     expect(line).toMatch(/full/i)
-    expect(line).toContain("64")
+    expect(line).toContain("128")
     for (const answer of answers) expect(answer.content).toEqual([{ type: "text", text: line }])
     registerAgreementsCommand(pi, fakeDeps(context))
-    const commands = line.match(/\/\w+(?: drop <id>)?/g) ?? []
+    const commands = line.match(/\/\w+(?: retire <id>)?/g) ?? []
     expect(commands).toHaveLength(2)
-    const [listCommand, dropCommand] = commands
+    const [listCommand, retireCommand] = commands
     const [firstRule] = rules
-    if (!listCommand || !dropCommand || !firstRule) throw new Error("missing command or rule")
+    if (!listCommand || !retireCommand || !firstRule) throw new Error("missing command or rule")
     const run = (command: string) => {
       const [name, ...args] = command.slice(1).split(" ")
       if (!name) throw new Error("empty command name")
@@ -445,15 +448,17 @@ test.each([false, true])(
     expect(list).not.toContain(text)
     const id = agreementId(firstRule)
     expect(list).toContain(id)
-    await run(dropCommand.replace("<id>", id))
+    await run(retireCommand.replace("<id>", id))
     const head = await repo.head()
-    if (head === null) throw new Error("missing HEAD after drop")
-    expect(agreementItemsOf(await readAgreementsAt(repo, head))).toHaveLength(63)
+    if (head === null) throw new Error("missing HEAD after retirement")
+    const items = agreementItemsOf(await readAgreementsAt(repo, head))
+    expect(items.filter((item) => item.status !== "retired")).toHaveLength(127)
+    expect(items.find((item) => item.id === id)).toMatchObject({ status: "retired", n: 1, text: firstRule })
     expect(await run(listCommand)).not.toContain(id)
   },
 )
 
-test("#given 64 protected agreements #when the model submits another rule twice #then both answers refuse it", async () => {
+test("#given 128 protected agreements #when the model submits another rule twice #then both answers refuse it", async () => {
   // given
   const { runner, answers, text } = await fullLedgerRefusal(false)
   // when
@@ -489,7 +494,7 @@ test.each(["headless", "child", "unattended"])(
     // then
     expect([first, second]).toEqual([
       [[]],
-      [[{ text, maxItems: 64 }, expect.objectContaining({ text: rules[0], n: 3 })], []],
+      [[{ text, maxItems: 128 }, expect.objectContaining({ text: rules[0], n: 3 })], []],
     ])
   },
 )
@@ -526,5 +531,61 @@ test("#given a Korean rule with bidi controls #when refused #then the rule and j
   // then
   const line = notice?.render(400).join("")
   expect(line).toContain(`${rule} (a\u200db\u200cc)`)
-  expect(line).toContain("/agreements drop <id>")
+  expect(line).toContain("/agreements retire <id>")
+})
+
+test("#given an active rule #when the facts child proposes retirement #then the proposal survives a commit without changing the rule", async () => {
+  const { root, identity, queue } = await fixture()
+  await enqueue(queue, identity, "session-1", "m2", "The old monitor is gone.")
+  const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
+  await repo.init({ seedFiles: [...buildDefaultSeedFiles(), { relativePath: AGREEMENTS_PATH, content: LEDGER }] })
+  const reason = "Monitor removed; superseded by the dashboard"
+  const createRunner = (): InProcessRunnerLike => ({
+    start: async (spec: ChildSpec) => {
+      const tool = (spec.memberScopedTools as readonly AgreementToolLike[] | undefined)?.find(
+        (item) => item.name === FACTS_AGREEMENT_TOOL_NAME,
+      )
+      if (!tool) throw new Error("missing agreement tool")
+      await tool.execute("propose", {
+        action: "propose-retire",
+        id: MONITOR_ID,
+        reason,
+        date: "2026-08-10",
+        source: { sessionId: "session-1", messageId: "m2" },
+      })
+      return handle(spec)
+    },
+  })
+  const runner = new FactsExtractorRunner(runnerOptions(root, identity, queue, "empty", { createRunner }))
+  expect((await runner.launchPending()).status).toBe("committed")
+  const items = agreementItemsOf(await readAgreementsAt(repo, "HEAD"))
+  expect(items).toEqual([{ ...agreementItemsOf(LEDGER)[0], proposal: reason }])
+})
+
+test("retirement notices show the clean rule and a command for the person", () => {
+  // given
+  const text = "배포 전 \u001b[32m확인\u001b[0m\u202e"
+  const id = agreementId(text)
+  const rule = { id, text, n: 0, by: "agent" }
+  const color = (_: string, value: string) => value
+  const render = (extra: { proposal: string } | { cap: "evicted" }) => {
+    const notice = renderAgreementFlaggedEntry({ data: { ...rule, ...extra } } as never, { expanded: false }, {
+      fg: color,
+      bg: color,
+    } as never)
+    return notice?.render(160).join("\n")
+  }
+
+  // when
+  const proposal = render({ proposal: "이전\u202e 완료" })
+  const retired = render({ cap: "evicted" })
+
+  // then
+  expect(proposal?.split("\n").map((line) => line.trim())).toContain("이전 완료")
+  expect(proposal).toContain("/agreements retire " + id)
+  expect(retired).toContain("/agreements restore " + id)
+  for (const notice of [proposal, retired]) {
+    // The notice box styles its title. The stored fields must be plain text.
+    expect(notice?.split("\n").map((line) => line.trim())).toContain("배포 전 확인")
+  }
 })

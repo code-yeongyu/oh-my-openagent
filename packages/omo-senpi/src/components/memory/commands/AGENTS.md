@@ -13,7 +13,7 @@ The memory slash commands. `register.ts` is the only place command names are dec
 | `memfs*.ts` | `/memfs`; its runtime loads on first use. |
 | `doctor*.ts` | `/doctor`; its runtime loads on first use. |
 | `people*.ts` | `/people`. `people.ts` is only the registration shell; the runtime ships in the palace sidecar (`../palace/runtime.ts`). |
-| `agreements.ts` / `agreements-explain.ts` | `/agreements [list] \| explain <id> [<session-id> <message-id>] \| add [--project] <text> \| ack <id> \| drop <id>`. `explain` reads committed HEAD only and reports metadata plus optional receipt membership. New rules start at zero. Only reported breaches increase the count. Older counts may include first observations and repeats. |
+| `agreements.ts` / `agreements-explain.ts` | `/agreements [list [--all]] \| explain <id> [<session-id> <message-id>] \| add [--project] <text> \| ack <id> \| retire <id> \| restore <id> \| drop <id>`. `explain` reads committed HEAD only and reports metadata plus optional receipt membership. New rules start at zero. Only reported breaches increase the count. Older counts may include first observations and repeats. |
 | `facts*.ts` | `/facts` status and retry. |
 | `memory-repository.ts` | Push-only git mirror. Device sync is a separate feature (`../sync-*.ts`). |
 
