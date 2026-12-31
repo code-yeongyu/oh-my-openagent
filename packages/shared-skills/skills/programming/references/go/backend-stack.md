@@ -634,7 +634,7 @@ See `testing.md` for full patterns (testcontainers integration, table-driven, go
 
 ## Sources
 
-- gin docs: https://gin-gonic.com/docs/
+- gin docs: https://gin-gonic.com/en/docs/
 - CLIProxyAPI (reference impl): https://github.com/router-for-me/CLIProxyAPI
 - pgx pool: https://pkg.go.dev/github.com/jackc/pgx/v5/pgxpool
 - SSE spec: https://html.spec.whatwg.org/multipage/server-sent-events.html
