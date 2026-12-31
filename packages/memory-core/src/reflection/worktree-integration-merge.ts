@@ -75,7 +75,9 @@ export async function mergeValidatedTip(worktree: ReflectionWorktree, request: M
     }
     const stderr = merge.stderr.trim()
     const detail =
-      unmerged.size > 0 ? describeConflict([...unmerged.keys()], stderr) : stderr || "Reflection merge failed"
+      unmerged.size > 0 && !staged
+        ? describeConflict([...unmerged.keys()], stderr)
+        : stderr || "Reflection merge failed"
     const landedMergeHead = await optionalRevision(exec, dir, "MERGE_HEAD")
     const restored = await restoreParent(worktree, startHead, request.retry)
     if (!restored.ok) {
