@@ -25,6 +25,7 @@
 
 - `in-process/shared-tool-filter.ts` decides which parent tools a child sees. `workflow` and every `team_*` tool are always removed. The `task*` and `workpool*` tools are kept for ordinary children and removed for DAG-owned ones.
 - `uiOnlyToolNames` drops parent-only tools; omo-senpi passes the memory tools there.
+- A child started by the manager reads the `AGENTS.md` files a session started in its folder reads (`in-process/child-context-files.ts`). An isolated child takes the folders above the repository from the original checkout. Internal workers with their own `systemPrompt` leave `ChildSpec.contextFiles` unset and read none.
 - `CHILD_DIRECT_EXPOSURE_TOOL_NAMES` changes a tool from `exposure: "search"` to `"direct"`, because children have no `tool_search` builtin.
 - A cancel ends a turn held on the child's own async work in the same call (`in-process/async-work-turn.ts`). A wake turn already running is aborted and its session destroyed (#15191). Do not make a cancel wait for the wake.
 
