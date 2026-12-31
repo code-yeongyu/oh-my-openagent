@@ -84,6 +84,8 @@ export function createUlwLoopComponent(options: UlwLoopComponentOptions = {}): O
         previousStatusRaw: undefined as string | undefined,
         // Whether a tool did work since the last decision.
         worked: false,
+        // The stop was told: later wake-ups that do nothing stay silent until the person writes or a turn works.
+        stopTold: false,
         // This run's agent_end payload plus the status snapshot taken for it. The continuation
         // decision runs on agent_settled, so nothing is recorded across a user turn.
         pendingRun: undefined as { payload: unknown; status: ActiveStatus; epoch: number } | undefined,
@@ -109,6 +111,7 @@ export function createUlwLoopComponent(options: UlwLoopComponentOptions = {}): O
         state.consecutiveContinuations = 0
         state.previousStatusRaw = undefined
         state.worked = false
+        state.stopTold = false
         state.pendingRun = undefined
         if (payload.streamingBehavior === undefined) return { action: "continue" }
         const status = await readSessionStatus(eventCtx)
@@ -194,11 +197,13 @@ export function createUlwLoopComponent(options: UlwLoopComponentOptions = {}): O
         }
         if (state.previousStatusRaw === run.status.raw && !state.worked) {
           ctx.logger.info("omo-senpi ulw-loop continuation skipped", { reason: "stale-status" })
-          notify(eventCtx, STALE_STOP_NOTICE)
+          if (!state.stopTold) notify(eventCtx, STALE_STOP_NOTICE)
+          state.stopTold = true
           return
         }
 
         state.worked = false
+        state.stopTold = false
         state.previousStatusRaw = run.status.raw
         state.consecutiveContinuations += 1
         deliverContinuation(pi, ctx)

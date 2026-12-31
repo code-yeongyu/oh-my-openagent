@@ -268,6 +268,23 @@ describe("omo-senpi ulw-loop continuation", () => {
       expect(notices).toEqual([expect.stringContaining("ulw-loop stopped with work left")])
     })
 
+    it("#when wake-ups after the stop do nothing either #then it is told once, and again after a turn that worked", async () => {
+      const { pi, ctx, notices } = await secondTurn(statusCell)
+      await dispatchRunEnd(pi, run, ctx)
+      await dispatchRunEnd(pi, run, ctx)
+      expect(notices).toHaveLength(1)
+
+      await pi.dispatch(
+        "tool_result",
+        { type: "tool_result", toolName: "edit", input: {}, content: [], isError: false },
+        ctx,
+      )
+      await dispatchRunEnd(pi, run, ctx)
+      expect(pi.messages).toHaveLength(2)
+      await dispatchRunEnd(pi, run, ctx)
+      expect(notices).toHaveLength(2)
+    })
+
     it("#when nobody is at the session #then the stop is only logged", async () => {
       const { pi, notices } = await secondTurn(statusCell, false)
       expect(pi.messages).toHaveLength(1)
