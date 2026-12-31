@@ -17,7 +17,8 @@ export function publicationNotice(dir: string) {
     try {
       return readFileSync(join(git, name), "utf8").trim()
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+      const code = (error as NodeJS.ErrnoException).code
+      if (code !== "ENOENT" && code !== "ENOTDIR") throw error
       return ""
     }
   }
