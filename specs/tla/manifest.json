@@ -151,6 +151,16 @@
       "description": "Coalesce forced reads across three overflow batches while retaining a queued end or snapshot"
     },
     {
+      "id": "remote-attach-open",
+      "spec": "specs/tla/remote-attach-open.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/remote/attach-open.ts",
+        "packages/omo-senpi/src/components/remote/own-device.ts",
+        "packages/omo-senpi/src/components/remote/deadlines.ts"
+      ],
+      "description": "An attach that failed, was cancelled or outlived its client leaves nothing attached at the engine"
+    },
+    {
       "id": "attach-history",
       "spec": "specs/tla/attach-history.tla.ts",
       "watch": [
