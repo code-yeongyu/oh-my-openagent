@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { DEADLINES } from "./deadlines"
 import { randomBytes } from "node:crypto"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { createServer, Socket } from "node:net"
@@ -481,3 +482,46 @@ test("#given a local attach still opening #when its client closes #then the call
     expect(opens).toBe(1)
   })
 })
+
+test("#given a prompt the engine answers late #when its command names a deadline #then that one counts, and the default holds without it", async () => {
+  const owner = await startOwner()
+  await withContractHost({ silent: ["prompt"] }, async (host) => {
+    const clock = fakeClock()
+    const client = clientOn(owner.stateDir, clock, undefined, {
+      localAttach: createLocalAttach({ socket: host.socket, keyRoot: host.root }),
+    })
+    const opened = await client.attach(handleOf("local", "dur-selected"))
+    if (opened.kind !== "ok") throw Error(JSON.stringify(opened))
+    const settled: string[] = []
+    const ask = (name: string, opts?: { readonly deadlineMs?: number; readonly signal?: AbortSignal }) =>
+      opened.value.command({ type: "prompt", message: name }, opts).then((answer) => {
+        settled.push(name)
+        return failureOf(answer).code
+      })
+    const stop = new AbortController()
+    const usual = ask("usual")
+    const patient = ask("patient", { deadlineMs: 600_000 })
+    const stopped = ask("stopped", { deadlineMs: 600_000, signal: stop.signal })
+    clock.advance(DEADLINES.drive)
+    expect(await usual).toBe("timeout")
+    expect(settled).toEqual(["usual"])
+    stop.abort()
+    expect(await stopped).toBe("cancelled")
+    clock.advance(600_000)
+    expect(await patient).toBe("timeout")
+  })
+})
+
+test("#given a command with its own wait #when the engine does not answer #then the connection gives up after that wait", () =>
+  withContractHost({ silent: ["prompt"] }, async (host) => {
+    const attached = await createLocalAttach({ socket: host.socket, keyRoot: host.root })({
+      device: SELF,
+      session: KEY,
+      durableId: "dur-selected",
+    })
+    await expect(attached.command({ type: "prompt", message: "late" }, { waitMs: 20 })).rejects.toMatchObject({
+      code: "request_timeout",
+      message: expect.stringContaining("20 ms"),
+    })
+    await attached.detach()
+  }))

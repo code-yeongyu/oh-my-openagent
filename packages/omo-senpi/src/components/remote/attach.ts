@@ -347,9 +347,11 @@ export function createAttachment(core: ClientCore, attached: RemoteAttach, threa
     events.end()
   })
 
-  const command: AttachHandle["command"] = async (rpc) =>
+  const command: AttachHandle["command"] = async (rpc, opts) =>
     refusedForThePerson(rpc, dialogs.current()) ??
-    withinDeadline(core.timers, undefined, DEADLINES.drive, true, async () => ok(await attached.command(rpc)))
+    withinDeadline(core.timers, opts, DEADLINES.drive, true, async () =>
+      ok(await attached.command(rpc, { waitMs: opts?.deadlineMs })),
+    )
 
   const handle: AttachHandle = {
     get snapshot(): SnapshotBody {
@@ -358,8 +360,8 @@ export function createAttachment(core: ClientCore, attached: RemoteAttach, threa
     },
     events: events.stream,
     command,
-    read: (page) =>
-      withinDeadline(core.timers, undefined, DEADLINES.observeRead, false, async () =>
+    read: (page, opts) =>
+      withinDeadline(core.timers, opts, DEADLINES.observeRead, false, async () =>
         attached.read(page).then(ok, readFailureFromError),
       ),
     // The endpoint server is the caller's (RemoteClientDeps.serveAttach): it is a net server, and `omo remote`'s

@@ -11,6 +11,7 @@ import { openRpcSocketStream, type RpcObject, RpcStreamError } from "@oh-my-open
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { resolveThreadSocket } from "../thread/live-surface-paths"
 import { engineErrorCode, LEAVING_ENGINE, LocalEngineUnavailable } from "./codes"
+import { DEADLINES } from "./deadlines"
 import type { JsonObject, SnapshotBody } from "./types"
 
 // A session on THIS device, attached through its owning engine endpoint (#13414 local watch). The device service
@@ -59,7 +60,10 @@ const isObject = (value: unknown): value is JsonObject =>
 const text = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined)
 
 // Every reply is a parsed JSON line, so it is a JsonObject; the RPC host auth reads it as its own RpcObject.
-type Connection = { readonly request: (command: RpcObject) => Promise<JsonObject>; readonly close: () => void }
+type Connection = {
+  readonly request: (command: RpcObject, timeoutMs?: number) => Promise<JsonObject>
+  readonly close: () => void
+}
 
 /**
  * One authenticated connection to the endpoint over senpi-task's shared host stream: correlated requests; every other
@@ -84,8 +88,8 @@ async function connectEndpoint(
     throw engineFailure(error)
   })
   return {
-    request: (command) =>
-      stream.request(command).then(
+    request: (command, timeoutMs) =>
+      stream.request(command, timeoutMs).then(
         (reply) => (isObject(reply) ? reply : {}),
         (error: unknown) => {
           throw requestFailure(error)
@@ -264,9 +268,10 @@ export function createLocalAttach(
           next_before: text(data["next_before"]) ?? null,
         }
       },
-      command: async (rpc): Promise<CommandResult> => {
+      // The engine answers a prompt only after it shortened a long conversation, so a command waits as on the relay leg.
+      command: async (rpc, options): Promise<CommandResult> => {
         live()
-        const response = await connection.request({ ...rpc, sessionId: session() })
+        const response = await connection.request({ ...rpc, sessionId: session() }, options?.waitMs ?? DEADLINES.drive)
         return {
           outcome: {
             type: "event",
