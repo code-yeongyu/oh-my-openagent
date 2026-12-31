@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { hermeticBashEnv, POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
@@ -48,6 +48,7 @@ function runStep(stepName: string, env: Record<string, string>, cwd: string): St
 const scratchDirs: string[] = []
 function scratchDir(): string {
   const dir = mkdtempSync(join(tmpdir(), "publish-gate-"))
+  mkdirSync(join(dir, "payload"))
   scratchDirs.push(dir)
   return dir
 }
@@ -69,21 +70,21 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish leg refuses a platform whose smoke
 
   test("#given a smoked unix payload was downloaded #when the publish leg checks it #then publishing proceeds", () => {
     const dir = scratchDir()
-    writeFileSync(join(dir, "binary-linux-x64.tar.gz"), "payload")
+    writeFileSync(join(dir, "payload", "binary-linux-x64.tar.gz"), "payload")
 
     expect(runStep(PAYLOAD_CHECK, { PLATFORM: "linux-x64" }, dir).exitCode).toBe(0)
   })
 
   test("#given a smoked windows payload was downloaded #when the publish leg checks it #then publishing proceeds", () => {
     const dir = scratchDir()
-    writeFileSync(join(dir, "binary-windows-x64.zip"), "payload")
+    writeFileSync(join(dir, "payload", "binary-windows-x64.zip"), "payload")
 
     expect(runStep(PAYLOAD_CHECK, { PLATFORM: "windows-x64" }, dir).exitCode).toBe(0)
   })
 
   test("#given only another platform's payload is present #when this platform's publish leg checks #then it still refuses", () => {
     const dir = scratchDir()
-    writeFileSync(join(dir, "binary-linux-x64.tar.gz"), "payload")
+    writeFileSync(join(dir, "payload", "binary-linux-x64.tar.gz"), "payload")
 
     expect(runStep(PAYLOAD_CHECK, { PLATFORM: "linux-x64-baseline" }, dir).exitCode).not.toBe(0)
   })

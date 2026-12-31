@@ -19,7 +19,7 @@ import { BRIEF_ENGINE } from "./brief-engine"
 import { captureCaps } from "./capture-caps"
 import { type ConsentDecisions, handOverConsent } from "./consent-file"
 import { CONTROL_CONFIRM_TIMEOUT_MS } from "./control-confirm"
-import { type CellLifetimes, DesktopUsers } from "./desktop-users"
+import { type CellLifetimes, DesktopUsers, mayUseForeground } from "./desktop-users"
 import { EngineConsent } from "./engine-consent"
 import { launchOptions, startEngine } from "./engine-launch"
 import { ForegroundApproval } from "./foreground-approval"
@@ -28,7 +28,7 @@ import { RunApprovals } from "./run-approvals"
 import type { Stop } from "./run-question"
 import { watchForStop } from "./stop-watch"
 import { UserRequests } from "./user-requests"
-import { type CallReceipt, explained, RefusalNotices, stopOf, tookScreenBack } from "./user-stop"
+import { type CallReceipt, explained, RefusalNotices, stopOf } from "./user-stop"
 
 /** What one binding call may return, less the bridge's own envelope: it refuses more, and the receipt with it. */
 const MAX_RESULT_BYTES = 1024 * 1024 - 4096
@@ -37,13 +37,6 @@ interface EvalSession {
   readonly engine: ChildEngine
   readonly consent: EngineConsent
   readonly tools: ReturnType<typeof createComputerTools>
-}
-
-/** Whether the call may have left a lease behind: it says so, or it failed and cannot rule it out. */
-function mayUseForeground(receipt: CallReceipt): boolean {
-  if ("failure" in receipt) return true
-  // A picture is a read, and carries no reports.
-  return "reports" in receipt && receipt.reports.some(({ route }) => route === "foreground_hid")
 }
 
 /** What the computer needs of its Senpi session. */
@@ -141,7 +134,7 @@ export function createComputerEvalRuntime(
       dropScreen()
     },
   })
-  const screen = new ForegroundApproval(ask)
+  const screen = new ForegroundApproval(ask, () => notices.tell("engine_lost"))
   const notices = new RefusalNotices(warnUser)
   const requests = new UserRequests({
     settings,
@@ -174,6 +167,7 @@ export function createComputerEvalRuntime(
   async function tellEngine(): Promise<void> {
     const told = current
     if (told === undefined || (await told.consent.follow(decisions()))) return
+    screen.end()
     await told.engine.close()
   }
 
@@ -252,6 +246,7 @@ export function createComputerEvalRuntime(
         // A rule the user took back also ends what an earlier call left, whatever becomes of this one.
         await tellEngine()
         const needs = callNeeds(input)
+        if (needs.foreground) screen.refuseStopped()
         await approvals.admit(needs.tier, signal)
         const { engine, tools } = await session(signal)
         await tellEngine()
@@ -261,7 +256,7 @@ export function createComputerEvalRuntime(
         usedForeground = mayUseForeground(receipt)
         const stop = stopOf(receipt)
         if (stop !== undefined) stopAll(stop)
-        else if (needs.foreground && tookScreenBack(receipt)) screen.stop("user_stopped")
+        else if (needs.foreground) screen.see(receipt)
         return answered(receipt)
       } catch (error) {
         const receipt = failedReceipt(error)
@@ -302,6 +297,7 @@ export function createComputerEvalRuntime(
         answers.end()
         answers.reopen()
       }
+      notices.userWrote()
       await starting?.catch(() => undefined)
       users.clear()
       // The engine gives the desktop back before it exits, and its exit says when it could not.

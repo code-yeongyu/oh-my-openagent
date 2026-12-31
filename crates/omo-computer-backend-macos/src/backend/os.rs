@@ -66,7 +66,7 @@ pub fn open() -> (MacBackend<Live>, MacInputGuard<WindowServer>) {
     let pieces = Pieces {
         capture: Capturer::<capture::Os>::open(view.clone()),
         ax: ax::os::Server::open(view.clone()),
-        pointer: BackgroundPointer::open(),
+        pointer: BackgroundPointer::open(view.clone()),
         keys: KeyDesk::open(view.clone()).map(KeyRoute::new),
         front: Stream::open().map(ForegroundInput::new),
         desk: MacDesk::open(view.clone()),

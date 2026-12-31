@@ -141,6 +141,24 @@ fn an_electron_front_application_gets_its_focus_back() {
 }
 
 #[test]
+fn a_window_the_user_picked_in_their_own_application_stays_key() {
+    let mut server = FakeServer::new();
+    server.front_is_electron = true;
+    let mut route = KeyRoute::new(&mut server);
+    route.key(TARGET, "a", true, TAG).expect("primed");
+    let picked = Focus {
+        window: Some(12),
+        element_window: None,
+    };
+    route.desk.focus.insert(USER_APP, picked);
+    let before = route.desk.moves.len();
+    let said = route.finish();
+    let key = route.desk.key_window(USER_APP);
+    assert_eq!((said, key), (FocusRestoration::UserMovedOn, Some(12)));
+    assert_eq!(route.desk.moves[before..], [Move::AxFocus(SIBLING)]);
+}
+
+#[test]
 fn a_refused_priming_gives_the_focus_back_at_once_and_the_next_press_starts_over() {
     let mut server = FakeServer::new();
     server.front_is_electron = true;

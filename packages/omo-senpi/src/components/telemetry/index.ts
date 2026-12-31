@@ -8,10 +8,10 @@ import {
   isTelemetryClientEnabled,
   recordDailyActive,
   type RecordDailyActiveInput,
-  TelemetryEnv,
-  TelemetryOsProvider,
-  TelemetryProductConfig,
-  TelemetryTransportFactory,
+  type TelemetryEnv,
+  type TelemetryOsProvider,
+  type TelemetryProductConfig,
+  type TelemetryTransportFactory,
 } from "@oh-my-opencode/telemetry-core/injected"
 import { createSenpiTelemetryTransportFactory } from "./otlp"
 import { createLazyValue } from "../../extension/startup-deferral"

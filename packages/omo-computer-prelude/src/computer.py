@@ -233,7 +233,7 @@ class Computer(_Target[Result]):
     getApp = get_app
 
     def window(self, window_id: str) -> _Target[Result]:
-        if not window_id or not window_id.strip():
+        if not isinstance(window_id, str) or not window_id.strip():
             raise TypeError("Expected window ID")
         return _Target(self._send, self._show, window_id)
 

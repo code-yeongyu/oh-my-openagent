@@ -10,6 +10,8 @@ import { ALLOWING_HOST, neverStopped, notDiagnosed } from "./eval-binding.test-s
 import { createComputerEvalRuntime } from "./eval-engine"
 
 const never = new AbortController().signal
+/** Windows gets no file: the engine there cannot check whose it is yet. */
+const withFile = test.skipIf(process.platform === "win32")
 const lifetimes = { cell: never, turn: never, kernel: never, context: never, session: never }
 const displays = { action: "call", chain: [{ method: "displays" }] }
 
@@ -88,31 +90,43 @@ async function subject({ failsToStart = false, runtimeDir = "" } = {}) {
   }
 }
 
-test("the engine starts with the user's rules beside the process's own environment", async () => {
+test.skipIf(process.platform !== "win32")(
+  "on Windows the engine starts without a file, which is no fault to log",
+  async () => {
+    const { call, seen, logged, left } = await subject()
+    await call()
+    expect({ seen, logged, left: await left() }).toEqual({ seen: ["start: none", "none"], logged: [], left: [] })
+  },
+)
+
+withFile("the engine starts with the user's rules beside the process's own environment", async () => {
   const { call, seen, env } = await subject()
   await call()
   expect(seen).toEqual(["start: computer:read computer:exec", "computer:read computer:exec"])
   expect(env().PATH).toBe(process.env.PATH)
 })
 
-test("a rule the user changed is in the file before the next request, also for calls that come together", async () => {
-  const { call, seen, rules } = await subject()
-  await call()
-  rules.computer.exec = "deny"
-  await Promise.all([call(), call()])
-  rules.computer.exec = "allow"
-  await call()
-  expect(seen.slice(2)).toEqual(["computer:read", "computer:read", "computer:read computer:exec"])
-})
+withFile(
+  "a rule the user changed is in the file before the next request, also for calls that come together",
+  async () => {
+    const { call, seen, rules } = await subject()
+    await call()
+    rules.computer.exec = "deny"
+    await Promise.all([call(), call()])
+    rules.computer.exec = "allow"
+    await call()
+    expect(seen.slice(2)).toEqual(["computer:read", "computer:read", "computer:read computer:exec"])
+  },
+)
 
-test("a rule changed while the engine starts counts for the call that started it", async () => {
+withFile("a rule changed while the engine starts counts for the call that started it", async () => {
   const { call, seen, rules, launching } = await subject()
   launching(async () => void (rules.computer.exec = "deny"))
   await call()
   expect(seen).toEqual(["start: computer:read computer:exec", "computer:read"])
 })
 
-test("nothing is left when the engine ends, by itself or because it is closed", async () => {
+withFile("nothing is left when the engine ends, by itself or because it is closed", async () => {
   const { call, runtime, exit, left } = await subject()
   await call()
   expect(await left()).toHaveLength(1)
@@ -128,7 +142,7 @@ test("nothing is left when the engine fails to start", async () => {
   expect(await left()).toEqual([])
 })
 
-test("without a place for the file the engine starts without one, and the log says why", async () => {
+withFile("without a place for the file the engine starts without one, and the log says why", async () => {
   const inherited = ["OMO_COMPUTER_CONSENT_FILE", "OMO_COMPUTER_CONSENT_KEY"]
   for (const name of inherited) process.env[name] = "of another engine"
   try {
@@ -142,7 +156,7 @@ test("without a place for the file the engine starts without one, and the log sa
   }
 })
 
-test("a change that cannot be written leaves no wider file, is logged and is tried again", async () => {
+withFile("a change that cannot be written leaves no wider file, is logged and is tried again", async () => {
   const { call, seen, logged, rules, directory, left } = await subject()
   await call()
   const own = join(directory, (await left())[0] ?? "")

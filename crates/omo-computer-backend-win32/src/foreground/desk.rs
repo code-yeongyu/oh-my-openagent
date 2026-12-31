@@ -54,6 +54,8 @@ pub trait Desk {
     fn place(&mut self, window: Window) -> Place;
     /// The visible top-level windows, topmost first.
     fn windows(&mut self) -> Vec<Window>;
+    /// Asks for `window` to stand right below `above`, without activating either.
+    fn put_behind(&mut self, window: Window, above: Window);
     /// Asks for the foreground; `false` when Windows denies it.
     fn activate(&mut self, window: Window) -> bool;
     /// `None` while another desktop, such as the secure one, has the input.

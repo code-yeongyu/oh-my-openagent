@@ -54,6 +54,13 @@ except ComputerCellStopped as error:
 else:
     raise AssertionError("stopped call returned a value")
 assert calls == [4, "type", "observe", "click"]
+for window in (7, None, "", " "):
+    try:
+        computer.window(window)
+    except TypeError as error:
+        assert str(error) == "Expected window ID"
+    else:
+        raise AssertionError(f"accepted as a window: {window!r}")
 
 for generation, expected in [(7, {"generation": 7}), (True, None), (-1, None), (2**53, None)]:
     stopped["observation"] = {"generation": generation, "selectedText": "private selection"}

@@ -81,6 +81,16 @@ fn a_front_that_could_not_be_read_is_not_the_user_moving_on() {
 }
 
 #[test]
+fn a_front_that_could_not_be_read_does_not_undo_the_users_choice() {
+    let mut mac = Mac::windowless()
+        .after(100, |m| m.front = Some(OTHER))
+        .after(200, |m| m.front = None)
+        .after(300, |m| m.front = Some(APP));
+    assert_eq!(mac.open(EDITOR), came_forward(None, Front::UserMovedOn));
+    assert_eq!((mac.front, mac.activated.len()), (Some(APP), 0));
+}
+
+#[test]
 fn a_front_that_does_not_come_back_is_reported_after_one_try() {
     for (activation, waited) in [((false, false), 0), ((true, false), GIVE_BACK_DEADLINE_MS)] {
         let mut mac = Mac::windowless().after(100, |m| m.front = Some(APP));

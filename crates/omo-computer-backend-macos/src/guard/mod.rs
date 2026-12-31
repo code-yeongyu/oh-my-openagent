@@ -58,12 +58,13 @@ pub struct MacInputGuard<S: TapServer> {
 
 impl<S: TapServer> MacInputGuard<S> {
     pub fn new(server: S) -> Self {
+        let stop = Arc::default();
         Self {
             server,
             armed: None,
             drain: None,
-            view: GuardView::default(),
-            stop: Arc::default(),
+            view: GuardView::of(Arc::clone(&stop)),
+            stop,
         }
     }
 

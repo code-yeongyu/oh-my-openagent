@@ -17,7 +17,7 @@ import { receive } from "./receive"
 import { failureKey, StatusTracker } from "./status-tracker"
 import { StreamState } from "./stream-state"
 import { EngineTimers } from "./engine-timers"
-import type { CycleReport, EngineStatus } from "./engine-types"
+import type { CycleProgress, CycleReport, EngineStatus } from "./engine-types"
 
 export { CrashInjected, type EngineFault, INBOUND_POINTS, OUTBOUND_POINTS } from "./engine-deps"
 export type { SyncFailure, SyncFailureKind } from "./failure"
@@ -43,6 +43,7 @@ export class SyncEngine {
   private needsInitialPull = true
   /** The step the running cycle is in, named by its failure (#13635). */
   private stage: SyncStage = "load"
+  private activeProgress: CycleProgress | null = null
   private running: Promise<CycleReport> | null = null
   /** A local commit, poll or startup request arrived while a cycle ran: it always gets its own cycle. */
   private rerun = false
@@ -93,6 +94,11 @@ export class SyncEngine {
     this.stream = new StreamState(this.timers, deps.log, () => this.settleAndRequest("always"), POLL_MS)
   }
 
+  /** Live stage and item counts while a cycle is running, or null while idle (#16138). */
+  progress(): CycleProgress | null {
+    return this.activeProgress
+  }
+
   state(): Promise<EngineState> {
     return this.journal.state()
   }
@@ -111,12 +117,14 @@ export class SyncEngine {
     // A refused entry is never hidden behind a held item (#12284 review L3); the pause carries the hold along.
     if (s.paused !== null)
       return { kind: "paused", seq: s.paused.seq, code: s.paused.code, ...(held === null ? {} : { held }) }
-    if (held !== null) return { kind: "held", at: s.lastSyncedAt, held }
-    if (s.lastSyncedAt === null) return { kind: "never_synced" }
+    const progress = this.activeProgress === null ? {} : { progress: this.activeProgress }
+    if (held !== null) return { kind: "held", at: s.lastSyncedAt, held, ...progress }
+    if (s.lastSyncedAt === null) return { kind: "never_synced", ...progress }
     return {
       kind: "synced",
       at: s.lastSyncedAt,
       ...(s.updatedWhileOffline === null ? {} : { updatedWhileOffline: s.updatedWhileOffline }),
+      ...progress,
     }
   }
 
@@ -205,7 +213,9 @@ export class SyncEngine {
       .catch(() => null)
       .then(() => {
         keyAtStart = this.statusKey()
-        return this.cycle()
+        return this.cycle().finally(() => {
+          this.activeProgress = null
+        })
       })
     this.running = run
     const waiters = this.waiters.splice(0)
@@ -323,13 +333,16 @@ export class SyncEngine {
       snapshot = got.snapshot ?? snapshot
       this.stage = "capture"
       const done = await deps.lock.withLock(async () => {
-        holds = await capture(deps, journal)
+        const reportProgress = (completed: number, total: number): void => {
+          this.activeProgress = { stage: this.stage, completed, total }
+        }
+        holds = await capture(deps, journal, null, reportProgress)
         this.stage = "apply"
-        const appliedNow = await applyVerified(deps, journal, notRenderedNow(holds))
+        const appliedNow = await applyVerified(deps, journal, notRenderedNow(holds), reportProgress)
         // A joining file adopts the space's state in this same cycle, so its edit goes out with this push.
         if (holds.joining.size > 0) {
           this.stage = "capture"
-          holds = await capture(deps, journal)
+          holds = await capture(deps, journal, null, reportProgress)
         }
         this.nextCapturedHead = await deps.repo.head()
         return appliedNow

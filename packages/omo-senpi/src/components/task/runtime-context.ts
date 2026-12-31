@@ -1,4 +1,6 @@
-import type { ChildModelRegistry, ParentState } from "@oh-my-opencode/senpi-task"
+import { realpathSync } from "node:fs"
+
+import type { ChildModelRegistry, ChildProjectTrust, ParentState } from "@oh-my-opencode/senpi-task"
 import {
   RELEASE_RUN_FENCE,
   type EnginePauseState,
@@ -7,6 +9,15 @@ import {
 } from "../../../../senpi-task/src/pause/ports"
 
 import type { DialogUi } from "../../extension/types"
+
+function isSameFolder(left: string, right: string): boolean {
+  try {
+    return realpathSync.native(left) === realpathSync.native(right)
+  } catch {
+    // A folder that is gone or unreadable is nobody's: its saved decision counts, if there is one.
+    return false
+  }
+}
 
 // Structural slice of senpi's ExtensionContext the task runtime reads. ExtensionContext satisfies it;
 // tests pass a tiny fake. `ui` lives on ExtensionContext (event/command contexts), NOT ExtensionAPI,
@@ -206,6 +217,15 @@ export class TaskRuntimeContext {
   // The parent session's project-trust decision at the last captured event; undefined until seen.
   projectTrusted(): boolean | undefined {
     return this.#projectTrusted
+  }
+
+  /**
+   * That decision for a child's folder. A yes was given for this session's folder and goes along to the same real folder
+   * only; for any other one, also below it, the decision saved for that folder counts.
+   */
+  projectTrustFor(childFolder: string): ChildProjectTrust | undefined {
+    if (this.#projectTrusted !== true) return this.#projectTrusted
+    return isSameFolder(this.#cwd, childFolder) ? true : "saved"
   }
 
   parentState(): ParentState {

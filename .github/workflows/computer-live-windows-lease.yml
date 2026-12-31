@@ -211,7 +211,7 @@ jobs:
             cargo "${args[@]}" -- --ignored --exact owned_fixture_current_and_unavailable_are_classified_without_foreground_changes --nocapture --test-threads=2
       - name: Retain the leg records
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-live-placement-reader-${{ matrix.runner }}
           path: ${{ runner.temp }}/windows-live
@@ -278,7 +278,7 @@ jobs:
             cargo "${args[@]}" -- --ignored --exact the_lease_border_is_left_out_of_monitor_frames_and_lets_clicks_through --nocapture --test-threads=2
       - name: Retain the leg records
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-live-presence-${{ matrix.runner }}
           path: ${{ runner.temp }}/windows-live
@@ -353,7 +353,7 @@ jobs:
             -Program "$RUNNER_TEMP/capture-live.exe" -Test capture_session0_refused
       - name: Retain the leg records
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-live-capture-${{ matrix.runner }}
           path: ${{ runner.temp }}/windows-live
@@ -385,7 +385,7 @@ jobs:
       TARGET: ${{ matrix.target }}
       LIVE_RUNNER: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Setup Rust
@@ -420,7 +420,7 @@ jobs:
           exit "$failed"
       - name: Retain the leg records
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-live-foreground-${{ matrix.runner }}
           path: ${{ runner.temp }}/windows-live
@@ -453,7 +453,7 @@ jobs:
       TARGET: ${{ matrix.target }}
       LIVE_RUNNER: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Setup Rust
@@ -490,7 +490,7 @@ jobs:
           exit "$failed"
       - name: Retain the leg records
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-live-input-guard-${{ matrix.runner }}
           path: ${{ runner.temp }}/windows-live
@@ -524,7 +524,7 @@ jobs:
       ARCH: ${{ matrix.runner == 'windows-11-arm' && 'aarch64' || 'x86_64' }}
       GUARD: ./script/qa/computer/pool/windows-engine-selftest-guard.sh
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Setup Rust
@@ -597,7 +597,7 @@ jobs:
     env:
       LIVE_RUNNER: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Clear the first sign-in screen
@@ -618,7 +618,7 @@ jobs:
           if [[ $LIVE_RUNNER == windows-latest ]]; then run_probe mixed-dpi; fi
       - name: Retain the leg records
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-live-boundary-${{ matrix.runner }}
           path: ${{ runner.temp }}/windows-live
@@ -638,10 +638,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
       - name: Install the grader's dependencies

@@ -47,6 +47,8 @@ pub struct WindowSpace {
     /// The window's Space; `None` when it is unread or the window is on several.
     pub id: Option<u64>,
     pub placement: Placement,
+    /// The read answered that the window is on no Space at all. A fault does not say so.
+    pub nowhere: bool,
 }
 
 /// Places `windows`. The displays are read on both sides of the memberships: when they differ,
@@ -62,7 +64,11 @@ pub fn read<R: SpaceReader + ?Sized>(
     let spaces = by_space(&before.ok().filter(|_| steady).unwrap_or_default());
     members
         .into_iter()
-        .map(|(number, ids)| (number, judge(&ids.unwrap_or_default(), &spaces)))
+        .map(|(number, ids)| {
+            let nowhere = ids.as_ref().is_ok_and(Vec::is_empty);
+            let space = judge(&ids.unwrap_or_default(), &spaces);
+            (number, WindowSpace { nowhere, ..space })
+        })
         .collect()
 }
 
@@ -97,7 +103,11 @@ fn judge(ids: &[u64], spaces: &BTreeMap<u64, Placement>) -> WindowSpace {
         .map(|id| spaces.get(id).copied().unwrap_or_default())
         .reduce(both)
         .unwrap_or_default();
-    WindowSpace { id, placement }
+    WindowSpace {
+        id,
+        placement,
+        nowhere: false,
+    }
 }
 
 /// A window on several Spaces (an all-Spaces window) is `Current` when any of them is showing.

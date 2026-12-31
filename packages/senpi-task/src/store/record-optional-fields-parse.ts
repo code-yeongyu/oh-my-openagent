@@ -31,15 +31,28 @@ export function parseOptionalCancelRequest(record: Record<string, unknown>): Tas
   return { requested_at: readString(value, "requested_at"), ...(reason === undefined ? {} : { reason }) }
 }
 
+export function parseOptionalChildIdentity(
+  record: Record<string, unknown>,
+): Pick<TaskRecord, "child_start" | "child_boot"> {
+  const child: { child_start?: string; child_boot?: string } = {}
+  const start = readOptionalString(record, "child_start")
+  const boot = readOptionalString(record, "child_boot")
+  if (start !== undefined) child.child_start = start
+  if (boot !== undefined) child.child_boot = boot
+  return child
+}
+
 export function parseOptionalClosingChild(record: Record<string, unknown>): TaskRecord["fallback_closing_child"] {
   const value = record["fallback_closing_child"]
   if (value === undefined) return undefined
   if (!isRecord(value)) throw new Error("fallback_closing_child is not an object")
   const pid = readOptionalNumber(value, "pid")
+  const childIdentity = parseOptionalChildIdentity(value)
   const hostSession = parseOptionalHostSession(value)
   const confirmation = readOptionalBoolean(value, "requires_confirmation")
   return {
     ...(pid === undefined ? {} : { pid }),
+    ...childIdentity,
     ...(hostSession === undefined ? {} : { host_session: hostSession }),
     ...(confirmation === undefined ? {} : { requires_confirmation: confirmation }),
   }

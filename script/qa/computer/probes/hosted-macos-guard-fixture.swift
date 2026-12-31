@@ -15,6 +15,7 @@ final class GuardFixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
     contentRect: NSRect(x: 240, y: 240, width: 360, height: 240), styleMask: [.titled], backing: .buffered, defer: false)
   let mode = CommandLine.arguments.dropFirst().first
   var isReady = false
+  var isFullScreen = false
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     window.title = "omo guard fixture"
@@ -33,10 +34,14 @@ final class GuardFixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
   func applicationDidBecomeActive(_ notification: Notification) { announce() }
   func windowDidBecomeKey(_ notification: Notification) { announce() }
-  func windowDidEnterFullScreen(_ notification: Notification) { announce() }
+  func windowDidEnterFullScreen(_ notification: Notification) {
+    isFullScreen = true
+    announce()
+  }
 
   func announce() {
-    guard mode != "full-screen" || window.styleMask.contains(.fullScreen) else { return }
+    // The style changes when the way there begins; keys pressed before its end get lost.
+    guard mode != "full-screen" || isFullScreen else { return }
     guard !isReady, NSApp.isActive, window.isKeyWindow, let screen = NSScreen.screens.first else { return }
     isReady = true
     say("ready \(window.frame.midX) \(screen.frame.height - window.frame.midY)")

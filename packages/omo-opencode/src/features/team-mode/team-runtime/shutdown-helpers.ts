@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto"
-import { rm } from "node:fs/promises"
 
 import type { Message, RuntimeState } from "../types"
 
@@ -63,16 +62,4 @@ export function findLatestShutdownRequestIndex(
   }
 
   return -1
-}
-
-export async function removeWorktrees(memberPaths: Array<string | undefined>): Promise<string[]> {
-  const removedWorktrees: string[] = []
-
-  for (const memberPath of new Set(memberPaths)) {
-    if (!memberPath) continue
-    await rm(memberPath, { recursive: true, force: true })
-    removedWorktrees.push(memberPath)
-  }
-
-  return removedWorktrees
 }

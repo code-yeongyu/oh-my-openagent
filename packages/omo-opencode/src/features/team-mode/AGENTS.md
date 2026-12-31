@@ -46,5 +46,5 @@ Project specs are in `<project>/.omo/teams/{name}/config.json` and win over a us
 - `team_shutdown_request` and `team_delete` are for the lead only. The lead or the target member can approve or reject a shutdown. Only the lead can broadcast to `*`.
 - A sent message is stored in the inbox first and then delivered live if possible. The recipient acknowledges it separately, so do not treat a successful send as read.
 - A member's `worktreePath` is created as a plain directory. Team creation does not run `git worktree add`.
-- Remove only the directories that team creation made (`worktreeCreated`). A `worktreePath` that already existed belongs to the user (#11072).
+- Remove member directories only through `removeMemberWorktrees` in team-core, which knows what team creation made (`worktreeCreated`). A `worktreePath` that already existed belongs to the user (#11072).
 - When the user asks for team mode, do not substitute `task` for the `team_*` tools.

@@ -13,14 +13,12 @@ use omo_computer_safety::Holds;
 
 use super::event::{Kind, StampedEvent};
 use super::recipe::{before_press, follow, Gesture, Step};
-use super::seam::{PointerOs, Target};
+use super::seam::{PointerOs, Target, IDENTITY_CHANGED};
 use super::{occlusion, title_bar};
 use crate::capture::types::CgWindow;
 use crate::displays::contains;
 
 const NOT_FOUND: Refusal = Refusal::bare(EngineCode::WindowNotFound);
-const IDENTITY_CHANGED: Refusal = Refusal::new(EngineCode::WindowNotFound, Reason::IdentityChanged);
-const RESIZED: Refusal = Refusal::new(EngineCode::InvalidCoordinateFrame, Reason::Resized);
 const OUTSIDE: Refusal = Refusal::new(EngineCode::InvalidCoordinateFrame, Reason::OutsideFrame);
 const TITLE_BAR: Refusal = Refusal::new(
     EngineCode::BackgroundUnavailable,
@@ -34,6 +32,11 @@ const WHEEL: Refusal = Refusal::new(EngineCode::BackgroundUnavailable, Reason::P
 const NOT_POINTER: Refusal = Refusal::new(EngineCode::Internal, Reason::InputUnsupported);
 /// A press without an aim, a second press, or a release of nothing.
 const NO_REGION: Refusal = Refusal::new(EngineCode::InputFailed, Reason::NoRegion);
+/// The user or the host ended the call before its press.
+const OVER: Refusal = Refusal::new(
+    EngineCode::BackgroundUnavailable,
+    Reason::UserActiveInTarget,
+);
 
 const ONE: Delivered = Delivered { count: 1, of: 1 };
 
@@ -150,6 +153,10 @@ impl<O: PointerOs> BackgroundPointer<O> {
         self.os.wait(before_press(clicks));
         // The window can move, close or be covered during the pause.
         self.admit(to, aim.gesture.at)?.unchanged_from(&aimed)?;
+        // Last before the post: the pause and the reads above leave time for a stop.
+        if self.os.is_interrupted() {
+            return Err(OVER);
+        }
         let press = aim.gesture.press(button, clicks, tag, to.modifiers);
         self.os.post(std::slice::from_ref(&press))?;
         self.aim = Some(Aim { clicks, ..aim });
@@ -195,18 +202,23 @@ impl<O: PointerOs> BackgroundPointer<O> {
         if !owed {
             return Err(NO_REGION);
         }
-        self.release_held()?;
-        Ok(ONE)
+        self.release_held()?.then_some(ONE).ok_or(IDENTITY_CHANGED)
     }
 
-    fn release_held(&mut self) -> BackendResult<()> {
+    /// Whether a release went out. None is owed to another process that has the id by now.
+    fn release_held(&mut self) -> BackendResult<bool> {
         let Some(held) = &self.held else {
-            return Ok(());
+            return Ok(false);
         };
+        let start = self.os.process_start(held.target.pid);
+        if start.is_some_and(|start| start != held.target.process_start) {
+            self.held = None;
+            return Ok(false);
+        }
         let up: Step = follow(&held.last, Kind::Up(held.button));
         self.os.post(&[up])?;
         self.held = None;
-        Ok(())
+        Ok(true)
     }
 
     /// Every window, and the target behind `to` as it is now.
@@ -260,19 +272,6 @@ impl<O: PointerOs> Drop for BackgroundPointer<O> {
     fn drop(&mut self) {
         // Nobody is left to hear of a release that failed.
         let _ = self.release_held();
-    }
-}
-
-impl Target {
-    /// Whether it is the same window of the same process, in the same place, as `aimed`.
-    fn unchanged_from(&self, aimed: &Self) -> BackendResult<()> {
-        if (self.pid, self.process_start) != (aimed.pid, aimed.process_start) {
-            Err(IDENTITY_CHANGED)
-        } else if self.bounds != aimed.bounds {
-            Err(RESIZED)
-        } else {
-            Ok(())
-        }
     }
 }
 

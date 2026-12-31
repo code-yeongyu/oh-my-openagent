@@ -146,3 +146,17 @@ fn v3_fields_change_behaviour_against_their_null_control() {
     );
     assert!(null.hand().is_none());
 }
+
+#[test]
+fn a_write_replaces_a_concealed_clipboard_with_readable_text() {
+    let (mut set, _null) = pair("clipboard");
+    assert_eq!(set.clipboard_read(), Ok(ClipboardRead::Concealed));
+    set.clipboard_write("written by the engine").expect("write");
+    assert_eq!(
+        set.clipboard_read(),
+        Ok(ClipboardRead::Text(Some(
+            "written by the engine".to_owned()
+        ))),
+        "the new clipboard text is no longer the concealed content"
+    );
+}

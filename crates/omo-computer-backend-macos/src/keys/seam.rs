@@ -67,7 +67,7 @@ impl KeyEvent {
 pub trait KeyDesk {
     /// Monotonic milliseconds.
     fn now_ms(&self) -> u64;
-    /// The user ended the lease this stroke runs beside: nothing more is waited for.
+    /// The call is over, by the user's stop or the host's cancel: nothing more is waited for.
     fn is_interrupted(&self) -> bool;
     /// Whether the window server still lists `target` under its process.
     fn window_exists(&mut self, target: KeyTarget) -> bool;

@@ -1,4 +1,5 @@
 import type { ComputerEvalBindingScope } from "./eval-binding-scope"
+import type { CallReceipt } from "./user-stop"
 
 /** The host's signals of the cell a call came from. */
 export type CellLifetimes = ComputerEvalBindingScope["lifecycle"]
@@ -8,6 +9,13 @@ export type CellLifetimes = ComputerEvalBindingScope["lifecycle"]
  * end is the end of the run, which the host reports as an event. A cell that failed or timed out ends the work.
  */
 const GOES_ON: ReadonlySet<unknown> = new Set(["cell_end", "turn_end"])
+
+/** Whether the call may have left a lease behind: it says so, or it failed and cannot rule it out. */
+export function mayUseForeground(receipt: CallReceipt): boolean {
+  if ("failure" in receipt) return true
+  // A picture is a read, and carries no reports.
+  return "reports" in receipt && receipt.reports.some(({ route }) => route === "foreground_hid")
+}
 
 interface Use {
   /** Ends the listeners on the signals of the kernel's latest cell. */

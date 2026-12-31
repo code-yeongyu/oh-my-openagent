@@ -7,9 +7,13 @@ use std::time::{Duration, Instant};
 
 use omo_computer_backend_macos::guard::MacInputGuard;
 use omo_computer_core::backend::input_guard::{GuardPolicy, InputGuard};
+use omo_computer_core::backend::BackendResult;
 
 /// The tag this guard takes for its engine's.
 pub const TAG: i64 = 0x5EED_0006;
+
+/// What a process of this program says for a poll that was refused. The refusal itself is on stderr.
+pub const REFUSED: &str = "refused";
 
 const SEES_INPUT: Duration = Duration::from_secs(5);
 
@@ -50,6 +54,17 @@ pub fn freeze(tap: &CStr) -> Result<(), String> {
     Err("no such tap thread".into())
 }
 
+/// The answer to a poll, one of a few fixed words.
+pub fn said<T: std::fmt::Debug>(poll: BackendResult<T>) -> String {
+    match poll {
+        Ok(seen) => format!("Ok({seen:?})"),
+        Err(refusal) => {
+            eprintln!("poll: {refusal:?}");
+            REFUSED.into()
+        }
+    }
+}
+
 /// Arms a guard and answers one line per command until its input closes.
 pub fn serve(hold: bool) -> Result<(), String> {
     let mut guard = MacInputGuard::open();
@@ -63,7 +78,7 @@ pub fn serve(hold: bool) -> Result<(), String> {
     println!("armed");
     for line in std::io::stdin().lines() {
         match line.map_err(|error| error.to_string())?.as_str() {
-            "poll" => println!("{:?}", guard.poll()),
+            "poll" => println!("{}", said(guard.poll())),
             "freeze" => println!("{:?}", freeze(c"omo-computer-guard")),
             "disarm" => {
                 let _signal = guard.disarm();
@@ -114,6 +129,9 @@ impl GuardProcess {
         self.answers
             .read_line(&mut line)
             .map_err(|error| error.to_string())?;
+        if !line.ends_with('\n') {
+            return Err(format!("the process ended within an answer: {line:?}"));
+        }
         Ok(line.trim_end().to_owned())
     }
 
@@ -128,8 +146,10 @@ impl GuardProcess {
         let give_up = Instant::now() + SEES_INPUT;
         loop {
             let poll = self.ask("poll")?;
-            if poll != "Ok(None)" && poll != "Ok(false)" {
-                return Ok(poll);
+            match poll.as_str() {
+                "Ok(None)" | "Ok(false)" => {}
+                "Ok(true)" | "Ok(Some(Escape))" | "Ok(Some(Human))" | REFUSED => return Ok(poll),
+                other => return Err(format!("no answer to a poll: {other}")),
             }
             if Instant::now() >= give_up {
                 return Err("the guard saw nothing".into());

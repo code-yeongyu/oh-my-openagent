@@ -47,11 +47,17 @@ pub fn listing(os: &mut dyn CaptureOs, own_pids: &BTreeSet<u32>) -> BackendResul
         let Some(process_start) = start.filter(|s| *s > 0) else {
             continue;
         };
-        let ax = os.ax_window(window).unwrap_or_default();
+        let ax = os.ax_window(window);
         let app_key = os
             .bundle_id(window.pid)
             .unwrap_or_else(|| window.owner.clone());
         let space = spaces.get(&window.number).copied().unwrap_or_default();
+        // Every application keeps such windows, for its menu bar among others, and never shows them.
+        // A real one is on a Space also while its application is hidden or it is on another desktop.
+        if !window.on_screen && space.nowhere && ax.is_none() {
+            continue;
+        }
+        let ax = ax.unwrap_or_default();
         let z = u32::try_from(listed.len()).unwrap_or(u32::MAX);
         let info = record(window, process_start, &ax, app_key, space, &scene, z);
         listed.push(Listed {

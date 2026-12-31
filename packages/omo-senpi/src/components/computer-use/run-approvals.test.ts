@@ -347,6 +347,20 @@ describe("where looking and input both ask", () => {
     expect(user.asked).toHaveLength(1)
   })
 
+  test("input that comes while the question for looking is open is asked about after that answer", async () => {
+    const user = subject(both)
+    const looking = user.question()
+    const calls = [user.call(look), user.call()]
+    await looking
+    const typing = user.question()
+    expect(user.asked).toHaveLength(1)
+    user.asked[0]?.answer(true)
+    await typing
+    user.asked[1]?.answer(true)
+    expect(await Promise.all(calls)).toMatchObject([{ value: [] }, { reports: [{}] }])
+    expect(user.asked).toHaveLength(2)
+  })
+
   test("a yes to looking is none to input", async () => {
     const user = subject(both)
     const shown = user.question()

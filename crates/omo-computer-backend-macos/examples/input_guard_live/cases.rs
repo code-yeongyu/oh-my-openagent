@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use super::app::App;
-use super::guard_process::{GuardProcess, TAG};
+use super::guard_process::{GuardProcess, REFUSED, TAG};
 use super::lease::{end_by, ms};
 use super::post::{self, now_ns};
 
@@ -177,7 +177,7 @@ fn stopped(app: &App) -> Result<String, String> {
     post::key(A, 0)?;
     let again = received(app, 0)?;
     ensure(
-        poll.starts_with("Err(") && again == [GOT_A],
+        poll == REFUSED && again == [GOT_A],
         format!("withheld=1 input_back_ms={back:.1} posts={posts} then={again:?} poll={poll}"),
     )
 }
@@ -193,10 +193,7 @@ fn frozen(app: &App) -> Result<String, String> {
     let (back, posts) = input_is_back(app, at)?;
     settle(app)?;
     ensure(
-        froze == "Ok(())"
-            && poll.starts_with("Err(")
-            && disarm == "disarmed"
-            && back <= BUSY_ENDS_WITHIN_MS,
+        froze == "Ok(())" && poll == REFUSED && disarm == "disarmed" && back <= BUSY_ENDS_WITHIN_MS,
         format!("withheld=1 seen_ms={seen:.1} input_back_ms={back:.1} posts={posts} poll={poll}"),
     )
 }

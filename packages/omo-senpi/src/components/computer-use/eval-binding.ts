@@ -75,11 +75,17 @@ function assertStepData(input: unknown): void {
   })
 }
 
+/**
+ * Whether computer use is on. While it is, the answer changes with every stop of the user, so a call that began before
+ * one stays refused after they let computer use go on.
+ */
+export type ComputerSwitch = () => boolean | string
+
 export function registerComputerEvalBinding(
   host: ComputerEvalBindingHost,
   runtime: ComputerEvalLoader,
   context: () => ComputerHostContext | undefined,
-  enabled: () => boolean,
+  enabled: ComputerSwitch,
   admissionProvider: ComputerEvalAdmissionProvider | undefined,
 ): void {
   const assertLiveScope = (scope: ComputerEvalBindingScope): void => {
@@ -103,7 +109,8 @@ export function registerComputerEvalBinding(
     documentation: DOCUMENTATION,
     ...KERNEL_SOURCE,
     dispatch: async (input, scope) => {
-      if (!enabled()) throw new Error("Computer use is off")
+      const since = enabled()
+      if (!since) throw new Error("Computer use is off")
       if (!validScope(scope)) throw new Error("Computer binding scope is stale")
       assertLiveScope(scope)
       const currentContext = assertHostContext(scope, undefined)
@@ -157,10 +164,10 @@ export function registerComputerEvalBinding(
         throw new Error("Computer binding host admission is malformed")
       }
       try {
-        if (!enabled()) throw new Error("Computer use is off")
+        if (enabled() !== since) throw new Error("Computer use is off")
         assertLiveScope(scope)
         const loaded = await runtime.load()
-        if (!enabled()) throw new Error("Computer use is off")
+        if (enabled() !== since) throw new Error("Computer use is off")
         assertLiveScope(scope)
         const freshContext = assertHostContext(scope, currentContext)
         const execution = composedSignal(scope, admission as ComputerEvalAdmission)
@@ -169,7 +176,7 @@ export function registerComputerEvalBinding(
             throw execution.signal.reason ?? new Error("Computer binding scope revoked")
           }
           const assertWanted = () => {
-            if (!enabled()) throw new Error("Computer use is off")
+            if (enabled() !== since) throw new Error("Computer use is off")
             assertLiveScope(scope)
             assertHostContext(scope, freshContext)
           }

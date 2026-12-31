@@ -49,7 +49,12 @@ impl Watch<'_> {
                         },
                     })
                 }
-                None => has_user_moved = front.is_some_and(|pid| pid != self.origin),
+                // A front that cannot be read says nothing about the user.
+                None => {
+                    if let Some(pid) = front {
+                        has_user_moved = pid != self.origin;
+                    }
+                }
             }
             if interrupted() {
                 return Err(Failure::Interrupted);

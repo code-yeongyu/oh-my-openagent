@@ -87,8 +87,11 @@ function hasPendingFragment(stamp: string, pending: Set<string>): boolean {
   return removed.split("\0").some((path) => pending.has(path))
 }
 
-function isDomainError(error: unknown): error is Error {
-  return error instanceof Error && error.name === "Error" && !("status" in error) && !("code" in error)
+function isCandidateError(error: unknown): error is Error {
+  if (!(error instanceof Error) || error.name !== "Error") return false
+  if ("code" in error) return false
+  if ("status" in error) return typeof error.status === "number"
+  return true
 }
 
 function proveCandidate(base: string, item: Candidate, pr: OpenLanding | undefined, published: ReadonlySet<string>) {
@@ -113,7 +116,7 @@ function retirementProof(base: string, item: Candidate, pr: OpenLanding, publish
     const input = proveCandidate(base, item, pr, published)
     if (!input.proof.remaining.length) return input
   } catch (error) {
-    if (!isDomainError(error)) throw error
+    if (!isCandidateError(error)) throw error
     return
   }
 }
@@ -180,7 +183,7 @@ export function planLandingsFromSnapshot(snapshot: InventorySnapshot): PlanResul
       try {
         input = proveCandidate(base, candidate, pr, snapshot.published)
       } catch (error) {
-        if (!isDomainError(error)) throw error
+        if (!isCandidateError(error)) throw error
         firstIsolatedError ??= error
         isolated.push({ tag, number: pr?.number, reason: error.message })
         if (candidate.armed) isolatedArmed.push(candidate)

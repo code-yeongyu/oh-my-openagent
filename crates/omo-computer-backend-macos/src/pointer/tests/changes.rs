@@ -35,10 +35,15 @@ fn a_drag_step_goes_to_no_window_that_changed_since_the_press() {
         }
         change(pointer.os_mut());
         let step = hover(Point { x: 250.0, y: 350.0 });
+        let is_other_process = refusal == OTHER_PROCESS;
         assert_eq!(pointer.post(&to, &step), Err(refusal));
-        pointer.post(&to, &button(false)).expect("still owed");
-        assert_eq!(received(&pointer).last(), Some(&(UP, BODY)));
-        assert_eq!(received(&pointer).len(), 3, "hover, press, release");
+        let lifted = pointer.post(&to, &button(false)).map(|_| ());
+        let released = received(&pointer)[2..].to_vec();
+        if is_other_process {
+            assert_eq!((lifted, released), (Err(OTHER_PROCESS), vec![]));
+        } else {
+            assert_eq!((lifted, released), (Ok(()), vec![(UP, BODY)]), "still owed");
+        }
     }
 }
 
@@ -56,6 +61,20 @@ fn a_window_that_changes_in_the_pause_before_the_press_is_not_pressed() {
             "nothing is held"
         );
     }
+}
+
+#[test]
+fn a_call_that_ends_in_the_pause_before_the_press_presses_nothing() {
+    let to = at(Placement::Current);
+    let mut pointer = route();
+    pointer.post(&to, &hover(BODY)).expect("aimed");
+    pointer.os_mut().during_wait = Some(|server| server.is_over = true);
+    assert!(pointer.post(&to, &button(true)).is_err());
+    assert_eq!(received(&pointer), [(Kind::Move, BODY)]);
+    assert!(
+        pointer.post(&to, &button(false)).is_err(),
+        "nothing is held"
+    );
 }
 
 #[test]

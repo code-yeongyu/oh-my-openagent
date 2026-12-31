@@ -66,6 +66,9 @@ export interface ChildEngine {
   /**
    * The user approved the use of the foreground, after a question shown to them. It counts until the next release or
    * the user's stop. A signal that is aborted before it is sent withholds it.
+   *
+   * A new engine knows no earlier stop, and under full access it takes the foreground without this approval. So the host
+   * keeps what it was told of a stop across engines, and treats one that ended during such input as stopped by the user.
    */
   grantForeground(approval: ControlGrantParams, signal?: AbortSignal): Promise<void>
   /** What this computer lacks. It asks nobody for anything and changes nothing. */
@@ -380,8 +383,9 @@ class Connection {
       return
     }
     this.#active = undefined
-    this.#desktop.replied(call.method, line)
+    // Before the word to the user: who hears it may cancel this call, which is over and no longer in the queue.
     call.settle(call.signal?.aborted ? { error: cancelledWithReply(call.method, line, call.signal) } : outcome(line))
+    this.#desktop.replied(call.method, line)
     this.#sendNext()
   }
 

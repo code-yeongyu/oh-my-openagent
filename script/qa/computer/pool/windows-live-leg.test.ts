@@ -40,7 +40,8 @@ function run(sampler: string, name: string, command: string) {
 
 const SAMPLING = `stop="\${@: -1}"; printf '%s\\r\\n' '${SAMPLE}'; until [[ -e "$stop" ]]; do :; done; echo '${SAMPLE}'`
 
-describe.skipIf(process.platform === "win32")("windows live leg recorder", () => {
+// The recorder runs in Git Bash. Linux has the same GNU tools; macOS has neither `date +%3N` nor `timeout`.
+describe.skipIf(process.platform !== "linux")("windows live leg recorder", () => {
   test("records the transcript, the image and the load around one passing test", () => {
     const { exitCode, record, log } = run(SAMPLING, "t", `printf '%s\\n' '${PASSED}'`)
     expect(exitCode).toBe(0)

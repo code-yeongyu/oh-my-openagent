@@ -6,11 +6,13 @@ import { availableParallelism } from "node:os"
 import { Worker } from "node:worker_threads"
 import { autoModeMutations } from "./auto-mode-mutations.mjs"
 import { computerDesktopMutations } from "./computer-desktop-mutations.mjs"
+import { childIdentityMutations } from "./child-identity-mutations.mjs"
 import { sessionLossMutations } from "./bundled-shell-session-loss-mutations.mjs"
 import { computerSessionMutations } from "./computer-session-mutations.mjs"
 import { configMigrationLockMutations } from "./config-migration-lock-mutations.mjs"
 import { memoryJournalLockMutations } from "./memory-journal-lock-mutations.mjs"
 import { flatAdoptionMutations } from "./flat-adoption-mutations.mjs"
+import { nativeEntryMutations } from "./native-entry-mutations.mjs"
 import { bundledShellMutations } from "./omo-native-bundled-shell-mutations.mjs"
 import { postMutationFormatterMutations } from "./post-mutation-formatter-mutations.mjs"
 import { evaluateModels } from "./review-evidence.mjs"
@@ -21,6 +23,8 @@ const faults = {
   ...computerDesktopMutations,
   "omo-native-bundled-shell": bundledShellMutations,
   "bundled-shell-session-loss": sessionLossMutations,
+  "child-identity": childIdentityMutations,
+  "native-entry": nativeEntryMutations,
   ...computerSessionMutations,
   "recall-text-store": [
     ["  if (lock === (second ? 2 : 1)) return\n", "", "writeEmptiesHeap", "release"],

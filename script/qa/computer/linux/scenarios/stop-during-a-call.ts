@@ -57,8 +57,8 @@ export const stopDuringACall: Scenario = {
     user.close()
     if (!(error instanceof EngineError)) throw new Error(`the long call was not refused: ${String(error)}`)
     const delivered = error.data.delivered as { count: number; of: number }
-    // One aim, then two events per click; a press whose release never came was never sent.
-    const whole = 1 + Math.floor((delivered.count - 1) / 2)
+    // The backend sends a click whole, with its release, and only that counts. One click came before this call.
+    const whole = 1 + delivered.count
     await until(() => desk.target.count("command") >= whole, "the clicks already sent to arrive")
     const next = await outcome(ctx, "session.open", { reportMode: "object" })
     const count = (kind: string) => desk.target.count(kind, TARGET)

@@ -15,10 +15,12 @@ use super::seam::PointerOs;
 use super::BackgroundPointer;
 use crate::capture::os::{listing, process};
 use crate::capture::types::CgWindow;
+use crate::guard::GuardView;
 
 /// The live window server and the target apps' accessibility.
 pub struct Os {
     poster: poster::Poster,
+    guard: GuardView,
 }
 
 impl PointerOs for Os {
@@ -49,6 +51,10 @@ impl PointerOs for Os {
         i64::try_from(now.as_micros() & 0x7fff_ffff).unwrap_or_default()
     }
 
+    fn is_interrupted(&self) -> bool {
+        self.guard.is_call_over()
+    }
+
     fn wait(&mut self, pause: Duration) {
         std::thread::sleep(pause);
     }
@@ -63,8 +69,8 @@ impl PointerOs for Os {
 impl BackgroundPointer<Os> {
     /// `None` when a posting symbol does not resolve: this Mac then has no background pointer.
     #[must_use]
-    pub fn open() -> Option<Self> {
+    pub fn open(guard: GuardView) -> Option<Self> {
         let poster = poster::Poster::probe()?;
-        Some(Self::new(Os { poster }))
+        Some(Self::new(Os { poster, guard }))
     }
 }

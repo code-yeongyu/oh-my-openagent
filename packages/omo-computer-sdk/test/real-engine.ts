@@ -12,6 +12,9 @@ const heldEngine = join(import.meta.dirname, "fixtures/held-engine.mjs")
 const silentEngine = join(import.meta.dirname, "fixtures/silent-engine.mjs")
 const fixtures = join(repo, "crates/omo-computer-backend-fake/fixtures")
 
+/** Where the run's setup says what it built. */
+export const BUILT_ENGINE = "SDK_TEST_ENGINE"
+
 interface Desktop {
   /** The scripted desktop, a file of the fake backend's fixtures. */
   readonly scenario?: string
@@ -25,8 +28,13 @@ interface Desktop {
   readonly loses?: { readonly text: string; readonly fault: "mute" | "die" }
 }
 
-/** The engine binary of this checkout. Cargo only rebuilds what changed. */
+/**
+ * The engine binary of this checkout. A whole run builds it once before its first test: a build on macOS replaces the
+ * file even when nothing changed, and an engine another test starts at that moment is not there.
+ */
 export function buildEngine(): string {
+  const built = process.env[BUILT_ENGINE]
+  if (built) return built
   const messages = execFileSync(
     "cargo",
     ["build", "--locked", "--quiet", "-p", "omo-computer-engine", "--message-format=json"],

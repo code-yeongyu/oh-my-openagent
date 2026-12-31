@@ -1,7 +1,9 @@
 mod enter;
 mod input;
 mod kit;
+mod order;
 mod replay;
 mod restore;
 mod second_try;
+mod stack;
 mod text;

@@ -35,6 +35,7 @@ function subject({ app = "Notes", rule = "allow", hasUI = true }: Script = {}) {
   const told: string[] = []
   const approvals: { reason: string; confirmationId?: string | null }[] = []
   let onAsked = () => {}
+  let always: boolean | undefined
   let refusal: object | undefined
   let exit = () => {}
   let onGrant = async () => {}
@@ -58,6 +59,7 @@ function subject({ app = "Notes", rule = "allow", hasUI = true }: Script = {}) {
           confirm: (title: string, body: string, options?: { signal?: AbortSignal }) =>
             new Promise<boolean>((answer) => {
               asked.push({ title, body, answer, signal: options?.signal ?? never })
+              if (always !== undefined) answer(always)
               onAsked()
             }),
         },
@@ -108,6 +110,8 @@ function subject({ app = "Notes", rule = "allow", hasUI = true }: Script = {}) {
     call,
     question,
     exit: () => exit(),
+    /** Every question from now on, at once. */
+    answersAll: (yes: boolean) => void (always = yes),
     refuses: (with_: object | undefined) => (refusal = with_),
     pressStopKey: () => void (isStopKeyPressed = true),
     /** What happens while the engine still works on an input. */
@@ -271,12 +275,57 @@ describe("the approval of the screen ends", () => {
     expect(user.asked).toHaveLength(2)
   })
 
-  test("with its engine", async () => {
+  test("with its engine when the host ends that one: the next one asks", async () => {
+    const user = subject()
+    await user.answered(true)
+    await user.runtime.close()
+    await user.answered(true)
+    expect(user.asked).toHaveLength(2)
+  })
+
+  test("with an engine that dies between two calls, and nothing asks before the user writes", async () => {
     const user = subject()
     await user.answered(true)
     user.exit()
+    await Promise.resolve()
+    expect(await user.call()).toMatchObject({ failure: { code: "COMPUTER_NOT_ALLOWED", reason: "engine_lost" } })
+    expect([user.asked.length, user.told.length]).toEqual([1, 1])
+    await user.runtime.userMessage()
     await user.answered(true)
     expect(user.asked).toHaveLength(2)
+  })
+
+  test("and stays with the user in the next run: no question at all, and nothing is told twice", async () => {
+    const user = subject({ rule: "ask" })
+    const running = user.question()
+    const first = user.call()
+    await running
+    const screen = user.question()
+    user.asked[0]?.answer(true)
+    await screen
+    user.asked[1]?.answer(true)
+    expect(await first).not.toHaveProperty("failure")
+    user.exit()
+    await Promise.resolve()
+    await user.runtime.endWork()
+    user.answersAll(false)
+    expect(await user.call()).toMatchObject({ failure: { code: "COMPUTER_NOT_ALLOWED", reason: "engine_lost" } })
+    expect([user.asked.length, user.told.length]).toEqual([2, 1])
+    // Work in one window only needs the permission for input.
+    await user.call(type("1"))
+    expect([user.asked.length, user.told.length]).toEqual([3, 1])
+    await user.runtime.userMessage()
+    await user.call()
+    expect(user.asked).toHaveLength(4)
+  })
+
+  test("and an engine that dies after the release leaves nothing to be told", async () => {
+    const user = subject()
+    await user.answered(true)
+    await user.runtime.endWork()
+    user.exit()
+    await user.answered(true)
+    expect([user.asked.length, user.told.length]).toEqual([2, 0])
   })
 
   test("with a changed rule", async () => {
@@ -390,6 +439,22 @@ describe("a message the user writes while the call they stopped is still ending"
     user.during(() => user.runtime.userMessage())
     await user.call(type("1"))
     expect(user.told).toHaveLength(2)
+  })
+
+  test("an engine that died with the screen may have taken the user's Escape with it: no new one asks before they write", async () => {
+    const user = subject()
+    user.refuses({ code: "COMPUTER_ENGINE_EXITED", disposition: { delivery: "delivery_uncertain", retry: "unsafe" } })
+    await user.answered(true)
+    user.exit()
+    user.refuses(undefined)
+    expect(await user.call()).toMatchObject({ failure: { code: "COMPUTER_NOT_ALLOWED", reason: "engine_lost" } })
+    // Work in a window goes on once the new engine has looked.
+    await user.call(look)
+    expect(await user.call(type("1"))).not.toHaveProperty("failure")
+    expect(user.asked).toHaveLength(1)
+    await user.runtime.userMessage()
+    await user.answered(true)
+    expect(user.asked).toHaveLength(2)
   })
 
   test("is told as well when the user took the screen back without Escape", async () => {

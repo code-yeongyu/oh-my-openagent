@@ -7,7 +7,7 @@ use omo_computer_backend_macos::guard::MacInputGuard;
 use omo_computer_core::backend::input_guard::{GuardPolicy, InputGuard};
 use omo_computer_core::backend::{BackendClock, StopListener};
 
-use super::guard_process::{freeze, TAG};
+use super::guard_process::{freeze, said, TAG};
 use super::post;
 use super::stop_cases::{CHORD_FLAGS, ESCAPE};
 
@@ -32,7 +32,7 @@ pub fn serve() -> Result<(), String> {
     println!("armed");
     for line in std::io::stdin().lines() {
         match line.map_err(|error| error.to_string())?.as_str() {
-            "poll" => println!("{:?}", listener.poll_stop()),
+            "poll" => println!("{}", said(listener.poll_stop())),
             "reason" => println!("{:?}", path.deaf_reason()),
             "start" => {
                 listener = path.listen(Arc::clone(&clock) as _);
@@ -45,7 +45,7 @@ pub fn serve() -> Result<(), String> {
                 };
                 println!("{:?}", guard.arm(policy));
             }
-            "lease-poll" => println!("{:?}", guard.poll()),
+            "lease-poll" => println!("{}", said(guard.poll())),
             "disarm" => {
                 let _signal = guard.disarm();
                 println!("disarmed");

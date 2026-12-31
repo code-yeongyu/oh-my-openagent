@@ -60,14 +60,12 @@ on:
         required: true
         type: string
       dry_run:
-        description: "Build and smoke-test every platform package; skip the npm publish"
+        description: "A direct run never publishes, whatever this says; publish.yml publishes"
         required: false
         type: boolean
         default: false
 
-permissions:
-  contents: read
-  id-token: write
+permissions: {}
 
 env:
   # A stalled git transfer fails within a minute and the caller's retry runs, instead of holding the job until its
@@ -105,6 +103,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       - name: Install pinned Rust toolchain and target
         run: |
@@ -211,12 +210,10 @@ jobs:
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   # A job's timeout-minutes counts only once it has started, so an instabox-macos job waiting for a VM could hang the
-  # release (#16569: the vendor is short on macOS capacity). This watcher, on the dedicated Linux runner because hosted
-  # Linux queues too, fails the run loudly when one of the darwin chain's three keyless macOS jobs (darwin-helpers,
-  # desktop-engine-darwin, darwin-smoke) has not started within INSTABOX_START_TIMEOUT_MINUTES. A refusal, not a fallback.
+  # release. The hosted watcher measures each macOS job's deadline from its queue entry (#16569).
   instabox-start-watch:
     if: github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''
-    runs-on: instabox-small
+    runs-on: ubuntu-24.04
     timeout-minutes: 240
     permissions:
       contents: read
@@ -276,6 +273,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       # The capture helper is embedded into the engine by include_bytes!, so it must be signed before the engine is
       # built (build.rs, B9/#9651). One thin binary per engine host, compiled as the release always has.
@@ -360,6 +358,7 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       - &sign-rcodesign
         name: Install rcodesign
@@ -526,6 +525,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       - name: Install pinned Rust toolchain and targets
         run: |
@@ -615,8 +615,8 @@ jobs:
           tar -cf desktop-engine-darwin-unsigned.tar -C .omo/desktop-engine-assets \
             senpi-desktop-engine-darwin-arm64 senpi-desktop-engine-darwin-x64 \
             engine-trust-helper-darwin-arm64 engine-trust-helper-darwin-x64 \
-            memory-file-helper-darwin-arm64 memory-file-helper-darwin-x64 \
-            computer-engine-darwin-arm64 computer-engine-darwin-x64
+            computer-engine-darwin-arm64 computer-engine-darwin-x64 \
+            memory-file-helper-darwin-arm64 memory-file-helper-darwin-x64
           echo "sha256=$(shasum -a 256 desktop-engine-darwin-unsigned.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Upload unsigned engines
@@ -757,7 +757,8 @@ jobs:
         with:
           name: desktop-engine-darwin-arm64
           path: .omo/out/desktop-engine-darwin-arm64/
-          retention-days: 1
+          # npm goes out before the release has the archive that omo-ai names; a rerun of the release needs these bytes.
+          retention-days: 14
           if-no-files-found: error
 
       - name: Upload desktop-engine-darwin-x64
@@ -765,7 +766,8 @@ jobs:
         with:
           name: desktop-engine-darwin-x64
           path: .omo/out/desktop-engine-darwin-x64/
-          retention-days: 1
+          # npm goes out before the release has the archive that omo-ai names; a rerun of the release needs these bytes.
+          retention-days: 14
           if-no-files-found: error
 
       - name: Write job summary
@@ -807,6 +809,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       # The checkout is the dispatched ref (#13943, #13964). This step refuses a ref whose operator-darwin-*.ts or
       # bunfig.toml differ from the default branch's, and copies the DEFAULT BRANCH's verifier bytes outside the
@@ -951,7 +954,8 @@ jobs:
         with:
           name: desktop-engine-darwin-arm64
           path: .omo/operator-darwin/desktop-engine-darwin-arm64/
-          retention-days: 1
+          # As in sign-desktop-engine-darwin: a rerun of the release needs these bytes.
+          retention-days: 14
           if-no-files-found: error
 
       - name: Upload desktop-engine-darwin-x64
@@ -959,7 +963,8 @@ jobs:
         with:
           name: desktop-engine-darwin-x64
           path: .omo/operator-darwin/desktop-engine-darwin-x64/
-          retention-days: 1
+          # As in sign-desktop-engine-darwin: a rerun of the release needs these bytes.
+          retention-days: 14
           if-no-files-found: error
 
       - name: Upload keychain-helper
@@ -1057,6 +1062,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -1747,6 +1753,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       - name: Set up Python for packaged eval
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -1871,12 +1878,17 @@ jobs:
 
   publish:
     needs: [build, build-darwin, smoke-linux-arm64, darwin-smoke]
-    # A dispatch with dry_run proves the build on its runners without publishing anything; a workflow_call has no
-    # dry_run input, so publish.yml's call always publishes.
-    if: always() && !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent' && !inputs.dry_run
+    # Only publish.yml publishes, with the release commit it prepared. A direct dispatch has no such input: with or
+    # without dry_run it builds and smoke-tests every package and publishes nothing.
+    if: >-
+      always() && !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent' &&
+      !inputs.dry_run && inputs.prepared_release_sha != ''
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9946.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
     strategy:
       fail-fast: false
       # Each matrix leg is an independent OIDC-provenance npm publish with no shared
@@ -1887,14 +1899,15 @@ jobs:
       matrix:
         platform: [darwin-arm64, darwin-x64, darwin-x64-baseline, linux-x64, linux-x64-baseline, linux-arm64, linux-x64-musl, linux-x64-musl-baseline, linux-arm64-musl, windows-x64, windows-x64-baseline, windows-arm64]
     steps:
-      # Only the helper this job runs (non-cone, so no root files), pinned to the release commit; this runner has nothing else from the
-      # repository (#16572 review). Runs first so it cannot clean a downloaded artifact.
+      # Pin the publish helper and the package manifest to the release commit.
       - name: Check out the release helper scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.prepared_release_sha || github.sha }}
           persist-credentials: false
-          sparse-checkout: .github/scripts/release-npm-publish.sh
+          sparse-checkout: |
+            .github/scripts/release-npm-publish.sh
+            packages/oh-my-opencode-${{ matrix.platform }}/package.json
           sparse-checkout-cone-mode: false
 
       - name: Require the linux-arm64 smoke for arm64 legs
@@ -1973,14 +1986,14 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: binary-${{ matrix.platform }}
-          path: .
+          path: payload
 
       - name: Require this platform's smoked payload
         if: steps.check.outputs.skip_all != 'true'
         env:
           PLATFORM: ${{ matrix.platform }}
         run: |
-          if [ -f "binary-$PLATFORM.tar.gz" ] || [ -f "binary-$PLATFORM.zip" ]; then
+          if [ -f "payload/binary-$PLATFORM.tar.gz" ] || [ -f "payload/binary-$PLATFORM.zip" ]; then
             echo "$PLATFORM: payload present, its release-binary smoke passed in this run"
           else
             echo "::error::$PLATFORM is not published: its npm payload was never uploaded, because this platform's release-binary smoke did not pass in this run"
@@ -1989,25 +2002,30 @@ jobs:
 
       - name: Extract artifact
         if: steps.check.outputs.skip_all != 'true' && steps.download.outcome == 'success'
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          VERSION: ${{ steps.validate.outputs.version }}
         run: |
-          PLATFORM="${{ matrix.platform }}"
-          PACKAGE_DIR="packages/oh-my-opencode-${PLATFORM}"
-          mkdir -p "$PACKAGE_DIR"
-          
+          set -euo pipefail
+          package="packages/oh-my-opencode-$PLATFORM"
+          stage=$(mktemp -d)
+          trap 'rm -rf "$stage"' EXIT
           if [[ "$PLATFORM" == windows-* ]]; then
-            unzip binary-${PLATFORM}.zip -d "$PACKAGE_DIR/"
+            unzip "payload/binary-$PLATFORM.zip" 'bin/*' -d "$stage"
           else
-            tar -xzvf binary-${PLATFORM}.tar.gz -C "$PACKAGE_DIR/"
+            tar -xzf "payload/binary-$PLATFORM.tar.gz" -C "$stage" bin/
           fi
-          
-          echo "Extracted contents:"
-          ls -la "$PACKAGE_DIR/"
-          ls -la "$PACKAGE_DIR/bin/"
+          test -s "$stage/bin/oh-my-opencode.js"
+          test -z "$(find "$stage/bin" ! -type f ! -type d -print -quit)"
+          mv "$stage/bin" "$package/bin"
+          cd "$package"
+          jq --arg v "$VERSION" '.version = $v' package.json > tmp.json && mv tmp.json package.json
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.check.outputs.skip_all != 'true' && steps.download.outcome == 'success'
         with:
           node-version: "24"
+          package-manager-cache: false
           registry-url: "https://registry.npmjs.org"
 
       - name: Upgrade npm for trusted publishing (>=11.5.1)
@@ -2037,7 +2055,7 @@ jobs:
           cd "packages/oh-my-opencode-${{ matrix.platform }}"
           source "$GITHUB_WORKSPACE/.github/scripts/release-npm-publish.sh"
           export NPM_CONFIG_PROVENANCE=true
-          release_npm_publish --access public --loglevel verbose --provenance --tag "${DIST_TAG:-latest}"
+          release_npm_publish --ignore-scripts --access public --loglevel verbose --provenance --tag "${DIST_TAG:-latest}"
         timeout-minutes: 15
 
       - name: Write job summary
@@ -2081,6 +2099,8 @@ jobs:
     if: always() && !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
+    permissions:
+      contents: read
     defaults:
       run:
         shell: bash
@@ -2090,6 +2110,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+          no-cache: true
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:

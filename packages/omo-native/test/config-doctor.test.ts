@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { doctorConfigFindings } from "../bin/lib/config-doctor.js"
 import { runDoctor } from "../bin/lib/doctor.js"
 import { configDoctorFindings } from "../config-doctor-runtime"
-import { renderFindings } from "../bin/lib/diagnostics-findings.js"
+import { renderFindings, renderFixEntries } from "../bin/lib/diagnostics-findings.js"
 
 // The section as `omo doctor` prints it.
 const doctorConfigLines = async (options?: Parameters<typeof doctorConfigFindings>[0]) =>
@@ -48,6 +48,24 @@ async function captureDoctor(options: Record<string, unknown>): Promise<string> 
     process.exitCode = originalExitCode ?? 0
   }
 }
+
+test("#given a config key with terminal control characters #when doctor prints it #then the line shows them and stays one line", () => {
+  const home = homeWithUserConfig(JSON.stringify({ "\u001b[2J\u001b]8;;http://x\u0007name\r\nPASS forged": 1 }))
+
+  const lines = configDoctorLines({ cwd: home, env: { HOME: home, USERPROFILE: home } })
+
+  const named = lines.filter((line) => line.includes("forged"))
+  expect(named).toEqual([expect.stringMatching(/^WARN .*\\u001b\[2J.*\\u0007name\\u000d\\u000aPASS forged ignored/)])
+  expect(lines.join("")).not.toMatch(/\p{Cc}/u)
+})
+
+test("#given a sweep line that names a folder with control characters #when the fix prints it #then the line shows them and stays one line", () => {
+  const text = "KEPT agent worktree \u001b[2Jrun\r\nPASS forged (in use)"
+
+  expect(renderFixEntries([{ kind: "sweep_text", text }])).toEqual([
+    "KEPT agent worktree \\u001b[2Jrun\\u000d\\u000aPASS forged (in use)",
+  ])
+})
 
 describe("omo doctor config lines", () => {
   test("#given a user omo.jsonc with one invalid value beside a valid one #when the config report runs #then one WARN line names the home-relative file and the dotted key", () => {
