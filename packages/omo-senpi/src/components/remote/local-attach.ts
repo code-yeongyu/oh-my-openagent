@@ -144,6 +144,7 @@ export function createLocalAttach(
     const early: JsonObject[] = []
     const ended = Promise.withResolvers<AttachEnd>()
     let routing: string | undefined
+    let marked = false
     let snapshotted = false
     let end: AttachEnd | undefined
     let failure: unknown
@@ -177,7 +178,8 @@ export function createLocalAttach(
       // The engine takes its snapshot, then writes this marker, then the answer (get-snapshot.js): the records held
       // before it are already in the snapshot, so only the ones after it stream as new. A later marker belongs to a
       // snapshot the client asked for itself (`command`) and tells it the same, so it goes on as a record.
-      if (type === "snapshot_marker" && !snapshotted) {
+      if (type === "snapshot_marker" && !marked) {
+        marked = true
         early.length = 0
         return
       }

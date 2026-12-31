@@ -117,8 +117,13 @@ export function pendingRequestOf(request: JsonObject, requestId: string): Pendin
       })
     : undefined
   const ids = request["optionIds"]
+  // Ids that repeat, or do not match the options one to one, tell no choice from another.
   const optionIds =
-    Array.isArray(ids) && Array.isArray(choices) && ids.length === choices.length && ids.length === options?.length
+    Array.isArray(ids) &&
+    new Set(ids).size === ids.length &&
+    Array.isArray(choices) &&
+    ids.length === choices.length &&
+    ids.length === options?.length
       ? ids.flatMap((id) => text(id) ?? [])
       : []
   const placeholder = text(request["placeholder"])

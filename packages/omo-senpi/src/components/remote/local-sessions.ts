@@ -1,3 +1,5 @@
+import { stat } from "node:fs/promises"
+import { resolve } from "node:path"
 import type { SessionOpenRequest } from "../thread/control/session-host"
 import type { ThreadSocketConnect } from "../thread/live-surface-wire"
 import type { ThreadHost } from "../thread/tools/ports"
@@ -9,6 +11,35 @@ import { defaultLocalThreadHost, type LocalOpen, openOnThisDevice } from "./sess
 import { localSessionRows } from "./sessions-local-list"
 import { localSessionMembers } from "./sessions-local-members"
 import type { DeviceRow, RemoteFailure, SessionRow } from "./types"
+
+const statOf = (path: string) => stat(path, { bigint: true }).catch(() => undefined)
+
+/**
+ * Why a session that runs in `cwd` is not answered to a caller who names `workspace`: the engine keeps it where it runs,
+ * so his first message would go there. The folder decides, not the way it is written: a link, another letter case or a
+ * network path can name the same one.
+ */
+async function runsElsewhere(session: string, cwd: string, workspace: string): Promise<RemoteFailure | undefined> {
+  const [named, own] = await Promise.all([statOf(workspace), statOf(cwd)])
+  if (named === undefined || !named.isDirectory()) {
+    const reason = named === undefined ? "folder_missing" : "not_a_directory"
+    return remoteFailure(
+      "invalid_arguments",
+      `Folder ${workspace} cannot be used (${reason}).`,
+      "Name a folder that exists.",
+      {
+        details: { reason, path: workspace },
+      },
+    )
+  }
+  if (resolve(workspace) === resolve(cwd) || (named.dev === own?.dev && named.ino === own.ino)) return undefined
+  return remoteFailure(
+    "invalid_arguments",
+    `Session ${session} runs in another folder, ${cwd}; it stays there.`,
+    "Call this again without workspace to use it where it runs, or close it first.",
+    { details: { reason: "session_running_elsewhere", cwd } },
+  )
+}
 
 /**
  * This device's engine as the client reaches it (#13787): the device service's listing does not carry
@@ -29,7 +60,7 @@ export const createLocalSessions = (
     const transcript = transcriptOf(transcripts, self, session)
     return transcript.kind === "found" ? parked(self, session) : transcript
   },
-  /** Opens the session a durable id names again; a session that runs already is answered as it is. */
+  /** Opens the session a durable id names again; one that runs already is answered as it is, but not for another folder. */
   reopen: async (self: string, session: string, workspace?: string): Promise<LocalOpen> => {
     const probe: WireProbe = { sent: false }
     try {
@@ -37,7 +68,13 @@ export const createLocalSessions = (
         requireOperator: ownDevice,
       })
       if (owner === "listing_incomplete") return incompleteEngineListing(self)
-      if (owner !== "not_found") return { kind: "ok", key: session }
+      if (owner !== "not_found")
+        return (
+          (workspace === undefined ? undefined : await runsElsewhere(session, owner.cwd, workspace)) ?? {
+            kind: "ok",
+            key: session,
+          }
+        )
     } catch (error) {
       return wireFailure(probe, self, "opened a session", error)
     }
@@ -55,6 +92,9 @@ export const createLocalSessions = (
         "Retry the request.",
         { details: { device: self, reason: "transcript_changed" } },
       )
+    // Someone else may have opened it since it was looked for, in another folder. The engine answers with that one.
+    if (opened.kind === "ok" && workspace !== undefined && opened.cwd !== undefined)
+      return (await runsElsewhere(session, opened.cwd, workspace)) ?? opened
     return opened
   },
   members: localSessionMembers(hostOn, ownDevice, transcripts),
