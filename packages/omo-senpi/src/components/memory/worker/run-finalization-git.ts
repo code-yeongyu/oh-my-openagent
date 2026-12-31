@@ -37,6 +37,7 @@ export async function resolveFinalizationDecision(
   runDir: string,
   inputLedger: ReservationRunLedger,
   child: RunOutcome,
+  retries = 2,
 ): Promise<DurableFinalizationDecision | IntegrationHold> {
   const ledgerPath = join(runDir, "ledger.json")
   let ledger = parseReservationRunLedger(await readRunJson<unknown>(ledgerPath))
@@ -64,13 +65,9 @@ export async function resolveFinalizationDecision(
   const worktree = worktreeFromLedger(context.identity, ledger)
   let validated = validatedFromLedger(ledger)
   // A previous tip can prove that a publication already happened. It cannot
-  // authorize one. Recheck dreams and older reflections that touched the rules.
+  // authorize one. Recheck unpublished proposals against the current log.
   let alreadyPublished = false
-  if (
-    validated &&
-    (ledger.kind === "dream" ||
-      (ledger.validationRules !== "reflection-agreements-v1" && validated.tipSha !== ledger.baseSha))
-  ) {
+  if (validated && (ledger.kind === "dream" || validated.tipSha !== ledger.baseSha)) {
     const landed =
       validated.tipSha !== ledger.baseSha &&
       (await probeReflectionIntegration(worktree, {
@@ -80,12 +77,7 @@ export async function resolveFinalizationDecision(
         validatedTipSha: validated.tipSha,
       }))
     if (landed && landed.status === "integrated") alreadyPublished = true
-    else if (ledger.kind === "dream") validated = undefined
-    else {
-      const { reflectionAgreementEdits } = await import("#omo-memory-commands-runtime")
-      const edits = await reflectionAgreementEdits(worktree.exec, worktree.parent.dir, ledger.baseSha, validated.tipSha)
-      if (edits.size) validated = undefined
-    }
+    else validated = undefined
   }
   if (validated === undefined && existsSync(worktree.dir)) {
     const checked = await checkpointValidation(context, runDir, ledger, worktree, child.finishedAt)
@@ -169,6 +161,8 @@ export async function resolveFinalizationDecision(
     validated,
     withWriterLock: (operation) => writerLock(context, operation),
   })
+  if (integrated.reason === "agreement_log_changed" && retries > 0)
+    return resolveFinalizationDecision(context, runDir, ledger, child, retries - 1)
   maybeKillAt("after-merge")
   if (integrated.reason === "stale_dream") {
     const decision = {

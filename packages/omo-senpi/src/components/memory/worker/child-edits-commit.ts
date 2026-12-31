@@ -28,7 +28,6 @@ export async function commitReflectionChildEdits(
   worktree: ReflectionWorktree,
   input: {
     readonly runDir: string
-    readonly onAgreementEdit?: () => Promise<void>
     readonly onEmptiedNotes?: (paths: readonly string[]) => Promise<void>
     readonly agentId: string
     readonly kind: "reflection" | "dream"
@@ -42,13 +41,9 @@ export async function commitReflectionChildEdits(
   }
   const status = await git(worktree, ["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"])
   if (status.code !== 0) return failed("git status", status.stderr)
-  let paths = porcelainPaths(status.stdout)
-  if (paths.some(({ path }) => isAgreementFile(path))) {
-    const { restoreChildAgreements } = await import("#omo-memory-commands-runtime")
-    await input.onAgreementEdit?.()
-    const restored = await restoreChildAgreements(worktree)
-    paths = paths.filter(({ path }) => !isAgreementFile(path) && !restored.has(path))
-  }
+  const paths = porcelainPaths(status.stdout)
+  if (paths.some(({ path }) => isAgreementFile(path)))
+    return failed("ledger screening", "child changed after screening")
   if (paths.length === 0) return { status: "untouched" }
   const misplaced = await takeMisplacedMessage(worktree.dir, paths, input.targetDoc !== undefined)
   const restore = [...misplaced.restore]
@@ -174,9 +169,15 @@ function errorCode(error: unknown): string | undefined {
   return typeof error.code === "string" ? error.code : undefined
 }
 
-// Dreams snapshot the child's files intact, including an accidentally misplaced message.
+// Snapshot the child's files intact, including an accidentally misplaced message.
 // Its text is read only to label the snapshot. The private index excludes these paths.
-export async function dreamChildInput(tree: ReflectionWorktree, runDir: string, agentId: string, saved: boolean) {
+export async function proposalChildInput(
+  tree: ReflectionWorktree,
+  runDir: string,
+  agentId: string,
+  saved: boolean,
+  kind: "dream" | "reflection",
+) {
   const input = { agentId, message: "", messagePaths: MISPLACED_MESSAGE_FILENAMES }
   if (await gitAdministrationChanged(tree)) return input
   if ((await readOptional(join(runDir, CHILD_CONFINEMENT_LOADED_FILENAME))) === null && !saved)
@@ -197,6 +198,6 @@ export async function dreamChildInput(tree: ReflectionWorktree, runDir: string, 
       if (errorCode(error) !== "ENOENT") throw error
     }
   }
-  input.message = await childMessage(runDir, "dream", input.message)
+  input.message = await childMessage(runDir, kind, input.message)
   return input
 }

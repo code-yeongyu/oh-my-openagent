@@ -34,7 +34,7 @@ export type CompletionValidation =
       status: "valid"
       tipSha: string
       changedPaths: readonly string[]
-      dream?: { proposalTipSha: string; restoredPaths: readonly string[] }
+      dream?: { proposalTipSha: string; omittedPaths?: ReadonlySet<string>; restoredPaths: readonly string[] }
       dropped?: readonly DroppedEntry[]
       linkRepairs?: readonly string[]
     }
@@ -75,6 +75,8 @@ export interface CompletionValidationOptions {
   /** Save the proposal before any repair can hide an overlap with another writer. */
   readonly proposalTipSha?: string
   readonly child?: { agentId: string; message: string; messagePaths: readonly string[] }
+  readonly onAgreementRefusal?: (tipSha: string) => Promise<void>
+  readonly prepareReflection?: () => Promise<{ status: "failed"; detail: string } | undefined>
   readonly onDreamProposal?: (tipSha: string) => Promise<void>
 }
 
@@ -91,10 +93,11 @@ export async function validateCompletion(
       return { status: "failed", detail: "Git administration files were modified" }
     }
 
-    if (options.kind === "dream") {
-      const { calculateDream } = await import("#memory-completion-links")
-      return await calculateDream({ ...worktree, exec }, recordedBase, options)
-    }
+    const { calculatePrivateProposal } = await import("#memory-completion-links")
+    const proposal = await calculatePrivateProposal({ ...worktree, exec }, recordedBase, options)
+    if (proposal) return proposal
+    const failed = await options.prepareReflection?.()
+    if (failed) return failed
     const status = await git(exec, worktree.dir, ["status", "--porcelain"])
     if (status.stdout.trim()) return { status: "dirty_uncommitted", detail: status.stdout }
 

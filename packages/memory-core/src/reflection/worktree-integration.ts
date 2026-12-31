@@ -17,7 +17,11 @@ export type { IndexLockRetry } from "./worktree-integration-git"
 export interface ValidatedReflectionTip {
   readonly tipSha: string
   readonly changedPaths: readonly string[]
-  readonly dream?: { readonly proposalTipSha?: string; readonly restoredPaths: readonly string[] }
+  readonly dream?: {
+    readonly proposalTipSha?: string
+    readonly omittedPaths?: ReadonlySet<string>
+    readonly restoredPaths: readonly string[]
+  }
 }
 
 export type ReflectionIntegrationMode = "auto" | "integration"
@@ -35,7 +39,7 @@ export type LegacyAutoRunReceiptProbe =
   | { readonly status: "not_integrated" }
 
 export interface ReflectionIntegrationResult {
-  readonly reason?: "stale_dream"
+  readonly reason?: "stale_dream" | "agreement_log_changed"
   readonly outcome: "merged" | "no_changes" | "parent_dirty" | "merge_conflict" | "failed"
   readonly integrationSha?: string
   readonly detail?: string

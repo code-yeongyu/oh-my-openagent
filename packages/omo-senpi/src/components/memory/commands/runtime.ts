@@ -36,10 +36,8 @@ export { formatStaleLockFixLines, reclaimDeadOwnerLocks, runStaleLockReaper } fr
 // and dream budget history. Both stay out of the startup bundle.
 export {
   applyLinkRepair,
-  calculateDream,
+  calculatePrivateProposal,
   screenEntries,
-  reflectionAgreementEdits,
-  restoreChildAgreements,
   installed,
   publicationMarker,
   resumePublication,

@@ -10,7 +10,7 @@ import {
   type ValidatedReflectionTip,
 } from "@oh-my-opencode/memory-core"
 import { isSystemMarkdown } from "../status"
-import { commitReflectionChildEdits, dreamChildInput } from "./child-edits-commit"
+import { commitReflectionChildEdits, proposalChildInput } from "./child-edits-commit"
 import { childFailureCause } from "./failure-detail"
 import { readRunJson, updateRunLedger } from "./run-artifacts"
 import type { DurableFinalizationDecision, RunFinalizationContext } from "./run-finalization-types"
@@ -23,40 +23,41 @@ export async function validateChildEdits(
   ledger: ReservationRunLedger,
   worktree: ReturnType<typeof worktreeFromLedger>,
 ) {
-  if (ledger.kind === "dream") {
-    const latest = parseReservationRunLedger(await readRunJson<unknown>(join(runDir, "ledger.json")))
-    if (latest.runId !== ledger.runId || latest.baseSha !== ledger.baseSha) throw new Error("Dream launch changed")
-    const proposalTipSha = latest.proposalTipSha
-    const child = await dreamChildInput(worktree, runDir, context.identity.id, proposalTipSha !== undefined)
-    if ("status" in child) return child
-    return validateCompletion(worktree, ledger.baseSha, worktree.exec, {
-      kind: "dream",
-      child,
-      proposalTipSha,
-      restoredPaths: [...(latest.emptiedPaths ?? []), ...(!latest.validationRules ? (latest.droppedPaths ?? []) : [])],
-      onDreamProposal: async (proposalTipSha) => {
-        await updateRunLedger(join(runDir, "ledger.json"), { proposalTipSha })
-        worktree.afterPublicationWrite?.()
-      },
-    })
-  }
-  let kept = ledger.droppedPaths?.includes(agreementDrop.path)
-  const committed = await commitReflectionChildEdits(worktree, {
-    runDir,
-    agentId: context.identity.id,
-    kind: "reflection",
-    targetDoc: ledger.targetDoc,
-    onAgreementEdit: async () => {
-      kept = true
-      await updateRunLedger(join(runDir, "ledger.json"), { droppedPaths: [agreementDrop.path] })
+  const path = join(runDir, "ledger.json")
+  const latest = parseReservationRunLedger(await readRunJson<unknown>(path))
+  if (latest.runId !== ledger.runId || latest.baseSha !== ledger.baseSha) throw new Error("Run launch changed")
+  const { proposalTipSha, kind } = latest
+  const child = await proposalChildInput(worktree, runDir, context.identity.id, proposalTipSha !== undefined, kind)
+  if ("status" in child) return child
+  const dropped = latest.droppedPaths ?? []
+  return validateCompletion(worktree, ledger.baseSha, worktree.exec, {
+    kind,
+    child,
+    proposalTipSha,
+    restoredPaths: [
+      ...(latest.emptiedPaths ?? []),
+      ...dropped.filter((p) => p === agreementDrop.path || (kind === "dream" && !latest.validationRules)),
+    ],
+    onDreamProposal: async (proposalTipSha) => {
+      await updateRunLedger(path, { proposalTipSha })
+      worktree.afterPublicationWrite?.()
+    },
+    onAgreementRefusal: async (proposalTipSha) => {
+      await updateRunLedger(path, { proposalTipSha, droppedPaths: [agreementDrop.path] })
+      worktree.afterPublicationWrite?.()
+    },
+    prepareReflection: async () => {
+      const committed = await commitReflectionChildEdits(worktree, {
+        runDir,
+        agentId: context.identity.id,
+        kind,
+        targetDoc: ledger.targetDoc,
+      })
+      if (committed.status === "failed") return committed
+      await preflightReflectionDescriptions(worktree, ledger.baseSha, worktree.exec, context.warn)
+      return undefined
     },
   })
-  if (committed.status === "failed") return committed
-  await preflightReflectionDescriptions(worktree, ledger.baseSha, worktree.exec, context.warn)
-  const result = await validateCompletion(worktree, ledger.baseSha, worktree.exec, { kind: "reflection" })
-  if (!kept || (result.status !== "valid" && result.status !== "no_changes")) return result
-  const rest = (result.dropped ?? []).filter(({ path }) => path !== agreementDrop.path)
-  return { ...result, dropped: [agreementDrop, ...rest] }
 }
 
 export async function checkpointValidation(

@@ -109,13 +109,18 @@ export async function discardReflectionWorktree(
 export async function finalizeReflectionWorktree(
   worktree: ReflectionWorktree,
   options: ReflectionFinalizeOptions,
+  retries = 2,
 ): Promise<ReflectionFinalizeResult> {
   let status: ReflectionOutcome = "failed"
   let detail: string | undefined
 
   try {
-    await preflightReflectionDescriptions(worktree, worktree.baseSha, worktree.exec, options.warn)
-    const validation = await validateCompletion(worktree, worktree.baseSha, worktree.exec)
+    const validation = await validateCompletion(worktree, worktree.baseSha, worktree.exec, {
+      prepareReflection: async () => {
+        await preflightReflectionDescriptions(worktree, worktree.baseSha, worktree.exec, options.warn)
+        return undefined
+      },
+    })
     const droppedNote =
       "dropped" in validation && validation.dropped?.length ? describeDroppedEntries(validation.dropped) : undefined
     if (validation.status !== "valid") {
@@ -135,6 +140,8 @@ export async function finalizeReflectionWorktree(
         validated: validation,
         withWriterLock: options.withWriterLock,
       })
+      if (integrated.reason === "agreement_log_changed" && retries > 0)
+        return finalizeReflectionWorktree(worktree, options, retries - 1)
       status = integrated.outcome
       detail = [integrated.detail, droppedNote].filter(Boolean).join("; ") || undefined
     }

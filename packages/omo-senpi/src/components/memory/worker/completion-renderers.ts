@@ -39,7 +39,11 @@ export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletion
       tone: "accent",
     })
   if (record.reason === "stale_dream" && record.staleDreamCount === 3)
-    return notice({ title: "Your notes changed during tidying. I’ll try again later.", why: "", tone: "accent" })
+    return notice({
+      title: "Your notes changed during tidying. I’ll try again later.",
+      why: record.droppedPaths?.includes(agreementDrop.path) ? agreementDrop.reason : "",
+      tone: "accent",
+    })
   const droppedCount = record.droppedCount ?? 0
   const agreementsOnly = droppedCount === 1 && record.droppedPaths?.includes(agreementDrop.path)
   if (agreementsOnly) {

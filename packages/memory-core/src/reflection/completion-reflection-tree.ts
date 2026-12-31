@@ -1,8 +1,6 @@
 import type { GitExec } from "../git"
-import { reflectionAgreementEdits } from "./completion-agreements"
 import { findProtectedNotes } from "./completion-protected"
 import {
-  agreementDrop,
   commitCount,
   readDroppedTrailers as readTrailersAt,
   squashWithoutPaths,
@@ -49,11 +47,6 @@ export async function screenEntries(
   const droppedList = (): { dropped?: DroppedEntry[] } =>
     dropped.size === 0 ? {} : { dropped: [...dropped].map(([path, reason]) => ({ path, reason })) }
   let tipSha = startTip
-  const protectedEdits = await reflectionAgreementEdits(exec, dir, recordedBase, startTip)
-  if (protectedEdits.size) {
-    dropped.set(agreementDrop.path, agreementDrop.reason)
-    tipSha = await squashWithoutPaths(exec, dir, recordedBase, startTip, protectedEdits, droppedList().dropped)
-  }
   for (let round = 0; ; round += 1) {
     if (tipSha === recordedBase) return { status: "no_changes", tipSha, changedPaths: [], ...droppedList() }
     const changedPaths = await listReflectionChangedPaths(exec, dir, recordedBase, tipSha)

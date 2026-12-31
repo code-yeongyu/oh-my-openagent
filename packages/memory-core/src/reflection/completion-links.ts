@@ -18,9 +18,8 @@ import { repointLinks } from "./link-rewrite"
 export { publicationMarker, resumePublication, installed } from "./worktree-publication"
 export { healStrandedMerge } from "./worktree-integration-heal"
 export { mergeValidatedTip } from "./worktree-integration-merge"
-export { reflectionAgreementEdits, restoreChildAgreements } from "./completion-agreements"
 export { screenEntries } from "./completion-reflection-tree"
-export { calculateDream } from "./completion-dream-tree"
+export { calculatePrivateProposal } from "./completion-dream-tree"
 
 // Loaded with the link repair, only when a run is finalized.
 export { findSecretLikeFailures } from "./completion-secret-scan"
