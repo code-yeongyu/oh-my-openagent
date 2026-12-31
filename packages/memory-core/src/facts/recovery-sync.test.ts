@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { randomUUID } from "node:crypto"
 import { author, command, date, devices, id, killWriter, mixed, note } from "../agreements/devices.test-support"
 import { parseAgreementEventLine } from "../agreements/events"
+import { releasedAgreementId } from "../agreements/format"
 import { readLedger } from "../agreements/ledger"
 import { AGREEMENTS_PATH, AGREEMENTS_LOG_PATH, ledgerPaths } from "../agreements/types"
 import { applyFactsBatch } from "./extraction"
@@ -13,7 +14,7 @@ const {
 }: { planFactsMutation: typeof planFactsMutation } = require("./fixtures/released-planner.mjs")
 
 test.each(["ordinary plan", "sync"])(
-  "S3/S6 stale released instruction cannot undo a known drop before %s",
+  "S3/S6 recovering a separate released rule preserves a same-word drop before %s",
   async (next) => {
     // given
     const { a, b, sync } = await devices()
@@ -38,7 +39,11 @@ test.each(["ordinary plan", "sync"])(
       .find((line) => line.startsWith("<!-- agreement-event:"))
     const ev = event && parseAgreementEventLine(event)
     if (!ev) throw Error("missing released EVENT")
-    expect(await a.show("HEAD", AGREEMENTS_LOG_PATH)).toBe(log + JSON.stringify({ op: "used", ev }) + "\n")
+    const released = releasedAgreementId(text)
+    const seen = { op: "seen", t: Date.parse(date), id: released, by: "agent", text, scope: "global", n: 1, last: date }
+    expect(await a.show("HEAD", AGREEMENTS_LOG_PATH)).toBe(
+      log + JSON.stringify({ op: "used", ev }) + "\n" + JSON.stringify(seen) + "\n",
+    )
     if (next === "ordinary plan") {
       const paths: string[] = []
       const result = await applyFactsBatch(a, { batchId: randomUUID(), records: [note("After")] }, author, {
@@ -54,8 +59,13 @@ test.each(["ordinary plan", "sync"])(
     await command(b, { op: "add", scope: "global", text: "Remote" })
     await sync()
     // then
-    for (const repo of [a, b]) expect(await repo.show("HEAD", AGREEMENTS_PATH)).toContain(event)
-    expect((await readLedger(a)).rows.map((row) => row.text)).toEqual(["Remote", "Build"])
+    for (const repo of [a, b]) {
+      expect(await repo.show("HEAD", AGREEMENTS_PATH)).toContain(event)
+      const { rows, rules } = await readLedger(repo)
+      expect(rules.get(rule.id)?.state).toBe("gone")
+      expect(rules.get(released)).toMatchObject({ state: "live", text, n: 1 })
+      expect(rows.map((row) => row.text).sort()).toEqual(["Build", text, "Remote"])
+    }
   },
 )
 

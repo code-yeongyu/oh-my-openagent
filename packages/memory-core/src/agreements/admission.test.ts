@@ -301,3 +301,18 @@ test("#given a proposal that repeats one rule and replaces another #when both id
   expect(admit("m", change)).toMatchObject({ outcome: "superseded", id })
   expect(view().rules.get(id ?? "")).toMatchObject({ state: "live", scope: "global" })
 })
+
+test("#given a replaced rule #when a conversation repeats the old one #then the person decides and one rule applies", () => {
+  const text = encode({ text: words, about: "code" })
+  const { admit, say, view } = ledger(rule(text))
+  const [old] = view().rows
+  say("m", owner("Write the tests last", 5))
+  say("again", owner(words, 6))
+  const next = admit("m", { text: "Write the tests last", about: "code", replaces: old?.id })
+  expect(admit("again", { action: "restate", id: old?.id }).outcome).toBe("held_conflict")
+  expect(admit("again", { text: words, about: "code" }).ops).toEqual([])
+  expect(view().refused).toMatchObject([{ text, why: "conflict" }])
+  expect(view().rows).toMatchObject([{ id: next.id }])
+  expect(admit("again", { text: words, about: "code", replaces: next.id }).outcome).toBe("superseded")
+  expect(view().rows).toMatchObject([{ id: old?.id }])
+})

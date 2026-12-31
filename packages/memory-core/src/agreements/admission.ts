@@ -1,7 +1,7 @@
 import { decideMessage, type AgreementAct, type Decision } from "./decide"
 import { normalizeAgreementText } from "./format"
 import { messageKey, messageRuleId, type AgreementSpeaker, type HoldReason, type Op, type RuleOp } from "./ops"
-import { project, type Row } from "./project"
+import { project, type Projection, type Row } from "./project"
 import { canonicalInput, decode, encode, ended, speakerId, speakerName, type RowFields } from "./row-fields"
 import type { AgreementScope, AgreementSourceEvent, AgreementsPolicy } from "./types"
 
@@ -75,8 +75,8 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   const from = said.sender && speakerName(said.sender)
   const fields = ruleFields(candidate, from)
   const t = Date.parse(said.sentAt ?? "")
-  const ask = (why: HoldReason): AdmissionResult =>
-    fields ? question(why, encode(fields), messageId, Number.isFinite(t) ? t : now, ops) : none(`held_${why}`)
+  const ask = (why: HoldReason, text = fields && encode(fields)): AdmissionResult =>
+    text === undefined ? none(`held_${why}`) : question(why, text, messageId, Number.isFinite(t) ? t : now, ops)
   if (said.origin !== "person" || !Number.isFinite(t)) return ask("unknown_speaker")
 
   const speaker: AgreementSpeaker = from === undefined ? "person" : `person:${speakerId(from)}`
@@ -101,6 +101,8 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   const same = repeated(candidate, all, from, fields)
   if (same && (!old || same === old)) {
     const { id, text } = same
+    // Both would apply again, the old rule and the one that replaced it.
+    if (replaced(same, ops, view)) return ask("conflict", text)
     const scope = old ? (candidate.applies ?? same.scope) : same.scope
     if (scope !== same.scope && same.by === "human") return ask("conflict")
     if (scope !== same.scope && t <= lastWord(same, ops)) return none("held_outdated")
@@ -218,6 +220,13 @@ function replaceable(old: Row, next: RowFields, scope: AgreementScope, from: str
   if ((before.until && !next.until) || before.except?.some((part) => !except.has(plain(part)))) return false
   if (plain(before.text) === plain(next.text)) return true
   return old.scope === scope && !!before.about && plain(before.about) === plain(next.about)
+}
+
+function replaced(row: Row, ops: readonly Op[], view: Projection): boolean {
+  if (!view.retired.includes(row)) return false
+  return ops.some(
+    (op) => op.op === "retire" && !!op.to && row.ids.includes(op.id) && view.rules.get(op.to)?.state === "live",
+  )
 }
 
 /** A message that arrives late must not undo what the person has said since. */

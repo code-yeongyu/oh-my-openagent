@@ -3,6 +3,7 @@ import { decideCommand, decideMessage } from "./decide"
 import { calculate, renderChange, union, type Images } from "./images"
 import type { Op } from "./ops"
 import { project } from "./project"
+import { sightingDigest } from "./sightings"
 
 const id = "1234567890"
 const today = Date.parse("2026-08-11")
@@ -126,4 +127,29 @@ test("H3c five count promises across partial exchanges", () => {
   const seeds = [2, 5, 6, 16, 29, 53, 78, 90, ...Array.from({ length: 32 }, (_, i) => 100 + i)]
   // when / then
   for (const seed of seeds) history(seed)
+})
+
+test("sixth seed 26: a correction removes the old day from clear, command and eviction clocks", () => {
+  // given
+  const future = today + 7 * 86400000
+  const source = { messageId: "m", sessionId: "s" }
+  const corrected = { ...item, by: "agent", n: 0, text: "Confirm" } as const
+  const instruction = { op: "instruction", scope: "global", source, sentAt: today + 86400000 } as const
+  for (const t of [item.t, future]) {
+    const old = { ...item, t, last: "2026-08-18" }
+    const correction = { ...corrected, over: sightingDigest(old) }
+    for (const ops of [[correction], [old, correction], [correction, old]]) {
+      // when
+      const ack = decideCommand(ops, { op: "ack", id }, today)
+      const retire = decideCommand([...ops, ...ack.ops], { op: "retire", id }, today)
+      const prior = [...ops, ...ack.ops, ...retire.ops]
+      const again = decideMessage(prior, { ...instruction, text: "Confirm" }, policy)
+      const fill = decideMessage(ops, { ...instruction, text: "Other" }, { ...policy, limit: 1 })
+      // then
+      expect(ack.ops).toMatchObject([{ t: today, shown: 0 }])
+      expect(retire.ops).toMatchObject([{ t: today + 1 }])
+      expect(project([...prior, ...again.ops], policy).rows).toMatchObject([{ id, text: "Confirm" }])
+      expect(fill.ops).toMatchObject([{ op: "new" }, { op: "evict", id, t: instruction.sentAt }])
+    }
+  }
 })

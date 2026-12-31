@@ -56,24 +56,34 @@ test("seed 5: a breach before sync cannot hide a higher released count", () => {
   expect(view(renderChange(together, breach(together, id))).rules.get(id)?.n).toBe(3)
 })
 
-test("seed 16: unrelated intake never transfers a structured receipt to the literal twin", () => {
-  // given
-  const text = 'Wait [about "docs"]',
-    id = releasedAgreementId(text)
-  const before = released(text, 0)
-  const add = decideCommand(view(before).ops, { op: "add", text, scope: "global" }, now)
-  const twin = add.ops[0]?.id
-  if (!twin) throw Error("missing structured id")
-  const pair = renderChange(before, add)
-  const recorded = renderChange(pair, breach(pair, twin))
-  // when
-  const result = save(merge(recorded, released("Other", 0)))
-  // then
-  expect(explainAgreement(view(result), id, source("m")).sourceMatch).toBe(false)
-  expect(explainAgreement(view(result), twin, source("m")).sourceMatch).toBe(true)
-  expect(breach(result, id).outcome).toBe("breach")
-  expect(breach(result, twin).outcome).toBe("ignored")
-})
+test.each([false, true])(
+  "seeds 16 and 21: literal and structured receipts stay separate (prior receipt %s)",
+  (prior) => {
+    // given
+    const text = 'Wait [about "docs"]',
+      id = releasedAgreementId(text)
+    const literal = released(text, Number(prior))
+    const before = prior
+      ? save({
+          ...literal,
+          picture: literal.picture + `<!-- agreement-event: ${sourceEventKey(id, source("m"))} -->\n`,
+        })
+      : literal
+    const add = decideCommand(view(before).ops, { op: "add", text, scope: "global" }, now)
+    const twin = add.ops[0]?.id
+    if (!twin) throw Error("missing structured id")
+    const pair = renderChange(before, add)
+    const recorded = renderChange(pair, breach(pair, twin))
+    // when
+    const result = save(merge(recorded, released("Other", 0)))
+    // then
+    expect(explainAgreement(view(result), id, source("m")).sourceMatch).toBe(prior)
+    expect(explainAgreement(view(result), twin, source("m")).sourceMatch).toBe(true)
+    expect(breach(result, id).outcome).toBe(prior ? "ignored" : "breach")
+    expect(view(result).rules.get(id)?.n).toBe(Number(prior))
+    expect(breach(result, twin).outcome).toBe("ignored")
+  },
+)
 
 test("seed 29: the original log restores the end after a released rewrite with no log", () => {
   // given
@@ -111,5 +121,89 @@ test("seed 53: equal sightings settle wording and retain both receipts in either
     // then
     expect(view(result).rows).toMatchObject([{ text: text + ".", id, n: 1 }])
     for (const m of ["m00", "m10"]) expect(breach(result, id, m).outcome).toBe("ignored")
+  }
+})
+
+const fields = ' [about "docs"] [except "draft"] [until 2099-01-01]'
+
+test.each(["add", "again", "breach", "restore", "retire", "drop", "ack"] as const)(
+  "sixth seed 5: %s on a released copy before its log arrives keeps the original fields",
+  (op) => {
+    // given
+    const text = "Ask" + fields
+    const id = "1111111111"
+    const original = renderChange(
+      { picture: undefined, log: undefined },
+      {
+        ops: [{ op: "new", key: "first", t: now, text, id, scope: "global" }],
+      },
+    )
+    const missing = save(released(text, 1, id, date, "agent"))
+    const prior = view(missing).ops
+    const message = { source: source("m"), sentAt: now + 1, speaker: "person" }
+    // when
+    const decision =
+      op === "breach"
+        ? decideMessage(prior, { ...message, op, id, text: "Confirm" }, policy)
+        : op === "again"
+          ? decideMessage(prior, { ...message, op: "instruction", scope: "global", text: text + "." }, policy)
+          : decideCommand(prior, op === "add" ? { op, scope: "global", text: text + "." } : { op, id }, now + 1)
+    const copy = renderChange(missing, decision)
+    // then
+    expect(decision.outcome).toBe(op === "add" ? "restore" : op)
+    for (const image of [merge(original, copy), merge(copy, original)]) {
+      const restored = view(save(image))
+      const row = restored.rules.get(id)
+      expect(row).toMatchObject({
+        text: (op === "breach" ? "Confirm" : "Ask") + fields,
+        state: op === "drop" ? "gone" : op === "retire" ? "retired" : "live",
+        n: op === "ack" || op === "drop" ? 0 : op === "breach" ? 2 : 1,
+      })
+      if (op === "again" || op === "breach")
+        expect(explainAgreement(restored, id).sources).toMatchObject([{ speaker: "person" }])
+    }
+  },
+)
+
+test("a released edit followed by a literal restore cannot give a standing rule an end", () => {
+  // given
+  const id = "1111111111"
+  const original = renderChange(
+    { picture: undefined, log: undefined },
+    { ops: [{ op: "new", key: "first", t: now, text: "Check", scope: "global", id }] },
+  )
+  const edited = save(released("Ask" + fields, 1, id, date, "agent"))
+  // when
+  const copy = renderChange(edited, decideCommand(view(edited).ops, { op: "restore", id }, now + 1))
+  // then
+  expect(view(copy).rows).toMatchObject([{ text: "Ask" + fields, literal: true }])
+  expect(view(save(merge(copy, original))).rows).toMatchObject([{ text: "Ask", by: "human" }])
+})
+
+test.each([false, true])("sixth seed 1: an offline agent copy preserves the person's rule (retired %s)", (retire) => {
+  // given
+  const text = 'Wait [except "file"]'
+  const id = releasedAgreementId(text)
+  const prior = released(text, 0, id, "2026-08-10")
+  const human = { ...prior, picture: prior.picture?.replace("[global]", "[project]") }
+  const agent = save(released(text.toLowerCase(), 3, id, date, "agent"))
+  const offline = retire ? renderChange(agent, decideCommand(view(agent).ops, { op: "retire", id }, now)) : agent
+  // when
+  for (const image of [merge(offline, human), merge(human, offline)]) {
+    const hit = decideMessage(
+      view(image).ops,
+      { op: "breach", id, text: "Change", sentAt: now + 1, source: source("m") },
+      policy,
+    )
+    const joined = view(renderChange(image, hit))
+    // then
+    expect(joined.rules.get(id)).toMatchObject({
+      by: "human",
+      scope: "project",
+      text,
+      literal: true,
+      n: retire ? 3 : 4,
+      state: retire ? "retired" : "live",
+    })
   }
 })

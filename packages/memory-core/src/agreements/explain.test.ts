@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
+import { corrections } from "./picture"
 import { calculate, renderChange } from "./images"
 import { decideMessage } from "./decide"
 import { project } from "./project"
@@ -176,8 +177,12 @@ test("two exact breaches from one message remain distinct from compatibility rec
 test("a marked receipt without its log waits for evidence", () => {
   // given
   const pending = picture(1).replace(" -->", "; log: l -->")
-  // when
-  const view = calculate({ picture: pending, log: undefined }, 1)
-  // then
-  expect(explainAgreement(view, ID, SOURCE).sourceMatch).toBe("uncertain")
+  const replaced = [...corrections(picture(0), picture(1)), ...corrections(picture(1), picture(0))]
+  for (const log of [undefined, replaced.map((row) => JSON.stringify(row)).join("\n")]) {
+    // when
+    const view = calculate({ picture: pending, log }, 1)
+    // then
+    expect(view.waiting).toMatchObject([{ id: ID }])
+    expect(explainAgreement(view, ID, SOURCE).sourceMatch).toBe("uncertain")
+  }
 })
