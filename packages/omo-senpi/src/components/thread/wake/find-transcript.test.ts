@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
 import {
   statSync,
   appendFileSync,
@@ -43,8 +43,8 @@ const header = (id: string) =>
 const moving = (move: (seen: number) => void, fromLast = false): TranscriptFiles => {
   let seen = 0
   return {
-    folders: (path) => {
-      const folders = transcriptFiles.folders(path).toSorted((one, two) => (one.path < two.path ? -1 : 1))
+    folders: (path, suffix) => {
+      const folders = transcriptFiles.folders(path, suffix).toSorted((one, two) => (one.path < two.path ? -1 : 1))
       return fromLast ? folders.reverse() : folders
     },
     header: (path, id) => {
@@ -352,5 +352,104 @@ test.skipIf(process.platform === "win32")(
     expect(findTranscript(root, ID, files)).toEqual({ kind: "unreadable" })
     moveTo(y)
     expect(findTranscript(root, ID)).toMatchObject({ kind: "found" })
+  },
+)
+
+const ordinary = (folder: string) => join(folder, `2026-12-31T00-00-00-000Z_${ID}.jsonl`)
+
+test.each([false, true])(
+  "#given a session under the engine's own name #when it moves between the reads, last folder first: %p #then it is one session",
+  (fromLast) => {
+    const { root, a, b } = sessions()
+    const [from, to] = fromLast ? [b, a] : [a, b]
+    writeFileSync(ordinary(from), header(ID))
+    settle(a, b, root)
+    let listed = 0
+    const steady = moving(() => {}, fromLast)
+    // It is listed in the first folder, and in the second as well, as a listing that takes a while shows it.
+    const files: TranscriptFiles = {
+      ...steady,
+      folders: (path, suffix) => {
+        const before = steady.folders(path, suffix)
+        if (listed++ > 0) return before
+        renameSync(ordinary(from), ordinary(to))
+        const now = steady.folders(path, suffix)
+        return before.map((folder, at) => (folder.path === to ? (now[at] ?? folder) : folder))
+      },
+    }
+    expect(findTranscript(root, ID, files)).toMatchObject({ kind: "found", session_path: ordinary(to) })
+  },
+)
+
+describe("two copies of one session", () => {
+  const copies = () => {
+    const { root, a, b } = sessions()
+    for (const folder of [a, b]) writeFileSync(ordinary(folder), header(ID))
+    settle(a, b, root)
+    return { root, a, b }
+  }
+  test("#given both at rest #then the answer names both", () => {
+    const { root, a, b } = copies()
+    expect(findTranscript(root, ID)).toEqual({
+      kind: "ambiguous",
+      session_paths: expect.arrayContaining([a, b].map(ordinary)),
+    })
+  })
+
+  test.each([false, true])(
+    "#given one that is half written whenever it is read, last folder first: %p #then it is not hidden",
+    (fromLast) => {
+      const { root, b } = copies()
+      const steady = moving(() => {}, fromLast)
+      const files: TranscriptFiles = {
+        ...steady,
+        header: (path, id) => {
+          if (path === ordinary(b)) writeFileSync(path, "")
+          const seen = steady.header(path, id)
+          writeFileSync(ordinary(b), header(ID))
+          return seen
+        },
+      }
+      expect(findTranscript(root, ID, files)).toEqual({ kind: "unreadable" })
+      expect(findTranscript(root, ID)).toMatchObject({ kind: "ambiguous" })
+    },
+  )
+
+  test("#given one that goes from folder to folder at each look #then it is not hidden", () => {
+    const { root, a, b } = copies()
+    const [here, there] = [join(a, `second_${ID}.jsonl`), join(b, `second_${ID}.jsonl`)]
+    renameSync(ordinary(b), there)
+    settle(a, b, root)
+    const files = moving((seen) => (seen % 2 === 1 ? renameSync(there, here) : renameSync(here, there)))
+    expect(findTranscript(root, ID, files)).toEqual({ kind: "unreadable" })
+  })
+})
+
+test.skipIf(process.platform === "win32")(
+  "#given a linked transcript that goes away after its last read #then the lookup looks again and does not throw",
+  () => {
+    const { root, a, b } = sessions()
+    const elsewhere = mkdtempSync(join(tmpdir(), "find-elsewhere-"))
+    roots.push(elsewhere)
+    const lane = join(elsewhere, "lane.jsonl")
+    writeFileSync(lane, header(ID))
+    symlinkSync(lane, ordinary(a))
+    settle(a, b, root, elsewhere)
+    // A name with a fresh mark is read again after the second listing, which is the last read of a look.
+    const changedNs = BigInt(Date.now() + 60_000) * 1_000_000n
+    let reads = 0
+    const files: TranscriptFiles = {
+      folders: (path, suffix) =>
+        transcriptFiles
+          .folders(path, suffix)
+          .map((folder) => ({ ...folder, names: folder.names.map((at) => ({ ...at, changedNs })) })),
+      header: (path, id) => {
+        const seen = transcriptFiles.header(path, id)
+        if (++reads === 2) rmSync(lane)
+        return seen
+      },
+    }
+    expect(["unreadable", "gone"]).toContain(findTranscript(root, ID, files).kind)
+    expect(reads).toBeGreaterThan(2)
   },
 )

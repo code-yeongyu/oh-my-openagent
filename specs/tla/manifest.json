@@ -172,6 +172,12 @@
       "description": "openRemote() never says that a session which exists does not"
     },
     {
+      "id": "remote-session-copies",
+      "spec": "specs/tla/remote-session-copies.tla.ts",
+      "watch": ["packages/omo-senpi/src/components/thread/wake/find-transcript.ts"],
+      "description": "A lookup never calls one transcript several, nor two copies one"
+    },
+    {
       "id": "attach-history",
       "spec": "specs/tla/attach-history.tla.ts",
       "watch": [

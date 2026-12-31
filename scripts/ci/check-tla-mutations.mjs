@@ -48,6 +48,15 @@ const faults = {
     ["if (opened) held = false", "if (opened) held = held", "errorLeavesNoAttach", "answerCaller"],
     ["if (watching) held = false", "if (watching) held = held", "closeLeavesNoAttach", "clientCloses"],
   ],
+  "remote-session-copies": [
+    [
+      '    if (second === listedSecond && secondWhole) gotSecond = "whole"\n    else moving = true\n  }\n  step = "listA2"',
+      '    if (second === listedSecond && secondWhole) gotSecond = "whole"\n  }\n  step = "listA2"',
+      "severalAreNeverOne",
+      "decides",
+    ],
+    ["  if (moving) {\n    looks++", "  if (false) {\n    looks++", "neverAbsent", "decides"],
+  ],
   "remote-session-absence": [
     ["folders === before && ", "", "existingIsNeverAbsent", "opens"],
     [" && behind === behindBefore", "", "existingIsNeverAbsent", "opens"],

@@ -57,7 +57,10 @@ test.each(["own file", "linked file"])(
         writeFileSync(file, header(host.root))
         const link = join(host.root, "sessions", "--linked--")
         mkdirSync(link)
-        writeFileSync(transcriptIn(host.root), "")
+        // An empty file under the engine's name, left by a crash long ago. A fresh one may be a transcript being written.
+        const crashed = transcriptIn(host.root)
+        writeFileSync(crashed, "")
+        utimesSync(crashed, new Date(0), new Date(0))
         const linked = join(link, `product_${ID}.jsonl`)
         // Windows lets an ordinary user make a hard link only, which is the file under a second name.
         if (process.platform === "win32") linkSync(file, linked)
