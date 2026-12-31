@@ -84,7 +84,8 @@ describe("TranscriptJournal cache residency (code-yeongyu/senpi#8168)", () => {
       source_message_id: String(i),
       ...fields,
     }))
-    await resilient.writeFile(store.transcriptPath, rows.map((row) => JSON.stringify(row)).join("\n"))
+    const raw = rows.map((row) => JSON.stringify(row))
+    await resilient.writeFile(store.transcriptPath, raw.join("\n"))
 
     // when
     const locked = await store.readEntries()
@@ -93,8 +94,8 @@ describe("TranscriptJournal cache residency (code-yeongyu/senpi#8168)", () => {
     if (!entries) throw new Error("missing snapshot")
 
     // then
-    expect(locked).toEqual(rows)
-    expect(dream).toEqual(rows)
+    expect(locked.map((row) => JSON.stringify(row))).toEqual(raw)
+    expect(dream.map((row) => JSON.stringify(row))).toEqual(raw)
     for (const [index, row] of locked.entries()) {
       expect(transcriptOriginOf(row)).toBe(index === 5 || index === 7 ? "agent" : "unknown")
       expect(transcriptSenderOf(row)).toBeUndefined()
