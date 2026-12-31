@@ -17,6 +17,10 @@
         ".github/scripts/read-release-jobs.mjs",
         ".github/scripts/release-artifacts.mjs",
         ".github/scripts/shipped-runner-guard.mjs",
+        // run by path from publish.yml's release job; knip's workflow plugin only defers it
+        ".github/scripts/keep-public-release-files.mjs",
+        // run by path from rebuild-darwin-hosted.yml; knip's workflow plugin leaves its exports unchecked
+        ".github/scripts/rebuild-darwin-addons.ts",
       ],
       "ignoreFiles": [
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
