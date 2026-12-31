@@ -111,9 +111,13 @@ impl GuardProcess {
 
     fn answer(&mut self) -> Result<String, String> {
         let mut line = String::new();
-        self.answers
+        let read = self
+            .answers
             .read_line(&mut line)
             .map_err(|error| error.to_string())?;
+        if read == 0 {
+            return Err("the guard process ended without an answer".into());
+        }
         Ok(line.trim_end().to_owned())
     }
 
@@ -128,8 +132,14 @@ impl GuardProcess {
         let give_up = Instant::now() + SEES_INPUT;
         loop {
             let poll = self.ask("poll")?;
-            if poll != "Ok(None)" && poll != "Ok(false)" {
+            let is_end = poll == "Ok(true)"
+                || poll.starts_with("Ok(Some(")
+                || poll.starts_with("Err(Refusal ");
+            if is_end {
                 return Ok(poll);
+            }
+            if poll != "Ok(None)" && poll != "Ok(false)" {
+                return Err(format!("no answer to a poll: {poll}"));
             }
             if Instant::now() >= give_up {
                 return Err("the guard saw nothing".into());

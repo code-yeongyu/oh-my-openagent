@@ -109,3 +109,13 @@ test("the archives are compared in every run that uploads them, whatever the pro
   const condition = (text: string) => /^ {8}if: (.*)$/m.exec(text)?.[1]
   expect(condition(step)).toBe(condition(upload))
 })
+
+test("both ways to build the signed engines keep them as long for a rerun of the release", () => {
+  const platform = readFileSync(new URL("../.github/workflows/publish-platform.yml", import.meta.url), "utf8")
+  const kept = [
+    ...platform.matchAll(
+      /^ {10}name: desktop-engine-darwin-(?:arm64|x64)\r?\n(?: {10}.*\r?\n)*? {10}retention-days: (\d+)/gm,
+    ),
+  ]
+  expect(kept.map(([, days]) => days)).toEqual(["14", "14", "14", "14"])
+})

@@ -954,7 +954,8 @@ jobs:
         with:
           name: desktop-engine-darwin-arm64
           path: .omo/operator-darwin/desktop-engine-darwin-arm64/
-          retention-days: 1
+          # As in sign-desktop-engine-darwin: a rerun of the release needs these bytes.
+          retention-days: 14
           if-no-files-found: error
 
       - name: Upload desktop-engine-darwin-x64
@@ -962,7 +963,8 @@ jobs:
         with:
           name: desktop-engine-darwin-x64
           path: .omo/operator-darwin/desktop-engine-darwin-x64/
-          retention-days: 1
+          # As in sign-desktop-engine-darwin: a rerun of the release needs these bytes.
+          retention-days: 14
           if-no-files-found: error
 
       - name: Upload keychain-helper
