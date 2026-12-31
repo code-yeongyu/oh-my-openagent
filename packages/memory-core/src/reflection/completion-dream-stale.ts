@@ -1,3 +1,4 @@
+import { isAgreementFile } from "../memfs/agreement-paths"
 import { parseCatFileBatch } from "../git/repo-tree"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import { FRONTMATTER_RE } from "../memfs/frontmatter-scalar"
@@ -19,6 +20,7 @@ async function edits(git: Git, base: string, tip: string) {
   const notes = []
   for (let index = 0; index + 1 < fields.length; index += 2) {
     const path = fields[index + 1] ?? ""
+    if (isAgreementFile(path)) continue
     paths.add(path)
     if (!path.endsWith(".md")) continue
     const [from, to, old, next] = (fields[index] ?? "").slice(1).split(" ")
@@ -85,7 +87,9 @@ export async function isStaleDream(
   }
   // Empty notes can be restored before the first commit. Older checkpoints can also
   // lack the proposal SHA. Treat the whole original note as removed in those cases.
-  const missing = new Set((dream?.restoredPaths ?? []).filter((path) => !proposal.paths.has(path)))
+  const missing = new Set(
+    (dream?.restoredPaths ?? []).filter((path) => !isAgreementFile(path) && !proposal.paths.has(path)),
+  )
   if (missing.size) {
     const baseFiles = await markdownTree(git, base)
     for (const path of missing) {

@@ -1,3 +1,4 @@
+import { agreementDrop } from "@oh-my-opencode/memory-core"
 import type { EntryRenderer } from "@code-yeongyu/senpi"
 import { buildNoticeBox, type NoticeSpec } from "@oh-my-opencode/senpi-task/notice-box"
 import { normalizeRendererText, stripTerminalControls } from "@oh-my-opencode/senpi-task/renderer-text"
@@ -40,6 +41,12 @@ export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletion
   if (record.reason === "stale_dream" && record.staleDreamCount === 3)
     return notice({ title: "Your notes changed during tidying. I’ll try again later.", why: "", tone: "accent" })
   const droppedCount = record.droppedCount ?? 0
+  const agreementsOnly = droppedCount === 1 && record.droppedPaths?.includes(agreementDrop.path)
+  if (agreementsOnly) {
+    if (record.outcome !== "merged") return notice({ title: agreementDrop.reason, why: "", tone: "warning" })
+    const spec = reflectionNoticeSpec(record)
+    return notice({ ...spec, extra: [...(spec.extra ?? []), { text: agreementDrop.reason, tone: "warning" }] })
+  }
   const drop =
     droppedCount > 0
       ? {
@@ -62,6 +69,11 @@ export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletion
 }
 
 function keptNotes(record: ReflectionCompletionEntry): string | undefined {
+  if (record.droppedPaths?.includes(agreementDrop.path)) {
+    const other = record.droppedPaths.filter((path) => path !== agreementDrop.path)
+    const rest = keptNotes({ ...record, droppedPaths: other, droppedCount: (record.droppedCount ?? 1) - 1 })
+    return agreementDrop.reason + " " + (rest ?? dropWhy(record.dropReason))
+  }
   if (record.trigger !== "dream" || !record.droppedPaths?.length) return undefined
   const paths = record.droppedPaths.slice(0, 3).map((path) => normalizeRendererText(path))
   const other = (record.droppedCount ?? 0) - paths.length

@@ -1,4 +1,5 @@
 import { join, posix } from "node:path"
+import { isAgreementFile } from "../memfs/agreement-paths"
 import { writeFile } from "../fs/resilient"
 import type { GitExec } from "../git"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
@@ -17,6 +18,8 @@ import { repointLinks } from "./link-rewrite"
 export { publicationMarker, resumePublication, installed } from "./worktree-publication"
 export { healStrandedMerge } from "./worktree-integration-heal"
 export { mergeValidatedTip } from "./worktree-integration-merge"
+export { reflectionAgreementEdits, restoreChildAgreements } from "./completion-agreements"
+export { screenEntries } from "./completion-reflection-tree"
 export { calculateDream } from "./completion-dream-tree"
 
 // Loaded with the link repair, only when a run is finalized.
@@ -138,7 +141,7 @@ export async function planLinkRepair(
   runTip: string,
   skip: ReadonlySet<string>,
 ): Promise<Map<string, string>> {
-  const tree = await listTree(run, runTip)
+  const tree = (await listTree(run, runTip)).filter(({ path }) => !isAgreementFile(path))
   const live = new Set(tree.map((entry) => entry.path))
   const { removed, movedFrom } = await removedPaths(run, baseSha, runTip, live)
   const writes = new Map<string, string>()

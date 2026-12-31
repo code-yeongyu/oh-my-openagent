@@ -1,5 +1,6 @@
 import { dirname } from "node:path"
-import { AGREEMENTS_PATH } from "../agreements/types"
+import { isAgreementFile } from "../memfs/agreement-paths"
+import { agreementEdits, agreementHistory } from "./completion-agreements"
 import { privateTree } from "../git/private-index"
 import { quoteUnsafeDescription } from "../memfs/quote-description"
 import {
@@ -14,7 +15,7 @@ import {
 import { planLinkRepair } from "./completion-links"
 import { findLostLines } from "./completion-lost-lines"
 import { findProtectedNotes } from "./completion-protected"
-import { literalPathspecRunner, renameSources } from "./completion-repair"
+import { agreementDrop, literalPathspecRunner, renameSources } from "./completion-repair"
 import { findCommitSecretFailures } from "./completion-secret-scan"
 import {
   findFrontmatterFailures,
@@ -63,26 +64,36 @@ export async function calculateDream(
   const original = proposal
   const changes = async (tip: string) =>
     (await run(["diff", "--no-renames", "--name-only", "-z", base, tip, "--"])).split("\0").filter(Boolean)
-  const paths = await changes(original)
-  for (const path of paths) {
+  const changed = await changes(original)
+  for (const path of changed) {
     if (!isConfinedRepoPath(tree.parent.dir, path) || path.split("/").includes(".git"))
       return { status: "failed", detail: "Changed path escapes the memory repository" }
-    if (path === AGREEMENTS_PATH)
-      return {
-        status: "failed",
-        detail: `Reflection may not modify ${AGREEMENTS_PATH}; agreements change only through the facts lane and /agreements`,
-      }
   }
+  const literal = literalPathspecRunner(exec, dir)
+  const aliases = await renameSources(literal, base, original)
+  const protectedEdits = agreementEdits(changed, aliases)
+  const paths = changed.filter((path) => !protectedEdits.has(path))
   const dropped = new Map<string, string>()
-  for (const path of options.restoredPaths ?? []) dropped.set(path, "the dream previously omitted the note")
-  const report = () => (dropped.size ? { dropped: [...dropped].map(([path, reason]) => ({ path, reason })) } : {})
+  for (const path of options.restoredPaths ?? [])
+    if (!isAgreementFile(path)) dropped.set(path, "the dream previously omitted the note")
+  const keptAgreements =
+    protectedEdits.size ||
+    options.restoredPaths?.some(isAgreementFile) ||
+    (await agreementHistory(literal, base, original)).length ||
+    (options.child &&
+      (await run(["diff", "--cached", "--no-renames", "--name-only", "-z", "HEAD", "--"]))
+        .split("\0")
+        .some(isAgreementFile))
+  const report = () => {
+    const entries = [...dropped].map(([path, reason]) => ({ path, reason }))
+    if (keptAgreements) entries.unshift(agreementDrop)
+    return entries.length ? { dropped: entries } : {}
+  }
   const none = (): CompletionValidation => ({ status: "no_changes", tipSha: base, changedPaths: [], ...report() })
   if (!paths.length) return none()
   const before = await readEntries(run, base)
   const proposed = await readEntries(run, original)
   const bodies = await changedBodies(tree, paths, before, proposed)
-  const literal = literalPathspecRunner(exec, dir)
-  const aliases = await renameSources(literal, base, original)
   const raw = (argv: readonly string[], stdin?: string) => exec.run(argv, { cwd: dir, timeoutMs: 30_000, stdin })
   const git = async (argv: readonly string[], stdin?: string) => {
     const result = await raw(argv, stdin)
@@ -103,6 +114,7 @@ export async function calculateDream(
         }
         await replaceEntries(index, patch, base.length)
       }
+      await restore(protectedEdits)
       if (options.child) {
         const messages = new Set(options.child.messagePaths)
         const skip = paths.filter((path) => messages.has(path))

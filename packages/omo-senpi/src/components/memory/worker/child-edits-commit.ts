@@ -1,7 +1,7 @@
 import { lstat, readFile, unlink, writeFile } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
-import { quoteUnsafeDescription, type ReflectionWorktree } from "@oh-my-opencode/memory-core"
+import { isAgreementFile, quoteUnsafeDescription, type ReflectionWorktree } from "@oh-my-opencode/memory-core"
 
 import { CHILD_CONFINEMENT_LOADED_FILENAME } from "./child-write-confinement"
 
@@ -28,6 +28,7 @@ export async function commitReflectionChildEdits(
   worktree: ReflectionWorktree,
   input: {
     readonly runDir: string
+    readonly onAgreementEdit?: () => Promise<void>
     readonly onEmptiedNotes?: (paths: readonly string[]) => Promise<void>
     readonly agentId: string
     readonly kind: "reflection" | "dream"
@@ -39,9 +40,15 @@ export async function commitReflectionChildEdits(
   if ((await readOptional(join(input.runDir, CHILD_CONFINEMENT_LOADED_FILENAME))) === null) {
     return failed("the child's guard", "it was not in force, so none of this run's edits are kept")
   }
-  const status = await git(worktree, ["status", "--porcelain=v1", "-z", "--untracked-files=all"])
+  const status = await git(worktree, ["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"])
   if (status.code !== 0) return failed("git status", status.stderr)
-  const paths = porcelainPaths(status.stdout)
+  let paths = porcelainPaths(status.stdout)
+  if (paths.some(({ path }) => isAgreementFile(path))) {
+    const { restoreChildAgreements } = await import("#omo-memory-commands-runtime")
+    await input.onAgreementEdit?.()
+    const restored = await restoreChildAgreements(worktree)
+    paths = paths.filter(({ path }) => !isAgreementFile(path) && !restored.has(path))
+  }
   if (paths.length === 0) return { status: "untouched" }
   const misplaced = await takeMisplacedMessage(worktree.dir, paths, input.targetDoc !== undefined)
   const restore = [...misplaced.restore]

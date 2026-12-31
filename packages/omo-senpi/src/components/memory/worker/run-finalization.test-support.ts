@@ -33,10 +33,11 @@ export interface TargetedDreamSetup extends RunSetup {
   readonly targetDoc: string
 }
 
-/** A settled reflection run: committed worktree, published outcome, and (by default) a landed merge. */
-export async function finalizationFixture(
-  integrate = true,
-  setup?: TargetedDreamSetup | (RunSetup & { readonly kind: "reflection" }),
+export async function pendingFinalizationFixture(
+  setup?:
+    | TargetedDreamSetup
+    | (RunSetup & { readonly kind: "reflection" })
+    | { kind: "dream" | "reflection"; seedFiles: RunSetup["seedFiles"] },
 ) {
   const root = await mkdtemp(join(tmpdir(), "run-finalization-"))
   roots.push(root)
@@ -77,7 +78,7 @@ export async function finalizationFixture(
       agentId: identity.id,
       authorName: "Reflection Agent",
     })
-  } else {
+  } else if ("commit" in setup) {
     await setup.commit(worktree.dir)
   }
   const runDir = join(identity.paths.reflection, "runs", reserved.run.runId)
@@ -90,9 +91,14 @@ export async function finalizationFixture(
     category: "quick",
     conversationIds: ["conversation-a"],
     model: "fixture/model",
-    ...(setup === undefined || "kind" in setup
+    ...(setup === undefined || ("kind" in setup && setup.kind === "reflection")
       ? { kind: "reflection" as const, trigger: "step-count" as const }
-      : { kind: "dream" as const, trigger: "dream" as const, origin: "manual" as const, targetDoc: setup.targetDoc }),
+      : {
+          kind: "dream" as const,
+          trigger: "dream" as const,
+          origin: "manual" as const,
+          ...("targetDoc" in setup ? { targetDoc: setup.targetDoc } : {}),
+        }),
     startedAt: "2026-08-11T10:00:00.000Z",
     hardDeadlineAt: 1,
     terminationGraceMs: 1,
@@ -115,6 +121,16 @@ export async function finalizationFixture(
     childExit: { code: 0, signal: null },
     timedOut: false,
   })
+  return { root, identity, repo, journal, store, worktree, runDir, ledger }
+}
+
+/** A settled reflection run: committed worktree, published outcome, and (by default) a landed merge. */
+export async function finalizationFixture(
+  integrate = true,
+  setup?: TargetedDreamSetup | (RunSetup & { readonly kind: "reflection" }),
+) {
+  const item = await pendingFinalizationFixture(setup)
+  const { worktree, ledger } = item
   const validation = await validateCompletion(worktree, worktree.baseSha, worktree.exec, {
     kind: ledger.kind,
   })
@@ -122,14 +138,14 @@ export async function finalizationFixture(
   if (integrate) {
     const integrated = await integrateValidatedReflection(worktree, {
       mode: "auto",
-      runId: reserved.run.runId,
+      runId: ledger.runId,
       summary: "step-count run-1",
       validated: { tipSha: validation.tipSha, changedPaths: validation.changedPaths },
       withWriterLock: async (operation) => operation(),
     })
     if (integrated.outcome !== "merged") throw new Error(`expected a landed merge: ${integrated.outcome}`)
   }
-  return { root, identity, repo, journal, store, worktree, runDir, ledger, validation }
+  return { ...item, validation }
 }
 
 /** A real run starts after its reservation; reconciliation skips an older ledger as a retired generation. */

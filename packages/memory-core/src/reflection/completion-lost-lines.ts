@@ -1,3 +1,4 @@
+import { isAgreementFile } from "../memfs/agreement-paths"
 import { parseCatFileBatch } from "../git/repo-tree"
 import { FRONTMATTER_RE } from "../memfs/frontmatter-scalar"
 import { touchesSoulPath } from "../soul/paths"
@@ -19,7 +20,8 @@ export async function markdownTree(git: Git, revision: string): Promise<Map<stri
     const tab = record.indexOf("\t")
     const [mode, , oid] = record.slice(0, tab).split(" ")
     const path = record.slice(tab + 1)
-    if ((mode === "100644" || mode === "100755") && oid && path.endsWith(".md")) tree.set(path, oid)
+    if ((mode === "100644" || mode === "100755") && oid && path.endsWith(".md") && !isAgreementFile(path))
+      tree.set(path, oid)
   }
   return tree
 }

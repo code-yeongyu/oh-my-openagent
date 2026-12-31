@@ -1,3 +1,4 @@
+import { isAgreementFile } from "../memfs/agreement-paths"
 import { randomUUID } from "node:crypto"
 import { dirname, join } from "node:path"
 import { chmod, link, lstat, mkdir, readFile, rename, rm, writeFile } from "../fs/resilient"
@@ -37,6 +38,7 @@ export async function changes(tree: ReflectionWorktree, head: string, commit: st
     const path = fields[i + 1] ?? ""
     if (
       !path ||
+      isAgreementFile(path) ||
       path.includes("\\") ||
       path.split("/").some((part) => !part || part === "." || part === ".." || part.toLowerCase() === ".git")
     )

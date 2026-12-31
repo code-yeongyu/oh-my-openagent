@@ -1,3 +1,4 @@
+import { isAgreementFile } from "../memfs/agreement-paths"
 import { join } from "node:path"
 import { lstat, readFile, writeFile } from "../fs/resilient"
 import { GitMemoryRepo, type GitExec } from "../git"
@@ -90,7 +91,7 @@ async function trimDescriptions(
 
   const trimmed: TrimmedDescription[] = []
   for (const path of await listReflectionChangedPaths(exec, worktree.dir, recordedBase, tipSha)) {
-    if (!isMemoryContentPath(path)) continue
+    if (isAgreementFile(path) || !isMemoryContentPath(path)) continue
     const blob = await exec.run(["cat-file", "blob", `${tipSha}:${path}`], { cwd: worktree.dir, timeoutMs: 30_000 })
     if (blob.code !== 0) continue // Deleted paths have no description to repair.
     const content = blob.stdout
