@@ -39,6 +39,7 @@ export {
   installed,
   publicationMarker,
   resumePublication,
+  resumeRepository,
   healStrandedMerge,
   mergeValidatedTip,
   dreamBudget,

@@ -14,7 +14,7 @@ import type { ReflectionWorktree } from "./worktree"
 import type { ValidatedReflectionTip } from "./worktree-integration"
 import { repointLinks } from "./link-rewrite"
 
-export { publicationMarker, resumePublication, installed } from "./worktree-publication"
+export { publicationMarker, resumePublication, resumeRepository, installed } from "./worktree-publication"
 export { healStrandedMerge } from "./worktree-integration-heal"
 export { mergeValidatedTip } from "./worktree-integration-merge"
 export { calculateDream } from "./completion-dream-tree"

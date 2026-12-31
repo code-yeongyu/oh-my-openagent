@@ -83,6 +83,19 @@ describe("/memfs status", () => {
     for (const name of ["old", "new", "other", "fourth"]) expect(text).toContain(join(root, name))
   })
 
+  test("#given an interrupted save #when checking status #then show how to finish it without deleting the lock", async () => {
+    const { identity, pi, ctx } = await harness()
+    const dir = join(identity.identityPaths.repo, ".git")
+    await writeFile(join(dir, "omo-reflection-publication"), "{}")
+    await writeFile(join(dir, "index.lock"), "reserved")
+    await writeFile(join(identity.identityPaths.repo, "mine.md"), "Mine.\n")
+    const status = await invoke(pi, "memfs", "status", ctx)
+    expect(status).toContain("next start")
+    expect(status).toContain("Leave index.lock in place")
+    expect(status).toContain("mine.md")
+    expect(ctx.ui.notifications.at(-1)?.level).toBe("warning")
+    expect(existsSync(join(dir, "index.lock"))).toBe(true)
+  })
   test("#given a clean repo #when status runs #then HEAD and a clean tree are reported at info level", async () => {
     // given
     const { pi, ctx } = await harness()

@@ -11,7 +11,7 @@ import { keptFolderStatus } from "../worker/retained-notice"
 import { memoryHookChecker } from "../worker/spawn-supervisor-support"
 import { rm } from "@oh-my-opencode/memory-core/fs"
 
-import { MirrorSync, installHooks } from "@oh-my-opencode/memory-core"
+import { MirrorSync, installHooks, publicationNotice } from "@oh-my-opencode/memory-core"
 
 import { parseCommandArgs } from "./args"
 import { createRepoBackup } from "./backup"
@@ -51,17 +51,14 @@ const memfsStatus: MemfsSubcommand = async ({ deps, ctx, identity }) => {
     `Mirror: ${mirror.redactedUrl ?? "not configured"}${mirror.url === undefined ? "" : ` (${mirror.aheadCount} ahead)`}`,
   ]
   lines.push(...(await keptFolderStatus(identity.identityPaths.repo)))
-  if (dirty) {
-    lines.push(
-      "",
-      ...porcelain,
-      "",
-      "uncommitted changes present; inspect with /memfs diff or commit through the memory tools",
-    )
-  }
+  const notice = publicationNotice(repo.dir)
+  if (notice) lines.push(notice)
+  if (dirty) lines.push("", ...porcelain)
+  if (dirty && !notice)
+    lines.push("", "uncommitted changes present; inspect with /memfs diff or commit through the memory tools")
   const skillsBlock = await renderSkillsUsage(identity.identityPaths.runtime)
   if (skillsBlock !== undefined) lines.push(skillsBlock)
-  return respond(ctx, lines.join("\n"), dirty ? "warning" : "info")
+  return respond(ctx, lines.join("\n"), dirty || notice ? "warning" : "info")
 }
 
 const memfsInit: MemfsSubcommand = async ({ deps, ctx, identity }) => {

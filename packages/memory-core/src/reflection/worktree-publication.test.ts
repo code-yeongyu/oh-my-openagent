@@ -41,11 +41,11 @@ async function publication(kind: "dream" | "reflection", copy = false) {
   return { tree, parent, publish }
 }
 
-const publishing = (argv: readonly string[]) => argv.includes("merge") || argv.includes("update-ref")
+const publishing = (argv: readonly string[]) => argv.includes("read-tree")
 
 for (const kind of ["dream", "reflection"] as const) {
   for (const action of ["commit", "stage", "edit"] as const) {
-    test(`#given a ${kind} #when a person makes a raw ${action} at every publication boundary #then preserve both file and index`, async () => {
+    test(`#given a ${kind} #when a person makes a raw ${action} before the index lock at every boundary #then preserve both file and index`, async () => {
       const { tree, parent, publish } = await publication(kind)
       const steps: string[][] = []
       const trace = await publish(async (argv) => {
@@ -79,7 +79,7 @@ for (const kind of ["dream", "reflection"] as const) {
     })
   }
 
-  test(`#given an unrelated sentence staged just before a ${kind} publishes #then no rollback can erase it (#18309)`, async () => {
+  test(`#given an unrelated sentence staged in a ${kind} #when preparing the index #then no rollback can erase it (#18309)`, async () => {
     const { parent, publish } = await publication(kind)
     const newText = both + "The owner writes a new sentence.\n"
     let injected = false
@@ -110,7 +110,7 @@ test("#given a restored source #when a raw commit removes its instruction just b
   expect(await git(parent, "ls-files", "reference/guide.md")).toBe("")
 })
 
-test("#given disjoint commits at the ref swap #then retry on the writer's exact HEAD and bound repeated misses", async () => {
+test("#given disjoint commits #when preparing the index #then retry on the writer's exact HEAD and bound repeated misses", async () => {
   for (const always of [false, true]) {
     const { parent, publish } = await publication("dream")
     let attempts = 0
@@ -134,7 +134,7 @@ test("#given disjoint commits at the ref swap #then retry on the writer's exact 
   }
 })
 
-test("#given a late edit to the file being installed #then the person's last bytes win", async () => {
+test("#given a late edit #when installing the file #then the person's last bytes win", async () => {
   const { parent, tree, publish } = await publication("dream")
   let injected = false
   const mine = note("A later instruction.")
@@ -146,12 +146,13 @@ test("#given a late edit to the file being installed #then the person's last byt
   })
   expect(injected).toBe(true)
   expect(await read(parent, a)).toBe(mine)
-  expect(result.reason).toBe("stale_dream")
+  expect(result.outcome).toBe("merged")
+  expect(await git(parent, "diff", "--cached", "--name-only")).toBe("")
   expect(await git(parent, "ls-files", "-u")).toBe("")
-  expect(await git(parent, "rev-parse", "HEAD")).toBe(tree.baseSha)
+  expect(await git(parent, "rev-parse", "HEAD^^")).toBe(tree.baseSha)
 })
 
-test("#given an interruption during a ref swap with an overlapping staged edit #then recovery preserves both copies of the writer's state", async () => {
+test("#given an overlapping staged edit #when preparation stops #then recovery preserves both copies of the writer's state", async () => {
   const { tree, parent, publish } = await publication("dream")
   let injected = false
   await publish(async (argv) => {

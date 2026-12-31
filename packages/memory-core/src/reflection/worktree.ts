@@ -1,6 +1,6 @@
 import { existsSync } from "../fs/resilient"
 import { mkdir, readFile, rm } from "../fs/resilient"
-import { basename, dirname, isAbsolute, join, resolve } from "node:path"
+import { basename, isAbsolute, join, resolve } from "node:path"
 import { GitMemoryRepo, createNodeGitExec, type GitExec } from "../git"
 import { describeDroppedEntries, pathsOutsideTarget, validateCompletion } from "./completion-validation"
 import { preflightReflectionDescriptions, type DescriptionPreflightWarn } from "./description-preflight"
@@ -209,8 +209,4 @@ function errorMessage(error: unknown): string {
 /** A retained original may still be open in another process even after settlement. */
 export function keptNotesFolder(runId: string) {
   return ".git/omo-kept/" + sanitizeRunId(runId)
-}
-
-export function refusedPublication(tree: ReflectionWorktree, runId: string) {
-  return join(dirname(tree.commonConfigPath), "omo-refused-" + sanitizeRunId(runId))
 }

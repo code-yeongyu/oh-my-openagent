@@ -113,12 +113,14 @@ export async function mergeValidatedTip(
     const result = (await foreignMerge())
       ? "foreign"
       : await publish(tree, { head, commit }, retry, owned, runId, foreignMerge)
+    if (result === "unsupported")
+      return { outcome: "failed", detail: "Memory publication needs hard links on this filesystem." }
     if (result === "foreign")
       return { outcome: "parent_dirty", detail: "Parent repository contains another interrupted merge" }
     if (result === "retry") continue
     if (result === "dirty") return stale("Memory changed during publication")
     if (owned) await clearOwnedMerge(tree, tipSha)
-    return { outcome: "merged", integrationSha: commit }
+    return { outcome: "merged", integrationSha: result.landed }
   }
   return stale("Memory changed repeatedly during publication")
 }

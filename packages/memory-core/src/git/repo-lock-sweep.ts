@@ -1,3 +1,4 @@
+import { publicationPending } from "./publication-pending"
 import { hostname } from "node:os"
 import { join } from "node:path"
 
@@ -154,6 +155,7 @@ export async function sweepStrandedGitLockFiles(
 ): Promise<GitLockSweepReport> {
   const present = await presentLockFiles(join(dir, ".git"))
   if (present.size === 0) return { removed: [], kept: [] }
+  if (publicationPending(dir)) return keepAll(present, "repo-in-use")
   const previous = await authorizedPreviousOwner(dir)
   if (previous === null) return keepAll(present, "owner-not-proven-dead")
 

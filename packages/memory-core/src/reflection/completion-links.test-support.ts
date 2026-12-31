@@ -22,7 +22,7 @@ export async function cleanupLinkFixtures(): Promise<void> {
 export async function linkFixture(seedFiles: Record<string, string>) {
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "reflection-links-")))
   roots.push(root)
-  const repo = new GitMemoryRepo({ dir: join(root, "memory"), agentId: "agent-one" })
+  const repo = new GitMemoryRepo({ dir: join(root, "repo"), agentId: "agent-one" })
   await repo.init({ seedFiles: Object.entries(seedFiles).map(([relativePath, content]) => ({ relativePath, content })) })
   return createReflectionWorktree(repo, "run-1", join(root, "worktrees"))
 }

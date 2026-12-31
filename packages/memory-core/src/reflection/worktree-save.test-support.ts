@@ -1,7 +1,8 @@
 import { expect } from "bun:test"
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { unlink } from "node:fs/promises"
-import { join } from "node:path"
+import { createLockRecord, memoryWriterLockPath, withLock } from "../locks"
+import { dirname, join } from "node:path"
 import { createGitSyncRepo } from "../sync/engine/adapters/git-sync-repo"
 import { note } from "./completion-dream.test-support"
 import { commitAll, git, linkFixture, put } from "./completion-links.test-support"
@@ -46,14 +47,22 @@ export async function setup(
       { ...tree, ...overrides },
       { mode: "auto", validated, summary: "Tidy", runId, withWriterLock: (op) => op() },
     )
-  const sync = async () => {
-    const adapter = createGitSyncRepo({ root })
-    const other = "reference/synced.md"
-    await put(root, other, note("Unrelated sync."))
-    await adapter.commit([other], "Sync other note")
-    await adapter.syncIndex([other])
-  }
-  return { root, tree, run, sync, validated }
+  const writer = async <T>(op: () => Promise<T>) =>
+    withLock(
+      memoryWriterLockPath(join(dirname(root), "runtime", "locks")),
+      await createLockRecord("memory writer"),
+      op,
+      { waitTimeoutMs: 10000, retryDelayMs: 10 },
+    )
+  const sync = async () =>
+    writer(async () => {
+      const adapter = createGitSyncRepo({ root })
+      const other = "reference/synced.md"
+      await put(root, other, note("Unrelated sync."))
+      await adapter.commit([other], "Sync other note")
+      await adapter.syncIndex([other])
+    })
+  return { root, tree, run, sync, validated, writer }
 }
 
 export function saved(root: string, text: string, runId = "run-1") {

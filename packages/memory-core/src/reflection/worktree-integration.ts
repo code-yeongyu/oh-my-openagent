@@ -3,7 +3,7 @@ import { rm } from "../fs/resilient"
 import { resolve } from "node:path"
 import type { GitExec } from "../git"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
-import { refusedPublication, type ReflectionCleanupReceipt, type ReflectionWorktree } from "./worktree"
+import { type ReflectionCleanupReceipt, type ReflectionWorktree } from "./worktree"
 import {
   DEFAULT_INDEX_LOCK_RETRY,
   isAncestor,
@@ -66,7 +66,7 @@ export async function probeLegacyAutoRunReceipt(
   runId: string,
 ): Promise<LegacyAutoRunReceiptProbe> {
   const head = await optionalRevision(worktree.exec, worktree.parent.dir, "HEAD")
-  if (!head || existsSync(refusedPublication(worktree, runId))) return { status: "not_integrated" }
+  if (!head) return { status: "not_integrated" }
   const integrationSha = await findExactRunReceipt(worktree, head, runId)
   return integrationSha === null || !(await checkoutVerified(worktree, head))
     ? { status: "not_integrated" }
@@ -84,11 +84,10 @@ export async function probeReflectionIntegration(
 ): Promise<ReflectionIntegrationProbe> {
   if (input.withWriterLock) {
     const { publicationMarker, resumePublication } = await import("#memory-completion-links")
-    if (existsSync(publicationMarker(worktree)))
-      await input.withWriterLock(() => resumePublication(worktree, DEFAULT_INDEX_LOCK_RETRY))
+    if (existsSync(publicationMarker(worktree))) await input.withWriterLock(() => resumePublication(worktree))
   }
   const head = await optionalRevision(worktree.exec, worktree.parent.dir, "HEAD")
-  if (!head || existsSync(refusedPublication(worktree, input.runId))) return { status: "not_integrated" }
+  if (!head) return { status: "not_integrated" }
   if (input.mode === "auto") {
     const receipt = await findExactRunReceipt(worktree, head, input.runId, input.validatedTipSha)
     if (receipt !== null && (await checkoutVerified(worktree, head))) {
@@ -111,11 +110,7 @@ export async function integrateValidatedReflection(
   const retry = input.indexLockRetry ?? DEFAULT_INDEX_LOCK_RETRY
   return input.withWriterLock(async () => {
     const { resumePublication, healStrandedMerge, mergeValidatedTip } = await import("#memory-completion-links")
-    await resumePublication(worktree, retry)
-    if (existsSync(refusedPublication(worktree, input.runId)))
-      return input.validated.dream
-        ? { outcome: "no_changes", reason: "stale_dream" }
-        : { outcome: "merge_conflict", detail: "An interrupted publication was withdrawn" }
+    await resumePublication(worktree)
     const legacy = await healStrandedMerge(worktree, input, retry)
     if (legacy && "outcome" in legacy) return legacy
     const existing = await probeReflectionIntegration(worktree, {
