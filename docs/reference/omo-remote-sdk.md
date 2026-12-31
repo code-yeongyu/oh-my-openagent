@@ -37,6 +37,10 @@ handle, the history and the protection against a repeated `clientMessageId` stay
 and takes no settings of a new session. There a parked session answers `not_found` to an attach, so only the `not_found`
 of `sessions.open` means that the session does not exist.
 
+A refused open on this device carries the engine's code in `details.engine_code`, and in `engine_reason` and `engine_action`
+why and what to do, when the engine says so. These are the engine's own names, lower case with underscores, at most 64
+characters. A newer engine can send ones this page does not list. Anything else it says stays out of the answer.
+
 If a lookup returns `device_unavailable` with `details.reason === "listing_incomplete"`, keep the handle and retry.
 The operator did not answer or another endpoint was silent. A lookup returns `not_found` only when the operator
 answered, every other endpoint answered or was confirmed gone, and no transcript in the engine's sessions directory carries
