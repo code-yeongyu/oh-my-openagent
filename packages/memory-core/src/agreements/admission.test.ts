@@ -247,7 +247,7 @@ test("#given an older or unfitting message #when it asks to replace a rule #then
   const [old] = view().rows
   say("late", owner("Use one header", 3))
   say("now", owner("Use one header", 5))
-  const next = { text: "Use one header", about: "C#", replaces: old?.id }
+  const next = { text: "Use one header", about: "C#", except: ["docs"], replaces: old?.id }
   expect(admit("late", next).outcome).toBe("held_outdated")
   expect(admit("now", { ...next, about: "C" }).outcome).toBe("held_conflict")
   expect(admit("now", { ...next, until: "2027-01-03" }).outcome).toBe("held_task_only")
@@ -273,4 +273,31 @@ test("#given an open question of the owner #when somebody else adds the same wor
   admit("m", { text: words })
   expect(admit("p", { text: words, about: "code" }).outcome).toBe("admitted")
   expect(view().refused).toMatchObject([{ why: "no_target" }])
+})
+
+test("#given a rule with an exception and an end #when a replacement leaves one out #then the person is asked", () => {
+  const text = encode({ text: "Merge without asking", about: "merges", except: ["payments"], until: "2027-03-01" })
+  const { admit, say, view } = ledger(rule(text))
+  const [old] = view().rows
+  say("m", owner("Merge after a review", 5))
+  const next = { text: "Merge after a review", about: "merges", replaces: old?.id }
+  expect(admit("m", { ...next, until: "2027-03-01" }).outcome).toBe("held_conflict")
+  expect(admit("m", { ...next, except: ["payments"] }).outcome).toBe("held_conflict")
+  expect(view().rows).toMatchObject([{ id: old?.id, text }])
+  const all = admit("m", { ...next, except: ["Payments", "keys"], until: "2027-02-01" })
+  expect(all.outcome).toBe("superseded")
+  expect(view().rows).toHaveLength(1)
+})
+
+test("#given a proposal that repeats one rule and replaces another #when both ids are its own #then the replacement counts", () => {
+  const text = encode({ text: words, about: "code" })
+  const old: Op = { op: "seen", t: day(1), id: "1234567890", by: "agent", text: "Use images", scope: "project", n: 0 }
+  const { admit, say, view } = ledger(rule(text), old)
+  const id = view().rows.find((row) => row.text === text)?.id
+  say("m", owner(words, 5))
+  say("late", owner(words, 1))
+  const change = { action: "restate", id: old.id, replaces: id, text: words, about: "code", applies: "global" } as const
+  expect(admit("late", change).outcome).toBe("held_outdated")
+  expect(admit("m", change)).toMatchObject({ outcome: "superseded", id })
+  expect(view().rules.get(id ?? "")).toMatchObject({ state: "live", scope: "global" })
 })

@@ -103,6 +103,7 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
     const { id, text } = same
     const scope = old ? (candidate.applies ?? same.scope) : same.scope
     if (scope !== same.scope && same.by === "human") return ask("conflict")
+    if (scope !== same.scope && t <= lastWord(same, ops)) return none("held_outdated")
     return landed(scope === same.scope ? "restated" : "superseded", decide({ op: "instruction", text, scope }), id)
   }
   if (!fields) return none("unknown_rule")
@@ -193,7 +194,11 @@ function repeated(
   fields: RowFields | undefined,
 ): Row | undefined {
   const own = rows.filter((row) => sameSpeaker(row, from))
-  const named = action === "restate" ? own.find((row) => id !== undefined && row.ids.includes(id)) : undefined
+  // Naming a rule to repeat and another to replace contradicts itself. The one to replace counts.
+  const named =
+    action === "restate" && replaces === undefined
+      ? own.find((row) => id !== undefined && row.ids.includes(id))
+      : undefined
   if (named || !fields) return named
   const wanted = normalizeAgreementText(encode(fields))
   const same = own.find((row) => normalizeAgreementText(row.text, row.literal) === wanted)
@@ -208,6 +213,9 @@ function repeated(
 function replaceable(old: Row, next: RowFields, scope: AgreementScope, from: string | undefined): boolean {
   if (old.by === "human" || !sameSpeaker(old, from)) return false
   const before = fieldsOf(old)
+  // A model that forgets an exception or an end would widen what the person allowed.
+  const except = new Set(next.except?.map(plain))
+  if ((before.until && !next.until) || before.except?.some((part) => !except.has(plain(part)))) return false
   if (plain(before.text) === plain(next.text)) return true
   return old.scope === scope && !!before.about && plain(before.about) === plain(next.about)
 }
