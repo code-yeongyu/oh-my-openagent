@@ -1,8 +1,9 @@
 /// <reference types="bun-types" />
 
 import { afterEach, describe, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -205,6 +206,78 @@ describe("release npm handoffs", () => {
     }
     expect(jobs["dry-verify"].needs).toEqual(["dry-pack"])
     expect(JSON.stringify(jobs["dry-verify"])).toContain(digest)
+  })
+})
+
+function helperOnlyUpload(root: string, group: string): string {
+  const dir = join(root, group, "upload")
+  mkdirSync(dir, { recursive: true })
+  copyFileSync(script, join(dir, "release-npm-publish.sh"))
+  const sum = `${createHash("sha256")
+    .update(readFileSync(join(dir, "release-npm-publish.sh")))
+    .digest("hex")}  release-npm-publish.sh\n`
+  writeFileSync(join(dir, "SHA256SUMS"), sum)
+  return Buffer.from(sum).toString("base64")
+}
+
+describe.skipIf(POSIX_WORKFLOW_ONLY)("helper-only release manifests", () => {
+  test.each(["platform", "main", "wrapper"])(
+    "#given a helper-only %s manifest #then release_verify requires its exact packages",
+    (group) => {
+      const root = mkdtempSync(join(tmpdir(), "release-verify-empty-"))
+      roots.push(root)
+      const manifest = helperOnlyUpload(root, group)
+      const step = join(root, "verify.sh")
+      writeFileSync(
+        step,
+        `set -euo pipefail\ncd "$GROUP"\ncurl() { echo 404; }\nsource upload/release-npm-publish.sh\nrelease_verify\n`,
+      )
+      const result = spawnSync("bash", ["-eo", "pipefail", step], {
+        cwd: root,
+        env: hermeticBashEnv(join(root, "tmp"), {
+          GROUP: group,
+          MANIFEST: manifest,
+          UPLOAD_GROUP: group,
+          VERSION: "1.2.3",
+          DIST_TAG: "latest",
+          OMO_AI_VERSION: "1.2.3-0.beta.1",
+          OMO_AI_DIST_TAG: "beta",
+          LAZYCODEX_ONLY: "false",
+          PUBLISH_LAZYCODEX: "false",
+          SKIP_OMO_AI: "true",
+        }),
+        encoding: "utf8",
+      })
+      expect(result.status, result.stderr).not.toBe(0)
+      expect(`${result.stdout}${result.stderr}`).not.toContain("Verified 0 package(s)")
+    },
+  )
+
+  test("#given helper-only manifests #when the dry-verify step runs #then verification fails", () => {
+    const root = mkdtempSync(join(tmpdir(), "release-dry-verify-"))
+    roots.push(root)
+    const step = join(root, "dry-verify.sh")
+    writeFileSync(
+      step,
+      jobs["dry-verify"].steps.find((entry) => entry.name === "Check every artifact without registry access")?.run ??
+        "",
+    )
+    const env = {
+      VERSION: "1.2.3",
+      LAZYCODEX_ONLY: "false",
+      PUBLISH_LAZYCODEX: "false",
+      SKIP_OMO_AI: "true",
+      PLATFORM: helperOnlyUpload(root, "platform"),
+      MAIN: helperOnlyUpload(root, "main"),
+      WRAPPER: helperOnlyUpload(root, "wrapper"),
+    }
+    const result = runWorkflowBash(root, step, {
+      cwd: root,
+      encoding: "utf8",
+      env: hermeticBashEnv(join(root, "tmp"), env),
+    })
+    expect(result.status, `${result.stdout}${result.stderr}`).not.toBe(0)
+    expect(`${result.stdout}${result.stderr}`).not.toContain("Verified 0 package(s)")
   })
 })
 

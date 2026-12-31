@@ -276,9 +276,9 @@ jobs:
             (
               cd "$group"
               key=${group^^}
-              echo '1f98767d5325278bf7b7c22bc96d3ad6d2d09ed43934a6d1c8ca58483204fca2  upload/release-npm-publish.sh' | sha256sum -c -
+              echo 'dc01e626a47bb889022f1dea950f13887f4b81efad6f79cdc5ef4002acdcbe71  upload/release-npm-publish.sh' | sha256sum -c -
               source 'upload/release-npm-publish.sh'
-              MANIFEST="${!key}" UPLOAD_GROUP="$group" release_verify
+              MANIFEST="${!key}" UPLOAD_GROUP="$group" release_verify --all
             )
           done
       - name: Write job summary
@@ -2869,7 +2869,7 @@ jobs:
           PUBLISH_LAZYCODEX: ${{ inputs.publish_lazycodex }}
         run: |
           set -euo pipefail
-          echo '1f98767d5325278bf7b7c22bc96d3ad6d2d09ed43934a6d1c8ca58483204fca2  upload/release-npm-publish.sh' | sha256sum -c -
+          echo 'dc01e626a47bb889022f1dea950f13887f4b81efad6f79cdc5ef4002acdcbe71  upload/release-npm-publish.sh' | sha256sum -c -
           source 'upload/release-npm-publish.sh'
           release_prepare_upload
           release_npm_publish --packed oh-my-opencode "$VERSION" "${DIST_TAG:-latest}"
@@ -2973,7 +2973,7 @@ jobs:
           DIST_TAG: ${{ needs.release-metadata.outputs.dist_tag }}
         run: |
           set -euo pipefail
-          echo '1f98767d5325278bf7b7c22bc96d3ad6d2d09ed43934a6d1c8ca58483204fca2  upload/release-npm-publish.sh' | sha256sum -c -
+          echo 'dc01e626a47bb889022f1dea950f13887f4b81efad6f79cdc5ef4002acdcbe71  upload/release-npm-publish.sh' | sha256sum -c -
           source 'upload/release-npm-publish.sh'
           release_prepare_upload
           release_npm_publish --packed oh-my-openagent "$VERSION" "${DIST_TAG:-latest}"
@@ -4447,7 +4447,7 @@ jobs:
           PLATFORM_INTEGRITY: ${{ (inputs.skip_platform || inputs.lazycodex_only) && '[]' || needs.publish-platform.outputs.integrity }}
         run: |
           set -euo pipefail
-          echo '1f98767d5325278bf7b7c22bc96d3ad6d2d09ed43934a6d1c8ca58483204fca2  readback/release-npm-publish.sh' | sha256sum -c -
+          echo 'dc01e626a47bb889022f1dea950f13887f4b81efad6f79cdc5ef4002acdcbe71  readback/release-npm-publish.sh' | sha256sum -c -
           source 'readback/release-npm-publish.sh'
           release_readback
       - name: Require the stable registry check

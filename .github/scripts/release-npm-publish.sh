@@ -140,6 +140,8 @@ release_packages() {
 
 release_verify() (
   set -euo pipefail
+  local strict=false
+  [ "${1:-}" = "--all" ] && strict=true
   cd upload
   local names upload_name upload_version tag file count=0
   names=$(release_packages)
@@ -162,6 +164,17 @@ release_verify() (
     if [ -f "$file" ]; then
       release_identity "$file" "$upload_name" "$upload_version"
       count=$((count + 1))
+    elif [ "$strict" = true ]; then
+      echo "::error::Missing package $upload_name@$upload_version in $UPLOAD_GROUP artifact"
+      exit 1
+    else
+      local code
+      code=$(curl -sS --max-time 30 -H 'Cache-Control: no-cache, no-store' -o /dev/null -w '%{http_code}' \
+        "https://registry.npmjs.org/$upload_name/$upload_version") || code=000
+      if [ "$code" != 200 ]; then
+        echo "::error::Missing package $upload_name@$upload_version in $UPLOAD_GROUP artifact (HTTP $code)"
+        exit 1
+      fi
     fi
   done
   if [ "${#files[@]}" -ne $((count + 2)) ]; then

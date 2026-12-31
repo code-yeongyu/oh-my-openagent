@@ -2539,7 +2539,7 @@ jobs:
           UPLOAD_GROUP: platform
         run: |
           set -euo pipefail
-          echo '1f98767d5325278bf7b7c22bc96d3ad6d2d09ed43934a6d1c8ca58483204fca2  upload/release-npm-publish.sh' | sha256sum -c -
+          echo 'dc01e626a47bb889022f1dea950f13887f4b81efad6f79cdc5ef4002acdcbe71  upload/release-npm-publish.sh' | sha256sum -c -
           source 'upload/release-npm-publish.sh'
           release_prepare_upload
           missing=false
@@ -2611,12 +2611,18 @@ jobs:
       - *upload-node
       - *download-platform
       - name: Verify platform packages without publishing
-        env: *platform-upload-env
+        env:
+          <<: *platform-upload-env
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
-          echo '1f98767d5325278bf7b7c22bc96d3ad6d2d09ed43934a6d1c8ca58483204fca2  upload/release-npm-publish.sh' | sha256sum -c -
+          echo 'dc01e626a47bb889022f1dea950f13887f4b81efad6f79cdc5ef4002acdcbe71  upload/release-npm-publish.sh' | sha256sum -c -
           source 'upload/release-npm-publish.sh'
-          release_verify
+          if [ "${DRY_RUN:-}" = true ]; then
+            release_verify --all
+          else
+            release_verify
+          fi
       - name: Check standalone npm integrity
         if: inputs.dry_run != true
         env:
