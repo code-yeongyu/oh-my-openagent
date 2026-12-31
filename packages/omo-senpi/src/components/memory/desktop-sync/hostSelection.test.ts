@@ -50,7 +50,7 @@ test("#given a declared launch whose sidecar import never settles #when the 60s 
 // #16044: a cold Windows start where sidecar import takes > 10s (< 60s) still gets its full 10s claim budget.
 test("#given a slow sidecar import past 10s #when it loads before 60s and claims promptly #then desktop sync connects", async () => {
   jest.useFakeTimers()
-  const { promise: loaded, resolve: load } = Promise.withResolvers<void>()
+  const { promise: loaded, resolve: load } = Promise.withResolvers<undefined>()
   const channel = wire()
   const host = selectHostMemorySyncSource({
     declared: () => true,
@@ -64,14 +64,14 @@ test("#given a slow sidecar import past 10s #when it loads before 60s and claims
   })
   jest.advanceTimersByTime(15_000)
   await Promise.resolve()
-  load()
+  load(undefined)
   expect(await host.selection).toEqual({ kind: "desktop", channel })
   expect(channel.signal.aborted).toBe(false)
 })
 
 test("#given a sidecar that loads after 60s #when it finally resolves #then it never claims a channel", async () => {
   jest.useFakeTimers()
-  const { promise: loaded, resolve: load } = Promise.withResolvers<void>()
+  const { promise: loaded, resolve: load } = Promise.withResolvers<undefined>()
   let claimed = false
   const host = selectHostMemorySyncSource({
     declared: () => true,
@@ -88,7 +88,7 @@ test("#given a sidecar that loads after 60s #when it finally resolves #then it n
   })
   jest.advanceTimersByTime(60_000)
   expect(await host.selection).toEqual({ kind: "unavailable", reason: "private_channel_unavailable" })
-  load()
+  load(undefined)
   await Promise.resolve()
   await Promise.resolve()
   expect(claimed).toBe(false)
@@ -96,8 +96,8 @@ test("#given a sidecar that loads after 60s #when it finally resolves #then it n
 
 test("#given a claim that lands after the 10s bootstrap bound #when it resolves #then that late channel is closed", async () => {
   jest.useFakeTimers()
-  const { promise: claimStarted, resolve: markClaimStarted } = Promise.withResolvers<void>()
-  const { promise: claimReady, resolve: finishClaim } = Promise.withResolvers<void>()
+  const { promise: claimStarted, resolve: markClaimStarted } = Promise.withResolvers<undefined>()
+  const { promise: claimReady, resolve: finishClaim } = Promise.withResolvers<undefined>()
   const channel = wire()
   const closed = new Promise<void>((resolve) =>
     channel.signal.addEventListener("abort", () => resolve(), { once: true }),
@@ -106,7 +106,7 @@ test("#given a claim that lands after the 10s bootstrap bound #when it resolves 
     declared: () => true,
     sidecar: async () => ({
       claimInheritedDesktopSync: async () => {
-        markClaimStarted()
+        markClaimStarted(undefined)
         await claimReady
         const selection: MemorySyncSelection = { kind: "desktop", channel }
         return selection
@@ -117,7 +117,7 @@ test("#given a claim that lands after the 10s bootstrap bound #when it resolves 
   await claimStarted
   jest.advanceTimersByTime(10_000)
   expect(await host.selection).toEqual({ kind: "unavailable", reason: "private_channel_unavailable" })
-  finishClaim()
+  finishClaim(undefined)
   await closed
   expect(channel.signal.aborted).toBe(true)
 })
