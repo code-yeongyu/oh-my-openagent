@@ -86,7 +86,17 @@ test.each(["unplanned", "planned", "rechecked", "filtered"])(
     })
     await writeRunJsonAtomic(join(runDir, "outcome.json"), { runId, timedOut: false, childExit: { code: 0 } })
 
-    // when
+    // when an update interrupts reconciliation, a fresh process must still be able to finish the same run
+    if (stage === "unplanned" || stage === "planned") {
+      const child = Bun.spawn(
+        [process.execPath, join(import.meta.dir, "facts-applied-reconcile-child.ts"), root, "missing", identity.id],
+        { stderr: "pipe" },
+      )
+      const output = await new Response(child.stderr).text()
+      expect(await child.exited, output).toBe(3)
+      expect(await Bun.file(join(runDir, "final.json")).exists()).toBe(false)
+      expect(await readFile(join(runDir, "extraction.jsonl"), "utf8")).toBe(extraction)
+    }
     await new FactsExtractorRunner(runnerOptions(root, identity, queue, "empty")).reconcilePending()
 
     // then

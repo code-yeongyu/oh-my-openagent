@@ -17,7 +17,8 @@ import { registerSearchCommand } from "./search"
 import { registerSleeptimeCommand } from "./sleeptime"
 import type { MemoryCommandContext, MemoryCommandDeps, MemoryCommandHandler } from "./types"
 
-// Applying and finishing a facts batch happens only after an extraction, so the entry bundle loads it from here.
+// Load the extractor, its tools and receipt verification together only for a launch or finalization.
+export * as factsRun from "../facts-run-runtime"
 export { applyFactsRecovery, planFactsMutation, FactsPlanParentDirtyError } from "@oh-my-opencode/memory-core"
 // Dream conversation loading and selection run only when a dream fires, so the entry bundle loads them from here.
 export { computeUnreflectedVolumeFast, loadConversations, selectLoadedConversations } from "../dream-selector"

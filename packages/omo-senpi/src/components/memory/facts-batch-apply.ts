@@ -185,10 +185,11 @@ export async function applyFactsWithRetries(
 }
 
 /** Without its lazy part, for example during an update, a write already planned waits and keeps its recovery. */
-async function loadFactsRuntime(planned: FactsApplyRecovery | undefined) {
+export async function loadFactsRuntime(planned?: FactsApplyRecovery) {
   try {
     const runtime = await import("#omo-memory-commands-runtime")
-    if (typeof runtime.applyFactsRecovery !== "function") throw new TypeError("The memory runtime is outdated")
+    if (typeof runtime.applyFactsRecovery !== "function" || !runtime.factsRun)
+      throw new TypeError("The memory runtime is outdated")
     return runtime
   } catch (error) {
     if (planned === undefined) throw error

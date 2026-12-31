@@ -8,7 +8,6 @@ import {
   FactsQueue,
   GitMemoryRepo,
   buildDefaultSeedFiles,
-  selectCappedFactsBatch,
   selectLaunchable,
   type FactsFailureReason,
   type FactsPayload,
@@ -17,12 +16,10 @@ import {
 import { hasFailureReader, readLaunchableFailures, type FactsFailureReadPort } from "./facts-launch-selection"
 import { queueEntryTargets, type FactsFailurePort } from "./facts-failure-recording"
 import { drainFactsLaunches } from "./facts-drain"
-import { classifyOversizePayload } from "./facts-oversize"
-import { admitOversizedFacts } from "./facts-oversized-budget"
+import { loadFactsRuntime } from "./facts-batch-apply"
 import { FactsTerminalWrites } from "./facts-terminal-writes"
 import { readFactsPeoplePayload } from "./facts-people-payload"
 import { readFactsAgreementsPayload, resolveFactsAgreements } from "./facts-agreements"
-import { launchFactsInProcess } from "./facts-in-process-launch"
 import { resolveFactsModel } from "./facts-model"
 import { resolveMemoryModelAfterRefresh } from "./model-resolution-recheck"
 import { readRunJson } from "./worker/run-artifacts"
@@ -143,6 +140,12 @@ export class FactsExtractorRunner {
     if (!ledger.ok || isAborted()) return { status: "skipped" }
     const selection = selectLaunchable(pending, ledger.failures, this.now())
     if (selection.selected.length === 0) return { status: "empty" }
+    const runtime = await loadFactsRuntime().catch((error: unknown) => {
+      this.options.logger?.warn("facts launch deferred until the memory runtime loads", { error: describe(error) })
+    })
+    if (!runtime || isAborted()) return { status: "skipped" }
+    const { selectCappedFactsBatch, admitOversizedFacts, classifyOversizePayload, launchFactsInProcess } =
+      runtime.factsRun
     const claimId = randomUUID()
     const entries = await this.queue.claim(selection.selected, claimId)
     if (entries.length === 0) return { status: "active" }

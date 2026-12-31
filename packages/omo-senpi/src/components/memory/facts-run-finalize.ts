@@ -3,20 +3,13 @@
 // through the ordered terminal writes. Every failure branch names its own reason - the reason
 // is the run's diagnosis, never a guess re-derived from a message string.
 
-import { readFile } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
 import {
-  factsRecordsHash,
   findFactsBatchReceipt,
-  parseAgreementRecordsJsonl,
-  parseFactsExtractionJsonl,
-  isTranscriptEntry,
-  proposalId,
-  resolveClaimReceipt,
-  type TranscriptEntry,
   type AgreementExtractionRecord,
   MemorySecretError,
+  type FactsExtractionRecord,
   type FactsFailureReason,
   type FactsPayload,
   type GitMemoryRepo,
@@ -25,9 +18,8 @@ import {
 } from "@oh-my-opencode/memory-core"
 
 import type { ComponentLogger } from "../../extension/types"
-import { applyFactsWithRetries, resolveFactsPeopleRouting } from "./facts-batch-apply"
-import { FACTS_AGREEMENTS_FILENAME, resolveFactsAgreements } from "./facts-agreements"
-import { payloadExchanges } from "./facts-record-tool"
+import { applyFactsWithRetries, loadFactsRuntime, resolveFactsPeopleRouting } from "./facts-batch-apply"
+import { resolveFactsAgreements } from "./facts-agreements"
 import { ledgerTargets } from "./facts-failure-recording"
 import { describe } from "./facts-run-storage"
 import type { FactsExtractorRunnerOptions, FactsLaunchResult, FactsRunLedger } from "./facts-runner-types"
@@ -72,33 +64,16 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
     return { status: "failed", runId }
   }
 
-  let records: ReturnType<typeof parseFactsExtractionJsonl>
-  let agreements: readonly AgreementExtractionRecord[]
+  // A missing runtime leaves the run pending. Only the extraction itself can be invalid.
+  const { factsRun } = await loadFactsRuntime(ledger.applyRecovery)
+  let extraction
   try {
-    records = parseFactsExtractionJsonl(await readFile(join(runDir, "extraction.jsonl"), "utf8"))
-    const raw = await readOptional(join(runDir, FACTS_AGREEMENTS_FILENAME))
-    const refused = new Set<number>()
-    const onRefused = (index: number) => refused.add(index + 1)
-    // Finish a released version's plan whether it used raw receipts or rechecked them before planning.
-    const planned = ledger.applyRecovery?.recordsHash
-    agreements = planned ? parseAgreementRecordsJsonl(raw, { onRefused }) : []
-    if (!planned || planned !== factsRecordsHash(records, agreements)) {
-      const exchanges = await recordedExchanges(runDir, payload, input.logger)
-      records = records.map((record) => {
-        const claim = record.receipt
-        if (claim?.source !== "user") return record
-        const matching = exchanges.filter((exchange) => proposalId(exchange.proposal) === claim.approves)
-        return { ...record, receipt: resolveClaimReceipt(claim, matching) }
-      })
-      if (!planned || planned !== factsRecordsHash(records, agreements)) {
-        agreements = parseAgreementRecordsJsonl(raw, { payload, onRefused })
-      }
-    }
-    for (const record of refused) input.logger?.warn("agreement record refused", { runId, record })
+    extraction = await factsRun.readFactsExtraction(runDir, ledger, payload, input.logger)
   } catch (error) {
     await fail("invalid_extraction", describe(error))
     return { status: "failed", runId }
   }
+  const { records, agreements } = extraction
   if (records.length === 0 && agreements.length === 0) {
     await terminal.succeed(runDir, runId, "no_facts", batch)
     return { status: "no_facts", runId }
@@ -134,50 +109,9 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
   return { status: "committed", runId, sha: applied.sha }
 }
 
-// Only a matching private lead can supply the first reply's missing predecessor.
-async function recordedExchanges(runDir: string, payload: FactsPayload, logger: ComponentLogger | undefined) {
-  const leads = new Map<string, TranscriptEntry>()
-  const key = (session: string, conversation: string, reply: string, proposal: string) =>
-    JSON.stringify([session, conversation, reply, proposal])
-  const raw = await readOptional(join(runDir, "facts-leads.json"))
-  if (raw) {
-    try {
-      const records: unknown = JSON.parse(raw)
-      if (!Array.isArray(records)) throw new TypeError("expected a list")
-      for (const record of records) {
-        const lead: unknown = record?.lead
-        if (isTranscriptEntry(lead) && lead.kind === "assistant")
-          leads.set(key(record.sessionId, record.conversationId, record.replyId, lead.source_message_id), lead)
-      }
-    } catch (error) {
-      logger?.warn("facts run has an unreadable proposal record; approvals that need it count as unproven", {
-        error: describe(error),
-      })
-    }
-  }
-  const entries = payload.entries.map(({ lead: _omitted, ...entry }) => {
-    const reply = entry.entries[0]
-    if (reply?.kind !== "user" || !reply.previous_message_id) return entry
-    const lead = leads.get(
-      key(entry.sessionId, entry.conversationId, reply.source_message_id, reply.previous_message_id),
-    )
-    return lead ? { ...entry, lead } : entry
-  })
-  return payloadExchanges({ ...payload, entries })
-}
-
-async function readOptional(path: string): Promise<string> {
-  try {
-    return await readFile(path, "utf8")
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return ""
-    throw error
-  }
-}
-
 function applyWithRetries(
   input: FinalizeClaimedFactsRunInput,
-  records: ReturnType<typeof parseFactsExtractionJsonl>,
+  records: FactsExtractionRecord[],
   agreements: readonly AgreementExtractionRecord[],
 ) {
   const config = input.options.loadConfig().config
