@@ -93,7 +93,6 @@ test.each(["attach", "get", "missing", "terminal", "busy terminal"])(
       }
     })
   },
-  2000,
 )
 
 test.each(["operator", "shard"])(
