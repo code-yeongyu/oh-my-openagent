@@ -1,10 +1,5 @@
-export {
-  formatNativeInstallEntryCommand,
-  NATIVE_RECOMMENDED_RUNTIME_NOTE,
-  NATIVE_SETUP_COMMAND,
-  resolveNativeInstallPlan,
-} from "./plan"
-export type { NativeInstallPlan, NativePackageManager } from "./plan"
+export { formatNativeInstallEntryCommand, NATIVE_SETUP_COMMAND, resolveNativeInstallPlan } from "./plan"
+export type { NativeInstallPlan } from "./plan"
 export { scanOmoBins } from "./legacy-omo-bin"
 export type { OmoBinEntry, OmoBinEnvironment, OmoBinKind } from "./legacy-omo-bin"
 export type { LegacyOmoBinRepair } from "./repair-legacy-omo-bin"

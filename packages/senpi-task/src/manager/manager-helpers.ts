@@ -1,7 +1,7 @@
 import { join } from "node:path"
 
 import { isSpawnSpecV1, type BackgroundMode, type SpawnSpecV1, type TaskRecord, type TaskRecordInput } from "../state"
-import type { ResolvedModelRecord } from "../state"
+import type { ChildContextOrigin, ResolvedModelRecord } from "../state"
 import { resolvedReasoningFields } from "../state/resolved-reasoning"
 import { childStartFields } from "../lifecycle/child-identity"
 import type { ManagedChildHandle } from "./child-handle"
@@ -123,6 +123,7 @@ export function buildManagedSpec(input: {
   readonly cwd: string
   readonly stateDir: string
   readonly traceparent?: string
+  readonly contextOrigin?: ChildContextOrigin
 }): ManagedStartSpec {
   const { record, spec, plan, cwd, stateDir } = input
   const prompt = plan.promptAppend ? `${spec.prompt}\n\n${plan.promptAppend}` : spec.prompt
@@ -155,6 +156,7 @@ export function buildManagedSpec(input: {
     ...(spec.extensions !== undefined ? { extensions: spec.extensions } : {}),
     ...(memberEnv !== undefined ? { memberEnv } : {}),
     ...(input.traceparent !== undefined ? { traceparent: input.traceparent } : {}),
+    ...(input.contextOrigin !== undefined && spec.cwd === undefined ? { contextOrigin: input.contextOrigin } : {}),
   }
 }
 
@@ -168,7 +170,15 @@ export function buildSpawnSpecV1(spec: ManagedStartSpec): SpawnSpecV1 {
     prompt: spec.prompt,
     ...(spec.instructions !== undefined ? { instructions: spec.instructions } : {}),
     ...(spec.memberScopedToolNames !== undefined ? { member_scoped_tool_names: spec.memberScopedToolNames } : {}),
+    ...(spec.contextOrigin !== undefined ? { context_origin: spec.contextOrigin } : {}),
   }
+}
+
+// A record written before `context_origin` still says that its child runs in a clone.
+function respawnContextOrigin(spec: SpawnSpecV1): Pick<ManagedStartSpec, "contextOrigin"> {
+  if (spec.context_origin !== undefined) return { contextOrigin: spec.context_origin }
+  if (spec.isolation === undefined || spec.isolation.merged_dir !== spec.cwd) return {}
+  return { contextOrigin: { cwd: spec.cwd, repoRoot: spec.cwd } }
 }
 
 export type BuildRespawnManagedSpecResult =
@@ -211,6 +221,7 @@ export function buildRespawnManagedSpec(record: TaskRecord, stateDir: string): B
       ...(spawnSpec.member_scoped_tool_names !== undefined
         ? { memberScopedToolNames: spawnSpec.member_scoped_tool_names }
         : {}),
+      ...respawnContextOrigin(spawnSpec),
     },
   }
 }

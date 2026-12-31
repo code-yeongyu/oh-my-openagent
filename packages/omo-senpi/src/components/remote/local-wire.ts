@@ -3,7 +3,8 @@ import { createConnection, type Socket } from "node:net"
 import { createJsonlLines } from "@oh-my-opencode/senpi-task/rpc-socket-client"
 
 import type { ThreadSocketConnect } from "../thread/live-surface-wire"
-import { engineCode, nextActionFor, remoteFailure } from "./codes"
+import { isHostTimeout, isIdentityRefusal } from "../thread/tools/session-error"
+import { engineErrorCode, engineCode, nextActionFor, remoteFailure } from "./codes"
 import type { RemoteFailure } from "./types"
 
 /**
@@ -72,18 +73,41 @@ const NO_SESSION: ReadonlySet<string> = new Set(["unknown_session", "session_not
  */
 function engineRefusal(text: string, self: string): RemoteFailure {
   const parts = text.split(/:\s*/)
+  if (parts[0] === "open_failed" && parts.length > 1) parts.shift()
+  const knownCode =
+    parts.find((part) => NO_SESSION.has(part) || engineCode(part).details?.["engine_code"] === undefined) ??
+    engineErrorCode(parts[0]) ??
+    "unsupported"
   if (parts.some((part) => NO_SESSION.has(part)))
     return remoteFailure(
       "not_found",
       `Device ${self} holds no session by that handle.`,
       "Call sessions.list or sessions.resolve for the session's current handle.",
-      { details: { kind: "session", device: self, reason: text } },
+      { details: { kind: "session", device: self, reason: knownCode } },
     )
-  const known = parts.find((part) => engineCode(part).details?.["engine_code"] === undefined)
-  const mapped = engineCode(known ?? parts[0] ?? text)
-  return remoteFailure(mapped.code, `This device's engine refused it (${text}).`, nextActionFor(mapped.code), {
-    details: { ...mapped.details, device: self, reason: text },
+  const mapped = engineCode(knownCode)
+  return remoteFailure(mapped.code, `This device's engine refused it (${knownCode}).`, nextActionFor(mapped.code), {
+    details: { ...mapped.details, device: self, reason: knownCode },
   })
+}
+
+function transportReason(error: unknown) {
+  if (isIdentityRefusal(error)) return "identity_unproven"
+  if (isHostTimeout(error)) return "timeout"
+  if (error instanceof Error && error.message.startsWith("device_unavailable:")) return "not_running"
+  switch (field(error, "code")) {
+    case "ECONNREFUSED":
+    case "ENOENT":
+      return "not_running"
+    case "EPERM":
+    case "EACCES":
+      return "permission_denied"
+    case "ETIMEDOUT":
+    case "request_timeout":
+      return "timeout"
+    default:
+      return "unreachable"
+  }
 }
 
 /**
@@ -91,20 +115,20 @@ function engineRefusal(text: string, self: string): RemoteFailure {
  * leg; nothing changing written is device_unavailable (nothing ran); a changing frame written with no answer, or answered
  * and then lost, may have run, so it is unconfirmed and uncertain.
  */
-export function wireFailure(probe: WireProbe, error: unknown, self: string, what: string): RemoteFailure {
-  const reason = error instanceof Error ? error.message : String(error)
+export function wireFailure(probe: WireProbe, self: string, what: string, error?: unknown): RemoteFailure {
+  const reason = probe.sent ? "no_reply" : transportReason(error)
   if (probe.answer?.success === false) return engineRefusal(probe.answer.error, self)
   if (probe.refused !== undefined) return engineRefusal(probe.refused, self)
   if (!probe.sent)
     return remoteFailure(
       "device_unavailable",
-      `This device's omo host could not be reached, so nothing ran there (${reason}).`,
+      `This device's omo host could not be reached, so nothing ran there.`,
       "Start omo on this device, then retry.",
       { details: { device: self, reason } },
     )
   return remoteFailure(
     "unconfirmed",
-    `This device's omo host ${probe.answer === undefined ? "did not answer" : "answered but the reply was lost"} (${reason}); it may have ${what}.`,
+    `This device's omo host ${probe.answer === undefined ? "did not answer" : "answered but the reply was lost"}. It may have ${what}.`,
     "Call sessions.list or sessions.resolve for this device before trying again.",
     { uncertain: true, details: { device: self, reason, phase: probe.answer === undefined ? "send" : "read_back" } },
   )

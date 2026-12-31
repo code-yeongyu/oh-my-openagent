@@ -94,16 +94,13 @@ export function scanOmoBins(environment: OmoBinEnvironment): readonly OmoBinEntr
   return entries
 }
 
+/** PATH and the install script's receipt can spell one Windows file in two ways. */
+export function samePath(left: string, right: string, isWindows: boolean): boolean {
+  return isWindows ? left.toLowerCase() === right.toLowerCase() : left === right
+}
+
 export function legacyOmoBins(entries: readonly OmoBinEntry[]): readonly OmoBinEntry[] {
   return entries.filter((entry) => entry.kind === "legacy")
-}
-
-export function nativeOmoBin(entries: readonly OmoBinEntry[]): OmoBinEntry | null {
-  return entries.find((entry) => entry.kind === "native") ?? null
-}
-
-export function firstOmoBinOnPath(entries: readonly OmoBinEntry[]): OmoBinEntry | null {
-  return entries.find((entry) => entry.onPath) ?? null
 }
 
 function classify(owner: OmoBinOwner | null): OmoBinKind {

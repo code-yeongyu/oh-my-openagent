@@ -21,7 +21,6 @@ set -euo pipefail
 
 REPO="code-yeongyu/oh-my-openagent"
 GITHUB_DOWNLOAD="https://github.com/${REPO}/releases/download"
-NPM_DIST_TAGS="https://registry.npmjs.org/-/package/omo-ai/dist-tags"
 VERSION_RE='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$'
 MARK_BEGIN="# >>> omo installer >>>"
 MARK_END="# <<< omo installer <<<"
@@ -86,12 +85,8 @@ resolve_version() { # resolve_version <latest|beta|X.Y.Z> <base url>
   local want="$1" base="$2" got=""
   if [[ "$want" =~ $VERSION_RE ]]; then printf '%s\n' "$want"; return; fi
   got="$(fetch "${base}/channels/${want}" - 2>/dev/null | tr -d '[:space:]' || true)"
-  if ! [[ "$got" =~ $VERSION_RE ]]; then
-    say "  ${base} did not answer for channel ${want}; asking the npm registry"
-    got="$(fetch "$NPM_DIST_TAGS" - 2>/dev/null | tr -d '[:space:]' | sed -n "s/.*\"${want}\":\"\([^\"]*\)\".*/\1/p" || true)"
-    got="${got/-0./-}"
-  fi
-  [[ "$got" =~ $VERSION_RE ]] || fail "could not resolve the ${want} channel (mirror and npm registry both failed)"
+  # No second source: any other could name an older release and install it without a word.
+  [[ "$got" =~ $VERSION_RE ]] || fail "${base} does not name the ${want} version right now. Nothing was installed. Try again later"
   printf '%s\n' "$got"
 }
 

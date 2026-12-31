@@ -11,7 +11,6 @@ import {
   type MemoryIdentityPaths,
 } from "@oh-my-opencode/memory-core"
 import type { OmoConfig, OmoMemorySettings } from "@oh-my-opencode/omo-config-core"
-import { stripTerminalControls } from "@oh-my-opencode/senpi-task/renderer-text"
 
 import type { ComponentLogger } from "../../../extension/types"
 import type { PeopleAskRunner } from "./people-ask"
@@ -118,14 +117,38 @@ export interface MemoryCommandDeps {
   isProcessAlive?(pid: number): boolean
 }
 
-/** Keep a stored field on one line without collapsing indentation in formatted rows. */
+// Both are format characters, which the secret scanner reads as a boundary and as nothing at all.
+const DROPPED = "\u200b"
+const BLANK = "\u2060"
+
+/**
+ * Mask secrets while every character the display drops, and the odd blanks \v, \f and \r, still stand as a format
+ * character: it can be the only boundary the scanner sees, or split a secret in two. Tabs and line breaks stay white
+ * space, so the scanner never joins the words around them. Only a complete colour code goes as a whole. Any other
+ * escape sequence keeps its text, so none can hide the condition of a rule.
+ */
+function plainText(text: string): string {
+  const marked = text
+    .split(/([\t\n\v\f\r])/)
+    .map((part) => {
+      if (part === "\t" || part === "\n") return part
+      if (part === "\v" || part === "\f" || part === "\r") return BLANK
+      const [start = "", ...rest] = part.split("\u001b")
+      const pieces = [start, ...rest.map((piece) => piece.replace(/^\[[0-9;]+m/, ""))]
+      return stripDisplayControls(pieces.join(DROPPED), DROPPED)
+    })
+    .join("")
+  return redactSecretLikeMaterial(marked).replaceAll(DROPPED, "").replaceAll(BLANK, " ")
+}
+
+/** A stored field as plain text on one line. */
 export function displayLine(line: string): string {
-  return stripDisplayControls(stripTerminalControls(line))
+  return plainText(line).replace(/[\t\n]/g, " ")
 }
 
 /** Notify (when a UI is present) and return the same text for headless consumers. */
 export function respond(ctx: MemoryCommandContext, text: string, level: NotifyLevel = "info"): string {
-  const safe = redactSecretLikeMaterial(text.split(/\r?\n/).map(displayLine).join("\n"))
+  const safe = plainText(text.replaceAll("\r\n", "\n"))
   ctx.ui?.notify(safe, level)
   return safe
 }

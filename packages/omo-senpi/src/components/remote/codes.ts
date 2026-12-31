@@ -31,6 +31,14 @@ export const remoteFailure = (
   extra: Omit<RemoteFailure, "kind" | "code" | "message" | "next_action"> = {},
 ): RemoteFailure => ({ kind: "error", code, message, next_action, ...extra })
 
+export const incompleteEngineListing = (device?: string) =>
+  remoteFailure("device_unavailable", "The engine listing is incomplete.", "Retry the request.", {
+    details: { reason: "listing_incomplete", ...(device === undefined ? {} : { device }) },
+  })
+
+export const engineErrorCode = (value: unknown): string | undefined =>
+  typeof value === "string" && /^[a-z][a-z0-9_]*$/.test(value) ? value : undefined
+
 type LocalApiCode = ErrorCode | ClientErrorCode
 type Mapped = { readonly code: RemoteCode; readonly details?: Readonly<Record<string, unknown>> }
 

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { connectDeviceService } from "@oh-my-opencode/device-service-core/device-service"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync, realpathSync } from "node:fs"
 import { Socket } from "node:net"
 import { tmpdir, userInfo } from "node:os"
 import { join } from "node:path"
@@ -15,6 +15,7 @@ import {
 import { type ContractHost, withContractHost } from "../../../../senpi-task/src/runners/rpc-host/testing/contract-host"
 import { createLiveThreadSurface } from "../thread/live-surface"
 import { DEADLINES } from "./deadlines"
+import { wireFailure } from "./local-wire"
 import { createLocalSessions } from "./local-sessions"
 import { canonicalizeThreadHandle, handleOf } from "./seams"
 import { clientMessageIdOf } from "../thread/remote/client-message-id"
@@ -994,6 +995,16 @@ describe("an open on this device", () => {
       expect(failure).toMatchObject({ code: "unconfirmed", uncertain: true })
       git("worktree", "unlock", worktree)
       git("worktree", "remove", "--force", worktree)
+      expect(failure.details?.["left"]).toEqual({
+        code: "partial_commit",
+        details: {
+          reason: "worktree_left_behind",
+          path: worktree,
+          branch: "rs-l5",
+          repository: expect.toSatisfy((path) => realpathSync.native(path) === realpathSync.native(repo)),
+          left: { folder: true, branch: true },
+        },
+      })
     })
   })
 
@@ -1004,12 +1015,42 @@ describe("an open on this device", () => {
       const { client } = await localClient(host, selfWorld(), undefined, () => socket)
       const request = { device: SELF, workspace: host.root, idempotency_key: "local-2" }
       const failure = failureOf(await client.sessions.open(request))
-      expect(failure).toMatchObject({ code: "device_unavailable", details: { device: SELF } })
+      expect(failure).toMatchObject({ code: "device_unavailable", details: { device: SELF, reason: "not_running" } })
       expect(failure.uncertain).toBeUndefined()
       expect(opensOn(host)).toEqual([])
       socket = host.socket
       expect((await valueOf(client.sessions.open(request))).thread).toBe(SELF_SESSION)
       expect(opensOn(host)).toHaveLength(1)
+    })
+  })
+
+  test.each([
+    ["ECONNREFUSED", "not_running"],
+    ["ENOENT", "not_running"],
+    ["EACCES", "permission_denied"],
+    ["EPERM", "permission_denied"],
+    ["ETIMEDOUT", "timeout"],
+    ["bad_proof", "identity_unproven"],
+    ["other", "unreachable"],
+  ])("#given a local dial failure %s #then the wire reports %s without diagnostics", (code, reason) => {
+    const error = Object.assign(new Error("/private/rpc.sock"), {
+      code,
+      ...(code === "bad_proof" ? { sessionText: "private key path" } : {}),
+    })
+    const failure = wireFailure({ sent: false }, SELF, "opened a session", error)
+    expect(failure.details?.["reason"]).toBe(reason)
+    expect(JSON.stringify(failure)).not.toContain("private")
+  })
+
+  test("#given an unfamiliar engine refusal #then get keeps the code and drops the diagnostic", async () => {
+    await withContractHost({ silent: ["get_state"] }, async (host) => {
+      const { client } = await localClient(host, selfWorld(), (frame, socket) => {
+        if (frame["type"] === "get_state")
+          fakeReply(socket, frame, { success: false, errorCode: "future_refusal", error: "private /keys/path" })
+      })
+      const failure = failureOf(await client.sessions.get(SELF_SESSION))
+      expect(failure).toMatchObject({ code: "unsupported", details: { engine_code: "future_refusal" } })
+      expect(JSON.stringify(failure)).not.toContain("private")
     })
   })
 
@@ -1463,5 +1504,28 @@ describe("an open on this device", () => {
       })
       expect(host.mutations).toEqual([])
     })
+  })
+})
+
+test("#given only a desktop host responds #then the CLI can still confirm absence", async () => {
+  await withContractHost({}, async (host) => {
+    const local = createLocalSessions(async (connect) =>
+      createLiveThreadSurface(undefined, {
+        connect,
+        socket: join(host.root, "missing.sock"),
+        keyRoot: host.root,
+        env: { OMO_CODING_AGENT_DIR: host.root },
+        registry: async () => [
+          {
+            dir: host.root,
+            socket: host.socket,
+            identity: "endpoint",
+            endpoint_kind: "rpc_host",
+            registry_version: null,
+          },
+        ],
+      }),
+    )
+    expect(await local.members.read({ device: "local", session: "other" })).toMatchObject({ code: "not_found" })
   })
 })

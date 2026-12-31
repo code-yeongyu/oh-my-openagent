@@ -37,6 +37,19 @@ export const computerDesktopMutations = {
       "handBack",
     ],
   ],
+  "computer-macos-background-pointer": [
+    ["  if (aimVersion !== windowVersion) return\n", "", "neverPressesAChangedWindow", "press"],
+    ["  if (!onSpace) return // press\n", "", "onlyAReleaseIsSentOffSpace", "press"],
+    ["  if (!onSpace) return // drag\n", "", "onlyAReleaseIsSentOffSpace", "drag"],
+    ["  if (aimVersion !== windowVersion) return // drag\n", "", "neverDragsAChangedWindow", "drag"],
+    ["  if (held && refusing) return\n  if (held) {", "  if (held && !refusing) {", "aStopLeavesNothingDown", "stop"],
+    [
+      "  if (refusing) return\n  held = false\n  releases = releases + 1",
+      "  if (refusing) return\n  releases = releases + 1",
+      "everyPressOwesOneRelease",
+      "lift",
+    ],
+  ],
   "computer-lease-end": [
     [
       '  if (why === "escape" || why === "takeover") suspended = true',
