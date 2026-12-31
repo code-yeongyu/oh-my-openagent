@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 
 import { mkdir, readFile, stat } from "../fs/resilient"
+import { createNodeGitExec } from "../git/exec"
 import type { MemoryIdentity } from "../identity"
 import type { TranscriptJournal } from "../journal"
 import { createLockRecord, reflectionSchedulerLockPath, withLock } from "../locks"
@@ -26,7 +27,7 @@ import {
   type ReflectionFailureSignal,
   type ReflectionParkState,
 } from "./park"
-import { loadDreamBudget } from "./dream-budget-loader"
+import { createDreamBudgetLoader } from "./dream-budget-loader"
 import { PARK_FILENAME, ReflectionParkFile, type ReflectionParkTransition } from "./park-file"
 import {
   currentLauncherIdentity,
@@ -40,12 +41,18 @@ import {
 
 import { recordReflectionRunIdMark, reflectionRunNumber } from "./run-id-high-water"
 
-export {
-  deliverDreamBudgetMiss,
-  hasDreamBudgetHistory,
-  loadDreamBudget,
-  recordDreamBudgetMiss,
-} from "./dream-budget-loader"
+// Keep Git and lock initialization out of the loader when the SDK imports the memory barrel.
+function budget() {
+  return createDreamBudgetLoader({ createNodeGitExec, createLockRecord, reflectionSchedulerLockPath, withLock })
+}
+
+type Budget = ReturnType<typeof budget>
+export const loadDreamBudget = () => budget().loadDreamBudget()
+export const recordDreamBudgetMiss = (...args: Parameters<Budget["recordDreamBudgetMiss"]>) =>
+  budget().recordDreamBudgetMiss(...args)
+export const deliverDreamBudgetMiss = (...args: Parameters<Budget["deliverDreamBudgetMiss"]>) =>
+  budget().deliverDreamBudgetMiss(...args)
+export { hasDreamBudgetHistory } from "./dream-budget-loader"
 export { isDreamBudgetMiss, type DreamBudgetMiss } from "./dream-budget-record"
 export type { ReflectionLauncherIdentity } from "./reservation-files"
 
