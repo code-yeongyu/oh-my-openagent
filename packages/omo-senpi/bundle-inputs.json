@@ -1642,6 +1642,8 @@
     "packages/omo-senpi/src/components/memory/worker/remediation.ts",
     "packages/omo-senpi/src/components/memory/worker/reservation-run-ledger.ts",
     "packages/omo-senpi/src/components/memory/worker/resolve-model.ts",
+    "packages/omo-senpi/src/components/memory/worker/retained-confirmation.ts",
+    "packages/omo-senpi/src/components/memory/worker/retained-copies.ts",
     "packages/omo-senpi/src/components/memory/worker/retained-notice.ts",
     "packages/omo-senpi/src/components/memory/worker/retained-session.ts",
     "packages/omo-senpi/src/components/memory/worker/run-artifacts.ts",

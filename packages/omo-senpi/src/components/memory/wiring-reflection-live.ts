@@ -169,6 +169,7 @@ export function createMemoryReflectionLiveWiring(
               sessionId,
               api,
               identityContext: identity,
+              trackNoticeScan: track,
               retainedSession: identity.oneShot
                 ? undefined
                 : createRetainedSession(

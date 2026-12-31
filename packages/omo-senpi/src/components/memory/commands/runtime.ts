@@ -45,6 +45,9 @@ export {
 // The reflection child's write guard is a file written when a run starts, so the entry bundle loads its text from here.
 export { writeChildWriteConfinement } from "../worker/child-write-confinement"
 
+// Inspect retained copies and verify their session entries only when copies need attention.
+export { deliverCopyNotice, scanRetainedCopies } from "../worker/retained-copies"
+
 type CommandRegistrar = (pi: MemoryCommandPort, deps: MemoryCommandDeps) => void
 
 const REGISTRARS: Readonly<Record<LazyMemoryCommandName, CommandRegistrar>> = {
