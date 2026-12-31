@@ -1,7 +1,7 @@
 //! A scripted macOS capture seam: windows, process starts, AX facts, displays, the SkyLight
 //! route and the helper, each recording what it was asked.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use image::{ImageBuffer, ImageFormat, Rgba};
@@ -14,7 +14,9 @@ use crate::capture::helper::{
 };
 use crate::capture::placement::{ManagedDisplay, SpaceFault, SpaceReader};
 use crate::capture::seam::{CaptureHelper, CaptureOs, SkylightCapture};
-use crate::capture::types::{AxWindowFacts, CaptureFault, CgWindow, DisplayRecord, RawFrame};
+use crate::capture::types::{
+    AxWindow, AxWindowFacts, CaptureFault, CgWindow, DisplayRecord, RawFrame,
+};
 
 pub const OWN_PID: u32 = 4242;
 
@@ -166,6 +168,9 @@ pub struct FakeOs {
     pub starts: BTreeMap<u32, u64>,
     pub start_reads: BTreeMap<u32, u32>,
     pub ax: BTreeMap<u32, AxWindowFacts>,
+    /// Applications that do not answer accessibility.
+    pub hung: BTreeSet<u32>,
+    pub ax_asked: BTreeMap<u32, u32>,
     pub frontmost: Option<u32>,
     /// Unscripted windows and displays read as a missing SkyLight symbol.
     pub spaces: BTreeMap<u32, Vec<u64>>,
@@ -240,8 +245,13 @@ impl CaptureOs for FakeOs {
         self.frontmost
     }
 
-    fn ax_window(&mut self, window: &CgWindow) -> Option<AxWindowFacts> {
-        self.ax.get(&window.number).cloned()
+    fn ax_window(&mut self, window: &CgWindow) -> AxWindow {
+        *self.ax_asked.entry(window.pid).or_default() += 1;
+        if self.hung.contains(&window.pid) {
+            return AxWindow::Unanswered;
+        }
+        let facts = self.ax.get(&window.number).cloned();
+        facts.map_or(AxWindow::NotListed, AxWindow::Known)
     }
 
     fn displays(&mut self) -> Result<Vec<DisplayRecord>, Refusal> {

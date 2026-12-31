@@ -16,7 +16,7 @@ pub(crate) use helper_process::path as helper_path;
 pub use helper_process::HELPER_NAME;
 
 use crate::capture::seam::{CaptureHelper, CaptureOs, SkylightCapture};
-use crate::capture::types::{AxWindowFacts, CaptureFault, CgWindow, DisplayRecord};
+use crate::capture::types::{AxWindow, CaptureFault, CgWindow, DisplayRecord};
 use crate::guard::GuardView;
 
 /// The live macOS capture seam.
@@ -59,10 +59,10 @@ impl CaptureOs for Os {
         ax::frontmost_pid()
     }
 
-    fn ax_window(&mut self, window: &CgWindow) -> Option<AxWindowFacts> {
+    fn ax_window(&mut self, window: &CgWindow) -> AxWindow {
         // An application that hangs costs its limit per window; the end of a lease waits for none.
         if self.guard.has_ended() {
-            return None;
+            return AxWindow::Unanswered;
         }
         ax::facts(window)
     }

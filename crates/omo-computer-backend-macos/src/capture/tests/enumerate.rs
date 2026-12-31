@@ -6,6 +6,7 @@ use omo_computer_core::backend::{CaptureOptions, Target, WindowFilter};
 
 use super::kit::{window, FakeOs, OWN_PID};
 use crate::capture::enumerate::MAX_LISTED;
+use crate::capture::placement::ManagedDisplay;
 use crate::capture::types::{AxWindowFacts, CgWindow};
 use crate::capture::{CaptureRouteTaken, Capturer};
 
@@ -75,31 +76,48 @@ fn no_listing_record_has_identity_none() {
 /// screen, on no Space and unknown to accessibility.
 #[test]
 fn a_window_that_an_application_never_shows_is_not_listed() {
-    let off_screen = |number| CgWindow {
+    const HUNG: u32 = 43;
+    let off_screen = |number, pid| CgWindow {
         on_screen: false,
-        ..window(number, 42)
+        ..window(number, pid)
     };
     let mut os = FakeOs::with_windows(vec![
         window(1, 42),
-        off_screen(2),
-        off_screen(3),
-        off_screen(4),
-        off_screen(5),
+        off_screen(2, 42),
+        off_screen(3, 42),
+        off_screen(4, 42),
+        off_screen(5, 42),
         window(6, 42),
+        off_screen(7, HUNG),
+        off_screen(8, HUNG),
     ]);
+    os.managed = Some(vec![ManagedDisplay {
+        current: Some(9),
+        spaces: vec![9, 7],
+    }]);
+    let on = |number, spaces: &[u64]| (number, spaces.to_vec());
     os.spaces = BTreeMap::from([
-        (1, vec![9]),
-        (2, vec![]),
-        (3, vec![7]),
-        (4, vec![]),
-        (6, vec![]),
+        on(1, &[9]),
+        on(2, &[]),
+        on(3, &[7]),
+        on(4, &[]),
+        on(6, &[]),
+        on(7, &[]),
+        on(8, &[]),
     ]);
     os.ax.insert(4, AxWindowFacts::default());
+    os.hung.insert(HUNG);
     let mut capturer = Capturer::new(os, OWN_PID);
     let list = capturer.windows(&WindowFilter::default()).expect("listing");
     let ids: Vec<_> = list.windows.iter().map(|w| w.id.as_str()).collect();
-    // 3 is on another desktop, 4 known to accessibility, 5 unread, 6 on screen.
-    assert_eq!(ids, ["1", "3", "4", "5", "6"]);
+    // 3 is on another desktop, 4 known to accessibility, 5 unread, 6 on screen, 7 and 8 of an
+    // application that does not say what it knows.
+    assert_eq!(ids, ["1", "3", "4", "5", "6", "7", "8"]);
+    assert_eq!(
+        capturer.os().ax_asked.get(&HUNG),
+        Some(&1),
+        "one limit per application that hangs, not one per window"
+    );
     let hidden = capturer.capture(&Target::Window("2".into()), &NO_CURSOR);
     assert!(hidden.is_err(), "{hidden:?}");
 }
