@@ -11,6 +11,7 @@ import { join } from "node:path"
 
 import { existsSync, mkdir, rm } from "../../../fs/resilient"
 import { createNodeGitExec, type GitExec } from "../../../git/exec"
+import { withGitLockRetry } from "../../../git/config-lock"
 import { withStrandedGitLockRecovery } from "../../../git/repo-lock-sweep"
 import { STABLE_LOG_OUTPUT } from "../../../git/stable-log-output"
 import type { SyncRepo } from "../ports"
@@ -70,10 +71,10 @@ export function createGitSyncRepo(options: GitSyncRepoOptions): SyncRepo {
       const present: string[] = []
       const missing: string[] = []
       for (const path of paths) (existsSync(join(root, path)) ? present : missing).push(path)
-      if (present.length > 0) await run([LITERAL, "add", "-A", "--", ...present], inIndex)
+      if (present.length > 0) await withGitLockRetry(() => run([LITERAL, "add", "-A", "--", ...present], inIndex))
       if (missing.length > 0)
         await run([LITERAL, "rm", "--cached", "-q", "--ignore-unmatch", "--", ...missing], inIndex)
-      return await run(["write-tree"], inIndex)
+      return await withGitLockRetry(() => run(["write-tree"], inIndex))
     } finally {
       await rm(index, { force: true })
     }
@@ -104,10 +105,10 @@ export function createGitSyncRepo(options: GitSyncRepoOptions): SyncRepo {
       for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt += 1) {
         const parent = await head()
         const tree = await treeOnto(parent, paths)
-        const commit = await run(["commit-tree", tree, ...(parent === null ? [] : ["-p", parent]), "-F", "-"], {
+        const commit = await withGitLockRetry(() => run(["commit-tree", tree, ...(parent === null ? [] : ["-p", parent]), "-F", "-"], {
           env: author,
           stdin: message,
-        })
+        }))
         // A lock file a crashed writer left behind goes through the same recovery as a memory write:
         // reclaimed when its owner is proven dead, otherwise surfaced as StrandedGitLockError.
         const moved = await withStrandedGitLockRecovery(root, () => moveHead(commit, parent))
