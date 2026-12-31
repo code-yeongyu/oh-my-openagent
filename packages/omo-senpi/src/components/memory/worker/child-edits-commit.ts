@@ -166,3 +166,30 @@ function errorCode(error: unknown): string | undefined {
   if (!(error instanceof Error) || !("code" in error)) return undefined
   return typeof error.code === "string" ? error.code : undefined
 }
+
+// Dreams snapshot the child's files intact, including an accidentally misplaced message.
+// Its text is read only to label the snapshot. The private index excludes these paths.
+export async function dreamChildInput(tree: ReflectionWorktree, runDir: string, agentId: string, saved: boolean) {
+  const input = { agentId, message: "", messagePaths: MISPLACED_MESSAGE_FILENAMES }
+  if (await gitAdministrationChanged(tree)) return input
+  if ((await readOptional(join(runDir, CHILD_CONFINEMENT_LOADED_FILENAME))) === null && !saved)
+    return {
+      status: "failed" as const,
+      detail: "The child's guard was not in force, so none of this run's edits are kept",
+    }
+  if (saved) return input
+  const status = await git(tree, ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all"])
+  if (status.code !== 0) return { status: "failed" as const, detail: status.stderr }
+  const edits = porcelainPaths(status.stdout)
+  for (const path of MISPLACED_MESSAGE_FILENAMES) {
+    if (!edits.some((edit) => edit.path === path)) continue
+    const file = join(tree.dir, path)
+    try {
+      if ((await lstat(file)).isFile()) input.message ||= await readFile(file, "utf8")
+    } catch (error) {
+      if (errorCode(error) !== "ENOENT") throw error
+    }
+  }
+  input.message = await childMessage(runDir, "dream", input.message)
+  return input
+}

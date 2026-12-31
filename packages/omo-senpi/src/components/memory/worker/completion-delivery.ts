@@ -46,7 +46,7 @@ export async function consumePendingReflectionCompletions(
   const consumed: ReflectionCompletionRecord[] = []
   const collapsed: ReflectionCompletionRecord[] = []
   for (const [index, record] of fresh.entries()) {
-    if (index < DETAILED_DRAIN_LIMIT || (record.droppedCount ?? 0) > 0) {
+    if (index < DETAILED_DRAIN_LIMIT || (record.droppedCount ?? 0) > 0 || record.staleDreamCount === 3) {
       consumed.push(await deliverReflectionCompletion(completionsDir, record, live))
     } else {
       collapsed.push(record)

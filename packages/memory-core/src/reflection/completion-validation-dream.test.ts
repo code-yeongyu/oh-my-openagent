@@ -20,8 +20,14 @@ async function dream(before: Record<string, string>, edits: Record<string, strin
   const result = await validateCompletion(tree, tree.baseSha, tree.exec, { kind: "dream" })
   if (result.status !== "valid") throw new Error(JSON.stringify(result))
   for (const { path } of result.dropped ?? []) {
-    if (path in before) expect(await read(tree.dir, path)).toBe(before[path])
-    else expect(await git(tree.dir, "ls-files", "--", path)).toBe("")
+    if (path in before) {
+      const restored = await tree.exec.run(["cat-file", "blob", result.tipSha + ":" + path], {
+        cwd: tree.dir,
+        timeoutMs: 30_000,
+      })
+      expect(restored.code).toBe(0)
+      expect(restored.stdout).toBe(before[path])
+    } else expect(await git(tree.dir, "ls-tree", result.tipSha, "--", path)).toBe("")
   }
   return { tree, result }
 }

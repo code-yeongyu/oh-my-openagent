@@ -46,6 +46,7 @@ export interface ReservationRunLedger {
   readonly commonConfigSnapshot: string | null
   readonly finalizePhase?: "validated" | "integrated" | "settled"
   readonly proposalTipSha?: string
+  readonly validationRules?: string
   readonly validatedTipSha?: string
   readonly validatedChangedPaths?: readonly string[]
   readonly integrationSha?: string
@@ -165,6 +166,7 @@ export function parseReservationRunLedger(value: unknown): ReservationRunLedger 
   }
   for (const field of [
     "proposalTipSha",
+    "validationRules",
     "validatedTipSha",
     "integrationSha",
     "finalizeReason",

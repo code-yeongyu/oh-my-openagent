@@ -1,0 +1,148 @@
+import { dirname } from "node:path"
+import { AGREEMENTS_PATH } from "../agreements/types"
+import { privateTree } from "../git/private-tree"
+import { quoteUnsafeDescription } from "../memfs/quote-description"
+import {
+  dreamGit,
+  changedBodies,
+  finalTip,
+  readEntries,
+  replaceEntries,
+  snapshotProposal,
+  writeBodies,
+} from "./completion-dream-index"
+import { planLinkRepair } from "./completion-links"
+import { findLostLines } from "./completion-lost-lines"
+import { findProtectedNotes } from "./completion-protected"
+import { literalPathspecRunner, renameSources } from "./completion-repair"
+import { findCommitSecretFailures } from "./completion-secret-scan"
+import {
+  findFrontmatterFailures,
+  isConfinedRepoPath,
+  listReflectionChangedPaths,
+  type CompletionValidation,
+  type CompletionValidationOptions,
+} from "./completion-validation"
+import type { ReflectionWorktree } from "./worktree"
+
+/** Nothing from a previously validated ledger is an approval. The only durable input is the raw proposal.
+ * Tree objects created while screening have no commit or ref. The child and its index remain untouched. */
+export async function calculateDream(
+  tree: ReflectionWorktree,
+  base: string,
+  options: CompletionValidationOptions,
+): Promise<CompletionValidation> {
+  const { dir, exec } = tree
+  const run = dreamGit(tree)
+  let proposal = options.proposalTipSha
+  if (!proposal) {
+    const head = (await run(["rev-parse", "--verify", "HEAD"])).trim()
+    const dirty = await run(["--no-optional-locks", "status", "--porcelain"])
+    if (dirty && !options.child) return { status: "dirty_uncommitted", detail: dirty }
+    proposal = dirty && options.child ? await snapshotProposal(tree, run, head, options.child.message) : head
+    await options.onDreamProposal?.(proposal)
+  }
+  if (
+    !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(proposal) ||
+    (await exec.run(["merge-base", "--is-ancestor", base, proposal], { cwd: dir, timeoutMs: 30_000 })).code !== 0
+  )
+    return { status: "failed", detail: "Dream proposal is not based on the recorded launch SHA" }
+  const original = proposal
+  const changes = async (tip: string) =>
+    (await run(["diff", "--no-renames", "--name-only", "-z", base, tip, "--"])).split("\0").filter(Boolean)
+  const paths = await changes(original)
+  for (const path of paths) {
+    if (!isConfinedRepoPath(tree.parent.dir, path) || path.split("/").includes(".git"))
+      return { status: "failed", detail: "Changed path escapes the memory repository" }
+    if (path === AGREEMENTS_PATH)
+      return {
+        status: "failed",
+        detail: `Reflection may not modify ${AGREEMENTS_PATH}; agreements change only through the facts lane and /agreements`,
+      }
+  }
+  const dropped = new Map<string, string>()
+  for (const path of options.restoredPaths ?? []) dropped.set(path, "the dream previously omitted the note")
+  const report = () => (dropped.size ? { dropped: [...dropped].map(([path, reason]) => ({ path, reason })) } : {})
+  const none = (): CompletionValidation => ({ status: "no_changes", tipSha: base, changedPaths: [], ...report() })
+  if (!paths.length) return none()
+  const before = await readEntries(run, base)
+  const proposed = await readEntries(run, original)
+  const bodies = await changedBodies(tree, paths, before, proposed)
+  const literal = literalPathspecRunner(exec, dir)
+  const aliases = await renameSources(literal, base, original)
+  const raw = (argv: readonly string[], stdin?: string) => exec.run(argv, { cwd: dir, timeoutMs: 30_000, stdin })
+  const git = async (argv: readonly string[], stdin?: string) => {
+    const result = await raw(argv, stdin)
+    if (result.code !== 0) throw new Error(result.stderr.trim() || "Cannot read dream tree")
+    return result
+  }
+  return privateTree(
+    dirname(tree.commonConfigPath),
+    run,
+    original,
+    async (index, writeTree): Promise<CompletionValidation> => {
+      const restore = async (removed: Iterable<string>) => {
+        const patch = new Map<string, string | undefined>()
+        for (const path of removed) {
+          patch.set(path, before.get(path))
+          const from = aliases.get(path)
+          if (from) patch.set(from, before.get(from))
+        }
+        await replaceEntries(index, patch, base.length)
+      }
+      if (options.child) {
+        const messages = new Set(options.child.messagePaths)
+        const skip = paths.filter((path) => messages.has(path))
+        const writes = new Map<string, string>()
+        for (const path of paths) {
+          if (!path.endsWith(".md") || !proposed.get(path)?.startsWith("100")) continue
+          const text = bodies.after.get(path) ?? ""
+          if (!text && !before.has(path)) skip.push(path)
+          const fixed = quoteUnsafeDescription(text)
+          if (fixed !== undefined) {
+            writes.set(path, fixed)
+            bodies.after.set(path, fixed)
+          }
+        }
+        await restore(skip)
+        await writeBodies(index, writes, proposed, base.length)
+      }
+      let candidate = (await writeTree()).trim()
+      const invalid = await findFrontmatterFailures(exec, dir, base, candidate, await changes(candidate), bodies)
+      for (const [path, reason] of await findProtectedNotes(git, base, candidate, "dream", bodies))
+        invalid.set(path, reason)
+      for (const { path, detail } of await findCommitSecretFailures(raw, candidate, base)) invalid.set(path, detail)
+      for (const [path, reason] of invalid) dropped.set(path, reason)
+      if (invalid.size) {
+        await restore(invalid.keys())
+        candidate = (await writeTree()).trim()
+      }
+      // Restoring a rename can bring back its source as well. Recheck against the launch
+      // tree until every remaining source has a surviving copy. Never advance the base.
+      for (;;) {
+        const losses = await findLostLines(git, base, candidate, dropped.size > 0)
+        if (!losses.size) break
+        for (const [path, reason] of losses) dropped.set(path, reason)
+        await restore(losses.keys())
+        const next = (await writeTree()).trim()
+        if (next === candidate) throw new Error("Cannot restore a protected dream entry")
+        candidate = next
+      }
+      const byChild = new Set(await changes(candidate))
+      if (!byChild.size) return none()
+      const repairs = await planLinkRepair(literal, base, candidate, new Set(dropped.keys()))
+      await writeBodies(index, repairs, proposed, base.length)
+      const result = (await writeTree()).trim()
+      const linkRepairs = [...repairs.keys()].filter((path) => !byChild.has(path)).sort()
+      const tipSha = await finalTip(run, base, original, result, report().dropped ?? [], options.child?.agentId)
+      return {
+        status: "valid",
+        tipSha,
+        changedPaths: await listReflectionChangedPaths(exec, dir, base, tipSha),
+        dream: { proposalTipSha: original, restoredPaths: [...dropped.keys()] },
+        ...report(),
+        ...(linkRepairs.length ? { linkRepairs } : {}),
+      }
+    },
+  )
+}

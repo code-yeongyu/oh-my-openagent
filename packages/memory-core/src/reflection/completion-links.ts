@@ -14,6 +14,11 @@ import type { ReflectionWorktree } from "./worktree"
 import type { ValidatedReflectionTip } from "./worktree-integration"
 import { repointLinks } from "./link-rewrite"
 
+export { publicationMarker, resumePublication } from "./worktree-publication"
+export { healStrandedMerge } from "./worktree-integration-heal"
+export { mergeValidatedTip } from "./worktree-integration-merge"
+export { calculateDream } from "./completion-dream-tree"
+
 // Loaded with the link repair, only when a run is finalized.
 export { findSecretLikeFailures } from "./completion-secret-scan"
 export { findProtectedNotes } from "./completion-protected"
@@ -23,11 +28,13 @@ export { findLostLines } from "./completion-lost-lines"
 export async function isStaleDream(
   tree: ReflectionWorktree,
   tip: string,
-  dream: NonNullable<ValidatedReflectionTip["dream"]>,
+  dream: ValidatedReflectionTip["dream"],
+  head: string,
+  merged: string,
 ): Promise<boolean> {
-  return checkDream(tree, tip, dream, async (head, merged, writerPaths) => {
+  return checkDream(tree, tip, dream, head, merged, async (head, merged, writerPaths) => {
     const run = literalPathspecRunner(tree.exec, tree.parent.dir)
-    const repairs = await planLinkRepair(run, head, merged, new Set(dream.restoredPaths))
+    const repairs = await planLinkRepair(run, head, merged, new Set(dream?.restoredPaths))
     return [...repairs.keys()].some((path) => writerPaths.has(path))
   })
 }
@@ -125,7 +132,7 @@ export async function applyLinkRepair(
   return { tipSha, linkRepairs: [...writes.keys()].filter((path) => !byRun.has(path)).sort() }
 }
 
-async function planLinkRepair(
+export async function planLinkRepair(
   run: Run,
   baseSha: string,
   runTip: string,

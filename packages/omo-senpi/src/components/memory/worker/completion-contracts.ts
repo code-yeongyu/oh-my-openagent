@@ -40,6 +40,7 @@ export interface ReflectionCompletionRecord {
   readonly origin?: DreamOrigin
   readonly outcome: ReflectionOutcome
   readonly reason?: string
+  readonly staleDreamCount?: number
   readonly detail?: string
   readonly startedAt: string
   /** Palace Reflection-tab contract: ISO completion timestamp used for newest-first ordering. */

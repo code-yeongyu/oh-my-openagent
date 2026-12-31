@@ -26,7 +26,7 @@ export function describeDroppedEntries(dropped: readonly DroppedEntry[]): string
 }
 
 /** JSON keeps any path (a ' | ', a newline) intact on read-back; the values are redacted before they are written. */
-const trailerLine = (entry: DroppedEntry): string =>
+export const trailerLine = (entry: DroppedEntry): string =>
   `${DROPPED_TRAILER}: ${JSON.stringify({ path: redactSecretLikeMaterial(entry.path), reason: redactSecretLikeMaterial(entry.reason) })}`
 
 function parseTrailerValue(value: string): DroppedEntry | undefined {
@@ -98,7 +98,7 @@ async function must(run: Run, argv: readonly string[]): Promise<string> {
 }
 
 /** destination -> source of every rename in base..tip, so dropping a moved file also undoes the move. */
-async function renameSources(run: Run, baseSha: string, tipSha: string): Promise<Map<string, string>> {
+export async function renameSources(run: Run, baseSha: string, tipSha: string): Promise<Map<string, string>> {
   const out = await must(run, ["diff", "--name-status", "-M", "-z", `${baseSha}..${tipSha}`, "--"])
   const parts = out.split("\0")
   const sources = new Map<string, string>()

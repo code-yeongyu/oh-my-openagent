@@ -78,6 +78,8 @@ export interface CompletionValidationOptions {
   /** Existing notes the parent restored before committing a dream's file edits. */
   readonly restoredPaths?: readonly string[]
   /** Save the proposal before any repair can hide an overlap with another writer. */
+  readonly proposalTipSha?: string
+  readonly child?: { agentId: string; message: string; messagePaths: readonly string[] }
   readonly onDreamProposal?: (tipSha: string) => Promise<void>
 }
 
@@ -94,6 +96,10 @@ export async function validateCompletion(
       return { status: "failed", detail: "Git administration files were modified" }
     }
 
+    if (options.kind === "dream") {
+      const { calculateDream } = await import("#memory-completion-links")
+      return await calculateDream({ ...worktree, exec }, recordedBase, options)
+    }
     const status = await git(exec, worktree.dir, ["status", "--porcelain"])
     if (status.stdout.trim()) return { status: "dirty_uncommitted", detail: status.stdout }
 
@@ -106,27 +112,23 @@ export async function validateCompletion(
       return { status: "failed", detail: "Reflection branch is not based on the recorded launch SHA" }
     }
     if (tipSha === recordedBase) {
-      const dropped = restoredEntries(options)
-      return { status: "no_changes", tipSha, changedPaths: [], ...(dropped.length ? { dropped } : {}) }
+      return { status: "no_changes", tipSha, changedPaths: [] }
     }
 
     // A tip that is provably the gate's own earlier link repair is set aside, so the run is screened alone and the
     // repair is recomputed on the screened tip; the screen never sees, drops or squashes the repair.
     // The link repair is a lazy sidecar in bundles that map `#memory-completion-links` (omo-senpi's omo.js).
     const { applyLinkRepair, recognizeLinkRepair } = await import("#memory-completion-links")
-    if (options.kind === "dream") await options.onDreamProposal?.(tipSha)
     const prior = await recognizeLinkRepair(exec, worktree.dir, recordedBase, tipSha)
     if (prior !== undefined) await git(exec, worktree.dir, ["reset", "-q", "--hard", prior.runTip])
-    const screened = await screenEntries(exec, worktree, recordedBase, prior?.runTip ?? tipSha, options)
+    const screened = await screenEntries(exec, worktree, recordedBase, prior?.runTip ?? tipSha)
     if (screened.status !== "valid") return screened
     const dropped = (screened.dropped ?? []).map((entry) => entry.path)
     const repair = await applyLinkRepair(exec, worktree.dir, recordedBase, screened.tipSha, dropped, prior)
-    const dream = options.kind === "dream" ? { dream: { proposalTipSha: tipSha, restoredPaths: dropped } } : {}
-    if (repair === undefined) return { ...screened, ...dream }
+    if (repair === undefined) return screened
     const changedPaths = await listReflectionChangedPaths(exec, worktree.dir, recordedBase, repair.tipSha)
     return {
       ...screened,
-      ...dream,
       tipSha: repair.tipSha,
       changedPaths,
       ...(repair.linkRepairs.length === 0 ? {} : { linkRepairs: repair.linkRepairs }),
@@ -143,11 +145,6 @@ export function pathsOutsideTarget(
 ): string[] {
   const repairs = new Set(validation.linkRepairs ?? [])
   return validation.changedPaths.filter((path) => !allowed.includes(path) && !repairs.has(path))
-}
-
-function restoredEntries(options: CompletionValidationOptions): DroppedEntry[] {
-  if (options.kind !== "dream") return []
-  return (options.restoredPaths ?? []).map((path) => ({ path, reason: "the dream emptied the note" }))
 }
 
 const MAX_REPAIR_ROUNDS = 3
@@ -168,12 +165,10 @@ async function screenEntries(
   worktree: ReflectionWorktree,
   recordedBase: string,
   startTip: string,
-  options: CompletionValidationOptions,
 ): Promise<CompletionValidation> {
-  const { findProtectedNotes, findSecretLikeFailures, findShrunkNotes, findLostLines } =
-    await import("#memory-completion-links")
+  const { findProtectedNotes, findSecretLikeFailures, findShrunkNotes } = await import("#memory-completion-links")
   const dir = worktree.dir
-  const dropped = new Map(restoredEntries(options).map(({ path, reason }) => [path, reason]))
+  const dropped = new Map<string, string>()
   // A retry can start on any repair commit. Its earlier refusals must make this screen strict
   // before checking the remaining proposal against the original launch tree.
   for (const entry of await readTrailersAt(exec, dir, recordedBase, startTip)) dropped.set(entry.path, entry.reason)
@@ -206,15 +201,11 @@ async function screenEntries(
     }
     const secrets = await findSecretLikeFailures((argv, stdin) => run(exec, dir, argv, stdin), recordedBase, tipSha)
     const invalid = await findFrontmatterFailures(exec, dir, recordedBase, tipSha, changedPaths)
-    const kind = options.kind ?? "reflection"
-    const kept = await findProtectedNotes((argv) => git(exec, dir, argv), recordedBase, tipSha, kind)
+    const kept = await findProtectedNotes((argv) => git(exec, dir, argv), recordedBase, tipSha, "reflection")
     for (const [path, reason] of kept) invalid.set(path, reason)
     // Checked on the notes that will land: an entry about to be dropped is out of the branch in the next round.
     if (secrets.length === 0 && invalid.size === 0) {
-      const losses =
-        kind === "dream"
-          ? await findLostLines((argv, stdin) => git(exec, dir, argv, stdin), recordedBase, tipSha, dropped.size > 0)
-          : await findShrunkNotes((argv) => git(exec, dir, argv), recordedBase, tipSha)
+      const losses = await findShrunkNotes((argv) => git(exec, dir, argv), recordedBase, tipSha)
       for (const [path, reason] of losses) invalid.set(path, reason)
     }
     if (secrets.length === 0 && invalid.size === 0 && changedPaths.length === 0) {
@@ -256,21 +247,22 @@ export async function listReflectionChangedPaths(
  * the base are the normalizer's job, not the reflection's, so a body-only edit
  * of one still passes.
  */
-async function findFrontmatterFailures(
+export async function findFrontmatterFailures(
   exec: GitExec,
   dir: string,
   baseSha: string,
   tipSha: string,
   changedPaths: readonly string[],
+  bodies?: { before: ReadonlyMap<string, string>; after: ReadonlyMap<string, string> },
 ): Promise<Map<string, string>> {
   const failures = new Map<string, string>()
   for (const path of changedPaths) {
     if (!isMemoryContentPath(path)) continue
-    const tipContent = await showOptional(exec, dir, tipSha, path)
+    const tipContent = bodies ? (bodies.after.get(path) ?? null) : await showOptional(exec, dir, tipSha, path)
     if (tipContent === null) continue
     const violation = describeFrontmatterViolation(tipContent)
     if (violation === null) continue
-    const baseContent = await showOptional(exec, dir, baseSha, path)
+    const baseContent = bodies ? (bodies.before.get(path) ?? null) : await showOptional(exec, dir, baseSha, path)
     if (baseContent !== null && frontmatterBlock(baseContent) === frontmatterBlock(tipContent)) continue
     failures.set(path, `invalid frontmatter: ${redactSecretLikeMaterial(violation)}`)
   }
@@ -292,7 +284,7 @@ async function showOptional(exec: GitExec, dir: string, revision: string, path: 
   return result.code === 0 ? result.stdout : null
 }
 
-function isConfinedRepoPath(root: string, path: string): boolean {
+export function isConfinedRepoPath(root: string, path: string): boolean {
   if (!path || isAbsolute(path) || path.includes("\0")) return false
   const destination = resolve(root, path)
   const rel = relative(resolve(root), destination)

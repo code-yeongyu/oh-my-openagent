@@ -29,6 +29,11 @@ export { formatStaleLockFixLines, reclaimDeadOwnerLocks, runStaleLockReaper } fr
 // it runs only when a dream or reflection run is finalized, so the entry bundle loads it from here.
 export {
   applyLinkRepair,
+  calculateDream,
+  publicationMarker,
+  resumePublication,
+  healStrandedMerge,
+  mergeValidatedTip,
   findProtectedNotes,
   findSecretLikeFailures,
   findShrunkNotes,

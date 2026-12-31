@@ -23,7 +23,7 @@ import {
 
 import { estimateSystemTokens } from "../commands/tokens"
 import { committedSystemProjection, isSystemMarkdown } from "../status"
-import { commitReflectionChildEdits } from "./child-edits-commit"
+import { commitReflectionChildEdits, dreamChildInput } from "./child-edits-commit"
 import { childFailureCause } from "./failure-detail"
 import { readRunJson, readRunTextTail, updateRunLedger, type RunOutcome } from "./run-artifacts"
 import { holdIntegration, type IntegrationHold } from "./run-integration-hold"
@@ -37,28 +37,32 @@ export async function validateChildEdits(
   ledger: ReservationRunLedger,
   worktree: ReturnType<typeof worktreeFromLedger>,
 ) {
-  let restoredPaths = ledger.emptiedPaths
+  if (ledger.kind === "dream") {
+    const latest = parseReservationRunLedger(await readRunJson<unknown>(join(runDir, "ledger.json")))
+    if (latest.runId !== ledger.runId || latest.baseSha !== ledger.baseSha) throw new Error("Dream launch changed")
+    const proposalTipSha = latest.proposalTipSha
+    const child = await dreamChildInput(worktree, runDir, context.identity.id, proposalTipSha !== undefined)
+    if ("status" in child) return child
+    return validateCompletion(worktree, ledger.baseSha, worktree.exec, {
+      kind: "dream",
+      child,
+      proposalTipSha,
+      restoredPaths: [...(latest.emptiedPaths ?? []), ...(!latest.validationRules ? (latest.droppedPaths ?? []) : [])],
+      onDreamProposal: async (proposalTipSha) => {
+        await updateRunLedger(join(runDir, "ledger.json"), { proposalTipSha })
+        worktree.afterPublicationWrite?.()
+      },
+    })
+  }
   const committed = await commitReflectionChildEdits(worktree, {
     runDir,
     agentId: context.identity.id,
-    kind: ledger.kind === "dream" ? "dream" : "reflection",
+    kind: "reflection",
     targetDoc: ledger.targetDoc,
-    async onEmptiedNotes(paths) {
-      if (ledger.kind !== "dream") return
-      // Record before checkout so a retry after a crash also knows this was a partial refusal.
-      restoredPaths = [...new Set([...(restoredPaths ?? []), ...paths.map((path) => redactSecretLikeMaterial(path))])]
-      await updateRunLedger(join(runDir, "ledger.json"), { emptiedPaths: restoredPaths })
-    },
   })
   if (committed.status === "failed") return committed
   await preflightReflectionDescriptions(worktree, ledger.baseSha, worktree.exec, context.warn)
-  return validateCompletion(worktree, ledger.baseSha, worktree.exec, {
-    kind: ledger.kind,
-    restoredPaths,
-    async onDreamProposal(proposalTipSha) {
-      if (ledger.proposalTipSha === undefined) await updateRunLedger(join(runDir, "ledger.json"), { proposalTipSha })
-    },
-  })
+  return validateCompletion(worktree, ledger.baseSha, worktree.exec, { kind: "reflection" })
 }
 
 export async function resolveFinalizationDecision(
@@ -92,6 +96,21 @@ export async function resolveFinalizationDecision(
 
   const worktree = worktreeFromLedger(context.identity, ledger)
   let validated = validatedFromLedger(ledger)
+  // A previous tip can prove that a publication already happened. It cannot
+  // authorize one. Always recompute unlanded dreams with the current rules.
+  let alreadyPublished = false
+  if (ledger.kind === "dream" && validated) {
+    const landed =
+      validated.tipSha !== ledger.baseSha &&
+      (await probeReflectionIntegration(worktree, {
+        mode: "auto",
+        withWriterLock: (op) => writerLock(context, op),
+        runId: ledger.runId,
+        validatedTipSha: validated.tipSha,
+      }))
+    if (!landed || landed.status !== "integrated") validated = undefined
+    else alreadyPublished = true
+  }
   if (validated === undefined && existsSync(worktree.dir)) {
     const validation = await validateChildEdits(context, runDir, ledger, worktree)
     const dropped = "dropped" in validation ? (validation.dropped ?? []) : []
@@ -108,11 +127,19 @@ export async function resolveFinalizationDecision(
         await cleanupAndRecord(context, ledger, runDir)
         return decision
       }
-      validated = { tipSha: validation.tipSha, changedPaths: validation.changedPaths }
+      validated = validation
       await updateRunLedger(ledgerPath, {
         finalizePhase: "validated",
         validatedTipSha: validated.tipSha,
         validatedChangedPaths: validated.changedPaths,
+        ...(ledger.kind === "dream"
+          ? {
+              validationRules: "dream-tree-v1",
+              droppedCount: undefined,
+              droppedPaths: undefined,
+              dropReason: undefined,
+            }
+          : {}),
         ...drop,
       })
     } else if (validation.status === "no_changes") {
@@ -175,6 +202,7 @@ export async function resolveFinalizationDecision(
   }
   const mode = ledger.mergePolicy === "auto" ? "auto" : "integration"
   const probe = await probeReflectionIntegration(worktree, {
+    withWriterLock: (op) => writerLock(context, op),
     mode,
     runId: ledger.runId,
     validatedTipSha: validated.tipSha,
@@ -191,6 +219,7 @@ export async function resolveFinalizationDecision(
     await cleanupAndRecord(context, ledger, runDir)
     return decision
   }
+  if (alreadyPublished) throw new Error("Parent changed during dream recovery")
   if (!existsSync(worktree.dir)) {
     const decision = { outcome: "failed" as const, reason: "missing_worktree" }
     await checkpointDecision(ledgerPath, decision)
@@ -203,20 +232,7 @@ export async function resolveFinalizationDecision(
     mode,
     runId: ledger.runId,
     summary: `${ledger.trigger} ${ledger.runId}`,
-    validated:
-      ledger.kind !== "dream"
-        ? validated
-        : {
-            ...validated,
-            dream: {
-              proposalTipSha: ledger.proposalTipSha,
-              restoredPaths: [
-                ...(ledger.emptiedPaths ?? []),
-                ...(ledger.droppedPaths ?? []),
-                ...dropped.map(({ path }) => path),
-              ],
-            },
-          },
+    validated,
     withWriterLock: (operation) => writerLock(context, operation),
   })
   maybeKillAt("after-merge")

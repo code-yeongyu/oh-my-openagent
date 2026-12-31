@@ -5,7 +5,7 @@ import { bodyLines } from "./completion-note-text"
 import { findLostLines, markdownTree } from "./completion-lost-lines"
 import type { ReflectionWorktree } from "./worktree"
 import type { ValidatedReflectionTip } from "./worktree-integration"
-import { isAncestor, runGit } from "./worktree-integration-git"
+import { isAncestor } from "./worktree-integration-git"
 
 type Git = Parameters<typeof findLostLines>[0]
 type Dream = NonNullable<ValidatedReflectionTip["dream"]>
@@ -59,7 +59,9 @@ async function changedLines(git: Git, notes: Awaited<ReturnType<typeof edits>>["
 export async function isStaleDream(
   tree: ReflectionWorktree,
   tip: string,
-  dream: Dream,
+  dream: Dream | undefined,
+  head: string,
+  merged: string,
   wouldBreakLinks: (head: string, merged: string, writerPaths: ReadonlySet<string>) => Promise<boolean>,
 ): Promise<boolean> {
   const { exec, baseSha: base } = tree
@@ -69,13 +71,12 @@ export async function isStaleDream(
     if (result.code !== 0) throw new Error(result.stderr.trim() || `git ${argv[0]} failed`)
     return result
   }
-  const head = (await git(["rev-parse", "--verify", "HEAD"])).stdout.trim()
   if (head === base) return false
   if (!(await isAncestor(exec, dir, base, head))) return true
 
   const writer = await edits(git, base, head)
   const proposal = await edits(git, base, tip)
-  const original = dream.proposalTipSha
+  const original = dream?.proposalTipSha
   if (original && original !== tip) {
     if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(original) || !(await isAncestor(exec, dir, base, original))) return true
     const before = await edits(git, base, original)
@@ -84,7 +85,7 @@ export async function isStaleDream(
   }
   // Empty notes can be restored before the first commit. Older checkpoints can also
   // lack the proposal SHA. Treat the whole original note as removed in those cases.
-  const missing = new Set(dream.restoredPaths.filter((path) => !proposal.paths.has(path)))
+  const missing = new Set((dream?.restoredPaths ?? []).filter((path) => !proposal.paths.has(path)))
   if (missing.size) {
     const baseFiles = await markdownTree(git, base)
     for (const path of missing) {
@@ -93,15 +94,13 @@ export async function isStaleDream(
       proposal.notes.push({ path, old: baseFiles.get(path), next: undefined })
     }
   }
-  for (const path of writer.paths) if (proposal.paths.has(path)) return true
+  if (dream) for (const path of writer.paths) if (proposal.paths.has(path)) return true
   const touched = await changedLines(git, writer.notes)
   const planned = await changedLines(git, proposal.notes)
   for (const line of planned.removed) if (touched.removed.has(line) || touched.added.has(line)) return true
   for (const line of planned.added) if (touched.removed.has(line)) return true
 
-  const preview = await runGit(exec, dir, ["merge-tree", "--write-tree", head, tip])
-  if (preview.code !== 0) return true
-  const merged = preview.stdout.trim()
+  if (!dream) return false
   // Identical path, mode and blob deltas preserve all per-file checks. Re-run the
   // checks that depend on other files against the exact tree that would land.
   const delta = async (from: string, to: string) => (await git(["diff", ...RAW, from, to, "--"])).stdout

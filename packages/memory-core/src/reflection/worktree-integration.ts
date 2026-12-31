@@ -2,7 +2,6 @@ import { existsSync } from "../fs/resilient"
 import { rm } from "../fs/resilient"
 import { resolve } from "node:path"
 import type { GitExec } from "../git"
-import { describeDirtyParent } from "../git/porcelain"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import type { ReflectionCleanupReceipt, ReflectionWorktree } from "./worktree"
 import {
@@ -10,12 +9,9 @@ import {
   gitOrThrow as git,
   isAncestor,
   optionalRevision,
-  retryOnIndexLock,
   runGit as run,
   type IndexLockRetry,
 } from "./worktree-integration-git"
-import { healStrandedMerge } from "./worktree-integration-heal"
-import { mergeValidatedTip } from "./worktree-integration-merge"
 
 export type { IndexLockRetry } from "./worktree-integration-git"
 
@@ -49,6 +45,7 @@ export interface ReflectionIntegrationResult {
 export type WriterLock = <T>(operation: () => Promise<T>) => Promise<T>
 
 export interface ProbeReflectionIntegrationInput {
+  readonly withWriterLock?: WriterLock
   readonly mode: ReflectionIntegrationMode
   readonly runId: string
   readonly validatedTipSha: string
@@ -79,6 +76,11 @@ export async function probeReflectionIntegration(
   worktree: ReflectionWorktree,
   input: ProbeReflectionIntegrationInput,
 ): Promise<ReflectionIntegrationProbe> {
+  if (input.withWriterLock) {
+    const { publicationMarker, resumePublication } = await import("#memory-completion-links")
+    if (existsSync(publicationMarker(worktree)))
+      await input.withWriterLock(() => resumePublication(worktree, DEFAULT_INDEX_LOCK_RETRY))
+  }
   if (input.mode === "auto") {
     const receipt = await findExactRunReceipt(worktree, input.runId, input.validatedTipSha)
     if (receipt !== null) {
@@ -99,6 +101,8 @@ export async function integrateValidatedReflection(
 ): Promise<ReflectionIntegrationResult> {
   const retry = input.indexLockRetry ?? DEFAULT_INDEX_LOCK_RETRY
   return input.withWriterLock(async () => {
+    const { resumePublication, healStrandedMerge, mergeValidatedTip } = await import("#memory-completion-links")
+    await resumePublication(worktree, retry)
     await healStrandedMerge(worktree, retry)
     const existing = await probeReflectionIntegration(worktree, {
       mode: input.mode,
@@ -113,32 +117,10 @@ export async function integrateValidatedReflection(
     }
 
     const mergeHead = await optionalRevision(worktree.exec, worktree.parent.dir, "MERGE_HEAD")
-    if (mergeHead === input.validated.tipSha) {
-      const aborted = await retryOnIndexLock(retry, () => run(worktree.exec, worktree.parent.dir, ["merge", "--abort"]))
-      if (aborted.code !== 0) {
-        return { outcome: "failed", detail: aborted.stderr.trim() || "Owned reflection merge could not be aborted" }
-      }
-    } else if (mergeHead !== null) {
+    if (mergeHead !== null && mergeHead !== input.validated.tipSha) {
       return { outcome: "parent_dirty", detail: "Parent repository contains another interrupted merge" }
     }
-
-    const parentStatus = (await worktree.parent.status()).trim()
-    if (parentStatus) {
-      return { outcome: "parent_dirty", detail: describeDirtyParent(parentStatus) }
-    }
-
-    if (input.validated.dream) {
-      const { isStaleDream } = await import("#memory-completion-links")
-      if (await isStaleDream(worktree, input.validated.tipSha, input.validated.dream)) {
-        return { outcome: "no_changes", reason: "stale_dream" }
-      }
-    }
-    return mergeValidatedTip(worktree, {
-      runId: input.runId,
-      summary: input.summary,
-      tipSha: input.validated.tipSha,
-      retry,
-    })
+    return mergeValidatedTip(worktree, { ...input, retry, owned: mergeHead !== null })
   })
 }
 

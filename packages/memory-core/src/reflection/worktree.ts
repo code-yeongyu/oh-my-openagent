@@ -12,6 +12,7 @@ import type { ReflectionOutcome } from "./machine"
 export type { ReflectionOutcome }
 
 export interface ReflectionWorktree {
+  readonly afterPublicationWrite?: () => void
   readonly parent: GitMemoryRepo
   readonly dir: string
   readonly branch: string

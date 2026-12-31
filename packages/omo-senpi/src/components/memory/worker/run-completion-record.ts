@@ -37,6 +37,7 @@ export function ledgerCompletionRecord(input: {
   readonly identity: CompletionIdentity
   readonly finishedAt: string
   readonly consecutiveFailures: number
+  readonly staleDreamCount?: number
 }): ReflectionCompletionRecord {
   const { current, decision, finishedAt } = input
   return {
@@ -63,6 +64,7 @@ export function ledgerCompletionRecord(input: {
     ...(decision.droppedPaths === undefined ? {} : { droppedPaths: decision.droppedPaths }),
     ...(decision.dropReason === undefined ? {} : { dropReason: decision.dropReason }),
     consecutiveFailures: input.consecutiveFailures,
+    ...(input.staleDreamCount ? { staleDreamCount: input.staleDreamCount } : {}),
     ...(current.launcher === undefined ? {} : { launcher: current.launcher }),
     delivery: { status: "pending" },
   }

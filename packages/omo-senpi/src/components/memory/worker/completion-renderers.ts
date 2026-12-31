@@ -22,6 +22,12 @@ type ReflectionCompletionEntry = ReflectionCompletionRecord & { readonly recap?:
 export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletionEntry> = (entry, options, theme) => {
   const record = entry.data
   if (record === undefined) return undefined
+  if (record.reason === "stale_dream" && record.staleDreamCount === 3)
+    return buildNoticeBox(
+      { title: "Your notes changed during tidying. I’ll try again later.", why: "", tone: "accent" },
+      options,
+      theme,
+    )
   const droppedCount = record.droppedCount ?? 0
   const drop =
     droppedCount > 0

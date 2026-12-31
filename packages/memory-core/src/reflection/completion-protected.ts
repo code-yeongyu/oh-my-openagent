@@ -15,6 +15,7 @@ export async function findProtectedNotes(
   baseSha: string,
   tipSha: string,
   kind: "reflection" | "dream",
+  bodies?: { before: ReadonlyMap<string, string>; after: ReadonlyMap<string, string> },
 ): Promise<Map<string, string>> {
   const { stdout } = await git(["diff", "--raw", "--no-abbrev", "--no-renames", "-z", `${baseSha}..${tipSha}`, "--"])
   const fields = stdout.split("\0")
@@ -27,9 +28,13 @@ export async function findProtectedNotes(
       continue
     }
     if (!BLOB_MODE.test(oldMode) || !path.endsWith(".md")) continue
-    const before = (await git(["cat-file", "blob", oldId])).stdout
+    const before = bodies ? (bodies.before.get(path) ?? "") : (await git(["cat-file", "blob", oldId])).stdout
     if (isReadOnlyNote(before)) found.set(path, "the note is marked read_only: true")
-    else if (before !== "" && BLOB_MODE.test(newMode) && (await git(["cat-file", "-s", newId])).stdout.trim() === "0")
+    else if (
+      before !== "" &&
+      BLOB_MODE.test(newMode) &&
+      (bodies ? bodies.after.get(path) === "" : (await git(["cat-file", "-s", newId])).stdout.trim() === "0")
+    )
       found.set(path, "the change would leave the note empty; a note is deleted, not emptied")
   }
   return found

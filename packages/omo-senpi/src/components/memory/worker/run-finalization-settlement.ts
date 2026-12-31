@@ -1,3 +1,4 @@
+import { mkdir } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
 import { maybeKillAt } from "@oh-my-opencode/memory-core"
@@ -39,6 +40,15 @@ export async function settleReservationRun(
   const completionsDir = join(context.identity.paths.reflection, "completions")
   const existing = await readReflectionCompletion(completionsDir, current.runId)
   const identity = await resolveCompletionIdentity(runDir, current, active, existing)
+  const staleDreamCount =
+    existing === null && current.kind === "dream"
+      ? await recordDreamAttempt(
+          context.identity.paths.runtime,
+          current.runId,
+          finalizedAt,
+          decision.reason === "stale_dream",
+        )
+      : undefined
   let launch
   let park
   if (active?.runId === current.runId) {
@@ -76,6 +86,7 @@ export async function settleReservationRun(
         decision,
         identity,
         finishedAt: finalizedAt,
+        staleDreamCount,
         consecutiveFailures: allEntriesDropped
           ? (healthBefore?.streak ?? 0)
           : decision.outcome === "failed"
@@ -110,4 +121,27 @@ export async function settleReservationRun(
     ...(launch === undefined ? {} : { launch }),
     ...(park === undefined ? {} : { park }),
   }
+}
+
+// The active reservation still serializes attempts here. A stale dream defers pending
+// work, so it must itself advance the normal cooldown before releasing that reservation.
+async function recordDreamAttempt(runtime: string, runId: string, finishedAt: string, stale: boolean) {
+  const dir = join(runtime, "dream")
+  const path = join(dir, "state.json")
+  const prior = await readRunJson<{ lastRunId: string; staleCount?: number; last_dream_at?: string }>(path).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error
+    },
+  )
+  if (prior?.lastRunId === runId) return prior.staleCount
+  if (!stale && !prior?.staleCount) return
+  if (prior?.last_dream_at && Date.parse(prior.last_dream_at) > Date.parse(finishedAt)) return
+  const count = stale ? (prior?.staleCount ?? 0) + 1 : 0
+  await mkdir(dir, { recursive: true })
+  await writeRunJsonAtomic(path, {
+    lastRunId: runId,
+    last_dream_at: stale ? finishedAt : prior?.last_dream_at,
+    staleCount: count,
+  })
+  return count
 }

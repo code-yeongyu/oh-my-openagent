@@ -6,6 +6,7 @@ import { dirname, join } from "node:path"
 import { GitMemoryRepo } from "../git"
 import { disableFixtureAutoMaintenance } from "../git/test-repo-config.test-support"
 import { validateCompletion } from "./completion-validation"
+import { integrateValidatedReflection } from "./worktree-integration"
 import { createReflectionWorktree } from "./worktree"
 import { removeTree } from "../../../../test-support/remove-tree"
 
@@ -45,7 +46,16 @@ async function land(kind: "reflection" | "dream", changes: Readonly<Record<strin
   ])
     expect((await worktree.exec.run(argv, { cwd: worktree.dir, timeoutMs: 30_000 })).code).toBe(0)
   const result = await validateCompletion(worktree, worktree.baseSha, worktree.exec, { kind })
-  const read = async (path: string) => await readFile(join(worktree.dir, path), "utf8").catch(() => undefined)
+  if (result.status !== "valid") throw new Error(JSON.stringify(result))
+  const integration = await integrateValidatedReflection(worktree, {
+    mode: "auto",
+    runId: "run-1",
+    summary: "Keep protected notes",
+    validated: result,
+    withWriterLock: (operation) => operation(),
+  })
+  expect(integration.outcome).toBe("merged")
+  const read = async (path: string) => await readFile(join(repo.dir, path), "utf8").catch(() => undefined)
   return { result, read }
 }
 

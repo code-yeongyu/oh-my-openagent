@@ -164,7 +164,10 @@ describe("reflection completion refuses a rewrite that loses most of a note (#16
       changedPaths: [],
       dropped: [{ path: LEDGER, reason: expect.stringContaining("300 of 300") }],
     })
-    expect(await readFile(join(worktree.dir, LEDGER), "utf8")).toBe(note(facts(0, 300)))
+    if (result.status !== "no_changes") throw new Error("expected the base tree")
+    expect(result.tipSha).toBe(worktree.baseSha)
+    expect(await readFile(join(worktree.parent.dir, LEDGER), "utf8")).toBe(note(facts(0, 300)))
+    expect(await readFile(join(worktree.dir, LEDGER), "utf8")).toBe(note(["- 2026-12: summary"]))
   })
 
   for (const { name, before, after } of [
