@@ -109,6 +109,7 @@ test("#given old broken files, a folder, a dangling link and other sessions #the
   mkdirSync(join(b, "folder.jsonl"))
   if (process.platform !== "win32") symlinkSync(join(root, "gone"), join(b, `product_${OTHER}.jsonl`))
   if (process.platform !== "win32") symlinkSync(join(b, "circle.jsonl"), join(b, "circle.jsonl"))
+  if (process.platform !== "win32") symlinkSync(join(a, "note.jsonl", "lane.jsonl"), join(b, "under-a-file.jsonl"))
   settle(a, b, root)
   expect(findTranscript(root, ID)).toEqual({ kind: "gone" })
   expect(findTranscript(join(root, "never"), ID)).toEqual({ kind: "gone" })
@@ -300,5 +301,44 @@ test.skipIf(process.platform === "win32")(
       },
     }
     expect(findTranscript(root, ID, files)).toEqual({ kind: "unreadable" })
+  },
+)
+
+test.skipIf(process.platform === "win32")(
+  "#given links into two places and a folder that is always at the other one #when each is looked at #then the session is not absent",
+  () => {
+    const { root, a, b } = sessions()
+    const elsewhere = mkdtempSync(join(tmpdir(), "find-elsewhere-"))
+    roots.push(elsewhere)
+    const [x, y] = [join(elsewhere, "x"), join(elsewhere, "y")]
+    mkdirSync(y)
+    writeFileSync(join(y, "lane.jsonl"), header(ID))
+    symlinkSync(join(x, "lane.jsonl"), join(a, "one.jsonl"))
+    symlinkSync(join(y, "lane.jsonl"), join(b, "two.jsonl"))
+    settle(a, b, root, elsewhere, y)
+    let at = y
+    const moveTo = (place: string) => {
+      if (at !== place) renameSync(at, place)
+      at = place
+    }
+    const files: TranscriptFiles = {
+      folders: (path) => {
+        moveTo(y)
+        const withoutX = transcriptFiles.folders(path)
+        moveTo(x)
+        const withoutY = transcriptFiles.folders(path)
+        const first = withoutX.findIndex((folder) => folder.path === a)
+        return withoutX.map((folder, index) =>
+          index === first || index === first + 1 ? folder : (withoutY[index] ?? folder),
+        )
+      },
+      header: (path, id) => {
+        moveTo(path.endsWith("one.jsonl") ? y : x)
+        return transcriptFiles.header(path, id)
+      },
+    }
+    expect(findTranscript(root, ID, files)).toEqual({ kind: "unreadable" })
+    moveTo(y)
+    expect(findTranscript(root, ID)).toMatchObject({ kind: "found" })
   },
 )

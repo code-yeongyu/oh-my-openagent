@@ -43,15 +43,20 @@ export type TranscriptFiles = {
 
 const codeOf = (error: unknown) => (error instanceof Error && "code" in error ? error.code : undefined)
 
-/** Undefined when nothing is there, or only links that go round in a circle. */
-function statOf(path: string) {
+/** Nothing is there: also under a file, and behind links that go round in a circle. */
+const leadsNowhere = (error: unknown) => ["ENOENT", "ENOTDIR", "ELOOP"].includes(String(codeOf(error)))
+
+/** Undefined when the path leads nowhere. */
+function ifThere<T>(read: () => T): T | undefined {
   try {
-    return statSync(path, { bigint: true, throwIfNoEntry: false })
+    return read()
   } catch (error) {
-    if (codeOf(error) === "ELOOP") return undefined
+    if (leadsNowhere(error)) return undefined
     throw error
   }
 }
+const statOf = (path: string) => ifThere(() => statSync(path, { bigint: true }))
+const isLink = (path: string) => ifThere(() => lstatSync(path))?.isSymbolicLink() === true
 
 /**
  * The folders a link leads through. The file behind it can come and go there while the link stays as it is. The system says
@@ -60,25 +65,21 @@ function statOf(path: string) {
 function foldersBehind(link: string): readonly Folder[] {
   const folders: Folder[] = []
   for (let path = link; folders.length < MAX_LINKS;) {
-    if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() !== true) return folders
+    if (!isLink(path)) return folders
     const target = readlinkSync(path)
     const named = isAbsolute(target) ? dirname(target) : `${dirname(path)}/${dirname(target)}`
-    const folder = realFolder(named)
-    if (folder === undefined) return [...folders, { path: named, changedNs: 0n, names: [] }]
-    folders.push({ path: folder, changedNs: statOf(folder)?.ctimeNs ?? 0n, names: [] })
+    const folder = ifThere(() => realpathSync.native(named))
+    folders.push({ path: folder ?? named, changedNs: markOf(folder ?? named), names: [] })
+    if (folder === undefined) return folders
     path = join(folder, basename(target))
   }
   return folders
 }
 
-/** Undefined when no such folder is there now. */
-function realFolder(path: string): string | undefined {
-  try {
-    return realpathSync.native(path)
-  } catch (error) {
-    if (["ENOENT", "ENOTDIR", "ELOOP"].includes(String(codeOf(error)))) return undefined
-    throw error
-  }
+/** When the folder last changed. One that is not there has the mark of its nearest parent, which changes when it comes or goes. */
+function markOf(path: string): bigint {
+  const mark = statOf(path)?.ctimeNs
+  return mark ?? (dirname(path) === path ? 0n : markOf(dirname(path)))
 }
 
 /** Each folder's own mark is read before what lies in it, so a change made meanwhile shows in the next picture. */
@@ -117,8 +118,7 @@ export const transcriptFiles: TranscriptFiles = {
       fd = openSync(path, "r")
     } catch (error) {
       // A link that leads to no file holds nothing. A file that was listed and is not there now has moved.
-      const leadsNowhere = codeOf(error) === "ENOENT" || codeOf(error) === "ELOOP"
-      return leadsNowhere && lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ? "none" : "unclear"
+      return leadsNowhere(error) && isLink(path) ? "none" : "unclear"
     }
     try {
       for (const length of [PROBE_BYTES, HEADER_BYTES]) {
