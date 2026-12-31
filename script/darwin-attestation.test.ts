@@ -1,7 +1,16 @@
 import { expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { z } from "zod"
@@ -116,6 +125,20 @@ test("#given all hosted Darwin legs #then the attester checks both sides of sign
       expect(rejected.status, field).not.toBe(0)
       expect(rejected.stderr).toMatch(/mismatch|Missing regular file|Unexpected Darwin inputs/)
       expect(existsSync(out)).toBe(false)
+    }
+    // a leg that delivered neither a digest nor files is missing, not skipped
+    for (const arch of cliFiles) {
+      const dirs = ["unsigned-release-binary-" + arch, "release-binary-" + arch]
+      for (const dir of dirs) renameSync(join(root, "inputs", dir), join(root, dir))
+      const signed = signedCli.filter((line) => !line.endsWith("  omo-" + arch)).join("\n")
+      const absent = run({
+        [cliKeys[arch as keyof typeof cliKeys]]: "",
+        [capabilityKeys[arch as keyof typeof capabilityKeys]]: "",
+        SIGNED_CLI: signed,
+      })
+      expect(absent.status, arch).not.toBe(0)
+      expect(absent.stderr).toContain("Missing regular file")
+      for (const dir of dirs) renameSync(join(root, dir), join(root, "inputs", dir))
     }
     await put(key, "changed")
     expect(run({}).stderr).toContain("Digest mismatch")

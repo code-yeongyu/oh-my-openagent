@@ -16,7 +16,7 @@ afterEach(() => {
 })
 
 // The stand-in knows GitHub's two real addresses only: the release by tag, and the assets by the release's id.
-function check(files: Record<string, string>, pages: unknown, answers: Record<string, unknown> = {}) {
+function check(files: Record<string, string>, pages: unknown, answers: Record<string, unknown> = {}, exit = "0") {
   const root = mkdtempSync(join(tmpdir(), "public-release-files-"))
   roots.push(root)
   const upload = join(root, "files")
@@ -29,14 +29,20 @@ function check(files: Record<string, string>, pages: unknown, answers: Record<st
     `#!/usr/bin/env node
 const known = JSON.parse(require("node:fs").readFileSync("${root}/answers.json", "utf8"))
 const answer = known[process.argv.at(-1)]
+if (answer === "hangs") setInterval(() => {}, 1000)
+else {
 if (answer === undefined) { console.error("gh: Not Found (HTTP 404)"); process.exit(1) }
 process.stdout.write(typeof answer === "string" ? answer : JSON.stringify(answer))
+process.exitCode = Number(process.env.GH_EXIT ?? 0)
+}
 `,
   )
   chmodSync(join(root, "gh"), 0o755)
   return spawnSync("node", [script, "v5.1.207", upload], {
     encoding: "utf8",
     env: {
+      GH_EXIT: exit,
+      PUBLIC_FILE_TIMEOUT_SECONDS: "1",
       ...process.env,
       PATH: `${root}:${process.env.PATH ?? ""}`,
       GITHUB_REPOSITORY: "code-yeongyu/oh-my-openagent",
@@ -70,13 +76,25 @@ describe.skipIf(process.platform === "win32")("keep-public-release-files.mjs", (
     expect(check(files, [[asset("other", "x")], [asset("omo-linux-x64", "public")]]).status).toBe(1)
   })
 
+  test("reads the public file itself when GitHub states no checksum", () => {
+    const pages = [[asset("omo-linux-x64", "program", { id: 7, digest: null })]]
+    const same = check(files, pages, { [RELEASE + "assets/7"]: "program" })
+    expect(same.status, same.stderr).toBe(0)
+    expect(check(files, pages, { [RELEASE + "assets/7"]: "public" }).stderr).toContain("other bytes")
+  })
+
   test("replaces what an interrupted upload left behind", () => {
     expect(check(files, [[asset("omo-linux-x64", "", { state: "starter", digest: null })]]).status).toBe(0)
   })
 
   test("refuses when the public side cannot be read", () => {
     const list = RELEASE + "42/assets?per_page=100"
-    expect(check(files, [[asset("omo-linux-x64", "program", { digest: null })]]).status).toBe(1)
+    const unstated = asset("omo-linux-x64", "program", { id: 7, digest: null })
+    expect(check(files, [[unstated]]).stderr).toContain("could not be read")
+    expect(check(files, [[{ ...unstated, id: undefined }]]).stderr).toContain("could not be read")
+    expect(check(files, [[unstated]], { [RELEASE + "assets/7"]: "hangs" }).stderr).toContain("could not be read")
+    expect(check(files, [same], {}, "1").status).toBe(1)
+    expect(check(files, [same], { [RELEASE + "tags/v5.1.207"]: { id: "42" } }).status).toBe(1)
     expect(check(files, [[same[0], same[0]]]).status).toBe(1)
     for (const answer of [[], {}, [{}], "", "<html>"]) expect(check(files, answer).status).toBe(1)
     expect(check(files, [same], { [RELEASE + "tags/v5.1.207"]: {} }).status).toBe(1)

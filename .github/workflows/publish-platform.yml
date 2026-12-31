@@ -274,7 +274,7 @@ jobs:
             .omo/desktop-engine-assets/engine-trust-helper-*/omo-engine-trust-helper*
             .omo/desktop-engine-assets/git-job-helper-*/omo-git-job-helper*
             .omo/desktop-engine-assets/memory-file-helper-*/omo-memory-file-helper*
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Record release asset IDs and digests
@@ -406,7 +406,7 @@ jobs:
         with:
           name: darwin-helpers-unsigned
           path: darwin-helpers-unsigned.tar
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Write job summary
@@ -517,7 +517,7 @@ jobs:
         with:
           name: darwin-capture-helpers
           path: darwin-capture-helpers.tar
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Write job summary
@@ -595,7 +595,7 @@ jobs:
         with:
           name: keychain-helper
           path: .omo/keychain-helper/omo-keychain.tar.gz
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Upload keychain helper release asset artifact
@@ -604,7 +604,7 @@ jobs:
         with:
           name: release-binary-omo-keychain
           path: .omo/release-binaries/omo-keychain-darwin-universal
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Record release asset IDs and digests
@@ -675,7 +675,7 @@ jobs:
         with:
           name: darwin-addons
           path: darwin-addons.tar
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Write job summary
@@ -799,7 +799,7 @@ jobs:
         with:
           name: unsigned-desktop-engine-darwin
           path: desktop-engine-darwin-unsigned.tar
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Write job summary
@@ -908,7 +908,7 @@ jobs:
         with:
           name: desktop-engine-darwin-arm64
           path: .omo/out/desktop-engine-darwin-arm64/
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Upload desktop-engine-darwin-x64
@@ -917,7 +917,7 @@ jobs:
         with:
           name: desktop-engine-darwin-x64
           path: .omo/out/desktop-engine-darwin-x64/
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Record release asset IDs and digests
@@ -1115,7 +1115,7 @@ jobs:
         with:
           name: desktop-engine-darwin-arm64
           path: .omo/operator-darwin/desktop-engine-darwin-arm64/
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Upload desktop-engine-darwin-x64
@@ -1124,7 +1124,7 @@ jobs:
         with:
           name: desktop-engine-darwin-x64
           path: .omo/operator-darwin/desktop-engine-darwin-x64/
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Record keychain archive digest
@@ -1137,7 +1137,7 @@ jobs:
         with:
           name: keychain-helper
           path: .omo/operator-darwin/keychain-helper/omo-keychain.tar.gz
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Upload release-binary-omo-keychain
@@ -1146,7 +1146,7 @@ jobs:
         with:
           name: release-binary-omo-keychain
           path: .omo/operator-darwin/release-binary-omo-keychain/omo-keychain-darwin-universal
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Upload release-binary-darwin-arm64
@@ -1155,7 +1155,7 @@ jobs:
         with:
           name: release-binary-darwin-arm64
           path: .omo/operator-darwin/release-binary-darwin-arm64/
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Upload release-binary-darwin-x64
@@ -1164,7 +1164,7 @@ jobs:
         with:
           name: release-binary-darwin-x64
           path: .omo/operator-darwin/release-binary-darwin-x64/
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Upload release-binary-darwin-x64-baseline
@@ -1173,7 +1173,7 @@ jobs:
         with:
           name: release-binary-darwin-x64-baseline
           path: .omo/operator-darwin/release-binary-darwin-x64-baseline/
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Record release asset IDs and digests
@@ -1770,7 +1770,7 @@ jobs:
           path: |
             binary-${{ matrix.platform }}.tar.gz
             binary-${{ matrix.platform }}.zip
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       # Darwin binaries leave unsigned, under a name publish.yml's release-binary-* download never matches; sign-darwin
@@ -1791,7 +1791,7 @@ jobs:
         with:
           name: ${{ startsWith(matrix.platform, 'darwin-') && 'unsigned-' || '' }}release-binary-${{ matrix.platform }}
           path: .omo/release-binaries/omo-*
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Record release asset IDs and digests
@@ -1964,7 +1964,7 @@ jobs:
           path: |
             .omo/release-binaries/omo-darwin-arm64
             .omo/release-binaries/omo-runtime-capabilities.json
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Upload release-binary-darwin-x64
@@ -1976,7 +1976,7 @@ jobs:
           path: |
             .omo/release-binaries/omo-darwin-x64
             .omo/release-binaries/omo-runtime-capabilities.json
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Upload release-binary-darwin-x64-baseline
@@ -1988,7 +1988,7 @@ jobs:
           path: |
             .omo/release-binaries/omo-darwin-x64-baseline
             .omo/release-binaries/omo-runtime-capabilities.json
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Record release asset IDs and digests
