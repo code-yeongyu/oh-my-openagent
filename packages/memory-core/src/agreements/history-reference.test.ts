@@ -223,7 +223,7 @@ else
       expect(admit(log(alpha, twin), instruction, 2)).toMatchObject([{ op: "new" }])
     })
 
-    test("H6 intake takes released events even when the log exists", () => {
+    test("H6c intake remembers all receipts but only literal rules consult them", () => {
       // given
       const msg = { op: "breach", session: "s", message: "m", id: "a", sent: 123 } as const
       const events = new Set(releasedEvents(msg, admit(log(alpha), msg), log(alpha)))
@@ -239,7 +239,7 @@ else
       expect(admit(log(...first.toReversed()), msg)).toEqual([])
       expect(admit(log(...first), { ...msg, session: "other" })).toHaveLength(1)
       expect(admit(log(...later), msg)).toEqual([])
-      expect(admit(log(alpha, ...first.filter((o) => o.op === "used")), msg)).toEqual([])
+      expect(admit(log(alpha, ...first.filter((o) => o.op === "used")), msg)).toMatchObject([{ op: "breach" }])
       expect(takeOver(log(), [], new Set(["a"]), events)).toEqual(first.filter((o) => o.op === "used"))
     })
 

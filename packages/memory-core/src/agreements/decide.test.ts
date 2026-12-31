@@ -30,10 +30,9 @@ test("3.3 and 3.8 derive repeatable ids from message and time, ignoring fork ses
   const created = decideMessage([], instruction, policy)
   const fork = decideMessage([], { ...instruction, source: { ...source, sessionId: "fork" } }, policy)
   // then
-  expect(created.ops).toEqual([
-    { op: "new", id: expected, scope, text, key, t: 3, events: created.receipts?.slice().sort() },
-  ])
-  expect(fork.ops).toEqual([{ op: "new", id: expected, scope, text, key, t: 3, events: fork.receipts?.slice().sort() }])
+  expect(created.ops).toEqual([{ op: "new", id: expected, scope, text, key, t: 3 }])
+  expect(fork.ops).toEqual(created.ops)
+  expect(fork.receipts).not.toEqual(created.receipts)
   expect(new Set(created.receipts)).toEqual(
     new Set([sourceEventKey(expected, source), sourceEventKey(agreementId(text), source)]),
   )
@@ -79,7 +78,7 @@ test("3.8 a breach revives over capacity and deduplicates by op, id and key", ()
   expect(decideMessage(joined, instruction, policy).outcome).toBe("again")
 })
 
-test("H6 all migrations record released receipts independently of the row", () => {
+test("H6c all migrations record released receipts independently of the row", () => {
   // given
   const event = sourceEventKey(id, source)
   const picture = header + row + "\n<!-- agreement-event: " + event + " -->\n"
@@ -95,6 +94,9 @@ test("H6 all migrations record released receipts independently of the row", () =
   expect(decideMessage(ops, message, policy, picture).ops).toEqual([])
   expect(decideMessage(later, message, policy, picture).outcome).toBe("breach")
   expect(takeOver(picture.replace(row, marked), later)).toEqual([{ op: "used", ev: event }])
+  expect(decideMessage([...ops, agent], message, policy).outcome).toBe("breach")
+  const proposed = decideMessage(later, { ...message, op: "propose", reason: "Outdated" }, policy)
+  expect(decideMessage([...ops, ...proposed.ops], message, policy).outcome).toBe("breach")
   expect(draw(picture, ops)).toContain("log: l")
   expect(takeOver(draw(picture, ops), ops)).toEqual([])
 })

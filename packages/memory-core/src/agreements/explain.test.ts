@@ -146,7 +146,7 @@ test("a released rewording keeps its explicit id for receipts even after a redra
   expect(explainAgreement(view, row.id, SOURCE).sourceMatch).toBe(true)
 })
 
-test("two exact breaches from one message remain distinct from compatibility receipts", () => {
+test("a structured receipt blocks its literal twin while literal first allows both", () => {
   // given
   const prior = "1c520b6155"
   const text = 'Stop [about "docs"]'
@@ -167,9 +167,12 @@ test("two exact breaches from one message remain distinct from compatibility rec
     )
   // when
   const one = record(added, logId)
-  const both = calculate(record(one, prior), 3)
+  const blocked = calculate(record(one, prior), 3)
+  const both = calculate(record(record(added, prior), logId), 3)
   // then
-  expect(explainAgreement(calculate(one, 3), prior, SOURCE).sourceMatch).toBe(false)
+  expect(explainAgreement(blocked, prior, SOURCE).sourceMatch).toBe("uncertain")
+  expect(blocked.rules.get(prior)?.n).toBe(0)
+  expect(blocked.rules.get(logId)?.n).toBe(1)
   expect(both.rows.map((row) => row.n)).toEqual([1, 1])
   for (const id of [prior, logId]) expect(explainAgreement(both, id, SOURCE).sourceMatch).toBe(true)
 })

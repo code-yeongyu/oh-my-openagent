@@ -116,12 +116,11 @@ test("a known person gets separate canonical provenance for each message operati
   const log = ops.map(line).join("\n") + "\n"
   expect(parseLog(log)).toEqual({ ops, bad: [] })
   const stripped = ops.filter((o) => o.op !== "source")
-  const events = first.receipts?.slice().sort()
   expect(stripped.map(line)).toEqual([
-    JSON.stringify({ op: "new", t: 1, key: '["m",1]', id: target, text: "Check", scope: "global", events }),
-    JSON.stringify({ op: "again", t: 2, key: '["m",2]', id: target, text: "Check", scope: "global", events }),
-    JSON.stringify({ op: "breach", t: 3, key: '["m",3]', id: target, text: "Check", base: 0, events }),
-    JSON.stringify({ op: "propose", t: 3, key: '["m",3]', id: target, reason: "Check", events }),
+    JSON.stringify({ op: "new", t: 1, key: '["m",1]', id: target, text: "Check", scope: "global" }),
+    JSON.stringify({ op: "again", t: 2, key: '["m",2]', id: target, text: "Check", scope: "global" }),
+    JSON.stringify({ op: "breach", t: 3, key: '["m",3]', id: target, text: "Check", base: 0 }),
+    JSON.stringify({ op: "propose", t: 3, key: '["m",3]', id: target, reason: "Check" }),
   ])
   expect(project(ops, options)).toEqual(project(stripped, options))
   const orphan: Op = { op: "source", id: target, t: 99, key: "missing", speaker }
@@ -157,12 +156,15 @@ test("a breach changes just the imperative, including when it supplies a differe
   const initial = decideMessage([], rule, options).ops
   const id = initial[0]?.id
   if (!id) throw Error("missing rule")
-  const quoted = "Explain the example" + rule.text.slice("Confirm".length) + "."
+  const quoted = `Explain "${rule.text}".`
   for (const [text, expected] of [
     ["Always confirm", "Always confirm"],
     ['Always confirm [about "other"]', "Always confirm"],
     [quoted, quoted],
+    [rule.text + " in context", rule.text + " in context"],
+    [rule.text + "…", rule.text + "…"],
     [rule.text + ".", "Confirm"],
+    [encode({ text: "x".repeat(240), ...fields }) + ".", "x".repeat(240)],
     [rule.text + '!? [about "other"]', "Confirm"],
   ]) {
     // when
@@ -204,10 +206,11 @@ test("canonical JSON escapes invisible and control characters without changing l
   }
 })
 
-test("seventh seeds 21 and 26: a second breach keeps the last valid correction with or without the log", () => {
+test("seventh seeds 21 and 26, eighth seed 16: breaches keep one suffix with or without the log", () => {
   // given
-  const text = "Verify [until 2099-01-01]"
-  const start = decideMessage([], { ...request, text: "Ask [until 2099-01-01]" }, options).ops
+  const verified = "Verify [until 2099-01-01]"
+  const original = "Ask [until 2099-01-01]"
+  const start = decideMessage([], { ...request, text: original }, options).ops
   const id = start[0]?.id
   if (!id) throw Error("missing rule")
   const breach = (ops: readonly Op[], text: string, sentAt: number) => {
@@ -215,8 +218,10 @@ test("seventh seeds 21 and 26: a second breach keeps the last valid correction w
     return decideMessage(ops, { op: "breach", id, text, sentAt, source }, options).ops
   }
   const known = [...start, ...breach(start, "Verify", 2)]
-  const copy: Op[] = [{ op: "seen", t: 0, id, text, scope: "global", by: "agent", n: 1 }]
-  for (const next of ["Watch [about", "Watch [except", "Watch [until", text + "!?"]) {
+  const copy: Op[] = [{ op: "seen", t: 0, id, text: verified, scope: "global", by: "agent", n: 1 }]
+  const invalid = ["Watch [about", "Watch [except", "Watch [until"]
+  for (const next of [...invalid, verified + "!?", original + ".", original + "．！？", original + "。"]) {
+    const text = next.startsWith(original) ? original : verified
     for (const prior of [known, copy]) {
       // when
       const merged = [...breach(prior, next, 3), ...new Set([...prior, ...known])]

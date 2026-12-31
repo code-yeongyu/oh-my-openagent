@@ -1,4 +1,4 @@
-export const AGREEMENT_RULES_VERSION = 7
+export const AGREEMENT_RULES_VERSION = 8
 export const AGREEMENTS_PATH = "system/agreements.md"
 export const AGREEMENTS_LOG_PATH = "agreements.ops"
 export const ledgerPaths = [AGREEMENTS_LOG_PATH, AGREEMENTS_PATH]

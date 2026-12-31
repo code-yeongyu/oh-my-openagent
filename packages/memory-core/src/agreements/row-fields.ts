@@ -79,8 +79,9 @@ export function decode(rowText: string): RowFields {
 export function withCreationFields(current: string, wording: string): string | undefined {
   if (wording === current) return current
   const suffix = current.slice(decode(current).text.length)
-  const text = decode(wording).text
-  if (suffix && text.startsWith(current) && /^\p{P}+$/u.test(text.slice(current.length))) return current
+  const words = decode(wording).text
+  const bare = words.replace(/[.!?．！？。]+$/u, "")
+  const text = suffix && bare.endsWith(suffix) ? bare.slice(0, -suffix.length) : words
   const result = text + suffix
   return decode(result).text === text ? result : undefined
 }

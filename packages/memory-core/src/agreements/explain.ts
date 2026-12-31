@@ -1,10 +1,9 @@
 import { decode, ended } from "./row-fields"
-import { type Op } from "./ops"
-import { currentHistory } from "./sightings"
+import { messageKey, recordedMessage, type Op } from "./ops"
 import { pictureFile } from "./picture"
 import { memoryExpiresAtMs } from "../memfs"
-import { releasedReceipts, sourceEventKey } from "./events"
-import { parseAgreementsLedger } from "./format"
+import { sourceEventKey } from "./events"
+import { parseAgreementsLedger, releasedAgreementId } from "./format"
 import type { Projection } from "./project"
 import type { AgreementItem, AgreementSourceEvent } from "./types"
 
@@ -72,24 +71,28 @@ export function explainAgreement(
     ...(members && { members }),
     item: item && details(item),
     fileExpiresAtMs: file === undefined ? undefined : memoryExpiresAtMs(file.frontmatter),
-    sourceMatch: source && receiptMatch(projection?.ops, ledger, id, source),
+    sourceMatch: source && receiptMatch(projection, ledger, id, source),
   }
 }
 
 function receiptMatch(
-  ops: readonly Op[] | undefined,
+  view: (Projection & { ops?: readonly Op[] }) | undefined,
   { receipts, items }: ReturnType<typeof parseAgreementsLedger>,
   id: string,
   source: AgreementSourceEvent,
 ) {
   const event = sourceEventKey(id, source)
-  if (!ops) return receipts.includes(event)
-  if (ops.some((op) => "events" in op && op.id === id && op.events?.includes(event))) return true
-  if (
-    items.some((item) => item.id === id && item.log) &&
-    !currentHistory(ops).some((op) => "id" in op && op.id === id) &&
-    receipts.includes(event)
-  )
-    return "uncertain"
-  return releasedReceipts(ops).released.has(event)
+  if (!view?.ops) return receipts.includes(event)
+  const rule = view.rules.get(id)
+  const sent = source.sentAt ? Date.parse(source.sentAt) : undefined
+  let shared = false
+  for (const op of view.ops) {
+    if (!recordedMessage(op) || op.key !== messageKey(source.messageId, sent ?? op.t)) continue
+    if (op.id === id) return true
+    const other = view.rules.get(op.id)
+    if (other && releasedAgreementId(other.text) === id) shared = true
+  }
+  if (rule && !rule.literal) return false
+  if (!view.ops.some((op) => op.op === "used" && op.ev === event)) return false
+  return shared || (!rule && items.some((item) => item.id === id && item.log)) ? "uncertain" : true
 }

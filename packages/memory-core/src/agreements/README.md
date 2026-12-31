@@ -109,15 +109,15 @@ ID. Later operations can change the words before those fields. This holds
 even if the writer saw only a released copy while the log was missing.
 Restoring a released rule without an `add` or `new` leaves its text literal.
 
-A message operation stores the EVENT digests for its own ID and the released
-ID of the resulting wording, except digests already recorded as `used`.
-This preserves an earlier released receipt for a literal rule when the same
-message also applies to its structured twin. The session ID stays out of the log. Each intake
-imports other EVENT digests as `used` for the released ID. If the picture
-arrives first, the message operation establishes ownership when it arrives.
-If no writer of a structured breach saw the released receipt for its literal
-twin, replay on that twin can count once more because the log cannot
-distinguish this history from a picture arriving before its log.
+The picture carries EVENT receipts for both the rule ID and the released
+ID of its wording. Each intake adds every new digest to the log as `used`.
+Rules created here deduplicate by operation, ID and message key alone.
+A literal rule ignores a receipt it has already seen unless this version
+recorded the message on that rule. When a structured twin went first,
+the literal rule therefore skips the message. In the reverse order both
+can count it. If another rule shares the released ID and has the message,
+`explain` reports an uncertain match for the literal rule unless it has
+its own recorded operation.
 Source lines identify speakers for explanation only and do not establish a rule.
 
 Writers read HEAD, the index and the working tree. They collect log lines

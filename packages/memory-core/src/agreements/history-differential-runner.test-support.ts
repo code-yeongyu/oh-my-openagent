@@ -291,10 +291,7 @@ export function compareHistory(api: Adapter, model: Model, history: History): Di
     )
     d.picture.rows = [...expected.rules.filter((r) => r.state === "live").map(row), ...missing]
     d.picture.markers = unique(d.picture.rows.map((r) => r.id))
-    d.picture.events = unique([
-      ...d.picture.events,
-      ...[...d.log].flatMap((o) => (o.op === "used" ? [o.ev] : (o.events ?? []))),
-    ])
+    d.picture.events = unique([...d.picture.events, ...[...d.log].flatMap((o) => (o.op === "used" ? [o.ev] : []))])
     d.markdown = api.draw(d.markdown, ops, events, threshold)
     const picture = api.readPicture(d.markdown)
     check("3.10", "picture rows", byId(d.picture.rows), byId(picture.rows.map(row)))

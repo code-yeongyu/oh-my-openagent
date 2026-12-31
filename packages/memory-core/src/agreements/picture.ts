@@ -75,7 +75,6 @@ export function takeOver(picture: string | undefined, ops: readonly Op[], correc
   const additions: Op[] = []
   for (const op of history) {
     if (op.op === "used") receipts.delete(op.ev)
-    if ("events" in op) for (const ev of op.events ?? []) receipts.delete(ev)
     if (op.op === "seen") known.add(line({ ...op, over: undefined }))
   }
   for (const ev of receipts) additions.push({ op: "used", ev })
@@ -102,10 +101,7 @@ export function draw(
   const live = [...rules.values()].filter((rule) => rule.state === "live" && !ended(rule, now))
   const pending = rows.filter(({ item }) => item.log && !rules.has(item.id))
   const additional = new Set(events)
-  for (const op of ops) {
-    if (op.op === "used") additional.add(op.ev)
-    if ("events" in op) for (const ev of op.events ?? []) additional.add(ev)
-  }
+  for (const op of ops) if (op.op === "used") additional.add(op.ev)
   const body =
     serializeAgreementsLedger(
       live.map((row) => ({ ...row, log: row.literal ? "l" : "s" })),
