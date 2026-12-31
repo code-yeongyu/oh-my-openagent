@@ -13,6 +13,7 @@ import type { EngineDeps } from "./engine-deps"
 import { batchBudget } from "./held"
 import type { SyncJournal } from "./journal"
 import type { OutgoingBatch, PendingItem, PendingOps } from "./outbox"
+import { yieldToEventLoop } from "./yield"
 
 export type PushOutcome = "idle" | "pushed" | "stale"
 
@@ -68,6 +69,7 @@ export async function push(
     if (step === "idle") return outcome
     if (step === "stale") return "stale"
     outcome = "pushed"
+    await yieldToEventLoop()
   }
 }
 
