@@ -3,11 +3,13 @@ import { appendFile } from "@oh-my-opencode/memory-core/fs"
 import {
   FactsExtractionValidationError,
   parseFactsExtractionRecord,
+  redactSecretLikeMaterial,
   resolveClaimReceipt,
   transcriptOriginOf,
   USER_QUOTE_RULE,
   type ConsentExchange,
   type FactsPayload,
+  type TranscriptEntry,
 } from "@oh-my-opencode/memory-core"
 import { Type, type Static } from "typebox"
 
@@ -134,29 +136,26 @@ export function createFactsRecordTool(input: FactsRecordToolInput): FactsRecordT
   }
 }
 
-// A user entry counts as a reply only when the entry right before it (reasoning aside) is a non-empty assistant message:
-// that text is the proposal it answered. For the first user entry of a queue entry, the one before it is the queue
-// entry's lead on the active branch, so the usual "proposal, then ok in the next turn" still pairs after
-// the previous queue entry was consumed. An image-only (empty) user message, a tool step or an error breaks adjacency.
+// File order includes abandoned branches. Only the first reply can use a predecessor outside this batch.
 export function payloadExchanges(payload: FactsPayload): ConsentExchange[] {
   return payload.entries.flatMap((entry) => {
     const exchanges: ConsentExchange[] = []
-    let previous = entry.lead
-    for (const item of entry.entries) {
+    const seen = new Map<string, TranscriptEntry>()
+    for (const [index, item] of entry.entries.entries()) {
       if (item.kind === "reasoning") continue
-      if (
-        item.kind === "user" &&
-        previous?.kind === "assistant" &&
-        previous.text.trim() &&
-        typeof item.previous_message_id === "string" &&
-        item.previous_message_id.length > 0 &&
-        item.previous_message_id === previous.source_message_id &&
-        item.text.trim() &&
-        transcriptOriginOf(item) === "person" &&
-        item.sender === undefined
-      )
-        exchanges.push({ proposal: previous.text, reply: item.text })
-      previous = item
+      if (item.kind === "user" && item.previous_message_id) {
+        const previous = index === 0 ? entry.lead : seen.get(item.previous_message_id)
+        if (
+          previous?.kind === "assistant" &&
+          previous.text.trim() &&
+          item.previous_message_id === previous.source_message_id &&
+          item.text.trim() &&
+          transcriptOriginOf(item) === "person" &&
+          item.sender === undefined
+        )
+          exchanges.push({ proposal: redactSecretLikeMaterial(previous.text), reply: item.text })
+      }
+      seen.set(item.source_message_id, item)
     }
     return exchanges
   })

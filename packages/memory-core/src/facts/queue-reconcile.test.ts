@@ -6,7 +6,7 @@ import { realpathSync } from "node:fs"
 
 import { mkdir } from "../fs/resilient"
 import { buildIdentityPaths, type MemoryIdentityPaths } from "../identity"
-import { transcriptOriginOf, type TranscriptEntry } from "../journal"
+import { TranscriptJournal, transcriptOriginOf, type TranscriptEntry } from "../journal"
 import { FactsQueue, factsQueuePaths, type FactsEnqueueRequest } from "./queue"
 import { removeTree } from "../../../../test-support/remove-tree"
 
@@ -68,7 +68,7 @@ async function queueFileNames(paths: MemoryIdentityPaths): Promise<string[]> {
 }
 
 describe("facts queue reconcile", () => {
-  test("a version 1 queue file without attribution reads unchanged", async () => {
+  test("5.1.207 expanded text stays unchanged and unknown in both journal and queue", async () => {
     // given
     const paths = await identityFixture()
     await mkdir(paths.factsQueue, { recursive: true })
@@ -77,60 +77,32 @@ describe("facts queue reconcile", () => {
       "version":1,"identity":"facts-queue-agent","sessionId":"s","conversationId":"conversation-alpha",
       "enqueuedAt":"1970-01-01T00:00:00.000Z",
       "range":{"start_message_id":"m1","end_message_id":"m1","start_line":0,"end_snapshot_line":1},
-      "entries":[{"kind":"user","text":"old","captured_at":"2026-01-01T00:00:00Z","source_message_id":"m1","source_line_id":"m1:user"}]
+      "entries":[{"kind":"user","text":"expanded","captured_at":"2026-01-01T00:00:00Z","source_message_id":"m1","source_line_id":"m1:user"}]
     }`
     await writeFile(file, raw)
+    const store = new TranscriptJournal({ journalDir: join(paths.transcripts, CONVERSATION) })
+    await mkdir(store.options.journalDir, { recursive: true })
+    const original = JSON.stringify(JSON.parse(raw).entries[0]) + "\n"
+    await writeFile(store.transcriptPath, original)
+    const queue = new FactsQueue({ identityPaths: paths })
 
     // when
-    const [batch] = await new FactsQueue({ identityPaths: paths }).listPending()
+    const result = await store.reconcile([{ kind: "user", messageId: "m1", text: "/review", origin: "person" }])
+    const rows = await store.readEntries()
+    const enqueue = await queue.enqueue(request(rows))
+    const [batch] = await queue.listPending()
 
     // then
+    expect(result).toEqual({ appended: 0, skipped: 1 })
+    expect(enqueue.enqueued).toBe(false)
+    expect(rows).toEqual(JSON.parse(raw).entries)
+    expect(batch?.entries).toEqual(rows)
+    expect(rows.map(transcriptOriginOf)).toEqual(["unknown"])
+    expect(await readFile(store.transcriptPath, "utf8")).toBe(original)
     expect(batch?.entries.map(transcriptOriginOf)).toEqual(["unknown"])
     expect(batch?.entries[0]).not.toHaveProperty("origin")
     expect(batch?.entries[0]).not.toHaveProperty("sent_at")
     expect(await readFile(file, "utf8")).toBe(raw)
-  })
-
-  test("a pending legacy batch takes corrected text from the journal without republishing the range", async () => {
-    // given
-    const paths = await identityFixture()
-    const queue = new FactsQueue({ identityPaths: paths, now: clockFrom(0) })
-    const legacy = entry("user", "m1", "expanded")
-    const answer = entry("assistant", "m2", "done")
-    await queue.enqueue(request([legacy, answer]))
-    const files = await queueFileNames(paths)
-    const cursor = await queue.readCursor(CONVERSATION)
-
-    // when
-    const result = await queue.enqueue(request([{ ...legacy, text: "/review", origin: "unknown" }, answer]))
-    const pending = await queue.listPending()
-    const claimed = await queue.claim(pending, "owner")
-
-    // then
-    expect(result.enqueued).toBe(false)
-    expect(await queueFileNames(paths)).toEqual(files)
-    expect(await queue.readCursor(CONVERSATION)).toEqual(cursor)
-    for (const batch of [pending, claimed]) {
-      expect(batch).toHaveLength(1)
-      expect(batch[0]?.entries[0]).toMatchObject({ text: "/review", origin: "unknown" })
-    }
-  })
-
-  test("an empty correction at the queue endpoint cannot replay earlier messages", async () => {
-    // given
-    const queue = new FactsQueue({ identityPaths: await identityFixture(), now: clockFrom(0) })
-    const proposal = entry("assistant", "m1", "Save?")
-    const reply = entry("user", "m2", "expanded")
-    await queue.enqueue(request([proposal, reply]))
-
-    // when
-    const result = await queue.enqueue(request([proposal, { ...reply, origin: "unknown", text: "" }]))
-
-    // then
-    expect(result.enqueued).toBe(false)
-    const pending = await queue.listPending()
-    expect(pending).toHaveLength(1)
-    expect(pending[0]?.entries.at(-1)).toMatchObject({ text: "", origin: "unknown" })
   })
 
   test("invalid attribution in a queue row and lead loses authority without losing the batch", async () => {

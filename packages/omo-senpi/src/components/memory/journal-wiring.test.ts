@@ -165,6 +165,13 @@ describe("memory journal wiring", () => {
   test.each([
     ["outside delivery", { ...delivery, inputSender: sender }, false],
     ["thread delivery", delivery, false],
+    [
+      "bash execution",
+      { type: "message", message: { role: "bashExecution", command: "echo test", output: "test" } },
+      false,
+    ],
+    ["tool result", toolResultEntry("middle", "c1", "test"), false],
+    ["image only", userEntry("middle", [{ type: "image", data: "", mimeType: "image/png" }]), false],
     ["held input", custom("held-input", true), false],
     ["resumed input", custom("session-resumed"), false],
     [

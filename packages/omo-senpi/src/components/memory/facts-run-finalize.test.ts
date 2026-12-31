@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test"
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import {
   buildDefaultSeedFiles,
   GitMemoryRepo,
+  LockContentionError,
   parseFactsExtractionJsonl,
   planFactsMutation,
   proposalId,
@@ -14,7 +15,7 @@ import {
 import { FactsExtractorRunner, fixture, runnerOptions } from "./facts-runner.test-support"
 import { writeRunJsonAtomic } from "./worker/run-artifacts"
 
-test.each(["extracted", "staged", "written", "foreign edit"])(
+test.each(["extracted", "staged", "written", "foreign edit", "writer lock", "unrelated edit"])(
   "reconcile rechecks each %s user receipt against its own proposal",
   async (stage) => {
     // given
@@ -58,7 +59,8 @@ test.each(["extracted", "staged", "written", "foreign edit"])(
         : undefined
     for (const path of applyRecovery?.paths ?? []) {
       expect(await repo.pathState.writeIndexIfIdentity(path.path, path.pre.index, path.post.index)).toBe(true)
-      if (stage === "written") await repo.pathState.writeWorktree(path.path, path.post.worktree)
+      if (stage === "written" || stage === "unrelated edit")
+        await repo.pathState.writeWorktree(path.path, path.post.worktree)
       if (stage === "foreign edit") {
         await mkdir(join(repo.dir, "notes/facts"), { recursive: true })
         await writeFile(join(repo.dir, path.path), "foreign")
@@ -74,8 +76,36 @@ test.each(["extracted", "staged", "written", "foreign edit"])(
     })
     await writeRunJsonAtomic(join(runDir, "outcome.json"), { runId, timedOut: false, childExit: { code: 0 } })
 
+    const options = runnerOptions(root, identity, queue, "empty")
+    const foreign = join(repo.dir, "unrelated.md")
+    const obstructed = stage === "writer lock" || stage === "unrelated edit"
+    if (stage === "unrelated edit") await writeFile(foreign, "unrelated")
+    if (obstructed) await writeRunJsonAtomic(join(runDir, "facts-leads.json"), [])
+
     // when
-    await new FactsExtractorRunner(runnerOptions(root, identity, queue, "empty")).reconcilePending()
+    if (obstructed) {
+      const blocked = new FactsExtractorRunner(
+        stage === "writer lock"
+          ? {
+              ...options,
+              withWriterLock: async () => {
+                throw new LockContentionError("memory-write.lock", null)
+              },
+              retryDelay: async () => undefined,
+            }
+          : options,
+      )
+      await blocked.reconcilePending()
+      expect(await Bun.file(join(runDir, "final.json")).exists()).toBe(false)
+      for (const name of ["facts-payload.json", "facts-leads.json"])
+        expect(await Bun.file(join(runDir, name)).exists()).toBe(true)
+      expect(await queue.listPending()).toHaveLength(1)
+      if (stage === "unrelated edit") {
+        expect(await readFile(foreign, "utf8")).toBe("unrelated")
+        await rm(foreign)
+      }
+    }
+    await new FactsExtractorRunner(options).reconcilePending()
 
     // then
     const note = await readFile(join(repo.dir, "notes/facts/2026-08.md"), "utf8")

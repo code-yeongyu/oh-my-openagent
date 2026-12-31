@@ -2,6 +2,7 @@ import { chmod, mkdir, writeFile } from "@oh-my-opencode/memory-core/fs"
 import {
   getProcessStartIdentity,
   loadFactsPersona,
+  redactSecretLikeMaterial,
   serializeFactsPayload,
   type FactsPayload,
 } from "@oh-my-opencode/memory-core"
@@ -156,11 +157,14 @@ async function launchCandidate(
         // Already consumed proposals are private to receipt verification, including after restart.
         const leads = payload.entries.flatMap(({ sessionId, conversationId, entries, lead }) => {
           const reply = entries[0]
-          return lead?.kind === "assistant" &&
-            reply?.kind === "user" &&
-            reply.previous_message_id === lead.source_message_id
-            ? [{ sessionId, conversationId, replyId: reply.source_message_id, lead }]
-            : []
+          if (
+            lead?.kind !== "assistant" ||
+            reply?.kind !== "user" ||
+            reply.previous_message_id !== lead.source_message_id
+          )
+            return []
+          const proposal = { ...lead, text: redactSecretLikeMaterial(lead.text) }
+          return [{ sessionId, conversationId, replyId: reply.source_message_id, lead: proposal }]
         })
         if (leads.length) await writeRunJsonAtomic(join(input.runDir, "facts-leads.json"), leads)
       }

@@ -13,13 +13,14 @@ import {
   parseAgreementRecordsJsonl,
   validateAgreementSource,
   parseFactsExtractionJsonl,
+  parseTranscriptEntry,
   proposalId,
   resolveClaimReceipt,
   type AgreementExtractionRecord,
   MemorySecretError,
   type FactsFailureReason,
   type FactsPayload,
-  type FactsQueueEntry,
+  type TranscriptEntry,
   type GitMemoryRepo,
   type MemoryIdentity,
   type StrandedWorktreeSwapError,
@@ -35,8 +36,6 @@ import { describe } from "./facts-run-storage"
 import type { FactsExtractorRunnerOptions, FactsLaunchResult, FactsRunLedger } from "./facts-runner-types"
 import type { FactsTerminalWrites } from "./facts-terminal-writes"
 import { readRunJson, type RunOutcome } from "./worker/run-artifacts"
-
-class FactsPlanConflict extends Error {}
 
 export interface FinalizeClaimedFactsRunInput {
   readonly runDir: string
@@ -99,17 +98,28 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
     return { status: "no_facts", runId }
   }
 
+  const { applyRecovery, ...unplanned } = input.ledger
+  let pendingRestore =
+    applyRecovery && applyRecovery.recordsHash !== factsRecordsHash(records, agreements) ? applyRecovery : undefined
   let applied
   try {
-    applied = await applyWithRetries(input, records, agreements, extracted)
+    if (pendingRestore)
+      validateFactsRecovery(pendingRestore, { batchId: input.ledger.batchId, records: extracted, agreements })
+    const withWriterLock: FinalizeClaimedFactsRunInput["withWriterLock"] = (operation, attempt) =>
+      input.withWriterLock(async () => {
+        if (pendingRestore && !(await restoreSupersededFactsPlan(repo, pendingRestore)))
+          throw new Error("Cannot restore the prior facts plan without changing unrelated edits")
+        pendingRestore = undefined
+        return operation()
+      }, attempt)
+    applied = await applyWithRetries(
+      { ...input, ledger: pendingRestore ? unplanned : ledger, withWriterLock },
+      records,
+      agreements,
+    )
   } catch (error) {
-    // Another process still works in the repository. A final record would drop the stored recovery, the only thing
-    // that can finish or undo this run's staged write; without one, reconciliation tries the run again.
-    if ((error as Partial<StrandedWorktreeSwapError>).waiting) throw error
-    if (error instanceof FactsPlanConflict) {
-      await fail("parent_dirty", error.message, "parent_dirty")
-      return { status: "parent_dirty", runId }
-    }
+    // A terminal record would discard the only recovery inputs for the superseded writes.
+    if (pendingRestore || (error as Partial<StrandedWorktreeSwapError>).waiting) throw error
     if (error instanceof MemorySecretError) {
       await fail("secret_like_content", error.message)
       return { status: "failed", runId }
@@ -117,6 +127,7 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
     await fail("invalid_extraction", describe(error))
     return { status: "failed", runId }
   }
+  if (pendingRestore) throw new Error("Waiting for the writer lock to restore the prior facts plan")
   if (applied === undefined) {
     await fail("memory_write_lock_exhausted", "memory-write lock exhausted")
     return { status: "failed", runId }
@@ -133,41 +144,34 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
   return { status: "committed", runId, sha: applied.sha }
 }
 
-type RecordedLead = Pick<FactsQueueEntry, "sessionId" | "conversationId" | "lead"> & { readonly replyId: string }
-
-/** A missing or damaged record proves nothing: approvals that need it are lowered, the facts themselves stay. */
-async function readRecordedLeads(
-  runDir: string,
-  logger: ComponentLogger | undefined,
-): Promise<readonly RecordedLead[]> {
-  const raw = await readOptional(join(runDir, "facts-leads.json"))
-  if (!raw) return []
-  try {
-    const leads: unknown = JSON.parse(raw)
-    if (Array.isArray(leads)) return leads.filter((lead) => lead !== null && typeof lead === "object")
-    throw new TypeError("expected a list")
-  } catch (error) {
-    logger?.warn("facts run has an unreadable proposal record; approvals that need it count as unproven", {
-      error: describe(error),
-    })
-    return []
-  }
-}
-
+// Only a matching private lead can supply the first reply's missing predecessor.
 async function recordedExchanges(runDir: string, payload: FactsPayload, logger: ComponentLogger | undefined) {
-  const leads = await readRecordedLeads(runDir, logger)
+  const leads = new Map<string, TranscriptEntry>()
+  const key = (session: string, conversation: string, reply: string, proposal: string) =>
+    JSON.stringify([session, conversation, reply, proposal])
+  const raw = await readOptional(join(runDir, "facts-leads.json"))
+  if (raw) {
+    try {
+      const records: unknown = JSON.parse(raw)
+      if (!Array.isArray(records)) throw new TypeError("expected a list")
+      for (const record of records) {
+        const lead = parseTranscriptEntry(record?.lead)
+        if (lead?.kind === "assistant")
+          leads.set(key(record.sessionId, record.conversationId, record.replyId, lead.source_message_id), lead)
+      }
+    } catch (error) {
+      logger?.warn("facts run has an unreadable proposal record; approvals that need it count as unproven", {
+        error: describe(error),
+      })
+    }
+  }
   const entries = payload.entries.map(({ lead: _omitted, ...entry }) => {
     const reply = entry.entries[0]
     if (reply?.kind !== "user" || !reply.previous_message_id) return entry
-    const match = leads.find(
-      ({ sessionId, conversationId, replyId, lead }) =>
-        sessionId === entry.sessionId &&
-        conversationId === entry.conversationId &&
-        replyId === reply.source_message_id &&
-        lead?.kind === "assistant" &&
-        lead.source_message_id === reply.previous_message_id,
+    const lead = leads.get(
+      key(entry.sessionId, entry.conversationId, reply.source_message_id, reply.previous_message_id),
     )
-    return match?.lead ? { ...entry, lead: match.lead } : entry
+    return lead ? { ...entry, lead } : entry
   })
   return payloadExchanges({ ...payload, entries })
 }
@@ -185,15 +189,11 @@ function applyWithRetries(
   input: FinalizeClaimedFactsRunInput,
   records: ReturnType<typeof parseFactsExtractionJsonl>,
   agreements: readonly AgreementExtractionRecord[],
-  extracted: ReturnType<typeof parseFactsExtractionJsonl>,
 ) {
-  const { applyRecovery, ...unplanned } = input.ledger
-  const replan = applyRecovery && applyRecovery.recordsHash !== factsRecordsHash(records, agreements)
-  if (replan) validateFactsRecovery(applyRecovery, { batchId: input.ledger.batchId, records: extracted, agreements })
   const config = input.options.loadConfig().config
   return applyFactsWithRetries({
     runDir: input.runDir,
-    ledger: replan ? unplanned : input.ledger,
+    ledger: input.ledger,
     repo: input.repo,
     records,
     agreements,
@@ -201,12 +201,7 @@ function applyWithRetries(
     people: resolveFactsPeopleRouting(config, input.identity.id),
     identity: input.identity,
     logger: input.logger,
-    withWriterLock: (operation, attempt) =>
-      input.withWriterLock(async () => {
-        if (replan && !(await restoreSupersededFactsPlan(input.repo, applyRecovery)))
-          throw new FactsPlanConflict("Cannot restore the prior facts plan without changing unrelated edits")
-        return operation()
-      }, attempt),
+    withWriterLock: input.withWriterLock,
     retryDelay: input.options.retryDelay,
     random: input.options.random,
   })

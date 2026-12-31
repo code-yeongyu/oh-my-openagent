@@ -113,7 +113,7 @@ export async function readBranchSurface(eventCtx: unknown): Promise<BranchSurfac
 }
 
 interface SessionMessage {
-  readonly id: string
+  readonly id: string | undefined
   readonly role: string
   readonly body: Record<string, unknown>
   readonly entry: Record<string, unknown>
@@ -145,21 +145,24 @@ function sentAt(messageTime: unknown, entryTime: unknown): string | undefined {
   return isTranscriptTimestamp(entryTime) ? entryTime : undefined
 }
 
-// Delivered custom messages occupy a turn without contributing text to the journal.
-export function customMessageKind(entry: unknown): "hidden" | "delivery" | undefined {
-  if (!isRecord(entry)) return undefined
-  if (entry.type === "custom_message")
-    return EXCLUDED_CUSTOM_TYPES.has(stringOf(entry.customType) ?? "") ? "hidden" : "delivery"
-  if (entry.type !== "message" || !isRecord(entry.message)) return undefined
-  if (EXCLUDED_CUSTOM_TYPES.has(stringOf(entry.message.customType) ?? "")) return "hidden"
-  return entry.message.role === "custom" ? "delivery" : undefined
+// Every delivered message occupies a turn, including image-only input, bash output and tool results.
+export function sessionMessages(entries: readonly unknown[]): SessionMessage[] {
+  const messages: SessionMessage[] = []
+  for (const entry of entries) {
+    if (!isRecord(entry) || (entry.type !== "message" && entry.type !== "custom_message")) continue
+    const body = entry.type === "custom_message" ? entry : isRecord(entry.message) ? entry.message : {}
+    if (EXCLUDED_CUSTOM_TYPES.has(stringOf(body.customType) ?? "")) continue
+    const role = entry.type === "custom_message" ? "custom" : (stringOf(body.role) ?? "unknown")
+    messages.push({ id: stringOf(entry.id), role, body, entry })
+  }
+  return messages
 }
 
 export function projectSessionEntries(entries: readonly unknown[]): TranscriptProjection[] {
   const toolResults = new Map<string, { readonly resultText: string; readonly resultOk: boolean }>()
-  for (const entry of entries) {
-    const message = sessionMessageOf(entry)
-    if (message === undefined || message.role !== "toolResult") continue
+  const messages = sessionMessages(entries)
+  for (const message of messages) {
+    if (message.role !== "toolResult" || message.id === undefined) continue
     const toolCallId = stringOf(message.body.toolCallId)
     if (toolCallId === undefined) continue
     toolResults.set(toolCallId, {
@@ -169,20 +172,9 @@ export function projectSessionEntries(entries: readonly unknown[]): TranscriptPr
   }
 
   const projections: TranscriptProjection[] = []
-  let previousId: string | undefined
-  for (const entry of entries) {
-    const custom = customMessageKind(entry)
-    if (custom !== undefined) {
-      if (custom === "delivery") previousId = undefined
-      continue
-    }
-    const message = sessionMessageOf(entry)
-    if (message === undefined) {
-      if (isRecord(entry) && entry.type === "message") previousId = undefined
-      continue
-    }
-    const previous = previousId
-    previousId = message.id
+  for (const [index, message] of messages.entries()) {
+    if (message.id === undefined) continue
+    const previous = messages[index - 1]?.id
     if (message.role === "user") {
       const timestamp = sentAt(message.body.timestamp, message.entry.timestamp)
       projections.push({
@@ -202,17 +194,6 @@ export function projectSessionEntries(entries: readonly unknown[]): TranscriptPr
     }
   }
   return projections
-}
-
-function sessionMessageOf(entry: unknown): SessionMessage | undefined {
-  if (!isRecord(entry) || entry.type !== "message") return undefined
-  const id = stringOf(entry.id)
-  if (id === undefined) return undefined
-  const body = entry.message
-  if (!isRecord(body)) return undefined
-  const role = stringOf(body.role)
-  if (role === undefined) return undefined
-  return { id, role, body, entry }
 }
 
 function assistantProjection(

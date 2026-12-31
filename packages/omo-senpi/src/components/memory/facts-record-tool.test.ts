@@ -350,6 +350,25 @@ describe("payload consent exchanges", () => {
     ).toEqual([{ proposal: "Shall I delete plugin X?", reply: "yes delete it" }])
   })
 
+  test("an in-batch reply after navigation approves the predecessor on its branch", () => {
+    // given
+    const rows = [
+      line("assistant", "Save A?", "a"),
+      line("user", "no", "u", "a"),
+      line("assistant", "Save B?", "b"),
+      line("user", "ok", "v", "a"),
+    ]
+
+    // when
+    const exchanges = payloadExchanges(payload(rows))
+
+    // then
+    expect(exchanges).toEqual([
+      { proposal: "Save A?", reply: "no" },
+      { proposal: "Save A?", reply: "ok" },
+    ])
+  })
+
   test("a proposal from an abandoned branch or an unknown predecessor cannot grant consent in one batch", () => {
     // given
     const proposal = line("assistant", "Save this?", "old")
@@ -385,7 +404,9 @@ describe("payload consent exchanges", () => {
     const proposal = line("assistant", "Save this?", "1")
 
     // when
-    const exchanges = payloadExchanges(payload([proposal, reply, person]))
+    const exchanges = payloadExchanges(
+      payload([proposal, reply, { ...person, previous_message_id: reply.source_message_id }]),
+    )
 
     // then
     expect(exchanges).toEqual([])

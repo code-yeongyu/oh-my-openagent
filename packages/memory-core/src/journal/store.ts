@@ -23,7 +23,7 @@ import {
 } from "./entries"
 import { withLocalJournalLock, JournalLockTimeoutError, type JournalLock } from "./lock"
 import { syncJournalDirectory, syncJournalFile } from "./fsync"
-import { latestTranscriptRows, TranscriptTailCache } from "./transcript-cache"
+import { TranscriptTailCache } from "./transcript-cache"
 
 export { withLocalJournalLock, JournalLockTimeoutError, type JournalLock }
 
@@ -220,7 +220,7 @@ export class TranscriptJournal {
       const entry = parseTranscriptEntry(parsed)
       if (entry !== undefined) entries.push(entry)
     }
-    return latestTranscriptRows(entries)
+    return entries
   }
 
   async backfillReflectionByteOffset(entries: readonly TranscriptEntry[]): Promise<ReflectionTranscriptState> {
@@ -285,22 +285,10 @@ export class TranscriptJournal {
   private async appendUnlocked(entries: readonly TranscriptEntry[]): Promise<AppendResult> {
     const existing = await this.readEntriesUnlocked()
     const sourceIds = new Set(existing.map((entry) => entry.source_line_id))
-    const users = new Map(existing.filter((row) => row.kind === "user").map((row) => [row.source_message_id, row]))
     const fresh: TranscriptEntry[] = []
     let skipped = 0
     for (const entry of entries) {
-      const prior = entry.kind === "user" ? users.get(entry.source_message_id) : undefined
-      if (
-        prior &&
-        prior.origin === undefined &&
-        entry.kind === "user" &&
-        entry.text !== prior.text &&
-        transcriptOriginOf(entry) === "person"
-      ) {
-        const correction = { ...entry, source_line_id: prior.source_line_id, origin: "unknown" as const }
-        fresh.push(correction)
-        users.set(entry.source_message_id, correction)
-      } else if (prior || sourceIds.has(entry.source_line_id)) {
+      if (sourceIds.has(entry.source_line_id)) {
         skipped += 1
       } else {
         sourceIds.add(entry.source_line_id)
@@ -311,7 +299,7 @@ export class TranscriptJournal {
     let allEntries: readonly TranscriptEntry[]
     if (fresh.length > 0) {
       await appendFile(this.transcriptPath, `${fresh.map((entry) => JSON.stringify(entry)).join("\n")}\n`, "utf8")
-      const grown = latestTranscriptRows([...existing, ...fresh])
+      const grown = [...existing, ...fresh]
       await this.transcript.record(grown)
       allEntries = grown
     } else {

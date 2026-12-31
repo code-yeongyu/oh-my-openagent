@@ -44,6 +44,7 @@ export type ToolCallTranscriptEntry = {
 
 export type TranscriptEntry = TextTranscriptEntry | ToolCallTranscriptEntry
 
+// Legacy journal and queue rows keep their expanded text, with unknown origin and no proof of consent.
 export function transcriptOriginOf(entry: TranscriptEntry): TranscriptOrigin {
   return entry.kind === "user" ? transcriptAttribution(entry.origin, entry.sender, entry.text).origin : "unknown"
 }

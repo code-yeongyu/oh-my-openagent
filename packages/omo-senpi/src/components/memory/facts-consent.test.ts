@@ -17,6 +17,7 @@ import { writeRunJsonAtomic } from "./worker/run-artifacts"
 // holding the user's reply) reaches the extractor, as it does once the first was consumed; the facts child records the
 // decision through the real record_fact tool. Only the model's turn is scripted.
 
+const MASKED_INPUT = "Save token=abcd1234efgh for later?"
 const PROPOSAL = "Shall I delete plugin X?"
 type RawMessage = { readonly role: "user" | "assistant"; readonly content: readonly Record<string, unknown>[] }
 const text = (role: RawMessage["role"], value: string): RawMessage => ({
@@ -164,12 +165,14 @@ async function launchAndRead(
 }
 
 describe("facts consent end to end", () => {
-  test.each(["direct", "restart", "legacy", "wrong session", "wrong reply", "damaged"])(
-    "consumed proposal followed by ok through %s finalization",
+  test.each(["direct", "restart", "legacy", "wrong session", "wrong reply", "damaged", "invalid lead", "masked"])(
+    "proposal followed by ok through %s finalization",
     async (mode) => {
       // given
       prompts.length = 0
-      const { root, identity, queue } = await settleReply([text("user", "ok")], { consume: true })
+      const reply = text("user", "ok")
+      const after = mode === "masked" ? [text("assistant", MASKED_INPUT), reply] : [reply]
+      const { root, identity, queue } = await settleReply(after, { consume: true })
       expect(await queue.listPending()).toHaveLength(1)
       const options = runnerOptions(root, identity, queue, "empty", {
         createRunner: undefined,
@@ -194,14 +197,12 @@ describe("facts consent end to end", () => {
         expect(JSON.parse(await readFile(join(dir, "extraction.jsonl"), "utf8")).receipt.source).toBe("user")
         const path = join(dir, "facts-leads.json")
         if (mode === "legacy") await rm(path)
-        if (mode === "damaged") {
-          await rm(path)
-          await writeFile(path, "[{")
-        }
-        if (mode === "wrong session" || mode === "wrong reply") {
+        if (mode === "damaged") await writeFile(path, "[{")
+        if (mode === "wrong session" || mode === "wrong reply" || mode === "invalid lead") {
           const [record] = JSON.parse(await readFile(path, "utf8"))
-          const key = mode === "wrong session" ? "sessionId" : "replyId"
-          await writeRunJsonAtomic(path, [{ ...record, [key]: "other" }])
+          if (mode === "invalid lead") record.lead.captured_at = null
+          else record[mode === "wrong session" ? "sessionId" : "replyId"] = "other"
+          await writeRunJsonAtomic(path, [record])
         }
         await new FactsExtractorRunner(options).reconcilePending()
       }
@@ -210,13 +211,14 @@ describe("facts consent end to end", () => {
       expect(await Bun.file(join(await onlyRunDir(identity), "facts-leads.json")).exists()).toBe(false)
       expect(prompts).toHaveLength(1)
       expect(prompts[0]).not.toContain(PROPOSAL)
+      expect(prompts[0]).not.toContain(MASKED_INPUT)
       expect(await queue.listPending()).toHaveLength(0)
       const note = await readFile(join(identity.paths.repo, "notes/facts/2026-10.md"), "utf8")
+      const approved = mode === "direct" || mode === "restart" || mode === "masked"
+      const approves = proposalId(mode === "masked" ? "Save *** for later?" : PROPOSAL)
       expect(note).toContain(
         renderClaimReceipt(
-          mode === "direct" || mode === "restart"
-            ? { source: "user", userQuote: "ok", approves: proposalId(PROPOSAL) }
-            : { source: "agent", downgraded: true },
+          approved ? { source: "user", userQuote: "ok", approves } : { source: "agent", downgraded: true },
         ),
       )
     },

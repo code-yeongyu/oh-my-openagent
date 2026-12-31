@@ -4,6 +4,7 @@ export {
   TOOL_ARGS_TRUNCATE_LIMIT,
   TOOL_RESULT_TRUNCATE_LIMIT,
   isTranscriptTimestamp,
+  parseTranscriptEntry,
   projectTranscriptEntries,
   transcriptOriginOf,
   truncateToolResult,
