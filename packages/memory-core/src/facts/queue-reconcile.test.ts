@@ -91,6 +91,48 @@ describe("facts queue reconcile", () => {
     expect(await readFile(file, "utf8")).toBe(raw)
   })
 
+  test("a pending legacy batch takes corrected text from the journal without republishing the range", async () => {
+    // given
+    const paths = await identityFixture()
+    const queue = new FactsQueue({ identityPaths: paths, now: clockFrom(0) })
+    const legacy = entry("user", "m1", "expanded")
+    const answer = entry("assistant", "m2", "done")
+    await queue.enqueue(request([legacy, answer]))
+    const files = await queueFileNames(paths)
+    const cursor = await queue.readCursor(CONVERSATION)
+
+    // when
+    const result = await queue.enqueue(request([{ ...legacy, text: "/review", origin: "unknown" }, answer]))
+    const pending = await queue.listPending()
+    const claimed = await queue.claim(pending, "owner")
+
+    // then
+    expect(result.enqueued).toBe(false)
+    expect(await queueFileNames(paths)).toEqual(files)
+    expect(await queue.readCursor(CONVERSATION)).toEqual(cursor)
+    for (const batch of [pending, claimed]) {
+      expect(batch).toHaveLength(1)
+      expect(batch[0]?.entries[0]).toMatchObject({ text: "/review", origin: "unknown" })
+    }
+  })
+
+  test("an empty correction at the queue endpoint cannot replay earlier messages", async () => {
+    // given
+    const queue = new FactsQueue({ identityPaths: await identityFixture(), now: clockFrom(0) })
+    const proposal = entry("assistant", "m1", "Save?")
+    const reply = entry("user", "m2", "expanded")
+    await queue.enqueue(request([proposal, reply]))
+
+    // when
+    const result = await queue.enqueue(request([proposal, { ...reply, origin: "unknown", text: "" }]))
+
+    // then
+    expect(result.enqueued).toBe(false)
+    const pending = await queue.listPending()
+    expect(pending).toHaveLength(1)
+    expect(pending[0]?.entries.at(-1)).toMatchObject({ text: "", origin: "unknown" })
+  })
+
   test("invalid attribution in a queue row and lead loses authority without losing the batch", async () => {
     // given
     const paths = await identityFixture()

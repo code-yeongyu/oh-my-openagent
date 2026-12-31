@@ -63,6 +63,45 @@ describe("TranscriptJournal cache residency (code-yeongyu/senpi#8168)", () => {
     expect((await store.readEntriesSnapshot())[1]).toMatchObject({ origin: "unknown" })
   })
 
+  test("one legacy correction replaces expanded text in every read without adding trust or moving the cursor", async () => {
+    // given
+    const { store } = journal()
+    await resilient.mkdir(store.options.journalDir)
+    const legacy =
+      '{"kind":"user","text":"expanded","captured_at":"2026-01-01T00:00:00Z","source_line_id":"m0:user","source_message_id":"m0"}\n'
+    await resilient.writeFile(store.transcriptPath, legacy)
+    await store.reconcile([
+      { kind: "user", messageId: "m0", text: "unproven" },
+      { kind: "assistant", messageId: "m1", textBlocks: ["done"] },
+    ])
+    const before = await resilient.readFile(store.transcriptPath, "utf8")
+    const typed = [{ kind: "user", messageId: "m0", text: "/review", origin: "person" }] as const
+
+    // when
+    const first = await store.reconcile(typed)
+    const cached = await store.readEntries()
+    store.releaseCache()
+    const next = await store.reconcile(typed)
+
+    // then
+    expect(first).toEqual({ appended: 1, skipped: 0 })
+    expect(next).toEqual({ appended: 0, skipped: 1 })
+    const disk = await resilient.readFile(store.transcriptPath, "utf8")
+    expect(before.startsWith(legacy)).toBe(true)
+    expect(disk.startsWith(before)).toBe(true)
+    expect(disk.trim().split("\n")).toHaveLength(3)
+    for (const rows of [
+      cached,
+      await store.readEntries(),
+      await store.readEntriesSnapshot(),
+      (await store.captureReflectionSnapshot())?.entries,
+    ]) {
+      expect(rows).toHaveLength(2)
+      expect(rows?.[0]).toMatchObject({ source_message_id: "m0", text: "/review", origin: "unknown" })
+      expect(rows?.[1]).toMatchObject({ source_message_id: "m1" })
+    }
+  })
+
   test("bad attribution preserves text without trusting the sender on locked and dream reads", async () => {
     // given
     const { store } = journal()

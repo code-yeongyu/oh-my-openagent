@@ -308,8 +308,9 @@ describe("facts record tool", () => {
 })
 
 describe("payload consent exchanges", () => {
-  const line = (kind: "user" | "assistant" | "reasoning", text: string, id: string) => ({
+  const line = (kind: "user" | "assistant" | "reasoning", text: string, id: string, previous?: string) => ({
     kind,
+    ...(previous === undefined ? {} : { previous_message_id: previous }),
     text,
     ...(kind === "user" ? { origin: "person" as TranscriptOrigin } : {}),
     captured_at: "2026-10-19T00:00:00.000Z",
@@ -342,17 +343,30 @@ describe("payload consent exchanges", () => {
           line("user", "ok", "1"),
           line("assistant", "Shall I delete plugin X?", "2"),
           line("reasoning", "thinking", "3"),
-          line("user", "yes delete it", "4"),
+          line("user", "yes delete it", "4", "2"),
           line("user", "ok", "5"),
         ]),
       ),
     ).toEqual([{ proposal: "Shall I delete plugin X?", reply: "yes delete it" }])
   })
 
+  test("a proposal from an abandoned branch or an unknown predecessor cannot grant consent in one batch", () => {
+    // given
+    const proposal = line("assistant", "Save this?", "old")
+
+    // when
+    const mismatched = payloadExchanges(payload([proposal, line("user", "ok", "u", "active")]))
+    const missing = payloadExchanges(payload([proposal, line("user", "ok", "u")]))
+
+    // then
+    expect(mismatched).toEqual([])
+    expect(missing).toEqual([])
+  })
+
   test("unknown and legacy replies cannot approve a facts proposal", () => {
     // given
     const proposal = line("assistant", "Save this?", "1")
-    const { origin: _origin, ...legacy } = line("user", "ok", "2")
+    const { origin: _origin, ...legacy } = line("user", "ok", "2", "1")
 
     // when
     const exchanges = payloadExchanges(payload([proposal, legacy, proposal, { ...legacy, origin: "unknown" }]))
@@ -366,8 +380,8 @@ describe("payload consent exchanges", () => {
     ["an outside sender", { origin: "person", sender: { id: "external-1" } }],
   ] as const)("%s cannot grant consent or leave the proposal open for a later reply", (_, attribution) => {
     // given
-    const reply = { ...line("user", "ok", "2"), ...attribution }
-    const person = { ...line("user", "yes", "3"), origin: "person" as const }
+    const reply = { ...line("user", "ok", "2", "1"), ...attribution }
+    const person = { ...line("user", "yes", "3", "1"), origin: "person" as const }
     const proposal = line("assistant", "Save this?", "1")
 
     // when
@@ -389,10 +403,12 @@ describe("payload consent exchanges", () => {
       return { ...base, entries: [lead === undefined ? only : { ...only, lead }] }
     }
     expect(
-      payloadExchanges(withLead(line("assistant", "Shall I delete plugin X?", "0"), [line("user", "ok", "1")])),
+      payloadExchanges(withLead(line("assistant", "Shall I delete plugin X?", "0"), [line("user", "ok", "1", "0")])),
     ).toEqual([{ proposal: "Shall I delete plugin X?", reply: "ok" }])
-    expect(payloadExchanges(withLead(line("user", "", "0"), [line("user", "ok", "1")]))).toEqual([])
-    expect(payloadExchanges(withLead(undefined, [line("user", "ok", "1")]))).toEqual([])
+    expect(payloadExchanges(withLead(line("user", "", "0"), [line("user", "ok", "1", "0")]))).toEqual([])
+    expect(payloadExchanges(withLead(line("assistant", "Save?", "old"), [line("user", "ok", "1", "0")]))).toEqual([])
+    expect(payloadExchanges(withLead(line("assistant", "Save?", "0"), [line("user", "ok", "1")]))).toEqual([])
+    expect(payloadExchanges(withLead(undefined, [line("user", "ok", "1", "0")]))).toEqual([])
     expect(
       payloadExchanges(payload([line("assistant", "Shall I?", "1"), line("user", "", "2"), line("user", "ok", "3")])),
     ).toEqual([])

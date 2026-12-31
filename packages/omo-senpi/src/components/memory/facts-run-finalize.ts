@@ -7,10 +7,14 @@ import { readFile } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
 import {
+  factsRecordsHash,
   findFactsBatchReceipt,
+  validateFactsRecovery,
   parseAgreementRecordsJsonl,
   validateAgreementSource,
   parseFactsExtractionJsonl,
+  proposalId,
+  resolveClaimReceipt,
   type AgreementExtractionRecord,
   MemorySecretError,
   type FactsFailureReason,
@@ -23,11 +27,15 @@ import {
 import type { ComponentLogger } from "../../extension/types"
 import { applyFactsWithRetries, resolveFactsPeopleRouting } from "./facts-batch-apply"
 import { FACTS_AGREEMENTS_FILENAME, resolveFactsAgreements } from "./facts-agreements"
+import { payloadExchanges } from "./facts-record-tool"
 import { ledgerTargets } from "./facts-failure-recording"
+import { restoreSupersededFactsPlan } from "./facts-run-reconcile"
 import { describe } from "./facts-run-storage"
 import type { FactsExtractorRunnerOptions, FactsLaunchResult, FactsRunLedger } from "./facts-runner-types"
 import type { FactsTerminalWrites } from "./facts-terminal-writes"
 import { readRunJson, type RunOutcome } from "./worker/run-artifacts"
+
+class FactsPlanConflict extends Error {}
 
 export interface FinalizeClaimedFactsRunInput {
   readonly runDir: string
@@ -67,10 +75,18 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
     return { status: "failed", runId }
   }
 
+  let extracted: ReturnType<typeof parseFactsExtractionJsonl>
   let records: ReturnType<typeof parseFactsExtractionJsonl>
   let agreements: readonly AgreementExtractionRecord[]
   try {
-    records = parseFactsExtractionJsonl(await readFile(join(runDir, "extraction.jsonl"), "utf8"))
+    extracted = parseFactsExtractionJsonl(await readFile(join(runDir, "extraction.jsonl"), "utf8"))
+    const exchanges = payloadExchanges(payload)
+    records = extracted.map((record) => {
+      const claim = record.receipt
+      if (claim?.source !== "user") return record
+      const matching = exchanges.filter((exchange) => proposalId(exchange.proposal) === claim.approves)
+      return { ...record, receipt: resolveClaimReceipt(claim, matching) }
+    })
     agreements = parseAgreementRecordsJsonl(await readOptional(join(runDir, FACTS_AGREEMENTS_FILENAME)))
     for (const [index, record] of agreements.entries()) validateAgreementSource(record, payload, index)
   } catch (error) {
@@ -84,11 +100,15 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
 
   let applied
   try {
-    applied = await applyWithRetries(input, records, agreements)
+    applied = await applyWithRetries(input, records, agreements, extracted)
   } catch (error) {
     // Another process still works in the repository. A final record would drop the stored recovery, the only thing
     // that can finish or undo this run's staged write; without one, reconciliation tries the run again.
     if ((error as Partial<StrandedWorktreeSwapError>).waiting) throw error
+    if (error instanceof FactsPlanConflict) {
+      await fail("parent_dirty", error.message, "parent_dirty")
+      return { status: "parent_dirty", runId }
+    }
     if (error instanceof MemorySecretError) {
       await fail("secret_like_content", error.message)
       return { status: "failed", runId }
@@ -125,11 +145,15 @@ function applyWithRetries(
   input: FinalizeClaimedFactsRunInput,
   records: ReturnType<typeof parseFactsExtractionJsonl>,
   agreements: readonly AgreementExtractionRecord[],
+  extracted: ReturnType<typeof parseFactsExtractionJsonl>,
 ) {
+  const { applyRecovery, ...unplanned } = input.ledger
+  const replan = applyRecovery && applyRecovery.recordsHash !== factsRecordsHash(records, agreements)
+  if (replan) validateFactsRecovery(applyRecovery, { batchId: input.ledger.batchId, records: extracted, agreements })
   const config = input.options.loadConfig().config
   return applyFactsWithRetries({
     runDir: input.runDir,
-    ledger: input.ledger,
+    ledger: replan ? unplanned : input.ledger,
     repo: input.repo,
     records,
     agreements,
@@ -137,7 +161,12 @@ function applyWithRetries(
     people: resolveFactsPeopleRouting(config, input.identity.id),
     identity: input.identity,
     logger: input.logger,
-    withWriterLock: input.withWriterLock,
+    withWriterLock: (operation, attempt) =>
+      input.withWriterLock(async () => {
+        if (replan && !(await restoreSupersededFactsPlan(input.repo, applyRecovery)))
+          throw new FactsPlanConflict("Cannot restore the prior facts plan without changing unrelated edits")
+        return operation()
+      }, attempt),
     retryDelay: input.options.retryDelay,
     random: input.options.random,
   })

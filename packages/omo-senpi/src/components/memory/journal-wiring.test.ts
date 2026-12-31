@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdtempSync } from "node:fs"
+import { writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { rmSyncEfaultTolerant } from "./teardown.test-support"
@@ -8,6 +9,7 @@ import {
   buildIdentityPaths,
   FactsQueue,
   serializeFactsPayload,
+  resolveClaimReceipt,
   type FactsPayload,
   JournalLockTimeoutError,
   REDACTED_REASONING_TEXT,
@@ -16,6 +18,9 @@ import {
 } from "@oh-my-opencode/memory-core"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
+import { stageDreamTranscript } from "./commands/dream-staging"
+import { pendingConsentExchange } from "./consent-exchange"
+import { payloadExchanges } from "./facts-record-tool"
 import { createMemoryJournalWiring, projectSessionEntries } from "./journal-wiring"
 
 const roots: string[] = []
@@ -24,10 +29,10 @@ afterEach(() => {
     rmSyncEfaultTolerant(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 })
 
-function fixture(): { readonly paths: MemoryIdentityPaths } {
+function fixture(): { readonly paths: MemoryIdentityPaths; readonly root: string } {
   const root = mkdtempSync(join(tmpdir(), "omo-memory-journal-wiring-"))
   roots.push(root)
-  return { paths: buildIdentityPaths(root, "agent-test") }
+  return { root, paths: buildIdentityPaths(root, "agent-test") }
 }
 
 type ToolCallSpec = {
@@ -124,6 +129,103 @@ function sessionCtx(entries: readonly Record<string, unknown>[], sessionId = "se
 }
 
 describe("memory journal wiring", () => {
+  const ok = { ...userEntry("u", [{ type: "text", text: "ok" }]), parentId: "a" }
+  const typed = { ...ok, inputSource: "interactive", inputAttribution: "user", inputUnchanged: true }
+  const custom = (customType: string, display = false) => ({
+    type: "custom_message",
+    id: "u",
+    parentId: "a",
+    timestamp: "2026-08-09T00:00:00.000Z",
+    customType,
+    content: "ok",
+    display,
+  })
+  const rpc = { inputSource: "rpc", inputAttribution: "agent" }
+  const delivery = {
+    ...custom("session_control_delivery", true),
+    inputAttribution: "agent",
+    details: { delivery_id: "d1", source: "session_control", deliverAs: "followUp" },
+  }
+  const sender = { id: "external-1" }
+
+  test.each([
+    ["typed", typed, "person", "ok", true],
+    [
+      "changed by extension",
+      { ...ok, inputSource: "interactive", inputAttribution: "user", inputText: "no" },
+      "person",
+      "no",
+      false,
+    ],
+    ["plain RPC", { ...ok, ...rpc }, "agent", "ok", false],
+    ["held parent input without metadata", custom("held-input", true), null, null, false],
+    ["resumed parent input without metadata", custom("session-resumed"), null, null, false],
+    ["held parent input", { ...custom("held-input", true), ...rpc, inputUnchanged: true }, null, null, false],
+    ["resumed parent input", { ...custom("session-resumed"), ...rpc, inputText: "ok" }, null, null, false],
+    ["extension send", { ...ok, inputSource: "extension", inputAttribution: "agent" }, "agent", "ok", false],
+    ["thread delivery", delivery, null, null, false],
+    [
+      "outside delivery",
+      {
+        ...delivery,
+        inputSender: sender,
+        details: { ...delivery.details, sender: { ...sender, kind: "external", platform: "test" } },
+      },
+      null,
+      null,
+      false,
+    ],
+    [
+      "schedule",
+      { ...userEntry("u", "[Scheduled prompt 1] ok"), parentId: "a", ...rpc },
+      "agent",
+      "[Scheduled prompt 1] ok",
+      false,
+    ],
+    ["monitor", custom("senpi-monitor:notification"), null, null, false],
+    ["goal", custom("goal-continuation"), null, null, false],
+    ["old session", ok, "unknown", "ok", false],
+    ["import", typed, "unknown", "ok", false],
+  ] as const)(
+    "%s records only proven input and checks both consent paths",
+    async (route, entry, origin, text, approved) => {
+      // given
+      const { root, paths } = fixture()
+      const wiring = createMemoryJournalWiring({ identityPaths: paths })
+      const branch = [assistantEntry("a", { texts: ["Save?"] }), entry]
+      // Dream staging writes a separate journal and never adds the imported reply to the live branch.
+      const live = route === "import" ? branch.slice(0, 1) : branch
+      let conversationId = "session-alpha"
+
+      // when
+      if (route === "import") {
+        const file = join(root, "import.jsonl")
+        await writeFile(file, [{ type: "session", id: "s" }, ...branch].map((row) => JSON.stringify(row)).join("\n"))
+        conversationId = (await stageDreamTranscript(file, paths.transcripts, paths.repo)).conversationId
+      } else await wiring.reconcileSession(sessionCtx(live))
+      const rows = await wiring.journalFor(conversationId).readEntries()
+      const queue = new FactsQueue({ identityPaths: paths })
+      await queue.enqueue({ identity: "agent-test", sessionId: conversationId, conversationId, entries: rows })
+      const facts = payloadExchanges({
+        version: 1,
+        identity: "agent-test",
+        today: "2026-01-01",
+        knownPeople: [],
+        primaryHuman: { slug: "human", aliases: [] },
+        entries: await queue.listPending(),
+      })
+
+      // then
+      expect(rows.filter((row) => row.kind === "user").map((row) => [row.origin, row.text])).toEqual(
+        origin === null || text === null ? [] : [[origin, text]],
+      )
+      for (const exchanges of [pendingConsentExchange(live, "call"), facts]) {
+        const receipt = resolveClaimReceipt({ source: "user", userQuote: "ok" }, exchanges)
+        expect(receipt.source).toBe(approved ? "user" : "agent")
+      }
+    },
+  )
+
   test("only an attributed original can replace generated text or identify a person", () => {
     // given
     const typed = { ...userEntry("u1", "generated"), inputAttribution: "user" }
@@ -178,6 +280,32 @@ describe("memory journal wiring", () => {
     // then
     expect(rows.map((row) => row.kind === "user" && row.origin)).toEqual(["unknown", "agent"])
     for (const row of rows) expect(row).not.toHaveProperty("sender")
+  })
+
+  test("a reply after branch navigation takes its lead from the active branch", async () => {
+    // given
+    const { paths } = fixture()
+    const wiring = createMemoryJournalWiring({ identityPaths: paths })
+    const queue = new FactsQueue({ identityPaths: paths })
+    const settle = async (branch: Record<string, unknown>[]) => {
+      await wiring.reconcileSession(sessionCtx(branch))
+      const entries = await wiring.journalFor("session-alpha").readEntries()
+      return queue.enqueue({
+        identity: "agent-test",
+        sessionId: "session-alpha",
+        conversationId: "session-alpha",
+        entries,
+      })
+    }
+    const active = assistantEntry("a1", { texts: ["Save A?"] })
+    await settle([active, userEntry("u1", "no"), assistantEntry("a2", { texts: ["Save B?"] })])
+
+    // when
+    const result = await settle([active, { ...userEntry("u2", "ok"), inputAttribution: "user", inputUnchanged: true }])
+
+    // then
+    expect(result.enqueued && result.entry.lead).toMatchObject({ source_message_id: "a1", text: "Save A?" })
+    expect(result.enqueued && result.entry.entries[0]).toMatchObject({ previous_message_id: "a1", origin: "person" })
   })
 
   test("branch attribution survives journal snapshots, queue recovery and the extraction payload", async () => {

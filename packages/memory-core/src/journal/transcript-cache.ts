@@ -4,6 +4,21 @@ import { fsErrorCode } from "../fs/retry"
 
 import { parseTranscriptEntry, type TranscriptEntry } from "./entries"
 
+// A correction takes the original row's position so later cursor anchors do not move.
+export function latestTranscriptRows(rows: TranscriptEntry[]): TranscriptEntry[] {
+  const positions = new Map<string, number>()
+  const result: TranscriptEntry[] = []
+  for (const row of rows) {
+    const index = row.kind === "user" ? positions.get(row.source_message_id) : undefined
+    if (index !== undefined) result[index] = row
+    else {
+      if (row.kind === "user") positions.set(row.source_message_id, result.length)
+      result.push(row)
+    }
+  }
+  return result
+}
+
 function parseTranscriptRows(raw: string): TranscriptEntry[] {
   return raw
     .split("\n")
@@ -55,7 +70,7 @@ export class TranscriptTailCache {
     if (cached !== undefined && size > cached.byteOffset) {
       const tail = await this.readAppended(size, cached.byteOffset)
       if (tail !== undefined) {
-        const entries = [...cached.entries, ...tail]
+        const entries = latestTranscriptRows([...cached.entries, ...tail])
         this.tail = { byteOffset: size, mtimeMs, entries }
         return entries
       }
@@ -68,7 +83,7 @@ export class TranscriptTailCache {
       this.tail = undefined
       return []
     }
-    const entries = parseTranscriptRows(raw)
+    const entries = latestTranscriptRows(parseTranscriptRows(raw))
     this.tail = { byteOffset: size, mtimeMs, entries }
     return entries
   }

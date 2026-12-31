@@ -125,7 +125,8 @@ export function sessionUserInput(entry: Record<string, unknown>, content: unknow
   let original: string | undefined
   if (inputAttribution === "user") {
     if (typeof inputText === "string" && !("inputUnchanged" in entry)) original = inputText
-    if (entry.inputUnchanged === true && !("inputText" in entry)) original = body
+    if (entry.inputUnchanged === true && !("inputText" in entry))
+      original = typeof content === "string" ? content : textBlocksOf(content, true).join("\n")
   }
   const source = inputAttribution === "agent" ? "agent" : original === undefined ? "unknown" : "person"
   const { origin, sender } = transcriptAttribution(source, inputSender, body, stringOf(inputText))
@@ -158,14 +159,21 @@ export function projectSessionEntries(entries: readonly unknown[]): TranscriptPr
   }
 
   const projections: TranscriptProjection[] = []
+  let previousId: string | undefined
   for (const entry of entries) {
     const message = sessionMessageOf(entry)
-    if (message === undefined) continue
+    if (message === undefined) {
+      if (isRecord(entry) && entry.type === "message") previousId = undefined
+      continue
+    }
+    const previous = previousId
+    previousId = message.id
     if (message.role === "user") {
       const timestamp = sentAt(message.body.timestamp, message.entry.timestamp)
       projections.push({
         kind: "user",
         messageId: message.id,
+        ...(previous ? { previous_message_id: previous } : {}),
         ...sessionUserInput(message.entry, message.body.content),
         ...(timestamp === undefined ? {} : { sent_at: timestamp }),
       })
@@ -238,13 +246,13 @@ function assistantProjection(
   return { kind: "assistant", messageId, textBlocks, reasoningBlocks, toolCalls }
 }
 
-function textBlocksOf(content: unknown): string[] {
+function textBlocksOf(content: unknown, keepBlank = false): string[] {
   if (!Array.isArray(content)) return []
   const texts: string[] = []
   for (const block of content) {
     if (!isRecord(block) || block.type !== "text") continue
     const text = stringOf(block.text)
-    if (text !== undefined && text.trim().length > 0) texts.push(text)
+    if (text !== undefined && (keepBlank || text.trim().length > 0)) texts.push(text)
   }
   return texts
 }

@@ -83,3 +83,30 @@ test("a marker after blank text blocks lowers the reply in both the journal and 
   expect(exchanges).toEqual([])
   expect(row).toMatchObject({ text: "ok", origin: "agent" })
 })
+
+test("unchanged input preserves all text blocks and an empty original cannot approve", () => {
+  // given
+  const proposal = { type: "message", message: { role: "assistant", content: "Save this?" } }
+  const content = [
+    { type: "text", text: " " },
+    { type: "image", data: "" },
+    { type: "text", text: "ok" },
+    { type: "text", text: "" },
+  ]
+  const typed = { type: "message", id: "u", inputAttribution: "user" }
+  const unchanged = { ...typed, inputUnchanged: true, message: { role: "user", content } }
+  const empty = { ...typed, inputText: "", message: { role: "user", content: "ok" } }
+
+  // when
+  const [row] = projectSessionEntries([unchanged])
+  const exchanges = pendingConsentExchange([proposal, unchanged], "call")
+
+  // then
+  expect(row).toMatchObject({ origin: "person", text: " \nok\n" })
+  expect(exchanges).toEqual([{ proposal: "Save this?", reply: " \nok\n" }])
+  expect(projectSessionEntries([empty])[0]).toMatchObject({ origin: "person", text: "" })
+  for (const reply of [unchanged, empty]) {
+    const candidates = pendingConsentExchange([proposal, reply], "call")
+    expect(resolveClaimReceipt({ source: "user", userQuote: "ok" }, candidates).source).toBe("agent")
+  }
+})

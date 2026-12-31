@@ -1,3 +1,10 @@
+import { isDeepStrictEqual } from "node:util"
+import {
+  isUnappliedStaleFactsRecovery,
+  parsePorcelainPath,
+  type FactsApplyRecovery,
+  type GitMemoryRepo,
+} from "@oh-my-opencode/memory-core"
 import { existsSync } from "@oh-my-opencode/memory-core/fs"
 import { readdir } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
@@ -105,4 +112,36 @@ async function backfillFactsReceipt(
   if (abandoned === undefined || abandoned.runId !== ledger.runId) return
   const reason = typeof abandoned.reason === "string" ? { reason: abandoned.reason } : {}
   await emitMemoryReceipt(runtimeDir, factsReceipt(ledger.batchId, "abandoned", reason), receipts, warn)
+}
+
+// Under the writer lock, undo only writes matching the superseded plan. Until the replacement
+// plan is published the original envelope still owns any mix of pre-state and post-state.
+export async function restoreSupersededFactsPlan(repo: GitMemoryRepo, plan: FactsApplyRecovery): Promise<boolean> {
+  if ((await repo.head()) !== plan.headBeforeApply) return isUnappliedStaleFactsRecovery(repo, plan)
+  const dirty = (await repo.statusAfterSwapRecovery()).split(/\r?\n/).filter(Boolean)
+  const paths = new Set(plan.paths.map((entry) => entry.path))
+  if (dirty.some((line) => !paths.has(parsePorcelainPath(line) ?? ""))) return false
+  const current = await repo.pathState.captureAll([...paths])
+  for (const { path, pre, post } of plan.paths) {
+    const state = current.get(path)
+    if (!state) return false
+    for (const side of ["index", "worktree"] as const) {
+      if (!isDeepStrictEqual(state[side], pre[side]) && !isDeepStrictEqual(state[side], post[side])) return false
+    }
+  }
+  if ((await repo.head()) !== plan.headBeforeApply) return false
+  for (const { path, pre, post } of plan.paths) {
+    const state = current.get(path)
+    if (
+      !isDeepStrictEqual(state?.index, pre.index) &&
+      !(await repo.pathState.writeIndexIfIdentity(path, post.index, pre.index))
+    )
+      return false
+    if (
+      !isDeepStrictEqual(state?.worktree, pre.worktree) &&
+      !(await repo.pathState.writeWorktreeIfIdentity(path, post.worktree, pre.worktree))
+    )
+      return false
+  }
+  return true
 }

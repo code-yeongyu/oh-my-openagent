@@ -34,9 +34,8 @@ export interface FactsQueueEntry {
   readonly enqueuedAt: string
   readonly entries: readonly TranscriptEntry[]
   /**
-   * The transcript entry right before `entries[0]` (reasoning skipped), when there is one. A queue entry starts at the
-   * user's message, so this is the assistant proposal that message answered; consent binding (#10488) needs it even
-   * after the previous queue entry was consumed.
+   * The predecessor of the first reply on its session branch, when known. Consent binding
+   * needs this even after the batch containing the proposal was consumed.
    */
   readonly lead?: TranscriptEntry
 }

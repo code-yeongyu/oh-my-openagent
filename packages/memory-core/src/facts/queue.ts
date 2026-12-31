@@ -101,7 +101,8 @@ export class FactsQueue {
       }
 
       if (abortedNow()) return { enqueued: false, reason: "no-new-entries" }
-      await this.publish(entry, at, request.signal)
+      const target = this.layout.entryPath(entry.conversationId, entry.range.end_message_id, at)
+      await this.publish(entry, target, request.signal)
       if (abortedNow()) return { enqueued: true, entry }
       await this.advanceEnqueued(request.conversationId, entry.range, request.signal)
       return { enqueued: true, entry }
@@ -206,17 +207,34 @@ export class FactsQueue {
       cursor.consumed_through_message_id,
       consumed.consumed[conversationId]?.end_message_id ?? null,
     ]
+    const users = new Map(entries.filter((row) => row.kind === "user").map((row) => [row.source_message_id, row]))
     // Parked files count too: a file published before its cursor advanced and then parked is the only record
     // of that endpoint, and ignoring it would move the anchor backward and extract the range twice.
     for (const dir of [this.layout.queueDir, this.layout.parkedDir]) {
       for (const retained of await scanQueueEntries(dir, conversationId)) {
-        if (retained.conversationId === conversationId) candidates.push(retained.range.end_message_id)
+        if (retained.conversationId !== conversationId) continue
+        candidates.push(retained.range.end_message_id)
+        const { filePath, ...batch } = retained
+        const corrected = batch.entries.map((row) => {
+          if (row.kind !== "user" || row.origin !== undefined) return row
+          const latest = users.get(row.source_message_id)
+          if (!latest || latest.origin === undefined || latest.origin === "agent" || row.text === latest.text)
+            return row
+          return { ...row, text: latest.text, origin: "unknown" as const }
+        })
+        if (corrected.some((row, i) => row !== batch.entries[i]))
+          await this.publish({ ...batch, entries: corrected }, filePath)
       }
     }
 
     let anchor = -1
     for (const candidate of candidates) {
-      const position = canonicalPosition(entries, candidate)
+      let position = canonicalPosition(entries, candidate)
+      // An empty original can turn a previously canonical endpoint into an empty user row.
+      if (position < 0 && candidate !== null) {
+        const user = users.get(candidate)
+        if (user?.origin === "unknown" && !user.text.trim()) position = entries.indexOf(user)
+      }
       // A retained endpoint must lie STRICTLY BEFORE the snapshot boundary: non-canonical
       // entries may trail the last message, so position and boundary are not equal.
       if (position >= entries.length) continue
@@ -225,8 +243,7 @@ export class FactsQueue {
     return anchor
   }
 
-  private async publish(entry: FactsQueueEntry, at: Date, signal?: AbortSignal): Promise<void> {
-    const target = this.layout.entryPath(entry.conversationId, entry.range.end_message_id, at)
+  private async publish(entry: FactsQueueEntry, target: string, signal?: AbortSignal): Promise<void> {
     const temporary = `${target}.tmp`
     await writeFile(temporary, `${JSON.stringify(entry, null, 2)}\n`, { encoding: "utf8", mode: 0o600 })
     if (signal?.aborted === true) return rm(temporary, { force: true })

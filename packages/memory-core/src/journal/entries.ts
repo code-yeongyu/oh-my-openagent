@@ -21,6 +21,7 @@ type UserInput = {
   readonly origin?: TranscriptOrigin
   readonly sender?: TranscriptSender
   readonly sent_at?: string
+  readonly previous_message_id?: string
 }
 
 export type TextTranscriptEntry = (UserInput | { readonly kind: "assistant" | "reasoning" | "error" }) & {
@@ -56,7 +57,8 @@ export function isTranscriptTimestamp(value: unknown): value is string {
   return new Date(value.slice(0, 10)).getUTCDate() === Number(value.slice(8, 10))
 }
 
-type TranscriptBody = Omit<TextTranscriptEntry, "origin" | "sender" | "sent_at"> | ToolCallTranscriptEntry
+type TranscriptBody =
+  Omit<TextTranscriptEntry, "origin" | "sender" | "sent_at" | "previous_message_id"> | ToolCallTranscriptEntry
 
 function hasTranscriptBody(row: Record<string, unknown>): row is TranscriptBody & Record<string, unknown> {
   if (
@@ -80,13 +82,18 @@ export function parseTranscriptEntry(value: unknown): TranscriptEntry | undefine
 }
 
 export function normalizeTranscriptEntry(row: TranscriptBody & Record<string, unknown>): TranscriptEntry {
-  const { origin, sender, sent_at } = row
+  const { origin, sender, sent_at, previous_message_id } = row
   if (row.kind !== "user") {
-    if (origin === undefined && sender === undefined && sent_at === undefined) return row
-    const { origin: _origin, sender: _sender, sent_at: _time, ...body } = row
+    if (origin === undefined && sender === undefined && sent_at === undefined && previous_message_id === undefined)
+      return row
+    const { origin: _origin, sender: _sender, sent_at: _time, previous_message_id: _previous, ...body } = row
     return body
   }
 
+  if (previous_message_id !== undefined && (typeof previous_message_id !== "string" || !previous_message_id)) {
+    const { previous_message_id: _invalid, ...rest } = row
+    row = rest
+  }
   const attribution = transcriptAttribution(origin, sender, row.text)
   const unchanged = attribution.origin === (origin === undefined ? "unknown" : origin) && attribution.sender === sender
   if (unchanged) {
@@ -163,6 +170,7 @@ export function projectTranscriptEntries(message: TranscriptProjection, captured
         ...row,
         kind: "user",
         ...transcriptAttribution(message.origin, message.sender, text),
+        ...(message.previous_message_id ? { previous_message_id: message.previous_message_id } : {}),
         ...(isTranscriptTimestamp(message.sent_at) ? { sent_at: message.sent_at } : {}),
       },
     ]

@@ -8,7 +8,6 @@ import {
   USER_QUOTE_RULE,
   type ConsentExchange,
   type FactsPayload,
-  type TranscriptEntry,
 } from "@oh-my-opencode/memory-core"
 import { Type, type Static } from "typebox"
 
@@ -137,30 +136,30 @@ export function createFactsRecordTool(input: FactsRecordToolInput): FactsRecordT
 
 // A user entry counts as a reply only when the entry right before it (reasoning aside) is a non-empty assistant message:
 // that text is the proposal it answered. For the first user entry of a queue entry, the one before it is the queue
-// entry's lead (the previous delta's last entry), so the usual "proposal, then ok in the next turn" still pairs after
+// entry's lead on the active branch, so the usual "proposal, then ok in the next turn" still pairs after
 // the previous queue entry was consumed. An image-only (empty) user message, a tool step or an error breaks adjacency.
 export function payloadExchanges(payload: FactsPayload): ConsentExchange[] {
   return payload.entries.flatMap((entry) => {
     const exchanges: ConsentExchange[] = []
-    let proposal = proposalText(entry.lead)
+    let previous = entry.lead
     for (const item of entry.entries) {
       if (item.kind === "reasoning") continue
       if (
         item.kind === "user" &&
-        proposal !== undefined &&
+        previous?.kind === "assistant" &&
+        previous.text.trim() &&
+        typeof item.previous_message_id === "string" &&
+        item.previous_message_id.length > 0 &&
+        item.previous_message_id === previous.source_message_id &&
         item.text.trim() &&
         transcriptOriginOf(item) === "person" &&
         item.sender === undefined
       )
-        exchanges.push({ proposal, reply: item.text })
-      proposal = proposalText(item)
+        exchanges.push({ proposal: previous.text, reply: item.text })
+      previous = item
     }
     return exchanges
   })
-}
-
-function proposalText(item: TranscriptEntry | undefined): string | undefined {
-  return item?.kind === "assistant" && item.text.trim().length > 0 ? item.text : undefined
 }
 
 function errorResult(reason: string): FactsRecordToolResult {
