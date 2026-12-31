@@ -8,6 +8,7 @@ import { isPreparedIndex } from "../git/git-dir"
 import { withStrandedGitLockRecovery } from "../git/repo-lock-sweep"
 import type { PublicationVeto } from "./worktree-integration"
 import { gitOrThrow, type IndexLockRetry } from "./worktree-integration-git"
+import { removeAbandonedFiles } from "./worktree-publication-prepare"
 import { keepFiles, saveRecord, sync } from "./worktree-publication-held"
 import type { Kept } from "./worktree-publication-rescue"
 import { hashBytes, type PublicationTarget } from "./worktree-publication-files"
@@ -136,6 +137,7 @@ export async function publishWithIndexLock(
   const { dir } = parent
   const { head, commit } = plan
   const index = await indexPath(tree)
+  if (!existsSync(publicationMarker(tree))) await removeAbandonedFiles(dirname(index), "index")
   const original = await readFile(index)
   const prepared = "omo-index-" + randomUUID()
   const file = join(dirname(index), prepared)

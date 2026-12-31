@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { dirname, join } from "node:path"
-import { chmod, mkdir, rm, writeFile } from "../fs/resilient"
+import { chmod, mkdir, readdir, rm, writeFile } from "../fs/resilient"
 import { gitOrThrow } from "./worktree-integration-git"
 import {
   hashBytes,
@@ -31,13 +31,30 @@ export function union(old: Buffer, next: Buffer) {
   return Buffer.concat([old, Buffer.from((old.at(-1) === 10 ? "" : "\n") + extra.join(""))])
 }
 
+// Under the writer lock a previous attempt can no longer be using its scratch files.
+// The index may still belong to a pending publication until recovery has finished.
+const scratchName =
+  /^omo-(checkout|index)-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(\.input)?$/
+
+export async function removeAbandonedFiles(dir: string, kind: "checkout" | "index") {
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+  for (const entry of entries) {
+    const match = scratchName.exec(entry.name)
+    if (match?.[1] !== kind) continue
+    if (kind === "checkout" ? !entry.isDirectory() || match[2] : !entry.isFile()) continue
+    await rm(join(dir, entry.name), { recursive: kind === "checkout", force: true }).catch(() => undefined)
+  }
+}
+
 export async function withPreparedFiles<T>(
   tree: PublicationTarget,
   changes: Change[],
   run: (plan: PreparedChange[]) => Promise<T>,
 ) {
   const dir = tree.parent.dir
-  const scratch = join(dirname(tree.commonConfigPath), "omo-checkout-" + randomUUID())
+  const common = dirname(tree.commonConfigPath)
+  await removeAbandonedFiles(common, "checkout")
+  const scratch = join(common, "omo-checkout-" + randomUUID())
   const prepared: PreparedChange[] = []
   await mkdir(scratch)
   try {
