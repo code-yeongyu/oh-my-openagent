@@ -236,11 +236,9 @@ export class ReflectionReservationStore {
         }
         const park = await this.parkFile.transition(current.active, runId, outcome, options)
         const launch =
-          transition.launch &&
-          ((park.parked && isAutomaticReflectionRequest(transition.launch.request)) ||
-            (await this.refusePressure(transition.launch.request)))
+          park.parked && transition.launch && isAutomaticReflectionRequest(transition.launch.request)
             ? undefined
-            : transition.launch
+            : await this.eligibleLaunch(transition.launch)
         const promoted = launch === undefined ? undefined : await this.withLaunchOwner(launch)
         const nextState =
           promoted === undefined
@@ -277,17 +275,15 @@ export class ReflectionReservationStore {
         // The same park gate tryReserve applies (DESIGN.r3 c.17): a parked identity drops an automatic run.
         const now = this.now().toISOString()
         const park = await this.parkFile.read()
-        const gate =
-          transition.launch === undefined ? undefined : gateReflectionRequest(park, transition.launch.request, now)
-        if (gate?.kind === "parked" || (transition.launch && (await this.refusePressure(transition.launch.request)))) {
+        const launch = await this.eligibleLaunch(transition.launch)
+        const gate = launch && gateReflectionRequest(park, launch.request, now)
+        if (!launch || gate?.kind === "parked") {
           await this.writeStateUnlocked({})
           return undefined
         }
         if (gate?.kind === "probe") await this.parkFile.write(markReflectionProbe(park, now))
-        const promoted = await this.withLaunchOwner(transition.launch)
-        await this.writeStateUnlocked(
-          promoted === undefined ? transition.state : { ...transition.state, active: promoted },
-        )
+        const promoted = await this.withLaunchOwner(launch)
+        await this.writeStateUnlocked({ active: promoted })
         return promoted
       },
       undefined,
@@ -332,6 +328,15 @@ export class ReflectionReservationStore {
 
   async readPark(lockOptions?: ReflectionReservationLockOptions): Promise<ReflectionParkState> {
     return this.locked(undefined, () => this.parkFile.read(), undefined, lockOptions)
+  }
+
+  private async eligibleLaunch(run?: ReservedRun): Promise<ReservedRun | undefined> {
+    if (!run || !(await this.refusePressure(run.request))) return run
+    // Pressure carries no conversations. A step-count reflection can join it and lose
+    // the trigger priority comparison. Manual and compaction requests already outrank it.
+    const { conversationIds, snapshots } = run.request
+    if (!conversationIds.length && !snapshots.length) return undefined
+    return { ...run, request: { trigger: "step-count", conversationIds, snapshots } }
   }
 
   private async refusePressure(request: ReflectionRequest): Promise<boolean> {

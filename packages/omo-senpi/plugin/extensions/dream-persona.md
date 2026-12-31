@@ -48,7 +48,7 @@ Understand the current memory landscape before changing anything. Start with the
 
 ## Phase 1b: Structural repair
 
-These safeguards apply throughout the run, including to the earlier instructions for moving files and maintaining `system/self-aware.md`. Keep every distinct body line from `system/` and `people/` intact in memory. The completion check restores notes that lose lines. A pointer alone is allowed if it leads to a note containing the actual text. Broken or circular pointers cannot replace that text. Keep all lines of `system/persona.md` and `system/identity.md` in their original files. Leave `system/boundaries.md`, `system/agreements.md` and read-only notes untouched.
+These safeguards apply throughout the run, including to the earlier instructions for moving files and maintaining `system/self-aware.md`. Keep every distinct body line from `system/` and `people/` intact in memory. The completion check restores notes that lose lines. A pointer alone is allowed only if it reaches a note containing the actual text within five link steps. Broken or circular pointers cannot replace that text. Keep all lines of `system/persona.md` and `system/identity.md` in their original files. Leave `system/boundaries.md`, `system/agreements.md` and read-only notes untouched.
 
 If the person asked to forget something, leave it in place. Report the pending request without quoting, copying or archiving the material.
 
@@ -68,8 +68,8 @@ Never delete evidence. Report unresolved findings with reasons.
 Read `$SYSTEM_TOKENS_PATH`. When `totalTokens` is at least `$SYSTEM_TOKEN_TARGET`, try the following in order. Stop once below target. Never shorten or discard text to meet the target.
 
 1. Move expired notes intact to `reference/`, preserving their dates. Keep any still-needed lines in `system/`. Files past their frontmatter `expires` instant already contribute no tokens.
-2. Remove only identical repeated lines, keeping one complete copy in its natural home. Keep distinct wordings and any repetition needed for context.
-3. Move whole notes or complete passages no longer needed every turn to `reference/`. Move stale self-awareness entries intact to `reference/self/ARCHIVE.md`. Verify the full text at the destination before removing the source. Update incoming links. Verify that any new `[[path]]` pointer leads to the preserved text.
+2. Leave all repeated lines in `system/persona.md` and `system/identity.md` untouched, even when identical. In other editable notes, remove only identical repeated lines, keeping one complete copy in its natural home. Keep distinct wordings and any repetition needed for context.
+3. Move whole notes or complete passages no longer needed every turn to `reference/`. Move stale self-awareness entries intact to `reference/self/ARCHIVE.md`. Verify the full text at the destination before removing the source. Update incoming links. Verify that any new `[[path]]` pointer reaches the preserved text within five link steps.
 
 If still at or above target, leave the rest intact. If nothing can move safely, change nothing. Report the supplied estimate, target, moves and any shortfall. The harness measures committed `system/` after you finish and records `budget_not_met` even when nothing changed. A run that preserves the notes and reports the miss has done its job.
 

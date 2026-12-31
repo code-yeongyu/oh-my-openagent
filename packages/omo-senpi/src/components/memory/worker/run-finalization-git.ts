@@ -102,7 +102,7 @@ export async function resolveFinalizationDecision(
     } else if (validation.status === "no_changes") {
       // Every entry the run wrote was refused: say so instead of reading as "nothing to do".
       const note = validation.dropped?.length ? describeDroppedEntries(validation.dropped) : undefined
-      const budget = await validateSystemBudget(context, ledger, worktree, [], ledger.baseSha)
+      const budget = await validateSystemBudget(context, ledger, worktree, validation, ledger.baseSha)
       const detail = [note, budget.detail].filter(Boolean).join("; ") || undefined
       const decision = {
         outcome: "no_changes" as const,
@@ -138,8 +138,7 @@ export async function resolveFinalizationDecision(
     if (ledger.mergePolicy === "auto") {
       const legacy = await probeLegacyAutoRunReceipt(worktree, ledger.runId)
       if (legacy.status === "integrated") {
-        const budget = await validateSystemBudget(context, ledger, worktree, undefined, legacy.integrationSha)
-        const decision = { outcome: "merged" as const, integrationSha: legacy.integrationSha, ...budget }
+        const decision = { outcome: "merged" as const, integrationSha: legacy.integrationSha }
         await checkpointIntegrated(ledgerPath, decision)
         await cleanupAndRecord(context, ledger, runDir)
         return decision
@@ -154,7 +153,7 @@ export async function resolveFinalizationDecision(
   if (validated.tipSha === ledger.baseSha) {
     const decision = {
       outcome: "no_changes" as const,
-      ...(await validateSystemBudget(context, ledger, worktree, [], ledger.baseSha)),
+      ...(await validateSystemBudget(context, ledger, worktree, validated, ledger.baseSha)),
     }
     await checkpointDecision(ledgerPath, decision)
     await cleanupAndRecord(context, ledger, runDir)
@@ -171,7 +170,7 @@ export async function resolveFinalizationDecision(
       context,
       ledger,
       worktree,
-      validated.changedPaths,
+      validated,
       probe.evidence === "receipt" ? probe.integrationSha : undefined,
     )
     const decision = {
@@ -206,7 +205,7 @@ export async function resolveFinalizationDecision(
   }
   const budget =
     integrated.outcome === "merged"
-      ? await validateSystemBudget(context, ledger, worktree, validated.changedPaths, integrated.integrationSha)
+      ? await validateSystemBudget(context, ledger, worktree, validated, integrated.integrationSha)
       : {}
   const decision: DurableFinalizationDecision = {
     outcome: integrated.outcome,
@@ -293,12 +292,12 @@ async function validateSystemBudget(
   context: RunFinalizationContext,
   ledger: ReservationRunLedger,
   worktree: ReturnType<typeof worktreeFromLedger>,
-  changedPaths: readonly string[] | undefined,
+  validated: ValidatedReflectionTip,
   revision: string | undefined,
 ): Promise<Pick<DurableFinalizationDecision, "reason" | "detail">> {
   if (ledger.systemTokenTarget === undefined) return {}
   if (ledger.kind !== "dream") {
-    if (changedPaths === undefined || !changedPaths.some(isSystemMarkdown)) return {}
+    if (!validated.changedPaths.some(isSystemMarkdown)) return {}
     const asOfMs = context.now()
     const estimate = await estimateSystemTokens(context.identity.paths.repo, asOfMs)
     if (estimate.totalTokens < ledger.systemTokenTarget) return {}
@@ -329,12 +328,18 @@ async function validateSystemBudget(
         .map(({ path, bytes }) => ({ path, tokens: Math.ceil(bytes / 4) }))
         .sort((a, b) => b.tokens - a.tokens || a.path.localeCompare(b.path))
         .slice(0, 3)
-      await recordDreamBudgetMiss(context.identity.paths, revision, {
-        totalTokens: validation.totalTokens,
-        targetTokens: validation.targetTokens,
-        files,
-        at: new Date(context.now()).toISOString(),
-      })
+      const matched = await recordDreamBudgetMiss(
+        context.identity.paths,
+        revision === ledger.baseSha ? "HEAD" : revision,
+        validated.tipSha,
+        {
+          totalTokens: validation.totalTokens,
+          targetTokens: validation.targetTokens,
+          files,
+          at: new Date(context.now()).toISOString(),
+        },
+      )
+      if (!matched) return {}
     } catch (error) {
       console.warn("Could not record dream budget miss", error)
     }

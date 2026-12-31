@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { join } from "node:path"
-import { existsSync, readFile, rename } from "../fs/resilient"
+import { constants, lstat, open, readFile, rename } from "../fs/resilient"
 import { createNodeGitExec } from "../git"
 import type { MemoryIdentityPaths } from "../identity"
 import { createLockRecord, reflectionSchedulerLockPath, withLock } from "../locks"
@@ -12,8 +12,7 @@ export interface DreamBudgetMiss {
   readonly targetTokens: number
   readonly files: readonly { readonly path: string; readonly tokens: number }[]
   readonly at: string
-  /** Absent while pending. False retires a stale notice while retaining its pressure gate. */
-  readonly shown?: boolean
+  readonly shown?: true
 }
 
 const historyPath = (paths: MemoryIdentityPaths) => join(paths.runtime, "dream", "budget-misses.json")
@@ -39,7 +38,7 @@ function valid(value: unknown): value is DreamBudgetMiss {
     treeId.test(miss.systemTree) &&
     typeof miss.at === "string" &&
     Number.isFinite(Date.parse(miss.at)) &&
-    (miss.shown === undefined || typeof miss.shown === "boolean") &&
+    (miss.shown === undefined || miss.shown === true) &&
     typeof miss.targetTokens === "number" &&
     Number.isSafeInteger(miss.targetTokens) &&
     miss.targetTokens > 0 &&
@@ -58,20 +57,54 @@ function valid(value: unknown): value is DreamBudgetMiss {
   )
 }
 
+// Eight records with at most 24 paths, including JSON escaping.
+const MAX_HISTORY_BYTES = 256 * 1024
+const unpersisted = new Map<string, Set<string>>()
+
+async function readHistoryFile(path: string): Promise<string | undefined> {
+  const before = await lstat(path).catch((error: unknown) => {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined
+    throw error
+  })
+  if (!before) return undefined
+  if (!before.isFile() || before.size > MAX_HISTORY_BYTES) throw new Error("Expected a regular, bounded history file")
+  const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+  try {
+    const after = await handle.stat()
+    if (!after.isFile() || before.ino !== after.ino || before.dev !== after.dev || before.size !== after.size)
+      throw new Error("History file changed before read")
+    const bytes = await readFile(handle)
+    if (bytes.length !== after.size) throw new Error("Incomplete history read")
+    return bytes.toString("utf8")
+  } finally {
+    await handle.close()
+  }
+}
+
 // Once per state is per device. Released versions leave this file alone and record no miss
 // when they finish a run. All readers and writers hold the reflection scheduler lock.
-async function readMisses(path: string): Promise<DreamBudgetMiss[]> {
+async function readMisses(path: string): Promise<DreamBudgetMiss[] | undefined> {
+  let text: string | undefined
+  try {
+    text = await readHistoryFile(path)
+    if (text === undefined) return []
+  } catch (error) {
+    console.warn("Could not read dream budget history", path, error)
+    return undefined
+  }
   let raw: unknown
   try {
-    raw = JSON.parse(await readFile(path, "utf8"))
+    raw = JSON.parse(text)
     if (!Array.isArray(raw)) throw new Error("Invalid budget miss history")
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return []
-    console.warn("Could not read dream budget history", path)
-    await rename(path, path + ".invalid-" + randomUUID()).catch((error) =>
-      console.warn("Could not move invalid history aside", error),
-    )
-    return []
+  } catch {
+    console.warn("Invalid dream budget history", path)
+    try {
+      await rename(path, path + ".invalid-" + randomUUID())
+      return []
+    } catch (error) {
+      console.warn("Could not move invalid history aside", error)
+      return undefined
+    }
   }
   const unique = new Map<string, DreamBudgetMiss>()
   for (const item of raw) {
@@ -89,7 +122,7 @@ async function readMisses(path: string): Promise<DreamBudgetMiss[]> {
 
 export async function pressureMissed(paths: MemoryIdentityPaths): Promise<boolean> {
   const records = await readMisses(historyPath(paths))
-  if (!records.length) return false
+  if (!records?.length) return false
   try {
     const tree = await systemTree(paths.repo, "HEAD")
     return records.some((miss) => miss.systemTree === tree)
@@ -104,41 +137,64 @@ async function updateHistory(
   update: (records: DreamBudgetMiss[]) => Promise<DreamBudgetMiss[] | undefined>,
 ) {
   const path = historyPath(paths)
-  await withLock(
+  return withLock(
     reflectionSchedulerLockPath(paths.locks),
     await createLockRecord("reflection-scheduler"),
     async () => {
-      const next = await update(await readMisses(path))
-      if (next) await writeJsonAtomic(path, next)
+      const records = await readMisses(path)
+      if (!records) return false
+      const next = await update(records)
+      const delivered = unpersisted.get(path)
+      if (!next && !delivered) return true
+      try {
+        const updated = (next ?? records).map((miss) =>
+          delivered?.has(miss.systemTree) ? { ...miss, shown: true } : miss,
+        )
+        await writeJsonAtomic(path, updated)
+        unpersisted.delete(path)
+        return true
+      } catch (error) {
+        console.warn("Could not write dream budget history", error)
+        return false
+      }
     },
     { waitTimeoutMs: 5000 },
   )
 }
 
+/** The result reports tree equality even if persisting the miss failed. */
 export async function recordDreamBudgetMiss(
   paths: MemoryIdentityPaths,
   revision: string,
+  validatedTip: string,
   result: Omit<DreamBudgetMiss, "systemTree" | "shown">,
-): Promise<void> {
+): Promise<boolean> {
   const tree = await systemTree(paths.repo, revision)
-  if (!tree) throw new Error("Missing system tree for dream budget miss")
+  if (!tree || tree !== (await systemTree(paths.repo, validatedTip))) return false
   await updateHistory(paths, async (records) => {
     const previous = records.find((miss) => miss.systemTree === tree)
-    const miss = { ...result, systemTree: tree, shown: previous?.shown === true ? true : undefined }
+    const miss: DreamBudgetMiss = { ...result, systemTree: tree, shown: previous?.shown }
     return [...records.filter((item) => item !== previous).slice(-7), miss]
   })
+  return true
 }
 
 export async function deliverDreamBudgetMiss(paths: MemoryIdentityPaths, append: (miss: DreamBudgetMiss) => void) {
-  if (!existsSync(historyPath(paths))) return
-  await updateHistory(paths, async (records) => {
-    if (!records.some((miss) => miss.shown === undefined)) return
+  const path = historyPath(paths)
+  return updateHistory(paths, async (records) => {
+    const pending = records.filter((miss) => !miss.shown)
+    if (!pending.length) return
     const tree = await systemTree(paths.repo, "HEAD")
-    return records.map((miss) => {
-      if (miss.shown !== undefined) return miss
-      const shown = miss.systemTree === tree
-      if (shown) append(miss)
-      return { ...miss, shown }
-    })
+    const miss = pending.find((item) => item.systemTree === tree)
+    if (!miss) return
+    // An append and its durable acknowledgement cannot be atomic. Retry only the
+    // acknowledgement if this process already delivered the notice.
+    const delivered = unpersisted.get(path) ?? new Set<string>()
+    if (!delivered.has(miss.systemTree)) {
+      append(miss)
+      delivered.add(miss.systemTree)
+      unpersisted.set(path, delivered)
+    }
+    return records
   })
 }

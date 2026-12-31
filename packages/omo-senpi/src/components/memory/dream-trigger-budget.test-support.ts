@@ -1,7 +1,12 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import { createReflectionWorktree, GitMemoryRepo, ReflectionReservationStore } from "@oh-my-opencode/memory-core"
+import {
+  createReflectionWorktree,
+  GitMemoryRepo,
+  ReflectionReservationStore,
+  TranscriptJournal,
+} from "@oh-my-opencode/memory-core"
 import { fixture, NOW_MS, triggerSettings } from "./dream-trigger.test-support"
 import { fireDream } from "./dream-trigger-fire"
 import { CHILD_CONFINEMENT_LOADED_FILENAME } from "./worker/child-write-confinement"
@@ -25,13 +30,12 @@ export async function budgetFixture() {
   await repo.init({
     seedFiles: [100, 400, 200, 300].map((size) => ({ relativePath: `system/${size}.md`, content: note(size) })),
   })
+  const journal = new TranscriptJournal({ journalDir: join(paths.transcripts, "pending") })
   const store = new ReflectionReservationStore({
     identity,
-    config: {},
+    config: { stepCount: 1 },
     now: () => new Date(time),
-    getJournal: async () => {
-      throw new Error("unexpected journal access")
-    },
+    getJournal: async () => journal,
   })
   const check = () =>
     fireDream({
@@ -95,6 +99,7 @@ export async function budgetFixture() {
   const misses = async () => JSON.parse(await readFile(history, "utf8")) as { systemTree: string; shown?: boolean }[]
   const pressure = () => store.tryReserve({ trigger: "dream", origin: "pressure", conversationIds: [], snapshots: [] })
   return {
+    journal,
     history,
     misses,
     pressure,

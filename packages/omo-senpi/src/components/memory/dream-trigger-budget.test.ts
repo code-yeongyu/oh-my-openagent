@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test"
-import { readFile, readdir, writeFile } from "node:fs/promises"
+import { readFile, readdir, writeFile, symlink, lstat } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import * as fs from "@oh-my-opencode/memory-core/fs"
 import { createNodeGitExec, GitMemoryRepo } from "@oh-my-opencode/memory-core"
@@ -29,13 +29,12 @@ test("#given a failed miss write #when a dream settles #then it logs and release
   }
 })
 
-test.each(["{", "null", "{}", "unreadable"])(
+test.each(["{", "null", "{}"])(
   "#given corrupt history %s #when reserving #then it is logged and moved aside",
   async (raw) => {
     // given
     const f = await budgetFixture()
-    if (raw === "unreadable") await fs.mkdir(f.history)
-    else await writeFile(f.history, raw)
+    await writeFile(f.history, raw)
     const warn = spyOn(console, "warn").mockImplementation(() => undefined)
     try {
       // when
@@ -45,8 +44,7 @@ test.each(["{", "null", "{}", "unreadable"])(
       const dir = dirname(f.history)
       const aside = (await readdir(dir)).find((name) => name.startsWith("budget-misses.json."))
       const moved = join(dir, aside ?? "missing")
-      if (raw === "unreadable") expect((await fs.stat(moved)).isDirectory()).toBe(true)
-      else expect(await readFile(moved, "utf8")).toBe(raw)
+      expect(await readFile(moved, "utf8")).toBe(raw)
       expect(fs.existsSync(f.history)).toBe(false)
     } finally {
       warn.mockRestore()
@@ -96,3 +94,88 @@ test("#given a reachable tip without a receipt #when recovery sees newer HEAD #t
   expect(await f.check()).toMatchObject({ fired: true })
   expect(fs.existsSync(f.history)).toBe(false)
 })
+
+test("#given a concurrent system writer #when the dream merges cleanly #then the combined tree stays eligible", async () => {
+  // given
+  const f = await budgetFixture()
+  await f.check()
+  // when
+  const result = await f.finish(async (dir) => {
+    await writeFile(join(dir, "system/100.md"), note(119))
+    await f.commit("system/200.md", note(219))
+  })
+  // then
+  expect(result?.outcome).toBe("merged")
+  expect(result?.reason).toBeUndefined()
+  expect(await f.repo.show("HEAD", "system/100.md")).toBe(note(119))
+  expect(await f.repo.show("HEAD", "system/200.md")).toBe(note(219))
+  expect(fs.existsSync(f.history)).toBe(false)
+  expect((await f.pressure()).status).toBe("active")
+})
+
+test.each(["directory", "link", "oversized"])(
+  "#given %s history #when reserving and recording #then the path is never opened or replaced",
+  async (kind) => {
+    // given
+    const f = await budgetFixture()
+    if (kind === "directory") await fs.mkdir(f.history)
+    if (kind === "link") await symlink(join(dirname(f.history), "state.json"), f.history, "file")
+    if (kind === "oversized") await writeFile(f.history, " ".repeat(1024 * 1024))
+    const before = await lstat(f.history)
+    const opened = spyOn(fs, "open")
+    const read = spyOn(fs, "readFile")
+    const warn = spyOn(console, "warn").mockImplementation(() => undefined)
+    try {
+      // when
+      expect((await f.pressure()).status).toBe("active")
+      expect((await f.finish())?.outcome).toBe("no_changes")
+      // then
+      expect(opened.mock.calls.some(([path]) => path === f.history)).toBe(false)
+      expect(read.mock.calls.some(([path]) => path === f.history)).toBe(false)
+      expect(warn).toHaveBeenCalled()
+      expect((await lstat(f.history)).ino).toBe(before.ino)
+    } finally {
+      warn.mockRestore()
+      opened.mockRestore()
+      read.mockRestore()
+    }
+  },
+)
+
+for (const deferred of [false, true]) {
+  test.each(["pressure-first", "pressure-last"])(
+    "#given a shared pending slot #when %s and deferred=" + deferred + " #then snapshots and the other trigger survive",
+    async (order) => {
+      for (const trigger of ["manual", "step-count"] as const) {
+        // given
+        const f = await budgetFixture()
+        await f.check()
+        if (deferred) {
+          await f.finish()
+          await f.commit("system/100.md", note(125))
+          await f.manual()
+        }
+        await f.journal.reconcile([{ kind: "assistant", messageId: "entry", textBlocks: ["note"] }])
+        const snapshot = await f.journal.captureReflectionSnapshot()
+        if (!snapshot) throw new Error("Missing snapshot")
+        const request = { trigger, conversationIds: ["pending"], snapshots: [{ conversationId: "pending", snapshot }] }
+        if (order === "pressure-first") await f.pressure()
+        await f.store.tryReserve(request)
+        if (order === "pressure-last") await f.pressure()
+        // when
+        if (deferred) {
+          await f.commit("system/100.md", note(100))
+          const { active } = await f.store.readState()
+          if (!active) throw new Error("Missing active run")
+          await f.store.complete(active.runId, "failed", { deferPending: true })
+          await f.store.promotePending()
+        } else await f.finish()
+        // then
+        const state = await f.store.readState()
+        expect(state.pending).toBeUndefined()
+        expect(state.active?.request).toMatchObject(request)
+        expect(state.active?.request.origin).toBeUndefined()
+      }
+    },
+  )
+}
