@@ -4,9 +4,16 @@
 // the suite reads) and return the rendered text; every user-visible line is ALSO
 // pushed through ctx.ui.notify so read-only output never enters model context.
 
-import { redactSecretLikeMaterial, type GitExec, type MemoryIdentityPaths } from "@oh-my-opencode/memory-core"
+import {
+  redactSecretLikeMaterial,
+  stripDisplayControls,
+  type GitExec,
+  type MemoryIdentityPaths,
+} from "@oh-my-opencode/memory-core"
 import type { OmoConfig, OmoMemorySettings } from "@oh-my-opencode/omo-config-core"
+import { stripTerminalControls } from "@oh-my-opencode/senpi-task/renderer-text"
 
+import type { ComponentLogger } from "../../../extension/types"
 import type { PeopleAskRunner } from "./people-ask"
 
 export type NotifyLevel = "info" | "warning" | "error"
@@ -85,6 +92,7 @@ export interface MemoryCommandSettings {
 }
 
 export interface MemoryCommandDeps {
+  readonly logger?: Pick<ComponentLogger, "error">
   /** Bound identity for a session; undefined when the session has no memory binding. */
   contextForSession(sessionId: string): MemoryCommandIdentity | undefined
   /** Config-resolved identity for `/memfs init`, which may run before any binding exists. */
@@ -110,9 +118,14 @@ export interface MemoryCommandDeps {
   isProcessAlive?(pid: number): boolean
 }
 
+/** Keep a stored field on one line without collapsing indentation in formatted rows. */
+export function displayLine(line: string): string {
+  return stripDisplayControls(stripTerminalControls(line))
+}
+
 /** Notify (when a UI is present) and return the same text for headless consumers. */
 export function respond(ctx: MemoryCommandContext, text: string, level: NotifyLevel = "info"): string {
-  const safe = redactSecretLikeMaterial(text)
+  const safe = redactSecretLikeMaterial(text.split(/\r?\n/).map(displayLine).join("\n"))
   ctx.ui?.notify(safe, level)
   return safe
 }
