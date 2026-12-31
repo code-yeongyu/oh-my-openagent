@@ -15,6 +15,7 @@ const SIDECAR = join(plugin, "extensions", "omo-thread-client.js")
 const WITHOUT_TEXTS = [
   join(plugin, "extensions", "omo.js"),
   join(plugin, "runtime", "thread-sdk", "sdk.js"),
+  join(plugin, "runtime", "remote-sdk", "sdk.js"),
   join(plugin, "runtime", "omo-sdk", "threads.js"),
   join(repoRoot, "packages", "omo-native", "bin", "lib", "remote-sdk.generated.js"),
 ]

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { aliasMembers } from "../../../remote/aliases"
 import type { ClientCore, RemoteClient } from "../../../remote/client"
-import { listingNamedDevice } from "../../../remote/client"
+import { listingNamedDevice } from "../../../remote/sessions-list"
 import { remoteFailure } from "../../../remote/codes"
 import { handleOf } from "../../../remote/seams"
 import { fakeClock } from "../../../remote/testing/fake-service"
@@ -81,7 +81,7 @@ export function remoteClientOn(td: TwoDevices): ClientCore {
   let client: RemoteClient | undefined
   const core: ClientCore = {
     sender: { kind: "person", uid: "user-1" },
-    onClose: () => undefined,
+    closed: new AbortController().signal,
     timers: fakeClock(),
     deps: {
       version: "5.1.70",
