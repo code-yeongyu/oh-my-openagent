@@ -91,6 +91,7 @@ export function settledSessionOutcome(
   session: ChildSession,
   completion: ChildCompletionPolicy,
   evidence: PendingWorkEvidence,
+  endedSilently: boolean,
 ): RunnerOutcome {
   const final = session.getLastAssistantText()
   if (final !== undefined && final.length > 0) return finishedTurnOutcome(final, evidence)
@@ -98,7 +99,11 @@ export function settledSessionOutcome(
   return endedTurnOutcome(
     {
       status: "error",
-      failure: { kind: "child-turn-failed", message: "restored session has no assistant output", no_output: true },
+      failure: {
+        kind: "child-turn-failed",
+        message: "restored session has no assistant output",
+        ...(endedSilently ? { no_output: true } : {}),
+      },
     },
     evidence,
   )

@@ -167,7 +167,7 @@ export async function reconcileHostTurn(
     if (tail?.lastMessage.stopReason === "aborted") port.notify({ kind: "interrupted", reason: INTERRUPTED_REASON })
     return "continued"
   }
-  if (lostWork !== undefined) {
+  if (lostWork !== undefined && tail?.endedSilently === true) {
     port.settle(abandonedAsyncWorkOutcome(lostWork))
     return "failed"
   }

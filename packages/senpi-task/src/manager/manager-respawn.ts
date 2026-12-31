@@ -268,8 +268,7 @@ async function adoptFinishedTurn(record: TaskRecord, sessionPath: string, handle
   if (isTerminalRecord(record) || handle.adoptFinishedTurn === undefined) return
   const tail = await sessionTailReconciliation(sessionPath)
   if (tail === undefined) return
-  const endedSilently = tail.lastMessage.stopReason === "stop" && !tail.needsContinuation
-  if (tail.finishedText !== undefined || endedSilently)
+  if (tail.finishedText !== undefined || tail.endedSilently)
     await handle.adoptFinishedTurn(tail.finishedText ?? "", tail.workEvidence)
 }
 
