@@ -4,6 +4,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { mkdtemp, rm, writeFile } from "../fs/resilient"
 import { GitMemoryRepo } from "../git"
+import { sourceEventKey } from "../agreements/events"
+import { releasedAgreementId } from "../agreements/format"
 import { readLedger } from "../agreements/ledger"
 import { AGREEMENTS_LOG_PATH, line } from "../agreements/ops"
 import { AGREEMENTS_PATH } from "../agreements/types"
@@ -17,6 +19,7 @@ const date = "2026-01-01"
 const header = "---\ndescription: Agreements\n---\n"
 const before = header + "- [project] Build <!-- id: 1111111111; by: human; n: 2 -->\n"
 const source = { sessionId: "s", messageId: "one", sentAt: "2026-01-01T12:00:00Z" }
+const receipts = [id, releasedAgreementId("Build")].map((key) => sourceEventKey(key, source))
 
 async function fixture() {
   const dir = await mkdtemp(join(tmpdir(), "agreement-crash-"))
@@ -41,16 +44,32 @@ test.each(["HEAD", ...ledgerPaths.flatMap((path) => ["index " + path, "work " + 
     const { repo, batch } = await fixture()
     await killWriter(repo, step, { batch })
     const head = await repo.head()
+    const interrupted = (await repo.status()).trim() !== ""
+    const committed = await readLedger(repo)
     // when
     const restart = new GitMemoryRepo({ dir: repo.dir, agentId: author.agentId })
     const result = await applyFactsBatch(restart, batch, author)
-    await applyFactsBatch(restart, { ...batch, batchId: randomUUID() }, author)
-    // then
-    expect(result).toMatchObject({ outcome: "committed", affectedPaths: [AGREEMENTS_LOG_PATH, AGREEMENTS_PATH] })
     expect(await restart.head()).toBe(head)
+    const replay = await applyFactsBatch(restart, { ...batch, batchId: randomUUID() }, author)
+    // then
+    expect(result).toMatchObject({
+      outcome: "committed",
+      sha: head,
+      affectedPaths: [AGREEMENTS_LOG_PATH, AGREEMENTS_PATH],
+    })
+    expect(replay.outcome).toBe("no_facts")
+    // S3 can persist the two picture receipts when it finishes an interrupted checkout.
+    const commits = await restart.log({ range: `${head}..HEAD`, includePaths: true })
+    expect(commits).toHaveLength(interrupted ? 1 : 0)
+    for (const commit of commits) {
+      expect(commit.paths).toEqual([AGREEMENTS_LOG_PATH])
+      expect(commit.trailers["Omo-Writer"]).toBe("recovery")
+    }
     expect((await restart.status()).trim()).toBe("")
     const view = await readLedger(restart)
-    expect(view.ops.map((op) => op.op)).toEqual(["seen", "breach", "propose"])
+    expect(view.ops).toEqual(committed.ops)
+    expect(view.ops.filter((op) => op.op !== "used").map((op) => op.op)).toEqual(["seen", "breach", "propose"])
+    expect(view.ops.flatMap((op) => (op.op === "used" ? [op.ev] : [])).sort()).toEqual(receipts.toSorted())
     expect(view.rows).toMatchObject([{ id, n: 3, by: "human", proposal: { reason: "Obsolete" } }])
     expect(view.picture?.match(/<!-- agreement-event:/g)).toHaveLength(2)
   },
@@ -84,7 +103,9 @@ test("S1 combine marked rows and receipts before intake, preserve physical log b
   expect(view.rows.map((row) => row.text)).toEqual(["Forged", "Remote", "Independent"])
   expect(view.picture).toContain("Pending")
   expect(view.picture?.match(/<!-- agreement-event:/g)).toHaveLength(3)
-  expect(view.ops.filter((op) => op.op === "used")).toEqual([{ op: "used", ev: "f".repeat(64) }])
+  expect(view.ops.flatMap((op) => (op.op === "used" ? [op.ev] : [])).sort()).toEqual(
+    [...receipts, "f".repeat(64)].sort(),
+  )
 })
 
 test("S3 the next write takes the union if a worktree setter loses ownership", async () => {
