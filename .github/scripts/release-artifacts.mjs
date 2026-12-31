@@ -38,7 +38,7 @@ function expected(name) {
   for (const target of platforms) {
     if (name !== "release-binary-" + target) continue
     const binary = "omo-" + target + (target.startsWith("windows-") ? ".exe" : "")
-    return target.startsWith("darwin-") ? [binary] : [binary, capabilities]
+    return [binary, capabilities]
   }
   throw Error("Unexpected artifact " + name)
 }

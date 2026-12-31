@@ -1,11 +1,14 @@
 import { expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { z } from "zod"
 import { removeTempRoot } from "./remove-temp-root"
+
+const CAPABILITIES = "omo-runtime-capabilities.json"
+const CAPABILITIES_BYTES = '{"keychainHandoff":1}\n'
 
 const workflow = z
   .object({
@@ -45,7 +48,9 @@ test("#given a partial Darwin rerun #then the attester checks both sides of sign
     const cli = "omo-darwin-arm64"
     const key = "release-binary-omo-keychain/omo-keychain-darwin-universal"
     const out = join(root, "outputs")
-    const env = {
+    const unsignedDir = "unsigned-release-binary-darwin-arm64"
+    const signedDir = "release-binary-darwin-arm64"
+    const env: Record<string, string> = {
       GITHUB_OUTPUT: out,
       HELPERS: await put("darwin-helpers-unsigned/darwin-helpers-unsigned.tar", helper),
       KEYCHAIN: sha("helper"),
@@ -57,11 +62,17 @@ test("#given a partial Darwin rerun #then the attester checks both sides of sign
       ENGINE_X64: sha("darwin-x64"),
       SIGNED_ENGINES: sums.join("\n"),
       SIGNED_KEYCHAIN: await put(key, "signed helper"),
-      CLI_ARM64: await put("unsigned-release-binary-darwin-arm64/" + cli, "build"),
+      CLI_ARM64: await put(unsignedDir + "/" + cli, "build"),
       CLI_X64: "",
       CLI_BASELINE: "",
-      SIGNED_CLI: (await put("release-binary-darwin-arm64/" + cli, "signed")) + "  " + cli,
+      SIGNED_CLI: (await put(signedDir + "/" + cli, "signed")) + "  " + cli,
+      CAPABILITIES_ARM64: "",
+      CAPABILITIES_X64: "",
+      CAPABILITIES_BASELINE: "",
     }
+    await put(unsignedDir + "/" + CAPABILITIES, CAPABILITIES_BYTES)
+    await put(signedDir + "/" + CAPABILITIES, CAPABILITIES_BYTES)
+    env.CAPABILITIES_ARM64 = sha(CAPABILITIES_BYTES)
 
     // when the workflow reads the downloaded data with only the producer outputs
     const check = workflow.jobs["attest-darwin"].steps.find((step) => step.id === "checked")?.run
@@ -86,6 +97,7 @@ test("#given a partial Darwin rerun #then the attester checks both sides of sign
       "SIGNED_KEYCHAIN",
       "CLI_ARM64",
       "SIGNED_CLI",
+      "CAPABILITIES_ARM64",
     ]) {
       const rejected = run({ [field]: "" })
       expect(rejected.status, field).not.toBe(0)
@@ -114,7 +126,37 @@ test("#given a partial Darwin rerun #then the attester checks both sides of sign
       "inputs/release-binary-darwin-arm64/" + cli,
       "EOF",
     ])
+
+    // The producer's capability digest must match even when the bytes equal the contract literal.
+    const wrongCapabilityDigest = run({ CAPABILITIES_ARM64: sha("other capability") })
+    expect(wrongCapabilityDigest.status).not.toBe(0)
+    expect(wrongCapabilityDigest.stderr).toContain("Digest mismatch")
+
+    // Either CLI artifact must carry the exact capability contract as a regular file.
+    for (const dir of [unsignedDir, signedDir]) {
+      const capability = join(root, "inputs", dir, CAPABILITIES)
+      rmSync(capability)
+      const missing = run({})
+      expect(missing.status, dir).not.toBe(0)
+      expect(missing.stderr).toContain("Missing regular file")
+      await put(dir + "/" + CAPABILITIES, '{"keychainHandoff":2}\n')
+      expect(run({}).status, dir).not.toBe(0)
+      rmSync(capability)
+      mkdirSync(capability)
+      expect(run({}).status, dir).not.toBe(0)
+      rmSync(capability, { recursive: true })
+      const target = join(root, "capability-target")
+      writeCapabilities(target)
+      symlinkSync(target, capability)
+      expect(run({}).status, dir).not.toBe(0)
+      rmSync(capability)
+      await put(dir + "/" + CAPABILITIES, CAPABILITIES_BYTES)
+    }
   } finally {
     removeTempRoot(root)
   }
 })
+
+function writeCapabilities(path: string) {
+  writeFileSync(path, CAPABILITIES_BYTES)
+}

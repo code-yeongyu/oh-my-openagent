@@ -1102,6 +1102,7 @@ jobs:
           for PLATFORM in darwin-arm64 darwin-x64 darwin-x64-baseline; do
             mkdir -p ".omo/operator-darwin/release-binary-${PLATFORM}"
             install -m 0755 "$D/omo-${PLATFORM}" ".omo/operator-darwin/release-binary-${PLATFORM}/"
+            printf '{"keychainHandoff":1}\n' > ".omo/operator-darwin/release-binary-${PLATFORM}/omo-runtime-capabilities.json"
           done
           mkdir -p .omo/operator-darwin/keychain .omo/operator-darwin/keychain-helper .omo/operator-darwin/release-binary-omo-keychain
           install -m 0755 "$D/omo-keychain-darwin-universal" .omo/operator-darwin/keychain/omo-keychain
@@ -1153,7 +1154,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-binary-darwin-arm64
-          path: .omo/operator-darwin/release-binary-darwin-arm64/omo-darwin-arm64
+          path: .omo/operator-darwin/release-binary-darwin-arm64/
           retention-days: 1
           if-no-files-found: error
 
@@ -1162,7 +1163,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-binary-darwin-x64
-          path: .omo/operator-darwin/release-binary-darwin-x64/omo-darwin-x64
+          path: .omo/operator-darwin/release-binary-darwin-x64/
           retention-days: 1
           if-no-files-found: error
 
@@ -1171,7 +1172,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-binary-darwin-x64-baseline
-          path: .omo/operator-darwin/release-binary-darwin-x64-baseline/omo-darwin-x64-baseline
+          path: .omo/operator-darwin/release-binary-darwin-x64-baseline/
           retention-days: 1
           if-no-files-found: error
 
@@ -1800,7 +1801,9 @@ jobs:
         if: steps.release-assets.outputs.binary_exists != 'true' && startsWith(matrix.platform, 'darwin-')
         env:
           PLATFORM: ${{ matrix.platform }}
-        run: echo "${PLATFORM}=$(sha256sum ".omo/release-binaries/omo-${PLATFORM}" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "${PLATFORM}=$(sha256sum ".omo/release-binaries/omo-${PLATFORM}" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "capabilities-${PLATFORM}=$(sha256sum ".omo/release-binaries/omo-runtime-capabilities.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Upload release binary artifact
         id: shipped
@@ -1858,6 +1861,9 @@ jobs:
       darwin-arm64: ${{ steps.unsigned-digest.outputs.darwin-arm64 }}
       darwin-x64: ${{ steps.unsigned-digest.outputs.darwin-x64 }}
       darwin-x64-baseline: ${{ steps.unsigned-digest.outputs.darwin-x64-baseline }}
+      capabilities-darwin-arm64: ${{ steps.unsigned-digest.outputs.capabilities-darwin-arm64 }}
+      capabilities-darwin-x64: ${{ steps.unsigned-digest.outputs.capabilities-darwin-x64 }}
+      capabilities-darwin-x64-baseline: ${{ steps.unsigned-digest.outputs.capabilities-darwin-x64-baseline }}
     env:
       DARWIN_ADDONS_SHA256: ${{ needs.sign-darwin-addons.outputs.sha256 }}
       ENGINE_RECORDS: ${{ inputs.operator_darwin_artifacts && toJSON(needs.operator-darwin.outputs) || toJSON(needs.sign-desktop-engine-darwin.outputs) }}
@@ -1976,7 +1982,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-binary-darwin-arm64
-          path: .omo/release-binaries/omo-darwin-arm64
+          path: |
+            .omo/release-binaries/omo-darwin-arm64
+            .omo/release-binaries/omo-runtime-capabilities.json
           retention-days: 1
           if-no-files-found: error
 
@@ -1986,7 +1994,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-binary-darwin-x64
-          path: .omo/release-binaries/omo-darwin-x64
+          path: |
+            .omo/release-binaries/omo-darwin-x64
+            .omo/release-binaries/omo-runtime-capabilities.json
           retention-days: 1
           if-no-files-found: error
 
@@ -1996,7 +2006,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-binary-darwin-x64-baseline
-          path: .omo/release-binaries/omo-darwin-x64-baseline
+          path: |
+            .omo/release-binaries/omo-darwin-x64-baseline
+            .omo/release-binaries/omo-runtime-capabilities.json
           retention-days: 1
           if-no-files-found: error
 
@@ -2064,6 +2076,9 @@ jobs:
           CLI_ARM64: ${{ needs.build-darwin.outputs.darwin-arm64 }}
           CLI_X64: ${{ needs.build-darwin.outputs.darwin-x64 }}
           CLI_BASELINE: ${{ needs.build-darwin.outputs.darwin-x64-baseline }}
+          CAPABILITIES_ARM64: ${{ needs.build-darwin.outputs.capabilities-darwin-arm64 }}
+          CAPABILITIES_X64: ${{ needs.build-darwin.outputs.capabilities-darwin-x64 }}
+          CAPABILITIES_BASELINE: ${{ needs.build-darwin.outputs.capabilities-darwin-x64-baseline }}
           SIGNED_KEYCHAIN: ${{ needs.sign-keychain-helper.outputs.sha256 }}
           SIGNED_ENGINES: ${{ needs.sign-desktop-engine-darwin.outputs.sha256sums }}
           SIGNED_CLI: ${{ needs.sign-darwin.outputs.sha256sums }}
@@ -2108,6 +2123,18 @@ jobs:
               if sorted(sums) != sorted(os.environ[key].splitlines()):
                   raise SystemExit(f"Digest or inventory mismatch: {key}")
 
+          expected_capabilities = b'{"keychainHandoff":1}\n'
+
+          def check_capabilities(directory, digest):
+              path = directory / "omo-runtime-capabilities.json"
+              if not path.is_file() or path.is_symlink():
+                  raise SystemExit(f"Missing regular file: {path}")
+              if path.read_bytes() != expected_capabilities:
+                  raise SystemExit(f"Unexpected capability bytes: {path}")
+              if sha256(path) != digest:
+                  raise SystemExit(f"Digest mismatch: {path}")
+              remaining.discard(path)
+
           Path("unsigned").mkdir()
           helpers = check(inputs / "darwin-helpers-unsigned/darwin-helpers-unsigned.tar", os.environ["HELPERS"])
           unpack(helpers, "./omo-keychain", os.environ["KEYCHAIN"])
@@ -2126,12 +2153,20 @@ jobs:
           verify_set("SIGNED_ENGINES", files)
 
           files = {}
-          for arch, key in (("arm64", "CLI_ARM64"), ("x64", "CLI_X64"), ("x64-baseline", "CLI_BASELINE")):
+          for arch, key, capabilities_key in (
+              ("arm64", "CLI_ARM64", "CAPABILITIES_ARM64"),
+              ("x64", "CLI_X64", "CAPABILITIES_X64"),
+              ("x64-baseline", "CLI_BASELINE", "CAPABILITIES_BASELINE"),
+          ):
               if not os.environ[key]:  # This leg reused a release asset. Neither artifact may be present.
                   continue
               name = "omo-darwin-" + arch
-              unsigned.append(check(inputs / ("unsigned-release-binary-darwin-" + arch) / name, os.environ[key]))
-              files[name] = inputs / ("release-binary-darwin-" + arch) / name
+              unsigned_dir = inputs / ("unsigned-release-binary-darwin-" + arch)
+              signed_dir = inputs / ("release-binary-darwin-" + arch)
+              unsigned.append(check(unsigned_dir / name, os.environ[key]))
+              check_capabilities(unsigned_dir, os.environ[capabilities_key])
+              files[name] = signed_dir / name
+              check_capabilities(signed_dir, os.environ[capabilities_key])
               signed.append(files[name])
           verify_set("SIGNED_CLI", files)
           if remaining:

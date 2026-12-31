@@ -155,7 +155,8 @@ test.skipIf(POSIX_WORKFLOW_ONLY)(
     const stagedAssets = verify()
     expect(stagedAssets.status, stagedAssets.stderr).toBe(0)
     const release = join(root, ".omo/release-binaries")
-    expect(readdirSync(release)).toHaveLength(10)
+    expect(readdirSync(release)).toHaveLength(11)
+    expect(readFileSync(join(release, "omo-runtime-capabilities.json"), "utf8")).toBe('{"keychainHandoff":1}\n')
     const lines = readFileSync(writeDesktopEngineChecksums(release), "utf8").trimEnd().split("\n")
 
     const digests = new Map<string, string>()

@@ -4,6 +4,9 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+const CAPABILITIES = "omo-runtime-capabilities.json"
+const CAPABILITIES_BYTES = '{"keychainHandoff":1}\n'
+
 test.each(["darwin-x64", "linux-x64", "windows-arm64"])(
   "#given a %s artifact #then verify its producer id, file set and bytes before staging",
   (target) => {
@@ -15,7 +18,7 @@ test.each(["darwin-x64", "linux-x64", "windows-arm64"])(
       const file = join(dir, "omo-" + target + (target.startsWith("windows") ? ".exe" : ""))
       mkdirSync(dir)
       writeFileSync(file, "launcher")
-      if (!target.startsWith("darwin")) writeFileSync(join(dir, "omo-runtime-capabilities.json"), "{}")
+      writeFileSync(join(dir, CAPABILITIES), CAPABILITIES_BYTES)
       const invoke = (args: string[], records: unknown = []) =>
         spawnSync("node", [join(import.meta.dir, "../.github/scripts/release-artifacts.mjs"), ...args], {
           encoding: "utf8",
@@ -34,6 +37,14 @@ test.each(["darwin-x64", "linux-x64", "windows-arm64"])(
       writeFileSync(join(dir, "omo-extra"), "other")
       expect(verify().status).toBe(1)
       rmSync(join(dir, "omo-extra"))
+      writeFileSync(join(dir, CAPABILITIES), '{"keychainHandoff":2}\n')
+      expect(verify().status).toBe(1)
+      writeFileSync(join(dir, CAPABILITIES), CAPABILITIES_BYTES)
+      rmSync(join(dir, CAPABILITIES))
+      expect(verify().status).toBe(1)
+      const missingCapabilities = invoke(["record", target, "123", name, dir])
+      expect(missingCapabilities.status).toBe(1)
+      writeFileSync(join(dir, CAPABILITIES), CAPABILITIES_BYTES)
       writeFileSync(file, "changed")
       expect(verify().status).toBe(1)
       rmSync(file)
