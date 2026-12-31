@@ -4,6 +4,7 @@ import { writeFileSync } from "node:fs"
 import { createServer, type Socket } from "node:net"
 import { join } from "node:path"
 import { afterEach, expect, test } from "bun:test"
+import { fakeHostTransport } from "../../senpi-task/src/runners/rpc-host/__fixtures__/fake-host-transport"
 import { withContractHost } from "../../senpi-task/src/runners/rpc-host/testing/contract-host"
 import { freshStateDir } from "../../device-service-core/test/local-api/support.ts"
 import { tuiTurnPublisher } from "../../omo-senpi/src/components/thread/tui-turn"
@@ -66,7 +67,8 @@ test.each(["attach", "get", "missing", "terminal", "busy terminal"])(
           )
         })
       })
-      server.listen(socket)
+      // A terminal listens on the socket path itself. An engine on Windows listens on the pipe its secret record names.
+      server.listen(terminal ? socket : fakeHostTransport(socket).listenAddress)
       await once(server, "listening")
       try {
         const remote = clientOn(host)
