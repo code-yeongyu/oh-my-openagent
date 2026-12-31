@@ -181,8 +181,9 @@ async function acquireAndRun<T>(lockPath: string, task: () => Promise<T>, signal
         signal?.throwIfAborted()
         return await task()
       } finally {
-        if (guard.kind === "held") unlinkIfPresent(lockPath)
-        else removeJournalLockIfMatches(lockPath, payload)
+        // The lock file may have been replaced while the task ran: only the one this holder published is removed.
+        if (guard.kind !== "held") removeJournalLockIfMatches(lockPath, payload)
+        else if (readRawIfPresent(lockPath) === payload) unlinkIfPresent(lockPath)
       }
     } finally {
       if (guard.kind === "held") closeQuietly(guard.fd)
