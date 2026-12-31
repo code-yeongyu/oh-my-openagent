@@ -2,6 +2,7 @@ import { isAbsolute, relative, resolve, sep } from "node:path"
 import { AGREEMENTS_PATH } from "../agreements/types"
 import { readFile } from "../fs/resilient"
 import { createNodeGitExec, type GitExec } from "../git"
+import { parseCatFileBatch } from "../git/repo-tree"
 import { FRONTMATTER_RE } from "../memfs/frontmatter-scalar"
 import { describeFrontmatterViolation } from "../memfs/frontmatter-validation"
 import { isMemoryContentPath } from "../memfs/paths"
@@ -257,10 +258,11 @@ async function findFrontmatterFailures(
   changedPaths: readonly string[],
 ): Promise<Map<string, string>> {
   const failures = new Map<string, string>()
-  for (const path of changedPaths) {
-    if (!isMemoryContentPath(path)) continue
-    const tipContent = await showOptional(exec, dir, tipSha, path)
-    if (tipContent === null) continue
+  const paths = changedPaths.filter(isMemoryContentPath)
+  const tip = await textsAt(exec, dir, tipSha, new Set(paths))
+  for (const path of paths) {
+    const tipContent = tip.get(path)
+    if (tipContent === undefined) continue
     const violation = describeFrontmatterViolation(tipContent)
     if (violation === null) continue
     const baseContent = await showOptional(exec, dir, baseSha, path)
@@ -268,6 +270,34 @@ async function findFrontmatterFailures(
     failures.set(path, `invalid frontmatter: ${redactSecretLikeMaterial(violation)}`)
   }
   return failures
+}
+
+/** The text of each of `paths` that is a file at `revision`, read with two git processes however many there are. */
+export async function textsAt(
+  exec: GitExec,
+  dir: string,
+  revision: string,
+  paths: ReadonlySet<string>,
+): Promise<Map<string, string>> {
+  const texts = new Map<string, string>()
+  if (paths.size === 0) return texts
+  const listed = await git(exec, dir, ["ls-tree", "-r", "-z", "--full-tree", revision])
+  const ids = new Map<string, string>()
+  for (const record of listed.stdout.split("\0")) {
+    const tab = record.indexOf("\t")
+    const [, type, oid] = record.slice(0, tab).split(" ")
+    const path = record.slice(tab + 1)
+    if (type === "blob" && oid !== undefined && paths.has(path)) ids.set(path, oid)
+  }
+  if (ids.size === 0) return texts
+  const batch = await git(exec, dir, ["cat-file", "--batch"], `${[...new Set(ids.values())].join("\n")}\n`)
+  const blobs = parseCatFileBatch(batch.stdoutBytes ?? Buffer.from(batch.stdout))
+  for (const [path, oid] of ids) {
+    const text = blobs.get(oid)
+    if (text === undefined) throw new Error(`Cannot read memory blob ${oid}`)
+    texts.set(path, text)
+  }
+  return texts
 }
 
 export function frontmatterBlock(content: string): string | null {

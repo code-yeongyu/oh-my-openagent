@@ -10,6 +10,7 @@ import {
   probeReflectionIntegration,
   preflightReflectionDescriptions,
   readDroppedTrailers,
+  rememberObjectReads,
   validateCompletion,
   type ReflectionOutcome,
   type ValidatedReflectionTip,
@@ -53,7 +54,9 @@ export async function resolveFinalizationDecision(
     return checkpointed
   }
 
-  const worktree = worktreeFromLedger(context.identity, ledger)
+  const recorded = worktreeFromLedger(context.identity, ledger)
+  // The steps of one pass ask for the same tree listings and diffs: each is read once.
+  const worktree = { ...recorded, exec: rememberObjectReads(recorded.exec) }
   let validated = validatedFromLedger(ledger)
   const mode = ledger.mergePolicy === "auto" ? "auto" : "integration"
   const finishIfPublished = async () => {

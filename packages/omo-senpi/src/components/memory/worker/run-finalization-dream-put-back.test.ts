@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 import { existsSync } from "node:fs"
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
@@ -110,6 +110,15 @@ async function run(
 ) {
   const item: Fixture =
     dream.checkedBy === undefined ? await recordedRun(dream) : await finalizationFixture(false, dream)
+  return settle(item, before, ports)
+}
+
+/** Settles a prepared run. */
+async function settle(
+  item: Fixture,
+  before?: (item: Fixture) => Promise<void>,
+  ports?: Pick<RunFinalizationContext, "automaticDream" | "launch">,
+) {
   const context = {
     identity: item.identity,
     reservation: item.store,
@@ -198,35 +207,6 @@ describe("a dream that would lose text of a note", () => {
     expect((await readDreamState(paths.runtime))?.put_back_at).toBe((await git(paths.repo, "rev-parse", "HEAD")).trim())
   })
 
-  test("#given a checked dream that stopped before it landed #when recovery settles it #then it is checked again with the same result", async () => {
-    const stops: unknown[] = []
-    const { item, result, paths } = await run(
-      {
-        seedFiles: { [GUIDE]: guide, [OTHER]: other },
-        commit: edits({ [GUIDE]: note("Build first."), [OTHER]: tidied }),
-      },
-      async (fixture) => {
-        const interrupted = {
-          identity: fixture.identity,
-          reservation: fixture.store,
-          now: () => Date.parse("2026-08-11T10:01:00.000Z"),
-          async withWriterLock(): Promise<never> {
-            throw new Error("Stopped before integration")
-          },
-        }
-        stops.push(
-          await finalizeRecordedOutcome(interrupted, fixture.runDir, fixture.ledger).catch((error: unknown) => error),
-        )
-      },
-    )
-
-    expect(stops).toEqual([new Error("Stopped before integration")])
-    expect(result).toMatchObject({ outcome: "merged", completion: { droppedCount: 1, dropReason: "lost_text" } })
-    expect(await readFile(join(paths.repo, GUIDE), "utf8")).toBe(guide)
-    expect(await readFile(join(paths.repo, OTHER), "utf8")).toBe(tidied)
-    expect(existsSync(item.worktree.dir)).toBe(false)
-  })
-
   test("#given such a dream settled #when a session opens twice and a reflection is due #then the person is told once and the reflection is reserved", async () => {
     const { item, paths } = await run({
       seedFiles: { [GUIDE]: guide },
@@ -293,11 +273,11 @@ describe("a dream that would lose text of a note", () => {
 })
 
 describe("a dream that archives old facts word for word", () => {
-  test("#given six monthly fact notes #when the dream moves their lines into the archive and removes them #then it all lands and no note is reported as left", async () => {
+  test("#given 36 monthly fact notes #when the dream moves their lines into the archive and removes them #then it all lands and no note is reported as left", async () => {
     const month = (index: number) =>
       `notes/facts/${2023 + Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}.md`
     const line = (index: number) => `- Day 9: the return to the harbour shop cost ${index + 7}.00.`
-    const months = Array.from({ length: 6 }, (_, index) => month(index))
+    const months = Array.from({ length: 36 }, (_, index) => month(index))
     const archive = note(months.map((path, index) => `## ${path}\n\n${line(index)}`).join("\n\n"))
     const { result, paths } = await run({
       seedFiles: Object.fromEntries(months.map((path, index) => [path, note(line(index))])),
@@ -363,9 +343,11 @@ describe("a dream that an earlier version checked without the rule", () => {
   const rejected = `---\ndescription: Card\ndescription: Again\n---\n\nATTRIBUTE: works late.\n${moved}\n`
 
   for (const checkpoint of [false, true]) {
-    test(`#given a move to a rejected card #when recovery starts ${checkpoint ? "after" : "before"} the old checkpoint #then the guide keeps the sentence`, async () => {
-      const { item, result, paths } = await run(
-        {
+    describe(checkpoint ? "with the old checkpoint written" : "without the old checkpoint", () => {
+      // The old version's check is preparation, done before the test: the test is the recovery.
+      let checked: Fixture | undefined
+      beforeAll(async () => {
+        checked = await finalizationFixture(false, {
           seedFiles: { [GUIDE]: guide, [CARD]: card, [OTHER]: other },
           checkedBy: "reflection",
           commit: edits({
@@ -373,8 +355,14 @@ describe("a dream that an earlier version checked without the rule", () => {
             [CARD]: rejected,
             ...(checkpoint ? { [OTHER]: tidied } : {}),
           }),
-        },
-        async (fixture) => {
+        })
+      })
+      afterAll(cleanupFinalizationFixtures)
+
+      test(`#given a move to a rejected card #when recovery starts ${checkpoint ? "after" : "before"} the old checkpoint #then the guide keeps the sentence`, async () => {
+        const stops: unknown[] = []
+        if (checked === undefined) throw new Error("expected the earlier check")
+        const { item, result, paths } = await settle(checked, async (fixture) => {
           const old = fixture.validation
           if (old === undefined) throw new Error("expected the earlier check")
           expect(old.dropped?.map((entry) => entry.path)).toEqual([CARD])
@@ -386,16 +374,34 @@ describe("a dream that an earlier version checked without the rule", () => {
             validatedChangedPaths: old.changedPaths,
             droppedCount: 1,
           })
-        },
-      )
+          const interrupted = {
+            identity: fixture.identity,
+            reservation: fixture.store,
+            now: () => Date.parse("2026-08-11T10:01:00.000Z"),
+            async withWriterLock(): Promise<never> {
+              throw new Error("Stopped before integration")
+            },
+          }
+          for (let attempt = 0; attempt < 3; attempt += 1) {
+            stops.push(
+              await finalizeRecordedOutcome(interrupted, fixture.runDir, fixture.ledger).catch(
+                (error: unknown) => error,
+              ),
+            )
+          }
+        })
 
-      expect(await readFile(join(paths.repo, GUIDE), "utf8")).toBe(guide)
-      expect(await readFile(join(paths.repo, CARD), "utf8")).toBe(card)
-      expect(result?.detail).toContain(GUIDE)
-      expect(result?.outcome).toBe(checkpoint ? "merged" : "no_changes")
-      expect(result?.completion?.droppedCount).toBe(2)
-      expect(await readFile(join(paths.repo, OTHER), "utf8")).toBe(checkpoint ? tidied : other)
-      expect(existsSync(item.worktree.dir)).toBe(false)
+        expect(stops).toEqual(
+          checkpoint ? Array.from({ length: 3 }, () => new Error("Stopped before integration")) : [],
+        )
+        expect(await readFile(join(paths.repo, GUIDE), "utf8")).toBe(guide)
+        expect(await readFile(join(paths.repo, CARD), "utf8")).toBe(card)
+        expect(result?.detail).toContain(GUIDE)
+        expect(result?.outcome).toBe(checkpoint ? "merged" : "no_changes")
+        expect(result?.completion?.droppedCount).toBe(2)
+        expect(await readFile(join(paths.repo, OTHER), "utf8")).toBe(checkpoint ? tidied : other)
+        expect(existsSync(item.worktree.dir)).toBe(false)
+      })
     })
   }
 })
