@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { existsSync, realpathSync } from "node:fs"
-import { mkdtemp, mkdir, readdir, writeFile } from "node:fs/promises"
+import { existsSync, realpathSync, symlinkSync } from "node:fs"
+import { mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -51,6 +51,26 @@ async function backupNames(root: string): Promise<string[]> {
 }
 
 describe("/memfs status", () => {
+  test.each([
+    ["run", "present"],
+    ["run", "dangling"],
+    ["root", "present"],
+    ["root", "dangling"],
+  ])("#given a linked kept %s #when the target is %s #then status warns about the link", async (kind, targetState) => {
+    const { identity, pi, ctx } = await harness()
+    const root = join(identity.identityPaths.repo, ".git", "omo-kept")
+    const link = kind === "root" ? root : join(root, "draft")
+    const target = join(identity.identityPaths.repo, ".git", "moved")
+    await mkdir(target)
+    if (kind === "run") await mkdir(root)
+    symlinkSync(target, link, process.platform === "win32" ? "junction" : "dir")
+
+    if (targetState === "dangling") await rm(target, { recursive: true })
+    const text = await invoke(pi, "memfs", "status", ctx)
+    expect(text).toContain(link)
+    expect(text).toContain("unclear")
+  })
+
   test("#given previously reported and unreported folders #when checking status #then include every path and the count", async () => {
     const { identity, pi, ctx } = await harness()
     const root = join(identity.identityPaths.repo, ".git", "omo-kept")

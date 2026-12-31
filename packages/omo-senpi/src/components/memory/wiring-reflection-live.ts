@@ -192,7 +192,8 @@ export function createMemoryReflectionLiveWiring(
             if (!current()) return
             try {
               const { notifyRetainedCopies } = await import("#omo-memory-memfs-runtime")
-              await notifyRetainedCopies(identity.identityPaths.repo, ui, current)
+              const terminal = isRecord(eventCtx) && eventCtx.mode === "tui"
+              await notifyRetainedCopies(identity.identityPaths.repo, ui, current, terminal)
             } catch (error) {
               options.logger?.warn("Could not show saved memory copies", { error: describe(error) })
             }

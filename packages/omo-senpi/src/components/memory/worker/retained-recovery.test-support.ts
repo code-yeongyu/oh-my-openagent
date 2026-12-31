@@ -79,7 +79,12 @@ export async function retainedFixture(separate = false) {
         pi,
         sessionId,
         identity,
-        { sessionManager, hasUI: mode !== "headless", ui: mode === "no-ui" ? undefined : ui },
+        {
+          sessionManager,
+          mode: mode === "rpc" ? "rpc" : "tui",
+          hasUI: mode !== "headless",
+          ui: mode === "no-ui" ? undefined : ui,
+        },
         () => {},
       )
       bound?.()

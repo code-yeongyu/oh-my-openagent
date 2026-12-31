@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { createLockRecord } from "@oh-my-opencode/memory-core"
 import { publishFinalizedReflectionRun } from "./runner-completion-publication"
@@ -145,5 +145,59 @@ test.each([false, true])(
     f.queue(f.record.runId)
     await f.start()
     expect(f.notices).toHaveLength(1)
+  },
+)
+
+test("#given an RPC client ignores notify #when the terminal opens #then only the terminal can record delivery", async () => {
+  const f = await retainedFixture()
+  f.save("draft")
+  const receipt = join(f.kept, "draft", "notified.json")
+  await f.start("rpc")
+  expect(f.notices.join(" ")).toContain(join(f.kept, "draft"))
+  const consumedByRpc = existsSync(receipt)
+  f.notices.length = 0
+  await f.start()
+  expect(f.notices.join(" ")).toContain(join(f.kept, "draft"))
+  expect(consumedByRpc).toBe(false)
+  expect(existsSync(receipt)).toBe(true)
+  await f.start()
+  expect(f.notices).toHaveLength(1)
+})
+
+test("#given several RPC sessions in one engine #when a new folder arrives #then notify once per folder without writing receipts", async () => {
+  const f = await retainedFixture()
+  f.save("first")
+  await f.start("rpc")
+  await f.start("rpc")
+  expect(f.notices).toHaveLength(1)
+  f.save("second")
+  await Promise.all([f.start("rpc"), f.start("rpc")])
+  expect(f.notices).toHaveLength(2)
+  expect(f.notices[1]).toContain(join(f.kept, "second"))
+  expect(f.notices[1]).not.toContain(join(f.kept, "first"))
+  for (const id of ["first", "second"]) expect(existsSync(join(f.kept, id, "notified.json"))).toBe(false)
+})
+
+test.each([
+  ["run", "present"],
+  ["run", "dangling"],
+  ["root", "present"],
+  ["root", "dangling"],
+])(
+  "#given a linked kept %s #when the target is %s #then warn about the link without following it",
+  async (kind, targetState) => {
+    const f = await retainedFixture()
+    f.save("draft")
+    const link = kind === "root" ? f.kept : join(f.kept, "draft")
+    const target = join(f.root, "moved")
+    renameSync(link, target)
+    symlinkSync(target, link, process.platform === "win32" ? "junction" : "dir")
+
+    if (targetState === "dangling") rmSync(target, { recursive: true })
+    await f.start()
+    const text = f.notices.join(" ")
+    expect(text).toContain(link)
+    expect(text).toContain("unclear")
+    expect(existsSync(join(target, ...(kind === "root" ? ["draft"] : []), "notified.json"))).toBe(false)
   },
 )

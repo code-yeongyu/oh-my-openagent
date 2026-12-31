@@ -1,5 +1,5 @@
 import { expect, jest, spyOn, test } from "bun:test"
-import { existsSync, utimesSync } from "node:fs"
+import { existsSync, symlinkSync, utimesSync } from "node:fs"
 import { join } from "node:path"
 import * as fs from "@oh-my-opencode/memory-core/fs"
 import { retainedFixture } from "./retained-recovery.test-support"
@@ -152,3 +152,29 @@ test("#given old and new saves #when binding #then no kept folder is read on the
   expect(early).toEqual([])
   expect(f.notices.at(-1)).toContain("new")
 })
+
+test.each(["copy", "link"])(
+  "#given one stalled receipt lookup #when a %s is ready #then show it before the lookup returns",
+  async (other) => {
+    const f = await retainedFixture()
+    f.save("alpha")
+    if (other === "copy") f.save("beta")
+    else symlinkSync(f.repo, join(f.kept, "beta"), process.platform === "win32" ? "junction" : "dir")
+    const stat = fs.lstat
+    const gate = Promise.withResolvers<void>()
+    const spy = spyOn(fs, "lstat").mockImplementation((async (path: string, ...args: []) => {
+      if (path === join(f.kept, "alpha", "notified.json")) await gate.promise
+      return stat(path, ...args)
+    }) as typeof stat)
+    try {
+      await f.start("interactive", (text) => {
+        if (text.includes("beta")) gate.resolve()
+      })
+    } finally {
+      gate.resolve()
+      spy.mockRestore()
+    }
+    expect(f.notices[0]).toContain("beta")
+    expect(f.notices.at(-1)).toContain("alpha")
+  },
+)
