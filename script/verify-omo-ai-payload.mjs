@@ -22,6 +22,8 @@ const REQUIRED_ARTIFACTS = [
   // Both inline the macOS sign-in store, which finds the keychain helper two levels up (#11262).
   "plugin/extensions/omo-device-account.js",
   "plugin/extensions/omo-feedback.js",
+  // The installer requires the skill of the computer eval binding, also where that is switched off.
+  "plugin/extensions/computer-use/SKILL.md",
   // Credential-gated skill: not under plugin/skills (never eager-loaded) but the bundled x-search
   // component resolves ../skills-conditional/x-search/SKILL.md, so the payload must ship it.
   "plugin/skills-conditional/x-search/SKILL.md",
