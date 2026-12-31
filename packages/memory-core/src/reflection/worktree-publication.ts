@@ -170,6 +170,7 @@ export async function publish(
   retry: IndexLockRetry,
   owned: boolean,
   runId: string,
+  foreignMerge: () => Promise<boolean>,
 ) {
   const { head, commit } = publication
   const plan = await changes(tree, head, commit)
@@ -180,9 +181,11 @@ export async function publish(
   const marker = publicationMarker(tree)
   await writeFile(marker, head + "\n" + commit + "\n" + folder, { flag: "wx" })
   tree.afterPublicationWrite?.()
-  if (!(await swap(tree, commit, head))) {
+  const foreign = await foreignMerge()
+  // A merge started after this check gets a newer parent, with no unchecked changes published or text lost.
+  if (foreign || !(await swap(tree, commit, head))) {
     await closeMarker(tree)
-    return "retry"
+    return foreign ? "foreign" : "retry"
   }
   try {
     if (!owned) {

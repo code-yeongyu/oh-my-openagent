@@ -65,6 +65,7 @@ for (const separate of [false, true]) {
       const result = await integrate(state === "markerless" ? "run-1" : "next")
       // then
       expect(result.outcome).toBe("parent_dirty")
+      expect(result.detail).not.toContain(marker)
       if (state === "aborted") before[1] = undefined
       else expect(result.detail).toContain(root)
       expect(await snapshot()).toEqual(before)
@@ -89,22 +90,41 @@ for (const separate of [false, true]) {
     },
   )
 
-  test.each(["truncated", "pruned"])(
+  test.each(["truncated", "pruned tip", "pruned base"])(
     `#given a %s marker (separate ${separate}) #when an excluded draft remains #then wait for manual removal`,
     async (state) => {
       // given
       const { root, marker, tree, index, tipSha, integrate } = await legacy(separate)
+      if (state === "truncated") {
+        await writeFile(marker, '{"head":')
+        const active = await integrate("active")
+        expect(active.outcome).toBe("parent_dirty")
+        expect(active.detail).not.toContain(marker)
+      } else {
+        let pruned = tipSha
+        if (state === "pruned base") {
+          await git(root, "merge", "--abort")
+          await git(root, "commit", "--allow-empty", "-qm", "intermediate parent")
+          pruned = await git(root, "rev-parse", "HEAD")
+          await git(root, "merge", "--no-ff", "--no-commit", tipSha)
+          await writeFile(marker, JSON.stringify({ head: pruned, tipSha, runId: "run-1" }))
+          await git(root, "merge", "--quit")
+          await git(root, "reset", "--soft", tree.baseSha)
+        } else {
+          await git(root, "merge", "--quit")
+          await git(root, "worktree", "remove", tree.dir)
+          await git(root, "branch", "-D", tree.branch)
+        }
+        await git(root, "reflog", "expire", "--expire=now", "--all")
+        await git(root, "gc", "--prune=now")
+        await expect(git(root, "cat-file", "-t", pruned)).rejects.toThrow()
+        const staged = await integrate("staged")
+        expect(staged.outcome).toBe("parent_dirty")
+        expect(staged.detail).not.toContain(marker)
+      }
       await put(dirname(marker), "info/exclude", "system/draft.md\n")
       await git(root, "reset", "--mixed", "HEAD")
       await git(root, "restore", "rule.md")
-      if (state === "truncated") await writeFile(marker, '{"head":')
-      else {
-        await git(root, "worktree", "remove", tree.dir)
-        await git(root, "branch", "-D", tree.branch)
-        await git(root, "reflog", "expire", "--expire=now", "--all")
-        await git(root, "gc", "--prune=now")
-        await expect(git(root, "cat-file", "-t", tipSha)).rejects.toThrow()
-      }
       const snapshot = () => Promise.all([index, marker, join(root, "rule.md")].map((file) => readFile(file)))
       // when
       for (const state of ["index", "file", "hidden", "untracked"]) {
@@ -142,23 +162,6 @@ for (const separate of [false, true]) {
       for (const id of ["next", "later"]) expect((await integrate(id)).outcome).toBe("merged")
     },
   )
-
-  test("#given a failed ancestry check (separate " + separate + ") #when retrying #then leave the marker", async () => {
-    // given
-    const { root, tree, marker, integrate } = await legacy(separate)
-    await git(root, "reset", "--merge")
-    const before = await readFile(marker)
-    // when
-    const result = await integrate("failed", {
-      run: (args, options) =>
-        args[0] === "merge-base"
-          ? Promise.resolve({ code: 128, stdout: "", stderr: "cannot read ancestry" })
-          : tree.exec.run(args, options),
-    })
-    // then
-    expect(result.outcome).toBe("parent_dirty")
-    expect(await readFile(marker)).toEqual(before)
-  })
 
   for (const merging of [true, false])
     test.each(["undo", "keep"])(

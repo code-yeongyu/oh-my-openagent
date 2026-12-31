@@ -24,6 +24,11 @@ export async function gitPath(tree: ReflectionWorktree, name: string) {
   return resolve(dir, result.stdout.replace(/\r?\n$/, ""))
 }
 
+export async function singleMergeHead(path: string) {
+  const raw = await readFile(path, "utf8").catch(() => "")
+  return /^([a-f0-9]{40}|[a-f0-9]{64})(?:\r?\n)?$/.exec(raw)?.[1]
+}
+
 export async function recordStrandedMerge(
   worktree: ReflectionWorktree,
   stranded: StrandedReflectionMerge,
@@ -82,17 +87,28 @@ async function settled(tree: ReflectionWorktree, marker: StrandedReflectionMerge
   const before = await readEntries(git, marker.head)
   const after = await readEntries(git, marker.tipSha)
   const paths = [...new Set([...before.keys(), ...after.keys()])].filter((p) => before.get(p) !== after.get(p))
-  if (paths.some((p) => [before, after].some((entries) => entries.get(p)?.startsWith("160000 ")))) return undefined
-  const flags = ["--no-optional-locks", "--literal-pathspecs"]
-  if (paths.length && (await git([...flags, "status", "--porcelain", "--", ...paths]))) return false
+  // Check the index and file contents separately so a mode-only change can be reviewed.
+  const staged = ["--literal-pathspecs", "diff", "--cached", "--name-only", "--ignore-submodules=none"]
+  if (paths.length && (await git([...staged, "--", ...paths]))) return false
   const entries = await readEntries(git, head)
+  const config = await runGit(tree.exec, dir, ["config", "--type=bool", "--get", "core.fileMode"])
+  const unset = config.code === 1 && !config.stderr
+  const checkMode = process.platform !== "win32" && (unset || config.stdout.trim() === "true")
+  let uncertain = config.code !== 0 && !unset
   for (const path of paths) {
+    if ([before, after].some((revision) => revision.get(path)?.startsWith("160000 "))) {
+      uncertain = true
+      continue
+    }
     const [mode, oid] = entries.get(path)?.split(" ") ?? []
     if (!(await matches(tree, dir, path, oid))) return false
-    const file = oid && (await inspect(dir, path))
-    if (oid && (!file || Boolean(file.mode & 0o100) !== (mode === "100755"))) return undefined
+    if (checkMode && oid) {
+      const file = await inspect(dir, path)
+      if (!file || Boolean(file.mode & 0o100) !== (mode === "100755")) uncertain = true
+    }
   }
-  return (await optionalRevision(tree.exec, dir, "HEAD")) === head
+  if (uncertain || (await optionalRevision(tree.exec, dir, "HEAD")) !== head) return undefined
+  return true
 }
 
 // A recovering dream checks before revalidation replaces the old tip. Take the lock only for actual residue.
@@ -115,7 +131,7 @@ export async function healStrandedMerge(
   const marked = existsSync(path)
   if (!marked && !merging) return
   if (lock) return lock(() => healStrandedMerge(worktree, input))
-  const mergeHead = merging ? await optionalRevision(exec, dir, "MERGE_HEAD") : null
+  const mergeHead = merging ? await singleMergeHead(mergePath) : undefined
   if (!marked) {
     if (mergeHead !== input.validated.tipSha) {
       // A trailer can identify the notice for a later run. It never authorizes publication.
@@ -127,23 +143,33 @@ export async function healStrandedMerge(
     }
     return hold
   }
+  const undecided = () =>
+    existsSync(mergePath)
+      ? hold
+      : { ...hold, detail: hold.detail + ` Once the folder looks right, delete ${path} to resume reflections.` }
   const stranded = parseStranded(await readFile(path, "utf8").catch(() => ""))
-  if (!stranded || !(await optionalRevision(exec, dir, stranded.tipSha + "^{commit}")))
-    return { ...hold, detail: hold.detail + ` Once the folder looks right, delete ${path} to resume reflections.` }
+  const commit = (sha: string) => optionalRevision(exec, dir, sha + "^{commit}")
+  if (!stranded || !(await commit(stranded.tipSha)) || !(await commit(stranded.head))) {
+    // Without the old paths, staged work could still be the merge.
+    const staged = await runGit(exec, dir, ["diff", "--cached", "--quiet", "--ignore-submodules=none", "--"])
+    return staged.code === 1 ? hold : undecided()
+  }
   const head = await optionalRevision(exec, dir, "HEAD")
-  if (!head || (merging && (stranded.pending || mergeHead !== stranded.tipSha))) return hold
+  if (!head) return undecided()
+  if (merging && (stranded.pending || mergeHead !== stranded.tipSha)) return hold
   const clear = async () => {
     const conflicts = await runGit(exec, dir, ["ls-files", "--unmerged", "-z"])
-    if (conflicts.code !== 0 || conflicts.stdout || existsSync(mergePath)) return hold
+    if (conflicts.code !== 0) return undecided()
+    if (conflicts.stdout || existsSync(mergePath)) return hold
     await rm(path, { force: true })
   }
   if (!merging) {
     const resolved = await settled(worktree, stranded, head).catch(() => undefined)
-    if (resolved === undefined) return hold
+    if (resolved === undefined) return undecided()
     if (resolved) return clear()
   }
+  if (!(await reflectionOwner(worktree, stranded.runId, stranded.tipSha))) return stranded.pending ? clear() : hold
   if (!stranded.pending) {
-    if (!(await reflectionOwner(worktree, stranded.runId, stranded.tipSha))) return hold
     if (head !== stranded.head || !(await isAncestor(exec, dir, stranded.head, stranded.tipSha))) return hold
     if (!(await holdsExactlyTip(worktree, stranded.tipSha))) return hold
   }
@@ -165,8 +191,10 @@ export async function healStrandedMerge(
 }
 
 export async function clearOwnedMerge(tree: ReflectionWorktree, tip: string) {
-  if ((await optionalRevision(tree.exec, tree.parent.dir, "MERGE_HEAD")) !== tip) return
+  const mergePath = await gitPath(tree, "MERGE_HEAD")
   for (const name of ["MERGE_MSG", "MERGE_MODE", "AUTO_MERGE", "MERGE_HEAD"]) {
-    await rm(await gitPath(tree, name), { force: true })
+    const path = name === "MERGE_HEAD" ? mergePath : await gitPath(tree, name)
+    if ((await singleMergeHead(mergePath)) !== tip) return
+    await rm(path, { force: true })
   }
 }
