@@ -1,6 +1,6 @@
 import type { EntryRenderer } from "@code-yeongyu/senpi"
 import { buildNoticeBox, type NoticeSpec } from "@oh-my-opencode/senpi-task/notice-box"
-import { normalizeRendererText } from "@oh-my-opencode/senpi-task/renderer-text"
+import { normalizeRendererText, stripTerminalControls } from "@oh-my-opencode/senpi-task/renderer-text"
 
 import { rememberedTitle, shortSha } from "../memory-notice-spec"
 import {
@@ -23,7 +23,7 @@ export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletion
   const record = entry.data
   if (record === undefined) return undefined
   const retained = record.retainedFolder
-    ? "Earlier versions and any later saves to them are in " + normalizeRendererText(record.retainedFolder)
+    ? "Earlier versions and any later saves to them are in " + stripTerminalControls(record.retainedFolder)
     : undefined
   const notice = (spec: NoticeSpec) =>
     buildNoticeBox(

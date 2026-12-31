@@ -216,7 +216,7 @@ test("#given a file still open in an editor #when a dream lands #then the notice
     { expanded: false },
     theme as never,
   )
-  const folder = ".git/omo-kept/" + ledger.runId
+  const folder = join(".git", "omo-kept", ledger.runId)
   expect(view?.render(160).join("")).toContain(folder)
   const copies = (await readdir(join(repo.dir, folder), { recursive: true })).filter((p) => p.endsWith("source.md"))
   expect(copies).toHaveLength(1)

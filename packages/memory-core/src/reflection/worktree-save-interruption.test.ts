@@ -27,10 +27,10 @@ for (const crash of [true, false])
           let saves = 0
           for (let stop = group + 1; ; stop += groups) {
             await git(root, "reset", "--hard", tree.baseSha)
-            const fd = openSync(file, "r+")
+            const fd = method === "descriptor" ? openSync(file, "r+") : undefined
             const message = "Editor save " + stop + " " + method
             const save = (text: string) => {
-              if (method === "descriptor") writeSync(fd, text, 0)
+              if (fd !== undefined) writeSync(fd, text, 0)
               else {
                 writeFileSync(file + ".save", text)
                 renameSync(file + ".save", file)
@@ -80,7 +80,7 @@ for (const crash of [true, false])
               expect(interrupted).toBe(crash)
               saves++
             } finally {
-              closeSync(fd)
+              if (fd !== undefined) closeSync(fd)
             }
           }
           expect(saves).toBeGreaterThan(0)

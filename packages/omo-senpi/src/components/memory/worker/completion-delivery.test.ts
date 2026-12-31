@@ -1,3 +1,4 @@
+import { createRetainedSession } from "./retained-session"
 import { afterEach, describe, expect, test } from "bun:test"
 import { realpathSync } from "node:fs"
 import { mkdtemp, readFile } from "node:fs/promises"
@@ -215,6 +216,18 @@ test("names a retained editor copy even after an extended absence", async () => 
   const entries: unknown[] = []
   const live = {
     sessionId: "next-session",
+    retainedSession: createRetainedSession(
+      {
+        sessionManager: {
+          getLeafEntry: async () => ({
+            type: "custom",
+            customType: REFLECTION_COMPLETION_ENTRY_TYPE,
+            data: entries.at(-1),
+          }),
+        },
+      },
+      () => true,
+    ),
     api: {
       appendEntry(_type: string, data: unknown) {
         entries.push(data)

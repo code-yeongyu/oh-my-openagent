@@ -15,13 +15,14 @@ export const a = "reference/a.md",
 export const before = note("Friday handoff.\nKeep.")
 export const after = note("Keep.")
 export async function setup(
-  op: "rename" | "cut" | "delete" | "append" = "cut",
+  op: "rename" | "cut" | "delete" | "append" | "append-three" = "cut",
   kind: "dream" | "reflection" = "dream",
   crlf = false,
 ) {
   const tree = await linkFixture({
     [a]: before,
     [b]: before,
+    ...(op === "append-three" ? { [z]: before } : {}),
     ...(crlf ? { ".gitattributes": "*.md text eol=crlf\n" } : {}),
   })
   const root = tree.parent.dir
@@ -34,7 +35,9 @@ export async function setup(
   }
   if (op === "rename") await git(tree.dir, "mv", a, z)
   else if (op === "delete") await git(tree.dir, "rm", "-q", a)
-  else await put(tree.dir, a, op === "cut" ? after : before + "Extra.\n")
+  else if (op === "append-three") {
+    for (const path of [a, b, z]) await put(tree.dir, path, before + "Extra.\n")
+  } else await put(tree.dir, a, op === "cut" ? after : before + "Extra.\n")
   await commitAll(tree.dir, "Tidy")
   const validated = await validateCompletion(tree, tree.baseSha, tree.exec, { kind })
   if (validated.status !== "valid") throw new Error(JSON.stringify(validated))

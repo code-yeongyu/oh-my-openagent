@@ -71,13 +71,13 @@ for (const op of ["cut", "delete"] as const) {
     test("#given a last-moment " + style + " save #when publishing a " + op + " #then no save disappears", async () => {
       const { root, run } = await setup(op)
       const file = join(root, a)
-      const fd = openSync(file, "r+")
+      const fd = style === "in-place" ? openSync(file, "r+") : undefined
       const mine = "My last-moment note"
       let called = false
       function save() {
         if (called) return
         called = true
-        if (style === "in-place") writeFileSync(fd, mine)
+        if (fd !== undefined) writeFileSync(fd, mine)
         else {
           writeFileSync(file + ".editor", mine)
           renameSync(file + ".editor", file)
@@ -105,7 +105,7 @@ for (const op of ["cut", "delete"] as const) {
       } finally {
         moveSpy.mockRestore()
         removeSpy.mockRestore()
-        closeSync(fd)
+        if (fd !== undefined) closeSync(fd)
       }
       expect(called).toBe(true)
       expect(saved(root, mine)).toBe(true)

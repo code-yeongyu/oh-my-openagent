@@ -74,6 +74,7 @@ export interface ReflectionCompletionUi {
 export interface ReflectionLiveSession {
   readonly sessionId: string
   readonly identityContext?: import("../context").MemoryIdentityContext
+  readonly retainedSession?: ReturnType<typeof import("./retained-session").createRetainedSession>
   readonly api: ReflectionCompletionApi
   readonly ui?: ReflectionCompletionUi
   readonly onCompletion?: (runId: string) => void | Promise<void>
