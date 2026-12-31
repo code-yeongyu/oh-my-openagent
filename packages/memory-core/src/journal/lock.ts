@@ -6,12 +6,7 @@ import { dirname } from "node:path"
 import { getPidLiveness, getProcessStartIdentity } from "../locks"
 import { type OsLockAttempt, tryLockExclusive } from "../locks/os-file-lock"
 import { startIdentitiesConflict } from "../locks/process-identity"
-import {
-  publishJournalLock,
-  readRawIfPresent,
-  removeJournalLockIfMatches,
-  unlinkIfPresent,
-} from "./lock-file"
+import { publishJournalLock, readRawIfPresent, removeJournalLockIfMatches, unlinkIfPresent } from "./lock-file"
 
 export type JournalLock = <T>(lockPath: string, task: () => Promise<T>, signal?: AbortSignal) => Promise<T>
 
