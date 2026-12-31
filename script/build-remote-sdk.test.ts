@@ -12,7 +12,7 @@ const lib = join(root, "packages/omo-native/bin/lib")
 // Each @ts-expect-error must be a real error and nothing else may fail, with the shipped declarations checked
 // (skipLibCheck off): an `any` leak or a declaration that does not resolve makes tsc exit non-zero.
 const PROBE = `import { handleOf, openRemote, REMOTE_CODES, type Remote, type RemoteFailure } from "omo-ai/remote"
-const remote: Remote = openRemote({ stateDir: "/nonexistent" })
+const remote: Remote = openRemote({ stateDir: "/nonexistent", engine: { agentDir: "/agent", socket: "/operator" } })
 // @ts-expect-error not a member of the client
 remote.definitelyNotAMember()
 // @ts-expect-error a handle takes a device and a session, both strings
@@ -153,6 +153,7 @@ describe("omo-ai SDK builds", () => {
   test("#given the omo-ai/remote entry #when it is bundled #then no typebox module is in it", async () => {
     const built = await Bun.build({
       entrypoints: [join(root, "packages/omo-native/remote-sdk.ts")],
+      external: [...(OUTPUTS.find((output) => output.name === "remote-sdk")?.external ?? [])],
       target: "node",
       format: "esm",
       metafile: true,

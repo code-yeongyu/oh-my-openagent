@@ -10,7 +10,7 @@ import { pushDetached, pushFrame, pushRecords, pushSnapshot, reader, THREAD, wor
 import { shortTempDir } from "../../../test-support/short-tmp"
 import { pipeAddress, serveRemoteAttach } from "../../../../omo-native/remote-attach"
 import type { RemoteClientDeps } from "./client"
-import { attachMember } from "./attach"
+import { attachMember } from "./attach-open"
 import { nextActionFor, remoteFailure } from "./codes"
 import { DEADLINES } from "./deadlines"
 import { canonicalizeThreadHandle, handleOf } from "./seams"
@@ -169,7 +169,7 @@ describe("attach rows: open", () => {
     }
     const attach = attachMember({
       sender: { kind: "person", uid: "user-1" },
-      onClose: () => undefined,
+      closed: new AbortController().signal,
       timers: clock,
       deps: { version: "5.1.70" },
       dial: unreached,
@@ -315,6 +315,25 @@ describe("attach rows: pending UI requests (#12750)", () => {
     expect(await events.next("the mirror record")).toEqual({ kind: "record", record: mirror })
     expect(await events.next("the settle")).toEqual({ kind: "frame_settled", request_id: "ui-6", how: "answered" })
     expect(handle.pending()).toEqual([])
+    await handle.detach()
+  })
+
+  test("#given another device #when an attach sends engine records #then the relay receives them unchanged", async () => {
+    const { owner, handle } = await attached()
+    const records: JsonObject[] = [
+      {
+        type: "prompt",
+        message: "hi",
+        images: [{ type: "image", data: "AQ==", mimeType: "image/png" }],
+        clientMessageId: "m1",
+        streamingBehavior: "steer",
+      },
+      { type: "get_effect_status", clientMessageId: "m1" },
+      { type: "get_state" },
+      { type: "interrupt" },
+    ]
+    for (const record of records) expect((await handle.command(record)).kind).toBe("ok")
+    expect(owner.state.commands).toEqual(records)
     await handle.detach()
   })
 

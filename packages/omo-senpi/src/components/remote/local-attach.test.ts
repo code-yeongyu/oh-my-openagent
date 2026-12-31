@@ -346,3 +346,131 @@ describe("a session on this device (local watch)", () => {
     ])
   })
 })
+
+test.each(["abort", "deadline"])(
+  "#given a local attach opening late after %s #then it releases the socket and clock without dialing the service",
+  async (reason) => {
+    const owner = await startOwner()
+    const clock = fakeClock()
+    const controller = new AbortController()
+    const release = Promise.withResolvers<void>()
+    await withContractHost({}, async (host) => {
+      let dials = 0
+      const client = clientOn(owner.stateDir, clock, undefined, {
+        connect: async () => {
+          dials++
+          throw new Error("unexpected dial")
+        },
+        localAttach: async (target) => {
+          const handle = await createLocalAttach({ socket: host.socket, keyRoot: host.root })(target)
+          await release.promise
+          return handle
+        },
+      })
+      const pending = client.attach(handleOf("local", "dur-selected"), { signal: controller.signal, deadlineMs: 100 })
+      await Promise.race([host.snapshotted(), pending])
+      expect(dials).toBe(0)
+      if (reason === "abort") controller.abort()
+      else clock.advance(100)
+      expect(failureOf(await pending).code).toBe(reason === "abort" ? "cancelled" : "timeout")
+      release.resolve()
+      await host.disconnected()
+      expect(host.frames.at(-1)?.frame.type).toBe("release_attachment")
+      expect(clock.armed()).toBe(0)
+    })
+  },
+)
+
+test("#given engine death during local attach #then the stream ends and the handle refuses commands", async () => {
+  const owner = await startOwner()
+  const clock = fakeClock()
+  let opened: Awaited<ReturnType<ReturnType<typeof clientOn>["attach"]>> | undefined
+  await withContractHost({}, async (host) => {
+    const client = clientOn(owner.stateDir, clock, undefined, {
+      localAttach: createLocalAttach({ socket: host.socket, keyRoot: host.root }),
+    })
+    opened = await client.attach(handleOf("local", "dur-selected"))
+  })
+  if (opened?.kind !== "ok") throw Error(JSON.stringify(opened))
+  expect(await Array.fromAsync(opened.value.events)).toContainEqual({ kind: "channel_lost", reason: "closed" })
+  expect(failureOf(await opened.value.command({ type: "get_state" })).code).toBe("device_unavailable")
+  expect(clock.armed()).toBe(0)
+})
+
+test.each(["follow", "wait"] as const)(
+  "#given a stalled local %s open #when its deadline expires #then no attach clock remains",
+  async (member) => {
+    const clock = fakeClock()
+    const owner = await startOwner()
+    const started = Promise.withResolvers<void>()
+    const client = clientOn(owner.stateDir, clock, undefined, {
+      localAttach: async (_target, signal) => {
+        started.resolve()
+        await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve(), { once: true }))
+        throw Error("cancelled")
+      },
+    })
+    const thread = handleOf("local", "dur-selected")
+    const pending =
+      member === "wait"
+        ? client.sessions.wait(thread, { deadlineMs: 100 })
+        : Array.fromAsync(client.sessions.follow(thread, { deadlineMs: 100 }))
+    await started.promise
+    clock.advance(100)
+    await pending
+    expect(clock.armed()).toBe(0)
+  },
+)
+
+test("#given a typed attach refusal #then the engine code survives without the engine message", async () => {
+  await withContractHost({ attachRefusal: "host_draining" }, async (host) => {
+    const result = await createLocalAttach({ socket: host.socket, keyRoot: host.root })({
+      device: SELF,
+      session: KEY,
+      durableId: "dur-selected",
+    }).catch((error: unknown) => error)
+    expect(result).toMatchObject({ reason: "session_busy_lifecycle" })
+  })
+})
+
+test("#given a live local attach #when its client closes #then the engine and the handle let go", async () => {
+  const owner = await startOwner()
+  await withContractHost({}, async (host) => {
+    const client = clientOn(owner.stateDir, fakeClock(), undefined, {
+      localAttach: createLocalAttach({ socket: host.socket, keyRoot: host.root }),
+    })
+    const opened = await client.attach(handleOf("local", "dur-selected"))
+    if (opened.kind !== "ok") throw Error(JSON.stringify(opened))
+    client.close()
+    await host.disconnected()
+    expect(host.frames.at(-1)?.frame.type).toBe("release_attachment")
+    await Array.fromAsync(opened.value.events)
+    expect(failureOf(await opened.value.command({ type: "get_state" })).code).toBe("device_unavailable")
+  })
+})
+
+test("#given a local attach still opening #when its client closes #then the call and later calls answer cancelled", async () => {
+  const owner = await startOwner()
+  const release = Promise.withResolvers<void>()
+  await withContractHost({}, async (host) => {
+    let opens = 0
+    const client = clientOn(owner.stateDir, fakeClock(), undefined, {
+      localAttach: async (target) => {
+        opens++
+        const handle = await createLocalAttach({ socket: host.socket, keyRoot: host.root })(target)
+        await release.promise
+        return handle
+      },
+    })
+    const thread = handleOf("local", "dur-selected")
+    const pending = client.attach(thread)
+    await host.snapshotted()
+    client.close()
+    expect(failureOf(await pending).code).toBe("cancelled")
+    release.resolve()
+    await host.disconnected()
+    expect(host.frames.at(-1)?.frame.type).toBe("release_attachment")
+    expect(failureOf(await client.attach(thread)).code).toBe("cancelled")
+    expect(opens).toBe(1)
+  })
+})

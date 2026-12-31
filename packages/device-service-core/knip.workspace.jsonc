@@ -29,6 +29,6 @@
     "packages/device-service-core/test/local-api/conformance/fake-owner.ts": ["errorReply"],
     "packages/device-service-core/test/local-api/conformance/raw-peer.ts": ["NEXT_TIMEOUT_MS"],
     "packages/device-service-core/test/local-api/conformance/runner.ts": ["FIXTURE_DIR"],
-    "packages/device-service-core/test/local-api/support.ts": ["WAIT_MS", "listenRaw"]
+    "packages/device-service-core/test/local-api/support.ts": ["WAIT_MS"]
   }
 }

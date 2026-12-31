@@ -20,8 +20,20 @@ try {
 ## Identity
 
 `openRemote()` acts as the person running the script, like the `omo` command does: it uses this OS user's device
-service and sign-in. It never runs inside an engine bundle and is not offered to agent sessions; a session reaches other
-devices through its thread tools, which act as that session.
+service and sign-in for other devices. Agent sessions use their thread tools, which act as that session.
+
+## Sessions on this device
+
+`openRemote()` uses this process's agent directory and socket. To select another engine, pass
+`openRemote({ engine: { agentDir, socket } })`. Omit `socket` to use the operator socket under `agentDir`.
+The installed plugin ships the same module at `plugin/runtime/remote-sdk/sdk.js` for Node 24 or later.
+
+`sessions.list({ device: "local" })` returns handles of the form `local/<durable id>`. They work offline and
+signed out, without a device service, and stay valid after sign-in. A terminal session answers `unsupported`.
+
+If a lookup returns `device_unavailable` with `details.reason === "listing_incomplete"`, keep the handle and retry.
+The operator did not answer or another endpoint was silent. A lookup returns `not_found` only when the operator
+answered and every other endpoint answered or was confirmed gone.
 
 ## Results and errors
 
