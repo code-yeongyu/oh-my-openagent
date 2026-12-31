@@ -59,7 +59,7 @@ export class FactsQueue {
 
   /**
    * Publishes the delta strictly after the EFFECTIVE enqueue anchor: the greatest
-   * canonical position among the persisted enqueue watermark, the consumed watermark,
+   * covered position among the persisted enqueue watermark, the consumed watermark,
    * and every RETAINED queue file for this conversation. Reading retained files closes
    * the crash window where a queue file landed but its cursor write did not.
    */
@@ -68,7 +68,11 @@ export class FactsQueue {
     if (abortedNow()) return { enqueued: false, reason: "no-new-entries" }
     return this.locked(async () => {
       const anchor = await this.effectiveAnchor(request.conversationId, request.entries)
-      const startIndex = request.entries.findIndex((entry, index) => index > anchor && isCanonicalEntry(entry))
+      // A blank reply can withdraw approval. Only a canonical row can close the new batch.
+      const startIndex = request.entries.findIndex(
+        (entry, index) =>
+          index > anchor && ((entry.kind === "user" && entry.source_message_id.length > 0) || isCanonicalEntry(entry)),
+      )
       if (startIndex < 0) return { enqueued: false, reason: "no-new-entries" }
 
       let endIndex = -1
@@ -201,26 +205,26 @@ export class FactsQueue {
   private async effectiveAnchor(conversationId: string, entries: readonly TranscriptEntry[]): Promise<number> {
     const cursor = await this.readCursorUnlocked(conversationId)
     const consumed = await this.readConsumedUnlocked()
-    const candidates: (string | null)[] = [
-      cursor.enqueued_through_message_id,
-      cursor.consumed_through_message_id,
-      consumed.consumed[conversationId]?.end_message_id ?? null,
+    const last = consumed.consumed[conversationId]
+    const candidates: [string | null, number][] = [
+      [cursor.enqueued_through_message_id, cursor.enqueued_through_snapshot_line],
+      [cursor.consumed_through_message_id, cursor.consumed_through_snapshot_line],
     ]
+    if (last) candidates.push([last.end_message_id, last.end_snapshot_line])
     // Parked files count too: a file published before its cursor advanced and then parked is the only record
     // of that endpoint, and ignoring it would move the anchor backward and extract the range twice.
     for (const dir of [this.layout.queueDir, this.layout.parkedDir]) {
       for (const retained of await scanQueueEntries(dir, conversationId)) {
-        if (retained.conversationId === conversationId) candidates.push(retained.range.end_message_id)
+        if (retained.conversationId === conversationId)
+          candidates.push([retained.range.end_message_id, retained.range.end_snapshot_line])
       }
     }
 
     let anchor = -1
-    for (const candidate of candidates) {
-      const position = canonicalPosition(entries, candidate)
-      // A retained endpoint must lie STRICTLY BEFORE the snapshot boundary: non-canonical
-      // entries may trail the last message, so position and boundary are not equal.
-      if (position >= entries.length) continue
-      if (position > anchor) anchor = position
+    for (const [id, boundary] of candidates) {
+      const position = canonicalPosition(entries, id)
+      // The previous batch also included any blank replies trailing its last canonical message.
+      if (position >= 0) anchor = Math.max(anchor, position, boundary - 1)
     }
     return anchor
   }

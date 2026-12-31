@@ -33,7 +33,7 @@ const prompts: string[] = []
 
 async function settleReply(
   after: readonly RawMessage[],
-  options: { readonly now?: () => Date; readonly consume?: boolean },
+  options: { readonly now?: () => Date; readonly consume?: boolean; readonly replacement?: RawMessage },
 ) {
   const { root, identity, queue } = await fixture()
   const conversation = "conv-consent"
@@ -45,10 +45,11 @@ async function settleReply(
     ...(options.now === undefined ? {} : { now: options.now }),
   })
   const branch: unknown[] = []
+  let nextId = 1
   const settle = async (messages: readonly RawMessage[]): Promise<void> => {
     for (const message of messages) {
       const input = message.role === "user" ? { inputAttribution: "user", inputUnchanged: true } : {}
-      branch.push({ type: "message", id: `e${branch.length + 1}`, message, ...input })
+      branch.push({ type: "message", id: `e${nextId++}`, message, ...input })
     }
     await journal.reconcileSession({
       sessionManager: { getBranch: async () => branch, getSessionId: () => conversation },
@@ -58,6 +59,10 @@ async function settleReply(
   await settle([text("user", "Clean up the plugins."), text("assistant", PROPOSAL)])
   if (options.consume) await queue.markConsumed(await queue.listPending())
   await settle([...after, text("assistant", "Done.")])
+  if (options.replacement) {
+    branch.splice(2)
+    await settle([options.replacement, text("assistant", "Received.")])
+  }
   return { root, identity, queue, conversation }
 }
 
@@ -165,6 +170,27 @@ async function launchAndRead(
 }
 
 describe("facts consent end to end", () => {
+  test.each([imageOnly, text("user", "  ")])(
+    "a blank replacement in a later settle withdraws approval %#",
+    async (replacement) => {
+      // given
+      const { root, identity, queue } = await settleReply([text("user", "ok")], { consume: true, replacement })
+      const options = runnerOptions(root, identity, queue, "empty", {
+        createRunner: undefined,
+        createSession: recordingSession("ok"),
+        resolveModelRegistry: () => registrySnapshot(),
+        env: { HOME: root },
+      })
+
+      // when
+      expect((await new FactsExtractorRunner(options).launchPending()).status).toBe("committed")
+
+      // then
+      const note = await readFile(join(identity.paths.repo, "notes/facts/2026-10.md"), "utf8")
+      expect(note).toContain(renderClaimReceipt({ source: "agent", downgraded: true }))
+    },
+  )
+
   test.each(["direct", "restart", "legacy", "wrong session", "wrong reply", "damaged", "invalid lead", "masked"])(
     "proposal followed by ok through %s finalization",
     async (mode) => {

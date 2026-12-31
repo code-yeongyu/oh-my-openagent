@@ -9,7 +9,6 @@ import {
   GitMemoryRepo,
   buildDefaultSeedFiles,
   selectLaunchable,
-  type FactsFailureReason,
   type FactsPayload,
   type FactsQueueEntry,
 } from "@oh-my-opencode/memory-core"
@@ -144,12 +143,24 @@ export class FactsExtractorRunner {
       this.options.logger?.warn("facts launch deferred until the memory runtime loads", { error: describe(error) })
     })
     if (!runtime || isAborted()) return { status: "skipped" }
-    const { selectCappedFactsBatch, admitOversizedFacts, classifyOversizePayload, launchFactsInProcess } =
-      runtime.factsRun
     const claimId = randomUUID()
     const entries = await this.queue.claim(selection.selected, claimId)
     if (entries.length === 0) return { status: "active" }
-    const releaseClaim = async (): Promise<void> => this.queue.releaseClaim(entries, claimId)
+    try {
+      return await this.launchClaimed(entries, claimId, modelSelection, runtime.factsRun, isAborted)
+    } finally {
+      await this.queue.releaseClaim(entries, claimId)
+    }
+  }
+
+  private async launchClaimed(
+    entries: readonly FactsQueueEntry[],
+    claimId: string,
+    modelSelection: FactsModelSelection,
+    runtime: typeof import("./facts-run-runtime"),
+    isAborted: () => boolean,
+  ): Promise<FactsLaunchResult> {
+    const { selectCappedFactsBatch, admitOversizedFacts, classifyOversizePayload, launchFactsInProcess } = runtime
     const loaded = this.options.loadConfig()
     const deadlineMs = this.options.deadlineMs ?? FACTS_DEADLINE_MS
     const modelRegistry = modelSelection.registry
@@ -168,18 +179,11 @@ export class FactsExtractorRunner {
     ) {
       const cause = resolution.kind === "category_unavailable" ? resolution.cause : resolution.source
       this.options.logger?.warn("facts extraction skipped: no usable user-selected model", { cause })
-      await releaseClaim()
       return { status: "skipped" }
     }
 
-    let repo: GitMemoryRepo
-    try {
-      repo = new GitMemoryRepo({ dir: this.options.identity.paths.repo, agentId: this.options.identity.id })
-      if (!existsSync(join(repo.dir, ".git"))) await repo.init({ seedFiles: buildDefaultSeedFiles() })
-    } catch (error) {
-      await releaseClaim()
-      throw error
-    }
+    const repo = new GitMemoryRepo({ dir: this.options.identity.paths.repo, agentId: this.options.identity.id })
+    if (!existsSync(join(repo.dir, ".git"))) await repo.init({ seedFiles: buildDefaultSeedFiles() })
     const people = await readFactsPeoplePayload(repo.dir)
     const agreements = await readFactsAgreementsPayload(
       this.options.identity.paths,
@@ -194,10 +198,10 @@ export class FactsExtractorRunner {
       ...agreements.payload,
     } as const
     const capped = selectCappedFactsBatch({ entries, envelope, now: this.now() })
+    // A missing child runtime must leave the queue retryable before a run is reserved.
+    const { findModelReference } = await import("#omo-task-runtime")
     const oversizedModel =
-      capped.oversized.length === 0
-        ? undefined
-        : (await import("#omo-task-runtime")).findModelReference(childModelRegistry, resolution.model)
+      capped.oversized.length === 0 ? undefined : findModelReference(childModelRegistry, resolution.model)
     const admitted = capped.envelopeOversized
       ? []
       : capped.oversized.filter((entry) => admitOversizedFacts({ ...envelope, entries: [entry] }, oversizedModel))
@@ -210,17 +214,13 @@ export class FactsExtractorRunner {
       ...(this.options.createPreflightId === undefined ? {} : { createFailureId: this.options.createPreflightId }),
       warn: (message, fields) => this.options.logger?.warn(message, fields),
     })
-    if (envelopeRefused) {
-      await releaseClaim()
-      return { status: "skipped" }
-    }
+    if (envelopeRefused) return { status: "skipped" }
     const batch: readonly FactsQueueEntry[] = capped.selected.length > 0 ? capped.selected : admitted.slice(0, 1)
     if (batch.length === 0) {
       this.options.logger?.warn("facts batch selection carried nothing within the payload cap", {
         pending: entries.length,
         oversized: capped.oversized.length,
       })
-      await releaseClaim()
       return { status: "empty" }
     }
     await this.queue.releaseClaim(
@@ -229,37 +229,22 @@ export class FactsExtractorRunner {
     )
     const batchId = (this.options.createBatchId ?? randomUUID)()
     const launchedAt = this.now().getTime()
-    if (isAborted()) {
-      await this.queue.releaseClaim(batch, claimId)
-      return { status: "skipped" }
-    }
-    let runDir: string | undefined
-    try {
-      runDir = await reserveFactsRunDir({
-        factsDir: this.options.identity.paths.facts,
-        locksDir: this.options.identity.paths.locks,
-        entries: batch,
-        batchId,
-        launchedAt,
-        deadlineMs,
-        terminationGraceMs: this.options.terminationGraceMs,
-        receiptsDir: this.options.identity.paths.runtime,
-        warn: (message, fields) => this.options.logger?.warn(message, fields),
-      })
-    } catch (error) {
-      await this.queue.releaseClaim(batch, claimId)
-      throw error
-    }
-    if (runDir === undefined) {
-      await this.queue.releaseClaim(batch, claimId)
-      return { status: "active" }
-    }
+    if (isAborted()) return { status: "skipped" }
+    const runDir = await reserveFactsRunDir({
+      factsDir: this.options.identity.paths.facts,
+      locksDir: this.options.identity.paths.locks,
+      entries: batch,
+      batchId,
+      launchedAt,
+      deadlineMs,
+      terminationGraceMs: this.options.terminationGraceMs,
+      receiptsDir: this.options.identity.paths.runtime,
+      warn: (message, fields) => this.options.logger?.warn(message, fields),
+    })
+    if (runDir === undefined) return { status: "active" }
     const runId = basename(runDir)
     const payload: FactsPayload = { ...envelope, entries: batch }
-    if (isAborted()) {
-      await this.queue.releaseClaim(batch, claimId)
-      return { status: "skipped" }
-    }
+    if (isAborted()) return { status: "skipped" }
     try {
       const cancelled = await launchFactsInProcess({
         runId,
@@ -283,36 +268,19 @@ export class FactsExtractorRunner {
           if (isAborted()) state.cancel?.()
         },
       })
-      if (cancelled) {
-        try {
-          return await this.abandonCancelledRun(runDir, runId)
-        } finally {
-          await this.queue.releaseClaim(batch, claimId)
-        }
-      }
+      if (cancelled) return await this.abandonCancelledRun(runDir, runId)
     } catch (error) {
-      const reason: FactsFailureReason = "child_exit"
-      try {
-        await this.terminal.fail({
-          runDir,
-          runId,
-          batchId,
-          targets: queueEntryTargets(batch),
-          reason,
-          detail: describe(error),
-        })
-      } finally {
-        await this.queue.releaseClaim(batch, claimId)
-      }
+      await this.terminal.fail({
+        runDir,
+        runId,
+        batchId,
+        targets: queueEntryTargets(batch),
+        reason: "child_exit",
+        detail: describe(error),
+      })
       return { status: "failed", runId }
-    } finally {
-      if (isAborted()) await this.queue.releaseClaim(batch, claimId)
     }
-    try {
-      return await this.maintenance.finalize(runDir, repo)
-    } finally {
-      await this.queue.releaseClaim(batch, claimId)
-    }
+    return this.maintenance.finalize(runDir, repo)
   }
 
   private async abandonCancelledRun(runDir: string, runId: string): Promise<FactsLaunchResult> {

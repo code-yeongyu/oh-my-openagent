@@ -271,13 +271,27 @@ describe("facts queue consent lead", () => {
     expect(pending[0]?.lead).toBeUndefined()
   })
 
-  test("#given an image-only user message right before the reply #when it is enqueued #then the lead is that user message", async () => {
-    const paths = await identityFixture()
-    const queue = new FactsQueue({ identityPaths: paths, now: clockFrom(Date.parse("2026-01-01T00:00:00.000Z")) })
-    const first = journal(1)
-    await queue.enqueue(request(first))
-    const reply = { ...entry("user", "m3", "ok"), previous_message_id: "m2" }
-    const result = await queue.enqueue(request([...first, entry("user", "m2", ""), reply]))
-    expect(result.enqueued && result.entry.lead).toEqual(entry("user", "m2", ""))
-  })
+  test.each([true, false])(
+    "queue includes an image-only reply exactly once (already queued %s)",
+    async (alreadyQueued) => {
+      // given
+      const queue = new FactsQueue({ identityPaths: await identityFixture(), now: clockFrom(0) })
+      const first = journal(1)
+      const image = entry("user", "m2", "")
+      const throughImage = [...first, image]
+      await queue.enqueue(request(alreadyQueued ? throughImage : first))
+
+      // when
+      expect((await queue.enqueue(request(throughImage))).enqueued).toBe(false)
+      const reply = { ...entry("user", "m3", "ok"), previous_message_id: "m2" }
+      const result = await queue.enqueue(request([...throughImage, reply]))
+
+      // then
+      if (!result.enqueued) throw new Error("missing reply")
+      expect(result.entry.entries).toEqual(alreadyQueued ? [reply] : [image, reply])
+      expect(result.entry.range.start_line).toBe(alreadyQueued ? 3 : 2)
+      expect(result.entry.range.end_snapshot_line).toBe(4)
+      if (alreadyQueued) expect(result.entry.lead).toEqual(image)
+    },
+  )
 })

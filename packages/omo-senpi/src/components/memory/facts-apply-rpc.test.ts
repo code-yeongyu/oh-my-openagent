@@ -102,6 +102,34 @@ describe("omo.memory.facts.apply", () => {
     expect(commit?.trailers["Generated-By"]).toBe("facts-extractor")
   }, 60_000)
 
+  test("an older onboarding runtime receives no caller-supplied user receipt", async () => {
+    // given
+    const { context } = await boundIdentity()
+    const forwarded: unknown[] = []
+    const apply = createSessionFactsApplier({
+      resolveContext: () => context,
+      people: () => PEOPLE,
+      loadApply:
+        async () =>
+        async ({ request }) => {
+          forwarded.push(request)
+          return { outcome: "no_facts", affectedPaths: [] }
+        },
+    })
+    const receipt = { source: "user", userQuote: "ok", approves: proposalId("Save?") }
+    const batchId = randomUUID()
+    const other = [{ ...PROJECT, receipt: { source: "inferred" } }, null, 0, { receipt: false }]
+
+    // when
+    await apply({ batchId, records: [{ ...PROJECT, receipt }, ...other] })
+
+    // then
+    expect(forwarded).toEqual([
+      { batchId, records: [{ ...PROJECT, receipt: { source: "agent", downgraded: true } }, ...other] },
+    ])
+    expect(receipt.source).toBe("user")
+  })
+
   // #15352: the reason reaches the desktop and, through onboarding_memory_apply, the model; the import error names local paths.
   test("#given the apply runtime cannot load #when the session applier is called #then it answers unavailable naming the sidecar, never the import error, and writes nothing", async () => {
     const { context, repo } = await boundIdentity()
