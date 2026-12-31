@@ -139,8 +139,10 @@ export function runSweep() {
     ([paragraph, rows]) => ({ paragraph, count: rows.length, shortest: rows[0] }),
   )
   const affected = new Set(failures.map((f) => f.label)).size
-  console.log(JSON.stringify({ first, count, ...stats, affected, counterexamples: failures.length, paragraphs, groups }))
   if (failures.length) process.exitCode = 1
+  console.log(
+    JSON.stringify({ first, count, ...stats, affected, counterexamples: failures.length, paragraphs, groups }),
+  )
 }
 
 // Keep each original failing prefix in the stream. Minimize the witness for each summary entry.
@@ -250,7 +252,11 @@ function verify(scenario: Scenario, report: Report, enumerate: boolean) {
           }
           if (
             o.op !== "evict" &&
-            o.seen !== Math.max(0, ...[...d.log].flatMap((p) => (p.op === "seen" && p.id === o.id ? [p.n] : [])))
+            o.seen !==
+              Math.min(
+                1_000_000,
+                Math.max(0, ...[...d.log].flatMap((p) => (p.op === "seen" && p.id === o.id ? [p.n] : []))),
+              )
           )
             fail(6, "wrong seen snapshot", "3.3 Seen is the highest n of its seen, whole.", o)
           if (!isDeepStrictEqual(keys, o.keys))
@@ -310,7 +316,8 @@ function audit(
     )
       required.add("refuse:" + id)
     if (!r) {
-      if (history.some((o) => ["add", "seen", "new"].includes(o.op))) fail(5, "missing id", "3.4 One register per id.", id)
+      if (history.some((o) => ["add", "seen", "new"].includes(o.op)))
+        fail(5, "missing id", "3.4 One register per id.", id)
       continue
     }
     const later = (a: RuleOperation, b: RuleOperation) => a.t > b.t || (a.t === b.t && line(a) > line(b))
@@ -336,10 +343,11 @@ function audit(
     const counting = hits.filter((k) => !history.some((o) => (o.op === "ack" || o.op === "drop") && o.keys.includes(k)))
     const residual = Math.max(
       0,
-      Math.max(0, ...history.map((o) => (o.op === "seen" ? o.n : 0))) -
+      Math.min(1_000_000, Math.max(0, ...history.map((o) => (o.op === "seen" ? o.n : 0)))) -
         Math.max(0, ...history.map((o) => ("seen" in o ? o.seen : 0))),
     )
-    if (!isDeepStrictEqual(counting, r.counting) || r.n !== counting.length + residual)
+    const expectedCount = Math.min(1_000_000, counting.length + residual) // 3.5
+    if (!isDeepStrictEqual(counting, r.counting) || r.n !== expectedCount)
       fail(6, "per-id count", "3.5 keys that no ack and no drop of the id names.", r)
     const valid: RuleOperation[] = []
     for (const e of history) {
@@ -372,7 +380,7 @@ function audit(
         !history.some((o) => ["propose", "new", "again", "add", "restore", "seen"].includes(o.op) && later(o, p))
       )
         required.add(line(p))
-    if (r.state === "live" && counting.length + residual >= threshold) {
+    if (r.state === "live" && expectedCount >= threshold) {
       const resets = sorted(history.filter((o) => o.op === "ack" || o.op === "drop").map(line))
       required.add(JSON.stringify([id, resets]))
     }
@@ -405,7 +413,12 @@ function audit(
     const original = new Set(all.map(line))
     const extra = takeOver(new Set(), picture, markers, d.events).filter((o) => !original.has(line(o)))
     if (extra.length)
-      fail(9, "picture admitted a new operation", "3.1 Equal lines are one operation. 3.9 Markers prevent takeover.", extra)
+      fail(
+        9,
+        "picture admitted a new operation",
+        "3.1 Equal lines are one operation. 3.9 Markers prevent takeover.",
+        extra,
+      )
   }
 }
 
@@ -433,6 +446,14 @@ function* cases(): Generator<Scenario> {
   }
   yield example("migration without rows", { device: "a", action: { events: ["old"] } }, sync())
   const old: PictureRow = { id, text: "x", scope: "project", by: "agent", n: 2 }
+  yield example(
+    "3.5 count ceiling",
+    { device: "a", action: { events: [], rows: [{ ...old, n: 1_000_001 }] } },
+    at("a", hit),
+    sync(),
+    at("b", { op: "ack", id, clock: 5 }),
+    sync(),
+  )
   yield example(
     "staggered migrations",
     { device: "a", action: { events: ["legacy"], rows: [old] } },

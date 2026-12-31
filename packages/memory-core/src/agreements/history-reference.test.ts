@@ -89,13 +89,55 @@ else
         n: 8,
         last: "2026-01-01",
       } as const
-      const prior = log(imported, { ...imported, n: 5 }, hit, { ...hit }, { op: "ack", t: 5, id: "a", keys: [], seen: 6 })
+      const prior = log(
+        imported,
+        { ...imported, n: 5 },
+        hit,
+        { ...hit },
+        { op: "ack", t: 5, id: "a", keys: [], seen: 6 },
+      )
       // when
       const ack = admit(prior, { op: "ack", id: "a", clock: 2 })
       // then
       expect(calculate(prior).rules).toMatchObject([{ n: 3, flag: true, last: "2026-01-01" }])
       expect(ack).toEqual([{ op: "ack", id: "a", keys: ["m4"], seen: 8, t: 6 }])
-      expect(calculate(log(...prior, ...ack, { ...hit, key: "unseen", t: 2 })).rules).toMatchObject([{ n: 1, flag: false }])
+      expect(calculate(log(...prior, ...ack, { ...hit, key: "unseen", t: 2 })).rules).toMatchObject([
+        { n: 1, flag: false },
+      ])
+    })
+
+    test("3.5 caps imported counts before subtraction and totals before flagging or writing", () => {
+      // given
+      const imported = { ...alpha, op: "seen", by: "agent", n: 1_000_005 } as const
+      const reset: Operation = { op: "ack", t: 2, id: "a", keys: [], seen: 999_999 }
+      const prior = log(imported, hit)
+      // when
+      const view = calculate(prior, new Set(), 1_000_001)
+      const ack = admit(prior, { op: "ack", id: "a", clock: 5 })
+      // then
+      expect(view.rules).toMatchObject([{ n: 1_000_000, flag: false, counting: ["m4"] }])
+      expect(view.rows).toMatchObject([{ n: 1_000_000, flag: false }])
+      expect(calculate(log(imported, reset)).rules[0]?.n).toBe(1)
+      expect(ack).toEqual([{ op: "ack", id: "a", t: 5, keys: ["m4"], seen: 1_000_000 }])
+      expect(admit(prior, { op: "drop", id: "a", clock: 5 })).toMatchObject([{ seen: 1_000_000 }])
+      expect(calculate(log(...prior, ...ack)).rules[0]?.n).toBe(0)
+      expect(takeOver(log(), [imported], new Set())).toMatchObject([{ n: 1_000_000 }])
+      expect(line(imported)).toBe(line({ ...imported, n: 1_000_000 }))
+      expect(line({ ...reset, seen: 1_000_001 })).toBe(line({ ...reset, seen: 1_000_000 }))
+    })
+
+    test("3.8 a breach on a person's rule contributes wording even when the displayed text stays human", () => {
+      // given
+      const add = admit(log(), { op: "add", text: "rule 2", scope: "project", clock: 1, nonce: "h" })
+      const breach = admit(log(...add), { op: "breach", id: "h", message: "b", text: "rule 0", sent: 2 })
+      const prior = log(...add, ...breach)
+      // when
+      const dropped = log(...prior, ...admit(prior, { op: "drop", id: "h", clock: 4 }))
+      const instruction = { op: "instruction", message: "m", text: "rule 0", sent: 3, scope: "project" } as const
+      // then
+      expect(calculate(prior).rows).toMatchObject([{ text: "rule 2", by: "human" }])
+      expect(admit(dropped, instruction)).toEqual([])
+      expect(admit(dropped, { ...instruction, sent: 5 })).toMatchObject([{ op: "new" }])
     })
 
     test("3.5-3.7 group only for display, fan out writes, keep counts and snapshots per id", () => {

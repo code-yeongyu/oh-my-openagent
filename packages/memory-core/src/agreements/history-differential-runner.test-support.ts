@@ -84,7 +84,14 @@ function generate(seed: number, model: Model, api: Adapter): History {
     scenario.limit = seed % 100 === 6 ? 2 : 1
     scenario.threshold = 1
   } else if (seed % 5 === 0) {
-    const legacy = { id: "0123456789", text: "legacy", scope: "project", by: "agent", n: 2, since: "1970-01-01" } as const
+    const legacy = {
+      id: "0123456789",
+      text: "legacy",
+      scope: "project",
+      by: "agent",
+      n: 2,
+      since: "1970-01-01",
+    } as const
     const msg = { op: "breach", id: legacy.id, message: "legacy", session: "s", sent: 1 } as const
     steps.push(
       { device: "a", action: { rows: [legacy], events: [api.format.event(legacy.id, msg)] } },
@@ -140,7 +147,8 @@ function mergeLog(left: string, right: string, seed: number) {
 }
 
 const unique = (xs: string[]) => [...new Set(xs)].sort()
-const byId = <T extends { id: string }>(items: T[]) => items.toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+const byId = <T extends { id: string }>(items: T[]) =>
+  items.toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 function rule(r: Rule) {
   const { id, text, by, scope, state, eviction, n, since, last, flag, proposal } = r
   return {
@@ -194,14 +202,23 @@ export function compareHistory(api: Adapter, model: Model, history: History): Di
       throw new Error(field)
     }
   }
+  // 3.5. Check raw values before the reference line encoder caps them.
+  function checkCounts(ops: Operation[]) {
+    for (const o of ops) {
+      const n = o.op === "seen" ? o.n : "seen" in o ? o.seen : 0
+      if (n > 1_000_000) check("3.5", "operation count", 1_000_000, n)
+    }
+  }
   function parse(d: Device) {
     paragraph = "3.1"
     const { ops, bad } = api.parseLog(d.bytes)
     check(paragraph, "bad lines", [], bad)
+    checkCounts(ops)
     check(paragraph, "log operations", unique([...d.log].map(line)), unique(ops.map(line)))
     return ops
   }
   function append(d: Device, want: Operation[], got: Operation[], section: string) {
+    checkCounts(got)
     if (want.length === got.length) {
       const identities = (ops: Operation[]) => ops.map((o) => (o.op === "used" ? o.ev : o.op + ":" + o.id)).sort()
       if (isDeepStrictEqual(identities(want), identities(got))) {
@@ -411,8 +428,8 @@ export function runDifferential() {
   const first = Number(process.env.FIRST_SEED ?? 1),
     count = Number(process.env.COUNT ?? 300)
   const summary = sweep(loadAdapter(), first, count, (f) => console.log(JSON.stringify(f)))
-  console.log(JSON.stringify(summary))
   if (summary.failed) process.exitCode = 1
+  console.log(JSON.stringify(summary))
 }
 
 if (import.meta.main) runDifferential()
