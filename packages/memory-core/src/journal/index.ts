@@ -2,14 +2,18 @@ export {
   REDACTED_REASONING_TEXT,
   TOOL_ARGS_TRUNCATE_LIMIT,
   TOOL_RESULT_TRUNCATE_LIMIT,
+  isTranscriptTimestamp,
   projectTranscriptEntries,
+  transcriptOriginOf,
   truncateToolResult,
   type ProjectedReasoning,
   type ProjectedToolCall,
   type TextTranscriptEntry,
   type ToolCallTranscriptEntry,
   type TranscriptEntry,
+  type TranscriptOrigin,
   type TranscriptProjection,
+  type TranscriptSender,
 } from "./entries"
 export {
   REFLECTION_SNAPSHOT_MAX_BYTES,

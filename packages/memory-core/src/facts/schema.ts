@@ -7,6 +7,7 @@ import { join } from "node:path"
 
 import type { MemoryIdentityPaths } from "../identity"
 import { isCanonicalEntry, type TranscriptEntry } from "../journal"
+import { parseTranscriptEntry } from "../journal/entries"
 
 export const FACTS_QUEUE_VERSION = 1 as const
 
@@ -177,28 +178,24 @@ export function parseQueueEntry(raw: string): FactsQueueEntry | undefined {
   ) {
     return undefined
   }
-  const entries = parsed.entries.filter((row): row is TranscriptEntry => isTranscriptEntry(row))
-  if (entries.length !== parsed.entries.length) return undefined
-  if (parsed.lead !== undefined && !isTranscriptEntry(parsed.lead)) return undefined
-  const lead = parsed.lead === undefined ? {} : { lead: parsed.lead }
-  return { version: FACTS_QUEUE_VERSION, identity, sessionId, conversationId, range, enqueuedAt, entries, ...lead }
-}
-
-function isTranscriptEntry(value: unknown): value is TranscriptEntry {
-  if (!isRecord(value)) return false
-  if (
-    typeof value.kind !== "string" ||
-    typeof value.captured_at !== "string" ||
-    typeof value.source_line_id !== "string" ||
-    typeof value.source_message_id !== "string"
-  ) {
-    return false
+  const entries: TranscriptEntry[] = []
+  for (const row of parsed.entries) {
+    const entry = parseTranscriptEntry(row)
+    if (entry === undefined) return undefined
+    entries.push(entry)
   }
-  if (value.kind === "tool_call") return true
-  return (
-    (value.kind === "user" || value.kind === "assistant" || value.kind === "reasoning" || value.kind === "error") &&
-    typeof value.text === "string"
-  )
+  const lead = parseTranscriptEntry(parsed.lead)
+  if (parsed.lead !== undefined && lead === undefined) return undefined
+  return {
+    version: FACTS_QUEUE_VERSION,
+    identity,
+    sessionId,
+    conversationId,
+    range,
+    enqueuedAt,
+    entries,
+    ...(lead === undefined ? {} : { lead }),
+  }
 }
 
 export function parseCursor(raw: string): FactsCursor {

@@ -7,8 +7,21 @@ export const TOOL_ARGS_TRUNCATE_LIMIT = 300
 export const TOOL_RESULT_TRUNCATE_LIMIT = 4096
 export const REDACTED_REASONING_TEXT = "[REDACTED REASONING]"
 
-export type TextTranscriptEntry = {
-  readonly kind: "user" | "assistant" | "reasoning" | "error"
+export type TranscriptOrigin = "person" | "agent" | "unknown"
+
+export interface TranscriptSender {
+  readonly id: string
+  readonly label?: string
+}
+
+type UserInput = {
+  readonly kind: "user"
+  readonly origin?: TranscriptOrigin
+  readonly sender?: TranscriptSender
+  readonly sent_at?: string
+}
+
+export type TextTranscriptEntry = (UserInput | { readonly kind: "assistant" | "reasoning" | "error" }) & {
   readonly text: string
   readonly captured_at: string
   readonly source_line_id: string
@@ -28,6 +41,78 @@ export type ToolCallTranscriptEntry = {
 
 export type TranscriptEntry = TextTranscriptEntry | ToolCallTranscriptEntry
 
+export function transcriptOriginOf(entry: TranscriptEntry): TranscriptOrigin {
+  return entry.kind === "user" ? (entry.origin ?? "unknown") : "unknown"
+}
+
+const ISO_TIMESTAMP =
+  /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/
+
+export function isTranscriptTimestamp(value: unknown): value is string {
+  if (typeof value !== "string" || !ISO_TIMESTAMP.test(value) || !Number.isFinite(Date.parse(value))) return false
+  // Check the calendar day before applying the zone. Date accepts February 30 by rolling into March.
+  return new Date(value.slice(0, 10)).getUTCDate() === Number(value.slice(8, 10))
+}
+
+function isSender(value: unknown): value is TranscriptSender {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    "id" in value &&
+    typeof value.id === "string" &&
+    value.id.trim().length > 0 &&
+    (!("label" in value) || typeof value.label === "string")
+  )
+}
+
+type TranscriptBody = Omit<TextTranscriptEntry, "origin" | "sender" | "sent_at"> | ToolCallTranscriptEntry
+
+function hasTranscriptBody(row: Record<string, unknown>): row is TranscriptBody & Record<string, unknown> {
+  if (
+    typeof row.captured_at !== "string" ||
+    typeof row.source_line_id !== "string" ||
+    typeof row.source_message_id !== "string"
+  )
+    return false
+  if (row.kind === "tool_call") return true
+  return (
+    (row.kind === "user" || row.kind === "assistant" || row.kind === "reasoning" || row.kind === "error") &&
+    typeof row.text === "string"
+  )
+}
+
+export function parseTranscriptEntry(value: unknown): TranscriptEntry | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined
+  const row = value as Record<string, unknown>
+  if (!hasTranscriptBody(row)) return undefined
+  return normalizeTranscriptEntry(row)
+}
+
+export function normalizeTranscriptEntry(row: TranscriptBody & Record<string, unknown>): TranscriptEntry {
+  const { origin, sender, sent_at } = row
+  if (origin === undefined && sender === undefined && sent_at === undefined) return row
+
+  const validAttribution =
+    (origin === undefined || origin === "person" || origin === "agent" || origin === "unknown") &&
+    (sender === undefined || isSender(sender))
+  const validTime = sent_at === undefined || isTranscriptTimestamp(sent_at)
+  if (row.kind === "user" && validAttribution) {
+    if (validTime) return row
+    const { sent_at: _invalidTime, ...rest } = row
+    return rest
+  }
+
+  const { origin: _origin, sender: _sender, sent_at: _timestamp, ...body } = row
+  if (body.kind !== "user") return body
+  return {
+    ...body,
+    kind: "user",
+    origin: "unknown",
+    ...(validTime && sent_at !== undefined ? { sent_at } : {}),
+  }
+}
+
 export type ProjectedToolCall = {
   readonly callId: string
   readonly name?: string
@@ -39,7 +124,7 @@ export type ProjectedToolCall = {
 export type ProjectedReasoning = string | { readonly redacted: true }
 
 export type TranscriptProjection =
-  | { readonly kind: "user"; readonly messageId: string; readonly text: string }
+  | (UserInput & { readonly messageId: string; readonly text: string })
   | { readonly kind: "error"; readonly messageId: string; readonly text: string }
   | {
       readonly kind: "assistant"
@@ -79,7 +164,18 @@ export function projectTranscriptEntries(message: TranscriptProjection, captured
     // An image-only user message is still a user turn: it is kept as an empty, non-canonical row so consent binding
     // (#10488) sees that it broke the adjacency between a proposal and the next reply. An empty error is dropped.
     if (message.kind === "error" && message.text.trim().length === 0) return []
-    return [textRow(message.kind, message.text, capturedAt, `${message.messageId}:${message.kind}`, message.messageId)]
+    const { kind, text, messageId } = message
+    const row = textRow(kind, text, capturedAt, `${messageId}:${kind}`, messageId)
+    if (message.kind === "error") return [row]
+    return [
+      {
+        ...row,
+        kind: "user",
+        origin: message.origin ?? "unknown",
+        ...(message.sender === undefined ? {} : { sender: message.sender }),
+        ...(isTranscriptTimestamp(message.sent_at) ? { sent_at: message.sent_at } : {}),
+      },
+    ]
   }
 
   const entries: TranscriptEntry[] = []

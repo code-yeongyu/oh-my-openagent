@@ -4,8 +4,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { realpathSync } from "node:fs"
 
+import { mkdir } from "../fs/resilient"
 import { buildIdentityPaths, type MemoryIdentityPaths } from "../identity"
-import type { TranscriptEntry } from "../journal"
+import { transcriptOriginOf, type TranscriptEntry } from "../journal"
 import { FactsQueue, factsQueuePaths, type FactsEnqueueRequest } from "./queue"
 import { removeTree } from "../../../../test-support/remove-tree"
 
@@ -23,7 +24,7 @@ async function identityFixture(): Promise<MemoryIdentityPaths> {
   return buildIdentityPaths(join(dir, "memory"), IDENTITY)
 }
 
-function entry(kind: "user" | "assistant", messageId: string, text: string): TranscriptEntry {
+function entry<Kind extends "user" | "assistant">(kind: Kind, messageId: string, text: string) {
   return {
     kind,
     text,
@@ -67,6 +68,59 @@ async function queueFileNames(paths: MemoryIdentityPaths): Promise<string[]> {
 }
 
 describe("facts queue reconcile", () => {
+  test("a version 1 queue file without attribution reads unchanged", async () => {
+    // given
+    const paths = await identityFixture()
+    await mkdir(paths.factsQueue, { recursive: true })
+    const file = factsQueuePaths(paths).entryPath(CONVERSATION, "m1", new Date(0))
+    const raw = `{
+      "version":1,"identity":"facts-queue-agent","sessionId":"s","conversationId":"conversation-alpha",
+      "enqueuedAt":"1970-01-01T00:00:00.000Z",
+      "range":{"start_message_id":"m1","end_message_id":"m1","start_line":0,"end_snapshot_line":1},
+      "entries":[{"kind":"user","text":"old","captured_at":"2026-01-01T00:00:00Z","source_message_id":"m1","source_line_id":"m1:user"}]
+    }`
+    await writeFile(file, raw)
+
+    // when
+    const [batch] = await new FactsQueue({ identityPaths: paths }).listPending()
+
+    // then
+    expect(batch?.entries.map(transcriptOriginOf)).toEqual(["unknown"])
+    expect(batch?.entries[0]).not.toHaveProperty("origin")
+    expect(batch?.entries[0]).not.toHaveProperty("sent_at")
+    expect(await readFile(file, "utf8")).toBe(raw)
+  })
+
+  test("invalid attribution in a queue row and lead loses authority without losing the batch", async () => {
+    // given
+    const paths = await identityFixture()
+    const queue = new FactsQueue({ identityPaths: paths, now: clockFrom(0) })
+    const result = await queue.enqueue(request(journal(1)))
+    if (!result.enqueued) throw new Error("missing batch")
+    const file = factsQueuePaths(paths).entryPath(CONVERSATION, "m1", new Date(result.entry.enqueuedAt))
+    const lead = entry("user", "m0", "previous")
+    const reply = entry("user", "m1", "ok")
+    const next = { ...entry("user", "m2", "more"), origin: "person" as const, sender: { id: "external" } }
+    await writeFile(
+      file,
+      JSON.stringify({
+        ...result.entry,
+        lead: { ...lead, origin: "person", sender: { id: 1 } },
+        entries: [
+          { ...reply, origin: "invalid", sender: { id: "external" } },
+          { ...next, sent_at: "invalid" },
+        ],
+      }),
+    )
+
+    // when
+    const [batch] = await queue.listPending()
+
+    // then
+    expect(batch?.lead).toEqual({ ...lead, origin: "unknown" })
+    expect(batch?.entries).toEqual([{ ...reply, origin: "unknown" }, next])
+  })
+
   test("#given a crashed owner leaves its claim #when a fresh process retries #then only expiry permits reclaim and the old owner cannot release it", async () => {
     let now = Date.parse("2026-01-01T00:00:00.000Z")
     const paths = await identityFixture()

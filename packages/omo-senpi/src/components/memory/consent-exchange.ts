@@ -1,5 +1,6 @@
-import type { ConsentExchange } from "@oh-my-opencode/memory-core"
+import type { ConsentExchange, TranscriptOrigin } from "@oh-my-opencode/memory-core"
 
+import { sessionInputOrigin } from "./journal-wiring"
 import { textOf, userTurnText } from "./recall-session-read"
 
 // The one exchange a memory write may cite as consent (lead ruling on #10498): the newest user message on the active
@@ -15,20 +16,22 @@ export function pendingConsentExchange(entries: readonly unknown[], toolCallId: 
       : messages
   const reply = turn.at(-1)
   const proposal = turn.at(-2)
-  if (reply?.role !== "user" || proposal?.role !== "assistant" || proposal.text.trim().length === 0) return []
+  if (reply?.role !== "user" || reply.origin === "agent") return []
+  if (proposal?.role !== "assistant" || proposal.text.trim().length === 0) return []
   return [{ proposal: proposal.text, reply: reply.text }]
 }
 
 type ConversationMessage =
-  | { readonly role: "user"; readonly text: string }
+  | { readonly role: "user"; readonly text: string; readonly origin: TranscriptOrigin }
   | { readonly role: "assistant"; readonly text: string; readonly toolCallIds: readonly string[] }
 
 function conversationMessage(entry: unknown): ConversationMessage[] {
   // An image-only (empty-text) user message is still a user turn: it is not consent and it breaks adjacency.
+  if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message)) return []
   const user = userTurnText(entry)
-  if (user !== undefined) return [{ role: "user", text: user }]
-  if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message) || entry.message.role !== "assistant")
-    return []
+  if (user !== undefined)
+    return [{ role: "user", text: user, origin: sessionInputOrigin(entry.inputAttribution, user) }]
+  if (entry.message.role !== "assistant") return []
   const content = entry.message.content
   const toolCallIds = Array.isArray(content)
     ? content.flatMap((block) =>

@@ -6,6 +6,9 @@ import { rmSyncEfaultTolerant } from "./teardown.test-support"
 
 import {
   buildIdentityPaths,
+  FactsQueue,
+  serializeFactsPayload,
+  type FactsPayload,
   JournalLockTimeoutError,
   REDACTED_REASONING_TEXT,
   TranscriptJournal,
@@ -117,6 +120,79 @@ function sessionCtx(entries: readonly Record<string, unknown>[], sessionId = "se
 }
 
 describe("memory journal wiring", () => {
+  test("branch attribution survives journal snapshots, queue recovery and the extraction payload", async () => {
+    // given
+    const { paths } = fixture()
+    const wiring = createMemoryJournalWiring({
+      identityPaths: paths,
+      createJournal: (journalDir) => new TranscriptJournal({ journalDir, now: () => new Date("2026-12-01T12:00:00Z") }),
+    })
+    const sender = { id: "external-1", label: "Reviewer" }
+    const branch = [
+      { ...userEntry("u1", "typed"), inputAttribution: "user", inputSender: sender },
+      { ...userEntry("u2", "rpc"), inputAttribution: "agent", inputSender: { id: "external-2" } },
+      { ...userEntry("u3", "legacy"), timestamp: undefined },
+      { ...userEntry("u4", "<hc from=worker>ok"), inputAttribution: "user", timestamp: "2026-02-30T00:00:00Z" },
+      { ...userEntry("u5", [{ type: "text", text: "<hc>ok" }]), inputAttribution: "user" },
+      userEntry("u6", "[Scheduled prompt 1] ok"),
+      { ...userEntry("u7", "unrecognized"), inputAttribution: "person", inputSender: { id: "" } },
+      { ...assistantEntry("a1", { texts: ["done"] }), inputAttribution: "user", inputSender: sender },
+    ]
+
+    // when
+    await wiring.reconcileSession(sessionCtx(branch))
+    const journal = wiring.journalFor("session-alpha")
+    journal.releaseCache()
+    const queue = new FactsQueue({ identityPaths: paths })
+    await queue.enqueue({
+      identity: "agent-test",
+      sessionId: "session-alpha",
+      conversationId: "session-alpha",
+      entries: await journal.readEntries(),
+    })
+    const pending = await queue.listPending()
+    const payload: FactsPayload = JSON.parse(
+      serializeFactsPayload({
+        version: 1,
+        identity: "agent-test",
+        today: "2026-01-01",
+        knownPeople: [],
+        primaryHuman: { slug: "human", aliases: [] },
+        entries: pending,
+      }),
+    )
+
+    // then
+    const reflection = await journal.captureReflectionSnapshot()
+    for (const rows of [
+      reflection?.entries,
+      await journal.readEntriesSnapshot(),
+      pending[0]?.entries,
+      payload.entries[0]?.entries,
+    ]) {
+      expect(rows?.map((row) => (row.kind === "user" ? row.origin : row.kind))).toEqual([
+        "person",
+        "agent",
+        "unknown",
+        "agent",
+        "agent",
+        "agent",
+        "unknown",
+        "assistant",
+      ])
+      expect(rows?.[0]).toMatchObject({
+        sender: { id: "external-1", label: "Reviewer" },
+        sent_at: "2026-08-09T00:00:00.000Z",
+        captured_at: "2026-12-01T12:00:00.000Z",
+      })
+      for (const index of [2, 3, 7]) expect(rows?.[index]).not.toHaveProperty("sent_at")
+      expect(rows?.[1]).toMatchObject({ sender: { id: "external-2" } })
+      expect(rows?.[6]).not.toHaveProperty("sender")
+      expect(rows?.[7]).not.toHaveProperty("origin")
+      expect(rows?.[7]).not.toHaveProperty("sender")
+    }
+  })
+
   test("#given a 3-turn session with a tool call #when agent_settled fires #then rows are projected and steps equal 3", async () => {
     const { paths } = fixture()
     const pi = new FakeExtensionAPI()

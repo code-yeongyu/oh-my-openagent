@@ -13,10 +13,17 @@ import {
   type ReflectionSnapshot,
   type ReflectionTranscriptState,
 } from "./cursor"
-import { projectTranscriptEntries, type TranscriptEntry, type TranscriptProjection } from "./entries"
+import {
+  normalizeTranscriptEntry,
+  parseTranscriptEntry,
+  projectTranscriptEntries,
+  transcriptOriginOf,
+  type TranscriptEntry,
+  type TranscriptProjection,
+} from "./entries"
 import { withLocalJournalLock, JournalLockTimeoutError, type JournalLock } from "./lock"
 import { syncJournalDirectory, syncJournalFile } from "./fsync"
-import { TranscriptTailCache, isTranscriptEntry } from "./transcript-cache"
+import { TranscriptTailCache } from "./transcript-cache"
 
 export { withLocalJournalLock, JournalLockTimeoutError, type JournalLock }
 
@@ -210,7 +217,8 @@ export class TranscriptJournal {
         if (error instanceof SyntaxError) continue
         throw error
       }
-      if (isTranscriptEntry(parsed)) entries.push(parsed)
+      const entry = parseTranscriptEntry(parsed)
+      if (entry !== undefined) entries.push(entry)
     }
     return entries
   }
@@ -284,7 +292,8 @@ export class TranscriptJournal {
         skipped += 1
       } else {
         sourceIds.add(entry.source_line_id)
-        fresh.push(entry)
+        const row = normalizeTranscriptEntry(entry)
+        fresh.push(row.kind === "user" && row.origin === undefined ? { ...row, origin: transcriptOriginOf(row) } : row)
       }
     }
     let allEntries: readonly TranscriptEntry[]

@@ -4,6 +4,7 @@ import {
   FactsExtractionValidationError,
   parseFactsExtractionRecord,
   resolveClaimReceipt,
+  transcriptOriginOf,
   USER_QUOTE_RULE,
   type ConsentExchange,
   type FactsPayload,
@@ -144,7 +145,7 @@ export function payloadExchanges(payload: FactsPayload): ConsentExchange[] {
     let proposal = proposalText(entry.lead)
     for (const item of entry.entries) {
       if (item.kind === "reasoning") continue
-      if (item.kind === "user" && proposal !== undefined && item.text.trim().length > 0)
+      if (item.kind === "user" && proposal !== undefined && item.text.trim() && transcriptOriginOf(item) !== "agent")
         exchanges.push({ proposal, reply: item.text })
       proposal = proposalText(item)
     }

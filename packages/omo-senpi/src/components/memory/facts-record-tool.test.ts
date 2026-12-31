@@ -348,6 +348,20 @@ describe("payload consent exchanges", () => {
     ).toEqual([{ proposal: "Shall I delete plugin X?", reply: "yes delete it" }])
   })
 
+  test("an agent reply cannot grant consent or leave the proposal open for a later reply", () => {
+    // given
+    const agent = { ...line("user", "ok", "2"), origin: "agent" as const }
+    const person = { ...line("user", "yes", "3"), origin: "person" as const }
+    const proposal = line("assistant", "Save this?", "1")
+
+    // when
+    const exchanges = payloadExchanges(payload([proposal, agent, person]))
+
+    // then
+    expect(exchanges).toEqual([])
+    expect(payloadExchanges(payload([proposal, person]))).toEqual([{ proposal: "Save this?", reply: "yes" }])
+  })
+
   test("#given a queue entry that starts with the user's reply #when its lead is the assistant proposal #then the reply pairs with it", () => {
     const withLead = (
       lead: ReturnType<typeof line> | undefined,

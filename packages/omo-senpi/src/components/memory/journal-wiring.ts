@@ -9,19 +9,20 @@
 import { join } from "node:path"
 
 import {
+  isTranscriptTimestamp,
   JournalLockTimeoutError,
   TranscriptJournal,
   type AppendResult,
   type MemoryIdentityPaths,
   type ProjectedReasoning,
   type ProjectedToolCall,
+  type TranscriptOrigin,
   type TranscriptProjection,
 } from "@oh-my-opencode/memory-core"
 
 import type { ComponentLogger, SenpiExtensionAPI } from "../../extension/types"
 import { createJournalResidency } from "./journal-residency"
-import { MEMORY_NOTICE_CUSTOM_TYPE } from "./prompt"
-import { RECALL_CUSTOM_TYPE } from "./recall-wiring"
+import { EXCLUDED_CUSTOM_TYPES } from "./recall-session-read"
 
 export interface MemoryJournalWiringOptions {
   readonly identityPaths: MemoryIdentityPaths
@@ -39,14 +40,6 @@ export interface MemoryJournalWiring {
 }
 
 const NOOP_APPEND: AppendResult = { appended: 0, skipped: 0 }
-
-// Memory-owned hidden custom-message channels (kibitzer recall hints, memory notices). Any other
-// custom message belongs to a foreign extension and is admitted like any other entry.
-const EXCLUDED_CUSTOM_TYPES: ReadonlySet<string> = new Set([
-  RECALL_CUSTOM_TYPE,
-  "omo-memorian:recall",
-  MEMORY_NOTICE_CUSTOM_TYPE,
-])
 
 function isJournalLockFailure(error: unknown): boolean {
   if (error instanceof JournalLockTimeoutError) return true
@@ -123,6 +116,12 @@ interface SessionMessage {
   readonly id: string
   readonly role: string
   readonly body: Record<string, unknown>
+  readonly entry: Record<string, unknown>
+}
+
+export function sessionInputOrigin(attribution: unknown, text: string): TranscriptOrigin {
+  if (text.startsWith("<hc from=") || text.startsWith("<hc>") || text.startsWith("[Scheduled prompt ")) return "agent"
+  return attribution === "user" ? "person" : attribution === "agent" ? "agent" : "unknown"
 }
 
 export function projectSessionEntries(entries: readonly unknown[]): TranscriptProjection[] {
@@ -143,7 +142,20 @@ export function projectSessionEntries(entries: readonly unknown[]): TranscriptPr
     const message = sessionMessageOf(entry)
     if (message === undefined) continue
     if (message.role === "user") {
-      projections.push({ kind: "user", messageId: message.id, text: userTextOf(message.body.content) })
+      const text = userTextOf(message.body.content)
+      const { inputAttribution, inputSender, timestamp } = message.entry
+      const sender =
+        isRecord(inputSender) && typeof inputSender.id === "string" && inputSender.id.trim().length > 0
+          ? { id: inputSender.id, ...(typeof inputSender.label === "string" ? { label: inputSender.label } : {}) }
+          : undefined
+      projections.push({
+        kind: "user",
+        messageId: message.id,
+        text,
+        origin: sessionInputOrigin(inputAttribution, text),
+        ...(sender === undefined ? {} : { sender }),
+        ...(isTranscriptTimestamp(timestamp) ? { sent_at: timestamp } : {}),
+      })
       continue
     }
     if (message.role !== "assistant") continue
@@ -171,7 +183,7 @@ function sessionMessageOf(entry: unknown): SessionMessage | undefined {
   // `message` shape forks and older writers can leave behind. Foreign custom messages are not
   // dropped here — projections only ever emit user and assistant rows, as before the feature.
   if (role === "custom" && EXCLUDED_CUSTOM_TYPES.has(stringOf(body.customType) ?? "")) return undefined
-  return { id, role, body }
+  return { id, role, body, entry }
 }
 
 function assistantProjection(
