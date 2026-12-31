@@ -2,7 +2,12 @@ import { expect, spyOn, test } from "bun:test"
 import { readFile, readdir, writeFile, symlink, lstat } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import * as fs from "@oh-my-opencode/memory-core/fs"
-import { createNodeGitExec, deliverDreamBudgetMiss, GitMemoryRepo } from "@oh-my-opencode/memory-core"
+import {
+  createNodeGitExec,
+  deliverDreamBudgetMiss,
+  GitMemoryRepo,
+  recordDreamBudgetMiss,
+} from "@oh-my-opencode/memory-core"
 import { fixture, NOW_MS } from "./dream-trigger.test-support"
 import { budgetFixture, note } from "./dream-trigger-budget.test-support"
 
@@ -76,6 +81,23 @@ test("#given nine missed trees and malformed records #when reserving #then the n
   expect((await f.pressure()).status).toBe("active")
 })
 
+test("#given an unrepresentable Git name #when recording a miss #then only that file is omitted", async () => {
+  // given
+  const f = await budgetFixture()
+  const valid = { path: "system/400.md", tokens: 100 }
+  const files = [{ path: "system/bad\\name.md", tokens: 500 }, valid]
+  const figures = { totalTokens: 600, targetTokens: 240, at: new Date(NOW_MS).toISOString() }
+  // when
+  await recordDreamBudgetMiss(f.paths, "HEAD", "HEAD", { ...figures, files })
+  // then
+  expect(await f.pressure()).toEqual({ status: "unchanged_system" })
+  const delivered: unknown[] = []
+  await deliverDreamBudgetMiss(f.paths, (miss) => {
+    delivered.push(miss)
+  })
+  expect(delivered).toMatchObject([{ ...figures, files: [valid] }])
+})
+
 test("#given delayed finalization #when recording the miss #then its time is the child exit", async () => {
   // given
   const f = await budgetFixture()
@@ -127,7 +149,7 @@ test("#given a concurrent system writer #when the dream merges cleanly #then the
 })
 
 test.each(["directory", "link", "oversized"])(
-  "#given %s history #when reserving and recording #then the path is never opened or replaced",
+  "#given %s history #when reserving and recording #then only oversized regular files move aside without opening",
   async (kind) => {
     // given
     const f = await budgetFixture()
@@ -146,7 +168,11 @@ test.each(["directory", "link", "oversized"])(
       expect(opened.mock.calls.some(([path]) => path === f.history)).toBe(false)
       expect(read.mock.calls.some(([path]) => path === f.history)).toBe(false)
       expect(warn).toHaveBeenCalled()
-      expect((await lstat(f.history)).ino).toBe(before.ino)
+      if (kind === "oversized") {
+        const moved = (await readdir(dirname(f.history))).find((name) => name.startsWith("budget-misses.json.invalid-"))
+        expect((await lstat(join(dirname(f.history), moved ?? "missing"))).ino).toBe(before.ino)
+        expect(await f.pressure()).toEqual({ status: "unchanged_system" })
+      } else expect((await lstat(f.history)).ino).toBe(before.ino)
     } finally {
       warn.mockRestore()
       opened.mockRestore()

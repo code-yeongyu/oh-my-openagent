@@ -1,25 +1,41 @@
 import { join } from "node:path"
-import { lstat, type Stats } from "../fs/resilient"
+import { createNodeGitExec } from "../git/exec"
+import { createLockRecord, reflectionSchedulerLockPath, withLock } from "../locks"
+import { historyStat, writeJsonAtomic } from "./reservation-files"
 import type { MemoryIdentityPaths } from "../identity"
-import type { AppendDreamBudgetMiss } from "./dream-budget-record"
+import {
+  isDreamBudgetMiss,
+  isDreamBudgetPath,
+  treeId,
+  type DreamBudgetMiss,
+  type AppendDreamBudgetMiss,
+} from "./dream-budget-record"
 
-export const historyPath = (paths: MemoryIdentityPaths) => join(paths.runtime, "dream", "budget-misses.json")
+const historyPath = (paths: MemoryIdentityPaths) => join(paths.runtime, "dream", "budget-misses.json")
 
-export async function historyStat(path: string): Promise<Stats | "missing" | "unreadable"> {
-  try {
-    return await lstat(path)
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return "missing"
-    console.warn("Could not inspect dream budget history", path, error)
-    return "unreadable"
+// The SDK also bundles the link repair module. Keep the scheduler and Git imports on
+// the caller side so loading the repair code doesn't pull those dependencies into the SDK.
+function budgetIO() {
+  return {
+    createNodeGitExec,
+    createLockRecord,
+    reflectionSchedulerLockPath,
+    withLock,
+    writeJsonAtomic,
+    historyPath,
+    historyStat,
+    isDreamBudgetMiss,
+    isDreamBudgetPath,
+    treeId,
   }
 }
+export type DreamBudgetIO = ReturnType<typeof budgetIO>
 
 export async function loadDreamBudget() {
   try {
     const { dreamBudget } = await import("#memory-completion-links")
     if (!dreamBudget) throw new Error("Missing dream budget runtime")
-    return dreamBudget
+    return dreamBudget(budgetIO())
   } catch (error) {
     console.warn("Could not load dream budget history", error)
     return undefined
@@ -31,9 +47,12 @@ export async function hasDreamBudgetHistory(paths: MemoryIdentityPaths) {
 }
 
 export async function recordDreamBudgetMiss(
-  ...args: Parameters<typeof import("./dream-budget-misses").recordDreamBudgetMiss>
+  paths: MemoryIdentityPaths,
+  revision: string,
+  validatedTip: string,
+  result: Omit<DreamBudgetMiss, "systemTree" | "shown">,
 ) {
-  return (await loadDreamBudget())?.recordDreamBudgetMiss(...args) ?? false
+  return (await loadDreamBudget())?.recordDreamBudgetMiss(paths, revision, validatedTip, result) ?? false
 }
 
 export async function deliverDreamBudgetMiss(paths: MemoryIdentityPaths, append: AppendDreamBudgetMiss) {

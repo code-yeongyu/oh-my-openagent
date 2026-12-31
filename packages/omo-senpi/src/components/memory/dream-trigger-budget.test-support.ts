@@ -143,9 +143,10 @@ export async function budgetNoticeFixture() {
   const ctx = {
     sessionManager: {
       getSessionId: () => "session",
-      getLeafId: () => "leaf",
+      getLeafId: () => String(branch.length),
       getEntryCount: () => branch.length + pi.entries.length,
-      getBranch: async () => branch,
+      getBranch: async (leaf = String(branch.length)) =>
+        branch.slice(0, Number(leaf)).map((entry, i) => Object.assign({ id: String(i + 1) }, entry)),
     },
   }
   const input = async (attribution: string | undefined, text = "input", cancelled = false) => {
@@ -179,9 +180,9 @@ export async function budgetNoticeFixture() {
       snapshot.locked = existsSync(reflectionSchedulerLockPath(f.paths.locks))
       if (race === "leaf") manager.getLeafId = () => "other"
       if (race === "tree") await f.commit("system/100.md", note(180))
-      return branch
+      return original.getBranch()
     }
     return snapshot
   }
-  return { f, pi, input, settle, branch, duringBranchRead }
+  return { f, pi, input, settle, branch, ctx, duringBranchRead }
 }

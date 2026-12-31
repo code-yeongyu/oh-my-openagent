@@ -21,7 +21,13 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
     console.warn("Memory commands unavailable or outdated. Skipping the token estimate and audit.")
   }
   // The guard and required inputs must still be written if the commands file is missing or old.
-  const prepare = runtime?.prepareSpawnFiles ?? (await import("#omo-memory-memfs-runtime")).prepareSpawnFiles
+  const prepare =
+    runtime?.prepareSpawnFiles ?? (await import("#omo-memory-memfs-runtime").catch(() => undefined))?.prepareSpawnFiles
+  if (typeof prepare !== "function") {
+    throw new Error(
+      "Cannot prepare child write confinement. omo's files are from different versions. Restart omo after the update finishes.",
+    )
+  }
   // Use the persona cached by this bundle at startup, even after an installation changes.
   const personaText = (input.run.request.trigger === "dream" ? loadDreamPersona() : loadReflectionPersona()).markdown
   const { paths, runInputs, tokenBudget, writeConfinement } = await prepare(input, tools, personaText)

@@ -40,7 +40,12 @@ import {
 
 import { recordReflectionRunIdMark, reflectionRunNumber } from "./run-id-high-water"
 
-export { deliverDreamBudgetMiss, hasDreamBudgetHistory, recordDreamBudgetMiss } from "./dream-budget-loader"
+export {
+  deliverDreamBudgetMiss,
+  hasDreamBudgetHistory,
+  loadDreamBudget,
+  recordDreamBudgetMiss,
+} from "./dream-budget-loader"
 export { isDreamBudgetMiss, type DreamBudgetMiss } from "./dream-budget-record"
 export type { ReflectionLauncherIdentity } from "./reservation-files"
 

@@ -59,6 +59,13 @@ describe("lazy memory commands sidecar", () => {
     },
   )
 
+  test("#given two older runtimes #when neither can write confinement #then preparation explains how to recover", async () => {
+    // given / when
+    const preparation = runProbe("--old-commands", "--old-memfs")
+    // then
+    await expect(preparation).rejects.toThrow(/different versions.*restart omo.*update/i)
+  })
+
   test("#given a sidecar that fails to load #when a lazy command runs #then the actionable error is the reply and its error notification", async () => {
     const failure = new Error("Cannot load /fixture/extensions/omo-memory-commands.js")
     const loader = createMemoryCommandsRuntimeLoader(() => Promise.reject(failure))

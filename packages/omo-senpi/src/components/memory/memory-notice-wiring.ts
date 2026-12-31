@@ -18,6 +18,13 @@ export interface MemoryNoticeWiring {
   onCommit(context: MemoryIdentityContext, commit: MemoryToolCommit): void
 }
 
+function leafId(eventCtx: unknown): string | undefined {
+  if (!isRecord(eventCtx) || !isRecord(eventCtx.sessionManager)) return
+  const manager = eventCtx.sessionManager
+  const id: unknown = typeof manager.getLeafId === "function" ? manager.getLeafId() : undefined
+  return typeof id === "string" && id ? id : undefined
+}
+
 export function createMemoryNoticeWiring(options: MemoryNoticeWiringOptions): MemoryNoticeWiring {
   let api: MemoryExtensionAPI | undefined
 
@@ -27,15 +34,16 @@ export function createMemoryNoticeWiring(options: MemoryNoticeWiringOptions): Me
       pi.registerEntryRenderer(SOUL_UPDATED_ENTRY_TYPE, renderSoulUpdatedEntry)
       pi.registerEntryRenderer(AGREEMENT_FLAGGED_ENTRY_TYPE, renderAgreementFlaggedEntry)
       pi.registerEntryRenderer(DREAM_BUDGET_ENTRY_TYPE, renderDreamBudget)
-      const successful = new WeakSet<MemoryIdentityContext>()
+      const successful = new WeakMap<MemoryIdentityContext, string>()
       pi.on("agent_end", (payload, eventCtx) => {
         const id = sessionIdFrom(eventCtx)
         const context = id && options.resolveContext(id)
         if (!context || !isRecord(payload)) return
         const last = Array.isArray(payload.messages) ? payload.messages.at(-1) : undefined
         const failed = isRecord(last) && (last.stopReason === "error" || last.stopReason === "aborted")
-        if (payload.aborted || payload.willRetry || failed) successful.delete(context)
-        else successful.add(context)
+        const leaf = leafId(eventCtx)
+        if (!leaf || payload.aborted || payload.willRetry || failed) successful.delete(context)
+        else successful.set(context, leaf)
       })
       pi.on(
         "agent_settled",
@@ -43,7 +51,12 @@ export function createMemoryNoticeWiring(options: MemoryNoticeWiringOptions): Me
           const id = sessionIdFrom(eventCtx)
           if (!id) return
           const context = options.resolveContext(id)
-          if (!context || !successful.delete(context) || context.oneShot || readSessionRole(pi) !== undefined) return
+          if (!context) return
+          const ended = successful.get(context)
+          successful.delete(context)
+          if (!ended || context.oneShot || readSessionRole(pi) !== undefined) return
+          const settled = leafId(eventCtx)
+          if (!settled) return
           if (branchEntryCount(eventCtx) === 0 || (isRecord(payload) && payload.fallbackExhausted)) return
           if (!(await hasDreamBudgetHistory(context.identityPaths))) return
           let runtime: typeof import("./commands/runtime")
@@ -58,7 +71,9 @@ export function createMemoryNoticeWiring(options: MemoryNoticeWiringOptions): Me
             pi,
             eventCtx,
             context.identityPaths,
-            () => sessionIdFrom(eventCtx) === id && options.resolveContext(id) === context,
+            { ended, settled },
+            () =>
+              sessionIdFrom(eventCtx) === id && options.resolveContext(id) === context && leafId(eventCtx) === settled,
           )
         },
         { hookLabel: "memory.dreamBudget" },

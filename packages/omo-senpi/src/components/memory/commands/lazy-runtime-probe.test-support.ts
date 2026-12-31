@@ -25,6 +25,8 @@ Bun.plugin({
       if (missingBudget) throw new Error("budget runtime unavailable")
       return { contents: readFileSync(args.path, "utf8"), loader: "ts" }
     })
+    if (process.argv.includes("--old-memfs"))
+      build.onLoad({ filter: /[\\/]commands[\\/]memfs-runtime\.ts$/ }, () => ({ contents: "export {}", loader: "ts" }))
     build.onLoad({ filter: RUNTIME_ENTRY }, (args) => {
       runtimeLoads.push(args.path)
       if (spawnMode === "--no-commands") throw new Error("Missing commands")

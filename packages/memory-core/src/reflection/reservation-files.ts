@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { hostname } from "node:os"
 import { dirname, join } from "node:path"
 
-import { mkdir, readFile, readdir, rename, unlink, writeFile } from "../fs/resilient"
+import { lstat, mkdir, readFile, readdir, rename, unlink, writeFile, type Stats } from "../fs/resilient"
 import { getProcessStartIdentity } from "../locks"
 import { currentLauncherMachineId } from "./launcher-host"
 import type { ReflectionRequest, ReservedRun } from "./machine"
@@ -12,6 +12,16 @@ export interface ReflectionLauncherIdentity {
   readonly hostname: string
   readonly machineId: string | null
   readonly processStart: string | null
+}
+
+export async function historyStat(path: string): Promise<Stats | "missing" | "unreadable"> {
+  try {
+    return await lstat(path)
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return "missing"
+    console.warn("Could not inspect dream budget history", path, error)
+    return "unreadable"
+  }
 }
 
 export async function readRun(path: string): Promise<ReservedRun | null> {

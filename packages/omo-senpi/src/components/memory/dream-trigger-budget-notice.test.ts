@@ -181,6 +181,29 @@ test("#given a delivered notice #when persisting shown fails #then the process r
   expect((await f.misses())[0]?.shown).toBe(true)
 })
 
+test.each(["before", "during"])(
+  "#given a successful end #when the leaf changes %s settlement #then the notice waits for a matching turn",
+  async (when) => {
+    // given
+    const { f, pi, input, branch, ctx } = await setup()
+    await input("user")
+    await pi.dispatch("agent_end", {}, ctx)
+    // when
+    if (when === "before") branch.pop()
+    const pending = pi.dispatch("agent_settled", {}, ctx)
+    if (when === "during") branch.push({ type: "custom", customType: "hint" })
+    await pending
+    // then
+    expect(pi.entries).toHaveLength(0)
+    expect((await f.misses())[0]?.shown).toBeUndefined()
+    await input("user")
+    await pi.dispatch("agent_end", {}, ctx)
+    branch.push({ type: "custom", customType: "hint" })
+    await pi.dispatch("agent_settled", {}, ctx)
+    expect(pi.entries).toHaveLength(1)
+  },
+)
+
 test.each(["leaf", "tree", "lock"])(
   "#given a pending notice #when reading the branch races the %s #then delivery respects the snapshot",
   async (race) => {

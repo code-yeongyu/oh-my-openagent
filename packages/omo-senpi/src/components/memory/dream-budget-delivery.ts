@@ -1,5 +1,4 @@
-import { hasAgentMarker, type MemoryIdentityPaths } from "@oh-my-opencode/memory-core"
-import { dreamBudget } from "@oh-my-opencode/memory-core/completion-links"
+import { hasAgentMarker, loadDreamBudget, type MemoryIdentityPaths } from "@oh-my-opencode/memory-core"
 import type { MemoryExtensionAPI } from "./capabilities"
 import { DREAM_BUDGET_ENTRY_TYPE } from "./dream-budget-notice"
 import { textOf } from "./recall-session-read"
@@ -28,20 +27,21 @@ export async function deliverDreamBudgetNotice(
   pi: MemoryExtensionAPI,
   eventCtx: unknown,
   paths: MemoryIdentityPaths,
+  leaves: { ended: string; settled: string },
   current: () => boolean,
 ): Promise<void> {
   if (!isRecord(eventCtx) || !isRecord(eventCtx.sessionManager)) return
   const manager = eventCtx.sessionManager
   if (typeof manager.getBranch !== "function") return
-  const activeLeaf = (): unknown => (typeof manager.getLeafId === "function" ? manager.getLeafId() : undefined)
-  const leaf = activeLeaf()
-  if (typeof leaf !== "string" || !leaf) return
-  const branch: unknown = await manager.getBranch(leaf, { withoutImages: true })
+  const dreamBudget = await loadDreamBudget()
+  if (!dreamBudget) return
+  const branch: unknown = await manager.getBranch(leaves.settled, { withoutImages: true })
+  if (!Array.isArray(branch) || !branch.some((entry) => isRecord(entry) && entry.id === leaves.ended)) return
   if (!personStartedTurn(branch)) return
 
   await dreamBudget.deliverDreamBudgetMiss(paths, (miss) => {
     const before = branchEntryCount(eventCtx)
-    if (!current() || activeLeaf() !== leaf) return false
+    if (!current()) return false
     pi.appendEntry(DREAM_BUDGET_ENTRY_TYPE, miss)
     if (branchEntryCount(eventCtx) <= before) throw new Error("Dream notice was not appended")
     return true

@@ -11,6 +11,16 @@ export type AppendDreamBudgetMiss = (miss: DreamBudgetMiss) => void | boolean
 
 export const treeId = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
 
+export function isDreamBudgetPath(path: unknown): boolean {
+  return (
+    typeof path === "string" &&
+    path.startsWith("system/") &&
+    !path.includes("\\") &&
+    !path.includes("\0") &&
+    path.split("/").every((part: string) => part !== "" && part !== "." && part !== "..")
+  )
+}
+
 export function isDreamBudgetMiss(value: unknown): value is DreamBudgetMiss {
   if (!value || typeof value !== "object") return false
   const miss = value as Partial<DreamBudgetMiss>
@@ -29,15 +39,6 @@ export function isDreamBudgetMiss(value: unknown): value is DreamBudgetMiss {
     miss.totalTokens >= miss.targetTokens &&
     Array.isArray(miss.files) &&
     miss.files.length <= 3 &&
-    miss.files.every(
-      (file) =>
-        typeof file?.path === "string" &&
-        file.path.startsWith("system/") &&
-        !file.path.includes("\\") &&
-        !file.path.includes("\0") &&
-        file.path.split("/").every((part: string) => part !== "" && part !== "." && part !== "..") &&
-        Number.isSafeInteger(file.tokens) &&
-        file.tokens >= 0,
-    )
+    miss.files.every((file) => isDreamBudgetPath(file?.path) && Number.isSafeInteger(file.tokens) && file.tokens >= 0)
   )
 }
