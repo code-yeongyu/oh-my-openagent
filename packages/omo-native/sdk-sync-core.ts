@@ -501,7 +501,7 @@ function enabled(run: EnableRun): Answer<{
             "conflict",
             "This device cannot create the recovery phrase this account needs.",
             run.outcome.devices !== undefined && run.outcome.devices.length > 0
-              ? "Resolve the blocking devices in details.blocker_devices (update and sync them, or revoke stale records in `omo remote devices`), then call sync.enable again."
+              ? "Resolve the blocking devices in details.blocker_devices (update and sync them, or sign stale ones out with `omo account devices revoke <id>`), then call sync.enable again."
               : "Set up memory sync in the OmO desktop app.",
             {
               reason: "phrase_unavailable",

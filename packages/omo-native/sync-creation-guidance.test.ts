@@ -15,7 +15,7 @@ describe("phrase blocker guidance (#16125)", () => {
     expect(line).toContain("older than 5.1.74")
   })
 
-  test("#given never_synced reason #when rendered #then never claims older than 5.1.74 and points to omo remote devices", () => {
+  test("#given never_synced reason #when rendered #then never claims older than 5.1.74 and points to omo account devices revoke", () => {
     const line = describePhraseBlocker({
       label: "WorkPC",
       kind: "cli",
@@ -25,7 +25,7 @@ describe("phrase blocker guidance (#16125)", () => {
     })
     expect(line).toContain("WorkPC (CLI)")
     expect(line).toContain("hasn't synced since 2026-11-20")
-    expect(line).toContain("omo remote devices")
+    expect(line).toContain("`omo account devices revoke <id>`")
     expect(line).not.toContain("5.1.74")
   })
 
@@ -40,7 +40,7 @@ describe("phrase blocker guidance (#16125)", () => {
     expect(line).toContain("WorkPC (CLI)")
     expect(line).toContain("second record with this name")
     expect(line).toContain("2026-11-18")
-    expect(line).toContain("omo remote devices")
+    expect(line).toContain("`omo account devices revoke <id>`")
     expect(line).not.toContain("5.1.74")
   })
 
@@ -52,11 +52,11 @@ describe("phrase blocker guidance (#16125)", () => {
       lastSyncAt: "2026-11-15T00:00:00.000Z",
     })
     expect(fromOldServer).toContain("LegacyPC (desktop app)")
-    expect(fromOldServer).toContain("omo remote devices")
+    expect(fromOldServer).toContain("`omo account devices revoke <id>`")
     expect(fromOldServer).not.toContain("5.1.74")
 
     const fallback = updateDeviceFirst("LegacyPC")
-    expect(fallback).toContain("omo remote devices")
+    expect(fallback).toContain("`omo account devices revoke <id>`")
     expect(fallback).not.toContain("5.1.74")
   })
 

@@ -12,6 +12,9 @@ export const phraseCreationGuidance = {
   "no-surface": RUN_IT_YOURSELF,
 }
 
+/** The one command that removes another device from the account; `omo remote devices` only lists them. */
+const SIGN_OUT = "sign that device out with `omo account devices revoke <id>` (`omo account devices` lists the ids)"
+
 const kindLabel = (kind: string): string => {
   if (kind === "desktop") return "desktop app"
   if (kind === "cli") return "CLI"
@@ -40,14 +43,14 @@ export const describePhraseBlocker = (blocker: PhraseKeyBlocker): string => {
     case "older_client":
       return `Update OmO on ${tag} first (its last sync request came from an omo older than 5.1.74), then run \`omo sync enable\` again.`
     case "never_synced":
-      return `${tag} has sync on but hasn't synced since ${seen}. Open OmO there so it syncs, or remove it in \`omo remote devices\`, then run \`omo sync enable\` again.`
+      return `${tag} has sync on but hasn't synced since ${seen}. Open OmO there so it syncs, or ${SIGN_OUT}, then run \`omo sync enable\` again.`
     case "duplicate_record":
-      return `${tag} is a second record with this name, last seen ${seen}. Revoke the stale record in \`omo remote devices\`, then run \`omo sync enable\` again.`
+      return `${tag} is a second record with this name, last seen ${seen}. To remove the stale record, ${SIGN_OUT}, then run \`omo sync enable\` again.`
     default:
-      return `${tag} is blocking recovery phrase setup (last seen ${seen}). Update OmO there and let it sync, or revoke it in \`omo remote devices\`, then run \`omo sync enable\` again.`
+      return `${tag} is blocking recovery phrase setup (last seen ${seen}). Update OmO there and let it sync, or ${SIGN_OUT}, then run \`omo sync enable\` again.`
   }
 }
 
 /** Fallback when only a device label is known without structured blocker metadata (#16125). */
 export const updateDeviceFirst = (label: string): string =>
-  `${label} is blocking recovery phrase setup. Update OmO there and let it sync, or revoke a stale record in \`omo remote devices\`, then run \`omo sync enable\` again.`
+  `${label} is blocking recovery phrase setup. Update OmO there and let it sync, or ${SIGN_OUT}, then run \`omo sync enable\` again.`

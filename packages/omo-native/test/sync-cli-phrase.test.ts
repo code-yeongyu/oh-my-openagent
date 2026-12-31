@@ -312,8 +312,8 @@ test("#given the service names devices that block phrase keys on its state route
   })
   expect(r.exit).toBe(EXIT_UNSUPPORTED_HERE)
   expect(r.err.filter((line) => line.includes("is blocking recovery phrase setup"))).toEqual([
-    "Work MacBook (desktop app) is blocking recovery phrase setup (last seen 2026-11-19). Update OmO there and let it sync, or revoke it in `omo remote devices`, then run `omo sync enable` again.",
-    "build box (CLI) is blocking recovery phrase setup (last seen 2026-11-18). Update OmO there and let it sync, or revoke it in `omo remote devices`, then run `omo sync enable` again.",
+    "Work MacBook (desktop app) is blocking recovery phrase setup (last seen 2026-11-19). Update OmO there and let it sync, or sign that device out with `omo account devices revoke <id>` (`omo account devices` lists the ids), then run `omo sync enable` again.",
+    "build box (CLI) is blocking recovery phrase setup (last seen 2026-11-18). Update OmO there and let it sync, or sign that device out with `omo account devices revoke <id>` (`omo account devices` lists the ids), then run `omo sync enable` again.",
   ])
   expect(terminal.opened()).toBe(0)
   expect(r.f.entries).toEqual([])
@@ -328,7 +328,7 @@ test("#given the service refuses the phrase append naming a device to update #wh
   })
   expect(r.exit).toBe(EXIT_UNSUPPORTED_HERE)
   expect(r.err).toContain(
-    "Work MacBook (desktop app) is blocking recovery phrase setup (last seen x). Update OmO there and let it sync, or revoke it in `omo remote devices`, then run `omo sync enable` again.",
+    "Work MacBook (desktop app) is blocking recovery phrase setup (last seen x). Update OmO there and let it sync, or sign that device out with `omo account devices revoke <id>` (`omo account devices` lists the ids), then run `omo sync enable` again.",
   )
   expect(r.f.entries).toEqual([])
 })
