@@ -112,7 +112,7 @@ export async function readBranchSurface(eventCtx: unknown): Promise<BranchSurfac
   const getSessionId = manager.getSessionId
   if (typeof getBranch !== "function" || typeof getSessionId !== "function") return undefined
   const sessionId: unknown = Reflect.apply(getSessionId, manager, [])
-  const entries: unknown = await Reflect.apply(getBranch, manager, [])
+  const entries: unknown = await Reflect.apply(getBranch, manager, [undefined, { withoutImages: true }])
   if (!Array.isArray(entries) || typeof sessionId !== "string" || sessionId.length === 0) {
     return undefined
   }

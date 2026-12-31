@@ -1,4 +1,4 @@
-// One memory-sync selection per engine process (account-transport-api v10 section 7.3). The main thread, which captured
+// One memory-sync selection per engine process (sync-design bootstrap bounds). The main thread, which captured
 // senpi's private-descriptor table, classifies the launch here and claims a declared channel once (desktopClaim.ts). Each session Worker gets its own host-issued MessagePort
 // (senpi registerSessionWorkerPort): the settled outcome and every proxied request travel only on that port, and the
 // host refuses a handle another port opened. Errors and missing ports are unavailable, never the CLI source.
@@ -32,7 +32,9 @@ export interface HostMemorySync {
 }
 
 export const MEMORY_SYNC_CHANNEL = "memory-sync"
-/** The bootstrap bound (account-transport-api v11 section 7.3): the whole selection, sidecar load included (#12048). */
+/** How long the lazy device-account sidecar import may take before settling unavailable (#16044). */
+export const MEMORY_SYNC_SIDECAR_LOAD_MS = 60_000
+/** The bootstrap claim bound: starts once the sidecar has loaded and covers only the claim round trip (#16044). */
 export const MEMORY_SYNC_BOOTSTRAP_MS = 10_000
 export const MEMORY_SYNC_WORKER_DATA = "omo.memory-sync.v1"
 
@@ -91,16 +93,34 @@ async function select(options: Parameters<typeof selectHostMemorySyncSource>[0])
   try {
     if (!options.declared()) return { kind: "cli" }
     const timer = options.timer ?? systemBootstrapTimer
-    return await withinBootstrap(timer, (async () => (await options.sidecar()).claimInheritedDesktopSync(timer))())
+    const loaded = await withinSidecarLoad(timer, options.sidecar())
+    if (loaded === null) return { kind: "unavailable", reason: "private_channel_unavailable" }
+    return await withinBootstrap(timer, () => loaded.claimInheritedDesktopSync(timer))
   } catch {
     return { kind: "unavailable", reason: "selection_failed" }
   }
 }
 
-/** The bound starts before the sidecar loads; a claim that lands after it is discarded and its channel closed. */
+/** Bounds the sidecar import separately from the claim so a slow cold start does not forfeit desktop sync (#16044). */
+async function withinSidecarLoad(
+  timer: BootstrapTimer,
+  load: Promise<HostMemorySyncSidecar>,
+): Promise<HostMemorySyncSidecar | null> {
+  let cancel = () => {}
+  const bound = new Promise<null>((resolve) => {
+    cancel = timer.after(MEMORY_SYNC_SIDECAR_LOAD_MS, () => resolve(null))
+  })
+  void load.catch(() => undefined)
+  return await Promise.race([load, bound]).finally(() => cancel())
+}
+
+/**
+ * Covers only the claim round trip after the sidecar has loaded; a late claim is discarded and its channel closed.
+ * The bound is armed before the claim starts, so it runs out before the equally long bounds inside the claim.
+ */
 async function withinBootstrap(
   timer: BootstrapTimer,
-  claim: Promise<MemorySyncSelection>,
+  startClaim: () => Promise<MemorySyncSelection>,
 ): Promise<MemorySyncSelection> {
   let expired = false
   let cancel = () => {}
@@ -110,6 +130,7 @@ async function withinBootstrap(
       resolve({ kind: "unavailable", reason: "private_channel_unavailable" })
     })
   })
+  const claim = startClaim()
   void claim.then(
     (late) => {
       if (expired && late.kind === "desktop") late.channel.close()

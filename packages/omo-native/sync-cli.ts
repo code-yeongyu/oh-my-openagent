@@ -16,6 +16,7 @@ import { type SyncContext, signedInSyncContext } from "./sync-context"
 import { approve, spacedCode } from "./sync-approve-cli"
 import {
   CREATION_UNAVAILABLE,
+  describePhraseBlocker,
   phraseCreationGuidance,
   RUN_IT_YOURSELF,
   updateDeviceFirst,
@@ -154,8 +155,11 @@ async function enable(dependencies: SyncCommandDependencies): Promise<number> {
         return 1
       }
       if (reason === "phrase_unavailable") {
+        const blockers = details?.["blocker_devices"]
         const devices = details?.["devices"]
-        if (Array.isArray(devices) && devices.length > 0)
+        if (Array.isArray(blockers) && blockers.length > 0)
+          for (const blocker of blockers) dependencies.error(describePhraseBlocker(blocker))
+        else if (Array.isArray(devices) && devices.length > 0)
           for (const label of devices) dependencies.error(updateDeviceFirst(String(label)))
         else
           dependencies.error(phraseCreationGuidance[details?.["phrase_reason"] as keyof typeof phraseCreationGuidance])
