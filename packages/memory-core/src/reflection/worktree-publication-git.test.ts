@@ -49,9 +49,11 @@ for (const stopped of [false, true]) {
       appendFileSync(join(root, "mine.md"), "Diverge.\n")
       await commitAll(root, "independent")
       const mergeHead = join(dirname(lock), "MERGE_HEAD")
-      let unfinished: boolean | undefined
+      let attempted = false
+      let unfinished = false
       const attempt = () => {
         expect(existsSync(lock)).toBe(true)
+        attempted = true
         const merge = call("merge", "--no-edit", other)
         expect(merge.exitCode).not.toBe(0)
         expect(existsSync(lock)).toBe(true)
@@ -61,7 +63,7 @@ for (const stopped of [false, true]) {
       }
       const save = run({
         afterPublicationWrite() {
-          if (!existsSync(lock) || unfinished !== undefined) return
+          if (!existsSync(lock) || attempted) return
           if (stopped) throw Error("stop")
           attempt()
         },
@@ -76,7 +78,7 @@ for (const stopped of [false, true]) {
         const result = await save
         expect(result.outcome).toBe(unfinished ? "parent_dirty" : "merged")
       }
-      expect(unfinished).toBeDefined()
+      expect(attempted).toBe(true)
       expect(existsSync(mergeHead)).toBe(unfinished)
       expect(publicationNotice(root).includes("git merge --abort")).toBe(unfinished)
       if (unfinished) await git(root, "merge", "--abort")

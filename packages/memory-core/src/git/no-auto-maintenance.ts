@@ -5,4 +5,4 @@ import { gitArgs } from "./repo-arguments"
 // outside every memory lock (omo #10177). Packing belongs to `maintain()` under the maintenance
 // lock only, so every mutation on the memory commit/merge path carries these flags - including
 // the reflection integration merge, which runs through the exec boundary directly.
-export const NO_AUTO_MAINTENANCE = gitArgs("-c", "maintenance.auto=false", "-c", "gc.auto=0")
+export const NO_AUTO_MAINTENANCE = /* @__PURE__ */ gitArgs("-c", "maintenance.auto=false", "-c", "gc.auto=0")

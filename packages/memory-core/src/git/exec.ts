@@ -247,7 +247,7 @@ function spawnGitCommand(
 // Any index-reading command (`status`, `add`, `diff`), not only commit, starts the builtin fsmonitor
 // daemon when a user's config enables it; the daemon then outlives git, holds the activity fd and
 // keeps the repo busy (#10391). Command-line `-c` outranks every config file and reaches hooks too.
-const NO_FSMONITOR = gitArgs("-c", "core.fsmonitor=false")
+const NO_FSMONITOR = /* @__PURE__ */ gitArgs("-c", "core.fsmonitor=false")
 
 export function createNodeGitExec(runtime: NodeGitExecRuntime = {}): GitExec {
   const platform = runtime.platform ?? process.platform

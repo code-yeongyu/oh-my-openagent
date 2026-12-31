@@ -5,4 +5,4 @@ import { gitArgs } from "./repo-arguments"
 // `log.follow=true` turns a single-pathspec log into `--follow`, which `--no-renames` rejects outright
 // (#10726 review). Every memory read that parses `log`/`show -s` output carries these so the user's
 // settings cannot change the answer.
-export const STABLE_LOG_OUTPUT = gitArgs("-c", "log.showSignature=false", "-c", "log.follow=false")
+export const STABLE_LOG_OUTPUT = /* @__PURE__ */ gitArgs("-c", "log.showSignature=false", "-c", "log.follow=false")
