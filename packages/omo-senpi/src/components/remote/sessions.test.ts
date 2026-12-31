@@ -17,7 +17,8 @@ import { type ContractHost, withContractHost } from "../../../../senpi-task/src/
 import { createLiveThreadSurface } from "../thread/live-surface"
 import { DEADLINES } from "./deadlines"
 import { wireFailure } from "./local-wire"
-import { createLocalSessions } from "./local-sessions"
+import { createLocalSessions, sameFolder } from "./local-sessions"
+import type { FindTranscript } from "./local-transcript"
 import { canonicalizeThreadHandle, handleOf } from "./seams"
 import { clientMessageIdOf } from "../thread/remote/client-message-id"
 import { personIdentity } from "./sessions"
@@ -1075,7 +1076,55 @@ describe("an open on this device", () => {
     expect(JSON.stringify(details({ reason: "held by /private/x", action: 3 }))).not.toMatch(
       /private|engine_reason|engine_action/,
     )
+    expect(details({ reason: "a".repeat(65), action: "b".repeat(64) })).not.toHaveProperty("engine_reason")
+    expect(details({ reason: "a".repeat(65), action: "b".repeat(64) })).toHaveProperty("engine_action")
     expect(details(undefined)).toMatchObject({ engine_code: "session_path_in_use" })
+  })
+
+  test.each([
+    ["numbers and the same one", 5n, 5n, true],
+    ["numbers and another one", 5n, 6n, false],
+    ["no numbers, but one resolved path", 0n, 0n, true],
+    ["no numbers and another resolved path", 0n, 0n, false],
+    ["a number on one side only", 5n, 0n, false],
+  ])(
+    "#given two paths on a file system with %s #then the folders are the same only when they are",
+    async (_, one, two, same) => {
+      const resolved = async (path: string) => (same ? "/real" : path)
+      expect(await sameFolder({ path: "/a", dev: 1n, ino: one }, { path: "/b", dev: 1n, ino: two }, resolved)).toBe(
+        same,
+      )
+    },
+  )
+
+  test("#given a parked session that someone opens in its own folder meanwhile #when it is opened with another one #then the caller is refused, not answered with it", async () => {
+    const [own, other] = [mkdtempSync(join(tmpdir(), "own-")), mkdtempSync(join(tmpdir(), "other-"))]
+    try {
+      const row: ThreadHostSession = { sessionId: "rpc-1", durableSessionId: "dur-1", cwd: own }
+      const local = createLocalSessions(
+        async () =>
+          ({
+            socket: "fake.sock",
+            listSessions: async () => [],
+            openSession: async () => row,
+          }) as unknown as ThreadHost,
+        {
+          transcripts: () =>
+            ({
+              kind: "found",
+              session_path: join(own, "s.jsonl"),
+              session_kind: "interactive",
+              cwd: own,
+            }) as ReturnType<FindTranscript>,
+        },
+      )
+      expect(await local.reopen("local", "dur-1", other)).toMatchObject({
+        details: { reason: "session_running_elsewhere", cwd: own },
+      })
+      expect(await local.reopen("local", "dur-1", own)).toMatchObject({ kind: "ok", key: "dur-1" })
+    } finally {
+      for (const dir of [own, other]) rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   test("#given an unfamiliar engine refusal #then get keeps the code and drops the diagnostic", async () => {
