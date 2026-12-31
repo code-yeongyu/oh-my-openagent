@@ -271,12 +271,33 @@ describe("the approval of the screen ends", () => {
     expect(user.asked).toHaveLength(2)
   })
 
-  test("with its engine", async () => {
+  test("with its engine when the host ends that one: the next one asks", async () => {
+    const user = subject()
+    await user.answered(true)
+    await user.runtime.close()
+    await user.answered(true)
+    expect(user.asked).toHaveLength(2)
+  })
+
+  test("with an engine that dies between two calls, and nothing asks before the user writes", async () => {
     const user = subject()
     await user.answered(true)
     user.exit()
+    await Promise.resolve()
+    expect(await user.call()).toMatchObject({ failure: { code: "COMPUTER_NOT_ALLOWED", reason: "engine_lost" } })
+    expect([user.asked.length, user.told.length]).toEqual([1, 1])
+    await user.runtime.userMessage()
     await user.answered(true)
     expect(user.asked).toHaveLength(2)
+  })
+
+  test("and an engine that dies after the release leaves nothing to be told", async () => {
+    const user = subject()
+    await user.answered(true)
+    await user.runtime.endWork()
+    user.exit()
+    await user.answered(true)
+    expect([user.asked.length, user.told.length]).toEqual([2, 0])
   })
 
   test("with a changed rule", async () => {

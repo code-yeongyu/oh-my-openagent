@@ -19,7 +19,7 @@ import { BRIEF_ENGINE } from "./brief-engine"
 import { captureCaps } from "./capture-caps"
 import { type ConsentDecisions, handOverConsent } from "./consent-file"
 import { CONTROL_CONFIRM_TIMEOUT_MS } from "./control-confirm"
-import { type CellLifetimes, DesktopUsers } from "./desktop-users"
+import { type CellLifetimes, DesktopUsers, mayUseForeground } from "./desktop-users"
 import { EngineConsent } from "./engine-consent"
 import { launchOptions, startEngine } from "./engine-launch"
 import { ForegroundApproval } from "./foreground-approval"
@@ -37,13 +37,6 @@ interface EvalSession {
   readonly engine: ChildEngine
   readonly consent: EngineConsent
   readonly tools: ReturnType<typeof createComputerTools>
-}
-
-/** Whether the call may have left a lease behind: it says so, or it failed and cannot rule it out. */
-function mayUseForeground(receipt: CallReceipt): boolean {
-  if ("failure" in receipt) return true
-  // A picture is a read, and carries no reports.
-  return "reports" in receipt && receipt.reports.some(({ route }) => route === "foreground_hid")
 }
 
 /** What the computer needs of its Senpi session. */
@@ -141,7 +134,7 @@ export function createComputerEvalRuntime(
       dropScreen()
     },
   })
-  const screen = new ForegroundApproval(ask)
+  const screen = new ForegroundApproval(ask, () => notices.tell("engine_lost"))
   const notices = new RefusalNotices(warnUser)
   const requests = new UserRequests({
     settings,
@@ -174,6 +167,7 @@ export function createComputerEvalRuntime(
   async function tellEngine(): Promise<void> {
     const told = current
     if (told === undefined || (await told.consent.follow(decisions()))) return
+    screen.end()
     await told.engine.close()
   }
 

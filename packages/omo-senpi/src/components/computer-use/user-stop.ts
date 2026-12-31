@@ -75,7 +75,11 @@ export class RefusalNotices {
 
   see(receipt: CallReceipt): void {
     const notice = noticeOf(receipt)
-    if (notice === undefined || this.#told.has(notice)) return
+    if (notice !== undefined) this.tell(notice)
+  }
+
+  tell(notice: Notice): void {
+    if (this.#told.has(notice)) return
     this.#told.add(notice)
     this.#tell(NOTICES[notice])
   }

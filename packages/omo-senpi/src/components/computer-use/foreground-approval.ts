@@ -7,7 +7,7 @@ import { ComputerNotAllowed } from "./run-approvals"
 import { RunQuestion, type Stop } from "./run-question"
 import { type CallReceipt, screenStopOf } from "./user-stop"
 
-type Engine = Pick<ChildEngine, "appInFront" | "grantForeground">
+type Engine = Pick<ChildEngine, "appInFront" | "exited" | "grantForeground">
 
 /** What the user reads. An approval covers the screen and not one app, so the app in front is named as what it is. */
 function question(name: string | undefined): UserQuestion {
@@ -34,8 +34,11 @@ export class ForegroundApproval {
   #engine: Engine | undefined
   #granting: Promise<void> | undefined
   #run = new AbortController()
+  readonly #onLost: () => void
 
-  constructor(ask: (question: UserQuestion, signal: AbortSignal) => Promise<boolean>) {
+  /** `onLost`: the engine was gone while it had the approval, and no call is left that could say so. */
+  constructor(ask: (question: UserQuestion, signal: AbortSignal) => Promise<boolean>, onLost: () => void) {
+    this.#onLost = onLost
     this.#question = new RunQuestion(async (signal) => ask(question(await this.#engine?.appInFront(signal)), signal))
   }
 
@@ -46,8 +49,7 @@ export class ForegroundApproval {
 
   /** Resolves when the engine has the user's approval. */
   async take(engine: Engine, signal: AbortSignal): Promise<void> {
-    if (this.#engine !== engine) this.end()
-    this.#engine = engine
+    if (this.#engine !== engine) this.#follow(engine)
     const { signal: run } = this.#run
     const answer = await this.#question.answer(signal)
     if (answer !== "approved") throw new ComputerNotAllowed(answer)
@@ -65,7 +67,18 @@ export class ForegroundApproval {
     }
   }
 
-  /** The approval ends with the release that the caller asks the engine for. */
+  /** One that is gone while it has the approval may have taken the user's stop with it, also between two calls. */
+  #follow(engine: Engine): void {
+    this.end()
+    this.#engine = engine
+    void engine.exited.then(() => {
+      if (this.#engine !== engine || !this.isGiven) return
+      this.stop("engine_lost")
+      this.#onLost()
+    })
+  }
+
+  /** The approval ends with the release that the caller asks the engine for, or with the engine it is about to end. */
   end(): void {
     this.#question.end()
     this.#run.abort(new Error("The use of the screen is over"))
