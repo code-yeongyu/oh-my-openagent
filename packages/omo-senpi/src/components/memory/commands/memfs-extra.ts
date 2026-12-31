@@ -3,7 +3,8 @@
 // `diff` mirrors the letta CLI exit-2 semantics for a dirty tree by returning
 // warning-level text; `tokens` is the bytes/4 system-prompt estimate.
 
-import { createRepoBackup, listRepoBackups, restoreRepoBackup } from "./backup"
+import { AGREEMENTS_LOG_EXCLUDE } from "@oh-my-opencode/memory-core"
+import { createRepoBackup, listRepoBackups, restoreRepoBackup, withBackupLock } from "./backup"
 import { requireExistingRepo, type MemfsSubcommand } from "./memfs-shared"
 import { runGit } from "./repo"
 import { estimateSystemTokens } from "./tokens"
@@ -13,7 +14,7 @@ export const memfsBackup: MemfsSubcommand = async ({ deps, ctx, identity }) => {
   const repo = requireExistingRepo(deps, identity)
   if (typeof repo === "string") return respond(ctx, repo, "error")
 
-  const path = await createRepoBackup(deps, identity)
+  const path = await withBackupLock(identity, () => createRepoBackup(deps, identity))
   return respond(ctx, `backup written to ${path}`)
 }
 
@@ -40,7 +41,8 @@ export const memfsRestore: MemfsSubcommand = async ({ deps, ctx, parsed, identit
     return respond(ctx, `unknown backup: ${name}; available: ${backups.join(", ")}`, "error")
   }
 
-  const result = await restoreRepoBackup(deps, identity, name)
+  const result = await withBackupLock(identity, () => restoreRepoBackup(deps, identity, name))
+  if ("refused" in result) return respond(ctx, result.refused, "error")
   const safety = result.safetyBackup === undefined ? "" : `; safety backup at ${result.safetyBackup}`
   return respond(ctx, `restored ${result.restored} into ${identity.identityPaths.repo}${safety}`)
 }
@@ -49,7 +51,7 @@ export const memfsDiff: MemfsSubcommand = async ({ deps, ctx, identity }) => {
   const repo = requireExistingRepo(deps, identity)
   if (typeof repo === "string") return respond(ctx, repo, "error")
 
-  const result = await runGit(deps, repo.dir, ["diff"])
+  const result = await runGit(deps, repo.dir, ["diff", "--", ".", AGREEMENTS_LOG_EXCLUDE])
   if (result.code !== 0) {
     return respond(ctx, `git diff failed: ${result.stderr.trim() || `exit ${result.code}`}`, "error")
   }

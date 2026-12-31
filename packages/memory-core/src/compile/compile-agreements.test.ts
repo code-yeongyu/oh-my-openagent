@@ -137,3 +137,22 @@ describe("compiled memory block: the <agreements> section (prompt-byte contract)
     expect(second).toBe(first)
   })
 })
+
+it("omits the operation log and preserves literal words around controls", async () => {
+  // given
+  const repo = await repoWith({
+    "agreements.ops": '{"op":"unknown","text":"unlisted marker"}\n',
+    [AGREEMENTS_PATH]:
+      "---\ndescription: Rules\n---\n- [project] Do \x1b[Not send\n- [global] \x1b]0;Never \x07delete \x1b[31mdata\x1b[0m\n",
+  })
+  // when
+  const block = await compileMemoryBlockAtRevision(repo, await repo.head(), { agentId: "agent-one" })
+  // then
+  expect(block).not.toContain("agreements.ops")
+  expect(block).not.toContain("unlisted marker")
+  expect(
+    compiledAgreementItems(block)
+      .map((item) => item.text)
+      .sort(),
+  ).toEqual(["Do [Not send", "]0;Never delete data"])
+})

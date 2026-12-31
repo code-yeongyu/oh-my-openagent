@@ -105,5 +105,5 @@ describe("agreements and the cached prompt prefix (prompt-cache contract)", () =
       { customType: AGREEMENT_FLAGGED_ENTRY_TYPE, data: { id: ID, text: TEXT, n: 3, by: "agent" } },
     ])
     expect(compiledAgreement(refreshed?.systemPrompt)).toEqual({ n: 3, flagged: true, text: TEXT })
-  }, 30_000)
+  })
 })

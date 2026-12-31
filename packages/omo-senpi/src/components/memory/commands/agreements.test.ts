@@ -228,7 +228,7 @@ describe("/agreements: the person's own write path", () => {
     ])
     expect((await repo.log())[0]?.trailers["Omo-Writer"]).toBe("human-command")
     expect(deps.busts).toHaveLength(1)
-  }, 30_000)
+  })
 
   test("#given an agreement the person wrote #when the person acks it and then drops it #then ack resets the count and drop removes it", async () => {
     // given
@@ -244,7 +244,7 @@ describe("/agreements: the person's own write path", () => {
     // then
     expect(acked[0]).toMatchObject({ id, n: 0, status: "active" })
     expect(await ledger()).toEqual([])
-  }, 30_000)
+  })
 
   test("#given no such id #when the person acks it #then nothing is committed", async () => {
     // given
@@ -257,7 +257,7 @@ describe("/agreements: the person's own write path", () => {
     // then
     expect(text).toContain("no agreement has id 0123456789")
     expect(await repo.head()).toBe(before)
-  }, 30_000)
+  })
 })
 
 test("agreement replies and notifications display plain Korean without changing the stored rule", async () => {

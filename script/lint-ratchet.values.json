@@ -130,11 +130,6 @@
       30000
     ]
   },
-  "packages/memory-core/src/facts/agreements-replay.test.ts": {
-    "timeout": [
-      30000
-    ]
-  },
   "packages/memory-core/src/facts/extraction-legacy-header.test.ts": {
     "timeout": [
       60000,
@@ -1281,13 +1276,6 @@
   "packages/omo-senpi/src/components/lsp/post-edit-diagnostics.test.ts": {
     "unresolved": 9
   },
-  "packages/omo-senpi/src/components/memory/commands/agreements.test.ts": {
-    "timeout": [
-      30000,
-      30000,
-      30000
-    ]
-  },
   "packages/omo-senpi/src/components/memory/commands/doctor-receipts.ts": {
     "unresolved": 1
   },
@@ -1390,15 +1378,6 @@
   "packages/omo-senpi/src/components/memory/dream-selector.test.ts": {
     "timeout": [
       15000
-    ]
-  },
-  "packages/omo-senpi/src/components/memory/facts-agreement-flow.test.ts": {
-    "timeout": [
-      30000,
-      30000,
-      30000,
-      30000,
-      30000
     ]
   },
   "packages/omo-senpi/src/components/memory/facts-applied-recovery.test.ts": {
@@ -1695,18 +1674,6 @@
       30000
     ]
   },
-  "packages/omo-senpi/src/components/memory/palace/entry-collector.test.ts": {
-    "timeout": [
-      30000,
-      30000,
-      30000
-    ]
-  },
-  "packages/omo-senpi/src/components/memory/palace/history-collector.test.ts": {
-    "timeout": [
-      30000
-    ]
-  },
   "packages/omo-senpi/src/components/memory/palace/people.test.ts": {
     "timeout": [
       30000,
@@ -1739,11 +1706,6 @@
       30000,
       30000,
       30000,
-      30000
-    ]
-  },
-  "packages/omo-senpi/src/components/memory/prompt-agreements-cache.test.ts": {
-    "timeout": [
       30000
     ]
   },

@@ -22,7 +22,7 @@ export interface AgreementsPolicy {
   readonly maxItems: number
 }
 
-export const DEFAULT_AGREEMENTS_POLICY: AgreementsPolicy = { needsHumanThreshold: 3, maxItems: 64 }
+export const DEFAULT_AGREEMENTS_POLICY: AgreementsPolicy = { needsHumanThreshold: 3, maxItems: 128 }
 
 export interface FactsKnownAgreement {
   readonly id: string

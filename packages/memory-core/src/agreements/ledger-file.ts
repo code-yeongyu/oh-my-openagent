@@ -5,6 +5,7 @@ import type { GitMemoryRepo } from "../git"
 import { parseMemoryFile, renderMemoryFile } from "../memfs"
 import { stampReceipt } from "../tools/claim-frontmatter"
 import { parseAgreementsLedger, serializeAgreementsLedger } from "./format"
+import { agreementModelText } from "./render"
 import { legacyAgreementEvents, serializeAgreementEvents } from "./events"
 import { AGREEMENTS_DESCRIPTION, AGREEMENTS_PATH, type AgreementItem, type FactsKnownAgreement } from "./types"
 
@@ -70,5 +71,5 @@ export function renderAgreementsFile(
 }
 
 export function knownAgreementsOf(items: readonly AgreementItem[]): readonly FactsKnownAgreement[] {
-  return items.map(({ id, scope, by, text, n }) => ({ id, scope, by, text, n }))
+  return items.map(({ id, scope, by, text, n }) => ({ id, scope, by, text: agreementModelText(text), n }))
 }

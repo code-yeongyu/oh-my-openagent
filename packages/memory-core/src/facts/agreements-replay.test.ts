@@ -235,13 +235,13 @@ test("independent committed batches replay one event without a second increment"
   expect(await repo.head()).toBe(head)
   expect(agreementItemsOf(await readFile(join(root, AGREEMENTS_PATH), "utf8"))[0]?.n).toBe(1)
   expect((await repo.status()).trim()).toBe("")
-}, 30_000)
+})
 
 function learnRule(index: number) {
   return { ...record(`learn-${index}`), text: `Check release gate ${index}`, date: "2026-10-03" }
 }
 
-test("#given one committed complaint #when a 65th rule arrives #then the oldest untouched rule makes room", async () => {
+test("#given one committed complaint #when a 129th rule arrives #then the oldest untouched rule makes room", async () => {
   // given
   const { root, path } = await fixture()
   const repo = new GitMemoryRepo({ dir: root, agentId: "fixture" })
@@ -256,11 +256,11 @@ test("#given one committed complaint #when a 65th rule arrives #then the oldest 
   expect(await commit([{ ...record("learn"), text }])).toMatchObject([{ id, n: 0 }])
   expect(await commit([{ ...correction("complaint"), id, date: "2026-10-02" }])).toMatchObject([{ id, n: 1 }])
   const oldest = learnRule(1)
-  const others = Array.from({ length: 62 }, (_, i) => ({ ...learnRule(i + 2), date: "2026-10-04" }))
-  expect(await commit([oldest, ...others])).toHaveLength(64)
+  const others = Array.from({ length: 126 }, (_, i) => ({ ...learnRule(i + 2), date: "2026-10-04" }))
+  expect(await commit([oldest, ...others])).toHaveLength(128)
 
   // when
-  const incoming = { ...learnRule(64), date: "2026-10-05" }
+  const incoming = { ...learnRule(128), date: "2026-10-05" }
   const items = await commit([incoming])
 
   // then
@@ -271,11 +271,11 @@ test("#given one committed complaint #when a 65th rule arrives #then the oldest 
   expect((await repo.log())[0]?.trailers["Omo-Agreement-Evicted"]).toBe(agreementId(oldest.text))
 })
 
-test("#given 64 legacy rules at one #when a new rule arrives #then it is refused without replacing a rule", async () => {
+test("#given 128 legacy rules at one #when a new rule arrives #then it is refused without replacing a rule", async () => {
   // given
   const { root, path } = await fixture()
   const repo = new GitMemoryRepo({ dir: root, agentId: "fixture" })
-  const rules = Array.from({ length: 64 }, (_, i) => learnRule(i))
+  const rules = Array.from({ length: 128 }, (_, i) => learnRule(i))
   const ledger = renderAgreementsFile(
     undefined,
     rules.map(({ text, date }) => ({
@@ -294,7 +294,7 @@ test("#given 64 legacy rules at one #when a new rule arrives #then it is refused
   const head = await repo.head()
 
   // when
-  const incoming = { ...learnRule(64), date: "2026-10-05" }
+  const incoming = { ...learnRule(128), date: "2026-10-05" }
   const result = await applyFactsBatch(repo, { batchId: randomUUID(), records: [], agreements: [incoming] }, AUTHOR)
 
   // then

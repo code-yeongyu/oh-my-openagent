@@ -1,6 +1,6 @@
 // Shared plumbing between the /memfs dispatcher and its subcommand handlers.
 
-import type { GitMemoryRepo } from "@oh-my-opencode/memory-core"
+import { isAgreementLog, type GitMemoryRepo } from "@oh-my-opencode/memory-core"
 
 import type { ParsedCommandArgs } from "./args"
 import { hasGitRepo, openRepo } from "./repo"
@@ -23,4 +23,8 @@ export function noRepoText(identity: MemoryCommandIdentity): string {
 export function requireExistingRepo(deps: MemoryCommandDeps, identity: MemoryCommandIdentity): GitMemoryRepo | string {
   if (!hasGitRepo(identity)) return noRepoText(identity)
   return openRepo(deps, identity)
+}
+
+export function visibleStatus(line: string): boolean {
+  return !line.slice(3).split(" -> ").some(isAgreementLog)
 }
