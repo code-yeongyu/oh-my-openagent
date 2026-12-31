@@ -31,7 +31,6 @@ function sessions() {
   return { root, a, b }
 }
 const hourAgo = Date.now() / 1000 - 3600
-/** Folders nobody touched lately: the state a real miss is judged in. */
 /** A folder's change mark cannot be set back, so this waits until the last change is old enough to be told from a new one. */
 const settle = (...folders: string[]) => {
   const last = Math.max(...folders.map((folder) => statSync(folder).ctimeMs))
@@ -117,9 +116,13 @@ test("#given old broken files, a folder, a dangling link and other sessions #the
 
 test("#given a folder that changed a moment ago #then its mark proves nothing yet", () => {
   const { root, a, b } = sessions()
-  settle(b, root)
-  utimesSync(a, new Date(), new Date())
-  expect(findTranscript(root, ID)).toEqual({ kind: "unreadable" })
+  settle(a, b, root)
+  // Newer than any look, so a slow machine sees it as a fast one does.
+  const changedNs = BigInt(Date.now() + 60_000) * 1_000_000n
+  const folders = (path: string) =>
+    transcriptFiles.folders(path).map((folder) => (folder.path === a ? { ...folder, changedNs } : folder))
+  expect(findTranscript(root, ID)).toEqual({ kind: "gone" })
+  expect(findTranscript(root, ID, { ...transcriptFiles, folders })).toEqual({ kind: "unreadable" })
 })
 
 test.each(["folder", "broken file"])("#given a %s named for the session #then it is not called absent", (kind) => {
