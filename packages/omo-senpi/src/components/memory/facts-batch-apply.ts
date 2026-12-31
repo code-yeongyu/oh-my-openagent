@@ -6,6 +6,9 @@ import {
   GitMemoryRepo,
   LockContentionError,
   applyFactsRecovery,
+  DEFAULT_AGREEMENTS_POLICY,
+  queueAgreementRefusals,
+  type AgreementRefusal,
   buildDefaultSeedFiles,
   createLockRecord,
   findFactsBatchReceipt,
@@ -201,6 +204,9 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
   // A stored plan from an older HEAD that wrote nothing is re-planned, never left to fail for good (#15417).
   if (recovery === undefined || (await isUnappliedStaleFactsRecovery(options.repo, recovery))) {
     const { planFactsMutation, FactsPlanParentDirtyError } = await import("#omo-memory-commands-runtime")
+    // Capacity may have changed after extraction, or this may be a recovered run.
+    const refusals: AgreementRefusal[] = []
+    const policy = options.agreementsPolicy ?? DEFAULT_AGREEMENTS_POLICY
     try {
       recovery = await planFactsMutation(
         options.repo,
@@ -212,13 +218,21 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
             slugs: tie.slugs.join(","),
             chosen: tie.chosen,
           }),
-        options.agreementsPolicy,
-        (event) => logAgreementEvent(options.logger, options.ledger.batchId, event),
+        policy,
+        (event) => {
+          logAgreementEvent(options.logger, options.ledger.batchId, event)
+          if (event.kind === "refused")
+            refusals.push({ text: event.text, maxItems: policy.maxItems, eventKey: event.eventKey })
+        },
       )
     } catch (error) {
       if (error instanceof FactsPlanParentDirtyError) return { outcome: "parent_dirty", detail: error.message }
       throw error
     }
+    await queueAgreementRefusals(
+      { noticesDir: options.identity.paths.notices, locksDir: options.identity.paths.locks },
+      refusals,
+    )
     if (recovery.paths.length === 0) return { outcome: "unchanged" }
     await updateRunLedger(`${options.runDir}/ledger.json`, {
       headBeforeApply: recovery.headBeforeApply,

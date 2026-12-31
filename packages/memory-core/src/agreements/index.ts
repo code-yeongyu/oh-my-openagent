@@ -30,7 +30,7 @@ export {
   type AgreementsMutation,
 } from "./mutate"
 export { describeAgreementsToolViolation } from "./guard"
-export { renderAgreementsSection } from "./render"
+export { renderAgreementsSection, renderAgreementRefusal, type AgreementRefusal } from "./render"
 export {
   AgreementRecordValidationError,
   agreementTextProblem,
@@ -49,5 +49,6 @@ export {
 export {
   AGREEMENTS_NOTICE_WATERMARK_FILENAME,
   consumeAgreementsNoticeDelta,
+  queueAgreementRefusals,
   type ConsumeAgreementsNoticeOptions,
 } from "./notice-watermark"

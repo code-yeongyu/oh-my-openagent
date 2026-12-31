@@ -2,6 +2,8 @@
 // (appendEntry + registerEntryRenderer); sendMessage is never used because senpi turns it into
 // user-role model context. The agent learns about the same flag through the <memory_notice> line.
 
+import { wrapTextWithAnsi } from "@earendil-works/pi-tui"
+import { renderAgreementRefusal, stripDisplayControls, type AgreementRefusal } from "@oh-my-opencode/memory-core"
 import type { EntryRenderer } from "@code-yeongyu/senpi"
 
 import { joinFields, noticeComponent, normalizeRendererText } from "./worker/entry-renderers"
@@ -15,16 +17,26 @@ export interface AgreementFlaggedRecord {
   readonly by: "human" | "agent"
 }
 
-export const renderAgreementFlaggedEntry: EntryRenderer<AgreementFlaggedRecord> = (entry, options, theme) => {
+export type AgreementNoticeRecord = AgreementFlaggedRecord | AgreementRefusal
+
+export const renderAgreementFlaggedEntry: EntryRenderer<AgreementNoticeRecord> = (entry, options, theme) => {
   const record = entry.data
   if (!record) return undefined
+  const text = stripDisplayControls(normalizeRendererText(record.text))
+  if ("maxItems" in record) {
+    const line = renderAgreementRefusal({ ...record, text })
+    return {
+      render: (width: number) => wrapTextWithAnsi(theme.fg("warning", line), width),
+      invalidate: () => {},
+    }
+  }
   const id = normalizeRendererText(record.id)
   return noticeComponent(
     {
       glyph: "!",
       title: "Agreement needs review",
       tone: "warning",
-      why: `"${normalizeRendererText(record.text)}" (recorded x${record.n})`,
+      why: `"${text}" (recorded x${record.n})`,
       extra: [
         { text: `/agreements explain ${id} shows what the count means.`, tone: "dim" as const },
         {

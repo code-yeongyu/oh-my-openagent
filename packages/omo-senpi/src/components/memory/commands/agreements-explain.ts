@@ -37,7 +37,7 @@ export async function explain(
     `Local HEAD | scope: ${item.scope} | status: ${item.status}`,
     `recorded by: ${item.by} (ledger label, not a verified speaker)`,
     "authority: this record grants no permission.",
-    `recorded x${item.n}: extraction counts first observations and repeats, not verified violations.`,
+    `recorded x${item.n}: new rules start at zero. Only reported breaches increase the count. Older counts may include first observations and repeats.`,
     `since: ${item.since ?? "unknown"} | last: ${item.last ?? "unknown"}`,
     `lifetime: no individual expiry. The whole ledger's projection expires: ${expiry}.`,
     evidence,

@@ -12,7 +12,7 @@ const DATE = "2026-01-02"
 const SOURCE = { sessionId: "private-session", messageId: "private-message" }
 
 describe("explainAgreement: recorded counts and receipt membership", () => {
-  test("#given a first observation then a reaffirmation #when explained #then n is 1 then 2 and the original source still matches", () => {
+  test("#given a new rule then a reported breach #when explained #then n is 0 then 1 and the original source still matches", () => {
     // given
     const first = applyAgreementRecords(
       [],
@@ -30,7 +30,7 @@ describe("explainAgreement: recorded counts and receipt membership", () => {
           source: { ...SOURCE, messageId: "later" },
         },
       ],
-      { ...DEFAULT_AGREEMENTS_POLICY, needsHumanThreshold: 2 },
+      { ...DEFAULT_AGREEMENTS_POLICY, needsHumanThreshold: 1 },
       first.receipts,
     )
 
@@ -51,7 +51,7 @@ describe("explainAgreement: recorded counts and receipt membership", () => {
       scope: "project",
       by: "agent",
       status: "active",
-      n: 1,
+      n: 0,
       since: DATE,
       last: DATE,
     })
@@ -60,7 +60,7 @@ describe("explainAgreement: recorded counts and receipt membership", () => {
       scope: "project",
       by: "agent",
       status: "needs-human",
-      n: 2,
+      n: 1,
       since: DATE,
       last: "2026-01-03",
     })
@@ -80,7 +80,7 @@ describe("explainAgreement: recorded counts and receipt membership", () => {
     const flagged = applyAgreementRecords(
       recorded.items,
       [{ action: "reaffirm", id: ID, date: "2026-01-03", source: { ...SOURCE, messageId: "later" } }],
-      { ...DEFAULT_AGREEMENTS_POLICY, needsHumanThreshold: 2 },
+      { ...DEFAULT_AGREEMENTS_POLICY, needsHumanThreshold: 1 },
       recorded.receipts,
     )
     const acknowledged = ackAgreement(flagged.items, ID)
@@ -90,7 +90,7 @@ describe("explainAgreement: recorded counts and receipt membership", () => {
     const after = explainAgreement(renderAgreementsFile(undefined, acknowledged ?? [], flagged.receipts), ID, SOURCE)
 
     // then
-    expect(before.item).toMatchObject({ n: 2, status: "needs-human" })
+    expect(before.item).toMatchObject({ n: 1, status: "needs-human" })
     expect(after.item).toMatchObject({ n: 0, status: "active" })
     expect(after.sourceMatch).toBe(true)
   })
@@ -107,7 +107,7 @@ describe("explainAgreement: recorded counts and receipt membership", () => {
     const result = explainAgreement(renderAgreementsFile(undefined, recorded.items, recorded.receipts), ID)
 
     // then
-    expect(result.item?.n).toBe(1)
+    expect(result.item?.n).toBe(0)
     expect(result.sourceMatch).toBeUndefined()
   })
 })

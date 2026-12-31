@@ -48,6 +48,29 @@ describe("/agreements explain", () => {
   const source = { sessionId: "private-session", messageId: "private-message" }
   const pair = `${source.sessionId} ${source.messageId}`
 
+  test("#given a reminder with a receipt #when explaining the rule #then the count stays zero and the command distinguishes older counts", async () => {
+    // given
+    const reminder = { ...source, messageId: "reminder" }
+    const changed = applyAgreementRecords(
+      [],
+      [
+        { action: "new", applies: "global", text, date, source },
+        { action: "new", applies: "global", text, date, source: reminder },
+      ],
+      DEFAULT_AGREEMENTS_POLICY,
+    )
+    const { repo, run } = await setup(renderAgreementsFile(undefined, changed.items, changed.receipts))
+
+    // when
+    const reply = await run(`explain ${id} ${reminder.sessionId} ${reminder.messageId}`)
+
+    // then
+    expect(await explainAtHead(repo, id, reminder)).toMatchObject({ item: { n: 0 }, sourceMatch: true })
+    expect(reply).toContain("recorded x0")
+    expect(reply).toMatch(/reported breaches/i)
+    expect(reply).toMatch(/older counts/i)
+  })
+
   test("#given a reworded agent item and dirty ledger #when checking source pairs #then only HEAD metadata and exact membership reach the UI", async () => {
     // given
     const changed = applyAgreementRecords(
@@ -62,7 +85,7 @@ describe("/agreements explain", () => {
           source: { ...source, messageId: "later" },
         },
       ],
-      { ...DEFAULT_AGREEMENTS_POLICY, needsHumanThreshold: 2 },
+      { ...DEFAULT_AGREEMENTS_POLICY, needsHumanThreshold: 1 },
     )
     const base = renderMemoryFile({ description: "Private header", extra: { expires: "2026-02-01" } }, "")
     const { repo, run, deps, pi, ctx } = await setup(renderAgreementsFile(base, changed.items, changed.receipts))
@@ -77,7 +100,7 @@ describe("/agreements explain", () => {
 
     // then
     expect(await explainAtHead(repo, id, source)).toMatchObject({
-      item: { scope: "project", by: "agent", status: "needs-human", n: 2, since: date, last: "2026-01-03" },
+      item: { scope: "project", by: "agent", status: "needs-human", n: 1, since: date, last: "2026-01-03" },
       sourceMatch: true,
     })
     expect((await explainAtHead(repo, id, source)).fileExpiresAtMs).toBe(Date.parse("2026-02-01T00:00:00.000Z"))
@@ -110,6 +133,7 @@ describe("/agreements explain", () => {
       [
         { action: "new", applies: "global", text, date },
         { action: "new", applies: "global", text: other, date, source },
+        { action: "reaffirm", id: agreementId(other), date, source: { ...source, messageId: "complaint" } },
       ],
       DEFAULT_AGREEMENTS_POLICY,
     )
@@ -122,7 +146,7 @@ describe("/agreements explain", () => {
     const acknowledged = await run(`explain ${agreementId(other)} ${pair}`)
 
     // then
-    expect(await explainAtHead(repo, id, source)).toMatchObject({ item: { n: 1 }, sourceMatch: false })
+    expect(await explainAtHead(repo, id, source)).toMatchObject({ item: { n: 0 }, sourceMatch: false })
     expect(beforeAck).toMatchObject({ item: { n: 1 }, sourceMatch: true })
     expect(await explainAtHead(repo, agreementId(other), source)).toMatchObject({
       item: { n: 0, status: "active" },
