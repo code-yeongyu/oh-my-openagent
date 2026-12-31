@@ -25,7 +25,8 @@ import { replyData } from "../thread/remote/remote-ops"
 import { stampThisDevice } from "../thread/remote/this-device"
 import { type ClientCore, ok, type Outcome, type RemoteClient } from "./client"
 import { nextActionFor, readFailureFromError, remoteFailure } from "./codes"
-import { DEADLINES } from "./deadlines"
+import { localSelfRow } from "./device-connection"
+import { DEADLINES, withinDeadline } from "./deadlines"
 import { createDeviceServiceSessions } from "./port/device-service"
 import { idShaped } from "@oh-my-opencode/thread-address-core"
 import { budget, listingIncomplete, resolveRemoteDevice, type Stage } from "./resolve"
@@ -322,10 +323,26 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     }
     return run()
   }
-  const member: ClientCore["member"] = (opts, defaultMs, mutating, body, absent) =>
-    refusalTextsLoaded()
-      ? core.member(opts, defaultMs, mutating, body, absent)
-      : afterLoad(() => core.member(opts, defaultMs, mutating, body, absent))
+  const member = <T>(
+    device: string,
+    opts: Opts | undefined,
+    defaultMs: number,
+    mutating: boolean,
+    body: (svc: DeviceService | undefined) => Promise<Outcome<T>>,
+    absent?: () => Outcome<T>,
+  ): R<T> => {
+    const run = () =>
+      device === "local" && core.deps.ownDevice
+        ? withinDeadline(core.timers, opts, defaultMs, mutating, () => body(undefined))
+        : core.member(
+            opts,
+            defaultMs,
+            mutating,
+            async (svc) => body((await svc.thisDevice())?.id === device ? undefined : svc),
+            absent,
+          )
+    return refusalTextsLoaded() ? run() : afterLoad(run)
+  }
   const { sender } = core
   const receipts = createReceipts(() => core.timers.now())
   // Keyed opens, newest last: a repeat replays (and refreshes) one; past KEYS_KEPT the oldest settled is forgotten.
@@ -346,7 +363,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       dialEndpoint: async () => ({ conn: await core.dial(), owned: true }),
     })
     // The port's held attaches and their idle timers end with the client, not only with the borrowed connection.
-    core.onClose(() => void port.close?.())
+    core.closed.addEventListener("abort", () => void port.close?.(), { once: true })
     const remote: RemoteThreadSurface = {
       // The thread bodies this member runs read the account through the client they belong to (#13414 U5).
       client: core.self(),
@@ -378,6 +395,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     budget(core.timers, opts, DEADLINES.openEndpoint + (request.first === undefined ? 0 : DEADLINES.drive))
 
   const deviceRow = async (id: string, opts: Opts | undefined): Promise<Outcome<DeviceRow>> => {
+    if (id === "local" && core.deps.ownDevice) return ok(localSelfRow())
     const listed = await core.devicesList(opts)
     if (listed.kind === "error") return listed
     const row = listed.value.find((candidate) => candidate.id === id)
@@ -444,9 +462,6 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     if (settled.kind === "error" && settled.uncertain !== true) localSends.delete(key)
     return settled
   }
-  const isThisDevice = async (svc: DeviceService, device: string): Promise<boolean> =>
-    (await svc.thisDevice())?.id === device
-
   const resolve = async (thread: ThreadHandle, stage: Stage): Promise<Outcome<SessionTarget>> => {
     const parsed = canonicalizeThreadHandle(thread, {})
     if (parsed.kind === "error") return parsed
@@ -460,6 +475,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     const device = await resolveRemoteDevice(core, target.device, stage)
     if (device.kind === "error") return device
     const { ref, row: deviceRow } = device.value
+    if (core.deps.ownDevice && deviceRow.self) return ok({ device: ref.id, session: target.session, deviceRow })
     const listed =
       device.value.listed !== undefined
         ? ok(device.value.listed)
@@ -494,8 +510,8 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     const resolved = await resolve(thread, stage)
     if (resolved.kind === "error") return resolved
     const target = resolved.value
-    return member(stage(), DEADLINES.drive, true, async (svc) => {
-      if (await isThisDevice(svc, target.device)) return await onThisDevice(target)
+    return member(target.device, stage(), DEADLINES.drive, true, async (svc) => {
+      if (svc === undefined) return await onThisDevice(target)
       const result = await answered(() => body(controlOf(svc, target), target, svc))
       return result.kind === "error" ? fromThread(result.error) : ok(value(result))
     })
@@ -558,8 +574,8 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     if ("kind" in from) return from
     const device = target.deviceRow
     let preSend: PreSend | undefined
-    const sent = await member<SendReceipt>(stage(), DEADLINES.drive, true, async (svc) => {
-      if (await isThisDevice(svc, target.device))
+    const sent = await member<SendReceipt>(target.device, stage(), DEADLINES.drive, true, async (svc) => {
+      if (svc === undefined)
         return from.sender.kind === "person"
           ? await localSend(thread, target, device, request, from.caller)
           : selfDelivery(target.device)
@@ -690,6 +706,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     stage: Stage,
   ): R<OpenResult> => {
     const made = await member(
+      request.device,
       stage(DEADLINES.openEndpoint),
       DEADLINES.openEndpoint,
       true,
@@ -697,7 +714,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
         const device = await deviceRow(request.device, stage(DEADLINES.devices))
         if (device.kind === "error") return device
         // This device opens on its own operator endpoint, never through the relay to itself (#13787).
-        if (device.value.self === true) {
+        if (svc === undefined || device.value.self === true) {
           // A session's message to a session on its own device belongs to its thread tools: refused before the open.
           if (request.first !== undefined && sender.kind !== "person" && sender.kind !== "cli")
             return selfDelivery(device.value.id)
@@ -715,8 +732,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
           warnings: (outcome.thread.warnings ?? []).map((warning) => warning.message),
         })
       },
-      // No device service on this device (the connection says so, not a row): the operator endpoint could open a session,
-      // but no handle would address it, since every session member reaches a session through the service.
+      // Clients without an independent engine leg still require the device service.
       () =>
         request.device === "local"
           ? remoteFailure(
@@ -770,10 +786,9 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       const target = resolved.value
       // A session the listing does not carry yet (one just opened) is read from its device as named, like every member:
       // only the device's own unknown_session makes it not_found.
-      return member(stage(), DEADLINES.observeRead, false, async (svc) => {
+      return member(target.device, stage(), DEADLINES.observeRead, false, async (svc) => {
         const device = target.deviceRow
-        if (await isThisDevice(svc, target.device))
-          return await onThisDevice(target.device, (local) => local.get(target, thread, device))
+        if (svc === undefined) return await onThisDevice(target.device, (local) => local.get(target, thread, device))
         const state = await engineState(svc, target)
         if (state.kind === "error") return state
         return ok(sessionDetail(handleOf(target.device, target.session), device, target.row, state.value))
@@ -784,9 +799,8 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       const resolved = await resolve(thread, stage)
       if (resolved.kind === "error") return resolved
       const target = resolved.value
-      return member(stage(), DEADLINES.observeRead, false, async (svc) => {
-        if (await isThisDevice(svc, target.device))
-          return await onThisDevice(target.device, (local) => local.read(target, page))
+      return member(target.device, stage(), DEADLINES.observeRead, false, async (svc) => {
+        if (svc === undefined) return await onThisDevice(target.device, (local) => local.read(target, page))
         return await readOn(svc, target, page)
       })
     },
@@ -796,9 +810,8 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       const resolved = await resolve(thread, stage)
       if (resolved.kind === "error") return resolved
       const target = resolved.value
-      return member(stage(), DEADLINES.drive, true, async (svc) => {
-        if (await isThisDevice(svc, target.device))
-          return await onThisDevice(target.device, (local) => local.interrupt(target, thread))
+      return member(target.device, stage(), DEADLINES.drive, true, async (svc) => {
+        if (svc === undefined) return await onThisDevice(target.device, (local) => local.interrupt(target, thread))
         const { device, session } = target
         const outcome = await legOf(svc).remote.sessions.sessionCommand(device, session, {
           type: "interrupt",
@@ -891,8 +904,8 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       const resolved = await resolve(thread, stage)
       if (resolved.kind === "error") return resolved
       const target = resolved.value
-      return member(stage(), DEADLINES.close, true, async (svc) => {
-        if (await isThisDevice(svc, target.device))
+      return member(target.device, stage(), DEADLINES.close, true, async (svc) => {
+        if (svc === undefined)
           return await onThisDevice(target.device, (local) => local.close(target, closeOptions(opts ?? {})))
         const result = await answered(() => closeThread(controlOf(svc, target), closeOptions(opts ?? {})))
         if (result.kind === "error") return fromThread(result.error)

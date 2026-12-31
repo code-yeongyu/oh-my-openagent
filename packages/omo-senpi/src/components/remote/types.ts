@@ -397,11 +397,14 @@ export type RemoteClientDeps<
    * caller outside omo remote's local-only graph (#13440) injects it. Absent, attach, follow and wait on a session of
    * this device answer `unsupported{feature:"local_attach"}`.
    */
-  readonly localAttach?: (target: {
-    readonly device: string
-    readonly session: string
-    readonly durableId: string
-  }) => Promise<Attach>
+  readonly localAttach?: (
+    target: {
+      readonly device: string
+      readonly session: string
+      readonly durableId: string
+    },
+    signal?: AbortSignal,
+  ) => Promise<Attach>
   /**
    * The approval mode of the session this client acts for (a session or connector sender): an open may keep or narrow
    * it, never widen it. Absent, only the narrowest mode passes.

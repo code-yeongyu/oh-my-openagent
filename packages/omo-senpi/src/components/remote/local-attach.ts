@@ -10,17 +10,17 @@ import {
 import { openRpcSocketStream, type RpcObject, RpcStreamError } from "@oh-my-opencode/senpi-task/rpc-socket-client"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { resolveThreadSocket } from "../thread/live-surface-paths"
-import { LocalEngineUnavailable } from "./codes"
+import { engineErrorCode, LocalEngineUnavailable } from "./codes"
 import type { JsonObject, SnapshotBody } from "./types"
 
-// A session on THIS device, attached through its engine's operator endpoint (#13414 local watch). The device service
+// A session on THIS device, attached through its owning engine endpoint (#13414 local watch). The device service
 // cannot attach a device to itself (session.attach answers peer_not_found), so follow, wait and attach reach this
 // device's own sessions here, as a device-service-shaped RemoteAttach: the same snapshot, records (with the engine's
 // clientMessageId stamps), dialogs as frames, command and read. It opens a socket, so it stays out of omo remote's
 // local-only graph (#13440): a caller outside it injects `createLocalAttach(...)` as RemoteClientDeps.localAttach.
 
 export type LocalAttachOptions = {
-  /** The operator endpoint; the thread client's own (`resolveThreadSocket`) by default. */
+  /** The owning endpoint; the thread client's own (`resolveThreadSocket`) by default. */
   readonly socket?: string
   /** Where the endpoint's key records live (`<keyRoot>/rpc/keys`); the agent dir by default, as the thread client. */
   readonly keyRoot?: string | (() => string)
@@ -103,7 +103,7 @@ const ARGUMENT_REFUSALS: ReadonlySet<string> = new Set(["not_found", "invalid_ar
 function dataOf(reply: JsonObject, what: string): JsonObject {
   if (reply["success"] === true) return isObject(reply["data"]) ? reply["data"] : {}
   const code = text(reply["errorCode"]) ?? text(reply["error"]) ?? "refused"
-  const reason = `${what}: ${code}`
+  const reason = engineErrorCode(reply["errorCode"]) ?? `${what} was refused`
   if (code === "unknown_session" || code === "session_identity_mismatch")
     throw new LocalApiError("session_not_found", reason)
   throw new LocalApiError(ARGUMENT_REFUSALS.has(code) ? "invalid_request" : "unsupported", reason)
@@ -123,7 +123,7 @@ function snapshotOf(data: JsonObject): SnapshotBody {
   }
 }
 
-/** Attaches to one session on this device through its engine's operator endpoint; see the file header. */
+/** Attaches to one session on this device through its owning engine endpoint; see the file header. */
 export function createLocalAttach(
   options: LocalAttachOptions = {},
 ): (target: LocalAttachTarget) => Promise<RemoteAttach> {
@@ -140,10 +140,13 @@ export function createLocalAttach(
     let snapshotted = false
     let end: AttachEnd | undefined
     let failure: unknown
+    let active: Connection | undefined
     const finish = (reason: AttachEnd): void => {
       if (end !== undefined) return
       end = reason
       listeners.clear()
+      frames.clear()
+      active?.close()
       ended.resolve(reason)
     }
     const deliver = (event: RemoteAttachEvent): void => {
@@ -189,8 +192,12 @@ export function createLocalAttach(
       else early.push(record)
     }
     const connection = await connectEndpoint(endpoint, keyRoot, options.connect, onLine, () => finish("closed"))
+    active = connection
     const snapshot = await (async () => {
-      const listed = dataOf(await connection.request({ type: "list_sessions" }), "list_sessions")["sessions"]
+      const listed = dataOf(
+        await connection.request({ type: "list_sessions", include_workers: true, observe: true }),
+        "list_sessions",
+      )["sessions"]
       const row = (Array.isArray(listed) ? listed : []).find(
         (session) => isObject(session) && session["durableSessionId"] === target.durableId,
       )
@@ -277,7 +284,6 @@ export function createLocalAttach(
       detach: async () => {
         if (end === undefined)
           await connection.request({ type: "release_attachment", sessionId: session() }).catch(() => undefined)
-        connection.close()
         finish("detached")
       },
       failure: () => failure,
