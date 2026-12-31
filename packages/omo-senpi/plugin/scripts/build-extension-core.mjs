@@ -127,6 +127,7 @@ export async function buildExtension(options = {}) {
     bunshinTsOutput,
     sdkRuntimeOutputs,
     threadSdkOutput,
+    remoteSdkOutput,
     rollbackRuntimeOutput,
     computerUseOutput,
     memoryDoctorOutput,
@@ -281,10 +282,13 @@ export async function buildExtension(options = {}) {
       ],
       concurrency,
     )
+    await mkdir(dirname(remoteSdkOutput), { recursive: true })
     await mkdir(dirname(computerUseOutput), { recursive: true })
     // Bundling inlines assets.ts but its markdown is read from disk at runtime next to the bundle,
     // so the persona, the computer-use prelude and the MCP seed catalogs are staged into the directory the loaders run from.
     await Promise.all([
+      // The same Node ESM bundle resolves the thread client through either package's imports map.
+      copyFile(join(repoRoot, "packages/omo-native/bin/lib/remote-sdk.generated.js"), remoteSdkOutput),
       copyFile(computerRunWasmSourcePath(), companionOutputs[COMPUTER_RUN_WASM_NAME]),
       stageRuntimePersonas(repoRoot, dirname(output)),
       writeFile(companionOutputs[COMPUTER_PRELUDE_ASSET_NAME], await readFile(computerPreludeAssetSource, "utf8")),

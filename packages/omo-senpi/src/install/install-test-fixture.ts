@@ -81,6 +81,7 @@ export async function createPluginFixture(
   )
   await writeFixtureFile(join(pluginPath, "runtime", "omo-sdk", chunk), "export {}\n")
   await writeFixtureFile(join(pluginPath, "runtime", "thread-sdk", "sdk.js"), "export {}\n")
+  await writeFixtureFile(join(pluginPath, "runtime", "remote-sdk", "sdk.js"), "export {}\n")
   await writeFixtureFile(join(pluginPath, "extensions", "omo-member.js"), "export default {}\n")
   await writeFixtureFile(join(pluginPath, "extensions", "memory-run-supervisor.mjs"), "export {}\n")
   await writeFixtureFile(join(pluginPath, "extensions", "gateway-store-worker.mjs"), "export {}\n")

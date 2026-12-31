@@ -478,7 +478,7 @@ export type RemoteClientDeps<Connection extends DeviceServiceConnection = Device
         readonly device: string;
         readonly session: string;
         readonly durableId: string;
-    }) => Promise<Attach>;
+    }, signal?: AbortSignal) => Promise<Attach>;
     /**
      * The approval mode of the session this client acts for (a session or connector sender): an open may keep or narrow
      * it, never widen it. Absent, only the narrowest mode passes.

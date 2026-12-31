@@ -26,4 +26,5 @@ export {
   type WindowsTaskState,
 } from "@oh-my-opencode/device-service-core/service-diagnostics"
 export { queryWindowsRelayTask } from "@oh-my-opencode/device-service-core/windows-task-query"
+export { createOwnDevice } from "./own-device"
 export { createLocalSessions } from "./local-sessions"

@@ -207,6 +207,7 @@ export function createLiveThreadSurface(
   }
 }
 
+export { createOwnDevice } from "../remote/admin"
 export { createServiceAliasRegistry } from "./remote/alias-registry"
 export { remoteClient, remoteSessionsPort } from "../remote/index"
 export { createCliRemoteSurface } from "./remote/cli-remote-surface"

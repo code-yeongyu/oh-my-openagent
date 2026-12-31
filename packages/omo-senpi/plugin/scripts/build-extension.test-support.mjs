@@ -41,6 +41,7 @@ export function outputPathsIn(root) {
     computerUseOutputPath: join(root, "omo-computer-use.js"),
     gatewayStoreWorkerOutputPath: join(root, "gateway-store-worker.mjs"),
     threadSdkOutputPath: join(root, "runtime", "thread-sdk", "sdk.js"),
+    remoteSdkOutputPath: join(root, "runtime", "remote-sdk", "sdk.js"),
   }
 }
 
