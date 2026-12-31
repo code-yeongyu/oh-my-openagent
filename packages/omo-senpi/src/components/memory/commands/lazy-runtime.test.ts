@@ -11,8 +11,8 @@ setDefaultTimeout(90_000)
 
 const PROBE = fileURLToPath(new URL("./lazy-runtime-probe.test-support.ts", import.meta.url))
 
-async function runProbe(): Promise<Record<string, unknown>> {
-  const child = Bun.spawn([process.execPath, PROBE], { stdout: "pipe", stderr: "pipe", env: process.env })
+async function runProbe(...args: string[]): Promise<Record<string, unknown>> {
+  const child = Bun.spawn([process.execPath, PROBE, ...args], { stdout: "pipe", stderr: "pipe", env: process.env })
   const [stdout, stderr, exitCode] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
@@ -35,6 +35,13 @@ describe("lazy memory commands sidecar", () => {
     expect(result.lazyMetadata).toEqual(result.eagerMetadata)
     const [memory] = result.lazy as Array<{ result: string }>
     expect(memory?.result).toContain("lazy probe")
+  })
+
+  test("#given unavailable budget code #when checking a miss #then pressure proceeds without writing or notifying", async () => {
+    // given / when
+    const result = await runProbe("--missing-budget")
+    // then
+    expect(result).toEqual({ withoutHistory: 0, status: "active", notices: 0, untouched: true, warnings: [1, 1, 1] })
   })
 
   test("#given a sidecar that fails to load #when a lazy command runs #then the actionable error is the reply and its error notification", async () => {

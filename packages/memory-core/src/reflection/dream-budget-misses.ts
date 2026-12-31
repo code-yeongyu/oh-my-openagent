@@ -1,22 +1,12 @@
 import { Buffer } from "node:buffer"
 import { randomUUID } from "node:crypto"
-import { join } from "node:path"
-import { constants, lstat, open, readFile, rename, type Stats } from "../fs/resilient"
+import { constants, open, readFile, rename, type Stats } from "../fs/resilient"
 import { createNodeGitExec } from "../git"
 import type { MemoryIdentityPaths } from "../identity"
 import { createLockRecord, reflectionSchedulerLockPath, withLock } from "../locks"
 import { writeJsonAtomic } from "./reservation-files"
+import { historyPath, historyStat, type AppendDreamBudgetMiss, type DreamBudgetMiss } from "./dream-budget-loader"
 
-export interface DreamBudgetMiss {
-  readonly systemTree: string
-  readonly totalTokens: number
-  readonly targetTokens: number
-  readonly files: readonly { readonly path: string; readonly tokens: number }[]
-  readonly at: string
-  readonly shown?: true
-}
-
-const historyPath = (paths: MemoryIdentityPaths) => join(paths.runtime, "dream", "budget-misses.json")
 const treeId = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
 
 async function systemTree(repo: string, revision: string) {
@@ -31,7 +21,7 @@ async function systemTree(repo: string, revision: string) {
   return tree
 }
 
-function valid(value: unknown): value is DreamBudgetMiss {
+export function isDreamBudgetMiss(value: unknown): value is DreamBudgetMiss {
   if (!value || typeof value !== "object") return false
   const miss = value as Partial<DreamBudgetMiss>
   return (
@@ -39,6 +29,7 @@ function valid(value: unknown): value is DreamBudgetMiss {
     treeId.test(miss.systemTree) &&
     typeof miss.at === "string" &&
     Number.isFinite(Date.parse(miss.at)) &&
+    new Date(miss.at).toISOString() === miss.at &&
     (miss.shown === undefined || miss.shown === true) &&
     typeof miss.targetTokens === "number" &&
     Number.isSafeInteger(miss.targetTokens) &&
@@ -60,17 +51,11 @@ function valid(value: unknown): value is DreamBudgetMiss {
 
 // Eight records with at most 24 paths, including JSON escaping.
 const MAX_HISTORY_BYTES = 256 * 1024
-const unpersisted = new Map<string, Set<string>>()
-
-async function historyStat(path: string): Promise<Stats | "missing" | "unreadable"> {
-  try {
-    return await lstat(path)
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return "missing"
-    console.warn("Could not inspect dream budget history", path, error)
-    return "unreadable"
-  }
-}
+// Bundled copies share the acknowledgement until it reaches disk.
+const key = Symbol.for("omo.memory.dream-budget.unpersisted")
+type Delivered = Map<string, Set<string>>
+const registry = globalThis as typeof globalThis & { [key]?: Delivered }
+const unpersisted = (registry[key] ??= new Map<string, Set<string>>())
 
 async function readHistoryFile(path: string, before: Stats): Promise<string> {
   if (!before.isFile() || before.size > MAX_HISTORY_BYTES) throw new Error("Expected a regular, bounded history file")
@@ -126,7 +111,7 @@ async function readMisses(path: string): Promise<DreamBudgetMiss[] | undefined> 
   }
   const unique = new Map<string, DreamBudgetMiss>()
   for (const item of raw) {
-    if (!valid(item)) continue
+    if (!isDreamBudgetMiss(item)) continue
     unique.delete(item.systemTree)
     unique.set(item.systemTree, item)
   }
@@ -187,15 +172,14 @@ export async function recordDreamBudgetMiss(
   await updateHistory(paths, async (records) => {
     const previous = records.find((miss) => miss.systemTree === tree)
     const miss: DreamBudgetMiss = { ...result, systemTree: tree, shown: previous?.shown }
+    if (!isDreamBudgetMiss(miss)) throw new Error("Invalid dream budget miss")
     return [...records.filter((item) => item !== previous).slice(-7), miss]
   })
   return true
 }
 
-export async function deliverDreamBudgetMiss(paths: MemoryIdentityPaths, append: (miss: DreamBudgetMiss) => void) {
+export async function deliverDreamBudgetMiss(paths: MemoryIdentityPaths, append: AppendDreamBudgetMiss) {
   const path = historyPath(paths)
-  const status = await historyStat(path)
-  if (typeof status === "string") return status === "missing"
   return updateHistory(paths, async (records) => {
     const pending = records.filter((miss) => !miss.shown)
     if (!pending.length) return
@@ -206,7 +190,7 @@ export async function deliverDreamBudgetMiss(paths: MemoryIdentityPaths, append:
     // acknowledgement if this process already delivered the notice.
     const delivered = unpersisted.get(path) ?? new Set<string>()
     if (!delivered.has(miss.systemTree)) {
-      append(miss)
+      if ((await append(miss)) === false) return
       delivered.add(miss.systemTree)
       unpersisted.set(path, delivered)
     }

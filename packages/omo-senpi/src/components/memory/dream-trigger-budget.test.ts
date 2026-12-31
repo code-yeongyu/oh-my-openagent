@@ -3,7 +3,7 @@ import { readFile, readdir, writeFile, symlink, lstat } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import * as fs from "@oh-my-opencode/memory-core/fs"
 import { createNodeGitExec, deliverDreamBudgetMiss, GitMemoryRepo } from "@oh-my-opencode/memory-core"
-import { fixture } from "./dream-trigger.test-support"
+import { fixture, NOW_MS } from "./dream-trigger.test-support"
 import { budgetFixture, note } from "./dream-trigger-budget.test-support"
 
 test("#given a failed miss write #when a dream settles #then it logs and releases the reservation", async () => {
@@ -73,6 +73,16 @@ test("#given nine missed trees and one broken entry #when reserving #then the ne
   await f.commit("system/100.md", note(100))
   expect((await f.pressure()).status).toBe("active")
 }, 20000)
+
+test("#given delayed finalization #when recording the miss #then its time is the child exit", async () => {
+  // given
+  const f = await budgetFixture()
+  await f.check()
+  // when
+  await f.finish(async () => f.advance(48))
+  // then
+  expect((await f.misses())[0]?.at).toBe(new Date(NOW_MS).toISOString())
+})
 
 test("#given a reachable tip without a receipt #when recovery sees newer HEAD #then that tree stays eligible", async () => {
   // given

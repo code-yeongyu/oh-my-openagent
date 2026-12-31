@@ -26,7 +26,7 @@ import {
   type ReflectionFailureSignal,
   type ReflectionParkState,
 } from "./park"
-import { pressureMissed } from "./dream-budget-misses"
+import { pressureMissed } from "./dream-budget-loader"
 import { PARK_FILENAME, ReflectionParkFile, type ReflectionParkTransition } from "./park-file"
 import {
   currentLauncherIdentity,
@@ -40,7 +40,7 @@ import {
 
 import { recordReflectionRunIdMark, reflectionRunNumber } from "./run-id-high-water"
 
-export { deliverDreamBudgetMiss, recordDreamBudgetMiss, type DreamBudgetMiss } from "./dream-budget-misses"
+export { deliverDreamBudgetMiss, recordDreamBudgetMiss, type DreamBudgetMiss } from "./dream-budget-loader"
 export type { ReflectionLauncherIdentity } from "./reservation-files"
 
 export interface ReflectionReservationStoreOptions {

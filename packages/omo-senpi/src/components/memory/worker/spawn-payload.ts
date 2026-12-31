@@ -1,14 +1,8 @@
 import { chmod, mkdir, readFile, rm, writeFile } from "@oh-my-opencode/memory-core/fs"
 import { basename, dirname, join } from "node:path"
 
-import {
-  loadDreamPersona,
-  loadReflectionPersona,
-  auditMemoryRepo,
-  redactSecretLikeMaterial,
-} from "@oh-my-opencode/memory-core"
+import { loadDreamPersona, loadReflectionPersona, redactSecretLikeMaterial } from "@oh-my-opencode/memory-core"
 
-import { estimateSystemTokens } from "../commands/tokens"
 import type { PrepareReflectionSpawnInput, ReflectionSpawnArgs, ReflectionSpawnPaths } from "./spawn-types"
 import { CHILD_COMMIT_MESSAGE_FILENAME } from "./child-edits-commit"
 import { CHILD_CONFINEMENT_LOADED_FILENAME, CHILD_WRITE_CONFINEMENT_FILENAME } from "./child-write-confinement"
@@ -87,7 +81,8 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
       }
     }),
   )
-  const { writeChildWriteConfinement } = await import("#omo-memory-commands-runtime")
+  const { auditMemoryRepo, estimateSystemTokens, writeChildWriteConfinement, writeSystemTokenEstimate } =
+    await import("#omo-memory-commands-runtime")
   // A retry reuses the run directory: an earlier attempt's message or proof of its guard must not count for this one.
   await rm(commitMessage, { force: true })
   await rm(join(sessionDir, CHILD_CONFINEMENT_LOADED_FILENAME), { force: true })
@@ -265,15 +260,6 @@ function buildTaskPrompt(
     ...target,
     `Trigger: ${run.request.trigger}${focus}`,
   ].join("\n")
-}
-
-async function writeSystemTokenEstimate(repoDir: string, destination: string): Promise<void> {
-  const estimate = await estimateSystemTokens(repoDir)
-  await writeFile(
-    destination,
-    `${JSON.stringify({ totalTokens: estimate.totalTokens, files: estimate.files }, null, 2)}\n`,
-    "utf8",
-  )
 }
 
 async function copyJsonOrEmpty(source: string, destination: string): Promise<void> {

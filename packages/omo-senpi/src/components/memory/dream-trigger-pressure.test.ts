@@ -15,7 +15,9 @@ describe("pressure dream origin", () => {
     // then
     expect(outcome).toEqual({ fired: true, runId: "run-1", status: "active" })
     expect(reserve).toHaveBeenCalledTimes(1)
-    expect(f.launches).toEqual([(await f.store.readState()).active])
+    const { active } = await f.store.readState()
+    if (!active) throw new Error("Missing pressure reservation")
+    expect(f.launches).toEqual([active])
     expect(f.launches[0]?.request).toEqual({ trigger: "dream", origin: "pressure", conversationIds: [], snapshots: [] })
   })
 

@@ -7,6 +7,10 @@ import {
   ReflectionReservationStore,
   TranscriptJournal,
 } from "@oh-my-opencode/memory-core"
+import { createMemoryBinding } from "./binding"
+import { createMemoryIdentityContext } from "./context"
+import { createMemoryNoticeWiring } from "./memory-notice-wiring"
+import { MemoryFakeExtensionAPI } from "./memory.test-support"
 import { fixture, NOW_MS, triggerSettings } from "./dream-trigger.test-support"
 import { fireDream } from "./dream-trigger-fire"
 import { CHILD_CONFINEMENT_LOADED_FILENAME } from "./worker/child-write-confinement"
@@ -96,7 +100,8 @@ export async function budgetFixture() {
   }
   const manual = () => store.tryReserve({ trigger: "dream", origin: "manual", conversationIds: [], snapshots: [] })
   const history = join(paths.runtime, "dream", "budget-misses.json")
-  const misses = async () => JSON.parse(await readFile(history, "utf8")) as { systemTree: string; shown?: boolean }[]
+  const misses = async () =>
+    JSON.parse(await readFile(history, "utf8")) as { systemTree: string; at: string; shown?: boolean }[]
   const pressure = () => store.tryReserve({ trigger: "dream", origin: "pressure", conversationIds: [], snapshots: [] })
   return {
     journal,
@@ -115,4 +120,42 @@ export async function budgetFixture() {
       time += hours * 3_600_000
     },
   }
+}
+
+export async function budgetNoticeFixture() {
+  const f = await budgetFixture()
+  const pi = new MemoryFakeExtensionAPI()
+  const identity = "agent-test"
+  const context = createMemoryIdentityContext({
+    identity,
+    identityPaths: f.paths,
+    binding: createMemoryBinding({ identity, repoPath: f.paths.repo, boundAt: 1 }),
+  })
+  createMemoryNoticeWiring({ resolveContext: () => context, resolveEditNotice: () => true }).register(pi)
+  const branch: unknown[] = []
+  const ctx = {
+    sessionManager: {
+      getSessionId: () => "session",
+      getEntryCount: () => branch.length + pi.entries.length,
+      getBranch: async () => branch,
+    },
+  }
+  const input = async (attribution: string | undefined, text = "input", cancelled = false) => {
+    const inputId = String(branch.length)
+    await pi.dispatch("input", { source: "interactive", text, attribution, inputId }, ctx)
+    await pi.dispatch("input_disposition", { inputId, disposition: cancelled ? "queued" : "started" }, ctx)
+    if (cancelled) return
+    const message = { role: "user", content: [{ type: "text", text }] }
+    branch.push(
+      { type: "message", inputAttribution: attribution, message },
+      { type: "message", message: { role: "assistant" } },
+    )
+  }
+  const settle = async (outcome = {}) => {
+    await pi.dispatch("agent_end", outcome, ctx)
+    await pi.dispatch("agent_settled", {}, ctx)
+  }
+  await f.check()
+  await f.finish()
+  return { f, pi, input, settle }
 }

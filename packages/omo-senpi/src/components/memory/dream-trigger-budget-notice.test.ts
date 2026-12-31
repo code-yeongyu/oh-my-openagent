@@ -1,35 +1,7 @@
 import * as fs from "@oh-my-opencode/memory-core/fs"
 import { expect, spyOn, test } from "bun:test"
-import { createMemoryBinding } from "./binding"
-import { createMemoryIdentityContext } from "./context"
 import { estimateSystemTokens } from "./commands/tokens"
-import { budgetFixture, note } from "./dream-trigger-budget.test-support"
-import { createMemoryNoticeWiring } from "./memory-notice-wiring"
-import { MemoryFakeExtensionAPI } from "./memory.test-support"
-
-async function setup() {
-  const f = await budgetFixture()
-  const pi = new MemoryFakeExtensionAPI()
-  const identity = "agent-test"
-  const context = createMemoryIdentityContext({
-    identity,
-    identityPaths: f.paths,
-    binding: createMemoryBinding({ identity, repoPath: f.paths.repo, boundAt: 1 }),
-  })
-  createMemoryNoticeWiring({ resolveContext: () => context, resolveEditNotice: () => true }).register(pi)
-  const ctx = { sessionManager: { getSessionId: () => "session", getEntryCount: () => 2 + pi.entries.length } }
-  const input = async (attribution: string, text = "input") => {
-    await pi.dispatch("input", { source: "interactive", text, attribution, inputId: "i" }, ctx)
-    await pi.dispatch("input_disposition", { inputId: "i", disposition: "started" }, ctx)
-  }
-  const settle = async (outcome = {}) => {
-    await pi.dispatch("agent_end", outcome, ctx)
-    await pi.dispatch("agent_settled", {}, ctx)
-  }
-  await f.check()
-  await f.finish()
-  return { f, pi, input, settle }
-}
+import { budgetNoticeFixture as setup, note } from "./dream-trigger-budget.test-support"
 
 test("#given nothing can move #when an entry fails and sessions retry #then one non-model notice shows each missed tree", async () => {
   // given
@@ -121,11 +93,55 @@ test("#given a persisted notice #when rendered before input #then the dream date
   const plain = (_color: string, text: string) => text
   // when
   const files = [{ path: "system/a\u202eb.md", tokens: 300 }]
-  const data = { at: "2026-03-15T12:00:00.000Z", totalTokens: 500, targetTokens: 240, files }
+  const data = {
+    systemTree: "a".repeat(40),
+    at: "2026-03-15T12:00:00.000Z",
+    totalTokens: 500,
+    targetTokens: 240,
+    files,
+  }
   const lines = renderer({ data }, { expanded: false }, { fg: plain, bg: plain }).render(120)
   // then
   expect(lines.join("")).toContain("system/ab.md")
   expect(lines.join("")).toContain("2026-03-15")
+})
+
+test.each(["user", "agent", undefined])(
+  "#given a branch attributed to %s #when an opposite follow-up is queued then cancelled #then only the branch counts",
+  async (owner) => {
+    // given
+    const { pi, input, settle } = await setup()
+    await input(owner)
+    // when
+    await input(owner === "user" ? "agent" : "user", "cancelled", true)
+    await settle()
+    // then
+    expect(pi.entries).toHaveLength(owner === "user" ? 1 : 0)
+  },
+)
+
+test("#given a parseable noncanonical time #when checking pressure #then the record is dropped", async () => {
+  // given
+  const { f } = await setup()
+  const [miss] = await f.misses()
+  await fs.writeFile(f.history, JSON.stringify([{ ...miss, at: "2026-03-15T12:00:00Z" }]))
+  // when
+  const result = await f.pressure()
+  // then
+  expect(result.status).toBe("active")
+  expect(await f.misses()).toEqual([])
+})
+
+test("#given incompatible stored entries #when rendered #then nothing is shown", async () => {
+  // given
+  const { pi, f } = await setup()
+  const renderer = pi.entryRenderers.find((r) => r.customType === "omo-memory:dream-budget")?.renderer
+  if (typeof renderer !== "function") throw new Error("missing renderer")
+  const [miss] = await f.misses()
+  // when / then
+  for (const data of [{}, { ...miss, files: [null] }, { ...miss, at: "2026-03-15" }]) {
+    expect(renderer({ data }, { expanded: false }, {})).toBeUndefined()
+  }
 })
 
 test.each(["<hc from=sender>", "<hc>", "[Scheduled prompt task]"])(
