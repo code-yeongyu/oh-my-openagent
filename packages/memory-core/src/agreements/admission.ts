@@ -34,6 +34,8 @@ export interface AgreementCandidate {
 
 export interface AdmissionContext {
   readonly ops: readonly Op[]
+  /** Distinct proposals in one extraction are decided together. Only earlier saves can be replays. */
+  readonly committedCount?: number
   readonly picture?: string
   readonly policy: AgreementsPolicy
   readonly now?: number
@@ -69,7 +71,7 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   const { sessionId, messageId } = candidate.source
   const said = context.evidence(sessionId, messageId)
   if (said?.origin === "agent") return none("held_not_person")
-  const quote = quoted(candidate.quote, said?.text)
+  const quote = agreementQuote(candidate.quote, said?.text)
   if (!said || quote === undefined) return none("held_not_said")
 
   const from = said.sender && speakerName(said.sender)
@@ -102,6 +104,15 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
     return none("unclear_action")
 
   const old = named(candidate.replaces)
+  // Both the memory tool and the extractor may paraphrase one instruction, also in a fork.
+  if (candidate.action === "new" && (!old || sameSpeaker(old, from))) {
+    const key = messageKey(messageId, t)
+    const prior = ops.find(
+      (op, index) =>
+        index < (context.committedCount ?? ops.length) && (op.op === "new" || op.op === "again") && op.key === key,
+    )
+    if (prior && "id" in prior) return { ...none("repeated"), id: prior.id }
+  }
   const same = repeated(candidate, all, from, fields)
   if (same && (!old || same === old)) {
     const { id, text } = same
@@ -175,7 +186,7 @@ function question(why: HoldReason, text: string, messageId: string, t: number, o
 const squash = (text: string) => text.normalize("NFKC").replace(/\s+/gu, " ").trim()
 
 /** Code can't judge what a sentence means. It can prove that the person wrote it. */
-function quoted(quote: string | undefined, text: string | undefined): string | undefined {
+export function agreementQuote(quote: string | undefined, text: string | undefined): string | undefined {
   const words = squash(quote ?? "")
   return /[\p{L}\p{N}]/u.test(words) && squash(text ?? "").includes(words) ? words : undefined
 }

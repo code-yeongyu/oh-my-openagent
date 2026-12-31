@@ -44,7 +44,13 @@ export function renderAgreementsTarget(
         record.onRefused()
         continue
       }
-      const decision = admitAgreement(candidate, { ops, policy, evidence, picture: before.picture })
+      const decision = admitAgreement(candidate, {
+        ops,
+        committedCount: start,
+        policy,
+        evidence,
+        picture: before.picture,
+      })
       if (candidate.action === "new" && decision.id) {
         const provisional = proposedId(candidate, evidence)
         if (provisional) aliases.set(provisional, decision.id)

@@ -18,7 +18,7 @@ export interface FactsAgreementsSettings {
   readonly policy: AgreementsPolicy
 }
 
-export function resolveFactsAgreements(config: OmoConfig, identity: string): FactsAgreementsSettings {
+export function resolveFactsAgreements(config: Pick<OmoConfig, "memory">, identity: string): FactsAgreementsSettings {
   const memory = config.memory
   const override = memory?.agents[identity]?.agreements
   const base = memory?.agreements

@@ -1,0 +1,205 @@
+import { expect, test } from "bun:test"
+import { randomUUID } from "node:crypto"
+import {
+  applyFactsBatch,
+  changeLedger,
+  decideCommand,
+  decode,
+  readLedger,
+  type MemoryToolCommit,
+} from "@oh-my-opencode/memory-core"
+import { createMemoryTools } from "./tools"
+import { boundFixture, git, IDENTITY } from "./tools.test-support"
+
+const timestamp = Date.UTC(2026, 0, 5)
+const quote = "Keep the draft private"
+const text = "Keep drafts private"
+const rule = { command: "rule", text, quote, about: "drafts" } as const
+const author = { agentId: IDENTITY, authorName: "Test" }
+const entry = {
+  type: "message",
+  id: "m1",
+  inputAttribution: "user",
+  inputUnchanged: true,
+  message: { role: "user", timestamp, content: "Please remember this. Keep the draft private." },
+}
+
+function session(branch: unknown[], id = "active") {
+  return { sessionManager: { getSessionId: () => id, getBranch: () => branch, getEntries: () => [entry] } }
+}
+
+test("only the original words of a person on the active branch can supply a rule", async () => {
+  // given
+  const { context, repo } = await boundFixture()
+  const [tool] = createMemoryTools(() => context)
+  const head = await repo.head()
+  const forged = { ...rule, source: "user" as const, user_quote: quote, speaker: "person", sentAt: timestamp }
+  // when
+  for (const ctx of [
+    session([], "fork"),
+    session([{ ...entry, inputAttribution: "agent" }]),
+    session([{ ...entry, inputAttribution: undefined }]),
+    session([{ ...entry, message: { ...entry.message, role: "assistant" } }]),
+    session([{ ...entry, message: { ...entry.message, content: "keep the draft private" } }]),
+    session([
+      { type: "message", id: "m1", inputAttribution: "user", message: entry.message, inputText: "Other words" },
+    ]),
+    { sessionManager: { getSessionId: () => "fork", getEntries: () => [entry] } },
+  ]) {
+    const result = await tool.execute("save", forged, undefined, undefined, ctx)
+    // then
+    expect(result.details.outcome).toBe("held_not_said")
+    expect(await repo.head()).toBe(head)
+  }
+})
+
+test("the active message supplies the time, sender, original quote and id, even after input rewriting", async () => {
+  // given
+  const { context, repo } = await boundFixture()
+  const commits: MemoryToolCommit[] = []
+  const [tool] = createMemoryTools(() => context, { onCommit: (commit) => commits.push(commit) })
+  const other = {
+    type: "message",
+    id: "m2",
+    inputAttribution: "user",
+    inputText: "Keep  the draft private",
+    inputSender: { id: "external-1", label: "Reviewer" },
+    message: { role: "user", timestamp, content: "rewritten" },
+  }
+  const input = { ...rule, except: ["published"], until: "2099-01-01", speaker: "person", sentAt: 0, messageId: "m3" }
+  // when
+  const result = await tool.execute("save", input, undefined, undefined, session([entry, other]))
+  // then
+  expect(result.details.outcome).toBe("admitted")
+  const view = await readLedger(repo)
+  expect(view.rows).toHaveLength(1)
+  expect(decode(view.rows[0]?.text ?? "")).toEqual({
+    text,
+    about: rule.about,
+    except: input.except,
+    until: input.until,
+    from: "Reviewer (external-1)",
+  })
+  const key = JSON.stringify(["m2", timestamp])
+  expect(view.ops.find((op) => op.op === "source")).toMatchObject({
+    speaker: "person:external-1",
+    quote,
+    key,
+    t: timestamp,
+  })
+  expect(commits).toHaveLength(1)
+  expect(commits[0]?.sha).toBe(await git(repo, ["rev-parse", "HEAD"]))
+  expect(await git(repo, ["log", "-1", "--format=%B"])).toContain("Omo-Writer: memory-tool")
+})
+
+test("a fork and later extraction of the same message keep a single instruction", async () => {
+  // given
+  const { context, repo } = await boundFixture()
+  const [tool] = createMemoryTools(() => context)
+  await tool.execute("save", rule, undefined, undefined, session([entry]))
+  const head = await repo.head()
+  // when
+  const repeat = await tool.execute("save", rule, undefined, undefined, session([entry], "fork"))
+  const candidate = {
+    action: "new",
+    date: "2026-01-05",
+    applies: "project",
+    quote,
+    text: "Do not share drafts",
+    about: rule.about,
+    source: { sessionId: "fork", messageId: entry.id },
+  } as const
+  const sentAt = new Date(timestamp).toISOString()
+  const evidence = () => ({ origin: "person" as const, sentAt, text: entry.message.content })
+  const agreements = [
+    {
+      candidate,
+      evidence,
+      onRefused() {
+        throw Error("unexpected refusal")
+      },
+    },
+  ]
+  const replay = await applyFactsBatch(repo, { batchId: randomUUID(), records: [], agreements }, author)
+  // then
+  expect(repeat.details.outcome).toBe("repeated")
+  expect(replay.outcome).toBe("no_facts")
+  expect(await repo.head()).toBe(head)
+  const view = await readLedger(repo)
+  expect(view.rows).toMatchObject([{ n: 0 }])
+  expect(view.ops.filter((op) => op.op === "new" || op.op === "again")).toHaveLength(1)
+})
+
+test("a missing subject opens one question and the answer can supply it", async () => {
+  // given
+  const { context, repo } = await boundFixture()
+  const [tool] = createMemoryTools(() => context)
+  // when
+  for (const call of ["first", "retry"]) {
+    const result = await tool.execute(call, { command: "rule", text, quote }, undefined, undefined, session([entry]))
+    expect(result.details.outcome).toBe("held_no_target")
+  }
+  // then
+  const view = await readLedger(repo)
+  expect(view.ops.filter((op) => op.op === "refuse")).toMatchObject([{ why: "no_target" }])
+  expect(view.rows).toHaveLength(0)
+  expect((await tool.execute("answer", rule, undefined, undefined, session([entry]))).details.outcome).toBe("admitted")
+})
+
+test("a full list of personal rules refuses a learned one at the configured limit", async () => {
+  // given
+  const { context, repo } = await boundFixture()
+  const [tool] = createMemoryTools(() => context, {
+    resolveAgreements: () => ({ enabled: true, policy: { maxItems: 1, needsHumanThreshold: 3 } }),
+  })
+  await changeLedger(repo, author, (ops) =>
+    decideCommand(ops, { op: "add", text: "Keep originals", scope: "project" }, timestamp - 1),
+  )
+  // when
+  const result = await tool.execute("save", rule, undefined, undefined, session([entry]))
+  // then
+  expect(result.details.outcome).toBe("held_ledger_full")
+  const view = await readLedger(repo)
+  expect(view.rows).toMatchObject([{ text: "Keep originals" }])
+  expect(view.ops.some((op) => op.op === "refuse")).toBe(true)
+})
+
+test("a correction and its replay retire only the rule the person replaced", async () => {
+  // given
+  const { context, repo } = await boundFixture()
+  const [tool] = createMemoryTools(() => context)
+  await tool.execute("first", rule, undefined, undefined, session([entry]))
+  const [first] = (await readLedger(repo)).rows
+  if (!first) throw Error("missing first rule")
+  const next = "Share drafts for review"
+  const ctx = session([
+    entry,
+    { ...entry, id: "m2", message: { ...entry.message, content: next, timestamp: timestamp + 1 } },
+  ])
+  const change = { ...rule, text: next, quote: next, replaces: first.id }
+  // when
+  const changed = await tool.execute("change", change, undefined, undefined, ctx)
+  const head = await repo.head()
+  const replay = await tool.execute("replay", { ...change, text: "Allow review of drafts" }, undefined, undefined, ctx)
+  // then
+  expect(changed.details.outcome).toBe("superseded")
+  expect(replay.details.outcome).toBe("repeated")
+  expect(await repo.head()).toBe(head)
+  const view = await readLedger(repo)
+  expect(view.retired).toMatchObject([{ id: first.id }])
+  expect(view.rows).toHaveLength(1)
+  expect(decode(view.rows[0]?.text ?? "").text).toBe(next)
+})
+
+test("no timestamp from the session means no admission, even with a supplied timestamp", async () => {
+  // given
+  const { context, repo } = await boundFixture()
+  const [tool] = createMemoryTools(() => context)
+  const args = { ...rule, sentAt: new Date(timestamp).toISOString() }
+  // when
+  const ctx = session([{ ...entry, message: { role: "user", content: quote } }])
+  const result = await tool.execute("save", args, undefined, undefined, ctx)
+  // then
+  expect(result.details.outcome).toBe("held_unknown_speaker")
+  expect((await readLedger(repo)).rows).toHaveLength(0)
+})

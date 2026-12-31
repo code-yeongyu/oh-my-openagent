@@ -32,6 +32,7 @@ export {
 } from "./render"
 export {
   admitAgreement,
+  agreementQuote,
   proposedId,
   type AdmissionContext,
   type AdmissionEvidence,

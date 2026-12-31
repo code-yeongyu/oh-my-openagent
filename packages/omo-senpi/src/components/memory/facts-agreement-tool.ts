@@ -92,6 +92,7 @@ type FactsAgreementToolInput = {
 export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsAgreementTool {
   const policy = input.capacity?.policy ?? DEFAULT_AGREEMENTS_POLICY
   const ops = [...(input.capacity?.ops ?? [])]
+  const committedCount = ops.length
   const evidence = agreementEvidence(input.payload)
   let tail = Promise.resolve()
   let active = true
@@ -135,7 +136,13 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
               canonicalCall({ ...fields, about_message_id: aboutMessageId, conflicts_with: conflictsWith }) + "\n"
             const prior = writes.get(line)
             if (prior) return prior.isError ? { ...prior, terminate: true } : prior
-            const decision = admitAgreement(candidate, { ops, policy, evidence, picture: input.capacity?.picture })
+            const decision = admitAgreement(candidate, {
+              ops,
+              committedCount,
+              policy,
+              evidence,
+              picture: input.capacity?.picture,
+            })
             if (decision.outcome === "held_not_said") {
               wrongQuotes.set(claim, mistakes + 1)
               if (mistakes) return closedClaim()

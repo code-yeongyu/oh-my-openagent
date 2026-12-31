@@ -41,6 +41,7 @@ export {
 export { measureSystemProjection, readLedger, ended, agreementModelText } from "@oh-my-opencode/memory-core"
 export { displayLine } from "./types"
 export { deliverNotices } from "../agreement-delivery"
+export { rememberRule } from "../memory-rule"
 export { createFactsAgreementTool } from "../facts-agreement-tool"
 export { estimateSystemTokens } from "./tokens"
 export { validateSystemBudget, writeSystemTokenEstimate } from "../worker/system-budget"

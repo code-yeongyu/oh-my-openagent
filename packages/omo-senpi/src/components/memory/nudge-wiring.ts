@@ -167,6 +167,7 @@ export function createMemoryNudgeWiring(options: MemoryNudgeWiringOptions): Memo
         if (!isRecord(payload) || !isMemoryToolName(payload.toolName) || !isRecord(payload.input)) return
         const input = payload.input
         delete input.provenance
+        if (input.command === "rule") return
         const sessionId = readSessionId(eventCtx)
         if (sessionId === undefined) return
         const context = options.resolveContext(sessionId)

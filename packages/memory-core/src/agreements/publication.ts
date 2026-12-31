@@ -91,14 +91,17 @@ export async function publish<T>(repo: GitMemoryRepo, author: GitCommitAuthor, c
     const images = result ? result.images : renderChange(before, { ops: [] })
     if (!images) {
       if (!(await verify()) || (await repo.head()) !== parent) continue
-      return { value: result?.value, sha: undefined }
+      return { value: result?.value, sha: undefined, affectedPaths: [] }
     }
     const paths = [
       await target(repo, AGREEMENTS_PATH, states.get(AGREEMENTS_PATH), images.picture),
       await target(repo, AGREEMENTS_LOG_PATH, states.get(AGREEMENTS_LOG_PATH), images.log),
     ]
     let sha = parent
-    if (images.log !== head.log || images.picture !== head.picture || result?.receipt) {
+    const affectedPaths = ledgerPaths.filter((path) =>
+      path === AGREEMENTS_LOG_PATH ? images.log !== head.log : images.picture !== head.picture,
+    )
+    if (affectedPaths.length || result?.receipt) {
       const stripped = strippedLegacyUserHeader(head.picture, images.picture) ? [AGREEMENTS_PATH] : []
       const message = result?.message ?? "Settle working agreements\n\nOmo-Writer: recovery"
       sha = await commitTree(
@@ -109,7 +112,8 @@ export async function publish<T>(repo: GitMemoryRepo, author: GitCommitAuthor, c
         author,
       )
     }
-    if (await moveHeadAndCheckout(repo, parent, sha, paths, verify, !change)) return { value: result?.value, sha }
+    if (await moveHeadAndCheckout(repo, parent, sha, paths, verify, !change))
+      return { value: result?.value, sha, affectedPaths }
   }
   throw new Error("Agreement files changed during three write attempts")
 }

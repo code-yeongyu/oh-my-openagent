@@ -4,6 +4,7 @@ import type { GitCommitAuthor, GitMemoryRepo } from "../git"
 import { gitPath } from "../git/git-dir"
 import { REPO_DIRNAME, RUNTIME_DIRNAME } from "../identity/layout"
 import { createLockRecord, memoryWriterLockPath, withLock } from "../locks"
+import type { AdmissionResult } from "./admission"
 import type { Decision } from "./decide"
 import { calculate, ledgerInput, renderChange } from "./images"
 import { AGREEMENTS_LOG_PATH, type Op } from "./ops"
@@ -40,23 +41,23 @@ export async function readLedger(
 
 type Provenance = { sessionId: string; userTurns: number }
 
-type Decide = (ops: readonly Op[], picture: string | undefined) => Decision | Promise<Decision>
-
-export async function changeLedger(
+export async function changeLedger<T extends Decision | AdmissionResult>(
   repo: GitMemoryRepo,
   author: GitCommitAuthor,
-  decide: Decide,
+  decide: (ops: readonly Op[], picture: string | undefined) => T | Promise<T>,
   {
     threshold = DEFAULT_AGREEMENTS_POLICY.needsHumanThreshold,
     locksDir,
     provenance,
-  }: { provenance?: Provenance; threshold?: number; locksDir?: string } = {},
+    writer = "human-command",
+  }: { writer?: "memory-tool" | "human-command"; provenance?: Provenance; threshold?: number; locksDir?: string } = {},
 ) {
   return withLedgerLock(repo, locksDir, async () => {
+    const subject = "Update working agreements"
     const message = [
-      "Update working agreements",
+      subject,
       "",
-      "Omo-Writer: human-command",
+      "Omo-Writer: " + writer,
       ...(provenance ? ["Omo-Session: " + provenance.sessionId, "Omo-Turn: " + provenance.userTurns] : []),
     ].join("\n")
     const result = await publish(repo, author, async (before) => {
@@ -64,7 +65,7 @@ export async function changeLedger(
       return { value, message, ...(value.ops.length && { images: renderChange(before, value, threshold) }) }
     })
     if (!result?.value) throw new Error("Missing agreement decision")
-    return { ...result.value, sha: result.sha }
+    return { ...result.value, sha: result.sha, subject, affectedPaths: result.affectedPaths }
   })
 }
 

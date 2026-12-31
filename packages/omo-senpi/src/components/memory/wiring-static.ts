@@ -2,6 +2,7 @@ import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 
 import {
+  AGREEMENTS_LOG_PATH,
   resolveMemoryRoot,
   type MemoryBlockCache,
   type ReservedRun,
@@ -14,6 +15,7 @@ import { registerMemoryCommands } from "./commands/register"
 import { loadMemoryCommandsRuntime } from "./commands/runtime-loader"
 import type { MemoryCommandIdentity, MemoryCommandSettings } from "./commands/types"
 import type { DreamTriggerWiring } from "./dream-trigger"
+import { resolveFactsAgreements } from "./facts-agreements"
 import type { MemoryFactsWiring } from "./facts-wiring"
 import { registerMemoryGuard } from "./guard"
 import { registerMemoryFilesystemPolicy } from "./policy-guard"
@@ -231,9 +233,16 @@ export function registerMemoryStatic(input: {
     { hookLabel: "onSettled" },
   )
   registerMemoryWriteListener(pi, options, onMemoryWrite)
+  const bustPromptCache = () => {
+    promptCache.clear()
+    projectionPins.requestRefresh()
+  }
   registerMemoryToolSurface(pi, (id = activeSession.current) => (id === undefined ? undefined : resolveContext(id)), {
+    userTurns: (sessionId) => nudgeWiring.provenance(sessionId)?.userTurns,
+    resolveAgreements: (identity) => resolveFactsAgreements({ memory: loadCommandSettings().settings }, identity),
     onCommit: (commit) => {
       const context = activeSession.current === undefined ? undefined : resolveContext(activeSession.current)
+      if (commit.affectedPaths.includes(AGREEMENTS_LOG_PATH)) bustPromptCache()
       if (context !== undefined) noticeWiring.onCommit(context, commit)
     },
     // Read per call rather than latched at registration: the gate is presentation-only, so a
@@ -288,10 +297,7 @@ export function registerMemoryStatic(input: {
     resolveIdentity: () =>
       activeSession.current === undefined ? undefined : asCommandIdentity(resolveContext(activeSession.current)),
     loadSettings: loadCommandSettings,
-    bustPromptCache: () => {
-      promptCache.clear()
-      projectionPins.requestRefresh()
-    },
+    bustPromptCache,
     reflectionLockFix: async (sessionId, { dryRun }) => {
       const identity = resolveContext(sessionId)
       if (identity === undefined) return []
