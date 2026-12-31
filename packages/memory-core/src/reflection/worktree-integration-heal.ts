@@ -1,5 +1,6 @@
 import { dirname, join, resolve } from "node:path"
 import { existsSync, readFile, rm, writeFile } from "../fs/resilient"
+import { gitArgs } from "../git/repo-arguments"
 import { readEntries } from "./completion-dream-index"
 import { parseReservationRunLedger } from "./run-ledger"
 import { inspect, matches } from "./worktree-publication-files"
@@ -88,7 +89,7 @@ async function settled(tree: ReflectionWorktree, marker: StrandedReflectionMerge
   const after = await readEntries(git, marker.tipSha)
   const paths = [...new Set([...before.keys(), ...after.keys()])].filter((p) => before.get(p) !== after.get(p))
   // Check the index and file contents separately so a mode-only change can be reviewed.
-  const staged = ["--literal-pathspecs", "diff", "--cached", "--name-only", "--ignore-submodules=none"]
+  const staged = gitArgs("--literal-pathspecs", "diff", "--cached", "--name-only", "--ignore-submodules=none")
   if (paths.length && (await git([...staged, "--", ...paths]))) return false
   const entries = await readEntries(git, head)
   const config = await runGit(tree.exec, dir, ["config", "--type=bool", "--get", "core.fileMode"])

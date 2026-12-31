@@ -1,3 +1,4 @@
+import { gitArgs } from "../git/repo-arguments"
 import { parseCatFileBatch } from "../git/repo-tree"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import { FRONTMATTER_RE } from "../memfs/frontmatter-scalar"
@@ -10,7 +11,7 @@ import { isAncestor } from "./worktree-integration-git"
 
 type Git = Parameters<typeof findLostLines>[0]
 type Dream = NonNullable<ValidatedReflectionTip["dream"]>
-const RAW = ["--raw", "--no-renames", "--no-abbrev", "-z"]
+const RAW = gitArgs("--raw", "--no-renames", "--no-abbrev", "-z")
 
 /** Include intermediate changes, even when a later commit undoes one or a repair hides it. */
 async function edits(git: Git, base: string, tip: string) {

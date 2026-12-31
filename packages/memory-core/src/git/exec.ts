@@ -4,6 +4,7 @@ import { GitAbortedError, GitNotFoundError, GitTimeoutError } from "./errors"
 import { memoryGitEnvironment, withMemoryHooksPath, withNoOptionalLocks } from "./exec-environment"
 import { holdGitActivityShared } from "./git-activity-lock"
 import { resolveHooksDir } from "./git-dir"
+import { gitArgs } from "./repo-arguments"
 import { recordGitTimeout } from "./timeout-diagnostics"
 import { createWin32GitResolver, type GitCommandRunner, type GitLaunch, runWin32Git } from "./win32-git-launch"
 import type { IsFile } from "./win32-executable"
@@ -246,7 +247,7 @@ function spawnGitCommand(
 // Any index-reading command (`status`, `add`, `diff`), not only commit, starts the builtin fsmonitor
 // daemon when a user's config enables it; the daemon then outlives git, holds the activity fd and
 // keeps the repo busy (#10391). Command-line `-c` outranks every config file and reaches hooks too.
-const NO_FSMONITOR = ["-c", "core.fsmonitor=false"] as const
+const NO_FSMONITOR = gitArgs("-c", "core.fsmonitor=false")
 
 export function createNodeGitExec(runtime: NodeGitExecRuntime = {}): GitExec {
   const platform = runtime.platform ?? process.platform

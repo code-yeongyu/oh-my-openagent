@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { rm } from "../fs/resilient"
 import type { GitExec } from "../git"
+import { gitArgs } from "../git/repo-arguments"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import { redactSecretLikeMaterial } from "../sync/redact"
 
@@ -179,7 +180,7 @@ export async function squashWithoutPaths(
   const message = [`${redactSecretLikeMaterial(subject)} (kept valid entries)`, "", ...record.map(trailerLine)].join(
     "\n",
   )
-  const identityArgs = ["-c", `user.name=${name}`, "-c", `user.email=${email}`]
+  const identityArgs = gitArgs("-c", `user.name=${name}`, "-c", `user.email=${email}`)
   const baseTree = (await must(run, ["rev-parse", "--verify", `${baseSha}^{tree}`])).trim()
   const squashed =
     record.length === 0 && tree === baseTree

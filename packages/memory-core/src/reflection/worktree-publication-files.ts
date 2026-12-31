@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import { dirname, join } from "node:path"
 import { link, lstat, mkdir, readFile, readFileSync, rename } from "../fs/resilient"
 import { assertSafeParents, errorCode } from "../git/path-state-files"
+import { gitArgs } from "../git/repo-arguments"
 import type { ReflectionWorktree } from "./worktree"
 import { gitOrThrow } from "./worktree-integration-git"
 
@@ -34,7 +35,7 @@ export async function sameBytes(root: string, path: string, expected: string | u
 export class PublicationConflict extends Error {}
 
 export async function changes(tree: PublicationTarget, head: string, commit: string) {
-  const args = ["diff", "--raw", "--no-abbrev", "--no-renames", "-z", head, commit, "--"]
+  const args = gitArgs("diff", "--raw", "--no-abbrev", "--no-renames", "-z", head, commit, "--")
   const fields = (await gitOrThrow(tree.exec, tree.parent.dir, args)).stdout.split("\0")
   const plan: Change[] = []
   const blob = (mode: string, id: string) => {
