@@ -7,6 +7,8 @@
         ".github/scripts/darwin-signature-verify.ts",
         // run by path from publish-platform.yml's instabox-start-watch job (#16569); knip's workflow plugin only defers it
         ".github/scripts/instabox-start-watch.mjs",
+        // run by path from publish.yml's release job; knip's workflow plugin only defers it
+        ".github/scripts/keep-public-release-files.mjs",
         // run by path from rebuild-darwin-hosted.yml; knip's workflow plugin leaves its exports unchecked
         ".github/scripts/rebuild-darwin-addons.ts",
       ],
