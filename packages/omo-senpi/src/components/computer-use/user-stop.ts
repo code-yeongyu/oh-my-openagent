@@ -62,8 +62,9 @@ export function explained(receipt: CallReceipt): CallReceipt {
 }
 
 /**
- * Tells the user why the agent is refused, where only they can change it: a changed app once in a run, and a stop again
- * after every message, because a message the engine did not get looks to them like one that let it go on.
+ * Tells the user why the agent is refused, where only they can change it: a changed app once in a run, the stop key until
+ * it is lifted, and any other stop again after every message, because one the engine did not get looks to them like one
+ * that let it go on.
  */
 export class RefusalNotices {
   readonly #tell: (message: string) => void
@@ -87,7 +88,6 @@ export class RefusalNotices {
   userWrote(): void {
     this.#told.delete("user_stopped")
     this.#told.delete("engine_lost")
-    this.#told.delete("stop_key")
   }
 
   stopLifted(): void {

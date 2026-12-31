@@ -188,7 +188,7 @@ test("a stop left by an earlier engine is asked about once, not before every cal
   await user.call()
   await user.runtime.userMessage()
   expect(await user.call()).toMatchObject(refused("stop_key"))
-  expect(user.asked()).toBe(1)
+  expect([user.asked(), user.told.length]).toEqual([1, 1])
   await user.runtime.liftStop()
   expect(await user.call()).toMatchObject({ stop: null })
   expect(user.asked()).toBe(2)
