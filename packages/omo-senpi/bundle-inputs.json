@@ -630,6 +630,7 @@
     "packages/memory-core/src/sync/engine/status-tracker.ts",
     "packages/memory-core/src/sync/engine/stream-state.ts",
     "packages/memory-core/src/sync/engine/working-tree.ts",
+    "packages/memory-core/src/sync/engine/yield.ts",
     "packages/memory-core/src/sync/genesis/bridge.ts",
     "packages/memory-core/src/sync/genesis/build.ts",
     "packages/memory-core/src/sync/genesis/complete.ts",
