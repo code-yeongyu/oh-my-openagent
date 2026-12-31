@@ -25,6 +25,7 @@ function inspect(content?: string) {
   const ids = new Set<string>()
   const receipts = new Set<string>()
   const rows: { item: AgreementItem; raw: string }[] = []
+  const owners = new Map<string, string>()
   const other: string[] = []
   const prefix = broken?.replace(/\n$/, "").split("\n") ?? []
   if (broken) other.push(...prefix)
@@ -37,7 +38,7 @@ function inspect(content?: string) {
     if (marker) ids.add(marker)
     else if (receipt) receipts.add(receipt)
     else {
-      const item = parseAgreementsLedger(trimmed).items[0]
+      const item = parseAgreementsLedger(trimmed, owners).items[0]
       if (item) rows.push({ item, raw })
       else {
         const number = i + offset + prefix.length
@@ -68,7 +69,7 @@ export function waitingRows(picture: string | undefined, ops: readonly Op[]): Ag
 export function takeOver(picture: string | undefined, ops: readonly Op[], first = ops.length === 0): Op[] {
   const { ids, receipts, rows } = inspect(picture)
   const additions = new Map<string, Op>()
-  if (first && ids.size === 0 && ops.length === 0) {
+  if (ids.size === 0 && (ops.length ? ops.every((op) => op.op === "source") : first)) {
     for (const ev of receipts) additions.set(ev, { op: "used", ev })
   }
   const known = created(ops)

@@ -1,4 +1,6 @@
 import { expect, onTestFinished, test } from "bun:test"
+import { calculate } from "./images"
+import { episodes } from "./episodes"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { observeWatermarkPublication } from "../concurrency/watermark-publication.test-support"
@@ -49,3 +51,28 @@ test.each(["{", '{"version":2}', "[false]"])(
     expect([...(await readEpisodes(options)).sent]).toEqual(["proposal"])
   },
 )
+
+test("a released flag on the first of two colliding targets stays announced after migration", async () => {
+  // given
+  const options = await fixture()
+  const id = "1c520b6155"
+  await writeFile(join(options.noticesDir, "agreements-flagged.json"), JSON.stringify({ version: 1, announced: [id] }))
+  const picture = [
+    "---",
+    "description: Rules",
+    "---",
+    ...["docs", "docs!"].map((target) => `- [global] Stop [about "${target}"] <!-- by: human; n: 3 -->`),
+    " ",
+  ].join("\n")
+  // when
+  const view = calculate({ picture, log: undefined }, 3)
+  const { sent } = await readEpisodes(options)
+  // then
+  expect(view.rows).toHaveLength(2)
+  expect(view.rules.get(id)?.text).toBe('Stop [about "docs"]')
+  expect(
+    episodes(view)
+      .filter((e) => !sent.has(e.key))
+      .map((e) => e.rule.text),
+  ).toEqual(['Stop [about "docs!"]'])
+})

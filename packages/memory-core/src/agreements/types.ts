@@ -43,6 +43,7 @@ export interface AgreementSourceEvent {
   readonly sessionId: string
   readonly messageId: string
   readonly sentAt?: string
+  readonly speaker?: "person"
 }
 
 // Missing only on extraction/recovery artifacts written before source-event version 1.

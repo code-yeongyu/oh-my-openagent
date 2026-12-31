@@ -264,3 +264,14 @@ test("preview holds a delayed instruction after drop and takes a breach against 
   expect(result.isError).not.toBe(true)
   expect(JSON.parse(await readFile(extractionPath, "utf8"))).toEqual(breach)
 })
+
+test("an orphan source cannot make an unknown breach target valid", async () => {
+  // given
+  const id = "ffffffffff"
+  const { tool } = await fixture([], undefined, [{ op: "source", id, key: "other", t: 0, speaker: "person" }])
+  // when
+  const { date, source } = params("u1")
+  const result = await tool.execute("unknown", { action: "reaffirm", id, date, source })
+  // then
+  expect(result.isError).toBe(true)
+})

@@ -188,6 +188,8 @@ export async function loadFactsRuntime(planned?: FactsApplyRecovery) {
     const runtime = await import("#omo-memory-commands-runtime")
     if (
       typeof runtime.applyFactsRecovery !== "function" ||
+      typeof runtime.planFactsMutation !== "function" ||
+      typeof runtime.finishPublication !== "function" ||
       typeof runtime.factsRun?.prepareFactsExtraction !== "function"
     )
       throw new TypeError("The memory runtime is outdated")

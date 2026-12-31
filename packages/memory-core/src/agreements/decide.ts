@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto"
 import { sourceEventKey } from "./events"
 import { releasedAgreementId, normalizeAgreementText } from "./format"
-import { decode, ended, validateNewText } from "./row-fields"
+import { decode, encode, ended, validateNewText } from "./row-fields"
 import { isPerson, messageKey, messageRuleId, validTime, type Op, type RuleOp } from "./ops"
 import { waitingRows } from "./picture"
 import { project, type Projection, type Row, type Rule } from "./project"
@@ -128,11 +128,15 @@ export function decideMessage(
         if (!migrated(id)) changes.push({ op: "again", t, key, id, text, scope })
       }
   } else
-    for (const { id } of rowTargets(before, message.id, false)) {
+    for (const { id, text } of rowTargets(before, message.id, false)) {
       if (duplicate(message.op, id)) return ignored
       if (migrated(id)) continue
       if (message.op === "propose") changes.push({ op: "propose", t, key, id, reason: message.reason })
-      else changes.push({ op: "breach", t, key, id, ...(message.text !== undefined && { text: message.text }) })
+      else {
+        const wording =
+          message.text === undefined ? undefined : encode({ ...decode(text), text: decode(message.text).text })
+        changes.push({ op: "breach", t, key, id, ...(wording !== undefined && { text: wording }) })
+      }
     }
   const first = changes[0]
   if (!first) return ignored

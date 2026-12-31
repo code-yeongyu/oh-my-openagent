@@ -130,3 +130,40 @@ test("a known person gets separate canonical provenance for each message operati
   expect(draw(undefined, ops)).toEqual(draw(undefined, stripped))
   expect(first.ops.map(line)[1]).toBe(JSON.stringify({ op: "source", t: 1, key: '["m",1]', id: target, speaker }))
 })
+
+test.each(["about", "until", "except"])("an unfinished [%s cannot swallow an end", (part) => {
+  // given
+  const text = "Do not print [" + part
+  for (const about of [undefined, "docs"]) {
+    const fields = { text, about, until: "2020-01-01" }
+    // when
+    let encoded
+    try {
+      encoded = encode(fields)
+    } catch (error) {
+      expect(error).toBeInstanceOf(TypeError)
+      continue
+    }
+    // then
+    expect(decode(encoded)).toEqual(fields)
+    expect(() => decideCommand([], { op: "add", text: encoded, scope: "global" }, Date.parse("2021-01-01"))).toThrow()
+  }
+})
+
+test("a breach changes just the imperative, including when it supplies a different suffix", () => {
+  // given
+  const fields = { about: "publishing", except: ["docs"], until: "2099-01-02" }
+  const rule = { ...request, text: encode({ text: "Confirm", ...fields }) }
+  const initial = decideMessage([], rule, options).ops
+  const id = initial[0]?.id
+  if (!id) throw Error("missing rule")
+  for (const text of ["Always confirm", 'Always confirm [about "other"]']) {
+    // when
+    const result = decideMessage(initial, { op: "breach", id, text, source: request.source, sentAt: 2 }, options)
+    // then
+    expect(result.ops[0]).toMatchObject({ text: encode({ text: "Always confirm", ...fields }) })
+    expect(ended(project([...initial, ...result.ops], options).rows[0] ?? { text: "" }, Date.parse("2100-01-01"))).toBe(
+      true,
+    )
+  }
+})

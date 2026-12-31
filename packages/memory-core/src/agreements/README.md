@@ -23,14 +23,17 @@ An extracted instruction uses the first ten hexadecimal digits of SHA-256 of
 the JSON array of normalized wording and the message key. The key encodes
 the message ID and sent milliseconds as a JSON array. A fork carrying the same
 message has the same key. A missing send time prevents admission. Wording
-includes the complete suffix. Comparison uses the existing agreement normalizer.
+includes the complete suffix. Targets and exceptions keep their punctuation during comparison.
+An id-less picture row keeps the released ID, with the first row keeping it on a collision.
+Older writers can combine distinct targets such as `docs` and `docs!`.
+Ship #17790 and C4 together before enabling writes with suffixes.
 
 `project(ops, { threshold })` orders a rule's operations by time and then by
 canonical line in code units. The last human decision wins. Retire keeps the
 author and wording. A later instruction can reactivate it. Drop clears observed
 counts and removes the rule from view. A later restatement of a dropped ID
 can bring it back as an agent rule. A breach can reword an agent rule and
-cannot change its scope. A proposal to retire is informational.
+keeps its target, exceptions, end and scope. A proposal to retire is informational.
 
 A rule counts distinct breach keys left after acknowledgements and drops,
 plus the uncovered part of the largest migrated count. Counts saturate at
@@ -80,7 +83,8 @@ receipts. Each accepted message supplies released digests for its ID and
 the released ID of the resulting wording. The session ID is used to create
 these digests at admission and is absent from the log.
 
-The first write with no log or markers imports existing receipts as `used`.
+Source lines identify speakers for explanation only and do not establish a rule.
+The first write with no other log operations or markers imports existing receipts as `used`.
 Only those receipts can suppress messages on migrated IDs. Unmarked rows
 without a logged creation become `seen`, except stale agent rows matching
 dropped wording. Missing since dates use the Unix epoch. Marked rows survive

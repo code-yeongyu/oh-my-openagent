@@ -1,7 +1,8 @@
 import { appendFile } from "@oh-my-opencode/memory-core/fs"
 import {
   decideMessage,
-  type AgreementMessage,
+  agreementMessageOf,
+  validateAgreementSource,
   DEFAULT_AGREEMENTS_POLICY,
   renderAgreementRefusal,
   parseAgreementRecord,
@@ -9,7 +10,7 @@ import {
 } from "@oh-my-opencode/memory-core"
 import { Type, type Static } from "typebox"
 
-import { bindAgreementSource, FACTS_AGREEMENT_TOOL_NAME, type AgreementCapacity } from "./facts-agreements"
+import { FACTS_AGREEMENT_TOOL_NAME, type AgreementCapacity } from "./facts-agreements"
 import { canonicalCall, type FactsRecordTool, type FactsRecordToolResult } from "./facts-record-tool"
 
 export { FACTS_AGREEMENT_TOOL_NAME }
@@ -126,15 +127,9 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
       try {
         const record = parseAgreementRecord(args, count)
         if (record.source?.sentAt !== undefined) return refuse(args, "The parent supplies message times.")
-        const bound = bindAgreementSource(record, { ...input.payload, agreementEventVersion: 1 })
-        if (!bound.source?.sentAt) return refuse(args, "The original message has no known sent time.")
-        const source = bound.source
-        const message: AgreementMessage =
-          record.action === "new"
-            ? { op: "instruction", source, text: record.text, scope: record.applies }
-            : record.action === "reaffirm"
-              ? { op: "breach", source, id: record.id, ...(record.text && { text: record.text }) }
-              : { op: "propose", source, id: record.id, reason: record.reason }
+        const source = validateAgreementSource(record, input.payload)
+        const message = agreementMessageOf({ ...record, source })
+        if (!message) return refuse(args, "The original message has no known sent time.")
         const line = `${JSON.stringify(record)}\n`
         // The parser constructs the record and source in fixed key order. Share even an in-flight append.
         const prior = writes.get(line)
@@ -158,7 +153,7 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
               if (
                 record.action !== "new" &&
                 !input.knownIds.has(record.id) &&
-                !ops.some((op) => "id" in op && op.id === record.id)
+                !ops.some((op) => (op.op === "seen" || op.op === "new" || op.op === "add") && op.id === record.id)
               )
                 return refuse(args, `no agreement has id ${record.id}. Use a known id or action "new".`)
               return result("No change for this message.", false)

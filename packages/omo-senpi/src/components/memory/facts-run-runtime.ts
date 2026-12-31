@@ -12,7 +12,7 @@ import {
 } from "@oh-my-opencode/memory-core"
 
 import type { ComponentLogger } from "../../extension/types"
-import { bindAgreementSource, FACTS_AGREEMENTS_FILENAME } from "./facts-agreements"
+import { FACTS_AGREEMENTS_FILENAME } from "./facts-agreements"
 import { journalExchanges, payloadExchanges } from "./facts-record-tool"
 import { describe } from "./facts-run-storage"
 import type { FactsRunLedger } from "./facts-runner-types"
@@ -32,7 +32,8 @@ export async function prepareFactsExtraction(
   const extracted = parseFactsExtractionJsonl(await readFile(join(runDir, "extraction.jsonl"), "utf8"))
   const raw = await readOptional(join(runDir, FACTS_AGREEMENTS_FILENAME))
   const claimsUser = extracted.some((record) => record.receipt?.source === "user")
-  if (!claimsUser && !raw.trim()) return extracted.length ? { records: extracted } : undefined
+  if (!claimsUser && !raw.trim() && !ledger.applyRecovery?.agreementRecords?.length)
+    return extracted.length ? { records: extracted } : undefined
 
   // A new plan needs the journal as it stands after acquiring the writer lock, including on retry.
   if (!ledger.applyRecovery) return { records: extracted, recheck: checkSources }
@@ -44,7 +45,8 @@ export async function prepareFactsExtraction(
     const onRefused = (index: number) => refused.add(index + 1)
     // Finish a released version's plan whether it used raw receipts or rechecked them before planning.
     const planned = ledger.applyRecovery?.recordsHash
-    let agreements = planned ? parseAgreementRecordsJsonl(raw, { onRefused }) : []
+    let agreements =
+      ledger.applyRecovery?.agreementRecords ?? (planned ? parseAgreementRecordsJsonl(raw, { onRefused }) : [])
     if (!planned || planned !== factsRecordsHash(records, agreements)) {
       const saved = planned && ledger.downgradedReceipts ? new Set(ledger.downgradedReceipts) : undefined
       const exchanges =
@@ -56,9 +58,7 @@ export async function prepareFactsExtraction(
         return { ...record, receipt: resolveClaimReceipt(claim, matching) }
       })
       if (!planned || planned !== factsRecordsHash(records, agreements)) {
-        agreements = parseAgreementRecordsJsonl(raw, { payload, onRefused }).map((record, index) =>
-          bindAgreementSource(record, payload, index),
-        )
+        agreements = parseAgreementRecordsJsonl(raw, { payload, onRefused })
       }
     }
     for (const record of refused) logger?.warn("agreement record refused", { runId: ledger.runId, record })

@@ -226,3 +226,39 @@ it("3b a failed agreement read warns once and does not cache the degraded block"
   expect(degraded).toContain("Working agreements could not be read this turn.")
   expect(compiledAgreementItems(recovered).length).toBeGreaterThan(0)
 })
+
+it("a pre-C4 projection without expiry data preserves the persona and degrades the block", async () => {
+  // given
+  const repo = await repoWith({
+    [AGREEMENTS_PATH]: LEDGER,
+    "system/persona.md": "---\ndescription: Persona\n---\nFixture persona\n",
+  })
+  // Isolate the stale module from every other projection test.
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "-e",
+      `
+ Bun.plugin({name:"old-projection",setup(build){
+ build.module("#memory-external-projection",()=>({loader:"object",exports:{
+ readAgreementProjection:async()=>({relativePath:"system/agreements.md",description:"",body:"stale rule"})
+ }}))
+ }})
+ const {GitMemoryRepo}=await import("./packages/memory-core/src/git")
+ const {MemoryBlockCache}=await import("./packages/memory-core/src/compile/cache")
+ const repo=new GitMemoryRepo({dir:process.argv[1],agentId:"fixture"})
+ console.log(JSON.stringify(await new MemoryBlockCache().compileWithExpiries(repo,"test",{agentId:"fixture"})))
+ `,
+      repo.dir,
+    ],
+    { cwd: join(import.meta.dir, "../../../.."), stdout: "pipe", stderr: "pipe" },
+  )
+  // when
+  const result = await new Response(child.stdout).text()
+  // then
+  expect(await child.exited, await new Response(child.stderr).text()).toBe(0)
+  const { block, degraded } = JSON.parse(result)
+  expect(block).toContain("Fixture persona")
+  expect(block).not.toContain("stale rule")
+  expect(degraded).toHaveLength(1)
+})

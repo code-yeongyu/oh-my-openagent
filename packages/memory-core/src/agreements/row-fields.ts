@@ -28,8 +28,7 @@ function validEnd(value: string): boolean {
 export function encode(fields: RowFields): string {
   const row = canonical(fields)
   // Reject ambiguous input rather than silently hiding one of the supplied fields.
-  if (fields.text.endsWith("]") && decode(row).text !== fields.text)
-    throw new TypeError("agreement text conflicts with the rule suffix")
+  if (decode(row).text !== fields.text) throw new TypeError("agreement text conflicts with the rule suffix")
   return row
 }
 

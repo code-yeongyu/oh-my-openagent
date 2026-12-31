@@ -44,6 +44,7 @@ export interface FactsPayload {
   readonly knownPeople: readonly FactsKnownPerson[]
   readonly primaryHuman: { readonly slug: "human"; readonly aliases: readonly string[] }
   readonly agreements?: readonly FactsKnownAgreement[]
+  readonly agreements_omitted?: number
 }
 
 export type ApplyFactsBatchResult =

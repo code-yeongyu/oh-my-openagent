@@ -1,13 +1,11 @@
-import { expect, onTestFinished, test } from "bun:test"
+import { expect, test } from "bun:test"
 import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { decode, encode } from "./row-fields"
 import { randomUUID } from "node:crypto"
 import { planFactsMutation } from "../facts/mutation-plan"
 import { applyFactsRecovery } from "../facts/recovery"
-import { GitMemoryRepo } from "../git"
-import { makeDevice } from "../sync/engine/engine-harness.test-support"
-import { FakeSyncServer } from "../sync/engine/fake-server.test-support"
+import { syncStores } from "./sync-stores.test-support"
 import { decideCommand, decideMessage } from "./decide"
 import { changeLedger, readLedger } from "./ledger"
 import { AGREEMENTS_LOG_PATH } from "./ops"
@@ -29,25 +27,13 @@ const released = [
 ].join("\n")
 
 async function stores(seed = true) {
-  const server = new FakeSyncServer()
-  const open = async (name: string) => {
-    const device = await makeDevice(server, name, undefined, { realStore: true })
-    onTestFinished(() => device.dispose())
-    const repo = new GitMemoryRepo({ dir: device.repo.root, agentId: name })
-    return { device, repo }
-  }
-  const a = await open("a")
-  const b = await open("b")
-  const sync = async () => {
-    for (const store of [a, b, a, b])
-      expect(await store.device.engine.runCycle()).toMatchObject({ refused: 0, rejectedItems: 0, held: [] })
-  }
+  const stores = await syncStores()
   if (seed) {
-    await a.device.write(AGREEMENTS_PATH, released)
-    await a.repo.commitWrite([AGREEMENTS_PATH], "released ledger", author)
-    await sync()
+    await stores.write(AGREEMENTS_PATH, released)
+    await stores.a.commitWrite([AGREEMENTS_PATH], "released ledger", author)
+    await stores.sync()
   }
-  return { a: a.repo, b: b.repo, sync }
+  return stores
 }
 
 test("3.9 v5.1.206 and v5.1.207 concurrent migration and 3.6 concurrent add, drop, retire, breach and ack converge", async () => {

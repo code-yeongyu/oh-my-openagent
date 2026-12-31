@@ -10,6 +10,7 @@ import {
   agreementId,
   parseAgreementsLedger,
   parseMemoryFile,
+  projectTranscriptEntries,
   buildDefaultSeedFiles,
   readLedger,
   loadFactsPersona,
@@ -39,17 +40,10 @@ function enqueueRule(queue: FactsQueue, identity: string, id: string, text: stri
     identity,
     sessionId: "session-1",
     conversationId,
-    entries: [
-      {
-        kind: "user",
-        origin: "person",
-        sent_at: "2026-08-10T00:00:00.000Z",
-        text,
-        captured_at: "2026-08-10T00:00:00.000Z",
-        source_message_id: id,
-        source_line_id: id + ":user",
-      },
-    ],
+    entries: projectTranscriptEntries(
+      { kind: "user", origin: "person", messageId: id, text, sent_at: "2026-08-10T00:00:00.000Z" },
+      "2026-08-10T00:00:00.000Z",
+    ),
   })
 }
 
@@ -158,6 +152,11 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
     const head = await repo.head()
     if (head === null) throw new Error("missing HEAD")
+    const ops = (await readLedger(repo, head)).ops
+    expect(ops.map((o) => o.op)).toEqual(["new", "source", "again", "source"])
+    for (const op of ops)
+      if (op.op === "new" || op.op === "again")
+        expect(ops).toContainEqual({ op: "source", id: op.id, t: op.t, key: op.key, speaker: "person" })
     expect(parseAgreementsLedger(parseMemoryFile(await repo.show(head, AGREEMENTS_PATH)).body).items).toMatchObject([
       { text: "Use the fixture convention", n: 0, status: "active" },
     ])
@@ -217,6 +216,9 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     expect(seen.allowlist).toContain(FACTS_AGREEMENT_TOOL_NAME)
     expect(seen.payloadIds).toEqual([MONITOR_ID])
     expect(seen.unknown).toBe(true)
+    expect((await readLedger(repo)).ops).toContainEqual(
+      expect.objectContaining({ op: "source", id: MONITOR_ID, speaker: "person" }),
+    )
     expect(seen.persona).toBe(loadFactsPersona())
     expect(seen.tool).toMatchObject({
       description: expect.any(String),

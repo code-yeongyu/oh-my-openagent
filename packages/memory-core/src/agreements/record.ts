@@ -42,7 +42,7 @@ export function validateAgreementSource(
   record: { readonly action: string; readonly source?: AgreementSourceEvent },
   payload: FactsPayload,
   index = 0,
-): void {
+): AgreementSourceEvent {
   const { source } = record
   if (!source) throw invalid(index, "source user-message identity is required")
   for (const entry of payload.entries) {
@@ -50,7 +50,13 @@ export function validateAgreementSource(
     for (const row of entry.entries) {
       if (row.kind !== "user" || row.source_message_id !== source.messageId) continue
       if (!row.text.trim()) throw invalid(index, "an agreement requires nonblank text from the person")
-      if (transcriptOriginOf(row) === "person" && transcriptSenderOf(row) === undefined) return
+      if (transcriptOriginOf(row) === "person" && transcriptSenderOf(row) === undefined)
+        return {
+          sessionId: entry.sessionId,
+          messageId: row.source_message_id,
+          ...(row.sent_at && { sentAt: row.sent_at }),
+          speaker: "person",
+        }
       throw invalid(index, "an agreement requires the person's own message with no outside sender")
     }
   }
@@ -91,10 +97,11 @@ export function parseAgreementRecordsJsonl(
     }
     try {
       const record = parseAgreementRecord(value, index)
-      if (options?.payload) validateAgreementSource(record, options.payload, index)
-      records.push(record)
+      records.push(
+        options?.payload ? { ...record, source: validateAgreementSource(record, options.payload, index) } : record,
+      )
     } catch (error) {
-      if (!options || !(error instanceof AgreementRecordValidationError)) throw error
+      if (!options || !(error instanceof Error) || error.name !== "AgreementRecordValidationError") throw error
       options.onRefused(index)
     }
   }

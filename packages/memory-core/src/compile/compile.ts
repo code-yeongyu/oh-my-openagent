@@ -79,7 +79,16 @@ export async function compileMemoryBlockWithReads(
   const agreements =
     revision && (paths.includes(AGREEMENTS_PATH) || paths.some(isAgreementLog))
       ? await import("#memory-external-projection")
-          .then((runtime) => runtime.readAgreementProjection(repo, revision, options.agreementThreshold, agreementNow))
+          .then(async (runtime) => {
+            const result = await runtime.readAgreementProjection(
+              repo,
+              revision,
+              options.agreementThreshold,
+              agreementNow,
+            )
+            if (!Array.isArray(result.ends)) throw new TypeError("Outdated agreement projection")
+            return result
+          })
           .catch(() => {
             reads.degraded.push("Agreement projection unavailable")
             return {

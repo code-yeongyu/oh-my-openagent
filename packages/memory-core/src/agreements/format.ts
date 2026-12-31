@@ -40,7 +40,7 @@ export function releasedAgreementId(text: string): string {
   return createHash("sha256").update(normalizeObservationText(text)).digest("hex").slice(0, 10)
 }
 
-export function parseAgreementsLedger(body: string): AgreementsLedgerParse {
+export function parseAgreementsLedger(body: string, owners = new Map<string, string>()): AgreementsLedgerParse {
   const items: AgreementItem[] = []
   const diagnostics: string[] = []
   const unparsed: string[] = []
@@ -66,7 +66,7 @@ export function parseAgreementsLedger(body: string): AgreementsLedgerParse {
       unparsed.push(line)
       continue
     }
-    const parsed = parseMeta(match?.[3] ?? "", text, scope)
+    const parsed = parseMeta(match?.[3] ?? "", text, scope, owners)
     if (typeof parsed === "string") {
       diagnostics.push(`line ${index + 1}: ${parsed}`)
       unparsed.push(line)
@@ -77,6 +77,7 @@ export function parseAgreementsLedger(body: string): AgreementsLedgerParse {
       unparsed.push(line)
       continue
     }
+    if (!owners.has(parsed.id)) owners.set(parsed.id, normalizeAgreementText(text))
     seen.add(parsed.id)
     items.push(parsed)
   }
@@ -116,7 +117,12 @@ export function validDay(value: string): boolean {
   return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === value
 }
 
-function parseMeta(raw: string, text: string, scope: AgreementScope): AgreementItem | string {
+function parseMeta(
+  raw: string,
+  text: string,
+  scope: AgreementScope,
+  owners: ReadonlyMap<string, string>,
+): AgreementItem | string {
   if (/<!--|-->|[\r\n]/.test(text) || /<!--|-->/.test(raw)) return "unexpected comment in agreement"
   const fields = new Map<string, string>()
   for (const segment of raw.split(";")) {
@@ -125,7 +131,7 @@ function parseMeta(raw: string, text: string, scope: AgreementScope): AgreementI
     if (at <= 0) return `metadata segment "${segment.trim()}" is not key: value`
     fields.set(segment.slice(0, at).trim(), segment.slice(at + 1).trim())
   }
-  const id = fields.get("id") ?? agreementId(text)
+  const id = fields.get("id") ?? legacyRowId(text, owners)
   if (!ID_RE.test(id)) return `id must be 10 lowercase hex characters`
   const by = fields.get("by") ?? "agent"
   if (by !== "human" && by !== "agent") return `by must be human or agent`
@@ -148,4 +154,19 @@ function parseMeta(raw: string, text: string, scope: AgreementScope): AgreementI
     ...(since === undefined ? {} : { since }),
     ...(last === undefined ? {} : { last }),
   }
+}
+
+// Released readers take the first row with this id. Only an id-less collision needs a new id.
+function legacyRowId(text: string, owners: ReadonlyMap<string, string>): string {
+  const released = releasedAgreementId(text)
+  const owner = owners.get(released)
+  if (owner === undefined || owner === normalizeAgreementText(text)) return released
+  const key = normalizeAgreementText(text)
+  let id = agreementId(text)
+  for (let i = 1; owners.has(id) && owners.get(id) !== key; i++)
+    id = createHash("sha256")
+      .update(JSON.stringify([key, i]))
+      .digest("hex")
+      .slice(0, 10)
+  return id
 }

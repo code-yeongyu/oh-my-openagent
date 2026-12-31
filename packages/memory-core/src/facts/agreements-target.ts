@@ -6,10 +6,10 @@ import type { RuleOp } from "../agreements/ops"
 import { project } from "../agreements/project"
 import type { AgreementEvent, AgreementExtractionRecord, AgreementsPolicy } from "../agreements/types"
 
-function messageOf(record: AgreementExtractionRecord): AgreementMessage | undefined {
+export function agreementMessageOf(record: AgreementExtractionRecord): AgreementMessage | undefined {
   const { source } = record
   if (!source?.sentAt) return
-  const base = { source, sentAt: source.sentAt }
+  const base = { source, sentAt: source.sentAt, ...(source.speaker && { speaker: source.speaker }) }
   switch (record.action) {
     case "new":
       return { ...base, op: "instruction", text: record.text, scope: record.applies }
@@ -31,7 +31,7 @@ export function renderAgreementsTarget(
   const receipts: string[] = []
   const events: AgreementEvent[] = []
   for (const record of records) {
-    const message = messageOf(record)
+    const message = agreementMessageOf(record)
     if (!message) continue
     const decision = decideMessage(ops, message, options, before.picture)
     const { date } = record

@@ -3,9 +3,8 @@ import {
   type GitMemoryRepo,
   type Op,
   type AgreementsPolicy,
-  type AgreementExtractionRecord,
   type FactsPayload,
-  validateAgreementSource,
+  type FactsKnownAgreement,
 } from "@oh-my-opencode/memory-core"
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
 
@@ -37,39 +36,32 @@ export interface AgreementCapacity {
   readonly policy: AgreementsPolicy
 }
 
-export async function readFactsAgreementsPayload(repo: GitMemoryRepo, settings: FactsAgreementsSettings) {
+export async function readFactsAgreementsPayload(
+  repo: GitMemoryRepo,
+  settings: FactsAgreementsSettings,
+): Promise<{ payload: Pick<FactsPayload, "agreements" | "agreements_omitted">; capacity?: AgreementCapacity }> {
   if (!settings.enabled) return { payload: {} }
   const { readLedger, displayLine, ended } = await import("#omo-memory-commands-runtime")
   const { rows, ops, picture } = await readLedger(repo, "HEAD", { threshold: settings.policy.needsHumanThreshold })
   const now = Date.now()
-  const agreements = rows
-    .filter((row) => !ended(row, now))
-    .map(({ id, scope, by, text, n, status }) => ({
-      id,
-      scope,
-      by,
-      text: displayLine(text),
-      n,
-      status,
-    }))
-  return { payload: { agreements }, capacity: { ops, picture, policy: settings.policy } }
-}
-
-// Only the original user turn supplies a clock. The tool and the stored extraction are untrusted.
-export function bindAgreementSource(
-  record: AgreementExtractionRecord,
-  payload: FactsPayload,
-  index = 0,
-): AgreementExtractionRecord {
-  validateAgreementSource(record, payload, index)
-  if (!record.source) return record
-  const { sessionId, messageId } = record.source
-  for (const entry of payload.entries) {
-    if (entry.sessionId !== sessionId) continue
-    const turn = entry.entries.find((row) => row.kind === "user" && row.source_message_id === messageId)
-    if (turn?.kind !== "user") continue
-    const sentAt = turn.sent_at
-    return { ...record, source: { sessionId, messageId, ...(typeof sentAt === "string" && { sentAt }) } }
+  const live = rows.filter((row) => !ended(row, now))
+  live.sort(
+    (a, b) =>
+      Number(b.status === "needs-human") - Number(a.status === "needs-human") ||
+      Number(b.by === "human") - Number(a.by === "human") ||
+      (b.last ?? b.since ?? "").localeCompare(a.last ?? a.since ?? "") ||
+      a.id.localeCompare(b.id),
+  )
+  const agreements: FactsKnownAgreement[] = []
+  // Measure the indented JSON used by serializeFactsPayload, including the omission count.
+  const envelope = () => ({ agreements, agreements_omitted: live.length - agreements.length })
+  const bytes = () => Buffer.byteLength(JSON.stringify(envelope(), null, 2))
+  for (const { id, scope, by, text, n, status } of live) {
+    agreements.push({ id, scope, by, text: displayLine(text), n, status })
+    if (bytes() > 48 * 1024) {
+      agreements.pop()
+      break
+    }
   }
-  throw new Error("Missing agreement source")
+  return { payload: envelope(), capacity: { ops, picture, policy: settings.policy } }
 }
