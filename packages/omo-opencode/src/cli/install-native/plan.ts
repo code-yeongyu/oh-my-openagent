@@ -1,50 +1,60 @@
+import installPs1 from "../../../../get-worker/scripts/install.ps1" with { type: "text" }
+import installSh from "../../../../get-worker/scripts/install.sh" with { type: "text" }
+import { windowsPowerShellPath } from "@oh-my-opencode/omo-codex/install/codex-windows-powershell"
 import { PUBLISHED_PACKAGE_NAME } from "../../shared"
 import { getBundledVersion } from "../../hooks/auto-update-checker/checker/bundled-version"
 import { isPrereleaseVersion } from "../../hooks/auto-update-checker/version-channel"
 
-/** The omo-ai spec on this plugin's channel: `omo-ai@beta` for a prerelease build, bare `omo-ai` for a stable one. */
-export function nativePackageSpec(pluginVersion: string = getBundledVersion()): string {
-  return isPrereleaseVersion(pluginVersion) ? "omo-ai@beta" : "omo-ai"
-}
-
-export const NATIVE_PACKAGE_SPEC = nativePackageSpec()
 export const NATIVE_SETUP_COMMAND = "omo setup"
-export const NATIVE_RECOMMENDED_RUNTIME_NOTE =
-  "bun is the recommended runtime for OmO Native; npm works, but bun is what OmO Native is tested on."
 
-export type NativePackageManager = "bun" | "npm"
+const SCRIPT_SH = "https://get.omo.dev/install.sh"
+const SCRIPT_PS1 = "https://get.omo.dev/install.ps1"
 
 export interface NativeInstallPlan {
-  readonly packageManager: NativePackageManager
   readonly command: string
+  /** The arguments before the script's path and the ones after it. */
   readonly args: readonly string[]
+  readonly scriptArgs: readonly string[]
+  /** The install script this plugin was built with; nothing that was downloaded is run as a script. */
+  readonly script: { readonly fileName: string; readonly text: string }
+  /** The same install as the line a user types, the one omo.dev shows. */
+  readonly manualCommand: string
 }
 
-const PLANS: Record<NativePackageManager, NativeInstallPlan> = {
-  bun: { packageManager: "bun", command: "bun", args: ["add", "-g", "--trust", NATIVE_PACKAGE_SPEC] },
-  npm: { packageManager: "npm", command: "npm", args: ["i", "-g", NATIVE_PACKAGE_SPEC] },
-}
-
-export function resolveNativeInstallPlan(bunAvailable: boolean): NativeInstallPlan {
-  return bunAvailable ? PLANS.bun : PLANS.npm
-}
-
-export function formatNativeInstallCommand(plan: NativeInstallPlan): string {
-  return [plan.command, ...plan.args].join(" ")
+/** The install script of get.omo.dev, on this plugin's channel: `beta` for a prerelease build, else the script's default. */
+export function resolveNativeInstallPlan(
+  isWindows: boolean,
+  pluginVersion: string = getBundledVersion(),
+  environment: NodeJS.ProcessEnv = process.env,
+): NativeInstallPlan {
+  const beta = isPrereleaseVersion(pluginVersion)
+  const scriptArgs = beta ? ["beta"] : []
+  if (isWindows)
+    return {
+      // By its full path: a bare name would be looked up in the working directory first.
+      command: windowsPowerShellPath(environment),
+      args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"],
+      scriptArgs,
+      script: { fileName: "install.ps1", text: installPs1 },
+      manualCommand: beta ? `& ([scriptblock]::Create((irm ${SCRIPT_PS1}))) beta` : `irm ${SCRIPT_PS1} | iex`,
+    }
+  return {
+    command: "bash",
+    args: [],
+    scriptArgs,
+    script: { fileName: "install.sh", text: installSh },
+    manualCommand: `curl -fsSL ${SCRIPT_SH} | bash${beta ? " -s -- beta" : ""}`,
+  }
 }
 
 /**
- * The command every user-facing surface advertises. It is the raw package install plus the parts a
- * raw install cannot do: clearing a stale global `omo` left by a pre-rename release, and checking
- * that the `omo` PATH resolves afterwards is the one omo-ai owns. The tag follows the channel of the
- * running plugin: a prerelease build advertises `@beta` (while `latest` is 4.19.4, which rejects
- * `--platform=native`), a stable build advertises the bare name, which resolves to `latest`.
+ * The command every user-facing surface advertises: the install script plus what it cannot do itself, removing the
+ * global `omo` of a pre-rename release and offering setup. The tag follows the channel of the running plugin.
  */
 export function formatNativeInstallEntryCommand(
-  plan: NativeInstallPlan,
+  bunAvailable: boolean,
   pluginVersion: string = getBundledVersion(),
 ): string {
-  const runner = plan.packageManager === "bun" ? "bunx" : "npx"
   const tag = isPrereleaseVersion(pluginVersion) ? "@beta" : ""
-  return `${runner} ${PUBLISHED_PACKAGE_NAME}${tag} install --platform=native`
+  return `${bunAvailable ? "bunx" : "npx"} ${PUBLISHED_PACKAGE_NAME}${tag} install --platform=native`
 }

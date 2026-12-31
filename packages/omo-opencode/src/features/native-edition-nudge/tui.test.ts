@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { applyNativeEditionNudgeAction, NATIVE_NUDGE_OPTIONS } from "./tui"
-import { formatNativeInstallEntryCommand, resolveNativeInstallPlan } from "../../cli/install-native"
+import { formatNativeInstallEntryCommand } from "../../cli/install-native"
 import type { NudgeStateStore } from "../../hooks/native-edition-nudge"
 import {
   NUDGE_SNOOZE_MS,
@@ -12,8 +12,8 @@ import {
 
 const NOW = 1_700_000_000_000
 // The advertised installer follows the plugin's own channel (`@beta` only on a prerelease build).
-const BUN_ENTRY = formatNativeInstallEntryCommand(resolveNativeInstallPlan(true))
-const NPM_ENTRY = formatNativeInstallEntryCommand(resolveNativeInstallPlan(false))
+const BUN_ENTRY = formatNativeInstallEntryCommand(true)
+const NPM_ENTRY = formatNativeInstallEntryCommand(false)
 
 function store(initial: NudgeStateRead = "missing") {
   let current = initial
