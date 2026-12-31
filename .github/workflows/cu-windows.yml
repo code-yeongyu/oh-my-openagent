@@ -1,0 +1,34 @@
+# What the window server says of real and hidden windows. Test branch only, never for dev.
+name: CU window facts
+on:
+  push:
+    branches: ["ci/cu1225-windows"]
+permissions:
+  contents: read
+jobs:
+  facts:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Read
+        run: |
+          set -uo pipefail
+          sw_vers -productVersion
+          swiftc -O winfacts.swift -F /System/Library/PrivateFrameworks -framework SkyLight -o winfacts || exit 1
+          swiftc -O script/qa/computer/probes/hosted-macos-spaces-fixture.swift -o fixture -F /System/Library/PrivateFrameworks -framework SkyLight || swiftc -O script/qa/computer/probes/hosted-macos-spaces-fixture.swift -o fixture
+          ./fixture target "$RUNNER_TEMP/ready" > /dev/null 2>&1 &
+          echo one > a.txt; echo two > b.txt
+          open -a TextEdit a.txt b.txt
+          open -a Safari; open -a Finder .; open -a Calculator
+          sleep 12
+          ./winfacts plain
+          osascript -e 'tell application "TextEdit" to set miniaturized of window 1 to true' || true
+          osascript -e 'tell application "System Events" to set visible of process "Calculator" to false' || true
+          osascript -e 'tell application "Safari" to close every window' || true
+          sleep 4
+          ./winfacts after-minimise-hide-close | grep -E "TextEdit|Calculator|Safari|Finder|fixture"
