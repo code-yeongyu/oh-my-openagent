@@ -44,8 +44,11 @@ export type RpcSocketStream = {
   readonly close: () => void
 }
 
+/** The longest wait a timer holds, about 24.8 days. A longer one, or an endless one, would fire after 1 ms. */
+const LONGEST_WAIT_MS = 2 ** 31 - 1
+
 const realSchedule: Schedule = (fire, ms) => {
-  const timer = setTimeout(fire, ms)
+  const timer = setTimeout(fire, Math.min(ms, LONGEST_WAIT_MS))
   timer.unref?.()
   return () => clearTimeout(timer)
 }

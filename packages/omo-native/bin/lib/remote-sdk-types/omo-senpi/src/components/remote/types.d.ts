@@ -272,11 +272,11 @@ export type AttachEvent = {
 export type AttachHandle = {
     readonly snapshot: SnapshotBody;
     readonly events: RemoteStream<AttachEvent>;
-    readonly command: (rpc: EngineRecord) => R<CommandResult>;
+    readonly command: (rpc: EngineRecord, opts?: Opts) => R<CommandResult>;
     readonly read: (page: {
         readonly before?: string;
         readonly tail?: number;
-    }) => R<ReadPage>;
+    }, opts?: Opts) => R<ReadPage>;
     readonly serveEndpoint: () => R<{
         readonly socketPath: string;
         readonly sessionRef: string;
