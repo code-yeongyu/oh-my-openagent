@@ -9,6 +9,7 @@ import {
   validateCompletion,
 } from "@oh-my-opencode/memory-core"
 
+import { loadMemoryCommandsRuntime } from "../commands/runtime-loader"
 import { emitMemoryReceipt, runReceipt } from "../receipts-port"
 import { commitReflectionChildEdits } from "./child-edits-commit"
 import {
@@ -249,23 +250,33 @@ export async function abandonReservationRun(
   return claimedValue(claimed)
 }
 
+export async function loadRunRuntime(context: Pick<RunFinalizationContext, "automaticDream">) {
+  const runtime = await loadMemoryCommandsRuntime().catch(() => undefined)
+  if (typeof runtime?.resolveFinalizationDecision === "function" && typeof runtime.setAsideStaleQueue === "function")
+    return runtime
+  context.automaticDream?.warnHeld("The memory runtime could not load. Check your installation.")
+  return undefined
+}
+
 async function finalizeClaimedOutcome(
   context: RunFinalizationContext,
   runDir: string,
   runId: string,
-): Promise<ReservationRunResult> {
+): Promise<ReservationRunResult | undefined> {
   const ledger = await readLedger(runDir, runId)
   const outcome = await readRunJson<RunOutcome>(join(runDir, "outcome.json"))
   if (!runOutcomeMatchesLedger(ledger, outcome)) {
     throw new Error(`Run outcome attempt ${outcome.attempt ?? "legacy"} does not match ${ledger.attempt ?? "legacy"}`)
   }
-  const { resolveFinalizationDecision } = await import("#omo-memory-commands-runtime")
-  const decision = await resolveFinalizationDecision(
+  const runtime = await loadRunRuntime(context)
+  if (!runtime) return
+  const decision = await runtime.resolveFinalizationDecision(
     { ...context, withWriterLock: (operation) => writerLock(context, operation) },
     runDir,
     ledger,
     outcome,
   )
+  if (!decision) return
   if ("kind" in decision) return heldRunResult(context, runDir, ledger, decision)
   return settleReservationRun(
     context,

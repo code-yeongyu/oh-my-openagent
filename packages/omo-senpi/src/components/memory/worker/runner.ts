@@ -227,11 +227,34 @@ export class SenpiSubprocessRunner implements ReflectionRunner {
     this.registeredApis.add(live.api)
   }
 
+  private readonly warnedHold = createOncePerSessionGuard()
   readonly automaticDream = {
+    warnHeld: (reason: string) => {
+      const live = this.options.liveSession?.()
+      if (!this.warnedHold(live?.sessionId ?? "")) return
+      const message = `Memory work is on hold. ${reason} It will retry at the next check.`
+      if (live?.ui) safeNotify(live, message, "warning")
+      else console.warn(message)
+    },
     disabled: (request: Pick<ReservedRun["request"], "trigger" | "origin">) => {
       if (request.trigger !== "dream" || request.origin === "manual") return false
-      const settings = resolveMemorySettings(this.loadConfig({ cwd: this.options.cwd ?? process.cwd() }).config.memory)
-      return !resolveDreamTriggerSettings(settings, this.options.identity.id).enabled
+      try {
+        const loaded = this.loadConfig({ cwd: this.options.cwd ?? process.cwd() })
+        const broken =
+          loaded.sources.some((source) => source.exists && !source.loaded) ||
+          loaded.diagnostics.some(
+            (d) =>
+              "issuePaths" in d &&
+              d.issuePaths?.some((path) => /(^|\.)memory\.(agents\.[^.]+\.)?dream(\.|$)/.test(path)),
+          )
+        if (!broken)
+          return !resolveDreamTriggerSettings(resolveMemorySettings(loaded.config.memory), this.options.identity.id)
+            .enabled
+      } catch (error) {
+        this.options.logger?.warn("Could not read the dream setting", { error: errorMessage(error) })
+      }
+      this.automaticDream.warnHeld("Check your omo.json or omo.jsonc file and memory.dream.enabled.")
+      return "hold" as const
     },
     logDisabled: (runId: string) => {
       const message = "Discarded an unfinished automatic dream because memory.dream.enabled is false"

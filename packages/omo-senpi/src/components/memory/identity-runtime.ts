@@ -173,9 +173,11 @@ export function createIdentityRuntime(
     const tracked: Promise<void> = ensureRuntimeDirsOnce()
       .then(async () => {
         // A live settlement can promote a waiting dream without a reconciliation pass.
-        if (runner.automaticDream.disabled(run.request)) {
-          await store.releaseFailedLaunch(run)
-          runner.automaticDream.logDisabled(run.runId)
+        const disabled = runner.automaticDream.disabled(run.request)
+        if (disabled) {
+          const next = await store.releaseFailedLaunch(run, disabled === "hold" ? "requeue" : "promote")
+          if (disabled === true) runner.automaticDream.logDisabled(run.runId)
+          if (next) void launch(next)
           return
         }
         const result = await runner.launch(run)

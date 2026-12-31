@@ -29,7 +29,7 @@ export async function resolveFinalizationDecision(
   runDir: string,
   inputLedger: ReservationRunLedger,
   child: RunOutcome,
-): Promise<DurableFinalizationDecision | IntegrationHold> {
+): Promise<DurableFinalizationDecision | IntegrationHold | undefined> {
   const ledgerPath = join(runDir, "ledger.json")
   let ledger = parseReservationRunLedger(await readRunJson<unknown>(ledgerPath))
   if (ledger.runId !== inputLedger.runId || child.runId !== ledger.runId) {
@@ -90,6 +90,7 @@ export async function resolveFinalizationDecision(
     return decision
   }
   const disabled = context.automaticDream?.disabled(ledger)
+  if (disabled === "hold") return
   if (disabled && validated) return (await finishIfPublished()) ?? discard()
   if (!disabled && validated === undefined && existsSync(worktree.dir)) {
     const committed = await commitReflectionChildEdits(worktree, {
@@ -202,7 +203,8 @@ export async function resolveFinalizationDecision(
   const droppedNote = dropped.length > 0 ? describeDroppedEntries(dropped) : undefined
   const tip = validated
   const integrated = await context.withWriterLock(async () => {
-    if (context.automaticDream?.disabled(ledger)) return
+    const stopped = context.automaticDream?.disabled(ledger)
+    if (stopped) return stopped
     return integrateValidatedReflection(worktree, {
       mode,
       runId: ledger.runId,
@@ -211,7 +213,8 @@ export async function resolveFinalizationDecision(
       withWriterLock: (operation) => operation(),
     })
   })
-  if (!integrated) return (await finishIfPublished()) ?? discard()
+  if (integrated === "hold") return
+  if (integrated === true) return (await finishIfPublished()) ?? discard()
   maybeKillAt("after-merge")
   if (integrated.outcome === "parent_dirty") {
     const held = await holdIntegration(context, runDir, ledger, integrated.detail)

@@ -26,14 +26,12 @@ const LAUNCH_WINDOW_MS = 60_000
  * run on purpose by copying it back (worker/AGENTS.md). The active reservation itself is settled by the
  * rest of the pass as before; the triggers then request whatever the current state needs.
  */
-export async function setAsideStaleQueue(context: ReconcileContext): Promise<void> {
-  let disabled = false
+export async function setAsideStaleQueue(context: ReconcileContext): Promise<"hold" | undefined> {
+  let disabled: boolean | "hold" | undefined
   const setAside = await context.reservation.setAsidePending?.(
     async ({ active, pending }, pendingWrittenAt) => {
-      if (pending && context.automaticDream?.disabled(pending.request)) {
-        disabled = true
-        return true
-      }
+      disabled = pending && context.automaticDream?.disabled(pending.request)
+      if (disabled) return disabled === true
       const now = context.now()
       if (active === undefined)
         return (
@@ -51,7 +49,7 @@ export async function setAsideStaleQueue(context: ReconcileContext): Promise<voi
     },
     context.deferOnSchedulerContention ? { waitTimeoutMs: 0 } : undefined,
   )
-  if (setAside === undefined) return
+  if (setAside === undefined) return disabled === "hold" ? "hold" : undefined
   if (disabled) context.automaticDream?.logDisabled(setAside.runId)
   const { trigger, origin } = setAside.request
   await emitMemoryReceipt(

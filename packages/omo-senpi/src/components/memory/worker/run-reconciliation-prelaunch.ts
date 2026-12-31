@@ -20,6 +20,7 @@ import {
 
 import { emitMemoryReceipt, runReceipt, type RunReceiptLedger } from "../receipts-port"
 import { parseRunPrelaunchArtifact, readRunJson } from "./run-artifacts"
+import { loadRunRuntime } from "./run-finalization"
 import { classifyGhostActive } from "./run-ghost-active"
 import { isReflectionHostStopping } from "./launcher-identity"
 import { isLauncherDead, launcherIsLocal } from "./run-liveness"
@@ -39,8 +40,8 @@ export async function reconcilePrelaunch(context: ReconcileContext): Promise<Pre
   let state = await context.reservation.readState(options)
   if (state.pending) {
     context.signal?.throwIfAborted()
-    const { setAsideStaleQueue } = await import("#omo-memory-commands-runtime")
-    await setAsideStaleQueue(context)
+    const runtime = await loadRunRuntime(context)
+    if (!runtime || (await runtime.setAsideStaleQueue(context)) === "hold") return {}
     context.signal?.throwIfAborted()
     state = await context.reservation.readState(options)
   }
