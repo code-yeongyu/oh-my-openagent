@@ -190,7 +190,7 @@ async function screenEntries(
     const secrets = await findSecretLikeFailures((argv, stdin) => run(exec, dir, argv, stdin), recordedBase, tipSha)
     const invalid = await findFrontmatterFailures(exec, dir, recordedBase, tipSha, changedPaths)
     const kind = options.kind ?? "reflection"
-    const kept = await findProtectedNotes((argv) => git(exec, dir, argv), recordedBase, tipSha, kind)
+    const kept = await findProtectedNotes((argv, stdin) => git(exec, dir, argv, stdin), recordedBase, tipSha, kind)
     for (const [path, reason] of kept) invalid.set(path, reason)
     for (const path of changedPaths) {
       const reason = dropped.get(path)

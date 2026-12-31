@@ -37,8 +37,8 @@ export interface TargetedDreamSetup {
   readonly checkedBy?: "reflection"
 }
 
-/** A settled reflection run: committed worktree, published outcome, and (by default) a landed merge. */
-export async function finalizationFixture(integrate = true, dream?: TargetedDreamSetup, origin?: DreamOrigin) {
+/** A run whose child has ended and that nothing has checked yet: reserved, its worktree committed, its outcome recorded. */
+export async function recordedRun(dream?: TargetedDreamSetup, origin?: DreamOrigin) {
   const root = await mkdtemp(join(tmpdir(), "run-finalization-"))
   roots.push(root)
   const identity: MemoryIdentity = {
@@ -122,6 +122,13 @@ export async function finalizationFixture(integrate = true, dream?: TargetedDrea
     childExit: { code: 0, signal: null },
     timedOut: false,
   })
+  return { root, identity, repo, journal, store, worktree, runDir, ledger }
+}
+
+/** A settled reflection run: committed worktree, published outcome, and (by default) a landed merge. */
+export async function finalizationFixture(integrate = true, dream?: TargetedDreamSetup, origin?: DreamOrigin) {
+  const run = await recordedRun(dream, origin)
+  const { worktree } = run
   const validation = await validateCompletion(worktree, worktree.baseSha, worktree.exec, {
     kind: dream === undefined || dream.checkedBy === "reflection" ? "reflection" : "dream",
   })
@@ -133,14 +140,14 @@ export async function finalizationFixture(integrate = true, dream?: TargetedDrea
     if (validation.status !== "valid") throw new Error("nothing to integrate")
     const integrated = await integrateValidatedReflection(worktree, {
       mode: "auto",
-      runId: reserved.run.runId,
+      runId: run.ledger.runId,
       summary: "step-count run-1",
       validated: { tipSha: validation.tipSha, changedPaths: validation.changedPaths },
       withWriterLock: async (operation) => operation(),
     })
     if (integrated.outcome !== "merged") throw new Error(`expected a landed merge: ${integrated.outcome}`)
   }
-  return { root, identity, repo, journal, store, worktree, runDir, ledger, validation }
+  return { ...run, validation }
 }
 
 /** A real run starts after its reservation; reconciliation skips an older ledger as a retired generation. */
