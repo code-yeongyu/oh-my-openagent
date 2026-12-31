@@ -9,6 +9,7 @@ export type WatchFile = (
   options: { readonly persistent: boolean },
   listener: (eventType?: string) => void,
 ) => FSWatcher
+export type WatchCreated = (target: string, onCreated: () => void, onError: (error: unknown) => void) => () => void
 
 /**
  * Watches a memory repository's HEAD reflog for local commits. If the reflog does not exist yet
@@ -22,11 +23,14 @@ export function watchHeadLog(
   onChange: () => void,
   warn: (message: string) => void,
   watchFile: WatchFile = watch,
+  watchCreated: WatchCreated = (target, onCreated, onError) => watchPathCreated(target, onCreated, watch, onError),
 ): () => void {
   const headLogPath = join(gitDir, "logs", "HEAD")
   let stopped = false
   let directWatcher: FSWatcher | null = null
   let stopCreatedWatch: (() => void) | null = null
+  // A direct watch failed while the reflog exists and its replacement has not delivered an event yet.
+  let recovering = false
 
   const closeDirect = (): void => {
     directWatcher?.close()
@@ -41,6 +45,11 @@ export function watchHeadLog(
     closeDirect()
     closeCreated()
   }
+  const cannotWatch = (error: unknown): void => {
+    warn(
+      `memory sync: cannot watch ${headLogPath} for local commits (${String(error)}); local edits sync on the next stream event or restart`,
+    )
+  }
 
   const armWaitingForCreation = (): boolean => {
     if (stopped) return false
@@ -49,48 +58,102 @@ export function watchHeadLog(
     if (!existsSync(gitDir) && !existsSync(dirname(gitDir))) return false
     closeDirect()
     closeCreated()
-    stopCreatedWatch = watchPathCreated(headLogPath, () => {
-      if (stopped) return
-      stopCreatedWatch = null
-      onChange()
-      armDirect()
-    })
+    let created = false
+    const stopCreated = watchCreated(
+      headLogPath,
+      () => {
+        created = true
+        if (stopped) return
+        stopCreatedWatch = null
+        armDirect(true)
+      },
+      (error) => {
+        if (stopped) return
+        cannotWatch(error)
+      },
+    )
+    if (!created && !stopped) {
+      stopCreatedWatch = stopCreated
+      // After arming the creation watch, look at the state again and act on what we find.
+      if (existsSync(headLogPath)) {
+        closeCreated()
+        armDirect(true)
+      }
+    }
     return true
   }
 
-  const armDirect = (): void => {
+  const armDirect = (appeared: boolean): void => {
     if (stopped) return
     closeDirect()
+    closeCreated()
     let watcher: FSWatcher
     try {
       watcher = watchFile(headLogPath, { persistent: false }, (eventType) => {
         if (stopped) return
+        recovering = false
         onChange()
-        // `git reflog expire` replaces logs/HEAD atomically via rename; re-arm so later commits
-        // do not watch a unlinked inode. Skip re-arming when a custom test watchFile seam is used.
-        if (watchFile === watch && eventType === "rename") {
-          if (existsSync(headLogPath)) armDirect()
-          else armWaitingForCreation()
-        }
+        if (stopped) return
+        // `git reflog expire` replaces logs/HEAD atomically via rename; look at the state and
+        // re-arm so later commits do not watch an unlinked inode.
+        if (eventType === "rename") arm(true)
       })
     } catch (error) {
-      if (watchFile === watch && armWaitingForCreation()) return
-      warn(
-        `memory sync: cannot watch ${headLogPath} for local commits (${String(error)}); local edits sync on the next stream event or restart`,
-      )
+      if (stopped) return
+      // A direct watch could not be armed: look at the state again and act on what is there.
+      if (!existsSync(headLogPath)) {
+        recovering = false
+        if (!armWaitingForCreation()) cannotWatch(error)
+        return
+      }
+      if (!recovering) {
+        recovering = true
+        armDirect(true)
+        return
+      }
+      recovering = false
+      cannotWatch(error)
+      return
+    }
+    if (stopped) {
+      watcher.close()
       return
     }
     directWatcher = watcher
     watcher.on("error", (error) => {
-      if (stopped) return
-      if (watchFile === watch && armWaitingForCreation()) return
-      warn(`memory sync: the HEAD reflog watch stopped (${String(error)})`)
+      if (stopped || directWatcher !== watcher) return
+      closeDirect()
+      // The direct watch stopped: look at the state again and act on what is there.
+      if (existsSync(headLogPath)) {
+        if (!recovering) {
+          recovering = true
+          armDirect(true)
+          return
+        }
+        recovering = false
+        cannotWatch(error)
+        return
+      }
+      recovering = false
+      if (!armWaitingForCreation()) cannotWatch(error)
     })
+    // After arming the direct watch, look at the state again: a reflog that vanished while
+    // arming is awaited again instead of watching an unlinked inode.
+    if (!existsSync(headLogPath)) {
+      closeDirect()
+      recovering = false
+      if (!armWaitingForCreation()) cannotWatch(new Error("the HEAD reflog disappeared while its watch was armed"))
+      return
+    }
+    if (appeared) onChange()
   }
 
-  if (watchFile === watch && !existsSync(headLogPath) && armWaitingForCreation()) {
-    return stop
+  const arm = (appeared = false): void => {
+    if (stopped) return
+    if (!existsSync(headLogPath) && armWaitingForCreation()) return
+    armDirect(appeared)
   }
-  armDirect()
+
+  arm()
   return stop
 }

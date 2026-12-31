@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, jest, test } from "bun:test"
 import { spawnSync } from "node:child_process"
+import { mkdirSync, writeFileSync } from "node:fs"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -14,7 +15,7 @@ import {
   SYNC_IDLE_NOT_JOINED,
   type SyncRunnerTimers,
 } from "../sync-runner"
-import { isSyncSessionDeferred } from "../sync-session-deferred"
+import { isSyncSessionDeferred, SyncSessionDeferredError } from "../sync-session-deferred"
 import type { CliDeviceAccount, DeviceAccount } from "./account-source"
 import { createDeviceSessionResolver, type DeviceSessionRuntime } from "./resolver"
 
@@ -209,6 +210,36 @@ describe("a deferred start woken by the repository's first commit (#13702)", () 
     } finally {
       await runner.release(paths.repo)
     }
+  })
+
+  test("#given logs/HEAD appears between the commit check and the watch #when the resolver arms its watch #then the deferral is already woken for an immediate retry", async () => {
+    const { paths, projectDir } = await freshDevice()
+    const opened: string[] = []
+    const runtime = realSpaceRuntime(opened)
+    let checks = 0
+    const resolve = createDeviceSessionResolver({
+      source: countingSource().source,
+      pinDir: join(projectDir, "pins"),
+      loadRuntime: async () => ({
+        ...runtime,
+        repoHasCommit: () => {
+          checks += 1
+          // The first commit lands after the resolver read "no commit": the reflog is already there when the watch arms.
+          if (checks === 2) {
+            mkdirSync(join(paths.repo, ".git", "logs"), { recursive: true })
+            writeFileSync(join(paths.repo, ".git", "logs", "HEAD"), "0000 1111 first commit\n")
+          }
+          return false
+        },
+      }),
+    })
+    const error = await resolve({ identity: "agent", paths, space: { profile: null, projectDir } }).then(
+      () => null,
+      (rejection: unknown) => rejection,
+    )
+    expect(isSyncSessionDeferred(error)).toBe(true)
+    expect((error as SyncSessionDeferredError).wake?.aborted).toBe(true)
+    expect(opened).toEqual([])
   })
 })
 

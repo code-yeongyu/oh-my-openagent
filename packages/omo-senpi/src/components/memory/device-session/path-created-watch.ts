@@ -19,39 +19,60 @@ function nearestExisting(path: string): string {
 }
 
 /**
- * Calls `onCreated` once when `target` comes into existence, and answers the stop. A target that already exists when the
- * watch is armed never fires: the caller asked because it found no target, so this is a writer still finishing, and the
- * retry timer covers it without a wake loop. A directory that cannot be watched leaves only that timer.
+ * Calls `onCreated` once when `target` exists, whether it was already there when the watch was armed or came into
+ * existence while it was being armed, and answers the stop. After arming a watch the state is looked at again and
+ * acted on, so an appearance between checks or at a watch error still reaches `onCreated`. A watch that cannot be
+ * kept reports through `onError`; the caller's retry timer stays the fallback.
  */
 export function watchPathCreated(
   target: string,
   onCreated: () => void,
   watchDirectory: WatchDirectory = watch,
+  onError?: (error: unknown) => void,
 ): () => void {
   let watcher: FSWatcher | null = null
-  let stopped = existsSync(target)
+  let stopped = false
   const stop = (): void => {
     stopped = true
     watcher?.close()
     watcher = null
   }
+  const created = (): void => {
+    stop()
+    onCreated()
+  }
   const arm = (): void => {
     if (stopped) return
     if (existsSync(target)) {
-      stop()
-      onCreated()
+      created()
       return
     }
     const dir = nearestExisting(target)
-    watcher?.close()
+    const previous = watcher
+    watcher = null
+    previous?.close()
+    let next: FSWatcher
     try {
-      watcher = watchDirectory(dir, { persistent: false }, arm)
-    } catch {
-      watcher = null
+      next = watchDirectory(dir, { persistent: false }, arm)
+    } catch (error) {
+      if (stopped) return
+      if (existsSync(target)) created()
+      else onError?.(error)
       return
     }
-    watcher.on("error", () => watcher?.close())
-    // A level created between the existence check and the watch would otherwise go unseen.
+    if (stopped) {
+      next.close()
+      return
+    }
+    watcher = next
+    next.on("error", (error) => {
+      if (stopped || watcher !== next) return
+      watcher = null
+      next.close()
+      if (existsSync(target)) created()
+      else onError?.(error)
+    })
+    // A level or the target created while the watch was being armed would otherwise go unseen.
     if (existsSync(target) || nearestExisting(target) !== dir) arm()
   }
   arm()
