@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url"
 import { MemoryFakeExtensionAPI } from "../memory.test-support"
 import { fakeCommandContext, fakeDeps, invoke } from "./commands.test-support"
 import { registerMemoryCommands } from "./register"
-import { createMemoryCommandsRuntimeLoader, MEMORY_COMMANDS_RUNTIME_ARTIFACT } from "./runtime-loader"
+import { createMemoryCommandsRuntimeLoader } from "./runtime-loader"
 
 // The first scenario spawns a fresh Bun process that builds a Git-backed fixture.
 setDefaultTimeout(90_000)
@@ -38,19 +38,22 @@ describe("lazy memory commands sidecar", () => {
   })
 
   test("#given a sidecar that fails to load #when a lazy command runs #then the actionable error is the reply and its error notification", async () => {
-    const loader = createMemoryCommandsRuntimeLoader(() =>
-      Promise.reject(new Error("Cannot find module '#omo-memory-commands-runtime'")),
-    )
+    const failure = new Error("Cannot load /fixture/extensions/omo-memory-commands.js")
+    const loader = createMemoryCommandsRuntimeLoader(() => Promise.reject(failure))
     const pi = new MemoryFakeExtensionAPI()
-    registerMemoryCommands(pi, fakeDeps(undefined), loader)
+    const diagnostics: unknown[] = []
+    const logger = { error: (_message: string, details?: unknown) => diagnostics.push(details) }
+    registerMemoryCommands(pi, { ...fakeDeps(undefined), logger }, loader)
     const ctx = fakeCommandContext()
 
     const reply = await invoke(pi, "sleeptime", "", ctx)
 
     expect(ctx.ui.notifications).toEqual([{ message: reply, level: "error" }])
     expect(reply).toContain("/sleeptime")
-    expect(reply).toContain(MEMORY_COMMANDS_RUNTIME_ARTIFACT)
-    expect(reply).toContain("Cannot find module '#omo-memory-commands-runtime'")
+    expect(reply).toContain("memory commands runtime")
+    expect(reply).not.toContain("extensions/")
+    expect(reply).not.toContain(failure.message)
+    expect(diagnostics).toEqual([expect.objectContaining({ error: failure.stack })])
     expect(reply).toContain("reinstall omo")
   })
 
