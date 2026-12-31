@@ -1,23 +1,23 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "targets": {
     "windows-x64": {
       "host": "win32-x64",
       "files": {
         "bash.exe": {
-          "sha256": "faecbb4a0cf051ae2f0010d64405e5e03c2be12e4549dedf0ccf8b6078e37e95",
-          "size": 75696640
+          "sha256": "de9d51c9ba2b719e17a867a603f8261aa006a94e0c868d7cf3ad669756a94a35",
+          "size": 75645440
         },
         "sh.exe": {
-          "sha256": "90e01dd49ab1e89c00ed7417dddc4b9ff281481ed1db67b1b88ebae4d97d6201",
+          "sha256": "f9fdbe11943c05a11869bcc2345181c0eb66e4e8e40a4e86cb0d2e0159cff35c",
           "size": 328192
         },
         "tools/timeout.exe": {
-          "sha256": "0d749c7908f9b2eb90abf0d1d27848aa50f082c57ae790f73fb63aac89a6211b",
+          "sha256": "ed5986c2e7a6e0c8a995557a5520f483338c0f05ec7ee5da72c1f97f6ed7ebbb",
           "size": 425472
         },
         "manifest.json": {
-          "sha256": "1618771e09604651f4a71bc62a07c6dc6ab43f80081a47f7fda88e060596c82e",
+          "sha256": "c9596cb8f72a9df268ef433ae127f08e99015a65d7e3c3ae7641079fbf7f1e7f",
           "size": 665
         },
         "LICENSE": {
@@ -25,8 +25,8 @@
           "size": 1144
         },
         "THIRD-PARTY-NOTICES.txt": {
-          "sha256": "f490528dd10e3f5cb7e7dd2de9a60a42bc69455e08810d75f8857fe0e679650b",
-          "size": 282254
+          "sha256": "55928478e9d80e87d10de252419e6b12ab5201dc7770a72562357959a959058f",
+          "size": 284841
         }
       }
     },
@@ -34,19 +34,19 @@
       "host": "win32-x64",
       "files": {
         "bash.exe": {
-          "sha256": "faecbb4a0cf051ae2f0010d64405e5e03c2be12e4549dedf0ccf8b6078e37e95",
-          "size": 75696640
+          "sha256": "de9d51c9ba2b719e17a867a603f8261aa006a94e0c868d7cf3ad669756a94a35",
+          "size": 75645440
         },
         "sh.exe": {
-          "sha256": "90e01dd49ab1e89c00ed7417dddc4b9ff281481ed1db67b1b88ebae4d97d6201",
+          "sha256": "f9fdbe11943c05a11869bcc2345181c0eb66e4e8e40a4e86cb0d2e0159cff35c",
           "size": 328192
         },
         "tools/timeout.exe": {
-          "sha256": "0d749c7908f9b2eb90abf0d1d27848aa50f082c57ae790f73fb63aac89a6211b",
+          "sha256": "ed5986c2e7a6e0c8a995557a5520f483338c0f05ec7ee5da72c1f97f6ed7ebbb",
           "size": 425472
         },
         "manifest.json": {
-          "sha256": "1618771e09604651f4a71bc62a07c6dc6ab43f80081a47f7fda88e060596c82e",
+          "sha256": "c9596cb8f72a9df268ef433ae127f08e99015a65d7e3c3ae7641079fbf7f1e7f",
           "size": 665
         },
         "LICENSE": {
@@ -54,8 +54,8 @@
           "size": 1144
         },
         "THIRD-PARTY-NOTICES.txt": {
-          "sha256": "f490528dd10e3f5cb7e7dd2de9a60a42bc69455e08810d75f8857fe0e679650b",
-          "size": 282254
+          "sha256": "55928478e9d80e87d10de252419e6b12ab5201dc7770a72562357959a959058f",
+          "size": 284841
         }
       }
     },
@@ -63,19 +63,19 @@
       "host": "win32-arm64",
       "files": {
         "bash.exe": {
-          "sha256": "241ed2aac78d28d2676eaa1e28c3cec6aa3ad51998ff9962283d7e9bd2fc9ed9",
-          "size": 67956736
+          "sha256": "ad12a7d57dd5683db87d42d5345f2c3201e5601fb3878547f881863c9175a782",
+          "size": 68095488
         },
         "sh.exe": {
-          "sha256": "7d790d5b3568988bfd2fbc84f22fa2a96caba2c0a44ccbba9b0093d5adf23ccc",
+          "sha256": "ed911bcd107c736edcd7c291c9455e7e793b082f775375ba8411e59f5a2b19b9",
           "size": 318464
         },
         "tools/timeout.exe": {
-          "sha256": "39b3a8b952696689ad991290c877b403564046bf5449a2a0a912d81bed80ba13",
+          "sha256": "9056aa07c72f28ffb7d0c0dbe3cea9361713f80ff2930914f444a5f3f499f3c7",
           "size": 411648
         },
         "manifest.json": {
-          "sha256": "1eefe7c0faab19ae63cf20b803193ef994dce2b9206541988cdc4be29e9f2e00",
+          "sha256": "b3004fd614256cca9cd4045a6319cc58ed55b75095d77432902535ab09a80146",
           "size": 667
         },
         "LICENSE": {
@@ -83,8 +83,8 @@
           "size": 1144
         },
         "THIRD-PARTY-NOTICES.txt": {
-          "sha256": "5ea240209ef582bd214d7a2946d165b0723edd05ec9298b5d348dfa08497f4fb",
-          "size": 281135
+          "sha256": "87fb91437ad059ff6d646aa4a02592ca46ee805d74c2c486986c2283c3f74e5f",
+          "size": 283724
         }
       }
     }

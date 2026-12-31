@@ -54,7 +54,10 @@ export function ownDeviceOn(
     }
     signal?.addEventListener("abort", cancel, { once: true })
     try {
-      const owner = await localOwner(surface(connect), target.durableId, { requireOperator: true, signal })
+      const { owner } = await localOwner(async () => surface(connect), target.durableId, {
+        requireOperator: true,
+        signal,
+      })
       if (owner === "listing_incomplete") throw new ApiError("closed", "listing_incomplete")
       if (owner === "not_found") throw new LocalApiError("session_not_found", "No endpoint holds this session.")
       if (owner.endpoint_kind === "tui") throw new LocalApiError("unsupported", "A terminal cannot be attached.")
