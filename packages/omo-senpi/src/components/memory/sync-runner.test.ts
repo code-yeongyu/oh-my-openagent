@@ -931,14 +931,14 @@ test("#17183: watchHeadLog arms before logs/HEAD exists and fires when the first
   await mkdir(gitDir, { recursive: true })
   const warnings: string[] = []
   let hits = 0
-  const firstHit = Promise.withResolvers<void>()
-  const secondHit = Promise.withResolvers<void>()
+  const firstHit = Promise.withResolvers<undefined>()
+  const secondHit = Promise.withResolvers<undefined>()
   const stop = watchHeadLog(
     gitDir,
     () => {
       hits += 1
-      if (hits === 1) firstHit.resolve()
-      else if (hits >= 2) secondHit.resolve()
+      if (hits === 1) firstHit.resolve(undefined)
+      else if (hits >= 2) secondHit.resolve(undefined)
     },
     (m) => warnings.push(m),
   )
