@@ -35,7 +35,7 @@ export type LegacyAutoRunReceiptProbe =
   | { readonly status: "not_integrated" }
 
 export interface ReflectionIntegrationResult {
-  readonly reason?: "stale_dream"
+  readonly reason?: "stale_dream" | "legacy_merge"
   readonly outcome: "merged" | "no_changes" | "parent_dirty" | "merge_conflict" | "failed"
   readonly integrationSha?: string
   readonly detail?: string
@@ -116,7 +116,8 @@ export async function integrateValidatedReflection(
       return input.validated.dream
         ? { outcome: "no_changes", reason: "stale_dream" }
         : { outcome: "merge_conflict", detail: "An interrupted publication was withdrawn" }
-    await healStrandedMerge(worktree, retry)
+    const legacy = await healStrandedMerge(worktree, input, retry)
+    if (legacy && "outcome" in legacy) return legacy
     const existing = await probeReflectionIntegration(worktree, {
       mode: input.mode,
       runId: input.runId,
@@ -129,11 +130,7 @@ export async function integrateValidatedReflection(
       return { outcome: "failed", detail: "Reflection branch tip is not reachable from parent HEAD" }
     }
 
-    const mergeHead = await optionalRevision(worktree.exec, worktree.parent.dir, "MERGE_HEAD")
-    if (mergeHead !== null && mergeHead !== input.validated.tipSha) {
-      return { outcome: "parent_dirty", detail: "Parent repository contains another interrupted merge" }
-    }
-    return mergeValidatedTip(worktree, { ...input, retry, owned: mergeHead !== null })
+    return mergeValidatedTip(worktree, { ...input, retry, owned: legacy?.owned ?? false })
   })
 }
 

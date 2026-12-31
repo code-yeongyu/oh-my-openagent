@@ -56,6 +56,9 @@ export { deliverDreamBudgetNotice } from "../dream-budget-delivery"
 export { writeChildWriteConfinement } from "../worker/child-write-confinement"
 export { prepareSpawnFiles } from "../worker/spawn-files"
 
+// Inspect retained copies and verify their session entries only when copies need attention.
+export { deliverCopyNotice, scanRetainedCopies } from "../worker/retained-copies"
+
 type CommandRegistrar = (pi: MemoryCommandPort, deps: MemoryCommandDeps) => void
 
 const REGISTRARS: Readonly<Record<LazyMemoryCommandName, CommandRegistrar>> = {

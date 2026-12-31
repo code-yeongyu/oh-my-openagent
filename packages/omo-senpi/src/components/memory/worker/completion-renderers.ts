@@ -17,7 +17,10 @@ import { sanitizeReflectionReport, type ReflectionRecap } from "./reflection-rec
 // unchanged) but have no renderer, so they never draw. Repeated failures surface through the
 // health and park alerts instead.
 
-type ReflectionCompletionEntry = ReflectionCompletionRecord & { readonly recap?: ReflectionRecap }
+type ReflectionCompletionEntry = ReflectionCompletionRecord & {
+  readonly recap?: ReflectionRecap
+  readonly retainedErrors?: readonly string[]
+}
 
 export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletionEntry> = (entry, options, theme) => {
   const record = entry.data
@@ -27,10 +30,24 @@ export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletion
     : undefined
   const notice = (spec: NoticeSpec) =>
     buildNoticeBox(
-      retained ? { ...spec, extra: [...(spec.extra ?? []), { text: retained, tone: "dim" }] } : spec,
+      retained
+        ? {
+            ...spec,
+            extra: [
+              ...(spec.extra ?? []),
+              { text: retained, tone: "dim" },
+              ...(record.retainedErrors ?? []).map((error) => ({
+                text: "Could not check " + stripTerminalControls(error),
+                tone: "warning" as const,
+              })),
+            ],
+          }
+        : spec,
       options,
       theme,
     )
+  if (record.notifyDirtyParent && record.reason === "legacy_merge" && record.detail)
+    return notice({ title: stripTerminalControls(record.detail), why: "" })
   if (record.notifyDirtyParent)
     return notice({
       title: "Reflection is waiting for your edits.",
