@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
  * The single Senpi pin-bump transaction. It updates the engine and the packages released with it in every workspace
- * manifest, refreshes bun.lock against npm, regenerates the committed bundles, records runtime-build.json from Senpi's own runtime manifest, re-records
- * the EQ/sdk goldens, and runs the freshness gate before a caller pushes the branch.
+ * manifest, refreshes bun.lock against npm, records the bundled shell's files, regenerates the committed bundles, records runtime-build.json from
+ * Senpi's own runtime manifest, re-records the EQ/sdk goldens, and runs the freshness gate before a caller pushes the branch.
  * REG-016: never split the pin, runtime id, and golden updates into separate PRs.
  */
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { createHash } from "node:crypto"
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { isAbsolute, join, relative } from "node:path"
 import { readRuntimeBuildId } from "../packages/omo-senpi/scripts/qa/fused-equivalence-support.mjs"
@@ -19,6 +20,7 @@ const FAMILY = /^@code-yeongyu\/senpi(?:-[a-z0-9-]+)?$/
 const FAMILY_ALIAS = /^npm:(@code-yeongyu\/senpi(?:-[a-z0-9-]+)?)@(.+)$/
 const TUI_PEER = "@earendil-works/pi-tui"
 const GOLDEN = "packages/omo-senpi/scripts/qa/fused-equivalence-golden/runtime-build.json"
+const SHELL_FIXTURE = "script/release-binary-shell-fixture.json"
 
 /** `value` at `version`, or undefined when it is not an exact pin of the engine's family. */
 function movedPin(name, value, version) {
@@ -125,6 +127,71 @@ async function publishedIntegrity(name, version) {
   return (await response.json()).dist.integrity
 }
 
+/**
+ * The digests of the shell packages a Windows release embeds, taken from npm's files at the version the pinned Senpi depends
+ * on. The build refuses a fixture that names another version, but only a Windows build looks (#18321).
+ */
+export function writeShellFixture(root, unpack = unpackPublished) {
+  const path = join(root, SHELL_FIXTURE)
+  const senpi = JSON.parse(readFileSync(join(root, "node_modules", "@code-yeongyu", "senpi", "package.json"), "utf8"))
+  const shells = Object.keys(senpi.optionalDependencies ?? {}).filter((name) => name.startsWith(`${SENPI}-shell-`))
+  if (!existsSync(path)) {
+    if (shells.length === 0) return undefined
+    throw new Error(`${SHELL_FIXTURE} is missing, but the pinned ${SENPI} depends on ${shells.join(", ")}`)
+  }
+  const fixture = JSON.parse(readFileSync(path, "utf8"))
+  const lock = senpiLockEntries(readFileSync(join(root, "bun.lock"), "utf8"))
+  const versions = new Set()
+  const recorded = new Map()
+  for (const target of Object.values(fixture.targets)) {
+    const name = `@code-yeongyu/senpi-shell-${target.host}`
+    const version = senpi.optionalDependencies?.[name]
+    if (version === undefined) throw new Error(`the pinned ${SENPI} does not depend on ${name}`)
+    versions.add(version)
+    if (!recorded.has(name)) {
+      const integrity = lock.find((entry) => entry.name === name && entry.version === version)?.integrity
+      if (!integrity) throw new Error(`bun.lock has no integrity for ${name}@${version}`)
+      const directory = mkdtempSync(join(tmpdir(), "senpi-shell-"))
+      try {
+        const files = unpack(name, version, integrity, directory)
+        recorded.set(
+          name,
+          Object.fromEntries(Object.keys(target.files).map((file) => [file, digest(join(files, file))])),
+        )
+      } finally {
+        rmSync(directory, { recursive: true, force: true })
+      }
+    }
+    target.files = recorded.get(name)
+  }
+  if (versions.size !== 1)
+    throw new Error(`the bundled shell packages have different versions: ${[...versions].join(", ")}`)
+  fixture.version = [...versions][0]
+  writeFileSync(
+    path,
+    `${JSON.stringify(fixture, null, 2)}
+`,
+  )
+  return fixture.version
+}
+
+function digest(path) {
+  const bytes = readFileSync(path)
+  return { sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length }
+}
+
+function unpackPublished(name, version, integrity, directory) {
+  const spec = `${name}@${version}`
+  const [packed] = JSON.parse(
+    execFileSync("npm", ["pack", spec, "--json", "--pack-destination", directory], { encoding: "utf8" }),
+  )
+  const tarball = join(directory, packed.filename.replace("@", "").replace("/", "-"))
+  const actual = `sha512-${createHash("sha512").update(readFileSync(tarball)).digest("base64")}`
+  if (actual !== integrity) throw new Error(`npm's ${spec} has another integrity than bun.lock`)
+  execFileSync("tar", ["-xzf", tarball, "-C", directory])
+  return join(directory, "package")
+}
+
 export function assertSenpiLockIntegrity(root, version) {
   const lock = readFileSync(join(root, "bun.lock"), "utf8")
   const entry = lock.match(
@@ -166,6 +233,7 @@ async function pinBump(root, version) {
   } finally {
     rmSync(cache, { recursive: true, force: true })
   }
+  writeShellFixture(root)
   run("bun", ["script/regenerate-generated.ts", "--write"], root)
   // Re-run against the committed lockfile immediately before reading runtime-build.json. The
   // first install may have reused a stale tree; this one is forced and version-checked.
