@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import {
   existsSync,
+  lstatSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -18,7 +19,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { basename, isAbsolute, join, relative } from "node:path"
+import { basename, isAbsolute, join, relative, sep } from "node:path"
 import { readRuntimeBuildId } from "../packages/omo-senpi/scripts/qa/fused-equivalence-support.mjs"
 
 const SENPI = "@code-yeongyu/senpi"
@@ -180,14 +181,16 @@ export function writeShellFixture(root, unpack = unpackPublished) {
   return fixture.version
 }
 
-/** Every file of an unpacked package except its package.json, by its path there. A link or a device is refused. */
+/** Every file of an unpacked package except its package.json, by its path there. A link, hard or symbolic, and a device are refused. */
 function packageDigests(directory) {
   const digests = new Map()
   for (const entry of readdirSync(directory, { recursive: true, withFileTypes: true })) {
     if (entry.isDirectory()) continue
     const path = join(entry.parentPath, entry.name)
-    const name = relative(directory, path).replaceAll("\\", "/")
-    if (!entry.isFile()) throw new Error(`the shell package has ${name}, which is not a plain file`)
+    // Only the separator of this system: elsewhere a backslash is part of a file's name, which no promised file has.
+    const name = relative(directory, path).split(sep).join("/")
+    if (!entry.isFile() || lstatSync(path).nlink > 1)
+      throw new Error(`the shell package has ${name}, which is not a plain file`)
     const bytes = readFileSync(path)
     if (name !== "package.json")
       digests.set(name, { sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length })

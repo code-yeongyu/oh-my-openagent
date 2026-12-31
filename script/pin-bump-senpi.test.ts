@@ -1,7 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+  cpSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -365,13 +376,57 @@ describe("REG-016 atomic Senpi pin bump", () => {
         "tools/timeout.exe is missing",
       ],
       [
-        "has a link",
-        (directory: string) => symlinkSync(join(directory, "bash.exe"), join(directory, "sh.exe")),
-        "sh.exe, which is not a plain file",
+        "has two names for one file",
+        (directory: string) => {
+          rmSync(join(directory, "tools/timeout.exe"))
+          linkSync(join(directory, "bash.exe"), join(directory, "tools/timeout.exe"))
+        },
+        "which is not a plain file",
       ],
     ])("stays as it was when a package %s", (_name, change, message) => {
       const { root, old, read } = shellRoot()
       expect(() => writeShellFixture(root, unpackWith(change))).toThrow(message)
+      expect(read()).toEqual(old)
+    })
+
+    test.skipIf(process.platform === "win32").each([
+      [
+        "a symbolic link",
+        (directory: string) => symlinkSync(join(directory, "bash.exe"), join(directory, "sh.exe")),
+        "sh.exe, which is not a plain file",
+      ],
+      [
+        "a backslash in a file name instead of a folder",
+        (directory: string) => renameSync(join(directory, "tools/timeout.exe"), join(directory, "tools\\timeout.exe")),
+        "tools/timeout.exe is missing",
+      ],
+    ])("stays as it was when a package has %s", (_name, change, message) => {
+      const { root, old, read } = shellRoot()
+      expect(() => writeShellFixture(root, unpackWith(change))).toThrow(message)
+      expect(read()).toEqual(old)
+    })
+
+    test("stays as it was when the new file cannot be written", () => {
+      const { root, old, read } = shellRoot()
+      mkdirSync(join(root, "script/release-binary-shell-fixture.json.new"))
+      expect(() => writeShellFixture(root, unpackWith())).toThrow()
+      expect(read()).toEqual(old)
+    })
+
+    test.skipIf(process.platform === "win32")("checks the tarball npm hands over before it is unpacked", () => {
+      const { root, old, read } = shellRoot()
+      const bin = join(root, "bin")
+      mkdirSync(bin)
+      writeFileSync(join(bin, "npm"), '#!/bin/sh\nfor last; do :; done\necho "other bytes" > "$last/shell.tgz"\n', {
+        mode: 0o755,
+      })
+      const path = process.env["PATH"]
+      process.env["PATH"] = `${bin}:${path}`
+      try {
+        expect(() => writeShellFixture(root)).toThrow("shell.tgz has another checksum than bun.lock")
+      } finally {
+        process.env["PATH"] = path
+      }
       expect(read()).toEqual(old)
     })
 
