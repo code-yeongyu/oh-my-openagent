@@ -6,9 +6,12 @@ import type { ThreadHost } from "../thread/tools/ports"
 import { probing, wireFailure, type WireProbe } from "./local-wire"
 import type { RemoteFailure } from "./types"
 
-/** This device's operator endpoint, reached as the `omo thread` SDK reaches it: no extension context needed. */
+/**
+ * This device's operator endpoint, reached as the `omo thread` SDK reaches it: no extension context needed. Each surface
+ * reads the registry itself, since a lookup proves an absence by a second reading (local-owner.ts).
+ */
 export const defaultLocalThreadHost = async (connect: ThreadSocketConnect): Promise<ThreadHost> =>
-  (await import("#omo-thread-client-runtime")).createLiveThreadSurface(undefined, { connect })
+  (await import("#omo-thread-client-runtime")).createLiveThreadSurface(undefined, { connect, enumerations: new Map() })
 
 export type LocalOpen =
   | { readonly kind: "ok"; readonly key: string }
@@ -31,13 +34,18 @@ export async function openOnThisDevice(
   try {
     opened = await createLocalSessionHost(await hostOn(probing(probe, OPEN)), []).open(request)
   } catch (error) {
-    return wireFailure(probe, error, self, "opened a session")
+    return wireFailure(probe, self, "opened a session", error)
   }
-  // A typed failure after the open was written (a worktree open whose open failed and whose worktree could not be
-  // removed) may still have made a session: it is judged by the wire too, naming what was left (#13787 review L5).
+  // A failed open may carry private engine diagnostics. Report only the wire verdict.
   if (opened.kind === "error" && probe.sent) {
-    const judged = wireFailure(probe, new Error(opened.error.message), self, "opened a session")
-    return { ...judged, details: { ...judged.details, left: opened.error } }
+    const failure = wireFailure(probe, self, "opened a session")
+    const { code, details } = opened.error
+    if (details?.["reason"] !== "worktree_left_behind") return failure
+    const { reason, path, branch, repository, left } = details
+    return {
+      ...failure,
+      details: { ...failure.details, left: { code, details: { reason, path, branch, repository, left } } },
+    }
   }
   if (opened.kind === "error") return opened
   // The session's durable id is its handle: this device's own endpoint serves every member on it by that id, while the

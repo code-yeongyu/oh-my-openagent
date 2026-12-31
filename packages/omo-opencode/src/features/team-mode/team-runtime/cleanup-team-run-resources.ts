@@ -1,5 +1,4 @@
-import { rm } from "node:fs/promises"
-
+import { removeMemberWorktrees } from "@oh-my-opencode/team-core/team-state-store/member-worktrees"
 import type { TeamModeConfig } from "../../../config/schema/team-mode"
 import type { BackgroundManager } from "../../background-agent/manager"
 import type { TmuxSessionManager } from "../../tmux-subagent/manager"
@@ -45,6 +44,7 @@ export async function cleanupTeamRunResources(args: {
     cancelledTaskIds: [],
     removedLayout: false,
     removedWorktrees: [],
+    keptWorktrees: [],
     errors: [],
   }
 
@@ -61,17 +61,12 @@ export async function cleanupTeamRunResources(args: {
         cleanupReport.errors.push(`cancel ${resource.taskId}: ${normalizeError(cancelError).message}`)
       }
     }
-
-    // Only what creation made: a worktreePath that already existed is the user's, never ours to remove (#11072).
-    if (resource.worktreeCreated) {
-      try {
-        await rm(resource.worktreeCreated, { recursive: true, force: true })
-        cleanupReport.removedWorktrees.push(resource.worktreeCreated)
-      } catch (cleanupError) {
-        cleanupReport.errors.push(`worktree ${resource.worktreeCreated}: ${normalizeError(cleanupError).message}`)
-      }
-    }
   }
+
+  const worktrees = await removeMemberWorktrees(args.resources)
+  cleanupReport.removedWorktrees.push(...worktrees.removed)
+  cleanupReport.keptWorktrees.push(...worktrees.kept)
+  cleanupReport.errors.push(...worktrees.errors.map((error) => `worktree: ${error.message}`))
 
   if (args.createdLayout && args.tmuxMgr) {
     try {

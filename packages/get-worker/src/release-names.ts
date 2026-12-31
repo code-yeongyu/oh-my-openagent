@@ -40,8 +40,3 @@ export function channelPointerKey(channel: Channel): string {
 export function githubAssetUrl(version: string, asset: string): string {
   return `https://github.com/${GITHUB_REPOSITORY}/releases/download/v${version}/${asset}`
 }
-
-// omo-ai publishes pre-releases as X.Y.Z-0.beta.N; the GitHub tag drops the "0." (compiled-update.ts releaseVersionOf).
-export function releaseVersionOfNpmVersion(npmVersion: string): string {
-  return npmVersion.replace(/-0\./, "-")
-}

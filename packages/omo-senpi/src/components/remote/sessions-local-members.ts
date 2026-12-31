@@ -4,8 +4,11 @@ import { createLocalControl } from "../thread/control/local-control"
 import type { SessionControl } from "../thread/control/port"
 import type { ThreadCloseOptions, ThreadHost, ThreadHostSession, ThreadSessionPort } from "../thread/tools/ports"
 import { ok, type Outcome } from "./client"
-import { nextActionFor, remoteFailure } from "./codes"
+import { incompleteEngineListing, nextActionFor, remoteFailure } from "./codes"
 import { probing, wireFailure, type WireProbe } from "./local-wire"
+import { localOwner } from "./local-owner"
+import { named } from "./sessions-list"
+import { localSessionRow } from "./sessions-local-list"
 import { sessionDetail } from "./session-detail"
 import type {
   DeviceRow,
@@ -56,7 +59,7 @@ const notHeld = (device: string, session: string): RemoteFailure =>
  * so each runs on this device's own operator endpoint, the same host a local open uses, and a failure is judged by the
  * wire (local-wire.ts). The session is found by its durable id (the listing row's, else the handle's own part).
  */
-export function localSessionMembers(hostOn: HostOn) {
+export function localSessionMembers(hostOn: HostOn, ownDevice = false) {
   const run = async <T>(
     target: LocalTarget,
     what: string,
@@ -64,15 +67,22 @@ export function localSessionMembers(hostOn: HostOn) {
   ): Promise<Outcome<T>> => {
     const probe: WireProbe = { sent: false }
     try {
-      const host = await hostOn(probing(probe, CHANGING))
       const durable = target.row?.durable_id ?? target.session
-      const sessions = host.listView !== undefined ? (await host.listView()).sessions : await host.listSessions()
-      const found = sessions.find((session) => (session.durableSessionId ?? session.sessionId) === durable)
-      if (found === undefined) return notHeld(target.device, target.session)
+      const { owner: found, host } = await localOwner(() => hostOn(probing(probe, CHANGING)), durable, {
+        requireOperator: ownDevice,
+      })
+      if (found === "listing_incomplete") return incompleteEngineListing(target.device)
+      if (found === "not_found") return notHeld(target.device, target.session)
+      if (ownDevice && found.endpoint_kind === "tui")
+        return remoteFailure(
+          "unsupported",
+          "A terminal does not accept session commands.",
+          nextActionFor("unsupported"),
+        )
       const port = found.socket !== undefined && host.endpoint !== undefined ? host.endpoint(found.socket) : host
       return await body({ host, session: found, port, routing: found.sessionId, durable })
     } catch (error) {
-      return wireFailure(probe, error, target.device, what)
+      return wireFailure(probe, target.device, what, error)
     }
   }
 
@@ -149,13 +159,12 @@ export function localSessionMembers(hostOn: HostOn) {
         return ok({ archived })
       }),
     get: (target: LocalTarget, thread: ThreadHandle, device: DeviceRow): Promise<Outcome<SessionDetail>> =>
-      run(target, "read", async ({ port, routing }) => {
+      run(target, "read", async ({ port, routing, session }) => {
         const state = await port.getState(routing)
-        // The listing names the session; its engine says whether a turn runs now.
-        const listed: SessionRow | undefined =
-          target.row === undefined
-            ? undefined
-            : { ...target.row, state: state.isStreaming === true ? "running" : "idle" }
+        const listed: SessionRow = {
+          ...(target.row ?? named(localSessionRow(session, device))),
+          state: state.isStreaming === true ? "running" : "idle",
+        }
         return ok(sessionDetail(thread, device, listed, state))
       }),
     read: (

@@ -143,7 +143,7 @@ export const deleteTeamMock = mock(
       throw new Error("members still active")
     }
     runtimes.delete(teamRunId)
-    return { removedWorktrees: [], removedLayout: false }
+    return { removedWorktrees: [], keptWorktrees: [], removedLayout: false }
   },
 )
 export const requestShutdownOfMemberMock = mock(

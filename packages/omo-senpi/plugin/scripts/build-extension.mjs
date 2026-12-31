@@ -43,6 +43,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     computerUseOutputPath,
     gatewayStoreWorkerOutputPath,
     threadSdkOutputPath,
+    remoteSdkOutputPath,
     builtinMcpsRuntimeOutputPath,
   } = extensionBuildPaths
   if (process.argv.includes("--check")) {
@@ -60,7 +61,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
   } else {
     await buildExtension()
     console.log(
-      `Built omo-senpi extensions: ${outputPath}, ${taskOutputPath}, ${memberOutputPath}, ${supervisorOutputPath}, ${advisorRuntimeOutputPath}, ${sidePanelRuntimeOutputPath}, ${computerUseOutputPath}, ${gatewayStoreWorkerOutputPath}, ${threadSdkOutputPath}, ${builtinMcpsRuntimeOutputPath}, ${join(dirname(outputPath), MCP_SEED_CATALOGS_FILE_NAME)}`,
+      `Built omo-senpi extensions: ${outputPath}, ${taskOutputPath}, ${memberOutputPath}, ${supervisorOutputPath}, ${advisorRuntimeOutputPath}, ${sidePanelRuntimeOutputPath}, ${computerUseOutputPath}, ${gatewayStoreWorkerOutputPath}, ${threadSdkOutputPath}, ${remoteSdkOutputPath}, ${builtinMcpsRuntimeOutputPath}, ${join(dirname(outputPath), MCP_SEED_CATALOGS_FILE_NAME)}`,
     )
   }
 }

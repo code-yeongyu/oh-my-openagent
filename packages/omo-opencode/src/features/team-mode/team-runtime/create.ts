@@ -45,6 +45,7 @@ export class TeamRunCreateError extends Error {
       cancelledTaskIds: string[]
       removedLayout: boolean
       removedWorktrees: string[]
+      keptWorktrees: string[]
       errors: string[]
     },
     cause: Error,

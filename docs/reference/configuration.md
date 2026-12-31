@@ -949,13 +949,15 @@ Records about individuals, stored as cards with an observation ledger.
 
 #### Agreements
 
-Standing agreements with your person, kept in `system/agreements.md` with how many times each was broken. The facts extractor counts a repeated correction against the agreement it repeats; past the threshold the agreement is flagged and you see a notice. Manage the list with `/agreements` (`list`, `add [--project] <text>`, `ack <id>`, `drop <id>`). Agreements you add can only be changed by you.
+Working agreements live in `system/agreements.md`. New rules start at zero. The count increases when you report that the agent broke the rule. Restating a rule can leave a receipt without increasing the count. Older counts may include first observations and repeats. When the count reaches the threshold, you see a notice and the agent must ask before acting against the rule.
+
+Manage the list with `/agreements` (`list`, `explain <id> [<session-id> <message-id>]`, `add [--project] <text>`, `ack <id>`, `drop <id>`). `explain` reads committed HEAD and can check a local receipt when both source IDs are supplied. A matching receipt alone cannot establish a breach. Agreements you add can only be changed by you.
 
 | Option                             | Default | Description                                                    |
 | ---------------------------------- | ------- | -------------------------------------------------------------- |
-| `agreements.enabled`               | `true`  | Count repeated corrections and announce flagged agreements      |
-| `agreements.needs_human_threshold` | `3`     | Breaks at which an agreement is flagged as needing you (min 1)  |
-| `agreements.max_items`             | `64`    | Ledger size; at the cap the oldest never-reaffirmed agent item is evicted (8-256) |
+| `agreements.enabled`               | `true`  | Count reported breaches and announce flagged agreements |
+| `agreements.needs_human_threshold` | `3`     | Count at which an agreement is flagged for review (min 1) |
+| `agreements.max_items`             | `64`    | Ledger limit (8-256). Only active agent rules with a zero count can make room, oldest first. |
 
 #### Soul
 

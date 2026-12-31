@@ -133,22 +133,17 @@ describe("the promoted version lookup (#17678)", () => {
     }
   }
   const mirror = "https://get.omo.dev/channels/latest"
-  const npm = "https://registry.npmjs.org/-/package/omo-ai/dist-tags"
 
-  test("#given the installer mirror answers #then its latest channel is used and npm is not asked", async () => {
+  test("#given the installer mirror answers #then its latest channel is used", async () => {
     expect(await lookup({ [mirror]: () => new Response("5.1.164\n") })).toEqual({ version: "5.1.164", asked: [mirror] })
   })
 
-  test("#given the mirror is down or answers something else #then npm's latest tag is used", async () => {
-    const tags = () => Response.json({ beta: "5.1.181", latest: "5.1.164" })
-    expect(await lookup({ [npm]: tags })).toEqual({ version: "5.1.164", asked: [mirror, npm] })
-    expect(await lookup({ [mirror]: () => new Response("<html>"), [npm]: tags })).toEqual({
-      version: "5.1.164",
-      asked: [mirror, npm],
-    })
-  })
-
-  test("#given neither names a version #then the lookup fails instead of guessing", async () => {
-    expect((await lookup({})).version).toBe("neither get.omo.dev nor npm names the newest stable release")
+  test("#given the mirror is down or answers something else #then the lookup fails and asks no other source", async () => {
+    const failed = {
+      version: "get.omo.dev does not name the newest stable release right now, try again later",
+      asked: [mirror],
+    }
+    expect(await lookup({})).toEqual(failed)
+    expect(await lookup({ [mirror]: () => new Response("<html>") })).toEqual(failed)
   })
 })

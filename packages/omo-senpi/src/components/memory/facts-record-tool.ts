@@ -165,7 +165,7 @@ function errorResult(reason: string): FactsRecordToolResult {
 }
 
 /** A call's arguments with every object's keys sorted, so a resend that only reorders keys is the same call (#10929). */
-function canonicalCall(value: unknown): string {
+export function canonicalCall(value: unknown): string {
   return JSON.stringify(value, (_key, entry: unknown) =>
     entry !== null && typeof entry === "object" && !Array.isArray(entry)
       ? Object.fromEntries(Object.entries(entry).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)))

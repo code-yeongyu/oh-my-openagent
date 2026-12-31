@@ -19,12 +19,12 @@ export interface LegacyOmoBinRepair {
   readonly warnings: readonly string[]
 }
 
-export function describePackage(entry: OmoBinEntry): string {
+function describePackage(entry: OmoBinEntry): string {
   const name = entry.packageName ?? "an unknown package"
   return entry.packageVersion === null ? name : `${name}@${entry.packageVersion}`
 }
 
-export function removeFileCommand(binPath: string, isWindows: boolean): string {
+function removeFileCommand(binPath: string, isWindows: boolean): string {
   return isWindows ? `del "${binPath}"` : `rm "${binPath}"`
 }
 
@@ -52,7 +52,7 @@ export function repairLegacyOmoBins(
         packageVersion: entry.packageVersion,
       })
       notes.push(
-        `Removed the stale omo command left by ${owner} (${entry.binPath}). That package and its other commands are untouched; reinstalling it would put its omo back in front of omo-ai.`,
+        `Removed the stale omo command left by ${owner} (${entry.binPath}). That package and its other commands are untouched; reinstalling it would bring its omo back.`,
       )
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
