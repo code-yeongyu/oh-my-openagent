@@ -143,7 +143,6 @@ describe("facts/applied recovery envelopes", () => {
       expect(existsSync(envelope)).toBe(false)
       expect(await repo.status()).toBe("")
     },
-    60_000,
   )
 
   test("#given a kept envelope #when a same-batchId retry finds the memory-write lock busy #then the envelope and its recovery survive for maintenance to finish", async () => {
