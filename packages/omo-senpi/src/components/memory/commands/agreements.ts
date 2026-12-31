@@ -74,7 +74,7 @@ export function registerAgreementsCommand(pi: MemoryCommandPort, deps: MemoryCom
           identity,
           repo,
           `${verb} agreement ${id}`,
-          (items) => change(items, id),
+          (items, now) => change(items, id, now),
           verb === "restore" ? `no retired agreement has id ${id}` : `no agreement has id ${id}`,
         )
       }
@@ -94,9 +94,8 @@ function add(
   const text = cleanAgreementText((project ? words.slice(1) : words).join(" "))
   const problem = agreementTextProblem(text)
   if (problem !== undefined) return respond(ctx, `${problem}\n${USAGE}`, "error")
-  const today = new Date(deps.now?.() ?? Date.now()).toISOString().slice(0, 10)
-  return write(deps, ctx, identity, repo, "add agreement", (items) =>
-    addHumanAgreement(items, text, project ? "project" : "global", today),
+  return write(deps, ctx, identity, repo, "add agreement", (items, now) =>
+    addHumanAgreement(items, text, project ? "project" : "global", new Date(now).toISOString().slice(0, 10), now),
   )
 }
 
@@ -106,7 +105,7 @@ async function write(
   identity: MemoryCommandIdentity,
   repo: GitMemoryRepo,
   reason: string,
-  change: (items: readonly AgreementItem[]) => readonly AgreementItem[] | undefined,
+  change: (items: readonly AgreementItem[], now: number) => readonly AgreementItem[] | undefined,
   missing = "nothing to change",
 ): Promise<string> {
   let unknown = false
@@ -123,7 +122,7 @@ async function write(
       apply: async () => {
         const existing = await readAgreementsWorktree(repo.dir)
         const current = agreementItemsOf(existing)
-        const next = change(current)
+        const next = change(current, deps.now?.() ?? Date.now())
         if (next === undefined) {
           unknown = true
           return { affectedPaths: [] }

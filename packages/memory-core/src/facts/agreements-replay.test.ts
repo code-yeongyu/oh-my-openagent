@@ -15,7 +15,8 @@ import { AGREEMENTS_PATH, DEFAULT_AGREEMENTS_POLICY, type AgreementExtractionRec
 import { GitMemoryRepo } from "../git"
 import { parseMemoryFile } from "../memfs"
 import { renderAgreementsTarget } from "./agreements-target"
-import { applyFactsBatch } from "./extraction"
+import { applyFactsBatch, validateFactsRecovery } from "./extraction"
+import type { FactsApplyRecovery } from "./mutation-plan"
 
 const TEXT = "Run the relevant tests before reporting completion"
 const DATE = "2026-10-01"
@@ -185,7 +186,14 @@ test("cap eviction retains the source receipt without recreating the evicted agr
   expect(items.find((item) => item.text === TEXT)?.status).toBe("retired")
   expect(knownAgreementsOf(items).map((item) => item.text)).toEqual([next.text])
   expect(renderAgreementsSection(parseMemoryFile(evicted.content).body)).not.toContain(TEXT)
-  const restored = await apply([record("turn-3")])
+  const retired = items.find((item) => item.text === TEXT)
+  if (!retired?.at) throw new Error("missing retirement stamp")
+  // given a later declaration in the transcript
+  const sentAt = new Date(Date.parse(retired.at) + 1).toISOString()
+  // when
+  const fresh = await renderAgreementsTarget(root, [record("turn-3")], DEFAULT_AGREEMENTS_POLICY, () => sentAt)
+  // then
+  const restored = agreementItemsOf(fresh.content)
   expect(restored.filter((item) => item.text === TEXT)).toEqual([expect.objectContaining({ status: "active", n: 0 })])
 })
 
@@ -233,7 +241,21 @@ test("independent committed batches replay one event without a second increment"
   const repo = new GitMemoryRepo({ dir: root, agentId: "fixture" })
   await repo.init({ seedFiles: [{ relativePath: "system/persona.md", content: "---\ndescription: Fixture\n---\n" }] })
   const initial = { batchId: randomUUID(), records: [], agreements: [record("initial")] }
-  expect((await applyFactsBatch(repo, initial, AUTHOR)).outcome).toBe("committed")
+  // given the shared planner's first agreement transaction
+  let published: FactsApplyRecovery | undefined
+  const result = await applyFactsBatch(repo, initial, AUTHOR, {
+    publishRecovery: async (recovery) => {
+      published = recovery
+    },
+  })
+  // when the stored envelope is loaded again
+  const decode = (fields: object): FactsApplyRecovery => JSON.parse(JSON.stringify({ ...published, ...fields }))
+  // then both versions are present and an unsupported combination is rejected
+  expect(published).toMatchObject({ agreementEventVersion: 1, agreementLedgerVersion: 2 })
+  validateFactsRecovery(decode({}), initial)
+  expect(() => validateFactsRecovery(decode({ agreementLedgerVersion: 3 }), initial)).toThrow(TypeError)
+  expect(() => validateFactsRecovery(decode({ agreementEventVersion: undefined }), initial)).toThrow(TypeError)
+  expect(result.outcome).toBe("committed")
   expect(agreementItemsOf(await readFile(join(root, AGREEMENTS_PATH), "utf8"))[0]?.n).toBe(0)
   const batch = () => ({ batchId: randomUUID(), records: [], agreements: [correction("turn-1")] })
   expect((await applyFactsBatch(repo, batch(), AUTHOR)).outcome).toBe("committed")

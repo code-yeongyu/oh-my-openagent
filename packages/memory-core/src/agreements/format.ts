@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto"
 
 import { normalizeObservationText } from "../facts/person-routing"
+import { isAgreementTime, joinAgreement, joinAgreements } from "./join"
 import { agreementTextProblem } from "./record"
 import { parseAgreementEventLine } from "./events"
 import type { AgreementAuthor, AgreementItem, AgreementScope, AgreementStatus } from "./types"
@@ -27,7 +28,7 @@ export function agreementId(text: string): string {
   return createHash("sha256").update(normalizeAgreementText(text)).digest("hex").slice(0, 10)
 }
 
-export function parseAgreementsLedger(body: string): AgreementsLedgerParse {
+export function parseAgreementsLedger(body: string, onJoin?: (id: string) => void): AgreementsLedgerParse {
   const items: AgreementItem[] = []
   const diagnostics: string[] = []
   const unparsed: string[] = []
@@ -63,15 +64,8 @@ export function parseAgreementsLedger(body: string): AgreementsLedgerParse {
     }
     const at = seen.get(parsed.id)
     if (at !== undefined) {
-      diagnostics.push(`line ${index + 1}: duplicate agreement id ${parsed.id}`)
-      // Older writers preserve a retired line as unparsed text after their own active lines.
-      const prior = items[at]
-      if (prior && (prior.status === "retired") !== (parsed.status === "retired")) {
-        const retired = prior.status === "retired" ? prior : parsed
-        items[at] = { ...retired, n: Math.max(prior.n, parsed.n) }
-        continue
-      }
-      unparsed.push(line)
+      onJoin?.(parsed.id)
+      items[at] = joinAgreement(items[at]!, parsed, serializeItem)
       continue
     }
     seen.set(parsed.id, items.length)
@@ -87,7 +81,7 @@ export function parseAgreementsLedger(body: string): AgreementsLedgerParse {
 }
 
 export function serializeAgreementsLedger(items: readonly AgreementItem[], unparsed: readonly string[] = []): string {
-  const ordered = sortAgreements(items)
+  const ordered = sortAgreements(joinAgreements(items, serializeItem))
   const lines = ordered.map(serializeItem)
   const at = ordered.findIndex((item) => item.status === "retired")
   if (at >= 0) lines.splice(at, 0, RETIRED_SECTION)
@@ -116,6 +110,7 @@ function serializeItem(item: AgreementItem): string {
     ...(item.since === undefined ? [] : [`since: ${item.since}`]),
     ...(item.last === undefined ? [] : [`last: ${item.last}`]),
     `status: ${item.status}`,
+    ...(item.at ? [`at: ${item.at}`] : []),
     ...(item.cap ? [`cap: ${item.cap}`] : []),
   ]
   return `- [${item.scope}] ${item.text} <!-- ${meta.join("; ")} -->`
@@ -144,6 +139,7 @@ function parseMeta(raw: string, text: string, scope: AgreementScope): AgreementI
     return "status must be active, needs-human or retired"
   const cap = fields.get("cap")
   if (cap !== undefined && (status !== "retired" || cap !== "evicted")) return "invalid cap reason"
+  const at = fields.get("at")
   const since = fields.get("since")
   const last = fields.get("last")
   if (since !== undefined && !DATE_RE.test(since)) return `since must be YYYY-MM-DD`
@@ -156,6 +152,7 @@ function parseMeta(raw: string, text: string, scope: AgreementScope): AgreementI
     text,
     n,
     status: statusValue,
+    ...(at && isAgreementTime(at) ? { at } : {}),
     ...(cap === undefined ? {} : { cap }),
     ...(since === undefined ? {} : { since }),
     ...(last === undefined ? {} : { last }),

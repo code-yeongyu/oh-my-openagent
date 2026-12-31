@@ -5,9 +5,11 @@ import { join } from "node:path"
 import { renderAgreementsTarget } from "./agreements-target"
 import type { AgreementEvent } from "../agreements/mutate"
 import {
+  AGREEMENT_LEDGER_VERSION,
   AGREEMENTS_PATH,
   DEFAULT_AGREEMENTS_POLICY,
   type AgreementExtractionRecord,
+  type AgreementSourceTime,
   type AgreementsPolicy,
 } from "../agreements/types"
 import type { GitIndexIdentity, GitMemoryRepo, GitPathState, GitWorktreeFileIdentity } from "../git"
@@ -42,6 +44,7 @@ export class FactsPlanParentDirtyError extends Error {
 export interface FactsApplyRecovery {
   readonly version: 1
   readonly agreementEventVersion?: 1
+  readonly agreementLedgerVersion?: typeof AGREEMENT_LEDGER_VERSION
   readonly batchId: string
   readonly headBeforeApply: string
   readonly recordsHash: string
@@ -56,6 +59,7 @@ export async function planFactsMutation(
   onAliasTie?: (tie: FactsAliasTie) => void,
   agreements: AgreementsPolicy = DEFAULT_AGREEMENTS_POLICY,
   onAgreementEvent?: (event: AgreementEvent) => void,
+  sentAt?: AgreementSourceTime,
 ): Promise<FactsApplyRecovery> {
   const headBeforeApply = await repo.head()
   if (headBeforeApply === null) throw new Error("facts repository has no HEAD")
@@ -68,7 +72,9 @@ export async function planFactsMutation(
   const routing = await withLiveLedgers(repo, await planFactsRouting(repo.dir, batch.records, people, onAliasTie))
   const agreementRecords = batch.agreements ?? []
   const ledger =
-    agreementRecords.length === 0 ? undefined : await renderAgreementsTarget(repo.dir, agreementRecords, agreements)
+    agreementRecords.length === 0
+      ? undefined
+      : await renderAgreementsTarget(repo.dir, agreementRecords, agreements, sentAt)
   for (const event of ledger?.events ?? []) onAgreementEvent?.(event)
   const paths = [...factsRoutingPaths(routing), ...(ledger?.content === undefined ? [] : [AGREEMENTS_PATH])].sort()
   const pre = await repo.pathState.captureAll(paths)
@@ -104,7 +110,9 @@ export async function planFactsMutation(
   }
   return {
     version: 1,
-    ...(agreementRecords.length === 0 ? {} : { agreementEventVersion: 1 as const }),
+    ...(agreementRecords.length === 0
+      ? {}
+      : { agreementEventVersion: 1 as const, agreementLedgerVersion: AGREEMENT_LEDGER_VERSION }),
     batchId: batch.batchId,
     headBeforeApply,
     recordsHash: factsRecordsHash(batch.records, batch.agreements),

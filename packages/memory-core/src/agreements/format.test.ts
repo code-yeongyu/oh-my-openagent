@@ -75,7 +75,7 @@ describe("agreement ids and the ledger line format (storage contract)", () => {
   })
 })
 
-test("#given an older writer appended an unrecognized retirement after a duplicate #when saving again #then one retired rule keeps its history", () => {
+test("#given an older writer appended an unrecognized retirement after a duplicate #when saving again #then the later human rule keeps the combined history", () => {
   // given
   const id = "06effcd36f"
   const body = [
@@ -92,15 +92,16 @@ test("#given an older writer appended an unrecognized retirement after a duplica
       id,
       scope: "global",
       text: "Keep signed releases",
-      by: "agent",
+      by: "human",
       n: 1,
       since: "2026-12-12",
       last: "2026-12-12",
-      status: "retired",
+      at: "2026-12-30T00:00:00.000Z",
+      status: "active",
     },
   ])
   const serialized = serializeAgreementsLedger(parsed.items, parsed.unparsed)
-  expect(serialized.split("\n").filter((line) => line.startsWith("- "))).toEqual([body.split("\n")[1]])
+  expect(serialized.split("\n").filter((line) => line.startsWith("- "))).toHaveLength(1)
   expect(parseAgreementsLedger(serialized)).toEqual({
     items: parsed.items,
     diagnostics: [],
@@ -122,4 +123,19 @@ test("a restored rule reaches the prompt and extractor as plain text while its s
   expect(prompt).not.toMatch(/[\u001b\u202e]/)
   expect(known[0]?.text).toBe("배포 전 확인")
   expect(serializeAgreementsLedger(items)).toContain(text)
+})
+
+test.each(["", "unknown", "2026-02-30T12:00:00Z"])("an unreadable at value (%s) preserves the rule", (at) => {
+  // given
+  const text = "Check release artifacts"
+  const body = `- [global] ${text} <!-- by: human; n: 2; since: 2026-01-01; at: ${at}; status: active -->`
+  // when
+  const parsed = parseAgreementsLedger(body)
+  const written = renderAgreementsFile(undefined, parsed.items)
+  // then
+  expect(parsed.unparsed).toEqual([])
+  expect(parsed.items).toMatchObject([{ text, by: "human", n: 2, since: "2026-01-01", status: "active" }])
+  expect(parsed.items[0]?.at).toBeUndefined()
+  expect(renderAgreementsSection(body)).toContain(text)
+  expect(agreementItemsOf(written)).toEqual(parsed.items)
 })

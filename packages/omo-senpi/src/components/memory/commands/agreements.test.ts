@@ -224,6 +224,7 @@ describe("/agreements: the person's own write path", () => {
         text: "Never filter the message monitor output",
         n: 0,
         since: expect.any(String),
+        at: expect.any(String),
         status: "active",
       },
     ])
@@ -304,11 +305,15 @@ test("#given a counted agent rule #when retired and restored or added again #the
   expect(explanation).not.toContain("/agreements ack")
   expect(explanation).not.toContain(text)
   await run("restore " + id)
-  expect(await ledger()).toEqual([{ id, text, n: 3, scope: "project", status: "active", by: "human" }])
+  expect(await ledger()).toEqual([
+    { id, text, n: 3, at: expect.any(String), scope: "project", status: "active", by: "human" },
+  ])
   expect((await repo.log())[0]?.trailers["Omo-Writer"]).toBe("human-command")
   await run("retire " + id)
   await run("add " + text)
-  expect(await ledger()).toEqual([{ id, text, n: 3, scope: "global", status: "active", by: "human" }])
+  expect(await ledger()).toEqual([
+    { id, text, n: 3, at: expect.any(String), scope: "global", status: "active", by: "human" },
+  ])
 })
 
 test("#given a proposed retirement #when the person lists and confirms it #then the reason appears only until confirmation", async () => {
@@ -380,8 +385,36 @@ test("restore at the identity limit leaves every rule untouched until the person
     n: 2,
     since: "2026-01-01",
     last: "2026-02-01",
+    at: expect.any(String),
   })
   expect(
     (await repo.show("HEAD", AGREEMENTS_PATH)).split("\n").filter((line) => line.startsWith("<!-- agreement-event:")),
   ).toEqual([receipt])
+})
+
+test("manual retirement protects a receipt-free ledger from deletion by released guards", async () => {
+  // given
+  const { repo, run } = await setup()
+  await run("add Check artifacts")
+  // when
+  await run("retire " + agreementId("Check artifacts"))
+  // then
+  const content = await repo.show("HEAD", AGREEMENTS_PATH)
+  expect(agreementItemsOf(content)).toMatchObject([{ by: "human", status: "retired" }])
+  expect(content).toMatch(/^<!-- agreement-event: [0-9a-f]{64} -->$/m)
+})
+
+test("restore commits one live row after two devices retire the same rule", async () => {
+  // given
+  const id = agreementId("Check artifacts")
+  const rows = ["01", "02"].map(
+    (day) =>
+      `- [project] Check artifacts <!-- id: ${id}; by: agent; n: 2; status: retired; at: 2026-01-${day}T00:00:00Z -->`,
+  )
+  const { repo, run, ledger } = await setup(renderMemoryFile({ description: "Rules" }, rows.join("\n")))
+  // when
+  await run("restore " + id)
+  // then
+  expect(await ledger()).toMatchObject([{ id, by: "human", n: 2, status: "active" }])
+  expect((await repo.show("HEAD", AGREEMENTS_PATH)).match(/^- /gm)).toHaveLength(1)
 })

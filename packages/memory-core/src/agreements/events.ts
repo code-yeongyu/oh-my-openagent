@@ -30,6 +30,10 @@ export function legacyAgreementEvents(items: readonly AgreementItem[]): string[]
   return items.flatMap((item) => (item.last === undefined ? [] : [legacyAgreementEventKey(item.id, item.last)]))
 }
 
+export function retirementReceipt(item: AgreementItem): string {
+  return digest(["retirement-v1", item.id, item.at ?? item.last ?? item.since ?? ""])
+}
+
 function digest(parts: readonly string[]): string {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex")
 }

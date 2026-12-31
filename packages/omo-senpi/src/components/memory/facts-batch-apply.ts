@@ -29,6 +29,7 @@ import {
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
 
 import type { ComponentLogger } from "../../extension/types"
+import { readAgreementSourceTimes } from "./facts-agreements"
 import { ensureIdentityRuntimeDirs } from "./context"
 import type { FactsRunLedger } from "./facts-runner-types"
 import { readRunJson, updateRunLedger, writeRunJsonAtomic } from "./worker/run-artifacts"
@@ -207,6 +208,9 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
     // Capacity may have changed after extraction, or this may be a recovered run.
     const refusals: AgreementRefusal[] = []
     const policy = options.agreementsPolicy ?? DEFAULT_AGREEMENTS_POLICY
+    const sentAt = agreements.some((record) => record.action === "new" && record.source)
+      ? await readAgreementSourceTimes(options.runDir)
+      : undefined
     try {
       recovery = await planFactsMutation(
         options.repo,
@@ -224,6 +228,7 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
           if (event.kind === "refused")
             refusals.push({ text: event.text, maxItems: policy.maxItems, eventKey: event.eventKey })
         },
+        sentAt,
       )
     } catch (error) {
       if (error instanceof FactsPlanParentDirtyError) return { outcome: "parent_dirty", detail: error.message }

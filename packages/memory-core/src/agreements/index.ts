@@ -8,6 +8,7 @@ export {
   type AgreementItem,
   type AgreementScope,
   type AgreementSourceEvent,
+  type AgreementSourceTime,
   type AgreementStatus,
   type AgreementsPolicy,
   type FactsKnownAgreement,

@@ -1,4 +1,5 @@
 export const AGREEMENTS_PATH = "system/agreements.md"
+export const AGREEMENT_LEDGER_VERSION = 2
 export const AGREEMENTS_DESCRIPTION = "Working agreements and their recorded counts"
 export const AGREEMENT_TEXT_MAX_CHARS = 240
 
@@ -14,6 +15,7 @@ export interface AgreementItem {
   readonly n: number
   readonly since?: string
   readonly last?: string
+  readonly at?: string
   readonly status: AgreementStatus
   readonly proposal?: string
   readonly cap?: "evicted"
@@ -38,6 +40,8 @@ export interface AgreementSourceEvent {
   readonly sessionId: string
   readonly messageId: string
 }
+
+export type AgreementSourceTime = (source: AgreementSourceEvent) => string | undefined
 
 // Missing only on extraction/recovery artifacts written before source-event version 1.
 export type AgreementExtractionRecord = (

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { writeFile } from "node:fs/promises"
+import { unlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -23,10 +23,11 @@ import { fakeCommandContext, fakeDeps, invoke } from "./commands/commands.test-s
 import { createMemoryIdentityContext } from "./context"
 import { MemoryFakeExtensionAPI, memorySettings } from "./memory.test-support"
 import { createMemoryNoticeInputs } from "./wiring-notice-inputs"
+import { withFactsWriterLock } from "./facts-batch-apply"
 import type { FactsAgreementTool } from "./facts-agreement-tool"
 import { FACTS_AGREEMENT_TOOL_NAME } from "./facts-agreement-tool"
 import type { FactsExtractorRunnerOptions } from "./facts-runner-types"
-import { enqueue, fixture, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
+import { enqueue, fixture, runnerOptions, runLedgers, FactsExtractorRunner } from "./facts-runner.test-support"
 
 const MONITOR = "Never filter the message monitor output"
 const MONITOR_ID = agreementId(MONITOR)
@@ -225,6 +226,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
         n: 3,
         since: "2026-08-01",
         last: "2026-08-10",
+        at: expect.any(String),
         status: "needs-human",
       },
     ])
@@ -329,6 +331,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     const head = await repo.head()
     if (head === null) throw new Error("no HEAD after the facts commit")
     const items = agreementItemsOf(await readAgreementsAt(repo, head))
+    expect((await runLedgers(identity))[0]?.applyRecovery).toMatchObject({ agreementLedgerVersion: 2 })
     expect(items.find((item) => item.text === old)).toMatchObject({ status: "retired", n: 0 })
     const texts = items.filter((item) => item.status !== "retired").map((item) => item.text)
     expect(texts).toHaveLength(8)
@@ -589,3 +592,74 @@ test("retirement notices show the clean rule and a command for the person", () =
     expect(notice?.split("\n").map((line) => line.trim())).toContain("배포 전 확인")
   }
 })
+
+test.each([
+  [undefined, "retired", "present"],
+  ["2026-06-21T00:00:00.000Z", "retired", "present"],
+  ["2026-06-21T00:00:00.001Z", "retired", "present"],
+  ["2026-06-21T00:00:00.002Z", "active", "present"],
+  ["2026-06-21T00:00:00.002Z", "retired", "missing"],
+  ["2026-06-21T00:00:00.002Z", "retired", "malformed"],
+  ["2026-06-21T00:00:00.002Z", "retired", "legacy"],
+] as const)(
+  "finalizing a queued declaration sent at %s leaves the rule %s with payload %s",
+  async (sent_at, status, payload) => {
+    // given
+    const { root, identity, queue } = await fixture()
+    const text = "Check artifacts"
+    const id = agreementId(text)
+    const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
+    await repo.init({ seedFiles: buildDefaultSeedFiles() })
+    const pi = new MemoryFakeExtensionAPI()
+    registerAgreementsCommand(pi, fakeDeps({ identity: identity.id, identityPaths: identity.paths }))
+    const run = (args: string) => invoke(pi, "agreements", args, fakeCommandContext())
+    await run("add " + text)
+    const message = {
+      kind: "user" as const,
+      text,
+      captured_at: "2026-08-10T00:00:00.000Z",
+      source_message_id: "m2",
+      source_line_id: "m2:user",
+      sent_at,
+    }
+    await queue.enqueue({
+      identity: identity.id,
+      sessionId: "session-1",
+      conversationId: "session-1",
+      entries: [message],
+    })
+    let payloadPath = ""
+    const createRunner = (): InProcessRunnerLike => ({
+      start: async (spec) => {
+        payloadPath = join(spec.sessionDir, "facts-payload.json")
+        const record = {
+          action: "new",
+          applies: "global",
+          text,
+          date: "2026-08-10",
+          source: { sessionId: "session-1", messageId: "m2" },
+        }
+        await writeFile(join(spec.sessionDir, "agreements.jsonl"), JSON.stringify(record) + "\n")
+        await run("retire " + id)
+        expect(agreementItemsOf(await repo.show("HEAD", AGREEMENTS_PATH))[0]?.status).toBe("retired")
+        return handle(spec)
+      },
+    })
+    // when
+    const runner = new FactsExtractorRunner(
+      runnerOptions(root, identity, queue, "empty", {
+        createRunner,
+        withWriterLock: async (operation, attempt) => {
+          if (payload !== "present") await unlink(payloadPath)
+          if (payload === "malformed") await writeFile(payloadPath, "{")
+          if (payload === "legacy") await writeFile(payloadPath, "{}")
+          return withFactsWriterLock(identity.paths.locks, operation, attempt)
+        },
+      }),
+    )
+    const result = await runner.launchPending()
+    // then
+    expect(result.status).toBe("committed")
+    expect(agreementItemsOf(await repo.show("HEAD", AGREEMENTS_PATH))).toMatchObject([{ id, by: "human", status }])
+  },
+)

@@ -20,6 +20,7 @@ export const AGREEMENTS_NOTICE_WATERMARK_FILENAME = "agreements-flagged.json"
 export interface ConsumeAgreementsNoticeOptions {
   readonly noticesDir: string
   readonly locksDir: string
+  readonly onNotice?: (item: AgreementItem) => void | Promise<void>
   readonly onRefusal?: (notice: AgreementRefusal) => void
   readonly waitTimeoutMs?: number
   /** Receives non-fatal warnings; defaults to a no-op so a host TUI is never written to. */
@@ -38,7 +39,9 @@ function pendingNotices(content: string | undefined): AgreementItem[] {
 
 function noticeKey(item: AgreementItem): string {
   if (item.proposal) return "proposal:" + item.id
-  return item.cap ? item.cap + ":" + item.id : item.id
+  if (!item.cap) return item.id
+  const stamp = item.at ?? item.last ?? item.since
+  return [item.cap, item.id, ...(stamp ? [stamp] : [])].join(":")
 }
 
 const MAX_REFUSAL_KEYS = 256
@@ -128,7 +131,7 @@ export async function consumeAgreementsNoticeDelta(
 
 async function consumeUnderLock(
   repo: GitMemoryRepo,
-  { noticesDir, onWarn, onRefusal }: ConsumeAgreementsNoticeOptions,
+  { noticesDir, onWarn, onNotice, onRefusal }: ConsumeAgreementsNoticeOptions,
 ): Promise<readonly AgreementItem[]> {
   const head = await repo.head()
   if (head === null) return []
@@ -141,9 +144,10 @@ async function consumeUnderLock(
   const pendingKeys = current?.pendingKeys ?? []
   const delivered = [...(current?.delivered ?? [])]
   if (pending && onRefusal) {
-    for (const notice of pending) onRefusal(notice)
+    for (const notice of pending) await onRefusal(notice)
     delivered.push(...pendingKeys)
   }
+  for (const item of fresh) await onNotice?.(item)
   if (fresh.length > 0 || next.length !== announced?.size || (pending && onRefusal)) {
     await writeWatermark(
       noticesDir,

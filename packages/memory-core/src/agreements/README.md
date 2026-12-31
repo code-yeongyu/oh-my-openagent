@@ -12,7 +12,7 @@ cite a different user turn that is present in the payload. The journal prevents
 that pair from counting twice, but cannot establish which turn actually supplied
 a correction; that remaining attribution decision belongs to the extractor.
 
-A `new` record creates an active rule at `n: 0`. If it matches an existing
+A `new` record creates an active rule at `n: 0`. If it matches an active
 rule, the journal keeps the receipt and the rule stays unchanged. The extractor
 should emit nothing for a reminder or an automated repeat. It emits `reaffirm`
 only when the person says the agent broke a known rule. Only that action
@@ -92,15 +92,17 @@ legacy receipts, including when that first write is an acknowledgement. Unknown 
 from an old ledger. Distinct old corrections on one date cannot be distinguished
 and collapse; distinct modern source turns never collapse.
 
-Legacy JSONL keeps its old shape and hash. New recovery plans carry
-`agreementEventVersion: 1`. When an old plan contains the agreement path, recovery
-requires the original extraction records and an atomic envelope publisher.
-It first verifies the original hash and pre/post ownership, renders a deduplicated
-post-image from the original pre-image, restores owned old residue, publishes the
-upgraded envelope, and only then applies the new post-image. A restart before
-publication recognizes the old pre-state; after publication it recognizes the
-new pre/post-state. Other paths in the batch retain their recorded post-images.
-Already-committed old batches keep their batch receipt and are not applied again.
+Legacy JSONL keeps its old shape and hash. Source events still use
+`agreementEventVersion: 1`. The shared planner and recovery upgrade mark
+agreement envelopes with `agreementLedgerVersion: 2`. Version 5.1.207
+ignores this extra field and commits the prepared bytes unchanged.
+For earlier source-event plans, recovery
+keeps the prepared post-image and restores evicted rows from the pre-image
+as retired. A later capacity change cannot select a different victim.
+Plans without event versions still replay the original extraction with deduplication.
+Recovery verifies ownership and the records hash, restores the pre-state, then
+publishes the upgraded envelope before applying it. Other paths keep their
+prepared contents. A committed batch or a person's drop stays final.
 
 ## RFC: Explain a local agreement (implemented)
 
@@ -157,25 +159,35 @@ between the session's pinned copy and `HEAD`.
 
 ## Retirement
 
-A retired entry keeps all original fields and receipts. Only its status changes
-for a manual retirement. The optional metadata field `cap: evicted` identifies an automatic retirement for one-time notices.
-Only committed, active agent rules with a count of zero are candidates,
-ordered by last date (falling back to creation date), then id. A count of
-one may be an old initial recording or a real complaint, so both stay active. The active
-limit includes flagged rules. When no rule qualifies, a refusal queues a notice
-without changing the ledger. Make room by retiring a rule, then try again.
+Retirement preserves wording, author, count, dates and receipts. A person
+can retire a learned rule without changing its `by: agent` label. Only
+automatic retirement adds `cap: evicted`. At the limit, the oldest committed
+active agent rule with zero breaches and no pending proposal makes room.
+If none qualifies, the person receives a refusal notice.
 
-A fresh matching `new` can reactivate a retired rule in place subject to the
-limit. A replay or stale breach cannot. Explicit add and restore make the person
-the author. Neither can take another rule’s slot. If the list is full, retire a
-rule first. Restore keeps the original text and scope.
+A matching `new` reactivates the same row only for a fresh source with a
+verified message time strictly after retirement. A missing `sent_at` or
+unreadable payload at apply time keeps it retired. Explicit add and restore make the person the author. Both require
+a free slot. Restore keeps the original text and scope.
 
-Older readers keep an unknown status line as unparsed text. They omit it from
-the prompt and carry it through ordinary writes. A separate section comment
-keeps their memory-tool guard from accepting an edit that removes or revives
-the last retired line. They cannot see a collision
-when explicitly adding the same text. If the two lines meet again, the retired
-record takes precedence and the higher count survives.
+Concurrent copies join by id. A human rule or manual retirement wins over
+automation. Live rules beat automatic retirements. Ties use the latest `at`
+(missing or invalid stamps fall back to `last` then `since`), live status,
+then lexical row order.
+The earliest creation date, latest breach date and highest count survive.
+A concurrent acknowledgement may need repeating. Retirement notices use
+the retirement stamp and are marked delivered after the session append.
+A crash between append and watermark publication can repeat the notice.
+
+### Released clients
+
+5.1.206 and 5.1.207 preserve retired lines on ordinary writes but cannot see
+them as rules. Manual retirement leaves at least one receipt so their tool
+guards refuse whole-file deletion. Those versions can still strip unknown
+inline stamps, rewrite away unrecognized lines while keeping receipts, add
+an active copy of the same text, or permanently evict a live rule even while
+a retirement proposal awaits review. An upgraded client cannot prevent those
+writes or recover a deletion already committed by a released client.
 
 ## Retirement proposals
 

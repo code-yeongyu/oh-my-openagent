@@ -31,12 +31,16 @@ export function describeAgreementsToolViolation(
     const counted = itemsBefore.find((item) => item.n > 0)
     return counted === undefined ? undefined : countedRemoval(counted)
   }
+  let duplicate: string | undefined
   let parsed: AgreementsLedgerParse
   try {
-    parsed = parseAgreementsLedger(parseMemoryFile(after).body)
+    parsed = parseAgreementsLedger(parseMemoryFile(after).body, (id) => {
+      duplicate = id
+    })
   } catch (error) {
     return `system/agreements.md is not a valid memory file: ${error instanceof Error ? error.message : String(error)}`
   }
+  if (duplicate) return `memory tools must write a single row for agreement ${duplicate}`
   if (parsed.diagnostics.length > 0) return `system/agreements.md is malformed: ${parsed.diagnostics.join("; ")}`
   const priorReceipts = before === undefined ? [] : parseAgreementsLedger(parseMemoryFile(before).body).receipts
   if (JSON.stringify([...priorReceipts].sort()) !== JSON.stringify([...parsed.receipts].sort())) {

@@ -51,28 +51,26 @@ export function createMemoryNoticeInputs(input: {
         return undefined
       if (!agreementsEnabled(input.loadSettings(), identity)) return undefined
       const append = input.appendEntry
+      if (!append) return undefined
       const refusals: AgreementPromptNotice[] = []
       const flagged = await consumeAgreementsNoticeDelta(repo, {
         noticesDir: context.identityPaths.notices,
         locksDir: context.identityPaths.locks,
         ...warnSink,
-        ...(append && {
-          onRefusal: (notice) => {
-            append(AGREEMENT_FLAGGED_ENTRY_TYPE, notice)
-            refusals.push({ ...notice, id: agreementId(notice.text) })
-          },
-        }),
+        onNotice: (item) =>
+          append(AGREEMENT_FLAGGED_ENTRY_TYPE, {
+            id: item.id,
+            text: item.text,
+            n: item.n,
+            by: item.by,
+            ...(item.proposal ? { proposal: item.proposal } : {}),
+            ...(item.cap ? { cap: item.cap } : {}),
+          }),
+        onRefusal: async (notice) => {
+          await append(AGREEMENT_FLAGGED_ENTRY_TYPE, notice)
+          refusals.push({ ...notice, id: agreementId(notice.text) })
+        },
       })
-      for (const item of flagged) {
-        input.appendEntry?.(AGREEMENT_FLAGGED_ENTRY_TYPE, {
-          id: item.id,
-          text: item.text,
-          n: item.n,
-          by: item.by,
-          ...(item.proposal ? { proposal: item.proposal } : {}),
-          ...(item.cap ? { cap: item.cap } : {}),
-        })
-      }
       const modelNotices = [...refusals, ...flagged.filter((item) => !item.proposal)]
       return modelNotices.length === 0 ? undefined : modelNotices
     },

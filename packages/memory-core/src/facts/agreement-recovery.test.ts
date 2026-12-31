@@ -107,3 +107,91 @@ test("a failed commit after recovery publication leaves a resumable migrated env
   expect((await applyFactsRecovery(repo, published, 1, AUTHOR)).outcome).toBe("committed")
   expect(agreementItemsOf(await readFile(join(root, AGREEMENTS_PATH), "utf8"))[0]?.n).toBe(2)
 }, 30_000)
+
+test("a partially written 5.1.207 eviction is recovered as retirement even if the limit changed", async () => {
+  // given a version 1 transaction with a deleted row and its new source receipt
+  const root = await mkdtemp(join(tmpdir(), "agreement-eviction-"))
+  onTestFinished(() => rm(root, { recursive: true, force: true }))
+  const repo = new GitMemoryRepo({ dir: root, agentId: "fixture" })
+  const header = "---\ndescription: Agreements\n---\n\n"
+  const before =
+    header + "- [project] Check artifacts <!-- id: eb6c5e97bd; by: agent; n: 0; since: 2026-01-01; status: active -->\n"
+  const after =
+    header +
+    "- [global] Check logs <!-- id: 4689baf923; by: agent; n: 0; since: 2026-01-02; last: 2026-01-02; status: active -->\n" +
+    "<!-- agreement-event: 5a92f73f59a0d55081b711aa25a3d42afc939fa91d733848fcee0db2c3f2b18a -->\n"
+  await repo.init({ seedFiles: [{ relativePath: AGREEMENTS_PATH, content: before }] })
+  const batch: FactsBatch = {
+    batchId: "11111111-2222-4333-8444-555555555555",
+    records: [],
+    agreements: [
+      {
+        action: "new",
+        applies: "global",
+        text: "Check logs",
+        date: "2026-01-02",
+        source: { sessionId: "s", messageId: "m" },
+      },
+    ],
+  }
+  const pre = await repo.pathState.capture(AGREEMENTS_PATH)
+  const post = {
+    index: { mode: "100644" as const, oid: await repo.pathState.hashIndexBlob(AGREEMENTS_PATH, after, true) },
+    worktree: { kind: "file" as const, mode: 0o600, oid: await repo.pathState.hashWorktreeBlob(after, true) },
+  }
+  const recovery: FactsApplyRecovery = {
+    version: 1,
+    agreementEventVersion: 1,
+    batchId: batch.batchId,
+    recordsHash: "40316d4b62c55654f375b6b7ea430d0f642ccaf58f0c02694a26acb8f03f4552",
+    headBeforeApply: (await repo.head())!,
+    people: null,
+    paths: [{ path: AGREEMENTS_PATH, pre, post }],
+  }
+  await repo.pathState.setIndex(AGREEMENTS_PATH, post.index)
+  await repo.pathState.writeWorktree(AGREEMENTS_PATH, post.worktree)
+  // when
+  let published: FactsApplyRecovery | undefined
+  const result = await applyFactsRecovery(repo, recovery, 1, AUTHOR, {
+    batch,
+    publishRecovery: async (next) => {
+      expect(await repo.pathState.capture(AGREEMENTS_PATH)).toEqual(pre)
+      published = next
+    },
+  })
+  // then
+  expect(result.outcome).toBe("committed")
+  const content = await repo.show("HEAD", AGREEMENTS_PATH)
+  expect(agreementItemsOf(content)).toMatchObject([
+    { id: "4689baf923", status: "active" },
+    {
+      id: "eb6c5e97bd",
+      scope: "project",
+      text: "Check artifacts",
+      status: "retired",
+      cap: "evicted",
+      at: expect.any(String),
+    },
+  ])
+  expect(content).toContain("5a92f73f59a0d55081b711aa25a3d42afc939fa91d733848fcee0db2c3f2b18a")
+  expect(published).toMatchObject({ agreementLedgerVersion: 2 })
+  expect((await repo.log())[0]?.trailers["Omo-Agreement-Evicted"]).toBe("eb6c5e97bd")
+})
+
+test("a drop with no incoming rule stays a drop and records no cap eviction", async () => {
+  // given
+  const { repo, recovery } = await fixture("2026-10-02", false)
+  const content = "---\ndescription: Agreements\n---\n"
+  const path = recovery.paths[0]!
+  const post = {
+    index: { ...path.post.index, oid: await repo.pathState.hashIndexBlob(AGREEMENTS_PATH, content, true) },
+    worktree: { ...path.post.worktree, oid: await repo.pathState.hashWorktreeBlob(content, true) },
+  }
+  // when
+  const dropped = { ...recovery, agreementEventVersion: 1 as const, paths: [{ ...path, post }] }
+  const result = await applyFactsRecovery(repo, dropped, 1, AUTHOR)
+  // then
+  expect(result.outcome).toBe("committed")
+  expect(await repo.show("HEAD", AGREEMENTS_PATH)).toBe(content)
+  expect((await repo.log())[0]?.trailers["Omo-Agreement-Evicted"]).toBeUndefined()
+})

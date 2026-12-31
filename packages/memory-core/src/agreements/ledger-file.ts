@@ -6,7 +6,7 @@ import { parseMemoryFile, renderMemoryFile } from "../memfs"
 import { stampReceipt } from "../tools/claim-frontmatter"
 import { parseAgreementsLedger, serializeAgreementsLedger } from "./format"
 import { agreementModelText } from "./render"
-import { legacyAgreementEvents, serializeAgreementEvents } from "./events"
+import { legacyAgreementEvents, retirementReceipt, serializeAgreementEvents } from "./events"
 import { AGREEMENTS_DESCRIPTION, AGREEMENTS_PATH, type AgreementItem, type FactsKnownAgreement } from "./types"
 
 const committedLedgers = new Map<string, Promise<string | undefined>>()
@@ -59,7 +59,12 @@ export function renderAgreementsFile(
   // The first journal snapshots pre-upgrade dates; later ack/drop must not seed modern dates.
   const prior = ledger?.receipts ?? []
   const kept = receipts ?? (prior.length === 0 ? legacyAgreementEvents(ledger?.items ?? []) : prior)
-  const serialized = serializeAgreementsLedger(items, [...(ledger?.unparsed ?? []), ...serializeAgreementEvents(kept)])
+  const retired = kept.length === 0 && items.find((item) => item.status === "retired" && !item.cap)
+  const journal = retired ? [retirementReceipt(retired)] : kept
+  const serialized = serializeAgreementsLedger(items, [
+    ...(ledger?.unparsed ?? []),
+    ...serializeAgreementEvents(journal),
+  ])
   const body = serialized.length === 0 ? "" : `${serialized}\n`
   // Neither ledger writer (/agreements, the facts lane) is the memory tool, so the header follows the rule the hooks
   // enforce on every other writer: a user-record header is lowered to "mixed" and a legacy one is dropped.

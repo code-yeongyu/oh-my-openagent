@@ -1,4 +1,11 @@
-import { AGREEMENTS_PATH, DEFAULT_AGREEMENTS_POLICY, type AgreementsPolicy } from "../agreements/types"
+import { changeStamp } from "../agreements/join"
+import { agreementItemsOf, renderAgreementsFile } from "../agreements/ledger-file"
+import {
+  AGREEMENT_LEDGER_VERSION,
+  AGREEMENTS_PATH,
+  DEFAULT_AGREEMENTS_POLICY,
+  type AgreementsPolicy,
+} from "../agreements/types"
 import type { GitMemoryRepo } from "../git"
 import { renderAgreementsContent } from "./agreements-target"
 import type { FactsBatch } from "./extraction"
@@ -17,9 +24,24 @@ export async function upgradeAgreementRecovery(
   recovery: FactsApplyRecovery,
   input: AgreementRecoveryInput | undefined,
 ): Promise<FactsApplyRecovery> {
-  if (recovery.agreementEventVersion === 1) return recovery
+  if (recovery.agreementLedgerVersion !== undefined) {
+    if (recovery.agreementLedgerVersion !== AGREEMENT_LEDGER_VERSION || recovery.agreementEventVersion !== 1)
+      throw new TypeError("Unknown agreement ledger version")
+    return recovery
+  }
   const ledger = recovery.paths.find((entry) => entry.path === AGREEMENTS_PATH)
   if (ledger === undefined) return recovery
+  const prior = ledger.pre.worktree
+  const versionedEvents = recovery.agreementEventVersion === 1
+  if (versionedEvents && prior.kind !== "file") return recovery
+  const blobs = await repo.readBlobs([
+    ...(prior.kind === "file" ? [prior.oid] : []),
+    ...(versionedEvents ? [ledger.post.worktree.oid] : []),
+  ])
+  const existing = prior.kind === "file" ? blobs.get(prior.oid) : undefined
+  if (prior.kind === "file" && existing === undefined) throw new TypeError("Missing legacy agreement pre-image")
+  const repaired = versionedEvents ? repairEvictions(existing, blobs.get(ledger.post.worktree.oid)) : undefined
+  if (versionedEvents && repaired === undefined) return recovery
   if (
     input === undefined ||
     input.publishRecovery === undefined ||
@@ -29,15 +51,11 @@ export async function upgradeAgreementRecovery(
   ) {
     throw new TypeError("Legacy agreement recovery requires its original records and an atomic recovery publisher")
   }
-  const prior = ledger.pre.worktree
-  const existing = prior.kind === "file" ? (await repo.readBlobs([prior.oid])).get(prior.oid) : undefined
-  if (prior.kind === "file" && existing === undefined) throw new TypeError("Missing legacy agreement pre-image")
-  const rendered = renderAgreementsContent(
-    existing,
-    input.batch.agreements,
-    input.agreementsPolicy ?? DEFAULT_AGREEMENTS_POLICY,
-  )
-  const content = rendered.content ?? existing
+  const content =
+    repaired ??
+    renderAgreementsContent(existing, input.batch.agreements, input.agreementsPolicy ?? DEFAULT_AGREEMENTS_POLICY)
+      .content ??
+    existing
   if (content === undefined) throw new TypeError("Legacy agreement recovery has no ledger content")
   const post = {
     index: { ...ledger.post.index, oid: await repo.pathState.hashIndexBlob(AGREEMENTS_PATH, content, true) },
@@ -46,6 +64,32 @@ export async function upgradeAgreementRecovery(
   return {
     ...recovery,
     agreementEventVersion: 1,
+    agreementLedgerVersion: AGREEMENT_LEDGER_VERSION,
     paths: recovery.paths.map((entry) => (entry === ledger ? { ...entry, post } : entry)),
   }
+}
+
+// Released facts writers only removed a live, uncounted agent row to admit a
+// new one. Keep the actual post-image, including receipts, even if policy moved.
+function repairEvictions(before: string | undefined, after: string | undefined): string | undefined {
+  if (after === undefined) throw new TypeError("Missing legacy agreement post-image")
+  const previous = agreementItemsOf(before)
+  const items = agreementItemsOf(after)
+  const known = new Set(previous.map((item) => item.id))
+  const added = items.filter((item) => !known.has(item.id) && item.by === "agent" && item.status !== "retired")
+  if (!added.length) return undefined
+  const kept = new Set(items.map((item) => item.id))
+  const victims = previous.filter(
+    (item) => !kept.has(item.id) && item.by === "agent" && item.status === "active" && item.n === 0,
+  )
+  if (!victims.length) return undefined
+  return renderAgreementsFile(after, [
+    ...items,
+    ...victims.map(({ proposal: _proposal, ...item }) => ({
+      ...item,
+      status: "retired" as const,
+      cap: "evicted" as const,
+      at: changeStamp(item),
+    })),
+  ])
 }

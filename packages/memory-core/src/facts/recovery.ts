@@ -73,16 +73,14 @@ export async function applyFactsRecovery(
   }
 }
 
-// Compare committed membership, including recovery of a pre-retirement facts transaction.
+// Only a transition into cap retirement earns an eviction trailer.
 async function evictedAgreementIds(repo: GitMemoryRepo, recovery: FactsApplyRecovery): Promise<readonly string[]> {
   if (!recovery.paths.some((entry) => entry.path === AGREEMENTS_PATH)) return []
-  const after = new Set(
-    agreementItemsOf(await readAgreementsWorktree(repo.dir))
-      .filter((item) => item.status !== "retired")
-      .map((item) => item.id),
-  )
   const before = agreementItemsOf(await readAgreementsAt(repo, recovery.headBeforeApply))
-  return before.filter((item) => item.status !== "retired" && !after.has(item.id)).map((item) => item.id)
+  const live = new Set(before.filter((item) => item.status !== "retired").map((item) => item.id))
+  return agreementItemsOf(await readAgreementsWorktree(repo.dir))
+    .filter((item) => item.cap === "evicted" && live.has(item.id))
+    .map((item) => item.id)
 }
 
 function commitMessage(

@@ -1,3 +1,4 @@
+import { AGREEMENT_LEDGER_VERSION } from "../agreements/types"
 import type { AgreementExtractionRecord, AgreementsPolicy, FactsKnownAgreement } from "../agreements/types"
 import type { GitCommitAuthor, GitMemoryRepo } from "../git"
 import { parseClaimReceipt, type ClaimReceipt } from "../provenance"
@@ -110,6 +111,8 @@ export function validateFactsRecovery(recovery: FactsApplyRecovery, batch: Facts
   if (
     recovery.version !== 1 ||
     (recovery.agreementEventVersion !== undefined && recovery.agreementEventVersion !== 1) ||
+    (recovery.agreementLedgerVersion !== undefined &&
+      (recovery.agreementLedgerVersion !== AGREEMENT_LEDGER_VERSION || recovery.agreementEventVersion !== 1)) ||
     recovery.batchId !== batch.batchId ||
     recovery.recordsHash !== factsRecordsHash(batch.records, batch.agreements) ||
     recovery.paths.some((entry, index) => index > 0 && recovery.paths[index - 1]!.path >= entry.path)

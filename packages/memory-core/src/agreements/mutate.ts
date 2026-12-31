@@ -1,6 +1,13 @@
 import { agreementId, normalizeAgreementText, sortAgreements } from "./format"
+import { changeStamp, isAgreementTime } from "./join"
 import { agreementEventKey, legacyAgreementEvents } from "./events"
-import type { AgreementExtractionRecord, AgreementItem, AgreementScope, AgreementsPolicy } from "./types"
+import type {
+  AgreementExtractionRecord,
+  AgreementItem,
+  AgreementScope,
+  AgreementSourceTime,
+  AgreementsPolicy,
+} from "./types"
 
 export interface AgreementsMutation {
   readonly items: readonly AgreementItem[]
@@ -19,6 +26,7 @@ export function applyAgreementRecords(
   records: readonly AgreementExtractionRecord[],
   policy: AgreementsPolicy,
   priorReceipts: readonly string[] = [],
+  sentAt?: AgreementSourceTime,
 ): AgreementsMutation {
   const items = [...existing]
   const committed = new Set(existing.filter((item) => item.status === "active").map((item) => item.id))
@@ -44,7 +52,7 @@ export function applyAgreementRecords(
     const reworded = found.by === "agent" && text !== undefined ? text : found.text
     const status = n >= policy.needsHumanThreshold ? "needs-human" : found.status
     if (status === "needs-human" && found.status !== "needs-human") flagged.add(found.id)
-    items[at] = { ...found, text: reworded, n, last: date, status }
+    items[at] = { ...found, text: reworded, n, last: date, status, at: changeStamp(found) }
   }
   for (const record of records) {
     if (record.action === "propose-retire") {
@@ -73,6 +81,10 @@ export function applyAgreementRecords(
       claim(id, record)
       continue
     }
+    if (found && !sentAfterRetirement(found, record.source && sentAt?.(record.source))) {
+      claim(id, record)
+      continue
+    }
     const created: AgreementItem = found
       ? reactivate(found)
       : {
@@ -81,6 +93,7 @@ export function applyAgreementRecords(
           by: "agent",
           text: record.text,
           n: 0,
+          at: changeStamp(),
           since: record.date,
           last: record.date,
           status: "active",
@@ -92,7 +105,7 @@ export function applyAgreementRecords(
         continue
       }
       committed.delete(victim.id)
-      items[items.indexOf(victim)] = { ...victim, status: "retired", cap: "evicted" }
+      items[items.indexOf(victim)] = { ...victim, at: changeStamp(victim), status: "retired", cap: "evicted" }
       events.push({ kind: "evicted", date: record.date, item: victim, forText: record.text })
     }
     claim(id, record)
@@ -108,23 +121,36 @@ function evictionCandidate(items: readonly AgreementItem[]): AgreementItem | und
     .sort((a, b) => (a.last ?? a.since ?? "").localeCompare(b.last ?? b.since ?? "") || a.id.localeCompare(b.id))[0]
 }
 
-function reactivate(item: AgreementItem): AgreementItem {
-  const { cap: _cap, ...rest } = item
-  return { ...rest, status: "active" }
+function sentAfterRetirement(item: AgreementItem, sent?: string): boolean {
+  const retired = item.at ?? item.last ?? item.since
+  return !!retired && !!sent && isAgreementTime(sent) && Date.parse(sent) > Date.parse(retired)
 }
 
-export function retireAgreement(items: readonly AgreementItem[], id: string): readonly AgreementItem[] | undefined {
+function reactivate(item: AgreementItem, at = changeStamp(item)): AgreementItem {
+  const { cap: _cap, ...rest } = item
+  return { ...rest, at, status: "active" }
+}
+
+export function retireAgreement(
+  items: readonly AgreementItem[],
+  id: string,
+  now?: number,
+): readonly AgreementItem[] | undefined {
   if (!items.some((item) => item.id === id && item.status !== "retired")) return undefined
   return items.map((item) => {
     if (item.id !== id) return item
     const { proposal: _proposal, ...rest } = item
-    return { ...rest, status: "retired" }
+    return { ...rest, at: changeStamp(item, now), status: "retired" }
   })
 }
 
-export function restoreAgreement(items: readonly AgreementItem[], id: string): readonly AgreementItem[] | undefined {
+export function restoreAgreement(
+  items: readonly AgreementItem[],
+  id: string,
+  now?: number,
+): readonly AgreementItem[] | undefined {
   if (!items.some((item) => item.id === id && item.status === "retired")) return undefined
-  return items.map((item) => (item.id === id ? { ...reactivate(item), by: "human" } : item))
+  return items.map((item) => (item.id === id ? { ...reactivate(item, changeStamp(item, now)), by: "human" } : item))
 }
 
 export function addHumanAgreement(
@@ -132,20 +158,32 @@ export function addHumanAgreement(
   text: string,
   scope: AgreementScope,
   date: string,
+  now?: number,
 ): readonly AgreementItem[] {
   const at = findAgreement(existing, text)
   const found = at >= 0 ? existing[at] : undefined
-  const item: AgreementItem =
-    found === undefined
-      ? { id: agreementId(text), scope, by: "human", text, n: 0, since: date, status: "active" }
-      : { ...(found.status === "retired" ? reactivate(found) : found), scope, by: "human", text }
+  const stamp = changeStamp(found, now)
+  const prior = found?.status === "retired" ? reactivate(found, stamp) : found
+  const item: AgreementItem = {
+    ...(prior ?? { id: agreementId(text), n: 0, since: date, status: "active" }),
+    scope,
+    by: "human",
+    text,
+    at: stamp,
+  }
   const rest = existing.filter((_, index) => index !== at)
   return sortAgreements([...rest, item])
 }
 
-export function ackAgreement(existing: readonly AgreementItem[], id: string): readonly AgreementItem[] | undefined {
+export function ackAgreement(
+  existing: readonly AgreementItem[],
+  id: string,
+  now?: number,
+): readonly AgreementItem[] | undefined {
   if (!existing.some((item) => item.id === id && item.status !== "retired")) return undefined
-  return existing.map((item) => (item.id === id ? { ...item, n: 0, status: "active" } : item))
+  return existing.map((item) =>
+    item.id === id ? { ...item, n: 0, status: "active", at: changeStamp(item, now) } : item,
+  )
 }
 
 export function dropAgreement(existing: readonly AgreementItem[], id: string): readonly AgreementItem[] | undefined {

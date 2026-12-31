@@ -4,6 +4,7 @@ import { agreementId } from "./format"
 import { applyAgreementRecords } from "./mutate"
 import { DEFAULT_AGREEMENTS_POLICY, type AgreementItem, type AgreementsPolicy } from "./types"
 
+const stamp = expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/)
 const POLICY: AgreementsPolicy = { needsHumanThreshold: 3, maxItems: 64 }
 
 function item(text: string, overrides: Partial<AgreementItem> = {}): AgreementItem {
@@ -34,7 +35,7 @@ describe("applyAgreementRecords: counting and the needs-human threshold", () => 
     )
 
     // then
-    expect(third.items).toEqual([{ ...monitor, n: 3, last: "2026-10-21", status: "needs-human" }])
+    expect(third.items).toEqual([{ ...monitor, at: stamp, n: 3, last: "2026-10-21", status: "needs-human" }])
     expect(third.newlyFlagged).toEqual([monitor.id])
     expect(fourth.items[0]?.n).toBe(4)
     expect(fourth.newlyFlagged).toEqual([])
@@ -61,10 +62,12 @@ describe("applyAgreementRecords: counting and the needs-human threshold", () => 
     const corrected = applyAgreementRecords(declared.items, [complaint, complaint], policy, declared.receipts)
 
     // then
-    expect(declared.items).toEqual([item(text, { n: 0, since: date, last: date })])
+    expect(declared.items).toEqual([{ ...item(text, { n: 0, since: date, last: date }), at: stamp }])
     expect(declared.newlyFlagged).toEqual([])
     expect(declared.receipts).toHaveLength(2)
-    expect(corrected.items).toEqual([item(text, { n: 1, since: date, last: date, status: "needs-human" })])
+    expect(corrected.items).toEqual([
+      { ...item(text, { n: 1, since: date, last: date, status: "needs-human" }), at: stamp },
+    ])
     expect(corrected.newlyFlagged).toEqual([id])
     expect(corrected.receipts).toHaveLength(3)
   })
@@ -132,13 +135,14 @@ describe("applyAgreementRecords: human-written items are immutable to automation
 
     // then
     const kept = result.items.find((entry) => entry.id === human.id)
-    expect(kept).toEqual({ ...human, n: 3, last: "2026-10-21", status: "needs-human" })
+    expect(kept).toEqual({ ...human, at: stamp, n: 3, last: "2026-10-21", status: "needs-human" })
     expect(
       result.items.filter((entry) => entry.by === "agent" && entry.status === "active").map((entry) => entry.text),
     ).toEqual(["Never filter the monitor output"])
     expect(result.items.filter((item) => item.status !== "retired")).toHaveLength(2)
     expect(result.items.find((item) => item.id === overlapping.id)).toEqual({
       ...overlapping,
+      at: stamp,
       status: "retired",
       cap: "evicted",
     })
@@ -161,7 +165,12 @@ describe("applyAgreementRecords: the cap", () => {
     )
 
     // then
-    expect(result.items.find((item) => item.id === oldest.id)).toEqual({ ...oldest, status: "retired", cap: "evicted" })
+    expect(result.items.find((item) => item.id === oldest.id)).toEqual({
+      ...oldest,
+      at: stamp,
+      status: "retired",
+      cap: "evicted",
+    })
     expect(
       result.items
         .filter((item) => item.status !== "retired")
@@ -271,6 +280,6 @@ test("a complaint keeps its target active even when the same batch adds another 
     { ...POLICY, maxItems: 2 },
   )
   // then
-  expect(items.find((rule) => rule.id === original.id)).toEqual({ ...original, n: 1, last: "2026-10-03" })
-  expect(items.find((rule) => rule.id === other.id)).toEqual({ ...other, status: "retired", cap: "evicted" })
+  expect(items.find((rule) => rule.id === original.id)).toEqual({ ...original, at: stamp, n: 1, last: "2026-10-03" })
+  expect(items.find((rule) => rule.id === other.id)).toEqual({ ...other, at: stamp, status: "retired", cap: "evicted" })
 })
