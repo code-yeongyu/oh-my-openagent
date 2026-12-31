@@ -157,6 +157,87 @@ describe("checkAndInterruptStaleTasks", () => {
     expect(task.error).toContain("session gone from status registry")
   })
 
+  it("should not interrupt a resumed run when the stale abort answers after resume", async () => {
+    //#given
+    const task = createRunningTask({
+      progress: {
+        toolCalls: 1,
+        lastUpdate: new Date(Date.now() - 200_000),
+      },
+      concurrencyKey: "explore/anthropic",
+    })
+    const deferred = createDeferredPromise()
+    let signalAbortStarted: (() => void) | undefined
+    const abortStarted = new Promise<void>((resolve) => {
+      signalAbortStarted = resolve
+    })
+    mockClient.session.abort.mockImplementationOnce(() => {
+      signalAbortStarted?.()
+      return deferred.promise
+    })
+    const releaseMock = mock(() => {})
+
+    //#when
+    const checkPromise = checkAndInterruptStaleTasks({
+      tasks: [task],
+      client: mockClient as never,
+      config: { staleTimeoutMs: 180_000 },
+      concurrencyManager: { release: releaseMock } as never,
+      notifyParentSession: mockNotify,
+    })
+    await abortStarted
+    task.startedAt = new Date(Date.now() - 1000)
+    deferred.resolve()
+    await checkPromise
+
+    //#then
+    expect(task.status).toBe("running")
+    expect(releaseMock).not.toHaveBeenCalled()
+    expect(mockNotify).not.toHaveBeenCalled()
+  })
+
+  it("should not interrupt a resumed run when activity refresh answers after resume", async () => {
+    //#given
+    const task = createRunningTask({
+      progress: {
+        toolCalls: 1,
+        lastUpdate: new Date(Date.now() - 200_000),
+      },
+      concurrencyKey: "explore/anthropic",
+    })
+    let resolveActivity: ((value: { type: "activity"; activity: Date }) => void) | undefined
+    let signalActivityStarted: (() => void) | undefined
+    const activityStarted = new Promise<void>((resolve) => {
+      signalActivityStarted = resolve
+    })
+    const releaseMock = mock(() => {})
+
+    //#when
+    const checkPromise = checkAndInterruptStaleTasks({
+      tasks: [task],
+      client: mockClient as never,
+      config: { staleTimeoutMs: 180_000 },
+      concurrencyManager: { release: releaseMock } as never,
+      notifyParentSession: mockNotify,
+      sessionStatuses: { "ses-1": { type: "busy" } },
+      getSessionActivity: async () => {
+        signalActivityStarted?.()
+        return await new Promise<{ type: "activity"; activity: Date }>((resolve) => {
+          resolveActivity = resolve
+        })
+      },
+    })
+    await activityStarted
+    task.startedAt = new Date(Date.now() - 1000)
+    resolveActivity?.({ type: "activity", activity: new Date(Date.now() - 200_000) })
+    await checkPromise
+
+    //#then
+    expect(task.status).toBe("running")
+    expect(releaseMock).not.toHaveBeenCalled()
+    expect(mockNotify).not.toHaveBeenCalled()
+  })
+
   it("should interrupt tasks with NO progress.lastUpdate that exceeded messageStalenessTimeoutMs since startedAt", async () => {
     //#given - task started 15 minutes ago, never received any progress update
     const task = createRunningTask({

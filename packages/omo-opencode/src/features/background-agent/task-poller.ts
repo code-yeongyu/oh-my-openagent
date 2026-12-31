@@ -19,6 +19,7 @@ import { checkSessionExistence, MIN_SESSION_GONE_POLLS } from "./session-existen
 import { isActiveSessionStatus } from "./session-status-classifier"
 import { getSessionActivityFromClient, type SessionActivityResolver } from "./session-activity"
 import { refreshTaskActivityFromSession } from "./task-activity-refresh"
+import { captureTaskRun, isSameTaskRun } from "./task-run"
 
 const TERMINAL_TASK_STATUSES = new Set<BackgroundTask["status"]>(["completed", "error", "cancelled", "interrupt"])
 
@@ -129,6 +130,7 @@ async function interruptStaleTask(args: {
   timeoutConfigKey: "messageStalenessTimeoutMs" | "sessionGoneTimeoutMs" | "staleTimeoutMs"
   errorSuffix: string
   logReason: string
+  settleStaleTask?: (task: BackgroundTask, errorMessage: string) => Promise<unknown> | unknown
 }): Promise<void> {
   const {
     task,
@@ -145,6 +147,7 @@ async function interruptStaleTask(args: {
     logReason,
   } = args
 
+  const run = captureTaskRun(task)
   const aborted = await abortWithTimeout(client, sessionID)
   if (!aborted) {
     const existence = await checkSessionExistence(client, sessionID, directory)
@@ -163,10 +166,16 @@ async function interruptStaleTask(args: {
     })
   }
 
-  if (task.status !== "running" || task.sessionId !== sessionID) return
+  if (!isSameTaskRun(task, run) || task.sessionId !== sessionID) return
 
+  const errorMessage = `Stale timeout (${reason} for ${staleMinutes}min${errorSuffix}). This is a FINAL cancellation - do NOT create a replacement task. If the timeout is too short, increase 'background_task.${timeoutConfigKey}' in .omo/omo.jsonc.`
+  if (args.settleStaleTask) {
+    await args.settleStaleTask(task, errorMessage)
+    log(`[background-agent] Task ${task.id} interrupted: ${logReason}`)
+    return
+  }
   task.status = "cancelled"
-  task.error = `Stale timeout (${reason} for ${staleMinutes}min${errorSuffix}). This is a FINAL cancellation - do NOT create a replacement task. If the timeout is too short, increase 'background_task.${timeoutConfigKey}' in .omo/omo.jsonc.`
+  task.error = errorMessage
   task.completedAt = new Date()
 
   if (task.concurrencyKey) {
@@ -194,6 +203,7 @@ export async function checkAndInterruptStaleTasks(args: {
   sessionStatuses?: SessionStatusMap
   onTaskInterrupted?: (task: BackgroundTask) => void
   getSessionActivity?: SessionActivityResolver
+  settleStaleTask?: (task: BackgroundTask, errorMessage: string) => Promise<unknown> | unknown
 }): Promise<void> {
   const {
     tasks,
@@ -220,6 +230,7 @@ export async function checkAndInterruptStaleTasks(args: {
     const startedAt = task.startedAt
     const sessionID = task.sessionId
     if (!startedAt || !sessionID) continue
+    const run = captureTaskRun(task)
 
     const sessionStatus = sessionStatuses?.[sessionID]?.type
     const sessionMissing = sessionStatuses !== undefined && sessionStatus === undefined
@@ -244,12 +255,14 @@ export async function checkAndInterruptStaleTasks(args: {
 
       if (shouldRefreshFromSessionActivity) {
         const activityRefresh = await refreshTaskActivityFromSession(task, getSessionActivity)
+        if (!isSameTaskRun(task, run)) continue
         if (activityRefresh.type === "unavailable") continue
         if (activityRefresh.type === "activity" && now - activityRefresh.activityTime <= effectiveTimeout) continue
       }
 
       if (sessionGone) {
         const existence = await checkSessionExistence(client, sessionID, directory)
+        if (!isSameTaskRun(task, run)) continue
         if (existence === "exists") {
           task.consecutiveMissedPolls = 0
           continue
@@ -273,6 +286,7 @@ export async function checkAndInterruptStaleTasks(args: {
           timeoutConfigKey: sessionGone ? "sessionGoneTimeoutMs" : "messageStalenessTimeoutMs",
           errorSuffix: " since start",
           logReason: "no progress since start",
+          settleStaleTask: args.settleStaleTask,
         }),
       )
       continue
@@ -288,6 +302,7 @@ export async function checkAndInterruptStaleTasks(args: {
 
     if (shouldRefreshFromSessionActivity) {
       const activityRefresh = await refreshTaskActivityFromSession(task, getSessionActivity)
+      if (!isSameTaskRun(task, run)) continue
       if (activityRefresh.type === "unavailable") continue
       const refreshedLastUpdate =
         task.progress?.lastUpdate.getTime() ??
@@ -298,10 +313,11 @@ export async function checkAndInterruptStaleTasks(args: {
       }
     }
 
-    if (task.status !== "running") continue
+    if (!isSameTaskRun(task, run)) continue
 
     if (sessionGone) {
       const existence = await checkSessionExistence(client, sessionID, directory)
+      if (!isSameTaskRun(task, run)) continue
       if (existence === "exists") {
         task.consecutiveMissedPolls = 0
         continue
@@ -325,6 +341,7 @@ export async function checkAndInterruptStaleTasks(args: {
         timeoutConfigKey: sessionGone ? "sessionGoneTimeoutMs" : "staleTimeoutMs",
         errorSuffix: "",
         logReason: "stale timeout",
+        settleStaleTask: args.settleStaleTask,
       }),
     )
   }

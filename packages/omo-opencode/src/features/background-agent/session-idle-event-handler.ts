@@ -1,6 +1,7 @@
 import { log } from "../../shared"
 import { resolveSessionEventID } from "../../shared/event-session-id"
 import { MIN_IDLE_TIME_MS } from "./constants"
+import { captureTaskRun, isSameTaskRun } from "./task-run"
 import type { BackgroundTask } from "./types"
 
 export function handleSessionIdleBackgroundEvent(args: {
@@ -11,6 +12,7 @@ export function handleSessionIdleBackgroundEvent(args: {
   checkSessionTodos: (sessionID: string) => Promise<boolean>
   tryCompleteTask: (task: BackgroundTask, source: string) => Promise<boolean>
   emitIdleEvent: (sessionID: string) => void
+  isCancellingRun?: (task: BackgroundTask) => boolean
 }): void {
   const {
     properties,
@@ -30,9 +32,12 @@ export function handleSessionIdleBackgroundEvent(args: {
 
   const startedAt = task.startedAt
   if (!startedAt) return
+  const run = captureTaskRun(task)
+  const isSameRun = () => isSameTaskRun(task, run)
 
   const elapsedMs = Date.now() - startedAt.getTime()
   if (elapsedMs < MIN_IDLE_TIME_MS) {
+    if (args.isCancellingRun?.(task)) return
     const remainingMs = MIN_IDLE_TIME_MS - elapsedMs
     if (!idleDeferralTimers.has(task.id)) {
       log("[background-agent] Deferring early session.idle:", {
@@ -53,13 +58,14 @@ export function handleSessionIdleBackgroundEvent(args: {
 
   validateSessionHasOutput(sessionID, task.runOutputSince)
     .then(async (hasValidOutput) => {
-      if (task.status !== "running") {
+      if (!isSameRun()) {
         log("[background-agent] Task status changed during validation, skipping:", {
           taskId: task.id,
           status: task.status,
         })
         return
       }
+      if (args.isCancellingRun?.(task)) return
 
       if (!hasValidOutput) {
         log("[background-agent] Session.idle but no valid output yet, waiting:", task.id)
@@ -68,13 +74,14 @@ export function handleSessionIdleBackgroundEvent(args: {
 
       const hasIncompleteTodos = await checkSessionTodos(sessionID)
 
-      if (task.status !== "running") {
+      if (!isSameRun()) {
         log("[background-agent] Task status changed during todo check, skipping:", {
           taskId: task.id,
           status: task.status,
         })
         return
       }
+      if (args.isCancellingRun?.(task)) return
 
       if (hasIncompleteTodos) {
         log("[background-agent] Task has incomplete todos, waiting for todo-continuation:", task.id)

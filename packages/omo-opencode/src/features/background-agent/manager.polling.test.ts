@@ -182,6 +182,80 @@ describe("BackgroundManager pollRunningTasks", () => {
       expect(task.completedAt).toBeDefined()
     })
 
+    test("#when a poll's validation answer arrives after completion and resume #then the resumed run keeps running", async () => {
+      //#given
+      let resolveMessages: ((value: { data: unknown[] }) => void) | undefined
+      let signalMessagesStarted: (() => void) | undefined
+      const messagesStarted = new Promise<void>((resolve) => {
+        signalMessagesStarted = resolve
+      })
+      let signalResumePromptStarted: (() => void) | undefined
+      const resumePromptStarted = new Promise<void>((resolve) => {
+        signalResumePromptStarted = resolve
+      })
+      let messagesCalls = 0
+      const manager = createManagerWithClient({
+        status: async () => ({ data: {} }),
+        get: async () => ({ data: { id: "ses-poll-late" } }),
+        messages: async () => {
+          messagesCalls += 1
+          if (messagesCalls === 1) {
+            signalMessagesStarted?.()
+            return await new Promise<{ data: unknown[] }>((resolve) => {
+              resolveMessages = resolve
+            })
+          }
+          return { data: [] }
+        },
+        promptAsync: async () => {
+          signalResumePromptStarted?.()
+          return {}
+        },
+        abort: async () => ({}),
+      })
+      const task = createRunningTask("ses-poll-late")
+      task.concurrencyKey = "explore"
+      task.concurrencyGroup = "explore"
+      await manager["concurrencyManager"].acquire("explore")
+      injectTask(manager, task)
+
+      try {
+        //#when
+        const poll = manager["pollRunningTasks"]()
+        await messagesStarted
+        expect(await manager["tryCompleteTask"](task, "test")).toBe(true)
+        await manager.resume({
+          sessionId: "ses-poll-late",
+          prompt: "continue",
+          parentSessionId: task.parentSessionId,
+          parentMessageId: "resume-msg",
+        })
+        await resumePromptStarted
+        const resumedRunStartedAt = task.startedAt
+        expect(task.status).toBe("running")
+        expect(manager["concurrencyManager"].getCount("explore")).toBe(1)
+        expect(manager["liveDescendantsByRoot"].get(task.parentSessionId)).toEqual(new Set([task.id]))
+
+        resolveMessages?.({
+          data: [
+            {
+              info: { role: "assistant", time: { created: Date.now() } },
+              parts: [{ type: "text", text: "done" }],
+            },
+          ],
+        })
+        await poll
+
+        //#then
+        expect(task.status).toBe("running")
+        expect(task.startedAt).toBe(resumedRunStartedAt)
+        expect(manager["concurrencyManager"].getCount("explore")).toBe(1)
+        expect(manager["liveDescendantsByRoot"].get(task.parentSessionId)).toEqual(new Set([task.id]))
+      } finally {
+        await manager.shutdown()
+      }
+    })
+
     test("#when the first missing-status poll has no output #then it does not fail the task yet", async () => {
       //#given
       const getSession = mock(async () => ({
