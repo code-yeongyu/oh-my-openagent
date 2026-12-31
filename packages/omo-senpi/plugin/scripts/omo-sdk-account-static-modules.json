@@ -297,6 +297,8 @@
     "packages/memory-core/src/search/engine.ts",
     "packages/memory-core/src/search/senpi-session-provider.ts",
     "packages/memory-core/src/seeds/seeds.ts",
+    "packages/memory-core/src/soul/index.ts",
+    "packages/memory-core/src/soul/paths.ts",
     "packages/memory-core/src/soul/watermark.ts",
     "packages/memory-core/src/sync/contract-version.ts",
     "packages/memory-core/src/sync/crypto/anchor.ts",
