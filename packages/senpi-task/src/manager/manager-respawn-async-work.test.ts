@@ -1,4 +1,5 @@
-import { appendFileSync } from "node:fs"
+import { appendFileSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
 import { afterEach, describe, expect, test } from "bun:test"
 
 import { DETACHED_CELL_WAITS, FINAL_RESULT, PROGRESS_NOTE, lifecycleSnapshot } from "../runners/async-work.test-support"
@@ -6,6 +7,7 @@ import type { RunnerOutcome } from "../runners/in-process/child-handle"
 import { isHostSessionHandle } from "../runners/rpc-host"
 import type { FakeHost } from "../runners/rpc-host/__fixtures__/fake-host"
 import { childSpec, hostRunnerHarness } from "../runners/rpc-host.test-support"
+import { harness as processHarness } from "../runners/rpc/handle-async-work.test-support"
 import { createTaskRecord } from "../state"
 import { createTaskRecordStore } from "../store"
 import { cleanupProjects, makeManager, tempProject } from "./__fixtures__/manager-fakes"
@@ -128,22 +130,79 @@ describe("respawn of a child whose last turn waited on its own async work (omo#1
     }
   })
 
-  test("#given a fresh parent #when the host reopened a transcript whose last answer was held on a pending cell #then the turn ends as async_work_pending, never completed", async () => {
-    // given - the session file records the cell as still pending after the note
-    const c = await detachedChild(PROGRESS_NOTE)
-    appendLifecycle(c.session.sessionPath, DETACHED_CELL_WAITS)
-    c.host.crash()
-    await c.host.restart()
+  for (const [ending, text] of [
+    ["a progress note", PROGRESS_NOTE],
+    ["no text (#13383)", ""],
+  ] as const) {
+    test(`#given a fresh parent #when the host reopened a transcript whose last turn ended on ${ending} with a cell pending #then the turn ends at once as async_work_pending`, async () => {
+      // given - the session file records the cell as still pending after the turn's end
+      const c = await detachedChild(text)
+      appendLifecycle(c.session.sessionPath, DETACHED_CELL_WAITS)
+      c.host.crash()
+      await c.host.restart()
 
-    // when
-    const handle = await c.respawn()
-    try {
+      // when
+      const handle = await c.respawn()
+      try {
+        // then - the work died with the old session, so no wake is waited for
+        expect(await settledYet(handle.waitForOutcome())).toBe(true)
+        expectAbandoned(await handle.waitForOutcome())
+      } finally {
+        await handle.dispose()
+      }
+    })
+
+    test(`#given a process child whose last turn ended on ${ending} with a cell pending #when a new process reopens its session #then the turn ends at once as async_work_pending`, async () => {
+      // given
+      const project = tempProject()
+      const sessionPath = join(project, "child.jsonl")
+      const message = { role: "assistant", content: [{ type: "text", text }], stopReason: "stop" }
+      writeFileSync(sessionPath, `${JSON.stringify({ type: "message", id: "a1", message })}\n`)
+      appendLifecycle(sessionPath, DETACHED_CELL_WAITS)
+      const initial = createTaskRecord(
+        {
+          parent_session_id: "parent",
+          root_session_id: "parent",
+          depth: 1,
+          execution_mode: "process",
+          model: "anthropic/claude-sonnet-4-5",
+          notify_on_terminal: false,
+        },
+        0,
+      )
+
+      // when
+      const result = await respawnManagedTask({
+        beforeLaunch: () => undefined,
+        record: {
+          ...initial,
+          status: "running",
+          spawn_spec: { version: 1, cwd: project, prompt: "run the delayed eval" },
+        },
+        sessionPath,
+        stateDir: project,
+        runners: {
+          "in-process": { start: () => Promise.reject(new Error("unused")) },
+          process: { start: () => Promise.reject(new Error("unused")) },
+        },
+        rpcRunner: {
+          start: () =>
+            Promise.resolve(
+              Object.assign(processHarness().handle, { switchSession: () => Promise.resolve({ cancelled: false }) }),
+            ),
+        },
+      })
+      if (!result.ok) throw new Error(result.reason)
+
       // then
-      expectAbandoned(await handle.waitForOutcome())
-    } finally {
-      await handle.dispose()
-    }
-  })
+      try {
+        expect(await settledYet(result.handle.waitForOutcome())).toBe(true)
+        expectAbandoned(await result.handle.waitForOutcome())
+      } finally {
+        await result.handle.dispose()
+      }
+    })
+  }
 
   test("#given a fresh parent #when the host reopened a transcript whose last answer left no work pending #then that answer is adopted", async () => {
     // given

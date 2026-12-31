@@ -16,7 +16,7 @@ import {
 import { harness as processHarness } from "../rpc/handle-async-work.test-support"
 import { createManualSettlementScheduler, flushSettlement } from "../rpc/turn-settlement.test-support"
 import { createHostSessionHandle } from "./handle"
-import { harness as hostHarness } from "./handle-async-work.test-support"
+import { STALE_CHECKS, harness as hostHarness } from "./handle-async-work.test-support"
 import { FAKE_SESSION, event, fakeSessionPort } from "./handle.test-support"
 import type { ReattachOutcomeInfo } from "./handle-reattach"
 
@@ -25,8 +25,8 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
-/** A transcript whose last answer is the progress note the child ended its turn on. */
-function progressNoteTranscript(): string {
+/** A transcript whose last turn ended on `text`: the progress note, or nothing at all (omo#13383). */
+function progressNoteTranscript(text = PROGRESS_NOTE): string {
   const dir = mkdtempSync(join(tmpdir(), "async-work-reattach-"))
   dirs.push(dir)
   const path = join(dir, "child.jsonl")
@@ -35,7 +35,7 @@ function progressNoteTranscript(): string {
     {
       type: "message",
       id: "a1",
-      message: { role: "assistant", content: [{ type: "text", text: PROGRESS_NOTE }], stopReason: "stop" },
+      message: { role: "assistant", content: [{ type: "text", text }], stopReason: "stop" },
     },
   ]
   writeFileSync(path, `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`)
@@ -52,8 +52,9 @@ const PENDING_STATE = {
 }
 
 /** A host-session child held on a detached cell whose connection is then cut and re-joined. */
-async function heldThenCut(attached: boolean) {
-  const sessionPath = progressNoteTranscript()
+async function heldThenCut(attached: boolean, text = PROGRESS_NOTE, checksBeforeCut = 0) {
+  const sessionPath = progressNoteTranscript(text)
+  const scheduler = createManualSettlementScheduler()
   const ports = [fakeSessionPort(), fakeSessionPort()] as const
   const reattached = Promise.withResolvers<ReattachOutcomeInfo>()
   const handle = createHostSessionHandle({
@@ -64,7 +65,7 @@ async function heldThenCut(attached: boolean) {
     now: () => 7,
     closeGraceMs: 25,
     openDisposition: "attached",
-    settlementScheduler: createManualSettlementScheduler().scheduler,
+    settlementScheduler: scheduler.scheduler,
     reattach: async () => ({ client: ports[1], session: { ...FAKE_SESSION, sessionPath }, attached }),
     shardEvents: { onReattachOutcome: (info) => reattached.resolve(info) },
   })
@@ -73,14 +74,19 @@ async function heldThenCut(attached: boolean) {
     settled = outcome
   })
   ports[0].emitEvent(event(lifecycleRecord(DETACHED_CELL_WAITS)))
-  for (const record of cleanTurnEnd(PROGRESS_NOTE)) ports[0].emitEvent(event(record))
+  for (const record of cleanTurnEnd(text)) ports[0].emitEvent(event(record))
   await flushSettlement()
+  if (checksBeforeCut > 0) void ports[0].answerState(PENDING_STATE)
+  for (let check = 0; check < checksBeforeCut; check += 1) {
+    scheduler.runNext()
+    await flushSettlement()
+  }
   expect(settled).toBeUndefined()
   if (attached) void ports[1].stateAsked().then(() => ports[1].answerState(PENDING_STATE))
   ports[0].loseTransport()
   await reattached.promise
   await flushSettlement()
-  return { handle, ports, settled: () => settled }
+  return { handle, ports, scheduler, settled: () => settled }
 }
 
 /**
@@ -105,6 +111,23 @@ describe("re-joining a child whose turn waits on its own async work (omo#10487)"
     expect(h.settled()).toEqual({ status: "completed", finalResponse: FINAL_RESULT })
     await h.handle.dispose()
   })
+
+  for (const [ending, text] of [
+    ["a progress note", PROGRESS_NOTE],
+    ["no text (#13383)", ""],
+  ] as const) {
+    test(`#given a turn held on ${ending} that is one check short of its no-progress limit #when the live session is re-joined #then the hold goes on where it was`, async () => {
+      // given / when
+      const h = await heldThenCut(true, text, STALE_CHECKS - 1)
+      expect(h.settled()).toBeUndefined()
+
+      // then - the next check reaches the limit; a hold started anew would need all of them again
+      h.scheduler.runNext()
+      await flushSettlement()
+      expect(h.settled()).toMatchObject({ status: "error", failure: { kind: "async_work_pending" } })
+      await h.handle.dispose()
+    })
+  }
 
   test("#given a held turn #when the host reopened the session from its file #then the lost work ends the turn as async_work_pending, with no continuation prompt", async () => {
     // given / when

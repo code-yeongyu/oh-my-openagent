@@ -371,9 +371,9 @@ export function createTurnSettlement(input: TurnSettlementInput): TurnSettlement
     },
     reconfirmHeld: rearm,
     adopt: (finalResponse, evidence) => {
-      const keptBack =
-        asyncWork?.holding() === true && held?.status === "completed" && finalResponse === held.finalResponse
-      if (keptBack) return
+      // A turn held on no text (omo#13383) reads from its transcript as an empty answer.
+      const heldText = held?.status === "completed" ? held.finalResponse : ""
+      if (asyncWork?.holding() === true && finalResponse === heldText) return
       clearConfirmation()
       held = { status: "completed", finalResponse }
       atIdle(pendingWorkOf(evidence))

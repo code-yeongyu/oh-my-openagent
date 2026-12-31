@@ -117,6 +117,14 @@ describe("respawn restores an in-process child whose last answer waited on its o
     expect(outcome.failure.message).toContain("senpi-codemode: 1 [eval cell]")
   })
 
+  test("#given a transcript whose last turn ended without any text while a cell was pending #when a fresh parent restores it #then its outcome is async_work_pending (#13383)", async () => {
+    // given / when
+    const outcome = await restore("", [DETACHED_CELL_WAITS])
+
+    // then
+    expect(outcome).toMatchObject({ status: "error", failure: { kind: "async_work_pending" } })
+  })
+
   test("#given a transcript whose last answer left no work pending #when a fresh parent restores it #then that answer is the outcome", async () => {
     // given / when
     const outcome = await restore(FINAL_RESULT, [undefined])

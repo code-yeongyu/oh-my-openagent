@@ -3,7 +3,7 @@ import type { AgentSessionEvent } from "@code-yeongyu/senpi"
 import { usageLimitScope } from "../../manager/credential-failure"
 import type { RunnerOutcome } from "../in-process/child-handle"
 import type { ChildExitOutcome } from "../types"
-import { finishedTurnOutcome, type PendingWorkEvidence } from "../pending-async-work"
+import { endedTurnOutcome, finishedTurnOutcome, type PendingWorkEvidence } from "../pending-async-work"
 import { mapExitOutcomeToError } from "./exit-mapping"
 
 export function promptFailureOutcome(error: unknown): RunnerOutcome {
@@ -133,10 +133,18 @@ export function exitTurnOutcome(
     return finishedTurnOutcome(finalText, evidence)
   }
   if (exit.kind === "clean") {
-    return {
-      status: "error",
-      failure: { kind: "child-turn-failed", message: "RPC child exited without assistant output", ...processExit },
-    }
+    return endedTurnOutcome(
+      {
+        status: "error",
+        failure: {
+          kind: "child-turn-failed",
+          message: "RPC child exited without assistant output",
+          no_output: true,
+          ...processExit,
+        },
+      },
+      evidence,
+    )
   }
   const facts = mapExitOutcomeToError(exit, { alreadyTerminal: false })
   return {

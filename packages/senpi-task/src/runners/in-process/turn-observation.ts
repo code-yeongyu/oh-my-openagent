@@ -1,4 +1,4 @@
-import { finishedTurnOutcome, type PendingWorkEvidence } from "../pending-async-work"
+import { endedTurnOutcome, finishedTurnOutcome, type PendingWorkEvidence } from "../pending-async-work"
 import type { ChildCompletionPolicy, ChildSession, ChildSessionEvent, RunnerOutcome } from "./child-handle"
 
 // Per-turn facts observed from the session's event stream. senpi surfaces provider/stream failures
@@ -95,8 +95,11 @@ export function settledSessionOutcome(
   const final = session.getLastAssistantText()
   if (final !== undefined && final.length > 0) return finishedTurnOutcome(final, evidence)
   if (completion === "turn") return finishedTurnOutcome("", evidence)
-  return {
-    status: "error",
-    failure: { kind: "child-turn-failed", message: "restored session has no assistant output" },
-  }
+  return endedTurnOutcome(
+    {
+      status: "error",
+      failure: { kind: "child-turn-failed", message: "restored session has no assistant output", no_output: true },
+    },
+    evidence,
+  )
 }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { FINAL_RESULT, lifecycleRecord, wokenTurn } from "../async-work.test-support"
+import { DETACHED_CELL_WAITS, FINAL_RESULT, lifecycleRecord, wokenTurn } from "../async-work.test-support"
 import { STALE_CHECKS, harness } from "./handle-async-work.test-support"
 import { flushSettlement } from "./turn-settlement.test-support"
 
@@ -62,6 +62,19 @@ describe("createRpcChildHandle pending async work from the engine lifecycle (omo
     // given
     const h = harness()
     await h.endTurnWithDetachedCell("")
+
+    // when
+    h.child.emit("close", 0, null)
+    await flushSettlement()
+
+    // then
+    expect(h.settled()).toMatchObject({ status: "error", failure: { kind: "async_work_pending" } })
+  })
+
+  test("#given a child that wrote nothing and still owns a cell #when its process exits cleanly before the turn's end #then it fails as the abandoned work (#13383)", async () => {
+    // given
+    const h = harness()
+    h.emit(lifecycleRecord(DETACHED_CELL_WAITS))
 
     // when
     h.child.emit("close", 0, null)
