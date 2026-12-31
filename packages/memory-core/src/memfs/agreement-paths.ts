@@ -1,6 +1,6 @@
-import { AGREEMENTS_PATH } from "../agreements/types"
+import { AGREEMENTS_PATH, AGREEMENTS_LOG_PATH } from "../agreements/types"
 
-export const AGREEMENTS_LOG_FILE = "agreements.ops"
+export const AGREEMENTS_LOG_FILE = AGREEMENTS_LOG_PATH
 export const AGREEMENTS_LOG_EXCLUDE = ":(top,exclude,icase)" + AGREEMENTS_LOG_FILE
 export const AGREEMENT_WRITE_REFUSAL = "Agreement files are protected. Use /agreements to change the rules."
 

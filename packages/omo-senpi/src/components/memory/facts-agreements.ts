@@ -1,17 +1,15 @@
 import {
-  parseAgreementsLedger,
-  parseMemoryFile,
-  queueAgreementRefusals,
   DEFAULT_AGREEMENTS_POLICY,
-  knownAgreementsOf,
-  readAgreementsWorktree,
+  type GitMemoryRepo,
+  type Op,
   type AgreementsPolicy,
-  type AgreementItem,
-  type AgreementRefusal,
-  type MemoryIdentityPaths,
+  type AgreementExtractionRecord,
+  type FactsPayload,
+  validateAgreementSource,
 } from "@oh-my-opencode/memory-core"
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
 
+export const FACTS_AGREEMENT_TOOL_NAME = "record_agreement"
 export const FACTS_AGREEMENTS_FILENAME = "agreements.jsonl"
 
 export interface FactsAgreementsSettings {
@@ -34,22 +32,41 @@ export function resolveFactsAgreements(config: OmoConfig, identity: string): Fac
 }
 
 export interface AgreementCapacity {
-  readonly items: readonly AgreementItem[]
-  readonly receipts: readonly string[]
+  readonly ops: readonly Op[]
+  readonly picture: string | undefined
   readonly policy: AgreementsPolicy
-  readonly onRefusal: (notice: AgreementRefusal) => Promise<void>
 }
 
-export async function readFactsAgreementsPayload(paths: MemoryIdentityPaths, settings: FactsAgreementsSettings) {
+export async function readFactsAgreementsPayload(repo: GitMemoryRepo, settings: FactsAgreementsSettings) {
   if (!settings.enabled) return { payload: {} }
-  const content = await readAgreementsWorktree(paths.repo)
-  const { items, receipts } = parseAgreementsLedger(content === undefined ? "" : parseMemoryFile(content).body)
-  // Dates, flags and source receipts stay in the parent, outside the model's payload.
-  const capacity: AgreementCapacity = {
-    items,
-    receipts,
-    policy: settings.policy,
-    onRefusal: (notice) => queueAgreementRefusals({ noticesDir: paths.notices, locksDir: paths.locks }, [notice]),
+  const { readLedger, displayLine } = await import("#omo-memory-commands-runtime")
+  const { rows, ops, picture } = await readLedger(repo, "HEAD", { threshold: settings.policy.needsHumanThreshold })
+  const agreements = rows.map(({ id, scope, by, text, n, status }) => ({
+    id,
+    scope,
+    by,
+    text: displayLine(text),
+    n,
+    status,
+  }))
+  return { payload: { agreements }, capacity: { ops, picture, policy: settings.policy } }
+}
+
+// Only the original user turn supplies a clock. The tool and the stored extraction are untrusted.
+export function bindAgreementSource(
+  record: AgreementExtractionRecord,
+  payload: FactsPayload,
+  index = 0,
+): AgreementExtractionRecord {
+  validateAgreementSource(record, payload, index)
+  if (!record.source) return record
+  const { sessionId, messageId } = record.source
+  for (const entry of payload.entries) {
+    if (entry.sessionId !== sessionId) continue
+    const turn = entry.entries.find((row) => row.kind === "user" && row.source_message_id === messageId)
+    if (turn?.kind !== "user") continue
+    const sentAt = turn.sent_at
+    return { ...record, source: { sessionId, messageId, ...(typeof sentAt === "string" && { sentAt }) } }
   }
-  return { payload: { agreements: knownAgreementsOf(items) }, capacity }
+  throw new Error("Missing agreement source")
 }

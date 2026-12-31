@@ -6,12 +6,12 @@ import {
   markMemoryBlock,
   replaceMemoryBlock,
   stripMemoryBlock,
-  type AgreementItem,
   type ExternalProjectionLimits,
   type MemoryExpiry,
 } from "@oh-my-opencode/memory-core"
 import { existsSync } from "@oh-my-opencode/memory-core/fs"
 
+import type { AgreementNoticeRecord } from "./agreement-notice"
 import type { MemoryIdentityContext } from "./context"
 import { MEMORY_NOTICE_CUSTOM_TYPE } from "./memory-notice-type"
 import { newlyExpired } from "./projection-expiry"
@@ -51,6 +51,7 @@ export interface MemoryPromptInjectionOptions {
   readonly recordPin?: (record: ProjectionPinRecord) => void
   readonly onRepin?: (sessionId: string, reason: Exclude<ProjectionRepinReason, "first-turn">) => void
   readonly resolveCompileWarnTokens?: (identity: string) => number
+  readonly resolveAgreementThreshold?: (identity: string) => number
   readonly resolveProjectionLimits?: (identity: string) => ExternalProjectionLimits
   readonly resolveNudgeTurns?: (repo: GitMemoryRepo, sessionId: string, identity: string) => Promise<number | undefined>
   readonly resolveSoulNotice?: (
@@ -62,7 +63,7 @@ export interface MemoryPromptInjectionOptions {
     repo: GitMemoryRepo,
     sessionId: string,
     identity: string,
-  ) => Promise<readonly AgreementItem[] | undefined>
+  ) => Promise<readonly AgreementNoticeRecord[] | undefined>
   /**
    * A notice input (the nudge count or the soul notice) failed or timed out. The turn goes on without
    * that notice; the failure is reported here, never thrown into the extension (#9667).
@@ -137,7 +138,11 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
   }
   const blockOptions = (context: MemoryIdentityContext) => {
     const projection = options.resolveProjectionLimits?.(context.identity)
-    return { agentId: context.identity, ...(projection === undefined ? {} : { projection }) }
+    return {
+      agentId: context.identity,
+      agreementThreshold: options.resolveAgreementThreshold?.(context.identity),
+      ...(projection === undefined ? {} : { projection }),
+    }
   }
   async function project(
     repo: GitMemoryRepo,
@@ -174,8 +179,7 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
     const context = options.resolveContext(session.id)
     if (context === undefined) return undefined
 
-    // The projection and notice inputs share one HEAD read. A commit that lands during the
-    // prompt is seen by the next prompt instead of half-seen by this one.
+    // Projection, nudge and soul share one HEAD. Agreement delivery reads the tree under its device lock.
     const repo = withHeadReadOnce(createRepo(context))
     const ui = !preview && !repositoryNoticeSessions.has(session.id) ? readUi(eventCtx) : undefined
     // Like the nudge reads (#9667), projection failures must not cross the extension boundary.
@@ -200,7 +204,7 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
     const soulNotice = preview
       ? undefined
       : await noticeInput("soul", session.id, () => options.resolveSoulNotice?.(repo, session.id, context.identity))
-    const flaggedAgreements = preview
+    const agreementNotices = preview
       ? undefined
       : await noticeInput("agreements", session.id, () =>
           options.resolveAgreementsNotice?.(repo, session.id, context.identity),
@@ -220,7 +224,7 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
       soulNotice,
       turn,
       expired,
-      flaggedAgreements: flaggedAgreements ?? [],
+      agreementNotices: agreementNotices ?? [],
     })
     const nextPrompt = replaceMemoryBlock(systemPrompt, markMemoryBlock(context.identity, pressureBlock))
     if (notice === undefined) return { systemPrompt: nextPrompt }

@@ -4,10 +4,7 @@ import { existsSync, mkdir, rm } from "@oh-my-opencode/memory-core/fs"
 
 import {
   GitMemoryRepo,
-  LockContentionError,
   DEFAULT_AGREEMENTS_POLICY,
-  queueAgreementRefusals,
-  type AgreementRefusal,
   buildDefaultSeedFiles,
   createLockRecord,
   findFactsBatchReceipt,
@@ -172,7 +169,7 @@ export async function applyFactsWithRetries(
     try {
       return await options.withWriterLock(async () => applyClaimed(options), attempt)
     } catch (error) {
-      if (!(error instanceof LockContentionError)) throw error
+      if (!(error instanceof Error) || error.name !== "LockContentionError") throw error
       if (attempt === WRITER_ATTEMPTS) {
         options.logger?.warn("facts extractor memory-write lock exhausted", { runId: options.ledger.runId })
         return undefined
@@ -214,11 +211,10 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
   }
   let recovery: FactsApplyRecovery | undefined = options.ledger.applyRecovery
   if (recovery !== undefined) validateFactsRecovery(recovery, batch)
-  const { planFactsMutation, FactsPlanParentDirtyError, applyFactsRecovery } = await loadFactsRuntime(recovery)
+  const { planFactsMutation, applyFactsRecovery } = await loadFactsRuntime(recovery)
   // A stored plan from an older HEAD that wrote nothing is re-planned, never left to fail for good (#15417).
   if (recovery === undefined || (await isUnappliedStaleFactsRecovery(options.repo, recovery))) {
     // Capacity may have changed after extraction, or this may be a recovered run.
-    const refusals: AgreementRefusal[] = []
     const policy = options.agreementsPolicy ?? DEFAULT_AGREEMENTS_POLICY
     try {
       recovery = await planFactsMutation(
@@ -232,20 +228,13 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
             chosen: tie.chosen,
           }),
         policy,
-        (event) => {
-          logAgreementEvent(options.logger, options.ledger.batchId, event)
-          if (event.kind === "refused")
-            refusals.push({ text: event.text, maxItems: policy.maxItems, eventKey: event.eventKey })
-        },
+        (event) => logAgreementEvent(options.logger, options.ledger.batchId, event),
       )
     } catch (error) {
-      if (error instanceof FactsPlanParentDirtyError) return { outcome: "parent_dirty", detail: error.message }
+      if (error instanceof Error && error.name === "FactsPlanParentDirtyError")
+        return { outcome: "parent_dirty", detail: error.message }
       throw error
     }
-    await queueAgreementRefusals(
-      { noticesDir: options.identity.paths.notices, locksDir: options.identity.paths.locks },
-      refusals,
-    )
     if (recovery.paths.length === 0) return { outcome: "unchanged" }
     await updateRunLedger(`${options.runDir}/ledger.json`, {
       headBeforeApply: recovery.headBeforeApply,

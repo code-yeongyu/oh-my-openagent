@@ -4,6 +4,8 @@ import { join } from "node:path"
 
 import {
   AGREEMENTS_PATH,
+  readLedger,
+  AGREEMENTS_LOG_PATH,
   DEFAULT_AGREEMENTS_POLICY,
   agreementId,
   agreementItemsOf,
@@ -116,7 +118,7 @@ describe("/agreements explain", () => {
     )
     for (const reply of [hit, wrongSession, wrongMessage]) {
       expect(reply).not.toMatch(/private|other-|uncommitted|agreement-event|[a-f0-9]{64}/i)
-      expect(reply).not.toContain(id)
+      expect(reply).toContain(id)
     }
     expect(await repo.head()).toBe(before)
     expect(await readFile(path, "utf8")).toBe("uncommitted fixture")
@@ -163,6 +165,7 @@ describe("/agreements explain", () => {
 
     // when
     const list = await run("")
+    const id = (await ledger())[0]?.id ?? ""
     const reply = await run(`explain ${id}`)
 
     // then
@@ -217,7 +220,7 @@ describe("/agreements: the person's own write path", () => {
     // then
     expect(await ledger()).toEqual([
       {
-        id: agreementId("Never filter the message monitor output"),
+        id: expect.stringMatching(/^[a-f0-9]{10}$/),
         scope: "project",
         by: "human",
         text: "Never filter the message monitor output",
@@ -234,7 +237,7 @@ describe("/agreements: the person's own write path", () => {
     // given
     const { run, ledger } = await setup()
     await run("add Ask before force-pushing")
-    const id = agreementId("Ask before force-pushing")
+    const id = (await ledger())[0]?.id ?? ""
 
     // when
     await run(`ack ${id}`)
@@ -273,15 +276,53 @@ test("agreement replies and notifications display plain Korean without changing 
     await run("list"),
     await run(`ack ${id}`),
     await run("add Other"),
-    await run(`drop ${agreementId("Other")}`),
+    await run("drop " + (await ledger()).find((item) => item.text === "Other")?.id),
   ]
 
   // then
   expect(await ledger()).toEqual([expect.objectContaining({ id, text, scope: "project", n: 0 })])
   expect(ctx.ui.notifications.map(({ message }) => message)).toEqual(replies)
-  for (const reply of replies) {
+  expect(replies.at(-1)).toMatch(/^Dropped .*\.$/)
+  for (const reply of replies.slice(0, -1)) {
     expect(reply).toContain("[project]")
     expect(reply).toContain("배포 전에 확인")
     expect(reply).not.toMatch(/[\u001b\u0007\u202e]|\[0m/)
   }
+})
+
+test("commands target every id behind a row and report each count", async () => {
+  // given
+  const { repo, run } = await setup()
+  const ids = ["1234567890", "abcdef0000"]
+  const log =
+    ids
+      .map((id, n) =>
+        JSON.stringify({
+          op: "seen",
+          t: 1,
+          id,
+          by: "agent",
+          text: "Confirm before release",
+          scope: "global",
+          n: n + 1,
+        }),
+      )
+      .join("\n") + "\n"
+  await writeFile(join(repo.dir, AGREEMENTS_LOG_PATH), log)
+  await repo.commitWrite([AGREEMENTS_LOG_PATH], "import", { agentId: "fixture", authorName: "Fixture" })
+  // when
+  const explanation = await run("explain abcdef0000")
+  const retired = await run("retire abcdef0000")
+  // then
+  expect(explanation).toMatch(/1234567890.*x1/)
+  expect(explanation).toMatch(/abcdef0000.*x2/)
+  expect(retired).toMatch(/^Retired .*\.$/)
+  expect((await readLedger(repo)).retired[0]?.ids).toEqual(ids)
+  expect(await run("list")).toContain("Retired")
+  await run("restore 1234567890")
+  expect((await readLedger(repo)).rows[0]).toMatchObject({ by: "human", ids })
+  await run("ack abcdef0000")
+  expect((await readLedger(repo)).rows[0]?.n).toBe(0)
+  await run("drop 1234567890")
+  expect((await readLedger(repo)).rows).toHaveLength(0)
 })

@@ -9,20 +9,18 @@ import { join } from "node:path"
 import {
   findFactsBatchReceipt,
   parseAgreementRecordsJsonl,
-  validateAgreementSource,
   parseFactsExtractionJsonl,
   type AgreementExtractionRecord,
-  MemorySecretError,
   type FactsFailureReason,
   type FactsPayload,
   type GitMemoryRepo,
   type MemoryIdentity,
-  type StrandedWorktreeSwapError,
+  StrandedWorktreeSwapError,
 } from "@oh-my-opencode/memory-core"
 
 import type { ComponentLogger } from "../../extension/types"
 import { applyFactsWithRetries, resolveFactsPeopleRouting } from "./facts-batch-apply"
-import { FACTS_AGREEMENTS_FILENAME, resolveFactsAgreements } from "./facts-agreements"
+import { bindAgreementSource, FACTS_AGREEMENTS_FILENAME, resolveFactsAgreements } from "./facts-agreements"
 import { ledgerTargets } from "./facts-failure-recording"
 import { describe } from "./facts-run-storage"
 import type { FactsExtractorRunnerOptions, FactsLaunchResult, FactsRunLedger } from "./facts-runner-types"
@@ -72,7 +70,7 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
   try {
     records = parseFactsExtractionJsonl(await readFile(join(runDir, "extraction.jsonl"), "utf8"))
     agreements = parseAgreementRecordsJsonl(await readOptional(join(runDir, FACTS_AGREEMENTS_FILENAME)))
-    for (const [index, record] of agreements.entries()) validateAgreementSource(record, payload, index)
+    agreements = agreements.map((record, index) => bindAgreementSource(record, payload, index))
   } catch (error) {
     await fail("invalid_extraction", describe(error))
     return { status: "failed", runId }
@@ -88,8 +86,8 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
   } catch (error) {
     // Another process still works in the repository. A final record would drop the stored recovery, the only thing
     // that can finish or undo this run's staged write; without one, reconciliation tries the run again.
-    if ((error as Partial<StrandedWorktreeSwapError>).waiting) throw error
-    if (error instanceof MemorySecretError) {
+    if (StrandedWorktreeSwapError.is(error) && error.waiting) throw error
+    if (error instanceof Error && error.name === "MemorySecretError") {
       await fail("secret_like_content", error.message)
       return { status: "failed", runId }
     }

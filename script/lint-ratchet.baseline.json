@@ -159,9 +159,6 @@
   "packages/memory-core/src/facts/extraction.test.ts": {
     "omo-testing/no-flake-masking": 6
   },
-  "packages/memory-core/src/facts/extraction.ts": {
-    "typescript/no-non-null-assertion": 1
-  },
   "packages/memory-core/src/facts/person-routing.ts": {
     "typescript/no-non-null-assertion": 2
   },
@@ -1398,9 +1395,6 @@
     "omo-testing/no-flake-masking": 10
   },
   "packages/omo-senpi/src/components/memory/usage-ledgers-wiring.test.ts": {
-    "omo-testing/no-flake-masking": 1
-  },
-  "packages/omo-senpi/src/components/memory/wiring-notice-inputs.test.ts": {
     "omo-testing/no-flake-masking": 1
   },
   "packages/omo-senpi/src/components/memory/wiring-pressure-dream.test.ts": {

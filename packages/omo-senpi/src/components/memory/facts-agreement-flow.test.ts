@@ -9,7 +9,7 @@ import {
   agreementId,
   agreementItemsOf,
   buildDefaultSeedFiles,
-  consumeAgreementsNoticeDelta,
+  readLedger,
   loadFactsPersona,
   readAgreementsAt,
 } from "@oh-my-opencode/memory-core"
@@ -23,6 +23,7 @@ import { fakeCommandContext, fakeDeps, invoke } from "./commands/commands.test-s
 import { createMemoryIdentityContext } from "./context"
 import { MemoryFakeExtensionAPI, memorySettings } from "./memory.test-support"
 import { createMemoryNoticeInputs } from "./wiring-notice-inputs"
+import { readFactsAgreementsPayload } from "./facts-agreements"
 import type { FactsAgreementTool } from "./facts-agreement-tool"
 import { FACTS_AGREEMENT_TOOL_NAME } from "./facts-agreement-tool"
 import type { FactsExtractorRunnerOptions } from "./facts-runner-types"
@@ -129,6 +130,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
           kind: "user",
           text: "Use the fixture convention",
           captured_at: "2026-08-10T00:00:00.000Z",
+          sent_at: "2026-08-10T00:00:00.000Z",
           source_message_id: "m2",
           source_line_id: "m2:user",
         },
@@ -225,9 +227,20 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
       },
     ])
     expect((await repo.log())[0]?.trailers["Generated-By"]).toBe("facts-extractor")
-    const notices = { noticesDir: identity.paths.notices, locksDir: identity.paths.locks }
-    expect((await consumeAgreementsNoticeDelta(repo, notices)).map((item) => item.id)).toEqual([MONITOR_ID])
-    expect(await consumeAgreementsNoticeDelta(repo, notices)).toEqual([])
+    const context = createMemoryIdentityContext({
+      identity: identity.id,
+      identityPaths: identity.paths,
+      binding: createMemoryBinding({ identity: identity.id, repoPath: repo.dir, boundAt: 1 }),
+    })
+    const { resolveAgreementsNotice } = createMemoryNoticeInputs({
+      resolveContext: () => context,
+      loadSettings: () => memorySettings(),
+      appendEntry: () => {},
+    })
+    expect(await resolveAgreementsNotice(repo, "first", identity.id)).toEqual([
+      expect.objectContaining({ id: MONITOR_ID }),
+    ])
+    expect(await resolveAgreementsNotice(repo, "second", identity.id)).toBeUndefined()
   })
 
   test("#given the person drops an agreement while the extractor is reaffirming it #when the run finalizes #then nothing is committed, the run ends no_facts instead of failing, and the stale reaffirm is logged", async () => {
@@ -304,6 +317,13 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
           (candidate) => candidate.name === FACTS_AGREEMENT_TOOL_NAME,
         )
         if (tool === undefined) throw new Error("record_agreement was not offered to the facts child")
+        await tool.execute("proposal", {
+          action: "propose-retire",
+          id: MONITOR_ID,
+          reason: "The monitor was replaced",
+          source: { sessionId: "session-1", messageId: "m2" },
+          date: "2026-08-10",
+        })
         await tool.execute("a-1", {
           action: "new",
           applies: "project",
@@ -329,6 +349,15 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     expect(texts).toContain("Keep run roots out of tmp")
     expect(texts).not.toContain(old)
     expect((await repo.log())[0]?.trailers["Omo-Agreement-Evicted"]).toBe(agreementId(old))
+    const view = await readLedger(repo)
+    expect(view.evicted.map((row) => row.text)).toEqual([old])
+    expect(view.rules.get(MONITOR_ID)?.proposal?.reason).toBe("The monitor was replaced")
+    const { payload } = await readFactsAgreementsPayload(repo, {
+      enabled: true,
+      policy: { needsHumanThreshold: 2, maxItems: 8 },
+    })
+    expect(payload.agreements?.map((row) => row.text)).not.toContain(old)
+    expect(payload.agreements?.find((row) => row.id === MONITOR_ID)).toMatchObject({ status: "needs-human", n: 2 })
   })
 })
 
@@ -394,6 +423,7 @@ async function fullLedgerRefusal(staged: boolean, flagged = false) {
           kind: "user",
           text,
           captured_at: "2026-08-10T00:00:00.000Z",
+          sent_at: "2026-08-10T00:00:00.000Z",
           source_message_id: id,
           source_line_id: `${id}:user`,
         },
@@ -483,9 +513,11 @@ test.each(["headless", "child", "unattended"])(
     const first = prompt(mode)
     const second = prompt("interactive")
     // then
-    expect([first, second]).toEqual([
-      [[]],
-      [[{ text, maxItems: 128 }, expect.objectContaining({ text: rules[0], n: 3 })], []],
+    expect(first).toEqual([[]])
+    expect(second[0]).toHaveLength(2)
+    expect(second).toEqual([
+      expect.arrayContaining([{ text, maxItems: 128 }, expect.objectContaining({ text: rules[0], n: 3 })]),
+      [],
     ])
   },
 )

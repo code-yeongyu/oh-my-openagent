@@ -141,6 +141,10 @@ export function registerMemoryStatic(input: {
       : { recordPin: (record) => entryApi.appendEntry(PROJECTION_PIN_ENTRY_TYPE, record) }),
     onRepin: (sessionId, reason) => options.logger?.info("omo-senpi memory projection repinned", { sessionId, reason }),
     resolveCompileWarnTokens: () => loadCommandSettings().settings.compile_warn_tokens,
+    resolveAgreementThreshold: (identity) => {
+      const settings = loadCommandSettings().settings
+      return settings.agents[identity]?.agreements?.needs_human_threshold ?? settings.agreements.needs_human_threshold
+    },
     resolveProjectionLimits: (identity) => projectionLimits(loadCommandSettings().settings, identity),
     resolveNudgeTurns: (repo, sessionId, identity) => nudgeWiring.nudgeTurns(repo, sessionId, identity),
     onNoticeInputFailed: (notice, sessionId, error) => {

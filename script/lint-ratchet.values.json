@@ -1975,11 +1975,6 @@
       30000
     ]
   },
-  "packages/omo-senpi/src/components/memory/wiring-notice-inputs.test.ts": {
-    "timeout": [
-      30000
-    ]
-  },
   "packages/omo-senpi/src/components/memory/wiring-pressure-dream.test.ts": {
     "timeout": [
       30000
