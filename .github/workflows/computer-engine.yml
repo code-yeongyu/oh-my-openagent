@@ -52,11 +52,11 @@ jobs:
       matrix:
         # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
         include: >-
-          ${{ fromJSON(github.event_name == 'pull_request' && '[{"os": "ubuntu-22.04", "rust_target": "x86_64-unknown-linux-gnu"},
-          {"os": "ubuntu-22.04-arm", "rust_target": "aarch64-unknown-linux-gnu"}]' || '[{"os": "macos-26", "rust_target": "aarch64-apple-darwin"},
+          ${{ fromJSON(github.event_name == 'pull_request' && '[{"os": "ubuntu-24.04", "rust_target": "x86_64-unknown-linux-gnu"},
+          {"os": "ubuntu-24.04-arm", "rust_target": "aarch64-unknown-linux-gnu"}]' || '[{"os": "macos-26", "rust_target": "aarch64-apple-darwin"},
           {"os": "macos-15", "rust_target": "aarch64-apple-darwin"},
-          {"os": "ubuntu-22.04", "rust_target": "x86_64-unknown-linux-gnu"},
-          {"os": "ubuntu-22.04-arm", "rust_target": "aarch64-unknown-linux-gnu"},
+          {"os": "ubuntu-24.04", "rust_target": "x86_64-unknown-linux-gnu"},
+          {"os": "ubuntu-24.04-arm", "rust_target": "aarch64-unknown-linux-gnu"},
           {"os": "windows-latest", "rust_target": "x86_64-pc-windows-msvc"},
           {"os": "windows-11-arm", "rust_target": "aarch64-pc-windows-msvc"}]') }}
     runs-on: ${{ matrix.os }}
@@ -97,7 +97,7 @@ jobs:
 
       # A pull request has no Windows runner here; without this, a fault in the engine's Windows build shows only on dev.
       - name: Cross-target Windows clippy (omo-computer-backend-win32 and omo-computer-engine, warnings are errors)
-        if: matrix.os == 'ubuntu-22.04'
+        if: matrix.os == 'ubuntu-24.04'
         shell: bash
         run: |
           set -euo pipefail
@@ -121,7 +121,7 @@ jobs:
       # Every order of the input guard's threads. The --cfg builds its own dependencies, so the caches stay apart.
       # cargo test also succeeds when no test matches, so the count is checked.
       - name: Input guard under every interleaving (Loom)
-        if: matrix.os == 'ubuntu-22.04'
+        if: matrix.os == 'ubuntu-24.04'
         shell: bash
         env:
           RUSTFLAGS: --cfg loom

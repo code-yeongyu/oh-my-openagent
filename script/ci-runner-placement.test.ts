@@ -322,8 +322,8 @@ const WINDOWS = "Windows: InstaBox has no Windows runner"
 const WINDOWS_CI =
   "Windows: hosted unless the OMO_WINDOWS_RUNNER switch names a dedicated runner for a trusted run (#16412); unset by default"
 const ARM64 = "arm64 Linux: no arm64 InstaBox label"
-const PINNED_UBUNTU_2204 =
-  "pins the Ubuntu 22.04 image (oldest supported glibc) for its native contract; InstaBox has one image"
+const PINNED_UBUNTU_2404 =
+  "pins the Ubuntu 24.04 image for its native contract; InstaBox has one image"
 const MACOS_CI =
   "macOS: hosted unless the OMO_MACOS_RUNNER switch names instabox-macos (start watchdog, hosted re-run) or Blacksmith for a trusted run (#16412, #16742); unset by default"
 const MACOS =
@@ -433,8 +433,8 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "compiled-worker.yml/relocated-worker windows-latest": WINDOWS,
   "computer-engine.yml/native-contract macos-15": MACOS,
   "computer-engine.yml/native-contract macos-26": MACOS,
-  "computer-engine.yml/native-contract ubuntu-22.04": PINNED_UBUNTU_2204,
-  "computer-engine.yml/native-contract ubuntu-22.04-arm": ARM64,
+  "computer-engine.yml/native-contract ubuntu-24.04": PINNED_UBUNTU_2404,
+  "computer-engine.yml/native-contract ubuntu-24.04-arm": ARM64,
   "computer-engine.yml/native-contract windows-11-arm": WINDOWS,
   "computer-engine.yml/native-contract windows-latest": WINDOWS,
   "computer-fixtures.yml/electron-macos macos-15": MACOS,
@@ -460,8 +460,8 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "computer-sentinel-macos.yml/sentinel-selftest macos-15": MACOS,
   "computer-sentinel-macos.yml/sentinel-selftest macos-26": MACOS,
   "desktop-engine.yml/native-contract macos-15": RELEASE_LANE,
-  "desktop-engine.yml/native-contract ubuntu-22.04": RELEASE_LANE,
-  "desktop-engine.yml/native-contract ubuntu-22.04-arm": ARM64,
+  "desktop-engine.yml/native-contract ubuntu-24.04": RELEASE_LANE,
+  "desktop-engine.yml/native-contract ubuntu-24.04-arm": ARM64,
   "desktop-engine.yml/native-contract windows-11-arm": WINDOWS,
   "desktop-engine.yml/native-contract windows-latest": WINDOWS,
   "desktop-windows-qa.yml/windows-desktop-qa windows-latest": WINDOWS,
@@ -476,8 +476,8 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "pr-automation-signal.yml/signal ubuntu-latest": PR_EVENT_SIGNAL,
   "pr-automation.yml/automation ubuntu-26.04": FORK_DATA_BOOKKEEPING,
   "publish-platform.yml/build windows-latest": WINDOWS,
-  "publish-platform.yml/desktop-engine ubuntu-22.04": PINNED_UBUNTU_2204,
-  "publish-platform.yml/desktop-engine ubuntu-22.04-arm": ARM64,
+  "publish-platform.yml/desktop-engine ubuntu-24.04": PINNED_UBUNTU_2404,
+  "publish-platform.yml/desktop-engine ubuntu-24.04-arm": ARM64,
   "publish-platform.yml/desktop-engine windows-11-arm": WINDOWS,
   "publish-platform.yml/desktop-engine windows-latest": WINDOWS,
   "publish-platform.yml/instabox-start-watch ubuntu-24.04": RELEASE_LANE,

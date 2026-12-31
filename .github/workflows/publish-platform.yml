@@ -90,11 +90,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Native arm64 Linux runners, so --selftest executes the arm64 build itself; 22.04 keeps the same glibc
+        # Native arm64 Linux runners, so --selftest executes the arm64 build itself; 24.04 keeps the same glibc
         # floor as the x64 engine.
         include:
-          - { host: linux-x64, runner: ubuntu-22.04, rust_target: x86_64-unknown-linux-gnu, binary: senpi-desktop-engine }
-          - { host: linux-arm64, runner: ubuntu-22.04-arm, rust_target: aarch64-unknown-linux-gnu, binary: senpi-desktop-engine }
+          - { host: linux-x64, runner: ubuntu-24.04, rust_target: x86_64-unknown-linux-gnu, binary: senpi-desktop-engine }
+          - { host: linux-arm64, runner: ubuntu-24.04-arm, rust_target: aarch64-unknown-linux-gnu, binary: senpi-desktop-engine }
           - { host: win32-x64, runner: windows-latest, rust_target: x86_64-pc-windows-msvc, binary: senpi-desktop-engine.exe }
           - { host: win32-arm64, runner: windows-11-arm, rust_target: aarch64-pc-windows-msvc, binary: senpi-desktop-engine.exe }
     steps:
