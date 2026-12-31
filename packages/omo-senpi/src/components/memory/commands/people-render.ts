@@ -5,6 +5,7 @@
 import { parseMemoryFile, parsePeopleCard, type ObservationGroup, type PeopleLimits } from "@oh-my-opencode/memory-core"
 
 import type { PalacePeople, PalacePeopleEdge, PalacePeopleNode } from "../palace"
+import { displayLine } from "./types"
 
 const TREE_BRANCH = "|-"
 const TREE_LAST = "`-"
@@ -42,7 +43,7 @@ export function renderRoster(graph: PalacePeople): string {
     `${graph.edges.length} relationship${graph.edges.length === 1 ? "" : "s"} across ${graph.nodes.length} card${graph.nodes.length === 1 ? "" : "s"}.`,
   )
   for (const diagnostic of graph.diagnostics) lines.push(`! ${diagnostic.path}: ${diagnostic.message}`)
-  return lines.join("\n")
+  return lines.map(displayLine).join("\n")
 }
 
 export function renderPersonCard(
@@ -67,15 +68,12 @@ export function renderPersonCard(
   }
 
   lines.push("", "## Observations")
-  if (observations.length === 0) {
-    lines.push("(none recorded)")
-    return lines.join("\n")
-  }
+  if (observations.length === 0) lines.push("(none recorded)")
   for (const group of observations) {
     lines.push("", `### ${group.section} (${group.entries.length})`)
     for (const entry of group.entries) lines.push(`- [${entry.date}] ${entry.content}${suffixOf(entry)}`)
   }
-  return lines.join("\n")
+  return lines.map(displayLine).join("\n")
 }
 
 function suffixOf(entry: ObservationGroup["entries"][number]): string {
