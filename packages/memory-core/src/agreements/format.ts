@@ -1,3 +1,4 @@
+import { agreementCount } from "./types"
 import { createHash } from "node:crypto"
 
 import { normalizeObservationText } from "../facts/person-routing"
@@ -14,6 +15,7 @@ export interface AgreementsLedgerParse {
 const LINE_RE = /^-\s+\[(global|project)\]\s+(.+?)\s*(?:<!--\s*(.*?)\s*-->)?\s*$/
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const ID_RE = /^[0-9a-f]{10}$/
+export const AGREEMENT_MARKER = /^<!-- agreement-id: ([0-9a-f]{10}) -->$/
 
 export function normalizeAgreementText(text: string): string {
   return normalizeObservationText(text)
@@ -32,6 +34,10 @@ export function parseAgreementsLedger(body: string): AgreementsLedgerParse {
   for (const [index, raw] of body.split(/\r?\n/).entries()) {
     const line = raw.trim()
     if (line.length === 0) continue
+    if (AGREEMENT_MARKER.test(line)) {
+      unparsed.push(line)
+      continue
+    }
     const receipt = parseAgreementEventLine(line)
     if (receipt !== undefined) {
       receipts.add(receipt)
@@ -77,7 +83,7 @@ function serializeItem(item: AgreementItem): string {
   const meta = [
     `id: ${item.id}`,
     `by: ${item.by}`,
-    `n: ${item.n}`,
+    `n: ${agreementCount(item.n)}`,
     ...(item.since === undefined ? [] : [`since: ${item.since}`]),
     ...(item.last === undefined ? [] : [`last: ${item.last}`]),
     `status: ${item.status}`,
@@ -89,7 +95,14 @@ function authorRank(by: AgreementAuthor): number {
   return by === "human" ? 0 : 1
 }
 
+export function validDay(value: string): boolean {
+  if (!DATE_RE.test(value)) return false
+  const t = Date.parse(value)
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === value
+}
+
 function parseMeta(raw: string, text: string, scope: AgreementScope): AgreementItem | string {
+  if (/<!--|-->|[\r\n]/.test(text) || /<!--|-->/.test(raw)) return "unexpected comment in agreement"
   const fields = new Map<string, string>()
   for (const segment of raw.split(";")) {
     const at = segment.indexOf(":")
@@ -101,14 +114,14 @@ function parseMeta(raw: string, text: string, scope: AgreementScope): AgreementI
   if (!ID_RE.test(id)) return `id must be 10 lowercase hex characters`
   const by = fields.get("by") ?? "agent"
   if (by !== "human" && by !== "agent") return `by must be human or agent`
-  const n = Number(fields.get("n") ?? "0")
+  const n = agreementCount(Number(fields.get("n") ?? "0"))
   if (!Number.isSafeInteger(n) || n < 0) return `n must be a non-negative integer`
   const status = fields.get("status") ?? "active"
   if (status !== "active" && status !== "needs-human") return `status must be active or needs-human`
   const since = fields.get("since")
   const last = fields.get("last")
-  if (since !== undefined && !DATE_RE.test(since)) return `since must be YYYY-MM-DD`
-  if (last !== undefined && !DATE_RE.test(last)) return `last must be YYYY-MM-DD`
+  if (since !== undefined && !validDay(since)) return `since must be YYYY-MM-DD`
+  if (last !== undefined && !validDay(last)) return `last must be YYYY-MM-DD`
   const statusValue: AgreementStatus = status
   return {
     id,

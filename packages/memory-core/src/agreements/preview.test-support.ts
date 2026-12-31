@@ -1,0 +1,24 @@
+import { renderAgreementsTarget } from "../facts/agreements-target"
+import { renderMemoryFile, parseMemoryFile } from "../memfs"
+import { serializeAgreementEvents } from "./events"
+import { parseAgreementsLedger, serializeAgreementsLedger } from "./format"
+import type { AgreementExtractionRecord, AgreementItem, AgreementsPolicy } from "./types"
+
+export function preview(
+  existing: readonly AgreementItem[],
+  inputs: readonly AgreementExtractionRecord[],
+  policy: AgreementsPolicy,
+  prior: readonly string[] = [],
+) {
+  const picture = renderMemoryFile(
+    { description: "Agreements" },
+    serializeAgreementsLedger(existing, serializeAgreementEvents(prior)),
+  )
+  const records = inputs.map((record, i) => ({
+    ...record,
+    source: { ...(record.source ?? { sessionId: "test", messageId: String(i) }), sentAt: record.date + "T12:00:00Z" },
+  }))
+  const { images, events } = renderAgreementsTarget({ picture, log: undefined }, records, policy)
+  const { items, receipts } = parseAgreementsLedger(parseMemoryFile(images?.picture ?? picture).body)
+  return { items, receipts, events }
+}

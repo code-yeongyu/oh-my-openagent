@@ -4,13 +4,13 @@ import { join } from "node:path"
 
 import {
   AGREEMENTS_PATH,
-  DEFAULT_AGREEMENTS_POLICY,
+  readLedger,
+  AGREEMENTS_LOG_PATH,
   agreementId,
-  agreementItemsOf,
-  applyAgreementRecords,
+  parseAgreementsLedger,
+  parseMemoryFile,
+  sourceEventKey,
   explainAgreement,
-  readAgreementsAt,
-  renderAgreementsFile,
   renderMemoryFile,
   type AgreementSourceEvent,
   type GitMemoryRepo,
@@ -30,7 +30,9 @@ async function setup(content?: string) {
   const run = (args: string) => invoke(pi, "agreements", args, ctx)
   const ledger = async () => {
     const head = await repo.head()
-    return head === null ? [] : agreementItemsOf(await readAgreementsAt(repo, head))
+    return head === null
+      ? []
+      : parseAgreementsLedger(parseMemoryFile(await repo.show(head, AGREEMENTS_PATH)).body).items
   }
   return { repo, deps, run, ledger, pi, ctx }
 }
@@ -38,7 +40,7 @@ async function setup(content?: string) {
 async function explainAtHead(repo: GitMemoryRepo, id: string, source?: AgreementSourceEvent) {
   const head = await repo.head()
   if (head === null) throw new Error("memory repository has no HEAD")
-  return explainAgreement(await readAgreementsAt(repo, head), id, source)
+  return explainAgreement(await repo.show(head, AGREEMENTS_PATH), id, source)
 }
 
 describe("/agreements explain", () => {
@@ -51,15 +53,16 @@ describe("/agreements explain", () => {
   test("#given a reminder with a receipt #when explaining the rule #then the count stays zero and the command distinguishes older counts", async () => {
     // given
     const reminder = { ...source, messageId: "reminder" }
-    const changed = applyAgreementRecords(
-      [],
-      [
-        { action: "new", applies: "global", text, date, source },
-        { action: "new", applies: "global", text, date, source: reminder },
-      ],
-      DEFAULT_AGREEMENTS_POLICY,
+    const picture = renderMemoryFile(
+      { description: "Agreements" },
+      "- [global] " +
+        text +
+        " <!-- id: " +
+        id +
+        "; n: 0 -->\n" +
+        [source, reminder].map((event) => "<!-- agreement-event: " + sourceEventKey(id, event) + " -->\n").join(""),
     )
-    const { repo, run } = await setup(renderAgreementsFile(undefined, changed.items, changed.receipts))
+    const { repo, run } = await setup(picture)
 
     // when
     const reply = await run(`explain ${id} ${reminder.sessionId} ${reminder.messageId}`)
@@ -73,22 +76,18 @@ describe("/agreements explain", () => {
 
   test("#given a reworded agent item and dirty ledger #when checking source pairs #then only HEAD metadata and exact membership reach the UI", async () => {
     // given
-    const changed = applyAgreementRecords(
-      [],
-      [
-        { action: "new", applies: "project", text, date, source },
-        {
-          action: "reaffirm",
-          id,
-          text: "Private revision",
-          date: "2026-01-03",
-          source: { ...source, messageId: "later" },
-        },
-      ],
-      { ...DEFAULT_AGREEMENTS_POLICY, needsHumanThreshold: 1 },
+    const picture = renderMemoryFile(
+      { description: "Private header", extra: { expires: "2026-02-01" } },
+      "- [project] Private revision <!-- id: " +
+        id +
+        "; n: 1; since: " +
+        date +
+        "; last: 2026-01-03; status: needs-human -->\n" +
+        "<!-- agreement-event: " +
+        sourceEventKey(id, source) +
+        " -->\n",
     )
-    const base = renderMemoryFile({ description: "Private header", extra: { expires: "2026-02-01" } }, "")
-    const { repo, run, deps, pi, ctx } = await setup(renderAgreementsFile(base, changed.items, changed.receipts))
+    const { repo, run, deps, pi, ctx } = await setup(picture)
     const before = await repo.head()
     const path = join(repo.dir, AGREEMENTS_PATH)
     await writeFile(path, "uncommitted fixture")
@@ -116,7 +115,7 @@ describe("/agreements explain", () => {
     )
     for (const reply of [hit, wrongSession, wrongMessage]) {
       expect(reply).not.toMatch(/private|other-|uncommitted|agreement-event|[a-f0-9]{64}/i)
-      expect(reply).not.toContain(id)
+      expect(reply).toContain(id)
     }
     expect(await repo.head()).toBe(before)
     expect(await readFile(path, "utf8")).toBe("uncommitted fixture")
@@ -128,16 +127,21 @@ describe("/agreements explain", () => {
   test("#given a legacy receipt and a different item with a modern receipt #when checking the same pair #then only the modern item matches, even after ack", async () => {
     // given
     const other = "Other fixture"
-    const changed = applyAgreementRecords(
-      [],
-      [
-        { action: "new", applies: "global", text, date },
-        { action: "new", applies: "global", text: other, date, source },
-        { action: "reaffirm", id: agreementId(other), date, source: { ...source, messageId: "complaint" } },
-      ],
-      DEFAULT_AGREEMENTS_POLICY,
+    const picture = renderMemoryFile(
+      { description: "Agreements" },
+      "- [global] " +
+        text +
+        "\n- [global] " +
+        other +
+        " <!-- n: 1 -->\n" +
+        "<!-- agreement-event: " +
+        "a".repeat(64) +
+        " -->\n" +
+        "<!-- agreement-event: " +
+        sourceEventKey(agreementId(other), source) +
+        " -->\n",
     )
-    const { repo, run } = await setup(renderAgreementsFile(undefined, changed.items, changed.receipts))
+    const { repo, run } = await setup(picture)
 
     // when
     const legacy = await run(`explain ${id} ${pair}`)
@@ -163,6 +167,7 @@ describe("/agreements explain", () => {
 
     // when
     const list = await run("")
+    const id = (await ledger())[0]?.id ?? ""
     const reply = await run(`explain ${id}`)
 
     // then
@@ -217,7 +222,7 @@ describe("/agreements: the person's own write path", () => {
     // then
     expect(await ledger()).toEqual([
       {
-        id: agreementId("Never filter the message monitor output"),
+        id: expect.stringMatching(/^[a-f0-9]{10}$/),
         scope: "project",
         by: "human",
         text: "Never filter the message monitor output",
@@ -226,15 +231,19 @@ describe("/agreements: the person's own write path", () => {
         status: "active",
       },
     ])
-    expect((await repo.log())[0]?.trailers["Omo-Writer"]).toBe("human-command")
+    expect((await repo.log())[0]?.trailers).toMatchObject({
+      "Omo-Writer": "human-command",
+      "Omo-Session": "session-1",
+      "Omo-Turn": "0",
+    })
     expect(deps.busts).toHaveLength(1)
-  }, 30_000)
+  })
 
   test("#given an agreement the person wrote #when the person acks it and then drops it #then ack resets the count and drop removes it", async () => {
     // given
     const { run, ledger } = await setup()
     await run("add Ask before force-pushing")
-    const id = agreementId("Ask before force-pushing")
+    const id = (await ledger())[0]?.id ?? ""
 
     // when
     await run(`ack ${id}`)
@@ -244,7 +253,7 @@ describe("/agreements: the person's own write path", () => {
     // then
     expect(acked[0]).toMatchObject({ id, n: 0, status: "active" })
     expect(await ledger()).toEqual([])
-  }, 30_000)
+  })
 
   test("#given no such id #when the person acks it #then nothing is committed", async () => {
     // given
@@ -257,7 +266,7 @@ describe("/agreements: the person's own write path", () => {
     // then
     expect(text).toContain("no agreement has id 0123456789")
     expect(await repo.head()).toBe(before)
-  }, 30_000)
+  })
 })
 
 test("agreement replies and notifications display plain Korean without changing the stored rule", async () => {
@@ -265,7 +274,7 @@ test("agreement replies and notifications display plain Korean without changing 
   const text = "배포 전에 \u001b[32m확인\u001b[0m\u0007\u202e"
   const id = agreementId(text)
   const { run, ctx, ledger } = await setup(
-    renderAgreementsFile(undefined, [{ id, text, scope: "project", by: "agent", n: 1, status: "active" }]),
+    renderMemoryFile({ description: "Agreements" }, "- [project] " + text + " <!-- id: " + id + "; n: 1 -->\n"),
   )
 
   // when
@@ -273,15 +282,53 @@ test("agreement replies and notifications display plain Korean without changing 
     await run("list"),
     await run(`ack ${id}`),
     await run("add Other"),
-    await run(`drop ${agreementId("Other")}`),
+    await run("drop " + (await ledger()).find((item) => item.text === "Other")?.id),
   ]
 
   // then
   expect(await ledger()).toEqual([expect.objectContaining({ id, text, scope: "project", n: 0 })])
   expect(ctx.ui.notifications.map(({ message }) => message)).toEqual(replies)
-  for (const reply of replies) {
+  expect(replies.at(-1)).toMatch(/^Dropped .*\.$/)
+  for (const reply of replies.slice(0, -1)) {
     expect(reply).toContain("[project]")
     expect(reply).toContain("배포 전에 확인")
     expect(reply).not.toMatch(/[\u001b\u0007\u202e]|\[0m/)
   }
+})
+
+test("commands target every id behind a row and report each count", async () => {
+  // given
+  const { repo, run } = await setup()
+  const ids = ["1234567890", "abcdef0000"]
+  const log =
+    ids
+      .map((id, n) =>
+        JSON.stringify({
+          op: "seen",
+          t: 1,
+          id,
+          by: "agent",
+          text: "Confirm before release",
+          scope: "global",
+          n: n + 1,
+        }),
+      )
+      .join("\n") + "\n"
+  await writeFile(join(repo.dir, AGREEMENTS_LOG_PATH), log)
+  await repo.commitWrite([AGREEMENTS_LOG_PATH], "import", { agentId: "fixture", authorName: "Fixture" })
+  // when
+  const explanation = await run("explain abcdef0000")
+  const retired = await run("retire abcdef0000")
+  // then
+  expect(explanation).toMatch(/1234567890.*x1/)
+  expect(explanation).toMatch(/abcdef0000.*x2/)
+  expect(retired).toMatch(/^Retired .*\.$/)
+  expect((await readLedger(repo)).retired[0]?.ids).toEqual(ids)
+  expect(await run("list")).toContain("Retired")
+  await run("restore 1234567890")
+  expect((await readLedger(repo)).rows[0]).toMatchObject({ by: "human", ids })
+  await run("ack abcdef0000")
+  expect((await readLedger(repo)).rows[0]?.n).toBe(0)
+  await run("drop 1234567890")
+  expect((await readLedger(repo)).rows).toHaveLength(0)
 })

@@ -1,5 +1,7 @@
+import { isAgreementLog } from "../memfs/agreement-paths"
 import { AGREEMENTS_PATH } from "../agreements/types"
-import { renderAgreementsSection } from "../agreements/render"
+import { parseAgreementsLedger } from "../agreements/format"
+import { renderAgreementRows } from "./agreement-section"
 import type { GitMemoryRepo } from "../git"
 import { isMemoryExpired, memoryExpiresAtMs } from "../memfs/expiry"
 import { parseMemoryFile } from "../memfs/frontmatter"
@@ -18,6 +20,7 @@ const REMINDER =
 
 export interface CompileMemoryBlockOptions {
   agentId: string
+  agreementThreshold?: number | undefined
   /** Bounds `<external_projection>`; omitted means `DEFAULT_EXTERNAL_PROJECTION_LIMITS`. */
   projection?: ExternalProjectionLimits
 }
@@ -72,8 +75,13 @@ export async function compileMemoryBlockWithReads(
   const identity =
     revision && paths.includes(IDENTITY_PATH) ? await readSystemFile(repo, revision, IDENTITY_PATH, reads) : undefined
   const agreements =
-    revision && paths.includes(AGREEMENTS_PATH)
-      ? await readSystemFile(repo, revision, AGREEMENTS_PATH, reads)
+    revision && (paths.includes(AGREEMENTS_PATH) || paths.some(isAgreementLog))
+      ? await import("#memory-external-projection")
+          .then((runtime) => runtime.readAgreementProjection(repo, revision, options.agreementThreshold))
+          .catch(() => {
+            reads.degraded.push("Agreement projection unavailable")
+            return undefined
+          })
       : undefined
   const systemFiles = revision ? await readSystemFiles(repo, revision, paths.filter(isOtherSystemMarkdown), reads) : []
   const expiries = [persona, identity, agreements, ...systemFiles].flatMap((file) =>
@@ -166,7 +174,10 @@ function parseSystemFile(relativePath: string, content: string): SystemFileRead 
     const expiresAtMs = memoryExpiresAtMs(parsed.frontmatter)
     return {
       relativePath,
-      body: redactSecretLikeMaterial(parsed.body),
+      body:
+        relativePath === AGREEMENTS_PATH
+          ? renderAgreementRows(parseAgreementsLedger(parsed.body).items)
+          : redactSecretLikeMaterial(parsed.body),
       description: redactSecretLikeMaterial(parsed.frontmatter.description),
       ...(expiresAtMs === undefined ? {} : { expiresAtMs }),
     }
@@ -199,7 +210,7 @@ function renderProjection(
   const identity = live.find((file) => file.relativePath === IDENTITY_PATH)
   const agreements = live.find((file) => file.relativePath === AGREEMENTS_PATH)
   const systemFiles = live.filter((file) => isOtherSystemMarkdown(file.relativePath))
-  const agreementsSection = agreements === undefined ? "" : renderAgreementsSection(agreements.body)
+  const agreementsSection = agreements?.body ?? ""
   const sections: string[] = []
   if (persona || identity) {
     const lines = ["<self>"]
@@ -238,7 +249,7 @@ function isOtherSystemMarkdown(path: string): boolean {
 }
 
 function isExternalPath(path: string): boolean {
-  return !path.startsWith("system/") && !path.startsWith("skills/")
+  return !isAgreementLog(path) && !path.startsWith("system/") && !path.startsWith("skills/")
 }
 
 /** Without a commit there is no note to open, and a one-shot run's directory is a throwaway: `memoryDir` is absent. */

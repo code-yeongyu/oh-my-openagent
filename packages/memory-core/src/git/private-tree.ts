@@ -1,64 +1,66 @@
-import { randomBytes } from "node:crypto"
+import { randomUUID } from "node:crypto"
 import { join } from "node:path"
-import { mkdir, rm } from "../fs/resilient"
-import { withGitLockRetry } from "./config-lock"
-import type { GitExec } from "./exec"
+import { existsSync, rm, writeFile } from "../fs/resilient"
+import type { GitIndexIdentity } from "./path-state"
+import { authorFlags, commandError } from "./repo-arguments"
+import type { GitCommand } from "./repo-git-command"
+import { withStrandedGitLockRecovery } from "./repo-lock-sweep"
+import { assertNoSecretLikeStaging } from "./repo-secret-staging"
+import type { GitCommitAuthor } from "./repo-types"
 
-export interface TreeOptions {
-  readonly env?: NodeJS.ProcessEnv
-  readonly stdin?: string
-  readonly indexFile?: string
-}
-export type TreeGit = (argv: readonly string[], options?: TreeOptions) => Promise<string>
+type Entry = { path: string; post: { index: GitIndexIdentity } }
 
-/** Build a tree without reading or writing the repository's real index. */
-export async function privateTree<T>(
-  gitDir: string,
-  run: TreeGit,
-  parent: string | null,
-  edit: (run: TreeGit, writeTree: () => Promise<string>) => Promise<T>,
-): Promise<T> {
-  const dir = join(gitDir, "omo-sync")
-  const indexFile = join(dir, `index.${randomBytes(12).toString("hex")}`)
-  await mkdir(dir, { recursive: true })
-  const git: TreeGit = (argv, options) => run(argv, { ...options, indexFile })
+// Only the verified object ids enter this tree. The user's index stays separate
+// even while the repository's normal secret and provenance checks are running.
+export async function commitTree(
+  git: GitCommand,
+  parent: string,
+  paths: readonly Entry[],
+  message: string,
+  author: GitCommitAuthor,
+) {
+  const indexFile = join(git.dir, ".git", "omo-private-" + randomUUID())
+  const messageFile = indexFile + ".msg"
+  const run = (argv: string[]) => git.run(argv, undefined, undefined, { indexFile })
+  const result = (argv: readonly string[], stdin?: string) =>
+    git.result(argv, stdin, undefined, undefined, { indexFile })
   try {
-    await git(parent === null ? ["read-tree", "--empty"] : ["read-tree", parent])
-    return await edit(git, () => withGitLockRetry(() => git(["write-tree"])))
+    await run(["read-tree", parent])
+    const records = paths.map(({ path, post: { index } }) => {
+      if (!/^100(644|755)$/.test(index.mode) || !/^[a-f0-9]+$/.test(index.oid) || path.includes("\0"))
+        throw new TypeError("Invalid private tree entry")
+      return index.mode + " " + index.oid + "\t" + path + "\0"
+    })
+    const args = ["update-index", "-z", "--index-info"]
+    const staged = await result(args, records.join(""))
+    if (staged.code) throw commandError(args, staged)
+    const tree = (await run(["write-tree"])).stdout.trim()
+    await assertNoSecretLikeStaging(
+      paths.map((entry) => entry.path),
+      result,
+    )
+    await writeFile(messageFile, message + "\n", { mode: 0o600, flag: "wx" })
+    await run(["hook", "run", "--ignore-missing", "pre-commit"])
+    await run(["hook", "run", "--ignore-missing", "commit-msg", "--", messageFile])
+    return (await run([...authorFlags(author), "commit-tree", tree, "-p", parent, "-m", message])).stdout.trim()
   } finally {
     await rm(indexFile, { force: true })
-    await rm(indexFile + ".lock", { force: true })
+    await rm(messageFile, { force: true })
   }
 }
 
-export function commitTree(
-  run: TreeGit,
-  tree: string,
-  parents: readonly string[],
-  message: string,
-  env?: NodeJS.ProcessEnv,
-) {
-  return withGitLockRetry(() =>
-    run(["commit-tree", tree, ...parents.flatMap((parent) => ["-p", parent]), "-F", "-"], { env, stdin: message }),
-  )
-}
-
-/** A compare-and-swap miss requires recalculation. A lock or I/O error does not. */
-export async function compareAndSwapHead(
-  exec: GitExec,
-  cwd: string,
-  timeoutMs: number,
-  reason: string,
-  commit: string,
-  parent: string | null,
-  flags: readonly string[] = [],
-): Promise<boolean> {
-  const moved = await exec.run(
-    [...flags, "update-ref", "-m", reason, "HEAD", commit, parent ?? "0".repeat(commit.length)],
-    { cwd, timeoutMs },
-  )
-  if (moved.code === 0) return true
-  const current = await exec.run(["rev-parse", "--verify", "-q", "HEAD"], { cwd, timeoutMs })
-  if (current.code === 0 && current.stdout.trim() !== parent) return false
-  throw new Error(`git update-ref failed (${moved.code}): ${moved.stderr.trim()}`)
+export async function advanceHead(git: GitCommand, sha: string, parent: string) {
+  const lock = join(git.dir, ".git", "index.lock")
+  await withStrandedGitLockRecovery(git.dir, async () => {
+    if (existsSync(lock)) throw new Error("Unable to create '" + lock + "'")
+  })
+  try {
+    await withStrandedGitLockRecovery(git.dir, () => git.run(["update-ref", "HEAD", sha, parent]))
+    return true
+  } catch (error) {
+    const current = (await git.run(["rev-parse", "HEAD"])).stdout.trim()
+    if (current === sha) return true
+    if (current !== parent) return false
+    throw error
+  }
 }

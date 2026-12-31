@@ -1,6 +1,6 @@
 import {
   explainAgreement,
-  readAgreementsAt,
+  readLedger,
   type AgreementExplanation,
   type GitMemoryRepo,
 } from "@oh-my-opencode/memory-core"
@@ -11,17 +11,21 @@ export async function explain(
   repo: GitMemoryRepo,
   ctx: MemoryCommandContext,
   args: readonly string[],
+  threshold: number,
 ): Promise<string> {
   const [id, sessionId, messageId] = args
   if ((args.length !== 1 && args.length !== 3) || id === undefined || !/^[0-9a-f]{10}$/.test(id)) {
     return respond(ctx, "usage: /agreements explain <id> [<session-id> <message-id>]", "error")
   }
   const source = sessionId === undefined || messageId === undefined ? undefined : { sessionId, messageId }
+  let state: string | undefined
   let result: AgreementExplanation
   try {
     const head = await repo.head()
     if (head === null) return respond(ctx, "No readable HEAD for the local memory repository.", "error")
-    result = explainAgreement(await readAgreementsAt(repo, head), id, source)
+    const ledger = await readLedger(repo, head, { threshold })
+    state = ledger.rules.get(id)?.state
+    result = explainAgreement(ledger, id, source)
   } catch {
     // Git and frontmatter errors may contain paths or raw ledger lines.
     return respond(ctx, "Cannot read the committed agreements ledger. Try /doctor.", "error")
@@ -34,6 +38,8 @@ export async function explain(
   }
   const expiry = fileExpiresAtMs === undefined ? "none" : new Date(fileExpiresAtMs).toISOString()
   const lines = [
+    "State: " + state,
+    ...(result.members ?? []).map((member) => member.id + " recorded x" + member.n),
     `Local HEAD | scope: ${item.scope} | status: ${item.status}`,
     `recorded by: ${item.by} (ledger label, not a verified speaker)`,
     "authority: this record grants no permission.",

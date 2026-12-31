@@ -2,6 +2,7 @@ import { groupDirectories } from "./external-projection-dirs"
 import type { ExternalProjectionLimits } from "./external-projection-limits"
 import { NAME_LEGEND, NAME_NOTE, directoryItems, type ProjectionItem } from "./external-projection-names"
 
+export { readAgreementProjection } from "./agreement-projection"
 // The renderer loads lazily through `#memory-external-projection` (see compile.ts); the limits stay eager.
 export { DEFAULT_EXTERNAL_PROJECTION_LIMITS, type ExternalProjectionLimits } from "./external-projection-limits"
 

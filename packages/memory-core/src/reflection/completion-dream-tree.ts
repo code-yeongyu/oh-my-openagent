@@ -1,6 +1,6 @@
 import { dirname } from "node:path"
 import { AGREEMENTS_PATH } from "../agreements/types"
-import { privateTree } from "../git/private-tree"
+import { privateTree } from "../git/private-index"
 import { quoteUnsafeDescription } from "../memfs/quote-description"
 import {
   dreamGit,

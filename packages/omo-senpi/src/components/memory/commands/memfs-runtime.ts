@@ -13,9 +13,9 @@ import { rm } from "@oh-my-opencode/memory-core/fs"
 import { MirrorSync, installHooks } from "@oh-my-opencode/memory-core"
 
 import { parseCommandArgs } from "./args"
-import { createRepoBackup } from "./backup"
+import { createRepoBackup, withBackupLock } from "./backup"
 import { memfsBackup, memfsDiff, memfsRestore, memfsTokens } from "./memfs-extra"
-import { requireExistingRepo, type MemfsSubcommand, type MemfsSubcommandInput } from "./memfs-shared"
+import { visibleStatus, requireExistingRepo, type MemfsSubcommand, type MemfsSubcommandInput } from "./memfs-shared"
 import { formatSkillNameFrontmatterRepairReport, repairMissingSkillNameFrontmatter } from "./skill-frontmatter"
 import { hasGitRepo, openRepo, shortSha } from "./repo"
 import {
@@ -51,7 +51,7 @@ const memfsStatus: MemfsSubcommand = async ({ deps, ctx, identity }) => {
   if (dirty) {
     lines.push(
       "",
-      ...porcelain,
+      ...porcelain.filter(visibleStatus),
       "",
       "uncommitted changes present; inspect with /memfs diff or commit through the memory tools",
     )
@@ -127,10 +127,12 @@ const memfsReset: MemfsSubcommand = async ({ deps, ctx, parsed, identity }) => {
     )
   }
 
-  const backup = await createRepoBackup(deps, identity)
-  await rm(identity.identityPaths.repo, { recursive: true, force: true })
-  const sha = await openRepo(deps, identity).init()
-  return respond(ctx, `reset complete; backup at ${backup}; new HEAD ${shortSha(sha)}`)
+  return withBackupLock(identity, async () => {
+    const backup = await createRepoBackup(deps, identity)
+    await rm(identity.identityPaths.repo, { recursive: true, force: true })
+    const sha = await openRepo(deps, identity).init()
+    return respond(ctx, `reset complete; backup at ${backup}; new HEAD ${shortSha(sha)}`)
+  })
 }
 
 const SKILLS_USAGE_FILENAME = "skills-usage.json"

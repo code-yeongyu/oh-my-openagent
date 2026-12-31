@@ -4,10 +4,13 @@ import { join } from "node:path"
 
 import {
   AGREEMENTS_PATH,
+  AGREEMENTS_LOG_PATH,
+  line,
+  type Op,
   MemoryBlockCache,
   agreementId,
-  agreementItemsOf,
-  readAgreementsAt,
+  parseAgreementsLedger,
+  parseMemoryFile,
   type GitMemoryRepo,
 } from "@oh-my-opencode/memory-core"
 
@@ -38,7 +41,9 @@ async function commitLedger(repo: GitMemoryRepo, n: number, status: string): Pro
 async function committedItem(repo: GitMemoryRepo) {
   const head = await repo.head()
   if (head === null) throw new Error("memory repository has no HEAD")
-  return agreementItemsOf(await readAgreementsAt(repo, head)).find((item) => item.id === ID)
+  return parseAgreementsLedger(parseMemoryFile(await repo.show(head, AGREEMENTS_PATH)).body).items.find(
+    (item) => item.id === ID,
+  )
 }
 
 function compiledAgreement(prompt: string | undefined) {
@@ -105,5 +110,50 @@ describe("agreements and the cached prompt prefix (prompt-cache contract)", () =
       { customType: AGREEMENT_FLAGGED_ENTRY_TYPE, data: { id: ID, text: TEXT, n: 3, by: "agent" } },
     ])
     expect(compiledAgreement(refreshed?.systemPrompt)).toEqual({ n: 3, flagged: true, text: TEXT })
-  }, 30_000)
+  })
+})
+
+test("an eviction and a proposal reach both the person and the model once while only live rules enter the prefix", async () => {
+  // given
+  const { repo, context } = await fixture()
+  const other = "Check package boundaries"
+  const reason = "The workspace was split"
+  const id = "abcdef1234"
+  const ops: Op[] = [
+    { op: "seen", id: ID, t: 0, text: TEXT, scope: "global", by: "agent", n: 0 },
+    { op: "evict", id: ID, t: 1, keys: [] },
+    { op: "add", id, t: 1, text: other, scope: "project" },
+    { op: "propose", id, t: 2, key: "message", reason },
+  ]
+  await writeFile(join(repo.dir, AGREEMENTS_LOG_PATH), ops.map(line).join("\n") + "\n")
+  await repo.commitWrite([AGREEMENTS_LOG_PATH], "import", { authorName: "Fixture", agentId: "fixture" })
+  const entries: unknown[] = []
+  const inputs = createMemoryNoticeInputs({
+    resolveContext: () => context,
+    loadSettings: () => memorySettings(),
+    appendEntry: (_kind, data) => entries.push(data),
+  })
+  const pi = new FakeExtensionAPI()
+  pi.on(
+    "before_agent_start",
+    createMemoryPromptHandler({
+      resolveContext: () => context,
+      createRepo: () => repo,
+      cache: new MemoryBlockCache(),
+      ...inputs,
+    }),
+  )
+  const turn = (n: number) => dispatchEvent(pi, beforeAgentStart("base"), eventContext(SESSION, liveBranch(n)))
+  // when
+  const first = await turn(1)
+  const second = await turn(2)
+  // then
+  expect(first?.systemPrompt).toContain(other)
+  expect(first?.systemPrompt).not.toContain(TEXT)
+  expect(entries).toHaveLength(2)
+  for (const part of [TEXT, ID, other, reason]) {
+    expect(JSON.stringify(entries)).toContain(part)
+    expect(first?.message?.content).toContain(part)
+    expect(second?.message?.content ?? "").not.toContain(part)
+  }
 })

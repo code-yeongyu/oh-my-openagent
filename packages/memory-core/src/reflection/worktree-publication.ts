@@ -3,7 +3,7 @@ import { dirname, join } from "node:path"
 import { appendFile, existsSync, mkdir, readFile, unlink, writeFile } from "../fs/resilient"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import { assertSafeParents, errorCode } from "../git/path-state-files"
-import { compareAndSwapHead } from "../git/private-tree"
+import { compareAndSwapHead } from "../git/private-index"
 import { NO_AUTO_MAINTENANCE } from "../git/no-auto-maintenance"
 import { keptNotesFolder, refusedPublication, type ReflectionWorktree } from "./worktree"
 import {

@@ -1,0 +1,176 @@
+import { agreementCount } from "./types"
+import { createHash } from "node:crypto"
+import { normalizeAgreementText, validDay } from "./format"
+import type { AgreementAuthor, AgreementScope } from "./types"
+
+export { AGREEMENTS_LOG_PATH } from "./types"
+
+type Target = { readonly t: number; readonly id: string }
+type Words = { readonly text: string; readonly scope: AgreementScope }
+type Message = Target & { readonly key: string }
+
+export type RuleOp =
+  | (Target & Words & { readonly op: "add" | "restore" })
+  | (Target & Words & { readonly op: "retire"; readonly by: AgreementAuthor })
+  | (Target & { readonly op: "drop" | "ack"; readonly keys: readonly string[]; readonly seen: number })
+  | (Message & Words & { readonly op: "new" | "again" })
+  | (Message & { readonly op: "breach"; readonly text?: string })
+  | (Message & { readonly op: "propose"; readonly reason: string })
+  | (Target & { readonly op: "evict"; readonly keys: readonly string[] })
+  | (Message & { readonly op: "refuse"; readonly text: string })
+  | (Target & Words & { readonly op: "seen"; readonly by: AgreementAuthor; readonly n: number; readonly last?: string })
+
+export type Op = RuleOp | { readonly op: "used"; readonly ev: string }
+
+export function messageKey(messageId: string, sent: number): string {
+  return JSON.stringify([messageId, sent])
+}
+
+export function messageRuleId(text: string, key: string): string {
+  return createHash("sha256")
+    .update(JSON.stringify([normalizeAgreementText(text), key]))
+    .digest("hex")
+    .slice(0, 10)
+}
+
+function bounded(op: Op): Op {
+  if (op.op === "seen") return { ...op, n: agreementCount(op.n) }
+  if (op.op === "ack" || op.op === "drop") return { ...op, seen: agreementCount(op.seen) }
+  return op
+}
+
+export function line(op: Op): string {
+  return encode(bounded(op))
+}
+
+function encode(value: Op): string {
+  const { op } = value
+  if (op === "used") return JSON.stringify({ op, ev: value.ev })
+  const { t, id } = value
+  switch (op) {
+    case "add":
+    case "restore":
+      return JSON.stringify({ op, t, id, text: value.text, scope: value.scope })
+    case "retire":
+      return JSON.stringify({ op, t, id, by: value.by, text: value.text, scope: value.scope })
+    case "drop":
+    case "ack":
+      return JSON.stringify({ op, t, id, keys: [...new Set(value.keys)].sort(), seen: value.seen })
+    case "new":
+    case "again":
+      return JSON.stringify({ op, t, key: value.key, id, text: value.text, scope: value.scope })
+    case "breach":
+    case "refuse":
+      return JSON.stringify({ op, t, key: value.key, id, text: value.text })
+    case "propose":
+      return JSON.stringify({ op, t, key: value.key, id, reason: value.reason })
+    case "evict":
+      return JSON.stringify({ op, t, id, keys: [...new Set(value.keys)].sort() })
+    case "seen":
+      return JSON.stringify({
+        op,
+        t,
+        id,
+        by: value.by,
+        text: value.text,
+        scope: value.scope,
+        n: value.n,
+        last: value.last,
+      })
+  }
+}
+
+export function compareOps(a: RuleOp, b: RuleOp): number {
+  if (a.t !== b.t) return a.t - b.t
+  const left = line(a)
+  const right = line(b)
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
+export function validTime(t: unknown): t is number {
+  return typeof t === "number" && Number.isSafeInteger(t) && Math.abs(t) <= 8_640_000_000_000_000
+}
+
+function count(n: unknown): boolean {
+  return typeof n === "number" && Number.isInteger(n) && n >= 0
+}
+
+function nonempty(s: unknown): boolean {
+  return typeof s === "string" && s.trim().length > 0
+}
+
+function wording(s: unknown): boolean {
+  return typeof s === "string" && nonempty(s) && !/[\r\n]|<!--|-->/.test(s)
+}
+
+function known(input: unknown): input is Op {
+  if (!input || typeof input !== "object") return false
+  const v = input as Record<string, unknown>
+  if (v.op === "used") return typeof v.ev === "string" && /^[a-f0-9]{64}$/.test(v.ev)
+  if (!validTime(v.t) || typeof v.id !== "string" || !/^[0-9a-f]{10}$/.test(v.id)) return false
+  const words = () => wording(v.text) && (v.scope === "global" || v.scope === "project")
+  const author = () => v.by === "agent" || v.by === "human"
+  switch (v.op) {
+    case "add":
+    case "restore":
+      return words()
+    case "retire":
+      return author() && words()
+    case "seen":
+      return (
+        author() && words() && count(v.n) && (v.last === undefined || (typeof v.last === "string" && validDay(v.last)))
+      )
+    case "drop":
+    case "ack":
+    case "evict":
+      return (v.op === "evict" || count(v.seen)) && Array.isArray(v.keys) && v.keys.every(nonempty)
+    case "new":
+    case "again":
+      return nonempty(v.key) && words()
+    case "breach":
+      return nonempty(v.key) && (v.text === undefined || wording(v.text))
+    case "refuse":
+      return nonempty(v.key) && wording(v.text)
+    case "propose":
+      return nonempty(v.key) && nonempty(v.reason)
+    default:
+      return false
+  }
+}
+
+export function parseLog(text: string): { ops: Op[]; bad: number[] } {
+  const ops: Op[] = []
+  const bad: number[] = []
+  const found = new Set<string>()
+  const lines = text.split("\n")
+  if (lines.at(-1) === "") lines.pop()
+  for (const [index, raw] of lines.entries()) {
+    if (found.has(raw)) continue
+    try {
+      const value: unknown = JSON.parse(raw)
+      if (known(value) && encode(value) === raw) {
+        ops.push(bounded(value))
+        found.add(raw)
+        continue
+      }
+    } catch {
+      bad.push(index + 1)
+      continue
+    }
+    bad.push(index + 1)
+  }
+  return { ops, bad }
+}
+
+export function appendLog(text: string, additions: readonly Op[]): string {
+  const present = new Set(text.split("\n"))
+  let result = text && !text.endsWith("\n") ? text + "\n" : text
+  for (const op of additions) {
+    const raw = line(op)
+    if (!known(op)) throw new TypeError("Invalid agreement operation")
+    if (present.has(raw)) continue
+    present.add(raw)
+    result += raw + "\n"
+  }
+  return result
+}

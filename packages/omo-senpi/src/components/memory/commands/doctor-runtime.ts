@@ -7,6 +7,7 @@
 import { auditMemoryRepo, redactSecretLikeMaterial, type MemoryAuditReport } from "@oh-my-opencode/memory-core"
 import { parseCommandArgs } from "./args"
 import { projectionLimits } from "../projection-limits"
+import { checkAgreementLog, checkAgreementPicture } from "./doctor-agreements"
 import { checkProjection } from "./doctor-projection"
 import { estimateSystemTokens } from "./tokens"
 import {
@@ -114,6 +115,10 @@ export async function runDoctor(deps: MemoryCommandDeps, ctx: MemoryCommandConte
   if (repository.level === "ok") {
     const integrity = await checkRepositoryIntegrity(deps, repoDir)
     checks.push(integrity)
+    const log = await checkAgreementLog(repoDir)
+    if (log) checks.push(log)
+    const picture = await checkAgreementPicture(repoDir)
+    if (picture) checks.push(picture)
     const settings = deps.loadSettings().settings
     const warnTokens = settings.compile_warn_tokens
     const systemTokens = await estimateSystemTokens(repoDir)

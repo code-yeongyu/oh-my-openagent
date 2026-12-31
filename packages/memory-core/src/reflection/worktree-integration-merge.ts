@@ -3,7 +3,7 @@ import { dirname, join } from "node:path"
 import { existsSync, rm, writeFile } from "../fs/resilient"
 import { NO_AUTO_MAINTENANCE } from "../git/no-auto-maintenance"
 import { describeDirtyParent } from "../git/porcelain"
-import { commitTree } from "../git/private-tree"
+import { commitTree } from "../git/private-index"
 import type { ReflectionWorktree } from "./worktree"
 import { clearOwnedMerge, holdsExactlyTip, recordStrandedMerge } from "./worktree-integration-heal"
 import {

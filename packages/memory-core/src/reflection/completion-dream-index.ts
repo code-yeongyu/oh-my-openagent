@@ -1,6 +1,6 @@
 import { parseCatFileBatch } from "../git/repo-tree"
 import { dirname } from "node:path"
-import { commitTree, privateTree, type TreeGit } from "../git/private-tree"
+import { commitTree, privateTree, type TreeGit } from "../git/private-index"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import { redactSecretLikeMaterial } from "../sync/redact"
 import type { ReflectionWorktree } from "./worktree"

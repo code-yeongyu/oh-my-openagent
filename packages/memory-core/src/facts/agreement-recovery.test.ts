@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { agreementId } from "../agreements/format"
-import { agreementItemsOf } from "../agreements/ledger-file"
+import { readLedger } from "../agreements/ledger"
 import { AGREEMENTS_PATH } from "../agreements/types"
 import { GitMemoryRepo } from "../git"
 import { applyFactsBatch, type FactsBatch } from "./extraction"
@@ -59,51 +59,38 @@ async function fixture(date: string, partial: boolean) {
 }
 
 for (const partial of [false, true]) {
-  for (const [date, expected] of [
-    ["2026-10-01", 1],
-    ["2026-10-02", 2],
-  ] as const) {
-    test(`legacy recovery partial=${partial} date=${date} publishes migrated receipts with count ${expected}`, async () => {
-      const { root, repo, batch, recovery, pre } = await fixture(date, partial)
-      let published: FactsApplyRecovery | undefined
-      const result = await applyFactsRecovery(repo, recovery, 1, AUTHOR, {
-        batch,
-        publishRecovery: async (next) => {
-          expect(await repo.pathState.capture(AGREEMENTS_PATH)).toEqual(pre)
-          published = next
-        },
-      })
+  for (const date of ["2026-10-01", "2026-10-02"]) {
+    test(`saved picture wins on restart, partial=${partial} date=${date}`, async () => {
+      // given
+      const { repo, batch, recovery } = await fixture(date, partial)
+      // when
+      const result = await applyFactsRecovery(repo, recovery, 1, AUTHOR, { batch })
+      // then
       expect(result.outcome).toBe("committed")
-      expect(published?.agreementEventVersion).toBe(1)
-      expect(agreementItemsOf(await readFile(join(root, AGREEMENTS_PATH), "utf8"))[0]?.n).toBe(expected)
+      expect((await readLedger(repo)).rows[0]?.n).toBe(2)
       expect((await applyFactsBatch(repo, { ...batch, batchId: randomUUID() }, AUTHOR)).outcome).toBe("no_facts")
       expect((await repo.status()).trim()).toBe("")
-    }, 30_000)
+    })
   }
 }
 
-test("a failed commit after recovery publication leaves a resumable migrated envelope", async () => {
+test("a restart after moving HEAD finishes the files without a second receipt", async () => {
+  // given
   const { root, repo, batch, recovery } = await fixture("2026-10-02", true)
-  let published: FactsApplyRecovery | undefined
-  const commit = repo.commitPrepared.bind(repo)
-  repo.commitPrepared = async () => {
-    throw new Error("fixture commit failure")
+  const setter = repo.pathState.writeIndexIfIdentity.bind(repo.pathState)
+  repo.pathState.writeIndexIfIdentity = async () => {
+    throw new Error("interrupted after update-ref")
   }
-  let failure: unknown
-  try {
-    await applyFactsRecovery(repo, recovery, 1, AUTHOR, {
-      batch,
-      publishRecovery: async (next) => {
-        published = next
-      },
-    })
-  } catch (error) {
-    failure = error
-  }
-  if (!(failure instanceof Error)) throw new Error("expected commit failure")
-  expect(failure.message).toBe("fixture commit failure")
-  repo.commitPrepared = commit
-  if (published === undefined) throw new Error("migration was not published")
-  expect((await applyFactsRecovery(repo, published, 1, AUTHOR)).outcome).toBe("committed")
-  expect(agreementItemsOf(await readFile(join(root, AGREEMENTS_PATH), "utf8"))[0]?.n).toBe(2)
-}, 30_000)
+  // when
+  await expect(applyFactsRecovery(repo, recovery, 1, AUTHOR, { batch })).rejects.toThrow("interrupted")
+  const committed = await repo.head()
+  repo.pathState.writeIndexIfIdentity = setter
+  const restart = new GitMemoryRepo({ dir: root, agentId: "fixture" })
+  const result = await applyFactsRecovery(restart, recovery, 1, AUTHOR)
+  // then
+  expect(result.outcome).toBe("committed")
+  expect(await restart.head()).toBe(committed)
+  expect((await readLedger(restart)).rows[0]?.n).toBe(2)
+  expect(await readFile(join(root, AGREEMENTS_PATH), "utf8")).toContain("agreement-id:")
+  expect((await restart.status()).trim()).toBe("")
+})

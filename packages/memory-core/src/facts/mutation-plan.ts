@@ -2,8 +2,11 @@ import { createHash } from "node:crypto"
 import { existsSync, readFile } from "../fs/resilient"
 import { join } from "node:path"
 
+import { AGREEMENTS_LOG_PATH } from "../agreements/ops"
+import { ledgerPaths, planPath, readSurfaces, sameLedgerInput } from "../agreements/publication"
+import { finishPublication } from "../agreements/publish-verified"
 import { renderAgreementsTarget } from "./agreements-target"
-import type { AgreementEvent } from "../agreements/mutate"
+import type { AgreementEvent } from "../agreements/types"
 import {
   AGREEMENTS_PATH,
   DEFAULT_AGREEMENTS_POLICY,
@@ -42,6 +45,10 @@ export class FactsPlanParentDirtyError extends Error {
 export interface FactsApplyRecovery {
   readonly version: 1
   readonly agreementEventVersion?: 1
+  readonly agreementLogVersion?: 1
+  readonly agreementThreshold?: number
+  readonly noteRecords?: readonly FactsExtractionRecord[]
+  readonly notesDeferred?: boolean
   readonly batchId: string
   readonly headBeforeApply: string
   readonly recordsHash: string
@@ -56,7 +63,10 @@ export async function planFactsMutation(
   onAliasTie?: (tie: FactsAliasTie) => void,
   agreements: AgreementsPolicy = DEFAULT_AGREEMENTS_POLICY,
   onAgreementEvent?: (event: AgreementEvent) => void,
+  attempt = 1,
+  notesOnly = false,
 ): Promise<FactsApplyRecovery> {
+  if (batch.agreements?.length) await finishPublication(repo)
   const headBeforeApply = await repo.head()
   if (headBeforeApply === null) throw new Error("facts repository has no HEAD")
   // Swap debris is settled before the pre-state is captured, so a restored target is captured as restored; the
@@ -67,44 +77,49 @@ export async function planFactsMutation(
   })
   const routing = await withLiveLedgers(repo, await planFactsRouting(repo.dir, batch.records, people, onAliasTie))
   const agreementRecords = batch.agreements ?? []
-  const ledger =
-    agreementRecords.length === 0 ? undefined : await renderAgreementsTarget(repo.dir, agreementRecords, agreements)
-  for (const event of ledger?.events ?? []) onAgreementEvent?.(event)
-  const paths = [...factsRoutingPaths(routing), ...(ledger?.content === undefined ? [] : [AGREEMENTS_PATH])].sort()
-  const pre = await repo.pathState.captureAll(paths)
-  const parentStatus = (await repo.status()).trim()
-  if (parentStatus.length > 0) throw new FactsPlanParentDirtyError(describeDirtyParent(parentStatus))
+  let paths = factsRoutingPaths(routing).slice()
+  const pre = await repo.pathState.captureAll(agreementRecords.length ? [...paths, ...ledgerPaths] : paths)
+  const ledger = agreementRecords.length
+    ? renderAgreementsTarget(await readSurfaces(repo, headBeforeApply, pre), agreementRecords, agreements)
+    : undefined
+  if (ledger?.images) paths.push(...ledgerPaths)
+  paths.sort()
+  const parentStatus = (await repo.status())
+    .split(/\r?\n/)
+    .filter((line) => line && !((ledger?.images || notesOnly) && ledgerPaths.includes(line.slice(3))))
+    .join("\n")
+  const deferred = !!ledger?.images && batch.records.length > 0 && !!parentStatus.trim()
+  if (parentStatus.trim() && !deferred) throw new FactsPlanParentDirtyError(describeDirtyParent(parentStatus))
+  if (deferred) paths = ledgerPaths.slice()
   const content = new Map<string, string>()
-  for (const [path, records] of routing.notes) {
+  for (const [path, records] of deferred ? [] : routing.notes) {
     content.set(path, await renderFactsNote(repo.dir, path, records))
   }
-  if (people?.enabled === true) {
+  if (!deferred && people?.enabled === true) {
     const rendered = await renderPersonTargets(repo.dir, routing, people)
     for (const [path, value] of rendered) content.set(path, value)
   }
-  if (ledger?.content !== undefined) content.set(AGREEMENTS_PATH, ledger.content)
+  if (ledger?.images) {
+    content.set(AGREEMENTS_PATH, ledger.images.picture)
+    content.set(AGREEMENTS_LOG_PATH, ledger.images.log)
+  }
   const planned: FactsRecoveryPath[] = []
   for (const path of paths) {
     const before = pre.get(path)
     const value = content.get(path)
     if (before === undefined || value === undefined) throw new Error(`Incomplete facts mutation plan: ${path}`)
-    const worktreeOid = await repo.pathState.hashWorktreeBlob(value, true)
-    const indexOid = await repo.pathState.hashIndexBlob(path, value, true)
-    // Owner-only like every file of the store (fs/resilient); win32 reports every file as 0644 (path-state).
-    const mode =
-      process.platform === "win32" ? 0o644 : before.worktree.kind === "file" ? before.worktree.mode & 0o700 : 0o600
-    planned.push({
-      path,
-      pre: before,
-      post: {
-        index: { mode: before.index?.mode ?? "100644", oid: indexOid },
-        worktree: { kind: "file", mode, oid: worktreeOid },
-      },
-    })
+    planned.push(await planPath(repo, path, before, value))
   }
+  if (ledger && (!(await sameLedgerInput(repo, pre)) || (await repo.head()) !== headBeforeApply)) {
+    if (attempt >= 3) throw new Error("Agreement files moved during facts planning")
+    return planFactsMutation(repo, batch, people, onAliasTie, agreements, onAgreementEvent, attempt + 1)
+  }
+  for (const event of ledger?.events ?? []) onAgreementEvent?.(event)
   return {
     version: 1,
     ...(agreementRecords.length === 0 ? {} : { agreementEventVersion: 1 as const }),
+    ...(ledger?.images && batch.records.length && { noteRecords: batch.records, notesDeferred: deferred }),
+    ...(ledger?.images && { agreementLogVersion: 1 as const, agreementThreshold: agreements.needsHumanThreshold }),
     batchId: batch.batchId,
     headBeforeApply,
     recordsHash: factsRecordsHash(batch.records, batch.agreements),
