@@ -31,12 +31,19 @@ function digest(parts: readonly string[]): string {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex")
 }
 
-// A picture can arrive before its log. The owner wins even if intake already recorded a used line.
+// Only digests claimed by every copy of a message on a rule can displace a released receipt.
 export function releasedReceipts(ops: readonly Op[]) {
   const used = new Set<string>()
   for (const op of ops) if (op.op === "used") used.add(op.ev)
   const released = new Set(used)
-  for (const op of ops) if ("events" in op) for (const ev of op.events ?? []) released.delete(ev)
+  const shared = new Map<string, Set<string>>()
+  for (const op of ops) {
+    if (!("events" in op) || !op.events) continue
+    const key = JSON.stringify([op.id, op.key])
+    const events = new Set(op.events)
+    shared.set(key, shared.get(key)?.intersection(events) ?? events)
+  }
+  for (const events of shared.values()) for (const ev of events) released.delete(ev)
   return { used, released }
 }
 

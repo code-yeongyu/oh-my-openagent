@@ -162,6 +162,8 @@ test("a breach changes just the imperative, including when it supplies a differe
     ["Always confirm", "Always confirm"],
     ['Always confirm [about "other"]', "Always confirm"],
     [quoted, quoted],
+    [rule.text + ".", "Confirm"],
+    [rule.text + '!? [about "other"]', "Confirm"],
   ]) {
     // when
     const result = decideMessage(initial, { op: "breach", id, text, source: request.source, sentAt: 2 }, options)
@@ -199,5 +201,30 @@ test("canonical JSON escapes invisible and control characters without changing l
     expect(decode(text)).toEqual({ text })
     expect(decideCommand([], { op: "add", text, scope: "global" }, 1).ops[0]).toMatchObject({ text: expected })
     expect(decideMessage([], { ...request, text }, options).ops[0]).toMatchObject({ text: expected })
+  }
+})
+
+test("seventh seeds 21 and 26: a second breach keeps the last valid correction with or without the log", () => {
+  // given
+  const text = "Verify [until 2099-01-01]"
+  const start = decideMessage([], { ...request, text: "Ask [until 2099-01-01]" }, options).ops
+  const id = start[0]?.id
+  if (!id) throw Error("missing rule")
+  const breach = (ops: readonly Op[], text: string, sentAt: number) => {
+    const source = { sessionId: "s", messageId: String(sentAt) }
+    return decideMessage(ops, { op: "breach", id, text, sentAt, source }, options).ops
+  }
+  const known = [...start, ...breach(start, "Verify", 2)]
+  const copy: Op[] = [{ op: "seen", t: 0, id, text, scope: "global", by: "agent", n: 1 }]
+  for (const next of ["Watch [about", "Watch [except", "Watch [until", text + "!?"]) {
+    for (const prior of [known, copy]) {
+      // when
+      const merged = [...breach(prior, next, 3), ...new Set([...prior, ...known])]
+      const add = decideCommand(merged, { op: "add", text, scope: "global" }, 4)
+      // then
+      expect(project(merged, options).rows).toMatchObject([{ id, text, n: 2 }])
+      expect(add.outcome).toBe("restore")
+      expect(project([...merged, ...add.ops], options).rows).toMatchObject([{ id, text, by: "human", n: 2 }])
+    }
   }
 })

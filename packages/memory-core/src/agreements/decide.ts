@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto"
 import { sourceEventKey, releasedReceipts, recordReceipts } from "./events"
 import { releasedAgreementId, normalizeAgreementText } from "./format"
-import { canonicalInput, decode, encode, ended, validateNewText } from "./row-fields"
+import { canonicalInput, decode, ended, validateNewText, withCreationFields } from "./row-fields"
 import { isPerson, messageKey, messageRuleId, validTime, type Op, type RuleOp } from "./ops"
 import { waitingRows } from "./picture"
 import { project, type Projection, type Row, type Rule } from "./project"
@@ -93,15 +93,7 @@ function evict(ops: readonly Op[], row: Row, view: Projection, sent: number): Ru
 
 function breachWording(rule: Rule, stronger?: string) {
   if (!stronger) return
-  const text = decode(stronger).text
-  if (rule.literal) return text
-  try {
-    return encode({ ...decode(rule.text), text })
-  } catch (error) {
-    if (!(error instanceof TypeError)) throw error
-    // An ambiguous suffix prevents only the optional rewording.
-    return undefined
-  }
+  return rule.literal ? decode(stronger).text : withCreationFields(rule.text, stronger)
 }
 
 export function decideMessage(

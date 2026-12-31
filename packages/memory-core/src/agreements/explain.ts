@@ -3,7 +3,7 @@ import { type Op } from "./ops"
 import { currentHistory } from "./sightings"
 import { pictureFile } from "./picture"
 import { memoryExpiresAtMs } from "../memfs"
-import { sourceEventKey } from "./events"
+import { releasedReceipts, sourceEventKey } from "./events"
 import { parseAgreementsLedger } from "./format"
 import type { Projection } from "./project"
 import type { AgreementItem, AgreementSourceEvent } from "./types"
@@ -84,18 +84,12 @@ function receiptMatch(
 ) {
   const event = sourceEventKey(id, source)
   if (!ops) return receipts.includes(event)
-  let owned = false
-  for (const op of ops) {
-    if (!("events" in op) || !op.events?.includes(event)) continue
-    if (op.id === id) return true
-    owned = true
-  }
-  if (owned) return false
+  if (ops.some((op) => "events" in op && op.id === id && op.events?.includes(event))) return true
   if (
     items.some((item) => item.id === id && item.log) &&
     !currentHistory(ops).some((op) => "id" in op && op.id === id) &&
     receipts.includes(event)
   )
     return "uncertain"
-  return ops.some((op) => op.op === "used" && op.ev === event)
+  return releasedReceipts(ops).released.has(event)
 }

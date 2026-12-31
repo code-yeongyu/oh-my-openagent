@@ -115,6 +115,9 @@ This preserves an earlier released receipt for a literal rule when the same
 message also applies to its structured twin. The session ID stays out of the log. Each intake
 imports other EVENT digests as `used` for the released ID. If the picture
 arrives first, the message operation establishes ownership when it arrives.
+If no writer of a structured breach saw the released receipt for its literal
+twin, replay on that twin can count once more because the log cannot
+distinguish this history from a picture arriving before its log.
 Source lines identify speakers for explanation only and do not establish a rule.
 
 Writers read HEAD, the index and the working tree. They collect log lines
