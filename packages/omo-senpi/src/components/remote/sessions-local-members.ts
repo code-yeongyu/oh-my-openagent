@@ -67,9 +67,10 @@ export function localSessionMembers(hostOn: HostOn, ownDevice = false) {
   ): Promise<Outcome<T>> => {
     const probe: WireProbe = { sent: false }
     try {
-      const host = await hostOn(probing(probe, CHANGING))
       const durable = target.row?.durable_id ?? target.session
-      const found = await localOwner(host, durable, { requireOperator: ownDevice })
+      const { owner: found, host } = await localOwner(() => hostOn(probing(probe, CHANGING)), durable, {
+        requireOperator: ownDevice,
+      })
       if (found === "listing_incomplete") return incompleteEngineListing(target.device)
       if (found === "not_found") return notHeld(target.device, target.session)
       if (ownDevice && found.endpoint_kind === "tui")

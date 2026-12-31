@@ -12,6 +12,7 @@ import {
   SESSION_ID,
   type World,
 } from "../../../../device-service-core/test/local-api/conformance/world.ts"
+import { resolveRpcSocketTransport } from "../../../../senpi-task/src/runners/rpc-host/socket-transport"
 import { type ContractHost, withContractHost } from "../../../../senpi-task/src/runners/rpc-host/testing/contract-host"
 import { createLiveThreadSurface } from "../thread/live-surface"
 import { DEADLINES } from "./deadlines"
@@ -1527,5 +1528,121 @@ test("#given only a desktop host responds #then the CLI can still confirm absenc
       }),
     )
     expect(await local.members.read({ device: "local", session: "other" })).toMatchObject({ code: "not_found" })
+  })
+})
+
+test.each([
+  [1, "a still registry"],
+  [2, "a still registry"],
+  [2, "an earlier change"],
+  [3, "an earlier change"],
+])(
+  "#given an engine that registers as the operator is asked the %i. time, with %s #when its session is addressed #then no answer after that calls it absent",
+  async (time, before) => {
+    await withContractHost({ durableId: "operator" }, async (operator) => {
+      await withContractHost({ keyRoot: operator.root }, async (late) => {
+        const entry = (socket: string) => ({
+          dir: operator.root,
+          socket,
+          identity: "endpoint" as const,
+          endpoint_kind: "rpc_host" as const,
+          registry_version: null,
+        })
+        const asked = () => operator.frames.filter(({ frame }) => frame["type"] === "list_sessions").length
+        const local = createLocalSessions(
+          async (connect) =>
+            createLiveThreadSurface(undefined, {
+              connect,
+              socket: operator.socket,
+              keyRoot: operator.root,
+              env: { OMO_CODING_AGENT_DIR: operator.root },
+              enumerations: new Map(),
+              registry: async () => [
+                entry(operator.socket),
+                ...(before === "an earlier change" && asked() > 0 ? [entry(join(operator.root, "gone.sock"))] : []),
+                ...(asked() >= time ? [entry(late.socket)] : []),
+              ],
+            }),
+          { ownDevice: true },
+        )
+        const answer = await local.members.read({ device: "local", session: "dur-selected" })
+        // A lookup that ended before the engine registered was right. One that ended after it must have found it.
+        expect(answer).toMatchObject(asked() >= time ? { kind: "ok" } : { code: "not_found" })
+        expect(await local.members.read({ device: "local", session: "nowhere" })).toMatchObject({ code: "not_found" })
+      })
+    })
+  },
+)
+
+test.each([
+  [1, "a still registry"],
+  [2, "a still registry"],
+  [2, "an earlier change"],
+])(
+  "#given a dead engine that is back on its socket as the operator is asked the %i. time, with %s #when its session is addressed #then no answer after that calls it absent",
+  async (time, before) => {
+    await withContractHost({ durableId: "operator" }, async (operator) => {
+      await withContractHost({ keyRoot: operator.root }, async (shard) => {
+        const entry = (socket: string) => ({
+          dir: operator.root,
+          socket,
+          identity: "endpoint" as const,
+          endpoint_kind: "rpc_host" as const,
+          registry_version: null,
+        })
+        const asked = () => operator.frames.filter(({ frame }) => frame["type"] === "list_sessions").length
+        const back = (await resolveRpcSocketTransport(shard.socket))?.address
+        const nobody = join(operator.root, "nobody.sock")
+        const local = createLocalSessions(
+          async (probe) =>
+            createLiveThreadSurface(undefined, {
+              connect: (address) => probe(address === back && asked() < time ? nobody : address),
+              socket: operator.socket,
+              keyRoot: operator.root,
+              env: { OMO_CODING_AGENT_DIR: operator.root },
+              enumerations: new Map(),
+              registry: async () => [
+                entry(operator.socket),
+                entry(shard.socket),
+                ...(before === "an earlier change" && asked() > 0 ? [entry(join(operator.root, "gone.sock"))] : []),
+              ],
+            }),
+          { ownDevice: true },
+        )
+        const answer = await local.members.read({ device: "local", session: "dur-selected" })
+        expect(answer).toMatchObject(asked() >= time ? { kind: "ok" } : { code: "not_found" })
+        expect(await local.members.read({ device: "local", session: "nowhere" })).toMatchObject({ code: "not_found" })
+      })
+    })
+  },
+)
+
+test("#given a registry that never holds still #when a session is not found #then the listing is incomplete, not the session absent", async () => {
+  await withContractHost({ durableId: "operator" }, async (operator) => {
+    let reads = 0
+    const local = createLocalSessions(
+      async (connect) =>
+        createLiveThreadSurface(undefined, {
+          connect,
+          socket: operator.socket,
+          keyRoot: operator.root,
+          env: { OMO_CODING_AGENT_DIR: operator.root },
+          enumerations: new Map(),
+          registry: async () => [
+            {
+              dir: operator.root,
+              socket: join(operator.root, `gone-${reads++}.sock`),
+              identity: "endpoint",
+              endpoint_kind: "rpc_host",
+              registry_version: null,
+            },
+          ],
+        }),
+      { ownDevice: true },
+    )
+    expect(await local.members.read({ device: "local", session: "nowhere" })).toMatchObject({
+      code: "device_unavailable",
+      details: { reason: "listing_incomplete" },
+    })
   })
 })
