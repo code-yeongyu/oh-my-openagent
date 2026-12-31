@@ -46,6 +46,7 @@ export {
 export { writeChildWriteConfinement } from "../worker/child-write-confinement"
 
 // Inspect retained copies and verify their session entries only when copies need attention.
+export { reportNoticeFailure } from "../worker/retained-state"
 export { deliverCopyNotice, scanRetainedCopies } from "../worker/retained-copies"
 
 type CommandRegistrar = (pi: MemoryCommandPort, deps: MemoryCommandDeps) => void

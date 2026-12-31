@@ -1646,6 +1646,8 @@
     "packages/omo-senpi/src/components/memory/worker/retained-copies.ts",
     "packages/omo-senpi/src/components/memory/worker/retained-notice.ts",
     "packages/omo-senpi/src/components/memory/worker/retained-session.ts",
+    "packages/omo-senpi/src/components/memory/worker/retained-snapshot.ts",
+    "packages/omo-senpi/src/components/memory/worker/retained-state.ts",
     "packages/omo-senpi/src/components/memory/worker/run-artifacts.ts",
     "packages/omo-senpi/src/components/memory/worker/run-completion-record.ts",
     "packages/omo-senpi/src/components/memory/worker/run-finalization-claim.ts",

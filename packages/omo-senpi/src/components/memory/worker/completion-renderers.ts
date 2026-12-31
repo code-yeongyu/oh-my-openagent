@@ -20,11 +20,18 @@ import { sanitizeReflectionReport, type ReflectionRecap } from "./reflection-rec
 type ReflectionCompletionEntry = ReflectionCompletionRecord & {
   readonly recap?: ReflectionRecap
   readonly retainedErrors?: readonly string[]
+  readonly retainedWarning?: string
 }
 
 export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletionEntry> = (entry, options, theme) => {
   const record = entry.data
   if (record === undefined) return undefined
+  if (typeof record.retainedWarning === "string")
+    return buildNoticeBox(
+      { title: "Memory notice", tone: "warning", why: stripTerminalControls(record.retainedWarning) },
+      options,
+      theme,
+    )
   const retained = record.retainedFolder
     ? "Earlier versions and any later saves to them are in " + stripTerminalControls(record.retainedFolder)
     : undefined

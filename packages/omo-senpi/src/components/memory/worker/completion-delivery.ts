@@ -32,14 +32,22 @@ export async function consumePendingReflectionCompletions(
   }
 
   const pending: ReflectionCompletionRecord[] = []
+  const problems = new Map<string, string>()
   const scanned = await readCachedRecords(completionsDir, names)
   for (const [index, name] of names.entries()) {
     // One the health reader cannot read is still tried here, such as an outcome a newer version wrote.
     if (scanned[index]?.record?.pending === false) continue
-    const record = await readCompletionRecord(join(completionsDir, name))
+    const path = join(completionsDir, name)
+    const record = await readCompletionRecord(path, (reason) =>
+      problems.set(name.slice(0, -5), path + " (" + reason + ")"),
+    )
     if (record?.identity === identity && record.delivery.status === "pending") pending.push(record)
   }
-  await recoverRetainedNotices(live, pending)
+  try {
+    await recoverRetainedNotices(live, pending, problems)
+  } catch (error) {
+    await reportFailure(live, "omo-kept", error)
+  }
   pending.sort((left, right) => Date.parse(right.finishedAt) - Date.parse(left.finishedAt))
 
   const cutoff = nowMs - COMPLETION_MAX_AGE_MS
@@ -57,8 +65,12 @@ export async function consumePendingReflectionCompletions(
       record.notifyDirtyParent ||
       record.retainedFolder
     ) {
-      const result = await deliverReflectionCompletion(completionsDir, record, live)
-      if (result.delivery.status === "consumed") consumed.push(result)
+      try {
+        const result = await deliverReflectionCompletion(completionsDir, record, live)
+        if (result.delivery.status === "consumed") consumed.push(result)
+      } catch (error) {
+        await reportFailure(live, record.runId, error)
+      }
     } else {
       collapsed.push(record)
     }
@@ -66,10 +78,39 @@ export async function consumePendingReflectionCompletions(
 
   if (collapsed.length > 0) {
     live.api.appendEntry(REFLECTION_SUMMARY_ENTRY_TYPE, summarize(collapsed))
-    for (const record of collapsed) consumed.push(await markDelivered(completionsDir, record, live.sessionId))
   }
-  for (const record of stale) consumed.push(await markDelivered(completionsDir, record, live.sessionId))
+  for (const record of [...collapsed, ...stale]) {
+    try {
+      consumed.push(await markDelivered(completionsDir, record, live.sessionId))
+    } catch (error) {
+      await reportFailure(live, record.runId, error)
+    }
+  }
   return consumed
+}
+
+async function reportFailure(live: ReflectionLiveSession, runId: string, error: unknown) {
+  try {
+    const { reportNoticeFailure } = await import("#omo-memory-commands-runtime")
+    const path =
+      error instanceof Error && "dest" in error
+        ? error.dest
+        : error instanceof Error && "path" in error
+          ? error.path
+          : undefined
+    const reason = errorCode(error) ?? describe(error)
+    await reportNoticeFailure(
+      live,
+      runId,
+      typeof path === "string" ? path.replace(/\.tmp-[a-f0-9-]+$/u, "") + " (" + reason + ")" : reason,
+    )
+  } catch (loadError) {
+    live.logger?.warn("Could not load memory notice handler", {
+      runId,
+      error: describe(error),
+      loadError: describe(loadError),
+    })
+  }
 }
 
 export async function deliverReflectionCompletion(

@@ -1,7 +1,7 @@
 import { join } from "node:path"
 
 import { keptNotesFolder, resolveCommonGitDir } from "@oh-my-opencode/memory-core"
-import { existsSync, lstatSync, readFile, readdir, realpathSync } from "@oh-my-opencode/memory-core/fs"
+import { existsSync, lstatSync, readdir, realpathSync } from "@oh-my-opencode/memory-core/fs"
 
 import type { ReflectionCompletionRecord, ReflectionLiveSession } from "./completion-contracts"
 
@@ -23,30 +23,22 @@ export async function deliverRetainedNotice(live: ReflectionLiveSession, notice:
 export async function recoverRetainedNotices(
   live: ReflectionLiveSession,
   pending: readonly ReflectionCompletionRecord[],
+  problems: ReadonlyMap<string, string> = new Map(),
 ) {
   const context = live.identityContext
   if (!context || context.oneShot || !live.retainedSession) return
   const root = join(resolveCommonGitDir(context.identityPaths.repo), "omo-kept")
   if (!existsSync(root) || !lstatSync(root).isDirectory()) return
-  const index = join(root, "+notified")
   const known = new Set(pending.filter((record) => record.retainedFolder).map((record) => record.runId))
-  // Only complete, quoted names count. A torn append leaves the per-run receipt authoritative.
-  const reported = new Set(
-    (
-      await readFile(index, "utf8").catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== "ENOENT") live.logger?.warn("Could not read retained notice index", { error: String(error) })
-        return ""
-      })
-    ).split("\n"),
-  )
+  // A name in the old +notified index cannot identify a replacement folder.
   const runs = (await readdir(root, { withFileTypes: true }))
-    .filter((run) => run.isDirectory() && !known.has(run.name) && !reported.has(JSON.stringify(run.name)))
+    .filter((run) => run.isDirectory() && !known.has(run.name))
     .map((run) => run.name)
   if (!runs.length) return
 
   async function scan() {
     const { scanRetainedCopies } = await import("#omo-memory-commands-runtime")
-    await scanRetainedCopies(live, realpathSync(root), runs)
+    await scanRetainedCopies(live, realpathSync(root), runs, problems)
   }
   // A late write through an open descriptor can change even an old, identical copy.
   // Recheck these on every start, but never make startup wait for a backlog.

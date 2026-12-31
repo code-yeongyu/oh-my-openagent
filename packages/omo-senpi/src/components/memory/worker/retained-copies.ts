@@ -1,21 +1,25 @@
-import { basename, dirname, join } from "node:path"
+import { join } from "node:path"
+import { mkdir } from "@oh-my-opencode/memory-core/fs"
 
-import { appendFile, existsSync, lstat, mkdir, readFile, readdir } from "@oh-my-opencode/memory-core/fs"
-
+import { isRecord } from "../wiring-context"
 import type { ReflectionLiveSession } from "./completion-contracts"
 import { confirmNotice } from "./retained-confirmation"
 import type { Notice } from "./retained-notice"
-import { readRunJson, writeRunJsonAtomic } from "./run-artifacts"
+import { noticeError, retainedSnapshot } from "./retained-snapshot"
+import { noticeState, reportNoticeFailure } from "./retained-state"
 
-// The index is only a shortcut. Per-run receipts survive a lost index, failed
-// append or interrupted migration from versions that only wrote notified.json.
-async function remember(root: string, names: string[], live: ReflectionLiveSession) {
-  if (!names.length) return
-  await appendFile(join(root, "+notified"), "\n" + names.map((name) => JSON.stringify(name)).join("\n") + "\n", {
-    mode: 0o600,
-  }).catch((error) => {
-    live.logger?.warn("Could not update retained notice index", { error: String(error) })
-  })
+interface Receipt {
+  version: string
+  delivery: Notice["delivery"]
+}
+
+function isReceipt(value: unknown): value is Receipt {
+  return (
+    isRecord(value) &&
+    typeof value.version === "string" &&
+    isRecord(value.delivery) &&
+    value.delivery.status === "consumed"
+  )
 }
 
 export async function deliverCopyNotice(
@@ -23,92 +27,51 @@ export async function deliverCopyNotice(
   notice: Notice,
   folder?: string,
   recovered = false,
+  problem?: string,
 ) {
   const session = live.retainedSession
   if (!session) return
   if (!folder) return confirmNotice(live, notice)
   const context = live.identityContext
   if (!context) return
-  const { changed, errors, control } = await checkRun(folder, context.identityPaths.repo)
-  if (recovered && !changed && !errors.length) return
-  const receipt = join(control, "notified.json")
-  return session.withClaim(join(control, "notice.lock"), notice.runId, async () => {
-    if (existsSync(receipt)) return readRunJson<Notice["delivery"]>(receipt)
-    const proof = await confirmNotice(live, errors.length ? { ...notice, retainedErrors: errors } : notice, control)
-    if (!proof) return
-    await writeRunJsonAtomic(receipt, proof)
-    if (notice.retainedFolder) await remember(dirname(notice.retainedFolder), [basename(notice.retainedFolder)], live)
-    return proof
-  })
-}
-
-function describe(path: string, error: unknown) {
-  const reason = error instanceof Error && "code" in error ? String(error.code) : String(error)
-  const source = error instanceof Error && "path" in error && typeof error.path === "string" ? error.path : path
-  return source + " (" + reason + ")"
-}
-
-async function differs(saved: string, current: string | undefined, errors: string[]): Promise<boolean> {
-  let changed = false
-  for (const entry of await readdir(saved, { withFileTypes: true })) {
-    const copy = join(saved, entry.name)
-    const path = current && join(current, entry.name)
-    try {
-      const stat = path
-        ? await lstat(path).catch((error: NodeJS.ErrnoException) => {
-            if (error.code !== "ENOENT") throw error
-            return undefined
-          })
-        : undefined
-      if (entry.isDirectory()) {
-        // Inspect saved descendants even after a move removed their parent. Never follow a new symlink.
-        if (await differs(copy, stat?.isDirectory() ? path : undefined, errors)) changed = true
-      } else if (entry.isFile()) {
-        const body = await readFile(copy)
-        if (!path || !stat?.isFile() || !body.equals(await readFile(path))) changed = true
-      }
-    } catch (error) {
-      errors.push(describe(copy, error))
-    }
-  }
-  return changed
-}
-
-async function checkRun(folder: string, repo: string) {
-  const errors: string[] = []
-  let changed = false
-  let control = folder
+  const snapshot = await retainedSnapshot(folder, context.identityPaths.repo, problem)
+  const { version, errors } = snapshot
+  const state = noticeState(folder, version, errors)
+  const prior = await state.read("notified.json", isReceipt)
+  if (prior?.version === version) return prior.delivery
+  if (recovered && !snapshot.changed && !errors.length && (!prior || !snapshot.files)) return
   try {
-    for (const attempt of await readdir(folder, { withFileTypes: true })) {
-      if (!attempt.isDirectory()) continue
-      const saved = join(folder, attempt.name)
-      try {
-        if (await differs(saved, repo, errors)) changed = true
-      } catch (error) {
-        errors.push(describe(saved, error))
-      }
-    }
+    await mkdir(state.control, { recursive: true, mode: 0o700 })
+    return await session.withClaim(join(state.control, "notice.lock"), notice.runId, async () => {
+      // A competing session may have completed delivery since the scan.
+      const receipt = await state.read("notified.json", isReceipt)
+      if (receipt?.version === version) return receipt.delivery
+      const proof = await confirmNotice(live, notice, state)
+      if (!proof) return
+      const before = errors.length
+      await state.write("notified.json", { version, delivery: proof })
+      if (errors.length > before && before === 0)
+        await reportNoticeFailure(live, notice.runId, errors[before] ?? folder, state)
+      return proof
+    })
   } catch (error) {
-    // The run itself may be inaccessible. Keep the claim and receipt outside it.
-    errors.push(describe(folder, error))
-    control = join(dirname(dirname(folder)), "omo-notice-errors", basename(folder))
-    await mkdir(control, { recursive: true, mode: 0o700 })
+    await reportNoticeFailure(live, notice.runId, noticeError(folder, error), state)
+    return undefined
   }
-  return { changed, errors, control }
 }
 
-export async function scanRetainedCopies(live: ReflectionLiveSession, root: string, runs: string[]) {
+export async function scanRetainedCopies(
+  live: ReflectionLiveSession,
+  root: string,
+  runs: string[],
+  problems: ReadonlyMap<string, string>,
+) {
   const context = live.identityContext
   if (!context) return
-  const legacy: string[] = []
   for (const runId of runs) {
     if (!live.retainedSession?.current()) break
     const folder = join(root, runId)
     try {
-      if (existsSync(join(folder, "notified.json"))) {
-        legacy.push(runId)
-        continue
-      }
       await deliverCopyNotice(
         live,
         {
@@ -119,10 +82,10 @@ export async function scanRetainedCopies(live: ReflectionLiveSession, root: stri
         },
         folder,
         true,
+        problems.get(runId),
       )
     } catch (error) {
-      live.logger?.warn("Could not deliver retained copy notice", { folder, error: String(error) })
+      await reportNoticeFailure(live, runId, noticeError(folder, error))
     }
   }
-  await remember(root, legacy, live)
 }

@@ -1,54 +1,11 @@
-import { expect, onTestFinished, spyOn, test } from "bun:test"
-import { appendFileSync, mkdirSync, realpathSync, writeFileSync } from "node:fs"
-import { mkdtemp, rm } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { expect, spyOn, test } from "bun:test"
+import { appendFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 import * as fs from "@oh-my-opencode/memory-core/fs"
 import { consumePendingReflectionCompletions, renderReflectionCompletionEntry } from "./completion"
-import { recapFixture } from "./reflection-recap.test-support"
 import { recoverRetainedNotices } from "./retained-notice"
-import { createRetainedSession } from "./retained-session"
-
-async function fixture() {
-  const root = realpathSync.native(await mkdtemp(join(tmpdir(), "kept-session-")))
-  onTestFinished(() => rm(root, { recursive: true, force: true }))
-  const { context, completionsDir, record } = await recapFixture(root, { finishedAt: new Date().toISOString() })
-  const repo = context.identityPaths.repo
-  const kept = join(repo, ".git", "omo-kept")
-  const current = join(repo, "work.md")
-  mkdirSync(kept, { recursive: true })
-  writeFileSync(current, "New text")
-  function save(id: string, text = "Editor save", subdir = "") {
-    const folder = join(kept, id, "attempt", subdir)
-    mkdirSync(folder, { recursive: true })
-    const path = join(folder, "work.md")
-    writeFileSync(path, text)
-    return path
-  }
-  const entries: unknown[] = []
-  const scans: Promise<unknown>[] = []
-  function session(id: string, write?: (entry: unknown, file: string) => void) {
-    const file = join(root, id + ".jsonl")
-    let leaf: unknown
-    const sessionManager = { getLeafEntry: async () => leaf, getSessionFile: () => write && file }
-    return {
-      identityContext: context,
-      sessionId: id,
-      trackNoticeScan: (scan: Promise<unknown>) => scans.push(scan),
-      retainedSession: createRetainedSession({ sessionManager }, () => true),
-      api: {
-        registerEntryRenderer() {},
-        appendEntry(customType: string, data?: unknown) {
-          entries.push(data)
-          leaf = { type: "custom", customType, data, id: "entry-" + entries.length }
-          write?.(leaf, file)
-        },
-      },
-    }
-  }
-  return { kept, entries, scans, session, save, context, completionsDir, record }
-}
+import { retainedFixture as fixture } from "./retained-recovery.test-support"
 
 test.each([
   [false, ""],
@@ -113,22 +70,21 @@ test.each(["buffered output", "large notice", "crash after append"] as const)(
   },
 )
 
-test("#given old receipts #when a new folder appears #then revisit only unacknowledged runs", async () => {
+test("#given old receipts #when a new folder appears #then probe no old folders during startup and report only the new one", async () => {
   const f = await fixture()
   for (let i = 0; i < 64; i++) {
     f.save("old-" + i)
-    writeFileSync(join(f.kept, "old-" + i, "notified.json"), JSON.stringify({ status: "consumed" }))
   }
   await recoverRetainedNotices(f.session("migration"), [])
   await Promise.all(f.scans)
+  expect(f.entries).toHaveLength(64)
+  f.entries.length = 0
   f.save("new")
   const probes = spyOn(fs, "existsSync")
   const reads = spyOn(fs, "readdir")
   const stats = spyOn(fs, "lstat")
   try {
     await recoverRetainedNotices(f.session("fresh"), [])
-    await Promise.all(f.scans)
-    expect(f.entries).toEqual([expect.objectContaining({ runId: "new" })])
     const calls = [...probes.mock.calls, ...reads.mock.calls, ...stats.mock.calls]
     expect(calls.filter(([path]) => String(path).includes(join(f.kept, "old-")))).toHaveLength(0)
   } finally {
@@ -136,6 +92,8 @@ test("#given old receipts #when a new folder appears #then revisit only unacknow
     reads.mockRestore()
     stats.mockRestore()
   }
+  await Promise.all(f.scans)
+  expect(f.entries).toEqual([expect.objectContaining({ runId: "new" })])
 })
 
 test("#given many unreported identical copies #when one changes later #then check them off the startup path and report the change", async () => {

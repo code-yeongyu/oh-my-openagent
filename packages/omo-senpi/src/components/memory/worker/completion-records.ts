@@ -42,11 +42,19 @@ export async function writeCompletionRecord(completionsDir: string, record: Refl
   }
 }
 
-export async function readCompletionRecord(path: string): Promise<ReflectionCompletionRecord | null> {
+export async function readCompletionRecord(
+  path: string,
+  onFailure?: (reason: string) => void,
+): Promise<ReflectionCompletionRecord | null> {
   try {
     const parsed: unknown = JSON.parse(await readFile(path, "utf8"))
-    return isCompletionRecord(parsed) ? parsed : null
-  } catch {
+    if (isCompletionRecord(parsed)) return parsed
+    onFailure?.("invalid completion record")
+    return null
+  } catch (error) {
+    if (error instanceof Error && "code" in error) {
+      if (error.code !== "ENOENT") onFailure?.(String(error.code))
+    } else onFailure?.("invalid JSON")
     return null
   }
 }
