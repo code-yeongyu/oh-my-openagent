@@ -1,6 +1,6 @@
 import type { EntryRenderer } from "@code-yeongyu/senpi"
 import { buildNoticeBox, type NoticeSpec } from "@oh-my-opencode/senpi-task/notice-box"
-import { normalizeRendererText } from "@oh-my-opencode/senpi-task/renderer-text"
+import { normalizeRendererText, stripTerminalControls } from "@oh-my-opencode/senpi-task/renderer-text"
 
 import { rememberedTitle, shortSha } from "../memory-notice-spec"
 import {
