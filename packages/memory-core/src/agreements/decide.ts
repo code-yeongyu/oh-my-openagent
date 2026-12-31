@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto"
-import { sourceEventKey, releasedReceipts, recordReceipts } from "./events"
+import { sourceEventKey } from "./events"
 import { releasedAgreementId, normalizeAgreementText } from "./format"
-import { canonicalInput, decode, encode, ended, validateNewText } from "./row-fields"
-import { isPerson, messageKey, messageRuleId, validTime, type Op, type RuleOp } from "./ops"
+import { canonicalInput, decode, ended, validateNewText, withCreationFields } from "./row-fields"
+import { isPerson, messageKey, messageRuleId, recordedMessage, validTime, type Op, type RuleOp } from "./ops"
 import { waitingRows } from "./picture"
 import { project, type Projection, type Row, type Rule } from "./project"
 import { clearTime, currentHistory } from "./sightings"
@@ -99,16 +99,10 @@ function evict(ops: readonly Op[], row: Row, view: Projection, sent: number): Ru
 }
 
 function breachWording(rule: Rule, stronger?: string) {
-  if (!stronger) return
-  const text = decode(stronger).text
-  if (rule.literal) return text
-  try {
-    return encode({ ...decode(rule.text), text })
-  } catch (error) {
-    if (!(error instanceof TypeError)) throw error
-    // An ambiguous suffix prevents only the optional rewording.
-    return undefined
-  }
+  if (stronger === undefined) return
+  const wording = rule.literal ? decode(stronger).text : withCreationFields(rule.text, stronger)
+  checkText(wording ?? stronger)
+  return wording
 }
 
 export function decideMessage(
@@ -119,7 +113,7 @@ export function decideMessage(
 ): Decision {
   if ("text" in message && message.text !== undefined) {
     message = { ...message, text: canonicalInput(message.text) }
-    checkText(message.text)
+    if (message.op === "instruction") checkText(message.text)
   }
   const sent = message.sentAt ?? message.source.sentAt
   const t = typeof sent === "string" && /T\d\d:\d\d.*(?:Z|[+-]\d\d:\d\d)$/.test(sent) ? Date.parse(sent) : sent
@@ -128,8 +122,14 @@ export function decideMessage(
   const key = messageKey(source.messageId, t)
   ops = currentHistory(ops)
   const before = project(ops, { threshold })
-  const { used, released } = releasedReceipts(ops)
-  const migrated = (id: string) => released.has(sourceEventKey(id, source))
+  const usedOnLiteral = ({ id, literal }: Rule) => {
+    if (!literal) return false
+    const ev = sourceEventKey(id, source)
+    return (
+      ops.some((o) => o.op === "used" && o.ev === ev) &&
+      !ops.some((o) => recordedMessage(o) && o.id === id && o.key === key)
+    )
+  }
   const duplicate = (op: "refuse" | "breach" | "propose", id: string) =>
     ops.some((candidate) => "key" in candidate && candidate.op === op && candidate.key === key && candidate.id === id)
   const ignored: Decision = { outcome: "ignored", ops: [] }
@@ -150,14 +150,14 @@ export function decideMessage(
       const id = messageRuleId(text, key)
       changes.push({ op: "new", t, key, id, text, scope })
     } else
-      for (const { id } of targets) {
-        if (!migrated(id)) changes.push({ op: "again", t, key, id, text, scope })
+      for (const rule of targets) {
+        if (!usedOnLiteral(rule)) changes.push({ op: "again", t, key, id: rule.id, text, scope })
       }
   } else
     for (const rule of rowTargets(before, message.id, false)) {
       const { id } = rule
       if (duplicate(message.op, id)) return ignored
-      if (migrated(id)) continue
+      if (usedOnLiteral(rule)) continue
       if (message.op === "propose") changes.push({ op: "propose", t, key, id, reason: message.reason })
       else {
         const wording = breachWording(rule, message.text)
@@ -167,10 +167,6 @@ export function decideMessage(
   const first = changes[0]
   if (!first) return ignored
   const after = project([...ops, ...changes], { threshold })
-  const receipts = recordReceipts(changes, source, used, (id) => {
-    const rule = after.rules.get(id)
-    return rule && releasedAgreementId(rule.text)
-  })
   if (message.op === "instruction") {
     const waiting = waitingRows(picture, ops)
       .filter((row) => !ended(row, now))
@@ -199,12 +195,15 @@ export function decideMessage(
     }
   }
   const { speaker } = message
-  if (isPerson(speaker)) {
-    const quote = message.quote && Array.from(redactSecretLikeMaterial(message.quote)).slice(0, 240).join("")
-    for (const change of changes.slice()) {
-      if (change.op === "new" || change.op === "again" || change.op === "breach" || change.op === "propose")
-        changes.push({ op: "source", t, key, id: change.id, speaker, ...(quote && { quote }) })
-    }
+  const quote = message.quote && Array.from(redactSecretLikeMaterial(message.quote)).slice(0, 240).join("")
+  const receipts = new Set<string>()
+  for (const change of changes.slice()) {
+    if (!recordedMessage(change)) continue
+    const { id } = change
+    receipts.add(sourceEventKey(id, source))
+    const rule = after.rules.get(id)
+    if (rule) receipts.add(sourceEventKey(releasedAgreementId(rule.text), source))
+    if (isPerson(speaker)) changes.push({ op: "source", t, key, id, speaker, ...(quote && { quote }) })
   }
-  return { outcome: first.op, ops: changes, receipts }
+  return { outcome: first.op, ops: changes, receipts: [...receipts] }
 }

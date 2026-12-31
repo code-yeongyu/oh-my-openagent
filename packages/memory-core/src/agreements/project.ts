@@ -44,7 +44,6 @@ function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, num
   const own = history.find((o) => o.op === "new" || o.op === "add")
   const original = own && "scope" in own ? own.text : undefined
   const literal = original === undefined
-  const wording = (words: string) => (literal ? words : withCreationFields(original, words))
   const sightings = history.filter((o) => o.op === "seen")
   const winner = literal ? latestSighting(sightings) : undefined
   const { keys, clears, n, seen } = estimateCount(history, sightings)
@@ -53,6 +52,7 @@ function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, num
   let by: Rule["by"] = "agent"
   let state: Rule["state"] = "live"
   let text = winner?.text ?? original ?? first.text
+  const wording = (words: string) => (literal ? words : (withCreationFields(text, words) ?? text))
   let scope = winner?.scope ?? first.scope
   let proposal: Rule["proposal"]
   let cause: Rule["cause"]
@@ -75,14 +75,14 @@ function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, num
       // A retirement made on the agent copy cannot demote a human rule received later.
       if (winner?.by !== "human" || by !== "human" || op.by === "human") {
         by = op.by
-        text = op.text
+        text = wording(op.text)
         scope = op.scope
       }
       cause = undefined
     } else if (op.op === "add" || op.op === "restore" || (op.op === "seen" && op.by === "human")) {
       state = "live"
       by = "human"
-      text = op.text
+      text = wording(op.text)
       scope = op.scope
       cause = undefined
     } else {
@@ -92,10 +92,10 @@ function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, num
       }
       if (by === "agent" && (state === "live" || state === "evicted")) {
         if (op.op === "again" || op.op === "new" || op.op === "seen") {
-          text = op.text
+          text = wording(op.text)
           scope = op.scope
         }
-        if (op.op === "breach" && op.text !== undefined) text = op.text
+        if (op.op === "breach" && op.text !== undefined) text = wording(op.text)
         if (op.op === "evict" && new Set(op.keys).isSupersetOf(new Set(keys))) {
           state = "evicted"
           cause = op
@@ -115,7 +115,7 @@ function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, num
   return {
     id,
     ...(literal && { literal: true }),
-    text: wording(text),
+    text,
     scope,
     by,
     state,

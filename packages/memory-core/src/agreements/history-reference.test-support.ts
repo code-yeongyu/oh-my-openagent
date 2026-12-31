@@ -4,7 +4,7 @@ type Words = { text: string; scope: "project" | "global" }
 type Author = "human" | "agent"
 type Snapshot = { keys: string[]; shown: number }
 export type Operation = RuleOperation | { op: "used"; ev: string }
-export type RuleOperation = { id: string; t: number; events?: readonly string[] } & (
+export type RuleOperation = { id: string; t: number } & (
   | ({ op: "add" | "restore" } & Words)
   | ({ op: "retire"; by: Author } & Words)
   | ({ op: "ack" | "drop" } & Snapshot)
@@ -41,10 +41,10 @@ const fields = {
   drop: "op t id keys shown",
   ack: "op t id keys shown",
   evict: "op t id keys",
-  new: "op t key id text scope events",
-  again: "op t key id text scope events",
-  breach: "op t key id text base events",
-  propose: "op t key id reason events",
+  new: "op t key id text scope",
+  again: "op t key id text scope",
+  breach: "op t key id text base",
+  propose: "op t key id reason",
   refuse: "op t key id text",
   seen: "op t id by text scope n last",
 }
@@ -212,17 +212,6 @@ export function reference({ normalize, key: messageKey, event, releasedId } = re
 
   // 3.7-3.8. Freeze the targets before previewing the whole admission.
   function admit(log: Log, request: Request, limit = 4): RuleOperation[] {
-    const writes = decisions(log, request, limit)
-    if (!("message" in request)) return writes
-    const used = new Set([...log].flatMap((o) => (o.op === "used" ? [o.ev] : [])))
-    const after = new Set([...log, ...writes])
-    return writes.map((o) =>
-      "key" in o && o.op !== "refuse"
-        ? { ...o, events: releasedEvents(request, [o], after).filter((key) => !used.has(key)) }
-        : o,
-    )
-  }
-  function decisions(log: Log, request: Request, limit: number): RuleOperation[] {
     const ops = named(log)
     const { rules, rows } = calculate(log)
     const ids =
@@ -262,7 +251,10 @@ export function reference({ normalize, key: messageKey, event, releasedId } = re
     if (t === undefined) return []
     const key = messageKey(request, t)
     const migrated = (id: string) =>
-      !ops.some((o) => o.events?.includes(event(id, request))) &&
+      history(id).some((o) => o.op === "seen") &&
+      !history(id).some(
+        (o) => o.op === "add" || o.op === "new" || ("key" in o && o.op !== "refuse" && o.key === key),
+      ) &&
       [...log].some((u) => u.op === "used" && u.ev === event(id, request))
     if (request.op !== "instruction") {
       if (ops.some((o) => o.op === request.op && o.key === key && ids.includes(o.id))) return []
@@ -320,7 +312,7 @@ export function reference({ normalize, key: messageKey, event, releasedId } = re
   }
 
   function takeOver(log: Log, rows: PictureRow[], markers: RecordSet, events: RecordSet = new Set()): Operation[] {
-    const known = new Set([...log].flatMap((o) => (o.op === "used" ? [o.ev] : (o.events ?? []))))
+    const known = new Set([...log].flatMap((o) => (o.op === "used" ? [o.ev] : [])))
     const used = [...events].filter((ev) => !known.has(ev)).map((ev) => ({ op: "used", ev }) as const)
     const seen = rows.flatMap(({ id, by, text, scope, n, since, last }): RuleOperation[] => {
       if (markers.has(id)) return []

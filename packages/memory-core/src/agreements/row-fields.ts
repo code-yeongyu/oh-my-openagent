@@ -100,15 +100,14 @@ export function decode(rowText: string): RowFields {
 }
 
 // A later writer may have seen only a released copy, with no knowledge of the fields.
-export function withCreationFields(original: string, wording: string): string {
-  if (wording === original) return original
-  const fields = decode(original)
-  const suffix = original.slice(fields.text.length)
-  // A literal match may repeat the entire original with punctuation after the suffix.
-  if (suffix && wording.startsWith(original) && /^\p{P}+$/u.test(wording.slice(original.length))) return original
-  const text = decode(wording).text
+export function withCreationFields(current: string, wording: string): string | undefined {
+  if (wording === current) return current
+  const suffix = current.slice(decode(current).text.length)
+  const words = decode(wording).text
+  const bare = words.replace(/[.!?．！？。]+$/u, "")
+  const text = suffix && bare.endsWith(suffix) ? bare.slice(0, -suffix.length) : words
   const result = text + suffix
-  return decode(result).text === text ? result : original
+  return decode(result).text === text ? result : undefined
 }
 
 // Accept the actual characters at entry, but only inside otherwise canonical fields.

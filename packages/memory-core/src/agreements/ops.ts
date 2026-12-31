@@ -7,7 +7,7 @@ export { AGREEMENTS_LOG_PATH } from "./types"
 
 type Target = { readonly t: number; readonly id: string }
 type Words = { readonly text: string; readonly scope: AgreementScope }
-type Message = Target & { readonly key: string; readonly events?: readonly string[] }
+type Message = Target & { readonly key: string }
 
 export type AgreementSpeaker = "person" | `person:${string}`
 export function isPerson(value: unknown): value is AgreementSpeaker {
@@ -39,6 +39,10 @@ export type RuleOp =
 
 export type Op = RuleOp | { readonly op: "used"; readonly ev: string }
 
+export function recordedMessage(op: Op): op is Extract<RuleOp, { op: "new" | "again" | "breach" | "propose" }> {
+  return op.op === "new" || op.op === "again" || op.op === "breach" || op.op === "propose"
+}
+
 export function messageKey(messageId: string, sent: number): string {
   return JSON.stringify([messageId, sent])
 }
@@ -65,7 +69,6 @@ function encode(value: Op): string {
   const { op } = value
   if (op === "used") return JSON.stringify({ op, ev: value.ev })
   const { t, id } = value
-  const events = "events" in value && value.events ? [...new Set(value.events)].sort() : undefined
   switch (op) {
     case "source":
       return JSON.stringify({ op, t, key: value.key, id, speaker: value.speaker, quote: value.quote })
@@ -79,13 +82,13 @@ function encode(value: Op): string {
       return JSON.stringify({ op, t, id, keys: [...new Set(value.keys)].sort(), shown: value.shown })
     case "new":
     case "again":
-      return JSON.stringify({ op, t, key: value.key, id, text: value.text, scope: value.scope, events })
+      return JSON.stringify({ op, t, key: value.key, id, text: value.text, scope: value.scope })
     case "breach":
-      return JSON.stringify({ op, t, key: value.key, id, text: value.text, base: value.base, events })
+      return JSON.stringify({ op, t, key: value.key, id, text: value.text, base: value.base })
     case "refuse":
       return JSON.stringify({ op, t, key: value.key, id, text: value.text, why: value.why })
     case "propose":
-      return JSON.stringify({ op, t, key: value.key, id, reason: value.reason, events })
+      return JSON.stringify({ op, t, key: value.key, id, reason: value.reason })
     case "evict":
       return JSON.stringify({ op, t, id, keys: [...new Set(value.keys)].sort() })
     case "seen":
@@ -131,7 +134,6 @@ function known(input: unknown): input is Op {
   const v = input as Record<string, unknown>
   const digest = (key: unknown) => typeof key === "string" && /^[a-f0-9]{64}$/.test(key)
   if (v.op === "used") return digest(v.ev)
-  if (v.events !== undefined && (!Array.isArray(v.events) || !v.events.every(digest))) return false
   if (!validTime(v.t) || typeof v.id !== "string" || !/^[0-9a-f]{10}$/.test(v.id)) return false
   const words = () => wording(v.text) && (v.scope === "global" || v.scope === "project")
   const author = () => v.by === "agent" || v.by === "human"
