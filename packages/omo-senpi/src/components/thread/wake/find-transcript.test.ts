@@ -222,3 +222,14 @@ test.skipIf(process.platform === "win32")(
     expect(findTranscript(root, ID, files)).toEqual({ kind: "unreadable" })
   },
 )
+
+test("#given a parked transcript in any folder of the sessions directory #then it is found, as the engine finds it", () => {
+  const { root, a, b } = sessions()
+  const archive = join(root, "archive")
+  mkdirSync(archive)
+  writeFileSync(join(archive, `t_${ID}.jsonl`), header(ID))
+  if (process.platform !== "win32") symlinkSync(join(archive, `t_${ID}.jsonl`), join(root, "note.txt"))
+  settle(a, b, archive, root)
+  expect(findTranscript(root, ID)).toMatchObject({ kind: "found", session_path: join(archive, `t_${ID}.jsonl`) })
+  expect(findTranscript(root, OTHER)).toEqual({ kind: "gone" })
+})

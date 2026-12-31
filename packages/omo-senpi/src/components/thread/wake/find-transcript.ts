@@ -64,7 +64,7 @@ function foldersBehind(link: string): readonly Folder[] {
 }
 
 /** Each folder's own mark is read before what lies in it, so a change made meanwhile shows in the next picture. */
-function foldersAt(path: string): { readonly folders: readonly Folder[]; readonly projects: readonly string[] } {
+function foldersAt(path: string): { readonly folders: readonly Folder[]; readonly inside: readonly string[] } {
   const { mtimeNs } = statSync(path, { bigint: true })
   const entries = readdirSync(path, { withFileTypes: true })
   const transcripts = entries.filter((entry) => entry.name.endsWith(".jsonl"))
@@ -74,8 +74,10 @@ function foldersAt(path: string): { readonly folders: readonly Folder[]; readonl
   const names = transcripts.map(({ name }) => ({ name, changedNs: statOf(join(path, name))?.ctimeNs ?? 0n }))
   return {
     folders: [{ path, changedNs: mtimeNs, names }, ...behind],
-    projects: entries
-      .filter((entry) => /^--.*--$/.test(entry.name) && !entry.isFile())
+    inside: entries
+      .filter(
+        (entry) => entry.isDirectory() || (entry.isSymbolicLink() && statOf(join(path, entry.name))?.isDirectory()),
+      )
       .map((entry) => join(path, entry.name)),
   }
 }
@@ -83,10 +85,10 @@ function foldersAt(path: string): { readonly folders: readonly Folder[]; readonl
 export const transcriptFiles: TranscriptFiles = {
   folders: (sessionsDirectory) => {
     try {
-      const { folders, projects } = foldersAt(sessionsDirectory)
-      return [...folders, ...projects.flatMap((path) => foldersAt(path).folders)]
+      const { folders, inside } = foldersAt(sessionsDirectory)
+      return [...folders, ...inside.flatMap((path) => foldersAt(path).folders)]
     } catch (error) {
-      // No sessions directory: this agent never held a session. A project folder that went away changes the next picture.
+      // No sessions directory: this agent never held a session. A folder that went away changes the next picture.
       if (codeOf(error) === "ENOENT" && !existsSync(sessionsDirectory)) return []
       throw error
     }
@@ -154,7 +156,8 @@ const isSame = (before: readonly Folder[], after: readonly Folder[]): boolean =>
 
 /**
  * `resolveWakeTarget`, for a caller that acts on an absence. That lookup trusts the file name the engine gives a
- * transcript. A miss there reads the header of every transcript, wherever it lies and whatever its name is. It counts only
+ * transcript. A miss there reads the header of every transcript the engine would find: in any folder of the sessions
+ * directory or straight in it, whatever its name is. It counts only
  * when no file was unclear and no folder changed meanwhile, neither the listed ones nor those a link leads to: then no
  * transcript came, went or was replaced while the headers were read (specs/tla/remote-session-absence.tla.ts). A file that
  * was written in that time, as a running session's is, is read once more. This rests on the engine's own ways: it moves and
