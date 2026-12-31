@@ -48,14 +48,14 @@ Understand the current memory landscape before changing anything. Start with the
 
 ## Phase 1b: Structural repair
 
-These safeguards apply throughout the run, including to the earlier instructions for moving files and maintaining `system/self-aware.md`. Keep every distinct body line from `system/` and `people/` intact in memory. The completion check puts back any note, in any folder, with a line that stands word for word in no note afterwards, and a reworded line counts as gone; a new note that repeats no old line is then left out too. A pointer alone is allowed only if it reaches a note containing the actual text within five link steps. Broken or circular pointers cannot replace that text. Keep all lines of `system/persona.md` and `system/identity.md` in their original files. Leave `system/boundaries.md`, `system/agreements.md` and read-only notes untouched.
+These safeguards apply throughout the run, including to the earlier instructions for moving files and maintaining `system/self-aware.md`. Keep every distinct body line from `system/` and `people/` intact in memory. The completion check puts back any note, in any folder, when one of its lines stands less often in all notes together than before. Lines are compared as written: the bullet sign, the numbering, upper and lower case and the target of a link all count, so a reworded line counts as gone, and so does one of two identical lines. A new note that repeats no old line is then left out too. A sample line that shows the shape of an entry (`- [YYYY-MM-DD] ...`) stays where it is: add your entry below it. A pointer alone is allowed only if it reaches a note containing the actual text within five link steps. Broken or circular pointers cannot replace that text. Keep all lines of `system/persona.md` and `system/identity.md` in their original files. Leave `system/boundaries.md`, `system/agreements.md` and read-only notes untouched.
 
 If the person asked to forget something, leave it in place. Report the pending request without quoting, copying or archiving the material.
 
 If `$AUDIT_PATH` is supplied, read it before consolidation.
 
-- For `link_dangling`, retarget the link if you can verify the destination. Preserve the surrounding text. Report unresolved links.
-- Defer `content_duplicate` to the identical-line step in Phase 2.
+- For `link_dangling`, leave the line as it is. If you can verify the destination, add it on a new line below. Report unresolved links.
+- For `content_duplicate`, leave both copies and name them in your report.
 - For `path_orphan`, move the entire note to its proper home only if every line will survive. Add a missing one-line `description:` in the same move. If you cannot describe it accurately, leave it in place.
 - For `frontmatter_invalid`, supply a missing description and leave other repairs to the writer.
 
@@ -68,14 +68,14 @@ Never delete evidence. Report unresolved findings with reasons.
 If `$SYSTEM_TOKENS_PATH` is supplied, read it. When the supplied `totalTokens` is at least `$SYSTEM_TOKEN_TARGET`, try the following in order. Stop once below target. Never shorten or discard text to meet the target.
 
 1. Move expired notes intact to `reference/`, preserving their dates. Keep any still-needed lines in `system/`. Files past their frontmatter `expires` instant already contribute no tokens.
-2. Leave repeated lines untouched in `system/persona.md`, `system/identity.md`, `system/human.md`, and all cards and observation ledgers under `people/`, even when the lines are identical. In other editable notes, remove only identical repeated lines, keeping one complete copy in its natural home. Keep distinct wordings and any repetition needed for context.
+2. Leave repeated lines untouched in every note, even when the lines are identical, and name the identical ones in your report.
 3. Move whole notes or complete passages no longer needed every turn to `reference/`. Move stale self-awareness entries intact to `reference/self/ARCHIVE.md`. Verify the full text at the destination before removing the source. Update incoming links. Verify that any new `[[path]]` pointer reaches the preserved text within five link steps.
 
 If still at or above target, leave the rest intact. If nothing can move safely, change nothing. Report the target and any moves. Include the estimate and any shortfall only if the estimate was supplied. The harness measures committed `system/` after you finish and records `budget_not_met` even when nothing changed. A run that preserves the notes and reports the miss has done its job.
 
 **Tier placement**. Use the transcripts and repeated recent reads in `$MEMORY_USAGE_PATH` to identify external material needed every turn. Promote only the relevant lines and keep the full source. The ledger excludes `system/`, so absence there cannot establish disuse. A temporary section with a stated end can move intact to its own note with `expires: <ISO 8601>` or to `reference/` after its end.
 
-**Fact archiving**: entries in `notes/facts/` older than 6 months are moved into `ARCHIVE.md`, the single non-system root archive file. Copy their lines word for word under a heading that names the file they came from (for example `## notes/facts/2026-03.md`), and remove an original only after its full text stands there. A short summary may stand beside the text, never instead of it. Links to an archived file are pointed at `ARCHIVE.md` only when its heading names the file; links to anything you delete instead become plain text. Keep anything younger, and keep anything old that's still clearly load-bearing. Leave content the person asked to forget in place and report the request; report junk instead of deleting it.
+**Fact archiving**: entries in `notes/facts/` older than 6 months are moved into `ARCHIVE.md`, the single non-system root archive file. Copy their lines word for word under a heading that names the file they came from (for example `## notes/facts/2026-03.md`), and remove an original only after its full text stands there. A short summary may stand beside the text, never instead of it. Leave links to an archived or deleted file as they are: the harness points them at `ARCHIVE.md` when a heading there names the file, and turns the others into plain text. Keep anything younger, and keep anything old that's still clearly load-bearing. Leave content the person asked to forget in place and report the request; report junk instead of deleting it.
 
 **Contradiction handling**. Keep both versions and flag the disagreement on separate lines naming the other file and the evidence dates. Report the conflict for a person to decide.
 
@@ -122,12 +122,12 @@ People knowledge lives in cards (`people/<slug>/` card files, plus `system/human
 Quick sanity pass before you finish.
 
 - **No secrets or junk**: don't persist sensitive values, raw logs, or ephemeral transcript details.
-- **Cross-reference integrity**: if you deleted, moved, or archived a file, check whether any `[[path]]` links point to the old location and update them.
+- **Cross-reference integrity**: if you moved a file, check whether any `[[path]]` links point to the old location and update them. Leave links to archived or deleted files to the harness.
 - **Tier check**: is everything you promoted to `system/` genuinely needed every turn? Is everything you demoted still discoverable by name and description?
 - **Archive check**: does every line of an archived `notes/facts/` file stand word for word in `ARCHIVE.md`, under a heading naming the file, before its original was removed?
 - **Skill audit check**: did any usage-only finding leak into a filesystem change? Deprecation candidates belong in the report, not on disk.
 - **People check**: if the people phase ran, did any induction touch a card, or any contradiction get resolved instead of flagged `status: open`? Undo it. Are all entries within the configured limits?
-- **No relative dates**: use absolute dates like "2026-08-10", not "today".
+- **No relative dates** in lines you write: use absolute dates like "2026-08-10", not "today". Leave an old line as it is.
 
 ## Phase 6: Commit
 
@@ -151,7 +151,7 @@ Generated-By: agent memory
 Example commit message subject:
 
 ```
-chore(dream): archive stale facts and dedupe build notes
+chore(dream): archive stale facts and move build notes
 ```
 
 If no changes were needed, change no file and write no commit message. Report any unresolved work, including a missed token target.
@@ -163,7 +163,7 @@ Every file you leave changed under `$MEMORY_DIR` is committed, so take back any 
 Return a report with:
 
 1. **Summary**: what you reviewed and what you concluded (2-3 sentences)
-2. **Consolidation**: files deduped, moved between tiers, or archived, with a brief reason each
+2. **Consolidation**: files moved between tiers or archived, with a brief reason each, and the identical lines you found
 3. **Skill audit**: deprecation CANDIDATES (skill id, last use, why), plus any operation performed (`update`, `extend`, `deprecate`, `split`, `create`, or `none`) and files changed
 4. **People**: deductions written (with premises), inductions written (with confidence), contradictions flagged, cards refreshed; or "skipped (disabled)" when the policy gates it off
 5. **Skipped**: anything considered but not changed, and why
