@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test"
 import { existsSync, realpathSync } from "node:fs"
-import { mkdtemp, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { GitMemoryRepo, createNodeGitExec } from "../git"
@@ -215,13 +215,18 @@ describe("reflection worktree integration", () => {
   })
 
   it("#given an owned interrupted merge #when auto integration retries #then it aborts that merge and lands one clean merge", async () => {
-    const { parentDir, worktree } = await fixture("owned")
+    // given
+    const { root, parentDir, worktree } = await fixture("owned")
+    const run = join(root, "reflection", "runs", "owned")
+    await mkdir(run, { recursive: true })
+    await writeFile(join(run, "ledger.json"), JSON.stringify({ runId: "owned", kind: "reflection" }))
     await commit(worktree, "owned.md", "owned\n")
     const validation = await validateCompletion(worktree, worktree.baseSha, worktree.exec)
     if (validation.status !== "valid") throw new Error("expected valid reflection")
     expect((await git(parentDir, ["merge", "--no-ff", "--no-commit", validation.tipSha])).code).toBe(0)
     expect((await git(parentDir, ["rev-parse", "-q", "--verify", "MERGE_HEAD"])).stdout.trim()).toBe(validation.tipSha)
 
+    // when
     const result = await integrateValidatedReflection(worktree, {
       mode: "auto",
       runId: "owned",
@@ -230,6 +235,7 @@ describe("reflection worktree integration", () => {
       withWriterLock: unlocked,
     })
 
+    // then
     expect(result.outcome).toBe("merged")
     expect((await git(parentDir, ["rev-parse", "-q", "--verify", "MERGE_HEAD"])).code).not.toBe(0)
     expect((await git(parentDir, ["status", "--porcelain"])).stdout).toBe("")
@@ -256,6 +262,7 @@ describe("reflection worktree integration", () => {
     })
 
     expect(result.outcome).toBe("parent_dirty")
+    expect(result.reason).toBeUndefined()
     expect((await git(parentDir, ["rev-parse", "-q", "--verify", "MERGE_HEAD"])).stdout.trim()).toBe(foreignTip)
     expect((await git(parentDir, ["status", "--porcelain=v2"])).stdout).toBe(beforeStatus)
     expect((await git(parentDir, ["write-tree"])).stdout.trim()).toBe(beforeTree)

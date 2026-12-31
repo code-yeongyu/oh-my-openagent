@@ -46,6 +46,8 @@ export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletion
       options,
       theme,
     )
+  if (record.notifyDirtyParent && record.reason === "legacy_merge" && record.detail)
+    return notice({ title: stripTerminalControls(record.detail), why: "" })
   if (record.notifyDirtyParent)
     return notice({
       title: "Reflection is waiting for your edits.",

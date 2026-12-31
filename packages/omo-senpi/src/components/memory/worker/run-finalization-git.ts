@@ -76,6 +76,11 @@ export async function resolveFinalizationDecision(
   if (ledger.runId !== inputLedger.runId || child.runId !== ledger.runId) {
     throw new Error("Finalization run id changed")
   }
+  const finish = async (decision: DurableFinalizationDecision) => {
+    await checkpointDecision(ledgerPath, decision)
+    await cleanupAndRecord(context, ledger, runDir)
+    return decision
+  }
   const succeeded = !child.timedOut && child.childExit.code === 0 && child.childExit.signal === null
   if (!succeeded) {
     const detail = (await readRunTextTail(join(runDir, "child-stderr.log"), 64 * 1024)).trim() || undefined
@@ -84,9 +89,7 @@ export async function resolveFinalizationDecision(
       reason: child.timedOut ? "deadline_exceeded" : "child_exit",
       ...(detail === undefined ? {} : { detail }),
     }
-    await checkpointDecision(ledgerPath, decision)
-    await cleanupAndRecord(context, ledger, runDir)
-    return decision
+    return finish(decision)
   }
   const checkpointed = decisionFromLedger(ledger)
   if (checkpointed !== undefined) {
@@ -100,6 +103,14 @@ export async function resolveFinalizationDecision(
   // authorize one. Always recompute unlanded dreams with the current rules.
   let alreadyPublished = false
   if (ledger.kind === "dream" && validated) {
+    const { healStrandedMerge } = await import("#omo-memory-commands-runtime")
+    const request = { runId: ledger.runId, validated }
+    const blocked = await healStrandedMerge(worktree, request, undefined, (op) => writerLock(context, op))
+    if (blocked && "outcome" in blocked) {
+      const held = await holdIntegration(context, runDir, ledger, blocked.detail)
+      if (held) return held
+      return finish(blocked)
+    }
     const landed =
       validated.tipSha !== ledger.baseSha &&
       (await probeReflectionIntegration(worktree, {
@@ -123,9 +134,7 @@ export async function resolveFinalizationDecision(
           reason: "invalid_target",
           detail: "Dream changed paths outside targetDoc",
         }
-        await checkpointDecision(ledgerPath, decision)
-        await cleanupAndRecord(context, ledger, runDir)
-        return decision
+        return finish(decision)
       }
       validated = validation
       await updateRunLedger(ledgerPath, {
@@ -170,9 +179,7 @@ export async function resolveFinalizationDecision(
         reason: "completion_validation",
         detail: validation.detail,
       }
-      await checkpointDecision(ledgerPath, decision)
-      await cleanupAndRecord(context, ledger, runDir)
-      return decision
+      return finish(decision)
     }
     ledger = parseReservationRunLedger(await readRunJson<unknown>(ledgerPath))
   }
@@ -189,16 +196,12 @@ export async function resolveFinalizationDecision(
       }
     }
     const decision = { outcome: "failed" as const, reason: "missing_validated_tip" }
-    await checkpointDecision(ledgerPath, decision)
-    await cleanupAndRecord(context, ledger, runDir)
-    return decision
+    return finish(decision)
   }
 
   if (validated.tipSha === ledger.baseSha) {
     const decision = { outcome: "no_changes" as const, ...(await validateSystemBudget(context, ledger, worktree, [])) }
-    await checkpointDecision(ledgerPath, decision)
-    await cleanupAndRecord(context, ledger, runDir)
-    return decision
+    return finish(decision)
   }
   const mode = ledger.mergePolicy === "auto" ? "auto" : "integration"
   const probe = await probeReflectionIntegration(worktree, {
@@ -238,9 +241,7 @@ export async function resolveFinalizationDecision(
   maybeKillAt("after-merge")
   if (integrated.reason === "stale_dream") {
     const decision = { outcome: "no_changes" as const, reason: integrated.reason }
-    await checkpointDecision(ledgerPath, decision)
-    await cleanupAndRecord(context, ledger, runDir)
-    return decision
+    return finish(decision)
   }
   if (integrated.outcome === "parent_dirty") {
     const held = await holdIntegration(context, runDir, ledger, integrated.detail)
@@ -250,6 +251,7 @@ export async function resolveFinalizationDecision(
     integrated.outcome === "merged" ? await validateSystemBudget(context, ledger, worktree, validated.changedPaths) : {}
   const decision: DurableFinalizationDecision = {
     outcome: integrated.outcome,
+    reason: integrated.reason,
     ...dropMetadata(dropped),
     ...ledgerDrop(ledger),
     ...(integrated.detail === undefined && droppedNote === undefined
