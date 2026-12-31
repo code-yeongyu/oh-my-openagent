@@ -27,6 +27,9 @@ import {
   type MemoryCommandDeps,
 } from "./types"
 
+// Fallback for a missing or older commands file. Child write confinement is mandatory.
+export { prepareSpawnFiles } from "../worker/spawn-files"
+
 const SUBCOMMANDS = ["status", "init", "sync", "repair", "reset", "backup", "restore", "diff", "tokens"] as const
 
 const memfsStatus: MemfsSubcommand = async ({ deps, ctx, identity }) => {
