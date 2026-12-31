@@ -17,7 +17,8 @@ import { registerSearchCommand } from "./search"
 import { registerSleeptimeCommand } from "./sleeptime"
 import type { MemoryCommandContext, MemoryCommandDeps, MemoryCommandHandler } from "./types"
 
-export { planFactsMutation, FactsPlanParentDirtyError } from "@oh-my-opencode/memory-core"
+// Applying and finishing a facts batch happens only after an extraction, so the entry bundle loads it from here.
+export { applyFactsRecovery, planFactsMutation, FactsPlanParentDirtyError } from "@oh-my-opencode/memory-core"
 // Dream conversation loading and selection run only when a dream fires, so the entry bundle loads them from here.
 export { computeUnreflectedVolumeFast, loadConversations, selectLoadedConversations } from "../dream-selector"
 // The background maintenance pass runs runtime retention and the host sweep only when one is due, so the entry bundle loads them from here.

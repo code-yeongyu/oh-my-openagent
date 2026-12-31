@@ -70,7 +70,13 @@ function registerLazyMemoryCommand(
       const runtime = await loadRuntime().catch((error: unknown) =>
         error instanceof Error ? error : new Error(String(error)),
       )
-      if (runtime instanceof Error) return respond(ctx, memoryCommandsRuntimeLoadFailure(name, runtime), "error")
+      if (runtime instanceof Error) {
+        deps.logger?.error("memory commands runtime failed to load", {
+          command: name,
+          error: runtime.stack ?? runtime.message,
+        })
+        return respond(ctx, memoryCommandsRuntimeLoadFailure(name), "error")
+      }
       return runtime.runMemoryCommand(name, pi, deps, args, ctx)
     },
   })
