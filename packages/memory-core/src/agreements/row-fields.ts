@@ -8,13 +8,20 @@ export interface RowFields {
   readonly until?: string
 }
 
-// The released row parser treats literal Unicode line separators as line breaks.
+// Match escaped pairs first so a literal backslash followed by n stays literal.
+function escapeInvisible(literal: string): string {
+  return literal.replace(/\\.|[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\ufff9-\ufffb\u2028\u2029]/gu, (part) => {
+    if (part.startsWith("\\") && !/^\\[bfnrt]$/.test(part)) return part
+    const value: string = part.startsWith("\\") ? JSON.parse('"' + part + '"') : part
+    return value
+      .split("")
+      .map((unit) => "\\u" + unit.charCodeAt(0).toString(16).padStart(4, "0"))
+      .join("")
+  })
+}
+
 function quoted(value: string): string {
-  return JSON.stringify(value)
-    .replaceAll("<", "\\u003c")
-    .replaceAll(">", "\\u003e")
-    .replaceAll("\u2028", "\\u2028")
-    .replaceAll("\u2029", "\\u2029")
+  return escapeInvisible(JSON.stringify(value)).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e")
 }
 
 function bounded(value: string, limit: number): boolean {
@@ -64,6 +71,16 @@ const PART = /\s+\[(about|except|until)\b((?:[^"\]]|"(?:[^"\\]|\\.)*")*)\]/gu
 const STRING = /"(?:[^"\\]|\\.)*"/gu
 
 export function decode(rowText: string): RowFields {
+  return parseFields(rowText, false)
+}
+
+// Accept the actual characters at entry, but only inside otherwise canonical fields.
+export function canonicalInput(text: string): string {
+  const fields = parseFields(text, true)
+  return fields.text === text ? text : canonical(fields)
+}
+
+function parseFields(rowText: string, input: boolean): RowFields {
   const plain = { text: rowText }
   if (!rowText.endsWith("]")) return plain
   let fields: RowFields = plain
@@ -84,7 +101,8 @@ export function decode(rowText: string): RowFields {
   }
   if (previous !== rowText.length || fields === plain) return plain
   try {
-    return canonical(fields) === rowText ? fields : plain
+    const candidate = input ? fields.text + rowText.slice(fields.text.length).replace(STRING, escapeInvisible) : rowText
+    return canonical(fields) === candidate ? fields : plain
   } catch {
     return plain
   }

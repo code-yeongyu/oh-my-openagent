@@ -1,8 +1,12 @@
 import { isAgreementLog } from "../memfs/agreement-paths"
-import { AGREEMENTS_PATH } from "../agreements/types"
-import { parseAgreementsLedger } from "../agreements/format"
-import { endInstant } from "../agreements/row-fields"
-import { renderAgreementRows } from "./agreement-section"
+import {
+  AGREEMENT_RULES_VERSION,
+  AGREEMENTS_PATH,
+  AGREEMENTS_LOG_PATH,
+  DEFAULT_AGREEMENTS_POLICY,
+} from "../agreements/types"
+import { calculate } from "../agreements/images"
+import { agreementSection } from "./agreement-section"
 import type { GitMemoryRepo } from "../git"
 import { isMemoryExpired, memoryExpiresAtMs } from "../memfs/expiry"
 import { parseMemoryFile } from "../memfs/frontmatter"
@@ -86,7 +90,8 @@ export async function compileMemoryBlockWithReads(
               options.agreementThreshold,
               agreementNow,
             )
-            if (!Array.isArray(result.ends)) throw new TypeError("Outdated agreement projection")
+            if (result.rulesVersion !== AGREEMENT_RULES_VERSION || !Array.isArray(result.ends))
+              throw new TypeError("Outdated agreement projection")
             return result
           })
           .catch(() => {
@@ -186,15 +191,13 @@ async function readSystemFile(
   return parseSystemFile(relativePath, content)
 }
 
-function parseSystemFile(relativePath: string, content: string, now = Date.now()): SystemFileRead | undefined {
+function parseSystemFile(relativePath: string, content: string): SystemFileRead | undefined {
   try {
     const parsed = parseMemoryFile(content)
     const expiresAtMs = memoryExpiresAtMs(parsed.frontmatter)
-    const rows = relativePath === AGREEMENTS_PATH ? parseAgreementsLedger(parsed.body).items : undefined
     return {
       relativePath,
-      ...(rows && { hasEnd: rows.some((row) => endInstant(row) !== undefined) }),
-      body: rows ? renderAgreementRows(rows, now) : redactSecretLikeMaterial(parsed.body),
+      body: redactSecretLikeMaterial(parsed.body),
       description: redactSecretLikeMaterial(parsed.frontmatter.description),
       ...(expiresAtMs === undefined ? {} : { expiresAtMs }),
     }
@@ -209,13 +212,23 @@ export function measureSystemProjection(
   asOfMs = Date.now(),
   agreementNow = asOfMs,
 ) {
-  const files = sources.map(({ path, content }) => parseSystemFile(path, content, agreementNow))
+  const picture = sources.find((file) => file.path === AGREEMENTS_PATH)?.content
+  const log = sources.find((file) => file.path === AGREEMENTS_LOG_PATH)?.content
+  const files = sources
+    .filter(({ path }) => path !== AGREEMENTS_PATH && path !== AGREEMENTS_LOG_PATH)
+    .map(({ path, content }) => ({ path, file: parseSystemFile(path, content) }))
+  if (picture !== undefined || log !== undefined) {
+    const view = calculate({ picture, log }, DEFAULT_AGREEMENTS_POLICY.needsHumanThreshold)
+    const section = agreementSection(view, agreementNow)
+    files.push({ path: AGREEMENTS_PATH, file: { ...section, hasEnd: section.ends.length > 0 } })
+  }
+  const sections = files.map(({ file }) => file)
   return {
-    totalBytes: Buffer.byteLength(renderProjection(files, asOfMs, "")),
-    hasExpiry: files.some((file) => file?.hasEnd || file?.expiresAtMs !== undefined),
+    totalBytes: Buffer.byteLength(renderProjection(sections, asOfMs, "")),
+    hasExpiry: sections.some((file) => file?.hasEnd || file?.expiresAtMs !== undefined),
     // Standalone sizes include each file's wrappers. The combined projection shares them.
     fileSizes: () =>
-      sources.map(({ path }, i) => ({ path, bytes: Buffer.byteLength(renderProjection([files[i]], asOfMs, "")) })),
+      files.map(({ path, file }) => ({ path, bytes: Buffer.byteLength(renderProjection([file], asOfMs, "")) })),
   }
 }
 

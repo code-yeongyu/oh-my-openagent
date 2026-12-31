@@ -2,10 +2,6 @@ import { join } from "node:path"
 import { readFile } from "@oh-my-opencode/memory-core/fs"
 import {
   factsRecordsHash,
-  measureFactsPayloadBytes,
-  MAX_FACTS_PAYLOAD_BYTES,
-  type FactsPayloadEnvelope,
-  type FactsQueueEntry,
   isTranscriptEntry,
   parseAgreementRecordsJsonl,
   parseFactsExtractionJsonl,
@@ -118,13 +114,4 @@ async function readOptional(path: string): Promise<string> {
   }
 }
 
-// Reserve at least 8 KiB and never turn an entry that fits by itself into an oversize failure.
-export function agreementBudget(envelope: FactsPayloadEnvelope, entries: readonly FactsQueueEntry[]) {
-  const base = measureFactsPayloadBytes({ ...envelope, entries: [] })
-  let reserved = base + 8192
-  for (const entry of entries) {
-    const bytes = measureFactsPayloadBytes({ ...envelope, entries: [entry] })
-    if (bytes <= MAX_FACTS_PAYLOAD_BYTES) reserved = Math.max(reserved, bytes)
-  }
-  return Math.max(0, Math.min(48 * 1024, MAX_FACTS_PAYLOAD_BYTES - reserved))
-}
+export { budgetAgreements } from "./facts-agreement-budget"

@@ -38,7 +38,7 @@ async function importReleased(options: Store, sent: Set<string>) {
     !strings(prior.announced)
   )
     throw new Error("Invalid released agreement watermark")
-  for (const id of prior.announced) sent.add(JSON.stringify([id, []]))
+  for (const id of prior.announced) sent.add("released:" + id)
 }
 
 /** Read and publish under the device notice lock. Keep all previously delivered episode keys. */
@@ -61,17 +61,19 @@ export async function readEpisodes(options: Store, ops: readonly Op[] = []) {
   await importReleased(options, sent).catch((error) =>
     options.onWarn?.("[memory] Cannot read released agreements watermark", error),
   )
-  // Released watermarks distinguish only the first row their reader accepted.
-  const aliases = releasedIds(ops)
-  const matched = new Set<string>()
-  const flag = (id: string) => JSON.stringify([id, []])
-  for (const [current, id] of aliases) if (sent.has(flag(current))) matched.add(id)
-  for (const [current, id] of aliases) {
-    if (matched.has(id)) continue
-    matched.add(id)
-    if (sent.has(flag(id))) sent.add(flag(current))
+  // A later sync can reveal a second owner. Never persist an inferred match as a delivered episode.
+  const unique = new Map<string, string | undefined>()
+  for (const op of ops) {
+    if (op.op === "add" || op.op === "new" || op.op === "seen") unique.set(op.id, op.id)
   }
-  return { sent, changed: prior === undefined || oldSize !== sent.size }
+  for (const [current, prior] of releasedIds(ops)) {
+    if (prior !== current) unique.set(prior, unique.has(prior) ? undefined : current)
+  }
+  const inherited = new Set<string>()
+  for (const [prior, current] of unique) {
+    if (current && sent.has("released:" + prior)) inherited.add(JSON.stringify([current, []]))
+  }
+  return { sent, inherited, changed: prior === undefined || oldSize !== sent.size }
 }
 
 export async function publishEpisodes({ noticesDir, onWarn }: Store, sent: ReadonlySet<string>): Promise<void> {

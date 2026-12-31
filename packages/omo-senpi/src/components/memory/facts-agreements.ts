@@ -1,12 +1,10 @@
+import type { AgreementBatch } from "./facts-agreement-budget"
 import {
   DEFAULT_AGREEMENTS_POLICY,
   type GitMemoryRepo,
   type Op,
   type AgreementsPolicy,
   type FactsPayload,
-  type FactsKnownAgreement,
-  type FactsPayloadEnvelope,
-  type FactsQueueEntry,
 } from "@oh-my-opencode/memory-core"
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
 
@@ -41,31 +39,10 @@ export interface AgreementCapacity {
 export async function readFactsAgreementsPayload(
   repo: GitMemoryRepo,
   settings: FactsAgreementsSettings,
-  batch?: { envelope: FactsPayloadEnvelope; entries: readonly FactsQueueEntry[] },
+  batch?: AgreementBatch,
 ): Promise<{ payload: Pick<FactsPayload, "agreements" | "agreements_omitted">; capacity?: AgreementCapacity }> {
   if (!settings.enabled) return { payload: {} }
-  const { readLedger, agreementModelText, ended, factsRun } = await import("#omo-memory-commands-runtime")
+  const { readLedger, factsRun } = await import("#omo-memory-commands-runtime")
   const { rows, ops, picture } = await readLedger(repo, "HEAD", { threshold: settings.policy.needsHumanThreshold })
-  const now = Date.now()
-  const live = rows.filter((row) => !ended(row, now))
-  live.sort(
-    (a, b) =>
-      Number(b.status === "needs-human") - Number(a.status === "needs-human") ||
-      Number(b.by === "human") - Number(a.by === "human") ||
-      (b.last ?? b.since ?? "").localeCompare(a.last ?? a.since ?? "") ||
-      a.id.localeCompare(b.id),
-  )
-  const budget = batch && live.length ? factsRun.agreementBudget(batch.envelope, batch.entries) : 48 * 1024
-  const agreements: FactsKnownAgreement[] = []
-  // Measure the indented JSON used by serializeFactsPayload, including the omission count.
-  const envelope = () => ({ agreements, agreements_omitted: live.length - agreements.length })
-  const bytes = () => Buffer.byteLength(JSON.stringify(envelope(), null, 2))
-  for (const { id, scope, by, text, n, status } of live) {
-    agreements.push({ id, scope, by, text: agreementModelText(text), n, status })
-    if (bytes() > budget) {
-      agreements.pop()
-      break
-    }
-  }
-  return { payload: envelope(), capacity: { ops, picture, policy: settings.policy } }
+  return { payload: factsRun.budgetAgreements(rows, batch), capacity: { ops, picture, policy: settings.policy } }
 }

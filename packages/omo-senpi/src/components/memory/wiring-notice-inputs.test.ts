@@ -188,3 +188,47 @@ test("a notice ending during the preceding append is neither shown nor consumed"
     clock.mockRestore()
   }
 })
+
+test.each([true, false])(
+  "ambiguous released notice never hides a first flag, earlier target first = %s",
+  async (first) => {
+    // given
+    const { repo, context } = await fixture()
+    const { notices } = context.identityPaths
+    await mkdir(notices, { recursive: true })
+    await writeFile(join(notices, "agreements-flagged.json"), JSON.stringify({ version: 1, announced: ["1c520b6155"] }))
+    const docs = {
+      op: "seen",
+      id: "80c7e09257",
+      text: 'Stop [about "docs"]',
+      n: 3,
+      t: 1,
+      by: "human",
+      scope: "global",
+    } as const
+    const other = { ...docs, id: "b18d314699", text: 'Stop [about "docs!"]', n: 2 }
+    const ops: Op[] = first ? [docs, other] : [other, docs]
+    const commit = async () => {
+      await writeFile(join(repo.dir, AGREEMENTS_LOG_PATH), ops.map(line).join("\n") + "\n")
+      await repo.commitWrite([AGREEMENTS_LOG_PATH], "import", { authorName: "Fixture", agentId: "fixture" })
+    }
+    const entries: unknown[] = []
+    const resolve = (session: string) =>
+      createMemoryNoticeInputs({
+        resolveContext: () => context,
+        loadSettings: () => memorySettings(),
+        appendEntry: (_kind, record) => entries.push(record),
+      }).resolveAgreementsNotice(repo, session, context.identity)
+    await commit()
+    // when
+    const initial = await resolve("before")
+    ops.push({ op: "breach", id: other.id, t: 2, key: "b" })
+    await commit()
+    const later = await resolve("after")
+    // then
+    expect(initial).toEqual([expect.objectContaining({ id: docs.id })])
+    expect(later).toEqual([expect.objectContaining({ id: other.id })])
+    expect(entries).toHaveLength(2)
+    expect(await resolve("again")).toBeUndefined()
+  },
+)

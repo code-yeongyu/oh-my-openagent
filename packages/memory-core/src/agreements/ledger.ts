@@ -12,10 +12,10 @@ import { decideCommand, decideMessage, type Decision } from "./decide"
 import { calculate, ledgerInput, reconcile, renderChange, type Images, type RequiredImages } from "./images"
 import { AGREEMENTS_LOG_PATH, type Op } from "./ops"
 import { ledgerPaths, planImages, readImage, readSurfaces, sameLedgerInput } from "./publication"
-import { AGREEMENTS_PATH, DEFAULT_AGREEMENTS_POLICY } from "./types"
+import { AGREEMENT_RULES_VERSION, AGREEMENTS_PATH, DEFAULT_AGREEMENTS_POLICY } from "./types"
 
 export type Ledger = ReturnType<typeof calculate>
-const cacheKey = Symbol.for("omo.memory.agreements.blobs.v2")
+const cacheKey = Symbol.for("omo.memory.agreements.blobs.v" + AGREEMENT_RULES_VERSION)
 type Cache = Map<string, Promise<Ledger>>
 const shared = globalThis as typeof globalThis & { [cacheKey]?: Cache }
 

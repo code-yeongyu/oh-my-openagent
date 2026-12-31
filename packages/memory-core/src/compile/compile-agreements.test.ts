@@ -227,60 +227,71 @@ it("3b a failed agreement read warns once and does not cache the degraded block"
   expect(compiledAgreementItems(recovered).length).toBeGreaterThan(0)
 })
 
-it("a pre-C4 projection without expiry data preserves the persona and degrades the block", async () => {
-  // given
-  const repo = await repoWith({
-    "agreements.ops":
-      ["docs", "docs!"]
-        .map((target, i) =>
-          JSON.stringify({
-            op: "add",
-            t: 1,
-            id: String(i).repeat(10),
-            text: `Check [about "${target}"]`,
-            scope: "global",
-          }),
-        )
-        .join("\n") + "\n",
-    "system/persona.md": "---\ndescription: Persona\n---\nFixture persona\n",
-  })
-  // Isolate the stale module from every other projection test.
-  const child = Bun.spawn(
-    [
-      process.execPath,
-      "-e",
-      `
+it.each(["", "ends:[],", "ends:[],rulesVersion:-1,"])(
+  "an outdated projection (%s) degrades without persisting a block",
+  async (extra) => {
+    // given
+    const repo = await repoWith({
+      [AGREEMENTS_PATH]:
+        '---\ndescription: Rules\n---\n- [global] Stop [about "docs"] <!-- id: 1c520b6155 -->\n- [global] Stop [about "docs!"] <!-- id: 1c520b6155 -->\n',
+      "agreements.ops":
+        ["docs", "docs!"]
+          .map((target, i) =>
+            JSON.stringify({
+              op: "add",
+              t: 1,
+              id: String(i).repeat(10),
+              text: `Check [about "${target}"]`,
+              scope: "global",
+            }),
+          )
+          .join("\n") + "\n",
+      "system/persona.md": "---\ndescription: Persona\n---\nFixture persona\n",
+    })
+    // Isolate the stale module from every other projection test.
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        "-e",
+        `
  Bun.plugin({name:"old-projection",setup(build){
  build.module("#memory-external-projection",()=>({loader:"object",exports:{
  readAgreementProjection:async(repo,revision,threshold=3)=>{
  const log=(await repo.lsTreeBlobs(revision)).find(row=>row.path==="agreements.ops").oid
  const key=JSON.stringify([repo.dir,log,null,threshold])
  globalThis[Symbol.for("omo.memory.agreements.blobs.v1")]=new Map([[key,Promise.resolve({rows:[{text:"Check",id:"0000000000"}]})]])
- return {relativePath:"system/agreements.md",description:"",body:"stale rule"}
+ return {${extra}relativePath:"system/agreements.md",description:"",body:"stale rule"}
  }
  }}))
  }})
  const {GitMemoryRepo}=await import("./packages/memory-core/src/git")
  const {MemoryBlockCache}=await import("./packages/memory-core/src/compile/cache")
  const repo=new GitMemoryRepo({dir:process.argv[1],agentId:"fixture"})
- const compiled=await new MemoryBlockCache().compileWithExpiries(repo,"test",{agentId:"fixture"})
+ const cache=new MemoryBlockCache({store:()=>import("./packages/memory-core/src/compile/block-persist")})
+ const compiled=await cache.compileWithExpiries(repo,"test",{agentId:"fixture"})
+ await cache.settled()
  const {readLedger}=await import("./packages/memory-core/src/agreements/ledger")
  console.log(JSON.stringify({...compiled,count:(await readLedger(repo)).rows.length}))
  `,
-      repo.dir,
-    ],
-    { cwd: join(import.meta.dir, "../../../.."), stdout: "pipe", stderr: "pipe" },
-  )
-  // when
-  const result = await new Response(child.stdout).text()
-  // then
-  expect(await child.exited, await new Response(child.stderr).text()).toBe(0)
-  const { block, degraded, count } = JSON.parse(result)
-  expect(block).toContain("Fixture persona")
-  expect(block).not.toContain("stale rule")
-  expect(degraded).toHaveLength(1)
-  expect(count).toBe(2)
-})
+        repo.dir,
+      ],
+      { cwd: join(import.meta.dir, "../../../.."), stdout: "pipe", stderr: "pipe" },
+    )
+    // when
+    const result = await new Response(child.stdout).text()
+    // then
+    expect(await child.exited, await new Response(child.stderr).text()).toBe(0)
+    const { block, degraded, count } = JSON.parse(result)
+    expect(block).toContain("Fixture persona")
+    expect(block).not.toContain("stale rule")
+    expect(degraded).toHaveLength(1)
+    const cache = new MemoryBlockCache({ store: () => import("./block-persist") })
+    const current = await cache.compile(repo, "test", { agentId: "fixture" })
+    await cache.settled()
+    expect(compiledAgreementItems(current)).toHaveLength(4)
+    expect(count).toBe(4)
+  },
+)
 
 it("invisible characters in targets and exceptions remain distinct in the compiled rows", async () => {
   // given

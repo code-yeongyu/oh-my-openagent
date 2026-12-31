@@ -192,17 +192,17 @@ export class FactsExtractorRunner {
       today: this.now().toISOString().slice(0, 10),
       ...people,
     } as const
+    // Resolve capacity only for oversized entries, using the same model for budgeting and admission.
+    const { findModelReference } = await import("#omo-task-runtime")
+    const model = () => findModelReference(childModelRegistry, resolution.model)
     const agreements = await readFactsAgreementsPayload(
       repo,
       resolveFactsAgreements(loaded.config, this.options.identity.id),
-      { envelope: base, entries },
+      { envelope: base, entries, model },
     )
     const envelope = { ...base, ...agreements.payload }
     const capped = selectCappedFactsBatch({ entries, envelope, now: this.now() })
-    // A missing child runtime must leave the queue retryable before a run is reserved.
-    const { findModelReference } = await import("#omo-task-runtime")
-    const oversizedModel =
-      capped.oversized.length === 0 ? undefined : findModelReference(childModelRegistry, resolution.model)
+    const oversizedModel = capped.oversized.length === 0 ? undefined : model()
     const admitted = capped.envelopeOversized
       ? []
       : capped.oversized.filter((entry) => admitOversizedFacts({ ...envelope, entries: [entry] }, oversizedModel))

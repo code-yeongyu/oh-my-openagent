@@ -55,10 +55,14 @@ export async function explain(
   return respond(ctx, lines.join("\n"))
 }
 
-function sourceEvidence(match: boolean | undefined): string {
+function sourceEvidence(match: AgreementExplanation["sourceMatch"]): string {
   if (match === undefined) return "source: not checked. Supply both source IDs to check local receipt membership."
   return [
-    match ? "source: matching receipt" : "source: no matching receipt",
+    match === "uncertain"
+      ? "source: uncertain. A released receipt matches several agreements."
+      : match
+        ? "source: matching receipt"
+        : "source: no matching receipt",
     "Legacy dates alone cannot identify a session/message pair.",
     "Receipt membership does not prove consent, attribution, wording or a violation.",
   ].join("\n")

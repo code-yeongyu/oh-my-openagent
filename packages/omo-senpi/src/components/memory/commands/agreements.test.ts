@@ -5,6 +5,8 @@ import { join } from "node:path"
 import {
   AGREEMENTS_PATH,
   readLedger,
+  ended,
+  decode,
   AGREEMENTS_LOG_PATH,
   agreementId,
   parseAgreementsLedger,
@@ -364,3 +366,25 @@ test("adding literal suffix-like text and a canonical target preserves their spa
   // then
   expect((await readLedger(repo)).rows.map((row) => row.text).sort()).toEqual(words.sort())
 })
+
+test.each(["\u200c", "\u200b", "\ufe0f"])(
+  "copying a listed target with %j keeps its exception and end",
+  async (char) => {
+    // given
+    const { run, repo } = await setup()
+    const about = "می" + char + "روم"
+    await run(`add Check [about "${about}"] [except "draft"] [until 2099-01-02]`)
+    const shown = (await run("list"))
+      .split("\n")
+      .find((value) => value.includes("Check"))
+      ?.trim()
+    if (!shown) throw Error("missing target")
+    // when
+    await run("add " + shown)
+    const { rows } = await readLedger(repo)
+    // then
+    expect(rows.map((row) => row.text)).toEqual([shown])
+    expect(decode(shown)).toEqual({ text: "Check", about, except: ["draft"], until: "2099-01-02" })
+    expect(rows.filter((row) => !ended(row, Date.parse("2100-01-01")))).toHaveLength(0)
+  },
+)

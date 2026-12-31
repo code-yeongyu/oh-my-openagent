@@ -19,7 +19,7 @@ test("3.12 each publication shows the complete previous or next set, including r
   const legacy = join(options.noticesDir, "agreements-flagged.json")
   await writeFile(legacy, JSON.stringify({ version: 1, announced: ["3f9a1c0b2e", "3f9a1c0b2e"] }))
   const { sent } = await readEpisodes(options)
-  expect([...sent]).toEqual([JSON.stringify(["3f9a1c0b2e", []])])
+  expect([...sent]).toEqual(["released:3f9a1c0b2e"])
   await publishEpisodes(options, sent)
   await rm(legacy)
   // when
@@ -29,7 +29,7 @@ test("3.12 each publication shows the complete previous or next set, including r
     temporaries.push(await observeWatermarkPublication(options.target, () => publishEpisodes(options, sent)))
     // then
     expect(JSON.parse(await readFile(options.target, "utf8"))).toEqual([...sent])
-    expect(await readEpisodes(options)).toEqual({ sent, changed: false })
+    expect(await readEpisodes(options)).toEqual({ sent, inherited: new Set(), changed: false })
   }
   expect(new Set(temporaries).size).toBe(2)
 })
@@ -52,7 +52,7 @@ test.each(["{", '{"version":2}', "[false]"])(
   },
 )
 
-test("a released flag on the first of two colliding targets stays announced after migration", async () => {
+test("a released flag suppresses a unique owner only until a second target arrives", async () => {
   // given
   const options = await fixture()
   const id = "1c520b6155"
@@ -66,15 +66,19 @@ test("a released flag on the first of two colliding targets stays announced afte
   ].join("\n")
   // when
   const view = calculate({ picture, log: undefined }, 3)
-  const { sent } = await readEpisodes(options, view.ops)
+  const single = await readEpisodes(options, view.ops.slice(0, 1))
+  expect(single.inherited.has(JSON.stringify(["80c7e09257", []]))).toBe(true)
+  await publishEpisodes(options, single.sent)
+  await rm(join(options.noticesDir, "agreements-flagged.json"))
+  const { sent, inherited } = await readEpisodes(options, view.ops)
   // then
   expect(view.rows).toHaveLength(2)
   expect(view.rules.get("80c7e09257")?.text).toBe('Stop [about "docs"]')
   expect(
     episodes(view)
-      .filter((e) => !sent.has(e.key))
+      .filter((e) => !sent.has(e.key) && !inherited.has(e.key))
       .map((e) => e.rule.text),
-  ).toEqual(['Stop [about "docs!"]'])
+  ).toEqual(['Stop [about "docs"]', 'Stop [about "docs!"]'])
   await publishEpisodes(options, sent)
-  expect((await readEpisodes(options, [...view.ops].reverse())).sent).toEqual(sent)
+  expect(await readEpisodes(options, [...view.ops].reverse())).toEqual({ sent, inherited, changed: false })
 })

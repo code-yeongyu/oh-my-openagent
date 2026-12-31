@@ -177,3 +177,19 @@ test("a submillisecond end holds through the last representable instant before i
   expect(ended(row, now + 1)).toBe(true)
   expect(ended({ text: "Check [until 2028-03-01T00:00:00.001000Z]" }, now + 1)).toBe(true)
 })
+
+test("canonical JSON escapes invisible and control characters without changing literal escapes", () => {
+  // given
+  const fields = { text: "Check", about: "a\u200b\u200c\ufe0f\u{e0100}", except: ["a\t\n\b\\n\u0000\u007f"] }
+  // when
+  const stored = encode(fields)
+  // then
+  expect(stored).toBe(
+    'Check [about "a\\u200b\\u200c\\ufe0f\\udb40\\udd00"] [except "a\\u0009\\u000a\\u0008\\\\n\\u0000\\u007f"]',
+  )
+  expect(decode(stored)).toEqual(fields)
+  const text = 'Check [about "a\u200cb"] [until 2099-01-01]'
+  const expected = encode({ text: "Check", about: "a\u200cb", until: "2099-01-01" })
+  expect(decideCommand([], { op: "add", text, scope: "global" }, 1).ops[0]).toMatchObject({ text: expected })
+  expect(decideMessage([], { ...request, text }, options).ops[0]).toMatchObject({ text: expected })
+})

@@ -62,19 +62,30 @@ export function pictureDiagnostics(content: string) {
   return inspect(content).bad
 }
 
-function markedId(item: AgreementItem, ids: ReadonlySet<string>) {
-  return ids.has(item.id) ? item.id : intakeId(item.id, item.text)
-}
-
-function created(ops: readonly Op[]): Set<string> {
-  return new Set(ops.flatMap((op) => ("id" in op && creation(op) ? [op.id] : [])))
+// Only released rows need a suffix-specific id. A drawing already carries its log id.
+// A marker can arrive before its creation, so keep that drawing pending until sync.
+function identities(ops: readonly Op[], ids: ReadonlySet<string>) {
+  const known = new Set<string>()
+  const literal = new Set<string>()
+  for (const op of ops) {
+    if (!("id" in op) || !creation(op)) continue
+    known.add(op.id)
+    if (op.op === "seen" && intakeId(op.id, op.text) === op.id) literal.add(op.id)
+  }
+  function resolve({ id, text }: AgreementItem) {
+    const candidate = intakeId(id, text)
+    if (candidate === id || ids.has(candidate) || known.has(candidate)) return candidate
+    if (known.has(id)) return literal.has(id) ? candidate : id
+    return ids.has(id) && id !== releasedAgreementId(text) ? id : candidate
+  }
+  return { known, resolve }
 }
 
 export function waitingRows(picture: string | undefined, ops: readonly Op[]): AgreementItem[] {
   const { ids, rows } = inspect(picture)
-  const known = created(ops)
+  const { known, resolve } = identities(ops, ids)
   return rows.flatMap(({ item }) => {
-    const id = markedId(item, ids)
+    const id = resolve(item)
     return ids.has(id) && !known.has(id) ? [{ ...item, id }] : []
   })
 }
@@ -85,14 +96,14 @@ export function takeOver(picture: string | undefined, ops: readonly Op[]): Op[] 
   if (ids.size === 0 && ops.every((op) => op.op === "source")) {
     for (const ev of receipts) additions.set(ev, { op: "used", ev })
   }
-  const known = created(ops)
-  const candidates = rows.filter(({ item }) => !ids.has(item.id) && !known.has(item.id))
+  const { known, resolve } = identities(ops, ids)
+  const candidates = rows
+    .map(({ item }) => ({ item, id: resolve(item) }))
+    .filter(({ id }) => !ids.has(id) && !known.has(id))
   if (!candidates.length) return [...additions.values()]
   const { drops } = project(ops, { threshold: 1 })
-  for (const { item } of candidates) {
+  for (const { item, id } of candidates) {
     const { by, scope, text, since, last, n } = item
-    const id = intakeId(item.id, text)
-    if (ids.has(id) || known.has(id)) continue
     const t = since ? Date.parse(since) : 0
     const drop = drops.get(normalizeAgreementText(text))
     if (by === "agent" && drop !== undefined && day(t) <= day(drop)) continue
@@ -117,8 +128,9 @@ export function draw(
   const { file, rows, ids, receipts, other } = inspect(existing)
   const { rules } = project(ops, { threshold })
   const live = [...rules.values()].filter((rule) => rule.state === "live" && !ended(rule, now))
+  const { resolve } = identities(ops, ids)
   const pending = rows.filter(({ item }) => {
-    const id = markedId(item, ids)
+    const id = resolve(item)
     return ids.has(id) && !rules.has(id)
   })
   const newIds = new Set<string>()

@@ -44,7 +44,7 @@ export {
   findShrunkNotes,
   recognizeLinkRepair,
 } from "@oh-my-opencode/memory-core/completion-links"
-export { readLedger, ended, agreementModelText } from "@oh-my-opencode/memory-core"
+export { measureSystemProjection, readLedger, ended, agreementModelText } from "@oh-my-opencode/memory-core"
 export { displayLine } from "./types"
 export { deliverNotices } from "../agreement-delivery"
 export { createFactsAgreementTool } from "../facts-agreement-tool"

@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto"
 import { sourceEventKey } from "./events"
 import { releasedAgreementId, normalizeAgreementText } from "./format"
-import { decode, encode, ended, validateNewText } from "./row-fields"
+import { canonicalInput, decode, encode, ended, validateNewText } from "./row-fields"
 import { isPerson, messageKey, messageRuleId, validTime, type Op, type RuleOp } from "./ops"
 import { releasedIds, waitingRows } from "./picture"
 import { project, type Projection, type Row, type Rule } from "./project"
@@ -39,7 +39,10 @@ function checkText(text: string | undefined) {
 }
 
 export function decideCommand(ops: readonly Op[], command: AgreementCommand, now: number): Decision {
-  if (command.op === "add") checkText(command.text)
+  if (command.op === "add") {
+    command = { ...command, text: canonicalInput(command.text) }
+    checkText(command.text)
+  }
   const view = project(ops, { threshold: DEFAULT_AGREEMENTS_POLICY.needsHumanThreshold })
   let t = now
   for (const op of ops) if ("t" in op && op.op !== "source") t = Math.max(t, op.t + 1)
@@ -102,7 +105,10 @@ export function decideMessage(
   { threshold, limit, now = Date.now() }: { threshold: number; limit: number; now?: number },
   picture?: string,
 ): Decision {
-  if ("text" in message) checkText(message.text)
+  if ("text" in message && message.text !== undefined) {
+    message = { ...message, text: canonicalInput(message.text) }
+    checkText(message.text)
+  }
   const sent = message.sentAt ?? message.source.sentAt
   const t = typeof sent === "string" && /T\d\d:\d\d.*(?:Z|[+-]\d\d:\d\d)$/.test(sent) ? Date.parse(sent) : sent
   if (!validTime(t)) return { outcome: "unknown-time", ops: [] }

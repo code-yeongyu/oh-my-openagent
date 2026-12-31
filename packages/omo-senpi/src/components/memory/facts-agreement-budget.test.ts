@@ -1,6 +1,9 @@
+import { admitOversizedFacts } from "./facts-oversized-budget"
 import { expect, test } from "bun:test"
 import {
   FactsFailureStore,
+  measureFactsPayloadBytes,
+  MAX_FACTS_PAYLOAD_BYTES,
   decideCommand,
   encode,
   GitMemoryRepo,
@@ -23,16 +26,7 @@ test.each([0, 400, 525])(
     const { identity, queue } = await fixture()
     await enqueue(queue, identity, "session-2", "m2", "Check another fact")
     const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
-    const ops: Op[] = []
-    for (let i = 0; i < 100; i++) {
-      const text = encode({
-        text: "文".repeat(190) + String(i).padStart(3, "0"),
-        about: "物".repeat(100),
-        except: Array(3).fill("例".repeat(70)),
-        until: "2099-01-01",
-      })
-      ops.push(...decideCommand(ops, { op: "add", scope: "global", text }, i * 86400000).ops)
-    }
+    const ops = hundredRules()
     const flagged = { op: "seen", id: "1111111111", by: "agent", text: "Flagged", t: 0, n: 3, scope: "global" } as const
     ops.push(flagged, { ...flagged, id: "2222222222", text: "Recent agent", n: 0, t: 200 * 86400000 })
     await repo.init({ seedFiles: [{ relativePath: "agreements.ops", content: ops.map(line).join("\n") + "\n" }] })
@@ -77,5 +71,71 @@ test.each([0, 400, 525])(
     expect(rows[1]?.text).toContain("099")
     expect(rows.slice(1).every((row) => row.by === "human")).toBe(true)
     expect(payload).toMatchObject({ agreements_omitted: 102 - rows.length })
+  },
+)
+
+function hundredRules() {
+  const ops: Op[] = []
+  for (let i = 0; i < 100; i++) {
+    const text = encode({
+      text: "文".repeat(190) + String(i).padStart(3, "0"),
+      about: "物".repeat(100),
+      except: Array(3).fill("例".repeat(70)),
+      until: "2099-01-01",
+    })
+    ops.push(...decideCommand(ops, { op: "add", scope: "global", text }, i * 86400000).ops)
+  }
+  return ops
+}
+
+test.each(["ordinary", "oversized", "context"])(
+  "agreement metadata cannot park a standalone %s conversation",
+  async (kind) => {
+    // given
+    const { identity, queue } = await fixture()
+    const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
+    await repo.init({
+      seedFiles: [{ relativePath: "agreements.ops", content: hundredRules().map(line).join("\n") + "\n" }],
+    })
+    const large = kind !== "ordinary"
+    if (large) await enqueue(queue, identity, "large", "large", "文".repeat(kind === "context" ? 60000 : 165000))
+    const entries = (await queue.listPending()).filter((entry) => !large || entry.sessionId === "large")
+    expect(entries).toHaveLength(1)
+    const aliases = [""]
+    const base = {
+      version: 1,
+      identity: identity.id,
+      today: "2026-08-10",
+      knownPeople: [],
+      primaryHuman: { slug: "human", aliases },
+    } as const
+    const empty = { ...base, agreements: [], agreements_omitted: 0, entries }
+    if (!large) aliases[0] = "a".repeat(MAX_FACTS_PAYLOAD_BYTES - measureFactsPayloadBytes(empty))
+    const model = large ? { contextWindow: kind === "context" ? 212000 : 1048576, maxTokens: 8192 } : undefined
+    if (large) expect(admitOversizedFacts(empty, model)).toBe(true)
+    else expect(measureFactsPayloadBytes(empty)).toBe(MAX_FACTS_PAYLOAD_BYTES)
+    const failures = new FactsFailureStore({ identityPaths: identity.paths })
+    const terminal = new FactsTerminalWrites({ failures, now: () => new Date(), markConsumed: async () => undefined })
+    // when
+    const input = { envelope: base, entries, model: () => model }
+    const { payload } = await readFactsAgreementsPayload(
+      repo,
+      { enabled: true, policy: { maxItems: 128, needsHumanThreshold: 3 } },
+      input,
+    )
+    const envelope = { ...base, ...payload }
+    const batch = selectCappedFactsBatch({ entries, envelope, now: new Date() })
+    const rejected = batch.oversized.filter((entry) => !admitOversizedFacts({ ...envelope, entries: [entry] }, model))
+    await classifyOversizePayload({ terminal, envelope, pending: entries, ...batch, oversized: rejected })
+    // then
+    expect((await failures.readFailures()).entries).toEqual([])
+    expect(batch.envelopeOversized).toBe(false)
+    if (!large) {
+      expect(payload).toEqual({})
+      expect(batch.selected).toEqual(entries)
+    } else {
+      expect(payload.agreements?.length).toBeGreaterThan(0)
+      expect(admitOversizedFacts({ ...envelope, entries }, model)).toBe(true)
+    }
   },
 )

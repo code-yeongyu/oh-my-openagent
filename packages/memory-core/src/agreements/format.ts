@@ -1,4 +1,4 @@
-import { decode } from "./row-fields"
+import { canonicalInput, decode } from "./row-fields"
 import { agreementCount } from "./types"
 import { createHash } from "node:crypto"
 
@@ -52,7 +52,6 @@ export function intakeId(id: string, text: string): string {
 }
 
 export function parseAgreementsLedger(body: string, mode: "physical" | "intake" = "intake"): AgreementsLedgerParse {
-  const marked = new Set(body.split("\n").flatMap((line) => AGREEMENT_MARKER.exec(line.trim())?.slice(1) ?? []))
   const items: AgreementItem[] = []
   const diagnostics: string[] = []
   const unparsed: string[] = []
@@ -78,20 +77,21 @@ export function parseAgreementsLedger(body: string, mode: "physical" | "intake" 
       unparsed.push(line)
       continue
     }
-    const parsed = parseMeta(match?.[3] ?? "", text, scope)
+    const parsed = parseMeta(match?.[3] ?? "", text, scope, mode === "physical")
     if (typeof parsed === "string") {
       diagnostics.push(`line ${index + 1}: ${parsed}`)
       unparsed.push(line)
       continue
     }
-    const id = mode === "physical" || marked.has(parsed.id) ? parsed.id : intakeId(parsed.id, text)
-    if (seen.has(id)) {
+    const { id } = parsed
+    const key = JSON.stringify([id, parsed.text.slice(decode(parsed.text).text.length)])
+    if (seen.has(key)) {
       diagnostics.push(`line ${index + 1}: duplicate agreement id ${id}`)
       unparsed.push(line)
       continue
     }
-    seen.add(id)
-    items.push({ ...parsed, id })
+    seen.add(key)
+    items.push(parsed)
   }
   return { items, diagnostics, unparsed, receipts: [...receipts] }
 }
@@ -129,7 +129,7 @@ export function validDay(value: string): boolean {
   return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === value
 }
 
-function parseMeta(raw: string, text: string, scope: AgreementScope): AgreementItem | string {
+function parseMeta(raw: string, text: string, scope: AgreementScope, physical: boolean): AgreementItem | string {
   if (/<!--|-->|[\r\n]/.test(text) || /<!--|-->/.test(raw)) return "unexpected comment in agreement"
   const fields = new Map<string, string>()
   for (const segment of raw.split(";")) {
@@ -138,7 +138,13 @@ function parseMeta(raw: string, text: string, scope: AgreementScope): AgreementI
     if (at <= 0) return `metadata segment "${segment.trim()}" is not key: value`
     fields.set(segment.slice(0, at).trim(), segment.slice(at + 1).trim())
   }
-  const id = fields.get("id") ?? releasedAgreementId(text)
+  const rawText = text
+  text = canonicalInput(text)
+  let id = fields.get("id")
+  if (id === undefined) {
+    const prior = releasedAgreementId(rawText)
+    id = physical ? prior : intakeId(prior, text)
+  }
   if (!ID_RE.test(id)) return `id must be 10 lowercase hex characters`
   const by = fields.get("by") ?? "agent"
   if (by !== "human" && by !== "agent") return `by must be human or agent`

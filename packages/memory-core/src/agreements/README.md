@@ -28,7 +28,12 @@ A released row without a suffix keeps its ID. With a suffix its ID becomes the f
 ten hexadecimal digits of SHA-256 of the JSON array of the released ID and the
 canonical suffix without the separating space. A released rewording may have kept
 an earlier ID. In that case a separate `released` operation binds the migrated ID
-to that earlier ID for receipt and notice lookup.
+to that earlier ID for receipt and notice lookup. When several migrated rules
+share a released ID, a released receipt prevents replay on all of them.
+Explain reports the match as uncertain. A released announcement suppresses
+none of their flags, so a flag may repeat after sync.
+Invisible and control characters in quoted fields use JSON Unicode escapes
+in storage and on display. Copying a listed rule preserves its fields.
 Older writers can combine distinct targets such as `docs` and `docs!`.
 Ship #17790 and C4 together before enabling writes with suffixes.
 

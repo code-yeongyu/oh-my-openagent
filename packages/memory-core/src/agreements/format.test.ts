@@ -73,3 +73,16 @@ describe("agreement ids and the ledger line format (storage contract)", () => {
     expect(parseAgreementsLedger(rendered).items[0]?.n).toBe(1)
   })
 })
+
+test.each(["", " <!-- id: 1c520b6155 -->"])("a suffix survives repeated serialization with id metadata %j", (meta) => {
+  // given
+  let body = '- [global] Stop [about "docs"]' + meta
+  const id = meta ? "1c520b6155" : "80c7e09257"
+  // when
+  for (let i = 0; i < 3; i++) {
+    const parsed = parseAgreementsLedger(body)
+    body = serializeAgreementsLedger(parsed.items)
+    // then
+    expect(parsed.items.map((row) => row.id)).toEqual([id])
+  }
+})

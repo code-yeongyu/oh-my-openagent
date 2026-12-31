@@ -4,7 +4,7 @@ import { join } from "node:path"
 import {
   GitMemoryRepo,
   createLockRecord,
-  measureSystemProjection,
+  AGREEMENTS_LOG_PATH,
   memoryWriterLockPath,
   readReflectionParkFile,
   withLock,
@@ -273,13 +273,16 @@ export async function committedSystemProjection(
   asOfMs?: number,
   agreementNow?: number,
 ) {
-  const files = (await repo.lsTreeBlobs(head)).filter(({ path }) => isSystemMarkdown(path))
+  const files = (await repo.lsTreeBlobs(head)).filter(
+    ({ path }) => isSystemMarkdown(path) || path === AGREEMENTS_LOG_PATH,
+  )
   const contents = await repo.readBlobs(files.map(({ oid }) => oid))
   const sources = files.map(({ path, oid }) => {
     const content = contents.get(oid)
     if (content === undefined) throw new Error(`memory blob ${oid} is missing`)
     return { path, content }
   })
+  const { measureSystemProjection } = await import("#omo-memory-commands-runtime")
   return measureSystemProjection(sources, asOfMs, agreementNow)
 }
 

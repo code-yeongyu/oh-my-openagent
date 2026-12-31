@@ -144,3 +144,34 @@ test("a released rewording keeps its explicit id for receipts even after a redra
   expect(replay.ops).toEqual([])
   expect(explainAgreement(view, row.id, SOURCE).sourceMatch).toBe(true)
 })
+
+test.each(['Stop [about "docs!"]', 'Stop [about "docs"].'])(
+  "a released receipt shared with %s counts for both but a new receipt has a precise target",
+  (other) => {
+    // given
+    const prior = "1c520b6155"
+    const words = 'Stop [about "docs"]'
+    const old = sourceEventKey(prior, SOURCE)
+    const picture = renderMemoryFile(
+      { description: "Rules" },
+      [words, other].map((text) => `- [global] ${text} <!-- id: ${prior}; by: human; n: 1 -->\n`).join("") +
+        `<!-- agreement-event: ${old} -->\n`,
+    )
+    const first = { picture, log: undefined }
+    const { ops, rows } = calculate(first, 3)
+    const id = rows.find((row) => row.text === words)?.id
+    if (!id) throw Error("missing target")
+    const breach = (id: string, source: typeof SOURCE) =>
+      decideMessage(ops, { op: "breach", id, source, sentAt: 5 }, { threshold: 3, limit: 128 })
+    const fresh = { ...SOURCE, messageId: "fresh" }
+    // when
+    const view = calculate(renderChange(first, breach(id, fresh)), 3)
+    // then
+    expect(view.rows).toHaveLength(2)
+    for (const row of view.rows) {
+      expect(breach(row.id, SOURCE).ops).toEqual([])
+      expect(explainAgreement(view, row.id, SOURCE).sourceMatch).toBe("uncertain")
+      expect(explainAgreement(view, row.id, fresh).sourceMatch).toBe(row.id === id)
+    }
+  },
+)
