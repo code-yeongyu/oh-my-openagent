@@ -1,4 +1,7 @@
 import { posix } from "node:path"
+import { parseCatFileBatch } from "../git/repo-tree"
+import { FRONTMATTER_RE } from "../memfs/frontmatter-scalar"
+import { noteLines } from "./completion-note-text"
 import type { Run } from "./completion-repair"
 import { ARCHIVE_PATH, type Successor } from "./link-rewrite"
 
@@ -25,6 +28,55 @@ export async function listTree(run: Run, revision: string): Promise<TreeEntry[]>
     })
 }
 
+type Git = (argv: readonly string[], stdin?: string) => Promise<{ stdout: string; stdoutBytes?: Buffer }>
+
+/** Similar monthly notes can look like a rename to Git. Account for every occurrence,
+ * reading relative links from the original folder until link repair rebases them. */
+function keepsBody(path: string, before: string, after: string): boolean {
+  const lines = (text: string) => noteLines(path, FRONTMATTER_RE.exec(text)?.[2] ?? text, (target) => target)
+  const copies = new Map<string, number>()
+  for (const line of lines(after)) copies.set(line, (copies.get(line) ?? 0) + 1)
+  for (const line of lines(before)) {
+    const count = copies.get(line)
+    if (!count) return false
+    copies.set(line, count - 1)
+  }
+  return true
+}
+
+/** Link repair and the lost-line comparison must agree on the successor of a note. */
+export async function noteChanges(git: Git, base: string, tip: string) {
+  const { stdout } = await git(["diff", "--raw", "--no-abbrev", "-M", "-z", base, tip, "--"])
+  const parts = stdout.split("\0")
+  const deleted: string[] = []
+  const moved = new Map<string, string>()
+  const candidates = []
+  for (let index = 0; index + 1 < parts.length; index += 2) {
+    const [, , old, next, status = ""] = (parts[index] ?? "").split(" ")
+    const from = parts[index + 1] ?? ""
+    if (status === "D") deleted.push(from)
+    if (!/^[RC]/.test(status)) continue
+    const to = parts[index + 2] ?? ""
+    index++
+    if (!status.startsWith("R") || !old || !next) continue
+    if (old === next) moved.set(from, to)
+    else candidates.push({ from, to, old, next })
+  }
+  if (candidates.length) {
+    const ids = new Set(candidates.flatMap(({ old, next }) => [old, next]))
+    const batch = await git(["cat-file", "--batch"], [...ids].join("\n") + "\n")
+    const blobs = parseCatFileBatch(batch.stdoutBytes ?? Buffer.from(batch.stdout))
+    for (const { from, to, old, next } of candidates) {
+      const before = blobs.get(old)
+      const after = blobs.get(next)
+      if (before === undefined || after === undefined) throw new Error("Missing note in rename comparison")
+      if (keepsBody(from, before, after)) moved.set(from, to)
+      else deleted.push(from)
+    }
+  }
+  return { deleted, moved }
+}
+
 /** Every path `base..tip` removed, with where its links go: the rename destination, the archive, or nowhere. */
 export async function removedPaths(
   run: Run,
@@ -32,26 +84,21 @@ export async function removedPaths(
   tipSha: string,
   live: ReadonlySet<string>,
 ): Promise<Removals> {
-  const parts = (await must(run, ["diff", "--name-status", "-M", "-z", `${baseSha}..${tipSha}`, "--"])).split("\0")
-  const deleted: string[] = []
+  const { deleted, moved } = await noteChanges(
+    async (argv, stdin) => {
+      const result = await run(argv, undefined, stdin)
+      if (result.code !== 0) throw new Error(result.stderr.trim() || "Cannot read removed notes")
+      return result
+    },
+    baseSha,
+    tipSha,
+  )
   const removed = new Map<string, Successor>()
   const movedFrom = new Map<string, string>()
-  for (let index = 0; index < parts.length;) {
-    const status = parts[index] ?? ""
-    if (status === "") break
-    if (status.startsWith("R") || status.startsWith("C")) {
-      const from = parts[index + 1]
-      const to = parts[index + 2]
-      if (status.startsWith("R") && from !== undefined && to !== undefined && !live.has(from)) {
-        removed.set(from, { kind: "moved", path: to })
-        movedFrom.set(to, from)
-      }
-      index += 3
-      continue
-    }
-    const path = parts[index + 1]
-    if (status === "D" && path !== undefined && !live.has(path)) deleted.push(path)
-    index += 2
+  for (const [from, to] of moved) {
+    if (live.has(from)) continue
+    removed.set(from, { kind: "moved", path: to })
+    movedFrom.set(to, from)
   }
   const archived = live.has(ARCHIVE_PATH) ? await archiveAdditions(run, baseSha, tipSha) : ""
   const names = new Map<string, number>()

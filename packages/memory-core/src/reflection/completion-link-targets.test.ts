@@ -85,4 +85,62 @@ describe("link repair keeps each link's original target (#12642)", () => {
     expect(result.status).toBe("valid")
     expect(await read(worktree.dir, "notes/user.md")).toContain("that note and again\n")
   })
+
+  const january = "notes/facts/2023-01.md"
+  const december = "notes/facts/2026-12.md"
+  const common = "Keep the original paper receipt until the payment clears.\nSend the report to the office on Friday.\n"
+  const paid = "The return cost $7 without postage.\n"
+  const user = "notes/reader.md"
+
+  for (const change of ["archive", "delete", "move"] as const) {
+    it(`#given a January 2023 note and a similar December 2026 note #when Git reports a rename for the ${change} #then links follow the complete text`, async () => {
+      const tree = await fixture({
+        [january]: note("Monthly receipts", common + paid + paid),
+        "ARCHIVE.md": "# Archive\n",
+        "reference/details.md": note("Details", "Expenses\n"),
+      })
+      await git(tree.dir, "rm", "-q", january)
+      const moved = change === "move"
+      // One of the identical lines is missing in December unless the whole note moved.
+      await put(tree.dir, december, note("Monthly receipts", common + paid + (moved ? paid : "") + "A new receipt.\n"))
+      if (!moved) {
+        const archive = change === "archive"
+        const path = archive ? "ARCHIVE.md" : "reference/details.md"
+        const title = archive ? "# Archive\n## " + january + "\n" : "Expenses\n"
+        await put(tree.dir, path, note("Records", title + common + paid + paid))
+      }
+      await put(tree.dir, user, note("Reader", `[[${january}|January]]\n`))
+      await commitAll(tree.dir, "Tidy the receipts")
+      expect(await git(tree.dir, "diff", "-M", "--name-status", tree.baseSha, "HEAD")).toMatch(
+        /R\d+\tnotes\/facts\/2023-01\.md\tnotes\/facts\/2026-12\.md/,
+      )
+
+      const result = await validateCompletion(tree, tree.baseSha, tree.exec, { kind: "dream" })
+      if (result.status !== "valid") throw new Error(JSON.stringify(result))
+      const saved = await git(tree.dir, "show", result.tipSha + ":" + user)
+      const link = moved
+        ? `[[${december}|January]]`
+        : change === "archive"
+          ? "[[ARCHIVE.md|January (archived)]]"
+          : "January"
+      expect(saved).toBe(note("Reader", link).trim())
+    })
+  }
+
+  it("#given a similar replacement in another directory #when the old body is incomplete #then the new note keeps its own relative links", async () => {
+    const tree = await fixture({
+      "a/january.md": note("Receipts", common + paid),
+      "a/index.md": note("Old index", "A\n"),
+      "b/index.md": note("New index", "B\n"),
+    })
+    await git(tree.dir, "rm", "-q", "a/january.md")
+    const replacement = note("Receipts", common + "[Read this month](index.md)\n")
+    await put(tree.dir, "b/december.md", replacement)
+    await commitAll(tree.dir, "Replace January with December")
+    expect(await git(tree.dir, "diff", "-M", "--name-status", tree.baseSha, "HEAD")).toMatch(/^R\d+/)
+
+    const result = await validateCompletion(tree, tree.baseSha, tree.exec)
+    expect(result.status).toBe("valid")
+    expect(await read(tree.dir, "b/december.md")).toBe(replacement)
+  })
 })

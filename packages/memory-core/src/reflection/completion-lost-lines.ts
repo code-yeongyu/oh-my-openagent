@@ -1,11 +1,9 @@
 import { parseCatFileBatch } from "../git/repo-tree"
 import { FRONTMATTER_RE } from "../memfs/frontmatter-scalar"
 import { noteLines } from "./completion-note-text"
+import { noteChanges } from "./link-removals"
 
-type Git = (
-  argv: readonly string[],
-  stdin?: string,
-) => Promise<{ readonly stdout: string; readonly stdoutBytes?: Buffer }>
+type Git = Parameters<typeof noteChanges>[0]
 
 interface Note {
   readonly lines: readonly string[]
@@ -23,18 +21,6 @@ export async function markdownTree(git: Git, revision: string): Promise<Map<stri
     if ((mode === "100644" || mode === "100755") && oid && path.endsWith(".md")) tree.set(path, oid)
   }
   return tree
-}
-
-/** Old path -> new path of every note the run moved or renamed, as git sees it. */
-async function movedNotes(git: Git, baseSha: string, tipSha: string): Promise<Map<string, string>> {
-  const parts = (await git(["diff", "--name-status", "-M", "-z", `${baseSha}..${tipSha}`, "--"])).stdout.split("\0")
-  const moved = new Map<string, string>()
-  for (let index = 0; index + 1 < parts.length; index += 2) {
-    if (!/^[RC]/.test(parts[index] ?? "")) continue
-    if (parts[index]?.startsWith("R")) moved.set(parts[index + 1] ?? "", parts[index + 2] ?? "")
-    index += 1
-  }
-  return moved
 }
 
 /** Whose note a path is. A line of a person's notes counts only there and in notes of nobody. */
@@ -93,7 +79,7 @@ export async function findLostLines(
   const dropped = new Map<string, string>()
   if (!alreadyRestored && changed.length === 0) return dropped
 
-  const moved = await movedNotes(git, baseSha, tipSha)
+  const { moved } = await noteChanges(git, baseSha, tipSha)
   const known = (path: string): boolean => base.has(path) || tip.has(path)
   const ids = new Set([...tip.values(), ...changed.map(([, oid]) => oid)])
   const batch = await git(["cat-file", "--batch"], [...ids].join("\n") + "\n")
