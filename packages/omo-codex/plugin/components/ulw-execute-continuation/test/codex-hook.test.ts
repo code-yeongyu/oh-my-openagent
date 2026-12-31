@@ -224,6 +224,24 @@ describe("ulw-execute Stop hook", () => {
 		expect(output).toBe("");
 	});
 
+	it("#given context-window pressure only before the transcript tail #when hook runs #then it still blocks for remaining work", () => {
+		// given
+		const workspace = createWorkspace({
+			boulderJson: createBoulderJson({ sessionIds: ["codex:sess_abc"], status: "active" }),
+			planMarkdown: ["# Plan", "", "## TODOs", "- [ ] 1. Pending"].join("\n"),
+		});
+		const transcriptPath = "/repo/transcript.jsonl";
+		const fs = createMemoryFs({
+			[transcriptPath]: `context_too_large\n${"old transcript padding\n".repeat(32_000)}`,
+		});
+
+		// when
+		const output = runStopHook({ ...createStopInput(workspace), transcript_path: transcriptPath }, fs);
+
+		// then
+		expect(parseBlockOutput(output).decision).toBe("block");
+	});
+
 	it("#given active work belongs to another harness #when hook runs #then returns empty output", () => {
 		// given
 		const workspace = createWorkspace({
@@ -354,11 +372,10 @@ function createBoulderJson(input: BoulderInput): string {
 
 function createMemoryFs(files: Record<string, string> = {}): ReadonlyFileSystem {
 	return {
-		readFileSync(path, encoding) {
-			expect(encoding).toBe("utf8");
+		readTailSync(path, maxBytes) {
 			const value = files[path];
 			if (value === undefined) throw new Error(`Missing fixture: ${path}`);
-			return value;
+			return value.slice(-maxBytes);
 		},
 	};
 }

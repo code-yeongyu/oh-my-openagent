@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
+import { readFileTail } from "../../../shared/src/file-tail.ts";
 
+const CONTEXT_PRESSURE_SEARCH_BYTES = 512_000;
 const CONTEXT_PRESSURE_MARKERS = [
 	"context compacted",
 	"context_length_exceeded",
@@ -18,7 +19,7 @@ export function hasContextPressureMarker(text: string): boolean {
 export function transcriptHasContextPressureMarker(transcriptPath: string | null | undefined): boolean {
 	if (transcriptPath === undefined || transcriptPath === null) return false;
 	try {
-		return hasContextPressureMarker(readFileSync(transcriptPath, "utf8"));
+		return hasContextPressureMarker(readFileTail(transcriptPath, CONTEXT_PRESSURE_SEARCH_BYTES));
 	} catch (error) {
 		if (error instanceof Error) return false;
 		throw error;

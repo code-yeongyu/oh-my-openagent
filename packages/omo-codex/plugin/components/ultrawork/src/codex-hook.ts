@@ -1,5 +1,4 @@
-import { readFileSync } from "node:fs";
-
+import { readFileTail } from "../../../shared/src/file-tail.ts";
 import { buildUltraworkAdditionalContext, type UltraworkAdditionalContextOptions } from "./skill-pointer.js";
 
 const ULTRAWORK_CURRENT_PROMPT_PATTERN = /(?:ultrawork|ulw(?!-(?:plan|research)))/i;
@@ -41,7 +40,7 @@ export function runUserPromptSubmitHook(input: unknown, options: UltraworkAdditi
 function hasUltraworkDirectiveAlreadyInTranscript(transcriptPath: string | null | undefined): boolean {
 	if (transcriptPath === undefined || transcriptPath === null) return false;
 	try {
-		const rawTranscript = readTranscriptTail(transcriptPath);
+		const rawTranscript = readFileTail(transcriptPath, TRANSCRIPT_SEARCH_BYTES);
 		for (const line of rawTranscript.split(/\r?\n/)) {
 			const parsed = parseJsonLine(line);
 			if (parsed === null) {
@@ -76,11 +75,6 @@ function hasUltraworkDirectiveAlreadyInTranscript(transcriptPath: string | null 
 	return false;
 }
 
-function readTranscriptTail(transcriptPath: string): string {
-	const rawTranscript = readFileSync(transcriptPath);
-	return rawTranscript.subarray(Math.max(0, rawTranscript.byteLength - TRANSCRIPT_SEARCH_BYTES)).toString("utf8");
-}
-
 export function isUltraworkPrompt(prompt: string): boolean {
 	return ULTRAWORK_CURRENT_PROMPT_PATTERN.test(prompt);
 }
@@ -93,7 +87,7 @@ function isContextPressureRecoveryPrompt(prompt: string): boolean {
 function isContextPressureTranscript(transcriptPath: string | null | undefined): boolean {
 	if (transcriptPath === undefined || transcriptPath === null) return false;
 	try {
-		return isContextPressureRecoveryPrompt(readTranscriptTail(transcriptPath));
+		return isContextPressureRecoveryPrompt(readFileTail(transcriptPath, TRANSCRIPT_SEARCH_BYTES));
 	} catch (error) {
 		if (error instanceof Error) return false;
 		throw error;

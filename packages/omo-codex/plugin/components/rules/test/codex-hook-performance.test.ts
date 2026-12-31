@@ -96,4 +96,24 @@ describe("codex rules hook performance", () => {
 			syncBuiltinESMExports();
 		}
 	});
+
+	it("#given a rule that appears only before the searched transcript end #when PostToolUse runs #then it is injected once more", async () => {
+		// given
+		const { root, pluginData, targetPath } = makeTempProject(1);
+		const rulePath = path.join(root, ".omo", "rules", "rule-0.md");
+		const transcriptPath = path.join(root, "transcript.jsonl");
+		fs.writeFileSync(transcriptPath, `Instructions from: ${rulePath}\n\nRule 0\n`);
+		fs.appendFileSync(transcriptPath, Buffer.alloc(33 * 1024 * 1024, `${JSON.stringify("padding".repeat(1_000))}\n`));
+		const input = { ...postToolUseInput(root, targetPath), transcript_path: transcriptPath };
+		const options = { pluginDataRoot: pluginData, env: { CODEX_RULES_ENABLED_SOURCES: ".omo/rules" } };
+		const { runPostToolUseHook } = await import("../src/codex-hook.js");
+
+		// when
+		const firstOutput = await runPostToolUseHook(input, options);
+		const secondOutput = await runPostToolUseHook(input, options);
+
+		// then
+		expect(firstOutput).toContain("Rule 0");
+		expect(secondOutput).toBe("");
+	});
 });

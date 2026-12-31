@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -11,6 +11,7 @@ import {
 import { type LspRequestContext, parseLspRequestContext } from "@oh-my-opencode/lsp-core/request-context";
 
 import { ensureLspDaemonCliEnv } from "./daemon-cli-path.js";
+import { readFileTail } from "./file-tail.js";
 import {
 	isLspDaemonUnreachableDiagnostics,
 	markLspSessionCompacted,
@@ -58,6 +59,7 @@ const DIAGNOSTIC_START_PATTERN = /(?:error|warning|information|hint)\[[^\]\r\n]+
 const DIAGNOSTIC_CHUNK_PATTERN = /^(?:error|warning|information|hint)\[[^\]\r\n]+\] \(\d+\) at \d+:\d+:/;
 const DEFAULT_MAX_HOOK_FEEDBACK_CHARS = 8000;
 const CONTEXT_PRESSURE_MAX_HOOK_FEEDBACK_CHARS = 1200;
+const CONTEXT_PRESSURE_SEARCH_BYTES = 512_000;
 const CONTEXT_PRESSURE_MARKERS = [
 	"context compacted",
 	"context_length_exceeded",
@@ -211,7 +213,7 @@ function hookFeedbackLimit(transcriptPath: unknown): number {
 function isContextPressureTranscript(transcriptPath: unknown): boolean {
 	if (typeof transcriptPath !== "string") return false;
 	try {
-		return hasContextPressureMarker(readFileSync(transcriptPath, "utf8"));
+		return hasContextPressureMarker(readFileTail(transcriptPath, CONTEXT_PRESSURE_SEARCH_BYTES));
 	} catch (error) {
 		if (error instanceof Error) return false;
 		throw error;

@@ -94,6 +94,37 @@ describe("codex rules context-pressure recovery", () => {
 			expect(output).toBe("");
 		});
 	}
+
+	it("#given a context-pressure marker only before the transcript tail #when UserPromptSubmit runs #then it emits static context", async () => {
+		// given
+		const { root, pluginData } = makeTempProject();
+		const transcriptPath = writeOldContextPressureTranscript(root);
+
+		// when
+		const output = await runUserPromptSubmitHook(
+			{ ...userPromptSubmitInput(root), transcript_path: transcriptPath, prompt: "continue" },
+			{ pluginDataRoot: pluginData, env: PROJECT_ONLY_ENV },
+		);
+
+		// then
+		expect(output).toContain("Always wear safety goggles when refactoring.");
+	});
+
+	it("#given a context-pressure marker only before the transcript tail #when PostToolUse runs #then it emits dynamic context", async () => {
+		// given
+		const { root, pluginData } = makeTempProject();
+		const transcriptPath = writeOldContextPressureTranscript(root);
+		const filePath = writeAppFile(root);
+
+		// when
+		const output = await runPostToolUseHook(postToolUseInput(root, transcriptPath, filePath), {
+			pluginDataRoot: pluginData,
+			env: PROJECT_ONLY_ENV,
+		});
+
+		// then
+		expect(output).toContain("Prefer strict TypeScript for all source files.");
+	});
 });
 
 function makeTempProject(): { readonly root: string; readonly pluginData: string } {
@@ -101,8 +132,18 @@ function makeTempProject(): { readonly root: string; readonly pluginData: string
 	const pluginData = mkdtempSync(path.join(tmpdir(), "codex-rules-context-pressure-data-"));
 	tempDirectories.push(root, pluginData);
 	writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "fixture" }));
-	writeFileSync(path.join(root, "AGENTS.md"), "Always wear safety goggles when refactoring.");
 	mkdirSync(path.join(root, ".omo", "rules"), { recursive: true });
+	writeFileSync(
+		path.join(root, ".omo", "rules", "safety.md"),
+		[
+			"---",
+			"description: Safety",
+			"alwaysApply: true",
+			"---",
+			"",
+			"Always wear safety goggles when refactoring.",
+		].join("\n"),
+	);
 	writeFileSync(
 		path.join(root, ".omo", "rules", "typescript.md"),
 		[
@@ -155,6 +196,12 @@ function writeAppFile(root: string): string {
 	mkdirSync(path.dirname(filePath), { recursive: true });
 	writeFileSync(filePath, "export const answer = 42;\n");
 	return filePath;
+}
+
+function writeOldContextPressureTranscript(root: string): string {
+	const transcriptPath = path.join(root, "transcript-old-context-pressure.jsonl");
+	writeFileSync(transcriptPath, `context_length_exceeded\n${"old transcript padding\n".repeat(32_000)}`);
+	return transcriptPath;
 }
 
 function writeContextPressureTranscript(root: string): string {

@@ -33,6 +33,7 @@ export type HookFileSystem = {
 	lstatSync?(path: string): FileStat;
 	mkdirSync(path: string, options: { readonly recursive: true }): unknown;
 	readFileSync(path: string, encoding: "utf8"): string;
+	readTailSync(path: string, maxBytes: number): string;
 	realpathSync?(path: string): string;
 	renameSync(oldPath: string, newPath: string): void;
 	rmSync(path: string, options: { readonly force: true; readonly recursive?: boolean }): void;

@@ -19,5 +19,5 @@ export type StopHookOutput = {
 };
 
 export type ReadonlyFileSystem = {
-	readFileSync(path: string, encoding: "utf8"): string;
+	readTailSync(path: string, maxBytes: number): string;
 };
