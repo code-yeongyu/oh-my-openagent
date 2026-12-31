@@ -446,8 +446,6 @@ export class BackgroundManager {
         return this.settleRecoverable(task, run, signal)
       case "resume-skipped": {
         if (task.status !== "running") return true
-        const record = this.recordForRun(task, run)
-        if (record && record.cancels > 0) return true
         this.runRecords.delete(task.id)
         this.restoreTaskAfterSkippedResume(task, signal.snapshot, signal.status)
         return false
@@ -455,17 +453,15 @@ export class BackgroundManager {
       case "error": {
         if (signal.finalize) return this.settleFinalError(task, run, signal)
         if (task.status !== "running" && task.status !== "pending") return true
-        const record = this.recordForRun(task, run)
-        if (record && record.cancels > 0) {
-          if (signal.terminal) {
-            record.terminalError = {
-              message: signal.message ?? "Session error",
-              status: signal.status ?? "error",
-            }
+        const record = this.recordForRun(task, run, true)
+        if (!record) return false
+        if (signal.terminal) {
+          record.terminalError = {
+            message: signal.message ?? "Session error",
+            status: signal.status ?? "error",
           }
-          return true
         }
-        return false
+        return record.cancels > 0
       }
     }
   }
@@ -505,24 +501,19 @@ export class BackgroundManager {
               status: "error",
             }
           : undefined
-    if (record.cancels > 0) {
-      if (failure) record.terminalError = failure
-      return true
-    }
-    if (signal.type === "prompt-error" && signal.fallbackAgent && (await signal.fallbackAgent())) return true
-    if (!isSameTaskRunIdentity(task, run) || task.status !== "running") return true
-    const live = this.recordForRun(task, run)
-    if (live && live.cancels > 0) {
+    const settleCancelling = (): boolean => {
+      const live = this.recordForRun(task, run)
+      if (!live || live.cancels === 0) return false
       if (failure) live.terminalError = failure
       return true
     }
+    if (settleCancelling()) return true
+    if (signal.type === "prompt-error" && signal.fallbackAgent && (await signal.fallbackAgent())) return true
+    if (!isSameTaskRunIdentity(task, run) || task.status !== "running") return true
+    if (settleCancelling()) return true
     if (await this.tryFallbackRetry(task, signal.errorInfo, signal.source)) return true
     if (!isSameTaskRunIdentity(task, run) || task.status !== "running") return true
-    const after = this.recordForRun(task, run)
-    if (after && after.cancels > 0) {
-      if (failure) after.terminalError = failure
-      return true
-    }
+    if (settleCancelling()) return true
     if (signal.type === "retry") return false
     this.runRecords.delete(task.id)
     await this.finishRun(task, "interrupt", signal.message, {
@@ -562,7 +553,7 @@ export class BackgroundManager {
     signal: { aborted: boolean; source?: string; reason?: string; skipNotification?: boolean },
   ): Promise<boolean> {
     if (signal.aborted) {
-      if (task.status !== "running" && task.status !== "pending") return false
+      if (task.status !== "running" && task.status !== "pending") return task.status === "cancelled"
       this.runRecords.delete(task.id)
       return await this.finishRun(task, "cancelled", signal.reason, {
         source: signal.source ?? "cancel",
@@ -666,6 +657,14 @@ export class BackgroundManager {
     const recordHistory = options.recordHistory ?? true
     const reserveNotification = options.reserveNotification ?? status === "completed"
     const notificationParentSessionID = task.parentSessionId
+    // Reserve a notification-preparation slot for the parent BEFORE flipping the
+    // child to a terminal status. The instant status becomes "completed",
+    // hasActiveChildTasks() returns false, yet the parent wake is not queued until
+    // after the awaited session teardown below (abort carries a 10s timeout, plus
+    // the tmux callback). Without this reservation a parent sync poller would see
+    // "no active children and no pending wake" during that window and settle on a
+    // stale, pre-result turn. The reservation is released in `finally`, by which
+    // point the wake has been queued (or notification has otherwise concluded).
     if (reserveNotification && notificationParentSessionID) {
       this.parentWakeNotifier.reserveNotificationPreparation(notificationParentSessionID)
     }
@@ -720,8 +719,8 @@ export class BackgroundManager {
           (status === "completed" ? `task completion (${options.source ?? "test"})` : `${status} cleanup`)
         await this.abortSessionWithLogging(task.sessionId, reason)
       }
-      if (status === "completed" && this.onSubagentSessionDeleted) {
-        await this.onSubagentSessionDeleted({ sessionID: task.sessionId }).catch((error) => {
+      if (status === "completed") {
+        await this.onSubagentSessionDeleted?.({ sessionID: task.sessionId }).catch((error) => {
           log("[background-agent] onSubagentSessionDeleted callback failed:", {
             taskId: task.id,
             sessionID: task.sessionId,
@@ -1293,7 +1292,7 @@ export class BackgroundManager {
       const failedErrorLine = failedError ? `\n- Error: ${failedError}` : ""
       const retryModel = formatAttemptModelSummary(boundAttempt) ?? task.retryNotification.nextModel
       const parentPromptContext = await this.resolveParentWakePromptContext(task)
-      if (!this.isRunActive(task, launchRun)) return
+      if (!isSameTaskRun(task, launchRun)) return
       this.queuePendingParentWake(
         task.parentSessionId,
         `<system-reminder>
@@ -2198,10 +2197,16 @@ The fallback retry session is now created and can be inspected directly.
       if (task.status !== "running") return
 
       const assistantError = role === "assistant" ? info.error : undefined
-      if (!assistantError) {
+      const created = isRecord(info.time) && typeof info.time.created === "number" ? info.time.created : undefined
+      const isNewAssistantActivity =
+        role === "assistant" &&
+        !assistantError &&
+        !isEmptyNoProgressAssistantTurnInfo(info) &&
+        (task.runOutputSince === undefined || (created !== undefined && created >= task.runOutputSince))
+      if (isNewAssistantActivity) {
         void this.settleRun(captureTaskRun(task), { type: "activity" })
-        return
       }
+      if (role !== "assistant" || !assistantError) return
 
       const errorInfo = {
         name: extractErrorName(assistantError),
@@ -2524,7 +2529,7 @@ The fallback retry session is now created and can be inspected directly.
   }
 
   private async handleSessionErrorEvent(args: {
-    event?: Event
+    event: Event
     task: BackgroundTask
     errorInfo: { name?: string; message?: string; statusCode?: number }
     errorName: string | undefined
@@ -2540,25 +2545,7 @@ The fallback retry session is now created and can be inspected directly.
     }
 
     const run = captureTaskRun(task)
-    const agentNotFound = isAgentNotFoundError({ message: errorInfo.message ?? "" })
-    const terminalMessage = agentNotFound
-      ? `Agent "${task.agent}" not found. Make sure the agent is registered in your opencode.json or provided by a plugin.`
-      : (errorMessage ?? "Session error")
-    const event = args.event ?? {}
-    const runtimeFallbackDecision = agentNotFound ? undefined : awaitRuntimeFallbackRecoveryDecision(event)
-    const gate = () =>
-      this.settleRun(run, {
-        type: "error",
-        finalize: false,
-        terminal: agentNotFound || isTerminalSessionError(errorInfo),
-        message: terminalMessage,
-        status: agentNotFound ? "interrupt" : "error",
-      })
-    const firstGate = gate()
-    if (firstGate === true) return
-    if (firstGate !== false && (await firstGate)) return
-
-    if (agentNotFound) {
+    if (isAgentNotFoundError({ message: errorInfo.message ?? "" })) {
       log("[background-agent] Handling async agent-not-found session.error:", {
         taskId: task.id,
         errorMessage: errorInfo.message?.slice(0, 100),
@@ -2567,7 +2554,7 @@ The fallback retry session is now created and can be inspected directly.
         type: "error",
         finalize: true,
         status: "interrupt",
-        message: terminalMessage,
+        message: `Agent "${task.agent}" not found. Make sure the agent is registered in your opencode.json or provided by a plugin.`,
         options: {
           abortSession: true,
           abortReason: "agent-not-found session.error cleanup",
@@ -2582,6 +2569,19 @@ The fallback retry session is now created and can be inspected directly.
 
     // runtime-fallback retries inside this session, so a replacement session or a terminal error here
     // would leave its generation running unobserved. It decides first; only a declined recovery falls through.
+    const runtimeFallbackDecision = awaitRuntimeFallbackRecoveryDecision(args.event)
+    const gate = () =>
+      this.settleRun(run, {
+        type: "error",
+        finalize: false,
+        terminal: !runtimeFallbackDecision && isTerminalSessionError(errorInfo),
+        message: errorMessage ?? "Session error",
+        status: "error",
+      })
+    const firstGate = gate()
+    if (firstGate === true) return
+    if (firstGate !== false && (await firstGate)) return
+
     if (runtimeFallbackDecision) {
       const sessionID = task.sessionId
       const attemptID = task.currentAttemptID
@@ -2591,7 +2591,7 @@ The fallback retry session is now created and can be inspected directly.
       if (!isSameAttempt() || (await gate())) return
       if (decision === "timed-out") {
         // A timeout is not a refusal. Keep listening: a late `declined` still ends the task with this error.
-        void awaitLateRuntimeFallbackRecoveryDecision(event)?.then(async (lateDecision) => {
+        void awaitLateRuntimeFallbackRecoveryDecision(args.event)?.then(async (lateDecision) => {
           if (lateDecision !== "declined" || !isSameAttempt() || (await gate())) return
           await this.recoverDeclinedSessionError(task, run, errorInfo, errorName, errorMessage)
         })
@@ -2627,6 +2627,9 @@ The fallback retry session is now created and can be inspected directly.
         message: errorMessage ?? errorName ?? "Session error",
         status: "error",
       })
+    const firstGate = gate()
+    if (firstGate === true) return
+    if (firstGate !== false && (await firstGate)) return
     const fallback = this.settleRun(run, {
       type: "retry",
       errorInfo,
@@ -2644,7 +2647,7 @@ The fallback retry session is now created and can be inspected directly.
     log("[background-agent] Session error - no retry:", {
       taskId: task.id,
       errorName,
-      errorMessage: errorMsg.slice(0, 100),
+      errorMessage: errorMsg?.slice(0, 100),
       hasFallbackChain: !!task.fallbackChain,
       canRetry,
     })
@@ -2657,7 +2660,7 @@ The fallback retry session is now created and can be inspected directly.
         this.logger("[background-agent] session.error received but session still alive, treating as transient:", {
           taskId: task.id,
           sessionId,
-          errorMessage: errorMsg.slice(0, 200),
+          errorMessage: errorMsg?.slice(0, 200),
         })
         return
       }
@@ -2668,7 +2671,7 @@ The fallback retry session is now created and can be inspected directly.
             taskId: task.id,
             sessionId,
             errorName,
-            errorMessage: errorMsg.slice(0, 200),
+            errorMessage: errorMsg?.slice(0, 200),
           },
         )
       }
@@ -3423,15 +3426,8 @@ The task was re-queued on a fallback model after a retryable failure.
       client: this.client,
       directory: this.directory,
       config: this.config,
-      concurrencyManager: this.concurrencyManager,
-      onTaskInterrupted: (task) => {
-        this.unregisterRootDescendant(task)
-        removeTaskToastTracking(task.id)
-      },
       settleStaleTask: (task, errorMessage) =>
         this.settleRun(captureTaskRun(task), { type: "stale-cancel", message: errorMessage }),
-      notifyParentSession: (task) =>
-        this.enqueueNotificationForParent(task.parentSessionId, () => this.notifyParentSession(task)),
       sessionStatuses: allStatuses,
     })
   }
@@ -3480,12 +3476,7 @@ The task was re-queued on a fallback model after a retryable failure.
           const record = this.recordForRun(task, run)
           if (record && record.cancels > 0) continue
           if (record?.terminalError) {
-            await this.settleRun(run, {
-              type: "error",
-              finalize: true,
-              status: record.terminalError.status,
-              message: record.terminalError.message,
-            })
+            await this.settleRun(run, { type: "complete", source: "polling (remembered terminal error)" })
             continue
           }
 

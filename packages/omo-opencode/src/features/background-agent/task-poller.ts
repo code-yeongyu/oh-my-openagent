@@ -1,7 +1,6 @@
 import { log } from "../../shared"
 import type { BackgroundTaskConfig } from "../../config/schema"
 import type { BackgroundTask } from "./types"
-import type { ConcurrencyManager } from "./concurrency"
 import type { OpencodeClient } from "./opencode-client"
 
 import {
@@ -121,9 +120,6 @@ async function interruptStaleTask(args: {
   task: BackgroundTask
   client: OpencodeClient
   directory?: string
-  concurrencyManager: ConcurrencyManager
-  notifyParentSession: (task: BackgroundTask) => Promise<void>
-  onTaskInterrupted: (task: BackgroundTask) => void
   sessionID: string
   reason: string
   staleMinutes: number
@@ -132,20 +128,7 @@ async function interruptStaleTask(args: {
   logReason: string
   settleStaleTask?: (task: BackgroundTask, errorMessage: string) => Promise<unknown> | unknown
 }): Promise<void> {
-  const {
-    task,
-    client,
-    directory,
-    concurrencyManager,
-    notifyParentSession,
-    onTaskInterrupted,
-    sessionID,
-    reason,
-    staleMinutes,
-    timeoutConfigKey,
-    errorSuffix,
-    logReason,
-  } = args
+  const { task, client, directory, sessionID, reason, staleMinutes, timeoutConfigKey, errorSuffix, logReason } = args
 
   const run = captureTaskRun(task)
   const aborted = await abortWithTimeout(client, sessionID)
@@ -169,28 +152,8 @@ async function interruptStaleTask(args: {
   if (!isSameTaskRun(task, run) || task.sessionId !== sessionID) return
 
   const errorMessage = `Stale timeout (${reason} for ${staleMinutes}min${errorSuffix}). This is a FINAL cancellation - do NOT create a replacement task. If the timeout is too short, increase 'background_task.${timeoutConfigKey}' in .omo/omo.jsonc.`
-  if (args.settleStaleTask) {
-    await args.settleStaleTask(task, errorMessage)
-    log(`[background-agent] Task ${task.id} interrupted: ${logReason}`)
-    return
-  }
-  task.status = "cancelled"
-  task.error = errorMessage
-  task.completedAt = new Date()
-
-  if (task.concurrencyKey) {
-    concurrencyManager.release(task.concurrencyKey)
-    task.concurrencyKey = undefined
-  }
-
-  onTaskInterrupted(task)
+  await args.settleStaleTask?.(task, errorMessage)
   log(`[background-agent] Task ${task.id} interrupted: ${logReason}`)
-
-  try {
-    await notifyParentSession(task)
-  } catch (err) {
-    log("[background-agent] Error in notifyParentSession for stale task:", { taskId: task.id, error: err })
-  }
 }
 
 export async function checkAndInterruptStaleTasks(args: {
@@ -198,23 +161,11 @@ export async function checkAndInterruptStaleTasks(args: {
   client: OpencodeClient
   directory?: string
   config: BackgroundTaskConfig | undefined
-  concurrencyManager: ConcurrencyManager
-  notifyParentSession: (task: BackgroundTask) => Promise<void>
   sessionStatuses?: SessionStatusMap
-  onTaskInterrupted?: (task: BackgroundTask) => void
   getSessionActivity?: SessionActivityResolver
   settleStaleTask?: (task: BackgroundTask, errorMessage: string) => Promise<unknown> | unknown
 }): Promise<void> {
-  const {
-    tasks,
-    client,
-    directory,
-    config,
-    concurrencyManager,
-    notifyParentSession,
-    sessionStatuses,
-    onTaskInterrupted = (task) => removeTaskToastTracking(task.id),
-  } = args
+  const { tasks, client, directory, config, sessionStatuses } = args
   const staleTimeoutMs = config?.staleTimeoutMs ?? DEFAULT_STALE_TIMEOUT_MS
   const sessionGoneTimeoutMs = config?.sessionGoneTimeoutMs ?? DEFAULT_SESSION_GONE_TIMEOUT_MS
   const now = Date.now()
@@ -277,9 +228,6 @@ export async function checkAndInterruptStaleTasks(args: {
           task,
           client,
           directory,
-          concurrencyManager,
-          notifyParentSession,
-          onTaskInterrupted,
           sessionID,
           reason,
           staleMinutes,
@@ -332,9 +280,6 @@ export async function checkAndInterruptStaleTasks(args: {
         task,
         client,
         directory,
-        concurrencyManager,
-        notifyParentSession,
-        onTaskInterrupted,
         sessionID,
         reason,
         staleMinutes,
