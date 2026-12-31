@@ -86,6 +86,9 @@ carries a reason. Instruction replay checks every prior new or again with
 matching key and wording. For a new proposal the exact rule ID takes priority.
 A second report of the same message and subject also repeats a rule when
 one quote contains the other. A different rule can come from the same message.
+A source stores at most 240 characters of masked text. For longer quotes,
+`span` gives the start and exclusive end in UTF-16 units in the normalized
+message. A later reporter can compare the full quote using that same message.
 Breach and proposal replay check all members of
 the targeted row. A drop blocks older instructions for every wording in
 that ID's operations, including wording a merge hides from view.

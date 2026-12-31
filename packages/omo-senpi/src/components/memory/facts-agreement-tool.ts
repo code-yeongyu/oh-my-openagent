@@ -5,6 +5,7 @@ import {
   cleanAgreementText,
   decode,
   normalizeAgreementText,
+  normalizeAgreementSubject,
   parseAgreementProposal,
   resolveAgreementTargets,
   DEFAULT_AGREEMENTS_POLICY,
@@ -127,9 +128,7 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
       if (args.action === "broken") delete args.applies
       const write = tail
         .then(async () => {
-          const text = typeof args.text === "string" ? cleanAgreementText(args.text) : ""
-          const subject = args.action === "new" ? normalizeAgreementText(decode(text).text) : args.id
-          const claim = canonicalCall([args.action, args.source, subject])
+          const claim = quoteClaim(args)
           const mistakes = wrongQuotes.get(claim) ?? 0
           if (mistakes >= 2) return closedClaim()
           const wrongQuote = () => {
@@ -176,6 +175,14 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
       return write
     },
   }
+}
+
+function quoteClaim(args: FactsAgreementParams): string {
+  const { action, source, text, about } = args
+  if (action !== "new") return canonicalCall([action, source, args.id])
+  const fields = decode(typeof text === "string" ? cleanAgreementText(text) : "")
+  const subject = (typeof about === "string" && about.trim()) || fields.about
+  return canonicalCall([action, source, normalizeAgreementText(fields.text), normalizeAgreementSubject(subject)])
 }
 
 function result(text: string, isError: boolean): FactsRecordToolResult {

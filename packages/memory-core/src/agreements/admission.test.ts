@@ -362,3 +362,28 @@ test("an exact rule id takes precedence over a shared subject and an overlapping
   expect(replay).toEqual({ outcome: "repeated", id: second.id, ops: [] })
   expect(other).toEqual({ outcome: "repeated", id: first.id, ops: [] })
 })
+
+test.each([240, 241, 560])("a quote of %d characters matches its ending in either order after reload", (size) => {
+  // given
+  const short = "write tests first"
+  const long = "x".repeat(size - short.length - 1) + " " + short
+  const said = owner("For changes, " + long + " and review first")
+  for (const [first, second] of [
+    [long, short],
+    [short, long],
+  ] as const) {
+    const original = ledger()
+    original.say("m", said)
+    const { id } = original.admit("m", { text: "Start with tests", about: "changes", quote: first })
+    // when
+    const stored = parseLog(original.ops.map(line).join("\n"))
+    expect(stored.bad).toEqual([])
+    const copy = ledger(...stored.ops)
+    copy.say("m", said)
+    const result = copy.admit("m", { text: "Write tests first", about: "changes", quote: second })
+    // then
+    expect(stored.ops.find((op) => op.op === "source")?.quote).toBe(first.slice(0, 240))
+    expect(result).toEqual({ outcome: "repeated", id, ops: [] })
+    expect(copy.admit("m", { text: "Review first", about: "changes", quote: "review first" }).outcome).toBe("admitted")
+  }
+})

@@ -1,5 +1,5 @@
 import { decideMessage, type AgreementAct, type Decision } from "./decide"
-import { agreementQuote, fieldsOf, plain, repeated, reportedRule, ruleFields, sameSpeaker } from "./admission-match"
+import { locateQuote, fieldsOf, plain, repeated, reportedRule, ruleFields, sameSpeaker } from "./admission-match"
 import { messageKey, messageRuleId, type AgreementSpeaker, type HoldReason, type Op } from "./ops"
 import { project, type Projection, type Row } from "./project"
 import { encode, ended, speakerId, speakerName, type RowFields } from "./row-fields"
@@ -71,8 +71,9 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   const { sessionId, messageId } = candidate.source
   const said = context.evidence(sessionId, messageId)
   if (said?.origin === "agent") return none("held_not_person")
-  const quote = agreementQuote(candidate.quote, said?.text)
-  if (!said || quote === undefined) return none("held_not_said")
+  const located = locateQuote(candidate.quote, said?.text)
+  if (!said || !located) return none("held_not_said")
+  const { quote, message, span } = located
 
   const from = said.sender && speakerName(said.sender)
   const fields = ruleFields(candidate, from)
@@ -84,7 +85,7 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   const speaker: AgreementSpeaker = from === undefined ? "person" : `person:${speakerId(from)}`
   const options = { threshold: policy.needsHumanThreshold, limit: policy.maxItems, now }
   const decide = (act: AgreementAct, before: readonly Op[] = ops) =>
-    decideMessage(before, { source: candidate.source, sentAt: t, speaker, quote, ...act }, options, picture)
+    decideMessage(before, { source: candidate.source, sentAt: t, speaker, quote, span, ...act }, options, picture)
   const view = project(ops, options)
   const active = [...view.rows, ...view.evicted]
   const all = [...active, ...view.retired]
@@ -105,7 +106,7 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
 
   const old = named(candidate.replaces)
   if (candidate.action === "new" && fields && (!old || sameSpeaker(old, from))) {
-    const id = reportedRule(ops, messageKey(messageId, t), fields, speaker, quote)
+    const id = reportedRule(ops, messageKey(messageId, t), fields, speaker, quote, message)
     if (id) return { ...none("repeated"), id }
   }
   const same = repeated(candidate, all, from, fields)

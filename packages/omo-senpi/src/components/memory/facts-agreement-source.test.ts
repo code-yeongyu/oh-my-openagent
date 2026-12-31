@@ -43,6 +43,7 @@ const payload: FactsPayload = {
       lead: { ...message("user", "lead"), origin: "person" },
       entries: [
         { ...message("user", "u1"), origin: "person" },
+        { ...message("user", "tabs"), origin: "person", text: "Use tabs in C. Use tabs in C#." },
         { ...message("user", "u2"), origin: "person", sent_at: "2026-10-01T00:00:00Z" },
         { ...message("user", "agent"), origin: "agent" },
         { ...message("user", "unknown"), origin: "unknown" },
@@ -566,4 +567,20 @@ test("#given a known rule #when a repeat has empty optional fields #then require
     { ...params("u1"), applies: null },
   ])
     expect(parseAgreementProposalsJsonl(JSON.stringify(invalid), payload, () => {})).toEqual([])
+})
+
+test("a failed correction for C does not close a rule about C# with the same wording", async () => {
+  // given
+  const { tool, extractionPath } = await fixture()
+  const rule = { ...params("tabs"), text: "Use tabs", about: "C", quote: "Wrong" }
+  const other = { ...rule, about: "C#", quote: "Use tabs in C#." }
+  // when
+  const first = await tool.execute("wrong", rule)
+  const retry = await tool.execute("missing", { ...rule, about: " c ", quote: "" })
+  const last = await tool.execute("other", other)
+  // then
+  expect(first.isError).toBe(true)
+  expect(retry.terminate).toBe(true)
+  expect(last.isError).not.toBe(true)
+  expect(JSON.parse(await readFile(extractionPath, "utf8"))).toEqual(other)
 })

@@ -19,7 +19,12 @@ export const HOLD_REASONS = ["no_target", "unknown_speaker", "conflict"] as cons
 export type HoldReason = (typeof HOLD_REASONS)[number]
 
 export type RuleOp =
-  | (Message & { readonly op: "source"; readonly speaker: AgreementSpeaker; readonly quote?: string })
+  | (Message & {
+      readonly op: "source"
+      readonly speaker: AgreementSpeaker
+      readonly quote?: string
+      readonly span?: readonly [number, number]
+    })
   | (Target & Words & { readonly op: "add" | "restore" })
   | (Target & Words & { readonly op: "retire"; readonly by: AgreementAuthor; readonly to?: string })
   | (Target & { readonly op: "drop" | "ack"; readonly keys: readonly string[]; readonly shown: number })
@@ -71,7 +76,7 @@ function encode(value: Op): string {
   const { t, id } = value
   switch (op) {
     case "source":
-      return JSON.stringify({ op, t, key: value.key, id, speaker: value.speaker, quote: value.quote })
+      return JSON.stringify({ op, t, key: value.key, id, speaker: value.speaker, quote: value.quote, span: value.span })
     case "add":
     case "restore":
       return JSON.stringify({ op, t, id, text: value.text, scope: value.scope })
@@ -139,6 +144,11 @@ function known(input: unknown): input is Op {
   const author = () => v.by === "agent" || v.by === "human"
   switch (v.op) {
     case "source":
+      if (v.span !== undefined) {
+        const { span } = v
+        if (!nonempty(v.quote) || !Array.isArray(span) || span.length !== 2 || !span.every(count) || span[1] <= span[0])
+          return false
+      }
       return nonempty(v.key) && isPerson(v.speaker) && (v.quote === undefined || nonempty(v.quote))
     case "add":
     case "restore":

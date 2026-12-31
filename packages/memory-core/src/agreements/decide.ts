@@ -20,6 +20,7 @@ export type AgreementMessage = {
   sentAt?: number | string
   speaker?: string
   quote?: string
+  span?: readonly [number, number]
 } & AgreementAct
 export interface Decision<T extends Op = Op> {
   ops: readonly T[]
@@ -184,14 +185,18 @@ export function decideMessage(
     }
   }
   const { speaker } = message
-  const quote = message.quote && Array.from(redactSecretLikeMaterial(message.quote)).slice(0, 240).join("")
+  const words = message.quote && redactSecretLikeMaterial(message.quote)
+  const quote = words && Array.from(words).slice(0, 240).join("")
+  // Only a clipped quote needs its offsets in the normalized message for a later reporter.
+  const span = quote !== words ? message.span : undefined
   const receipts = new Set<string>()
   for (const change of changes.filter(recordedMessage)) {
     const { id } = change
     receipts.add(sourceEventKey(id, source))
     const rule = after.rules.get(id)
     if (rule) receipts.add(sourceEventKey(releasedAgreementId(rule.text), source))
-    if (isPerson(speaker)) changes.push({ op: "source", t, key, id, speaker, ...(quote && { quote }) })
+    if (isPerson(speaker))
+      changes.push({ op: "source", t, key, id, speaker, ...(quote && { quote }), ...(span && { span }) })
   }
   const used = Array.from(receipts, (ev): Op => ({ op: "used", ev }))
   return { outcome: first.op, ops: [...changes, ...used] }

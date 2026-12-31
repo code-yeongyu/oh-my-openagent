@@ -21,6 +21,7 @@ export {
   type AgreementsLedgerParse,
 } from "./format"
 export { encode, decode, ended, endInstant, type RowFields } from "./row-fields"
+export { plain as normalizeAgreementSubject } from "./admission-match"
 export { explainAgreement, type AgreementExplanation } from "./explain"
 export type { AgreementEvent } from "./types"
 export {

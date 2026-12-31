@@ -9,8 +9,15 @@ const squash = (text: string) => text.normalize("NFKC").replace(/\s+/gu, " ").tr
 
 /** Code can't judge what a sentence means. It can prove that the person wrote it. */
 export function agreementQuote(quote: string | undefined, text: string | undefined): string | undefined {
-  const words = squash(quote ?? "")
-  return /[\p{L}\p{N}]/u.test(words) && squash(text ?? "").includes(words) ? words : undefined
+  return locateQuote(quote, text)?.quote
+}
+
+export function locateQuote(value: string | undefined, text: string | undefined) {
+  const quote = squash(value ?? "")
+  if (!/[\p{L}\p{N}]/u.test(quote)) return
+  const message = squash(text ?? "")
+  const start = message.indexOf(quote)
+  if (start >= 0) return { quote, message, span: [start, start + quote.length] as const }
 }
 
 export function ruleFields(candidate: AgreementCandidate, from: string | undefined): RowFields | undefined {
@@ -72,6 +79,7 @@ export function reportedRule(
   fields: RowFields,
   speaker: AgreementSpeaker,
   quote: string,
+  message: string,
 ): string | undefined {
   const id = messageRuleId(encode(fields), key)
   const subject = plain(fields.about)
@@ -86,7 +94,8 @@ export function reportedRule(
   let prior: string | undefined
   for (const op of ops) {
     if (op.op !== "source" || op.key !== key || op.speaker !== speaker || !op.quote || !matching.has(op.id)) continue
-    if (!words.includes(op.quote) && !op.quote.includes(words)) continue
+    const saved = op.span ? redactSecretLikeMaterial(message.slice(...op.span)) : op.quote
+    if (!saved.startsWith(op.quote) || (!words.includes(saved) && !saved.includes(words))) continue
     if (prior === undefined || op.id < prior) prior = op.id
   }
   return prior
