@@ -28,7 +28,8 @@ A released row keeps its original ID and literal wording, even if it ends
 in `[about "docs"]` or `[until 2020-01-01]`. The list identifies these as
 older rules without an end. Pasting those words into `/agreements add` creates
 a separate structured rule. Retire the older ID to stop applying it.
-New input loses display controls in its base text. Invisible characters
+New input loses display controls in its base text. Sentence punctuation after a complete
+suffix is removed before checking body length. Quoted spaces stay intact. Invisible characters
 inside fields use JSON Unicode escapes so copying a new rule keeps its fields.
 Older writers can combine distinct targets such as `docs` and `docs!`.
 Ship #17790 and C4 together before enabling writes with suffixes.
@@ -71,7 +72,7 @@ picture rows whose creations have yet to arrive. These cannot be targeted.
 
 `changeLedger(repo, author, decide)` takes the memory writer lock. Its callback
 receives the operations including intake and the original picture. Return
-the complete result of `decideCommand` or `decideMessage`, including receipts.
+the operations from `decideCommand` or `decideMessage`.
 All IDs behind a targeted row are selected before the write. A concurrent
 change to either file requires a fresh decision, with at most three attempts.
 
@@ -109,12 +110,15 @@ ID. Later operations can change the words before those fields. This holds
 even if the writer saw only a released copy while the log was missing.
 Restoring a released rule without an `add` or `new` leaves its text literal.
 
-A message operation stores the EVENT digests for its own ID and the released
-ID of the resulting wording, except digests already recorded as `used`.
-This preserves an earlier released receipt for a literal rule when the same
-message also applies to its structured twin. The session ID stays out of the log. Each intake
-imports other EVENT digests as `used` for the released ID. If the picture
-arrives first, the message operation establishes ownership when it arrives.
+Each message decision includes `used` operations for its rule ID and the released
+ID of its wording. The picture draws EVENT receipts from the log. Intake adds
+any missing receipts from older writers. Rules created here deduplicate by
+operation, ID and message key alone. In the same conversation a structured
+rule recorded first blocks its literal twin unless this version already
+recorded that message on the twin. In reverse order or across conversations
+both rules can count it. A message ID without a matching conversation and
+time is uncertain. So is a released receipt that another rule could own
+through an earlier wording or a picture still waiting for its log.
 Source lines identify speakers for explanation only and do not establish a rule.
 
 Writers read HEAD, the index and the working tree. They collect log lines

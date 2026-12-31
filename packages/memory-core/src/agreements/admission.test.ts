@@ -208,7 +208,7 @@ test("#given a full list of the person's rules #when one more or a replacement c
   )
   expect(full.view().rows).toHaveLength(2)
   say("task", owner("Stop"))
-  expect(admit("task", { text: "Stop", until: "task" })).toEqual({ outcome: "held_task_only", ops: [], receipts: [] })
+  expect(admit("task", { text: "Stop", until: "task" })).toEqual({ outcome: "held_task_only", ops: [] })
 })
 
 test("#given an open question on one device #when the person adds the rule on another #then both forget the question", () => {
@@ -331,4 +331,15 @@ test("#given a replaced rule #when a conversation repeats the old one #then the 
   expect(view().rows).toMatchObject([{ id: next.id }])
   expect(admit("again", { text: words, about: "code", replaces: next.id }).outcome).toBe("superseded")
   expect(view().rows).toMatchObject([{ id: old?.id }])
+})
+
+test("#given a rule that was retired after the message #when the message wants it back in place of another #then the other stays", () => {
+  const first = rule(encode({ text: words, about: "code" }))
+  const second = rule(encode({ text: "Write the tests last", about: "code" }), day(2))
+  if (!("id" in first) || !("id" in second)) throw new Error("no rule")
+  const retired: Op = { op: "retire", t: day(8), id: first.id, by: "human", text: words, scope: "project" }
+  const { admit, say, view } = ledger(first, second, retired)
+  say("m", owner(words, 5))
+  expect(admit("m", { text: words, about: "code", replaces: second.id })).toEqual({ outcome: "held_outdated", ops: [] })
+  expect(view().rows).toMatchObject([{ id: second.id }])
 })

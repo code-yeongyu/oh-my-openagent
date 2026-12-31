@@ -33,18 +33,17 @@ function inspect(content?: string) {
     const trimmed = raw.trim()
     if (!trimmed) continue
     const receipt = parseAgreementEventLine(trimmed)
-    if (receipt) receipts.add(receipt)
-    else {
-      const item = parseAgreementsLedger(trimmed).items[0]
-      if (item) rows.push({ item, raw })
-      else {
-        const number = i + offset + prefix.length
-        if (bad.at(-1) !== number) bad.push(number)
-        other.push(raw)
-      }
+    if (receipt) {
+      receipts.add(receipt)
       continue
     }
-    other.push(raw)
+    const item = parseAgreementsLedger(trimmed).items[0]
+    if (item) rows.push({ item, raw })
+    else {
+      const number = i + offset + prefix.length
+      if (bad.at(-1) !== number) bad.push(number)
+      other.push(raw)
+    }
   }
   return { file, receipts, rows, other, bad }
 }
@@ -75,7 +74,6 @@ export function takeOver(picture: string | undefined, ops: readonly Op[], correc
   const additions: Op[] = []
   for (const op of history) {
     if (op.op === "used") receipts.delete(op.ev)
-    if ("events" in op) for (const ev of op.events ?? []) receipts.delete(ev)
     if (op.op === "seen") known.add(line({ ...op, over: undefined }))
   }
   for (const ev of receipts) additions.push({ op: "used", ev })
@@ -93,27 +91,18 @@ export function takeOver(picture: string | undefined, ops: readonly Op[], correc
 export function draw(
   existing: string | undefined,
   ops: readonly Op[],
-  events: readonly string[] = [],
   threshold = DEFAULT_AGREEMENTS_POLICY.needsHumanThreshold,
   now = Date.now(),
 ): string {
-  const { file, rows, receipts, other } = inspect(existing)
+  const { file, rows, other } = inspect(existing)
   const { rules } = project(ops, { threshold })
   const live = [...rules.values()].filter((rule) => rule.state === "live" && !ended(rule, now))
   const pending = rows.filter(({ item }) => item.log && !rules.has(item.id))
-  const additional = new Set(events)
-  for (const op of ops) {
-    if (op.op === "used") additional.add(op.ev)
-    if ("events" in op) for (const ev of op.events ?? []) additional.add(ev)
-  }
+  const events = ops.flatMap((op) => (op.op === "used" ? [op.ev] : []))
   const body =
     serializeAgreementsLedger(
       live.map((row) => ({ ...row, log: row.literal ? "l" : "s" })),
-      [
-        ...pending.map((row) => row.raw),
-        ...other,
-        ...serializeAgreementEvents([...additional].filter((key) => !receipts.has(key))),
-      ],
+      [...pending.map((row) => row.raw), ...other, ...serializeAgreementEvents(events)],
     ) + "\n"
   const header = file ? stampReceipt(file, file.frontmatter, body, undefined) : { description: AGREEMENTS_DESCRIPTION }
   return renderMemoryFile(header, body)
@@ -126,12 +115,12 @@ export function unionPictures(pictures: readonly (string | undefined)[]): string
   const lines = [...current.rows.map((row) => row.raw), ...current.other]
   const present = new Set(lines)
   for (const picture of others) {
-    const permanent = picture.other.filter((raw) => parseAgreementEventLine(raw.trim()))
-    for (const raw of [...picture.rows.map((row) => row.raw), ...permanent]) {
-      if (present.has(raw)) continue
+    for (const ev of picture.receipts) current.receipts.add(ev)
+    for (const { raw } of picture.rows) {
+      if (!present.has(raw)) lines.push(raw)
       present.add(raw)
-      lines.push(raw)
     }
   }
-  return renderMemoryFile(current.file.frontmatter, lines.join("\n") + "\n")
+  const body = [...lines, ...serializeAgreementEvents([...current.receipts])]
+  return renderMemoryFile(current.file.frontmatter, body.join("\n") + "\n")
 }

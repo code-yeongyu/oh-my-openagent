@@ -302,14 +302,22 @@ test("an orphan source or replaced sightings cannot make an unknown breach targe
   }
 })
 
-test.each(["Check [about us]", "Use [until further notice]", undefined])(
-  "a breach keeps count and speaker even with optional wording %s",
-  async (text) => {
+test.each([
+  { input: "Check [about us]" },
+  { input: "Use [until further notice]" },
+  {},
+  ...[221, 240].map((n) => ({ repeated: "x".repeat(n) + " [until 2099-01-01]" })),
+  { repeated: 'Read [about "two  spaces"]' },
+])(
+  "a breach keeps count and speaker with optional wording %j",
+  async ({ input, repeated }: { input?: string; repeated?: string }) => {
     // given
-    const original = 'Confirm [about "publishing"] [except "docs"] [until 2099-01-02]'
+    const original = repeated ?? 'Confirm [about "publishing"] [except "docs"] [until 2099-01-02]'
+    const text = repeated ? repeated + "." : input
     const rule = { ...known, text: original }
     const failures: string[] = []
-    const { tool, extractionPath } = await fixture([rule], (failure) => failures.push(failure))
+    const creation = { op: "new", t: 0, key: "first", id: rule.id, text: original, scope: "global" } as const
+    const { tool, extractionPath } = await fixture([rule], (failure) => failures.push(failure), [creation])
     const { source, date } = params("u1")
     // when
     const answer = await tool.execute("breach", { action: "broken", quote, source, date, id: rule.id, text })
@@ -320,10 +328,11 @@ test.each(["Check [about us]", "Use [until further notice]", undefined])(
       throw Error("refused breach")
     })
     const picture = `---\ndescription: Rules\n---\n- [global] ${original} <!-- id: ${rule.id}; by: agent; n: 0; log: s -->\n`
-    const log = JSON.stringify({ op: "new", t: 0, key: "first", id: rule.id, text: original, scope: "global" }) + "\n"
+    const log = line(creation) + "\n"
+    if (repeated) expect(records[0]?.candidate).toMatchObject({ text: original })
     const result = previewAgreementRecords({ picture, log }, records, { maxItems: 128, needsHumanThreshold: 3 })
     const { ops } = parseLog(result.images?.log ?? "")
-    expect(ops.map((o) => o.op)).toEqual(["new", "breach", "source"])
+    expect(ops.map((o) => o.op)).toEqual(["new", "breach", "source", "used", "used"])
     expect(ops[2]).toMatchObject({ speaker: "person" })
     expect(projectAgreements(ops, { threshold: 3 }).rows[0]).toMatchObject({ n: 1, text: original })
   },

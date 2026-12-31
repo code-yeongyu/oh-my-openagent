@@ -18,13 +18,13 @@ export function ledgerInput({ log, picture }: Images, fixed?: readonly Sighting[
 
 export function renderChange(
   before: Images,
-  changes: { ops: readonly Op[]; receipts?: readonly string[]; corrections?: readonly Sighting[] },
+  changes: { ops: readonly Op[]; corrections?: readonly Sighting[] },
   threshold = DEFAULT_AGREEMENTS_POLICY.needsHumanThreshold,
 ): RequiredImages {
   const { ops, migration } = ledgerInput(before, changes.corrections)
   return {
     log: appendLog(before.log ?? "", [...migration, ...changes.ops]),
-    picture: draw(before.picture, [...ops, ...changes.ops], changes.receipts, threshold),
+    picture: draw(before.picture, [...ops, ...changes.ops], threshold),
   }
 }
 

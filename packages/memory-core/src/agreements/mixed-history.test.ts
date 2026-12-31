@@ -21,8 +21,9 @@ function released(text: string, n: number, id = releasedAgreementId(text), last 
   return { picture: header + row, log: undefined }
 }
 
-function breach(i: Images, id: string, messageId = "m") {
-  return decideMessage(view(i).ops, { op: "breach", id, source: source(messageId), sentAt: now + 1 }, policy, i.picture)
+function breach(i: Images, id: string, messageId = "m", sessionId = "s") {
+  const message = { op: "breach", id, source: { messageId, sessionId }, sentAt: now + 1 } as const
+  return decideMessage(view(i).ops, message, policy, i.picture)
 }
 
 test("seed 2: a stop after HEAD cannot bring the superseded sighting back", () => {
@@ -57,31 +58,49 @@ test("seed 5: a breach before sync cannot hide a higher released count", () => {
 })
 
 test.each([false, true])(
-  "seeds 16 and 21: literal and structured receipts stay separate (prior receipt %s)",
+  "eighth seeds 21 and 36: three writers preserve shared receipts (prior receipt %s)",
   (prior) => {
     // given
     const text = 'Wait [about "docs"]',
       id = releasedAgreementId(text)
-    const literal = released(text, Number(prior))
-    const before = prior
-      ? save({
-          ...literal,
-          picture: literal.picture + `<!-- agreement-event: ${sourceEventKey(id, source("m"))} -->\n`,
-        })
-      : literal
+    const literal = released(text, 0)
+    const event = `<!-- agreement-event: ${sourceEventKey(id, source("m"))} -->\n`
+    const before = prior ? save({ ...literal, picture: released(text, 1).picture + event }) : literal
     const add = decideCommand(view(before).ops, { op: "add", text, scope: "global" }, now)
     const twin = add.ops[0]?.id
     if (!twin) throw Error("missing structured id")
     const pair = renderChange(before, add)
     const recorded = renderChange(pair, breach(pair, twin))
     // when
-    const result = save(merge(recorded, released("Other", 0)))
+    const copy = renderChange(literal, add)
+    const offline = renderChange(copy, breach(copy, twin, "m", prior ? "s" : "fork"))
+    const other = prior
+      ? renderChange(literal, decideCommand(view(literal).ops, { op: "add", text, scope: "global" }, now))
+      : save({ ...copy, picture: recorded.picture })
+    const target = view(other).rows.find((r) => !r.literal)?.id
+    if (!target) throw Error("missing third device rule")
+    const hit = breach(other, target)
+    const third = renderChange(other, hit)
     // then
-    expect(explainAgreement(view(result), id, source("m")).sourceMatch).toBe(prior)
-    expect(explainAgreement(view(result), twin, source("m")).sourceMatch).toBe(true)
-    expect(breach(result, id).outcome).toBe(prior ? "ignored" : "breach")
-    expect(view(result).rules.get(id)?.n).toBe(Number(prior))
-    expect(breach(result, twin).outcome).toBe("ignored")
+    expect(target === twin).toBe(!prior)
+    expect(hit.outcome).toBe("breach")
+    for (const image of [
+      merge(recorded, released("Other", 0)),
+      merge(recorded, offline),
+      merge(offline, recorded),
+      merge(merge(recorded, offline), third),
+      merge(third, merge(offline, recorded)),
+    ]) {
+      const result = save(image)
+      const ledger = view(result)
+      expect(ledger.ops.filter((o) => o.op === "breach" && o.id === twin)).toHaveLength(1)
+      expect(explainAgreement(ledger, id, source("m")).sourceMatch).toBe("uncertain")
+      expect(explainAgreement(ledger, twin, source("m")).sourceMatch).toBe(true)
+      expect(breach(result, id).outcome).toBe("ignored")
+      expect(ledger.rules.get(id)?.n).toBe(Number(prior))
+      expect(ledger.rules.get(twin)?.n).toBe(1)
+      expect(breach(result, twin).outcome).toBe("ignored")
+    }
   },
 )
 
@@ -138,7 +157,7 @@ test.each(["add", "again", "breach", "restore", "retire", "drop", "ack"] as cons
         ops: [{ op: "new", key: "first", t: now, text, id, scope: "global" }],
       },
     )
-    const missing = save(released(text, 1, id, date, "agent"))
+    const missing = save(released(op === "add" || op === "again" ? "Ask" : text, 1, id, date, "agent"))
     const prior = view(missing).ops
     const message = { source: source("m"), sentAt: now + 1, speaker: "person" }
     // when
@@ -146,8 +165,8 @@ test.each(["add", "again", "breach", "restore", "retire", "drop", "ack"] as cons
       op === "breach"
         ? decideMessage(prior, { ...message, op, id, text: "Confirm" }, policy)
         : op === "again"
-          ? decideMessage(prior, { ...message, op: "instruction", scope: "global", text: text + "." }, policy)
-          : decideCommand(prior, op === "add" ? { op, scope: "global", text: text + "." } : { op, id }, now + 1)
+          ? decideMessage(prior, { ...message, op: "instruction", scope: "global", text: "Ask" }, policy)
+          : decideCommand(prior, op === "add" ? { op, scope: "global", text: "Ask" } : { op, id }, now + 1)
     const copy = renderChange(missing, decision)
     // then
     expect(decision.outcome).toBe(op === "add" ? "restore" : op)
@@ -205,5 +224,23 @@ test.each([false, true])("sixth seed 1: an offline agent copy preserves the pers
       n: retire ? 3 : 4,
       state: retire ? "retired" : "live",
     })
+  }
+})
+
+test("H4e a punctuated suffix creates a structured rule beside a released literal", () => {
+  // given
+  const text = "Ask" + fields
+  const before = save(released(text, 1))
+  const ops = view(before).ops
+  const input = { text: text + ".", scope: "global" } as const
+  // when
+  for (const decision of [
+    decideCommand(ops, { ...input, op: "add" }, now),
+    decideMessage(ops, { ...input, op: "instruction", source: source("m"), sentAt: now }, policy),
+  ]) {
+    const rows = view(renderChange(before, decision)).rows
+    // then
+    expect(rows.filter((row) => row.literal)).toMatchObject([{ text, n: 1 }])
+    expect(rows.filter((row) => !row.literal)).toMatchObject([{ text, n: 0 }])
   }
 })

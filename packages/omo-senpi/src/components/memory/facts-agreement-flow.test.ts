@@ -125,6 +125,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
   })
 
   test("the runner journals distinct declarations without counting them and deduplicates replay", async () => {
+    // given
     const { root, identity, queue } = await fixture()
     await enqueueRule(queue, identity.id, "m2", "Use the fixture convention")
     let messageId = "m2"
@@ -153,6 +154,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
       },
     })
     const runner = new FactsExtractorRunner(runnerOptions(root, identity, queue, "empty", { createRunner }))
+    // when
     expect((await runner.launchPending()).status).toBe("committed")
     await enqueueRule(queue, identity.id, "m2", "Use the fixture convention", "re-extraction")
     expect((await runner.launchPending()).status).toBe("no_facts")
@@ -162,7 +164,8 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
     const head = await repo.head()
     if (head === null) throw new Error("missing HEAD")
-    const ops = (await readLedger(repo, head)).ops
+    // then
+    const ops = (await readLedger(repo, head)).ops.filter((op) => op.op !== "used")
     expect(ops.map((o) => o.op)).toEqual(["new", "source", "again", "source"])
     for (const op of ops)
       if (op.op === "new" || op.op === "again")

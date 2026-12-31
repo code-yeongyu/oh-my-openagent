@@ -1,4 +1,4 @@
-import { canonicalInput, decode, encode } from "./row-fields"
+import { canonicalInput as cleanAgreementText, decode, encode } from "./row-fields"
 import type { FactsPayload } from "../facts/extraction"
 import type { AdmissionContext, AdmissionEvidence, AgreementCandidate } from "./admission"
 import { isTranscriptTimestamp, transcriptOriginOf, transcriptSenderOf } from "../journal/entries"
@@ -145,12 +145,7 @@ function parseRecords<T>(
   return records
 }
 
-export function cleanAgreementText(value: string): string {
-  const text = value.trim()
-  // Whitespace repair could turn literal text into an end or change a quoted target.
-  if (text.endsWith("]") && /\s\[(?:about|except|until)\b/u.test(text)) return canonicalInput(text)
-  return canonicalInput(text.replace(/\s+/g, " "))
-}
+export { cleanAgreementText }
 
 export function agreementTextProblem(text: string, released = false): string | undefined {
   if (text.length === 0) return "text must be non-empty"

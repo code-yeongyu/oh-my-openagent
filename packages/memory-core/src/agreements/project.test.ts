@@ -125,7 +125,8 @@ test("3.6 and 3.7 show a single human-led row, address its members and restore e
     { id: other, op: "restore" },
     { id, op: "restore" },
   ])
-  expect(decideMessage(ops, { op: "breach", id, source, sentAt: 6 }, policy).ops).toHaveLength(2)
+  const hit = decideMessage(ops, { op: "breach", id, source, sentAt: 6 }, policy)
+  expect(hit.ops.filter((o) => o.op === "breach").map((o) => o.id)).toEqual([id, other])
 })
 
 test("3.12 only a matching again or new closes a refusal, each clear starts a flag episode", () => {

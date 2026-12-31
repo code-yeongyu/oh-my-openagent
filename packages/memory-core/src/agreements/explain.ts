@@ -1,10 +1,10 @@
-import { decode, ended } from "./row-fields"
-import { type Op } from "./ops"
 import { currentHistory } from "./sightings"
+import { decode, ended, withCreationFields } from "./row-fields"
+import { messageKey, recordedMessage, type Op } from "./ops"
 import { pictureFile } from "./picture"
 import { memoryExpiresAtMs } from "../memfs"
 import { sourceEventKey } from "./events"
-import { parseAgreementsLedger } from "./format"
+import { parseAgreementsLedger, releasedAgreementId } from "./format"
 import type { Projection } from "./project"
 import type { AgreementItem, AgreementSourceEvent } from "./types"
 
@@ -78,30 +78,39 @@ export function explainAgreement(
     ...(members && { members }),
     item: item && details(item),
     fileExpiresAtMs: file === undefined ? undefined : memoryExpiresAtMs(file.frontmatter),
-    sourceMatch: source && receiptMatch(projection?.ops, ledger, id, source),
+    sourceMatch: source && receiptMatch(projection, ledger, id, source),
   }
 }
 
 function receiptMatch(
-  ops: readonly Op[] | undefined,
+  view: (Projection & { ops?: readonly Op[] }) | undefined,
   { receipts, items }: ReturnType<typeof parseAgreementsLedger>,
   id: string,
   source: AgreementSourceEvent,
 ) {
   const event = sourceEventKey(id, source)
-  if (!ops) return receipts.includes(event)
-  let owned = false
+  if (!view?.ops) return receipts.includes(event)
+  const ops = currentHistory(view.ops)
+  const used = ops.some((op) => op.op === "used" && op.ev === event)
+  const sent = source.sentAt ? Date.parse(source.sentAt) : undefined
+  const candidates = new Set<string>()
   for (const op of ops) {
-    if (!("events" in op) || !op.events?.includes(event)) continue
-    if (op.id === id) return true
-    owned = true
+    if (!recordedMessage(op) || op.key !== messageKey(source.messageId, op.t)) continue
+    if (op.id === id && used && (sent === undefined || sent === op.t)) return true
+    candidates.add(op.id)
   }
-  if (owned) return false
-  if (
-    items.some((item) => item.id === id && item.log) &&
-    !currentHistory(ops).some((op) => "id" in op && op.id === id) &&
-    receipts.includes(event)
-  )
-    return "uncertain"
-  return ops.some((op) => op.op === "used" && op.ev === event)
+  if (candidates.has(id)) return "uncertain"
+  if (!used) return false
+  for (const row of items) {
+    if (row.log && !view.rules.has(row.id) && (row.id === id || releasedAgreementId(row.text) === id))
+      return "uncertain"
+  }
+  for (const op of ops) {
+    if (!("text" in op) || !op.text || op.op === "refuse" || !candidates.has(op.id)) continue
+    if (releasedAgreementId(op.text) === id) return "uncertain"
+    const rule = view.rules.get(op.id)
+    const wording = rule && !rule.literal && withCreationFields(rule.text, op.text)
+    if (wording && releasedAgreementId(wording) === id) return "uncertain"
+  }
+  return true
 }
