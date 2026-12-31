@@ -118,7 +118,7 @@ describe("facts queue reconcile", () => {
     const marked = entry("user", "m3", "<hc>ok")
     const automated = entry("user", "m4", "ok")
     const next = { ...entry("user", "m2", "more"), origin: "person" as const, sender: { id: "external" } }
-    const stored = {
+    const damaged = JSON.stringify({
       ...result.entry,
       lead: { ...lead, origin: "person", sender: { id: 1 } },
       entries: [
@@ -127,8 +127,9 @@ describe("facts queue reconcile", () => {
         { ...marked, origin: "person" },
         { ...automated, origin: "agent", sender: null },
       ],
-    }
-    await writeFile(file, JSON.stringify(stored))
+    })
+    const stored = JSON.parse(damaged)
+    await writeFile(file, damaged)
 
     // when
     const [batch] = await queue.listPending()
