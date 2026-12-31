@@ -5,7 +5,6 @@ import { existsSync, mkdir, rm } from "@oh-my-opencode/memory-core/fs"
 import {
   GitMemoryRepo,
   LockContentionError,
-  applyFactsRecovery,
   DEFAULT_AGREEMENTS_POLICY,
   queueAgreementRefusals,
   type AgreementRefusal,
@@ -201,9 +200,10 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
   }
   let recovery: FactsApplyRecovery | undefined = options.ledger.applyRecovery
   if (recovery !== undefined) validateFactsRecovery(recovery, batch)
+  const { planFactsMutation, FactsPlanParentDirtyError, applyFactsRecovery } =
+    await import("#omo-memory-commands-runtime")
   // A stored plan from an older HEAD that wrote nothing is re-planned, never left to fail for good (#15417).
   if (recovery === undefined || (await isUnappliedStaleFactsRecovery(options.repo, recovery))) {
-    const { planFactsMutation, FactsPlanParentDirtyError } = await import("#omo-memory-commands-runtime")
     // Capacity may have changed after extraction, or this may be a recovered run.
     const refusals: AgreementRefusal[] = []
     const policy = options.agreementsPolicy ?? DEFAULT_AGREEMENTS_POLICY
