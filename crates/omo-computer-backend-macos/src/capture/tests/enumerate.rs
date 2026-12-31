@@ -1,10 +1,12 @@
 //! The own window enumerator (design row M1).
 
+use std::collections::BTreeMap;
+
 use omo_computer_core::backend::{CaptureOptions, Target, WindowFilter};
 
 use super::kit::{window, FakeOs, OWN_PID};
 use crate::capture::enumerate::MAX_LISTED;
-use crate::capture::types::AxWindowFacts;
+use crate::capture::types::{AxWindowFacts, CgWindow};
 use crate::capture::{CaptureRouteTaken, Capturer};
 
 const NO_CURSOR: CaptureOptions = CaptureOptions {
@@ -67,6 +69,39 @@ fn no_listing_record_has_identity_none() {
         .iter()
         .all(|w| w.identity.process_start > 0
             && w.id == w.identity.window_number.unwrap().to_string()));
+}
+
+/// Read on macOS 15 and 26: beside its one real window an application has four or five that are off
+/// screen, on no Space and unknown to accessibility.
+#[test]
+fn a_window_that_an_application_never_shows_is_not_listed() {
+    let off_screen = |number| CgWindow {
+        on_screen: false,
+        ..window(number, 42)
+    };
+    let mut os = FakeOs::with_windows(vec![
+        window(1, 42),
+        off_screen(2),
+        off_screen(3),
+        off_screen(4),
+        off_screen(5),
+        window(6, 42),
+    ]);
+    os.spaces = BTreeMap::from([
+        (1, vec![9]),
+        (2, vec![]),
+        (3, vec![7]),
+        (4, vec![]),
+        (6, vec![]),
+    ]);
+    os.ax.insert(4, AxWindowFacts::default());
+    let mut capturer = Capturer::new(os, OWN_PID);
+    let list = capturer.windows(&WindowFilter::default()).expect("listing");
+    let ids: Vec<_> = list.windows.iter().map(|w| w.id.as_str()).collect();
+    // 3 is on another desktop, 4 known to accessibility, 5 unread, 6 on screen.
+    assert_eq!(ids, ["1", "3", "4", "5", "6"]);
+    let hidden = capturer.capture(&Target::Window("2".into()), &NO_CURSOR);
+    assert!(hidden.is_err(), "{hidden:?}");
 }
 
 #[test]
