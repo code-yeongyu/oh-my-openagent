@@ -1,7 +1,10 @@
 /// <reference types="bun-types" />
 
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { load } from "js-yaml"
 import { z } from "zod"
 
@@ -85,6 +88,7 @@ const SIGN_JOBS = [
   "sign-keychain-helper",
 ]
 const MACOS_JOBS = ["darwin-helpers", "darwin-smoke", "desktop-engine-darwin"]
+const posixBashTest = test.skipIf(process.platform === "win32" || spawnSync("bash", ["-c", "exit 0"]).status !== 0)
 
 describe("publish-platform darwin chain (#16569)", () => {
   test("#then only the five sign jobs read Developer ID material, each on a literal hosted Ubuntu label", () => {
@@ -379,6 +383,87 @@ describe("publish-platform darwin chain (#16569)", () => {
     const gate = pack.steps.find((step) => step.name === "Pack smoked platform packages")
     expect(gate?.env?.OPERATOR_DARWIN).toBe(`\${{ inputs.operator_darwin_artifacts }}`)
     expect(gate?.env?.DARWIN_SMOKE_RESULT).toBe(`\${{ needs.darwin-smoke.result }}`)
+  })
+
+  posixBashTest("#then darwin-smoke collects every signed file before asking Gatekeeper", () => {
+    const root = mkdtempSync(join(tmpdir(), "darwin-smoke-step-"))
+    try {
+      const release = join(root, ".omo", "release-binaries")
+      const engines = join(root, ".omo", "desktop-engine-assets")
+      const scripts = join(root, ".github", "scripts")
+      const bin = join(root, "bin")
+      mkdirSync(release, { recursive: true })
+      mkdirSync(engines, { recursive: true })
+      mkdirSync(scripts, { recursive: true })
+      mkdirSync(bin, { recursive: true })
+      const files = [
+        ".omo/release-binaries/omo-darwin-arm64",
+        ".omo/release-binaries/omo-darwin-x64",
+        ".omo/desktop-engine-assets/senpi-desktop-engine-darwin-arm64",
+        ".omo/desktop-engine-assets/senpi-desktop-engine-darwin-x64",
+      ]
+      for (const file of files) writeFileSync(join(root, file), "signed")
+      writeFileSync(
+        join(bin, "codesign"),
+        `#!/bin/bash
+if [ "$1" = "-dv" ]; then
+  echo Identifier=test
+  echo TeamIdentifier=test
+  echo Timestamp=test
+  echo "Runtime Version=test"
+fi
+`,
+      )
+      writeFileSync(
+        join(scripts, "await-gatekeeper.sh"),
+        `#!/bin/bash
+printf '%s\\n' "$@" > "${join(root, "gatekeeper-args")}"
+`,
+      )
+      chmodSync(join(bin, "codesign"), 0o755)
+      chmodSync(join(scripts, "await-gatekeeper.sh"), 0o755)
+      const step = job("darwin-smoke").steps.find((entry) => (entry.run ?? "").includes("files+=("))
+      const result = spawnSync("bash", ["-c", step?.run ?? ""], {
+        cwd: root,
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, MACOS_SIGNING_REQUIRED: "true" },
+        encoding: "utf8",
+      })
+      expect(result.status, result.stderr).toBe(0)
+      expect(readFileSync(join(root, "gatekeeper-args"), "utf8").trim().split("\n")).toEqual(files)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  posixBashTest("#then darwin-smoke refuses to call Gatekeeper when its required smoke flag is absent", () => {
+    const root = mkdtempSync(join(tmpdir(), "darwin-smoke-flag-"))
+    try {
+      const release = join(root, ".omo", "release-binaries")
+      const engines = join(root, ".omo", "desktop-engine-assets")
+      const scripts = join(root, ".github", "scripts")
+      const bin = join(root, "bin")
+      mkdirSync(release, { recursive: true })
+      mkdirSync(engines, { recursive: true })
+      mkdirSync(scripts, { recursive: true })
+      mkdirSync(bin, { recursive: true })
+      for (const file of [join(release, "omo-darwin-arm64"), join(engines, "senpi-desktop-engine-darwin-arm64")])
+        writeFileSync(file, "signed")
+      writeFileSync(join(bin, "codesign"), "#!/bin/bash\necho Identifier=test\n")
+      writeFileSync(join(scripts, "await-gatekeeper.sh"), "#!/bin/bash\necho called > gatekeeper-called\n")
+      chmodSync(join(bin, "codesign"), 0o755)
+      chmodSync(join(scripts, "await-gatekeeper.sh"), 0o755)
+      const step = job("darwin-smoke").steps.find((entry) => (entry.run ?? "").includes("files+=("))
+      const result = spawnSync("bash", ["-c", step?.run ?? ""], {
+        cwd: root,
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` },
+        encoding: "utf8",
+      })
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain("No signed Darwin files were available")
+      expect(() => readFileSync(join(root, "gatekeeper-called"))).toThrow()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   test("#then operator-built darwin artifacts skip the whole chain", () => {

@@ -238,6 +238,52 @@ sed -n "${"${count}"}p" "${root}/responses"
     const complete = JSON.stringify([{ total_count: 2, jobs: [{ id: 1 }, { id: 2 }] }])
     expect(runReader([pageMismatch, complete]).result.status).toBe(0)
     expect(runReader([pageMismatch, complete]).questions).toBe(2)
+
+    const valid = JSON.stringify([{ total_count: 1, jobs: [{ id: 1, name: "one" }] }])
+    writeFileSync(join(root, "responses"), `${valid}\n${valid}\n${valid}\n`)
+    writeFileSync(join(root, "count"), "0\n")
+    writeFileSync(
+      join(bin, "gh"),
+      `#!/bin/bash
+count=$(($(cat "${root}/count") + 1)); echo "$count" > "${root}/count"
+cat "${root}/responses" | sed -n "${"${count}"}p"
+exit 1
+`,
+    )
+    chmodSync(join(bin, "gh"), 0o755)
+    const ghFails = spawnSync("node", [join(import.meta.dir, "../.github/scripts/read-release-jobs.mjs"), "runs/1/jobs"], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, RELEASE_JOBS_RETRY_PAUSE_SECONDS: "0" },
+    })
+    expect(ghFails.status).toBe(1)
+    expect(Number(readFileSync(join(root, "count"), "utf8"))).toBe(3)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("#given duplicate history rows from earlier attempts #then the newest earlier attempt decides regardless of input order", () => {
+  const root = mkdtempSync(join(tmpdir(), "shipped-runners-history-order-"))
+  try {
+    const prior = join(root, "prior")
+    const current = { ...hosted, id: 1, name: "shipped-runner-guard", run_attempt: 3, status: "in_progress", conclusion: null }
+    const producer = { ...hosted, id: 2, name: "release-notes", run_attempt: 1 }
+    const run = (history: unknown[]) => {
+      writeFileSync(prior, JSON.stringify([{ total_count: history.length, jobs: history }]))
+      return spawnSync("node", [join(import.meta.dir, "../.github/scripts/shipped-runner-guard.mjs"), "main", prior], {
+        encoding: "utf8",
+        env: { ...process.env, GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "3", NOTES_RESULT: "success" },
+        input: JSON.stringify([{ total_count: 1, jobs: [current] }]),
+      }).status
+    }
+    const newerBad = { ...producer, id: 3, run_attempt: 2, ...dedicated }
+    const olderGood = { ...producer, id: 4, run_attempt: 1 }
+    const newerGood = { ...producer, id: 5, run_attempt: 2 }
+    const olderBad = { ...producer, id: 6, run_attempt: 1, ...dedicated }
+    expect(run([newerBad, olderGood])).toBe(1)
+    expect(run([olderGood, newerBad])).toBe(1)
+    expect(run([newerGood, olderBad])).toBe(0)
+    expect(run([olderBad, newerGood])).toBe(0)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

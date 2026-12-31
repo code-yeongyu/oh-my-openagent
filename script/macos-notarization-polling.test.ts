@@ -79,6 +79,7 @@ esac
     join(bin, "spctl"),
     `#!/bin/bash
 echo call >> "${root}/spctl-calls"
+echo "${"$7"}" >> "${root}/spctl-files"
 line=$(head -n 1 "${assessments}")
 [ "$(wc -l < "${assessments}")" -gt 1 ] && sed -i.bak 1d "${assessments}"
 echo "file: assessed"; echo "${"$"}{line#* }"; exit "${"$"}{line%% *}"
@@ -139,6 +140,10 @@ function runSigning(root: string, env: NodeJS.ProcessEnv, binary: string) {
 
 function spctlCalls(root: string): number {
   return readFileSync(join(root, "spctl-calls"), "utf8").trim().split("\n").length
+}
+
+function spctlFiles(root: string): string[] {
+  return readFileSync(join(root, "spctl-files"), "utf8").trim().split("\n")
 }
 
 describe("notarization polling", () => {
@@ -352,6 +357,67 @@ if [ "$1" = "+%s" ]; then now=$(cat "${join(root, "clock")}"); echo $((now + 1))
       })
       expect(result.status).toBe(1)
       expect(spctlCalls(root)).toBe(3)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  posixBashTest("asks every file again and names a later file that never becomes accepted", () => {
+    const { root, env, binary } = notarySandbox([], [NOTARIZED, NOT_YET, NOT_YET, "3 source=no usable signature"], [TICKET])
+    const second = join(root, "omo-darwin-x64")
+    writeFileSync(second, "binary-x64")
+    try {
+      const result = spawnSync("bash", [join(root, ".github", "scripts", "await-gatekeeper.sh"), binary, second], {
+        cwd: root,
+        env: { ...env, GATEKEEPER_POLL_SECONDS: "0" },
+        encoding: "utf8",
+      })
+      expect(result.status).toBe(1)
+      expect(spctlFiles(root)).toEqual([binary, second, second, second])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  posixBashTest("fails immediately when a later file is rejected after the first succeeds", () => {
+    const { root, env, binary } = notarySandbox([], [NOTARIZED, "3 source=no usable signature"])
+    const second = join(root, "omo-darwin-x64")
+    writeFileSync(second, "binary-x64")
+    try {
+      const result = spawnSync("bash", [join(root, ".github", "scripts", "await-gatekeeper.sh"), binary, second], {
+        cwd: root,
+        env,
+        encoding: "utf8",
+      })
+      expect(result.status).toBe(1)
+      expect(spctlFiles(root)).toEqual([binary, second])
+      expect(result.stderr).toContain("Gatekeeper does not accept")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  posixBashTest("does not restart the shared timeout clock for a later file", () => {
+    const { root, env, binary } = notarySandbox([], [NOT_YET, NOTARIZED, NOT_YET, "3 source=no usable signature"], [TICKET])
+    const second = join(root, "omo-darwin-x64")
+    writeFileSync(second, "binary-x64")
+    const clock = join(root, "clock")
+    writeFileSync(clock, "1000\n")
+    writeFileSync(
+      join(root, "bin", "date"),
+      `#!/bin/bash
+if [ "$1" = "+%s" ]; then now=$(cat "${clock}"); echo $((now + 1)) > "${clock}"; echo "$now"; else exec /bin/date "$@"; fi
+`,
+    )
+    chmodSync(join(root, "bin", "date"), 0o755)
+    try {
+      const result = spawnSync("bash", [join(root, ".github", "scripts", "await-gatekeeper.sh"), binary, second], {
+        cwd: root,
+        env: { ...env, GATEKEEPER_TIMEOUT_SECONDS: "2", GATEKEEPER_POLL_SECONDS: "0" },
+        encoding: "utf8",
+      })
+      expect(result.status).toBe(1)
+      expect(spctlFiles(root)).toEqual([binary, second, binary])
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
