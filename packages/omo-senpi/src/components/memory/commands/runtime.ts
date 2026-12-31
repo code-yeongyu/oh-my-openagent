@@ -46,6 +46,8 @@ export {
   squashWithoutPaths,
 } from "@oh-my-opencode/memory-core/completion-links"
 export { estimateSystemTokens } from "./tokens"
+export { resolveFinalizationDecision } from "../worker/run-finalization-git"
+export { setAsideStaleQueue } from "../worker/run-reconciliation-stale-queue"
 export { validateSystemBudget, writeSystemTokenEstimate } from "../worker/system-budget"
 export { deliverDreamBudgetNotice } from "../dream-budget-delivery"
 // Older entry bundles still request the guard directly.

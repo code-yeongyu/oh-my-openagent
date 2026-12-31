@@ -1063,6 +1063,21 @@ describe("an open on this device", () => {
     expect(JSON.stringify(failure)).not.toContain("private")
   })
 
+  test("#given an open the engine refuses with a reason and an action #then the details carry both codes, and no text of its own", () => {
+    const refusal = { success: false, error: "session_path_in_use" }
+    const details = (data: unknown) =>
+      wireFailure({ sent: true, answer: { ...refusal, data } }, SELF, "opened a session").details
+    expect(details({ reason: "persona_mismatch", action: "open_a_new_session" })).toMatchObject({
+      engine_code: "session_path_in_use",
+      engine_reason: "persona_mismatch",
+      engine_action: "open_a_new_session",
+    })
+    expect(JSON.stringify(details({ reason: "held by /private/x", action: 3 }))).not.toMatch(
+      /private|engine_reason|engine_action/,
+    )
+    expect(details(undefined)).toMatchObject({ engine_code: "session_path_in_use" })
+  })
+
   test("#given an unfamiliar engine refusal #then get keeps the code and drops the diagnostic", async () => {
     await withContractHost({ silent: ["get_state"] }, async (host) => {
       const { client } = await localClient(host, selfWorld(), (frame, socket) => {

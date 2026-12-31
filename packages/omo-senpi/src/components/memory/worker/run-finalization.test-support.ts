@@ -11,6 +11,7 @@ import {
   createReflectionWorktree,
   integrateValidatedReflection,
   validateCompletion,
+  type DreamOrigin,
   type MemoryIdentity,
 } from "@oh-my-opencode/memory-core"
 
@@ -37,7 +38,7 @@ export interface TargetedDreamSetup {
 }
 
 /** A settled reflection run: committed worktree, published outcome, and (by default) a landed merge. */
-export async function finalizationFixture(integrate = true, dream?: TargetedDreamSetup) {
+export async function finalizationFixture(integrate = true, dream?: TargetedDreamSetup, origin?: DreamOrigin) {
   const root = await mkdtemp(join(tmpdir(), "run-finalization-"))
   roots.push(root)
   const identity: MemoryIdentity = {
@@ -62,12 +63,13 @@ export async function finalizationFixture(integrate = true, dream?: TargetedDrea
   })
   const snapshot = await journal.captureReflectionSnapshot()
   if (snapshot === null) throw new Error("expected snapshot")
-  const captured = { conversationIds: ["conversation-a"], snapshots: [{ conversationId: "conversation-a", snapshot }] }
-  const reserved =
-    dream?.automatic === true
-      ? await store.tryReserve({ ...captured, trigger: "dream", origin: "idle" })
-      : await store.tryReserve({ ...captured, trigger: "step-count" })
-  if (reserved.status === "parked") throw new Error("fixture reservation was parked")
+  const dreamOrigin = origin ?? (dream?.automatic === true ? ("idle" as const) : undefined)
+  const reserved = await store.tryReserve({
+    ...(dreamOrigin ? { trigger: "dream" as const, origin: dreamOrigin } : { trigger: "step-count" as const }),
+    conversationIds: ["conversation-a"],
+    snapshots: [{ conversationId: "conversation-a", snapshot }],
+  })
+  if (reserved.status !== "active") throw new Error("Expected an active reservation")
   const worktree = await createReflectionWorktree(repo, reserved.run.runId, identity.paths.worktrees)
   if (dream === undefined) {
     await mkdir(join(worktree.dir, "system"), { recursive: true })

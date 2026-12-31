@@ -113,12 +113,12 @@ const openRequestOf = (request: OpenRequest): (SessionOpenRequest & LaunchProfil
   const model = request.model === undefined ? undefined : splitModel(request.model)
   if (model !== undefined && "kind" in model) return model
   if (request.session !== undefined) {
-    const { device: _device, session, first: _first, idempotency_key: _key, ...settings } = request
+    const { device: _device, session, workspace: _folder, first: _first, idempotency_key: _key, ...settings } = request
     const given = Object.entries(settings).flatMap(([name, value]) => (value === undefined ? [] : [name]))
     if (session === "" || given.length > 0)
       return remoteFailure(
         "invalid_arguments",
-        "An open of an existing session takes its durable id and no new settings.",
+        "An open of an existing session takes its durable id, a workspace and no new settings.",
         "Set the model or name on the opened session.",
         { details: { reason: "existing_session", fields: given } },
       )
@@ -742,11 +742,18 @@ export function sessionMembers(core: ClientCore): SessionMembers {
           const local =
             request.session === undefined
               ? await leg.open(device.value.id, asked)
-              : await leg.reopen(device.value.id, request.session)
+              : await leg.reopen(device.value.id, request.session, request.workspace)
           if (local.kind === "ok") return ok({ device: device.value, key: local.key, warnings: [] })
           return "error" in local ? fromThread(local.error) : modelUnavailable(local, request.model)
         }
         if (request.session !== undefined) {
+          if (request.workspace !== undefined)
+            return remoteFailure(
+              "unsupported",
+              "A session on another device is opened again in its own folder.",
+              "Call this again without workspace.",
+              { details: { feature: "reopen_workspace", device: device.value.id } },
+            )
           const reopen = core.deps.reopenParked
           if (reopen === undefined)
             return remoteFailure(
