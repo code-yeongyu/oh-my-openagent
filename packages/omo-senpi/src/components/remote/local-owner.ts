@@ -1,5 +1,6 @@
 import { callSignal, commandWaitMs, withCallDeadline } from "../call-budget/call-deadline"
 import { ENDPOINT_LIST_TIMEOUT_MS } from "../thread/live-surface-listing"
+import type { AddressBookHost } from "../thread/address-book"
 import type { ThreadHost, ThreadHostSession } from "../thread/tools/ports"
 
 type Owner = ThreadHostSession | "listing_incomplete" | "not_found"
@@ -11,8 +12,9 @@ const ROUNDS = 3
 
 /**
  * A positive answer is final immediately. A miss needs a complete round, and SDK clients also need the operator to answer.
- * An engine can register after the round read the registry, so a miss counts only when the next round, over a registry
- * read afresh, asked the same endpoints. `openHost` makes the surface of one round.
+ * Engines come and go while the others are asked, so a miss is checked after the last answer: it counts only when the
+ * registry still names the endpoints that were asked, and those that were dead still are. `openHost` makes a surface that
+ * reads the registry afresh.
  */
 export async function localOwner(
   openHost: () => Promise<ThreadHost>,
@@ -20,34 +22,58 @@ export async function localOwner(
   asking: Asking,
 ): Promise<{ readonly owner: Owner; readonly host: ThreadHost }> {
   let host = await openHost()
-  let last = await askOnce(host, durable, asking)
-  for (let round = 1; round < ROUNDS; round++) {
-    if (last.owner !== "not_found" || last.endpoints === undefined) return { owner: last.owner, host }
-    host = await openHost()
-    const next = await askOnce(host, durable, asking)
-    if (next.owner !== "not_found" || next.endpoints === last.endpoints) return { owner: next.owner, host }
-    last = next
+  for (let round = 0; round < ROUNDS; round++) {
+    const { owner, asked } = await askOnce(host, durable, asking)
+    if (owner !== "not_found" || asked === undefined) return { owner, host }
+    const next = await openHost()
+    if (await unchanged(next, asked, durable, asking)) return { owner, host }
+    host = next
   }
   return { owner: "listing_incomplete", host }
 }
+
+const nameOf = (hosts: readonly { readonly socket: string }[]) =>
+  JSON.stringify(hosts.map((host) => host.socket).sort())
+const isDead = (host: AddressBookHost) => !host.alive && host.reason === "dead"
+
+/** Whether the endpoints that were asked are still the registered ones, and those that were dead do not answer now. */
+async function unchanged(
+  now: ThreadHost,
+  asked: readonly AddressBookHost[],
+  durable: string,
+  asking: Asking,
+): Promise<boolean> {
+  const { listTarget } = now
+  const registered = await now.endpoints?.()
+  if (registered === undefined || listTarget === undefined) return true
+  if (nameOf(registered) !== nameOf(asked)) return false
+  const dead = new Set(asked.filter(isDead).map((host) => host.socket))
+  const views = await withinListing(
+    () => Promise.all(registered.filter((endpoint) => dead.has(endpoint.socket)).map((at) => listTarget(durable, at))),
+    asking.signal,
+  )
+  return views.every((view) => view.hosts.every(isDead))
+}
+
+const withinListing = <T>(run: () => Promise<T>, ...signals: (AbortSignal | undefined)[]): Promise<T> =>
+  withCallDeadline(
+    Date.now() + commandWaitMs(ENDPOINT_LIST_TIMEOUT_MS),
+    run,
+    AbortSignal.any([callSignal(), ...signals].filter((signal) => signal !== undefined)),
+  )
 
 /** One round, and the endpoints it asked. A host with no listing view is one endpoint, which cannot change. */
 async function askOnce(
   host: ThreadHost,
   durable: string,
   { requireOperator, signal }: Asking,
-): Promise<{ readonly owner: Owner; readonly endpoints?: string }> {
+): Promise<{ readonly owner: Owner; readonly asked?: readonly AddressBookHost[] }> {
   if (!host.listView) return { owner: (await host.listSessions()).find((row) => matches(row, durable)) ?? "not_found" }
   const cancel = new AbortController()
-  const parent = callSignal()
-  const signals = [cancel.signal]
-  if (parent) signals.push(parent)
-  if (signal) signals.push(signal)
   const first = Promise.withResolvers<ThreadHostSession>()
   const list = host.listView
   try {
-    const round = withCallDeadline(
-      Date.now() + commandWaitMs(ENDPOINT_LIST_TIMEOUT_MS),
+    const round = withinListing(
       () =>
         list({
           offline: true,
@@ -56,17 +82,17 @@ async function askOnce(
             if (found) first.resolve(found)
           },
         }),
-      AbortSignal.any(signals),
-    ).then(({ sessions, hosts }): { readonly owner: Owner; readonly endpoints?: string } => {
+      cancel.signal,
+      signal,
+    ).then(({ sessions, hosts }): { readonly owner: Owner; readonly asked?: readonly AddressBookHost[] } => {
       const found = sessions.find((row) => matches(row, durable))
       if (found) return { owner: found }
-      const endpoints = JSON.stringify(hosts.map((endpoint) => endpoint.socket).sort())
       const owner =
         hosts.some((endpoint) => endpoint.alive && (!requireOperator || endpoint.legacy)) &&
         hosts.every((host) => host.alive || host.reason === "dead")
           ? "not_found"
           : "listing_incomplete"
-      return { owner, endpoints }
+      return { owner, asked: hosts }
     })
     return await Promise.race([first.promise.then((owner) => ({ owner })), round])
   } finally {
