@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import { agreementEventKey } from "../agreements/events"
 import { agreementItemsOf, renderAgreementsFile } from "../agreements/ledger-file"
 import { agreementId, parseAgreementsLedger } from "../agreements/format"
 import { ackAgreement, dropAgreement } from "../agreements/mutate"
@@ -235,3 +236,72 @@ test("independent committed batches replay one event without a second increment"
   expect(agreementItemsOf(await readFile(join(root, AGREEMENTS_PATH), "utf8"))[0]?.n).toBe(1)
   expect((await repo.status()).trim()).toBe("")
 }, 30_000)
+
+function learnRule(index: number) {
+  return { ...record(`learn-${index}`), text: `Check release gate ${index}`, date: "2026-10-03" }
+}
+
+test("#given one committed complaint #when a 65th rule arrives #then the oldest untouched rule makes room", async () => {
+  // given
+  const { root, path } = await fixture()
+  const repo = new GitMemoryRepo({ dir: root, agentId: "fixture" })
+  await repo.init({ seedFiles: [{ relativePath: "system/persona.md", content: "---\ndescription: Fixture\n---\n" }] })
+  const commit = async (agreements: AgreementExtractionRecord[]) => {
+    const result = await applyFactsBatch(repo, { batchId: randomUUID(), records: [], agreements }, AUTHOR)
+    expect(result.outcome).toBe("committed")
+    return agreementItemsOf(await readFile(path, "utf8"))
+  }
+  const text = "Always ask before merging"
+  const id = agreementId(text)
+  expect(await commit([{ ...record("learn"), text }])).toMatchObject([{ id, n: 0 }])
+  expect(await commit([{ ...correction("complaint"), id, date: "2026-10-02" }])).toMatchObject([{ id, n: 1 }])
+  const oldest = learnRule(1)
+  const others = Array.from({ length: 62 }, (_, i) => ({ ...learnRule(i + 2), date: "2026-10-04" }))
+  expect(await commit([oldest, ...others])).toHaveLength(64)
+
+  // when
+  const incoming = { ...learnRule(64), date: "2026-10-05" }
+  const items = await commit([incoming])
+
+  // then
+  expect(items.find((item) => item.id === id)).toMatchObject({ text, n: 1, status: "active" })
+  expect(items.map((item) => item.text).sort()).toEqual(
+    [text, ...others.map((rule) => rule.text), incoming.text].sort(),
+  )
+  expect((await repo.log())[0]?.trailers["Omo-Agreement-Evicted"]).toBe(agreementId(oldest.text))
+})
+
+test("#given 64 legacy rules at one #when a new rule arrives #then it is refused without replacing a rule", async () => {
+  // given
+  const { root, path } = await fixture()
+  const repo = new GitMemoryRepo({ dir: root, agentId: "fixture" })
+  const rules = Array.from({ length: 64 }, (_, i) => learnRule(i))
+  const ledger = renderAgreementsFile(
+    undefined,
+    rules.map(({ text, date }) => ({
+      id: agreementId(text),
+      scope: "global",
+      by: "agent",
+      text,
+      n: 1,
+      since: date,
+      last: date,
+      status: "active",
+    })),
+    rules.map((rule) => agreementEventKey(agreementId(rule.text), rule)),
+  )
+  await repo.init({ seedFiles: [{ relativePath: AGREEMENTS_PATH, content: ledger }] })
+  const head = await repo.head()
+
+  // when
+  const incoming = { ...learnRule(64), date: "2026-10-05" }
+  const result = await applyFactsBatch(repo, { batchId: randomUUID(), records: [], agreements: [incoming] }, AUTHOR)
+
+  // then
+  expect(result).toEqual({ outcome: "no_facts", affectedPaths: [] })
+  expect(await repo.head()).toBe(head)
+  expect(await readFile(path, "utf8")).toBe(ledger)
+  expect((await renderAgreementsTarget(root, [incoming], DEFAULT_AGREEMENTS_POLICY)).events).toEqual([
+    { kind: "refused", date: incoming.date, text: incoming.text },
+  ])
+})

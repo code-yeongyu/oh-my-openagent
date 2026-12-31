@@ -291,7 +291,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
       (text) =>
         `- [global] ${text} <!-- id: ${agreementId(text)}; by: agent; n: 2; since: 2026-06-01; last: 2026-06-01; status: active -->\n`,
     )
-    const full = `${LEDGER}- [global] ${old} <!-- id: ${agreementId(old)}; by: agent; n: 1; since: 2026-07-01; last: 2026-07-01; status: active -->\n${reaffirmed.join("")}`
+    const full = `${LEDGER}- [global] ${old} <!-- id: ${agreementId(old)}; by: agent; n: 0; since: 2026-07-01; last: 2026-07-01; status: active -->\n${reaffirmed.join("")}`
     await repo.init({ seedFiles: [...buildDefaultSeedFiles(), { relativePath: AGREEMENTS_PATH, content: full }] })
     const createRunner = (): InProcessRunnerLike => ({
       start: async (spec: ChildSpec): Promise<ChildHandle> => {

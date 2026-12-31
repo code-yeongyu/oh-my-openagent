@@ -117,7 +117,7 @@ describe("applyAgreementRecords: human-written items are immutable to automation
   test("#given a human item #when automation reaffirms it with new wording and the cap evicts #then its text and scope are untouched, it is counted, and it is never evicted", () => {
     // given
     const human = item("Never filter the message monitor", { by: "human", n: 2 })
-    const overlapping = item("Never filter the message monitor output stream", { n: 1, since: "2026-10-02" })
+    const overlapping = item("Never filter the message monitor output stream", { n: 0, since: "2026-10-02" })
     const policy: AgreementsPolicy = { needsHumanThreshold: 3, maxItems: 2 }
 
     // when
@@ -133,7 +133,9 @@ describe("applyAgreementRecords: human-written items are immutable to automation
     // then
     const kept = result.items.find((entry) => entry.id === human.id)
     expect(kept).toEqual({ ...human, n: 3, last: "2026-10-21", status: "needs-human" })
-    expect(result.items.filter((entry) => entry.by === "agent")).toHaveLength(1)
+    expect(result.items.filter((entry) => entry.by === "agent").map((entry) => entry.text)).toEqual([
+      "Never filter the monitor output",
+    ])
     expect(result.items).toHaveLength(2)
   })
 })
@@ -141,10 +143,10 @@ describe("applyAgreementRecords: human-written items are immutable to automation
 describe("applyAgreementRecords: the cap", () => {
   test("#given a full ledger with two similar but distinct agent rules #when a new agreement arrives #then both rules survive verbatim and only the oldest unreaffirmed item is evicted, as a recorded event", () => {
     // given
-    const main = item("Never push to main", { since: "2026-10-03", last: "2026-10-03" })
-    const dev = item("Never push to dev", { since: "2026-10-04", last: "2026-10-04" })
-    const oldest = item("Use bun, never npm", { since: "2026-10-01", last: "2026-10-01" })
-    const reaffirmed = item("Answer in Korean in the chat room", { n: 2, since: "2026-09-01", last: "2026-09-01" })
+    const main = item("Never push to main", { n: 0, since: "2026-10-03", last: "2026-10-03" })
+    const dev = item("Never push to dev", { n: 0, since: "2026-10-04", last: "2026-10-04" })
+    const oldest = item("Use bun, never npm", { n: 0, since: "2026-10-01", last: "2026-10-01" })
+    const reaffirmed = item("Answer in Korean in the chat room", { n: 1, since: "2026-09-01", last: "2026-09-01" })
 
     // when
     const result = applyAgreementRecords(

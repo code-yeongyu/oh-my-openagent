@@ -95,10 +95,10 @@ export function applyAgreementRecords(
   return { items: sortAgreements(items), newlyFlagged: [...flagged], events, receipts: [...receipts] }
 }
 
-/** At the cap only a committed agent item that was never reaffirmed and is not flagged may go: the oldest one. */
+// Old ledgers started at one. Receipts omit the action, so one may also be a real breach.
 function evictionCandidate(items: readonly AgreementItem[]): AgreementItem | undefined {
   return items
-    .filter((item) => item.by === "agent" && item.status === "active" && item.n <= 1)
+    .filter((item) => item.by === "agent" && item.status === "active" && item.n === 0)
     .sort((a, b) => (a.last ?? a.since ?? "").localeCompare(b.last ?? b.since ?? "") || a.id.localeCompare(b.id))[0]
 }
 
