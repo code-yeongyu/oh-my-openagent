@@ -10,7 +10,7 @@ import {
   realpathSync,
   statSync,
 } from "node:fs"
-import { dirname, join, resolve } from "node:path"
+import { basename, dirname, isAbsolute, join } from "node:path"
 
 import { HEADER_BYTES, resolveWakeTarget, type WakeTarget, wakeTargetAt } from "./session-target"
 
@@ -53,15 +53,32 @@ function statOf(path: string) {
   }
 }
 
-/** The folders a link leads through. The file behind it can come and go there while the link stays as it is. */
+/**
+ * The folders a link leads through. The file behind it can come and go there while the link stays as it is. The system says
+ * which folder it is: the text of a link that goes up from a linked folder names another one.
+ */
 function foldersBehind(link: string): readonly Folder[] {
   const folders: Folder[] = []
   for (let path = link; folders.length < MAX_LINKS;) {
     if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() !== true) return folders
-    path = resolve(dirname(path), readlinkSync(path))
-    folders.push({ path: dirname(path), changedNs: statOf(dirname(path))?.ctimeNs ?? 0n, names: [] })
+    const target = readlinkSync(path)
+    const named = isAbsolute(target) ? dirname(target) : `${dirname(path)}/${dirname(target)}`
+    const folder = realFolder(named)
+    if (folder === undefined) return [...folders, { path: named, changedNs: 0n, names: [] }]
+    folders.push({ path: folder, changedNs: statOf(folder)?.ctimeNs ?? 0n, names: [] })
+    path = join(folder, basename(target))
   }
   return folders
+}
+
+/** Undefined when no such folder is there now. */
+function realFolder(path: string): string | undefined {
+  try {
+    return realpathSync.native(path)
+  } catch (error) {
+    if (["ENOENT", "ENOTDIR", "ELOOP"].includes(String(codeOf(error)))) return undefined
+    throw error
+  }
 }
 
 /** Each folder's own mark is read before what lies in it, so a change made meanwhile shows in the next picture. */

@@ -43,7 +43,8 @@ answered, every other endpoint answered or was confirmed gone, and no transcript
 the id, whatever the file is called. If one that may be the session's cannot be read, or if transcripts keep moving while
 they are read, the answer is `device_unavailable` with `details.reason === "transcripts_unreadable"`. The lookup trusts
 that a transcript moves by a rename and that its header is never rewritten for another session; the engine does neither
-otherwise. If you link transcripts from another place, do not swap folders above theirs during a lookup. On another device every engine the device lists has to say that it does not know the session.
+otherwise. If you link transcripts from another place, do not swap folders above theirs during a lookup. While something keeps changing such a folder, its permissions too, a miss
+stays `transcripts_unreadable`: each lookup reads three times and then answers, so ask again once the folder is quiet. On another device every engine the device lists has to say that it does not know the session.
 
 ## Results and errors
 

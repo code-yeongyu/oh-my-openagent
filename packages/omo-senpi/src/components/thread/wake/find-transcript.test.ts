@@ -271,3 +271,31 @@ test.skipIf(process.platform === "win32")(
     expect(findTranscript(root, ID, files)).toEqual({ kind: "unreadable" })
   },
 )
+
+test.skipIf(process.platform === "win32")(
+  "#given a link that goes up from a linked folder #when its file changes names and comes back between reads #then the session is not absent",
+  () => {
+    const { root, a, b } = sessions()
+    const elsewhere = mkdtempSync(join(tmpdir(), "find-elsewhere-"))
+    roots.push(elsewhere)
+    const real = join(elsewhere, "real")
+    mkdirSync(join(real, "sub"), { recursive: true })
+    symlinkSync(join(real, "sub"), join(elsewhere, "alias"))
+    // The system goes from alias to real/sub and up to real. The text alone would say elsewhere.
+    symlinkSync(`${elsewhere}/alias/../one.jsonl`, join(a, "one.jsonl"))
+    symlinkSync(`${elsewhere}/alias/../two.jsonl`, join(b, "two.jsonl"))
+    writeFileSync(join(real, "two.jsonl"), header(ID))
+    settle(a, b, root, real, elsewhere)
+    const files = {
+      ...transcriptFiles,
+      header: (path: string, id: string) => {
+        const isSecond = path.endsWith("two.jsonl")
+        if (isSecond) renameSync(join(real, "two.jsonl"), join(real, "one.jsonl"))
+        const seen = transcriptFiles.header(path, id)
+        if (isSecond) renameSync(join(real, "one.jsonl"), join(real, "two.jsonl"))
+        return seen
+      },
+    }
+    expect(findTranscript(root, ID, files)).toEqual({ kind: "unreadable" })
+  },
+)
