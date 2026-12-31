@@ -5,6 +5,7 @@ import { errorCode, syncDirectory } from "../git/path-state-files"
 import { compareAndSwapHead } from "../git/private-tree"
 import { NO_AUTO_MAINTENANCE } from "../git/no-auto-maintenance"
 import { isPreparedIndex } from "../git/git-dir"
+import { withStrandedGitLockRecovery } from "../git/repo-lock-sweep"
 import type { PublicationVeto } from "./worktree-integration"
 import { gitOrThrow, type IndexLockRetry } from "./worktree-integration-git"
 import { keepFiles, saveRecord, sync } from "./worktree-publication-held"
@@ -108,8 +109,11 @@ export async function complete(
       await saveRecord(tree, publicationMarker(tree), record)
     }
   }
-  if (record.child && current === record.commit && (await lockState(index, record)) === "ours") {
-    await compareAndSwapHead(exec, dir, 30000, "omo-kept", record.child, record.commit, NO_AUTO_MAINTENANCE)
+  const { child, commit } = record
+  if (child && current === commit && (await lockState(index, record)) === "ours") {
+    await withStrandedGitLockRecovery(dir, () =>
+      compareAndSwapHead(exec, dir, 30000, "omo-kept", child, commit, NO_AUTO_MAINTENANCE),
+    )
     tree.afterPublicationWrite?.()
   }
   current = await head()

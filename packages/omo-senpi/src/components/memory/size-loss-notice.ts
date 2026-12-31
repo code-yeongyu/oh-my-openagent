@@ -1,17 +1,23 @@
 import { join } from "node:path"
-import * as memory from "@oh-my-opencode/memory-core"
+import {
+  createLockRecord,
+  createNodeGitExec,
+  GitMemoryRepo,
+  noticeLockPath,
+  withLock,
+} from "@oh-my-opencode/memory-core"
 import { mkdir } from "@oh-my-opencode/memory-core/fs"
 import type { MemoryIdentityContext } from "./context"
 import { readRunTextTail, writeRunTextAtomic } from "./worker/run-artifacts"
 
 export async function checkMemoryLoss(context: MemoryIdentityContext, notify: (message: string) => void) {
   const { repo: cwd, notices, locks } = context.identityPaths
-  const repo = new memory.GitMemoryRepo({ dir: cwd, agentId: context.identity })
+  const repo = new GitMemoryRepo({ dir: cwd, agentId: context.identity })
   const cursor = join(notices, "size-head")
   const read = () => readRunTextTail(cursor, 64)
   const current = await repo.head()
   if (!current || current === (await read())) return
-  await memory.withLock(memory.noticeLockPath(locks), await memory.createLockRecord("memory size"), async () => {
+  await withLock(noticeLockPath(locks), await createLockRecord("memory size"), async () => {
     const from = await read()
     const head = await repo.head()
     if (!head || from === head) return
@@ -30,7 +36,7 @@ export async function checkMemoryLoss(context: MemoryIdentityContext, notify: (m
 }
 
 async function losses(cwd: string, from: string, head: string) {
-  const exec = memory.createNodeGitExec()
+  const exec = createNodeGitExec()
   const git = async (args: string[], stdin?: string) => {
     const result = await exec.run(args, { cwd, stdin, timeoutMs: 5000 })
     if (result.code !== 0) throw new Error(result.stderr)
