@@ -20,8 +20,7 @@ import {
 
 import type { ComponentLogger, SenpiExtensionAPI } from "../../extension/types"
 import { createJournalResidency } from "./journal-residency"
-import { MEMORY_NOTICE_CUSTOM_TYPE } from "./prompt"
-import { RECALL_CUSTOM_TYPE } from "./recall-wiring"
+import { EXCLUDED_CUSTOM_TYPES } from "./recall-session-read"
 
 export interface MemoryJournalWiringOptions {
   readonly identityPaths: MemoryIdentityPaths
@@ -39,14 +38,6 @@ export interface MemoryJournalWiring {
 }
 
 const NOOP_APPEND: AppendResult = { appended: 0, skipped: 0 }
-
-// Memory-owned hidden custom-message channels (kibitzer recall hints, memory notices). Any other
-// custom message belongs to a foreign extension and is admitted like any other entry.
-const EXCLUDED_CUSTOM_TYPES: ReadonlySet<string> = new Set([
-  RECALL_CUSTOM_TYPE,
-  "omo-memorian:recall",
-  MEMORY_NOTICE_CUSTOM_TYPE,
-])
 
 function isJournalLockFailure(error: unknown): boolean {
   if (error instanceof JournalLockTimeoutError) return true

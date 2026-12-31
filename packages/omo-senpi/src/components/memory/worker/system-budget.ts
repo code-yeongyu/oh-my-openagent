@@ -7,7 +7,7 @@ import {
 } from "@oh-my-opencode/memory-core"
 import { writeFile } from "@oh-my-opencode/memory-core/fs"
 import { estimateSystemTokens } from "../commands/tokens"
-import { committedSystemProjection } from "../status"
+import { committedSystemProjection, isSystemMarkdown } from "../status"
 import type { ReservationRunLedger } from "./reservation-run-ledger"
 import type { DurableFinalizationDecision, RunFinalizationContext } from "./run-finalization-types"
 
@@ -35,6 +35,7 @@ export async function validateSystemBudget(
 ): Promise<Pick<DurableFinalizationDecision, "reason" | "detail">> {
   if (ledger.systemTokenTarget === undefined) return {}
   if (ledger.kind !== "dream") {
+    if (!validated.changedPaths.some(isSystemMarkdown)) return {}
     const asOfMs = context.now()
     const estimate = await estimateSystemTokens(context.identity.paths.repo, asOfMs)
     if (estimate.totalTokens < ledger.systemTokenTarget) return {}
