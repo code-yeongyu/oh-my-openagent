@@ -145,7 +145,13 @@ export function payloadExchanges(payload: FactsPayload): ConsentExchange[] {
     let proposal = proposalText(entry.lead)
     for (const item of entry.entries) {
       if (item.kind === "reasoning") continue
-      if (item.kind === "user" && proposal !== undefined && item.text.trim() && transcriptOriginOf(item) !== "agent")
+      if (
+        item.kind === "user" &&
+        proposal !== undefined &&
+        item.text.trim() &&
+        transcriptOriginOf(item) === "person" &&
+        item.sender === undefined
+      )
         exchanges.push({ proposal, reply: item.text })
       proposal = proposalText(item)
     }

@@ -11,12 +11,12 @@ import { join } from "node:path"
 import {
   isTranscriptTimestamp,
   JournalLockTimeoutError,
+  transcriptAttribution,
   TranscriptJournal,
   type AppendResult,
   type MemoryIdentityPaths,
   type ProjectedReasoning,
   type ProjectedToolCall,
-  type TranscriptOrigin,
   type TranscriptProjection,
 } from "@oh-my-opencode/memory-core"
 
@@ -119,9 +119,29 @@ interface SessionMessage {
   readonly entry: Record<string, unknown>
 }
 
-export function sessionInputOrigin(attribution: unknown, text: string): TranscriptOrigin {
-  if (text.startsWith("<hc from=") || text.startsWith("<hc>") || text.startsWith("[Scheduled prompt ")) return "agent"
-  return attribution === "user" ? "person" : attribution === "agent" ? "agent" : "unknown"
+export function sessionUserInput(entry: Record<string, unknown>, content: unknown) {
+  const body = typeof content === "string" ? content : textBlocksOf(content).join("\n")
+  const { inputAttribution, inputText, inputSender } = entry
+  let original: string | undefined
+  if (inputAttribution === "user") {
+    if (typeof inputText === "string" && !("inputUnchanged" in entry)) original = inputText
+    if (entry.inputUnchanged === true && !("inputText" in entry)) original = body
+  }
+  const source = inputAttribution === "agent" ? "agent" : original === undefined ? "unknown" : "person"
+  const { origin, sender } = transcriptAttribution(source, inputSender, body, stringOf(inputText))
+  return {
+    text: original ?? body,
+    origin,
+    ...(sender === undefined
+      ? {}
+      : { sender: { id: sender.id, ...(sender.label === undefined ? {} : { label: sender.label }) } }),
+  }
+}
+
+function sentAt(messageTime: unknown, entryTime: unknown): string | undefined {
+  const timestamp = typeof messageTime === "number" ? new Date(messageTime).toJSON() : messageTime
+  if (isTranscriptTimestamp(timestamp)) return timestamp
+  return isTranscriptTimestamp(entryTime) ? entryTime : undefined
 }
 
 export function projectSessionEntries(entries: readonly unknown[]): TranscriptProjection[] {
@@ -142,19 +162,12 @@ export function projectSessionEntries(entries: readonly unknown[]): TranscriptPr
     const message = sessionMessageOf(entry)
     if (message === undefined) continue
     if (message.role === "user") {
-      const text = userTextOf(message.body.content)
-      const { inputAttribution, inputSender, timestamp } = message.entry
-      const sender =
-        isRecord(inputSender) && typeof inputSender.id === "string" && inputSender.id.trim().length > 0
-          ? { id: inputSender.id, ...(typeof inputSender.label === "string" ? { label: inputSender.label } : {}) }
-          : undefined
+      const timestamp = sentAt(message.body.timestamp, message.entry.timestamp)
       projections.push({
         kind: "user",
         messageId: message.id,
-        text,
-        origin: sessionInputOrigin(inputAttribution, text),
-        ...(sender === undefined ? {} : { sender }),
-        ...(isTranscriptTimestamp(timestamp) ? { sent_at: timestamp } : {}),
+        ...sessionUserInput(message.entry, message.body.content),
+        ...(timestamp === undefined ? {} : { sent_at: timestamp }),
       })
       continue
     }
@@ -223,11 +236,6 @@ function assistantProjection(
     }
   }
   return { kind: "assistant", messageId, textBlocks, reasoningBlocks, toolCalls }
-}
-
-function userTextOf(content: unknown): string {
-  if (typeof content === "string") return content
-  return textBlocksOf(content).join("\n")
 }
 
 function textBlocksOf(content: unknown): string[] {

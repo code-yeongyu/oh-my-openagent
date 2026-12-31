@@ -1,3 +1,5 @@
+import { transcriptAttribution } from "./attribution"
+
 export const TOOL_ARGS_TRUNCATE_LIMIT = 300
 /**
  * Tool results are the dominant term in transcript growth: a single `read` of a large file used
@@ -42,7 +44,7 @@ export type ToolCallTranscriptEntry = {
 export type TranscriptEntry = TextTranscriptEntry | ToolCallTranscriptEntry
 
 export function transcriptOriginOf(entry: TranscriptEntry): TranscriptOrigin {
-  return entry.kind === "user" ? (entry.origin ?? "unknown") : "unknown"
+  return entry.kind === "user" ? transcriptAttribution(entry.origin, entry.sender, entry.text).origin : "unknown"
 }
 
 const ISO_TIMESTAMP =
@@ -52,18 +54,6 @@ export function isTranscriptTimestamp(value: unknown): value is string {
   if (typeof value !== "string" || !ISO_TIMESTAMP.test(value) || !Number.isFinite(Date.parse(value))) return false
   // Check the calendar day before applying the zone. Date accepts February 30 by rolling into March.
   return new Date(value.slice(0, 10)).getUTCDate() === Number(value.slice(8, 10))
-}
-
-function isSender(value: unknown): value is TranscriptSender {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    !Array.isArray(value) &&
-    "id" in value &&
-    typeof value.id === "string" &&
-    value.id.trim().length > 0 &&
-    (!("label" in value) || typeof value.label === "string")
-  )
 }
 
 type TranscriptBody = Omit<TextTranscriptEntry, "origin" | "sender" | "sent_at"> | ToolCallTranscriptEntry
@@ -91,25 +81,26 @@ export function parseTranscriptEntry(value: unknown): TranscriptEntry | undefine
 
 export function normalizeTranscriptEntry(row: TranscriptBody & Record<string, unknown>): TranscriptEntry {
   const { origin, sender, sent_at } = row
-  if (origin === undefined && sender === undefined && sent_at === undefined) return row
+  if (row.kind !== "user") {
+    if (origin === undefined && sender === undefined && sent_at === undefined) return row
+    const { origin: _origin, sender: _sender, sent_at: _time, ...body } = row
+    return body
+  }
 
-  const validAttribution =
-    (origin === undefined || origin === "person" || origin === "agent" || origin === "unknown") &&
-    (sender === undefined || isSender(sender))
-  const validTime = sent_at === undefined || isTranscriptTimestamp(sent_at)
-  if (row.kind === "user" && validAttribution) {
-    if (validTime) return row
+  const attribution = transcriptAttribution(origin, sender, row.text)
+  const unchanged = attribution.origin === (origin === undefined ? "unknown" : origin) && attribution.sender === sender
+  if (unchanged) {
+    if (sent_at === undefined || isTranscriptTimestamp(sent_at)) return row
     const { sent_at: _invalidTime, ...rest } = row
     return rest
   }
 
-  const { origin: _origin, sender: _sender, sent_at: _timestamp, ...body } = row
-  if (body.kind !== "user") return body
+  const { origin: _origin, sender: _sender, sent_at: _time, ...body } = row
   return {
     ...body,
     kind: "user",
-    origin: "unknown",
-    ...(validTime && sent_at !== undefined ? { sent_at } : {}),
+    ...attribution,
+    ...(isTranscriptTimestamp(sent_at) ? { sent_at } : {}),
   }
 }
 
@@ -171,8 +162,7 @@ export function projectTranscriptEntries(message: TranscriptProjection, captured
       {
         ...row,
         kind: "user",
-        origin: message.origin ?? "unknown",
-        ...(message.sender === undefined ? {} : { sender: message.sender }),
+        ...transcriptAttribution(message.origin, message.sender, text),
         ...(isTranscriptTimestamp(message.sent_at) ? { sent_at: message.sent_at } : {}),
       },
     ]

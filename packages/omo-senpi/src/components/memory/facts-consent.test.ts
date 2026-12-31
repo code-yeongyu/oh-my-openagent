@@ -46,7 +46,10 @@ async function recordedReceipt(
   })
   const branch: unknown[] = []
   const settle = async (messages: readonly RawMessage[]): Promise<void> => {
-    for (const message of messages) branch.push({ type: "message", id: `e${branch.length + 1}`, message })
+    for (const message of messages) {
+      const input = message.role === "user" ? { inputAttribution: "user", inputUnchanged: true } : {}
+      branch.push({ type: "message", id: `e${branch.length + 1}`, message, ...input })
+    }
     await journal.reconcileSession({
       sessionManager: { getBranch: async () => branch, getSessionId: () => conversation },
     })

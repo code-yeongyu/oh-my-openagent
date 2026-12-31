@@ -100,6 +100,8 @@ describe("facts queue reconcile", () => {
     const file = factsQueuePaths(paths).entryPath(CONVERSATION, "m1", new Date(result.entry.enqueuedAt))
     const lead = entry("user", "m0", "previous")
     const reply = entry("user", "m1", "ok")
+    const marked = entry("user", "m3", "<hc>ok")
+    const automated = entry("user", "m4", "ok")
     const next = { ...entry("user", "m2", "more"), origin: "person" as const, sender: { id: "external" } }
     await writeFile(
       file,
@@ -109,6 +111,8 @@ describe("facts queue reconcile", () => {
         entries: [
           { ...reply, origin: "invalid", sender: { id: "external" } },
           { ...next, sent_at: "invalid" },
+          { ...marked, origin: "person" },
+          { ...automated, origin: "agent", sender: null },
         ],
       }),
     )
@@ -118,7 +122,12 @@ describe("facts queue reconcile", () => {
 
     // then
     expect(batch?.lead).toEqual({ ...lead, origin: "unknown" })
-    expect(batch?.entries).toEqual([{ ...reply, origin: "unknown" }, next])
+    expect(batch?.entries).toEqual([
+      { ...reply, origin: "unknown" },
+      next,
+      { ...marked, origin: "agent" },
+      { ...automated, origin: "agent" },
+    ])
   })
 
   test("#given a crashed owner leaves its claim #when a fresh process retries #then only expiry permits reclaim and the old owner cannot release it", async () => {

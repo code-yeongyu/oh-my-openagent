@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { proposalId, type FactsPayload } from "@oh-my-opencode/memory-core"
+import { proposalId, type FactsPayload, type TranscriptOrigin } from "@oh-my-opencode/memory-core"
 
 import { createFactsRecordTool, payloadExchanges } from "./facts-record-tool"
 
@@ -311,6 +311,7 @@ describe("payload consent exchanges", () => {
   const line = (kind: "user" | "assistant" | "reasoning", text: string, id: string) => ({
     kind,
     text,
+    ...(kind === "user" ? { origin: "person" as TranscriptOrigin } : {}),
     captured_at: "2026-10-19T00:00:00.000Z",
     source_line_id: id,
     source_message_id: id,
@@ -348,14 +349,29 @@ describe("payload consent exchanges", () => {
     ).toEqual([{ proposal: "Shall I delete plugin X?", reply: "yes delete it" }])
   })
 
-  test("an agent reply cannot grant consent or leave the proposal open for a later reply", () => {
+  test("unknown and legacy replies cannot approve a facts proposal", () => {
     // given
-    const agent = { ...line("user", "ok", "2"), origin: "agent" as const }
+    const proposal = line("assistant", "Save this?", "1")
+    const { origin: _origin, ...legacy } = line("user", "ok", "2")
+
+    // when
+    const exchanges = payloadExchanges(payload([proposal, legacy, proposal, { ...legacy, origin: "unknown" }]))
+
+    // then
+    expect(exchanges).toEqual([])
+  })
+
+  test.each([
+    ["an agent", { origin: "agent" }],
+    ["an outside sender", { origin: "person", sender: { id: "external-1" } }],
+  ] as const)("%s cannot grant consent or leave the proposal open for a later reply", (_, attribution) => {
+    // given
+    const reply = { ...line("user", "ok", "2"), ...attribution }
     const person = { ...line("user", "yes", "3"), origin: "person" as const }
     const proposal = line("assistant", "Save this?", "1")
 
     // when
-    const exchanges = payloadExchanges(payload([proposal, agent, person]))
+    const exchanges = payloadExchanges(payload([proposal, reply, person]))
 
     // then
     expect(exchanges).toEqual([])

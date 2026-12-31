@@ -16,7 +16,7 @@ import {
 } from "@oh-my-opencode/memory-core"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
-import { createMemoryJournalWiring } from "./journal-wiring"
+import { createMemoryJournalWiring, projectSessionEntries } from "./journal-wiring"
 
 const roots: string[] = []
 afterEach(() => {
@@ -43,13 +43,17 @@ type AssistantSpec = {
   readonly errorMessage?: string
 }
 
-function userEntry(id: string, content: string | readonly Record<string, unknown>[]): Record<string, unknown> {
+function userEntry(
+  id: string,
+  content: string | readonly Record<string, unknown>[],
+  timestamp: unknown = 1,
+): Record<string, unknown> {
   return {
     type: "message",
     id,
     parentId: null,
     timestamp: "2026-08-09T00:00:00.000Z",
-    message: { role: "user", content, timestamp: 1 },
+    message: { role: "user", content, timestamp },
   }
 }
 
@@ -120,6 +124,62 @@ function sessionCtx(entries: readonly Record<string, unknown>[], sessionId = "se
 }
 
 describe("memory journal wiring", () => {
+  test("only an attributed original can replace generated text or identify a person", () => {
+    // given
+    const typed = { ...userEntry("u1", "generated"), inputAttribution: "user" }
+
+    // when
+    const rows = projectSessionEntries([
+      typed,
+      { ...typed, inputText: 1 },
+      { ...typed, inputUnchanged: true },
+      { ...typed, inputUnchanged: false },
+      { ...typed, inputUnchanged: "true" },
+      { ...typed, inputUnchanged: true, inputText: "ambiguous" },
+      { ...typed, inputUnchanged: true, inputText: null },
+      { ...typed, inputUnchanged: false, inputText: "ambiguous" },
+      { ...typed, inputText: "original" },
+      { ...typed, inputText: "" },
+      { ...typed, inputAttribution: "agent", inputText: "ok" },
+      { ...typed, inputAttribution: undefined, inputText: "ok" },
+      { ...typed, inputText: "<hc>ok" },
+      { ...userEntry("u2", "[Scheduled prompt 1] ok"), inputAttribution: "user", inputText: "ok" },
+    ])
+
+    // then
+    expect(rows.map((row) => row.kind === "user" && [row.text, row.origin])).toEqual([
+      ["generated", "unknown"],
+      ["generated", "unknown"],
+      ["generated", "person"],
+      ["generated", "unknown"],
+      ["generated", "unknown"],
+      ["generated", "unknown"],
+      ["generated", "unknown"],
+      ["generated", "unknown"],
+      ["original", "person"],
+      ["", "person"],
+      ["generated", "agent"],
+      ["generated", "unknown"],
+      ["<hc>ok", "agent"],
+      ["ok", "agent"],
+    ])
+  })
+
+  test("a malformed session sender lowers a person and keeps an agent", () => {
+    // given
+    const entry = { ...userEntry("u", "ok"), inputUnchanged: true, inputSender: { id: "external", label: false } }
+
+    // when
+    const rows = projectSessionEntries([
+      { ...entry, inputAttribution: "user" },
+      { ...entry, inputAttribution: "agent" },
+    ])
+
+    // then
+    expect(rows.map((row) => row.kind === "user" && row.origin)).toEqual(["unknown", "agent"])
+    for (const row of rows) expect(row).not.toHaveProperty("sender")
+  })
+
   test("branch attribution survives journal snapshots, queue recovery and the extraction payload", async () => {
     // given
     const { paths } = fixture()
@@ -129,10 +189,20 @@ describe("memory journal wiring", () => {
     })
     const sender = { id: "external-1", label: "Reviewer" }
     const branch = [
-      { ...userEntry("u1", "typed"), inputAttribution: "user", inputSender: sender },
-      { ...userEntry("u2", "rpc"), inputAttribution: "agent", inputSender: { id: "external-2" } },
-      { ...userEntry("u3", "legacy"), timestamp: undefined },
-      { ...userEntry("u4", "<hc from=worker>ok"), inputAttribution: "user", timestamp: "2026-02-30T00:00:00Z" },
+      {
+        ...userEntry("u1", "generated", Date.parse("2026-08-08T23:59:00Z")),
+        inputAttribution: "user",
+        inputText: "typed",
+        inputSender: sender,
+      },
+      { ...userEntry("u2", "rpc", 1e20), inputAttribution: "agent", inputSender: { id: "external-2" } },
+      { ...userEntry("u3", "legacy", null), timestamp: undefined },
+      {
+        ...userEntry("u4", "<hc from=worker>ok", NaN),
+        inputAttribution: "user",
+        inputText: "ok",
+        timestamp: "2026-02-30T00:00:00Z",
+      },
       { ...userEntry("u5", [{ type: "text", text: "<hc>ok" }]), inputAttribution: "user" },
       userEntry("u6", "[Scheduled prompt 1] ok"),
       { ...userEntry("u7", "unrecognized"), inputAttribution: "person", inputSender: { id: "" } },
@@ -182,11 +252,12 @@ describe("memory journal wiring", () => {
       ])
       expect(rows?.[0]).toMatchObject({
         sender: { id: "external-1", label: "Reviewer" },
-        sent_at: "2026-08-09T00:00:00.000Z",
+        sent_at: "2026-08-08T23:59:00.000Z",
+        text: "typed",
         captured_at: "2026-12-01T12:00:00.000Z",
       })
       for (const index of [2, 3, 7]) expect(rows?.[index]).not.toHaveProperty("sent_at")
-      expect(rows?.[1]).toMatchObject({ sender: { id: "external-2" } })
+      expect(rows?.[1]).toMatchObject({ sender: { id: "external-2" }, sent_at: "2026-08-09T00:00:00.000Z" })
       expect(rows?.[6]).not.toHaveProperty("sender")
       expect(rows?.[7]).not.toHaveProperty("origin")
       expect(rows?.[7]).not.toHaveProperty("sender")

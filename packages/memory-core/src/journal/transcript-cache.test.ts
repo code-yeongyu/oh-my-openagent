@@ -75,6 +75,7 @@ describe("TranscriptJournal cache residency (code-yeongyu/senpi#8168)", () => {
       { kind: "assistant", origin: "person", sender: { id: "external" }, sent_at: "2026-01-03T01:00:00Z" },
       { origin: "agent", sent_at: 123 },
       { sent_at: "2026-02-30T00:00:00Z" },
+      { origin: "agent", sender: { id: "" } },
     ].map((fields, i) => ({
       kind: "user",
       text: String(i),
@@ -99,6 +100,7 @@ describe("TranscriptJournal cache residency (code-yeongyu/senpi#8168)", () => {
         "assistant",
         ["5", "agent"],
         ["6", undefined],
+        ["7", "agent"],
       ])
       expect(entries[0]).toMatchObject({ sent_at: "2026-01-03T01:00:00+01:00" })
       expect(entries[4]).not.toHaveProperty("sent_at")
@@ -108,6 +110,35 @@ describe("TranscriptJournal cache residency (code-yeongyu/senpi#8168)", () => {
       for (const row of entries) expect(row).not.toHaveProperty("sender")
       expect(entries[4]).not.toHaveProperty("origin")
     }
+  })
+
+  test("stored automation markers lower even legacy rows without rewriting the journal", async () => {
+    // given
+    const { store } = journal()
+    await resilient.mkdir(store.options.journalDir)
+    const raw = ["<hc from=worker>ok", "<hc>ok", "[Scheduled prompt 1] ok"]
+      .map((text, index) =>
+        JSON.stringify({
+          kind: "user",
+          text,
+          captured_at: "t",
+          source_line_id: String(index),
+          source_message_id: String(index),
+          ...(index === 0 ? {} : { origin: "person" }),
+        }),
+      )
+      .join("\n")
+    await resilient.writeFile(store.transcriptPath, raw)
+
+    // when
+    const locked = await store.readEntries()
+    const dream = await store.readEntriesSnapshot()
+
+    // then
+    for (const rows of [locked, dream]) {
+      expect(rows.map((row) => row.kind === "user" && row.origin)).toEqual(["agent", "agent", "agent"])
+    }
+    expect(await resilient.readFile(store.transcriptPath, "utf8")).toBe(raw)
   })
 
   test("#given a journal whose rows are cached #when a settle reconciles without releasing #then the transcript is not read again", async () => {
