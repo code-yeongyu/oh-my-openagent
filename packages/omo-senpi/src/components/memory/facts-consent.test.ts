@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test"
 import type { CreateAgentSessionOptions } from "@code-yeongyu/senpi"
-import { proposalId, type FactsQueueEntry } from "@oh-my-opencode/memory-core"
+import { proposalId, renderClaimReceipt, type FactsQueueEntry } from "@oh-my-opencode/memory-core"
 import type { ChildSessionListener, CreateChildSession } from "@oh-my-opencode/senpi-task"
-import { mkdir, readFile } from "node:fs/promises"
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import { launchFactsInProcess } from "./facts-in-process-launch"
 import { FACTS_RECORD_TOOL_NAME } from "./facts-record-tool"
 import { createMemoryFactsWiring } from "./facts-wiring"
 import { createMemoryJournalWiring } from "./journal-wiring"
-import { fixture, registrySnapshot, runnerOptions } from "./facts-runner.test-support"
+import { FactsExtractorRunner, fixture, onlyRunDir, registrySnapshot, runnerOptions } from "./facts-runner.test-support"
 import { writeRunJsonAtomic } from "./worker/run-artifacts"
 
 // #10488 / #10498 end to end through the real facts path: raw session entries (including a real image-only user message)
@@ -30,11 +30,10 @@ const imageOnly: RawMessage = {
 
 const prompts: string[] = []
 
-async function recordedReceipt(
+async function settleReply(
   after: readonly RawMessage[],
-  quote: string,
-  options: { readonly now?: () => Date } = {},
-): Promise<unknown> {
+  options: { readonly now?: () => Date; readonly consume?: boolean },
+) {
   const { root, identity, queue } = await fixture()
   const conversation = "conv-consent"
   const journal = createMemoryJournalWiring({ identityPaths: identity.paths })
@@ -56,7 +55,17 @@ async function recordedReceipt(
     await facts.enqueueSettled(conversation)
   }
   await settle([text("user", "Clean up the plugins."), text("assistant", PROPOSAL)])
+  if (options.consume) await queue.markConsumed(await queue.listPending())
   await settle([...after, text("assistant", "Done.")])
+  return { root, identity, queue, conversation }
+}
+
+async function recordedReceipt(
+  after: readonly RawMessage[],
+  quote: string,
+  options: { readonly now?: () => Date } = {},
+): Promise<unknown> {
+  const { root, identity, queue, conversation } = await settleReply(after, options)
   const pending = (await queue.listPending()).filter((entry: FactsQueueEntry) => entry.conversationId === conversation)
   expect(pending).toHaveLength(2)
   // The reply entry is identified by carrying the lead (the proposal its first message answered):
@@ -81,17 +90,8 @@ async function recordedReceipt(
   )
 }
 
-async function launchAndRead(
-  payload: Parameters<typeof launchFactsInProcess>[0]["payload"],
-  quote: string,
-  fx: Pick<Awaited<ReturnType<typeof fixture>>, "root" | "identity" | "queue">,
-): Promise<unknown> {
-  const { root, identity, queue } = fx
-  const runId = "facts-consent"
-  const runDir = join(root, runId)
-  await mkdir(runDir)
-  await writeRunJsonAtomic(join(runDir, "ledger.json"), { version: 1, runId, kind: "facts" })
-  const createSession: CreateChildSession = async (options: CreateAgentSessionOptions) => {
+function recordingSession(quote: string): CreateChildSession {
+  return async (options: CreateAgentSessionOptions) => {
     const listeners = new Set<ChildSessionListener>()
     const recordFact = (options.customTools ?? []).find((tool) => tool.name === FACTS_RECORD_TOOL_NAME)
     if (recordFact === undefined) throw new Error("record_fact was not handed to the facts child")
@@ -125,7 +125,22 @@ async function launchAndRead(
       dispose: () => undefined,
     }
   }
-  const options = runnerOptions(root, identity, queue, "empty", { createRunner: undefined, createSession })
+}
+
+async function launchAndRead(
+  payload: Parameters<typeof launchFactsInProcess>[0]["payload"],
+  quote: string,
+  fx: Pick<Awaited<ReturnType<typeof fixture>>, "root" | "identity" | "queue">,
+): Promise<unknown> {
+  const { root, identity, queue } = fx
+  const runId = "facts-consent"
+  const runDir = join(root, runId)
+  await mkdir(runDir)
+  await writeRunJsonAtomic(join(runDir, "ledger.json"), { version: 1, runId, kind: "facts" })
+  const options = runnerOptions(root, identity, queue, "empty", {
+    createRunner: undefined,
+    createSession: recordingSession(quote),
+  })
   await launchFactsInProcess({
     runId,
     runDir,
@@ -149,6 +164,65 @@ async function launchAndRead(
 }
 
 describe("facts consent end to end", () => {
+  test.each(["direct", "restart", "legacy", "wrong session", "wrong reply", "damaged"])(
+    "consumed proposal followed by ok through %s finalization",
+    async (mode) => {
+      // given
+      prompts.length = 0
+      const { root, identity, queue } = await settleReply([text("user", "ok")], { consume: true })
+      expect(await queue.listPending()).toHaveLength(1)
+      const options = runnerOptions(root, identity, queue, "empty", {
+        createRunner: undefined,
+        createSession: recordingSession("ok"),
+        resolveModelRegistry: () => registrySnapshot(),
+        env: { HOME: root },
+      })
+
+      // when
+      if (mode === "direct") {
+        expect((await new FactsExtractorRunner(options).launchPending()).status).toBe("committed")
+      } else {
+        const interrupted = new FactsExtractorRunner({
+          ...options,
+          withWriterLock: async () => {
+            throw Object.assign(new Error("interrupted before apply"), { waiting: true })
+          },
+        })
+        await expect(interrupted.launchPending()).rejects.toThrow("interrupted before apply")
+        const dir = await onlyRunDir(identity)
+        expect(await readFile(join(dir, "facts-payload.json"), "utf8")).not.toContain(PROPOSAL)
+        expect(JSON.parse(await readFile(join(dir, "extraction.jsonl"), "utf8")).receipt.source).toBe("user")
+        const path = join(dir, "facts-leads.json")
+        if (mode === "legacy") await rm(path)
+        if (mode === "damaged") {
+          await rm(path)
+          await writeFile(path, "[{")
+        }
+        if (mode === "wrong session" || mode === "wrong reply") {
+          const [record] = JSON.parse(await readFile(path, "utf8"))
+          const key = mode === "wrong session" ? "sessionId" : "replyId"
+          await writeRunJsonAtomic(path, [{ ...record, [key]: "other" }])
+        }
+        await new FactsExtractorRunner(options).reconcilePending()
+      }
+
+      // then
+      expect(await Bun.file(join(await onlyRunDir(identity), "facts-leads.json")).exists()).toBe(false)
+      expect(prompts).toHaveLength(1)
+      expect(prompts[0]).not.toContain(PROPOSAL)
+      expect(await queue.listPending()).toHaveLength(0)
+      const note = await readFile(join(identity.paths.repo, "notes/facts/2026-10.md"), "utf8")
+      expect(note).toContain(
+        renderClaimReceipt(
+          mode === "direct" || mode === "restart"
+            ? { source: "user", userQuote: "ok", approves: proposalId(PROPOSAL) }
+            : { source: "agent", downgraded: true },
+        ),
+      )
+    },
+    30_000,
+  )
+
   test("#given a deletion proposal #when the user replies 'yes delete it' in the next turn #then the recorded fact carries a user receipt naming that proposal", async () => {
     expect(await recordedReceipt([text("user", "yes delete it")], "yes delete it")).toEqual({
       source: "user",

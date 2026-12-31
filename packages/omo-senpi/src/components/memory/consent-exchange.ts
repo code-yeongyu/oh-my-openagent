@@ -1,7 +1,7 @@
 import type { ConsentExchange } from "@oh-my-opencode/memory-core"
 
-import { sessionUserInput } from "./journal-wiring"
-import { EXCLUDED_CUSTOM_TYPES, textOf } from "./recall-session-read"
+import { customMessageKind, sessionUserInput } from "./journal-wiring"
+import { textOf } from "./recall-session-read"
 
 // The one exchange a memory write may cite as consent (lead ruling on #10498): the newest user message on the active
 // branch, and only when the message right before it is the assistant's proposal. The assistant message that is making
@@ -22,17 +22,17 @@ export function pendingConsentExchange(entries: readonly unknown[], toolCallId: 
 }
 
 type ConversationMessage =
+  | { readonly role: "delivery" }
   | ({ readonly role: "user" } & ReturnType<typeof sessionUserInput>)
   | { readonly role: "assistant"; readonly text: string; readonly toolCallIds: readonly string[] }
 
 function conversationMessage(entry: unknown): ConversationMessage[] {
+  const custom = customMessageKind(entry)
+  if (custom === "hidden") return []
+  if (custom === "delivery") return [{ role: "delivery" }]
   // An image-only (empty-text) user message is still a user turn: it is not consent and it breaks adjacency.
   if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message)) return []
-  if (entry.message.role === "user") {
-    const { customType, content } = entry.message
-    if (typeof customType === "string" && EXCLUDED_CUSTOM_TYPES.has(customType)) return []
-    return [{ role: "user", ...sessionUserInput(entry, content) }]
-  }
+  if (entry.message.role === "user") return [{ role: "user", ...sessionUserInput(entry, entry.message.content) }]
   if (entry.message.role !== "assistant") return []
   const content = entry.message.content
   const toolCallIds = Array.isArray(content)

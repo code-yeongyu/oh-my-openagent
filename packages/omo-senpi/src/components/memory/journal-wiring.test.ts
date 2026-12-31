@@ -15,6 +15,7 @@ import {
   REDACTED_REASONING_TEXT,
   TranscriptJournal,
   type MemoryIdentityPaths,
+  type TranscriptEntry,
 } from "@oh-my-opencode/memory-core"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
@@ -148,6 +149,53 @@ describe("memory journal wiring", () => {
   }
   const sender = { id: "external-1" }
 
+  async function queuedExchanges(paths: MemoryIdentityPaths, conversationId: string, rows: readonly TranscriptEntry[]) {
+    const queue = new FactsQueue({ identityPaths: paths })
+    await queue.enqueue({ identity: "agent-test", sessionId: conversationId, conversationId, entries: rows })
+    return payloadExchanges({
+      version: 1,
+      identity: "agent-test",
+      today: "2026-01-01",
+      knownPeople: [],
+      primaryHuman: { slug: "human", aliases: [] },
+      entries: await queue.listPending(),
+    })
+  }
+
+  test.each([
+    ["outside delivery", { ...delivery, inputSender: sender }, false],
+    ["thread delivery", delivery, false],
+    ["held input", custom("held-input", true), false],
+    ["resumed input", custom("session-resumed"), false],
+    [
+      "legacy delivery",
+      { type: "message", message: { role: "custom", customType: "session_control_delivery" } },
+      false,
+    ],
+    ["hidden recall", custom("omo-kibitzer:recall"), true],
+    ["legacy hidden recall", { type: "message", message: { role: "custom", customType: "omo-kibitzer:recall" } }, true],
+    ["custom bookkeeping", { type: "custom", customType: "state", data: {} }, true],
+    ["model change", { type: "model_change", provider: "test", modelId: "model" }, true],
+  ] as const)("%s between proposal and reply checks adjacency on both paths", async (_, middle, adjacent) => {
+    // given
+    const { paths } = fixture()
+    const branch = [
+      assistantEntry("a", { texts: ["Save?"] }),
+      { ...middle, id: "middle", parentId: "a" },
+      { ...typed, parentId: "middle" },
+    ]
+
+    // when
+    const wiring = createMemoryJournalWiring({ identityPaths: paths })
+    await wiring.reconcileSession(sessionCtx(branch))
+    const live = pendingConsentExchange(branch, "call")
+    const facts = await queuedExchanges(paths, "session-alpha", await wiring.journalFor("session-alpha").readEntries())
+
+    // then
+    const expected = adjacent ? [{ proposal: "Save?", reply: "ok" }] : []
+    expect({ live, facts }).toEqual({ live: expected, facts: expected })
+  })
+
   test.each([
     ["typed", typed, "person", "ok", true],
     [
@@ -204,16 +252,7 @@ describe("memory journal wiring", () => {
         conversationId = (await stageDreamTranscript(file, paths.transcripts, paths.repo)).conversationId
       } else await wiring.reconcileSession(sessionCtx(live))
       const rows = await wiring.journalFor(conversationId).readEntries()
-      const queue = new FactsQueue({ identityPaths: paths })
-      await queue.enqueue({ identity: "agent-test", sessionId: conversationId, conversationId, entries: rows })
-      const facts = payloadExchanges({
-        version: 1,
-        identity: "agent-test",
-        today: "2026-01-01",
-        knownPeople: [],
-        primaryHuman: { slug: "human", aliases: [] },
-        entries: await queue.listPending(),
-      })
+      const facts = await queuedExchanges(paths, conversationId, rows)
 
       // then
       expect(rows.filter((row) => row.kind === "user").map((row) => [row.origin, row.text])).toEqual(

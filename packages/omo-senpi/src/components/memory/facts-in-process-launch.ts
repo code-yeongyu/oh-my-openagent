@@ -152,6 +152,18 @@ async function launchCandidate(
       })
       await writeFile(payloadPath, payloadText, { encoding: "utf8", mode: 0o600 })
       await chmod(payloadPath, 0o400)
+      if (typeof payload !== "string") {
+        // Already consumed proposals are private to receipt verification, including after restart.
+        const leads = payload.entries.flatMap(({ sessionId, conversationId, entries, lead }) => {
+          const reply = entries[0]
+          return lead?.kind === "assistant" &&
+            reply?.kind === "user" &&
+            reply.previous_message_id === lead.source_message_id
+            ? [{ sessionId, conversationId, replyId: reply.source_message_id, lead }]
+            : []
+        })
+        if (leads.length) await writeRunJsonAtomic(join(input.runDir, "facts-leads.json"), leads)
+      }
       await writeFile(extractionPath, "", { encoding: "utf8", mode: 0o600 })
       if (agreementTool !== undefined) await writeFile(agreementsPath, "", { encoding: "utf8", mode: 0o600 })
       await updateRunLedger(join(input.runDir, "ledger.json"), {

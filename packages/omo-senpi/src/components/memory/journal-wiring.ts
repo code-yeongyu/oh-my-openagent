@@ -145,6 +145,16 @@ function sentAt(messageTime: unknown, entryTime: unknown): string | undefined {
   return isTranscriptTimestamp(entryTime) ? entryTime : undefined
 }
 
+// Delivered custom messages occupy a turn without contributing text to the journal.
+export function customMessageKind(entry: unknown): "hidden" | "delivery" | undefined {
+  if (!isRecord(entry)) return undefined
+  if (entry.type === "custom_message")
+    return EXCLUDED_CUSTOM_TYPES.has(stringOf(entry.customType) ?? "") ? "hidden" : "delivery"
+  if (entry.type !== "message" || !isRecord(entry.message)) return undefined
+  if (EXCLUDED_CUSTOM_TYPES.has(stringOf(entry.message.customType) ?? "")) return "hidden"
+  return entry.message.role === "custom" ? "delivery" : undefined
+}
+
 export function projectSessionEntries(entries: readonly unknown[]): TranscriptProjection[] {
   const toolResults = new Map<string, { readonly resultText: string; readonly resultOk: boolean }>()
   for (const entry of entries) {
@@ -161,6 +171,11 @@ export function projectSessionEntries(entries: readonly unknown[]): TranscriptPr
   const projections: TranscriptProjection[] = []
   let previousId: string | undefined
   for (const entry of entries) {
+    const custom = customMessageKind(entry)
+    if (custom !== undefined) {
+      if (custom === "delivery") previousId = undefined
+      continue
+    }
     const message = sessionMessageOf(entry)
     if (message === undefined) {
       if (isRecord(entry) && entry.type === "message") previousId = undefined
@@ -197,13 +212,6 @@ function sessionMessageOf(entry: unknown): SessionMessage | undefined {
   if (!isRecord(body)) return undefined
   const role = stringOf(body.role)
   if (role === undefined) return undefined
-  // Memory-owned hidden channels, never conversation. The journal feeds BOTH the facts queue
-  // payload and the reflection/dream snapshot, so a role-custom kibitzer recall hint must never
-  // be extracted back into memory as if the session had said it. Senpi writes these as
-  // `custom_message` entries (already dropped by the type gate); this covers the role-custom
-  // `message` shape forks and older writers can leave behind. Foreign custom messages are not
-  // dropped here — projections only ever emit user and assistant rows, as before the feature.
-  if (role === "custom" && EXCLUDED_CUSTOM_TYPES.has(stringOf(body.customType) ?? "")) return undefined
   return { id, role, body, entry }
 }
 

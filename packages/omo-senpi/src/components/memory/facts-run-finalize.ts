@@ -19,6 +19,7 @@ import {
   MemorySecretError,
   type FactsFailureReason,
   type FactsPayload,
+  type FactsQueueEntry,
   type GitMemoryRepo,
   type MemoryIdentity,
   type StrandedWorktreeSwapError,
@@ -80,7 +81,7 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
   let agreements: readonly AgreementExtractionRecord[]
   try {
     extracted = parseFactsExtractionJsonl(await readFile(join(runDir, "extraction.jsonl"), "utf8"))
-    const exchanges = payloadExchanges(payload)
+    const exchanges = await recordedExchanges(runDir, payload, input.logger)
     records = extracted.map((record) => {
       const claim = record.receipt
       if (claim?.source !== "user") return record
@@ -130,6 +131,45 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
   }
   await terminal.succeed(runDir, runId, "committed", batch, applied.sha)
   return { status: "committed", runId, sha: applied.sha }
+}
+
+type RecordedLead = Pick<FactsQueueEntry, "sessionId" | "conversationId" | "lead"> & { readonly replyId: string }
+
+/** A missing or damaged record proves nothing: approvals that need it are lowered, the facts themselves stay. */
+async function readRecordedLeads(
+  runDir: string,
+  logger: ComponentLogger | undefined,
+): Promise<readonly RecordedLead[]> {
+  const raw = await readOptional(join(runDir, "facts-leads.json"))
+  if (!raw) return []
+  try {
+    const leads: unknown = JSON.parse(raw)
+    if (Array.isArray(leads)) return leads.filter((lead) => lead !== null && typeof lead === "object")
+    throw new TypeError("expected a list")
+  } catch (error) {
+    logger?.warn("facts run has an unreadable proposal record; approvals that need it count as unproven", {
+      error: describe(error),
+    })
+    return []
+  }
+}
+
+async function recordedExchanges(runDir: string, payload: FactsPayload, logger: ComponentLogger | undefined) {
+  const leads = await readRecordedLeads(runDir, logger)
+  const entries = payload.entries.map(({ lead: _omitted, ...entry }) => {
+    const reply = entry.entries[0]
+    if (reply?.kind !== "user" || !reply.previous_message_id) return entry
+    const match = leads.find(
+      ({ sessionId, conversationId, replyId, lead }) =>
+        sessionId === entry.sessionId &&
+        conversationId === entry.conversationId &&
+        replyId === reply.source_message_id &&
+        lead?.kind === "assistant" &&
+        lead.source_message_id === reply.previous_message_id,
+    )
+    return match?.lead ? { ...entry, lead: match.lead } : entry
+  })
+  return payloadExchanges({ ...payload, entries })
 }
 
 async function readOptional(path: string): Promise<string> {
