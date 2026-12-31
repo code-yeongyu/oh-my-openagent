@@ -7,7 +7,6 @@ import type { IsolationRuntime, IsolationStartedDetails } from "../isolation"
 import type { KernelToolBindingRegistry } from "../kernel-tools/bindings"
 import type { KernelToolGrant } from "../kernel-tools/resolve"
 import type {
-  ChildContextOrigin,
   EffectiveModelRecord,
   ResolvedModelRecord,
   TaskRecord,
@@ -75,8 +74,6 @@ export type ManagedStartSpec = {
   // The delegating turn's W3C traceparent, for a process child's own turn spans. Launch-time only:
   // never persisted on the spawn spec, so a respawned or resumed child starts its own trace.
   readonly traceparent?: string
-  // Isolated children only: the checkout folder whose instruction files, and those above it, the child reads.
-  readonly contextOrigin?: ChildContextOrigin
 }
 
 // A created child whose first prompt is not sent yet; `begin` sends it and returns that turn.
