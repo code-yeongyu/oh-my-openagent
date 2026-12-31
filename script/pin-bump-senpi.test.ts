@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -11,6 +12,7 @@ import {
   isInstalledPathInsideRoot,
   updatePinManifestText,
   writeRuntimeBuildGolden,
+  writeShellFixture,
 } from "./pin-bump-senpi.mjs"
 
 const scratch: string[] = []
@@ -286,6 +288,60 @@ describe("REG-016 atomic Senpi pin bump", () => {
     await assertPublishedIntegrity(root, async (name) => hash(name))
     const stale = assertPublishedIntegrity(root, async (name) => (name.endsWith("-tui") ? "sha512-new==" : hash(name)))
     expect(stale).rejects.toThrow("npm for @code-yeongyu/senpi-tui@2026.12.20-12")
+  })
+  test("records the bundled shell at the version the pinned Senpi depends on", () => {
+    const { root } = fixture()
+    const x64 = "@code-yeongyu/senpi-shell-win32-x64"
+    const arm64 = "@code-yeongyu/senpi-shell-win32-arm64"
+    const target = (host: string) => ({ host, files: { "bash.exe": { sha256: "old", size: 1 } } })
+    const path = join(root, "script/release-binary-shell-fixture.json")
+    const old = {
+      version: "1.0.0",
+      targets: {
+        "windows-x64": target("win32-x64"),
+        "windows-x64-baseline": target("win32-x64"),
+        "windows-arm64": target("win32-arm64"),
+      },
+    }
+    writeFileSync(path, JSON.stringify(old))
+    const pin = (arm64Version: string) => {
+      writeFileSync(
+        join(root, "node_modules/@code-yeongyu/senpi/package.json"),
+        JSON.stringify({ optionalDependencies: { [x64]: "1.1.0", [arm64]: arm64Version } }),
+      )
+      writeFileSync(
+        join(root, "bun.lock"),
+        `    "${x64}": ["${x64}@1.1.0", "", {}, "sha512-x64=="],
+    "${arm64}": ["${arm64}@${arm64Version}", "", {}, "sha512-arm64=="],
+`,
+      )
+    }
+    const unpacked: string[] = []
+    const unpack = (name: string, version: string, integrity: string, directory: string) => {
+      unpacked.push(`${name}@${version} ${integrity}`)
+      writeFileSync(join(directory, "bash.exe"), name)
+      return directory
+    }
+
+    pin("1.1.0")
+    expect(writeShellFixture(root, unpack)).toBe("1.1.0")
+    const recorded = JSON.parse(readFileSync(path, "utf8"))
+    const file = (name: string) => ({
+      "bash.exe": { sha256: createHash("sha256").update(name).digest("hex"), size: name.length },
+    })
+    expect(recorded).toEqual({
+      version: "1.1.0",
+      targets: {
+        "windows-x64": { host: "win32-x64", files: file(x64) },
+        "windows-x64-baseline": { host: "win32-x64", files: file(x64) },
+        "windows-arm64": { host: "win32-arm64", files: file(arm64) },
+      },
+    })
+    expect(unpacked).toEqual([`${x64}@1.1.0 sha512-x64==`, `${arm64}@1.1.0 sha512-arm64==`])
+
+    pin("1.2.0")
+    expect(() => writeShellFixture(root, unpack)).toThrow("different versions: 1.1.0, 1.2.0")
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(recorded)
   })
   test("fails closed when bun.lock contains multiple senpi-ai versions", () => {
     const { root } = fixture()
