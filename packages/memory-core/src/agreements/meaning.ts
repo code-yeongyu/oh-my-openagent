@@ -61,3 +61,7 @@ export function satisfies(result: Meaning, statement: Meaning) {
   const reach = coverage(result, statement)
   return reach === "same" || reach === "part"
 }
+
+export function touch(a: Meaning, b: Meaning) {
+  return a.from === b.from && (a.text === b.text || a.about.some((area) => b.about.includes(area)))
+}

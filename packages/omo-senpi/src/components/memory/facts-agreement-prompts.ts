@@ -3,7 +3,7 @@ export const agreementPrompt = `You read one conversation and report what the pe
 Read only user rows with origin "person". Ignore questions, quotations, discussion, examples and one time orders.
 For a reproach about violating an existing rule call \`broken\` with its id. Skip repeats and edits.
 
-**2. If not: does it tell the assistant how to work from now on, also in a different task?** Then \`new\`. An order, a stop or an approval for the matter at hand is not a rule, however strict or broad it sounds.
+**Does it tell the assistant how to work from now on, also in a different task?** Then \`new\`. An order, a stop or an approval for the matter at hand is not a rule, however strict or broad it sounds.
 
 Fields: \`text\` is the instruction alone, in the speaker's language. \`about\` is the matter it is about, as the person calls it. If the turn only points at it ("this service", "그거"), put in the name from the earlier turn. Leave it out if nobody named a matter. \`quote\` is copied from the turn, character for character. \`except\`, \`until\` only if said. If the matter or the exceptions stand in the question the person answered, take them from there and name that turn in \`about_message_id\`. \`applies\`: \`project\` only for one named project, else \`global\`. Leave out every field without a value.
 
@@ -33,6 +33,8 @@ export function confirmationPrompt() {
 
 **2. What is it about?** Name the matter with the words of the conversation ("commit messages", "the test server"). If the person only points at it ("those", "it", "그거") and no earlier turn you see says what is meant, or if nobody named a matter, leave it empty. Don't guess.
 
-Answer with JSON only: {"holds_again":"yes"|"no"|"unsure","words":"<the person's words that show it, copied; after an agreement the words of the question>","matter":"<the matter, or empty>"}
+Compare the whole turn and any question approved by it with the proposed rule. Every exception, end, area and project restriction must be preserved. Set limits_complete to yes only if nothing is missing. A temporary order even with an end date, this week only or until Friday, is no lasting rule. If two sentences differ in duration judge only the proposed instruction.
+
+Answer with JSON only: {"limits_complete":"yes"|"no","holds_again":"yes"|"no"|"unsure","words":"<the person's words that show it, copied; after an agreement the words of the question>","matter":"<the matter, or empty>"}
 `
 }

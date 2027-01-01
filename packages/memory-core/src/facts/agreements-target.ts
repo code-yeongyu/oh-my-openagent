@@ -1,6 +1,6 @@
 import { proposedId } from "../agreements/admission"
 import { resolveAgreementTargets } from "../agreements/record"
-import { extractAgreement } from "../agreements/extract-agreement"
+import { conflictingStatements, extractAgreement } from "../agreements/extract-agreement"
 import { needsAgreementCheck, type AgreementProposal } from "../agreements/record"
 import { decideMessage, type AgreementMessage } from "../agreements/decide"
 import { agreementEventKey } from "../agreements/events"
@@ -32,6 +32,10 @@ export function renderAgreementsTarget(
   const { ops } = ledgerInput(before)
   const start = ops.length
   const events: AgreementEvent[] = []
+  const conflicts = conflictingStatements(
+    records.filter((r): r is AgreementProposal => "candidate" in r),
+    { ops, policy, picture: before.picture },
+  )
   const breachTargets = new Map<string, string>()
   for (const record of records) {
     if (!("candidate" in record)) continue
@@ -44,13 +48,17 @@ export function renderAgreementsTarget(
     const candidate =
       parsed.action === "broken" && parsed.id ? { ...parsed, id: breachTargets.get(parsed.id) ?? parsed.id } : parsed
     const verdict = typeof check === "object" ? check.verdict : check
-    const decision = extractAgreement(candidate, {
-      ops,
-      policy,
-      evidence,
-      picture: before.picture,
-      missingMatter: verdict === "no_target",
-    })
+    const decision = extractAgreement(
+      candidate,
+      {
+        ops,
+        policy,
+        evidence,
+        picture: before.picture,
+        missingMatter: verdict === "no_target",
+      },
+      conflicts.has(record) || verdict === "incomplete",
+    )
     if (needsAgreementCheck(decision) && verdict !== "yes" && verdict !== "no_target") continue
     if (candidate.action === "new" && decision.id && ["repeated", "restated", "admitted"].includes(decision.outcome)) {
       const fresh = proposedId(candidate, evidence)

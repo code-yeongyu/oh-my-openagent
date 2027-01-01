@@ -59,3 +59,56 @@ test("old proposals remain readable but cannot edit the ledger even with an old 
     expect(result.images).toBeUndefined()
   }
 })
+
+import { checkAgreements } from "./facts-agreement-check"
+import { factsRecordsHash, parseLog } from "@oh-my-opencode/memory-core"
+async function checked(before: Op[], after: Op[], calls: object[], limits = "yes", input = payload) {
+  const raw = calls
+    .map((c) => JSON.stringify({ source, date, quote, action: "new", applies: "project", ...c }))
+    .join("\n")
+  const { checks } = await checkAgreements(raw, input, { ops: before, policy, picture: undefined }, async () =>
+    JSON.stringify({ holds_again: "yes", words: quote, matter: "drafts", limits_complete: limits }),
+  )
+  const records = parseAgreementProposalsJsonl(raw, input, () => {
+    throw Error("invalid")
+  }).flatMap((r) => {
+    const check = checks[factsRecordsHash([], [r])]
+    return check ? [{ ...r, check }] : []
+  })
+  const log = after.map((o) => line(o) + "\n").join("")
+  const result = previewAgreementRecords({ picture: "", log }, records, policy)
+  const next = result.images?.log ?? log
+  expect(next.startsWith(log)).toBe(true)
+  return { ...result, added: parseLog(next.slice(log.length)).ops }
+}
+test("a new rule cannot share an area or instruction even when another device saves or retires it during confirmation", async () => {
+  // given
+  for (const state of ["live", "retired", "evicted"])
+    for (const concurrent of [false, true])
+      for (const applies of ["global", "project"])
+        for (const copy of [false, true]) {
+          const old: Op[] = [rule]
+          if (state === "retired") old.push({ op: "retire", by: "human", id, t: 2, text: rule.text, scope: rule.scope })
+          if (state === "evicted") old.push({ op: "evict", id, t: 2, keys: [] })
+          if (copy) old.push({ ...rule, id: "aaaa222222", key: "second" })
+          for (const c of [
+            { text: "ＬＡＢＥＬ.", about: "drafts" },
+            { text: "Sort", about: "drafts and REPORTS." },
+          ]) {
+            // when
+            const result = await checked(concurrent ? [] : old, old, [{ ...c, applies }])
+            // then
+            expect(result.added).toEqual([])
+          }
+        }
+})
+test("a missing limit and conflicting new statements produce questions without a new rule", async () => {
+  // given
+  const newRule = { text: "Label", about: "drafts" }
+  // when
+  const partial = await checked([], [], [newRule], "no")
+  const conflict = await checked([], [], [newRule, { ...newRule, text: "Never label" }])
+  // then
+  for (const result of [partial, conflict]) expect(result.added).toMatchObject([{ op: "refuse", why: "conflict" }])
+  expect((await checked([], [], [newRule])).added.filter((o) => o.op === "new")).toHaveLength(1)
+})

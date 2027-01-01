@@ -469,7 +469,7 @@ test("two places for one new rule in a message are checked separately and never 
     [],
     (quote, places) => {
       checks.push(places ?? [quote])
-      return JSON.stringify({ holds_again: "yes", words: quotes[1], matter: "scripts" })
+      return JSON.stringify({ limits_complete: "yes", holds_again: "yes", words: quotes[1], matter: "scripts" })
     },
   )
   await enqueue(

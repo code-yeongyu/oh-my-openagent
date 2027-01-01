@@ -98,7 +98,7 @@ export function parseAgreementRecordsJsonl(
   )
 }
 
-type Verdict = "yes" | "no_target" | "bypass"
+type Verdict = "incomplete" | "yes" | "no_target" | "bypass"
 export type AgreementCheck = Verdict | { verdict: Verdict }
 
 export function needsAgreementCheck({ outcome }: AdmissionResult) {

@@ -75,6 +75,7 @@ function confirmation(answer: string | undefined, text: string, previous: Transc
     if (result.holds_again !== "yes" || !("words" in result) || typeof result.words !== "string") return
     const question = previous?.kind === "assistant" && /[?？]/u.test(previous.text) ? previous.text : undefined
     if (!agreementQuote(result.words, text) && !agreementQuote(result.words, question)) return
+    if (!("limits_complete" in result) || result.limits_complete !== "yes") return { verdict: "incomplete" } as const
     const matter = "matter" in result && typeof result.matter === "string" ? result.matter : undefined
     if (!matter) return { verdict: "no_target" } as const
     const named = new Set(matterWords(matter))
