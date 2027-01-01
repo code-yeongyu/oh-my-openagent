@@ -32,6 +32,9 @@ export function openQuestions(ops: readonly Op[], closed: ReadonlySet<string>) {
   const admitted = new Set(closed)
   const repeated = new Set<string>()
   const retirements = new Map<string, number>()
+  const numbered = new Set(
+    ops.flatMap((op) => (op.op === "answer" && op.result === "rule" && op.cause ? [op.cause.split(":", 1)[0]] : [])),
+  )
   const answered = new Map<string, number>()
   for (const op of ops) {
     if (op.op === "answer" && op.result === "rule") {
@@ -44,6 +47,7 @@ export function openQuestions(ops: readonly Op[], closed: ReadonlySet<string>) {
       const key = op.id + speaker(op.text)
       retirements.set(key, Math.max(op.t, retirements.get(key) ?? -Infinity))
     }
+    if (op.op === "add" && numbered.has(op.id)) continue
     if (op.op === "add" || op.op === "new" || op.op === "restore") {
       const key = words(op.text)
       answered.set(key, Math.max(op.t, answered.get(key) ?? -Infinity))

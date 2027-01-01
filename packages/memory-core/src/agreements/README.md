@@ -232,6 +232,9 @@ Other reports of that proposal cannot turn it into a rule.
 `/agreements answer <id> <complete new rule>` adds the supplied project rule
 and records the answer in one commit. Replace the entire placeholder,
 including the brackets. A bracketed placeholder alone leaves the question open.
+Both numbered commands close only that proposal and its aliases in the same message.
+An unnumbered addition still closes earlier nonconflict questions with the
+same speaker and normalized instruction body, regardless of subject.
 Existing rules still require manual edits.
 
 When reading older logs, an explicit no or task-only answer has an `answer` with result `no`.

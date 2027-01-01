@@ -560,3 +560,49 @@ test("a stranger, a later retirement and expiry each block an answer", async () 
   expect(await repo.head()).toBe(head)
   expect((await readLedger(repo)).retired.map((r) => r.id)).toEqual([target])
 })
+
+test.each(["Check first", "Check labels"])(
+  "numbered commands leave another message open when shipping proposes %s",
+  async (text) => {
+    // given
+    const { repo, run, deps } = await setup()
+    const now = deps.now?.() ?? 0
+    const shipping = "248bdc37bd"
+    const publishing = "09f07956a9"
+    const held = (id: string, subject: string, proposal: string) => ({
+      op: "refuse" as const,
+      why: "no_target" as const,
+      id,
+      t: now - 20,
+      key: JSON.stringify([subject, now - 20]),
+      text: proposal,
+      quote: "Check labels before " + subject,
+    })
+    await changeLedger(repo, { agentId: "test", authorName: "test" }, () => ({
+      outcome: "ignored",
+      ops: [
+        held(shipping, "shipping", text),
+        held("bb00000001", "shipping", "Verify labels"),
+        held(publishing, "publishing", "Check labels"),
+        held("cc00000001", "printing", "Check labels"),
+        {
+          op: "asked",
+          day: new Date(now).toISOString().slice(0, 10),
+          at: now,
+          ids: [shipping, publishing, "cc00000001"],
+        },
+      ],
+    }))
+    deps.now = () => now + 1
+    // when
+    await run("answer " + shipping + ' Check labels [about "shipping"]')
+    const open = async () => (await readLedger(repo)).refused.map((q) => q.id).sort()
+    // then
+    expect((await readLedger(repo)).rows).toHaveLength(1)
+    expect(await open()).toEqual([publishing, "cc00000001"])
+    await run("drop question " + publishing)
+    expect(await open()).toEqual(["cc00000001"])
+    await run('add Check labels [about "printing"]')
+    expect(await open()).toEqual([])
+  },
+)

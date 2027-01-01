@@ -4,7 +4,7 @@ import { normalizeAgreementText } from "./format"
 import { DEFAULT_AGREEMENTS_POLICY } from "./types"
 import type { Decision } from "./decide"
 import { instruction, sameInstruction, sameProposal, type Span } from "./proposal"
-import { effectiveLog } from "./effective-log"
+import { cause, effectiveLog } from "./effective-log"
 import { sameSpeaker } from "./admission-match"
 import { episodes } from "./episodes"
 import type { AdmissionResult } from "./admission"
@@ -130,14 +130,17 @@ export function answerAgreementQuestion(
     [...view.rules.values()].some((r) => normalizeAgreementText(r.text, r.literal) === key)
   )
     throw Error("That rule already exists or ended. Review /agreements before changing it.")
+  const ruleId = randomBytes(5).toString("hex")
+  const answerKey = messageKey("answer " + id, sent)
   return {
     outcome: "add",
     ops: [
-      { op: "add", id: randomBytes(5).toString("hex"), scope: "project", t: sent, text: rule },
+      { op: "add", id: ruleId, scope: "project", t: sent, text: rule },
       {
         ...answer,
         result: "rule",
-        key: messageKey("answer " + id, sent),
+        key: answerKey,
+        cause: cause(ruleId, answerKey),
         quote: boundedQuote(plainText("/agreements answer " + id + " " + text)),
       },
     ],
