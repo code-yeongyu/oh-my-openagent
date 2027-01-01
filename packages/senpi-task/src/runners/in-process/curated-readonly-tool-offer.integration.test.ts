@@ -9,7 +9,7 @@ import { agentToolPolicy } from "../../agents/agent-tool-policy"
 import { loadSenpiBarrel } from "../../lazy/senpi-barrel"
 import { assistant } from "../__fixtures__/in-process-fallback-session"
 import { createBuiltinChildMachine, openBoundSession } from "./__fixtures__/builtin-child"
-import { loadSubscriptionAdapter, type SubscriptionAdapter } from "./__fixtures__/subscription-adapter"
+import { loadSubscriptionAdapter, type SubscriptionAdapter } from "./testing/subscription-adapter"
 import { buildChildSessionOptions } from "./child-options"
 
 // Real engine sessions and the pinned subscription adapter; only the model's replies are scripted.
