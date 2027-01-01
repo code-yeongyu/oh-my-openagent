@@ -8,7 +8,9 @@ import { PERSONA_ASSET_FILENAMES, type PersonaAssetKind } from "./manifest"
 // runtime dirs. Reading each asset at most once per process pins every later child launch to the
 // tree the process started from, so a swap, prune or rename cannot turn the next launch into an
 // ENOENT. A failed read is never cached, so a repaired tree recovers without a restart.
-const contentByPath = new Map<string, string>()
+const CACHE_KEY = Symbol.for("omo.memory.personas.byPath")
+const slot = globalThis as { [CACHE_KEY]?: Map<string, string> }
+const contentByPath = (slot[CACHE_KEY] ??= new Map<string, string>())
 
 export function loadPersonaAsset(assetsDir: string, kind: PersonaAssetKind): string {
   const path = join(assetsDir, PERSONA_ASSET_FILENAMES[kind])

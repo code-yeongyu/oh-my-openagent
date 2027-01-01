@@ -1,4 +1,5 @@
 import type { AgentDefinition } from "../types"
+import { CURATED_READONLY_TOOL_NAME } from "./curated-readonly-tool-name"
 
 export const EXPLORE_AGENT: AgentDefinition = {
   name: "explore",
@@ -9,7 +10,7 @@ export const EXPLORE_AGENT: AgentDefinition = {
 
 Local code: find files and symbols with find, grep or LSP. Read definitions and callers to trace behavior.
 Libraries: check the requested version against official docs via Context7 or web search when available. Verify implementation and examples in the upstream GitHub repository.
-For remote reads, bash accepts only structured {program, args} requests: gh for GitHub searches and API reads, curl for HTTPS pages. No shell or clones.
+For remote reads, ${CURATED_READONLY_TOOL_NAME} accepts only structured {program, args} requests: gh for GitHub searches and API reads, curl for HTTPS pages. No shell or clones.
 
 Answer the question directly. Cite each finding with an absolute path and line, official URL or GitHub blob/<commit SHA>/path#L10-L20 permalink. Flag conflicting versions, inference and gaps in coverage.`,
   tools: [
@@ -17,7 +18,7 @@ Answer the question directly. Cite each finding with an absolute path and line, 
     { pattern: "find", allow: true },
     { pattern: "grep", allow: true },
     { pattern: "ls", allow: true },
-    { pattern: "bash", allow: true },
+    { pattern: CURATED_READONLY_TOOL_NAME, allow: true },
     { pattern: "x_search", allow: true },
     { pattern: "web_search", allow: true },
     { pattern: "webfetch", allow: true },

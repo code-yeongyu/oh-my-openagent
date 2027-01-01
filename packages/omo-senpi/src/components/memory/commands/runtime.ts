@@ -17,6 +17,8 @@ import { registerSearchCommand } from "./search"
 import { registerSleeptimeCommand } from "./sleeptime"
 import type { MemoryCommandContext, MemoryCommandDeps, MemoryCommandHandler } from "./types"
 
+// Load the extractor, its tools and receipt verification together only for a launch or finalization.
+export * as factsRun from "../facts-run-runtime"
 // Applying and finishing a facts batch happens only after an extraction, so the entry bundle loads it from here.
 export {
   auditMemoryRepo,
