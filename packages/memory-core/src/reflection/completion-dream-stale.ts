@@ -11,7 +11,7 @@ import { isAncestor } from "./worktree-integration-git"
 
 type Git = Parameters<typeof findLostLines>[0]
 type Dream = NonNullable<ValidatedReflectionTip["dream"]>
-const RAW = gitArgs("--raw", "--no-renames", "--no-abbrev", "-z")
+const RAW = gitArgs("--raw", "--no-abbrev", "--no-renames", "-z")
 
 /** Include intermediate changes, even when a later commit undoes one or a repair hides it. */
 async function edits(git: Git, base: string, tip: string) {
@@ -109,7 +109,7 @@ export async function isStaleDream(
   if (!dream) return false
   // Identical path, mode and blob deltas preserve all per-file checks. Re-run the
   // checks that depend on other files against the exact tree that would land.
-  const delta = async (from: string, to: string) => (await git(["diff", ...RAW, from, to, "--"])).stdout
+  const delta = async (from: string, to: string) => (await git(["diff", ...RAW, `${from}..${to}`, "--"])).stdout
   if ((await delta(base, tip)) !== (await delta(head, merged))) return true
   if ((await findLostLines(git, head, merged, SOUL_PATHS, dream.restoredPaths.length > 0)).size) return true
   return wouldBreakLinks(head, merged, writer.paths, proposal.paths)
