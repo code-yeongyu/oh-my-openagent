@@ -4,8 +4,8 @@ import { advanceHead, commitTree } from "../git/private-tree"
 import { provenanceStrippedTrailers, strippedLegacyUserHeader } from "../tools/claim-frontmatter"
 import { decodeLedgerBytes, encodeLedgerBytes } from "./bytes"
 import { parseLog } from "./ops"
-import { pictureDiagnostics } from "./picture"
-import { renderChange, stale, union, type Images, type RequiredImages } from "./images"
+import { stagedPictureEdit } from "./picture"
+import { settleImages, stale, union, type Images, type RequiredImages } from "./images"
 import { AGREEMENTS_LOG_PATH, AGREEMENTS_PATH, ledgerPaths } from "./types"
 
 export async function readImage(repo: GitMemoryRepo, oid?: string) {
@@ -77,19 +77,26 @@ export async function publish<T>(repo: GitMemoryRepo, author: GitCommitAuthor, c
     if (!parent) throw new Error("Missing agreement HEAD")
     const { head, index, work, states, verify } = await snapshot(repo, parent)
     if (!change && !stale(head, index) && !stale(head, work)) return
-    const foreignLog = index.log !== head.log && index.log && parseLog(index.log).bad.length
+    // A stopped checkout can leave an older log prefix and the same annotations
+    // in both copies. The union carries those forward, but not index-only prose.
+    const foreignLog =
+      index.log !== head.log &&
+      index.log &&
+      (change || !head.log?.startsWith(index.log)) &&
+      parseLog(index.log).bad.length
     const foreignPicture =
       index.picture !== head.picture &&
       index.picture !== released &&
       index.picture &&
-      pictureDiagnostics(index.picture).length
-    if (change && (foreignLog || foreignPicture)) {
+      (change || index.picture !== work.picture) &&
+      stagedPictureEdit(index.picture, head.picture, work.picture)
+    if (foreignLog || foreignPicture) {
       if ((await repo.head()) !== parent) continue
       throw new Error("Keep staged changes to agreements. Commit or unstage them before retrying.")
     }
     const before = union(head, index, work, released)
     const result = await change?.(before)
-    const images = result ? result.images : renderChange(before, { ops: [] })
+    const images = result ? result.images : settleImages(head, before)
     if (!images) {
       if (!(await verify()) || (await repo.head()) !== parent) continue
       return { value: result?.value, sha: undefined }

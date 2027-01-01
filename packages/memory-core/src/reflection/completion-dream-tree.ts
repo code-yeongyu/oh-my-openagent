@@ -197,7 +197,15 @@ export async function calculatePrivateProposal(
             changed = await changes(candidate)
             continue
           }
-          const losses = await findLostLines(git, base, result, SOUL_PATHS, restoredNotes().length > 0, notes.moved)
+          const losses = await findLostLines(
+            git,
+            base,
+            result,
+            SOUL_PATHS,
+            restoredNotes().length > 0,
+            notes.moved,
+            kind,
+          )
           if (kind === "reflection")
             for (const [path, reason] of await findShrunkNotes(git, base, result)) losses.set(path, reason)
           if (!losses.size) {

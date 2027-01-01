@@ -52,6 +52,16 @@ export function pictureDiagnostics(content: string) {
   return inspect(content).bad
 }
 
+// The union takes annotations and the header from the working file. A
+// description edited only in the index is valid frontmatter but would vanish.
+export function stagedPictureEdit(index: string, head?: string, work?: string) {
+  const { bad, file } = inspect(index)
+  if (bad.length) return true
+  if (!file || index === work) return false
+  const header = index.slice(0, index.length - file.body.length)
+  return !head?.startsWith(header) && !work?.startsWith(header)
+}
+
 export function waitingRows(picture: string | undefined, ops: readonly Op[]): AgreementItem[] {
   const { rows } = inspect(picture)
   const known = new Set(currentHistory(ops).flatMap((op) => ("id" in op && creation(op) ? [op.id] : [])))

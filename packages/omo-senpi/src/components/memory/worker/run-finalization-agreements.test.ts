@@ -2,7 +2,13 @@ import { afterEach, expect, test } from "bun:test"
 import { existsSync } from "node:fs"
 import { readFile, readdir, rename, unlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { AGREEMENTS_LOG_PATH as log, AGREEMENTS_PATH as picture, renderMemoryFile } from "@oh-my-opencode/memory-core"
+import {
+  AGREEMENTS_LOG_PATH as log,
+  AGREEMENTS_PATH as picture,
+  changeLedger,
+  decideCommand,
+  renderMemoryFile,
+} from "@oh-my-opencode/memory-core"
 import { renderReflectionCompletionEntry } from "./completion-renderers"
 import { finalizeRecordedOutcome } from "./run-finalization"
 import { cleanupFinalizationFixtures, recordedRun } from "./run-finalization.test-support"
@@ -168,4 +174,44 @@ test("#given a dream removing a note #when only the picture repeats its line #th
   expect(result?.outcome).toBe("no_changes")
   expect(result?.completion?.droppedPaths).toEqual(["system/rollout.md"])
   expect(await readFile(join(repo.dir, "system/rollout.md"), "utf8")).toBe(note(duplicate))
+})
+
+test("#given a reflection moving a note #when the parent adds a rule linking to it #then its target survives", async () => {
+  const old = "reference/old.md"
+  const original = note("Run the preflight checklist.")
+  const { identity, repo, worktree, store, runDir, ledger } = await recordedRun({
+    kind: "reflection",
+    seedFiles: { [old]: original, [picture]: note("") },
+  })
+  await rename(join(worktree.dir, old), join(worktree.dir, "reference/new.md"))
+  await writeFile(join(worktree.dir, picture), note("Other rules"))
+  const author = { agentId: identity.id, authorName: "Owner" }
+  await changeLedger(repo, author, (ops) =>
+    decideCommand(ops, { op: "add", scope: "global", text: "Check [[reference/old.md]]" }, 1),
+  )
+  const before = await repo.head()
+  const ctx = { identity, reservation: store, now: () => Date.parse("2026-12-31T10:00:00Z") }
+  const result = await finalizeRecordedOutcome(ctx, runDir, ledger)
+  expect(result?.outcome).toBe("merge_conflict")
+  expect(await repo.head()).toBe(before)
+  expect(await repo.show("HEAD", old)).toBe(original)
+})
+
+test("#given a reflection editing the ledger #when a correction loses a line #then a separate new note lands", async () => {
+  const old = "reference/meeting.md"
+  const original = note("Meet at nono")
+  const added = note("Bring a spare cable.")
+  const { identity, repo, worktree, store, runDir, ledger } = await recordedRun({
+    kind: "reflection",
+    seedFiles: { [old]: original, [picture]: note(rule) },
+  })
+  await writeFile(join(worktree.dir, old), note("Meet at noon"))
+  await writeFile(join(worktree.dir, picture), note("Other rules"))
+  await writeFile(join(worktree.dir, learned), added)
+  const ctx = { identity, reservation: store, now: () => Date.parse("2026-12-31T10:00:00Z") }
+  const result = await finalizeRecordedOutcome(ctx, runDir, ledger)
+  expect(result?.outcome).toBe("merged")
+  expect(await repo.show("HEAD", old)).toBe(original)
+  expect(await repo.show("HEAD", learned)).toBe(added)
+  expect(await repo.show("HEAD", picture)).toBe(note(rule))
 })

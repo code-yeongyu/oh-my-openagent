@@ -4,10 +4,11 @@ import { appendFile, writeFile, unlink, readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { applyFactsBatch } from "../facts/extraction"
 import { GitMemoryRepo } from "../git"
-import { decideCommand } from "./decide"
-import { author, command, devices, id, initial, killWriter, mixed } from "./devices.test-support"
+import { decideCommand, decideMessage } from "./decide"
+import { author, command, devices, id, initial, interrupt, killWriter, mixed } from "./devices.test-support"
 import { gitPath } from "../git/git-dir"
 import { line } from "./ops"
+import { settleLedger } from "./publication"
 import { changeLedger, readLedger } from "./ledger"
 import { AGREEMENTS_PATH, AGREEMENTS_LOG_PATH } from "./types"
 
@@ -154,4 +155,79 @@ test("S3 restores a missing receipt but leaves row-only edits for the next write
   expect((await readLedger(a)).rows.find((row) => row.id === id)?.text).toBe("Build")
   await command(a, { op: "ack", id })
   expect(await readFile(file, "utf8")).not.toContain("Changed")
+})
+
+for (const boundary of ["index", AGREEMENTS_PATH]) {
+  test.each(["line", "description"])(
+    `#given checkout stopped after ${boundary} #when a personal %s is staged only #then recovery preserves it`,
+    async (edit) => {
+      // given
+      const { a } = await devices()
+      const stopped = interrupt(a, boundary)
+      await command(a, { op: "add", scope: "global", text: "Review" })
+      stopped()
+      const head = await a.head()
+      const file = join(a.dir, AGREEMENTS_PATH)
+      const old = await readFile(file, "utf8")
+      const updated =
+        edit === "line"
+          ? old + "Draft from the review\n"
+          : old.replace("description: Agreements", "description: Draft for review")
+      expect(updated).not.toBe(old)
+      await writeFile(file, updated)
+      await a.git.run(["add", "--", AGREEMENTS_PATH])
+      await a.git.run(["restore", "--source=HEAD", "--worktree", "--", AGREEMENTS_PATH])
+      const staged = await a.pathState.capture(AGREEMENTS_PATH)
+      // when
+      await expect(command(a, { op: "add", scope: "global", text: "Other" })).rejects.toThrow(/staged.*agreements/i)
+      // then
+      expect(await a.head()).toBe(head)
+      expect(await a.pathState.capture(AGREEMENTS_PATH)).toEqual(staged)
+    },
+  )
+
+  test(`#given checkout stopped after ${boundary} #when recovery runs without settings #then the committed threshold stands`, async () => {
+    // given
+    const { a } = await devices()
+    await command(a, { op: "ack", id })
+    const stopped = interrupt(a, boundary)
+    const source = { sessionId: "review", messageId: "first" }
+    await changeLedger(
+      a,
+      author,
+      (ops) =>
+        decideMessage(
+          ops,
+          { op: "breach", id, source, sentAt: Date.parse("2026-12-02") },
+          { threshold: 1, limit: 128 },
+        ),
+      { threshold: 1 },
+    )
+    stopped()
+    const head = await a.head()
+    const picture = await a.show("HEAD", AGREEMENTS_PATH)
+    expect(picture).toContain("status: needs-human")
+    // when
+    await settleLedger(a.dir)
+    // then
+    expect(await a.head()).toBe(head)
+    expect(await readFile(join(a.dir, AGREEMENTS_PATH), "utf8")).toBe(picture)
+    expect(await a.status()).toBe("")
+  })
+}
+
+test("#given committed opaque lines #when checkout stops at HEAD #then recovery recognizes the old index", async () => {
+  const { a } = await devices()
+  await appendFile(join(a.dir, AGREEMENTS_PATH), "Review draft\n")
+  await writeFile(join(a.dir, AGREEMENTS_LOG_PATH), "unknown operation\r\n")
+  await a.commitWrite([AGREEMENTS_PATH, AGREEMENTS_LOG_PATH], "Older ledger", author)
+  const stopped = interrupt(a, "HEAD")
+  await command(a, { op: "add", scope: "global", text: "Review" })
+  stopped()
+  const head = await a.head()
+  await settleLedger(a.dir)
+  expect(await a.head()).toBe(head)
+  expect(await a.status()).toBe("")
+  expect(await a.show("HEAD", AGREEMENTS_PATH)).toContain("Review draft")
+  expect(await a.show("HEAD", AGREEMENTS_LOG_PATH)).toContain("unknown operation")
 })

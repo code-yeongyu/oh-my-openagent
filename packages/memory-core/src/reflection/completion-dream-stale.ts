@@ -112,11 +112,12 @@ export async function isStaleDream(
   for (const line of planned.removed) if (touched.removed.has(line) || touched.added.has(line)) return true
   for (const line of planned.added) if (touched.removed.has(line)) return true
 
-  if (!dream) return false
-  // Identical path, mode and blob deltas preserve all per-file checks. Re-run the
-  // checks that depend on other files against the exact tree that would land.
-  const delta = async (from: string, to: string) => (await git(["diff", ...RAW, `${from}..${to}`, "--"])).stdout
-  if ((await delta(base, tip)) !== (await delta(head, merged))) return true
-  if ((await findLostLines(git, head, merged, SOUL_PATHS, dream.restoredPaths.length > 0)).size) return true
+  if (dream) {
+    // Identical path, mode and blob deltas preserve all per-file checks. Re-run the
+    // checks that depend on other files against the exact tree that would land.
+    const delta = async (from: string, to: string) => (await git(["diff", ...RAW, `${from}..${to}`, "--"])).stdout
+    if ((await delta(base, tip)) !== (await delta(head, merged))) return true
+    if ((await findLostLines(git, head, merged, SOUL_PATHS, dream.restoredPaths.length > 0)).size) return true
+  }
   return wouldBreakLinks(head, merged, writer.paths, proposal.paths)
 }

@@ -28,6 +28,19 @@ export function renderChange(
   }
 }
 
+// Settlement has no policy of its own. Compare both inputs under the same
+// policy and keep the committed bytes when the union contributes nothing.
+export function settleImages(head: Images, before: Images): RequiredImages {
+  const merged = renderChange(before, { ops: [] })
+  if (
+    head.log === merged.log &&
+    head.picture !== undefined &&
+    merged.picture === renderChange(head, { ops: [] }).picture
+  )
+    return { log: head.log, picture: head.picture }
+  return merged
+}
+
 export type RequiredImages = { log: string; picture: string }
 
 function lines(log = "") {
