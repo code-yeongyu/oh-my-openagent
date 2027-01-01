@@ -209,6 +209,7 @@
     "packages/omo-senpi/src/components/telemetry/session-summary-window.ts",
     "packages/senpi-desktop-protocol/src/engine-schema.generated.ts",
     "packages/senpi-task/src/agents/builtin/code-reviewer.ts",
+    "packages/senpi-task/src/agents/builtin/curated-readonly-tool-name.ts",
     "packages/senpi-task/src/agents/builtin/explore.ts",
     "packages/senpi-task/src/agents/builtin/gate-reviewer.ts",
     "packages/senpi-task/src/agents/builtin/index.ts",
