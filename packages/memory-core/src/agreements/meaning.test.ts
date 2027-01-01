@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { admitAgreement, type AgreementCandidate } from "./admission"
 import { agreementId } from "./format"
 import { line, messageRuleId, parseLog, type Op } from "./ops"
-import { planMessage } from "./plan-message"
+import { meaning } from "./meaning"
 import { project } from "./project"
 import { encode } from "./row-fields"
 import { DEFAULT_AGREEMENTS_POLICY as policy } from "./types"
@@ -16,14 +16,7 @@ const evidence = () => ({ origin: "person" as const, text: quotes.join(". "), se
 const original: AgreementCandidate = { action: "new", applies: "project", ...fields, source, date, quote: quotes[0] }
 const base = { ops: [], policy, now, confirming: true }
 
-function plans(a: AgreementCandidate, b: AgreementCandidate) {
-  return planMessage(
-    [a, b].map((candidate) => ({ candidate, evidence, onRefused() {} })),
-    base,
-  )
-}
-
-test("a change of spelling preserves one decision and both places before and after saving", () => {
+test("a change of spelling preserves meaning before and after saving", () => {
   // given
   const first = admitAgreement(original, { ...base, evidence })
   for (const text of [fields.text, "LABEL  files."])
@@ -32,14 +25,10 @@ test("a change of spelling preserves one decision and both places before and aft
         for (const until of [fields.until, "2028-01-02T00:00Z"]) {
           const other = { ...original, text, about, except, until, quote: quotes[1] }
           // when
-          for (const [a, b] of [
-            [original, other],
-            [other, original],
-          ] as const) {
-            const group = plans(a, b)
-            // then
-            expect(group.map((plan) => [plan.decision.outcome, plan.quotes])).toEqual([["admitted", quotes]])
-          }
+          expect(meaning({ ...fields, text, about, except, until }, other.applies)).toEqual(
+            meaning(fields, original.applies),
+          )
+          // then
           const next = { ...other, source: { ...source, messageId: "later" } }
           expect(admitAgreement(next, { ...base, ops: first.ops, evidence }).outcome).toBe("restated")
         }
@@ -55,15 +44,9 @@ test("a different area, exception, end or scope cannot supply the same decision"
   ] as const) {
     const other = { ...original, ...change, quote: quotes[1] }
     // when
-    for (const group of [plans(original, other), plans(other, original)]) {
-      // then
-      if ("about" in change) {
-        expect(group.map((p) => p.decision.outcome)).toEqual(["admitted", "admitted"])
-        continue
-      }
-      expect(group.flatMap((plan) => plan.decision.ops)).toEqual([])
-      expect(group.map((plan) => plan.event?.kind)).toEqual(["contradiction"])
-    }
+    const comparison = meaning({ ...fields, ...change }, other.applies)
+    // then
+    expect(comparison).not.toEqual(meaning(fields, original.applies))
   }
 })
 

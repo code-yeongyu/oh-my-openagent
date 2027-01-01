@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from "bun:test"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -40,9 +40,9 @@ const cases = [
 ] as const
 
 for (const scenario of cases) {
-  const { sessionId, id, before, message, text, about, applies, conflict } = scenario
-  const expected = conflict ? "the person decides" : "the same instruction can cover a wider area"
-  test(`#given ${sessionId} #when the extractor changes conflicts_with to replaces #then ${expected}`, async () => {
+  const { sessionId, id, before, message, text, about, applies } = scenario
+
+  test(`#given ${sessionId} #when the extractor changes conflicts_with to replaces #then neither can edit a rule`, async () => {
     // given
     const root = await mkdtemp(join(tmpdir(), "conflict-"))
     onTestFinished(() => rm(root, { recursive: true, force: true }))
@@ -95,19 +95,18 @@ for (const scenario of cases) {
     const log = line(seed) + "\n"
     const one = JSON.stringify(first)
     const two = JSON.stringify(second)
-    const saved = write(log, await readFile(extractionPath, "utf8"))
+    expect(await Bun.file(extractionPath).exists()).toBe(false)
 
     // then
-    for (const result of [saved, write(log, one + "\n" + two), write(write(log, one), two)]) {
+    for (const result of [write(log, one + "\n" + two), write(write(log, one), two)]) {
       const { ops, bad } = parseLog(result)
       expect(bad).toEqual([])
       const view = projectAgreements(ops, { threshold: policy.needsHumanThreshold })
-      expect(view.rows.map((row) => row.text)).toEqual([conflict ? seed.text : encode({ text, about })])
-      expect(ops.filter((op) => op.op === "refuse").map((op) => op.why)).toEqual(conflict ? ["conflict"] : [])
-      expect(ops.some((op) => op.op === "retire" && op.id === id)).toBe(!conflict)
+      expect(view.rows.map((row) => row.text)).toEqual([seed.text])
+      expect(ops.filter((op) => op.op === "refuse").map((op) => op.why)).toEqual([])
+      expect(ops.some((op) => op.op === "retire" && op.id === id)).toBe(false)
     }
-    expect(JSON.stringify(reply.content)).toMatch(conflict ? /conflict.*skip/i : /replaces/i)
-    // The reply judges the second call on its own. Only the complete message decides what gets written.
-    expect(JSON.stringify(retry.content)).toMatch(/replaced/i)
+    expect(reply.isError).toBe(true)
+    expect(retry.isError).toBe(true)
   })
 }

@@ -1,5 +1,7 @@
-import { planMessage, messageBatches } from "../agreements/plan-message"
-import { BatchTargets, type AgreementProposal } from "../agreements/record"
+import { proposedId } from "../agreements/admission"
+import { resolveAgreementTargets } from "../agreements/record"
+import { extractAgreement } from "../agreements/extract-agreement"
+import { needsAgreementCheck, type AgreementProposal } from "../agreements/record"
 import { decideMessage, type AgreementMessage } from "../agreements/decide"
 import { agreementEventKey } from "../agreements/events"
 import { agreementId } from "../agreements/format"
@@ -30,43 +32,38 @@ export function renderAgreementsTarget(
   const { ops } = ledgerInput(before)
   const start = ops.length
   const events: AgreementEvent[] = []
-  const targets = new BatchTargets(ops)
-  const proposals = records.filter((r): r is AgreementProposal => "candidate" in r)
-  for (const batch of messageBatches(proposals)) {
-    const mapped = batch.map((r) => ({ ...r, candidate: targets.resolve(r.candidate) }))
-    for (const { candidate, decision, records: members, event } of planMessage(mapped, {
+  const breachTargets = new Map<string, string>()
+  for (const record of records) {
+    if (!("candidate" in record)) continue
+    const { check, evidence } = record
+    const parsed = resolveAgreementTargets(record.candidate, { ops, policy })
+    if (typeof parsed === "string") {
+      record.onRefused()
+      continue
+    }
+    const candidate =
+      parsed.action === "broken" && parsed.id ? { ...parsed, id: breachTargets.get(parsed.id) ?? parsed.id } : parsed
+    const verdict = typeof check === "object" ? check.verdict : check
+    const decision = extractAgreement(candidate, {
       ops,
       policy,
+      evidence,
       picture: before.picture,
-      now: Date.now(),
-    })) {
-      if (event) {
-        events.push(event)
-        continue
-      }
-      const record = members[0]
-      if (!record) continue
-      const { date, id } = candidate
-      if (
-        decision.outcome === "unclear_action" ||
-        (decision.outcome === "unknown_rule" && candidate.action === "extend") ||
-        decision.outcome === "held_not_said" ||
-        decision.outcome === "held_not_person" ||
-        decision.outcome === "held_other_speaker"
-      )
-        record.onRefused()
-      if (decision.outcome === "unknown_rule" && candidate.action === "broken" && id)
-        events.push({ kind: "stale-reaffirm", id, date })
-      for (const op of decision.ops) {
-        if (op.op === "refuse" && !op.why) events.push({ kind: "refused", text: op.text, date })
-        if (op.op === "evict") {
-          const item = project(ops, options).rules.get(op.id)
-          if (item) events.push({ kind: "evicted", item, date, forText: candidate.text ?? "" })
-        }
-      }
-      for (const member of members) targets.record(member.candidate, decision, member.evidence)
-      ops.push(...decision.ops)
+      missingMatter: verdict === "no_target",
+    })
+    if (needsAgreementCheck(decision) && verdict !== "yes" && verdict !== "no_target") continue
+    if (candidate.action === "new" && decision.id && ["repeated", "restated", "admitted"].includes(decision.outcome)) {
+      const fresh = proposedId(candidate, evidence)
+      if (fresh) breachTargets.set(fresh, decision.id)
     }
+    const { date, id } = candidate
+    if (["unclear_action", "held_not_said", "held_not_person", "held_other_speaker"].includes(decision.outcome))
+      record.onRefused()
+    if (decision.outcome === "unknown_rule" && candidate.action === "broken" && id)
+      events.push({ kind: "stale-reaffirm", id, date })
+    for (const op of decision.ops)
+      if (op.op === "refuse" && !op.why) events.push({ kind: "refused", text: op.text, date })
+    ops.push(...decision.ops)
   }
   for (const record of records) {
     if ("candidate" in record) continue

@@ -6,7 +6,6 @@ import {
   GitMemoryRepo,
   changeLedger,
   decideCommand,
-  decideMessage,
   decode,
   line,
   projectTranscriptEntries,
@@ -75,10 +74,12 @@ for (const scenario of cases) {
           const proposal = message && candidates[message.id]
           if (!message || !proposal) continue
           const { id, replaces, conflictsWith, aboutMessageId, except, ...fields } = proposal
+          if (fields.action !== "new" && fields.action !== "broken") continue
           const reply = await tool.execute(message.messageId, {
             ...fields,
+            action: fields.action,
             ...(id && { id: ids.get(id) }),
-            ...(replaces && { replaces: ids.get(replaces) }),
+            ...(replaces && { replaces: ids.get(replaces) ?? replaces }),
             ...(conflictsWith && { conflicts_with: ids.get(conflictsWith) }),
             ...(aboutMessageId && { about_message_id: aboutMessageId }),
             ...(except && { except: [...except] }),
@@ -119,6 +120,13 @@ for (const scenario of cases) {
       if (!expected) continue
       const answer = answers.get(message.messageId)
       const events = ops.filter((op) => "key" in op && op.key.includes('"' + message.messageId + '"'))
+      if (
+        ["restated", "superseded", "held_conflict"].includes(expected.outcome) ||
+        candidates[message.id]?.action === "restate"
+      ) {
+        expect(events).toEqual([])
+        continue
+      }
       if (expected.outcome === "no_candidate") expect(answer).toBeUndefined()
       else if (expected.outcome === "held_task_only" || expected.outcome === "held_not_person") {
         expect(answer).toMatch(expected.outcome === "held_task_only" ? /task/i : /program|agent/i)
@@ -127,13 +135,9 @@ for (const scenario of cases) {
         expect(answer).toMatch(/ask/i)
         expect(events).toMatchObject([{ op: "refuse", why: expected.outcome.slice(5) }])
       } else {
-        const repeat = expected.outcome === "restated"
-        // The tool knows only the starting ledger. The writer resolves ids from earlier turns.
-        if (message.id === "R5-2") expect(answer).toMatch(/kept/i)
-        else expect(answer).toMatch(repeat ? /repeat/i : expected.outcome === "superseded" ? /replac/i : /kept/i)
-        const rule = events.find((op) => op.op === "new" || op.op === "again")
-        if (!rule || (rule.op !== "new" && rule.op !== "again")) throw Error("No rule for " + message.messageId)
-        expect(rule.op).toBe(repeat ? "again" : "new")
+        expect(answer).toMatch(/kept/i)
+        const rule = events.find((op) => op.op === "new")
+        if (rule?.op !== "new") throw Error("Missing rule")
         const fields = decode(rule.text)
         for (const word of expected.aboutIncludes) expect(fields.about).toContain(word)
         if ("exceptions" in expected) expect(fields.except).toEqual(expected.exceptions)
@@ -289,14 +293,14 @@ test("#given a previous question #when the answer names it #then the question su
   // then
   expect(result.status).toBe("committed")
   expect(answers[0]).toMatch(/quote|not said|source/i)
-  expect(answers[1]).toMatch(/ask/i)
+  expect(answers[1]).toMatch(/subject.*cite/i)
   expect(answers[2]).toMatch(/kept/i)
   const { ops } = await readLedger(repo)
   expect(ops.filter((op) => op.op === "refuse")).toEqual([])
   expect(ops.filter((op) => op.op === "source")).toMatchObject([{ quote: "Yes" }])
 })
 
-test("#given a rule with an exception and an end #when it changes #then widening it or reviving it needs an answer", async () => {
+test("#given a rule with an exception and an end #when it changes #then it cannot be widened or revived", async () => {
   // given
   const replies: string[] = []
   const limits = { except: ["payments"], until: "2099-01-02" }
@@ -324,7 +328,6 @@ test("#given a rule with an exception and an end #when it changes #then widening
     const change = { ...fields, replaces: id, text: "Review twice" }
     await call({ ...change, ...cite(1) })
     await call({ ...change, ...cite(2), ...limits })
-    await call({ action: "restate", id, date: day, ...cite(3) })
   })
   await enqueue(
     "first",
@@ -345,12 +348,10 @@ test("#given a rule with an exception and an end #when it changes #then widening
   const result = await new FactsExtractorRunner(options).launchPending()
   // then
   expect(result.status).toBe("committed")
-  expect(replies[1]).toMatch(/ask/i)
-  expect(replies[2]).toMatch(/replaced/i)
-  expect(replies[3]).toMatch(/repeat/i)
+  expect(replies.slice(1)).toEqual([expect.stringMatching(/replaces/), expect.stringMatching(/replaces/)])
   const { rows, ops } = await readLedger(repo)
-  expect(rows.map((row) => decode(row.text))).toEqual([{ ...limits, about: "code", text: "Review twice" }])
-  expect(ops.filter((op) => op.op === "refuse").map((op) => op.why)).toEqual(["conflict", "conflict"])
+  expect(rows.map((row) => decode(row.text))).toEqual([{ ...limits, about: "code", text: "Review once" }])
+  expect(ops.filter((op) => op.op === "retire" || op.op === "again")).toEqual([])
 })
 
 test("#given a rule and a breach #when the person adds the rule before restart #then the breach follows their rule", async () => {
@@ -448,58 +449,7 @@ test.each([32, 33, 16384, 16385])(
   },
 )
 
-test("#given R5 #when the extractor corrects the id and extends each area #then the writer keeps one instruction word for word", async () => {
-  // given
-  const text = "Always  use IMAGES!"
-  const areas = ["reports", "messaging", "monitoring", "everywhere"]
-  const replies: string[] = []
-  const { repo, enqueue, options } = await extractor(async (tool) => {
-    let id: string | undefined
-    for (const [index, about] of areas.entries()) {
-      const source = { sessionId: "R5", messageId: String(index) }
-      const common = { source, date: day, quote: text + " " + about, about }
-      if (index === 1) {
-        const wrong = await tool.execute("wrong", { ...common, action: "extend", id: "0000000000" })
-        replies.push(JSON.stringify(wrong.content))
-      }
-      const response = await tool.execute(
-        String(index),
-        index === 0 ? { ...common, action: "new", text, applies: "global" } : { ...common, action: "extend", id },
-      )
-      const answer = JSON.stringify(response.content)
-      replies.push(answer)
-      id = answer.match(/\b[0-9a-f]{10}\b/)?.[0]
-    }
-  })
-  await enqueue(
-    "R5",
-    areas.flatMap((area, i) => {
-      const time = new Date(Date.parse(sent_at) + i * 1000).toISOString()
-      return projectTranscriptEntries(
-        { kind: "user", origin: "person", text: text + " " + area, messageId: String(i), sent_at: time },
-        time,
-      )
-    }),
-  )
-
-  // when
-  await new FactsExtractorRunner(options).launchPending()
-  const { rows, ops } = await readLedger(repo)
-
-  // then
-  expect(replies[1]).toMatch(/existing.*id/i)
-  expect(replies.slice(2)).toEqual(Array(3).fill(expect.stringMatching(/replaced/i)))
-  expect(ops.flatMap((op) => (op.op === "new" ? [decode(op.text)] : []))).toEqual([
-    { text, about: "reports" },
-    { text, about: "reports, messaging" },
-    { text, about: "reports, messaging, monitoring" },
-    { text },
-  ])
-  expect(rows).toMatchObject([{ text, scope: "global" }])
-  expect(ops.filter((op) => op.op === "retire")).toHaveLength(3)
-})
-
-test("two places for one new rule in a message supply one check with both quotes", async () => {
+test("two places for one new rule in a message are checked separately and never renew it", async () => {
   // given
   const quotes = ["Use tabs in scripts today.", "Always use tabs in scripts."]
   const checks: string[][] = []
@@ -533,218 +483,7 @@ test("two places for one new rule in a message supply one check with both quotes
   await new FactsExtractorRunner(options).launchPending()
   const { rows, ops } = await readLedger(repo)
   // then
-  expect(checks).toEqual([quotes])
+  expect(checks).toEqual(quotes.map((q) => [q]))
   expect(rows.map((row) => decode(row.text))).toEqual([{ text: "Use tabs", about: "scripts" }])
-  expect(ops.flatMap((op) => (op.op === "source" ? [op.quote] : []))).toEqual(quotes)
-})
-
-test.each([
-  ["new", "no", "original"],
-  ["extend", "no", "original"],
-  ["extend", "yes", "original"],
-  ["extend", "no", "returned"],
-  ["extend", "yes", "returned"],
-] as const)(
-  "#given an unchecked %s #when the first check says %s #then the second proposal works with the %s id",
-  async (action, vote, target) => {
-    // given
-    const extend = action === "extend"
-    const first =
-      vote === "yes"
-        ? "Always label drafts too."
-        : extend
-          ? "Use labels on drafts today only."
-          : "Use tabs in scripts today."
-    const second = extend ? "Always label archives too." : "Always use tabs in scripts."
-    const checks: string[] = []
-    const { options, enqueue, repo, ids } = await extractor(
-      async (tool) => {
-        let id = ids.get(caseId("Label", "reports"))
-        for (const quote of [first, second]) {
-          const source = { sessionId: "s", messageId: quote }
-          const reply = await tool.execute(
-            quote,
-            extend
-              ? {
-                  action,
-                  date: day,
-                  source,
-                  quote,
-                  id,
-                  about: quote === first ? "drafts" : "archives",
-                }
-              : { action, date: day, source, quote, applies: "project", text: "Use tabs", about: "scripts" },
-          )
-          if (quote === first && target === "returned") {
-            const answer = reply.content[0]
-            id = answer?.type === "text" ? answer.text.match(/\b[0-9a-f]{10}\b/)?.[0] : undefined
-            if (!id) throw Error("Missing provisional rule id")
-          }
-        }
-      },
-      extend ? [{ id: "seed", text: "Label", about: "reports", speaker: "Owner" }] : [],
-      (quote) => {
-        checks.push(quote)
-        return JSON.stringify({
-          holds_again: quote === first ? vote : "yes",
-          words: quote,
-          matter: extend ? (quote === first ? "drafts" : "archives") : "scripts",
-        })
-      },
-    )
-    await enqueue(
-      "s",
-      [first, second].flatMap((text, i) => {
-        const time = new Date(Date.parse(sent_at) + i * 1000).toISOString()
-        return projectTranscriptEntries({ kind: "user", origin: "person", messageId: text, text, sent_at: time }, time)
-      }),
-    )
-    // when
-    const result = await new FactsExtractorRunner(options).launchPending()
-    // then
-    expect(checks).toEqual([first, second])
-    expect(result.status).toBe("committed")
-    expect((await readLedger(repo)).rows.map((row) => decode(row.text))).toEqual([
-      extend
-        ? { text: "Label", about: vote === "yes" ? "reports, drafts, archives" : "reports, archives" }
-        : { text: "Use tabs", about: "scripts" },
-    ])
-  },
-)
-
-test.each(["global", "project", "joined", "joined reversed", "same global", "changed scope", "same project"] as const)(
-  "#given an extension with a provisional project id #when a %s rule arrives during the check #then the writer never widens the project",
-  async (history) => {
-    // given
-    const words = ["In this project always label reports.", "In this project always label archives too."] as const
-    const start = Date.parse(day + "T00:00:00Z")
-    const joined = history.startsWith("joined")
-    const text = joined ? "Tag" : "Label"
-    const global = history !== "project" && history !== "same project"
-    const cite = (i: 0 | 1) => ({ date: day, source: { sessionId: "s", messageId: "m" + i }, quote: words[i] })
-    const { options, enqueue, identity, repo } = await extractor(
-      async (tool) => {
-        const first = await tool.execute("1", {
-          action: "new",
-          text: "Label",
-          about: "reports",
-          applies: "project",
-          ...cite(0),
-        })
-        const id = JSON.stringify(first.content).match(/[0-9a-f]{10}/)?.[0]
-        if (!id) throw Error("Expected a provisional id")
-        await tool.execute("2", { action: "extend", id, about: "archives", ...cite(1) })
-      },
-      [],
-      async (quote) => {
-        if (quote === words[1])
-          await changeLedger(repo, { authorName: "test", agentId: identity.id }, (ops) => {
-            const message = (scope: "global" | "project", messageId: string, at: number, quote: string, before = ops) =>
-              decideMessage(
-                before,
-                {
-                  op: "instruction",
-                  text: text + ' [about "reports"]',
-                  scope,
-                  source: { sessionId: "s", messageId },
-                  sentAt: at,
-                  speaker: "person",
-                  quote,
-                },
-                { threshold: 3, limit: 128 },
-              )
-            const same = message(history === "same global" ? "global" : "project", "m0", start, words[0])
-            if (history.startsWith("same")) return same
-            if (history === "changed scope") {
-              const changed = message(
-                "global",
-                "change",
-                start + 500,
-                "Always label reports in every project.",
-                same.ops,
-              )
-              return { ...same, ops: [...same.ops, ...changed.ops] }
-            }
-            const other = message(
-              global ? "global" : "project",
-              "h",
-              start - 1000,
-              "Always " + text.toLowerCase() + " reports.",
-            )
-            if (!joined) return other
-            return { ...same, ops: history === "joined" ? [...same.ops, ...other.ops] : [...other.ops, ...same.ops] }
-          })
-        return JSON.stringify({ holds_again: "yes", words: quote, matter: quote === words[1] ? "archives" : "reports" })
-      },
-    )
-    await enqueue(
-      "s",
-      words.flatMap((text, i) => {
-        const time = new Date(start + i * 1000).toISOString()
-        return projectTranscriptEntries(
-          { kind: "user", origin: "person", messageId: "m" + i, text, sent_at: time },
-          time,
-        )
-      }),
-    )
-    // when
-    const result = await new FactsExtractorRunner(options).launchPending()
-    // then
-    // A project-only request cannot reaffirm the global rule that arrived during confirmation.
-    expect(result.status).toBe(global ? "no_facts" : "committed")
-    const { rows, retired, ops } = await readLedger(repo)
-    if (history === "global") expect(ops.filter((op) => op.op === "again")).toEqual([])
-    if (joined) expect(rows[0]?.ids).toHaveLength(2)
-    if (global) expect(retired).toHaveLength(0)
-    expect(rows.map((r) => ({ scope: r.scope, about: decode(r.text).about }))).toEqual([
-      { scope: global ? "global" : "project", about: global ? "reports" : "reports, archives" },
-    ])
-  },
-)
-
-test("#given a project id in the payload #when its scope changes during confirmation #then the writer leaves the global rule alone", async () => {
-  // given
-  const quote = "In this project always label archives too."
-  const { options, repo, ids, identity, enqueue } = await extractor(
-    async (tool) => {
-      await tool.execute("extend", {
-        action: "extend",
-        date: day,
-        source: { sessionId: "s", messageId: "m" },
-        quote,
-        id: ids.get(caseId("Label", "reports")),
-        about: "archives",
-      })
-    },
-    [{ id: "seed", text: "Label", about: "reports", speaker: "Owner" }],
-    async () => {
-      await changeLedger(repo, { authorName: "test", agentId: identity.id }, (ops) =>
-        decideMessage(
-          ops,
-          {
-            op: "instruction",
-            text: 'Label [about "reports"]',
-            scope: "global",
-            source: { sessionId: "s", messageId: "earlier" },
-            speaker: "person",
-            quote: "Always label reports everywhere.",
-            sentAt: Date.parse(sent_at) - 1000,
-          },
-          { threshold: 3, limit: 128 },
-        ),
-      )
-      return JSON.stringify({ holds_again: "yes", words: quote, matter: "archives" })
-    },
-  )
-  await enqueue(
-    "s",
-    projectTranscriptEntries({ kind: "user", origin: "person", messageId: "m", text: quote, sent_at }, sent_at),
-  )
-  // when
-  const result = await new FactsExtractorRunner(options).launchPending()
-  // then
-  const { rows, retired } = await readLedger(repo)
-  expect(rows).toMatchObject([{ scope: "global", text: 'Label [about "reports"]' }])
-  expect(retired).toHaveLength(0)
-  expect(result.status).toBe("no_facts")
+  expect(ops.flatMap((op) => (op.op === "source" ? [op.quote] : []))).toEqual([quotes[0]])
 })

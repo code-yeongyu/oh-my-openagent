@@ -20,7 +20,7 @@ export {
   type AgreementsLedgerParse,
 } from "./format"
 export { encode, decode, ended, type RowFields } from "./row-fields"
-export { planMessage, messageBatches } from "./plan-message"
+export { extractAgreement } from "./extract-agreement"
 export { items as normalizeAgreementSubject } from "./meaning"
 export { explainAgreement, type AgreementExplanation } from "./explain"
 export type { AgreementEvent } from "./types"
@@ -43,11 +43,9 @@ export {
 } from "./admission"
 export {
   AgreementRecordValidationError,
-  BatchTargets,
   agreementTextProblem,
   cleanAgreementText,
   agreementEvidence,
-  proposalMessage,
   agreementActionFields,
   type AgreementCheck,
   needsAgreementCheck,

@@ -1,5 +1,3 @@
-import type { AgreementSpeaker } from "./ops"
-
 export const AGREEMENT_RULES_VERSION = 10
 export const AGREEMENTS_PATH = "system/agreements.md"
 export const AGREEMENTS_LOG_PATH = "agreements.ops"
@@ -59,15 +57,6 @@ export type AgreementExtractionRecord = (
 ) & { readonly source?: AgreementSourceEvent }
 
 export type AgreementEvent =
-  | {
-      readonly kind: "contradiction"
-      readonly existing: boolean
-      readonly speaker: AgreementSpeaker | "unknown"
-      readonly date: string
-      readonly sessionId: string
-      readonly rules: string
-      readonly quotes: string
-    }
   | { readonly kind: "evicted"; readonly date: string; readonly item: AgreementItem; readonly forText: string }
   | { readonly kind: "refused"; readonly date: string; readonly text: string; readonly eventKey?: string }
   | { readonly kind: "stale-reaffirm"; readonly date: string; readonly id: string }

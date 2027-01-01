@@ -20,11 +20,12 @@ const rule = (text: string, quote: string): AgreementCandidate => ({
   date,
   source,
   applies: "project",
-  about: "changes",
+  about: text === "Test first" ? "tests" : "changes",
   text,
   quote,
 })
 const proposal = (candidate: AgreementCandidate) => ({
+  check: "yes" as const,
   candidate,
   evidence,
   onRefused() {

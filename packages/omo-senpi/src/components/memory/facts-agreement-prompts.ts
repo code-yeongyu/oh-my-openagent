@@ -1,14 +1,7 @@
 export const agreementPrompt = `You read one conversation and report what the person wants from the assistant BEYOND THIS TASK. Most conversations contain nothing of the kind: then call nothing.
 
-Look at each \`user\` row with origin "person" or "unknown", oldest first. What an assistant, a program or a quoted text says is never a rule. A row with a \`sender\` holds that sender's own words.
-
-**1. Does it touch a rule in \`agreements\`?** Then one call about that rule, and never report a known rule as \`new\` a second time:
-- said again: \`restate\` with \`id\`
-- a reproach for breaking it: \`broken\` with \`id\`
-- no longer wanted: \`propose-retire\` with \`id\` and \`reason\`
-- said for a further area: \`extend\` with \`id\` and, in \`about\`, only the new area ("everywhere" if it is to hold for everything). Omo keeps the rest of the rule.
-- changed in what it asks: \`new\` with \`replaces\`
-- the same thing, but something else is to be done with it, also for another time: \`new\` with \`conflicts_with\`. If the answer says omo will ask the person, you are done with that turn.
+Read only user rows with origin "person". Ignore questions, quotations, discussion, examples and one time orders.
+For a reproach about violating an existing rule call \`broken\` with its id. Skip repeats and edits.
 
 **2. If not: does it tell the assistant how to work from now on, also in a different task?** Then \`new\`. An order, a stop or an approval for the matter at hand is not a rule, however strict or broad it sounds.
 
@@ -26,15 +19,10 @@ Examples
 | Assistant: "I switched the backups to Coldbox." Person: "Never put photos on that service again." | new; text "Don't put photos there"; about "Coldbox, photos"; about_message_id of the first turn |
 | "From now on just decide yourself." | new; text "Decide without asking"; no about |
 | Assistant: "May I restart the test server whenever it hangs, except during demos?" Person: "Sure." | new; text "Restart it without asking when it hangs"; about "test server"; except "demos"; about_message_id of the question |
-| Known: "Use British spelling", about "blog posts". Person: "Same for the newsletter." | extend; the known id; about "newsletter" |
-| Known: "Send invoices on Fridays". Person: "In June the invoices go out on Mondays." | new; conflicts_with the known id |
 `
 
-export function confirmationPrompt(scope?: "global" | "project") {
-  const reach = scope === "global" ? "every project" : "this project only"
-  const extra = scope ? `**3. Does the quote itself clearly say this rule now applies in ${reach}?**\n\n` : ""
-  const answer = scope ? '"changes_scope":"yes"|"no"|"unsure",' : ""
-  return `A person said something to their assistant. Somebody proposes to keep it as a lasting rule. You check ${scope ? "three" : "two"} things, and nothing else.
+export function confirmationPrompt() {
+  return `Check the proposal against the cited message.
 
 **1. Does it hold again?** Imagine: next month the same matter comes up again, in a new task. Do the person's words say that the instruction holds then, too?
 
@@ -45,6 +33,6 @@ export function confirmationPrompt(scope?: "global" | "project") {
 
 **2. What is it about?** Name the matter with the words of the conversation ("commit messages", "the test server"). If the person only points at it ("those", "it", "그거") and no earlier turn you see says what is meant, or if nobody named a matter, leave it empty. Don't guess.
 
-${extra}Answer with JSON only: {${answer}"holds_again":"yes"|"no"|"unsure","words":"<the person's words that show it, copied; after an agreement the words of the question>","matter":"<the matter, or empty>"}
+Answer with JSON only: {"holds_again":"yes"|"no"|"unsure","words":"<the person's words that show it, copied; after an agreement the words of the question>","matter":"<the matter, or empty>"}
 `
 }

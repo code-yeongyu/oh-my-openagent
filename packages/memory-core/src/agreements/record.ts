@@ -1,16 +1,9 @@
 import { canonicalInput as cleanAgreementText, decode, encode } from "./row-fields"
 import type { FactsPayload } from "../facts/extraction"
-import { messageKey } from "./ops"
 import { project } from "./project"
-import { proposedId } from "./admission"
 import type { AdmissionContext, AdmissionEvidence, AdmissionResult, AgreementCandidate } from "./admission"
 import { isTranscriptTimestamp, transcriptOriginOf, transcriptSenderOf } from "../journal/entries"
-import {
-  AGREEMENT_TEXT_MAX_CHARS,
-  type AgreementExtractionRecord,
-  type AgreementSourceEvent,
-  type AgreementScope,
-} from "./types"
+import { AGREEMENT_TEXT_MAX_CHARS, type AgreementExtractionRecord, type AgreementSourceEvent } from "./types"
 
 export class AgreementRecordValidationError extends Error {
   override readonly name = "AgreementRecordValidationError"
@@ -106,15 +99,11 @@ export function parseAgreementRecordsJsonl(
 }
 
 type Verdict = "yes" | "no_target" | "bypass"
-export type AgreementCheck =
-  Verdict | { verdict: Verdict; scope?: AgreementScope; approvedScope?: AgreementScope; joined?: string }
+export type AgreementCheck = Verdict | { verdict: Verdict }
 
-// Recheck this at commit as the ledger may have changed since extraction.
-export function needsAgreementCheck({ outcome, checkReplacement }: AdmissionResult): boolean {
+export function needsAgreementCheck({ outcome }: AdmissionResult) {
   return (
-    checkReplacement === true ||
     outcome === "admitted" ||
-    outcome === "superseded" ||
     outcome === "held_ledger_full" ||
     outcome === "held_no_target" ||
     outcome === "held_unknown_speaker"
@@ -127,12 +116,6 @@ export interface AgreementProposal {
   readonly candidate: AgreementCandidate
   readonly evidence: AdmissionContext["evidence"]
   onRefused(): void
-}
-
-export function proposalMessage({ source }: AgreementCandidate, evidence: AdmissionContext["evidence"]) {
-  const { sessionId, messageId } = source
-  const sent = Date.parse(evidence(sessionId, messageId)?.sentAt ?? "")
-  return Number.isFinite(sent) ? messageKey(messageId, sent) : JSON.stringify([messageId, sessionId])
 }
 
 export function parseAgreementProposalsJsonl(
@@ -341,41 +324,6 @@ export function parseAgreementProposal(value: unknown, index: number): Agreement
     ...(until && { until }),
     ...(replaces && { replaces }),
     ...(conflictsWith && { conflictsWith }),
-  }
-}
-
-// Only completed messages can supply ids to a later message of this batch.
-export class BatchTargets {
-  private readonly original: Set<string>
-  private readonly fresh = new Map<string, string>()
-  private readonly extended = new Map<string, string>()
-
-  constructor(ops: AdmissionContext["ops"]) {
-    this.original = new Set(ops.flatMap((o) => ("id" in o ? [o.id] : [])))
-  }
-
-  resolve(candidate: AgreementCandidate) {
-    const mapped = { ...candidate }
-    for (const field of ["id", "replaces", "conflictsWith"] as const) {
-      const id = mapped[field]
-      if (id) mapped[field] = this.fresh.get(id) ?? id
-    }
-    if (mapped.action === "extend" && mapped.id) mapped.id = this.extended.get(mapped.id) ?? mapped.id
-    return mapped
-  }
-
-  record(candidate: AgreementCandidate, decision: AdmissionResult, evidence: AdmissionContext["evidence"]) {
-    if (!decision.id) return
-    if (candidate.action === "new") {
-      const id = proposedId(candidate, evidence)
-      if (id && !this.original.has(id)) this.fresh.set(id, decision.id)
-    }
-    if (candidate.action !== "extend" || decision.outcome !== "superseded") return
-    for (const op of decision.ops) {
-      if (op.op !== "retire" || op.to !== decision.id) continue
-      for (const [id, current] of this.extended) if (current === op.id) this.extended.set(id, decision.id)
-      this.extended.set(op.id, decision.id)
-    }
   }
 }
 

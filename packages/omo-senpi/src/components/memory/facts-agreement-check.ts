@@ -1,7 +1,5 @@
 import {
-  planMessage,
-  messageBatches,
-  BatchTargets,
+  extractAgreement,
   agreementQuote,
   DEFAULT_AGREEMENTS_POLICY,
   factsRecordsHash,
@@ -29,71 +27,41 @@ export async function checkAgreements(
   let unanswered = false
   const checks: Record<string, AgreementCheck> = {}
   const ops = [...(capacity?.ops ?? [])]
-  const targets = new BatchTargets(ops)
   const policy = capacity?.policy ?? DEFAULT_AGREEMENTS_POLICY
   const records = parseAgreementProposalsJsonl(raw, payload, () => {})
-  const batches = [...messageBatches(records)]
-  for (const batch of batches) {
-    const proposals = batch.map((record) => ({ ...record, candidate: targets.resolve(record.candidate) }))
-    const keys = new Map(proposals.map((record, i) => [record, factsRecordsHash([], batch.slice(i, i + 1))]))
-    const base = { ops, policy, picture: capacity?.picture, now: Date.now() }
-    const accepted = []
-    for (const { records: members, candidate, decision, scope, quotes } of planMessage(proposals, {
-      ...base,
-      confirming: true,
-    })) {
-      let answer: AgreementCheck = scope ? { verdict: "bypass", scope } : "bypass"
-      if (candidate.action === "extend" && decision.outcome === "unknown_rule") {
-        unanswered = true
-        continue
-      }
-      if (needsAgreementCheck(decision)) {
-        const { sessionId, messageId } = candidate.source
-        const entry = payload.entries.find(
-          (e) =>
-            e.sessionId === sessionId &&
-            e.entries.some((row) => row.source_message_id === messageId && row.kind === "user"),
-        )
-        if (!entry) continue
-        const i = entry.entries.findIndex((row) => row.source_message_id === messageId && row.kind === "user")
-        const cited = entry.entries[i]
-        if (cited?.kind !== "user") continue
-        // A private lead identifies a subject. Only turns shipped in this payload can supply words.
-        const previous = cited.previous_message_id
-          ? (payload.entries
-              .filter((e) => e.sessionId === sessionId)
-              .flatMap((e) => e.entries)
-              .find((row) => row.source_message_id === cited.previous_message_id) ?? null)
-          : (entry.entries[i - 1] ?? null)
-        const { aboutMessageId, conflictsWith, ...fields } = candidate
-        const proposal = JSON.parse(
-          canonicalCall({ ...fields, about_message_id: aboutMessageId, conflicts_with: conflictsWith }),
-        )
-        if (quotes.length > 1) proposal.quotes = quotes
-        const response = await ask(
-          JSON.stringify({ previous, cited, proposal }, null, 2),
-          confirmationPrompt(decision.scopeChange),
-        )
-        const check = confirmation(response, cited.text, previous)
-        if (!check) unanswered = true
-        if (!check || check === "no") continue
-        const { verdict } = check
-        const approvedScope = check.changesScope ? decision.scopeChange : undefined
-        const joined = members.length > 1 && candidate.action === "extend" ? candidate.about : undefined
-        answer = scope || approvedScope || joined ? { verdict, scope, approvedScope, joined } : verdict
-      }
-      for (const member of members) {
-        const key = keys.get(member)
-        if (!key) throw Error("Missing agreement proposal")
-        checks[key] = answer
-        accepted.push({ ...member, check: answer })
-      }
+  for (const record of records) {
+    const { candidate, evidence } = record
+    const decision = extractAgreement(candidate, { ops, policy, evidence, picture: capacity?.picture })
+    let answer: AgreementCheck = "bypass"
+    if (needsAgreementCheck(decision)) {
+      const { sessionId, messageId } = candidate.source
+      const entry = payload.entries.find(
+        (e) =>
+          e.sessionId === sessionId &&
+          e.entries.some((row) => row.source_message_id === messageId && row.kind === "user"),
+      )
+      if (!entry) continue
+      const i = entry.entries.findIndex((row) => row.source_message_id === messageId && row.kind === "user")
+      const cited = entry.entries[i]
+      if (cited?.kind !== "user") continue
+      // A private lead identifies a subject. Only turns shipped in this payload can supply words.
+      const previous = cited.previous_message_id
+        ? (payload.entries
+            .filter((e) => e.sessionId === sessionId)
+            .flatMap((e) => e.entries)
+            .find((row) => row.source_message_id === cited.previous_message_id) ?? null)
+        : (entry.entries[i - 1] ?? null)
+      const { aboutMessageId, conflictsWith, ...fields } = candidate
+      const proposal = JSON.parse(
+        canonicalCall({ ...fields, about_message_id: aboutMessageId, conflicts_with: conflictsWith }),
+      )
+      const response = await ask(JSON.stringify({ previous, cited, proposal }, null, 2), confirmationPrompt())
+      const check = confirmation(response, cited.text, previous)
+      if (!check) unanswered = true
+      if (!check || check === "no") continue
+      answer = check.verdict
     }
-    if (batch !== batches.at(-1))
-      for (const { decision, records: members } of planMessage(accepted, base)) {
-        for (const member of members) targets.record(member.candidate, decision, member.evidence)
-        ops.push(...decision.ops)
-      }
+    checks[factsRecordsHash([], [record])] = answer
   }
   return { checks, unanswered }
 }
@@ -108,12 +76,11 @@ function confirmation(answer: string | undefined, text: string, previous: Transc
     const question = previous?.kind === "assistant" && /[?？]/u.test(previous.text) ? previous.text : undefined
     if (!agreementQuote(result.words, text) && !agreementQuote(result.words, question)) return
     const matter = "matter" in result && typeof result.matter === "string" ? result.matter : undefined
-    const changesScope = "changes_scope" in result && result.changes_scope === "yes"
-    if (!matter) return { verdict: "no_target", changesScope } as const
+    if (!matter) return { verdict: "no_target" } as const
     const named = new Set(matterWords(matter))
     const mentions = (turn: string) => matterWords(turn).some((word) => named.has(word))
     const namedMatter = mentions(text) || (previous && "text" in previous && mentions(previous.text))
-    return { verdict: namedMatter ? "yes" : "no_target", changesScope } as const
+    return { verdict: namedMatter ? "yes" : "no_target" } as const
   } catch {
     return
   }

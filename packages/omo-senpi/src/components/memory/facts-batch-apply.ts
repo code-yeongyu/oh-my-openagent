@@ -214,7 +214,7 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
           slugs: tie.slugs.join(","),
           chosen: tie.chosen,
         }),
-      onAgreementEvent: (event) => logAgreementEvent(logger, ledger.batchId, event, options.notifyAgreement),
+      onAgreementEvent: (event) => logAgreementEvent(logger, ledger.batchId, event),
       publishRecovery: async (applyRecovery) => {
         await updateRunLedger(`${options.runDir}/ledger.json`, {
           headBeforeApply: applyRecovery.headBeforeApply,
@@ -229,21 +229,8 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
   return result.outcome === "no_facts" ? { outcome: "unchanged" } : result
 }
 
-function logAgreementEvent(
-  logger: ComponentLogger | undefined,
-  batchId: string,
-  event: AgreementEvent,
-  notify?: ClaimedApplyOptions["notifyAgreement"],
-): void {
+function logAgreementEvent(logger: ComponentLogger | undefined, batchId: string, event: AgreementEvent): void {
   switch (event.kind) {
-    case "contradiction":
-      if (event.speaker !== "person") return
-      logger?.warn("Could not resolve the agreement proposals", { batchId })
-      notify?.(
-        event.sessionId,
-        `omo could not tell which sentence applies to “${event.rules}”. ${event.existing ? "omo left it as it is." : "This rule is not saved yet."} “${event.quotes}” Please give the rule in one clear sentence.`,
-      )
-      return
     case "evicted":
       logger?.warn("agreement ledger full: evicted the oldest unreaffirmed agreement", {
         batchId,

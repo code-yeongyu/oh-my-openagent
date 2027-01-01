@@ -1,18 +1,15 @@
 import { appendFile } from "@oh-my-opencode/memory-core/fs"
 import {
-  admitAgreement,
+  extractAgreement,
+  resolveAgreementTargets,
   agreementActionFields,
   agreementEvidence,
-  proposalMessage,
   cleanAgreementText,
   decode,
   needsAgreementCheck,
   normalizeAgreementText,
   normalizeAgreementSubject,
   parseAgreementProposal,
-  projectAgreements,
-  type Op,
-  resolveAgreementTargets,
   DEFAULT_AGREEMENTS_POLICY,
   type AdmissionResult,
   type FactsPayload,
@@ -36,14 +33,7 @@ const optionalText = (description?: string) =>
 
 const FactsAgreementParams = Type.Object(
   {
-    action: Type.Union([
-      Type.Literal("new"),
-      Type.Literal("extend"),
-      Type.Literal("restate"),
-      Type.Literal("broken"),
-      Type.Literal("propose-retire"),
-    ]),
-    reason: optionalText("Why this rule may no longer apply. Required for propose-retire."),
+    action: Type.Union([Type.Literal("new"), Type.Literal("broken")]),
     id: optionalText(),
     applies: Type.Optional(
       Type.Union([Type.Literal("global"), Type.Literal("project"), blank, Type.Null(), emptyList], {
@@ -57,8 +47,6 @@ const FactsAgreementParams = Type.Object(
     about_message_id: optionalText("Message identifying the subject, including a previous question."),
     except: Type.Optional(Type.Union([Type.Array(Type.String(), { maxItems: 3 }), blank, Type.Null()])),
     until: optionalText("ISO end date only if the person gave an end."),
-    replaces: optionalText("ID of the rule this instruction changes."),
-    conflicts_with: optionalText("ID of a rule in doubt."),
     date: Type.String(),
     source: Type.Object(
       {
@@ -79,8 +67,7 @@ type FactsAgreementParams = Static<typeof FactsAgreementParams>
 
 export const factsAgreementContract = {
   name: FACTS_AGREEMENT_TOOL_NAME,
-  description:
-    "Use new for a standing rule, extend with id and about alone for a further area, restate when repeated, broken for a reported breach, or propose-retire with a reason. Cite the person’s words.",
+  description: "Report a new standing rule or a breach of an existing rule. Cite the person’s words.",
   parameters: FactsAgreementParams,
 }
 
@@ -101,19 +88,14 @@ type FactsAgreementToolInput = {
 export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsAgreementTool {
   const policy = input.capacity?.policy ?? DEFAULT_AGREEMENTS_POLICY
   const base = input.capacity?.ops ?? []
+  const provisional = new Set<string>()
   const evidence = agreementEvidence(input.payload)
-  // A later message can explicitly name one provisional rule. No other proposed edit is visible.
-  const provisional = new Map<
-    string,
-    { source: string; original: string; rule: Extract<Op, { op: "new" | "again" }> }
-  >()
   let tail = Promise.resolve()
   let active = true
   let count = 0
   let bytes = 0
   const writes = new Map<string, FactsRecordToolResult>()
   const wrongQuotes = new Map<string, number>()
-  const wrongExtensions = new Map<string, number>()
   const refused = new Set<string>()
   const refuse = (key: string, reply: FactsRecordToolResult): FactsRecordToolResult => {
     const repeated = refused.has(key)
@@ -137,26 +119,9 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
       if (!active || input.state?.cancelled === true)
         return result("Agreement rejected: the facts run is no longer active", true)
       const args = { ...params }
-      const extension =
-        args.action === "extend"
-          ? canonicalCall([
-              args.source,
-              normalizeAgreementSubject(typeof args.about === "string" ? args.about : undefined),
-            ])
-          : undefined
-      const closedExtension = () => ({
-        ...result("Skip this extension after two failed attempts.", true),
-        terminate: true,
-      })
-      const invalidFields = (message: string) => {
-        if (!extension) return refuse(canonicalCall(args), result(message, true))
-        const count = (wrongExtensions.get(extension) ?? 0) + 1
-        wrongExtensions.set(extension, count)
-        return count === 1 ? result(message, true) : closedExtension()
-      }
+      const invalidFields = (message: string) => refuse(canonicalCall(args), result(message, true))
       const write = tail
         .then(async () => {
-          if (extension && (wrongExtensions.get(extension) ?? 0) >= 2) return closedExtension()
           const claim = quoteClaim(args)
           const mistakes = wrongQuotes.get(claim) ?? 0
           if (mistakes >= 2) return closedClaim()
@@ -165,44 +130,30 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
             return mistakes ? closedClaim() : checkQuote()
           }
           if (typeof args.quote !== "string" || !args.quote.trim()) return wrongQuote()
-          const parsed = parseAgreementProposal(args, count)
-          const target = parsed.replaces ?? parsed.conflictsWith ?? parsed.id
-          const message = proposalMessage(parsed, evidence)
-          const previous = target ? provisional.get(target) : undefined
-          const ops = previous && previous.source !== message ? [...base, previous.rule] : base
-          const candidate = resolveAgreementTargets(parsed, { ops, policy })
-          if (typeof candidate === "string") return refuse(canonicalCall(parsed), result(candidate, true))
-          const original =
-            previous && previous.source !== message && candidate.action === "extend"
-              ? { ...candidate, id: previous.original }
-              : candidate
-          const { aboutMessageId, conflictsWith, ...fields } = original
-          const line =
-            canonicalCall({ ...fields, about_message_id: aboutMessageId, conflicts_with: conflictsWith }) + "\n"
+          if (args.action !== "new" && args.action !== "broken") return invalidFields("Unknown action.")
+          const candidate = resolveAgreementTargets(parseAgreementProposal(args, count), { ops: base, policy })
+          if (typeof candidate === "string") return invalidFields(candidate)
+          if (candidate.replaces || candidate.conflictsWith) return invalidFields("Cannot edit an existing rule.")
+          if (candidate.action === "new" && candidate.id) {
+            const known = input.payload.agreements?.find((item) => item.id === candidate.id)
+            return invalidFields("Cannot edit rule " + candidate.id + " " + (known?.text ?? ""))
+          }
+          const { aboutMessageId, ...fields } = candidate
+          const line = canonicalCall({ ...fields, about_message_id: aboutMessageId }) + "\n"
           const prior = writes.get(line)
-          if (prior && original === candidate) return prior.isError ? { ...prior, terminate: true } : prior
+          if (prior) return prior.isError ? { ...prior, terminate: true } : prior
+          const ops = base
           const context = { ops, policy, evidence, picture: input.capacity?.picture }
-          const decision = admitAgreement(candidate, context)
+          const decision = extractAgreement(candidate, context)
+          if (candidate.aboutMessageId && !evidence(candidate.source.sessionId, candidate.aboutMessageId))
+            return invalidFields("Check the subject and cite a message in the payload.")
           if (decision.outcome === "held_not_said") return wrongQuote()
-          if (candidate.action === "extend" && decision.outcome === "unknown_rule")
-            return invalidFields("Use an existing active rule id from agreements.")
-          // A statement that writes nothing on its own can still contradict another about a live rule.
-          const retry =
-            (decision.outcome === "repeated" ||
-              decision.outcome === "restated" ||
-              decision.outcome === "held_outdated" ||
-              decision.outcome === "held_task_only" ||
-              decision.outcome === "held_conflict") &&
-            projectAgreements(ops, { threshold: policy.needsHumanThreshold }).rows.length > 0
-          if (decision.ops.length || needsAgreementCheck(decision) || retry) {
-            for (const rule of decision.ops)
-              if (rule.op === "new" && rule.id === decision.id)
-                provisional.set(rule.id, {
-                  source: message,
-                  original: original.action === "extend" ? (original.id ?? rule.id) : rule.id,
-                  rule,
-                })
-            if (prior) return prior
+          if (decision.outcome === "admitted" && decision.id) provisional.add(decision.id)
+          if (
+            decision.ops.length ||
+            needsAgreementCheck(decision) ||
+            (candidate.action === "broken" && candidate.id && provisional.has(candidate.id))
+          ) {
             if (count >= AGREEMENT_RECORD_LIMIT)
               return reject(`the agreement limit (${AGREEMENT_RECORD_LIMIT}) has been reached`)
             const lineBytes = Buffer.byteLength(line, "utf8")
@@ -212,7 +163,7 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
             count++
             bytes += lineBytes
           }
-          const reply = answer(decision, policy.maxItems, candidate.text, candidate.id, input.payload)
+          const reply = answer(decision, policy.maxItems, candidate.text)
           writes.set(line, reply)
           return reply
         })
@@ -247,13 +198,7 @@ function closedClaim(): FactsRecordToolResult {
   return { ...result("The quote failed twice, so skip this claim.", true), terminate: true }
 }
 
-function answer(
-  { outcome, id, ops }: AdmissionResult,
-  limit: number,
-  text: string | undefined,
-  named: string | undefined,
-  payload: FactsPayload,
-): FactsRecordToolResult {
+function answer({ outcome, id, ops }: AdmissionResult, limit: number, text: string | undefined): FactsRecordToolResult {
   switch (outcome) {
     case "declined":
       return result("The question is closed.", false)
@@ -265,9 +210,8 @@ function answer(
     case "broken":
       return result(`Recorded a breach of rule ${id}.`, false)
     case "superseded":
-      return result(`Replaced the rule with ${id}.`, false)
     case "proposed":
-      return result(`Asked the person to review retirement of ${id}.`, false)
+      return result("Cannot edit an existing rule.", true)
     case "held_other_speaker":
       return result("That rule belongs to another speaker.", true)
     case "held_not_person":
@@ -284,13 +228,7 @@ function answer(
       )
     }
     case "unclear_action": {
-      if (!named)
-        return result("For a further area use extend with id and about, or use replaces to change the subject.", true)
-      const known = payload.agreements?.find((item) => item.id === named)
-      return result(
-        `For ${named}${known ? " (" + JSON.stringify(known.text) + ")" : ""} use restate or broken, or omit id for a new rule.`,
-        true,
-      )
+      return result("Supply a known rule id for a breach.", true)
     }
     case "unknown_rule":
       return result("Use an existing rule id.", true)
