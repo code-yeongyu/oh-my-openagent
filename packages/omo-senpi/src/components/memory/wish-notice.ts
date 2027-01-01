@@ -2,7 +2,7 @@ import { writeRunTextAtomic } from "./worker/run-artifacts"
 import { createHash } from "node:crypto"
 import { dirname, join } from "node:path"
 import { mkdir, readFile, readdir, rm, existsSync } from "@oh-my-opencode/memory-core/fs"
-import { plainText, type AgreementProposal } from "@oh-my-opencode/memory-core"
+import { createLockRecord, withLock, plainText, type AgreementProposal } from "@oh-my-opencode/memory-core"
 
 function key(...parts: unknown[]) {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex")
@@ -34,8 +34,8 @@ export async function queueWish(dir: string, item: NonNullable<ReturnType<typeof
   if (name.includes(".learning.") && existsSync(join(folder, "learning-shown"))) return
   const path = join(folder, name)
   await make(folder)
-  await writeRunTextAtomic(path + ".rule", item.words)
   await make(path)
+  if (!existsSync(path + ".rule")) await writeRunTextAtomic(path + ".rule", item.words)
   const live = open.get(sessionPath(dir, sessionId))
   if (live && live.sender === sender) await show(path, name, live, false)
 }
@@ -50,7 +50,8 @@ async function show(path: string, name: string, surface: Surface, dated: boolean
   const claim = kind === "learning" ? join(dirname(path), "learning-shown") : join(path, "shown")
   if (existsSync(claim)) return
   const file = path + ".rule"
-  const words = existsSync(file) ? excerpt(await readFile(file, "utf8")) : ""
+  if (!existsSync(file)) return
+  const words = excerpt(await readFile(file, "utf8"))
   const title = words ? " “" + words + "”" : ""
   const line =
     kind === "learning"
@@ -59,13 +60,17 @@ async function show(path: string, name: string, surface: Surface, dated: boolean
         (language === "ko"
           ? `${title.trim()} 규칙은 아직 변경되지 않았어요. /agreements에서 변경해 주세요.`
           : `The rule${title} has not changed yet. Use /agreements to change it.`)
-  if (!(await make(claim))) return
-  let shown = false
-  try {
-    shown = surface.show(line)
-  } finally {
-    if (!shown) await rm(claim, { recursive: true, force: true })
-  }
+  await withLock(
+    claim + ".lock",
+    await createLockRecord("wish-display"),
+    async () => {
+      if (existsSync(claim)) return
+      // A crash between display and marking may repeat the line. Twice is better than never.
+      if (!surface.show(line)) return
+      await make(claim)
+    },
+    { waitTimeoutMs: 2000 },
+  )
 }
 
 export async function attendWishes(dir: string, session: string, surface: Surface) {

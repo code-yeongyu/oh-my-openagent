@@ -22,6 +22,7 @@ import {
 import { updateRunLedger } from "./worker/run-artifacts"
 
 interface Requests {
+  notices?: string
   runId: string
   deadlineMs: number
   options: Pick<FactsExtractorRunnerOptions, "logger" | "createRunner" | "createSession">
@@ -186,6 +187,7 @@ export async function runExtractions(
       batch.payload,
       input.agreementCapacity,
       (prompt, system) => ask(prompt, system, true),
+      input.notices,
     )
     wishes = checked.wishes
     unanswered = checked.unanswered

@@ -50,6 +50,13 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
       ...(outcome === undefined ? {} : { outcome }),
     })
 
+  if (
+    payload.agreementEventVersion === 2 &&
+    Object.values(ledger.agreementChecks ?? {}).some((check) => typeof check === "object" && check.verdict === "wish")
+  ) {
+    const { factsRun } = await loadFactsRuntime(ledger.applyRecovery)
+    await factsRun.recoverWishes(runDir, ledger, payload, input.identity.paths.notices)
+  }
   if (receipt !== undefined) {
     await terminal.succeed(runDir, runId, "committed", batch, receipt.sha)
     return { status: "committed", runId, sha: receipt.sha }

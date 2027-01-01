@@ -29,6 +29,7 @@ export async function writeAgreements(
   if (!records?.length) return
   const result = await publish(repo, author, async (before) => {
     const { images, events } = renderAgreementsTarget(before, records, options.agreements ?? DEFAULT_AGREEMENTS_POLICY)
+    await options.beforeAgreementCommit?.()
     return { value: events, ...(images && { images }), message: message(batch.batchId, !!batch.records.length, events) }
   })
   for (const event of result?.value ?? []) options.onAgreementEvent?.(event)

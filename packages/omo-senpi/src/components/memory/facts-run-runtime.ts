@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { readFile } from "@oh-my-opencode/memory-core/fs"
 import {
   parseAgreementProposalsJsonl,
+  decode,
   factsRecordsHash,
   isTranscriptEntry,
   parseAgreementRecordsJsonl,
@@ -24,6 +25,18 @@ import type { FactsRunLedger } from "./facts-runner-types"
 export { launchFactsInProcess } from "./facts-in-process-launch"
 export { classifyOversizePayload } from "./facts-oversize"
 export { admitOversizedFacts, selectFactsRequest } from "./facts-oversized-budget"
+
+export async function recoverWishes(runDir: string, ledger: FactsRunLedger, payload: FactsPayload, dir: string) {
+  const raw = await readOptional(join(runDir, FACTS_AGREEMENTS_FILENAME))
+  const recorded = await recordedPayload(runDir, payload, undefined)
+  for (const proposal of parseAgreementProposalsJsonl(raw, recorded ?? payload, () => {})) {
+    const check = ledger.agreementChecks?.[factsRecordsHash([], [proposal])]
+    if (typeof check !== "object" || check.verdict !== "wish" || !check.target) continue
+    const existing = payload.agreements?.find((row) => row.id === check.target)
+    const item = wishMarker(proposal, check.target, decode(existing?.text ?? "").text)
+    if (item) await queueWish(dir, item)
+  }
+}
 
 export async function prepareFactsExtraction(
   runDir: string,
@@ -89,6 +102,7 @@ export async function prepareFactsExtraction(
                   },
                 }),
                 onWish(id: string, words: string) {
+                  if (typeof check === "object" && check.verdict === "wish") return
                   const item = wishMarker(proposal, id, words)
                   if (item) pending.set(item.name, item)
                 },

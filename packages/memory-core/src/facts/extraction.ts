@@ -58,6 +58,7 @@ export type ApplyFactsBatchResult =
 
 export interface ApplyFactsBatchOptions {
   readonly recovery?: FactsApplyRecovery
+  readonly beforeAgreementCommit?: () => Promise<void>
   readonly onAgreementEvent?: (event: AgreementEvent) => void
   readonly people?: FactsPeopleRouting
   readonly agreements?: AgreementsPolicy

@@ -1,8 +1,11 @@
 import {
   extractAgreement,
+  decode,
   mentionsLiveRule,
   meaningfulAgreementWord,
   agreementModelText,
+  agreementDisplayText,
+  projectAgreements,
   readLedger,
   GitMemoryRepo,
   type FactsQueueEntry,
@@ -16,6 +19,7 @@ import {
   type TranscriptEntry,
 } from "@oh-my-opencode/memory-core"
 import { AGREEMENT_RECORD_BYTES, AGREEMENT_RECORD_LIMIT, type AgreementCapacity } from "./facts-agreements"
+import { queueWish, wishMarker } from "./wish-notice"
 import { confirmationPrompt } from "./facts-agreement-prompts"
 import { canonicalCall } from "./facts-record-tool"
 
@@ -24,6 +28,7 @@ export async function checkAgreements(
   payload: FactsPayload,
   capacity: AgreementCapacity | undefined,
   ask: (prompt: string, systemPrompt: string) => Promise<string | undefined>,
+  notices?: string,
 ) {
   if (
     Buffer.byteLength(raw) > AGREEMENT_RECORD_BYTES ||
@@ -85,6 +90,10 @@ export async function checkAgreements(
         }
         if (!check || check === "no") continue nextRecord
         if (touched && "words" in check) {
+          const row = projectAgreements(ops, { threshold: policy.needsHumanThreshold }).rules.get(touched)
+          const shown = row ? agreementDisplayText(row) : (existing?.text ?? "")
+          const item = wishMarker(record, touched, row?.literal ? shown : decode(shown).text)
+          if (notices && item) await queueWish(notices, item)
           const words = agreementQuote(check.words, cited.text) ?? agreementQuote(candidate.quote, cited.text)
           if (words) wishes.set(cited, [...(wishes.get(cited) ?? []), words])
         }

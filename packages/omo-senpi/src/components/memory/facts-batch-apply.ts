@@ -214,6 +214,13 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
           slugs: tie.slugs.join(","),
           chosen: tie.chosen,
         }),
+      beforeAgreementCommit: async () => {
+        try {
+          await options.deliverWishes?.(identity.paths.notices)
+        } catch (cause) {
+          throw Object.assign(new Error("Could not queue a memory notice", { cause }), { waiting: true })
+        }
+      },
       onAgreementEvent: (event) => logAgreementEvent(logger, ledger.batchId, event),
       publishRecovery: async (applyRecovery) => {
         await updateRunLedger(`${options.runDir}/ledger.json`, {
@@ -226,7 +233,6 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
       },
     },
   )
-  if (result.outcome !== "parent_dirty") await options.deliverWishes?.(identity.paths.notices)
   return result.outcome === "no_facts" ? { outcome: "unchanged" } : result
 }
 

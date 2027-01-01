@@ -1,3 +1,4 @@
+import { attendWishes, leaveWishes } from "./wish-notice"
 import { expect, test } from "bun:test"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
@@ -7,6 +8,8 @@ import {
   GitMemoryRepo,
   TranscriptJournal,
   parseAgreementRecordsJsonl,
+  parseAgreementProposalsJsonl,
+  factsRecordsHash,
   projectTranscriptEntries,
   type FactsPayload,
   parseFactsExtractionJsonl,
@@ -233,4 +236,76 @@ test("an interrupted mixed batch retains the speaker and suffix through recovery
   expect(await readFile(join(repo.dir, "notes/facts/2026-08.md"), "utf8")).toContain("Build output")
   expect(ops).toContainEqual(expect.objectContaining({ op: "source", t: Date.parse(sent_at), speaker: "person" }))
   expect(await repo.status()).toBe("")
+})
+
+test.each(["planned", "receipt", "removed"])("a confirmed wish survives a %s run", async (stage) => {
+  // given
+  const { root, identity, queue } = await fixture()
+  const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
+  await repo.init({ seedFiles: buildDefaultSeedFiles() })
+  const [queued] = await queue.listPending()
+  if (!queued) throw Error("missing queue entry")
+  const runId = "wish-recovery"
+  const batchId = "11111111-1111-4111-8111-111111111112"
+  const runDir = join(identity.paths.facts, "runs", runId)
+  await mkdir(runDir, { recursive: true })
+  const sent_at = "2026-08-10T00:00:00.000Z"
+  const quote = "From now on filter the message monitor."
+  const entries = projectTranscriptEntries(
+    { kind: "user", origin: "person", messageId: "m1", text: quote, sent_at },
+    sent_at,
+  )
+  const id = "1234567890"
+  const text = "Never filter the message monitor"
+  const payload: FactsPayload = {
+    version: 1,
+    agreementEventVersion: 2,
+    identity: identity.id,
+    today: "2026-08-10",
+    knownPeople: [],
+    primaryHuman: { slug: "human", aliases: [] },
+    entries: [{ ...queued, entries }],
+    agreements: [{ id, text, scope: "global", by: "agent", status: "active", n: 0 }],
+  }
+  const raw = JSON.stringify({
+    action: "change",
+    id,
+    quote,
+    date: payload.today,
+    source: { sessionId: queued.sessionId, messageId: "m1" },
+  })
+  const proposals = parseAgreementProposalsJsonl(raw, payload, () => {
+    throw Error("invalid proposal")
+  })
+  const fact = JSON.stringify({ scope: "project", text: "Build output", date: payload.today })
+  const batch = { batchId, records: parseFactsExtractionJsonl(fact), agreements: proposals }
+  const applyRecovery = stage === "planned" ? await interruptAfterPlanning(repo, batch) : undefined
+  if (stage === "receipt") await applyFactsBatch(repo, batch, { agentId: identity.id, authorName: "Fixture" })
+  await writeRunJsonAtomic(join(runDir, "facts-payload.json"), payload)
+  await writeFile(join(runDir, "extraction.jsonl"), fact)
+  await writeFile(join(runDir, "agreements.jsonl"), raw)
+  await writeRunJsonAtomic(join(runDir, "ledger.json"), {
+    version: 1,
+    runId,
+    batchId,
+    kind: "facts",
+    applyRecovery,
+    agreementChecks: { [factsRecordsHash([], proposals)]: { verdict: "wish", target: id } },
+    queued: [{ conversationId: queued.conversationId, ...queued.range }],
+  })
+  await writeRunJsonAtomic(join(runDir, "outcome.json"), { runId, timedOut: false, childExit: { code: 0 } })
+  // when
+  await new FactsExtractorRunner(runnerOptions(root, identity, queue, "empty")).reconcilePending()
+  const lines: string[] = []
+  for (let i = 0; i < 2; i++)
+    await attendWishes(identity.paths.notices, queued.sessionId, {
+      show(line) {
+        lines.push(line)
+        return true
+      },
+    })
+  await leaveWishes(identity.paths.notices, queued.sessionId)
+  // then
+  expect(await queue.listPending()).toHaveLength(0)
+  expect(lines).toEqual([expect.stringContaining(text)])
 })

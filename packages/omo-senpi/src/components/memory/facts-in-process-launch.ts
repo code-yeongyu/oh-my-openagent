@@ -37,6 +37,7 @@ type FactsInProcessLaunchInput = {
   /** The identity's stable child work dir (`MemoryIdentityPaths.childWork`), used as the child's cwd. */
   readonly childWorkDir: string
   readonly transcripts?: string
+  readonly notices?: string
   /** A conversation batch, or text that is already the extractor's input (onboarding's session digests). */
   readonly payload: FactsPayload | string
   readonly agreementCapacity?: AgreementCapacity | undefined

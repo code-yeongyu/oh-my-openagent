@@ -252,6 +252,7 @@ export class FactsExtractorRunner {
         runDir,
         childWorkDir: this.options.identity.paths.childWork,
         transcripts: this.options.identity.paths.transcripts,
+        notices: this.options.identity.paths.notices,
         agreementCapacity: agreements.capacity,
         payload,
         oversized: capped.selected.length === 0,
