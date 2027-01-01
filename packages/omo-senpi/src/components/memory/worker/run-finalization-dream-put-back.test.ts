@@ -1,9 +1,15 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 import { existsSync } from "node:fs"
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
-import { createNodeGitExec, readReflectionParkFile, ReflectionReservationStore } from "@oh-my-opencode/memory-core"
+import {
+  GitMemoryRepo,
+  createNodeGitExec,
+  readReflectionParkFile,
+  ReflectionReservationStore,
+} from "@oh-my-opencode/memory-core"
 
 import { notesUnchangedSincePutBack } from "../dream-put-back-hold"
 import {
@@ -20,6 +26,7 @@ import {
   branchExists,
   cleanupFinalizationFixtures,
   finalizationFixture,
+  recordedRun,
   type TargetedDreamSetup,
 } from "./run-finalization.test-support"
 import type { RunFinalizationContext } from "./run-finalization-types"
@@ -76,7 +83,10 @@ async function notes(dir: string) {
   }
 }
 
-type Fixture = Awaited<ReturnType<typeof finalizationFixture>>
+type Fixture = Awaited<ReturnType<typeof recordedRun>> & {
+  /** The earlier check, for a dream set up with `checkedBy`. */
+  readonly validation?: Awaited<ReturnType<typeof finalizationFixture>>["validation"]
+}
 
 /** A reflection asked for by hand that waits behind the running dream, reserved as another session would. */
 async function queueReflection(item: Fixture): Promise<string> {
@@ -98,13 +108,25 @@ async function queueReflection(item: Fixture): Promise<string> {
   return queued.run.runId
 }
 
-/** By default the fixture's first check is the one a version without the rule made, so the finalization sees the proposal. */
+/** Settles one dream. Only `checkedBy` runs an earlier check first: the finalization under test checks the proposal itself. */
 async function run(
   dream: TargetedDreamSetup,
   before?: (item: Fixture) => Promise<void>,
   ports?: Pick<RunFinalizationContext, "automaticDream" | "launch">,
 ) {
-  const item = await finalizationFixture(false, dream)
+  const item: Fixture =
+    dream.checkedBy === undefined ? await recordedRun(dream) : await finalizationFixture(false, dream)
+  await before?.(item)
+  const parent = await notes(item.identity.paths.repo)
+  return { ...(await settle(item, undefined, ports)), parent }
+}
+
+/** Settles a prepared run. */
+async function settle(
+  item: Fixture,
+  before?: (item: Fixture) => Promise<void>,
+  ports?: Pick<RunFinalizationContext, "automaticDream" | "launch">,
+) {
   const context = {
     identity: item.identity,
     reservation: item.store,
@@ -113,9 +135,8 @@ async function run(
     ...ports,
   }
   await before?.(item)
-  const parent = await notes(item.identity.paths.repo)
   const result = await finalizeRecordedOutcome(context, item.runDir, item.ledger)
-  return { item, context, parent, result, paths: item.identity.paths }
+  return { item, context, result, paths: item.identity.paths }
 }
 
 /** The idle gate a day (or less) after the last dream, read from the real dream state and notes. */
@@ -139,7 +160,6 @@ describe("a dream that would lose text of a note", () => {
     const { item, result, paths } = await run({
       seedFiles: { [GUIDE]: guide, [OTHER]: other },
       automatic: true,
-      checkedBy: "reflection",
       commit: edits({ [GUIDE]: note("Build first."), [OTHER]: tidied, [REPORT]: note("The guide was shortened.") }),
     })
 
@@ -159,7 +179,6 @@ describe("a dream that would lose text of a note", () => {
     const { item, parent, result, paths } = await run({
       seedFiles: { [GUIDE]: guide, [OTHER]: other },
       automatic: true,
-      checkedBy: "reflection",
       commit: edits({ [GUIDE]: note("Build first."), [OTHER]: null }),
     })
 
@@ -181,7 +200,6 @@ describe("a dream that would lose text of a note", () => {
       {
         seedFiles: { [GUIDE]: guide },
         automatic: true,
-        checkedBy: "reflection",
         commit: edits({ [GUIDE]: note("Build first.") }),
       },
       async (fixture) => {
@@ -200,7 +218,6 @@ describe("a dream that would lose text of a note", () => {
     const { item, paths } = await run({
       seedFiles: { [GUIDE]: guide },
       automatic: true,
-      checkedBy: "reflection",
       commit: edits({ [GUIDE]: note("Build first.") }),
     })
     const entries: unknown[] = []
@@ -238,7 +255,6 @@ describe("a dream that would lose text of a note", () => {
     const { paths } = await run({
       seedFiles: { [GUIDE]: guide },
       automatic: true,
-      checkedBy: "reflection",
       commit: edits({ [GUIDE]: note("Build first.") }),
     })
 
@@ -255,7 +271,6 @@ describe("a dream that would lose text of a note", () => {
     const { result, paths } = await run({
       seedFiles: { [GUIDE]: guide },
       automatic: true,
-      checkedBy: "reflection",
       commit: edits({ [OTHER]: note("A useful tidy-up.") }),
     })
 
@@ -294,7 +309,7 @@ describe("a dream that would lose text, dropped because dreams are off", () => {
         {
           seedFiles: { [GUIDE]: guide, [OTHER]: other },
           automatic: true,
-          checkedBy: "reflection",
+          ...(checkpoint ? { checkedBy: "reflection" as const } : {}),
           commit: edits({ [GUIDE]: note("Build first."), [OTHER]: tidied }),
         },
         async (fixture) => {
@@ -303,8 +318,8 @@ describe("a dream that would lose text, dropped because dreams are off", () => {
           // The check of a dream that had a note put back, written before dreams were turned off.
           await updateRunLedger(join(fixture.runDir, "ledger.json"), {
             finalizePhase: "validated",
-            validatedTipSha: fixture.validation.tipSha,
-            validatedChangedPaths: fixture.validation.changedPaths,
+            validatedTipSha: fixture.validation?.tipSha,
+            validatedChangedPaths: fixture.validation?.changedPaths,
             droppedCount: 1,
             dropReason: "lost_text",
           })
@@ -334,21 +349,45 @@ describe("a dream that an earlier version checked without the rule", () => {
   const card = note("ATTRIBUTE: works late.")
   const rejected = `---\ndescription: Card\ndescription: Again\n---\n\nATTRIBUTE: works late.\n${moved}\n`
 
+  let preparedRoot: string
+  beforeAll(async () => {
+    preparedRoot = await mkdtemp(join(tmpdir(), "recovery-seeds-"))
+    const repo = new GitMemoryRepo({ dir: join(preparedRoot, "repo"), agentId: "agent-test" })
+    await repo.init({
+      seedFiles: Object.entries({
+        "system/base.md": "---\ndescription: Base\n---\nbase\n",
+        [GUIDE]: guide,
+        [CARD]: card,
+        [OTHER]: other,
+      }).map(([relativePath, content]) => ({ relativePath, content })),
+    })
+  })
+  afterAll(() => rm(preparedRoot, { recursive: true, force: true }))
+
   for (const checkpoint of [false, true]) {
-    test(`#given a move to a rejected card #when recovery starts ${checkpoint ? "after" : "before"} the old checkpoint #then the guide keeps the sentence`, async () => {
-      const stops: unknown[] = []
-      const { item, result, paths } = await run(
-        {
+    describe(checkpoint ? "with the old checkpoint written" : "without the old checkpoint", () => {
+      // The old version's check is preparation, done before the test: the test is the recovery.
+      let checked: Fixture | undefined
+      beforeAll(async () => {
+        checked = await finalizationFixture(false, {
           seedFiles: { [GUIDE]: guide, [CARD]: card, [OTHER]: other },
+          preparedRepo: join(preparedRoot, "repo"),
           checkedBy: "reflection",
           commit: edits({
             [GUIDE]: note("Build first."),
             [CARD]: rejected,
             ...(checkpoint ? { [OTHER]: tidied } : {}),
           }),
-        },
-        async (fixture) => {
+        })
+      })
+      afterAll(cleanupFinalizationFixtures)
+
+      test(`#given a move to a rejected card #when recovery starts ${checkpoint ? "after" : "before"} the old checkpoint #then the guide keeps the sentence`, async () => {
+        const stops: unknown[] = []
+        if (checked === undefined) throw new Error("expected the earlier check")
+        const { item, result, paths } = await settle(checked, async (fixture) => {
           const old = fixture.validation
+          if (old === undefined) throw new Error("expected the earlier check")
           expect(old.dropped?.map((entry) => entry.path)).toEqual([CARD])
           expect(await git(fixture.worktree.dir, "show", `HEAD:${GUIDE}`)).toBe(note("Build first."))
           if (!checkpoint) return
@@ -373,17 +412,19 @@ describe("a dream that an earlier version checked without the rule", () => {
               ),
             )
           }
-        },
-      )
+        })
 
-      expect(stops).toEqual(checkpoint ? Array.from({ length: 3 }, () => new Error("Stopped before integration")) : [])
-      expect(await readFile(join(paths.repo, GUIDE), "utf8")).toBe(guide)
-      expect(await readFile(join(paths.repo, CARD), "utf8")).toBe(card)
-      expect(result?.detail).toContain(GUIDE)
-      expect(result?.outcome).toBe(checkpoint ? "merged" : "no_changes")
-      expect(result?.completion?.droppedCount).toBe(2)
-      expect(await readFile(join(paths.repo, OTHER), "utf8")).toBe(checkpoint ? tidied : other)
-      expect(existsSync(item.worktree.dir)).toBe(false)
+        expect(stops).toEqual(
+          checkpoint ? Array.from({ length: 3 }, () => new Error("Stopped before integration")) : [],
+        )
+        expect(await readFile(join(paths.repo, GUIDE), "utf8")).toBe(guide)
+        expect(await readFile(join(paths.repo, CARD), "utf8")).toBe(card)
+        expect(result?.detail).toContain(GUIDE)
+        expect(result?.outcome).toBe(checkpoint ? "merged" : "no_changes")
+        expect(result?.completion?.droppedCount).toBe(2)
+        expect(await readFile(join(paths.repo, OTHER), "utf8")).toBe(checkpoint ? tidied : other)
+        expect(existsSync(item.worktree.dir)).toBe(false)
+      })
     })
   }
 })
@@ -393,7 +434,6 @@ describe("a dream aimed at one note", () => {
     const base = "---\ndescription: Base\n---\nbase\n"
     const { result, paths } = await run({
       seedFiles: {},
-      checkedBy: "reflection",
       targetDoc: "reference/new.md",
       commit: edits({ "system/base.md": null, "reference/new.md": base }),
     })

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -27,6 +27,7 @@ export async function cleanupFinalizationFixtures(): Promise<void> {
 
 interface RunSetup {
   readonly seedFiles: Readonly<Record<string, string>>
+  readonly preparedRepo?: string
   /** Absent for a dream over the whole memory. */
   readonly targetDoc?: string
   readonly commit: (worktreeDir: string) => Promise<void>
@@ -37,13 +38,10 @@ interface RunSetup {
 }
 
 export type TargetedDreamSetup = RunSetup
+type Setup = RunSetup | (RunSetup & { readonly kind: "reflection" })
 
-/** A settled reflection run: committed worktree, published outcome, and (by default) a landed merge. */
-export async function finalizationFixture(
-  integrate = true,
-  setup?: TargetedDreamSetup | (RunSetup & { readonly kind: "reflection" }),
-  origin?: DreamOrigin,
-) {
+/** A run whose child has ended and that nothing has checked yet: reserved, its worktree committed, its outcome recorded. */
+export async function recordedRun(setup?: Setup, origin?: DreamOrigin) {
   const root = await mkdtemp(join(tmpdir(), "run-finalization-"))
   roots.push(root)
   const identity: MemoryIdentity = {
@@ -52,12 +50,15 @@ export async function finalizationFixture(
     paths: buildIdentityPaths(root, "agent-test"),
   }
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
-  await repo.init({
-    seedFiles: [
-      { relativePath: "system/base.md", content: "---\ndescription: Base\n---\nbase\n" },
-      ...Object.entries(setup?.seedFiles ?? {}).map(([relativePath, content]) => ({ relativePath, content })),
-    ],
-  })
+  if (setup?.preparedRepo !== undefined) await cp(setup.preparedRepo, repo.dir, { recursive: true })
+  else {
+    await repo.init({
+      seedFiles: [
+        { relativePath: "system/base.md", content: "---\ndescription: Base\n---\nbase\n" },
+        ...Object.entries(setup?.seedFiles ?? {}).map(([relativePath, content]) => ({ relativePath, content })),
+      ],
+    })
+  }
   const journal = new TranscriptJournal({ journalDir: join(identity.paths.transcripts, "conversation-a") })
   await journal.reconcile([{ kind: "assistant", messageId: "assistant-1", textBlocks: ["remember"] }])
   const store = new ReflectionReservationStore({
@@ -127,6 +128,13 @@ export async function finalizationFixture(
     childExit: { code: 0, signal: null },
     timedOut: false,
   })
+  return { root, identity, repo, journal, store, worktree, runDir, ledger }
+}
+
+/** A settled reflection run: committed worktree, published outcome, and (by default) a landed merge. */
+export async function finalizationFixture(integrate = true, setup?: Setup, origin?: DreamOrigin) {
+  const run = await recordedRun(setup, origin)
+  const { worktree, ledger } = run
   const validation = await validateCompletion(worktree, worktree.baseSha, worktree.exec, {
     kind: setup?.checkedBy ?? ledger.kind,
   })
@@ -138,14 +146,14 @@ export async function finalizationFixture(
     if (validation.status !== "valid") throw new Error("nothing to integrate")
     const integrated = await integrateValidatedReflection(worktree, {
       mode: "auto",
-      runId: reserved.run.runId,
+      runId: run.ledger.runId,
       summary: "step-count run-1",
       validated: { tipSha: validation.tipSha, changedPaths: validation.changedPaths },
       withWriterLock: async (operation) => operation(),
     })
     if (integrated.outcome !== "merged") throw new Error(`expected a landed merge: ${integrated.outcome}`)
   }
-  return { root, identity, repo, journal, store, worktree, runDir, ledger, validation }
+  return { ...run, validation }
 }
 
 /** A real run starts after its reservation; reconciliation skips an older ledger as a retired generation. */

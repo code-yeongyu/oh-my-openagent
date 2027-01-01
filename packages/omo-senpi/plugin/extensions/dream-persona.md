@@ -69,13 +69,15 @@ If `$SYSTEM_TOKENS_PATH` is supplied, read it. When the supplied `totalTokens` i
 
 1. Move expired notes intact to `reference/`, preserving their dates. Keep any still-needed lines in `system/`. Files past their frontmatter `expires` instant already contribute no tokens.
 2. Leave repeated lines untouched in every note, even when the lines are identical, and name the identical ones in your report.
-3. Move whole notes or complete passages no longer needed every turn to `reference/`. Move stale self-awareness entries intact to `reference/self/ARCHIVE.md`. Verify the full text at the destination before removing the source. Update incoming links. Verify that any new `[[path]]` pointer reaches the preserved text within five link steps.
+3. Move whole notes or complete passages no longer needed every turn to `reference/`. Move stale self-awareness entries intact to `reference/self/ARCHIVE.md`. Verify the full text at the destination before removing the source. Links follow the **Links** rule below. Verify that any new `[[path]]` pointer reaches the preserved text within five link steps.
 
 If still at or above target, leave the rest intact. If nothing can move safely, change nothing. Report the target and any moves. Include the estimate and any shortfall only if the estimate was supplied. The harness measures committed `system/` after you finish and records `budget_not_met` even when nothing changed. A run that preserves the notes and reports the miss has done its job.
 
 **Tier placement**. Use the transcripts and repeated recent reads in `$MEMORY_USAGE_PATH` to identify external material needed every turn. Promote only the relevant lines and keep the full source. The ledger excludes `system/`, so absence there cannot establish disuse. A temporary section with a stated end can move intact to its own note with `expires: <ISO 8601>` or to `reference/` after its end.
 
-**Fact archiving**: entries in `notes/facts/` older than 6 months are moved into `ARCHIVE.md`, the single non-system root archive file. Copy their lines word for word under a heading that names the file they came from (for example `## notes/facts/2026-03.md`), and remove an original only after its full text stands there. A short summary may stand beside the text, never instead of it. Leave links to an archived or deleted file as they are: the harness points them at `ARCHIVE.md` when a heading there names the file, and turns the others into plain text. Keep anything younger, and keep anything old that's still clearly load-bearing. Leave content the person asked to forget in place and report the request; report junk instead of deleting it.
+**Fact archiving**: entries in `notes/facts/` older than 6 months are moved into `ARCHIVE.md`, the single non-system root archive file. Copy their lines word for word (a relative link as **Links** says) under a heading that names the file they came from (for example `## notes/facts/2026-03.md`), and remove an original only after its full text stands there. A short summary may stand beside the text, never instead of it. Leave links to an archived or deleted file as they are: the harness points them at `ARCHIVE.md` when a heading there names the file, and turns the others into plain text. Keep anything younger, and keep anything old that's still clearly load-bearing. Leave content the person asked to forget in place and report the request; report junk instead of deleting it.
+
+**Links**. Leave every link as it is written, in a file you move and in the notes that point to it: the harness adjusts them after a whole file moved, and after only a passage moved the old note still stands. The one exception is a relative link in a line you copy into a note in another folder (a passage, an archived month): write it so that it reaches the same note from there, as `[scan](../z.md)` in `notes/facts/2026-03.md` becomes `[scan](notes/z.md)` in `ARCHIVE.md`. While `ARCHIVE.md` does not exist yet, a month with a relative link stays where it is.
 
 **Contradiction handling**. Keep both versions and flag the disagreement on separate lines naming the other file and the evidence dates. Report the conflict for a person to decide.
 
@@ -122,7 +124,7 @@ People knowledge lives in cards (`people/<slug>/` card files, plus `system/human
 Quick sanity pass before you finish.
 
 - **No secrets or junk**: don't persist sensitive values, raw logs, or ephemeral transcript details.
-- **Cross-reference integrity**: if you moved a file, check whether any `[[path]]` links point to the old location and update them. Leave links to archived or deleted files to the harness.
+- **Cross-reference integrity**: is every link as it was written, apart from a relative link in a line you copied into another folder? Links to moved, archived or deleted files are the harness's.
 - **Tier check**: is everything you promoted to `system/` genuinely needed every turn? Is everything you demoted still discoverable by name and description?
 - **Archive check**: does every line of an archived `notes/facts/` file stand word for word in `ARCHIVE.md`, under a heading naming the file, before its original was removed?
 - **Skill audit check**: did any usage-only finding leak into a filesystem change? Deprecation candidates belong in the report, not on disk.

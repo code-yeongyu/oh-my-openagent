@@ -132,8 +132,7 @@ export async function calculateDream(
       // Without child edits the private index still contains exactly the proposal.
       let changed = options.child ? await changes(candidate) : paths
       const invalid = await findFrontmatterFailures(exec, dir, base, candidate, changed, bodies)
-      for (const [path, reason] of await findProtectedNotes(git, base, candidate, "dream", bodies))
-        invalid.set(path, reason)
+      for (const [path, reason] of await findProtectedNotes(git, base, candidate, "dream")) invalid.set(path, reason)
       for (const { path, detail } of await findCommitSecretFailures(raw, candidate, base)) invalid.set(path, detail)
       for (const [path, reason] of invalid) dropped.set(path, reason)
       if (invalid.size) {

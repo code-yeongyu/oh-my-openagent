@@ -1,7 +1,7 @@
 import { existsSync } from "../fs/resilient"
 import { mkdir, readFile, rm } from "../fs/resilient"
 import { basename, isAbsolute, join, resolve } from "node:path"
-import { GitMemoryRepo, createNodeGitExec, type GitExec } from "../git"
+import { GitMemoryRepo, createNodeGitExec, rememberObjectReads, type GitExec } from "../git"
 import { listedWorktreePaths, resolveGitPath } from "../git/git-dir"
 import { describeDroppedEntries, pathsOutsideTarget, validateCompletion } from "./completion-validation"
 import { preflightReflectionDescriptions, type DescriptionPreflightWarn } from "./description-preflight"
@@ -110,6 +110,7 @@ export async function finalizeReflectionWorktree(
   worktree: ReflectionWorktree,
   options: ReflectionFinalizeOptions,
 ): Promise<ReflectionFinalizeResult> {
+  worktree = { ...worktree, exec: rememberObjectReads(worktree.exec) }
   let status: ReflectionOutcome = "failed"
   let detail: string | undefined
 
