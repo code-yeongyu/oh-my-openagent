@@ -1,7 +1,7 @@
 import { plainText } from "../display-text"
 import { areas, coversArea } from "./admission-area"
 import { fieldsOf, locateQuote, repeated, ruleFields, sameSpeaker } from "./admission-match"
-import { admitAgreement, type AdmissionContext, type AdmissionResult } from "./admission"
+import { admitAgreement, type AdmissionContext, type AdmissionResult, type AgreementCandidate } from "./admission"
 import { citations } from "./questions"
 import { messageKey } from "./ops"
 import { project } from "./project"
@@ -60,17 +60,28 @@ export function agreementDisputes(
     const text = fields ? encode(fields) : row?.text
     if (!text) return []
     const key = messageKey(source.messageId, Date.parse(said.sentAt))
-    const priority = action === "restate" || (row && !target) ? 0 : conflictsWith ? 1 : target ? 2 : 3
-    return [{ record, c: candidate, key, row, target, quote, name: instruction(text), priority }]
+    return [{ record, c: candidate, key, row, target, quote, name: instruction(text) }]
   })
   type Member = (typeof members)[number]
   const overlap = (a: Member, b: Member) => overlaps(a.quote.span, b.quote.span)
+  function priority({ c, row, record, target }: Member) {
+    if (row && capacity) {
+      const decision = admitAgreement(c, { ...capacity, evidence: record.evidence })
+      if (
+        (decision.outcome === "restated" || decision.outcome === "repeated") &&
+        decision.id &&
+        row.ids.includes(decision.id)
+      )
+        return 0
+    }
+    return c.conflictsWith ? 1 : target ? 2 : 3
+  }
   const careful = (a: Member, b: Member) =>
-    a.priority - b.priority ||
+    priority(a) - priority(b) ||
     b.quote.quote.length - a.quote.quote.length ||
     byText(a.c.text ?? "", b.c.text ?? "") ||
     byText(JSON.stringify(a.c), JSON.stringify(b.c))
-  members.sort((a, b) => a.quote.span[0] - b.quote.span[0] || careful(a, b))
+  members.sort((a, b) => a.quote.span[0] - b.quote.span[0])
   const groups = components(members, (a, b) => {
     if (a.key !== b.key) return false
     if (a.row && a.row === b.row) return true
@@ -139,4 +150,15 @@ export function splitHeldExtensions(
   const check =
     typeof record.check === "object" ? { verdict: record.check.verdict, scope: record.check.scope } : record.check
   return group.additions?.map((candidate) => ({ ...record, candidate, check }))
+}
+
+// A second addition can ask the very same question at a disjoint position.
+// Preserve both pieces of evidence under that id, even if the first one already blocked it.
+export function admitBatchProposal(candidate: AgreementCandidate, context: AdmissionContext, start: number) {
+  const result = admitAgreement(candidate, context)
+  if (candidate.action !== "extend" || result.ops.length || !result.id || !result.outcome.startsWith("held_"))
+    return result
+  if (!context.ops.slice(start).some((op) => op.op === "refuse" && op.id === result.id)) return result
+  const alone = admitAgreement(candidate, { ...context, ops: context.ops.slice(0, start) })
+  return alone.id === result.id && alone.outcome === result.outcome ? alone : result
 }

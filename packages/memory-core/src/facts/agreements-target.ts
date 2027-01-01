@@ -1,6 +1,6 @@
-import { splitHeldExtensions } from "../agreements/disputes"
+import { admitBatchProposal, splitHeldExtensions } from "../agreements/disputes"
 import { locateQuote } from "../agreements/admission-match"
-import { admitAgreement, proposedId } from "../agreements/admission"
+import { proposedId } from "../agreements/admission"
 import {
   BatchExtensions,
   targetScope,
@@ -64,13 +64,17 @@ export function renderAgreementsTarget(
         record.onRefused()
         continue
       }
-      const decision = admitAgreement(candidate, {
-        ops,
-        policy,
-        evidence,
-        picture: before.picture,
-        missingMatter: verdict === "no_target",
-      })
+      const decision = admitBatchProposal(
+        candidate,
+        {
+          ops,
+          policy,
+          evidence,
+          picture: before.picture,
+          missingMatter: verdict === "no_target",
+        },
+        start,
+      )
       const separate = splitHeldExtensions(record, group, decision)
       if (separate) {
         pending.unshift(...separate)

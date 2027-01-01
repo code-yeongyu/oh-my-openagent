@@ -492,66 +492,118 @@ test.each(["whole", "partial"])(
     }),
 )
 
-test("#given several statements extending a manual rule #when the last addition is declined #then only the independent middle rule survives alongside the original", () =>
-  withFile(async (file) => {
-    // given
-    const initial = [
-      ...decideCommand(
-        [],
-        { op: "add", scope: "project", text: encode({ text: "Label", about: "reports" }) },
-        Date.parse(date),
-      ).ops,
-    ]
-    const row = projectAgreements(initial, { threshold: 3 }).rows[0]
-    if (!row) throw Error("Missing manual rule")
-    const rule = { ...rules[0], id: row.id, scope: row.scope }
-    const first = proposal(0, rule, "extend", "archives", "yes")
-    const last = proposal(2, rule, "extend", "drafts", "yes")
-    const other = proposal(1, rule, "replace", "", "yes")
-    const copy = proposal(3, rule, "replace", "", "yes")
-    delete other.call.replaces
-    delete copy.call.replaces
-    first.call.quote = "Always label archives too."
-    last.call.quote = "Always label drafts too."
-    Object.assign(other.call, { quote: "Always review patches.", text: "Review", about: "patches" })
-    Object.assign(copy.call, { quote: last.call.quote, text: "Tag", about: "drafts" })
-    const before = initial.map(line).join("\n") + "\n"
-    const message = [first, other, last].map((p) => p.call.quote).join(" ")
-    for (const order of permutations([first, last, copy])) {
-      // when
-      const result = await batch(file, [...order, other], true, before, initial, "decline", false, [message])()
-      const saved = parseLog(result.log).ops
-      const now = Date.parse(date + "T10:00:00Z")
-      const picked = pickAgreementQuestions(saved, 3, now)
-      const question = picked?.questions.find((q) => q.quote === last.call.quote)
-      if (!question || !picked) throw Error("Missing separate drafts question")
-      saved.push(picked.line)
-      const answer = admitAgreement(
-        {
-          action: "new",
-          question: question.id,
-          decline: true,
-          date,
-          source: { sessionId: "s", messageId: "no" },
-          quote: "No.",
-        },
-        {
-          ops: saved,
-          policy,
-          now: now + 1,
-          evidence: () => ({ origin: "person", text: "No.", sentAt: new Date(now + 1).toISOString() }),
-        },
-      )
-      // then
-      expect(answer.outcome).toBe("declined")
-      const reloaded = parseLog([...saved, ...answer.ops].map(line).join("\n") + "\n").ops
-      expect(
-        projectAgreements(reloaded, { threshold: 3 })
-          .rows.map((r) => decode(r.text).text)
-          .sort(),
-      ).toEqual(["Label", "Review"])
-    }
-  }))
+for (const scope of ["global", "project"] as const) {
+  test.each(["extend", "replace"] as const)(
+    `#given several statements repeating a ${scope} rule by %s #when a longer reading changes its scope #then the repetition wins`,
+    (action) =>
+      withFile(async (file) => {
+        // given
+        const rule = { ...rules[0], scope }
+        const initial = ops
+          .filter((op) => "id" in op && op.id === rule.id)
+          .map((op) => (op.op === "new" ? { ...op, scope } : op))
+        const before = initial.map(line).join("\n") + "\n"
+        const repeat = proposal(0, rule, action, rule.about, "yes")
+        if (action === "replace") repeat.call.text = rule.text
+        repeat.call.quote = "Always label reports"
+        const change = statements(rule)[0]
+        if (!change) throw Error("Missing change")
+        change.call.quote = repeat.call.quote + (scope === "project" ? " in this project only." : " in every project.")
+        for (const order of permutations([repeat, change])) {
+          // when
+          const result = await batch(file, order, true, before, initial, "scope", false, [change.call.quote])()
+          // then
+          expect(result.asked).toEqual([])
+          expect(projectAgreements(parseLog(result.log).ops, { threshold: 3 }).rules.get(rule.id)?.scope).toBe(scope)
+        }
+      }),
+  )
+}
+
+test.each(["distinct", "same", "alias", "takeover"] as const)(
+  "#given several statements extending a manual rule (%s) #when drafts are declined #then the independent middle rule and the original survive",
+  (mode) =>
+    withFile(async (file) => {
+      // given
+      const extracted = mode === "takeover" ? ops.filter((o) => "id" in o && o.id === rules[0].id) : []
+      const initial = [
+        ...extracted,
+        ...decideCommand(
+          extracted,
+          {
+            op: "add",
+            scope: mode === "takeover" ? "global" : "project",
+            text: encode({ text: "Label", about: "reports" }),
+          },
+          Date.parse(date + "T01:00:00Z"),
+        ).ops,
+      ]
+      const row = projectAgreements(initial, { threshold: 3 }).rows[0]
+      if (!row) throw Error("Missing manual rule")
+      const rule = { ...rules[0], id: row.id, scope: row.scope }
+      const first = proposal(0, rule, "extend", mode === "distinct" ? "archives" : "drafts", "yes")
+      const last = proposal(2, rule, "extend", "drafts", "yes")
+      const other = proposal(1, rule, "replace", "", "yes")
+      const copy = proposal(3, rule, "replace", "", "yes")
+      delete other.call.replaces
+      delete copy.call.replaces
+      first.call.quote = mode === "distinct" ? "Always label archives too." : "Always label all drafts."
+      last.call.quote = "Always label drafts too."
+      Object.assign(other.call, { quote: "Always review patches.", text: "Review", about: "patches" })
+      Object.assign(copy.call, {
+        quote: last.call.quote,
+        text: mode === "distinct" || mode === "alias" ? "Tag" : "Label",
+        about: "drafts",
+      })
+      const before = initial.map(line).join("\n") + "\n"
+      const message = [first, other, last].map((p) => p.call.quote).join(" ")
+      for (const order of permutations([first, last, copy])) {
+        // when
+        const result = await batch(
+          file,
+          [...order, other],
+          true,
+          before,
+          extracted.length ? extracted : initial,
+          "decline",
+          false,
+          [message],
+        )()
+        const saved = parseLog(result.log).ops
+        const now = Date.parse(date + "T10:00:00Z")
+        const picked = pickAgreementQuestions(saved, 3, now)
+        const question = picked?.questions.find(
+          (q) => q.quote === last.call.quote || (mode !== "distinct" && q.quote === first.call.quote),
+        )
+        if (!question || !picked) throw Error("Missing separate drafts question")
+        saved.push(picked.line)
+        const answer = admitAgreement(
+          {
+            action: "new",
+            question: question.id,
+            decline: true,
+            date,
+            source: { sessionId: "s", messageId: "no" },
+            quote: "No.",
+          },
+          {
+            ops: saved,
+            policy,
+            now: now + 1,
+            evidence: () => ({ origin: "person", text: "No.", sentAt: new Date(now + 1).toISOString() }),
+          },
+        )
+        // then
+        expect(answer.outcome).toBe("declined")
+        const reloaded = parseLog([...saved, ...answer.ops].map(line).join("\n") + "\n").ops
+        expect(
+          projectAgreements(reloaded, { threshold: 3 })
+            .rows.map((r) => decode(r.text).text)
+            .sort(),
+        ).toEqual(["Label", "Review"])
+      }
+    }),
+)
 
 test("#given several statements adding areas #when the person takes over the rule before writing #then both questions keep their own positions", () =>
   withFile(async (file) => {
@@ -1190,14 +1242,16 @@ function history(seed: number) {
     if (row) {
       shared = true
       const rule = target(row.id, first, row.scope)
-      const best = proposal(0, rule, kind === 11 ? "repeat" : "hold", "", "yes")
-      const less = proposal(1, rule, "replace", "", vote())
-      less.call.quote = best.call.quote.slice(best.call.quote.indexOf(" ") + 1)
+      const longer = proposal(0, rule, kind === 11 ? "repeat" : "hold", "", "yes")
+      const shorter = proposal(1, rule, "replace", "", vote())
+      shorter.call.quote = longer.call.quote.slice(longer.call.quote.indexOf(" ") + 1)
       proposals = pick([
-        [best, less],
-        [less, best],
+        [longer, shorter],
+        [shorter, longer],
       ])
-      readings = [proposals.indexOf(less)]
+      // A replacement with the very same words, area and scope is itself a repetition.
+      const repeats = shorter.call.text === decode(row.text).text
+      readings = [proposals.indexOf(kind === 12 && repeats ? longer : shorter)]
     }
   }
   const atCommit = joinDevices().map(line).join("\n") + "\n"
