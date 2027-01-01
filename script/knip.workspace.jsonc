@@ -108,6 +108,7 @@
         "script/qa/omo-home-isolation.ts",
         "script/qa/omo-native-eval-smoke.mjs",
         "script/qa/omo-native-parity-smoke.mjs",
+        "script/qa/packed-skill-mcp.mjs",
         "script/qa/python-kernel-warmup.mjs",
         "script/qa/sdk-proof/drivers/sdk.ts",
         "script/qa/sdk-proof/run.ts",
