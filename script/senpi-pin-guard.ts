@@ -2,7 +2,7 @@
 // #16932: an empty or no-op "pin Senpi" PR (#16931, 0 changed files) merged and dev kept shipping the old pin.
 // `pr` mode rejects empty PRs except a proved mirror ancestry repair. A pin PR must move package.json and
 // bun.lock to the version it names. `release` mode logs the pin a release ships and refuses one older than the
-// version the last merged pin PR named.
+// version named by the newest pin PR in the source history.
 import { releaseStateTag, type ReleasePrFacts } from "./release-pr-marker.ts"
 import { git, inspectStamp, resolve, verifyLanding } from "./release-state-generation.ts"
 
@@ -75,6 +75,19 @@ export function checkPublishPin(pin: { readonly shipping: string; readonly lastP
   return `this release would ship ${SENPI} ${pin.shipping}, older than ${pin.lastPinned} named by the last merged pin PR`
 }
 
+// git log -z --format=%B separates complete commit messages with NUL, not a character found in titles.
+export function newestContainedPin(log: string): string | null {
+  for (const message of log.split("\0")) {
+    const [subject = "", ...body] = message.split("\n")
+    const merge = /^Merge pull request #\d+ from [^/]+\/.+$/.test(subject)
+    const title = merge ? (body.find((line) => line.trim() !== "") ?? "") : /\(#\d+\)$/.test(subject) ? subject : ""
+    if (/^revert\b|^(?:docs|test|tests|ci|style)(?:\([^)]*\))?!?:/i.test(title)) continue
+    const version = TITLE_PIN.exec(title)?.[1] ?? null
+    if (version !== null) return version
+  }
+  return null
+}
+
 function requireEnv(name: string): string {
   const value = process.env[name]
   if (value === undefined || value === "") throw new Error(`${name} is required`)
@@ -122,12 +135,14 @@ function main(mode: string | undefined): number {
   }
   if (mode === "release") {
     const source = requireEnv("PIN_GUARD_SOURCE_SHA")
+    if (git("rev-parse", "--is-shallow-repository").trim() !== "false")
+      throw new Error("pin guard: source history is incomplete; fetch full history before publishing")
     const shipping = pinnedSenpi(git("show", `${source}:package.json`))
     if (shipping === null) throw new Error(`package.json at ${source} pins no ${SENPI}`)
-    const lastTitle = process.env.PIN_GUARD_LAST_PIN_TITLE ?? ""
-    const lastPinned = pinVersionNamedBy({ title: lastTitle, branch: process.env.PIN_GUARD_LAST_PIN_BRANCH ?? "" })
+    // For incomparable pins, Git's topological order decides; their joining merge already chose the manifest.
+    const lastPinned = newestContainedPin(git("log", "--topo-order", "-z", "--format=%B", source, "--"))
     console.log(
-      `::notice::this release ships ${SENPI} ${shipping} (source ${source}); last merged pin PR: ${lastTitle || "none"}`,
+      `::notice::this release ships ${SENPI} ${shipping} (source ${source}); newest contained pin: ${lastPinned ?? "none"}`,
     )
     const error = checkPublishPin({ shipping, lastPinned })
     if (error === null) return 0
