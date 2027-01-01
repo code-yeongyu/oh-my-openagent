@@ -47,6 +47,7 @@ export {
   agreementTextProblem,
   cleanAgreementText,
   agreementEvidence,
+  proposalMessage,
   agreementActionFields,
   type AgreementCheck,
   needsAgreementCheck,

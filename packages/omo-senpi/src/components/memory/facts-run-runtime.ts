@@ -57,7 +57,7 @@ export async function prepareFactsExtraction(
           logger?.warn("agreement record refused", { runId: ledger.runId, record: index + 1 }),
         )
       : undefined
-    const checks = ledger.agreementChecks
+    const checks = ledger.agreementChecks ?? (planned ? undefined : {})
     const proposals =
       checks === undefined
         ? parsed

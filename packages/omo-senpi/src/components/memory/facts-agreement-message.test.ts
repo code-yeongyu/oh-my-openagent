@@ -503,7 +503,11 @@ function permutations<T>(items: T[]): T[][] {
     : items.flatMap((x, i) => permutations(items.filter((_, j) => j !== i)).map((t) => [x, ...t]))
 }
 
-function prepare(message: string, prior: Rule[]) {
+function prepare(
+  message: string,
+  prior: Rule[],
+  options: { unknown?: boolean; later?: string; unchecked?: boolean } = {},
+) {
   const ops: Op[] = []
   const ids = prior.map(([text, about, applies], i) => {
     const quote = text + " " + about
@@ -516,7 +520,7 @@ function prepare(message: string, prior: Rule[]) {
     return a.id
   })
   const sent = date + "T09:00:00Z"
-  const payload: FactsPayload = {
+  let payload: FactsPayload = {
     version: 1,
     identity: "demo",
     today: date,
@@ -533,7 +537,7 @@ function prepare(message: string, prior: Rule[]) {
         entries: [
           {
             kind: "user",
-            origin: "person",
+            origin: options.unknown ? "unknown" : "person",
             source_message_id: "m",
             source_line_id: "m",
             text: message,
@@ -544,6 +548,21 @@ function prepare(message: string, prior: Rule[]) {
       },
     ],
   }
+  const entry = payload.entries[0]
+  const row = entry?.entries[0]
+  if (options.later && entry && row?.kind === "user")
+    payload = {
+      ...payload,
+      entries: [
+        entry,
+        {
+          ...entry,
+          sessionId: "other",
+          conversationId: "other",
+          entries: [{ ...row, text: options.later, sent_at: date + "T09:00:05Z" }],
+        },
+      ],
+    }
   const before = { picture: "", log: ops.map((o) => line(o) + "\n").join("") }
   return async (calls: (Change & { quote: string })[], answer = "yes") => {
     const raw = calls
@@ -552,25 +571,28 @@ function prepare(message: string, prior: Rule[]) {
         return JSON.stringify({
           ...p,
           date,
-          source,
+          source: options.later?.includes(p.quote) ? { ...source, sessionId: "other" } : source,
           ...(p.action === "new" ? { replaces: id } : { id }),
           reason: p.action === "propose-retire" ? p.quote : undefined,
         })
       })
       .join("\n")
-    const { checks } = await checkAgreements(raw, payload, { ops, policy, picture: undefined }, async (prompt) => {
-      const { proposal: p } = JSON.parse(prompt)
-      const once = calls.some((c) => c.once && c.quote === p.quote && c.text === p.text)
-      return JSON.stringify({
-        holds_again: once ? "no" : message.startsWith(p.quote) ? answer : "yes",
-        words: p.quote,
-        matter: p.quote,
-        changes_scope: "yes",
-      })
-    })
+    const { checks } = options.unchecked
+      ? { checks: undefined }
+      : await checkAgreements(raw, payload, { ops, policy, picture: undefined }, async (prompt) => {
+          const { proposal: p } = JSON.parse(prompt)
+          const once = calls.some((c) => c.once && c.quote === p.quote && c.text === p.text)
+          return JSON.stringify({
+            holds_again: once ? "no" : message.startsWith(p.quote) ? answer : "yes",
+            words: p.quote,
+            matter: p.quote,
+            changes_scope: "yes",
+          })
+        })
     const records = parseAgreementProposalsJsonl(raw, payload, () => {
       throw Error("Bad input")
     }).flatMap((r) => {
+      if (!checks) return [r]
       const check = checks[factsRecordsHash([], [r])]
       return check ? [{ ...r, check }] : []
     })
@@ -677,3 +699,71 @@ test.each(["project", "global"] as const)(
       }
   },
 )
+
+test("one statement that also restates the joined rule produces no contradiction", async () => {
+  const quote = "Always label reports, drafts and mail."
+  const prior: Rule[] = [
+    ["Label", "reports", "project"],
+    ["Label", "reports, drafts, mail", "project"],
+  ]
+  const run = prepare(quote, prior)
+  for (const order of permutations([
+    { action: "extend", target: 0, about: "drafts", quote },
+    { action: "extend", target: 0, about: "mail", quote },
+    { action: "restate", target: 1, quote },
+  ])) {
+    const out = await run(order)
+    expect(out.events).toEqual([])
+    expect(out.rules).toEqual([...prior].sort())
+    expect(out.changes.filter((o) => o.op === "again")).toHaveLength(1)
+  }
+})
+
+test("different send times for the same raw id require separate confirmations", async () => {
+  const quote = "Always label drafts."
+  const run = prepare(quote, [["Label", "reports", "project"]], { later: "One job for today only. Label mail." })
+  for (const order of permutations([
+    { action: "extend", target: 0, about: "drafts", quote },
+    { action: "extend", target: 0, about: "mail", quote: "Label mail.", once: true },
+  ])) {
+    const out = await run(order)
+    expect(out.rules).toEqual([["Label", "reports, drafts", "project"]])
+    expect(out.changes.flatMap((o) => (o.op === "source" ? [o.quote] : []))).toEqual([quote])
+  }
+})
+
+test("unknown authors leave questions without a notice addressed to the person", async () => {
+  const run = prepare("Always sort reports. Instead, file reports.", [["Label", "reports", "project"]], {
+    unknown: true,
+  })
+  for (const order of permutations(
+    ["Sort", "File"].map((text, i) => ({
+      action: "new",
+      target: 0,
+      text,
+      about: "reports",
+      applies: "project",
+      quote: i ? "Instead, file reports." : "Always sort reports.",
+    })),
+  )) {
+    const out = await run(order)
+    expect(out.events).toEqual([])
+    expect(out.changes.filter((o) => o.op === "refuse" && o.why === "unknown_speaker")).toHaveLength(2)
+  }
+})
+
+test.each(["project", "global"] as const)("a saved proposal without confirmation keeps the %s scope", async (scope) => {
+  const quote = "Always label reports."
+  const run = prepare(quote, [["Label", "reports", scope]], { unchecked: true })
+  const out = await run([
+    {
+      action: "new",
+      target: 0,
+      text: "Label",
+      about: "reports",
+      applies: scope === "global" ? "project" : "global",
+      quote,
+    },
+  ])
+  expect(out.rules).toEqual([["Label", "reports", scope]])
+})

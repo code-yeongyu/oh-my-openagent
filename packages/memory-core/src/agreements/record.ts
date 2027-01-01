@@ -1,5 +1,6 @@
 import { canonicalInput as cleanAgreementText, decode, encode } from "./row-fields"
 import type { FactsPayload } from "../facts/extraction"
+import { messageKey } from "./ops"
 import { project } from "./project"
 import { proposedId } from "./admission"
 import type { AdmissionContext, AdmissionEvidence, AdmissionResult, AgreementCandidate } from "./admission"
@@ -126,6 +127,12 @@ export interface AgreementProposal {
   readonly candidate: AgreementCandidate
   readonly evidence: AdmissionContext["evidence"]
   onRefused(): void
+}
+
+export function proposalMessage({ source }: AgreementCandidate, evidence: AdmissionContext["evidence"]) {
+  const { sessionId, messageId } = source
+  const sent = Date.parse(evidence(sessionId, messageId)?.sentAt ?? "")
+  return Number.isFinite(sent) ? messageKey(messageId, sent) : JSON.stringify([messageId, sessionId])
 }
 
 export function parseAgreementProposalsJsonl(

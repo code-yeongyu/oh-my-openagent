@@ -38,7 +38,10 @@ export async function checkAgreements(
     const keys = new Map(proposals.map((record, i) => [record, factsRecordsHash([], batch.slice(i, i + 1))]))
     const base = { ops, policy, picture: capacity?.picture, now: Date.now() }
     const accepted = []
-    for (const { records: members, candidate, decision, scope, quotes } of planMessage(proposals, base)) {
+    for (const { records: members, candidate, decision, scope, quotes } of planMessage(proposals, {
+      ...base,
+      confirming: true,
+    })) {
       let answer: AgreementCheck = scope ? { verdict: "bypass", scope } : "bypass"
       if (candidate.action === "extend" && decision.outcome === "unknown_rule") {
         unanswered = true

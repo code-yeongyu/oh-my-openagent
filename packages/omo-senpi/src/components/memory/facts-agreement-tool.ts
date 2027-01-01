@@ -3,6 +3,7 @@ import {
   admitAgreement,
   agreementActionFields,
   agreementEvidence,
+  proposalMessage,
   cleanAgreementText,
   decode,
   needsAgreementCheck,
@@ -160,12 +161,13 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
           if (typeof args.quote !== "string" || !args.quote.trim()) return wrongQuote()
           const parsed = parseAgreementProposal(args, count)
           const target = parsed.replaces ?? parsed.conflictsWith ?? parsed.id
+          const message = proposalMessage(parsed, evidence)
           const previous = target ? provisional.get(target) : undefined
-          const ops = previous && previous.source !== parsed.source.messageId ? [...base, previous.rule] : base
+          const ops = previous && previous.source !== message ? [...base, previous.rule] : base
           const candidate = resolveAgreementTargets(parsed, { ops, policy })
           if (typeof candidate === "string") return refuse(canonicalCall(parsed), result(candidate, true))
           const original =
-            previous && previous.source !== candidate.source.messageId && candidate.action === "extend"
+            previous && previous.source !== message && candidate.action === "extend"
               ? { ...candidate, id: previous.original }
               : candidate
           const { aboutMessageId, conflictsWith, ...fields } = original
@@ -189,7 +191,7 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
             for (const rule of decision.ops)
               if (rule.op === "new" && rule.id === decision.id)
                 provisional.set(rule.id, {
-                  source: candidate.source.messageId,
+                  source: message,
                   original: original.action === "extend" ? (original.id ?? rule.id) : rule.id,
                   rule,
                 })

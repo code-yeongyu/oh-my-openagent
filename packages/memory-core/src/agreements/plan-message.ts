@@ -14,12 +14,12 @@ import type { Op } from "./ops"
 import { project, type Row } from "./project"
 import { overlaps } from "./proposal"
 import { citations, question } from "./questions"
-import { resolveAgreementTargets, needsAgreementCheck, type AgreementProposal } from "./record"
+import { proposalMessage, resolveAgreementTargets, needsAgreementCheck, type AgreementProposal } from "./record"
 import { agreementDisplayText } from "./render"
 import { decode, speakerName } from "./row-fields"
 import type { AgreementEvent, AgreementScope } from "./types"
 
-type Base = Pick<AdmissionContext, "ops" | "picture" | "policy"> & { now: number }
+type Base = Pick<AdmissionContext, "ops" | "picture" | "policy"> & { now: number; confirming?: boolean }
 type Plan = {
   records: AgreementProposal[]
   candidate: AgreementCandidate
@@ -30,7 +30,7 @@ type Plan = {
 }
 
 export function messageBatches(records: readonly AgreementProposal[]) {
-  return Map.groupBy(records, ({ candidate: { source } }) => source.messageId).values()
+  return Map.groupBy(records, ({ candidate, evidence }) => proposalMessage(candidate, evidence)).values()
 }
 
 // At most 32 proposals. Include every link, even when a later clause connects two earlier ones.
@@ -151,7 +151,7 @@ export function planMessage(records: readonly AgreementProposal[], base: Base): 
     )
       return
     let decision = initial
-    if (verdict === "no_target" || (check && initial.scopeChange && approvedScope !== initial.scopeChange))
+    if (verdict === "no_target" || (!base.confirming && initial.scopeChange && approvedScope !== initial.scopeChange))
       decision = admitAgreement(candidate, {
         ...context,
         missingMatter: verdict === "no_target",
@@ -226,7 +226,14 @@ export function planMessage(records: readonly AgreementProposal[], base: Base): 
   }
   type Group = { ready: Member[]; originals: Member[] }
   const groups: Group[] = []
-  for (const group of components(members.sort(order), connected)) {
+  const choose = (readings: Member[][]) =>
+    readings.map((r) => r.reduce((x, y) => (careful(x, y) <= 0 ? x : y))).sort(order)
+  const known = members.sort(order).filter((m) => {
+    if (m.decision.outcome !== "held_unknown_speaker") return true
+    emit(m, [m])
+    return false
+  })
+  for (const group of components(known, connected)) {
     const readings = components(
       group,
       (a, b) =>
@@ -238,14 +245,22 @@ export function planMessage(records: readonly AgreementProposal[], base: Base): 
           !intersects(items(a.c.about), items(b.c.about))
         ),
     )
-    const chosen = readings.map((r) => r.reduce((x, y) => (careful(x, y) <= 0 ? x : y))).sort(order)
-    const ready = combine(chosen)
+    const ready = combine(choose(readings))
     if (ready.length) groups.push({ ready, originals: group })
   }
   const connectsAfterJoin = (a: Group, b: Group) =>
     a.ready.some((x) => b.ready.some((y) => (joined.has(x) || joined.has(y)) && connected(x, y)))
   for (const connectedGroups of components(groups, connectsAfterJoin)) {
-    const group = connectedGroups.flatMap((g) => g.ready).sort(order)
+    const ready = connectedGroups.flatMap((g) => g.ready).sort(order)
+    // A newly shared id can connect readings of the same words. Compare every original span.
+    const group =
+      connectedGroups.length === 1
+        ? ready
+        : choose(
+            components(ready, (a, b) =>
+              (joined.get(a) ?? [a]).some((x) => (joined.get(b) ?? [b]).some((y) => overlap(x, y))),
+            ),
+          )
     const combined = group.find((m) => joined.has(m))
     const first = combined ?? group[0]
     if (!first) continue

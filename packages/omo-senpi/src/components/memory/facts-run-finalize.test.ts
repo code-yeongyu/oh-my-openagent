@@ -65,6 +65,7 @@ test.each(["ordinary-missing", "ordinary-older", "unplanned", "planned", "rechec
         previous_message_id: id,
         text: "ok",
         origin: id === "A" ? "agent" : "person",
+        sent_at: "2026-08-10T00:00:00Z",
       },
     ])
     if (stage === "unplanned" || stage === "withdrawn") {
@@ -98,7 +99,14 @@ test.each(["ordinary-missing", "ordinary-older", "unplanned", "planned", "rechec
       source: { sessionId: queued.sessionId, messageId: "C-reply", sentAt: "2026-08-10T00:00:00Z" },
     }
     const raw = ordinary ? "" : JSON.stringify(rule)
-    await writeFile(join(runDir, "agreements.jsonl"), raw)
+    // An interrupted extraction can have a proposal file but no confirmation map.
+    const proposal = {
+      ...rule,
+      source: { sessionId: queued.sessionId, messageId: "B-reply" },
+      about: "fixtures",
+      quote: "ok",
+    }
+    await writeFile(join(runDir, "agreements.jsonl"), stage === "unplanned" ? JSON.stringify(proposal) : raw)
     const agreements = stage === "filtered" || stage === "withdrawn" ? [] : parseAgreementRecordsJsonl(raw)
     // A run of this version plans from the records after its own recheck, not from the extraction file.
     const records = parseFactsExtractionJsonl(extraction).map((record) =>
