@@ -9,7 +9,9 @@
 import { join } from "node:path"
 
 import {
+  isTranscriptTimestamp,
   JournalLockTimeoutError,
+  transcriptAttribution,
   TranscriptJournal,
   type AppendResult,
   type MemoryIdentityPaths,
@@ -20,8 +22,7 @@ import {
 
 import type { ComponentLogger, SenpiExtensionAPI } from "../../extension/types"
 import { createJournalResidency } from "./journal-residency"
-import { MEMORY_NOTICE_CUSTOM_TYPE } from "./prompt"
-import { RECALL_CUSTOM_TYPE } from "./recall-wiring"
+import { EXCLUDED_CUSTOM_TYPES } from "./recall-session-read"
 
 export interface MemoryJournalWiringOptions {
   readonly identityPaths: MemoryIdentityPaths
@@ -39,14 +40,6 @@ export interface MemoryJournalWiring {
 }
 
 const NOOP_APPEND: AppendResult = { appended: 0, skipped: 0 }
-
-// Memory-owned hidden custom-message channels (kibitzer recall hints, memory notices). Any other
-// custom message belongs to a foreign extension and is admitted like any other entry.
-const EXCLUDED_CUSTOM_TYPES: ReadonlySet<string> = new Set([
-  RECALL_CUSTOM_TYPE,
-  "omo-memorian:recall",
-  MEMORY_NOTICE_CUSTOM_TYPE,
-])
 
 function isJournalLockFailure(error: unknown): boolean {
   if (error instanceof JournalLockTimeoutError) return true
@@ -120,16 +113,56 @@ export async function readBranchSurface(eventCtx: unknown): Promise<BranchSurfac
 }
 
 interface SessionMessage {
-  readonly id: string
+  readonly id: string | undefined
   readonly role: string
   readonly body: Record<string, unknown>
+  readonly entry: Record<string, unknown>
+}
+
+export function sessionUserInput(entry: Record<string, unknown>, content: unknown) {
+  const body = typeof content === "string" ? content : textBlocksOf(content).join("\n")
+  const { inputAttribution, inputText, inputSender } = entry
+  let original: string | undefined
+  if (inputAttribution === "user") {
+    if (typeof inputText === "string" && !("inputUnchanged" in entry)) original = inputText
+    if (entry.inputUnchanged === true && !("inputText" in entry))
+      original = typeof content === "string" ? content : textBlocksOf(content, true).join("\n")
+  }
+  const source = inputAttribution === "agent" ? "agent" : original === undefined ? "unknown" : "person"
+  const { origin, sender } = transcriptAttribution(source, inputSender, body, stringOf(inputText))
+  return {
+    text: original ?? body,
+    origin,
+    ...(sender === undefined
+      ? {}
+      : { sender: { id: sender.id, ...(sender.label === undefined ? {} : { label: sender.label }) } }),
+  }
+}
+
+function sentAt(messageTime: unknown, entryTime: unknown): string | undefined {
+  const timestamp = typeof messageTime === "number" ? new Date(messageTime).toJSON() : messageTime
+  if (isTranscriptTimestamp(timestamp)) return timestamp
+  return isTranscriptTimestamp(entryTime) ? entryTime : undefined
+}
+
+// Every delivered message occupies a turn, including image-only input, bash output and tool results.
+export function sessionMessages(entries: readonly unknown[]): SessionMessage[] {
+  const messages: SessionMessage[] = []
+  for (const entry of entries) {
+    if (!isRecord(entry) || (entry.type !== "message" && entry.type !== "custom_message")) continue
+    const body = entry.type === "custom_message" ? entry : isRecord(entry.message) ? entry.message : {}
+    if (EXCLUDED_CUSTOM_TYPES.has(stringOf(body.customType) ?? "")) continue
+    const role = entry.type === "custom_message" ? "custom" : (stringOf(body.role) ?? "unknown")
+    messages.push({ id: stringOf(entry.id), role, body, entry })
+  }
+  return messages
 }
 
 export function projectSessionEntries(entries: readonly unknown[]): TranscriptProjection[] {
   const toolResults = new Map<string, { readonly resultText: string; readonly resultOk: boolean }>()
-  for (const entry of entries) {
-    const message = sessionMessageOf(entry)
-    if (message === undefined || message.role !== "toolResult") continue
+  const messages = sessionMessages(entries)
+  for (const message of messages) {
+    if (message.role !== "toolResult" || message.id === undefined) continue
     const toolCallId = stringOf(message.body.toolCallId)
     if (toolCallId === undefined) continue
     toolResults.set(toolCallId, {
@@ -139,11 +172,18 @@ export function projectSessionEntries(entries: readonly unknown[]): TranscriptPr
   }
 
   const projections: TranscriptProjection[] = []
-  for (const entry of entries) {
-    const message = sessionMessageOf(entry)
-    if (message === undefined) continue
+  for (const [index, message] of messages.entries()) {
+    if (message.id === undefined) continue
+    const previous = messages[index - 1]?.id
     if (message.role === "user") {
-      projections.push({ kind: "user", messageId: message.id, text: userTextOf(message.body.content) })
+      const timestamp = sentAt(message.body.timestamp, message.entry.timestamp)
+      projections.push({
+        kind: "user",
+        messageId: message.id,
+        ...(previous ? { previous_message_id: previous } : {}),
+        ...sessionUserInput(message.entry, message.body.content),
+        ...(timestamp === undefined ? {} : { sent_at: timestamp }),
+      })
       continue
     }
     if (message.role !== "assistant") continue
@@ -154,24 +194,6 @@ export function projectSessionEntries(entries: readonly unknown[]): TranscriptPr
     }
   }
   return projections
-}
-
-function sessionMessageOf(entry: unknown): SessionMessage | undefined {
-  if (!isRecord(entry) || entry.type !== "message") return undefined
-  const id = stringOf(entry.id)
-  if (id === undefined) return undefined
-  const body = entry.message
-  if (!isRecord(body)) return undefined
-  const role = stringOf(body.role)
-  if (role === undefined) return undefined
-  // Memory-owned hidden channels, never conversation. The journal feeds BOTH the facts queue
-  // payload and the reflection/dream snapshot, so a role-custom kibitzer recall hint must never
-  // be extracted back into memory as if the session had said it. Senpi writes these as
-  // `custom_message` entries (already dropped by the type gate); this covers the role-custom
-  // `message` shape forks and older writers can leave behind. Foreign custom messages are not
-  // dropped here — projections only ever emit user and assistant rows, as before the feature.
-  if (role === "custom" && EXCLUDED_CUSTOM_TYPES.has(stringOf(body.customType) ?? "")) return undefined
-  return { id, role, body }
 }
 
 function assistantProjection(
@@ -213,18 +235,13 @@ function assistantProjection(
   return { kind: "assistant", messageId, textBlocks, reasoningBlocks, toolCalls }
 }
 
-function userTextOf(content: unknown): string {
-  if (typeof content === "string") return content
-  return textBlocksOf(content).join("\n")
-}
-
-function textBlocksOf(content: unknown): string[] {
+function textBlocksOf(content: unknown, keepBlank = false): string[] {
   if (!Array.isArray(content)) return []
   const texts: string[] = []
   for (const block of content) {
     if (!isRecord(block) || block.type !== "text") continue
     const text = stringOf(block.text)
-    if (text !== undefined && text.trim().length > 0) texts.push(text)
+    if (text !== undefined && (keepBlank || text.trim().length > 0)) texts.push(text)
   }
   return texts
 }

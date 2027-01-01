@@ -108,6 +108,9 @@ test("#given delayed finalization #when recording the miss #then its time is the
   expect((await f.misses())[0]?.at).toBe(new Date(NOW_MS).toISOString())
 })
 
+/** A dream's edit of `note(from)`, as large as `note(to)`: the old line stays and a line is added, so no text is lost. */
+const grown = (from: number, to: number): string => `${note(from)}${"a".repeat(to - from - 1)}\n`
+
 test("#given a reachable tip without a receipt #when recovery sees newer HEAD #then that tree stays eligible", async () => {
   // given
   const f = await budgetFixture()
@@ -115,7 +118,7 @@ test("#given a reachable tip without a receipt #when recovery sees newer HEAD #t
   // when
   const result = await f.finish(async (dir) => {
     const child = new GitMemoryRepo({ dir, agentId: "test" })
-    await writeFile(join(dir, "system/100.md"), note(110))
+    await writeFile(join(dir, "system/100.md"), grown(100, 110))
     await child.commitWrite(["system/100.md"], "update note", { agentId: "test", authorName: "Test" })
     const tip = await child.head()
     if (!tip) throw new Error("Missing tip")
@@ -136,13 +139,13 @@ test("#given a concurrent system writer #when the dream merges cleanly #then the
   await f.check()
   // when
   const result = await f.finish(async (dir) => {
-    await writeFile(join(dir, "system/100.md"), note(119))
+    await writeFile(join(dir, "system/100.md"), grown(100, 119))
     await f.commit("system/200.md", note(219))
   })
   // then
   expect(result?.outcome).toBe("merged")
   expect(result?.reason).toBeUndefined()
-  expect(await f.repo.show("HEAD", "system/100.md")).toBe(note(119))
+  expect(await f.repo.show("HEAD", "system/100.md")).toBe(grown(100, 119))
   expect(await f.repo.show("HEAD", "system/200.md")).toBe(note(219))
   expect(fs.existsSync(f.history)).toBe(false)
   expect((await f.pressure()).status).toBe("active")

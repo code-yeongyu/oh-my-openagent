@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto"
 import {
   MemorySecretError,
   parseFactsExtractionRecord,
+  resolveClaimReceipt,
   sanitizeToSlug,
   type FactsExtractionRecord,
   type FactsPeopleRouting,
@@ -31,7 +32,10 @@ export async function applyMemoryFacts(input: {
   const records: FactsExtractionRecord[] = []
   for (const [index, value] of raw.entries()) {
     try {
-      records.push(parseFactsExtractionRecord(value, index))
+      const record = parseFactsExtractionRecord(value, index)
+      records.push(
+        record.receipt?.source === "user" ? { ...record, receipt: resolveClaimReceipt(record.receipt, []) } : record,
+      )
     } catch (error) {
       return { kind: "invalid", reason: `record ${index + 1} rejected: ${describe(error)}` }
     }

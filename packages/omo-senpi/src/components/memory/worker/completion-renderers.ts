@@ -23,24 +23,33 @@ export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletion
   const record = entry.data
   if (record === undefined) return undefined
   const droppedCount = record.droppedCount ?? 0
+  const merged = record.outcome === "merged"
+  // A note a tidy-up left as it was is told calmly; an entry the gate refused for another reason stays a warning.
+  const calm = record.dropReason === "lost_text"
   const drop =
-    droppedCount > 0
-      ? {
-          title: `Reflection dropped ${droppedCount} memory ${droppedCount === 1 ? "entry" : "entries"}`,
-          why: dropWhy(record.dropReason),
-        }
-      : undefined
-  if (record.outcome !== "merged") {
-    return drop === undefined ? undefined : buildNoticeBox({ ...drop, tone: "warning" }, options, theme)
+    droppedCount === 0
+      ? undefined
+      : calm
+        ? { title: "Notes left as they were", why: leftAsTheyWere(droppedCount, merged) }
+        : {
+            title: `Reflection dropped ${droppedCount} memory ${droppedCount === 1 ? "entry" : "entries"}`,
+            why: dropWhy(record.dropReason),
+          }
+  if (!merged) {
+    return drop && buildNoticeBox({ ...drop, tone: calm ? "accent" : "warning" }, options, theme)
   }
   const spec = reflectionNoticeSpec(record)
-  return buildNoticeBox(
-    drop === undefined
-      ? spec
-      : { ...spec, extra: [...(spec.extra ?? []), { text: `${drop.title}: ${drop.why}`, tone: "warning" }] },
-    options,
-    theme,
-  )
+  if (drop === undefined) return buildNoticeBox(spec, options, theme)
+  const line = calm
+    ? { text: drop.why, tone: "dim" as const }
+    : { text: `${drop.title}: ${drop.why}`, tone: "warning" as const }
+  return buildNoticeBox({ ...spec, extra: [...(spec.extra ?? []), line] }, options, theme)
+}
+
+/** One calm sentence for notes a tidy-up (a dream) did not take over, because a line of them would have been gone. */
+function leftAsTheyWere(count: number, restTidied: boolean): string {
+  const notes = count === 1 ? "1 note was left as it was" : `${count} notes were left as they were`
+  return `${notes} because the tidy-up would have lost text${restTidied ? "; the rest was tidied" : ""}.`
 }
 
 function dropWhy(reason: string | undefined): string {

@@ -8,7 +8,6 @@ import {
   discardReflectionWorktree,
   GitMemoryRepo,
   isSettledUnderDeadLauncher,
-  launcherHostOwnership,
   LockContentionError,
   runFinalizationLockPath,
   RESERVATION_EVIDENCE_FILENAME,
@@ -21,9 +20,10 @@ import {
 
 import { emitMemoryReceipt, runReceipt, type RunReceiptLedger } from "../receipts-port"
 import { parseRunPrelaunchArtifact, readRunJson } from "./run-artifacts"
+import { loadRunRuntime } from "./run-finalization"
 import { classifyGhostActive } from "./run-ghost-active"
 import { isReflectionHostStopping } from "./launcher-identity"
-import { isLauncherDead } from "./run-liveness"
+import { isLauncherDead, launcherIsLocal } from "./run-liveness"
 import type { ReconcileContext, ReflectionRunReconcileResult } from "./run-reconciliation"
 import { parseReservationRunLedger, type ReservationRunLedger } from "./reservation-run-ledger"
 
@@ -36,15 +36,20 @@ export interface PrelaunchReconcile {
 
 export async function reconcilePrelaunch(context: ReconcileContext): Promise<PrelaunchReconcile> {
   context.signal?.throwIfAborted()
-  const active = (
-    await context.reservation.readState(context.deferOnSchedulerContention ? { waitTimeoutMs: 0 } : undefined)
-  ).active
+  const options = context.deferOnSchedulerContention ? { waitTimeoutMs: 0 } : undefined
+  let state = await context.reservation.readState(options)
+  if (state.pending) {
+    context.signal?.throwIfAborted()
+    const runtime = await loadRunRuntime(context)
+    if (!runtime || (await runtime.setAsideStaleQueue(context)) === "hold") return {}
+    context.signal?.throwIfAborted()
+    state = await context.reservation.readState(options)
+  }
+  const { active } = state
   context.signal?.throwIfAborted()
   if (active === undefined) {
     if (isReflectionHostStopping(process.env)) return {}
-    const promoted = await context.reservation.promotePending?.(
-      context.deferOnSchedulerContention ? { waitTimeoutMs: 0 } : undefined,
-    )
+    const promoted = await context.reservation.promotePending?.(options)
     context.signal?.throwIfAborted()
     if (promoted !== undefined) context.launch?.(promoted)
     return {}
@@ -133,13 +138,6 @@ export async function reconcilePrelaunch(context: ReconcileContext): Promise<Pre
     return releaseReservationAsFailed(context, active.runId)
   })
   return interrupted === undefined ? {} : { result: interrupted }
-}
-
-/** The shared rule (memory-core reflection/launcher-host.ts): only a launcher on this machine may be released here. */
-export async function launcherIsLocal(context: ReconcileContext, active: ReservedRun): Promise<boolean> {
-  if (active.launcherHostname === undefined) return false
-  const record = { hostname: active.launcherHostname, machineId: active.launcherMachineId }
-  return (await launcherHostOwnership(record, context)) === "local"
 }
 
 async function withRunFinalizeLock<T>(locksDir: string, runId: string, task: () => Promise<T>): Promise<T | undefined> {

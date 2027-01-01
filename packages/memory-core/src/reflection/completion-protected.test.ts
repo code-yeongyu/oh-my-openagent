@@ -77,7 +77,7 @@ describe("what a run may not do to an existing note (#16207)", () => {
   it("#given a dream #when it archives facts and touches a read_only note #then only the read_only note is restored", async () => {
     const { result, read } = await land("dream", {
       "notes/facts/2026-12.md": null,
-      "ARCHIVE.md": "# Archive\n\n- 2026-12 (notes/facts/2026-12.md): one fact, kept in short.\n",
+      "ARCHIVE.md": "# Archive\n\n- 2026-12 (notes/facts/2026-12.md): one fact, kept whole.\n- fact\n",
       "notes/locked.md": note("changed", "read_only: true\n"),
     })
 

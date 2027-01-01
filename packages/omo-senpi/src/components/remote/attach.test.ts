@@ -300,6 +300,40 @@ describe("attach rows: pending UI requests (#12750)", () => {
     await handle.detach()
   })
 
+  test("#given a sign-in's questions #when they arrive #then a choice carries its ids in the order of its labels and an input its placeholder; ids that repeat or do not match are left out", async () => {
+    const { owner, handle } = await attached({ sessionId: "engine-1", isStreaming: false, pendingDialogs: [] })
+    const events = reader(handle.events)
+    const choice = { ...SELECT, title: "How to sign in?", options: ["Browser", "Copy a code"] }
+    pushFrame(owner, { ...choice, id: "ui-7", optionIds: ["browser", "copy_code"] })
+    pushFrame(owner, { ...choice, id: "ui-8", optionIds: ["browser"] })
+    pushFrame(owner, { ...choice, id: "ui-10", optionIds: ["same", "same"] })
+    pushFrame(owner, {
+      type: "extension_ui_request",
+      id: "ui-9",
+      method: "input",
+      title: "Code",
+      placeholder: "http://localhost:1/cb",
+    })
+    const request = { kind: "select" as const, title: "How to sign in?", options: ["Browser", "Copy a code"] }
+    expect(await events.next("the choice")).toEqual({
+      kind: "frame",
+      request: { ...request, request_id: "ui-7", option_ids: ["browser", "copy_code"] },
+    })
+    expect(await events.next("the choice with too few ids")).toEqual({
+      kind: "frame",
+      request: { ...request, request_id: "ui-8" },
+    })
+    expect(await events.next("the choice whose ids repeat")).toEqual({
+      kind: "frame",
+      request: { ...request, request_id: "ui-10" },
+    })
+    expect(await events.next("the input")).toEqual({
+      kind: "frame",
+      request: { request_id: "ui-9", kind: "input", title: "Code", placeholder: "http://localhost:1/cb" },
+    })
+    await handle.detach()
+  })
+
   test("#given a secret dialog raised on this connection's own channel #when it is answered #then one frame_settled and pending is empty", async () => {
     const { owner, handle } = await attached({ sessionId: "engine-1", isStreaming: true, pendingDialogs: [] })
     const events = reader(handle.events)

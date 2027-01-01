@@ -190,7 +190,13 @@ export async function fireTimer(fixture: Fixture): Promise<void> {
   await fixture.wiring.whenIdle()
 }
 
-export function gateProbe(input: { readonly lastDreamAtMs?: number | null; readonly unreflectedBytes?: number } = {}): {
+export function gateProbe(
+  input: {
+    readonly lastDreamAtMs?: number | null
+    readonly unreflectedBytes?: number
+    readonly notesUnchangedSincePutBack?: boolean
+  } = {},
+): {
   readonly probe: DreamGateProbe
   readonly calls: { lastDreamAt: number; unreflectedBytes: number }
 } {
@@ -203,6 +209,7 @@ export function gateProbe(input: { readonly lastDreamAtMs?: number | null; reado
         calls.lastDreamAt += 1
         return input.lastDreamAtMs === undefined ? null : input.lastDreamAtMs
       },
+      notesUnchangedSincePutBack: async () => input.notesUnchangedSincePutBack === true,
       unreflectedBytes: async () => {
         calls.unreflectedBytes += 1
         return input.unreflectedBytes === undefined ? DREAM_VOLUME_GATE_BYTES + 1 : input.unreflectedBytes

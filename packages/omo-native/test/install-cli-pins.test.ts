@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { answerCompiledFastPath, runCompiledLauncher } from "../compile-entry"
 import { compiledUpdate, releaseAssetName } from "../compiled-update"
+import { FAKE_ENGINE_MODULE } from "./fake-engine.fixture"
 
 // Slice C1c (#14960) pins: the text, stream and exit code of `omo setup`, `omo update` and
 // `omo --version` / `-v` in both editions, written against the code before the install calls move
@@ -85,7 +86,7 @@ function updateFixture(): UpdateFixture {
       exports: { ".": "./dist/index.js", "./runtime-manifest.json": "./dist/bundle/runtime-manifest.json" },
     }),
   )
-  writeFile(join(senpiRoot, "dist", "index.js"), "export const fixture = true\n")
+  writeFile(join(senpiRoot, "dist", "index.js"), FAKE_ENGINE_MODULE)
   writeFile(join(senpiRoot, "dist", "bundle", "runtime-manifest.json"), "{}\n")
   writeFile(join(senpiRoot, "dist", "bundle", "cli.js"), "export {}\n")
   writeFile(join(senpiRoot, "dist", "core", "brand.js"), "export {}\n")
