@@ -6,6 +6,7 @@ import {
   DEFAULT_AGREEMENTS_POLICY as policy,
   admitAgreement,
   decode,
+  decideCommand,
   encode,
   type AgreementScope,
   type AgreementEvent,
@@ -354,21 +355,92 @@ test.each([2, 3])(
     }),
 )
 
-test("#given several statements exceeding the area limit together #when joined #then the person decides", () =>
+test.each(["manual", "overflow"] as const)(
+  "#given several statements extending a rule (%s) #when held #then one question cites both additions",
+  (kind) =>
+    withFile(async (file) => {
+      // given
+      const manual = decideCommand(
+        [],
+        { op: "add", scope: "project", text: encode({ text: "Label", about: "reports" }) },
+        Date.parse(date),
+      )
+      const initial = kind === "manual" ? [...manual.ops] : ops
+      const before = initial.map(line).join("\n") + "\n"
+      const row = projectAgreements(initial, { threshold: 3 }).rows.find((r) => decode(r.text).about === "reports")
+      if (!row) throw Error("Missing rule")
+      const areas = kind === "manual" ? ["archives", "drafts"] : ["a".repeat(72), "b".repeat(72)]
+      const calls = areas.map((area, i) =>
+        proposal(i, { ...rules[0], id: row.id, scope: row.scope }, "extend", area, "yes"),
+      )
+      for (const order of permutations(calls)) {
+        // when
+        const result = await batch(file, order, true, before, initial)()
+        const saved = parseLog(result.log.slice(before.length)).ops
+        // then
+        expect(saved.map((o) => o.op)).toEqual(["refuse"])
+        const questions = pickAgreementQuestions(
+          parseLog(result.log).ops,
+          3,
+          Date.parse(date + "T10:00:00Z"),
+        )?.questions
+        expect(questions?.map((q) => q.quote)).toEqual([calls.map((p) => p.call.quote).join(" ")])
+      }
+    }),
+)
+
+test("#given several statements naming one area in two capitalizations #when joined #then the area counts once with both quotes", () =>
   withFile(async (file) => {
     // given
-    const calls = ["a", "b"].map((letter, i) => proposal(i, rules[0], "extend", letter.repeat(72), "yes"))
+    const area = "customer support tickets from the western region escalation queue"
+    const calls = [area, area.toUpperCase()].map((a, i) => proposal(i, rules[0], "extend", a, "yes"))
     for (const order of permutations(calls)) {
       // when
       const result = await batch(file, order, true)()
       const saved = parseLog(result.log.slice(log.length)).ops
       // then
-      expect(saved.map((o) => o.op)).toEqual(["refuse"])
-      expect(
-        pickAgreementQuestions(parseLog(result.log).ops, 3, Date.parse(date + "T10:00:00Z"))?.questions,
-      ).toHaveLength(1)
+      expect(saved.flatMap((o) => (o.op === "new" ? [decode(o.text).about] : []))).toEqual(["reports, " + area])
+      expect(saved.flatMap((o) => (o.op === "source" ? [o.quote] : [])).sort()).toEqual(
+        calls.map((p) => p.call.quote).sort(),
+      )
     }
   }))
+
+test.each([rules[0], rules[2]])(
+  "#given several statements before a later repetition #when the first call is stale #then the contradiction still leaves no trace ($scope)",
+  (rule) =>
+    withFile(async (file) => {
+      // given
+      const later = await batch(file, [proposal(0, rule, "repeat", "", "yes")])()
+      const initial = parseLog(later.log).ops
+      const clauses = statements(rule, rule, true)
+      const extra: Proposal = {
+        call: {
+          action: "new",
+          date,
+          text: "Review",
+          about: "patches",
+          quote: "Always review patches.",
+          applies: "global",
+          source: { sessionId: "s", messageId: "2" },
+        },
+        vote: "yes",
+        scope: "global",
+      }
+      for (const calls of [clauses, [...clauses, extra]]) {
+        for (const order of permutations(calls)) {
+          // when
+          const run = batch(file, order, true, later.log, initial, "stale", true)
+          const result = await run()
+          const alone = await run(new Set(order.flatMap((p, i) => (p === extra ? [] : [i]))))
+          // then
+          expect(result.log).toBe(alone.log)
+          expect(result.events.map((e) => e.kind)).toEqual(["contradiction"])
+          expect(result.asked).toEqual(alone.asked)
+        }
+      }
+    }),
+)
 
 test("#given several statements including a rule repeated by name and by id #when a third contradicts it #then none count", () =>
   withFile(async (file) => {

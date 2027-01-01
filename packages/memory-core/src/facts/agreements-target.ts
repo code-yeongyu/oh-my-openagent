@@ -1,3 +1,4 @@
+import { citations } from "../agreements/questions"
 import { locateQuote } from "../agreements/admission-match"
 import { admitAgreement, proposedId } from "../agreements/admission"
 import {
@@ -95,7 +96,8 @@ export function renderAgreementsTarget(
         }
       }
       extensions.record(candidate, decision)
-      ops.push(...decision.ops)
+      for (const op of decision.ops)
+        ops.push(group && op.op === "refuse" && op.quote ? { ...op, quote: citations(group.quotes) } : op)
       const source = group && decision.ops.find((o) => o.op === "source")
       if (group && source) {
         const text = evidence(proposal.source.sessionId, proposal.source.messageId)?.text

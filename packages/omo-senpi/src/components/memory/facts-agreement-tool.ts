@@ -10,6 +10,7 @@ import {
   normalizeAgreementText,
   normalizeAgreementSubject,
   parseAgreementProposal,
+  projectAgreements,
   resolveAgreementTargets,
   DEFAULT_AGREEMENTS_POLICY,
   type AdmissionResult,
@@ -173,12 +174,12 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
           if (decision.outcome === "held_not_said") return wrongQuote()
           if (candidate.action === "extend" && decision.outcome === "unknown_rule")
             return invalidFields("Use an existing active rule id from agreements.")
-          // A refused proposal can leave a later citation new or timely after all.
+          // Even the first stale or repeated statement can contradict a later one about a live rule.
           const retry =
-            count > 0 &&
             (decision.outcome === "repeated" ||
               decision.outcome === "held_outdated" ||
-              decision.outcome === "held_conflict")
+              decision.outcome === "held_conflict") &&
+            (count > 0 || projectAgreements(ops, { threshold: policy.needsHumanThreshold }).rows.length > 0)
           if (decision.ops.length || needsAgreementCheck(decision) || retry) {
             if (count >= AGREEMENT_RECORD_LIMIT)
               return reject(`the agreement limit (${AGREEMENT_RECORD_LIMIT}) has been reached`)
