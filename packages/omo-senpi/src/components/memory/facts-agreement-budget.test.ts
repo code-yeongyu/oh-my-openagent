@@ -1,3 +1,4 @@
+import { agreementPrompt } from "./facts-agreement-prompts"
 import { budgetAgreements } from "./facts-agreement-budget"
 import { Agent } from "@code-yeongyu/senpi-agent-core"
 import { factsAgreementContract } from "./facts-agreement-tool"
@@ -148,10 +149,11 @@ test.each(["ordinary", "oversized", "context"])(
 test.each([
   [60000, 212000, true],
   [60170, 212000, true],
-  [30085, 120000, false],
-  [30000, 120000, false],
+  [30085, 120000, true],
+  [30000, 120000, true],
+  [32000, 120000, false],
   [29500, 120000, true],
-] as const)("the full child request fits with both tools at %i characters", async (length, contextWindow, fitsRule) => {
+] as const)("both full child requests fit separately at %i characters", async (length, contextWindow, fitsRule) => {
   // given
   const { identity, queue } = await fixture()
   await enqueue(queue, identity, "large", "large", "文".repeat(length))
@@ -174,7 +176,7 @@ test.each([
     { enabled: true, policy: { maxItems: 128, needsHumanThreshold: 3 } },
     { entries, envelope, model: () => model },
   )
-  const text = factsPrompt(serializeFactsPayload({ ...envelope, ...payload, entries, agreementEventVersion: 2 }))
+  const text = serializeFactsPayload({ ...envelope, ...payload, entries, agreementEventVersion: 2 })
   await checkRequest(text, model)
   // then
   if (fitsRule) expect(payload.agreements?.length).toBeGreaterThan(0)
@@ -182,21 +184,28 @@ test.each([
 })
 
 async function checkRequest(text: string, model: { maxTokens: number; contextWindow: number }) {
-  let fits = false
-  const tools = [factsRecordContract, factsAgreementContract].map((tool) => ({
-    ...tool,
-    label: tool.name,
-    execute: async () => ({ content: [], details: undefined }),
-  }))
-  const agent = new Agent({
-    initialState: { systemPrompt: loadFactsPersona(), tools },
-    streamFn(_model, context) {
-      fits = factsContextFits(context, model)
-      throw new Error("Captured request before transport")
-    },
-  })
-  await agent.prompt(text)
-  expect(fits).toBe(true)
+  for (const [systemPrompt, prompt, tool] of [
+    [loadFactsPersona(), factsPrompt(text), factsRecordContract],
+    [agreementPrompt, text, factsAgreementContract],
+  ] as const) {
+    let fits = false
+    const tools = [
+      {
+        ...tool,
+        label: tool.name,
+        execute: async () => ({ content: [], details: undefined }),
+      },
+    ]
+    const agent = new Agent({
+      initialState: { systemPrompt, tools },
+      streamFn(_model, context) {
+        fits = factsContextFits(context, model)
+        throw new Error("Captured request before transport")
+      },
+    })
+    await agent.prompt(prompt)
+    expect(fits).toBe(true)
+  }
 }
 
 test("seed 6: one agreement does not consume the room needed for message framing", async () => {
@@ -215,10 +224,21 @@ test("seed 6: one agreement does not consume the room needed for message framing
     { id: "0000000000", text: 'Check [about "docs"]0', scope: "global", by: "human", n: 0, status: "active" },
   ] as const
   const prompt = (list: ReturnType<typeof budgetAgreements>) =>
-    factsPrompt(serializeFactsPayload({ ...envelope, ...list, entries, agreementEventVersion: 2 }))
-  const messages = [{ role: "user", content: [{ type: "text", text: prompt(budgetAgreements(rows)) }] }]
-  const before = { systemPrompt: loadFactsPersona(), messages, tools: [factsRecordContract, factsAgreementContract] }
-  const tight = { contextWindow: Buffer.byteLength(JSON.stringify(before)) + 12288 + 45, maxTokens: 8192 }
+    serializeFactsPayload({ ...envelope, ...list, entries, agreementEventVersion: 2 })
+  const text = prompt(budgetAgreements(rows))
+  const bytes = (systemPrompt: string, prompt: string, tool: unknown) =>
+    Buffer.byteLength(
+      JSON.stringify({
+        systemPrompt,
+        messages: [{ role: "user", content: [{ type: "text", text: prompt }] }],
+        tools: [tool],
+      }),
+    )
+  const largest = Math.max(
+    bytes(agreementPrompt, text, factsAgreementContract),
+    bytes(loadFactsPersona(), factsPrompt(text), factsRecordContract),
+  )
+  const tight = { contextWindow: largest + 12288 + 45, maxTokens: 8192 }
   const model = { ...tight, contextWindow: tight.contextWindow + 4096 }
   // when
   const omitted = budgetAgreements(rows, { entries, envelope, model: () => tight })

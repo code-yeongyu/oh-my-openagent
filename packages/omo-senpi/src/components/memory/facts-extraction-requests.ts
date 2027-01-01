@@ -1,0 +1,159 @@
+import { readFile, writeFile } from "@oh-my-opencode/memory-core/fs"
+import { parseFactsExtractionJsonl, type FactsPayload } from "@oh-my-opencode/memory-core"
+import { join } from "node:path"
+import { checkAgreements } from "./facts-agreement-check"
+import { agreementPrompt, checkPrompt } from "./facts-agreement-prompts"
+import type { FactsAgreementTool } from "./facts-agreement-tool"
+import type { AgreementCapacity } from "./facts-agreements"
+import { requestFits } from "./facts-oversized-budget"
+import { createOversizedFactsGuard } from "./facts-oversized-child"
+import type { FactsExtractorRunnerOptions } from "./facts-runner-types"
+import {
+  runInProcessMemoryChild,
+  type InProcessMemoryChildState,
+  type StartChildInput,
+  type MemoryChildResult,
+} from "./in-process-memory-child"
+import { updateRunLedger } from "./worker/run-artifacts"
+
+interface Requests {
+  runId: string
+  deadlineMs: number
+  options: Pick<FactsExtractorRunnerOptions, "logger" | "createRunner" | "createSession">
+  onState?: (state: InProcessMemoryChildState) => void
+  oversized?: boolean
+  agreementCapacity?: AgreementCapacity
+}
+
+type Guard = ReturnType<typeof createOversizedFactsGuard>
+export async function runExtractions(
+  input: Requests,
+  facts: StartChildInput,
+  state: InProcessMemoryChildState,
+  guard: Guard | undefined,
+  extractionPath: string,
+  agreement?: { tool: FactsAgreementTool; path: string; payload: FactsPayload; text: string; guard?: Guard },
+) {
+  const children = new Set<InProcessMemoryChildState>()
+  const end = performance.now() + input.deadlineMs
+  state.cancel = () => {
+    state.cancelled = true
+    for (const child of children) child.cancel?.()
+  }
+  input.onState?.(state)
+
+  async function run(
+    spec: StartChildInput,
+    limit?: Guard,
+    onResponse?: (text: string) => void,
+  ): Promise<MemoryChildResult> {
+    if (state.cancelled) return { status: "failed", cause: "cancelled" }
+    const remaining = end - performance.now()
+    if (remaining <= 0) return { status: "failed", cause: "deadline" }
+    const child = { cancelled: false }
+    children.add(child)
+    const result = await runInProcessMemoryChild({
+      runId: input.runId,
+      deadlineMs: remaining,
+      state: child,
+      logger: input.options.logger,
+      createRunner: input.options.createRunner,
+      createSession: limit?.createSession ?? input.options.createSession,
+      setup: async () => {},
+      buildStart: () => spec,
+      onResponse,
+    })
+    if (result.status === "completed" && limit && !limit.succeeded()) return { status: "failed", cause: "child_failed" }
+    return result
+  }
+
+  async function rules(batch: NonNullable<typeof agreement>): Promise<MemoryChildResult> {
+    const names = [batch.tool.name]
+    const spec = {
+      ...facts,
+      taskId: "agreements-" + input.runId,
+      systemPrompt: agreementPrompt,
+      prompt: batch.text,
+      toolAllowlist: names,
+      ownApprovalMode: { allowTools: names },
+      memberScopedTools: [batch.tool],
+      thinkingLevel: "medium" as const,
+    }
+    const result = await run(spec, batch.guard)
+    batch.tool.deactivate()
+    if (result.status === "failed") return result
+    const model = spec.model
+    let serial = 0
+    const ask = async (prompt: string) => {
+      if (model && typeof model.contextWindow === "number" && !requestFits(checkPrompt, prompt, [], model)) return
+      let answer: string | undefined
+      const check =
+        input.oversized && model
+          ? createOversizedFactsGuard({
+              model,
+              budget: guard?.budget,
+              createSession: input.options.createSession,
+              onFailure: () => {},
+            })
+          : undefined
+      const checked = await run(
+        {
+          ...spec,
+          taskId: spec.taskId + "-check-" + serial++,
+          systemPrompt: checkPrompt,
+          prompt,
+          memberScopedTools: [],
+          toolAllowlist: [],
+          ownApprovalMode: { allowTools: [] },
+          thinkingLevel: "low",
+        },
+        check,
+        (text) => {
+          answer = text
+        },
+      )
+      return checked.status === "completed" ? answer : undefined
+    }
+    const checks = await checkAgreements(
+      await readFile(batch.path, "utf8"),
+      batch.payload,
+      input.agreementCapacity,
+      ask,
+    )
+    await updateRunLedger(join(facts.sessionDir, "ledger.json"), { agreementChecks: checks })
+    return result
+  }
+
+  try {
+    if (!agreement) return await run(facts, guard)
+    const [factResult, ruleResult] = await Promise.all([
+      run(facts, guard),
+      rules(agreement).catch(() => {
+        input.options.logger?.warn("Agreement extraction failed", { runId: input.runId })
+        return { status: "failed", cause: "child_failed" } as const
+      }),
+    ])
+    if (state.cancelled) return { status: "failed", cause: "cancelled" } as const
+    if (factResult.status === "failed" && ruleResult.status === "failed") return factResult
+    // Never commit partial output from a failed child. With no other work to save, keep the normal queue retry.
+    if (ruleResult.status === "failed") {
+      await writeFile(agreement.path, "")
+      if (!(await readFile(extractionPath, "utf8")).trim()) return ruleResult
+    } else if (factResult.status === "failed") {
+      if (!(await readFile(agreement.path, "utf8")).trim()) return factResult
+      await writeFile(extractionPath, "")
+    } else if ((await readFile(agreement.path, "utf8")).trim()) {
+      const raw = await readFile(extractionPath, "utf8")
+      try {
+        parseFactsExtractionJsonl(raw)
+      } catch {
+        input.options.logger?.warn("Invalid facts extraction", { runId: input.runId })
+        await writeFile(extractionPath, "")
+      }
+    }
+    return { status: "completed" } as const
+  } finally {
+    state.cancel = undefined
+    state.released = Promise.all([...children].map((child) => child.released)).then(() => undefined)
+  }
+}

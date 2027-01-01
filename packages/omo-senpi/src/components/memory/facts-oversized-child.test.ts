@@ -9,7 +9,7 @@ import { registrySnapshot } from "./facts-runner.test-support"
 
 type Stream = AgentSession["agent"]["streamFunction"]
 
-async function fixture() {
+async function fixture(budget?: { requests: number }) {
   const listeners = new Set<ChildSessionListener>()
   const model = registrySnapshot([{ id: "mock-1", contextWindow: 1_048_576, maxTokens: 8192 }]).find(
     "omo-mock",
@@ -52,6 +52,7 @@ async function fixture() {
     },
   }
   const guard = createOversizedFactsGuard({
+    budget,
     model,
     createSession: async () => child,
     onFailure: (reason) => failures.push(reason),
@@ -122,4 +123,20 @@ test("#given construction-time listeners #when compaction, reduced context, or o
     expect(f.listeners.size).toBe(0)
     expect(f.counts().disposed).toBe(true)
   }
+})
+
+test("#given separate oversized requests #when both extractors spend the budget #then a check cannot exceed it", async () => {
+  // given
+  const budget = { requests: 0 }
+  const facts = await fixture(budget)
+  const agreements = await fixture(budget)
+  const check = await fixture(budget)
+  // when
+  for (let i = 0; i < FACTS_REQUEST_LIMIT; i++) {
+    const f = i % 2 === 0 ? facts : agreements
+    expect(() => f.child.agent.streamFunction(f.model, normalizeContext({ messages: [] }))).toThrow(f.forwarded)
+  }
+  // then
+  expect(() => check.child.agent.streamFunction(check.model, normalizeContext({ messages: [] }))).toThrow("budget")
+  expect(check.calls).toHaveLength(0)
 })

@@ -50,6 +50,8 @@ export function renderAgreementsTarget(
         evidence,
         picture: before.picture,
       })
+      // A question or repetition at extraction can become a change against a different ledger.
+      if (record.confirmed === false && (decision.outcome === "admitted" || decision.outcome === "superseded")) continue
       if (candidate.action === "new" && decision.id) {
         const provisional = proposedId(candidate, evidence)
         if (provisional) aliases.set(provisional, decision.id)

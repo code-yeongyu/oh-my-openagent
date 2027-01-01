@@ -1,3 +1,4 @@
+import { agreementPrompt } from "./facts-agreement-prompts"
 import { expect, onTestFinished, test } from "bun:test"
 import type { AgentSession, CreateAgentSessionOptions } from "@code-yeongyu/senpi"
 import {
@@ -42,7 +43,8 @@ function childFactory(
       for (const listener of listeners) listener(event)
     }
     const tool = options.customTools?.find((tool) => tool.name === "record_fact") as FactsRecordTool | undefined
-    if (tool === undefined) throw new Error("missing facts tool")
+    if (!tool && !options.customTools?.some((t) => t.name === "record_agreement"))
+      throw Error("missing extraction tool")
     let release: (() => void) | undefined
     const streamFunction: AgentSession["agent"]["streamFunction"] = () => {
       throw new Error("fixture does not call a provider")
@@ -62,12 +64,14 @@ function childFactory(
         if (mode === "compaction_start" || mode === "resume_context_reduced") emit({ type: mode })
         if (mode === "length")
           emit({ type: "message_end", message: { role: "assistant", stopReason: "length", content: [] } })
-        const result = await tool.execute("fact", {
-          scope: "project",
-          text: mode === "bytes" ? "x".repeat(131_072) : "spaces supersedes tabs",
-          date: "2026-08-10",
-        })
-        if (mode !== "success") expect(result.isError).toBe(true)
+        if (tool) {
+          const result = await tool.execute("fact", {
+            scope: "project",
+            text: mode === "bytes" ? "x".repeat(131_072) : "spaces supersedes tabs",
+            date: "2026-08-10",
+          })
+          if (mode !== "success") expect(result.isError).toBe(true)
+        }
         emit({ type: "message_end", message: { role: "assistant", content: [], stopReason: "stop" } })
       },
       steer: async () => "handled",
@@ -120,12 +124,12 @@ test("#given ordinary work and two eligible oversized entries #when draining #th
   const ledgers = await runLedgers(f.identity)
   expect(ledgers.map((ledger) => ledger.queued.length)).toEqual([1, 1, 1])
   expect(ledgers[0]?.queued[0]?.conversationId).toBe("small")
-  expect(f.prompts).toHaveLength(3)
-  for (const prompt of f.prompts.slice(1)) {
-    const payload = JSON.parse(prompt.slice(prompt.indexOf("\n\n") + 2))
+  expect(f.prompts).toHaveLength(6)
+  for (const prompt of f.prompts.slice(2)) {
+    const payload = JSON.parse(prompt.slice(prompt.indexOf("{")))
     expect(payload.entries[0].entries[0].text).toBe(SOURCE)
   }
-  for (const options of f.captured.slice(1)) {
+  for (const options of f.captured.slice(2)) {
     expect(options.settingsManager?.getRetryFallbackSettings().modelFallback).toBe(false)
     expect(options.settingsManager?.getRetrySettings().maxRetries).toBe(0)
     expect(options.model?.id).toBe("mock-1")
@@ -142,7 +146,7 @@ test("#given a first-prompt guard failure or constructor crash #when the child s
     expect((await new FactsExtractorRunner(f.options).launchPending()).status).toBe("failed")
     expect(await f.queue.listPending()).toEqual(pending)
     expect(await readFile(factsQueuePaths(f.identity.paths).consumedPath, "utf8")).toBe(consumed)
-    expect(f.captured).toHaveLength(1)
+    expect(f.captured).toHaveLength(2)
     const repo = new GitMemoryRepo({ dir: f.identity.paths.repo, agentId: f.identity.id })
     expect((await repo.log()).filter((commit) => commit.trailers["Omo-Facts-Batch"] !== undefined)).toHaveLength(0)
   }
@@ -190,7 +194,7 @@ test("#given oversized apply commits before queue cleanup crashes #when reconcil
   expect(await f.queue.listPending()).toHaveLength(0)
   const repo = new GitMemoryRepo({ dir: f.identity.paths.repo, agentId: f.identity.id })
   expect((await repo.log()).filter((commit) => commit.trailers["Omo-Facts-Batch"] !== undefined)).toHaveLength(1)
-  expect(f.captured).toHaveLength(1)
+  expect(f.captured).toHaveLength(2)
 }, 30_000)
 
 test("#given a small and an oversized entry #when real children extract both #then the oversized run sends the same facts persona", async () => {
@@ -257,17 +261,20 @@ test("#given a small and an oversized entry #when real children extract both #th
     resolveModelRegistry: () => registry,
   })
   expect((await new FactsExtractorRunner(options).launchPending()).status).toBe("no_facts")
-  expect(sent.map((request) => request.large)).toEqual([false, true])
-  expect(sent[0]?.system).toStartWith(loadFactsPersona().trim())
-  expect(sent[1]?.system).toBe(sent[0]?.system)
+  expect(sent.map((request) => request.large)).toEqual([false, false, true, true])
+  for (const persona of [loadFactsPersona(), agreementPrompt]) {
+    const matches = sent.filter((s) => String(s.system).startsWith(persona.trim()))
+    expect(matches.map((s) => s.large)).toEqual([false, true])
+    expect(matches[1]?.system).toBe(matches[0]?.system)
+  }
   if (!oversized) throw Error("Missing oversized request")
-  // Include the system instructions the child adds to the persona, both tools, framing and output.
+  // Include the system instructions the child adds to each persona, its tool, framing and output.
   expect(oversized.payload.agreements).toBeDefined()
   const required = oversized.bytes + 8192 + 4096
   expect(admitOversizedFacts(oversized.payload, { contextWindow: required - 1, maxTokens: 8192 })).toBe(false)
 })
 
-test.each([{ sizes: [96600] }, { sizes: [49000, 49000] }])(
+test.each([{ sizes: [96600] }, { sizes: [105000] }, { sizes: [49000, 49000] }])(
   "#given a tight model window #when extracting %j bytes #then only fitting requests leave the queue",
   async ({ sizes }) => {
     // given
@@ -288,11 +295,16 @@ test.each([{ sizes: [96600] }, { sizes: [49000, 49000] }])(
     // then
     const payloads = prompts.map((prompt) => JSON.parse(prompt.slice(prompt.indexOf("{"))) as FactsPayload)
     expect(payloads.every((payload) => childRequestFits(payload, model))).toBe(true)
-    expect(payloads.map((p) => p.entries.length)).toEqual(sizes.length === 1 ? [] : [1, 1])
+    const parked = sizes[0] === 105000
+    const factsOnly = sizes[0] === 96600
+    expect(payloads.map((p) => p.entries.length)).toEqual(
+      parked ? [] : factsOnly ? [1] : Array(2 * sizes.length).fill(1),
+    )
+    if (factsOnly) expect(payloads[0]?.agreements).toBeUndefined()
     expect(await queue.listPending()).toEqual([])
     const failures = await new FactsFailureStore({ identityPaths: identity.paths }).readFailures()
     expect(failures.entries).toMatchObject(
-      sizes.length === 1 ? [{ conversationId: "tight-0", state: "parked", lastReason: "payload_entry_oversize" }] : [],
+      parked ? [{ conversationId: "tight-0", state: "parked", lastReason: "payload_entry_oversize" }] : [],
     )
   },
 )

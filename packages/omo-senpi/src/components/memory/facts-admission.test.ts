@@ -42,8 +42,7 @@ async function extractor(script: Script, rules: (typeof cases)[number]["existing
         const tool = (spec.memberScopedTools as readonly FactsAgreementTool[]).find(
           (t) => t.name === FACTS_AGREEMENT_TOOL_NAME,
         )
-        if (!tool) throw Error("Missing agreement tool")
-        await script(tool, JSON.parse(spec.prompt.slice(spec.prompt.indexOf("\n\n") + 2)))
+        if (tool) await script(tool, JSON.parse(spec.prompt))
         return runner.start(spec)
       },
     }
@@ -222,6 +221,7 @@ test("#given a completed extraction #when a restart finds extra proposals #then 
   await expect(interrupted.launchPending()).rejects.toThrow("stopped")
   const file = join(await onlyRunDir(identity), FACTS_AGREEMENTS_FILENAME)
   for (const extra of [
+    { text: "Unchecked", about: "another subject" },
     { text: "From a program", source: { ...source, messageId: "bot" } },
     { text: "Forged", source: { ...source, messageId: "bot", origin: "person", sentAt: sent_at } },
     { text: "Wrong quote", quote: "Skip this" },

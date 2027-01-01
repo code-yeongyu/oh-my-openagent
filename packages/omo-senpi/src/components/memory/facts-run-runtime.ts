@@ -52,11 +52,20 @@ export async function prepareFactsExtraction(
     const planned = ledger.applyRecovery?.recordsHash
     const current = payload.agreementEventVersion === 2
     const recorded = current && raw.trim() ? await recordedPayload(runDir, payload, logger) : undefined
-    const proposals = current
+    const parsed = current
       ? parseAgreementProposalsJsonl(raw, recorded ?? payload, (index) =>
           logger?.warn("agreement record refused", { runId: ledger.runId, record: index + 1 }),
         )
       : undefined
+    const checks = ledger.agreementChecks
+    const proposals =
+      checks === undefined
+        ? parsed
+        : parsed?.flatMap((proposal) => {
+            const check = checks[factsRecordsHash([], [proposal])]
+            if (!check) return []
+            return [{ ...proposal, confirmed: check === "yes" }]
+          })
     let agreements =
       proposals ??
       (planned

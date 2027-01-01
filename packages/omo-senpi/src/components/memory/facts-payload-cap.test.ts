@@ -59,7 +59,7 @@ describe("facts payload byte cap", () => {
           start: async (spec: ChildSpec) => {
             const payload = await readFile(join(spec.sessionDir, "facts-payload.json"), "utf8")
             filePayloads.push(payload)
-            promptPayloads.push(spec.prompt.slice(spec.prompt.indexOf("\n\n") + 2))
+            promptPayloads.push(spec.prompt.slice(spec.prompt.indexOf("{")))
             return real.start(spec)
           },
         }
@@ -71,10 +71,10 @@ describe("facts payload byte cap", () => {
 
     // then
     expect(result.status).toBe("committed")
-    expect(filePayloads).toHaveLength(1)
+    expect(filePayloads).toHaveLength(2)
     const payload = JSON.parse(filePayloads[0] ?? "null") as FactsPayload
     expect(filePayloads[0]).toBe(serializeFactsPayload(payload))
-    expect(filePayloads[0]).toBe(promptPayloads[0])
+    expect(filePayloads).toEqual(promptPayloads)
   }, 60_000)
 
   test("#given a backlog larger than the cap #when a launch runs #then the payload stays within the cap and only shipped endpoints are consumed", async () => {

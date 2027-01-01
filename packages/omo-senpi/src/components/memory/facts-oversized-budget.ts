@@ -6,6 +6,7 @@ import {
   type FactsPayload,
 } from "@oh-my-opencode/memory-core"
 
+import { agreementPrompt } from "./facts-agreement-prompts"
 import { factsAgreementContract } from "./facts-agreement-tool"
 import { FACTS_RECORD_TOOL_NAME, factsRecordContract } from "./facts-record-tool"
 
@@ -24,7 +25,7 @@ const NORMALIZATION_BYTES = 128
 export type FactsModelCapacity = { readonly contextWindow: number; readonly maxTokens: number }
 
 export function factsPrompt(payloadText: string): string {
-  return `Extract durable facts with ${FACTS_RECORD_TOOL_NAME}. If ${factsAgreementContract.name} is available, independently check each turn for agreements and record them even when there are no facts. Match known rules before skipping task-only orders. Omit unused fields entirely and use only rule IDs from the list or earlier replies.\n\n${payloadText}`
+  return `Extract durable facts with ${FACTS_RECORD_TOOL_NAME}.\n\n${payloadText}`
 }
 
 export function factsContextFits(context: unknown, model: FactsModelCapacity): boolean {
@@ -59,19 +60,21 @@ export function childRequestFits(payload: FactsPayload, model: unknown) {
     typeof model.maxTokens !== "number"
   )
     return undefined
+  const capacity = { contextWindow: model.contextWindow, maxTokens: model.maxTokens }
   const text = serializeFactsPayload({ ...payload, agreementEventVersion: 2 })
   return (
     Buffer.byteLength(text, "utf8") <= FACTS_OVERSIZED_BYTES &&
-    factsContextFits(
-      {
-        systemPrompt: loadFactsPersona(),
-        messages: [{ role: "user", content: [{ type: "text", text: factsPrompt(text) }] }],
-        tools: payload.agreements === undefined ? [factsRecordContract] : [factsRecordContract, factsAgreementContract],
-      },
-      {
-        contextWindow: model.contextWindow - CHILD_INSTRUCTION_RESERVE - NORMALIZATION_BYTES,
-        maxTokens: model.maxTokens,
-      },
-    )
+    requestFits(loadFactsPersona(), factsPrompt(text), [factsRecordContract], capacity) &&
+    (payload.agreements === undefined || requestFits(agreementPrompt, text, [factsAgreementContract], capacity))
+  )
+}
+
+export function requestFits(systemPrompt: string, text: string, tools: readonly unknown[], model: FactsModelCapacity) {
+  return factsContextFits(
+    { systemPrompt, messages: [{ role: "user", content: [{ type: "text", text }] }], tools },
+    {
+      contextWindow: model.contextWindow - CHILD_INSTRUCTION_RESERVE - NORMALIZATION_BYTES,
+      maxTokens: model.maxTokens,
+    },
   )
 }

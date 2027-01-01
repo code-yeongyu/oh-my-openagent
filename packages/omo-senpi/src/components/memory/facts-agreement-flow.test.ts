@@ -13,7 +13,6 @@ import {
   projectTranscriptEntries,
   buildDefaultSeedFiles,
   readLedger,
-  loadFactsPersona,
 } from "@oh-my-opencode/memory-core"
 import { OmoConfigSchema } from "@oh-my-opencode/omo-config-core"
 import type { ChildHandle, ChildSpec, InProcessRunnerLike } from "@oh-my-opencode/senpi-task"
@@ -29,7 +28,8 @@ import { readFactsAgreementsPayload } from "./facts-agreements"
 import type { FactsAgreementTool } from "./facts-agreement-tool"
 import { FACTS_AGREEMENT_TOOL_NAME } from "./facts-agreement-tool"
 import type { FactsExtractorRunnerOptions } from "./facts-runner-types"
-import { fixture, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
+import { agreementPrompt } from "./facts-agreement-prompts"
+import { fixture, runnerOptions, FactsExtractorRunner, scriptedConfirmation } from "./facts-runner.test-support"
 
 const MONITOR = "Never filter the message monitor output"
 const MONITOR_ID = agreementId(MONITOR)
@@ -74,7 +74,7 @@ function handle(spec: ChildSpec): ChildHandle {
     followUp: async () => undefined,
     abort: async () => undefined,
     subscribe: () => () => undefined,
-    waitForIdle: async () => ({ status: "completed", finalResponse: "" }),
+    waitForIdle: async () => ({ status: "completed", finalResponse: scriptedConfirmation(spec) }),
     lastAssistantText: () => undefined,
     dispose: async () => undefined,
   }
@@ -89,6 +89,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     const logger = { info: () => undefined, error: () => undefined, warn: (...args: unknown[]) => warnings.push(args) }
     const createRunner = (): InProcessRunnerLike => ({
       start: async (spec: ChildSpec) => {
+        if (!spec.toolAllowlist?.includes(FACTS_AGREEMENT_TOOL_NAME)) return handle(spec)
         const rule = {
           action: "new",
           applies: "global",
@@ -131,6 +132,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     let messageId = "m2"
     const createRunner = (): InProcessRunnerLike => ({
       start: async (spec: ChildSpec) => {
+        if (!spec.toolAllowlist?.includes(FACTS_AGREEMENT_TOOL_NAME)) return handle(spec)
         const tool = (spec.memberScopedTools as readonly AgreementToolLike[] | undefined)?.find(
           (candidate) => candidate.name === FACTS_AGREEMENT_TOOL_NAME,
         )
@@ -197,9 +199,10 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     } = {}
     const createRunner = (): InProcessRunnerLike => ({
       start: async (spec: ChildSpec): Promise<ChildHandle> => {
+        if (!spec.toolAllowlist?.includes(FACTS_AGREEMENT_TOOL_NAME)) return handle(spec)
         seen.allowlist = spec.toolAllowlist
         seen.persona = spec.systemPrompt
-        const payload = JSON.parse(spec.prompt.slice(spec.prompt.indexOf("\n\n") + 2)) as {
+        const payload = JSON.parse(spec.prompt) as {
           readonly agreements?: readonly { readonly id: string }[]
         }
         seen.payloadIds = payload.agreements?.map((item) => item.id)
@@ -241,7 +244,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     expect((await readLedger(repo)).ops).toContainEqual(
       expect.objectContaining({ op: "source", id: MONITOR_ID, speaker: "person" }),
     )
-    expect(seen.persona).toBe(loadFactsPersona())
+    expect(seen.persona).toBe(agreementPrompt)
     expect(seen.tool).toMatchObject({
       description: expect.any(String),
       parameters: {
@@ -301,6 +304,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     let droppedHead: string | null = null
     const createRunner = (): InProcessRunnerLike => ({
       start: async (spec: ChildSpec): Promise<ChildHandle> => {
+        if (!spec.toolAllowlist?.includes(FACTS_AGREEMENT_TOOL_NAME)) return handle(spec)
         const tool = (spec.memberScopedTools as readonly AgreementToolLike[] | undefined)?.find(
           (candidate) => candidate.name === FACTS_AGREEMENT_TOOL_NAME,
         )
@@ -355,6 +359,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
     await repo.init({ seedFiles: [...buildDefaultSeedFiles(), { relativePath: AGREEMENTS_PATH, content: full }] })
     const createRunner = (): InProcessRunnerLike => ({
       start: async (spec: ChildSpec): Promise<ChildHandle> => {
+        if (!spec.toolAllowlist?.includes(FACTS_AGREEMENT_TOOL_NAME)) return handle(spec)
         const tool = (spec.memberScopedTools as readonly AgreementToolLike[] | undefined)?.find(
           (candidate) => candidate.name === FACTS_AGREEMENT_TOOL_NAME,
         )
@@ -435,6 +440,7 @@ async function fullLedgerRefusal(staged: boolean, flagged = false) {
   const answers: Awaited<ReturnType<FactsAgreementTool["execute"]>>[] = []
   const createRunner = (): InProcessRunnerLike => ({
     start: async (spec: ChildSpec) => {
+      if (!spec.toolAllowlist?.includes(FACTS_AGREEMENT_TOOL_NAME)) return handle(spec)
       if (staged) {
         // A run may have staged a proposal while there was still room.
         await writeFile(join(spec.sessionDir, "agreements.jsonl"), `${JSON.stringify(record)}\n`)

@@ -287,10 +287,8 @@ describe("launchFactsInProcess child grant", () => {
       started.map((spec) => ({ toolAllowlist: spec.toolAllowlist, ownApprovalMode: spec.ownApprovalMode })),
     ).toEqual([
       { toolAllowlist: [FACTS_RECORD_TOOL_NAME], ownApprovalMode: { allowTools: [FACTS_RECORD_TOOL_NAME] } },
-      {
-        toolAllowlist: [FACTS_RECORD_TOOL_NAME, FACTS_AGREEMENT_TOOL_NAME],
-        ownApprovalMode: { allowTools: [FACTS_RECORD_TOOL_NAME, FACTS_AGREEMENT_TOOL_NAME] },
-      },
+      { toolAllowlist: [FACTS_RECORD_TOOL_NAME], ownApprovalMode: { allowTools: [FACTS_RECORD_TOOL_NAME] } },
+      { toolAllowlist: [FACTS_AGREEMENT_TOOL_NAME], ownApprovalMode: { allowTools: [FACTS_AGREEMENT_TOOL_NAME] } },
     ])
   })
 })

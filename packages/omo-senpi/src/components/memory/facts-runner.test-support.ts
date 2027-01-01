@@ -121,6 +121,12 @@ export async function enqueue(
   })
 }
 
+export function scriptedConfirmation(spec: ChildSpec) {
+  if (spec.toolAllowlist?.length) return ""
+  const { cited } = JSON.parse(spec.prompt)
+  return JSON.stringify({ holds_again: "yes", words: cited.text })
+}
+
 export function runnerOptions(
   root: string,
   identity: MemoryIdentity,
@@ -168,26 +174,29 @@ export function runnerOptions(
         if (mode === "fail") throw new Error("facts child failed")
         if (mode === "timeout") return await new Promise<ChildHandle>(() => undefined)
         const tool = createFactsRecordTool({ exchanges: [], extractionPath: join(spec.sessionDir, "extraction.jsonl") })
-        const payloadStart = spec.prompt.indexOf("\n\n")
-        const payload = JSON.parse(spec.prompt.slice(payloadStart + 2)) as { readonly entries: readonly unknown[] }
-        if (mode === "fact" || mode === "model-fallback") {
-          await tool.execute("fact-1", {
-            scope: "project",
-            text: `fixture consumed ${payload.entries.length} queue entries`,
-            date: "2026-08-10",
-          })
-        } else if (mode === "person") {
-          await tool.execute("fact-1", {
-            scope: "person",
-            person: { name: "Mina", aliases: ["Min"] },
-            text: "Mina prefers concise reviews.",
-            date: "2026-08-10",
-          })
-        } else if (mode === "malformed") {
-          await appendFile(
-            join(spec.sessionDir, "extraction.jsonl"),
-            '{"scope":"project","person":{"name":"Mina","aliases":[]},"text":"bad","date":"2026-08-10"}\n',
-          )
+        const payload = JSON.parse(spec.prompt.slice(spec.prompt.indexOf("{"))) as {
+          readonly entries: readonly unknown[]
+        }
+        if (spec.toolAllowlist?.includes("record_fact")) {
+          if (mode === "fact" || mode === "model-fallback") {
+            await tool.execute("fact-1", {
+              scope: "project",
+              text: `fixture consumed ${payload.entries.length} queue entries`,
+              date: "2026-08-10",
+            })
+          } else if (mode === "person") {
+            await tool.execute("fact-1", {
+              scope: "person",
+              person: { name: "Mina", aliases: ["Min"] },
+              text: "Mina prefers concise reviews.",
+              date: "2026-08-10",
+            })
+          } else if (mode === "malformed") {
+            await appendFile(
+              join(spec.sessionDir, "extraction.jsonl"),
+              '{"scope":"project","person":{"name":"Mina","aliases":[]},"text":"bad","date":"2026-08-10"}\n',
+            )
+          }
         }
         return {
           task_id: spec.taskId,
@@ -197,7 +206,7 @@ export function runnerOptions(
           followUp: async () => undefined,
           abort: async () => undefined,
           subscribe: () => () => undefined,
-          waitForIdle: async () => ({ status: "completed", finalResponse: "" }),
+          waitForIdle: async () => ({ status: "completed", finalResponse: scriptedConfirmation(spec) }),
           lastAssistantText: () => undefined,
           dispose: async () => undefined,
         }

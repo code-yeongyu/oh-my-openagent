@@ -22,6 +22,7 @@ export interface RunInProcessMemoryChildInput {
   readonly createSession?: CreateChildSession
   readonly setup: () => Promise<void>
   readonly buildStart: (taskRuntime: TaskRuntime) => StartChildInput
+  readonly onResponse?: (text: string) => void
   readonly onHandle?: (handle: ChildHandle) => void
   readonly onState?: (state: InProcessMemoryChildState) => void
   readonly onSetupSettled?: () => void
@@ -119,6 +120,7 @@ export async function runInProcessMemoryChild(input: RunInProcessMemoryChildInpu
       return { status: "failed", cause: turn === "deadline" ? "deadline" : "cancelled" }
     }
     if (turn.status !== "completed") return { status: "failed", cause: "child_failed" }
+    input.onResponse?.(turn.finalResponse)
     return { status: "completed" }
   } catch (error: unknown) {
     input.logger?.warn("memory child session creation failed", {

@@ -15,7 +15,9 @@ export function createOversizedFactsGuard(input: {
   readonly model: FactsModelCapacity & { readonly provider: string; readonly id: string }
   readonly createSession?: CreateChildSession
   readonly onFailure: (reason: string) => void
+  readonly budget?: { requests: number }
 }) {
+  const budget = input.budget ?? { requests: 0 }
   let failed = false
   let installed = false
   let session: GuardedSession | undefined
@@ -43,7 +45,6 @@ export function createOversizedFactsGuard(input: {
     session = child as GuardedSession
     session.setAutoCompactionEnabled(false)
     const originalStream = session.agent.streamFunction
-    let requests = 0
     session.agent.streamFunction = (model, context, options) => {
       if (
         failed ||
@@ -51,13 +52,13 @@ export function createOversizedFactsGuard(input: {
         model.id !== input.model.id ||
         model.contextWindow < input.model.contextWindow ||
         model.maxTokens < input.model.maxTokens ||
-        requests >= FACTS_REQUEST_LIMIT ||
+        budget.requests >= FACTS_REQUEST_LIMIT ||
         !factsContextFits(context, model)
       ) {
         fail("facts child exceeded its model, request, or complete-context budget")
         throw new Error("facts child exceeded its model, request, or complete-context budget")
       }
-      requests += 1
+      budget.requests += 1
       return originalStream(model, context, {
         ...options,
         maxTokens: Math.min(FACTS_OUTPUT_TOKENS, input.model.maxTokens),
@@ -88,5 +89,5 @@ export function createOversizedFactsGuard(input: {
     installed = true
     return child
   }
-  return { createSession, fail, succeeded: () => installed && !failed }
+  return { budget, createSession, fail, succeeded: () => installed && !failed }
 }

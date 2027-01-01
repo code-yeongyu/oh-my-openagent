@@ -100,6 +100,7 @@ export function parseAgreementRecordsJsonl(
 
 /** Only the candidate is saved. The parent binds its evidence when opening the extraction. */
 export interface AgreementProposal {
+  readonly confirmed?: boolean
   readonly candidate: AgreementCandidate
   readonly evidence: AdmissionContext["evidence"]
   onRefused(): void

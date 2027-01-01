@@ -28,6 +28,7 @@ async function engineFixture(
   options: {
     readonly holdFirstExtraction?: boolean
     /** The extraction calls answered to each extraction request, in order; a request past the end answers "Done.". */
+    readonly agreementCalls?: readonly (readonly ExtractionArgs[])[]
     readonly extractionCalls?: readonly (readonly ExtractionArgs[])[]
   } = {},
 ) {
@@ -35,7 +36,8 @@ async function engineFixture(
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
   await repo.init({ seedFiles: buildDefaultSeedFiles() })
   const headBefore = await repo.head()
-  const requests: Array<{ readonly model: string; readonly extraction: boolean }> = []
+  const requests: Array<{ readonly model: string; readonly extraction: boolean; readonly agreement: boolean }> = []
+  let agreementCalls = 0
   let extractionCalls = 0
   const extractionStarted = Promise.withResolvers<void>()
   const releaseExtraction = Promise.withResolvers<void>()
@@ -47,15 +49,21 @@ async function engineFixture(
         return new Response("invalid request", { status: 400 })
       }
       const extraction = "tools" in body && JSON.stringify(body.tools).includes(FACTS_RECORD_TOOL_NAME)
-      requests.push({ model: body.model, extraction })
+      const agreement = "tools" in body && JSON.stringify(body.tools).includes(FACTS_AGREEMENT_TOOL_NAME)
+      requests.push({ model: body.model, extraction, agreement })
+      if (agreement) agreementCalls += 1
       if (extraction) extractionCalls += 1
       if (options.holdFirstExtraction && extraction && extractionCalls === 1) {
         extractionStarted.resolve()
         await releaseExtraction.promise
       }
-      const scripted = extraction ? options.extractionCalls?.[extractionCalls - 1] : undefined
+      const scripted = agreement
+        ? options.agreementCalls?.[agreementCalls - 1]
+        : extraction
+          ? options.extractionCalls?.[extractionCalls - 1]
+          : undefined
       const recordsFact =
-        options.extractionCalls === undefined
+        !agreement && options.extractionCalls === undefined
           ? extraction && extractionCalls === (options.holdFirstExtraction ? 2 : 1)
           : scripted !== undefined
       const calls = scripted ?? [{ scope: "project", text: "The project uses Bun.", date: "2026-10-11" }]
@@ -389,11 +397,8 @@ test("#given a second wrong quote beside a fact #when the child tries again #the
   const rule = { action: "new", applies: "global", date, text, about: "reviews", source }
   const fact = { scope: "project", date, text: "The project uses Bun." }
   const f = await engineFixture({
-    extractionCalls: [
-      [{ ...rule, quote: "Wrong" }],
-      [{ ...rule, quote: "Still wrong" }, fact],
-      [{ ...rule, quote: text }],
-    ],
+    extractionCalls: [[fact]],
+    agreementCalls: [[{ ...rule, quote: "Wrong" }], [{ ...rule, quote: "Still wrong" }], [{ ...rule, quote: text }]],
   })
   const sent_at = date + "T10:00:00Z"
   await f.queue.enqueue({
@@ -412,7 +417,8 @@ test("#given a second wrong quote beside a fact #when the child tries again #the
   await run.drain()
   // then
   expect((await readLedger(f.repo)).rows).toEqual([])
-  expect(f.requests.filter((request) => request.extraction)).toHaveLength(3)
+  expect(f.requests.filter((request) => request.extraction)).toHaveLength(2)
+  expect(f.requests.filter((request) => request.agreement)).toHaveLength(2)
   expect(await Bun.file(join(f.repo.dir, "notes/facts/2026-10.md")).text()).toContain(fact.text)
   expect(await f.queue.listPending()).toHaveLength(0)
 })
