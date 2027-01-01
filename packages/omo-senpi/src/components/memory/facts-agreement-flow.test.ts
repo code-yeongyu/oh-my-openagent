@@ -668,6 +668,9 @@ test.each([
   ["en", "tui"],
   ["ko", "rpc"],
   ["en", "mixed"],
+  ["en", "lease"],
+  ["en", "partial"],
+  ["en", "shared"],
   ["en", "windows"],
   ["en", "label"],
   ["ko", "quoted"],
@@ -684,9 +687,18 @@ test.each([
         : language === "en"
           ? "From now on filter the message monitor."
           : "앞으로 메시지 모니터를 필터링해 줘."
-  const mixed = mode === "mixed"
-  const fact = "We booked Maple Hall."
-  const text = mixed ? fact + " " + wish : wish
+  const mixed = ["mixed", "lease", "partial", "shared"].includes(mode)
+  const fact =
+    mode === "lease"
+      ? "Monica signed the lease."
+      : mode === "partial"
+        ? "Marta signed the lease."
+        : mode === "shared"
+          ? "Monica bought a monitor."
+          : "We booked Maple Hall."
+  const text = mixed
+    ? fact + " " + (mode === "partial" ? wish.slice(0, -1) + " so only alerts are visible." : wish)
+    : wish
   const evidence: string[][] = []
   await enqueueRule(queue, identity.id, "m2", text)
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
@@ -708,7 +720,11 @@ test.each([
             ...handle(spec),
             waitForIdle: async () => ({
               status: "completed" as const,
-              finalResponse: JSON.stringify({ after_end: "yes", differs: "yes", words: wish }),
+              finalResponse: JSON.stringify({
+                after_end: "yes",
+                differs: "yes",
+                words: mode === "partial" ? wish.slice(0, -1) : wish,
+              }),
             }),
           }
       }

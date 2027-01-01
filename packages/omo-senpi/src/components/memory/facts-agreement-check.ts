@@ -170,12 +170,21 @@ export function noteEvidence(
   const untouched = people.some((row) => !wishes.has(row))
   const turns = people.flatMap((row) => {
     const quotes = wishes.get(row)
-    if (!quotes) return [row.text]
+    if (!quotes) {
+      if (wishes.size) for (const word of contentWords(row.text)) remaining.add(word)
+      return [row.text]
+    }
     const text = row.text.normalize("NFKC").replace(/\s+/gu, " ").trim()
     const spans = quotes.flatMap((quote) => {
       const spans: [number, number][] = []
-      for (let i = text.indexOf(quote); i >= 0; i = text.indexOf(quote, i + 1)) spans.push([i, i + quote.length])
-      for (const word of matterWords(quote)) excluded.add(word)
+      for (let i = text.indexOf(quote); i >= 0; i = text.indexOf(quote, i + 1)) {
+        const stop = i + quote.length
+        const tail = /[.!?。！？]$/u.test(quote)
+          ? ""
+          : (text.slice(stop).match(/^[^.!?。！？]*[.!?。！？]?/u)?.[0] ?? "")
+        spans.push([i, stop + tail.length])
+        for (const word of contentWords(quote + tail)) excluded.add(word)
+      }
       return spans
     })
     const parts: string[] = []
@@ -185,7 +194,7 @@ export function noteEvidence(
       end = Math.max(end, stop)
     }
     parts.push(text.slice(end).trim())
-    for (const word of matterWords(parts.join(" "))) remaining.add(word)
+    for (const word of contentWords(parts.join(" "))) remaining.add(word)
     return parts.filter((part) =>
       untouched ? contentWords(part).some((word) => subjects.has(word)) : /[\p{L}\p{N}]/u.test(part),
     )
@@ -195,8 +204,9 @@ export function noteEvidence(
     untouched,
     eligible({ text }: { text: string }) {
       if (!wishes.size) return true
-      const words = matterWords(text)
-      return !words.some((word) => excluded.has(word)) && (untouched || words.some((word) => remaining.has(word)))
+      const words = [...new Set(contentWords(text))]
+      const overlap = (source: Set<string>) => words.filter((word) => source.has(word)).length
+      return overlap(remaining) > overlap(excluded)
     },
   }
 }

@@ -139,7 +139,7 @@ export async function runExtractions(
     if (!extracted.length) return result
     await ruleCheck
     const { turns, eligible, untouched } = noteEvidence(people, wishes, extracted)
-    // Keep the original verifier request for other turns. A wish still vetoes any overlapping note.
+    // Keep the original verifier request for other turns.
     const records = untouched ? extracted : extracted.filter(eligible)
     if (!turns.length || !records.length) {
       await writeFile(extractionPath, "")
