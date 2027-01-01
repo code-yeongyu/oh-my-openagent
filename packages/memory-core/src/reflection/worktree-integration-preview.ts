@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { dirname, join } from "node:path"
 import { NO_AUTO_MAINTENANCE } from "../git/no-auto-maintenance"
+import { gitArgs } from "../git/repo-arguments"
 import type { ReflectionWorktree } from "./worktree"
 import { gitOrThrow, runGit } from "./worktree-integration-git"
 
@@ -15,7 +16,7 @@ export async function previewMerge(tree: ReflectionWorktree, head: string, tip: 
 
   // A detached sibling with its own epoch is reclaimable by the orphan sweep after a stop.
   const scratch = join(dirname(tree.dir), Date.now() + "-preview-" + randomUUID())
-  const flags = [...NO_AUTO_MAINTENANCE, "-c", "core.hooksPath=/dev/null"]
+  const flags = gitArgs(...NO_AUTO_MAINTENANCE, "-c", "core.hooksPath=/dev/null")
   await gitOrThrow(exec, dir, [...flags, "worktree", "add", "--detach", scratch, head])
   try {
     const merge = await runGit(exec, scratch, [
