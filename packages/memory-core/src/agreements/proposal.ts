@@ -49,7 +49,7 @@ export function sameProposal(a: Proposal, b: Proposal, first: Instruction, secon
     first.who === second.who &&
     a.key === b.key &&
     (a.id === b.id ||
-      first.words === second.words ||
+      sameInstruction(first, second) ||
       !a.span ||
       !b.span ||
       overlaps(a.span, b.span) ||

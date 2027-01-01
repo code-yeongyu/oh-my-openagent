@@ -34,7 +34,7 @@ export async function checkAgreements(
   const policy = capacity?.policy ?? DEFAULT_AGREEMENTS_POLICY
   const parsed = parseAgreementProposalsJsonl(raw, payload, () => {})
   const records = [...new Map(parsed.map((record) => [factsRecordsHash([], [record]), record])).values()]
-  const grouped = agreementDisputes(records, capacity)
+  const grouped = agreementDisputes(records, capacity, Date.now())
   for (const record of records) {
     const dispute = grouped.get(record)
     if (dispute === null) continue

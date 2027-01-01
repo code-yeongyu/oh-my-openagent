@@ -127,17 +127,13 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
     if (!rule || rule.state === "gone" || !sameSpeaker(rule, from)) return none("unknown_rule")
     const quotes = context.dispute.map((q) => locateQuote(q, said.text)?.quote)
     if (!quotes.every((q) => q !== undefined)) return none("held_not_said")
-    const fields = supplied ?? fieldsOf(rule)
-    // Identify the disputed matter even if a different rule uses the same verb.
-    const topic = fields.about?.replace(/[<>\r\n\u2028\u2029]/gu, " ") ?? rule.id
-    const text =
-      Array.from(fields.text)
-        .slice(0, 237 - Array.from(topic).length)
-        .join("") +
-      " (" +
-      topic +
-      ")"
-    return question("conflict", encode({ ...fields, text }), { ...evidence, quote: citations(quotes) }, ops, target)
+    return question(
+      "conflict",
+      encode(supplied ?? fieldsOf(rule)),
+      { ...evidence, quote: citations(quotes) },
+      ops,
+      target,
+    )
   }
   const result = answering ? answerQuestion(candidate, view, ops, now, from, t, quote, admit) : admit()
   if (!result.ops.length || result.ops.every((op) => op.op === "refuse")) return result
@@ -219,7 +215,16 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
     if (fields === "overflow") return ask("conflict", undefined, previous?.id)
     const unlimited = fields !== supplied && !fields?.about
     const words = fields ? encode(fields) : named(candidate.id, all)?.text
-    const stop = words && held({ key: messageKey(messageId, t), t, text: words, span, id: candidate.id })
+    const key = messageKey(messageId, t)
+    let stop = words && held({ key, t, text: words, span, id: candidate.id })
+    // Check an extension's starting rule too. An untargeted retry can refine this message's subject.
+    if (!stop && fields) {
+      const original = extending
+        ? previous?.text
+        : !candidate.replaces && !candidate.conflictsWith && fields.about && encode({ text: fields.text, from })
+      const retry = original && held({ key, t, text: original, span })
+      if (retry && retry.key === key) stop = retry
+    }
     if (stop) {
       if (candidate.until === "task" || (fields && ended(fields, now))) return none("held_task_only")
       return stop.until > stop.t ? none("held_outdated") : { ...none("held_conflict"), id: stop.id }

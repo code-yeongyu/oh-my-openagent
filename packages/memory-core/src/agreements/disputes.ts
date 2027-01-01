@@ -10,6 +10,7 @@ import { encode, speakerName } from "./row-fields"
 export function agreementDisputes(
   records: AgreementProposal[],
   capacity: Omit<AdmissionContext, "evidence"> | undefined,
+  now: number,
 ) {
   const result = new Map<AgreementProposal, string[] | null>()
   if (!capacity) return result
@@ -29,28 +30,28 @@ export function agreementDisputes(
     const t = Date.parse(said.sentAt)
     const key = messageKey(source.messageId, t)
     const claim = { key, t, text, id: messageRuleId(text, key), span: quote.span }
-    const { outcome, checkReplacement, ops } = admitAgreement(candidate, { ...capacity, evidence })
+    const { outcome, checkReplacement, ops } = admitAgreement(candidate, { ...capacity, now, evidence })
     const conflict = outcome === "held_conflict"
     const change = conflict || outcome === "superseded"
-    if (row && !change && outcome !== "restated" && outcome !== "repeated") return []
+    if (row && !change && outcome !== "restated" && outcome !== "repeated" && outcome !== "held_no_target") return []
     return [
       { row, record, claim, name: instruction(text), change, held: conflict && !checkReplacement && ops.length > 0 },
     ]
   })
   for (const group of Map.groupBy(members, (m) => JSON.stringify([m.claim.key, m.row?.id])).values()) {
-    const first = group.sort(
+    group.sort(
       (a, b) =>
         a.claim.span[0] - b.claim.span[0] ||
         JSON.stringify(a.record.candidate).localeCompare(JSON.stringify(b.record.candidate)),
-    )[0]
+    )
+    const first = group.find((m) => m.held) ?? group[0]
     if (!first?.row || (group.length === 1 ? !first.held : !group.some((m) => m.change))) continue
-    // Dropping the target cannot free a held clause. A different named rule has its own decision.
+    // A copy of any held clause stays held, even when it drops or changes the target.
     for (const m of members) {
-      if (!m.row && group.some((held) => sameProposal(held.claim, m.claim, held.name, m.name)))
-        result.set(m.record, null)
+      if (m.row === first.row || result.has(m.record)) continue
+      const name = m.row ? m.name : { ...m.name, about: undefined }
+      if (group.some((held) => sameProposal(held.claim, m.claim, held.name, name))) result.set(m.record, null)
     }
-    // With a single possible target a lone question needs no disambiguation.
-    if (group.length === 1 && rows.length === 1) continue
     for (const { record } of group) result.set(record, null)
     result.set(
       first.record,

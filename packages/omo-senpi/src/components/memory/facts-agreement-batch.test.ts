@@ -42,6 +42,7 @@ const rules = [
   declare("project", "Label", "mail"),
   declare("global", "Sort", "mail"),
   declare("project", "Label", "mail, drafts"),
+  declare("project", "Sort", "reports"),
 ] as const
 const log = ops.map(line).join("\n") + "\n"
 type Call = Parameters<FactsAgreementTool["execute"]>[1]
@@ -321,6 +322,8 @@ for (const rule of [rules[0], rules[2]]) {
     "equal",
     "extend",
     "copy",
+    "retargeted copy",
+    "omitted subject",
     "prior extension",
   ] as const)(
     "#given several statements about a " +
@@ -330,7 +333,11 @@ for (const rule of [rules[0], rules[2]]) {
       withFile(async (file) => {
         // given
         const other = kind === "another rule" ? (rule === rules[0] ? rules[2] : rules[0]) : rule
-        const calls = statements(rule, other, ["opposite", "copy", "prior extension"].includes(kind))
+        const calls = statements(
+          rule,
+          other,
+          ["opposite", "copy", "retargeted copy", "omitted subject", "prior extension"].includes(kind),
+        )
         const first = calls[0],
           second = calls[1]
         if (!first || !second) throw Error("Expected a pair")
@@ -344,8 +351,10 @@ for (const rule of [rules[0], rules[2]]) {
         const hold = !["another rule", "separate", "equal"].includes(kind)
         const quotes = calls.map((p) => p.call.quote)
         let messages: string[] | undefined
-        if (kind === "copy") {
+        if (kind === "omitted subject") delete second.call.about
+        if (kind === "copy" || kind === "retargeted copy") {
           const { conflicts_with: _target, ...copy } = second.call
+          if (kind === "retargeted copy") copy.replaces = rule === rules[0] ? rules[5].id : rules[3].id
           calls.push({ ...second, call: copy })
           messages = [quotes.join(" ")]
         }
@@ -417,12 +426,57 @@ test.each(["hold", "replace", "decline"] as const)(
         expect(view.refused.map((q) => q.target).sort()).toEqual(held.map((p) => String(p.call.conflicts_with)).sort())
         const questions = pickAgreementQuestions(stored, 3, Date.parse(date + "T10:00:00Z"))
         expect(questions?.questions.map((q) => q.quote).sort()).toEqual(held.map((p) => p.call.quote).sort())
-        expect(view.rows.find((row) => decode(row.text).about === "reports")?.text).toBe(
+        expect(view.rows.find((row) => row.scope === "global" && decode(row.text).about === "reports")?.text).toBe(
           encode({ text: action === "replace" ? "File" : "Label", about: "reports" }),
         )
       }
     }),
 )
+
+test("#given several statements on different devices #when the person declines File about mail #then earlier reports stay out in either join order", () =>
+  withFile(async (file) => {
+    // given
+    const hold = proposal(0, rules[3], "hold", "", "yes")
+    Object.assign(hold.call, { text: "File", quote: "From now on file mail instead." })
+    const result = await batch(file, [hold])()
+    const stored = parseLog(result.log).ops
+    const now = Date.parse(date + "T10:00:00Z")
+    const picked = pickAgreementQuestions(stored, 3, now)
+    if (!picked) throw Error("Missing question")
+    stored.push(picked.line)
+    const decline = admitAgreement(
+      {
+        action: "new",
+        question: picked.questions[0]?.id,
+        decline: true,
+        date,
+        source: { sessionId: "s", messageId: "no" },
+        quote: "No.",
+      },
+      {
+        ops: stored,
+        policy,
+        now: now + 1,
+        evidence: () => ({ origin: "person", text: "No.", sentAt: new Date(now + 1).toISOString() }),
+      },
+    )
+    expect(decline.outcome).toBe("declined")
+    stored.push(...decline.ops)
+    // when
+    const prior = proposal(0, rules[3], "replace", "", "yes")
+    delete prior.call.replaces
+    Object.assign(prior.call, { text: "File", quote: "Always file mail." })
+    const local = stored.map(line).join("\n") + "\n"
+    const remote = await batch(file, [prior], true, log, ops, "remote", true)()
+    const delayed = await batch(file, [prior], true, local, stored, "late", true)()
+    // then
+    expect(remote.asked).toHaveLength(1)
+    for (const joined of [local + remote.log, remote.log + local, delayed.log]) {
+      const rows = projectAgreements(parseLog(joined).ops, { threshold: 3 }).rows
+      expect(rows.some((r) => decode(r.text).text === "File")).toBe(false)
+    }
+    expect(delayed.asked).toHaveLength(0)
+  }))
 
 test("#given several statements in successive messages #when the first edit is disputed #then the second gets its own decision", () =>
   withFile(async (file) => {
