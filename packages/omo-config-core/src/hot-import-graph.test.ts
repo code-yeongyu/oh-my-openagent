@@ -49,12 +49,15 @@ test("#given a cold omo-config-core + skills-loader-core import #when neither va
       },
     })
     const configMod = await import(${JSON.stringify(configEntry)})
-    await import(${JSON.stringify(skillsEntry)})
+    const skills = await import(${JSON.stringify(skillsEntry)})
     const zodAtImport = loaded.filter((p) => p.includes("/zod/")).length
-    const yamlAtImport = loaded.filter((p) => p.includes("js-yaml")).length
+    const yamlLoads = () => loaded.filter((p) => p.includes("/js-yaml/")).length
+    const yamlAtImport = yamlLoads()
+    skills.parseSkillMcpConfigFromFrontmatter("---\\nname: x\\nmcp: {}\\n---\\n")
+    const yamlAfterParse = yamlLoads()
     const parsed = configMod.OmoConfigSchema.safeParse({})
     const zodAfterParse = loaded.filter((p) => p.includes("/zod/")).length
-    console.log(JSON.stringify({ zodAtImport, yamlAtImport, parseOk: parsed.success, zodAfterParse }))
+    console.log(JSON.stringify({ zodAtImport, yamlAtImport, yamlAfterParse, parseOk: parsed.success, zodAfterParse }))
   `
   const child = Bun.spawn([process.execPath, "-e", probe], {
     cwd: import.meta.dir,
@@ -70,6 +73,7 @@ test("#given a cold omo-config-core + skills-loader-core import #when neither va
   const data = JSON.parse(stdout.trim())
   expect(data.zodAtImport).toBe(0)
   expect(data.yamlAtImport).toBe(0)
+  expect(data.yamlAfterParse).toBeGreaterThan(0)
   expect(data.parseOk).toBe(true)
   expect(data.zodAfterParse).toBeGreaterThan(0)
 })
