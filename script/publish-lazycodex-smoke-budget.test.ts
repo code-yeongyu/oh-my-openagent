@@ -8,8 +8,8 @@ import { join } from "node:path"
 import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 /**
- * Executes the "Smoke test published lazycodex-ai" step of publish.yml with `npm`, `npx`, and
- * `sleep` stubbed as bash functions, so the propagation budget is asserted rather than assumed.
+ * Executes the "Smoke test published lazycodex-ai" step of publish.yml with `npm`, `curl`, `npx`,
+ * and `sleep` stubbed as bash functions, so the propagation budget is asserted rather than assumed.
  *
  * Regression pinned (2026-09-12, 5.0.0-beta.57, #8182): `npm publish` succeeded at 06:08:39Z, the
  * registry exposed the version at 06:12:54Z, and the smoke gave up at 06:12:23Z after 12 x 10 s -
@@ -29,40 +29,46 @@ function smokeRunBlock(): string {
   return step.run
 }
 
+const TARBALL = "https://registry.npmjs.org/lazycodex-ai/-/lazycodex-ai-5.0.0-beta.57.tgz"
+
 interface Outcome {
   readonly status: number
   readonly output: string
   readonly npmViews: number
+  readonly fileChecks: number
   readonly npxCalls: number
   readonly sleptSeconds: number
 }
 
 // The release default lives in the run block; the exhausted-budget case runs a few polls through the injected
 // LAZYCODEX_SMOKE_READINESS_ATTEMPTS so it does not run all 60 through the stubs (over 30 s on Windows Git Bash, #15444).
-// `npxErrors` are the answers of the first npx calls; the last one repeats.
-function runSmoke(readyAfterViews: number, attempts?: number, npxErrors: readonly string[] = ["broken"]): Outcome {
+// The version is visible after `readyAfterViews` polls, the package file after `fileAfterChecks` requests for it.
+function runSmoke(readyAfterViews: number, attempts?: number, fileAfterChecks = 0, npxError = "broken"): Outcome {
   const root = mkdtempSync(join(tmpdir(), "publish-lazycodex-smoke-"))
   try {
     const counter = join(root, "npm-views")
     const sleeps = join(root, "sleeps")
     const npxCalls = join(root, "npx-calls")
-    const npxErrorFile = join(root, "npx-errors")
+    const fileChecks = join(root, "file-checks")
     writeFileSync(counter, "0")
     writeFileSync(sleeps, "")
     writeFileSync(npxCalls, "")
-    writeFileSync(npxErrorFile, `${npxErrors.join("\n")}\n`)
+    writeFileSync(fileChecks, "")
     const preamble = [
       "npm() {",
-      '  local n; n=$(cat "$COUNTER"); n=$((n+1)); printf "%s" "$n" > "$COUNTER"',
-      '  if [ "$n" -gt "$READY_AFTER" ]; then printf "%s\\n" "$OMO_VERSION"; return 0; fi',
-      "  return 1",
+      '  [ "$1 $2" = "view --prefer-online" ] || { echo "unexpected npm $*" >&2; return 2; }',
+      '  local n; n=$(cat "$COUNTER"); if [ "$4" = version ]; then n=$((n+1)); printf "%s" "$n" > "$COUNTER"; fi',
+      '  [ "$n" -gt "$READY_AFTER" ] || return 1',
+      '  case "$4" in version) printf "%s\\n" "$OMO_VERSION" ;; dist.tarball) printf "%s\\n" "$TARBALL" ;; esac',
       "}",
-      "npx() {",
-      '  local n line; printf "x" >> "$NPX_CALLS"; n=$(wc -c < "$NPX_CALLS"); line=$(sed -n "$((n))p" "$NPX_ERRORS")',
-      '  [ -n "$line" ] || line=$(tail -n 1 "$NPX_ERRORS"); printf "npm error %s\\n" "$line" >&2; return 1',
+      // A request for anything but the package file npm names, or one that would not fail on a 404, is a wrong check.
+      "curl() {",
+      '  case " $* " in *" --fail "*" --head "*" $TARBALL ") ;; *) echo "unexpected curl $*" >&2; exit 2 ;; esac',
+      '  printf "x" >> "$FILE_CHECKS"; [ "$(wc -c < "$FILE_CHECKS")" -gt "$FILE_AFTER" ] || return 22',
       "}",
+      'npx() { printf "x" >> "$NPX_CALLS"; printf "npm error %s\\n" "$NPX_ERROR" >&2; return 1; }',
       'sleep() { printf "%s\\n" "$1" >> "$SLEEPS"; }',
-      "export -f npm npx sleep",
+      "export -f npm curl npx sleep",
       "",
     ].join("\n")
     const script = join(root, "smoke.sh")
@@ -74,7 +80,10 @@ function runSmoke(readyAfterViews: number, attempts?: number, npxErrors: readonl
         COUNTER: counter,
         SLEEPS: sleeps,
         NPX_CALLS: npxCalls,
-        NPX_ERRORS: npxErrorFile,
+        NPX_ERROR: npxError,
+        FILE_CHECKS: fileChecks,
+        FILE_AFTER: String(fileAfterChecks),
+        TARBALL,
         READY_AFTER: String(readyAfterViews),
         OMO_VERSION: "5.0.0-beta.57",
         DIST_TAG: "beta",
@@ -90,6 +99,7 @@ function runSmoke(readyAfterViews: number, attempts?: number, npxErrors: readonl
       status: result.status ?? -1,
       output: result.stdout + result.stderr,
       npmViews: Number(readFileSync(counter, "utf8").trim()),
+      fileChecks: readFileSync(fileChecks, "utf8").length,
       npxCalls: readFileSync(npxCalls, "utf8").length,
       sleptSeconds,
     }
@@ -113,34 +123,30 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml post-publish-verify LazyCodex 
     expect(outcome.output).toContain("within 45 s")
   })
 
-  // v5.1.192: `npm view` showed the version, and 9 seconds after the publish `npx` still answered "no such version".
-  const noSuchVersion = "notarget No matching version found for lazycodex-ai@5.0.0-beta.57."
-
-  test("#given npm view shows the version but npx does not find it yet #when the smoke runs #then it waits and asks again", () => {
-    const outcome = runSmoke(0, undefined, [noSuchVersion, noSuchVersion, "broken"])
-    expect({ npxCalls: outcome.npxCalls, sleptSeconds: outcome.sleptSeconds }).toEqual({
-      npxCalls: 3,
-      sleptSeconds: 30,
-    })
-    expect(outcome.output).toContain("npm error broken")
+  // v5.1.208 and v5.1.209: npm showed the version, and its package file still answered 404.
+  test("#given npm shows the version but does not serve its file yet #when the smoke polls #then it waits for the file before npx", () => {
+    const { fileChecks, npxCalls, sleptSeconds, output } = runSmoke(0, undefined, 2)
+    expect({ fileChecks, npxCalls, sleptSeconds }).toEqual({ fileChecks: 3, npxCalls: 1, sleptSeconds: 30 })
+    expect(output).toContain("became visible")
   })
 
-  test("#given npx never finds the version #when the budget is exhausted #then it fails and names propagation, not the package", () => {
-    const outcome = runSmoke(0, 3, [noSuchVersion])
+  test("#given npm never serves the file #when the budget is exhausted #then it fails and names the file, and npx never ran", () => {
+    const outcome = runSmoke(0, 3, Number.MAX_SAFE_INTEGER)
     expect(outcome.status).not.toBe(0)
-    expect(outcome.npxCalls).toBe(3)
-    expect(outcome.output).toContain("within 45 s")
-    expect(outcome.output).not.toContain("dry-run failed")
+    expect({ fileChecks: outcome.fileChecks, npxCalls: outcome.npxCalls }).toEqual({ fileChecks: 3, npxCalls: 0 })
+    expect(outcome.output).toMatch(/::error::.*within 45 s/)
+    expect(outcome.output.split("::error::")[1]).toContain(TARBALL)
   })
 
-  test.each([
-    ["another install error", "code E500"],
-    ["a dependency's missing version", "notarget No matching version found for left-pad@9.9.9."],
-  ])("#given %s #when the smoke runs #then it fails at the first answer", (_name, error) => {
-    const outcome = runSmoke(0, undefined, [error])
-    expect(outcome.status).not.toBe(0)
-    expect({ npxCalls: outcome.npxCalls, sleptSeconds: outcome.sleptSeconds }).toEqual({ npxCalls: 1, sleptSeconds: 0 })
-  })
+  test.each(["code E500", "code E404", "notarget No matching version found for lazycodex-ai@5.0.0-beta.57."])(
+    "#given the file is served and npx answers '%s' #when the smoke runs #then it fails at once",
+    (error) => {
+      const { status, npxCalls, sleptSeconds, output } = runSmoke(0, undefined, 0, error)
+      expect(status).not.toBe(0)
+      expect({ npxCalls, sleptSeconds }).toEqual({ npxCalls: 1, sleptSeconds: 0 })
+      expect(output).toContain(error)
+    },
+  )
 
   // Release contract: the default budget a real run uses (no override) covers npm's observed 4-5 minute exposure
   // lag with margin (#8182): at least 15 minutes of polling.

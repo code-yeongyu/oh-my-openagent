@@ -3881,16 +3881,13 @@ jobs:
               expected_doctor_output_prefix="codex exec "
               expected_doctor_hint="Use \$omo:lcx-doctor"
 
-              if ! registry_version=$(npm view "$package_spec" version --silent 2>"$SMOKE_DIR/registry-error"); then
-                echo "Waiting for ${package_spec} registry propagation (attempt ${attempt}/${SMOKE_READINESS_ATTEMPTS}, ${SMOKE_READINESS_INTERVAL_SECONDS}s)"
-                cd "$GITHUB_WORKSPACE"
-                rm -rf "$SMOKE_DIR"
-                sleep "$SMOKE_READINESS_INTERVAL_SECONDS"
-                continue
-              fi
-
-              if [[ "$package_spec" != *"@latest" && "$registry_version" != "${package_spec##*@}" ]]; then
-                echo "Waiting for ${package_spec} registry propagation (attempt ${attempt}/${SMOKE_READINESS_ATTEMPTS}, ${SMOKE_READINESS_INTERVAL_SECONDS}s; visible=${registry_version})"
+              # npm can show a version before it serves the package file (v5.1.208, v5.1.209). npm names the file once the
+              # version is visible; wait until it is served too. What npx says after that is about the package.
+              registry_version=$(npm view --prefer-online "$package_spec" version 2>/dev/null || true)
+              tarball_url=$(npm view --prefer-online "$package_spec" dist.tarball 2>/dev/null || true)
+              if [ -z "$tarball_url" ] ||
+                 ! curl --fail --silent --location --connect-timeout 10 --max-time 15 --head --output /dev/null "$tarball_url"; then
+                echo "Waiting for ${package_spec} registry propagation (attempt ${attempt}/${SMOKE_READINESS_ATTEMPTS}, ${SMOKE_READINESS_INTERVAL_SECONDS}s; visible=${registry_version:-none}, file=${tarball_url:-none})"
                 cd "$GITHUB_WORKSPACE"
                 rm -rf "$SMOKE_DIR"
                 sleep "$SMOKE_READINESS_INTERVAL_SECONDS"
@@ -3898,15 +3895,6 @@ jobs:
               fi
 
               if ! npx_install_output=$(npx -y "$package_spec" --dry-run install --no-tui --codex-autonomous 2>&1); then
-                # npm view can show a version seconds before npx finds it (v5.1.192). Only this package's own missing
-                # version is propagation; a dependency's, or any other error, is a broken install.
-                if printf '%s' "$npx_install_output" | grep -qF "No matching version found for ${package_spec}."; then
-                  echo "Waiting for ${package_spec} registry propagation (attempt ${attempt}/${SMOKE_READINESS_ATTEMPTS}, ${SMOKE_READINESS_INTERVAL_SECONDS}s; npm view shows it, npx does not yet)"
-                  cd "$GITHUB_WORKSPACE"
-                  rm -rf "$SMOKE_DIR"
-                  sleep "$SMOKE_READINESS_INTERVAL_SECONDS"
-                  continue
-                fi
                 echo "::error::Published LazyCodex install dry-run failed after ${package_spec} became visible (registry=${registry_version})"
                 echo "$npx_install_output" >&2
                 cd "$GITHUB_WORKSPACE"
@@ -3974,7 +3962,7 @@ jobs:
               rm -rf "$SMOKE_DIR"
               return 0
             done
-            echo "::error::${package_spec} never became visible on the registry within $((SMOKE_READINESS_ATTEMPTS * SMOKE_READINESS_INTERVAL_SECONDS)) s; the publish itself may have succeeded (check npm before rerunning), this is registry propagation, not a broken package"
+            echo "::error::npm did not serve ${package_spec} within $((SMOKE_READINESS_ATTEMPTS * SMOKE_READINESS_INTERVAL_SECONDS)) s: version ${registry_version:-not visible}, file ${tarball_url:-not named}. This is registry propagation, not a broken package: open that file before rerunning"
             return 1
           }
 
