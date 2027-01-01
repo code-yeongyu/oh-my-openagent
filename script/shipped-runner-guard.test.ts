@@ -232,7 +232,9 @@ test("#given incomplete, empty, failed and changing GitHub responses #then the r
         join(bin, "gh"),
         `#!/bin/bash
 count=$(($(cat "${root}/count") + 1)); echo "$count" > "${root}/count"
-sed -n "${"${count}"}p" "${root}/responses"
+answer=$(sed -n "${"${count}"}p" "${root}/responses")
+[ "$answer" = hangs ] && exec sleep 30
+echo "$answer"
 `,
       )
       chmodSync(join(bin, "gh"), 0o755)
@@ -241,7 +243,12 @@ sed -n "${"${count}"}p" "${root}/responses"
         [join(import.meta.dir, "../.github/scripts/read-release-jobs.mjs"), "runs/1/jobs"],
         {
           encoding: "utf8",
-          env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, RELEASE_JOBS_RETRY_PAUSE_SECONDS: "0" },
+          env: {
+            ...process.env,
+            PATH: `${bin}:${process.env.PATH ?? ""}`,
+            RELEASE_JOBS_RETRY_PAUSE_SECONDS: "0",
+            GITHUB_ANSWER_TIMEOUT_SECONDS: "2",
+          },
         },
       )
       return { result, questions: Number(readFileSync(join(root, "count"), "utf8")) }
@@ -258,6 +265,7 @@ sed -n "${"${count}"}p" "${root}/responses"
     const good = JSON.stringify([{ total_count: 1, jobs: [{ id: 1, name: "one" }] }])
     expect(runReader(["not-json", good]).result.status).toBe(0)
     expect(runReader(["not-json", good]).questions).toBe(2)
+    expect(runReader(["hangs", good])).toMatchObject({ result: { status: 0 }, questions: 2 })
     const pageMismatch = JSON.stringify([
       { total_count: 2, jobs: [{ id: 1 }] },
       { total_count: 3, jobs: [{ id: 2 }] },

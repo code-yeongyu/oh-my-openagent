@@ -248,6 +248,7 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           overwrite: true
+          retention-days: 7
       - name: Write job summary
         if: always()
         run: echo "Dry pack and checksum release packages (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
@@ -1456,7 +1457,7 @@ jobs:
             echo "already_published=skipped" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/omo-ai/${OMO_AI_VERSION}")
+          STATUS=$(curl -s --max-time 30 -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/omo-ai/${OMO_AI_VERSION}")
           if [ "$STATUS" = "200" ]; then
             echo "already_published=true" >> "$GITHUB_OUTPUT"
           elif [ "$STATUS" = 404 ]; then
@@ -1607,7 +1608,7 @@ jobs:
               echo "::error::v${VERSION} already exists as an omo release tag; a LazyCodex-only release must not reuse a number the omo line already released. Bump to an unused version."
               exit 1
             fi
-            NPM_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/lazycodex-ai/${VERSION}")
+            NPM_STATUS=$(curl -s --max-time 30 -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/lazycodex-ai/${VERSION}")
             if [ "$NPM_STATUS" = "200" ]; then
               echo "::error::lazycodex-ai@${VERSION} is already on npm; publishing a different tree under the same version is refused. Bump to an unused version."
               exit 1
@@ -2533,7 +2534,7 @@ jobs:
             echo "LazyCodex-only release: oh-my-opencode is not published"
             exit 0
           fi
-          STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/oh-my-opencode/${VERSION}")
+          STATUS=$(curl -s --max-time 30 -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/oh-my-opencode/${VERSION}")
           if [ "$STATUS" = "200" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "✓ oh-my-opencode@${VERSION} already published"
@@ -2550,7 +2551,7 @@ jobs:
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
         run: |
-          STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/lazycodex-ai/${VERSION}")
+          STATUS=$(curl -s --max-time 30 -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/lazycodex-ai/${VERSION}")
           if [ "$STATUS" = "200" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "✓ lazycodex-ai@${VERSION} already published"
@@ -2743,6 +2744,7 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           overwrite: true
+          retention-days: 7
 
       - name: Check if oh-my-openagent already published
         id: wrapper_check
@@ -2750,7 +2752,7 @@ jobs:
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
         run: |
-          STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/oh-my-openagent/${VERSION}")
+          STATUS=$(curl -s --max-time 30 -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/oh-my-openagent/${VERSION}")
           if [ "$STATUS" = "200" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "✓ oh-my-openagent@${VERSION} already published"
@@ -2801,6 +2803,7 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           overwrite: true
+          retention-days: 7
 
       - name: Write job summary
         if: always()

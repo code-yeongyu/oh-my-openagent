@@ -1308,7 +1308,7 @@ jobs:
         run: |
           # Only the oh-my-opencode-<platform> family is published: the oh-my-openagent wrapper resolves its
           # platform binary through its oh-my-opencode payload, so oh-my-openagent-<platform> gets no new versions.
-          OC_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/oh-my-opencode-${{ matrix.platform }}/${VERSION}")
+          OC_STATUS=$(curl -s --max-time 30 -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/oh-my-opencode-${{ matrix.platform }}/${VERSION}")
           echo "oh-my-opencode-${{ matrix.platform }}@${VERSION}: ${OC_STATUS}"
 
           if [ "$OC_STATUS" = "200" ] && [ "$DRY_RUN" != true ]; then
@@ -2436,7 +2436,7 @@ jobs:
           for platform in $PLATFORMS; do
             name="oh-my-opencode-$platform"
             if [ "$DRY_RUN" != true ]; then
-              status=$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/$name/$VERSION")
+              status=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/$name/$VERSION")
               case "$status" in
                 200) echo "$name@$VERSION already published"; continue ;;
                 404) ;;
@@ -2496,6 +2496,7 @@ jobs:
           compression-level: 0
           overwrite: true
           if-no-files-found: error
+          retention-days: 7
       - name: Write job summary
         if: always()
         run: |

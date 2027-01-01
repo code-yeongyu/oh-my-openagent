@@ -361,3 +361,17 @@ describe("platform publish step", () => {
     expect(names.filter((name) => typeof name === "string" && name.startsWith("Publish "))).toEqual([PUBLISH])
   })
 })
+
+test("every file a release hands on is kept for seven days, so that failed jobs can be run again", () => {
+  for (const name of ["publish", "publish-platform"]) {
+    const text = readFileSync(new URL("../.github/workflows/" + name + ".yml", import.meta.url), "utf8")
+    const { jobs } = Bun.YAML.parse(text) as {
+      jobs: Record<string, { steps?: { uses?: string; with?: Record<string, unknown> }[] }>
+    }
+    const uploads = Object.values(jobs)
+      .flatMap((job) => job.steps ?? [])
+      .filter((step) => step.uses?.startsWith("actions/upload-artifact@"))
+    expect(uploads.length).toBeGreaterThan(0)
+    expect(uploads.filter((step) => step.with?.["retention-days"] !== 7).map((step) => step.with?.name)).toEqual([])
+  }
+})
