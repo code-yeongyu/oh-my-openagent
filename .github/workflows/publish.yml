@@ -1157,15 +1157,7 @@ jobs:
       - name: Log and guard the shipped Senpi pin
         env:
           PIN_GUARD_SOURCE_SHA: ${{ inputs.prepared_release_sha || inputs.source_sha || github.sha }}
-        run: |
-          set -euo pipefail
-          args=(--no-tags --no-recurse-submodules --filter=tree:0)
-          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then args+=(--unshallow); fi
-          if ! timeout --kill-after=10s 120s git fetch "${args[@]}" origin "$PIN_GUARD_SOURCE_SHA"; then
-            echo "::error::pin guard: source history fetch failed or exceeded 120 seconds; release refused"
-            exit 1
-          fi
-          bun script/senpi-pin-guard.ts release
+        run: bun script/senpi-pin-guard.ts release --fetch
 
       # A confirmed 200 tool-list difference stops an ordinary release here, before its tag. The tagged child runs this
       # job again and only warns: its parent has decided, and the lists are part of the tag. An emergency release and a

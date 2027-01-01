@@ -666,6 +666,45 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml pins LazyCodex-only releases t
 
 // Release admission runs the actual guard and workflow against real merge and squash histories.
 describe.skipIf(POSIX_WORKFLOW_ONLY)("source history Senpi pin", () => {
+  function runGuard(f: Fixture, inputs: Record<string, string>, gitMode: "missing" | "slow" | "real" = "real") {
+    const bin = join(f.root, "bin")
+    mkdirSync(bin)
+    symlinkSync(process.execPath, join(bin, "bun"))
+    if (gitMode === "real") {
+      const path = Bun.which("git")
+      if (!path) throw new Error("fixture requires git")
+      symlinkSync(path, join(bin, "git"))
+    } else if (gitMode === "slow") {
+      writeFileSync(join(bin, "git"), '#!/bin/sh\nif [ "$1" = fetch ]; then exec /bin/sleep 5; fi\necho false\n', {
+        mode: 0o755,
+      })
+      writeFileSync(join(f.work, "bunfig.toml"), 'preload = ["./clock.js"]\n')
+      writeFileSync(
+        join(f.work, "clock.js"),
+        `
+        const timeout = AbortSignal.timeout.bind(AbortSignal)
+        AbortSignal.timeout = ms => timeout(ms === 120_000 ? 100 : ms)
+      `,
+      )
+    }
+    const step = job("release-metadata").steps.find((item) => item.name === "Log and guard the shipped Senpi pin")
+    if (!step?.run) throw new Error("missing pin guard step")
+    return run(f, `export PATH="$BIN"\n${step.run}`, { ...inputs, BIN: bin })
+  }
+
+  test.each([
+    ["missing", "git command not found"],
+    ["failed", "source history fetch failed"],
+    ["slow", "source history fetch exceeded 120 seconds"],
+  ] as const)("#given %s Git #when fetching #then refuse with the specific cause", (scenario, reason) => {
+    const f = createFixture()
+    symlinkSync(import.meta.dir, join(f.work, "script"), "dir")
+    const source = scenario === "failed" ? "1".repeat(40) : f.pin
+    const result = runGuard(f, { PIN_GUARD_SOURCE_SHA: source }, scenario === "failed" ? "real" : scenario)
+    expect(result.status, result.text).toBe(1)
+    expect(result.text).toContain(`::error::pin guard: ${reason}; release refused`)
+  })
+
   test.each([
     ["later dev merge", "cut", 0],
     ["empty contained pin", "empty", 1],
@@ -784,12 +823,11 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("source history Senpi pin", () => {
       git(f, f.work, ["submodule", "init"])
       git(f, f.work, ["config", "fetch.recurseSubmodules", "true"])
     }
-    const step = job("release-metadata").steps.find((item) => item.name === "Log and guard the shipped Senpi pin")
-    if (!step?.run) throw new Error("missing pin guard step")
-    const result = run(f, step.run, inputs)
+    const result = runGuard(f, inputs)
     expect(result.status, result.text).toBe(status)
+    if (status === 1) expect(result.text).toContain("older than")
     if (scenario === "submodule") {
-      const recursive = run(f, step.run.replace("--no-recurse-submodules", ""), inputs)
+      const recursive = run(f, 'git fetch --no-tags --filter=tree:0 origin "$PIN_GUARD_SOURCE_SHA"', inputs)
       expect(recursive.status, recursive.text).not.toBe(0)
     }
   })

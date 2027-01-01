@@ -109,7 +109,24 @@ function provesMirrorRepair(pr: ReleasePrFacts, head: string): boolean {
   return true
 }
 
-function main(mode: string | undefined): number {
+async function fetchHistory(source: string): Promise<string | null> {
+  const executable = Bun.which("git")
+  if (!executable) return "git command not found"
+  const args = ["fetch", "--no-tags", "--no-recurse-submodules", "--filter=tree:0"]
+  if (git("rev-parse", "--is-shallow-repository").trim() === "true") args.push("--unshallow")
+  const signal = AbortSignal.timeout(120_000)
+  const child = Bun.spawn([executable, ...args, "origin", source], {
+    signal,
+    killSignal: "SIGKILL",
+    stdout: "inherit",
+    stderr: "inherit",
+  })
+  const status = await child.exited
+  if (signal.aborted) return "source history fetch exceeded 120 seconds"
+  return status === 0 ? null : "source history fetch failed"
+}
+
+async function main(mode: string | undefined): Promise<number> {
   if (mode === "pr") {
     const head = requireEnv("PIN_GUARD_HEAD_SHA")
     const changedFiles = Number(requireEnv("PIN_GUARD_CHANGED_FILES"))
@@ -135,6 +152,13 @@ function main(mode: string | undefined): number {
   }
   if (mode === "release") {
     const source = requireEnv("PIN_GUARD_SOURCE_SHA")
+    if (process.argv[3] === "--fetch") {
+      const failure = await fetchHistory(source)
+      if (failure) {
+        console.error(`::error::pin guard: ${failure}; release refused`)
+        return 1
+      }
+    }
     if (git("rev-parse", "--is-shallow-repository").trim() !== "false")
       throw new Error("pin guard: source history is incomplete; fetch full history before publishing")
     const shipping = pinnedSenpi(git("show", `${source}:package.json`))
@@ -149,7 +173,7 @@ function main(mode: string | undefined): number {
     console.error(`::error::${error}`)
     return 1
   }
-  throw new Error("usage: senpi-pin-guard.ts pr|release")
+  throw new Error("usage: senpi-pin-guard.ts pr|release [--fetch]")
 }
 
-if (import.meta.main) process.exit(main(process.argv[2]))
+if (import.meta.main) process.exit(await main(process.argv[2]))
