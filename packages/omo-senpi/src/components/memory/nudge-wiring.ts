@@ -1,5 +1,5 @@
 import type { EntryRenderer } from "@code-yeongyu/senpi"
-import type { GitMemoryRepo, MemoryToolProvenance } from "@oh-my-opencode/memory-core"
+import type { GitMemoryRepo } from "@oh-my-opencode/memory-core"
 
 import type { MemoryExtensionAPI } from "./capabilities"
 import type { MemoryIdentityContext } from "./context"
@@ -29,7 +29,6 @@ export interface MemoryNudgeWiringOptions {
 export interface MemoryNudgeWiring {
   register(pi: MemoryExtensionAPI): void
   nudgeTurns(repo: GitMemoryRepo, sessionId: string, identity: string): Promise<number | undefined>
-  provenance(sessionId: string): MemoryToolProvenance | undefined
 }
 
 // House-notice renderer for the durable accepted-turns record. Not registered:
@@ -167,7 +166,6 @@ export function createMemoryNudgeWiring(options: MemoryNudgeWiringOptions): Memo
         if (!isRecord(payload) || !isMemoryToolName(payload.toolName) || !isRecord(payload.input)) return
         const input = payload.input
         delete input.provenance
-        if (input.command === "rule") return
         const sessionId = readSessionId(eventCtx)
         if (sessionId === undefined) return
         const context = options.resolveContext(sessionId)
@@ -197,11 +195,6 @@ export function createMemoryNudgeWiring(options: MemoryNudgeWiringOptions): Memo
       const pendingTurn = [...pendingInputs.values()].some((pendingSessionId) => pendingSessionId === sessionId) ? 1 : 0
       const turns = state.priorUserTurns + pendingTurn - savedAt
       return turns >= settings.everyUserTurns ? turns : undefined
-    },
-
-    provenance(sessionId): MemoryToolProvenance | undefined {
-      const state = sessions.get(sessionId)
-      return state === undefined ? undefined : { sessionId, userTurns: state.priorUserTurns }
     },
   }
 }

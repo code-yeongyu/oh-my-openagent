@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test"
 import { randomUUID } from "node:crypto"
 import { applyFactsBatch, decode, proposedId, readLedger, type AgreementCandidate } from "@oh-my-opencode/memory-core"
-import { createMemoryTools } from "./tools"
 import { boundFixture, IDENTITY } from "./tools.test-support"
 
 const date = "2026-01-05"
@@ -34,10 +33,10 @@ const proposal = (candidate: AgreementCandidate) => ({
 })
 
 test.each([false, true])(
-  "a breach stays with the second rule after restart, intervening tool save %s",
-  async (toolFirst) => {
+  "a breach stays with the second rule after restart, intervening batch %s",
+  async (earlierBatch) => {
     // given
-    const { context, repo } = await boundFixture()
+    const { repo } = await boundFixture()
     const review = rule("Review first", "Review first")
     const check = rule("Test first", "Test first")
     const id = proposedId(check, evidence)
@@ -51,26 +50,12 @@ test.each([false, true])(
         proposal({ action: "broken", date, id, quote: report, source: { ...source, messageId: "report" } }),
       ],
     }
-    if (toolFirst) {
-      const [tool] = createMemoryTools(() => context)
-      const entry = {
-        type: "message",
-        id: source.messageId,
-        inputAttribution: "user",
-        inputUnchanged: true,
-        message: { role: "user", timestamp, content: message },
-      }
-      const ctx = { sessionManager: { getSessionId: () => "tool", getBranch: () => [entry] } }
-      const save = () =>
-        tool.execute(
-          "save",
-          { command: "rule", about: "changes", text: "Require review", quote: "Review" },
-          undefined,
-          undefined,
-          ctx,
-        )
-      expect((await save()).details.outcome).toBe("admitted")
-      expect((await save()).details.outcome).toBe("repeated")
+    if (earlierBatch) {
+      await applyFactsBatch(
+        repo,
+        { batchId: randomUUID(), records: [], agreements: [proposal(rule("Require review", "Review"))] },
+        author,
+      )
     }
     // when
     await expect(
@@ -88,7 +73,7 @@ test.each([false, true])(
     expect(committed.rules.get(id)).toMatchObject({ n: 1 })
     const first = committed.rows.find((row) => row.id !== id)
     expect(first?.n).toBe(0)
-    expect(decode(first?.text ?? "").text).toBe(toolFirst ? "Require review" : "Review first")
+    expect(decode(first?.text ?? "").text).toBe(earlierBatch ? "Require review" : "Review first")
     expect(retry.outcome).toBe("committed")
     expect(replay.outcome).toBe("no_facts")
     expect((await readLedger(repo)).ops).toEqual(committed.ops)

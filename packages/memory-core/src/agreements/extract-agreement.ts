@@ -16,7 +16,6 @@ export function extractAgreement(
 ): Extraction {
   if (candidate.action === "broken") return admitAgreement(candidate, context)
   const none = (outcome: AdmissionResult["outcome"]): Extraction => ({ outcome, ops: [] })
-  if (candidate.question || candidate.decline) return none("unclear_action")
   const { sessionId, messageId } = candidate.source
   const said = context.evidence(sessionId, messageId)
   const place = locateQuote(candidate.quote, said?.text)

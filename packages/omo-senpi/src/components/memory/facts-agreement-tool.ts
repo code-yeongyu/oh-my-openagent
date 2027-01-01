@@ -201,16 +201,12 @@ function closedClaim(): FactsRecordToolResult {
 
 function answer({ outcome, id, ops }: AdmissionResult, limit: number, text: string | undefined): FactsRecordToolResult {
   switch (outcome) {
-    case "declined":
-      return result("The question is closed.", false)
     case "admitted":
       return result(`Kept the rule as ${id}.`, false)
     case "repeated":
-    case "restated":
       return result(id ? `Repeated rule ${id}.` : "This message makes no change.", false)
     case "broken":
       return result(`Recorded a breach of rule ${id}.`, false)
-    case "superseded":
     case "proposed":
       return result("Cannot edit an existing rule.", true)
     case "held_other_speaker":

@@ -5,15 +5,12 @@ import {
   createNodeGitExec,
   parseClaimReceipt,
   runMemoryTool,
-  type AdmissionOutcome,
   type MemoryToolCommit,
   type MemoryToolProvenance,
   USER_QUOTE_RULE,
 } from "@oh-my-opencode/memory-core"
 import { Type, type Static, type TSchema } from "typebox"
 
-import type { FactsAgreementsSettings } from "./facts-agreements"
-import type { RuleWriteResult } from "./memory-rule"
 import { prepareMemoryEngineSession } from "./engine-session"
 import { createMemoryWriteRenderResult, renderMemoryWriteCall } from "./memory-write-render"
 import type { MemoryRpcSnapshot } from "./memory-rpc-bridge"
@@ -36,7 +33,6 @@ const optionalText = (description: string) => Type.Optional(Type.String({ descri
 export const MemoryToolParams = Type.Object({
   command: Type.Union(
     [
-      Type.Literal("rule"),
       Type.Literal("create"),
       Type.Literal("str_replace"),
       Type.Literal("insert"),
@@ -47,14 +43,6 @@ export const MemoryToolParams = Type.Object({
     ],
     { description: "The memory operation to perform." },
   ),
-  text: optionalText("Rule to remember."),
-  quote: optionalText("Exact excerpt from the person's message."),
-  about: optionalText("What the rule applies to."),
-  except: Type.Optional(Type.Array(Type.String(), { maxItems: 3 })),
-  until: optionalText("ISO end date or instant, or task for a task-only answer."),
-  question: optionalText("Held question ID being answered. Supply the answer in quote."),
-  decline: Type.Optional(Type.Boolean({ description: "Only for an explicit no to that question." })),
-  replaces: optionalText("Rule ID being changed."),
   reason: optionalText("Commit message required for file edits."),
   file_path: optionalText(
     "Target memory file: relative to the memory repo, or absolute inside it. Required by create, str_replace, insert, delete, and update_description.",
@@ -111,7 +99,6 @@ export interface MemoryWriteNotice {
 
 export interface MemoryToolResultDetails {
   readonly message: string
-  readonly outcome?: AdmissionOutcome
   readonly errorCode?: "stale_read"
   /** Present only after a successful commit while the write-notice gate is on. */
   readonly writeNotice?: MemoryWriteNotice
@@ -142,9 +129,6 @@ export interface MemoryToolWriteNoticeOptions {
 }
 
 export interface MemoryToolsOptions {
-  readonly now?: () => number
-  readonly resolveAgreements?: (identity: string) => FactsAgreementsSettings
-  readonly userTurns?: (sessionId: string) => number | undefined
   /** Writer-lock wait budget before contention is reported; defaults to 5000ms. */
   readonly lockWaitTimeoutMs?: number
   /** Writer-lock retry cadence while waiting; defaults to the memory-core default (25ms). */
@@ -193,15 +177,17 @@ function createMemoryTool(
     name: MEMORY_TOOL_NAME,
     label: "Memory",
     description: MEMORY_TOOL_DESCRIPTION,
-    promptSnippet: "memory - save standing rules with rule and facts with file edits",
+    promptSnippet: "memory - save facts with file edits",
     promptGuidelines: [
-      "Use rule for standing instructions. For file edits supply source: user decision -> source user + whole user message verbatim in user_quote; own recommendation -> source agent, never 'the user agreed'.",
+      "For file edits supply source: user decision -> source user + whole user message verbatim in user_quote; own recommendation -> source agent, never 'the user agreed'.",
       "Keep each block's description accurate (the memory index shows it). Create/rename/delete -> update [[path]] refs in other memory files.",
     ],
     parameters: MemoryToolParams,
     executionMode: "sequential",
     renderShell: "self",
     execute: async (_toolCallId, params, signal, _onUpdate, ctx) => {
+      if (!MemoryToolParams.properties.command.anyOf.some((item) => item.const === params.command))
+        return errorResult("Unknown memory operation.")
       const sessionId = sessionIdFrom(ctx)
       const context = resolveContext(sessionId)
       if (context === undefined) return errorResult(`${MEMORY_TOOL_NAME}: ${UNBOUND_IDENTITY_MESSAGE}`)
@@ -209,25 +195,7 @@ function createMemoryTool(
       const expectedVersions = context.observedVersions && new Map(context.observedVersions)
       const observedAliases = context.observedAliases?.size ? new Map(context.observedAliases) : undefined
       let stage: MemoryCallStage = "prepare"
-      const write = async (): Promise<RuleWriteResult> => {
-        if (params.command === "rule") {
-          const { rememberRule } = await import("#omo-memory-commands-runtime")
-          return rememberRule(
-            params,
-            ctx,
-            sessionId,
-            options.resolveAgreements?.(context.identity),
-            options.now ?? Date.now,
-            async () => {
-              const engine = await prepareEngine(context, options)
-              stage = "lock"
-              return {
-                ...engine,
-                userTurns: sessionId ? options.userTurns?.(sessionId) : undefined,
-              }
-            },
-          )
-        }
+      const write = async () => {
         const { repo, lock, author } = await prepareEngine(context, options)
         const provenance = readToolProvenance(params)
         return runMemoryTool({
@@ -250,12 +218,11 @@ function createMemoryTool(
       const runWrite = async (call: MemoryCallState): Promise<MemoryToolExecutionResult> => {
         const result = await write()
         stage = "report"
-        if (result.isError) return errorResult(result.message)
         // A write that lands after its call was answered as cancelled or timed out must not announce itself as an edit.
         if (call.stopped) return okResult(result.message)
         if (result.commit !== undefined) options.onCommit?.(result.commit)
         if (call.stopped) return okResult(result.message)
-        return okResult(result.message, await writeNoticeFor(context, result.commit, options), result.outcome)
+        return okResult(result.message, await writeNoticeFor(context, result.commit, options))
       }
       const outcome = await boundMemoryCall(runWrite, {
         command: params.command,
@@ -453,14 +420,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
 }
 
-function okResult(
-  message: string,
-  writeNotice?: MemoryWriteNotice,
-  outcome?: AdmissionOutcome,
-): MemoryToolExecutionResult {
+function okResult(message: string, writeNotice?: MemoryWriteNotice): MemoryToolExecutionResult {
   return {
     content: [{ type: "text", text: message }],
-    details: { message, ...(outcome && { outcome }), ...(writeNotice === undefined ? {} : { writeNotice }) },
+    details: { message, ...(writeNotice === undefined ? {} : { writeNotice }) },
   }
 }
 

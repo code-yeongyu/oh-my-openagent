@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { admitAgreement, type AgreementCandidate } from "./admission"
+import { historicalMessage, type Historical } from "./question-ledger.test-support"
 import { decideCommand } from "./decide"
 import { line, parseLog, type Op } from "./ops"
 import { draw } from "./picture"
@@ -27,8 +27,8 @@ function play(seed: number, forced = false) {
   const start = Date.UTC(2027, 0, 1)
   let ops: Op[] = []
   let now = start + 10
-  function save(id: string, t: number, input: Partial<AgreementCandidate>, device = ops) {
-    const result = admitAgreement(
+  function save(id: string, t: number, input: Partial<Historical>, device = ops) {
+    const result = historicalMessage(
       { action: "new", date: "2027-01-01", source: { sessionId: "s", messageId: id }, quote: id, ...input },
       { ops: device, policy, now, evidence: () => ({ origin: "person", text: id, sentAt: new Date(t).toISOString() }) },
     )

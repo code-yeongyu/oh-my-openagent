@@ -40,13 +40,13 @@ test.each([false, true])("a no survives delayed reporting under any rule id, dis
   expect(save("New order", start + 16, { ...proposed, replaces: old }).outcome).toBe("superseded")
 })
 
-test("only retirement of the conflicting id closes an inferred clash", () => {
+test("only retirement of the conflicting id closes a historical clash", () => {
   // given
   const { save, ops, view } = history()
   const c = save("C", start, { text: "Check", about: "C" })
   const other = save("Sharp", start + 1, { text: "Check", about: "C#" })
   if (!c.id || !other.id) throw Error("Missing rule")
-  const held = save("Exception", start + 2, { text: "Check", about: "C", except: ["CI"] })
+  const held = save("Exception", start + 2, { text: "Check", about: "C", except: ["CI"], conflictsWith: c.id })
   if (!held.id) throw Error("Missing hold")
   // when
   ops.push(...decideCommand(ops, { op: "retire", id: other.id }, start + 3).ops)
@@ -100,7 +100,7 @@ test.each([false, true])(
   },
 )
 
-test("a request to bring back a replaced rule conflicts with the live successor", () => {
+test("a held request for an obsolete rule closes when its live successor retires", () => {
   // given
   const { save, view, ops } = history()
   const first = { text: "Wait", about: "C" }
@@ -108,7 +108,7 @@ test("a request to bring back a replaced rule conflicts with the live successor"
   const next = save("Change", start + 1, { text: "Check", about: "C", replaces: old.id })
   if (!next.id) throw Error("Missing successor")
   // when
-  save("Again", start + 2, first)
+  save("Again", start + 2, { ...first, conflictsWith: next.id })
   const target = view().refused[0]?.target
   ops.push(...decideCommand(ops, { op: "retire", id: next.id }, start + 3).ops)
   // then
@@ -130,7 +130,7 @@ test("an unanswered conflict cannot be reinterpreted as a replacement by another
   expect(view().rows[0]?.id).toBe(old.id)
 })
 
-test("a second successor still blocks an obsolete rule", () => {
+test("a historical hold tracks the second successor", () => {
   // given
   const { save, view } = history()
   const first = { text: "Wait", about: "C" }
@@ -138,7 +138,7 @@ test("a second successor still blocks an obsolete rule", () => {
   const mid = save("Second", start + 1, { text: "Check", about: "C", replaces: old.id })
   const last = save("Third", start + 2, { text: "Test", about: "C", replaces: mid.id })
   // when
-  const again = save("Fourth", start + 3, first)
+  const again = save("Fourth", start + 3, { ...first, conflictsWith: last.id })
   // then
   expect(again.outcome).toBe("held_conflict")
   expect(view().refused).toMatchObject([{ target: last.id }])

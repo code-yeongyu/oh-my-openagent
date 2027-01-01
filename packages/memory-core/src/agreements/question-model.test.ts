@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { admitAgreement } from "./admission"
+import { historicalMessage } from "./question-ledger.test-support"
 import { decideCommand } from "./decide"
 import { line, parseLog, type Op } from "./ops"
 import { effectiveLog } from "./effective-log"
@@ -73,7 +73,7 @@ function exercise(seed: number) {
         ops.push(...decideCommand(ops, { op: "retire", id }, clock).ops)
       } else {
         const message = at === send ? original : kind === "no" ? "No" : kind === "yes" ? "Yes" : rule
-        const result = admitAgreement(
+        const result = historicalMessage(
           {
             action: "new",
             date: "2027-01-01",

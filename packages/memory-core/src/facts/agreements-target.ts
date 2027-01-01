@@ -74,7 +74,7 @@ export function renderAgreementsTarget(
     }
     if (verdict === "wish") continue
     if (needsAgreementCheck(decision) && verdict !== "yes" && verdict !== "no_target") continue
-    if (candidate.action === "new" && decision.id && ["repeated", "restated", "admitted"].includes(decision.outcome)) {
+    if (candidate.action === "new" && decision.id && ["repeated", "admitted"].includes(decision.outcome)) {
       const fresh = proposedId(candidate, evidence)
       if (fresh) breachTargets.set(fresh, decision.id)
     }

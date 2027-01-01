@@ -1,14 +1,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
 
-import {
-  acquireLock,
-  createLockRecord,
-  memoryWriterLockPath,
-  readLedger,
-  releaseLock,
-} from "@oh-my-opencode/memory-core"
+import { acquireLock, createLockRecord, memoryWriterLockPath, releaseLock } from "@oh-my-opencode/memory-core"
 
-import { prepareMemoryEngineSession } from "./engine-session"
 import { createMemoryTools } from "./tools"
 import { boundFixture, git, textOf } from "./tools.test-support"
 
@@ -62,56 +55,4 @@ describe("memory tool execution", () => {
     expect(subjects).toEqual(["Track a", "Track b"])
     expect(await git(fixture.repo, ["status", "--porcelain"])).toBe("")
   })
-})
-
-function saveRule(context: Awaited<ReturnType<typeof boundFixture>>["context"], wait: number) {
-  const [tool] = createMemoryTools(() => context, { lockWaitTimeoutMs: wait, lockRetryDelayMs: 10 })
-  return (sessionId: string, text: string) => {
-    const entry = {
-      type: "message",
-      id: text,
-      inputAttribution: "user",
-      inputUnchanged: true,
-      message: { role: "user", timestamp: Date.UTC(2026, 0, 5), content: text },
-    }
-    return tool.execute(sessionId, { command: "rule", about: "changes", text, quote: text }, undefined, undefined, {
-      sessionManager: { getSessionId: () => sessionId, getBranch: () => [entry] },
-    })
-  }
-}
-
-test.each(["Review first", "Test first"])(
-  "two sessions save Review first and %s under the writer lock",
-  async (second) => {
-    // given
-    const { context, repo } = await boundFixture()
-    await prepareMemoryEngineSession(context.identity, context.identityPaths)
-    const save = saveRule(context, 5000)
-    // when
-    const replies = await Promise.all([save("a", "Review first"), save("b", second)])
-    // then
-    const same = second === "Review first"
-    expect(replies.map((r) => r.details.outcome).sort()).toEqual(["admitted", same ? "repeated" : "admitted"])
-    expect((await readLedger(repo)).rows).toHaveLength(same ? 1 : 2)
-  },
-)
-
-test("a busy rule writer returns a tool error when the configured wait expires", async () => {
-  // given
-  const { context, repo, locksDirectory } = await boundFixture()
-  await context.repoAccess.ensureRuntimeDirs()
-  const head = await repo.head()
-  const holder = await createLockRecord("another session")
-  const path = memoryWriterLockPath(locksDirectory)
-  await acquireLock(path, holder)
-  try {
-    // when
-    const result = await saveRule(context, 50)("a", "Review first")
-    // then
-    expect(result.isError).toBe(true)
-    expect(textOf(result)).toContain("memory-write.lock")
-    expect(await repo.head()).toBe(head)
-  } finally {
-    await releaseLock(path, holder)
-  }
 })

@@ -1,11 +1,11 @@
 import { instruction, sameInstruction, sameProposal, type Span } from "./proposal"
-import { cause, effectiveLog } from "./effective-log"
+import { effectiveLog } from "./effective-log"
 import { sameSpeaker } from "./admission-match"
 import { episodes } from "./episodes"
-import type { AgreementCandidate, AdmissionResult } from "./admission"
+import type { AdmissionResult } from "./admission"
 import { compareOps, messageKey, messageRuleId, type HoldReason, type Op } from "./ops"
-import { project, type Projection } from "./project"
-import { speakerId, speakerName } from "./row-fields"
+import { project } from "./project"
+import { speakerName } from "./row-fields"
 
 export function pickAgreementQuestions(ops: readonly Op[], threshold: number, now: number, sender?: { id: string }) {
   const day = localDay(now)
@@ -81,46 +81,4 @@ export function question(
   const evidence = why === "unknown_speaker" ? {} : { quote: boundedQuote(quote), span }
   const refusal: Op = { op: "refuse", t, key, id, text, why, ...(conflict && { target }), ...evidence }
   return { outcome: `held_${why}`, id, ops: [refusal] }
-}
-
-export function answerQuestion(
-  candidate: AgreementCandidate,
-  view: Projection,
-  ops: readonly Op[],
-  now: number,
-  from: string | undefined,
-  t: number,
-  quote: string,
-  admit: () => AdmissionResult,
-): AdmissionResult {
-  const id = candidate.question
-  if (!id) return { outcome: "unknown_rule", ops: [] }
-  const episode = episodes(view, now).find(
-    (item) => item.kind === "refusal" && (item.key === id || item.rule.aliases?.includes(id)),
-  )
-  const held = episode?.kind === "refusal" ? episode.rule : undefined
-  if (!held || (held.why !== "no_target" && held.why !== "conflict")) return { outcome: "unknown_rule", ops: [] }
-  const asked = ops.some(
-    (o) => o.op === "asked" && o.at !== undefined && o.at >= held.t && o.at < t && o.ids.includes(id),
-  )
-  if (!asked) return { outcome: "held_outdated", ops: [] }
-  if (!sameSpeaker(held, from)) return { outcome: "held_other_speaker", ops: [] }
-  const decline = candidate.decline || candidate.until === "task"
-  const result: AdmissionResult = decline ? { outcome: "declined", ops: [] } : admit()
-  const key = messageKey(candidate.source.messageId, t)
-  const saved =
-    result.outcome === "repeated" &&
-    ops.some((o) => (o.op === "new" || o.op === "again") && o.key === key && o.id === result.id)
-  if (!decline && !saved && !result.ops.some((op) => op.op === "new" || op.op === "again")) return result
-  const answer: Op = {
-    op: "answer",
-    t,
-    id,
-    key,
-    speaker: from ? `person:${speakerId(from)}` : "person",
-    quote: boundedQuote(quote),
-    ...(!decline && result.id && { cause: cause(result.id, key) }),
-    result: decline ? "no" : "rule",
-  }
-  return { ...result, ops: [...result.ops, answer] }
 }

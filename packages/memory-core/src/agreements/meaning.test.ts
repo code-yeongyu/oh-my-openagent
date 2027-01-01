@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
-import { admitAgreement, type AgreementCandidate } from "./admission"
+import { extractAgreement as admitAgreement } from "./extract-agreement"
+import type { AgreementCandidate } from "./admission"
 import { agreementId } from "./format"
 import { line, messageRuleId, parseLog, type Op } from "./ops"
 import { meaning } from "./meaning"
@@ -30,7 +31,7 @@ test("a change of spelling preserves meaning before and after saving", () => {
           )
           // then
           const next = { ...other, source: { ...source, messageId: "later" } }
-          expect(admitAgreement(next, { ...base, ops: first.ops, evidence }).outcome).toBe("restated")
+          expect(admitAgreement(next, { ...base, ops: first.ops, evidence }).outcome).toBe("repeated")
         }
 })
 

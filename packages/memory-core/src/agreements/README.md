@@ -86,22 +86,11 @@ carries a reason. Instruction replay checks every prior new or again with
 matching key and wording. For a new proposal the exact rule ID takes priority.
 A second report of the same message and subject also repeats a rule when
 one quote contains the other. A different rule can come from the same message.
-An `extend` keeps every earlier area, even when the quote names it. Only an
-explicit replacement can drop a named area. The extractor checks proposed
-rules before writing a question about their subject or a full list.
-When a proposal changes an active rule between this project and all projects,
-the same check asks whether the quoted words say so. Only an explicit yes
-allows that scope change. The writer still evaluates the rest of the edit.
-Before confirmation, the extractor compares statements from one message that
-name the same active rule. When quotes overlap, it prefers a repetition,
-then a conflict question, then a change, then a new rule. It joins
-extensions only when they can be applied together. Held extensions keep
-separate questions and citations. Equal decisions at separate positions count
-once and retain their citations. For contradictory statements with
-disjoint quotes it sends one notice with the cited words and
-leaves the log untouched. The person's reply is a new message.
-Separate extractions of the same message cannot be grouped. The log then
-applies its usual conflict rules and can undo an earlier edit from that message.
+Only the person can change a rule, through `/agreements`. The memory tool
+edits notes. Background extraction can add a new rule or record a breach.
+A repeat does nothing. Old proposals for edits remain readable and cannot
+change the ledger. When the person requests a lasting change, the conversation
+shows which rule remains in force and how to change it.
 A conflict leaves a question for the person. Its optional `target` identifies
 the rule in doubt even if a retry uses a different subject. A new or changed
 rule on that matter needs a later message from the same speaker. A missing
@@ -206,11 +195,11 @@ records the instant in `at`. A day alone still counts against delivery limits
 but cannot prove that a reply came later. Only the same speaker can answer
 an open, unexpired question after a recorded reservation.
 
-An explicit no or task-only answer writes `answer` with result `no`.
+When reading older logs, an explicit no or task-only answer has an `answer` with result `no`.
 The latest no from that speaker excludes earlier reports of the same
 instruction and subject, including reports that lack a subject. A conflict
 or decline also excludes other reports of the same proposal in its message.
-A replacement and the retirement it caused count together. A successful rule answer records result `rule` in the same
+A replacement and the retirement it caused count together. A historical rule answer records result `rule` in the same
 commit, including when another reporter already saved that reply. A
 retirement or replacement closes a conflict by target ID. Released
 readers edit the picture and leave the log alone.

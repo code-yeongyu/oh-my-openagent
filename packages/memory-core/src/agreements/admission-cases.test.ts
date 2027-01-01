@@ -56,6 +56,11 @@ for (const scenario of cases) {
       ops.push(...result.ops)
 
       // then
+      if (expected.outcome === "superseded" || expected.outcome === "restated") {
+        expect(result.ops).toEqual([])
+        expect(view().rows).toEqual(before.rows)
+        continue
+      }
       expect<string>(result.outcome, message.messageId).toBe(expected.outcome)
       expect(expected.forbiddenOutcomes).not.toContain(result.outcome)
       const after = view()
@@ -75,10 +80,6 @@ for (const scenario of cases) {
       expect(row.from).toBe(expected.speaker)
       for (const word of expected.aboutIncludes) expect(row.about).toContain(word)
       if (expected.exceptions) expect(row.except).toEqual(expected.exceptions)
-      if (expected.outcome === "superseded") {
-        expect(after.rules.get(real(replaces) ?? "")?.state).toBe("retired")
-        expect(ops).toContainEqual(expect.objectContaining({ op: "retire", id: real(replaces), to: rule.id }))
-      }
     }
     if (scenario.activeCount !== undefined) expect(view().rows).toHaveLength(scenario.activeCount)
     if (scenario.brokenCount !== undefined)

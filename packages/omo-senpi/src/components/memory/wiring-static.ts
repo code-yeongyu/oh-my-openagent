@@ -3,7 +3,6 @@ import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 
 import {
-  AGREEMENTS_LOG_PATH,
   resolveMemoryRoot,
   type MemoryBlockCache,
   type ReservedRun,
@@ -314,12 +313,8 @@ export function registerMemoryStatic(input: {
     projectionPins.requestRefresh()
   }
   registerMemoryToolSurface(pi, (id = activeSession.current) => (id === undefined ? undefined : resolveContext(id)), {
-    userTurns: (sessionId) => nudgeWiring.provenance(sessionId)?.userTurns,
-    now: options.now,
-    resolveAgreements: (identity) => resolveFactsAgreements({ memory: loadCommandSettings().settings }, identity),
     onCommit: (commit) => {
       const context = activeSession.current === undefined ? undefined : resolveContext(activeSession.current)
-      if (commit.affectedPaths.includes(AGREEMENTS_LOG_PATH)) bustPromptCache()
       if (context !== undefined) noticeWiring.onCommit(context, commit)
     },
     // Read per call rather than latched at registration: the gate is presentation-only, so a
