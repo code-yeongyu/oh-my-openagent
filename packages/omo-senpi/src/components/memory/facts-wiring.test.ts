@@ -5,6 +5,11 @@ import { join } from "node:path"
 
 import {
   TranscriptJournal,
+  GitMemoryRepo,
+  buildDefaultSeedFiles,
+  AGREEMENTS_LOG_PATH,
+  line,
+  projectTranscriptEntries,
   buildIdentityPaths,
   type MemoryIdentityPaths,
   type TranscriptEntry,
@@ -312,4 +317,62 @@ describe("facts wiring session_start reconcile", () => {
     expect(await wiring.reconcilePending()).toHaveLength(0)
     expect(await queueFileCount(paths)).toBe(0)
   }, 30_000)
+})
+
+test("only fresh words from the speaker about a live rule start a check on the same turn", async () => {
+  // given
+  const paths = await fixture()
+  const repo = new GitMemoryRepo({ dir: paths.repo, agentId: IDENTITY })
+  const rule = {
+    op: "new",
+    id: "1234567890",
+    scope: "global",
+    text: 'Sort the charts [about "회의록"] [except "outlines"]',
+    key: "first",
+    t: 1,
+  } as const
+  const retired = { ...rule, id: "2345678901", key: "second", text: "Review packages" }
+  const ops = [
+    rule,
+    retired,
+    { ...rule, id: "3456789012", key: "third", text: "File reports [until 2021-01-01]" },
+    { op: "retire", by: "human", id: retired.id, text: retired.text, scope: retired.scope, t: 2 } as const,
+  ]
+  await repo.init({
+    seedFiles: [
+      ...buildDefaultSeedFiles(),
+      { relativePath: AGREEMENTS_LOG_PATH, content: ops.map(line).join("\n") + "\n" },
+    ],
+  })
+  const journal = new TranscriptJournal({ journalDir: join(paths.transcripts, SESSION) })
+  let launches = 0,
+    id = 0
+  const wiring = createMemoryFactsWiring({
+    identity: IDENTITY,
+    identityPaths: paths,
+    factsEnabled: () => true,
+    extractor: { launchPending: async () => ++launches, reconcilePending: async () => undefined },
+  })
+  const turn = async (text: string, origin: "person" | "agent" = "person", sender?: { id: string }) => {
+    const sent = new Date().toISOString()
+    await journal.append(
+      projectTranscriptEntries({ kind: "user", text, origin, sender, messageId: String(++id), sent_at: sent }, sent),
+    )
+    await wiring.onSettled(SESSION)
+    return launches
+  }
+  // when
+  expect(await turn("the packages, reports and outlines")).toBe(0)
+  expect(await turn("charts", "agent")).toBe(0)
+  expect(await turn("charts", "person", { id: "elsewhere" })).toBe(0)
+  expect(await turn("unrelated")).toBe(1)
+  // then
+  expect(await turn("회의록에서도 확인해 줘.")).toBe(2)
+  await wiring.onSettled(SESSION)
+  expect(launches).toBe(2)
+  expect(await turn("flowcharts")).toBe(2)
+  expect(await turn("ＳＯＲＴ charts!")).toBe(3)
+  for (const unrelated of ["the", "outlines", "packages"]) expect(await turn(unrelated)).toBe(3)
+  expect(await turn("charts")).toBe(4)
+  expect(await turn("unrelated")).toBe(4)
 })

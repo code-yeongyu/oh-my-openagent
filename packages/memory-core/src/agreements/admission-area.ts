@@ -2,12 +2,35 @@ import { areas, coverage, meaning, sameLimits } from "./meaning"
 import { fieldsOf, sameSpeaker } from "./admission-match"
 import type { Row } from "./project"
 import type { AgreementCandidate } from "./admission"
-import type { RowFields } from "./row-fields"
+import { ended, speakerName, type RowFields } from "./row-fields"
+
+const particles = "(?:에(?:서)?|와|과|은|는|을|를|이|가|으?로)?(?:만|도)?"
+const suffix = new RegExp("(?<=[가-힣])" + particles + "$", "u")
+
+export function mentionsLiveRule(
+  message: { text: string; sender?: { id: string } },
+  rows: readonly Row[],
+  meaningful: (word: string) => boolean,
+  now: number,
+) {
+  const tokens = (text: string) =>
+    (text.match(/[\p{L}\p{M}\p{N}]+[+#]*/gu) ?? []).flatMap((word) => {
+      const stem = word.replace(suffix, "")
+      return meaningful(word) && meaningful(stem) ? [word, stem] : []
+    })
+  const said = new Set(tokens(meaning({ text: message.text }).text))
+  const from = message.sender && speakerName(message.sender)
+  return rows.some((row) => {
+    if (ended(row, now) || !sameSpeaker(row, from)) return false
+    const rule = meaning(fieldsOf(row))
+    return tokens([rule.text, ...rule.about].join(" ")).some((word) => said.has(word))
+  })
+}
 
 function occurrences(text: string, area: string) {
   const escaped = area.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
   // Korean particles attach directly to the subject.
-  const particle = /\p{Script=Hangul}$/u.test(area) ? "(?:에(?:서)?|와|과|은|는|을|를|이|가|으?로)?(?:만|도)?" : ""
+  const particle = /\p{Script=Hangul}$/u.test(area) ? particles : ""
   const pattern = new RegExp(`(?<![\\p{L}\\p{N}+#])${escaped}${particle}(?![\\p{L}\\p{N}+#])`, "gu")
   return [...text.matchAll(pattern)].map((m) => ({ start: m.index, end: m.index + m[0].length }))
 }

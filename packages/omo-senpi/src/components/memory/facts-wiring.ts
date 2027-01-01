@@ -3,6 +3,7 @@
 // Journal wiring is NOT extended here: it keeps its existing AppendResult contract.
 
 import { join } from "node:path"
+import { existsSync } from "@oh-my-opencode/memory-core/fs"
 
 import {
   FactsQueue,
@@ -28,6 +29,7 @@ export interface MemoryFactsWiringOptions {
   readonly identityPaths: MemoryIdentityPaths
   /** `memory.facts.enabled` kill switch, read per call so a config reload is honored. */
   readonly factsEnabled: () => boolean
+  readonly agreementsEnabled?: () => boolean
   readonly debounceSettles?: () => number
   readonly extractor?: FactsExtractorPort
   readonly createJournal?: (journalDir: string) => TranscriptJournal
@@ -71,6 +73,19 @@ export function createMemoryFactsWiring(options: MemoryFactsWiringOptions): Memo
     })
   }
 
+  async function mentionsRule(result: FactsEnqueueResult) {
+    if (!result.enqueued || options.agreementsEnabled?.() === false) return false
+    if (!result.entry.entries.some((m) => m.kind === "user" && m.origin === "person")) return false
+    if (!existsSync(options.identityPaths.repo)) return false
+    try {
+      const { factsRun } = await import("#omo-memory-commands-runtime")
+      return await factsRun.mentionsAgreement(result.entry, options.identityPaths.repo)
+    } catch (error) {
+      options.logger?.warn("Could not check rule mentions", { error: String(error) })
+      return false
+    }
+  }
+
   const wiring: MemoryFactsWiring = {
     async enqueueSettled(conversationId: string, signal?: AbortSignal): Promise<FactsEnqueueResult> {
       if (isAborted(signal) || !options.factsEnabled()) return DISABLED
@@ -104,7 +119,9 @@ export function createMemoryFactsWiring(options: MemoryFactsWiringOptions): Memo
       if (!options.factsEnabled()) return result
       settledSessions.add(conversationId)
       settles += 1
-      if (pending.length > 0 || settles >= Math.max(1, options.debounceSettles?.() ?? 4)) {
+      const due = pending.length > 0 || settles >= Math.max(1, options.debounceSettles?.() ?? 4)
+      if (due || (await mentionsRule(result))) {
+        signal?.throwIfAborted()
         settles = 0
         fire("launch", undefined, selection)
       }

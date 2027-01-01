@@ -155,4 +155,5 @@ async function readOptional(path: string): Promise<string> {
   }
 }
 
+export { mentionsAgreement } from "./facts-agreement-check"
 export { budgetAgreements } from "./facts-agreement-budget"
