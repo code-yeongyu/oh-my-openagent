@@ -1,2 +1,0 @@
-// omo:mECBSHjucS1efPmOdb1Tw-r63KwdEb0uYEMP2ZqwLmE:Qrjb9yio7t4FJWHZgPnuJwy9Xl6Tzyp8KyAn4k-c9eg
-import{H as o}from"./chunk-f2jww90q-iL3bfC39MHuG7KWv.js";import{join as r,resolve as t}from"node:path";function m(m,e){let i=m.OMO_MEMORY_HOME;return void 0===i||""===i.trim()?r(o(),"memory"):t(e,i)}export{m as rt};

@@ -1,3 +1,4 @@
+import { runCommitHook } from "../git/commit-hook"
 import { GitMemoryRepo, type GitCommitAuthor, type GitPathState } from "../git"
 import { advanceHead, commitTree } from "../git/private-tree"
 import { provenanceStrippedTrailers, strippedLegacyUserHeader } from "../tools/claim-frontmatter"
@@ -130,6 +131,6 @@ async function moveHeadAndCheckout(
     if (settling) throw error
     return false
   })
-  if (sha !== parent) await repo.git.result(["hook", "run", "--ignore-missing", "post-commit"]).catch(() => undefined)
+  if (sha !== parent) await runCommitHook((args) => repo.git.result(args), "post-commit").catch(() => undefined)
   return !settling || complete
 }

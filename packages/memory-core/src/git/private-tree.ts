@@ -1,3 +1,4 @@
+import { runCommitHook } from "./commit-hook"
 import { randomUUID } from "node:crypto"
 import { gitPath } from "./git-dir"
 import { existsSync, rm, writeFile } from "../fs/resilient"
@@ -40,8 +41,10 @@ export async function commitTree(
       result,
     )
     await writeFile(messageFile, message + "\n", { mode: 0o600, flag: "wx" })
-    await run(["hook", "run", "--ignore-missing", "pre-commit"])
-    await run(["hook", "run", "--ignore-missing", "commit-msg", "--", messageFile])
+    const pre = await runCommitHook(result, "pre-commit")
+    if (pre.code) throw commandError(["hook", "run", "pre-commit"], pre)
+    const check = await runCommitHook(result, "commit-msg", messageFile)
+    if (check.code) throw commandError(["hook", "run", "commit-msg"], check)
     return (await run([...authorFlags(author), "commit-tree", tree, "-p", parent, "-m", message])).stdout.trim()
   } finally {
     await rm(indexFile, { force: true })
