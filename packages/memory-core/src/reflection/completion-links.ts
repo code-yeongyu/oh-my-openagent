@@ -11,7 +11,7 @@ import { restampContent } from "../tools/claim-frontmatter"
 import { noteLines } from "./completion-note-text"
 import { isReadOnlyNote } from "./completion-protected"
 import { literalPathspecRunner, readDroppedTrailers, type Run } from "./completion-repair"
-import { listTree, must, removedPaths } from "./link-removals"
+import { listTree, must, removedPaths, type NoteChanges } from "./link-removals"
 import { isStaleDream as checkDream } from "./completion-dream-stale"
 import type { ReflectionWorktree } from "./worktree"
 import type { ValidatedReflectionTip } from "./worktree-integration"
@@ -141,10 +141,11 @@ export async function planLinkRepair(
   baseSha: string,
   runTip: string,
   skip: ReadonlySet<string>,
+  changes?: NoteChanges,
 ): Promise<Map<string, string>> {
   const tree = await listTree(run, runTip)
   const live = new Set(tree.map((entry) => entry.path))
-  const { removed, movedFrom } = await removedPaths(run, baseSha, runTip, live)
+  const { removed, movedFrom } = await removedPaths(run, baseSha, runTip, live, changes)
   const writes = new Map<string, string>()
   if (removed.size === 0) return writes
   const candidates = new Set([...movedFrom.keys(), ...(await notesNaming(run, runTip, [...removed.keys()]))])
@@ -182,10 +183,11 @@ export async function findLinkedRemovals(
   baseSha: string,
   runTip: string,
   kept: ReadonlySet<string>,
+  changes?: NoteChanges,
 ): Promise<Map<string, string>> {
   const run = literalPathspecRunner(exec, dir)
   const [after, before] = [await blobIds(run, runTip), await blobIds(run, baseSha)]
-  const { removed } = await removedPaths(run, baseSha, runTip, new Set(after.keys()))
+  const { removed } = await removedPaths(run, baseSha, runTip, new Set(after.keys()), changes)
   const needed = new Map<string, string>()
   if (removed.size === 0) return needed
   // A kept note is read at its old text; one the run created has none and goes away.

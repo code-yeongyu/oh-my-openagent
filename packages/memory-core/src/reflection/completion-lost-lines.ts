@@ -72,6 +72,7 @@ export async function findLostLines(
   tipSha: string,
   soulPaths: readonly string[],
   alreadyRestored = false,
+  moves?: ReadonlyMap<string, string>,
 ): Promise<Map<string, string>> {
   const base = await markdownTree(git, baseSha)
   const tip = await markdownTree(git, tipSha)
@@ -79,7 +80,7 @@ export async function findLostLines(
   const dropped = new Map<string, string>()
   if (!alreadyRestored && changed.length === 0) return dropped
 
-  const { moved } = await noteChanges(git, baseSha, tipSha)
+  const moved = moves ?? (await noteChanges(git, baseSha, tipSha, undefined, true)).moved
   const known = (path: string): boolean => base.has(path) || tip.has(path)
   const ids = new Set([...tip.values(), ...changed.map(([, oid]) => oid)])
   const batch = await git(["cat-file", "--batch"], [...ids].join("\n") + "\n")

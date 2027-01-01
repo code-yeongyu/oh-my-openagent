@@ -1,7 +1,6 @@
 import { posix } from "node:path"
 import { parseCatFileBatch } from "../git/repo-tree"
-import { FRONTMATTER_RE } from "../memfs/frontmatter-scalar"
-import { noteLines } from "./completion-note-text"
+import { lineMovements } from "./line-movements"
 import type { Run } from "./completion-repair"
 import { ARCHIVE_PATH, type Successor } from "./link-rewrite"
 
@@ -35,52 +34,57 @@ export async function listTree(run: Run, revision: string): Promise<TreeEntry[]>
 
 type Git = (argv: readonly string[], stdin?: string) => Promise<{ stdout: string; stdoutBytes?: Buffer }>
 
-/** Similar monthly notes can look like a rename to Git. Account for every occurrence,
- * reading relative links from the original folder until link repair rebases them. */
-function keepsBody(path: string, before: string, after: string): boolean {
-  const lines = (text: string) => noteLines(path, FRONTMATTER_RE.exec(text)?.[2] ?? text, (target) => target)
-  const copies = new Map<string, number>()
-  for (const line of lines(after)) copies.set(line, (copies.get(line) ?? 0) + 1)
-  for (const line of lines(before)) {
-    const count = copies.get(line)
-    if (!count) return false
-    copies.set(line, count - 1)
-  }
-  return true
-}
-
-/** Link repair and the lost-line comparison must agree on the successor of a note. */
-export async function noteChanges(git: Git, base: string, tip: string) {
+/** Git can pair two unrelated monthly notes or miss a short move entirely. Use the same
+ * occurrence test for all added and deleted notes, even when Git calls them a rename. */
+export async function noteChanges(
+  git: Git,
+  base: string,
+  tip: string,
+  known?: ReadonlyMap<string, string>,
+  rebased = false,
+) {
   const { stdout } = await git(["diff", "--raw", "--no-abbrev", "-M", "-z", base, tip, "--"])
   const parts = stdout.split("\0")
-  const deleted: string[] = []
+  const removed = new Set<string>()
+  const before = new Map<string, string>()
+  const after = new Map<string, string>()
   const moved = new Map<string, string>()
-  const candidates = []
   for (let index = 0; index + 1 < parts.length; index += 2) {
-    const [, , old, next, status = ""] = (parts[index] ?? "").split(" ")
+    const [left, right, old, next, status = ""] = (parts[index] ?? "").slice(1).split(" ")
     const from = parts[index + 1] ?? ""
-    if (status === "D") deleted.push(from)
-    if (!/^[RC]/.test(status)) continue
-    const to = parts[index + 2] ?? ""
-    index++
-    if (!status.startsWith("R") || !old || !next) continue
-    if (old === next) moved.set(from, to)
-    else candidates.push({ from, to, old, next })
-  }
-  if (candidates.length) {
-    const ids = new Set(candidates.flatMap(({ old, next }) => [old, next]))
-    const batch = await git(["cat-file", "--batch"], [...ids].join("\n") + "\n")
-    const blobs = parseCatFileBatch(batch.stdoutBytes ?? Buffer.from(batch.stdout))
-    for (const { from, to, old, next } of candidates) {
-      const before = blobs.get(old)
-      const after = blobs.get(next)
-      if (before === undefined || after === undefined) throw new Error("Missing note in rename comparison")
-      if (keepsBody(from, before, after)) moved.set(from, to)
-      else deleted.push(from)
+    const pair = /^[RC]/.test(status)
+    const to = pair ? (parts[index + 2] ?? "") : from
+    if (pair) index++
+    if (status.startsWith("R") && !from.endsWith(".md") && old === next) {
+      moved.set(from, to)
+      continue
     }
+    if (status === "D" || status.startsWith("R")) {
+      removed.add(from)
+      if (old && left?.startsWith("100") && from.endsWith(".md")) before.set(from, old)
+    }
+    if (/^[ARC]/.test(status) && next && right?.startsWith("100") && to.endsWith(".md")) after.set(to, next)
   }
-  return { deleted, moved }
+  if (before.size && after.size) {
+    if (!known) {
+      const ids = new Set([...before.values(), ...after.values()])
+      const batch = await git(["cat-file", "--batch"], [...ids].join("\n") + "\n")
+      const blobs = parseCatFileBatch(batch.stdoutBytes ?? Buffer.from(batch.stdout))
+      for (const side of [before, after]) {
+        for (const [path, id] of side) {
+          const text = blobs.get(id)
+          if (text === undefined) throw new Error("Missing note in move comparison")
+          side.set(path, text)
+        }
+      }
+      known = lineMovements(before, after, rebased).moved
+    }
+    for (const [from, to] of known) if (before.has(from) && after.has(to)) moved.set(from, to)
+  }
+  return { deleted: [...removed].filter((path) => !moved.has(path)), moved }
 }
+
+export type NoteChanges = Awaited<ReturnType<typeof noteChanges>>
 
 /** Every path `base..tip` removed, with where its links go: the rename destination, the archive, or nowhere. */
 export async function removedPaths(
@@ -88,16 +92,19 @@ export async function removedPaths(
   baseSha: string,
   tipSha: string,
   live: ReadonlySet<string>,
+  changes?: NoteChanges,
 ): Promise<Removals> {
-  const { deleted, moved } = await noteChanges(
-    async (argv, stdin) => {
-      const result = await run(argv, undefined, stdin)
-      if (result.code !== 0) throw new Error(result.stderr.trim() || "Cannot read removed notes")
-      return result
-    },
-    baseSha,
-    tipSha,
-  )
+  const { deleted, moved } =
+    changes ??
+    (await noteChanges(
+      async (argv, stdin) => {
+        const result = await run(argv, undefined, stdin)
+        if (result.code !== 0) throw new Error(result.stderr.trim() || "Cannot read removed notes")
+        return result
+      },
+      baseSha,
+      tipSha,
+    ))
   const removed = new Map<string, Successor>()
   const movedFrom = new Map<string, string>()
   for (const [from, to] of moved) {

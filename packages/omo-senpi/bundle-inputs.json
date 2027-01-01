@@ -503,6 +503,7 @@
     "packages/memory-core/src/reflection/identity-orphan-sweep.ts",
     "packages/memory-core/src/reflection/index.ts",
     "packages/memory-core/src/reflection/launcher-host.ts",
+    "packages/memory-core/src/reflection/line-movements.ts",
     "packages/memory-core/src/reflection/link-removals.ts",
     "packages/memory-core/src/reflection/link-rewrite.ts",
     "packages/memory-core/src/reflection/machine.ts",

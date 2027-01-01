@@ -13,9 +13,11 @@ import {
 } from "./completion-dream-index"
 import { SOUL_PATHS } from "../soul/paths"
 import { findLinkedRemovals, planLinkRepair } from "./completion-links"
+import { lineMovements } from "./line-movements"
+import { noteChanges } from "./link-removals"
 import { findLostLines } from "./completion-lost-lines"
 import { findProtectedNotes } from "./completion-protected"
-import { literalPathspecRunner, readDroppedTrailers, renameSources } from "./completion-repair"
+import { literalPathspecRunner, readDroppedTrailers } from "./completion-repair"
 import { findCommitSecretFailures } from "./completion-secret-scan"
 import {
   findFrontmatterFailures,
@@ -90,7 +92,8 @@ export async function calculateDream(
   const proposed = await readEntries(run, original)
   const bodies = await changedBodies(tree, paths, before, proposed)
   const literal = literalPathspecRunner(exec, dir)
-  const aliases = await renameSources(literal, base, original)
+  const movements = lineMovements(bodies.before, bodies.after)
+  const aliases = new Map([...movements.moved].map(([from, to]) => [to, from]))
   const raw = (argv: readonly string[], stdin?: string) => exec.run(argv, { cwd: dir, timeoutMs: 30_000, stdin })
   const git = async (argv: readonly string[], stdin?: string) => {
     const result = await raw(argv, stdin)
@@ -134,6 +137,7 @@ export async function calculateDream(
       const invalid = await findFrontmatterFailures(exec, dir, base, candidate, changed, bodies)
       for (const [path, reason] of await findProtectedNotes(git, base, candidate, "dream")) invalid.set(path, reason)
       for (const { path, detail } of await findCommitSecretFailures(raw, candidate, base)) invalid.set(path, detail)
+      movements.keepRoutes(invalid)
       for (const [path, reason] of invalid) dropped.set(path, reason)
       if (invalid.size) {
         await restore(invalid.keys())
@@ -148,12 +152,13 @@ export async function calculateDream(
         const byChild = new Set(changed)
         if (!byChild.size) return none()
         const kept = new Set([AGREEMENTS_PATH, ...dropped.keys()])
-        const needed = await findLinkedRemovals(exec, dir, base, candidate, kept)
+        const notes = await noteChanges(git, base, candidate, movements.moved)
+        const needed = await findLinkedRemovals(exec, dir, base, candidate, kept, notes)
         if (!needed.size) {
-          const repairs = await planLinkRepair(literal, base, candidate, kept)
+          const repairs = await planLinkRepair(literal, base, candidate, kept, notes)
           await writeBodies(index, repairs, proposed, base.length)
           result = (await writeTree()).trim()
-          const losses = await findLostLines(git, base, result, SOUL_PATHS, dropped.size > 0)
+          const losses = await findLostLines(git, base, result, SOUL_PATHS, dropped.size > 0, notes.moved)
           if (!losses.size) {
             linkRepairs = [...repairs.keys()].filter((path) => !byChild.has(path)).sort()
             break
@@ -161,6 +166,7 @@ export async function calculateDream(
           if (repairs.size) await index(["read-tree", candidate])
           for (const [path, reason] of losses) needed.set(path, reason)
         }
+        movements.keepRoutes(needed)
         const previous = dropped.size
         for (const [path, reason] of needed) dropped.set(path, reason)
         await restore(needed.keys())
