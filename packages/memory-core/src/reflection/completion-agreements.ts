@@ -1,6 +1,7 @@
 import { dirname } from "node:path"
 import { logMaterial, type LogMaterial } from "./completion-log-material"
 import { privateTree, type TreeGit } from "../git/private-index"
+import { gitArgs } from "../git/repo-arguments"
 import { parseCatFileBatch } from "../git/repo-tree"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import { isAgreementFile } from "../memfs/agreement-paths"
@@ -22,7 +23,7 @@ async function inspectVersions(
     delta?: [string, string]
   },
 ) {
-  const raw = ["--raw", "--no-abbrev", "--no-renames", "-z"]
+  const raw = gitArgs("--raw", "--no-abbrev", "--no-renames", "-z")
   const history = input.history
     ? await run([...STABLE_LOG_OUTPUT, "log", "-m", "--format=", ...raw, input.history, "--"])
     : ""

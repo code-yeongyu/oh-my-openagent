@@ -23,7 +23,8 @@ export async function readDroppedTrailers(
   baseSha: string,
   tipSha: string,
 ): Promise<DroppedEntry[]> {
-  const repair = await (await import("#memory-completion-links")).recognizeLinkRepair(exec, dir, baseSha, tipSha)
+  const { recognizeLinkRepair } = await import("#memory-completion-links")
+  const repair = await recognizeLinkRepair(exec, dir, baseSha, tipSha)
   return await readTrailersAt(exec, dir, baseSha, repair?.runTip ?? tipSha)
 }
 
