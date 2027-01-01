@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { appendFile, readFile, unlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { decideMessage } from "./decide"
-import { author, command, devices, id, interrupt } from "./devices.test-support"
+import { author, command, devices, id, interrupt, killWriter } from "./devices.test-support"
 import { changeLedger, readLedger } from "./ledger"
 import { publish, settleLedger } from "./publication"
 import { AGREEMENTS_PATH, AGREEMENTS_LOG_PATH } from "./types"
@@ -147,15 +147,8 @@ async function saveList(scenario: string, stop?: string) {
   const { a, sync } = await devices()
   if (scenario === "first save") {
     await a.git.run(["rm", AGREEMENTS_PATH])
-    await a.git.run([
-      "-c",
-      "user.name=Owner",
-      "-c",
-      "user.email=fixture@example.org",
-      "commit",
-      "-m",
-      "Start without a list",
-    ])
+    const identity = ["-c", "user.name=Owner", "-c", "user.email=fixture@example.org"]
+    await a.git.run([...identity, "commit", "-m", "Start without a list"])
   } else await command(a, { op: "ack", id })
   const stopped = stop && interrupt(a, stop)
   const source = { sessionId: "review", messageId: scenario }
@@ -201,3 +194,22 @@ test("#given a first save stopped after writing the list #when a comment is appe
   expect(await a.show("HEAD", AGREEMENTS_PATH)).toContain("Check the itinerary")
   expect(await a.status()).toBe("")
 })
+
+test.each(["first save", "breach"])(
+  "#given a %s interrupted after the log index #when recovery stops between comments #then both reach the list",
+  async (scenario) => {
+    const { a, sync } = await saveList(scenario, "index " + AGREEMENTS_LOG_PATH)
+    const saved = await a.show("HEAD", AGREEMENTS_PATH)
+    const log = await a.show("HEAD", AGREEMENTS_LOG_PATH)
+    const file = join(a.dir, AGREEMENTS_PATH)
+    await appendFile(file, "First comment\n")
+    await killWriter(a, "HEAD", { save: "recovery" })
+    expect(await a.show("HEAD", AGREEMENTS_PATH)).toBe(saved + "First comment\n")
+    await appendFile(file, "Second comment\n")
+    await sync()
+    expect(await a.show("HEAD", AGREEMENTS_PATH)).toBe(saved + "First comment\nSecond comment\n")
+    expect(await a.show("HEAD", AGREEMENTS_LOG_PATH)).toBe(log)
+    await command(a, { op: "add", scope: "global", text: "Other" })
+    expect(await a.status()).toBe("")
+  },
+)

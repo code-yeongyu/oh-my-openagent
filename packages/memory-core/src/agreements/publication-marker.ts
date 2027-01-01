@@ -90,12 +90,14 @@ export function listBase(text?: string, saved?: string, prior?: string) {
 export function unownedStaging(
   {
     head,
+    headOid,
     work,
     states,
     staged,
     base,
   }: {
     head: Images
+    headOid: (path: string) => string | undefined
     work: Images
     states: ReadonlyMap<string, GitPathState>
     staged: string[]
@@ -110,7 +112,10 @@ export function unownedStaging(
     const key = path === AGREEMENTS_PATH ? "picture" : "log"
     const prior = pending.current.before[path]
     const live = states.get(path)
-    const changed = JSON.stringify(prior?.worktree) !== JSON.stringify(live?.worktree)
+    // A settlement can commit the list already on disk. That prefix
+    // survives later appends without checkout having written the file.
+    const needed = prior?.worktree.kind !== "file" || prior.worktree.oid !== headOid(path)
+    const changed = needed && JSON.stringify(prior?.worktree) !== JSON.stringify(live?.worktree)
     const saved = head[key]
     if (changed && saved && (path === AGREEMENTS_PATH ? base === saved : work.log?.startsWith(saved))) passed = true
     if (JSON.stringify(prior?.index) !== JSON.stringify(live?.index)) passed = true

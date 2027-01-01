@@ -33,7 +33,8 @@ async function snapshot(repo: GitMemoryRepo, parent: string, previous?: GitPathS
   async function images(oid: (path: string) => string | undefined) {
     return { log: await read(oid(AGREEMENTS_LOG_PATH)), picture: await read(oid(AGREEMENTS_PATH)) }
   }
-  const head = await images((path) => committed(path)?.split(/[ \t]/)[2])
+  const headOid = (path: string) => committed(path)?.split(/[ \t]/)[2]
+  const head = await images(headOid)
   const index = await images((path) => states.get(path)?.index?.oid)
   const work = await images((path) => {
     const file = states.get(path)?.worktree
@@ -51,7 +52,7 @@ async function snapshot(repo: GitMemoryRepo, parent: string, previous?: GitPathS
   const old =
     prior?.kind === "file" && work.picture && work.picture !== head.picture ? await read(prior.oid) : undefined
   const base = listBase(work.picture, head.picture, old)
-  return { head, index, work, states, verify, staged, base }
+  return { head, index, work, states, verify, staged, base, headOid }
 }
 
 async function target(repo: GitMemoryRepo, path: string, pre: GitPathState | undefined, text: string) {

@@ -63,6 +63,7 @@ export function interrupt(repo: GitMemoryRepo, boundary: string) {
     stop("HEAD")
     const result = await index(...args)
     stop("index")
+    stop("index " + args[0])
     return result
   }
   repo.pathState.writeWorktreeIfIdentity = async (...args) => {
