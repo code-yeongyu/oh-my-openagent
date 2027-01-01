@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto"
 type Words = { text: string; scope: "project" | "global" }
 type Author = "human" | "agent"
 type Snapshot = { keys: string[]; shown: number }
-export type Operation = RuleOperation | { op: "used"; ev: string }
+export type Operation = RuleOperation | { op: "used"; ev: string; sent?: number }
 export type RuleOperation = { id: string; t: number } & (
   | ({ op: "add" | "restore" } & Words)
   | ({ op: "retire"; by: Author } & Words)
@@ -33,7 +33,7 @@ const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0
 const unique = (xs: string[]) => [...new Set(xs)].sort()
 const day = (t: number) => new Date(t).toISOString().slice(0, 10)
 const fields = {
-  used: "op ev",
+  used: "op ev sent",
   source: "op t key id speaker",
   add: "op t id text scope",
   restore: "op t id text scope",

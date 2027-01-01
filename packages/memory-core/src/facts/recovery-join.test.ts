@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { decideCommand } from "../agreements/decide"
 import { changeLedger, readLedger } from "../agreements/ledger"
-import { killWriter } from "../agreements/devices.test-support"
+import { unstageHeldList, killWriter } from "../agreements/devices.test-support"
 import { AGREEMENTS_LOG_PATH, AGREEMENTS_PATH, ledgerPaths } from "../agreements/types"
 import { GitMemoryRepo } from "../git"
 import { applyFactsBatch } from "./extraction"
@@ -71,6 +71,7 @@ test.each([false, true])("S6 recover v5.1.206/207 picture without sentAt after s
   }
   // when
   const stale = await isUnappliedStaleFactsRecovery(repo, recovery)
+  if (migrated) await unstageHeldList(repo, () => applyFactsBatch(repo, old, author, { recovery }))
   const result = await applyFactsBatch(repo, old, author, { recovery })
   // then
   expect(stale).toBe(false)

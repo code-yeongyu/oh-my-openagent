@@ -1,3 +1,4 @@
+import { isAgreementFile } from "../memfs/agreement-paths"
 import { linkOrCopy } from "../locks/publish"
 import { createHash } from "node:crypto"
 import { dirname, join } from "node:path"
@@ -49,6 +50,7 @@ export async function changes(tree: PublicationTarget, head: string, commit: str
     const path = fields[i + 1] ?? ""
     if (
       !path ||
+      isAgreementFile(path) ||
       path.includes("\\") ||
       path.split("/").some((part) => !part || part === "." || part === ".." || part.toLowerCase() === ".git")
     )

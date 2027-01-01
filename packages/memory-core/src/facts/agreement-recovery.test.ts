@@ -11,7 +11,7 @@ import { GitMemoryRepo } from "../git"
 import { applyFactsBatch, type FactsBatch } from "./extraction"
 import { factsRecordsHash, type FactsApplyRecovery } from "./mutation-plan"
 import { applyFactsRecovery } from "./recovery"
-import { killWriter } from "../agreements/devices.test-support"
+import { unstageHeldList, killWriter } from "../agreements/devices.test-support"
 import type { planFactsMutation } from "./mutation-plan"
 
 const {
@@ -70,6 +70,7 @@ for (const partial of [false, true]) {
       // given
       const { repo, batch, recovery } = await fixture(date, partial)
       // when
+      if (partial) await unstageHeldList(repo, () => applyFactsRecovery(repo, recovery, 1, AUTHOR))
       const result = await applyFactsRecovery(repo, recovery, 1, AUTHOR)
       // then
       expect(result.outcome).toBe("committed")
@@ -83,6 +84,7 @@ for (const partial of [false, true]) {
 test("a restart after moving HEAD finishes the files without a second receipt", async () => {
   // given
   const { root, repo, recovery } = await fixture("2026-10-02", true)
+  await unstageHeldList(repo, () => applyFactsRecovery(repo, recovery, 1, AUTHOR))
   const setter = repo.pathState.writeIndexIfIdentity.bind(repo.pathState)
   repo.pathState.writeIndexIfIdentity = async () => {
     throw new Error("interrupted after update-ref")

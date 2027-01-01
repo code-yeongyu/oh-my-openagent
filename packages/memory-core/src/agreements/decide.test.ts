@@ -36,10 +36,8 @@ test("3.3 and 3.8 derive repeatable ids from message and time, ignoring fork ses
   ] as const) {
     expect(decision.ops).toEqual([
       { op: "new", id: expected, scope, text, key, t: 3 },
-      ...[expected, agreementId(text)].map((id) => ({
-        op: "used" as const,
-        ev: sourceEventKey(id, { ...source, sessionId }),
-      })),
+      { op: "used", ev: sourceEventKey(expected, { ...source, sessionId }), sent: 3 },
+      { op: "used", ev: sourceEventKey(agreementId(text), { ...source, sessionId }) },
     ])
   }
 })

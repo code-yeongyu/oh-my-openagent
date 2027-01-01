@@ -141,9 +141,16 @@ any missing receipts from older writers. Rules created here deduplicate by
 operation, ID and message key alone. In the same conversation a structured
 rule recorded first blocks its literal twin unless this version already
 recorded that message on the twin. In reverse order or across conversations
-both rules can count it. A message ID without a matching conversation and
-time is uncertain. So is a released receipt that another rule could own
-through an earlier wording or a picture still waiting for its log.
+both rules can count it.
+
+Each direct `used` receipt binds the digest of rule ID, session ID and message ID to
+the send time in `sent`. Compatibility receipts for another ID have no time.
+An older message operation without this binding stays uncertain, even if
+another session recorded the same message ID at the requested time.
+A released session and message receipt can still identify a released rule
+when no competing operation exists. A date alone cannot identify a session.
+A released receipt remains uncertain if another rule could own it through
+an earlier wording or a picture still waiting for its log.
 Source lines identify speakers for explanation only and do not establish a rule.
 
 Writers read HEAD, the index and the working tree. They collect log lines
@@ -156,9 +163,19 @@ update fails. Readers use the requested commit and never repair files.
 
 Before a ledger write, ordinary facts planning or sync capture, the writer
 checks the checkout under the memory writer lock using a fresh repository.
-If a log line or EVENT from HEAD is missing from the index or
-working files, it restores both files from their union. A difference in
-derived rows alone waits for the next drawing.
+Before moving HEAD it syncs a marker in this worktree's Git directory.
+The marker records both commits and the index and file identities for both
+paths. Recovery checks the checksum and the current commit. It finishes
+only the recorded checkout and removes the marker last. If a comment was
+appended to the list, settlement carries it forward with the committed
+rows and flags. Replacing the marker keeps the original inputs and covers
+both outcomes of the next HEAD update.
+
+A missing, damaged or stale marker cannot authorize an index change.
+The writer names staged changes so the person can commit or unstage them.
+Even a released facts plan supplies only input for a new save. It cannot
+claim a staged entry. Missing EVENT receipts can be copied back to the
+working list without staging it. Removing a line does not retire a rule.
 
 There is a window after HEAD moves and before the index catches up. A plain
 `git commit` can include the staged reversal. After a crash, `git commit -a`

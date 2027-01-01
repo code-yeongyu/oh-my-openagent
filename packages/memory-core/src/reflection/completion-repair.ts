@@ -1,3 +1,5 @@
+import { AGREEMENTS_PATH } from "../agreements/types"
+import { isAgreementFile } from "../memfs/agreement-paths"
 import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { rm } from "../fs/resilient"
@@ -22,8 +24,18 @@ export interface DroppedEntry {
 /** The squashed commit records what it left out, so a later validation of the same tip still knows. */
 export const DROPPED_TRAILER = "Omo-Completion-Dropped"
 
+export const agreementDrop = {
+  path: AGREEMENTS_PATH,
+  reason: "I kept the current rules unchanged because edits go through /agreements.",
+}
+
 /** One line a finalizer can put in the run's detail; every path and reason is redacted here, never printed raw. */
 export function describeDroppedEntries(dropped: readonly DroppedEntry[]): string {
+  const rest = dropped.filter(({ path }) => !isAgreementFile(path))
+  if (rest.length !== dropped.length) {
+    const kept = agreementDrop.reason
+    return rest.length ? kept + " " + describeDroppedEntries(rest) : kept
+  }
   const items = dropped.map(
     (entry) => `${redactSecretLikeMaterial(entry.path)} (${redactSecretLikeMaterial(entry.reason)})`,
   )
@@ -105,7 +117,7 @@ async function must(run: Run, argv: readonly string[], stdin?: string): Promise<
 }
 
 /** destination -> source of every rename in base..tip, so dropping a moved file also undoes the move. */
-async function renameSources(run: Run, baseSha: string, tipSha: string): Promise<Map<string, string>> {
+export async function renameSources(run: Run, baseSha: string, tipSha: string): Promise<Map<string, string>> {
   const out = await must(run, ["diff", "--name-status", "-M", "-z", `${baseSha}..${tipSha}`, "--"])
   const parts = out.split("\0")
   const sources = new Map<string, string>()
@@ -115,7 +127,15 @@ async function renameSources(run: Run, baseSha: string, tipSha: string): Promise
     if (status.startsWith("R") || status.startsWith("C")) {
       const from = parts[index + 1]
       const to = parts[index + 2]
-      if (status.startsWith("R") && from !== undefined && to !== undefined) sources.set(to, from)
+      // A note quoting a rule can look like a rename of the deleted picture.
+      // Only a byte-identical move can tie that note to a protected path.
+      if (
+        status.startsWith("R") &&
+        from !== undefined &&
+        to !== undefined &&
+        (status === "R100" || (!isAgreementFile(from) && !isAgreementFile(to)))
+      )
+        sources.set(to, from)
       index += 3
     } else {
       index += 2

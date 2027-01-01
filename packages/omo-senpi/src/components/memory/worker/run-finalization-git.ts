@@ -2,6 +2,7 @@ import { existsSync } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
 import {
+  agreementDrop,
   describeDroppedEntries,
   integrateValidatedReflection,
   maybeKillAt,
@@ -25,7 +26,7 @@ import {
 import { healStrandedMerge, resumeRepository } from "@oh-my-opencode/memory-core/completion-links"
 import { validateSystemBudget } from "./system-budget"
 import { cleanupAndRecord } from "./run-finalization-settlement"
-import { commitReflectionChildEdits, dreamChildInput } from "./child-edits-commit"
+import { commitReflectionChildEdits, proposalChildInput } from "./child-edits-commit"
 import { checkDisabledDream } from "./run-disabled-dream"
 import { childFailureCause } from "./failure-detail"
 import { readRunJson, readRunTextTail, updateRunLedger, type RunOutcome } from "./run-artifacts"
@@ -40,32 +41,45 @@ export async function validateChildEdits(
   ledger: ReservationRunLedger,
   worktree: ReturnType<typeof worktreeFromLedger>,
 ) {
-  if (ledger.kind === "dream") {
-    const latest = parseReservationRunLedger(await readRunJson<unknown>(join(runDir, "ledger.json")))
-    if (latest.runId !== ledger.runId || latest.baseSha !== ledger.baseSha) throw new Error("Dream launch changed")
-    const proposalTipSha = latest.proposalTipSha
-    const child = await dreamChildInput(worktree, runDir, context.identity.id, proposalTipSha !== undefined)
-    if ("status" in child) return child
-    return validateCompletion(worktree, ledger.baseSha, worktree.exec, {
-      kind: "dream",
-      child,
-      proposalTipSha,
-      restoredPaths: [...(latest.emptiedPaths ?? []), ...(!latest.validationRules ? (latest.droppedPaths ?? []) : [])],
-      onDreamProposal: async (proposalTipSha) => {
-        await updateRunLedger(join(runDir, "ledger.json"), { proposalTipSha })
-        worktree.afterPublicationWrite?.()
-      },
-    })
-  }
-  const committed = await commitReflectionChildEdits(worktree, {
-    runDir,
-    agentId: context.identity.id,
-    kind: "reflection",
-    targetDoc: ledger.targetDoc,
+  const path = join(runDir, "ledger.json")
+  const latest = parseReservationRunLedger(await readRunJson<unknown>(path))
+  if (latest.runId !== ledger.runId || latest.baseSha !== ledger.baseSha) throw new Error("Run launch changed")
+  const { proposalTipSha, kind } = latest
+  const child = await proposalChildInput(worktree, runDir, context.identity.id, proposalTipSha !== undefined)
+  if ("status" in child) return child
+  const dropped = latest.droppedPaths ?? []
+  let messageTip = proposalTipSha
+  const validation = await validateCompletion(worktree, ledger.baseSha, worktree.exec, {
+    kind,
+    child,
+    proposalTipSha,
+    restoredPaths: [
+      ...(latest.emptiedPaths ?? []),
+      ...dropped.filter((p) => p === agreementDrop.path || (kind === "dream" && !latest.validationRules)),
+    ],
+    onProposal: async (proposalTipSha) => {
+      messageTip = proposalTipSha
+      await updateRunLedger(path, { proposalTipSha })
+      worktree.afterPublicationWrite?.()
+    },
+    onAgreementRefusal: async (proposalTipSha) => {
+      messageTip = undefined
+      await updateRunLedger(path, { proposalTipSha, droppedPaths: [agreementDrop.path] })
+      worktree.afterPublicationWrite?.()
+    },
+    prepareReflection: async () => {
+      const committed = await commitReflectionChildEdits(worktree, {
+        runDir,
+        agentId: context.identity.id,
+        kind,
+        targetDoc: ledger.targetDoc,
+      })
+      if (committed.status === "failed") return committed
+      await preflightReflectionDescriptions(worktree, ledger.baseSha, worktree.exec, context.warn)
+      return undefined
+    },
   })
-  if (committed.status === "failed") return committed
-  await preflightReflectionDescriptions(worktree, ledger.baseSha, worktree.exec, context.warn)
-  return validateCompletion(worktree, ledger.baseSha, worktree.exec, { kind: "reflection" })
+  return validation.status === "valid" && messageTip ? { ...validation, messageTip } : validation
 }
 
 export async function resolveFinalizationDecision(
@@ -73,6 +87,7 @@ export async function resolveFinalizationDecision(
   runDir: string,
   inputLedger: ReservationRunLedger,
   child: RunOutcome,
+  retries = 2,
 ): Promise<DurableFinalizationDecision | IntegrationHold | undefined> {
   const ledgerPath = join(runDir, "ledger.json")
   let ledger = parseReservationRunLedger(await readRunJson<unknown>(ledgerPath))
@@ -134,6 +149,9 @@ export async function resolveFinalizationDecision(
       integrationSha: published.integrationSha,
       ...ledgerDrop(ledger),
       ...budget,
+      ...(ledger.droppedPaths?.includes(agreementDrop.path)
+        ? { detail: [agreementDrop.reason, budget.detail].filter(Boolean).join(" ") }
+        : {}),
     }
     await checkpointIntegrated(ledgerPath, decision)
     await cleanupAndRecord(context, ledger, runDir)
@@ -171,9 +189,9 @@ export async function resolveFinalizationDecision(
     }
   }
   if (disabled) return finishStopped(disabled)
-  // A checkpoint can prove a publication, never authorize one. Recheck unlanded dreams.
+  // A checkpoint can prove a publication, never authorize one. Recheck unpublished proposals against the current log.
   let alreadyPublished = false
-  if (ledger.kind === "dream" && validated) {
+  if (validated && (ledger.kind === "dream" || validated.tipSha !== ledger.baseSha)) {
     const landed =
       validated.tipSha !== ledger.baseSha &&
       (await probeReflectionIntegration(worktree, {
@@ -193,7 +211,10 @@ export async function resolveFinalizationDecision(
         const decision = {
           outcome: "failed" as const,
           reason: "invalid_target",
-          detail: "Dream changed paths outside targetDoc",
+          ...(await dropMetadata(validation.dropped ?? [], worktree)),
+          detail:
+            "Dream changed paths outside targetDoc" +
+            (validation.dropped?.some(({ path }) => path === agreementDrop.path) ? ". " + agreementDrop.reason : ""),
         }
         return finish(decision)
       }
@@ -202,9 +223,9 @@ export async function resolveFinalizationDecision(
         finalizePhase: "validated",
         validatedTipSha: validated.tipSha,
         validatedChangedPaths: validated.changedPaths,
+        validationRules: ledger.kind === "dream" ? "dream-tree-v1" : "reflection-agreements-v1",
         ...(ledger.kind === "dream"
           ? {
-              validationRules: "dream-tree-v1",
               droppedCount: undefined,
               droppedPaths: undefined,
               dropReason: undefined,
@@ -266,6 +287,8 @@ export async function resolveFinalizationDecision(
   }
   // Keep the existing diagnostic detail for a partial drop, including for older validated checkpoints.
   const dropped = await readDroppedTrailers(worktree.exec, worktree.dir, ledger.baseSha, validated.tipSha)
+  if (ledger.droppedPaths?.includes(agreementDrop.path) && !dropped.some(({ path }) => path === agreementDrop.path))
+    dropped.unshift(agreementDrop)
   const droppedNote = dropped.length > 0 ? describeDroppedEntries(dropped) : undefined
   const tip = validated
   const integrated = await context.withWriterLock(async () => {
@@ -286,9 +309,17 @@ export async function resolveFinalizationDecision(
   })
   if (!integrated) return
   if ("disabled" in integrated) return finishProbe(integrated.disabled)
+  if (integrated.reason === "agreement_log_changed" && retries > 0)
+    return resolveFinalizationDecision(context, runDir, ledger, child, retries - 1)
   maybeKillAt("after-merge")
   if (integrated.reason === "outdated_dream") {
-    const decision = { outcome: "no_changes" as const, reason: integrated.reason }
+    const decision = {
+      outcome: "no_changes" as const,
+      reason: integrated.reason,
+      ...(ledger.droppedPaths?.includes(agreementDrop.path)
+        ? { detail: agreementDrop.reason, ...ledgerDrop(ledger) }
+        : {}),
+    }
     return finish(decision)
   }
   if (integrated.outcome === "parent_dirty") {
@@ -299,16 +330,15 @@ export async function resolveFinalizationDecision(
     integrated.outcome === "merged"
       ? await validateSystemBudget(context, ledger, worktree, validated, integrated.integrationSha, child.finishedAt)
       : {}
+  const detail = [...new Set([integrated.detail, droppedNote, budget.detail])].filter(Boolean).join(" ")
   const decision: DurableFinalizationDecision = {
     outcome: integrated.outcome,
     reason: integrated.reason,
     ...(await dropMetadata(dropped, worktree)),
     ...ledgerDrop(ledger),
-    ...(integrated.detail === undefined && droppedNote === undefined
-      ? {}
-      : { detail: [integrated.detail, droppedNote].filter(Boolean).join("; ") }),
     ...(integrated.integrationSha === undefined ? {} : { integrationSha: integrated.integrationSha }),
     ...budget,
+    ...(detail ? { detail } : {}),
   }
   if (decision.outcome === "merged") await checkpointIntegrated(ledgerPath, decision)
   else await checkpointDecision(ledgerPath, decision)
@@ -369,6 +399,7 @@ async function dropMetadata(
     })
     if (result.code !== 0) throw new Error(result.stderr)
     const original = new Set(result.stdout.split("\0"))
+    original.add(agreementDrop.path)
     const restored = entries.filter(({ path }) => original.has(path))
     count = restored.length
     paths = [...restored, ...entries.filter(({ path }) => !original.has(path))]

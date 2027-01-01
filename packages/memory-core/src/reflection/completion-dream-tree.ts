@@ -1,6 +1,9 @@
 import { dirname } from "node:path"
-import { AGREEMENTS_PATH } from "../agreements/types"
-import { privateTree } from "../git/private-tree"
+import { isAgreementFile } from "../memfs/agreement-paths"
+import { screenAgreements } from "./completion-agreements"
+import { privateTree } from "../git/private-index"
+import { isMemoryContentPath } from "../memfs/paths"
+import { trimDescription } from "./description-preflight"
 import { quoteUnsafeDescription } from "../memfs/quote-description"
 import {
   dreamGit,
@@ -11,16 +14,18 @@ import {
   snapshotProposal,
   writeBodies,
 } from "./completion-dream-index"
+import { findShrunkNotes } from "./completion-shrink"
 import { SOUL_PATHS } from "../soul/paths"
 import { findLinkedRemovals, planLinkRepair } from "./completion-links"
 import { lineMovements } from "./line-movements"
 import { noteChanges } from "./link-removals"
 import { findLostLines } from "./completion-lost-lines"
 import { findProtectedNotes } from "./completion-protected"
-import { literalPathspecRunner, readDroppedTrailers } from "./completion-repair"
+import { agreementDrop, literalPathspecRunner, readDroppedTrailers } from "./completion-repair"
 import { findCommitSecretFailures } from "./completion-secret-scan"
 import {
   findFrontmatterFailures,
+  frontmatterBlock,
   isConfinedRepoPath,
   listReflectionChangedPaths,
   type CompletionValidation,
@@ -30,11 +35,13 @@ import type { ReflectionWorktree } from "./worktree"
 
 /** Nothing from a previously validated ledger is an approval. The only durable input is the raw proposal.
  * Tree objects created while screening have no commit or ref. The child and its index remain untouched. */
-export async function calculateDream(
+export async function calculatePrivateProposal(
   tree: ReflectionWorktree,
   base: string,
   options: CompletionValidationOptions,
+  finishReflection: () => Promise<CompletionValidation>,
 ): Promise<CompletionValidation> {
+  const kind = options.kind ?? "reflection"
   const { dir, exec } = tree
   const run = dreamGit(tree)
   let proposal = options.proposalTipSha
@@ -44,7 +51,7 @@ export async function calculateDream(
     // Older validators rewound HEAD to the base, leaving staged fragments
     // between a soft reset and a repair commit. A file-only child cannot do
     // this. Never snapshot those fragments as a fresh proposal.
-    if (dirty && head === base && options.child) {
+    if (kind === "dream" && dirty && head === base && options.child) {
       const git = (args: string[]) => exec.run(args, { cwd: dir, timeoutMs: 30_000 })
       const prior = await git(["rev-parse", "--verify", "-q", "ORIG_HEAD"])
       if (
@@ -56,42 +63,61 @@ export async function calculateDream(
     }
     if (dirty && !options.child) return { status: "dirty_uncommitted", detail: dirty }
     proposal = dirty && options.child ? await snapshotProposal(tree, run, head, options.child.message) : head
-    await options.onDreamProposal?.(proposal)
+    await options.onProposal?.(proposal)
   }
   if (
     !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(proposal) ||
     (await exec.run(["merge-base", "--is-ancestor", base, proposal], { cwd: dir, timeoutMs: 30_000 })).code !== 0
   )
-    return { status: "failed", detail: "Dream proposal is not based on the recorded launch SHA" }
-  const original = proposal
+    return {
+      status: "failed",
+      detail:
+        kind === "dream"
+          ? "Dream proposal is not based on the recorded launch SHA"
+          : "Reflection branch is not based on the recorded launch SHA",
+    }
+  const rawTip = proposal
   const changes = async (tip: string) =>
-    (await run(["diff", "--no-renames", "--name-only", "-z", `${base}..${tip}`, "--"])).split("\0").filter(Boolean)
-  const paths = await changes(original)
-  for (const path of paths) {
+    (await run(["diff", "--no-renames", "--name-only", "-z", base, tip, "--"])).split("\0").filter(Boolean)
+  const rawPaths = await changes(rawTip)
+  for (const path of rawPaths) {
     if (!isConfinedRepoPath(tree.parent.dir, path) || path.split("/").includes(".git"))
       return { status: "failed", detail: "Changed path escapes the memory repository" }
-    if (path === AGREEMENTS_PATH)
-      return {
-        status: "failed",
-        detail: `Reflection may not modify ${AGREEMENTS_PATH}; agreements change only through the facts lane and /agreements`,
-      }
   }
+  const {
+    before,
+    proposal: original,
+    refused,
+    finalCopies,
+  } = await screenAgreements(tree, run, base, rawTip, rawPaths, options)
+  if (!refused && kind === "reflection") {
+    const finished = await finishReflection()
+    if (finished.status !== "valid") return finished
+    if (finished.tipSha === rawTip || !(await finalCopies(finished.tipSha, true)).length) return finished
+    // A repair commit would publish a copy. Rebuild from the unmodified proposal.
+    await options.onAgreementRefusal?.(rawTip)
+  }
+  const literal = literalPathspecRunner(exec, dir)
+  const paths = refused ? await changes(original) : rawPaths
   const dropped = new Map<string, string>()
-  for (const path of options.restoredPaths ?? []) dropped.set(path, "the dream previously omitted the note")
-  // An earlier version could have committed its repair before checkpointing.
-  // Recover its report for unchanged paths only. Changed paths still face every check.
-  if (original !== base) {
-    const changed = new Set(paths)
-    for (const entry of await readDroppedTrailers(exec, dir, base, original))
-      if (!changed.has(entry.path)) dropped.set(entry.path, entry.reason)
+  if (refused || kind === "reflection") dropped.set(agreementDrop.path, agreementDrop.reason)
+  for (const path of options.restoredPaths ?? [])
+    if (!isAgreementFile(path)) dropped.set(path, "the dream previously omitted the note")
+  if (rawTip !== base) {
+    const changedPaths = new Set(rawPaths)
+    for (const entry of await readDroppedTrailers(exec, dir, base, rawTip))
+      if (!changedPaths.has(entry.path) && !isAgreementFile(entry.path)) dropped.set(entry.path, entry.reason)
   }
-  const report = () => (dropped.size ? { dropped: [...dropped].map(([path, reason]) => ({ path, reason })) } : {})
+  // Refusing a ledger operation is reported, but it never restores an ordinary note.
+  const restoredNotes = () => [...dropped.keys()].filter((path) => !isAgreementFile(path))
+  const report = () => {
+    const entries = [...dropped].map(([path, reason]) => ({ path, reason }))
+    return entries.length ? { dropped: entries } : {}
+  }
   const none = (): CompletionValidation => ({ status: "no_changes", tipSha: base, changedPaths: [], ...report() })
   if (!paths.length) return none()
-  const before = await readEntries(run, base)
   const proposed = await readEntries(run, original)
   const bodies = await changedBodies(tree, paths, before, proposed)
-  const literal = literalPathspecRunner(exec, dir)
   const movements = lineMovements(bodies.before, bodies.after)
   const raw = (argv: readonly string[], stdin?: string) => exec.run(argv, { cwd: dir, timeoutMs: 30_000, stdin })
   const git = async (argv: readonly string[], stdin?: string) => {
@@ -109,15 +135,21 @@ export async function calculateDream(
         for (const path of removed) patch.set(path, before.get(path))
         await replaceEntries(index, patch, base.length)
       }
-      if (options.child) {
-        const messages = new Set(options.child.messagePaths)
+      if (options.child || (kind === "reflection" && options.prepareReflection)) {
+        const messages = new Set(options.child?.messagePaths)
         const skip = paths.filter((path) => messages.has(path))
         const writes = new Map<string, string>()
         for (const path of paths) {
           if (!path.endsWith(".md") || !proposed.get(path)?.startsWith("100")) continue
           const text = bodies.after.get(path) ?? ""
           if (!text && !before.has(path)) skip.push(path)
-          const fixed = quoteUnsafeDescription(text)
+          let fixed = options.child ? quoteUnsafeDescription(text) : undefined
+          if (
+            kind === "reflection" &&
+            isMemoryContentPath(path) &&
+            frontmatterBlock(bodies.before.get(path) ?? "") !== frontmatterBlock(fixed ?? text)
+          )
+            fixed = trimDescription(fixed ?? text)?.rendered ?? fixed
           if (fixed !== undefined) {
             writes.set(path, fixed)
             bodies.after.set(path, fixed)
@@ -128,9 +160,9 @@ export async function calculateDream(
       }
       let candidate = (await writeTree()).trim()
       // Without child edits the private index still contains exactly the proposal.
-      let changed = options.child ? await changes(candidate) : paths
+      let changed = options.child || options.prepareReflection ? await changes(candidate) : paths
       const invalid = await findFrontmatterFailures(exec, dir, base, candidate, changed, bodies)
-      for (const [path, reason] of await findProtectedNotes(git, base, candidate, "dream")) invalid.set(path, reason)
+      for (const [path, reason] of await findProtectedNotes(git, base, candidate, kind)) invalid.set(path, reason)
       for (const { path, detail } of await findCommitSecretFailures(raw, candidate, base)) invalid.set(path, detail)
       movements.keepRoutes(invalid)
       for (const [path, reason] of invalid) dropped.set(path, reason)
@@ -141,19 +173,41 @@ export async function calculateDream(
       }
       // Count the tree with links repaired. If a note goes back, plan links again
       // from the untouched candidate, since their old destination may now survive.
+      const omitted = new Set<string>()
       let result: string
       let linkRepairs: string[]
       for (;;) {
         const byChild = new Set(changed)
         if (!byChild.size) return none()
-        const kept = new Set([AGREEMENTS_PATH, ...dropped.keys()])
+        const kept = new Set([...restoredNotes(), ...omitted])
         const notes = await noteChanges(git, base, candidate, movements.moved)
         const needed = await findLinkedRemovals(exec, dir, base, candidate, kept, notes)
         if (!needed.size) {
           const repairs = await planLinkRepair(literal, base, candidate, kept, notes)
           await writeBodies(index, repairs, proposed, base.length)
           result = (await writeTree()).trim()
-          const losses = await findLostLines(git, base, result, SOUL_PATHS, dropped.size > 0, notes.moved)
+          const copies = await finalCopies(result)
+          if (copies.length) {
+            if (!dropped.has(agreementDrop.path)) await options.onAgreementRefusal?.(rawTip)
+            dropped.set(agreementDrop.path, agreementDrop.reason)
+            for (const path of copies) omitted.add(path)
+            await index(["read-tree", candidate])
+            await restore(copies)
+            candidate = (await writeTree()).trim()
+            changed = await changes(candidate)
+            continue
+          }
+          const losses = await findLostLines(
+            git,
+            base,
+            result,
+            SOUL_PATHS,
+            restoredNotes().length > 0,
+            notes.moved,
+            kind,
+          )
+          if (kind === "reflection")
+            for (const [path, reason] of await findShrunkNotes(git, base, result)) losses.set(path, reason)
           if (!losses.size) {
             linkRepairs = [...repairs.keys()].filter((path) => !byChild.has(path)).sort()
             break
@@ -170,12 +224,12 @@ export async function calculateDream(
         candidate = next
         changed = await changes(candidate)
       }
-      const tipSha = await finalTip(run, base, original, result, report().dropped ?? [], options.child?.agentId)
+      const tipSha = await finalTip(run, base, rawTip, result, report().dropped ?? [], kind, options.child?.agentId)
       return {
         status: "valid",
         tipSha,
         changedPaths: await listReflectionChangedPaths(exec, dir, base, tipSha),
-        dream: { proposalTipSha: original, restoredPaths: [...dropped.keys()] },
+        ...(kind === "dream" ? { dream: { proposalTipSha: rawTip, restoredPaths: restoredNotes() } } : {}),
         ...report(),
         ...(linkRepairs.length ? { linkRepairs } : {}),
       }

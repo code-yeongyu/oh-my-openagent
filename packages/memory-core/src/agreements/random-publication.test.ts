@@ -7,7 +7,8 @@ import { gitPath } from "../git/git-dir"
 import { author, command, devices, id, killWriter, mixed, note } from "./devices.test-support"
 import { readLedger } from "./ledger"
 import { line } from "./ops"
-import { ledgerPaths } from "./types"
+import { settleLedger } from "./publication"
+import { AGREEMENTS_PATH, ledgerPaths } from "./types"
 
 const before = ["read tree", "private index", "write tree", "before HEAD"]
 const writes = [...before, "HEAD", ...ledgerPaths.flatMap((path) => ["index " + path, "work " + path])]
@@ -59,7 +60,15 @@ for (let seed = first; seed < first + count; seed++) {
     await remember(b)
     expect((await readLedger(a)).ops.filter((item) => item.op === "breach")).toHaveLength(before.includes(left) ? 0 : 1)
     expect((await readLedger(b)).ops.filter((item) => item.op === op)).toHaveLength(before.includes(right) ? 0 : 1)
-    if (!before.includes(right) && pick(2)) await b.git.run(["read-tree", "HEAD^"])
+    if (!before.includes(right) && pick(2)) {
+      await b.git.run(["read-tree", "HEAD^"])
+      if (right !== "HEAD" && right !== "index " + AGREEMENTS_PATH) {
+        const staged = await b.pathState.captureAll(ledgerPaths)
+        await expect(settleLedger(b.dir)).rejects.toThrow(AGREEMENTS_PATH)
+        expect(await b.pathState.captureAll(ledgerPaths)).toEqual(staged)
+        await b.git.run(["restore", "--staged", "--", ...ledgerPaths])
+      }
+    }
     if ((!recovery || left === "facts commit") && pick(2)) await stores.sync()
     const resumed = await applyFactsBatch(a, batch, author, recovery ? { recovery } : {})
     expect(resumed.outcome).toBe("committed")

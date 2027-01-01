@@ -4,7 +4,6 @@ import { join } from "node:path"
 import {
   GitMemoryRepo,
   createLockRecord,
-  AGREEMENTS_LOG_PATH,
   memoryWriterLockPath,
   readReflectionParkFile,
   withLock,
@@ -238,6 +237,7 @@ export async function estimateSystemTokensCached(
 ): Promise<number> {
   const cached = cache.get(head)
   if (cached !== undefined) return cached
+  const { committedSystemProjection } = await import("#omo-memory-commands-runtime")
   const { totalBytes, hasExpiry } = await committedSystemProjection(repo, head)
   const estimate = Math.floor(totalBytes / 4)
   if (!hasExpiry) cache.set(head, estimate)
@@ -264,30 +264,8 @@ export async function estimateSystemTokens(
   asOfMs?: number,
   agreementNow?: number,
 ): Promise<number> {
+  const { committedSystemProjection } = await import("#omo-memory-commands-runtime")
   return Math.floor((await committedSystemProjection(repo, head, asOfMs, agreementNow)).totalBytes / 4)
-}
-
-export async function committedSystemProjection(
-  repo: Pick<GitRepoForStatus, "lsTreeBlobs" | "readBlobs">,
-  head: string,
-  asOfMs?: number,
-  agreementNow?: number,
-) {
-  const files = (await repo.lsTreeBlobs(head)).filter(
-    ({ path }) => isSystemMarkdown(path) || path === AGREEMENTS_LOG_PATH,
-  )
-  const contents = await repo.readBlobs(files.map(({ oid }) => oid))
-  const sources = files.map(({ path, oid }) => {
-    const content = contents.get(oid)
-    if (content === undefined) throw new Error(`memory blob ${oid} is missing`)
-    return { path, content }
-  })
-  const { measureSystemProjection } = await import("#omo-memory-commands-runtime")
-  return measureSystemProjection(sources, asOfMs, agreementNow)
-}
-
-export function isSystemMarkdown(path: string): boolean {
-  return path.startsWith("system/") && path.endsWith(".md")
 }
 
 export function formatRelativeAge(committedAt: number, now: number): string | null {

@@ -1,6 +1,16 @@
 import { expect, test } from "bun:test"
 import { randomUUID } from "node:crypto"
-import { author, command, date, devices, id, killWriter, mixed, note } from "../agreements/devices.test-support"
+import {
+  author,
+  command,
+  date,
+  devices,
+  id,
+  unstageHeldList,
+  killWriter,
+  mixed,
+  note,
+} from "../agreements/devices.test-support"
 import { parseAgreementEventLine } from "../agreements/events"
 import { releasedAgreementId } from "../agreements/format"
 import { readLedger } from "../agreements/ledger"
@@ -83,6 +93,7 @@ test("S6 sync already incorporated a released note", async () => {
   if (!path) throw Error("missing note")
   await applyFactsBatch(b, { batchId: randomUUID(), records: [note("Fact two")] }, author)
   // when
+  await unstageHeldList(a, sync)
   await sync()
   expect(await a.show("HEAD", path)).toContain("Fact one")
   expect((await applyFactsRecovery(a, pending, 2, author)).outcome).toBe("parent_dirty")

@@ -41,16 +41,13 @@ function events(picture = "") {
     .filter((line) => parseAgreementEventLine(line))
 }
 
-function missing(required: string[], actual: string[]) {
-  const present = new Set(actual)
-  return required.some((line) => line && !present.has(line))
-}
-
-export function stale(head: Images, copy: Images) {
-  return (
-    (head.log !== copy.log && missing(lines(head.log), lines(copy.log))) ||
-    (head.picture !== copy.picture && missing(events(head.picture), events(copy.picture)))
-  )
+// Released writers can omit receipts on a rewrite. Carry those lines
+// forward in the working copy without staging anything or replacing rows.
+export function withMissingReceipts(head: Images, work: Images) {
+  if (!work.picture || work.picture === head.picture) return
+  const present = new Set(events(work.picture))
+  const missing = events(head.picture).filter((line) => !present.has(line))
+  if (missing.length) return work.picture + (work.picture.endsWith("\n") ? "" : "\n") + missing.join("\n") + "\n"
 }
 
 export function union(head: Images, index: Images, work: Images, released?: string): Images {

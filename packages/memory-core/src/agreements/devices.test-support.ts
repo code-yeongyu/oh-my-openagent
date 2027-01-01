@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises"
 import { spawn } from "node:child_process"
 import { once } from "node:events"
 import { join } from "node:path"
@@ -62,6 +63,7 @@ export function interrupt(repo: GitMemoryRepo, boundary: string) {
     stop("HEAD")
     const result = await index(...args)
     stop("index")
+    stop("index " + args[0])
     return result
   }
   repo.pathState.writeWorktreeIfIdentity = async (...args) => {
@@ -93,4 +95,30 @@ export async function killWriter(repo: GitMemoryRepo, step: string, input: objec
     await exited
     expect(child.signalCode).toBe("SIGKILL")
   }
+}
+
+export async function commitDraft(repo: GitMemoryRepo) {
+  await writeFile(join(repo.dir, "draft"), "My draft\n")
+  await repo.git.run(["add", "draft"])
+  await repo.git.run([
+    "-c",
+    "user.name=Owner",
+    "-c",
+    "user.email=owner@example.org",
+    "commit",
+    "--only",
+    "-m",
+    "Draft",
+    "--",
+    "draft",
+  ])
+}
+
+export async function unstageHeldList(repo: GitMemoryRepo, retry: () => Promise<unknown>) {
+  const staged = await repo.pathState.capture(AGREEMENTS_PATH)
+  const head = await repo.head()
+  await expect(retry()).rejects.toThrow(AGREEMENTS_PATH)
+  expect(await repo.head()).toBe(head)
+  expect(await repo.pathState.capture(AGREEMENTS_PATH)).toEqual(staged)
+  await repo.git.run(["restore", "--staged", "--", AGREEMENTS_PATH])
 }

@@ -6,7 +6,7 @@
 // `syncIndex` once the journal records the commit. A person's uncaptured edits elsewhere stay dirty
 // and unstaged.
 
-import { privateTree, commitTree, compareAndSwapHead, type TreeOptions } from "../../../git/private-tree"
+import { privateTree, commitTree, compareAndSwapHead, type TreeOptions } from "../../../git/private-index"
 import { join } from "node:path"
 
 import { existsSync } from "../../../fs/resilient"

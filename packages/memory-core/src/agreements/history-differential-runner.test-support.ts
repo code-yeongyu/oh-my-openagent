@@ -356,7 +356,13 @@ export function compareHistory(api: Adapter, model: Model, history: History): Di
             paragraph = "3.8"
             const got = api.decideMessage(ops, { ...action }, { threshold, limit }, d.markdown)
             const events = model.releasedEvents(action, want, new Set([...d.log, ...want]))
-            append(d, [...want, ...events.map((ev) => ({ op: "used" as const, ev }))], got, paragraph)
+            const direct = new Set(want.map((op) => api.format.event(op.id, action)))
+            const receipts: Operation[] = events.map((ev) => ({
+              op: "used",
+              ev,
+              sent: direct.has(ev) ? action.sent : undefined,
+            }))
+            append(d, [...want, ...receipts], got, paragraph)
           }
         }
         inspect(d, action === "read")

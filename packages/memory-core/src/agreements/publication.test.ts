@@ -173,3 +173,40 @@ test.each(["A <!-- B", "A --> B"])("refuse comment delimiters in %s before appen
   expect(decide).toThrow(/comment/i)
   expect(() => decideCommand([], { ...add, text }, 1)).toThrow(/comment/i)
 })
+
+test("Git without hook run still checks the private tree, honors vetoes and runs post-commit once", async () => {
+  // given
+  const { repo, exec, run } = await fixture()
+  const git = exec.run.bind(exec)
+  exec.run = (args, opts) => {
+    if (args[0] === "hook") return Promise.resolve({ code: 1, stdout: "", stderr: "unsupported" })
+    if (args[0] === "--list-cmds=builtins") return Promise.resolve({ code: 0, stdout: "merge\n", stderr: "" })
+    return git(args, opts)
+  }
+  await mkdir(join(repo.dir, ".git/hooks"), { recursive: true })
+  const hook = async (name: string, body: string) => {
+    const path = join(repo.dir, ".git/hooks", name)
+    await rm(path, { force: true })
+    await writeFile(path, "#!/bin/sh\nset -e\n" + body + "\n", { mode: 0o755 })
+  }
+  const head = await repo.head()
+  await hook("pre-commit", "echo refused >&2; exit 2")
+  await hook("commit-msg", 'test -s "$1"; echo veto >&2; exit 3')
+  await hook("post-commit", "echo done >> .git/trace")
+  // when
+  await expect(run(add)).rejects.toThrow("refused")
+  await hook("pre-commit", "git diff --cached --name-only >> .git/trace")
+  await expect(run(add)).rejects.toThrow("veto")
+  expect(await repo.head()).toBe(head)
+  await hook("commit-msg", 'test -s "$1"; echo accepted >> .git/trace')
+  await run(add)
+  // then
+  expect((await readFile(join(repo.dir, ".git/trace"), "utf8")).trim().split(/\r?\n/)).toEqual([
+    log,
+    picture,
+    log,
+    picture,
+    "accepted",
+    "done",
+  ])
+})

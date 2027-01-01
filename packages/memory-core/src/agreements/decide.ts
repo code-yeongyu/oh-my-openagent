@@ -178,19 +178,24 @@ export function decideMessage(
   const words = message.quote && redactSecretLikeMaterial(message.quote)
   const quote = words && Array.from(words).slice(0, 240).join("")
   const span = message.span
-  const receipts = new Set<string>()
+  const receipts = new Map<string, number | undefined>()
   for (const change of changes.filter(recordedMessage)) {
     const { id } = change
-    const events = [sourceEventKey(id, source)]
+    const direct = sourceEventKey(id, source)
+    receipts.set(direct, t)
+    const events = [direct]
     const rule = after.rules.get(id)
-    if (rule) events.push(sourceEventKey(releasedAgreementId(rule.text), source))
-    for (const event of events) receipts.add(event)
+    if (rule) {
+      const alias = sourceEventKey(releasedAgreementId(rule.text), source)
+      events.push(alias)
+      if (!receipts.has(alias)) receipts.set(alias, undefined)
+    }
     if (!isPerson(speaker)) continue
     const event = span && (change.op === "breach" || change.op === "propose") ? change.op : undefined
     const evidence = span && quote ? ({ span, receipts: events, event } as const) : {}
     changes.push({ op: "source", t, key, id, speaker, ...(quote && { quote }), ...evidence })
   }
-  const used = Array.from(receipts, (ev): Op => ({ op: "used", ev }))
+  const used = Array.from(receipts, ([ev, sent]): Op => ({ op: "used", ev, sent }))
   return { outcome: first.op, ops: [...changes, ...used] }
 }
 

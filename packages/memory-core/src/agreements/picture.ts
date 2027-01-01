@@ -108,6 +108,10 @@ export function draw(
       live.map((row) => ({ ...row, log: row.literal ? "l" : "s" })),
       [...pending.map((row) => row.raw), ...other, ...serializeAgreementEvents(events)],
     ) + "\n"
+  return renderPicture(file, body)
+}
+
+function renderPicture(file: ReturnType<typeof pictureFile> | undefined, body: string) {
   const header = file ? stampReceipt(file, file.frontmatter, body, undefined) : { description: AGREEMENTS_DESCRIPTION }
   return renderMemoryFile(header, body)
 }
