@@ -6,6 +6,7 @@ import {
   openSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   unlinkSync,
   writeFileSync,
@@ -39,7 +40,7 @@ for (const late of [true, false]) {
           await child.commitWrite([path], "Append", { agentId: "fixture", authorName: "Fixture" })
         },
       })
-      const folder = join(repo.dir, ".git", "omo-kept", "run-1")
+      const folder = realpathSync(join(repo.dir, ".git", "omo-kept", "run-1"))
       const saved = readdirSync(folder, { recursive: true, encoding: "utf8" }).find((name) => name.endsWith("card.md"))
       if (!saved || fd === undefined) throw Error("Missing original")
       // when
@@ -104,7 +105,8 @@ async function createdNote() {
       })
     },
   })
-  const folder = join(repo.dir, ".git", "omo-kept", "run-1")
+  // The notice names real paths. A macOS temporary folder is reached through a link.
+  const folder = realpathSync(join(repo.dir, ".git", "omo-kept", "run-1"))
   const saved = readdirSync(folder, { recursive: true, encoding: "utf8" }).find((name) => name.endsWith("fresh.md"))
   if (!saved) throw Error("Missing saved note")
   const copy = join(folder, saved)
