@@ -129,7 +129,7 @@ async function enginePress(tools: Tools, fixture: Fixture): Promise<void> {
       withConsent(tools.engine, async (engine) => {
         const { id } = await windowOf(engine, fixture.pid)
         const { tree } = treeSchema.parse(await engine.call("observe", { target: id }))
-        return send(session, engine, "ax.perform", { ref: refOf(tree, "checkbox"), action: "press" })
+        return send(session, engine, "ax.perform", { ref: refOf(tree, "AXCheckBox"), action: "press" })
       }),
     ),
   )

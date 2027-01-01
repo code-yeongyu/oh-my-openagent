@@ -77,10 +77,10 @@ test("the share of a frame in the fixture's orange leaves white, red and transpa
 
 test("an element is named by its role, and never guessed between two", () => {
   const line = (role: string, ref: string): string => `  - ${role} "Count" [ref=${ref}] (enabled)`
-  const tree = ['- window "Spaces" [ref=s1:e1] app=fixture', line("checkbox", "s1:e2"), line("button", "s1:e3")]
-  expect(refOf(tree.join("\n"), "checkbox")).toBe("s1:e2")
-  expect(() => refOf([...tree, line("checkbox", "s1:e4")].join("\n"), "checkbox")).toThrow("2 elements")
-  expect(() => refOf(tree.join("\n"), "slider")).toThrow("0 elements")
+  const tree = ['- AXWindow "Spaces" [ref=s1:e1] app=fixture', line("AXCheckBox", "s1:e2"), line("AXButton", "s1:e3")]
+  expect(refOf(tree.join("\n"), "AXCheckBox")).toBe("s1:e2")
+  expect(() => refOf([...tree, line("AXCheckBox", "s1:e4")].join("\n"), "AXCheckBox")).toThrow("2 elements")
+  expect(() => refOf(tree.join("\n"), "AXSlider")).toThrow("0 elements")
 })
 
 test("only ink around the click counts, and a row's end is not next to the next row's start", () => {

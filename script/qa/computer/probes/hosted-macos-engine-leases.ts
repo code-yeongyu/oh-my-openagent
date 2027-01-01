@@ -57,7 +57,7 @@ export async function leaseReturn(tools: Tools, fixture: Fixture): Promise<void>
 
 /** Has a second process press `key`; answers when it did, on the recorder's clock. */
 async function pressAsUser(tools: Tools, key: number): Promise<number> {
-  const child = Bun.spawn([tools.poster, "post", "key", String(key), "0"], { stdout: "pipe", stderr: "pipe" })
+  const child = Bun.spawn([tools.poster, "post", "key", String(key), "0", "0"], { stdout: "pipe", stderr: "pipe" })
   const [code, stdout, stderr] = await Promise.all([
     child.exited,
     new Response(child.stdout).text(),
