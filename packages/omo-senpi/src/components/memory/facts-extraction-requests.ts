@@ -1,12 +1,7 @@
 import { readFile, writeFile } from "@oh-my-opencode/memory-core/fs"
-import {
-  parseFactsExtractionJsonl,
-  redactSecretLikeMaterial,
-  type FactsPayload,
-  type TranscriptEntry,
-} from "@oh-my-opencode/memory-core"
+import { parseFactsExtractionJsonl, redactSecretLikeMaterial, type FactsPayload } from "@oh-my-opencode/memory-core"
 import { join } from "node:path"
-import { checkAgreements, noteEvidence } from "./facts-agreement-check"
+import { checkAgreements, noteEvidence, type WishSpans } from "./facts-agreement-check"
 import { agreementPrompt } from "./facts-agreement-prompts"
 import type { FactsAgreementTool } from "./facts-agreement-tool"
 import type { AgreementCapacity } from "./facts-agreements"
@@ -126,7 +121,8 @@ export async function runExtractions(
     return checked.status === "completed" ? answer : undefined
   }
 
-  let wishes = new Map<TranscriptEntry, string[]>()
+  let wishes: WishSpans = new Map()
+  let verified: string | undefined
   let ruleCheck: Promise<MemoryChildResult> | undefined
   async function notes(): Promise<MemoryChildResult> {
     const result = await run(facts, guard)
@@ -140,7 +136,7 @@ export async function runExtractions(
     await ruleCheck
     const turns = noteEvidence(people, wishes)
     if (!turns.length) {
-      await writeFile(extractionPath, "")
+      verified = ""
       return result
     }
     const prompt = JSON.stringify({
@@ -155,13 +151,10 @@ export async function runExtractions(
     const keep: unknown = response && JSON.parse(response)?.keep
     if (!Array.isArray(keep) || keep.some((i) => !Number.isInteger(i) || i < 0 || i >= records.length))
       return { status: "failed", cause: "child_failed" }
-    await writeFile(
-      extractionPath,
-      records
-        .filter((_, i) => keep.includes(i))
-        .map((r) => JSON.stringify(r) + "\n")
-        .join(""),
-    )
+    verified = records
+      .filter((_, i) => keep.includes(i))
+      .map((r) => JSON.stringify(r) + "\n")
+      .join("")
     return result
   }
 
@@ -202,14 +195,16 @@ export async function runExtractions(
       input.options.logger?.warn("Fact validation failed", { runId: input.runId })
       return { status: "failed", cause: "child_failed" } as const
     })
-    if (!agreement) return await checkedNotes
     // A thrown check (including a notice write failure) must also stop notes awaiting it.
-    ruleCheck = rules(agreement)
-    const checkedRules = ruleCheck.catch(() => {
+    if (agreement) ruleCheck = rules(agreement)
+    const checkedRules = ruleCheck?.catch(() => {
       input.options.logger?.warn("Agreement extraction failed", { runId: input.runId })
       return { status: "failed", cause: "child_failed" } as const
     })
     const [factResult, ruleResult] = await Promise.all([checkedNotes, checkedRules])
+    // A failed save must leave the entire batch pending, even with a successful rule.
+    if (verified !== undefined) await writeFile(extractionPath, verified)
+    if (!agreement || !ruleResult) return factResult
     if (state.cancelled) return { status: "failed", cause: "cancelled" } as const
     if (factResult.status === "failed" && ruleResult.status === "failed") return factResult
     // Never commit partial output from a failed child. With no other work to save, keep the normal queue retry.

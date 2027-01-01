@@ -1,10 +1,12 @@
-import { expect, test } from "bun:test"
-import { GitMemoryRepo, projectTranscriptEntries, readLedger } from "@oh-my-opencode/memory-core"
+import * as fs from "@oh-my-opencode/memory-core/fs"
+import { expect, spyOn, test } from "bun:test"
+import { buildDefaultSeedFiles, GitMemoryRepo, projectTranscriptEntries, readLedger } from "@oh-my-opencode/memory-core"
 import type { ChildSpec, ChildSessionListener } from "@oh-my-opencode/senpi-task"
 import type { FactsAgreementTool } from "./facts-agreement-tool"
 import type { FactsRecordTool } from "./facts-record-tool"
 import { FactsExtractorRunner, fixture, runnerOptions } from "./facts-runner.test-support"
 
+const kiln = "Jun bought a kiln."
 const instruction = "Always use tabs in scripts."
 const date = "2026-08-10"
 const sent_at = date + "T12:00:00Z"
@@ -32,7 +34,7 @@ async function split(
         {
           kind: "user",
           origin: "person",
-          text: quote,
+          text: fail === "save" ? kiln + " " + quote : quote,
           sent_at,
           messageId: "one",
           ...(previous && { previous_message_id: "before" }),
@@ -43,8 +45,10 @@ async function split(
   })
   const starts: ChildSpec[] = []
   const base = runnerOptions(root, identity, queue, "empty")
+  let clock = sent_at
   const runner = new FactsExtractorRunner({
     ...base,
+    now: () => new Date(clock),
     createRunner: () => ({
       async start(spec) {
         starts.push(spec)
@@ -64,7 +68,7 @@ async function split(
           if (fail !== "empty")
             await (tool as FactsRecordTool).execute("fact", {
               date,
-              text: fail === "mixed" ? "They want green titles." : "The project uses Bun.",
+              text: fail === "save" ? kiln : fail === "mixed" ? "They want green titles." : "The project uses Bun.",
               scope: "project",
             })
         } else if (tool?.name === "record_agreement") {
@@ -125,8 +129,29 @@ async function split(
       },
     }),
   })
-  const result = await runner.launchPending()
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
+  if (fail === "save") {
+    await repo.init({ seedFiles: buildDefaultSeedFiles() })
+    const before = await repo.head()
+    const pending = await queue.listPending()
+    const write = fs.writeFile
+    const spy = spyOn(fs, "writeFile").mockImplementation(async (path, data, options) => {
+      if (String(path).endsWith("extraction.jsonl") && typeof data === "string" && data.includes(kiln)) {
+        spy.mockRestore()
+        throw Object.assign(new Error("disk full"), { code: "ENOSPC" })
+      }
+      return write(path, data, options)
+    })
+    try {
+      expect((await runner.launchPending()).status).toBe("failed")
+      expect(await repo.head()).toBe(before)
+      expect(await queue.listPending()).toEqual(pending)
+    } finally {
+      spy.mockRestore()
+    }
+    clock = "2026-08-10T12:10:00Z"
+  }
+  const result = await runner.launchPending()
   const files = await repo.lsTree("HEAD")
   return {
     identity,
@@ -138,6 +163,26 @@ async function split(
     pending: await queue.listPending(),
   }
 }
+
+test("a failed verified note write keeps the whole batch for one retry", async () => {
+  // given
+  const yes = JSON.stringify({
+    work_instruction: "yes",
+    limits_complete: "yes",
+    holds_again: "yes",
+    words: "Always",
+    matter: "scripts",
+  })
+  // when
+  const { result, repo, ledger, facts, pending } = await split("save", yes, "scripts")
+  // then
+  expect(result.status).toBe("committed")
+  expect(pending).toHaveLength(0)
+  expect(ledger.ops.filter((op) => op.op === "new")).toHaveLength(1)
+  expect(ledger.rows[0]?.text).toContain(instruction)
+  expect(facts).toEqual(["notes/facts/2026-08.md"])
+  expect((await repo.show("HEAD", "notes/facts/2026-08.md"))?.split(kiln)).toHaveLength(2)
+})
 
 test.each(["record_fact", "record_agreement", "check", "none"])(
   "#given two requests #when %s fails #then the other work survives and only a checked rule is kept",
