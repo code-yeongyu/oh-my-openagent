@@ -170,15 +170,17 @@ export type HolderView = "running" | "on_disk" | "absent" | "unknown" | "silent"
  * on disk: an ended row is woken when this device can, anything else is `not_resumable`. A holder that does not answer
  * (refused `route_unlisted` or timed out) is `silent`: a busy host, answered `device_unavailable` with a retry (#15004).
  * An authoritative refusal (access ended or refused, or a refusal not known to allow another engine) is that failure.
- * The same answer carries the retirement the holder's engine records for the session (omo#15268).
+ * The same answer carries the retirement the holder's engine records for the session (omo#15268). `seekOwner`: every
+ * engine of the device is asked when the first one has the file but does not run the session, as for a live row.
  */
 export type HolderLookup = { readonly view: HolderView; readonly retirement?: Retirement }
 
 export async function holderLookup(
   remote: RemoteThreadSurface,
   row: RemoteSessionRow,
+  seekOwner = rowStatus(row) === "live",
 ): Promise<HolderLookup | ReturnType<typeof endpointOutcomeFailure>> {
-  return await deviceLookup(remote, row.device, row.durable_id ?? "", rowStatus(row) === "live")
+  return await deviceLookup(remote, row.device, row.durable_id ?? "", seekOwner)
 }
 
 /** What `device` says of the session it would hold under `thread` (a durable id), by the same lookup as `holderLookup`. */

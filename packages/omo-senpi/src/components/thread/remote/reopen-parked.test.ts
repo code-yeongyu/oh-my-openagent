@@ -203,6 +203,28 @@ describe("a device with more than one engine", () => {
     },
   )
 
+  // Engines of one agent dir read the same files, so the first one truthfully calls closed what the second holds.
+  test("#given the first engine sees only the file and the second runs the session #when it is reopened #then it is found, and nothing is opened", async () => {
+    const surface = engines(
+      { old: found({ found: { open: false, sessionPath: "/repo/session.jsonl", cwd: "/repo" } }), second: HOLDS },
+      [both],
+    )
+    const sent: unknown[] = []
+    const remote: RemoteThreadSurface = {
+      ...surface,
+      sessions: {
+        ...surface.sessions,
+        endpointCommand: async (device, rpc, options) => {
+          sent.push(rpc["type"])
+          if (rpc["type"] === "open_session") return { kind: "refused", reason: "session_id_in_use" }
+          return await surface.sessions.endpointCommand(device, rpc, options)
+        },
+      },
+    }
+    expect(await reopenParkedRow(remote, row())).toMatchObject({ row: { session_id: "located-key" } })
+    expect(sent).not.toContain("open_session")
+  })
+
   test("#given every engine answers unknown #when it is reopened #then it is not found", async () => {
     expect(await reopenParkedRow(engines({}, [both]), row())).toMatchObject({
       result: { error: { code: "not_found" } },
