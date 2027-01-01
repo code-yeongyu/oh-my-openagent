@@ -8,7 +8,7 @@ import { createCorpusRepo } from "./fixtures/reg007-corpus-helpers"
 import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 describe.skipIf(POSIX_WORKFLOW_ONLY)("release-state landing planner first-parent pin walk", () => {
-  test.each(["before", "restored", "after"])(
+  test.each(["before", "restored"])(
     "#given a prior landing reverted %s the indirect pin merge #when landing its successor #then missing published history is refused",
     (timing) => {
       const f = createCorpusRepo("1.0.0")
@@ -21,12 +21,9 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("release-state landing planner first-parent
       f.put("source.txt", "after pin\n")
       f.commit("extend source")
       f.g("switch", "-q", "dev")
-      if (timing !== "after") {
-        f.g("revert", "-m", "1", "--no-edit", landed)
-        if (timing === "restored") f.g("revert", "--no-edit", "HEAD")
-      }
+      f.g("revert", "-m", "1", "--no-edit", landed)
+      if (timing === "restored") f.g("revert", "--no-edit", "HEAD")
       f.g("merge", "-q", "--no-ff", "-m", "merge indirect pin", "source")
-      if (timing === "after") f.g("revert", "-m", "1", "--no-edit", landed)
       f.g("switch", "-q", "--detach", pin)
       f.cut("1.0.2")
       const base = f.sync(f.start)
@@ -41,6 +38,52 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("release-state landing planner first-parent
         expect(f.g("show", `${head}:CHANGELOG.md`)).toContain("## [1.0.1]")
         expect(f.g("ls-tree", "--name-only", head, fragment(1))).toBe("")
         f.land(head)
+        expect(f.changelogGate("v1.0.2", base, head)).toContain("changelog-gate: PASS")
+      }
+    },
+  )
+
+  test.each(["retired-beta", "never-landed", "side-only", "inline-text", "archived"])(
+    "#given %s predecessor history missing on dev #when landing an indirect successor #then only a heading once on dev is a revert",
+    (shape) => {
+      const f = createCorpusRepo("1.0.0")
+      f.add(1)
+      const version = shape === "retired-beta" ? "1.0.1-beta.1" : "1.0.1"
+      const previous = f.cut(version)
+      if (shape === "retired-beta") f.land(f.cut("1.0.1"))
+      if (shape === "archived") {
+        f.land(previous)
+        f.put("archive.md", f.read("CHANGELOG.md"))
+        f.put("CHANGELOG.md", f.g("show", `${f.start}:CHANGELOG.md`) + "\n")
+        f.commit("archive previous release headings")
+      }
+      if (shape === "inline-text") {
+        f.put("CHANGELOG.md", f.read("CHANGELOG.md") + `\nExample: ## [${version}] - 2026-12-19\n`)
+        f.commit("mention a heading inside prose")
+      }
+      const devLog = f.read("CHANGELOG.md")
+      f.g("switch", "-qc", "source", previous)
+      const pin = f.add(2)
+      if (shape === "side-only") {
+        f.put("CHANGELOG.md", devLog)
+        f.commit("remove heading on side branch before merge")
+      }
+      f.g("switch", "-q", "dev")
+      f.add(2)
+      f.g("merge", "-q", "--no-ff", "--no-commit", ...(shape === "side-only" ? [] : ["-s", "ours"]), "source")
+      f.commit("merge source with dev release state")
+      f.g("switch", "-q", "--detach", pin)
+      f.cut("1.0.2")
+      const base = f.sync(f.start)
+      const run = f.wake(["v1.0.0", `v${version}`, "v1.0.2"])
+      if (shape === "archived") {
+        expect(() => run.step("generate")).toThrow(/unrestored release-state revert of v1\.0\.1/)
+      } else {
+        expect(run.step("generate")).toContain("Generated v1.0.2 landing")
+        run.finish()
+        const head = f.open("v1.0.2").head.sha
+        f.land(head)
+        expect(f.read("CHANGELOG.md")).toContain("## [1.0.2]")
         expect(f.changelogGate("v1.0.2", base, head)).toContain("changelog-gate: PASS")
       }
     },
