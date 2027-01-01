@@ -74,6 +74,7 @@ export interface DreamRequestSink {
 
 /** `/facts retry` seam: triggers exactly ONE reconcile/launch attempt after an unpark. */
 export interface FactsRetrySink {
+  learner?(): string | undefined
   reconcile(): Promise<void>
 }
 

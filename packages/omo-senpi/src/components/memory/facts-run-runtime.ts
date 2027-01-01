@@ -1,3 +1,4 @@
+import { canLearnRules } from "@oh-my-opencode/model-core"
 import { queueWish, wishMarker } from "./wish-notice"
 export { attendWishes, leaveWishes } from "./wish-notice"
 import { join } from "node:path"
@@ -69,6 +70,8 @@ export async function prepareFactsExtraction(
         )
       : undefined
     const checks = ledger.agreementChecks ?? (planned ? undefined : {})
+    const learners = ledger.agreementLearners
+    const allowed = learners?.length && learners.every(({ id, serviceTier }) => canLearnRules(id, serviceTier))
     const proposals =
       checks === undefined
         ? parsed
@@ -79,6 +82,12 @@ export async function prepareFactsExtraction(
               {
                 ...proposal,
                 check,
+                ...(!allowed && {
+                  onLearningBlocked() {
+                    const item = wishMarker(proposal, "learning", "")
+                    if (item) pending.set(item.name, item)
+                  },
+                }),
                 onWish(id: string, words: string) {
                   const item = wishMarker(proposal, id, words)
                   if (item) pending.set(item.name, item)

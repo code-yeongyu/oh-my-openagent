@@ -210,7 +210,7 @@ export function runnerOptions(
         return {
           task_id: spec.taskId,
           sessionId: `session-${spec.taskId}`,
-          effectiveModel: () => undefined,
+          effectiveModel: () => ({ provider: "qa", id: "gpt-6.3-astra" }),
           steer: async () => undefined,
           followUp: async () => undefined,
           abort: async () => undefined,

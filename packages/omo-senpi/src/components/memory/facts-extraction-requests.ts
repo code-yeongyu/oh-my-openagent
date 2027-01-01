@@ -40,6 +40,7 @@ export async function runExtractions(
   visible: FactsPayload | undefined,
   agreement?: { tool: FactsAgreementTool; path: string; payload: FactsPayload; text: string; guard?: Guard },
 ) {
+  const learners = new Map<string, { id: string; serviceTier?: string }>()
   const children = new Set<InProcessMemoryChildState>()
   const end = performance.now() + input.deadlineMs
   state.cancel = () => {
@@ -52,12 +53,15 @@ export async function runExtractions(
     spec: StartChildInput,
     limit?: Guard,
     onResponse?: (text: string) => void,
+    agreementChild = false,
   ): Promise<MemoryChildResult> {
     if (state.cancelled) return { status: "failed", cause: "cancelled" }
     const remaining = end - performance.now()
     if (remaining <= 0) return { status: "failed", cause: "deadline" }
     const child = { cancelled: false }
     children.add(child)
+    let observe: (() => void) | undefined
+    let unsubscribe: (() => void) | undefined
     const result = await runInProcessMemoryChild({
       runId: input.runId,
       deadlineMs: remaining,
@@ -67,15 +71,29 @@ export async function runExtractions(
       createSession: limit?.createSession ?? input.options.createSession,
       setup: async () => {},
       buildStart: () => spec,
-      onResponse,
-    })
+      onHandle(handle) {
+        if (!agreementChild) return
+        observe = () => {
+          const model = handle.effectiveModel()
+          const id = model?.id ?? "",
+            serviceTier = model?.serviceTier
+          learners.set(JSON.stringify([id, serviceTier]), { id, serviceTier })
+        }
+        observe()
+        unsubscribe = handle.subscribe(observe)
+      },
+      onResponse(text) {
+        observe?.()
+        onResponse?.(text)
+      },
+    }).finally(() => unsubscribe?.())
     if (result.status === "completed" && limit && !limit.succeeded()) return { status: "failed", cause: "child_failed" }
     return result
   }
 
   const model = facts.model
   let serial = 0
-  const ask = async (prompt: string, systemPrompt: string) => {
+  const ask = async (prompt: string, systemPrompt: string, agreementChild = false) => {
     if (model && typeof model.contextWindow === "number" && !requestFits(systemPrompt, prompt, [], model)) return
     let answer: string | undefined
     const check =
@@ -102,6 +120,7 @@ export async function runExtractions(
       (text) => {
         answer = text
       },
+      agreementChild,
     )
     return checked.status === "completed" ? answer : undefined
   }
@@ -158,18 +177,21 @@ export async function runExtractions(
       memberScopedTools: [batch.tool],
       thinkingLevel: "medium" as const,
     }
-    const result = await run(spec, batch.guard)
+    const result = await run(spec, batch.guard, undefined, true)
     batch.tool.deactivate()
     if (result.status === "failed") return result
     const checked = await checkAgreements(
       await readFile(batch.path, "utf8"),
       batch.payload,
       input.agreementCapacity,
-      ask,
+      (prompt, system) => ask(prompt, system, true),
     )
     wishes = checked.wishes
     unanswered = checked.unanswered
-    await updateRunLedger(join(facts.sessionDir, "ledger.json"), { agreementChecks: checked.checks })
+    await updateRunLedger(join(facts.sessionDir, "ledger.json"), {
+      agreementChecks: checked.checks,
+      agreementLearners: [...learners.values()],
+    })
     return result
   }
 

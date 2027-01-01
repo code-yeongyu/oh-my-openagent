@@ -176,3 +176,19 @@ test("/memory preserves document lines and indentation while displaying plain te
   expect(ctx.ui.notifications).toEqual([{ message: reply, level: "info" }])
   expect(await repo.show("HEAD", path)).toBe(content)
 })
+
+test("#given a restricted learner #when checking memory status #then the selected model and manual command are visible", async () => {
+  // given
+  const { root, identity } = await tempIdentity()
+  tempDirs.push(root)
+  const pi = new MemoryFakeExtensionAPI()
+  registerMemoryCommand(pi, {
+    ...fakeDeps(identity),
+    factsSink: { async reconcile() {}, learner: () => "relay/unknown" },
+  })
+  // when
+  const output = await invoke(pi, "memory", "status", fakeCommandContext())
+  // then
+  expect(output).toContain("relay/unknown")
+  expect(output).toContain("/agreements add")
+})

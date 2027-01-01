@@ -78,6 +78,10 @@ export function renderAgreementsTarget(
       const fresh = proposedId(candidate, evidence)
       if (fresh) breachTargets.set(fresh, decision.id)
     }
+    if (candidate.action === "new" && record.onLearningBlocked) {
+      if (verdict === "yes" || verdict === "no_target" || verdict === "incomplete") record.onLearningBlocked()
+      continue
+    }
     const { date, id } = candidate
     if (["unclear_action", "held_not_said", "held_not_person", "held_other_speaker"].includes(decision.outcome))
       record.onRefused()

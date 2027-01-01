@@ -425,6 +425,10 @@ export function registerMemoryStatic(input: {
     },
     dreamSink: { request: (request) => dreamTriggerWiring.requestManualDream(request) },
     factsSink: {
+      learner: () => {
+        const identity = activeSession.current === undefined ? undefined : resolveContext(activeSession.current)
+        return identity && factsWiringFor(identity).learner?.()
+      },
       // An explicit unpark is a user action, not boot reconciliation.
       reconcile: async () => {
         const identity = activeSession.current === undefined ? undefined : resolveContext(activeSession.current)

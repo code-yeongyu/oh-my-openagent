@@ -26,3 +26,9 @@ export const LATEST_MODEL_BY_FAMILY = {
 } as const
 
 export type ModelFamily = keyof typeof LATEST_MODEL_BY_FAMILY
+
+// Pin exact ids only after three sealed passes: all 60 wishes and 18 silent cases immediate,
+// at most 2/90 control, 2/72 temporary and 1/30 fact false alerts, at least 27/30 rules
+// and 27/30 facts. No changed rules, false admissions, lost ends, duplicate or wish notes.
+// A family upgrade or capability alias must never grant permission to store rules.
+export const RULE_LEARNERS = Object.freeze(["gpt-6.3-astra", "gpt-6.3-astra-fast", "gpt-6.2-astra", "gpt-6.2-sol"])

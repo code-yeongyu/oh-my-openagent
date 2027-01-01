@@ -25,6 +25,7 @@ export interface FactsExtractorPort {
 }
 
 export interface MemoryFactsWiringOptions {
+  learner?(): string | undefined
   readonly identity: string
   readonly identityPaths: MemoryIdentityPaths
   /** `memory.facts.enabled` kill switch, read per call so a config reload is honored. */
@@ -38,6 +39,7 @@ export interface MemoryFactsWiringOptions {
 }
 
 export interface MemoryFactsWiring {
+  learner?(): string | undefined
   /** Enqueue the un-enqueued delta for a settled conversation. Never throws. */
   enqueueSettled(conversationId: string, signal?: AbortSignal): Promise<FactsEnqueueResult>
   /** Enqueue the settled conversation delta. */
@@ -87,6 +89,7 @@ export function createMemoryFactsWiring(options: MemoryFactsWiringOptions): Memo
   }
 
   const wiring: MemoryFactsWiring = {
+    learner: options.learner,
     async enqueueSettled(conversationId: string, signal?: AbortSignal): Promise<FactsEnqueueResult> {
       if (isAborted(signal) || !options.factsEnabled()) return DISABLED
       try {

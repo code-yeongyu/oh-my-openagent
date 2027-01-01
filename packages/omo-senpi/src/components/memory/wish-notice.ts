@@ -1,6 +1,6 @@
 import { writeRunTextAtomic } from "./worker/run-artifacts"
 import { createHash } from "node:crypto"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { mkdir, readFile, readdir, rm, existsSync } from "@oh-my-opencode/memory-core/fs"
 import { plainText, type AgreementProposal } from "@oh-my-opencode/memory-core"
 
@@ -31,6 +31,7 @@ export function wishMarker(proposal: AgreementProposal, id: string, words: strin
 export async function queueWish(dir: string, item: NonNullable<ReturnType<typeof wishMarker>>) {
   const { sessionId, sender, name } = item
   const folder = join(dir, "wishes", key(sender))
+  if (name.includes(".learning.") && existsSync(join(folder, "learning-shown"))) return
   const path = join(folder, name)
   await make(folder)
   await writeRunTextAtomic(path + ".rule", item.words)
@@ -45,17 +46,19 @@ function excerpt(words: string) {
 }
 
 async function show(path: string, name: string, surface: Surface, dated: boolean) {
-  if (existsSync(join(path, "shown"))) return
-  const [, , , language, date] = name.split(".")
+  const [, , kind, language, date] = name.split(".")
+  const claim = kind === "learning" ? join(dirname(path), "learning-shown") : join(path, "shown")
+  if (existsSync(claim)) return
   const file = path + ".rule"
   const words = existsSync(file) ? excerpt(await readFile(file, "utf8")) : ""
   const title = words ? " “" + words + "”" : ""
   const line =
-    (dated ? date + " " : "") +
-    (language === "ko"
-      ? `${title.trim()} 규칙은 아직 변경되지 않았어요. /agreements에서 변경해 주세요.`
-      : `The rule${title} has not changed yet. Use /agreements to change it.`)
-  const claim = join(path, "shown")
+    kind === "learning"
+      ? learningNotice(language === "ko")
+      : (dated ? date + " " : "") +
+        (language === "ko"
+          ? `${title.trim()} 규칙은 아직 변경되지 않았어요. /agreements에서 변경해 주세요.`
+          : `The rule${title} has not changed yet. Use /agreements to change it.`)
   if (!(await make(claim))) return
   let shown = false
   try {
@@ -75,7 +78,7 @@ export async function attendWishes(dir: string, session: string, surface: Surfac
     throw error
   })
   for (const name of names) {
-    if (!/^[a-f0-9]{64}\.[a-f0-9]{64}\.[a-f0-9]{10}\.(en|ko)\.\d{4}-\d{2}-\d{2}$/.test(name)) continue
+    if (!/^[a-f0-9]{64}\.[a-f0-9]{64}\.(?:[a-f0-9]{10}|learning)\.(en|ko)\.\d{4}-\d{2}-\d{2}$/.test(name)) continue
     const original = join(dir, "wish-sessions", name.slice(0, 64))
     if (original !== current && !existsSync(join(original, "closed"))) continue
     if (open.get(current) !== surface) return
@@ -86,4 +89,10 @@ export async function leaveWishes(dir: string, session: string) {
   const current = sessionPath(dir, session)
   open.delete(current)
   await make(join(current, "closed"))
+}
+
+export function learningNotice(korean: boolean) {
+  return korean
+    ? "이 모델은 새 규칙을 배우지 않아요. /agreements add로 직접 추가해 주세요."
+    : "This model doesn’t learn new rules. Use /agreements add to add one by hand."
 }

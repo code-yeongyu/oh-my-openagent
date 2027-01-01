@@ -188,6 +188,7 @@ async function launchCandidate(
   await updateRunLedger(join(input.runDir, "ledger.json"), {
     attempt,
     agreementChecks: {},
+    agreementLearners: [],
     retryIfUnchanged: false,
     model: candidate.model,
     ...(candidate.thinking === undefined ? {} : { thinking: candidate.thinking }),

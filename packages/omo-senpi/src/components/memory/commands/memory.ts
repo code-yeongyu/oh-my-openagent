@@ -14,6 +14,8 @@ import {
   type GitMemoryRepo,
 } from "@oh-my-opencode/memory-core"
 
+import { canLearnRules } from "@oh-my-opencode/model-core"
+import { learningNotice } from "../wish-notice"
 import { parseCommandArgs } from "./args"
 import { runMemoryUnlock } from "./memory-unlock"
 import { hasGitRepo, openRepo, shortSha } from "./repo"
@@ -77,6 +79,14 @@ export function registerMemoryCommand(pi: MemoryCommandPort, deps: MemoryCommand
       if (typeof identity === "string") return respond(ctx, identity, "error")
 
       const parsed = parseCommandArgs(args, { booleans: ["force"] })
+      if (parsed.positionals.length === 1 && parsed.positionals[0] === "status") {
+        const model = deps.factsSink?.learner?.()
+        if (!model) return respond(ctx, "Rule learning is off or unavailable. You can add a rule with /agreements add.")
+        const detail = canLearnRules(model)
+          ? "This model can learn new rules. A fallback model must also qualify."
+          : learningNotice(false) + "\n" + learningNotice(true)
+        return respond(ctx, displayLine(model) + "\n" + detail)
+      }
       if (parsed.positionals[0] === "unlock") {
         return runMemoryUnlock(ctx, identity, parsed.positionals.slice(1).join(" "), parsed.flags.get("force") === true)
       }
@@ -86,7 +96,7 @@ export function registerMemoryCommand(pi: MemoryCommandPort, deps: MemoryCommand
       if (parsed.positionals.length > 0) {
         return respond(
           ctx,
-          `unknown /memory subcommand "${parsed.positionals[0]}"; use /memory, /memory adopt, /memory doctor, or /memory unlock <lock path>`,
+          `unknown /memory subcommand "${parsed.positionals[0]}"; use /memory, /memory status, /memory adopt, /memory doctor, or /memory unlock <lock path>`,
           "error",
         )
       }

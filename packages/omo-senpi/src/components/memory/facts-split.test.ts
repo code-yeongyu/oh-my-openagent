@@ -17,6 +17,7 @@ async function split(
   quote = instruction,
   previous?: string,
   first?: string,
+  learner?: "fallback" | "unknown",
 ) {
   const { root, identity, queue } = await fixture()
   await queue.enqueue({
@@ -97,7 +98,15 @@ async function split(
             waitForIdle: async () => ({ status: "completed" as const, finalResponse: '{"holds_again":"no"}' }),
           }
         }
-        return { ...handle, waitForIdle: async () => ({ status: "completed" as const, finalResponse: answer }) }
+        let switched = learner === "unknown"
+        return {
+          ...handle,
+          effectiveModel: () => (switched ? { provider: "qa", id: "untested" } : handle.effectiveModel()),
+          waitForIdle: async () => {
+            if (learner === "fallback" && tool?.name === "record_agreement") switched = true
+            return { status: "completed" as const, finalResponse: answer }
+          },
+        }
       },
     }),
   })
@@ -105,6 +114,7 @@ async function split(
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
   const files = await repo.lsTree("HEAD")
   return {
+    identity,
     repo,
     result,
     starts,
@@ -368,4 +378,44 @@ test.each([
   const answer = JSON.stringify({ work_instruction: "no", limits_complete: "none", holds_again: "yes", words, matter })
   const { ledger } = await split("none", answer, matter, words)
   expect(ledger.rows).toEqual([])
+})
+
+test.each(["fallback", "unknown"] as const)(
+  "#given %s during a batch #when the learner proposes a standing instruction #then only the independent fact survives",
+  async (learner) => {
+    // given
+    const yes = JSON.stringify({
+      work_instruction: "yes",
+      holds_again: "yes",
+      limits_complete: "yes",
+      words: "Always",
+      matter: "scripts",
+    })
+    // when
+    const { identity, ledger, facts } = await split("none", yes, "scripts", instruction, undefined, undefined, learner)
+    // then
+    expect(facts).toHaveLength(1)
+    expect(ledger.ops).toHaveLength(0)
+    const { attendWishes, leaveWishes } = await import("./wish-notice")
+    const lines: string[] = []
+    for (let i = 0; i < 2; i++) {
+      await attendWishes(identity.paths.notices, "s", {
+        show: (line) => {
+          lines.push(line)
+          return true
+        },
+      })
+      await leaveWishes(identity.paths.notices, "s")
+    }
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toContain("/agreements add")
+  },
+)
+test("#given an untested learner #when a rule lacks a subject #then no question is stored", async () => {
+  // given
+  const yes = JSON.stringify({ work_instruction: "yes", holds_again: "yes", limits_complete: "yes", words: "Always" })
+  // when
+  const { ledger } = await split("none", yes, undefined, instruction, undefined, undefined, "unknown")
+  // then
+  expect(ledger.ops).toHaveLength(0)
 })

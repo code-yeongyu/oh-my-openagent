@@ -275,6 +275,8 @@ Facts extraction does not launch or drain pending work at startup or relaunch. A
 
 `memory.facts.model` optionally selects a fully qualified `provider/model` for extraction, with a per-identity override at `memory.agents.<identity>.facts.model`. Without it, an explicitly configured `categories.quick` model or model list keeps its existing meaning for facts; otherwise extraction inherits the live session's selected model. Facts never use built-in quick candidates or arbitrary registry fallbacks. A missing or unavailable selection skips extraction with one warning and leaves the queue pending without adding a failure streak.
 
+Only tested models shipped on the local allow list can save new working rules in the background. Adding a model requires a passing count and a release. No setting or remote list can grant that permission. Other models still save notes, flag requests to change a rule and count breaches. Use `/memory status` to check the selected model and `/agreements add` to add a rule yourself. Each fallback must qualify too. The program can check the reported model name but cannot verify what a relay serves under it.
+
 `memory.project_scope` has two independent switches, `nudge` and `recall`, both defaulting to `true`.
 A successful read, edit or write under a child project with existing memory lists its note paths
 and descriptions once per project, re-armed after accepted compaction. Kibitzer ranks up to three
