@@ -1,3 +1,5 @@
+import { writeFile, unlink } from "node:fs/promises"
+import { join } from "node:path"
 import { expect, test } from "bun:test"
 import {
   InFlightReads,
@@ -70,6 +72,8 @@ async function setup() {
       queued = false,
       newInput = false,
       closed = false,
+      bind = false,
+      clock = now,
     } = {},
   ) => {
     const pi = new MemoryFakeExtensionAPI()
@@ -89,7 +93,7 @@ async function setup() {
         ),
       cwd: () => repo.dir,
       env: child ? { OMO_SENPI_TASK_RPC_CHILD: "1" } : {},
-      now: () => now,
+      now: () => clock,
     })
     wiring.registerStatic(pi, componentContext())
     const notifications: { message: string; level: string }[] = []
@@ -104,6 +108,7 @@ async function setup() {
       sessionManager: { ...session.sessionManager, getBranch: () => [] },
     }
     await pi.dispatch("session_start", { attended }, ctx)
+    if (bind) await wiring.afterBind(pi, id, context, ctx)
     await pi.dispatch(
       "input",
       {
@@ -250,3 +255,25 @@ test("a busy writer skips this answer and the next answer finishes before displa
   expect(next.atEnd).toEqual([])
   expect(next.questions).toHaveLength(1)
 })
+
+for (const retry of ["answer", "session start"]) {
+  test("a failed save retries without display at the next " + retry, async () => {
+    // given
+    const { turn, repo } = await setup()
+    const ref = (await repo.git.run(["symbolic-ref", "HEAD"])).stdout.trim()
+    const lock = join(repo.dir, ".git", ref + ".lock")
+    await writeFile(lock, "", { flag: "wx" })
+    // when
+    try {
+      expect((await turn("first")).questions).toHaveLength(1)
+      expect((await turn("second", { clock: now + 50 })).questions).toEqual([])
+      expect((await readLedger(repo)).ops.filter((o) => o.op === "asked")).toHaveLength(0)
+    } finally {
+      await unlink(lock)
+    }
+    const next = await turn("retry", { clock: now + 100, bind: retry !== "answer", aborted: retry !== "answer" })
+    // then
+    expect(next.questions).toEqual([])
+    expect((await readLedger(repo)).ops.filter((o) => o.op === "asked")).toMatchObject([{ at: now }])
+  })
+}

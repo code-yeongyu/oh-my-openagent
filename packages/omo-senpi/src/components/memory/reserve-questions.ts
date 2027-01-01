@@ -8,6 +8,7 @@ import {
 } from "@oh-my-opencode/memory-core"
 import type { MemoryIdentityContext } from "./context"
 import { createMemoryWriterLock } from "./engine-session"
+import { pendingQuestionReceipts } from "./question-receipts"
 import { wishLanguage } from "./wish-notice"
 
 type Batch = NonNullable<ReturnType<typeof pickAgreementQuestions>>
@@ -44,29 +45,51 @@ function notice({ questions }: Batch, korean: boolean) {
 }
 
 export async function reserveQuestions(
-  { identity, identityPaths }: MemoryIdentityContext,
+  context: MemoryIdentityContext,
   threshold: number,
   turn: { text: string; sender?: { id: string } },
   show: (notice: string) => boolean,
   now: () => number,
 ) {
+  const { identity, identityPaths } = context
+  await retryQuestionReceipt(context)
   const repo = new GitMemoryRepo({ dir: identityPaths.repo, agentId: identity })
   const current = await readLedger(repo, "HEAD", { threshold })
   if (!pickAgreementQuestions(current.ops, threshold, now(), turn.sender)) return
+  await save(context, threshold, (ops) => {
+    const batch = pickAgreementQuestions(ops, threshold, now(), turn.sender)
+    if (batch && show(notice(batch, wishLanguage(turn.text) === "ko"))) return batch.line
+    return undefined
+  })
+}
+
+export async function retryQuestionReceipt(context: MemoryIdentityContext) {
+  const pending = pendingQuestionReceipts.get(context.identityPaths.repo)
+  if (pending) await save(context, pending.threshold)
+}
+
+async function save(
+  { identity, identityPaths }: MemoryIdentityContext,
+  threshold: number,
+  display?: (ops: Parameters<typeof pickAgreementQuestions>[0]) => Batch["line"] | undefined,
+) {
+  const repo = new GitMemoryRepo({ dir: identityPaths.repo, agentId: identity })
   const lock = createMemoryWriterLock(identity, identityPaths, { lockWaitTimeoutMs: 0 })
-  let shown: Batch | undefined
+  let receipt: ReturnType<typeof pendingQuestionReceipts.get>
   await changeLedger(
     repo,
     { agentId: identity, authorName: identity },
     (ops): AgreementDecision => {
-      // Publication can retry after a concurrent checkout. Only show once.
-      if (!shown) {
-        const batch = pickAgreementQuestions(ops, threshold, now(), turn.sender)
-        if (!batch || !show(notice(batch, wishLanguage(turn.text) === "ko"))) return { outcome: "ignored", ops: [] }
-        shown = batch
+      receipt = pendingQuestionReceipts.get(repo.dir)
+      if (!receipt) {
+        const line = display?.(ops)
+        if (!line) return { outcome: "ignored", ops: [] }
+        receipt = { line, threshold }
+        pendingQuestionReceipts.set(repo.dir, receipt)
       }
-      return { outcome: "ignored", ops: [shown.line] }
+      return { outcome: "ignored", ops: [receipt.line] }
     },
     { threshold, lock, writer: "agreement-questions" },
   )
+  if (receipt && pendingQuestionReceipts.get(repo.dir) === receipt) pendingQuestionReceipts.delete(repo.dir)
 }

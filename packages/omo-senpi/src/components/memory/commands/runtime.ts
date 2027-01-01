@@ -53,7 +53,7 @@ export {
 export { readLedger, ended, agreementModelText } from "@oh-my-opencode/memory-core"
 export { displayLine } from "./types"
 export { deliverNotices } from "../agreement-delivery"
-export { reserveQuestions } from "../reserve-questions"
+export { reserveQuestions, retryQuestionReceipt } from "../reserve-questions"
 export { createFactsAgreementTool } from "../facts-agreement-tool"
 export { committedSystemProjection, estimateSystemTokens } from "./tokens"
 export { checkpointNoChanges, resolveFinalizationDecision, validateChildEdits } from "../worker/run-finalization-git"

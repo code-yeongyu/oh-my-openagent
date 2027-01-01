@@ -1,3 +1,4 @@
+import { pendingQuestionReceipts } from "./question-receipts"
 import { activeToolNames } from "./capabilities"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
@@ -433,6 +434,13 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
         })
         reportPublication(identity, eventCtx)
       }
+      if (pendingQuestionReceipts.has(repo))
+        void work
+          .track(async () => {
+            const { retryQuestionReceipt } = await import("#omo-memory-commands-runtime")
+            await retryQuestionReceipt(identity)
+          })
+          .catch((error) => options.logger?.warn("Question receipt still pending", { error }))
       // Off the prompt path: a NEW session's first prompt shares this compile of HEAD, or reads what it persisted.
       // A resumed session is pinned to its recorded revision, which may not be HEAD; it gets no prebuild.
       if (branchEntryCount(eventCtx) === 0)
