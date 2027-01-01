@@ -76,7 +76,7 @@ export async function rescue(
     patch.set(copy, "100644 " + input.oid)
     await writeFile(
       join(dirname(tree.commonConfigPath), "omo-kept-notice"),
-      "Your save is in " + path + ". OmO saved the previous note in " + copy + ".\n",
+      "The full text is in " + copy + " because the note at " + path + " reads differently.\n",
       { flag: "a" },
     )
     tree.afterPublicationWrite?.()

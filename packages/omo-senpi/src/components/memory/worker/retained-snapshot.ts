@@ -43,10 +43,16 @@ export async function retainedSnapshot(folder: string, repo: string) {
         if (saved === folder && !entry.name.endsWith(".md")) continue
         const body = await readFile(copy)
         const digest = createHash("sha256").update(body).digest("hex")
-        if (expected ? expected.get(path) === digest : await matchesCurrent(repo, path, body)) continue
+        if (expected?.get(path) === digest) continue
+        const difference = await compareCurrent(repo, path, copy, body)
+        if (!difference) continue
         hash.update(JSON.stringify([copy, digest]))
-        if (expected) changes.push("The saved copy of " + path + " changed after saving. Check " + copy)
-        else unverified = true
+        if (!expected) unverified = true
+        else if (difference === "missing")
+          changes.push("The note " + path + " is missing. Its changed copy is at " + copy)
+        else if (difference === "fewer")
+          changes.push("The saved copy changed. At least one line in " + copy + " appears fewer times in " + path + ".")
+        else changes.push("Cannot compare " + path + " with the changed copy at " + copy)
       } else throw new Error("Invalid saved note")
     }
   }
@@ -54,20 +60,42 @@ export async function retainedSnapshot(folder: string, repo: string) {
   if (changes.length || unverified) return { version: JSON.stringify({ folder, version: hash.digest("hex") }), changes }
 }
 
-// Only copies without a recorded baseline need the old comparison.
-async function matchesCurrent(repo: string, path: string, body: Buffer) {
+// The last newline terminates a line. Latin-1 keeps distinct byte sequences distinct even for incomplete UTF-8.
+function lines(body: Buffer) {
+  const result = body.toString("latin1").split(/\r?\n/)
+  if (result.at(-1) === "") result.pop()
+  return result
+}
+
+function containsEveryLine(current: Buffer, copy: Buffer) {
+  const needed = new Map<string, number>()
+  for (const line of lines(copy)) needed.set(line, (needed.get(line) ?? 0) + 1)
+  for (const line of lines(current)) {
+    const count = needed.get(line)
+    if (count === 1) needed.delete(line)
+    else if (count) needed.set(line, count - 1)
+  }
+  return needed.size === 0
+}
+
+async function compareCurrent(repo: string, path: string, copy: string, body: Buffer) {
+  const saved = await lstat(copy, { bigint: true })
+  if (!saved.isFile()) throw new Error("Invalid saved note")
   let current = repo
   try {
     for (const part of path.split("/")) {
       current = join(current, part)
-      const info = await lstat(current)
-      if (info.isSymbolicLink()) return false
-      if (!info.isDirectory())
-        return info.isFile() && current === join(repo, path) && body.equals(await readFile(current))
+      const info = await lstat(current, { bigint: true })
+      if (info.isDirectory()) continue
+      if (!info.isFile() || current !== join(repo, path)) return "unavailable"
+      // A newly created note can still be linked to its saved copy. An in-place edit changes both.
+      if (info.ino !== 0n && info.dev === saved.dev && info.ino === saved.ino) return
+      const live = await readFile(current)
+      return live.equals(body) || containsEveryLine(live, body) ? undefined : "fewer"
     }
-    return false
+    return "unavailable"
   } catch (error) {
     if (!missing(error)) throw error
-    return false
+    return "missing"
   }
 }
