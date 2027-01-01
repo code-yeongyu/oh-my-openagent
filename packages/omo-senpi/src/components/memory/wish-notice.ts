@@ -29,10 +29,13 @@ export function wishMarker(proposal: AgreementProposal, id: string, words: strin
   if (said?.origin !== "person" || !said.sentAt || !said.text) return
   const prose = said.text.replace(
     /"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\p{L})'[^']*'(?!\p{L})|「[^」]*」|\x60[^\x60]*\x60/gu,
-    "",
+    " ",
   )
-  const language =
-    (prose.match(/\p{Script=Hangul}/gu)?.length ?? 0) > (prose.match(/\p{Script=Latin}/gu)?.length ?? 0) ? "ko" : "en"
+  const tokens = prose.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
+  const korean = (word: string) => /\p{Script=Hangul}/u.test(word)
+  const hangul = tokens.filter(korean).length
+  const latin = tokens.filter((word) => /^\p{Script=Latin}+$/u.test(word)).length
+  const language = korean(tokens.at(-1) ?? "") || (hangul > 0 && hangul >= latin) ? "ko" : "en"
   const date = said.sentAt.slice(0, 10)
   return {
     words: excerpt(words),

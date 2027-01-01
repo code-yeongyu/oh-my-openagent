@@ -1,3 +1,4 @@
+import { wishMarker } from "./wish-notice"
 import { wishSurface } from "./wish-surface.test-support"
 import { describe, expect, test } from "bun:test"
 import { writeFile } from "node:fs/promises"
@@ -779,4 +780,43 @@ test.each([
   } finally {
     await dispose()
   }
+})
+
+test.each([
+  ["ko", "앞으로 pull request description은 짧게 써 줘."],
+  ["ko", "Use the pull request template 써줘."],
+  ["ko", "앞으로 description은 short please."],
+  ["ko", "PR은 short."],
+  ["ko", "보고서는 항상 한글로 작성해."],
+  ["ko", "API docs examples in English 부탁해!"],
+  ["ko", '이제 "Use the longer version" 대신 short.'],
+  ["ko", "앞으로 ‘a long English label’ 빼 줘."],
+  ["ko", "본문은 concise, 제목은 English."],
+  ["ko", "Always write API documentation 한국어로."],
+  ["en", "Always include the Korean label 한국 in drafts."],
+  ["en", "Use 한국어 for labels."],
+  ["en", "Please write in English."],
+  ["en", "Keep 제목 short."],
+  ["en", "Write description은 briefly."],
+  ["en", "Use “한국어로 꼭 작성해 줘” here."],
+  ["en", "Keep notes in English ‘한국어’."],
+  ["en", "Do not translate `문서 제목`."],
+  ["en", "Don't replace 한국 with Korea."],
+  ["en", "Use 한국어버전으로작성해주세요 in titles."],
+])("wish language %s for %s", (language, text) => {
+  // given
+  const source = { sessionId: "s", messageId: "m" }
+  const date = "2026-08-10"
+  // when
+  const marker = wishMarker(
+    {
+      candidate: { action: "change", id: MONITOR_ID, source, date, quote: text },
+      evidence: () => ({ origin: "person", text, sentAt: date + "T00:00:00Z" }),
+      onRefused: () => undefined,
+    },
+    MONITOR_ID,
+    MONITOR,
+  )
+  // then
+  expect(marker?.name).toEndWith("." + language + "." + date)
 })
