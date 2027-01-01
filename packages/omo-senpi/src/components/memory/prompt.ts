@@ -5,7 +5,6 @@ import {
   GitMemoryRepo,
   MemoryBlockCache,
   markMemoryBlock,
-  replaceMemoryBlock,
   stripMemoryBlock,
   type ExternalProjectionLimits,
   type MemoryExpiry,
@@ -25,6 +24,7 @@ import {
 } from "./projection-pin"
 import { renderMemoryNotice } from "./prompt-notice"
 import { estimateSystemTokens, MEMORY_PRESSURE_SOFT_RATIO } from "./status"
+import { turnMemoryPrompt } from "./turn-memory-prompt"
 import { readUi } from "./wiring-context"
 
 export {
@@ -235,15 +235,15 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
       expired,
       agreementNotices: agreementNotices ?? [],
     })
-    const block = markMemoryBlock(context.identity, pressureBlock)
-    let nextPrompt = replaceMemoryBlock(systemPrompt, block)
+    let questionNote: string | undefined
     const person = preview ? undefined : options.questionTurn?.(payload, eventCtx, session.id)
     if (person && !context.oneShot && context.binding.identity === context.identity && turn.revision !== null) {
-      const used = Buffer.byteLength(block) + Buffer.byteLength(notice ?? "")
-      const note = await noticeInput("agreements", session.id, () => options.reserveQuestions?.(context, person, used))
-      if (note)
-        nextPrompt = replaceMemoryBlock(systemPrompt, markMemoryBlock(context.identity, pressureBlock + "\n" + note))
+      const used = Buffer.byteLength(markMemoryBlock(context.identity, pressureBlock)) + Buffer.byteLength(notice ?? "")
+      questionNote = await noticeInput("agreements", session.id, () =>
+        options.reserveQuestions?.(context, person, used),
+      )
     }
+    const nextPrompt = turnMemoryPrompt(systemPrompt, context.identity, pressureBlock, questionNote)
     if (notice === undefined) return { systemPrompt: nextPrompt }
     return {
       systemPrompt: nextPrompt,
