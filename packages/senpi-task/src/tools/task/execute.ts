@@ -77,11 +77,21 @@ export function buildTaskExecute(deps: TaskToolDeps, options: ForegroundWaitOpti
     const first = resolved.items[0]
     if (first === undefined) return invalidArguments("Provide at least one task item.")
 
-    for (const item of resolved.items) {
-      const isolated = item.isolated ?? deps.omoConfig.task?.isolation?.enabled ?? false
-      if (!isolated && (item.apply !== undefined || item.merge !== undefined)) {
-        return invalidArguments("apply and merge require isolated: true or task.isolation.enabled.")
-      }
+    const isolation = deps.omoConfig.task?.isolation
+    for (const [index, item] of resolved.items.entries()) {
+      if (item.isolated === false || (item.isolated ?? isolation?.enabled ?? false)) continue
+      const field =
+        item.apply === true
+          ? "apply"
+          : item.merge !== undefined && item.merge !== (isolation?.merge ?? "patch")
+            ? "merge"
+            : undefined
+      if (field === undefined) continue
+      const label =
+        shape.kind === "batch" ? `Task item ${index}${item.name === undefined ? "" : ` (${item.name})`}: ` : ""
+      return invalidArguments(
+        `${label}${field}: ${JSON.stringify(item[field])} requires isolated: true or task.isolation.enabled. Remove ${field} or enable isolation.`,
+      )
     }
 
     // The parent session's one daemon check, settled BEFORE any spec is built so every child of

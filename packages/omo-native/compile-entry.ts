@@ -65,6 +65,7 @@ import { showStartupBanner, takeStartupBannerShown } from "./startup-banner"
 import { resolveEngineTrustHelperPath } from "./engine-trust-helper-path"
 import { claimMemorySyncAtBoot } from "./memory-sync-boot"
 import { hostHelp } from "./bin/lib/host-help.js"
+import { useShippedShell } from "./bin/lib/windows-shell.js"
 
 // The engine is imported through senpi's exported subpaths (`@code-yeongyu/senpi/cli`,
 // `/host-probe`, `/kill-guard-command`), each written as a string LITERAL at its import site.
@@ -523,6 +524,7 @@ async function main(): Promise<void> {
     Object.assign(process.env, remapSenpiEnvironment(process.env, execDir))
     await claimMemorySyncAtBoot(process.argv.slice(2))
     await registerEngineRuntimeModules()
+    await useShippedShell(() => import("@code-yeongyu/senpi"))
     await import("@code-yeongyu/senpi/cli") // literal: see import note above
     return
   }
@@ -686,6 +688,7 @@ async function main(): Promise<void> {
   }
   await claimMemorySyncAtBoot(process.argv.slice(2))
   await registerEngineRuntimeModules()
+  await useShippedShell(() => import("@code-yeongyu/senpi"))
   await import("@code-yeongyu/senpi/cli") // literal: see import note above
 }
 

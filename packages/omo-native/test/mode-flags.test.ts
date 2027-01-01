@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { CACHE_FILENAME, CACHE_VERSION, setupDetectInputStats } from "../bin/lib/setup-detect-cache.js"
+import { FAKE_ENGINE_MODULE } from "./fake-engine.fixture"
 
 const SOURCE_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)))
 const SENTINEL = ".sandbox-token"
@@ -60,7 +61,7 @@ function launch(args: readonly string[]): Launch {
       exports: { ".": "./dist/index.js", "./runtime-manifest.json": "./dist/bundle/runtime-manifest.json" },
     }),
   )
-  write(join(senpiRoot, "dist", "index.js"), "export const fixture = true\n")
+  write(join(senpiRoot, "dist", "index.js"), FAKE_ENGINE_MODULE)
   write(join(senpiRoot, "dist", "cli.js"), "process.exit(0)\n")
   write(join(senpiRoot, "dist", "bundle", "cli.js"), "process.exit(0)\n")
   write(join(senpiRoot, "dist", "bundle", "runtime-manifest.json"), "{}\n")

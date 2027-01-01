@@ -38,6 +38,7 @@ export async function fireDream(input: {
   const decision = await evaluateDreamGates(origin, settings, {
     nowMs: now(),
     lastDreamAtMs: () => readLastDreamAtMs(session.identityPaths.runtime),
+    notesUnchangedSincePutBack: async () => (await loadSelection()).notesUnchangedSincePutBack(session.identityPaths),
     unreflectedBytes: async () => {
       if (!shouldLoadConversations) return 0
       return (await loadSelection()).computeUnreflectedVolumeFast({

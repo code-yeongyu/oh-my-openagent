@@ -17,8 +17,9 @@ import { type ContractHost, withContractHost } from "../../../../senpi-task/src/
 import { createLiveThreadSurface } from "../thread/live-surface"
 import { DEADLINES } from "./deadlines"
 import { wireFailure } from "./local-wire"
-import { createLocalSessions, sameFolder } from "./local-sessions"
+import { createLocalSessions } from "./local-sessions"
 import type { FindTranscript } from "./local-transcript"
+import { sameFolder } from "./running-folder"
 import { canonicalizeThreadHandle, handleOf } from "./seams"
 import { clientMessageIdOf } from "../thread/remote/client-message-id"
 import { personIdentity } from "./sessions"
@@ -1124,6 +1125,45 @@ describe("an open on this device", () => {
       expect(await local.reopen("local", "dur-1", own)).toMatchObject({ kind: "ok", key: "dur-1" })
     } finally {
       for (const dir of [own, other]) rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("#given a session that closes and is opened in another folder after the reopen #when it is opened with a folder and a first message #then the message is refused, not sent there", async () => {
+    const [own, other] = [mkdtempSync(join(tmpdir(), "own-")), mkdtempSync(join(tmpdir(), "other-"))]
+    emptyDirs.push(own, other)
+    for (const [second, sent] of [
+      [{ sessionId: "rpc-2", cwd: other }, 0],
+      [{ sessionId: "rpc-2", cwd: own }, 1],
+    ] as const) {
+      const prompts: string[] = []
+      const listings: Partial<ThreadHostSession>[] = [{ sessionId: "rpc-1", cwd: own }, second]
+      const host = {
+        listSessions: async () => [
+          { durableSessionId: "dur-1", ...(listings.length > 1 ? listings.shift() : listings[0]) },
+        ],
+        getState: async () => ({ isStreaming: false }),
+        prompt: async (_routing: string, text: string) => {
+          prompts.push(text)
+          return { disposition: "started", turnId: "1" }
+        },
+      } as unknown as ThreadHost
+      const owner = await startOwner(selfWorld())
+      const client = clientOn(owner.stateDir, fakeClock(), undefined, {
+        localSessions: async () => createLocalSessions(async () => host),
+      })
+      const opened = await client.sessions.open({
+        device: SELF,
+        session: "dur-1",
+        workspace: own,
+        first: { text: "go" },
+      })
+      expect(prompts).toHaveLength(sent)
+      if (sent === 0)
+        expect(failureOf(opened)).toMatchObject({
+          details: { reason: "session_running_elsewhere", cwd: other },
+          partial: { thread: `${SELF}/dur-1` },
+        })
+      else expect(opened).toMatchObject({ kind: "ok", value: { receipt: { lane: "started" } } })
     }
   })
 
