@@ -11,9 +11,7 @@ function getAbortResponseError(response: unknown): unknown | undefined {
 export const ABORT_TIMEOUT_MS = 10_000
 
 export type AbortWithTimeoutResult =
-  | { status: "aborted" }
-  | { status: "timed_out" }
-  | { status: "failed"; error: unknown }
+  { status: "aborted" } | { status: "timed_out" } | { status: "failed"; error: unknown }
 
 export async function abortWithTimeout(
   client: OpencodeClient,

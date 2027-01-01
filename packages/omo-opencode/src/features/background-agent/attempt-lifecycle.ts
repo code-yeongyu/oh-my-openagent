@@ -1,7 +1,10 @@
 import type { DelegatedModelConfig } from "../../shared/model-resolution-types"
 import type { BackgroundTask, BackgroundTaskAttempt, BackgroundTaskStatus } from "./types"
 
-type TerminalAttemptStatus = Extract<BackgroundTaskStatus, "completed" | "error" | "cancelled" | "interrupt" | "stop_unconfirmed">
+type TerminalAttemptStatus = Extract<
+  BackgroundTaskStatus,
+  "completed" | "error" | "cancelled" | "interrupt" | "stop_unconfirmed"
+>
 
 function toAttemptModel(
   model: DelegatedModelConfig | undefined,
@@ -35,7 +38,13 @@ function getAttempt(task: BackgroundTask, attemptID: string): BackgroundTaskAtte
 }
 
 function isTerminalStatus(status: BackgroundTaskStatus): status is TerminalAttemptStatus {
-  return status === "completed" || status === "error" || status === "cancelled" || status === "interrupt" || status === "stop_unconfirmed"
+  return (
+    status === "completed" ||
+    status === "error" ||
+    status === "cancelled" ||
+    status === "interrupt" ||
+    status === "stop_unconfirmed"
+  )
 }
 
 export function getCurrentAttempt(task: BackgroundTask): BackgroundTaskAttempt | undefined {

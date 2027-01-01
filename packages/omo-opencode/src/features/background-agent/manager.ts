@@ -3032,9 +3032,12 @@ The task was re-queued on a fallback model after a retryable failure.
       // return false so the task keeps running.
       const abortResult = await abortWithTimeout(this.client, task.sessionId, ABORT_TIMEOUT_MS)
       if (abortResult.status === "timed_out") {
-        log("[background-agent] Session abort timed out during task cancellation; marking task stop_unconfirmed and releasing concurrency slot:", {
-          sessionID: task.sessionId,
-        })
+        log(
+          "[background-agent] Session abort timed out during task cancellation; marking task stop_unconfirmed and releasing concurrency slot:",
+          {
+            sessionID: task.sessionId,
+          },
+        )
         if (task.currentAttemptID) {
           finalizeAttempt(task, task.currentAttemptID, "stop_unconfirmed", reason)
         } else {
@@ -3234,7 +3237,11 @@ The task was re-queued on a fallback model after a retryable failure.
         resolvedModel: parentPromptContext.model,
       })
 
-      const isTaskFailure = task.status === "error" || task.status === "cancelled" || task.status === "interrupt" || task.status === "stop_unconfirmed"
+      const isTaskFailure =
+        task.status === "error" ||
+        task.status === "cancelled" ||
+        task.status === "interrupt" ||
+        task.status === "stop_unconfirmed"
       const shouldReply = allComplete || isTaskFailure
 
       const shouldDeferNotification = await this.isSessionActive(task.parentSessionId)
