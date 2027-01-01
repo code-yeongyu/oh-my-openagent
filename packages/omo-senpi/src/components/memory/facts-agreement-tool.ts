@@ -102,7 +102,7 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
   const extensions = new BatchExtensions()
   const ops = [...(input.capacity?.ops ?? [])]
   const evidence = agreementEvidence(input.payload)
-  const beforeRetirement = new Map<string, number>()
+  const beforeRemoval = new Map<string, number>()
   let tail = Promise.resolve()
   let active = true
   let count = 0
@@ -166,18 +166,19 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
           if (prior) return prior.isError ? { ...prior, terminate: true } : prior
           const context = { ops, policy, evidence, picture: input.capacity?.picture }
           let decision = admitAgreement(candidate, context)
-          // Only an unresolved id needs a fallback. A provisional retirement may fail its check.
+          // An unconfirmed change can retire or evict a rule which is still in force.
           if (decision.outcome === "unknown_rule" && original.id) {
-            const end = beforeRetirement.get(original.id)
+            const end = beforeRemoval.get(original.id)
             if (end !== undefined) decision = admitAgreement(original, { ...context, ops: ops.slice(0, end) })
           }
           if (decision.outcome === "held_not_said") return wrongQuote()
           if (candidate.action === "extend" && decision.outcome === "unknown_rule")
             return invalidFields("Use an existing active rule id from agreements.")
-          // Even the first stale or repeated statement can contradict a later one about a live rule.
+          // A statement that writes nothing on its own can still contradict another about a live rule.
           const retry =
             (decision.outcome === "repeated" ||
               decision.outcome === "held_outdated" ||
+              decision.outcome === "held_task_only" ||
               decision.outcome === "held_conflict") &&
             (count > 0 || projectAgreements(ops, { threshold: policy.needsHumanThreshold }).rows.length > 0)
           if (decision.ops.length || needsAgreementCheck(decision) || retry) {
@@ -190,7 +191,8 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
             count++
             bytes += lineBytes
             for (const op of decision.ops) {
-              if (op.op === "retire" && !beforeRetirement.has(op.id)) beforeRetirement.set(op.id, ops.length)
+              if ((op.op === "retire" || op.op === "evict") && !beforeRemoval.has(op.id))
+                beforeRemoval.set(op.id, ops.length)
             }
             extensions.record(original, decision)
             // Only a confirmed scope collision may stop another clause of this message.

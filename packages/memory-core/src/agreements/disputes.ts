@@ -1,5 +1,5 @@
 import { plainText } from "../display-text"
-import { coversArea } from "./admission-area"
+import { areas, coversArea } from "./admission-area"
 import { fieldsOf, locateQuote, repeated, ruleFields, sameSpeaker } from "./admission-match"
 import type { AdmissionContext } from "./admission"
 import { citations } from "./questions"
@@ -63,13 +63,16 @@ export function agreementDisputes(
     const quotes = [...new Set(parts.map((m) => m.quote.quote))]
     if (first.row && parts.every((m) => m.row === first.row && m.c.action === "extend")) {
       const before = fieldsOf(first.row)
-      const areas: string[] = []
-      for (const { c } of parts) {
-        const area = c.about
-        if (area && !coversArea(before, area) && !areas.some((about) => coversArea({ ...before, about }, area)))
-          areas.push(area)
+      const subjects = parts
+        .flatMap(({ c }) => areas(c.about ?? ""))
+        .map((a) => a.trim())
+        .filter(Boolean)
+      const added: string[] = []
+      for (const area of subjects) {
+        if (!coversArea(before, area) && !added.some((about) => coversArea({ ...before, about }, area)))
+          added.push(area)
       }
-      const about = areas.find((a) => a.toLowerCase() === "everywhere") ?? (areas.join(", ") || first.c.about)
+      const about = added.find((a) => a.toLowerCase() === "everywhere") ?? (added.join(", ") || subjects[0])
       result.set(first.record, { about, quotes })
     } else {
       const rules = parts.flatMap((m) => (m.row ? [agreementDisplayText(m.row)] : []))

@@ -87,8 +87,9 @@ function batch(
   where = "batch",
   earlier = false,
   messages?: string[],
+  maxItems = policy.maxItems,
 ) {
-  const capacity = { ops: initial, policy, picture: undefined }
+  const capacity = { ops: initial, policy: { ...policy, maxItems }, picture: undefined }
   const words = proposals
     .toSorted((a, b) => Number(a.call.source.messageId) - Number(b.call.source.messageId))
     .map((p) => p.call.quote)
@@ -179,7 +180,11 @@ function batch(
         record.candidate.quote === item.call.quote &&
         (shared || record.candidate.source.messageId === item.call.source.messageId)
       ) {
-        const result = previewAgreementRecords({ picture: "", log: atCommit }, records.slice(0, ++count), policy)
+        const result = previewAgreementRecords(
+          { picture: "", log: atCommit },
+          records.slice(0, ++count),
+          capacity.policy,
+        )
         events = result.events
         next = result.images?.log ?? atCommit
       }
@@ -389,58 +394,86 @@ test.each(["manual", "overflow"] as const)(
     }),
 )
 
-test("#given several statements naming one area in two capitalizations #when joined #then the area counts once with both quotes", () =>
-  withFile(async (file) => {
-    // given
-    const area = "customer support tickets from the western region escalation queue"
-    const calls = [area, area.toUpperCase()].map((a, i) => proposal(i, rules[0], "extend", a, "yes"))
-    for (const order of permutations(calls)) {
-      // when
-      const result = await batch(file, order, true)()
-      const saved = parseLog(result.log.slice(log.length)).ops
-      // then
-      expect(saved.flatMap((o) => (o.op === "new" ? [decode(o.text).about] : []))).toEqual(["reports, " + area])
-      expect(saved.flatMap((o) => (o.op === "source" ? [o.quote] : [])).sort()).toEqual(
-        calls.map((p) => p.call.quote).sort(),
-      )
-    }
-  }))
-
-test.each([rules[0], rules[2]])(
-  "#given several statements before a later repetition #when the first call is stale #then the contradiction still leaves no trace ($scope)",
-  (rule) =>
+test.each(["capitalization", "list"])(
+  "#given several statements naming one area twice (%s) #when joined #then the area counts once with both quotes",
+  (kind) =>
     withFile(async (file) => {
       // given
-      const later = await batch(file, [proposal(0, rule, "repeat", "", "yes")])()
-      const initial = parseLog(later.log).ops
-      const clauses = statements(rule, rule, true)
-      const extra: Proposal = {
-        call: {
-          action: "new",
-          date,
-          text: "Review",
-          about: "patches",
-          quote: "Always review patches.",
-          applies: "global",
-          source: { sessionId: "s", messageId: "2" },
-        },
-        vote: "yes",
-        scope: "global",
-      }
-      for (const calls of [clauses, [...clauses, extra]]) {
-        for (const order of permutations(calls)) {
-          // when
-          const run = batch(file, order, true, later.log, initial, "stale", true)
-          const result = await run()
-          const alone = await run(new Set(order.flatMap((p, i) => (p === extra ? [] : [i]))))
-          // then
-          expect(result.log).toBe(alone.log)
-          expect(result.events.map((e) => e.kind)).toEqual(["contradiction"])
-          expect(result.asked).toEqual(alone.asked)
-        }
+      const area = "customer support tickets from the western region escalation queue"
+      const calls = [area, kind === "list" ? area + " and drafts" : area.toUpperCase()].map((a, i) =>
+        proposal(i, rules[0], "extend", a, "yes"),
+      )
+      for (const order of permutations(calls)) {
+        // when
+        const result = await batch(file, order, true)()
+        const saved = parseLog(result.log.slice(log.length)).ops
+        // then
+        expect(saved.flatMap((o) => (o.op === "new" ? [decode(o.text).about] : []))).toEqual([
+          "reports, " + area + (kind === "list" ? ", drafts" : ""),
+        ])
+        expect(saved.flatMap((o) => (o.op === "source" ? [o.quote] : [])).sort()).toEqual(
+          calls.map((p) => p.call.quote).sort(),
+        )
       }
     }),
 )
+
+for (const rule of [rules[0], rules[2]])
+  test.each(["stale", "eviction", "task", "expired"])(
+    "#given several statements about a " +
+      rule.scope +
+      " rule (%s) #when previewed in any order #then only the independent clause counts",
+    (kind) =>
+      withFile(async (file) => {
+        // given
+        const initial = ops.filter((o) => "id" in o && o.id === rule.id)
+        const clauses = statements(rule, rule, true)
+        if (kind === "stale") {
+          const later = await batch(file, [proposal(0, rule, "repeat", "", "yes")])()
+          initial.push(...parseLog(later.log.slice(log.length)).ops)
+        } else if (kind === "eviction") {
+          for (let i = 0; i < 7; i++)
+            initial.push(
+              ...decideCommand(initial, { op: "add", text: "Keep " + i, scope: "project" }, Date.parse(date)).ops,
+            )
+          clauses[0] = proposal(0, rule, "extend", "archives", "yes")
+        } else {
+          const change = proposal(0, rule, "replace", "", "yes")
+          const brief = proposal(1, rule, "replace", "", "yes")
+          change.call.quote = "From now on sort " + rule.about + " instead."
+          brief.call.quote = "Sort " + rule.about + " for this task only."
+          if (kind === "expired") brief.call.quote = change.call.quote + " " + brief.call.quote
+          brief.call.until = kind === "task" ? "task" : "2025-01-01"
+          clauses.splice(0, 2, change, brief)
+        }
+        const before = initial.map(line).join("\n") + "\n"
+        const extra: Proposal = {
+          call: {
+            action: "new",
+            date,
+            text: "Review",
+            about: "patches",
+            quote: "Always review patches.",
+            applies: "global",
+            source: { sessionId: "s", messageId: "2" },
+          },
+          vote: kind === "eviction" ? "no" : "yes",
+          scope: "global",
+        }
+        for (const calls of [clauses, [...clauses, extra]]) {
+          for (const order of permutations(calls)) {
+            // when
+            const run = batch(file, order, true, before, initial, kind, true, undefined, 8)
+            const result = await run()
+            const alone = await run(new Set(order.flatMap((p, i) => (p === extra ? [] : [i]))))
+            // then
+            expect(result.log).toBe(alone.log)
+            expect(result.events.map((e) => e.kind)).toEqual(["contradiction"])
+            expect(result.asked).toEqual(alone.asked)
+          }
+        }
+      }),
+  )
 
 test("#given several statements including a rule repeated by name and by id #when a third contradicts it #then none count", () =>
   withFile(async (file) => {

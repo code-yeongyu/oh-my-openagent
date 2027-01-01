@@ -13,7 +13,7 @@ function mentions(text: string, area: string) {
   return new RegExp(`(?<![\\p{L}\\p{N}+#])${escaped}${particle}(?![\\p{L}\\p{N}+#])`, "u").test(fold(text))
 }
 
-function areas(subject: string) {
+export function areas(subject: string) {
   return subject.split(/,\s*(?:and\s+)?|\s+and\s+/iu)
 }
 
