@@ -54,6 +54,24 @@ describe("rememberObjectReads", () => {
     expect(publication).toBe(git)
   })
 
+  test("#given an ancestor query by full IDs #when Git returns an error or no #then only a later success is remembered", async () => {
+    const codes = [128, 1, 0]
+    let calls = 0
+    const reader = rememberObjectReads({
+      async run() {
+        const code = codes[calls++]
+        if (code === undefined) throw new Error("Unexpected read")
+        return { code, stdout: "", stderr: "" }
+      },
+    })
+    const query = () => reader.run(["merge-base", "--is-ancestor", BASE, TIP], at("/repo"))
+    expect((await query()).code).toBe(128)
+    expect((await query()).code).toBe(1)
+    expect((await query()).code).toBe(0)
+    expect((await query()).code).toBe(0)
+    expect(calls).toBe(3)
+  })
+
   test("#given a tree listing, a diff and an ancestor test by full id #when each is asked for again #then git starts once for each", async () => {
     const { started, git } = counting()
     const reads = [

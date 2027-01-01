@@ -83,8 +83,12 @@ export function rememberObjectReads(exec: GitExec): GitExec {
     if (answer === undefined) {
       answer = exec.run(argv, options)
       answers.set(key, answer)
-      // A read that could not run (a timeout) is asked again.
-      answer.catch(() => answers.delete(key))
+      answer.then(
+        ({ code }) => {
+          if (code !== 0) answers.delete(key)
+        },
+        () => answers.delete(key),
+      )
     }
     return answer
   })
