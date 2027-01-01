@@ -1148,8 +1148,7 @@ jobs:
             exit 1
           fi
 
-      # #16932: name the Senpi pin this release ships at the top of the run, and refuse one older than the version the
-      # last merged "pin Senpi" PR named (#16931 merged empty and dev kept the old pin).
+      # #16932: reject empty pins such as #16931 using only PR titles in the release source history.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.5.0"
@@ -1157,16 +1156,8 @@ jobs:
 
       - name: Log and guard the shipped Senpi pin
         env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
           PIN_GUARD_SOURCE_SHA: ${{ inputs.prepared_release_sha || inputs.source_sha || github.sha }}
-        run: |
-          git fetch --no-tags --depth 1 origin "$PIN_GUARD_SOURCE_SHA"
-          last="$(gh pr list --repo "$REPO" --base dev --state merged --search 'pin Senpi in:title' --limit 20 \
-            --json title,headRefName,mergedAt --jq 'map(select(.title | test("pin senpi"; "i"))) | sort_by(.mergedAt) | last // {}')"
-          export PIN_GUARD_LAST_PIN_TITLE="$(jq -r '.title // ""' <<< "$last")"
-          export PIN_GUARD_LAST_PIN_BRANCH="$(jq -r '.headRefName // ""' <<< "$last")"
-          bun script/senpi-pin-guard.ts release
+        run: bun script/senpi-pin-guard.ts release --fetch
 
       # A confirmed 200 tool-list difference stops an ordinary release here, before its tag. The tagged child runs this
       # job again and only warns: its parent has decided, and the lists are part of the tag. An emergency release and a
