@@ -687,6 +687,7 @@
     "packages/memory-core/src/memfs/hooks-commit-msg.ts",
     "packages/memory-core/src/memfs/hooks-scripts.ts",
     "packages/memory-core/src/memfs/lookalike-text.ts",
+    "packages/memory-core/src/personas/load.ts",
     "packages/memory-core/src/personas/manifest.ts",
     "packages/memory-core/src/provenance/claim.ts",
     "packages/memory-core/src/provenance/consent.ts",
