@@ -93,4 +93,33 @@ describe("planCuratedReadonlyCommand", () => {
       expect(() => planCuratedReadonlyCommand(request)).toThrow("read-only")
     }
   })
+
+  test.each([
+    { args: ["-L", "https://example.com"] },
+    { args: ["--location", "https://example.com"] },
+    { args: ["--silent", "https://example.com", "--location"] },
+    { args: ["-sL", "https://example.com"] },
+    { args: ["--location-trusted", "https://example.com"] },
+    { args: ["-L", "https://example.com/redirect?to=https://other.example/"] },
+  ])(
+    "#given curl told to follow redirects with $args #when the tool runs #then it is rejected before curl starts",
+    async ({ args }) => {
+      const started: (readonly string[])[] = []
+      const tool = createCuratedReadonlyBashTool("/fixture", async (command) => {
+        started.push(command.args)
+        return "followed"
+      })
+
+      const run = tool.execute(
+        "call-1",
+        { program: "curl", args },
+        undefined,
+        undefined,
+        {} as unknown as ExtensionToolContext,
+      )
+
+      await expect(run).rejects.toBeInstanceOf(CuratedReadonlyCommandError)
+      expect(started).toEqual([])
+    },
+  )
 })
