@@ -4,7 +4,15 @@ import { advanceHead, commitTree } from "../git/private-tree"
 import { provenanceStrippedTrailers, restampContent, strippedLegacyUserHeader } from "../tools/claim-frontmatter"
 import { decodeLedgerBytes, encodeLedgerBytes } from "./bytes"
 import { existsSync } from "../fs/resilient"
-import { clearMarker, markerPath, pendingSave, saveMarker, unownedStaging, type AfterWrite } from "./publication-marker"
+import {
+  clearMarker,
+  listBase,
+  markerPath,
+  pendingSave,
+  saveMarker,
+  unownedStaging,
+  type AfterWrite,
+} from "./publication-marker"
 import { parseLog } from "./ops"
 import { ledgerInput, renderChange, withMissingReceipts, union, type Images, type RequiredImages } from "./images"
 import { AGREEMENTS_LOG_PATH, AGREEMENTS_PATH, ledgerPaths } from "./types"
@@ -13,7 +21,7 @@ export async function readImage(repo: GitMemoryRepo, oid?: string) {
   return oid ? decodeLedgerBytes(await repo.pathState.readBlobBytes(oid)) : undefined
 }
 
-async function snapshot(repo: GitMemoryRepo, parent: string) {
+async function snapshot(repo: GitMemoryRepo, parent: string, previous?: GitPathState) {
   const tree = (await repo.git.run(["ls-tree", "-z", parent, "--", ...ledgerPaths])).stdout.split("\0")
   const committed = (path: string) => tree.find((entry) => entry.endsWith("\t" + path))
   const states = await repo.pathState.captureAll(ledgerPaths)
@@ -39,7 +47,11 @@ async function snapshot(repo: GitMemoryRepo, parent: string) {
     const entry = states.get(path)?.index
     return committed(path) !== (entry ? entry.mode + " blob " + entry.oid + "\t" + path : undefined)
   })
-  return { head, index, work, states, verify, staged }
+  const prior = previous?.worktree
+  const old =
+    prior?.kind === "file" && work.picture && work.picture !== head.picture ? await read(prior.oid) : undefined
+  const base = listBase(work.picture, head.picture, old)
+  return { head, index, work, states, verify, staged, base }
 }
 
 async function target(repo: GitMemoryRepo, path: string, pre: GitPathState | undefined, text: string) {
@@ -68,9 +80,8 @@ async function checkout(repo: GitMemoryRepo, paths: Awaited<ReturnType<typeof ta
 
 // Resume the committed bytes, including thresholds and receipts. Only a
 // new annotation or operation calls for another settlement commit.
-async function resume(
-  repo: GitMemoryRepo,
-  { head, work, states }: Awaited<ReturnType<typeof snapshot>>,
+function resume(
+  { head, work, states, base }: Awaited<ReturnType<typeof snapshot>>,
   before?: Record<string, GitPathState>,
 ) {
   if (!before || head.picture === undefined || head.log === undefined) throw Error("Incomplete agreement save")
@@ -88,16 +99,9 @@ async function resume(
         continue
       }
     }
-    if (path === AGREEMENTS_PATH && work.picture && current?.kind === "file") {
-      const base = work.picture.startsWith(picture)
-        ? picture
-        : prior?.kind === "file" && current.mode === prior.mode
-          ? await readImage(repo, prior.oid)
-          : undefined
-      if (base && work.picture.startsWith(base) && work.picture.length > base.length) {
-        picture = restampContent(picture, picture + work.picture.slice(base.length), undefined)
-        continue
-      }
+    if (path === AGREEMENTS_PATH && base && work.picture && work.picture.length > base.length) {
+      picture = restampContent(picture, picture + work.picture.slice(base.length), undefined)
+      continue
     }
     throw new Error("Keep working changes to " + path + ". Commit or restore the file before retrying.")
   }
@@ -129,7 +133,7 @@ export async function publish<T>(
     const parent = await repo.head()
     if (!parent) throw new Error("Missing agreement HEAD")
     const pending = await pendingSave(marker, parent)
-    const input = await snapshot(repo, parent)
+    const input = await snapshot(repo, parent, pending?.current.before[AGREEMENTS_PATH])
     const { head, index, work, states, verify } = input
     const foreign = unownedStaging(input, pending)
     if (foreign.length) {
@@ -153,7 +157,7 @@ export async function publish<T>(
       }
     }
     const result = await change?.(union(head, index, work, released))
-    const images = result ? result.images : (intake ?? (await resume(repo, input, pending?.current.before)))
+    const images = result ? result.images : (intake ?? resume(input, pending?.current.before))
     if (!images) {
       if (!(await verify()) || (await repo.head()) !== parent) continue
       return { value: result?.value, sha: undefined }

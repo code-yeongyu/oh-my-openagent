@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { existsSync } from "node:fs"
-import { appendFile, readFile, unlink, writeFile } from "node:fs/promises"
+import { appendFile, readFile, rename, unlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { GitMemoryRepo } from "../git"
 import { command, commitDraft, devices, id, interrupt, killWriter } from "./devices.test-support"
@@ -126,3 +126,32 @@ test("#given the log index was written #when I restore both copies of the previo
   await expect(sync()).rejects.toThrow(list)
   expect(await a.pathState.captureAll(ledgerPaths)).toEqual(before)
 })
+
+test.each(["HEAD", "index", list, "editor replacement"])(
+  "#given a retirement stopped at %s #when I append a comment #then the list and log still agree",
+  async (step) => {
+    const { a, sync } = await devices()
+    await command(a, add)
+    const rows = (await readLedger(a)).rows
+    const last = rows.at(-1)
+    if (!last || rows.length !== 2) throw Error("Expected two rules")
+    const id = last.id
+    const original = await a.show("HEAD", list)
+    const stopped = interrupt(a, step === "editor replacement" ? "index" : step)
+    await command(a, { op: "retire", id })
+    stopped()
+    const saved = await a.show("HEAD", list)
+    expect(saved).not.toContain(id)
+    expect(original.startsWith(saved)).toBe(true)
+    const comment = "Keep a copy of the report\n"
+    const file = join(a.dir, list)
+    if (step === "editor replacement") {
+      await writeFile(file + ".new", original + comment, { mode: 0o644 })
+      await rename(file + ".new", file)
+    } else await appendFile(file, comment)
+    await sync()
+    expect(await a.show("HEAD", list)).toBe(saved + comment)
+    expect((await readLedger(a)).retired).toMatchObject([{ id }])
+    expect(await a.status()).toBe("")
+  },
+)

@@ -76,6 +76,15 @@ export async function saveMarker(
   await after?.("sync directory")
 }
 
+// Retiring the last rule can leave the entire new list at the start of
+// the old one. Only bytes after the longest matching list are new.
+export function listBase(text?: string, saved?: string, prior?: string) {
+  if (!text) return
+  if (prior && text.startsWith(prior) && (!saved || prior.length > saved.length || !text.startsWith(saved)))
+    return prior
+  if (saved && text.startsWith(saved)) return saved
+}
+
 // Checkout writes list index, list file, log index, log file. Once a later
 // write is visible, an earlier index entry cannot still be waiting for us.
 export function unownedStaging(
@@ -84,11 +93,13 @@ export function unownedStaging(
     work,
     states,
     staged,
+    base,
   }: {
     head: Images
     work: Images
     states: ReadonlyMap<string, GitPathState>
     staged: string[]
+    base: string | undefined
   },
   pending?: Pending,
 ) {
@@ -101,7 +112,7 @@ export function unownedStaging(
     const live = states.get(path)
     const changed = JSON.stringify(prior?.worktree) !== JSON.stringify(live?.worktree)
     const saved = head[key]
-    if (changed && saved && work[key]?.startsWith(saved)) passed = true
+    if (changed && saved && (path === AGREEMENTS_PATH ? base === saved : work.log?.startsWith(saved))) passed = true
     if (JSON.stringify(prior?.index) !== JSON.stringify(live?.index)) passed = true
     if (passed && staged.includes(path)) held.push(path)
   }
