@@ -27,11 +27,15 @@ export function pickAgreementQuestions(ops: readonly Op[], threshold: number, no
     .sort((a, b) => compareOps(b, a))
     .flatMap((rule) => {
       const { id, why, quote, t } = rule
-      if (!quote || (why !== "conflict" && why !== "no_target")) return []
+      if (!quote || !why || why === "unknown_speaker") return []
       const asked = new Set((rule.aliases ?? [id]).flatMap((alias) => [...(days.get(alias) ?? [])]))
       if (asked.size >= 2 || !sameSpeaker(rule, from)) return []
       const recommendation =
-        why === "conflict" ? "replace the older rule with the newer one" : "keep it for that task only"
+        why === "missing_limit"
+          ? "ask which limit to include"
+          : why === "conflict"
+            ? "replace the older rule with the newer one"
+            : "keep it for that task only"
       return [{ id, day: localDay(t), quote, why, recommendation }]
     })
     .slice(0, 3)

@@ -61,7 +61,7 @@ test("old proposals remain readable but cannot edit the ledger even with an old 
 })
 
 import { checkAgreements } from "./facts-agreement-check"
-import { factsRecordsHash, parseLog } from "@oh-my-opencode/memory-core"
+import { factsRecordsHash, parseLog, pickAgreementQuestions } from "@oh-my-opencode/memory-core"
 async function checked(
   before: Op[],
   after: Op[],
@@ -128,11 +128,17 @@ test("a missing limit and conflicting new statements produce questions without a
   // given
   const newRule = { text: "Label", about: "drafts" }
   // when
-  const partial = await checked([], [], [newRule], "no")
+  const words = "Label drafts except on Fridays"
+  const input = JSON.parse(JSON.stringify(payload).replaceAll(quote, words))
+  const partial = await checked([], [], [{ ...newRule, quote: words }], "no", input)
   const unrestricted = await checked([], [], [newRule], "none")
   const conflict = await checked([], [], [newRule, { ...newRule, text: "Never label" }])
   // then
-  for (const result of [partial, conflict]) expect(result.added).toMatchObject([{ op: "refuse", why: "conflict" }])
+  expect(conflict.added).toMatchObject([{ op: "refuse", why: "conflict" }])
+  expect(partial.added).toMatchObject([{ op: "refuse", why: "missing_limit" }])
+  expect(pickAgreementQuestions(partial.added, 3, Date.parse(date))?.questions).toMatchObject([
+    { quote: words, why: "missing_limit" },
+  ])
   expect(unrestricted.added.filter((o) => o.op === "new")).toHaveLength(1)
   expect((await checked([], [], [newRule])).added.filter((o) => o.op === "new")).toHaveLength(1)
 })

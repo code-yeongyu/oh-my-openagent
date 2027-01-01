@@ -18,6 +18,10 @@ The next append first terminates that line, even if it was incomplete.
 CRLF is accepted on read. Times after the year 9999 are unknown.
 There is no pruning.
 
+Finish pending extractions before downgrading. An older version may reject
+a pending proposal or skip a question about a missing limit. Recovery still
+finishes writes planned by a released version.
+
 Each rule has a ten-digit hexadecimal ID. A human add chooses a random ID.
 An extracted instruction uses the first ten hexadecimal digits of SHA-256 of
 the JSON array of normalized wording and the message key. The key encodes
@@ -185,8 +189,9 @@ flag episode even if the count never falls below threshold on this device.
 
 ## Held questions
 
-A refusal about a missing subject or a conflict stores a masked excerpt of
-up to 240 characters. Unquoted refusals remain available in the list.
+A refusal about a missing subject, a missing limit or a conflict stores a
+masked excerpt of up to 240 characters. If the proposed rule omits a limit,
+the question asks only which limit to include. Unquoted refusals remain available in the list.
 An interactive turn can reserve the newest three open questions for its
 speaker. The writer checks the log under the memory lock and commits one
 `asked` line before returning the note. A crash can cost a day of delivery.

@@ -42,7 +42,7 @@ export function sameLimits(a: Meaning, b: Meaning) {
   return a.until === b.until && sameItems(a.except, b.except)
 }
 
-export function coverage(a: Meaning, b: Meaning) {
+function coverage(a: Meaning, b: Meaning) {
   if (!a.about.length) return b.about.length ? "part" : "same"
   if (!b.about.length) return "wider"
   if (b.about.every((name) => a.about.includes(name))) return a.about.length === b.about.length ? "same" : "part"

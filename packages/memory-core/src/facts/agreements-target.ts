@@ -60,7 +60,7 @@ export function renderAgreementsTarget(
         independent: typeof check === "object" ? check.independent : undefined,
         missingMatter: verdict === "no_target",
       },
-      conflicts.has(record) || verdict === "incomplete",
+      verdict === "incomplete" ? "missing_limit" : conflicts.has(record) ? "conflict" : undefined,
     )
     if (
       decision.touched &&

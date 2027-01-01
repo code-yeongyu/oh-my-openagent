@@ -40,6 +40,7 @@ export interface AgreementRefusal {
 const HOLD_TEXT: Record<HoldReason, string> = {
   no_target: 'It doesn\'t say what it is about. Add it with /agreements add <text> [about "..."] if it should stay.',
   unknown_speaker: "omo can't tell who said it. Add it with /agreements add <text> if it is yours.",
+  missing_limit: "What limit should this rule include?",
   conflict: "It clashes with a rule you already have. /agreements shows the list. Retire one of them.",
 }
 

@@ -13,7 +13,7 @@ type Extraction = AdmissionResult & { readonly touched?: string; readonly genera
 export function extractAgreement(
   candidate: AgreementCandidate,
   context: AdmissionContext & { independent?: readonly string[] },
-  conflict = false,
+  reason?: "conflict" | "missing_limit",
 ): Extraction {
   if (candidate.action === "broken") return admitAgreement(candidate, context)
   const none = (outcome: AdmissionResult["outcome"]): Extraction => ({ outcome, ops: [] })
@@ -51,7 +51,7 @@ export function extractAgreement(
     const key = JSON.stringify([row.id, prior, row.scope])
     if (!context.independent?.includes(key)) return { ...none("held_conflict"), touched: row.id, general: { row, key } }
   }
-  if (conflict) return question("conflict", encode(fields), { messageId, t, ...place }, context.ops)
+  if (reason) return question(reason, encode(fields), { messageId, t, ...place }, context.ops)
   const decision = admitAgreement(candidate, context)
   if (decision.ops.some((op) => op.op === "evict")) return none("held_ledger_full")
   if (decision.ops.some((op) => op.op !== "new" && op.op !== "source" && op.op !== "used" && op.op !== "refuse"))

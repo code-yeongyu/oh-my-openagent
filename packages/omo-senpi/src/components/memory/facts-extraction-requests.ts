@@ -138,8 +138,9 @@ export async function runExtractions(
     const extracted = parseFactsExtractionJsonl(await readFile(extractionPath, "utf8"))
     if (!extracted.length) return result
     await ruleCheck
-    const { turns, eligible } = noteEvidence(people, wishes)
-    const records = extracted.filter(eligible)
+    const { turns, eligible, untouched } = noteEvidence(people, wishes, extracted)
+    // Keep the original verifier request for other turns. A wish still vetoes any overlapping note.
+    const records = untouched ? extracted : extracted.filter(eligible)
     if (!turns.length || !records.length) {
       await writeFile(extractionPath, "")
       return result
@@ -159,7 +160,7 @@ export async function runExtractions(
     await writeFile(
       extractionPath,
       records
-        .filter((_, i) => keep.includes(i))
+        .filter((record, i) => keep.includes(i) && eligible(record))
         .map((r) => JSON.stringify(r) + "\n")
         .join(""),
     )

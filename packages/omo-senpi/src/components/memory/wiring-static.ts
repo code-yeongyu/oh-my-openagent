@@ -209,6 +209,7 @@ export function registerMemoryStatic(input: {
           const { factsRun } = await import("#omo-memory-commands-runtime")
           await factsRun
             .attendWishes(dir, id, {
+              window: attending,
               sender: turn.sender?.id,
               show(line) {
                 if (
@@ -259,7 +260,7 @@ export function registerMemoryStatic(input: {
       unattended.delete(id)
       const owner = attending.get(id)
       attending.delete(id)
-      if (owner) await (await import("#omo-memory-commands-runtime")).factsRun.leaveWishes(owner.dir, id)
+      if (owner) await (await import("#omo-memory-commands-runtime")).factsRun.leaveWishes(owner.dir, id, attending)
     }
   })
   registerJournalSettleDelivery(pi, {

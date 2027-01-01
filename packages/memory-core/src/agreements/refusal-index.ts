@@ -25,9 +25,9 @@ export function indexRefusals(refusals: readonly Refusal[], answers: readonly An
   }
   const barriers: Barrier[] = []
   for (const h of refusals) {
-    if (h.why !== "conflict" && h.why !== "no_target") continue
+    if (!h.why || h.why === "unknown_speaker") continue
     const until = Math.max(h.t, latest.get(h.id + ":" + read(h).who) ?? h.t)
-    if (until > h.t || h.why === "conflict") barriers.push({ ...h, until })
+    if (until > h.t || h.why !== "no_target") barriers.push({ ...h, until })
   }
   barriers.sort(precedence)
   const byMessage = Map.groupBy(barriers, (h) => h.key)

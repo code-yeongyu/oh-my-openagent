@@ -13,7 +13,7 @@ function questionsByMessage(refusals: Refusal[]) {
   for (const entries of Map.groupBy(refusals, (op) => op.key).values()) {
     const heads: Refusal[] = []
     for (const op of entries.sort((a, b) => Number(b.why === "conflict") - Number(a.why === "conflict"))) {
-      const ask = op.why === "conflict" || op.why === "no_target"
+      const ask = op.why && op.why !== "unknown_speaker"
       const head = ask && heads.find((h) => sameProposal(h, op, instruction(h.text), instruction(op.text)))
       if (head) groups.get(head)?.push(op)
       else {

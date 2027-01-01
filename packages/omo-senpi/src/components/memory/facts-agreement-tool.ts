@@ -231,6 +231,7 @@ function answer({ outcome, id, ops }: AdmissionResult, limit: number, text: stri
       return result("Use an existing rule id.", true)
     case "held_not_said":
       return checkQuote()
+    case "held_missing_limit":
     case "held_no_target":
       return result("Asked the person about the subject, so cite the message that identifies it if available.", false)
     case "held_conflict":

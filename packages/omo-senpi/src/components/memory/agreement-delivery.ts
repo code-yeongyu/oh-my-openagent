@@ -75,8 +75,7 @@ export async function deliverNotices(repo: GitMemoryRepo, options: Delivery) {
       const groups = groupNotices(
         episodes(view).filter(
           (item) =>
-            !sent.has(item.key) &&
-            !(item.kind === "refusal" && (item.rule.why === "no_target" || item.rule.why === "conflict")),
+            !sent.has(item.key) && !(item.kind === "refusal" && item.rule.why && item.rule.why !== "unknown_speaker"),
         ),
       )
       const delivered: AgreementNoticeRecord[] = []

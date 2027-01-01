@@ -144,28 +144,33 @@ export async function mentionsAgreement(entry: FactsQueueEntry, dir: string) {
   return entry.entries.some((m) => m.kind === "user" && m.origin === "person" && mentionsLiveRule(m, rows, Date.now()))
 }
 
-function matterWords(text: string): string[] {
+function contentWords(text: string) {
   const words =
     text
       .normalize("NFKC")
       .toLowerCase()
       .match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
-  return words.filter(meaningfulAgreementWord).map((word) => word.match(/^[가-힣]{2}|^\p{L}{4}/u)?.[0] ?? word)
+  return words.filter(meaningfulAgreementWord)
+}
+function matterWords(text: string): string[] {
+  return contentWords(text).map((word) => word.match(/^[가-힣]{2}|^\p{L}{4}/u)?.[0] ?? word)
 }
 
 export function noteEvidence(
   people: readonly (TranscriptEntry & { text: string })[],
   wishes: ReadonlyMap<TranscriptEntry, readonly string[]>,
+  notes: readonly { text: string }[],
 ) {
   const excluded = new Set<string>()
+  // An unrelated task beside a wish is not evidence for a note from another turn.
+  const subjects = new Set(
+    wishes.size ? notes.flatMap(({ text }) => contentWords(text).filter((word) => word.length > 1)) : [],
+  )
   const remaining = new Set<string>()
-  let untouched = false
+  const untouched = people.some((row) => !wishes.has(row))
   const turns = people.flatMap((row) => {
     const quotes = wishes.get(row)
-    if (!quotes) {
-      untouched = true
-      return [row.text]
-    }
+    if (!quotes) return [row.text]
     const text = row.text.normalize("NFKC").replace(/\s+/gu, " ").trim()
     const spans = quotes.flatMap((quote) => {
       const spans: [number, number][] = []
@@ -181,10 +186,13 @@ export function noteEvidence(
     }
     parts.push(text.slice(end).trim())
     for (const word of matterWords(parts.join(" "))) remaining.add(word)
-    return parts.filter((part) => /[\p{L}\p{N}]/u.test(part))
+    return parts.filter((part) =>
+      untouched ? contentWords(part).some((word) => subjects.has(word)) : /[\p{L}\p{N}]/u.test(part),
+    )
   })
   return {
     turns,
+    untouched,
     eligible({ text }: { text: string }) {
       if (!wishes.size) return true
       const words = matterWords(text)

@@ -18,7 +18,7 @@ export function isPerson(value: unknown): value is AgreementSpeaker {
 }
 
 /** Open questions about a rule. Every device sees the same one in the log. Without a reason the list was full. */
-const HOLD_REASONS = ["no_target", "unknown_speaker", "conflict"] as const
+const HOLD_REASONS = ["no_target", "unknown_speaker", "conflict", "missing_limit"] as const
 export type HoldReason = (typeof HOLD_REASONS)[number]
 
 export type RuleOp =

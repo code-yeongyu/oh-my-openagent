@@ -668,12 +668,22 @@ test.each([
   ["en", "tui"],
   ["ko", "rpc"],
   ["en", "mixed"],
+  ["en", "windows"],
+  ["en", "label"],
+  ["ko", "quoted"],
   ["ko", "closed"],
   ["en", "closed"],
 ])("a confirmed %s wish displays once on the person's own %s surface", async (language, mode) => {
   // given
   const { root, identity, queue } = await fixture()
-  const wish = language === "en" ? "From now on filter the message monitor." : "앞으로 메시지 모니터를 필터링해 줘."
+  const wish =
+    mode === "label"
+      ? "Always include the Korean label 한국 in drafts."
+      : mode === "quoted"
+        ? '앞으로 "Always include this very long label in all documents"도 써 줘.'
+        : language === "en"
+          ? "From now on filter the message monitor."
+          : "앞으로 메시지 모니터를 필터링해 줘."
   const mixed = mode === "mixed"
   const fact = "We booked Maple Hall."
   const text = mixed ? fact + " " + wish : wish
@@ -728,6 +738,7 @@ test.each([
   try {
     const active = await turn("session-1", mode)
     if (mode === "closed") await active.close()
+    if (mode === "windows") await (await turn("session-1")).close()
     // when
     expect((await runner.launchPending()).status).toBe(mixed ? "committed" : "no_facts")
     // then
