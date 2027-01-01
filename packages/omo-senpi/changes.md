@@ -1,3 +1,15 @@
+## 2026-12-30 - Keep one-task orders and reminders out of agreement counts
+
+A reproach can report a broken rule without describing the act. A reminder for next time or an automated message should leave the count unchanged. The agreement tool ignores fields that belong to the other action and asks for clarification when a new rule cites an existing ID. If all slots are protected, including when every older rule has a count of one, memory tells you once which rule it couldn’t keep. Use `/agreements` to see the list and `/agreements drop <id>` to make room. Then state the new rule again.
+
+## 2026-12-28 - Session readers leave image payloads in the session file (#18113)
+
+The plugin's session readers look for markers, text and counts, yet each read loaded every screenshot of the session, megabytes per image. They now pass `{ withoutImages: true }` to the engine's reads (`getBranch`, `getEntries`, `getEntry`, `entries`) and declare `withoutImages: true` on their history reducers (`prewarmHistory`, `latestMemoryBinding`). `memory/session-window.ts` also drops image data from the entries it keeps, so an engine that does not know the option yet cannot pin image payloads in the window either. The option is added by code-yeongyu/senpi#9949; an older engine ignores it and reads as before.
+
+## 2026-12-18 - Inspect a working agreement (#17113)
+
+The inspector reads committed memory without changing the ledger or printing the source IDs. It explains how to reset a count or remove an item while preserving the replay history.
+
 ## 2026-12-30 - Instructions for a session without an eval tool (#18233)
 
 `js-kernel-guard` adds one sentence to the system prompt when senpi offers the cell-only tools directly, which it does only in a session without `eval`. Skills and tool descriptions name those tools as `tool.<name>(...)`.
