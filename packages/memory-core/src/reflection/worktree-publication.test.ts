@@ -1,3 +1,4 @@
+import { extraParentSteps } from "./worktree-preview.test-support"
 import { afterEach, beforeAll, describe, expect, test } from "bun:test"
 import type { GitExec } from "../git"
 import { note } from "./completion-dream.test-support"
@@ -75,7 +76,7 @@ for (const kind of ["dream", "reflection"] as const) {
       await prepare(kind, false)
       await cleanupLinkFixtures()
     })
-    const boundaries = kind === "dream" ? 22 : 21
+    const boundaries = (kind === "dream" ? 22 : 21) + extraParentSteps
     test(`#when published #then the trace covers every boundary up to the index lock`, async () => {
       const { tree, publish } = await publication(kind)
       const steps: string[][] = []
@@ -94,8 +95,13 @@ for (const kind of ["dream", "reflection"] as const) {
           const { tree, parent, publish } = await publication(kind)
           let step = 0
           let owner = tree.baseSha
-          const result = await publish(async () => {
-            if (step++ !== at) return
+          let statusChecked = false
+          let held = false
+          const result = await publish(async (argv) => {
+            const inject = step++ === at
+            if (inject) held = action !== "commit" && !statusChecked
+            if (argv.includes("status")) statusChecked = true
+            if (!inject) return
             await put(parent, b, shorter)
             if (action === "stage") await git(parent, "add", "--", b)
             if (action === "commit") {
@@ -110,7 +116,8 @@ for (const kind of ["dream", "reflection"] as const) {
           expect(await git(parent, "rev-parse", "HEAD")).toBe(owner)
           expect(result.outcome).not.toBe("merged")
           if (kind === "dream") {
-            expect(result.reason).toBe("outdated_dream")
+            if (held) expect(result.outcome).toBe("parent_dirty")
+            else expect(result.reason).toBe("outdated_dream")
             expect(await git(parent, "ls-files", "--", guide)).toBe("")
           }
         })
@@ -210,5 +217,5 @@ test("#given an overlapping staged edit #when preparation stops #then recovery p
   expect(await git(parent, "show", ":" + b)).toBe(shorter.trim())
   expect(await read(parent, a)).toBe(both)
   expect(await git(parent, "rev-parse", "HEAD")).toBe(tree.baseSha)
-  expect(result.reason).toBe("outdated_dream")
+  expect(result.outcome).toBe("parent_dirty")
 })

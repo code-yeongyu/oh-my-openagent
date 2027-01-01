@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test"
 import { existsSync, realpathSync } from "node:fs"
-import { mkdtemp, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { GitMemoryRepo, createNodeGitExec } from "../git"
@@ -59,6 +59,11 @@ describe("reflection worktree integration", () => {
     const seen: string[][] = []
     const capture = {
       run: async (argv: readonly string[], options: Parameters<typeof exec.run>[1]) => {
+        if (argv.includes("merge") || argv.includes("--merge")) {
+          expect(options.cwd).not.toBe(worktree.parent.dir)
+          expect(options.cwd).not.toBe(worktree.dir)
+          expect(argv).toContain("--no-commit")
+        }
         seen.push([...argv])
         return exec.run(argv, options)
       },
@@ -70,8 +75,9 @@ describe("reflection worktree integration", () => {
     )
 
     expect(result.outcome).toBe("merged")
-    expect(seen.some((argv) => argv.includes("merge") || argv.includes("--merge"))).toBe(false)
-    const merges = seen.filter((argv) => argv.includes("commit-tree") || argv.includes("update-ref"))
+    const merges = seen.filter(
+      (argv) => argv.includes("commit-tree") || argv.includes("update-ref") || argv.includes("merge"),
+    )
     expect(merges).not.toHaveLength(0)
     for (const argv of merges) {
       for (let flag = 0; flag < NO_AUTO_MAINTENANCE.length; flag += 1) {
@@ -206,6 +212,7 @@ describe("reflection worktree integration", () => {
         validatedTipSha: validation.tipSha,
       }),
     ).resolves.toEqual({ status: "integrated", evidence: "ancestry", integrationSha })
+    await writeFile(join(repo.dir, "draft.md"), "unfinished")
     await expect(
       probeReflectionIntegration(worktree, {
         mode: "integration",
@@ -213,6 +220,16 @@ describe("reflection worktree integration", () => {
         validatedTipSha: validation.tipSha,
       }),
     ).resolves.toEqual({ status: "integrated", evidence: "ancestry", integrationSha })
+    expect(
+      await integrateValidatedReflection(worktree, {
+        mode: "integration",
+        runId: "external",
+        summary: "done by hand",
+        validated: validation,
+        withWriterLock: unlocked,
+      }),
+    ).toEqual({ outcome: "merged", integrationSha })
+    expect(await readFile(join(repo.dir, "draft.md"), "utf8")).toBe("unfinished")
   })
 
   it("#given an owned interrupted merge #when auto integration retries #then it aborts that merge and lands one clean merge", async () => {

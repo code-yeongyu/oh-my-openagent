@@ -1,3 +1,4 @@
+import { extraPreviewWrites } from "./worktree-preview.test-support"
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { closeSync, existsSync, openSync, renameSync, writeFileSync, writeSync } from "node:fs"
 import { join } from "node:path"
@@ -6,7 +7,7 @@ import { a, saved, saveFixtures } from "./worktree-save.test-support"
 import type { GitExec } from "../git"
 
 const setup = saveFixtures()
-const writes = 35
+const writes = 35 + extraPreviewWrites
 // Keep the five uninterrupted controls from the five interleaved traces.
 beforeAll(async () => {
   await setup()
@@ -51,7 +52,16 @@ for (const crash of [true, false])
               const result = await tree.exec.run(argv, options)
               if (
                 argv.some((arg) =>
-                  ["commit-tree", "merge-tree", "update-ref", "read-tree", "update-index", "write-tree"].includes(arg),
+                  [
+                    "commit-tree",
+                    "merge-tree",
+                    "merge",
+                    "worktree",
+                    "update-ref",
+                    "read-tree",
+                    "update-index",
+                    "write-tree",
+                  ].includes(arg),
                 )
               )
                 interrupt()

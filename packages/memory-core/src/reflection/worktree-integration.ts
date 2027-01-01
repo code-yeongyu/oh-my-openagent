@@ -80,9 +80,9 @@ export async function probeLegacyAutoRunReceipt(
     : { status: "integrated", evidence: "receipt", integrationSha }
 }
 
-async function checkoutVerified(tree: ReflectionWorktree, head: string) {
+async function checkoutVerified(tree: ReflectionWorktree, head: string, mode: ReflectionIntegrationMode = "auto") {
   const { installed, publicationMarker } = await import("#memory-completion-links")
-  return !existsSync(publicationMarker(tree)) && (await installed(tree, head))
+  return !existsSync(publicationMarker(tree)) && (mode === "integration" || (await installed(tree, head)))
 }
 
 export async function probeReflectionIntegration(
@@ -104,7 +104,7 @@ export async function probeReflectionIntegration(
 
   if (
     (await isAncestor(worktree.exec, worktree.parent.dir, input.validatedTipSha, head)) &&
-    (await checkoutVerified(worktree, head))
+    (await checkoutVerified(worktree, head, input.mode))
   )
     return { status: "integrated", evidence: "ancestry", integrationSha: head }
   return { status: "not_integrated" }

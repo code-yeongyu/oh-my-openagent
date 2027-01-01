@@ -27,6 +27,12 @@ export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletion
   const notice = (spec: NoticeSpec) => buildNoticeBox(spec, options, theme)
   if (record.notifyDirtyParent && record.reason === "legacy_merge" && record.detail)
     return notice({ title: stripTerminalControls(record.detail), why: "" })
+  if (record.notifyDirtyParent && record.trigger === "dream")
+    return notice({
+      title: "Unsaved edits stopped memory tidying.",
+      why: "Commit or move your changes in the memory folder before the next tidy-up.",
+      tone: "accent",
+    })
   if (record.notifyDirtyParent)
     return notice({
       title: "Reflection is waiting for your edits.",
@@ -34,7 +40,11 @@ export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletion
       tone: "accent",
     })
   if (record.reason === "outdated_dream" && record.staleDreamCount === 3)
-    return notice({ title: "Your notes changed during tidying. I’ll try again later.", why: "", tone: "accent" })
+    return notice({
+      title: "I couldn’t safely combine the tidy-up with your changes. I’ll try again later.",
+      why: "",
+      tone: "accent",
+    })
   const droppedCount = record.droppedCount ?? 0
   const merged = record.outcome === "merged"
   // A note a tidy-up left as it was is told calmly; an entry the gate refused for another reason stays a warning.

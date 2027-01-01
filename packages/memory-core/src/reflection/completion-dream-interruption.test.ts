@@ -1,3 +1,4 @@
+import { extraPreviewWrites } from "./worktree-preview.test-support"
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 import type { GitExec } from "../git"
 import { note } from "./completion-dream.test-support"
@@ -118,7 +119,7 @@ describe("#given a crash during publication", () => {
     await prepare()
     await cleanupLinkFixtures()
   })
-  const writes = 36
+  const writes = 36 + extraPreviewWrites
   for (let stop = 1; stop <= writes + 8; stop++) {
     describe(`#when stopped at publication write ${stop}`, () => {
       let fixture: Awaited<ReturnType<typeof prepare>>
@@ -147,6 +148,7 @@ describe("#given a crash during publication", () => {
                   "read-tree",
                   "merge",
                   "merge-tree",
+                  "worktree",
                   "update-index",
                   "write-tree",
                   "hash-object",
