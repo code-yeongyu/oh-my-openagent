@@ -10,6 +10,7 @@ import {
 } from "../../device-service-core/src/cold-wake/session-host-unit.ts"
 import { deviceServiceUnitNames } from "../../device-service-core/src/instance-names.ts"
 import { withPinnedColdStart } from "../bin/lib/pinned-session-host.js"
+import { FAKE_ENGINE_MODULE } from "./fake-engine.fixture"
 
 // omo#15401: on a machine whose operator host is the always-on session host unit (`omo daemon run --pinned`), every
 // other start of that host (`omo host ensure`, a plain `omo daemon run`, the thread tools' ensure) must start it pinned
@@ -120,7 +121,7 @@ test.skipIf(process.platform === "win32")(
       }),
     )
     writeFileSync(join(engine, ".omo-engine-prepared"), "1.0.0\n")
-    writeFileSync(join(engine, "dist/index.js"), "")
+    writeFileSync(join(engine, "dist/index.js"), FAKE_ENGINE_MODULE)
     writeFileSync(join(engine, "dist/bundle/runtime-manifest.json"), "{}\n")
     writeFileSync(
       join(engine, "dist/bundle/cli.js"),
