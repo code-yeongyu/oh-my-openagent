@@ -487,43 +487,47 @@ test("watchPathCreated moves down when a level appears while its directory watch
   }
 })
 
-test("#18345 waits for the branch when the reflog arrives before the commit", async () => {
-  // given
-  const { root, target } = await missingTarget("omo-created-branch-")
-  const branch = join(root, "repo", ".git", "refs", "heads", "topic", "first")
-  mkdirSync(dirname(target), { recursive: true })
-  mkdirSync(dirname(branch), { recursive: true })
-  const timers = manualTimers()
-  const listeners = new Map<string, () => void>()
-  let committed = false
-  let wakes = 0
-  const stop = watchPathCreated(
-    target,
-    () => wakes++,
-    (dir, _options, listener) => {
-      listeners.set(dir, listener)
-      return trackedWatcher() as unknown as FSWatcher
-    },
-    undefined,
-    { ...timers.options, ready: () => committed, nextTarget: () => branch },
-  )
-  try {
-    // when the log appears and even the late check runs before the branch moves
-    writeFileSync(target, "first entry")
-    listeners.get(dirname(target))?.()
-    for (const id of [...timers.pending().keys()]) timers.run(id)
-    expect(wakes).toBe(0)
-    expect(timers.pending().size).toBe(0)
-    writeFileSync(branch, "first commit")
-    committed = true
-    listeners.get(dirname(branch))?.()
-    listeners.get(dirname(branch))?.()
-    // then
-    expect(wakes).toBe(1)
-  } finally {
-    stop()
-  }
-})
+test.each(["original", "renamed"])(
+  "#18345 waits for the %s branch when the reflog arrives before the commit",
+  async (name) => {
+    // given
+    const { root, target } = await missingTarget("omo-created-branch-")
+    let branch = join(root, "repo", ".git", "refs", "heads", "topic", "first")
+    mkdirSync(dirname(target), { recursive: true })
+    mkdirSync(dirname(branch), { recursive: true })
+    const timers = manualTimers()
+    const listeners = new Map<string, () => void>()
+    let committed = false
+    let wakes = 0
+    const stop = watchPathCreated(
+      target,
+      () => wakes++,
+      (dir, _options, listener) => {
+        listeners.set(dir, listener)
+        return trackedWatcher() as unknown as FSWatcher
+      },
+      undefined,
+      { ...timers.options, ready: () => committed, nextTarget: () => branch },
+    )
+    try {
+      // when the log appears and even the late check runs before the branch moves
+      writeFileSync(target, "first entry")
+      listeners.get(dirname(target))?.()
+      for (const id of [...timers.pending().keys()]) timers.run(id)
+      expect(wakes).toBe(0)
+      expect(timers.pending().size).toBe(0)
+      if (name === "renamed") branch = join(dirname(branch), "renamed")
+      writeFileSync(branch, "first commit")
+      committed = true
+      listeners.get(dirname(branch))?.()
+      listeners.get(dirname(branch))?.()
+      // then
+      expect(wakes).toBe(1)
+    } finally {
+      stop()
+    }
+  },
+)
 
 test("#18345 bounds a folder that vanishes on every other arm", async () => {
   // given

@@ -123,6 +123,7 @@ export function watchPathCreated(
       try {
         next = watchDirectory(current.dir, { persistent: false }, () => {
           if (stopped || watched !== current || !watcher) return
+          if (pending !== target) pending = options.nextTarget?.() ?? target
           attempts = 0
           cancelRecheck()
           arm()

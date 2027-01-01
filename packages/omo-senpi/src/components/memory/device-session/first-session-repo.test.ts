@@ -517,3 +517,125 @@ describe("an account change while sync waits for the memory repository (#13624)"
     }
   })
 })
+
+describe("last release while waiting for the first commit (#18345)", () => {
+  async function fixture(hasLog: boolean, firstRead?: Promise<void>) {
+    const { paths, projectDir } = await freshDevice()
+    const { repo } = paths
+    git(projectDir, "init", "-q", "-b", "main", repo)
+    const log = join(repo, ".git", "logs", "HEAD")
+    const branch = join(repo, ".git", "refs", "heads", "main")
+    mkdirSync(join(repo, ".git", "logs"), { recursive: true })
+    if (hasLog) writeFileSync(log, "")
+    const events: Array<() => void> = []
+    const lateChecks = new Set<() => void>()
+    const timers = new Map<number, () => void>()
+    let id = 0
+    let watches = 0
+    let checks = 0
+    let reads = 0
+    const account = signedInCli()
+    const resolve = createDeviceSessionResolver({
+      pinDir: join(projectDir, "pins"),
+      source: async () => {
+        if (++reads === 1) await firstRead
+        return account
+      },
+      loadRuntime: async () => ({
+        ...realSpaceRuntime([]),
+        repoHasCommit: (path) => {
+          checks++
+          return repoHasCommit(path)
+        },
+      }),
+      watchFirstCommit: (_repo, wake, ready) =>
+        watchPathCreated(
+          log,
+          wake,
+          (_dir, _options, event) => {
+            events.push(event)
+            watches++
+            return Object.assign(new EventEmitter(), { close: () => watches-- }) as unknown as FSWatcher
+          },
+          undefined,
+          {
+            fireIfPresent: true,
+            nextTarget: () => branch,
+            ready,
+            setTimeout: (run) => {
+              lateChecks.add(run)
+              return run
+            },
+            clearTimeout: (handle) => lateChecks.delete(handle as () => void),
+          },
+        ),
+    })
+    const firstDone = Promise.withResolvers<void>()
+    const runner = createSyncRunner({
+      logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+      timers: {
+        setTimeout: (run) => {
+          timers.set(++id, run)
+          return id as unknown as ReturnType<typeof setTimeout>
+        },
+        clearTimeout: (handle) => timers.delete(handle as unknown as number),
+      },
+      resolveSession: (request) => {
+        const first = reads === 0
+        const result = resolve(request)
+        return first ? result.finally(firstDone.resolve) : result
+      },
+    })
+    return {
+      acquire: () => runner.acquire("agent", paths, { enabled: true }),
+      release: () => runner.release(repo),
+      state: () => ({ watches, timers: timers.size, reads }),
+      firstDone: firstDone.promise,
+      fireTimer: () => {
+        const run = timers.values().next().value
+        if (!run) throw new Error("expected a pending timer")
+        run()
+        return runner.status(repo)
+      },
+      afterWrite: () => {
+        const before = checks
+        if (!watches) expect(lateChecks.size).toBe(0)
+        writeFileSync(hasLog ? branch : log, "invalid")
+        for (const fire of events) fire()
+        return { watches, timers: timers.size, laterChecks: checks - before, signedOut: account.signal.aborted }
+      },
+    }
+  }
+
+  for (const hasLog of [true, false]) {
+    test(`#given a ${hasLog ? "branch" : "log"} watch #when the last holder releases after a retry #then later writes do no work`, async () => {
+      const sync = await fixture(hasLog)
+      await sync.acquire()
+      await sync.acquire()
+      await sync.fireTimer()
+      await sync.release()
+      expect(sync.state()).toEqual({ watches: 1, timers: 1, reads: 1 })
+      await sync.release()
+      expect(sync.afterWrite()).toEqual({ watches: 0, timers: 0, laterChecks: 0, signedOut: false })
+      await sync.acquire()
+      expect(sync.state().reads).toBe(2)
+      await sync.release()
+    })
+  }
+
+  test("#given release during setup #when the old read completes after reacquisition #then only the new watch remains", async () => {
+    const read = Promise.withResolvers<void>()
+    const sync = await fixture(true, read.promise)
+    const acquiring = sync.acquire()
+    const releasing = sync.release()
+    await sync.fireTimer()
+    await Promise.all([acquiring, releasing])
+    await sync.acquire()
+    read.resolve()
+    await sync.firstDone
+    expect(sync.state()).toEqual({ watches: 1, timers: 1, reads: 2 })
+    expect(sync.afterWrite().laterChecks).toBe(1)
+    await sync.release()
+    expect(sync.afterWrite()).toEqual({ watches: 0, timers: 0, laterChecks: 0, signedOut: false })
+  })
+})

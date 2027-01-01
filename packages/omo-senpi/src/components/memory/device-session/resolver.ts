@@ -84,20 +84,16 @@ export function createDeviceSessionResolver(options: {
   // the commit watch.
   const awaitingRepo = new Map<
     string,
-    { readonly signal: AbortSignal; readonly account: string; readonly stopWatch: () => void }
+    { readonly signal: AbortSignal; readonly account: string; readonly finish: () => void }
   >()
-  const endWait = (repo: string): void => {
-    awaitingRepo.get(repo)?.stopWatch()
-    awaitingRepo.delete(repo)
-  }
   // A joined device creates its repository; a failed creation (another writer holds the lock) is left to the retry.
   const createIfJoined = async (request: SyncSessionRequest, account: string): Promise<void> => {
     const joinedRepo = options.joinedRepo
-    if (joinedRepo === undefined || !(await joinedRepo.joined(account))) return
+    if (joinedRepo === undefined || !(await joinedRepo.joined(account)) || request.released?.aborted) return
     await joinedRepo.create(request).catch(() => undefined)
   }
   return async (request) => {
-    const { paths, space } = request
+    const { paths, space, released } = request
     // The account was resolved on the pass that deferred; while the repository is still missing and that account is
     // still live, a retry asks no credential and makes no request (a keychain "Allow", not "Always Allow", would
     // otherwise prompt every time). Its signal aborting (signed out, channel closed, #13624) ends the wait: the account
@@ -106,21 +102,25 @@ export function createDeviceSessionResolver(options: {
     const waiting = awaitingRepo.get(paths.repo)
     if (waiting !== undefined && !waiting.signal.aborted) {
       const runtime = await options.loadRuntime()
+      if (released?.aborted) return null
       if (!runtime.repoHasCommit(paths.repo)) await createIfJoined(request, waiting.account)
+      if (released?.aborted) return null
       if (!runtime.repoHasCommit(paths.repo))
         throw new SyncSessionDeferredError(REPO_NOT_CREATED, undefined, waiting.signal)
     }
-    endWait(paths.repo)
+    waiting?.finish()
     const account = await options.source()
-    if (account === null) return null
+    if (released?.aborted || account === null) return null
     if (account.kind === "unavailable") return { idle: account.reason }
     const runtime = await options.loadRuntime()
     if (account.kind === "desktop" && (account.signal.aborted || !(await account.isCurrent()))) return null
     // The space binding lives in the repository's git config, and the repository is created at the first memory write,
     // never by a read or a session start (#13486). Until its first commit lands, the creation may still be writing that
     // config, so the session is deferred and the runner retries it.
+    if (released?.aborted) return null
     const accountId = account.kind === "desktop" ? account.descriptor.accountId : account.accountId
     if (!runtime.repoHasCommit(paths.repo)) await createIfJoined(request, accountId)
+    if (released?.aborted) return null
     if (!runtime.repoHasCommit(paths.repo)) {
       // The first memory write creates the repository: wake the deferred start at once instead of at the next backoff
       // step, which can be minutes away (#13702). The backoff timer stays the fallback.
@@ -129,13 +129,21 @@ export function createDeviceSessionResolver(options: {
       const stopWatch = watchFirstCommit(paths.repo, () => committed.abort(), ready)
       // The commit can land between the check above and the watch arming; ask once more after arming and wake only
       // if the commit is really there, so a reflog alone cannot trigger a wake loop.
-      if (ready()) {
-        committed.abort()
-        stopWatch()
-      }
+      if (ready()) committed.abort()
       const signal = AbortSignal.any([account.signal, committed.signal])
-      signal.addEventListener("abort", stopWatch, { once: true })
-      awaitingRepo.set(paths.repo, { signal, account: accountId, stopWatch })
+      const finish = (): void => {
+        released?.removeEventListener("abort", finish)
+        signal.removeEventListener("abort", finish)
+        stopWatch()
+        if (awaitingRepo.get(paths.repo)?.signal === signal) awaitingRepo.delete(paths.repo)
+      }
+      if (signal.aborted || released?.aborted) finish()
+      else {
+        awaitingRepo.get(paths.repo)?.finish()
+        awaitingRepo.set(paths.repo, { signal, account: accountId, finish })
+        signal.addEventListener("abort", finish, { once: true })
+        released?.addEventListener("abort", finish, { once: true })
+      }
       throw new SyncSessionDeferredError(REPO_NOT_CREATED, undefined, signal)
     }
     const resolved = runtime.resolveSpace(new runtime.GitSpaceConfig(paths.repo), {

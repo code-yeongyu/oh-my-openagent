@@ -55,6 +55,7 @@ export interface HeldStart<T> {
 }
 
 export interface StartLaunch<T> {
+  readonly released: AbortSignal
   readonly logger: Pick<ComponentLogger, "info" | "warn" | "error">
   readonly identity: string
   readonly start: (hooks: StartPassHooks) => Promise<T | null>
@@ -195,14 +196,19 @@ export function launchStart<T>(
   }
   // The next pass starts after the backoff, or as soon as a deferral's wake signal aborts.
   void ready.then(() => {
-    if (!retrying) return
-    const retry = (): void => {
+    if (!retrying || launch.released.aborted) return
+    const cancel = (): void => {
       launch.timers.clearTimeout(timer)
       wake?.removeEventListener("abort", retry)
+      launch.released.removeEventListener("abort", cancel)
+    }
+    const retry = (): void => {
+      cancel()
       relaunch()
     }
     const timer = launch.timers.setTimeout(retry, state.retryMs)
     timer.unref?.()
+    launch.released.addEventListener("abort", cancel, { once: true })
     if (wake?.aborted) retry()
     else wake?.addEventListener("abort", retry, { once: true })
   })
