@@ -218,13 +218,19 @@ The local calendar day covers the whole memory. Each question gets at most
 two distinct days. Offline devices can repeat a question until they sync.
 After sync each counts the union of days for each ID.
 
+Anyone who can run commands on the device can answer. Senpi requires
+`device_admin` for remote slash commands and never runs agent messages as commands.
+If two disconnected devices answer differently, both answers survive sync.
+
 Questions stay out of the prompt. The display time in `at` lets the writer
 check that the speaker answered later. A day alone counts against delivery
 limits but cannot establish that order. Questions expire after 14 days.
 `/agreements drop question <id>` records a no keyed to the original message.
 Other reports of that proposal cannot turn it into a rule.
 `/agreements answer <id> <complete new rule>` adds the supplied project rule
-and records the answer in one commit. Existing rules still require manual edits.
+and records the answer in one commit. Replace the entire placeholder,
+including the brackets. A bracketed placeholder alone leaves the question open.
+Existing rules still require manual edits.
 
 When reading older logs, an explicit no or task-only answer has an `answer` with result `no`.
 The latest no from that speaker excludes earlier reports of the same

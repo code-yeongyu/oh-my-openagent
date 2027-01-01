@@ -488,6 +488,15 @@ test.each(["drop question", "answer"])(
     expect((await readLedger(repo)).ops).toHaveLength(2)
     deps.now = () => now + 1
     expect(await run("list")).toContain("Always check it")
+    if (verb === "answer") {
+      const open = await repo.head()
+      for (const template of ["<complete new project rule>", "<새 프로젝트 규칙 전체>", "<anything>", "<>"]) {
+        const result = await run("answer " + id + " " + template)
+        expect(await repo.head()).toBe(open)
+        expect(result).toMatch(/rule|규칙/u)
+        expect((await readLedger(repo)).refused).toHaveLength(1)
+      }
+    }
     await run(cmd)
     const head = await repo.head()
     await run("answer " + id + " A different rule")
