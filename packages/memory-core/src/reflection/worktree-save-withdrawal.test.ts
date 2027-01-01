@@ -5,9 +5,10 @@ import { join } from "node:path"
 import { renameWithContentionRetry } from "../fs/rename-contention"
 import * as fs from "../fs/resilient"
 import { cleanupLinkFixtures, git, read } from "./completion-links.test-support"
-import { a, b, z, before, after, setup } from "./worktree-save.test-support"
+import { a, b, z, before, after, saveFixtures } from "./worktree-save.test-support"
 
 afterEach(cleanupLinkFixtures)
+const setup = saveFixtures()
 
 const paths = [a, b, z]
 for (const [index, blocked] of paths.entries()) {

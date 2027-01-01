@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs"
 import { mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { seededRepository } from "./completion-links.test-support"
 import { removeTree } from "../../../../test-support/remove-tree"
 import { GitMemoryRepo } from "../git"
 import { parseMemoryFile, renderMemoryFile } from "../memfs/frontmatter"
@@ -29,12 +30,9 @@ async function fixture(
 ) {
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "description-preflight-")))
   roots.push(root)
-  const parent = new GitMemoryRepo({ dir: join(root, "memory"), agentId: author.agentId })
-  await parent.init({
-    seedFiles: [
-      { relativePath: "reference/base.md", content: renderMemoryFile({ description: "Base" }, "base\n") },
-      ...(existing ? [{ relativePath: path, content: baseContent }] : []),
-    ],
+  const parent = await seededRepository(join(root, "memory"), {
+    "reference/base.md": renderMemoryFile({ description: "Base" }, "base\n"),
+    ...(existing ? { [path]: baseContent } : {}),
   })
   const worktree = await createReflectionWorktree(parent, "description", join(root, "worktrees"))
   const child = new GitMemoryRepo({ dir: worktree.dir, agentId: author.agentId })

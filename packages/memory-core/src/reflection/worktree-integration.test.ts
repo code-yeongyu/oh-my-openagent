@@ -15,6 +15,7 @@ import {
   probeReflectionIntegration,
 } from "./worktree-integration"
 import { createReflectionWorktree, type ReflectionWorktree } from "./worktree"
+import { seededRepository } from "./completion-links.test-support"
 import { removeTree } from "../../../../test-support/remove-tree"
 
 const roots: string[] = []
@@ -26,8 +27,7 @@ async function fixture(runId = "run-123") {
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "reflection-integration-")))
   roots.push(root)
   const parentDir = join(root, "memory")
-  const repo = new GitMemoryRepo({ dir: parentDir, agentId: "agent-one" })
-  await repo.init({ seedFiles: [{ relativePath: "memory.md", content: "base\n" }] })
+  const repo = await seededRepository(parentDir, { "memory.md": "base\n" })
   disableFixtureAutoMaintenance(parentDir)
   const worktree = await createReflectionWorktree(repo, runId, join(root, "worktrees"))
   return { root, parentDir, repo, worktree }

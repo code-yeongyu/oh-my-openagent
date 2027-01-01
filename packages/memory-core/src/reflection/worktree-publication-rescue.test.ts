@@ -1,11 +1,16 @@
-import { afterEach, expect, setSystemTime, test } from "bun:test"
+import { afterEach, beforeAll, describe, expect, setSystemTime, test } from "bun:test"
 import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { publicationNotice } from "../git/git-dir"
 import { cleanupLinkFixtures, git, read } from "./completion-links.test-support"
-import { a, b, first, second, setupLock } from "./worktree-publication-lock.test-support"
+import { a, b, first, second, lockFixtures } from "./worktree-publication-lock.test-support"
 
 afterEach(cleanupLinkFixtures)
+const setupLock = lockFixtures()
+beforeAll(async () => {
+  await setupLock(false, "move")
+  await cleanupLinkFixtures()
+})
 
 for (const stopped of [true, false]) {
   for (const path of [a, b]) {
@@ -54,11 +59,14 @@ for (const stopped of [true, false]) {
   }
 }
 
-const groups = 5
-for (let group = 1; group <= groups; group++) {
-  test(`#given an append into the vacant destination #when stopped at each write and reopened tomorrow (group ${group}) #then recovery records the copy once`, async () => {
-    for (let at = group; ; at += groups) {
-      const { root, lock, marker, run, recover, disk } = await setupLock(false, "move")
+const lastWrite = 20
+for (let at = 1; at <= lastWrite + 5; at++) {
+  describe(`#given an append into the vacant destination #when stopped at write ${at}`, () => {
+    let fixture: Awaited<ReturnType<typeof setupLock>>
+    beforeAll(async () => {
+      fixture = await setupLock(false, "move")
+      const { root, run } = fixture
+      let interrupted = false
       let writes = 0,
         saved = false
       const result = run({
@@ -74,8 +82,14 @@ for (let group = 1; group <= groups; group++) {
         await result
       } catch (error) {
         expect((error as Error).message).toBe("stop")
+        interrupted = true
       }
       expect(saved).toBe(true)
+      expect(interrupted).toBe(at <= lastWrite)
+      if (!interrupted) expect(writes).toBe(lastWrite)
+    })
+    test("#then reopening tomorrow records the copy once", async () => {
+      const { root, lock, marker, recover, disk } = fixture
       setSystemTime(new Date(Date.now() + 86400000))
       try {
         await recover()
@@ -91,7 +105,6 @@ for (let group = 1; group <= groups; group++) {
       expect(readFileSync(join(root, copy), "utf8")).toBe(second)
       expect(await git(root, "show", "HEAD:" + copy)).toBe(second.trim())
       expect(await git(root, "diff", "--cached", "--name-only")).toBe("")
-      if (writes < at) break
-    }
+    })
   })
 }

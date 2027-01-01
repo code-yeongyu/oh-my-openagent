@@ -5,9 +5,10 @@ import { commitMemoryWrite } from "../tools/commit-write"
 import { cleanupLinkFixtures, git, put, read } from "./completion-links.test-support"
 import { note } from "./completion-dream.test-support"
 import { integrateValidatedReflection } from "./worktree-integration"
-import { setup, a, before } from "./worktree-save.test-support"
+import { saveFixtures, a, before } from "./worktree-save.test-support"
 
 afterEach(cleanupLinkFixtures)
+const setup = saveFixtures()
 
 for (const stopped of [true, false]) {
   test(`#given a publisher that ${stopped ? "stops" : "is still writing"} #when sync, reflection and a memory tool arrive #then all three finish under the writer lock`, async () => {

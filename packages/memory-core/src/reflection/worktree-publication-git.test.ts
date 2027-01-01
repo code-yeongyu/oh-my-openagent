@@ -4,11 +4,12 @@ import { dirname, join } from "node:path"
 import { publicationNotice } from "../git/git-dir"
 import { cleanupLinkFixtures, commitAll, git, linkFixture } from "./completion-links.test-support"
 import { note } from "./completion-dream.test-support"
-import { a, b, setupLock } from "./worktree-publication-lock.test-support"
+import { a, b, lockFixtures } from "./worktree-publication-lock.test-support"
 import { DEFAULT_INDEX_LOCK_RETRY } from "./worktree-integration-git"
 import { publish } from "./worktree-publication"
 
 afterEach(cleanupLinkFixtures)
+const setupLock = lockFixtures()
 for (const size of [10, 200]) {
   test(`#given ${size} notes #when all gain a sentence #then the index and checkout match the new commit`, async () => {
     const seed = Object.fromEntries(
@@ -59,6 +60,10 @@ for (const stopped of [false, true]) {
         if (state === "without MERGE_HEAD") rmSync(mergeHead, { force: true })
         unfinished = existsSync(mergeHead)
       }
+      const unfinishedMerge = () => {
+        if (unfinished === undefined) throw new Error("The competing merge was never attempted")
+        return unfinished
+      }
       const save = run({
         afterPublicationWrite() {
           if (!existsSync(lock) || unfinished !== undefined) return
@@ -70,15 +75,15 @@ for (const stopped of [false, true]) {
         await expect(save).rejects.toThrow("stop")
         attempt()
         expect(publicationNotice(root)).toContain("index.lock")
-        expect(publicationNotice(root).includes("git merge --abort")).toBe(unfinished)
+        expect(publicationNotice(root).includes("git merge --abort")).toBe(unfinishedMerge())
         await recover()
       } else {
         const result = await save
         expect(result.outcome).toBe(unfinished ? "parent_dirty" : "merged")
       }
       expect(unfinished).toBeDefined()
-      expect(existsSync(mergeHead)).toBe(unfinished)
-      expect(publicationNotice(root).includes("git merge --abort")).toBe(unfinished)
+      expect(existsSync(mergeHead)).toBe(unfinishedMerge())
+      expect(publicationNotice(root).includes("git merge --abort")).toBe(unfinishedMerge())
       if (unfinished) await git(root, "merge", "--abort")
       expect(publicationNotice(root)).toBe("")
       await git(root, "merge", "--no-edit", other)

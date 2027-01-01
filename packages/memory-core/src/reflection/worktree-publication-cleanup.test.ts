@@ -5,9 +5,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFil
 import { join } from "node:path"
 import * as fs from "../fs/resilient"
 import { cleanupLinkFixtures, git } from "./completion-links.test-support"
-import { setup } from "./worktree-save.test-support"
+import { saveFixtures } from "./worktree-save.test-support"
 
 afterEach(cleanupLinkFixtures)
+const setup = saveFixtures()
 
 for (const stage of ["checkout", "input", "index", "locked", "published"] as const) {
   test(`#given a publisher killed after creating the ${stage} files #when the next writer saves #then only abandoned scratch files disappear`, async () => {

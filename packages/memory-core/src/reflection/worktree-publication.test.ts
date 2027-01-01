@@ -1,7 +1,15 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, beforeAll, describe, expect, test } from "bun:test"
 import type { GitExec } from "../git"
 import { note } from "./completion-dream.test-support"
-import { cleanupLinkFixtures, commitAll, git, linkFixture, put, read } from "./completion-links.test-support"
+import {
+  cleanupLinkFixtures,
+  commitAll,
+  fixtureCopies,
+  git,
+  linkFixture,
+  put,
+  read,
+} from "./completion-links.test-support"
 import { validateCompletion } from "./completion-validation"
 import { integrateValidatedReflection } from "./worktree-integration"
 
@@ -13,15 +21,19 @@ const rule = "Never send drafts."
 const both = note(rule + "\nRead the draft.")
 const shorter = note("Read the draft.")
 
-async function publication(kind: "dream" | "reflection", copy = false) {
+const prepare = fixtureCopies(async (kind: "dream" | "reflection", copy = false) => {
   const tree = await linkFixture({ [a]: both, [b]: both })
-  const parent = tree.parent.dir
   await put(tree.dir, a, copy ? note("New draft.") : shorter)
   // Both copies count. Move this occurrence intact so the dream reaches publication.
   if (copy || kind === "dream") await put(tree.dir, guide, note(rule))
   await commitAll(tree.dir, "Consolidate notes")
   const validated = await validateCompletion(tree, tree.baseSha, tree.exec, { kind })
   if (validated.status !== "valid") throw new Error(JSON.stringify(validated))
+  return { tree, validated }
+})
+async function publication(kind: "dream" | "reflection", copy = false) {
+  const { tree, validated } = await prepare(kind, copy)
+  const parent = tree.parent.dir
   const publish = async (before: (argv: readonly string[]) => Promise<void>) => {
     const exec: GitExec = {
       async run(argv, options) {
@@ -58,9 +70,14 @@ async function expectMove(tree: Awaited<ReturnType<typeof linkFixture>>, revisio
 const publishing = (argv: readonly string[]) => argv.includes("read-tree")
 
 for (const kind of ["dream", "reflection"] as const) {
-  for (const action of ["commit", "stage", "edit"] as const) {
-    test(`#given a ${kind} #when a person makes a raw ${action} before the index lock at every boundary #then preserve both file and index`, async () => {
-      const { tree, parent, publish } = await publication(kind)
+  describe(`#given a ${kind}`, () => {
+    beforeAll(async () => {
+      await prepare(kind, false)
+      await cleanupLinkFixtures()
+    })
+    const boundaries = kind === "dream" ? 22 : 21
+    test(`#when published #then the trace covers every boundary up to the index lock`, async () => {
+      const { tree, publish } = await publication(kind)
       const steps: string[][] = []
       const trace = await publish(async (argv) => {
         steps.push([...argv])
@@ -68,35 +85,38 @@ for (const kind of ["dream", "reflection"] as const) {
       expect(trace.outcome).toBe("merged")
       if (kind === "dream") await expectMove(tree)
       const last = steps.findIndex(publishing)
-      expect(last).toBeGreaterThan(0)
-      for (let at = last; at >= 0; at--) {
-        await git(parent, "reset", "--hard", tree.baseSha)
-        let step = 0
-        let owner = tree.baseSha
-        const result = await publish(async () => {
-          if (step++ !== at) return
-          await put(parent, b, shorter)
-          if (action === "stage") await git(parent, "add", "--", b)
-          if (action === "commit") {
-            await commitAll(parent, "Keep just the first copy")
-            owner = await git(parent, "rev-parse", "HEAD")
-          }
-        })
-        expect(step).toBeGreaterThan(at)
-        expect(await read(parent, b)).toBe(shorter)
-        expect(await git(parent, "show", ":" + b)).toBe((action === "edit" ? both : shorter).trim())
-        expect(await read(parent, a)).toBe(both)
-        expect(await git(parent, "rev-parse", "HEAD")).toBe(owner)
-        expect(result.outcome).not.toBe("merged")
-        if (kind === "dream") {
-          expect(result.reason).toBe("outdated_dream")
-          expect(await git(parent, "ls-files", "--", guide)).toBe("")
-        }
-      }
+      expect(last + 1).toBe(boundaries)
       expect(steps.some((argv) => argv.includes("merge") || argv.includes("--merge"))).toBe(false)
     })
-  }
-
+    for (const action of ["commit", "stage", "edit"] as const) {
+      for (let at = boundaries - 1; at >= 0; at--) {
+        test(`#when a person makes a raw ${action} before the index lock at boundary ${at} #then preserve both file and index`, async () => {
+          const { tree, parent, publish } = await publication(kind)
+          let step = 0
+          let owner = tree.baseSha
+          const result = await publish(async () => {
+            if (step++ !== at) return
+            await put(parent, b, shorter)
+            if (action === "stage") await git(parent, "add", "--", b)
+            if (action === "commit") {
+              await commitAll(parent, "Keep just the first copy")
+              owner = await git(parent, "rev-parse", "HEAD")
+            }
+          })
+          expect(step).toBeGreaterThan(at)
+          expect(await read(parent, b)).toBe(shorter)
+          expect(await git(parent, "show", ":" + b)).toBe((action === "edit" ? both : shorter).trim())
+          expect(await read(parent, a)).toBe(both)
+          expect(await git(parent, "rev-parse", "HEAD")).toBe(owner)
+          expect(result.outcome).not.toBe("merged")
+          if (kind === "dream") {
+            expect(result.reason).toBe("outdated_dream")
+            expect(await git(parent, "ls-files", "--", guide)).toBe("")
+          }
+        })
+      }
+    }
+  })
   test(`#given an unrelated sentence staged in a ${kind} #when preparing the index #then no rollback can erase it (#18309)`, async () => {
     const { parent, publish } = await publication(kind)
     const newText = both + "The owner writes a new sentence.\n"

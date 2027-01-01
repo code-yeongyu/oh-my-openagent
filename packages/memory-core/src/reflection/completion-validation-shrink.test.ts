@@ -8,6 +8,7 @@ import { disableFixtureAutoMaintenance } from "../git/test-repo-config.test-supp
 import { validateCompletion } from "./completion-validation"
 import { createReflectionWorktree } from "./worktree"
 import { integrateValidatedReflection } from "./worktree-integration"
+import { seededRepository } from "./completion-links.test-support"
 import { removeTree } from "../../../../test-support/remove-tree"
 
 const roots: string[] = []
@@ -27,13 +28,7 @@ async function fixture(ledger: string, others: Readonly<Record<string, string>> 
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "reflection-shrink-")))
   roots.push(root)
   const parentDir = join(root, "memory")
-  const repo = new GitMemoryRepo({ dir: parentDir, agentId: "agent-one" })
-  await repo.init({
-    seedFiles: Object.entries({ [LEDGER]: ledger, ...others }).map(([relativePath, content]) => ({
-      relativePath,
-      content,
-    })),
-  })
+  const repo = await seededRepository(parentDir, { [LEDGER]: ledger, ...others })
   disableFixtureAutoMaintenance(parentDir)
   return { parentDir, worktree: await createReflectionWorktree(repo, "run-1", join(root, "worktrees")) }
 }
