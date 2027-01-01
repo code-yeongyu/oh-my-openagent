@@ -1,4 +1,5 @@
 import { git, inspectStamp, verifyLanding } from "./release-state-generation.ts"
+import { changesBetween } from "./release-state-paths.mjs"
 import type { Candidate, Plan } from "./release-state-plan.ts"
 
 const SAFE_DOC_OR_CI_PATH =
@@ -22,8 +23,8 @@ export function structuralPlanKey(plan: Plan): string {
 
 function onlySafeNonBuildPaths(oldBase: string, newBase: string): boolean {
   if (git("merge-base", oldBase, newBase).trim() !== oldBase) return false
-  const changed = git("diff", "--name-only", "--no-renames", "-z", oldBase, newBase).split("\0").filter(Boolean)
-  return changed.length > 0 && changed.every((path) => SAFE_DOC_OR_CI_PATH.test(path))
+  const changed = changesBetween(oldBase, newBase)
+  return changed.length > 0 && changed.every(({ path }) => SAFE_DOC_OR_CI_PATH.test(path))
 }
 
 export function tryMergeReusableLanding(

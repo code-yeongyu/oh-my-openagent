@@ -223,7 +223,7 @@ describe("createTaskChildPlanner", () => {
       "find",
       "grep",
       "ls",
-      "bash",
+      "gh_curl",
       "x_search",
       "web_search",
       "webfetch",
@@ -782,6 +782,56 @@ describe("createTaskChildPlanner architect tool contract", () => {
     expect(result.plan.toolAllowlist).toBeUndefined()
     expect(result.plan.toolDenylist).toBeUndefined()
     expect(result.plan.promptAppend).toBeDefined()
+  })
+})
+
+describe("createTaskChildPlanner category tool denial", () => {
+  function planDeepWithTools(
+    tools: Record<string, boolean>,
+    target: { readonly category: string; readonly model?: string } = { category: "deep" },
+  ) {
+    const planner = createTaskChildPlanner({ categories: { deep: { models: ["openai/gpt-6"], tools } } }, {}, () =>
+      registry([model("openai", "gpt-6")]),
+    )
+    return expectResolved(
+      planner({
+        prompt: "Fix it.",
+        parent_session_id: "root",
+        depth: 0,
+        ...target,
+      }),
+    ).plan
+  }
+
+  test("#given a category that sets a tool to false #when planned #then the plan denies that tool and allows nothing by name (#17764)", () => {
+    // when
+    const plan = planDeepWithTools({ mcp_db_query: false, read: true })
+
+    // then
+    expect(plan.toolDenylist).toEqual(["mcp_db_query"])
+    expect(plan.toolAllowlist).toBeUndefined()
+  })
+
+  // A workpool agent may name a category, current or retired, and pin its model; the pin must not lift the denial.
+  test.each(["deep", "ultrabrain"])(
+    "#given a category that sets a tool to false #when planned as %s with a pinned model #then the plan still denies that tool (#17764)",
+    (category) => {
+      // when
+      const plan = planDeepWithTools({ mcp_db_query: false, read: true }, { category, model: "openai/gpt-6" })
+
+      // then
+      expect(plan.toolDenylist).toEqual(["mcp_db_query"])
+      expect(plan.toolAllowlist).toBeUndefined()
+    },
+  )
+
+  test("#given a category that sets no tool to false #when planned #then no tool narrowing rides the plan (#17764)", () => {
+    // when
+    const plan = planDeepWithTools({ read: true })
+
+    // then
+    expect(plan.toolDenylist).toBeUndefined()
+    expect(plan.toolAllowlist).toBeUndefined()
   })
 })
 

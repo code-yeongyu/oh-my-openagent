@@ -1,7 +1,9 @@
 import { releaseStateTag } from "./release-pr-marker.ts"
 import { RELEASE_VERSION_PATTERN } from "./release-latest-flag.ts"
 import { git, projectStamp, readStamp, resolve, type Stamp, verifyLanding } from "./release-state-generation.ts"
+import { textAt } from "./overlapping-release.ts"
 import type { InventorySnapshot } from "./release-state-inventory.ts"
+import { commitAt, treeAt } from "./release-state-paths.mjs"
 import { detectViewSkew, retirementReason, type ViewSkewStale } from "./release-state-view-skew.ts"
 
 export type OpenLanding = {
@@ -45,11 +47,18 @@ export type Plan = {
 export type PlanResult = { readonly kind: "plan"; readonly plan: Plan; readonly input?: Stamp } | ViewSkewStale
 
 function ancestor(older: string, newer: string): boolean {
-  return git("merge-base", older, newer).trim() === older
+  return older === newer || git("merge-base", older, newer).trim() === older
 }
 
+// dev, master and every release branch, by their name on origin.
 function branches(): Map<string, string> {
-  const refs = git("for-each-ref", "--format=%(refname:strip=3) %(objectname)", "refs/remotes/origin/release/")
+  const refs = git(
+    "for-each-ref",
+    "--format=%(refname:strip=3) %(objectname)",
+    "refs/remotes/origin/dev",
+    "refs/remotes/origin/master",
+    "refs/remotes/origin/release/",
+  )
   return new Map(
     refs
       .trim()
@@ -78,8 +87,11 @@ function hasPendingFragment(stamp: string, pending: Set<string>): boolean {
   return removed.split("\0").some((path) => pending.has(path))
 }
 
-function isDomainError(error: unknown): error is Error {
-  return error instanceof Error && error.name === "Error" && !("status" in error) && !("code" in error)
+function isCandidateError(error: unknown): error is Error {
+  if (!(error instanceof Error) || error.name !== "Error") return false
+  if ("code" in error) return false
+  if ("status" in error) return typeof error.status === "number"
+  return true
 }
 
 function proveCandidate(base: string, item: Candidate, pr: OpenLanding | undefined, published: ReadonlySet<string>) {
@@ -91,7 +103,7 @@ function proveCandidate(base: string, item: Candidate, pr: OpenLanding | undefin
     if (!published.has(prior)) throw new Error(`unpublished intervening cut ${prior}`)
   }
   if (head) {
-    const parent = resolve(`${head}^1`)
+    const parent = commitAt(head).parents[0] ?? resolve(`${head}^1`)
     if (!ancestor(parent, base)) throw new Error(`unrelated landing head for ${branch}`)
     verifyLanding(parent === base ? input : projectStamp(cut, parent), head)
   }
@@ -104,32 +116,38 @@ function retirementProof(base: string, item: Candidate, pr: OpenLanding, publish
     const input = proveCandidate(base, item, pr, published)
     if (!input.proof.remaining.length) return input
   } catch (error) {
-    if (!isDomainError(error)) throw error
+    if (!isCandidateError(error)) throw error
     return
   }
 }
 
 export function planLandingsFromSnapshot(snapshot: InventorySnapshot): PlanResult {
-  const base = resolve("origin/dev")
-  const mirror = resolve("origin/master")
   const heads = branches()
+  const base = heads.get("dev") ?? resolve("origin/dev")
+  const mirror = heads.get("master") ?? resolve("origin/master")
   const skew = detectViewSkew({ base, mirror, snapshot, heads })
   if (skew) return skew
 
   const owed = !ancestor(mirror, base)
-  const baseVersion = JSON.parse(git("show", `${base}:package.json`)).version
+  const baseVersion = JSON.parse(textAt(git, `${base}:package.json`)).version
   if (!RELEASE_VERSION_PATTERN.test(baseVersion)) throw new Error("invalid base version")
-  const pending = new Set(
-    git("ls-tree", "-rz", "--name-only", base, "--", "changes/unreleased").split("\0").filter(Boolean),
-  )
+  const pending = new Set([...treeAt(base).keys()].filter((path) => path.startsWith("changes/unreleased/")))
   const prs = new Map(snapshot.open.map((pr) => [pr.branch, pr]))
   const plan: Plan = { base, mirror, pause: [], close: [] }
-  const tags = git("tag", "--no-merged", base, "--list", "v*")
+  // An annotated tag names its commit in *objectname; a lightweight one is that commit.
+  const resolvedTags = git(
+    "for-each-ref",
+    `--no-merged=${base}`,
+    "--format=%(refname:strip=2) %(objectname) %(*objectname)",
+    "refs/tags/v*",
+  )
     .split("\n")
-    .filter((tag) => RELEASE_VERSION_PATTERN.test(tag.slice(1)) && snapshot.published.has(tag))
-    .sort((a, b) => Bun.semver.order(a.slice(1), b.slice(1)))
-
-  const resolvedTags = tags.map((tag) => ({ tag, stamp: resolve(`refs/tags/${tag}`) }))
+    .map((line) => {
+      const [tag = "", object = "", commit] = line.split(" ")
+      return { tag, stamp: commit || object }
+    })
+    .filter(({ tag }) => RELEASE_VERSION_PATTERN.test(tag.slice(1)) && snapshot.published.has(tag))
+    .sort((a, b) => Bun.semver.order(a.tag.slice(1), b.tag.slice(1)))
   const orderedTags = owed
     ? [...resolvedTags.filter((t) => t.stamp === mirror), ...resolvedTags.filter((t) => t.stamp !== mirror)]
     : resolvedTags
@@ -165,7 +183,7 @@ export function planLandingsFromSnapshot(snapshot: InventorySnapshot): PlanResul
       try {
         input = proveCandidate(base, candidate, pr, snapshot.published)
       } catch (error) {
-        if (!isDomainError(error)) throw error
+        if (!isCandidateError(error)) throw error
         firstIsolatedError ??= error
         isolated.push({ tag, number: pr?.number, reason: error.message })
         if (candidate.armed) isolatedArmed.push(candidate)

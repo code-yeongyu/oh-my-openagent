@@ -104,7 +104,7 @@ test("#given a curated worker #when the engine grants its yield wrapper #then re
     uiOnlyToolNames: [],
   })
   // then
-  expect(options.customTools?.map((tool) => tool.name)).toEqual(["workpool", "bash"])
+  expect(options.customTools?.map((tool) => tool.name)).toEqual(["workpool", "gh_curl"])
   expect(options.tools).toEqual(["read", "workpool"])
 })
 

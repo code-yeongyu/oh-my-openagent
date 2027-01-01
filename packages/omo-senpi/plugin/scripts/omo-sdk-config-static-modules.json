@@ -87,6 +87,8 @@
     "packages/omo-config-core/src/loader/prune-invalid-leaves.ts",
     "packages/omo-config-core/src/loader/resolution.ts",
     "packages/omo-config-core/src/loader/types.ts",
+    "packages/omo-config-core/src/loader/user-limits.ts",
+    "packages/omo-config-core/src/loader/user-only-keys.ts",
     "packages/omo-config-core/src/models/excluded-models.ts",
     "packages/omo-config-core/src/models/model-catalog-cycles.ts",
     "packages/omo-config-core/src/models/model-reference-resolution.ts",
@@ -150,6 +152,7 @@
     "packages/senpi-task/src/agents/agent-persona.ts",
     "packages/senpi-task/src/agents/agent-tool-policy.ts",
     "packages/senpi-task/src/agents/builtin/code-reviewer.ts",
+    "packages/senpi-task/src/agents/builtin/curated-readonly-tool-name.ts",
     "packages/senpi-task/src/agents/builtin/explore.ts",
     "packages/senpi-task/src/agents/builtin/fallback-chains.ts",
     "packages/senpi-task/src/agents/builtin/gate-reviewer.ts",
@@ -181,6 +184,7 @@
     "packages/senpi-task/src/model-exclusion.ts",
     "packages/thread-address-core/src/name.ts",
     "packages/utils/src/home-directory.ts",
-    "packages/utils/src/jsonc-parser.ts"
+    "packages/utils/src/jsonc-parser.ts",
+    "packages/utils/src/record-type-guard.ts"
   ]
 }

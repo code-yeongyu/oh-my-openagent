@@ -4,6 +4,7 @@ mod addressed;
 mod batch;
 mod cell;
 mod cell_recovery;
+mod cursor_path;
 mod cursor_presence;
 mod landing;
 mod lockless;
@@ -11,9 +12,13 @@ mod logged;
 mod marker;
 mod poison;
 mod recovery;
+mod returned;
 mod secure;
 mod standalone;
+mod strokes;
 mod swallowed;
+mod unanswered;
+mod valued;
 
 use omo_computer_core::error::Reason;
 use std::fs;
@@ -24,6 +29,7 @@ use std::sync::Arc;
 use omo_computer_backend_fake::{
     FakeBackend, FakeClock, FakeScenario, Persona, RecordingSink, StopPathScript,
 };
+use omo_computer_core::backend::cursor::CursorSurface;
 use omo_computer_core::backend::{
     Backend, BackendClock, BackendResult, CaptureOptions, Delivered, EpochSource, FrameBytes,
     PermissionProbe, Presence, Route, StopListener, TaggedInput, Target, WindowFilter, WindowList,
@@ -158,8 +164,11 @@ type OnInput =
 pub(super) struct Probe {
     pub(super) inner: FakeBackend,
     clock: Option<Box<dyn BackendClock + Send>>,
+    cursor: Option<Box<dyn CursorSurface + Send>>,
     on_input: OnInput,
     pub(super) captures: Arc<AtomicU32>,
+    /// `false` for a backend that leaves every release to the session, as the X11 one does.
+    pub(super) keeps_holds: bool,
 }
 
 impl Probe {
@@ -167,8 +176,10 @@ impl Probe {
         Self {
             inner,
             clock: None,
+            cursor: None,
             on_input,
             captures: Arc::default(),
+            keeps_holds: true,
         }
     }
 }
@@ -178,6 +189,12 @@ impl Backend for Probe {
         self.clock
             .as_deref()
             .map(|clock| clock as &dyn BackendClock)
+    }
+
+    fn cursor(&mut self) -> Option<&mut dyn CursorSurface> {
+        self.cursor
+            .as_deref_mut()
+            .map(|surface| surface as &mut dyn CursorSurface)
     }
 
     fn reduced_motion(&self) -> bool {
@@ -225,8 +242,22 @@ impl Backend for Probe {
         (self.on_input)(&mut self.inner, input, route)
     }
 
+    fn holds(&mut self) -> Box<dyn omo_computer_core::backend::Holds> {
+        if self.keeps_holds {
+            self.inner.holds()
+        } else {
+            Box::new(omo_computer_core::backend::NoHolds)
+        }
+    }
+
     fn stop_listener(&mut self) -> BackendResult<Box<dyn StopListener>> {
         self.inner.stop_listener()
+    }
+
+    fn foreground(
+        &mut self,
+    ) -> Option<&mut dyn omo_computer_core::backend::foreground::Foreground> {
+        self.inner.foreground()
     }
 
     fn probe_permissions(&self) -> PermissionProbe {

@@ -3,8 +3,11 @@
 //! `PresenceUnavailable` before any lease exists; the surface is shown while the lease lives;
 //! and the lease ends - the next report reading `focusRestoration:user_moved_on`, never
 //! `Suspended` - on `display.release`, a lock, the surface going away or any stop.
-//! `computer.foreground_input_lock` is opt-in and off: the user wins every race.
+//! `computer.foreground_input_lock` is opt-in and off: the user wins every race. An ended lease
+//! emits exactly one content-free telemetry observation here, because only a shown surface
+//! proves a lease was actually held.
 
+mod glide;
 pub mod look;
 pub mod motion;
 mod palette;
@@ -13,11 +16,15 @@ mod session_reports;
 mod trace;
 pub mod units;
 
-use omo_computer_core::backend::{Backend, Presence};
+use omo_computer_core::backend::{Backend, Colour, Presence};
 use omo_computer_safety::gate::verdicts::LeaseRefusal;
+
+use crate::telemetry::{Observation, Telemetry};
+pub(crate) use glide::{Glide, FRAME_MS};
 
 /// Why a lease ended without the session releasing it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum LeaseEnd {
     /// The session released its own lease: the surface goes, the next report says nothing.
     Release,
@@ -27,6 +34,8 @@ pub enum LeaseEnd {
     Stop,
     Escape,
     Takeover,
+    /// The host cancelled the call that was running.
+    Cancelled,
     Idle,
     Deadline,
     GuardBlind,
@@ -35,8 +44,17 @@ pub enum LeaseEnd {
 /// The surface shown for the live lease, and the end the next report must state.
 #[derive(Default)]
 pub struct PresenceState {
+    /// The open session's colour, for every surface it shows.
+    pub(crate) colour: Option<Colour>,
     shown: Option<Box<dyn Presence>>,
     ended: Option<LeaseEnd>,
+    telemetry: Telemetry,
+}
+
+impl PresenceState {
+    pub(crate) fn attach_telemetry(&mut self, telemetry: Telemetry) {
+        self.telemetry = telemetry;
+    }
 }
 
 impl std::fmt::Debug for PresenceState {
@@ -56,6 +74,9 @@ impl PresenceState {
     /// it cannot be shown.
     pub fn begin(&mut self, backend: &mut dyn Backend) -> Result<(), LeaseRefusal> {
         let mut surface = backend.presence().ok_or(LeaseRefusal::NoPresenceSurface)?;
+        if let Some(colour) = self.colour {
+            surface.set_colour(colour);
+        }
         surface
             .show()
             .map_err(|_| LeaseRefusal::NoPresenceSurface)?;
@@ -68,8 +89,13 @@ impl PresenceState {
         self.shown.is_some()
     }
 
+    /// The surface of the live lease went away on its own.
+    pub(crate) fn is_lost(&mut self) -> bool {
+        self.shown.as_mut().is_some_and(|surface| !surface.is_up())
+    }
+
     /// The lease ended by the session's own release: the surface goes, nothing to report.
-    pub fn release(&mut self) {
+    fn release(&mut self) {
         if let Some(mut surface) = self.shown.take() {
             let _ = surface.hide();
         }
@@ -79,7 +105,12 @@ impl PresenceState {
     pub fn end(&mut self, why: LeaseEnd) {
         if self.shown.is_some() {
             self.release();
-            if !matches!(why, LeaseEnd::Release | LeaseEnd::Idle | LeaseEnd::Deadline) {
+            self.telemetry
+                .record(Observation::LeaseEnd { reason: why.into() });
+            if !matches!(
+                why,
+                LeaseEnd::Release | LeaseEnd::Cancelled | LeaseEnd::Idle | LeaseEnd::Deadline
+            ) {
                 self.ended = Some(why);
             }
         }

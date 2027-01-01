@@ -38,15 +38,13 @@ describe("reflectionRemediation", () => {
   })
 
   describe("#given a pressure dream budget warning", () => {
-    test("#when remediated #then it tells the next run to trim system memory below the supplied target", () => {
-      expect(
-        reflectionRemediation(
-          "budget_not_met",
-          "Committed system/ estimate is 90 tokens; pressure dream target is below 80 tokens",
-        ),
-      ).toBe(
-        "run /dream again and trim or demote the largest system/ files until the committed estimate is below $SYSTEM_TOKEN_TARGET",
-      )
+    test("#when remediated #then it points to the archive destination without requesting another run", () => {
+      // when
+      const hint = reflectionRemediation("budget_not_met", undefined)
+
+      // then
+      expect(hint).toContain("reference/")
+      expect(hint).not.toContain("/dream")
     })
   })
 
@@ -253,5 +251,24 @@ describe("reflectionRemediation", () => {
     test("#when nothing matches #then the child log hint remains the default for post-spawn failures", () => {
       expect(reflectionRemediation("child_exit", "exit code 1")).toContain("child-stderr.log")
     })
+  })
+})
+
+describe("supervisor failure remediation", () => {
+  test.each(["Error: No API key for provider", "auth_missing: provider"])(
+    "#given supervisor credentials are missing with %s #when remediated #then actionable login guidance survives",
+    (detail) => expect(reflectionRemediation("supervisor_failed", detail)).toContain("/login"),
+  )
+
+  test.each([
+    ["supervisor_failed", "memory run supervisor exited with 1: Error: launcher failed"],
+    ["supervisor_failed", "ENOENT: supervisor resource is missing"],
+    ["supervisor_failed", "memory run supervisor exited with 1: execvp() failed"],
+    ["spawn_failed", "memory run supervisor did not publish an outcome before its deadline"],
+  ])("#given %s with %s #when remediated #then the operator can find the supervisor evidence", (reason, detail) => {
+    const hint = reflectionRemediation(reason, detail)
+    expect(hint).toContain("runtime/reflection/runs/<runId>/supervisor-stderr.log")
+    expect(hint).not.toContain("child-stderr.log")
+    expect(hint).not.toContain("SENPI_BIN")
   })
 })

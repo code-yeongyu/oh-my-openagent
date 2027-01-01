@@ -4,6 +4,7 @@ use omo_computer_core::error::EngineCode;
 
 use crate::backend::FakeBackend;
 use crate::state::FakeState;
+use crate::typing::STALL_LIMIT;
 
 fn sample(state: &FakeState) -> Origin {
     let front = state.windows.iter().find(|w| w.focused);
@@ -51,6 +52,10 @@ impl Foreground for FakeBackend {
             state.scenario.foreground.enter_delay_ms.remove(0)
         };
         self.clock.advance(delay);
+        if state.scenario.foreground.enter_stalls {
+            self.sink.record("enter stalled".to_owned());
+            self.cancel.wait(STALL_LIMIT);
+        }
         let script = &state.scenario.foreground;
         if !script.spaces.is_empty() && space.is_none() {
             return Err(Refusal::bare(EngineCode::SpaceUnsupported));
@@ -64,15 +69,25 @@ impl Foreground for FakeBackend {
                     .insert(display.clone(), id.clone());
             }
         }
+        let clicked = state.scenario.foreground.user_clicks.take();
+        let front = clicked.as_deref().unwrap_or(window);
         for w in &mut state.windows {
-            w.focused = w.id == window;
+            w.focused = w.id == front;
         }
         state.scenario.frontmost_pid = Some(pid);
+        if clicked.is_some() {
+            return Err(Refusal::bare(EngineCode::UserIntervened));
+        }
         Ok(Visit { pid, space })
     }
 
     fn restore(&mut self, observed: &Origin, desired: &Origin) -> BackendResult<Origin> {
         let mut state = self.lock();
+        self.clock
+            .advance(state.scenario.foreground.restore_delay_ms);
+        if state.scenario.foreground.restore_fails {
+            return Err(Refusal::bare(EngineCode::SpaceUnsupported));
+        }
         let current = sample(&state);
         if current.front_window == observed.front_window
             && desired.front_window != observed.front_window

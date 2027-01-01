@@ -24,6 +24,7 @@
         "scripts/omo-sdk-built-boundary.child.mjs",
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.test-d.ts",
+        "extensions/omo-builtin-mcps.js",
         "extensions/omo-claim-receipt.js",
         "extensions/omo-computer-use.js",
         "extensions/omo-desktop-toolkit.js",
@@ -63,6 +64,8 @@
         "runtime/rollback-migrate.js",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "runtime/thread-sdk/sdk.js",
+        // #14931: loaded by Node from the installed plugin runtime.
+        "runtime/remote-sdk/sdk.js",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/build-extension.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs

@@ -1,12 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, readFileSync } from "node:fs"
+import { spawn } from "node:child_process"
+import { existsSync, readFileSync, rmSync } from "node:fs"
 import { createConnection } from "node:net"
-import { dirname } from "node:path"
+import { createRequire } from "node:module"
+import { dirname, join, resolve } from "node:path"
+import { createInterface } from "node:readline"
 import { PEER, SESSION_ID } from "../../../../device-service-core/test/local-api/conformance/world.ts"
 import { pushDetached, pushFrame, pushRecords, pushSnapshot, reader, THREAD, worldWith } from "./attach.test-support"
+import { shortTempDir } from "../../../test-support/short-tmp"
 import { pipeAddress, serveRemoteAttach } from "../../../../omo-native/remote-attach"
 import type { RemoteClientDeps } from "./client"
-import { attachMember } from "./attach"
+import { attachMember } from "./attach-open"
 import { nextActionFor, remoteFailure } from "./codes"
 import { DEADLINES } from "./deadlines"
 import { canonicalizeThreadHandle, handleOf } from "./seams"
@@ -165,7 +169,7 @@ describe("attach rows: open", () => {
     }
     const attach = attachMember({
       sender: { kind: "person", uid: "user-1" },
-      onClose: () => undefined,
+      closed: new AbortController().signal,
       timers: clock,
       deps: { version: "5.1.70" },
       dial: unreached,
@@ -296,6 +300,40 @@ describe("attach rows: pending UI requests (#12750)", () => {
     await handle.detach()
   })
 
+  test("#given a sign-in's questions #when they arrive #then a choice carries its ids in the order of its labels and an input its placeholder; ids that repeat or do not match are left out", async () => {
+    const { owner, handle } = await attached({ sessionId: "engine-1", isStreaming: false, pendingDialogs: [] })
+    const events = reader(handle.events)
+    const choice = { ...SELECT, title: "How to sign in?", options: ["Browser", "Copy a code"] }
+    pushFrame(owner, { ...choice, id: "ui-7", optionIds: ["browser", "copy_code"] })
+    pushFrame(owner, { ...choice, id: "ui-8", optionIds: ["browser"] })
+    pushFrame(owner, { ...choice, id: "ui-10", optionIds: ["same", "same"] })
+    pushFrame(owner, {
+      type: "extension_ui_request",
+      id: "ui-9",
+      method: "input",
+      title: "Code",
+      placeholder: "http://localhost:1/cb",
+    })
+    const request = { kind: "select" as const, title: "How to sign in?", options: ["Browser", "Copy a code"] }
+    expect(await events.next("the choice")).toEqual({
+      kind: "frame",
+      request: { ...request, request_id: "ui-7", option_ids: ["browser", "copy_code"] },
+    })
+    expect(await events.next("the choice with too few ids")).toEqual({
+      kind: "frame",
+      request: { ...request, request_id: "ui-8" },
+    })
+    expect(await events.next("the choice whose ids repeat")).toEqual({
+      kind: "frame",
+      request: { ...request, request_id: "ui-10" },
+    })
+    expect(await events.next("the input")).toEqual({
+      kind: "frame",
+      request: { request_id: "ui-9", kind: "input", title: "Code", placeholder: "http://localhost:1/cb" },
+    })
+    await handle.detach()
+  })
+
   test("#given a secret dialog raised on this connection's own channel #when it is answered #then one frame_settled and pending is empty", async () => {
     const { owner, handle } = await attached({ sessionId: "engine-1", isStreaming: true, pendingDialogs: [] })
     const events = reader(handle.events)
@@ -314,6 +352,25 @@ describe("attach rows: pending UI requests (#12750)", () => {
     await handle.detach()
   })
 
+  test("#given another device #when an attach sends engine records #then the relay receives them unchanged", async () => {
+    const { owner, handle } = await attached()
+    const records: JsonObject[] = [
+      {
+        type: "prompt",
+        message: "hi",
+        images: [{ type: "image", data: "AQ==", mimeType: "image/png" }],
+        clientMessageId: "m1",
+        streamingBehavior: "steer",
+      },
+      { type: "get_effect_status", clientMessageId: "m1" },
+      { type: "get_state" },
+      { type: "interrupt" },
+    ]
+    for (const record of records) expect((await handle.command(record)).kind).toBe("ok")
+    expect(owner.state.commands).toEqual(records)
+    await handle.detach()
+  })
+
   test("#given a pending dialog #when answer runs #then extension_ui_response names it by id and uiRequestId", async () => {
     const { owner, handle } = await attached()
     expect(await handle.answer("ui-1", { value: "Yes" })).toEqual({ kind: "ok", value: { answered: true } })
@@ -323,6 +380,106 @@ describe("attach rows: pending UI requests (#12750)", () => {
       uiRequestId: "ui-1",
       value: "Yes",
     })
+    await handle.detach()
+  })
+})
+
+/** The labels the pinned engine itself offers on the question whether to trust a project (its own `get_project_trust`). */
+async function engineTrustLabels(): Promise<readonly string[]> {
+  const manifestPath = createRequire(import.meta.url).resolve("@code-yeongyu/senpi/package.json")
+  const { bin } = JSON.parse(readFileSync(manifestPath, "utf8")) as { readonly bin: Readonly<Record<string, string>> }
+  const cli = resolve(dirname(manifestPath), Object.values(bin)[0] ?? "")
+  const home = shortTempDir("trust-labels.")
+  const env = {
+    PATH: process.env["PATH"],
+    HOME: home,
+    USERPROFILE: home,
+    SENPI_CODING_AGENT_DIR: join(home, "agent"),
+    PI_OFFLINE: "1",
+  }
+  const engine = spawn(process.execPath, [cli, "--mode", "rpc"], { cwd: home, env, stdio: ["pipe", "pipe", "ignore"] })
+  const exited = new Promise((done) => engine.once("close", done))
+  try {
+    engine.stdin.write(`${JSON.stringify({ id: "labels", type: "get_project_trust" })}\n`)
+    for await (const line of createInterface({ input: engine.stdout })) {
+      const answer = JSON.parse(line) as {
+        readonly id?: string
+        readonly data: { readonly choices: readonly { readonly label: string }[] }
+      }
+      if (answer.id === "labels") return answer.data.choices.map(({ label }) => label)
+    }
+    throw new Error("the engine ended without answering get_project_trust")
+  } finally {
+    engine.kill("SIGKILL")
+    await exited
+    rmSync(home, { recursive: true, force: true })
+  }
+}
+
+// Asked once while the file loads: a whole engine start is no part of what the test below measures.
+const ENGINE_TRUST_LABELS = await engineTrustLabels()
+
+describe("attach rows: the person's trust decisions", () => {
+  const TRUST = {
+    type: "extension_ui_request",
+    id: "ui-trust",
+    method: "select",
+    title: "Project trust",
+    options: ["Trust", "Trust (this session only)", "Do not trust"],
+  }
+
+  test("#given an open trust question #when a caller answers it or sends a trust command #then it is refused and nothing reaches the device", async () => {
+    const { owner, handle } = await attached({ ...STATE, pendingDialogs: [SELECT, TRUST] })
+    const attempts = [
+      await handle.answer("ui-trust", { value: "Trust" }),
+      await handle.answer("ui-trust", { value: "Trust (this session only)" }),
+      await handle.command({ type: "extension_ui_response", id: "ui-trust", uiRequestId: "ui-trust", value: "Trust" }),
+      await handle.command({ type: "extension_ui_response", id: "ui-trust", value: "Trust" }),
+      await handle.command({ type: "set_project_trust", choice: "trust" }),
+      await handle.command({ type: "set_project_setting", key: "permissionPreset", value: "full-access" }),
+    ]
+
+    expect(attempts.map(failureOf).map(({ code }) => code)).toEqual(attempts.map(() => "sender_not_allowed"))
+    expect(owner.state.commands).toEqual([])
+    await handle.detach()
+  })
+
+  test("#given the trust question as the pinned engine words it #when a caller picks any of its choices #then each is refused", async () => {
+    const options = ENGINE_TRUST_LABELS
+    const { owner, handle } = await attached({ ...STATE, pendingDialogs: [{ ...TRUST, options }] })
+    const picked = await Promise.all(options.map((value) => handle.answer("ui-trust", { value })))
+
+    expect(options.length).toBeGreaterThan(1)
+    expect(picked.map(failureOf).map(({ code }) => code)).toEqual(options.map(() => "sender_not_allowed"))
+    expect(owner.state.commands).toEqual([])
+    await handle.detach()
+  })
+
+  test("#given an answer that names no open question, or two different ones #when it is sent #then it is refused and nothing reaches the device", async () => {
+    const { owner, handle } = await attached({ ...STATE, pendingDialogs: [SELECT, TRUST] })
+    const attempts = [
+      await handle.answer("ui-unknown", { value: "Trust" }),
+      await handle.command({ type: "extension_ui_response", value: "Trust" }),
+      await handle.command({ type: "extension_ui_response", id: "ui-trust", uiRequestId: "ui-1", value: "Trust" }),
+      await handle.command({ type: "extension_ui_response", id: "ui-1", uiRequestId: "ui-trust", value: "Trust" }),
+    ]
+
+    expect(attempts.map(failureOf).map(({ code }) => code)).toEqual(attempts.map(() => "sender_not_allowed"))
+    expect(owner.state.commands).toEqual([])
+    await handle.detach()
+  })
+
+  test("#given an open trust question #when a caller cancels it, reads the trust or answers another question #then that still reaches the device", async () => {
+    const { owner, handle } = await attached({ ...STATE, pendingDialogs: [SELECT, TRUST] })
+    await handle.answer("ui-trust", { cancelled: true })
+    await handle.command({ type: "get_project_trust" })
+    await handle.answer("ui-1", { value: "Yes" })
+
+    expect(owner.state.commands.map(({ type }) => type)).toEqual([
+      "extension_ui_response",
+      "get_project_trust",
+      "extension_ui_response",
+    ])
     await handle.detach()
   })
 })

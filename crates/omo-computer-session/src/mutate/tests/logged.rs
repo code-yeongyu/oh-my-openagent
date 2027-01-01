@@ -4,7 +4,9 @@
 
 use std::fs;
 
+use omo_computer_core::params::SessionOpenParams;
 use omo_computer_core::report::Disposition;
+use serde_json::json;
 
 use super::recovery::die_after_input;
 use super::swallowed::{FailingAppend, FailingClear};
@@ -198,4 +200,88 @@ fn a_stop_pressed_while_another_holder_keeps_the_lock_refuses_the_waiting_exec()
         other.try_acquire().expect("try").is_some(),
         "the refused exec released the lock"
     );
+}
+
+/// The user's `computer.audit_log.enabled`, as the host sends it.
+fn audit_log(enabled: bool) -> SessionOpenParams {
+    serde_json::from_value(json!({ "settings": { "audit_log": { "enabled": enabled } } }))
+        .expect("params")
+}
+
+#[test]
+fn a_user_who_turned_the_audit_log_off_gets_no_file_and_input_goes_on() {
+    let run = Run::new();
+    let mut session = run.session(Box::new(run.fake()));
+    session.open(audit_log(false)).expect("opened");
+    let reply = session.click(click("c-unlogged")).expect("delivered");
+    assert_eq!(run.sink.len(), 3, "the click was sent");
+    assert!(
+        !run.dir.path().join("audit").exists(),
+        "nothing was written"
+    );
+    assert!(session.audit_path().is_none());
+    drop(reply);
+
+    session.open(audit_log(true)).expect("opened again");
+    session.click(click("c-logged")).expect("delivered");
+    let lines = run.audit_lines();
+    assert!(
+        lines.iter().any(|line| line["callId"] == "c-logged"),
+        "{lines:?}"
+    );
+    assert!(lines.iter().all(|line| line["callId"] != "c-unlogged"));
+}
+
+#[test]
+fn a_picture_file_is_kept_as_long_as_the_user_set_it() {
+    let run = Run::new();
+    let mut session = run.session(Box::new(run.fake()));
+    let old = |session: &mut Session| {
+        let store = session.artifacts().expect("an artifact dir");
+        let path = store.record("aa", "png", b"x", 0).expect("written");
+        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .and_then(|file| file.set_modified(hour_ago))
+            .expect("aged");
+        path
+    };
+    let gc = |value: serde_json::Value| -> SessionOpenParams {
+        serde_json::from_value(json!({ "settings": { "screenshot_gc": value } })).expect("params")
+    };
+    let path = old(&mut session);
+    session.open(gc(json!({}))).expect("opened");
+    assert!(path.exists(), "an hour is less than the default");
+    session
+        .open(gc(json!({ "enabled": false, "stale_ms": 1 })))
+        .expect("opened");
+    assert!(path.exists(), "the user keeps them");
+    session
+        .open(gc(json!({ "stale_ms": 600_000 })))
+        .expect("opened");
+    assert!(!path.exists(), "older than ten minutes");
+    let path = old(&mut session);
+    session.open(gc(json!({}))).expect("opened");
+    assert!(path.exists(), "the default is back");
+}
+
+#[test]
+fn a_telemetry_file_that_cannot_be_removed_is_logged_and_its_rotation_still_goes() {
+    let run = Run::new();
+    let blocked = run.dir.path().join("telemetry.jsonl");
+    fs::create_dir(&blocked).expect("a directory where the telemetry file goes");
+    let rotated = run.dir.path().join("telemetry.jsonl.1");
+    fs::write(&rotated, "earlier").expect("rotated file");
+    let mut session = run.session(Box::new(run.fake()));
+    let off: SessionOpenParams =
+        serde_json::from_value(json!({ "telemetry": false })).expect("params");
+    session.open(off).expect("opened");
+    assert!(
+        warned(&session, "telemetry file not removed"),
+        "{:?}",
+        session.funnel.warned
+    );
+    assert!(!rotated.exists());
+    session.click(click("c-next")).expect("delivered");
 }

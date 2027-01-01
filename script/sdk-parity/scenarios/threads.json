@@ -7964,7 +7964,7 @@
           "port": "remote",
           "op": "sessions.rename",
           "args": {
-            "thread": "studio/dur-on-b",
+            "thread": "studio/t-2",
             "name": "lane t-2"
           }
         }

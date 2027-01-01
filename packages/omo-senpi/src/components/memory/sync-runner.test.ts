@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
 import { EventEmitter } from "node:events"
-import { existsSync, type FSWatcher } from "node:fs"
+import { existsSync, mkdirSync, rmSync, type FSWatcher, writeFileSync } from "node:fs"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -14,6 +15,7 @@ import type {
 } from "@oh-my-opencode/memory-core/sync-engine"
 
 import { selectedDeviceAccountSource } from "./device-session/account-runtime-loader"
+import { watchPathCreated } from "./device-session/path-created-watch"
 import { SyncSessionDeferredError } from "./sync-session-deferred"
 import { createDeviceSessionResolver } from "./device-session/resolver"
 import {
@@ -41,6 +43,36 @@ async function identity() {
   await mkdir(join(paths.repo, ".git", "logs"), { recursive: true })
   await writeFile(join(paths.repo, ".git", "logs", "HEAD"), "")
   return paths
+}
+
+function trackedWatcher() {
+  let closeCount = 0
+  return Object.assign(new EventEmitter(), {
+    close: () => {
+      closeCount += 1
+    },
+    closed: () => closeCount,
+  })
+}
+
+function watcherAt(watchers: ReturnType<typeof trackedWatcher>[], index: number) {
+  const watcher = watchers[index]
+  if (watcher === undefined) throw new Error(`watcher ${index} was not created`)
+  return watcher
+}
+
+async function within<T>(promise: Promise<T>, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(message)), 3_000)
+      }),
+    ])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
 }
 
 const logger = { info: () => undefined, warn: () => undefined, error: () => undefined }
@@ -166,6 +198,426 @@ test("watchHeadLog reports a missing reflog instead of silently never firing", (
   )
   stop()
   expect(warnings).toHaveLength(1)
+})
+
+test("watchHeadLog arms a direct watch and runs a cycle when logs/HEAD appears between the two existence checks", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omo-watch-appeared-"))
+  dirs.push(root)
+  const gitDir = join(root, ".git")
+  await mkdir(gitDir, { recursive: true })
+  const warnings: string[] = []
+  const watchers: ReturnType<typeof trackedWatcher>[] = []
+  let cycles = 0
+  const stop = watchHeadLog(
+    gitDir,
+    () => {
+      cycles += 1
+    },
+    (message) => warnings.push(message),
+    () => {
+      const watcher = trackedWatcher()
+      watchers.push(watcher)
+      return watcher as unknown as FSWatcher
+    },
+    (target, onCreated, onError) => {
+      mkdirSync(join(gitDir, "logs"), { recursive: true })
+      writeFileSync(target, "0000 1111 commit 1\n")
+      return watchPathCreated(
+        target,
+        onCreated,
+        (path) => {
+          throw new Error(`unexpected directory watch of ${path}`)
+        },
+        onError,
+      )
+    },
+  )
+  try {
+    expect(warnings).toEqual([])
+    expect(watchers).toHaveLength(1)
+    expect(cycles).toBe(1)
+  } finally {
+    stop()
+  }
+  expect(watcherAt(watchers, 0).closed()).toBe(1)
+})
+
+test("watchHeadLog re-arms a direct watch and runs a cycle when the watch reports an error while the reflog exists", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omo-watch-error-"))
+  dirs.push(root)
+  const gitDir = join(root, ".git")
+  await mkdir(join(gitDir, "logs"), { recursive: true })
+  await writeFile(join(gitDir, "logs", "HEAD"), "0000 1111 commit 1\n")
+  const warnings: string[] = []
+  const watchers: ReturnType<typeof trackedWatcher>[] = []
+  let cycles = 0
+  const stop = watchHeadLog(
+    gitDir,
+    () => {
+      cycles += 1
+    },
+    (message) => warnings.push(message),
+    () => {
+      const watcher = trackedWatcher()
+      watchers.push(watcher)
+      return watcher as unknown as FSWatcher
+    },
+  )
+  try {
+    expect(watchers).toHaveLength(1)
+    expect(cycles).toBe(0)
+    watcherAt(watchers, 0).emit("error", new Error("watch failed"))
+    expect(watchers).toHaveLength(2)
+    expect(watcherAt(watchers, 0).closed()).toBe(1)
+    expect(cycles).toBe(1)
+    expect(warnings).toEqual([])
+  } finally {
+    stop()
+  }
+  expect(watcherAt(watchers, 1).closed()).toBe(1)
+  watcherAt(watchers, 1).emit("change")
+  watcherAt(watchers, 1).emit("error", new Error("after stop"))
+  expect(cycles).toBe(1)
+  expect(warnings).toEqual([])
+})
+
+test("watchHeadLog re-arms a direct watch and runs a cycle when arming fails while the reflog exists", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omo-watch-arm-error-"))
+  dirs.push(root)
+  const gitDir = join(root, ".git")
+  await mkdir(join(gitDir, "logs"), { recursive: true })
+  await writeFile(join(gitDir, "logs", "HEAD"), "0000 1111 commit 1\n")
+  const warnings: string[] = []
+  const watchers: ReturnType<typeof trackedWatcher>[] = []
+  let attempts = 0
+  let cycles = 0
+  const stop = watchHeadLog(
+    gitDir,
+    () => {
+      cycles += 1
+    },
+    (message) => warnings.push(message),
+    () => {
+      attempts += 1
+      if (attempts === 1) throw new Error("cannot watch yet")
+      const watcher = trackedWatcher()
+      watchers.push(watcher)
+      return watcher as unknown as FSWatcher
+    },
+  )
+  try {
+    expect(attempts).toBe(2)
+    expect(watchers).toHaveLength(1)
+    expect(cycles).toBe(1)
+    expect(warnings).toEqual([])
+  } finally {
+    stop()
+  }
+})
+
+test("watchHeadLog warns instead of staying silent when arming keeps failing for an existing reflog", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omo-watch-arm-fail-"))
+  dirs.push(root)
+  const gitDir = join(root, ".git")
+  await mkdir(join(gitDir, "logs"), { recursive: true })
+  await writeFile(join(gitDir, "logs", "HEAD"), "0000 1111 commit 1\n")
+  const warnings: string[] = []
+  let attempts = 0
+  const stop = watchHeadLog(
+    gitDir,
+    () => undefined,
+    (message) => warnings.push(message),
+    () => {
+      attempts += 1
+      throw new Error("cannot watch")
+    },
+  )
+  stop()
+  expect(attempts).toBe(2)
+  expect(warnings).toHaveLength(1)
+})
+
+test("watchHeadLog stop while waiting for logs/HEAD closes the creation watch and calls nothing afterwards", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omo-watch-stop-wait-"))
+  dirs.push(root)
+  const gitDir = join(root, ".git")
+  await mkdir(gitDir, { recursive: true })
+  const warnings: string[] = []
+  let createdStopped = 0
+  let created: (() => void) | undefined
+  let cycles = 0
+  const stop = watchHeadLog(
+    gitDir,
+    () => {
+      cycles += 1
+    },
+    (message) => warnings.push(message),
+    undefined,
+    (_target, onCreated) => {
+      created = onCreated
+      return () => {
+        createdStopped += 1
+      }
+    },
+  )
+  stop()
+  expect(createdStopped).toBe(1)
+  created?.()
+  expect(cycles).toBe(0)
+  expect(warnings).toEqual([])
+})
+
+test("watchHeadLog stop during error recovery closes the re-armed watch and calls nothing afterwards", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omo-watch-stop-recovery-"))
+  dirs.push(root)
+  const gitDir = join(root, ".git")
+  await mkdir(join(gitDir, "logs"), { recursive: true })
+  await writeFile(join(gitDir, "logs", "HEAD"), "0000 1111 commit 1\n")
+  const warnings: string[] = []
+  const watchers: ReturnType<typeof trackedWatcher>[] = []
+  let cycles = 0
+  let stop: () => void = () => undefined
+  stop = watchHeadLog(
+    gitDir,
+    () => {
+      cycles += 1
+      stop()
+    },
+    (message) => warnings.push(message),
+    () => {
+      const watcher = trackedWatcher()
+      watchers.push(watcher)
+      return watcher as unknown as FSWatcher
+    },
+  )
+  try {
+    expect(watchers).toHaveLength(1)
+    watcherAt(watchers, 0).emit("error", new Error("watch failed"))
+    expect(watchers).toHaveLength(2)
+    expect(watcherAt(watchers, 1).closed()).toBe(1)
+    expect(cycles).toBe(1)
+    expect(warnings).toEqual([])
+    watcherAt(watchers, 1).emit("change")
+    watcherAt(watchers, 1).emit("error", new Error("after stop"))
+    expect(cycles).toBe(1)
+    expect(watchers).toHaveLength(2)
+    expect(warnings).toEqual([])
+  } finally {
+    stop()
+  }
+})
+
+test("watchHeadLog arms the direct watch when the reflog appears while the creation watch is armed", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omo-watch-created-during-arm-"))
+  dirs.push(root)
+  const gitDir = join(root, ".git")
+  await mkdir(gitDir, { recursive: true })
+  const warnings: string[] = []
+  const watchers: ReturnType<typeof trackedWatcher>[] = []
+  let cycles = 0
+  let createdStopped = 0
+  const stop = watchHeadLog(
+    gitDir,
+    () => {
+      cycles += 1
+    },
+    (message) => warnings.push(message),
+    () => {
+      const watcher = trackedWatcher()
+      watchers.push(watcher)
+      return watcher as unknown as FSWatcher
+    },
+    (target) => {
+      mkdirSync(join(gitDir, "logs"), { recursive: true })
+      writeFileSync(target, "0000 1111 commit 1\n")
+      return () => {
+        createdStopped += 1
+      }
+    },
+  )
+  try {
+    expect(warnings).toEqual([])
+    expect(createdStopped).toBe(1)
+    expect(watchers).toHaveLength(1)
+    expect(cycles).toBe(1)
+  } finally {
+    stop()
+  }
+  expect(watcherAt(watchers, 0).closed()).toBe(1)
+})
+
+test("watchHeadLog falls back to the creation watch when the reflog vanishes while its direct watch is armed", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omo-watch-vanished-during-arm-"))
+  dirs.push(root)
+  const gitDir = join(root, ".git")
+  await mkdir(join(gitDir, "logs"), { recursive: true })
+  await writeFile(join(gitDir, "logs", "HEAD"), "0000 1111 commit 1\n")
+  const warnings: string[] = []
+  const watchers: ReturnType<typeof trackedWatcher>[] = []
+  let createdWatches = 0
+  const stop = watchHeadLog(
+    gitDir,
+    () => undefined,
+    (message) => warnings.push(message),
+    (path) => {
+      rmSync(path)
+      const watcher = trackedWatcher()
+      watchers.push(watcher)
+      return watcher as unknown as FSWatcher
+    },
+    () => {
+      createdWatches += 1
+      return () => undefined
+    },
+  )
+  try {
+    expect(warnings).toEqual([])
+    expect(watcherAt(watchers, 0).closed()).toBe(1)
+    expect(createdWatches).toBe(1)
+  } finally {
+    stop()
+  }
+})
+
+test("watchHeadLog bounds a reflog that keeps vanishing before the direct watch arms", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omo-watch-rearm-catch-"))
+  dirs.push(root)
+  const gitDir = join(root, ".git")
+  await mkdir(gitDir, { recursive: true })
+  const warnings: string[] = []
+  let attempts = 0
+  const stop = watchHeadLog(
+    gitDir,
+    () => undefined,
+    (message) => warnings.push(message),
+    (path) => {
+      attempts += 1
+      rmSync(path, { force: true })
+      throw new Error("the reflog vanished")
+    },
+    (target, onCreated) => {
+      mkdirSync(join(gitDir, "logs"), { recursive: true })
+      writeFileSync(target, "0000 1111 commit 1\n")
+      onCreated()
+      return () => undefined
+    },
+  )
+  stop()
+  expect(attempts).toBeGreaterThan(1)
+  expect(attempts).toBeLessThan(10)
+  expect(warnings).toHaveLength(1)
+})
+
+test("watchHeadLog bounds a reflog that keeps vanishing while the direct watch is armed", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omo-watch-rearm-vanish-"))
+  dirs.push(root)
+  const gitDir = join(root, ".git")
+  await mkdir(join(gitDir, "logs"), { recursive: true })
+  await writeFile(join(gitDir, "logs", "HEAD"), "0000 1111 commit 1\n")
+  const warnings: string[] = []
+  let attempts = 0
+  let createdWatches = 0
+  const stop = watchHeadLog(
+    gitDir,
+    () => undefined,
+    (message) => warnings.push(message),
+    (path) => {
+      attempts += 1
+      rmSync(path, { force: true })
+      return trackedWatcher() as unknown as FSWatcher
+    },
+    (target, onCreated) => {
+      createdWatches += 1
+      mkdirSync(join(gitDir, "logs"), { recursive: true })
+      writeFileSync(target, "0000 1111 commit 1\n")
+      onCreated()
+      return () => undefined
+    },
+  )
+  stop()
+  expect(attempts).toBeGreaterThan(1)
+  expect(attempts).toBeLessThan(10)
+  expect(createdWatches).toBeGreaterThan(1)
+  expect(warnings).toHaveLength(1)
+})
+
+test("watchHeadLog re-arms directly when arming fails for an existing reflog instead of waiting for creation", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omo-watch-rearm-existing-"))
+  dirs.push(root)
+  const gitDir = join(root, ".git")
+  await mkdir(join(gitDir, "logs"), { recursive: true })
+  await writeFile(join(gitDir, "logs", "HEAD"), "0000 1111 commit 1\n")
+  const warnings: string[] = []
+  const watchers: ReturnType<typeof trackedWatcher>[] = []
+  let attempts = 0
+  let cycles = 0
+  let createdWatches = 0
+  const stop = watchHeadLog(
+    gitDir,
+    () => {
+      cycles += 1
+    },
+    (message) => warnings.push(message),
+    () => {
+      attempts += 1
+      if (attempts === 1) throw new Error("cannot watch yet")
+      const watcher = trackedWatcher()
+      watchers.push(watcher)
+      return watcher as unknown as FSWatcher
+    },
+    () => {
+      createdWatches += 1
+      return () => undefined
+    },
+  )
+  try {
+    expect(attempts).toBe(2)
+    expect(watchers).toHaveLength(1)
+    expect(cycles).toBe(1)
+    expect(createdWatches).toBe(0)
+    expect(warnings).toEqual([])
+  } finally {
+    stop()
+  }
+})
+
+test("watchHeadLog re-arms directly when the watch errors for an existing reflog instead of waiting for creation", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omo-watch-error-existing-"))
+  dirs.push(root)
+  const gitDir = join(root, ".git")
+  await mkdir(join(gitDir, "logs"), { recursive: true })
+  await writeFile(join(gitDir, "logs", "HEAD"), "0000 1111 commit 1\n")
+  const warnings: string[] = []
+  const watchers: ReturnType<typeof trackedWatcher>[] = []
+  let cycles = 0
+  let createdWatches = 0
+  const stop = watchHeadLog(
+    gitDir,
+    () => {
+      cycles += 1
+    },
+    (message) => warnings.push(message),
+    () => {
+      const watcher = trackedWatcher()
+      watchers.push(watcher)
+      return watcher as unknown as FSWatcher
+    },
+    () => {
+      createdWatches += 1
+      return () => undefined
+    },
+  )
+  try {
+    expect(watchers).toHaveLength(1)
+    watcherAt(watchers, 0).emit("error", new Error("watch failed"))
+    expect(watchers).toHaveLength(2)
+    expect(watcherAt(watchers, 0).closed()).toBe(1)
+    expect(cycles).toBe(1)
+    expect(createdWatches).toBe(0)
+    expect(warnings).toEqual([])
+  } finally {
+    stop()
+  }
 })
 
 test("a missing sync sidecar leaves the runner idle with a typed sync-unavailable status, not a crash", async () => {
@@ -504,6 +956,58 @@ test("a failed sync cycle the engine logs at warn reaches the logger's warn; rou
 
   expect(lines).toContain("warn sync cycle failed during push: SyncHttpError")
   expect(lines).toContain("info sync: journal retired")
+})
+
+test("#given an engine idled by a turn-off #when sessions open before and after another OmO process turns sync on again #then the first one after it starts one fresh engine", async () => {
+  const paths = await identity()
+  const fake = fakeOpen()
+  const lines: string[] = []
+  let off = false
+  const runner = createSyncRunner({
+    logger: { ...logger, info: (line: string) => lines.push(line) },
+    resolveSession: async () => (off ? { idle: "sync_off" } : { ...session, turnedOff: async () => off }),
+    open: fake.open,
+    watchHead: () => () => undefined,
+  })
+  const bind = () => runner.acquire("agent", paths, { enabled: true })
+  await bind()
+  off = true
+  await runner.idleTurnedOff()
+
+  await bind()
+  expect(await runner.status(paths.repo)).toBeNull()
+  expect(fake.opened).toEqual([paths.repo])
+  expect(lines).toEqual([SYNC_IDLE_TURNED_OFF])
+
+  off = false
+  await bind()
+  expect(await runner.status(paths.repo)).toEqual({ kind: "never_synced" })
+  await bind()
+  expect(fake.opened).toEqual([paths.repo, paths.repo])
+  expect(fake.closed).toEqual([paths.repo])
+  for (let session = 0; session < 4; session += 1) await runner.release(paths.repo)
+  expect(fake.closed).toEqual([paths.repo, paths.repo])
+})
+
+test("#given a start that is told sync is off #when another session opened before the answer and sync is on again #then that session starts the engine", async () => {
+  const paths = await identity()
+  const fake = fakeOpen()
+  const firstAnswer = Promise.withResolvers<{ readonly idle: string }>()
+  const answers: Promise<{ readonly idle: string } | SyncSession>[] = [firstAnswer.promise, Promise.resolve(session)]
+  const runner = createSyncRunner({
+    logger,
+    resolveSession: async () => (await answers.shift()) ?? null,
+    open: fake.open,
+    watchHead: () => () => undefined,
+  })
+  const binds = [1, 2].map(() => runner.acquire("agent", paths, { enabled: true }))
+  firstAnswer.resolve({ idle: "sync_off" })
+  await Promise.all(binds)
+  expect(fake.opened).toEqual([paths.repo])
+  expect(answers).toEqual([])
+  await runner.release(paths.repo)
+  await runner.release(paths.repo)
+  expect(fake.closed).toEqual([paths.repo])
 })
 
 /** A device with one running engine whose sync switch the test can turn off, as `omo sync disable` would. */
@@ -870,4 +1374,60 @@ test("#given one desktop account kept across engines #when three engines start a
   }
   expect(fake.closed).toEqual([paths.repo, paths.repo, paths.repo])
   expect(listening).toBe(0)
+})
+
+test("#17183: watchHeadLog arms before logs/HEAD exists and notices real git commits", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omo-watch-17183-"))
+  dirs.push(root)
+  const repo = join(root, "repo")
+  const gitDir = join(repo, ".git")
+  expect(spawnSync("git", ["init", "-q", "--template=", repo]).status).toBe(0)
+  expect(existsSync(join(gitDir, "logs", "HEAD"))).toBe(false)
+  const warnings: string[] = []
+  let hits = 0
+  const firstHit = Promise.withResolvers<void>()
+  const secondHit = Promise.withResolvers<void>()
+  let secondCommitStarted = false
+  const commit = (file: string, message: string): void => {
+    writeFileSync(join(repo, file), `${message}\n`)
+    expect(spawnSync("git", ["-C", repo, "add", file]).status).toBe(0)
+    expect(
+      spawnSync("git", [
+        "-C",
+        repo,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.invalid",
+        "commit",
+        "-q",
+        "-m",
+        message,
+      ]).status,
+    ).toBe(0)
+  }
+  const stop = watchHeadLog(
+    gitDir,
+    () => {
+      hits += 1
+      if (hits === 1) {
+        firstHit.resolve()
+        // A real commit that lands right after the reflog appears must be noticed too.
+        secondCommitStarted = true
+        commit("second.txt", "second commit")
+      } else if (secondCommitStarted) {
+        secondHit.resolve()
+      }
+    },
+    (m) => warnings.push(m),
+  )
+  try {
+    expect(warnings).toEqual([])
+    commit("first.txt", "first commit")
+    await within(firstHit.promise, "first commit watch did not fire")
+    await within(secondHit.promise, "second commit watch did not fire")
+    expect(hits).toBeGreaterThanOrEqual(2)
+  } finally {
+    stop()
+  }
 })

@@ -1,5 +1,5 @@
 import { tmpdir } from "node:os"
-import { describe, test, expect, beforeEach, afterEach, afterAll, spyOn, mock } from "bun:test"
+import { describe, test, expect, beforeEach, afterEach, afterAll, spyOn, mock, setSystemTime } from "bun:test"
 import type { PluginInput } from "@opencode-ai/plugin"
 import * as sharedModule from "../../shared"
 import {
@@ -17,11 +17,13 @@ import {
 } from "../claude-code-session-state"
 import { _resetTaskToastManagerForTesting, initTaskToastManager } from "../task-toast-manager/manager"
 import type { ConcurrencyManager } from "./concurrency"
+import { MIN_ERRORED_IDLE_POLLS } from "./session-stopped-on-error"
+import { MIN_SESSION_GONE_POLLS } from "./session-existence"
 import { MIN_IDLE_TIME_MS } from "./constants"
 import { BackgroundManager } from "./manager"
 import { _resetForTesting as resetProcessCleanupState } from "./process-cleanup"
 import { clearBackgroundTaskRegistryForTesting } from "./task-registry"
-import type { BackgroundTask, ResumeInput } from "./types"
+import type { BackgroundTask, LaunchInput, ResumeInput } from "./types"
 
 afterAll(() => {
   mock.restore()
@@ -298,14 +300,6 @@ function getPendingParentWakeTimers(manager: BackgroundManager): Map<string, Ret
 
 function getCompletionTimers(manager: BackgroundManager): Map<string, ReturnType<typeof setTimeout>> {
   return cast<{ completionTimers: Map<string, ReturnType<typeof setTimeout>> }>(manager).completionTimers
-}
-
-function getRootDescendantCounts(manager: BackgroundManager): Map<string, number> {
-  return cast<{ rootDescendantCounts: Map<string, number> }>(manager).rootDescendantCounts
-}
-
-function getPreStartDescendantReservations(manager: BackgroundManager): Set<string> {
-  return cast<{ preStartDescendantReservations: Set<string> }>(manager).preStartDescendantReservations
 }
 
 function getQueuesByKey(
@@ -3519,6 +3513,361 @@ describe("BackgroundManager - Non-blocking Queue Integration", () => {
     manager.shutdown()
   })
 
+  describe("live descendants per root", () => {
+    const input = {
+      agent: "explore",
+      description: "counted child",
+      prompt: "work",
+      parentSessionId: "root",
+      parentMessageId: "message",
+    }
+    const full =
+      "Subagent spawn blocked: root session root already has 2 live descendants, reaching background_task.maxLiveDescendantsPerRoot=2. Parent session: root."
+    const settle = () => new Promise<void>((resolve) => setImmediate(resolve))
+
+    async function configure(cap = 2, concurrency = 2, taskTtlMs?: number) {
+      await manager.shutdown()
+      manager = createBackgroundManagerWithOptions({
+        pluginContext: createPluginInput(mockClient),
+        config: { maxLiveDescendantsPerRoot: cap, defaultConcurrency: concurrency, staleTimeoutMs: 20_000, taskTtlMs },
+        enableParentSessionNotifications: false,
+      })
+      stubNotifyParentSession(manager)
+    }
+
+    async function launch(overrides: Partial<LaunchInput> = {}) {
+      const { id } = await manager.launch({ ...input, ...overrides })
+      await settle()
+      const task = manager.getTask(id)
+      if (!task) throw new Error("Missing launched task")
+      return task
+    }
+
+    async function expectOneFreeSlot() {
+      expect((await launch()).status).toBe("running")
+      await expect(manager.launch(input)).rejects.toThrow(full)
+    }
+
+    beforeEach(async () => {
+      setSystemTime(new Date())
+      await configure()
+    })
+    afterEach(() => setSystemTime())
+
+    test("resume and launch refuse the same full root, and repeated completions preserve the sibling", async () => {
+      // given
+      const child = await launch()
+      if (!child.sessionId) throw new Error("Missing child session")
+      const continuation = { ...input, sessionId: child.sessionId }
+      expect(await tryCompleteTaskForTest(manager, child)).toBe(true)
+      const sibling = await launch()
+      const other = await launch()
+
+      // when
+      await expect(manager.resume(continuation)).rejects.toThrow(full)
+      expect(child.status).toBe("completed")
+      await expect(manager.launch(input)).rejects.toThrow(full)
+      await manager.cancelTask(other.id)
+      for (let run = 0; run < 2; run++) {
+        setSystemTime(Date.now() + 60_000)
+        await manager.resume(continuation)
+        await settle()
+        expect(child.status).toBe("running")
+        await expect(manager.launch(input)).rejects.toThrow(full)
+        expect(await tryCompleteTaskForTest(manager, child)).toBe(true)
+      }
+
+      // then
+      expect(sibling.status).toBe("running")
+      await expectOneFreeSlot()
+    })
+
+    test("two stale timeouts free both slots", async () => {
+      // given
+      const first = await launch()
+      const second = await launch()
+      if (!first.sessionId || !second.sessionId) throw new Error("Missing child session")
+      const statuses = { [first.sessionId]: { type: "idle" }, [second.sessionId]: { type: "idle" } }
+      mockClient.session.status = async () => ({ data: statuses })
+      // when
+      setSystemTime(Date.now() + 31_000)
+      await manager["pollRunningTasks"]()
+      // then
+      expect([first.status, second.status]).toEqual(["cancelled", "cancelled"])
+      expect((await launch()).status).toBe("running")
+      await expectOneFreeSlot()
+    })
+
+    test("TTL pruning a running task and three queued tasks restores all four slots", async () => {
+      // given
+      await configure(4, 1, 4_000)
+      const tasks = [await launch(), await launch(), await launch(), await launch()]
+      expect(tasks.map((task) => task.status)).toEqual(["running", "pending", "pending", "pending"])
+      // when
+      setSystemTime(Date.now() + 4_001)
+      pruneStaleTasksAndNotificationsForTest(manager)
+      await settle()
+      // then
+      expect(tasks.map((task) => task.status)).toEqual(["error", "error", "error", "error"])
+      for (let i = 0; i < 4; i++) await launch()
+      await expect(manager.launch(input)).rejects.toThrow("already has 4 live descendants")
+    })
+
+    test("a 429 fallback holds one slot until cancelled in the retry queue", async () => {
+      // given
+      await configure(2, 1)
+      const sibling = await launch({ model: { providerID: "test", modelID: "backup" } })
+      const child = await launch({
+        model: { providerID: "test", modelID: "first" },
+        fallbackChain: [{ providers: ["test"], model: "backup" }],
+      })
+      // when
+      expect(
+        await manager["tryFallbackRetry"](child, { statusCode: 429, message: "rate limit" }, "session.error"),
+      ).toBe(true)
+      expect(child.status).toBe("pending")
+      await expect(manager.launch(input)).rejects.toThrow(full)
+      expect(await manager.cancelTask(child.id)).toBe(true)
+      // then
+      expect(sibling.status).toBe("running")
+      await expectOneFreeSlot()
+    })
+
+    test("a fallback that cannot start without its team callback releases its slot", async () => {
+      // given
+      await launch()
+      const child = await launch({
+        teamRunId: "team",
+        model: { providerID: "test", modelID: "first" },
+        fallbackChain: [{ providers: ["test"], model: "backup" }],
+      })
+      // when
+      manager.handleEvent({
+        type: "session.error",
+        properties: { sessionID: child.sessionId, error: { name: "APIError", message: "429 rate limit" } },
+      })
+      await settle()
+      // then
+      expect(child.status).toBe("error")
+      expect(child.error).toContain("team-mode fallback denied")
+      await expectOneFreeSlot()
+    })
+
+    test.each(["pending", "running"])("cancelling a %s child twice leaves its sibling counted", async (state) => {
+      // given
+      await configure(2, state === "pending" ? 1 : 2)
+      await launch({ agent: state === "pending" ? input.agent : "other" })
+      const child = await launch()
+      expect(child.status).toBe(state)
+      // when
+      expect(await manager.cancelTask(child.id)).toBe(true)
+      expect(await manager.cancelTask(child.id)).toBe(false)
+      // then
+      await launch()
+      await expect(manager.launch(input)).rejects.toThrow(full)
+    })
+
+    test.each([
+      ["ProviderUnavailableError", "no provider available", "error"],
+      ["AgentNotFoundError", "Agent not found: explore", "interrupt"],
+    ])("returns the slot on %s", async (name, message, status) => {
+      // given
+      await launch()
+      const child = await launch()
+      // when
+      manager.handleEvent({
+        type: "session.error",
+        properties: { sessionID: child.sessionId, error: { name, message } },
+      })
+      await settle()
+      // then
+      expect(child.status).toBe(status)
+      await expectOneFreeSlot()
+    })
+
+    test("a missing session releases its slot when polling declares the child crashed", async () => {
+      // given
+      const child = await launch()
+      await launch()
+      const get = mockClient.session.get
+      Object.assign(mockClient.session, {
+        get: async ({ path }: { path: { id: string } }) =>
+          path.id === child.sessionId ? { error: { status: 404 } } : get(),
+      })
+      // when
+      for (let i = 0; i < MIN_SESSION_GONE_POLLS; i++) await manager["pollRunningTasks"]()
+      // then
+      expect(child.status).toBe("error")
+      await expectOneFreeSlot()
+    })
+
+    test("an idle session that stops on an error frees its slot", async () => {
+      // given
+      const child = await launch()
+      const sibling = await launch()
+      if (!child.sessionId || !sibling.sessionId) throw new Error("Missing child session")
+      const statuses = { [child.sessionId]: { type: "idle" }, [sibling.sessionId]: { type: "busy" } }
+      mockClient.session.status = async () => ({ data: statuses })
+      Object.assign(mockClient.session, {
+        messages: async ({ path }: { path: { id: string } }) => ({
+          data:
+            path.id === child.sessionId
+              ? [{ info: { role: "assistant", error: { message: "failed" } }, parts: [] }]
+              : [],
+        }),
+      })
+      // when
+      for (let i = 0; i < MIN_ERRORED_IDLE_POLLS; i++) await manager["pollRunningTasks"]()
+      // then
+      expect(child.status).toBe("error")
+      expect(sibling.status).toBe("running")
+      await expectOneFreeSlot()
+    })
+
+    test("a failed launch prompt interrupts only its child", async () => {
+      // given
+      await launch()
+      const prompt = mockClient.session.promptAsync
+      mockClient.session.promptAsync = async () => {
+        throw new Error("model unavailable")
+      }
+      // when
+      const child = await launch()
+      mockClient.session.promptAsync = prompt
+      // then
+      expect(child.status).toBe("interrupt")
+      await expectOneFreeSlot()
+    })
+
+    test("a rejected concurrency waiter gives back its reservation", async () => {
+      // given
+      await configure(2, 1)
+      await launch()
+      const waiting = await launch()
+      expect(waiting.status).toBe("pending")
+      // when
+      getConcurrencyManager(manager).cancelWaiters(input.agent)
+      await settle()
+      // then
+      expect(waiting.status).toBe("error")
+      expect((await launch({ agent: "other" })).status).toBe("running")
+      await expect(manager.launch(input)).rejects.toThrow(full)
+    })
+
+    test("a spawn that throws during setup returns its reservation", async () => {
+      // given
+      await launch()
+      // when
+      const task = await launch({
+        onSessionCreated: async () => {
+          throw new Error("setup failed")
+        },
+      })
+      // then
+      expect(task.status).toBe("error")
+      await expectOneFreeSlot()
+    })
+
+    test("a launch rejected during registration cannot start later or hold a slot", async () => {
+      // given
+      await launch()
+      const marker = spyOn(
+        cast<{ updateBackgroundTaskMarker: (parent: string) => void }>(manager),
+        "updateBackgroundTaskMarker",
+      )
+      marker.mockImplementationOnce(() => {
+        throw new Error("marker failed")
+      })
+      // when
+      try {
+        await expect(manager.launch(input)).rejects.toThrow("marker failed")
+      } finally {
+        marker.mockRestore()
+      }
+      // then
+      await expectOneFreeSlot()
+      expect(manager.getTasksByParentSession("root").filter((task) => task.status === "running")).toHaveLength(2)
+    })
+
+    test("two simultaneous cancellations return only the cancelled child's slot", async () => {
+      // given
+      await launch()
+      const child = await launch()
+      // when
+      await Promise.all([manager.cancelTask(child.id), manager.cancelTask(child.id)])
+      // then
+      await expectOneFreeSlot()
+    })
+
+    test("an unadmitted resume releases its slot on cancellation", async () => {
+      // given
+      await configure(2, 1)
+      const child = await launch()
+      if (!child.sessionId) throw new Error("Missing child session")
+      await tryCompleteTaskForTest(manager, child)
+      await launch()
+      // when
+      const queued = await manager.resume({ ...input, sessionId: child.sessionId })
+      expect(queued.status).toBe("pending")
+      await expect(manager.launch(input)).rejects.toThrow(full)
+      expect(await manager.cancelTask(child.id)).toBe(true)
+      // then
+      expect((await launch({ agent: "other" })).status).toBe("running")
+      await expect(manager.launch(input)).rejects.toThrow(full)
+    })
+
+    test("reserving the same ID twice at capacity and releasing twice leaves the other ID alone", async () => {
+      // given
+      await launch()
+      const first = await manager.reserveSubagentSpawn("root", "same-task")
+      // when
+      const second = await manager.reserveSubagentSpawn("root", "same-task")
+      expect(second.descendantCount).toBe(2)
+      await expect(manager.launch(input)).rejects.toThrow(full)
+      first.rollback()
+      second.release()
+      // then
+      await expectOneFreeSlot()
+    })
+
+    test("shutdown during lineage lookup cannot leave a late reservation", async () => {
+      // given
+      const pending = manager.launch(input)
+      // when
+      await manager.shutdown()
+      // then
+      await expect(pending).rejects.toThrow("shutdown")
+      expect(manager["liveDescendantsByRoot"].size).toBe(0)
+    })
+
+    test("shutdown clears running, waiting and blocking reservations across roots", async () => {
+      // given
+      await configure(2, 1)
+      const first = await launch()
+      const queued = await launch()
+      await manager.reserveSubagentSpawn("other-root")
+      expect(manager["liveDescendantsByRoot"].get("root")).toEqual(new Set([first.id, queued.id]))
+      expect(manager["liveDescendantsByRoot"].size).toBe(2)
+      // when
+      await manager.shutdown()
+      // then
+      expect(manager["liveDescendantsByRoot"].size).toBe(0)
+    })
+
+    test("deleting a parent keeps a running child counted if its abort fails", async () => {
+      // given
+      await launch()
+      const child = await launch()
+      mockClient.session.abort = async () => ({ error: "abort failed" })
+      // when
+      manager.handleEvent({ type: "session.deleted", properties: { info: { id: "root" } } })
+      await settle()
+      // then
+      expect(child.status).toBe("running")
+      await expect(manager.launch(input)).rejects.toThrow(full)
+    })
+  })
+
   describe("launch() returns immediately with pending status", () => {
     test("should return task with pending status immediately", async () => {
       // given
@@ -4124,8 +4473,7 @@ describe("BackgroundManager - Non-blocking Queue Integration", () => {
 
       getTaskMap(manager).set(task.id, task)
       getQueuesByKey(manager).set(concurrencyKey, [{ task, input }])
-      getRootDescendantCounts(manager).set("session-root", 2)
-      getPreStartDescendantReservations(manager).add(task.id)
+      manager["liveDescendantsByRoot"].set("session-root", new Set([task.id, "sibling"]))
       stubNotifyParentSession(manager)
 
       cast<{
@@ -4138,7 +4486,7 @@ describe("BackgroundManager - Non-blocking Queue Integration", () => {
       await processKeyForTest(manager, concurrencyKey)
 
       // then
-      expect(getRootDescendantCounts(manager).get("session-root")).toBe(1)
+      expect(manager["liveDescendantsByRoot"].get("session-root")).toEqual(new Set(["sibling"]))
     })
 
     test("should keep the next queued task when the first task is cancelled during session creation", async () => {
@@ -4384,6 +4732,7 @@ describe("BackgroundManager - Non-blocking Queue Integration", () => {
       expect(updatedTask?.sessionId).toBeUndefined()
       expect(promptAsyncSessionIDs).not.toContain(createdSessionID)
       expect(abortCalls).toEqual([createdSessionID])
+      expect(manager["liveDescendantsByRoot"].has("parent-session")).toBe(false)
       expect(getConcurrencyManager(manager).getCount("test-agent")).toBe(0)
     })
 
@@ -4477,7 +4826,7 @@ describe("BackgroundManager - Non-blocking Queue Integration", () => {
         expect(promptAsyncSessionIDs).toContain(createdSessionID)
         expect(abortCalls).toEqual([])
         expect(getConcurrencyManager(manager).getCount("test-agent")).toBe(0)
-        expect(getRootDescendantCounts(manager).has("parent-session")).toBe(false)
+        expect(manager["liveDescendantsByRoot"].has("parent-session")).toBe(false)
         expect(subagentSessions.has(createdSessionID)).toBe(true)
       } finally {
         resetClaudeCodeSessionState()
@@ -7289,6 +7638,44 @@ describe("BackgroundManager.pruneStaleTasksAndNotifications - removes pruned tas
 
     //#then
     expect(getQueuesByKey(manager).get(key)).toBeUndefined()
+
+    manager.shutdown()
+  })
+
+  test("ends the running attempt of a pruned stale task with the task's error", () => {
+    //#given
+    const manager = createBackgroundManager()
+    const startedAt = new Date(Date.now() - 31 * 60 * 1000)
+    const staleTask = createMockTask({
+      id: "task-stale-attempt",
+      sessionId: "session-stale-attempt",
+      parentSessionId: "parent-session",
+      status: "running",
+      startedAt,
+      currentAttemptID: "att_stale",
+      attempts: [
+        {
+          attemptId: "att_stale",
+          attemptNumber: 1,
+          sessionId: "session-stale-attempt",
+          status: "running",
+          startedAt,
+        },
+      ],
+    })
+    getTaskMap(manager).set(staleTask.id, staleTask)
+
+    //#when
+    pruneStaleTasksAndNotificationsForTest(manager)
+
+    //#then
+    const attempt = staleTask.attempts?.[0]
+    expect(attempt?.status).toBe("error")
+    expect(attempt?.completedAt).toBeInstanceOf(Date)
+    expect(attempt?.error).toContain("timed out")
+    expect(staleTask.status).toBe("error")
+    expect(staleTask.error).toBe(attempt?.error)
+    expect(staleTask.completedAt).toBe(attempt?.completedAt)
 
     manager.shutdown()
   })

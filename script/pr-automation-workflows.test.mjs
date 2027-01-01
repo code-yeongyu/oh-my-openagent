@@ -83,6 +83,21 @@ test("CLA signing and administrator rechecks remain reachable", () => {
   expect(w.jobs.cla.steps.some((step) => step.name === "Report CLA result on the current PR head")).toBe(true)
 })
 
+// On a pull request without the bot's request the action posts it and returns before it reads any signature.
+test("a signature that came before the bot's request is recorded by a second pass", () => {
+  const { cla } = workflow("cla").jobs
+  const [first, second, ...more] = cla.steps.filter((step) => step.uses?.startsWith("contributor-assistant/"))
+  expect(more).toEqual([])
+  expect(first["continue-on-error"]).toBe(true)
+  expect(second["continue-on-error"]).toBeUndefined()
+  expect(second.if).toContain(`steps.${first.id}.outcome == 'failure'`)
+  expect({ uses: second.uses, env: second.env, with: second.with }).toEqual({
+    uses: first.uses,
+    env: first.env,
+    with: first.with,
+  })
+})
+
 // Security contract (#16404): the signing action can only match logins, so its list names exactly one login per
 // exempt account id and no pattern; a wildcard once exempted any `bot*` or `*[bot]` login from its comment.
 test("the CLA signing action names one exact login per exempt account, no patterns", async () => {

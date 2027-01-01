@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url"
 import { isEngineCommand } from "./engine-commands.js"
 import { observedLaunch, operatorHostLaunch, withProductLaunchSpec } from "./host-launch.js"
 import { propagateResult, runChild, spawnNode } from "./child-process.js"
+import { ownRuntimeArgs } from "./own-runtime.js"
 import { capturedStdoutHandoff, privateFdHandoff } from "./private-fds.js"
 import { launchClaimsMemorySyncAtBoot } from "./memory-sync-boot.js"
 import { isHostStatusAll } from "./host-status-args.js"
@@ -22,6 +23,7 @@ import { isSelfUpdate } from "./update-args.js"
 import { readSetupSuggestionCache, spawnSetupSuggestionRefresh } from "./setup-detect-cache.js"
 import { refuseRetiredCommand } from "./retired-command.js"
 import { refuseSignInPrompt } from "./sign-in-hint.js"
+import { useShippedShell } from "./windows-shell.js"
 
 // A memory-sync launch reaches the engine through this entry, which claims before senpi's CLI loads (#11997).
 const ENGINE_BOOT_ENTRY = join(packageRoot, "bin", "lib", "engine-boot.js")
@@ -44,6 +46,7 @@ async function bootsWithMemorySyncClaim(args, env) {
 
 async function spawnSenpi(args, withExtension, captureStdout = false, operatorAgentDir = undefined) {
   const senpi = preparedSenpi()
+  await useShippedShell(loadEngine)
   const finalArgs = withExtension ? ["--extension", join(packageRoot, "plugin"), ...args] : args
   const engineEnv = senpiEnvironment(senpi.packageRoot)
   const env = operatorAgentDir === undefined ? engineEnv : withPinnedColdStart(engineEnv, operatorAgentDir)
@@ -51,7 +54,7 @@ async function spawnSenpi(args, withExtension, captureStdout = false, operatorAg
   const handoff = privateFdHandoff(env)
   if (!captureStdout && handoff === undefined && process.platform !== "win32" && typeof process.execve === "function") {
     try {
-      process.execve(process.execPath, [process.execPath, senpi.cliPath, ...finalArgs], env)
+      process.execve(process.execPath, [process.execPath, ...ownRuntimeArgs(), senpi.cliPath, ...finalArgs], env)
       return
     } catch {
       // A failed replacement still uses the signal-aware child path below.
@@ -63,18 +66,24 @@ async function spawnSenpi(args, withExtension, captureStdout = false, operatorAg
       : [senpi.cliPath, ...finalArgs]
   if (captureStdout) {
     // The descriptors are the private-fd contract's (capturedStdoutHandoff); only reading stdout needs this child.
-    const result = await runChild(process.execPath, childArgs, { ...capturedStdoutHandoff(env), captureStdout: true })
+    const result = await runChild(process.execPath, [...ownRuntimeArgs(), ...childArgs], {
+      ...capturedStdoutHandoff(env),
+      captureStdout: true,
+    })
     propagateResult(result)
     return { exitCode: result.status ?? 1, stdout: result.stdout }
   }
-  await spawnNode(childArgs[0], childArgs.slice(1), handoff ?? { env })
+  await spawnNode(childArgs[0], childArgs.slice(1), { ...(handoff ?? { env }), runtimeArgs: ownRuntimeArgs() })
 }
 
 // `omo remote attach`: the engine's attach TUI runs as a signal-forwarding child, never an execve replacement,
 // because this process serves the endpoint the TUI is attached to until the TUI exits.
 export async function runAttachTui(args) {
   const senpi = preparedSenpi()
-  await spawnNode(senpi.cliPath, args, { env: senpiEnvironment(senpi.packageRoot) })
+  await spawnNode(senpi.cliPath, args, {
+    env: senpiEnvironment(senpi.packageRoot),
+    runtimeArgs: ownRuntimeArgs(),
+  })
 }
 
 // Routine launch notices go straight to stderr: Bun renders every console.error line red on a
@@ -120,7 +129,7 @@ function setupSuggestionForLaunch() {
 
 export function rollbackMigrateCall(request) {
   const runtime = join(packageRoot, "plugin", "runtime", "rollback-migrate.js")
-  const result = spawnSync(process.execPath, [runtime], {
+  const result = spawnSync(process.execPath, [...ownRuntimeArgs(), runtime], {
     encoding: "utf8",
     input: JSON.stringify(request),
     env: senpiEnvironment(preparedSenpi().packageRoot),
@@ -147,6 +156,7 @@ export async function runLauncher(args = process.argv.slice(2)) {
     return
   }
   if (command === "thread") {
+    await useShippedShell(loadEngine)
     const [{ runThreadCommand }, { engineHostCall }] = await Promise.all([
       import("./thread.js"),
       import("./engine-host-call.js"),
@@ -167,6 +177,7 @@ export async function runLauncher(args = process.argv.slice(2)) {
   // The daemon is the engine's to run; omo only supplies the launch spec, the task settings from
   // the omo config (daemon-config.js), and an exit code the caller can branch on.
   if (command === "daemon") {
+    await useShippedShell(loadEngine)
     const [{ runDaemonCommand }, { engineHostCall }] = await Promise.all([
       import("./daemon.js"),
       import("./engine-host-call.js"),
@@ -254,6 +265,12 @@ export async function runLauncher(args = process.argv.slice(2)) {
     }
   }
   await spawnSenpi(args, true)
+}
+
+/** The engine's module; an install without one is reported in omo's own words first. */
+async function loadEngine() {
+  preparedSenpi()
+  return import("@code-yeongyu/senpi")
 }
 
 async function observeProductHost(socket, timeout, options) {

@@ -5,6 +5,7 @@ import { GitMemoryRepo, RecallLedger } from "@oh-my-opencode/memory-core"
 import { MemoryFakeExtensionAPI, memorySettings } from "./memory.test-support"
 import { MEMORY_NOTICE_CUSTOM_TYPE } from "./prompt"
 import { RECALL_CUSTOM_TYPE, createMemoryRecallWiring, resolveAgentRecallSettings } from "./recall-wiring"
+import { sessionWindowOf } from "./session-window"
 import { rmEfaultTolerant } from "./teardown.test-support"
 import type { RecallLedger as RecallLedgerType } from "@oh-my-opencode/memory-core"
 import {
@@ -301,18 +302,17 @@ describe("createMemoryRecallWiring collectCandidates", () => {
     // given
     const { repo, context } = await fixture(tempDirs)
     const wiring = wiringFor({ repo, identity: context })
-    const snapshot = {
-      id: SESSION_ID,
-      entries: [userEntry("m1", KUBERNETES_PROMPT), assistantEntry("seen", ROLLOUTS_PATH)],
-    }
+    const snapshot = sessionWindowOf(SESSION_ID, [
+      userEntry("m1", KUBERNETES_PROMPT),
+      assistantEntry("seen", ROLLOUTS_PATH),
+    ])
 
     // when
     const first = await wiring.collectCandidatesFromSnapshot(snapshot)
     const second = await wiring.collectCandidatesFromSnapshot(snapshot)
-    const unseen = await wiring.collectCandidatesFromSnapshot({
-      id: SESSION_ID,
-      entries: [userEntry("m1", KUBERNETES_PROMPT)],
-    })
+    const unseen = await wiring.collectCandidatesFromSnapshot(
+      sessionWindowOf(SESSION_ID, [userEntry("m1", KUBERNETES_PROMPT)]),
+    )
 
     // then
     expect(first).toBeUndefined()

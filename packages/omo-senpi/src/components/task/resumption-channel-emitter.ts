@@ -1,11 +1,14 @@
 import type { OmoTaskSettings } from "@oh-my-opencode/omo-config-core"
 import {
+  awaitingInputDetails,
   isOwnedTeamMemberTask,
+  resolveStateDir,
   type ListScope,
   type ListedTask,
   type StateDirConfig,
   type TaskRecord,
 } from "@oh-my-opencode/senpi-task"
+import { readDagNodeActivityAt } from "@oh-my-opencode/senpi-task/dag"
 
 import type { ComponentLogger, SenpiExtensionAPI } from "../../extension/types"
 import { isTerminal, taskStatusDescription } from "./status-row-format"
@@ -13,10 +16,42 @@ import { isTerminal, taskStatusDescription } from "./status-row-format"
 export const RESUMPTION_CHANNEL_STATE_EVENT = "wake_source_state"
 const RESUMPTION_CHANNEL_SOURCE = "senpi-task"
 
+/**
+ * How long a child may write nothing to its transcript log before the waiting parent is told once. The log gets a line
+ * per assistant message and tool call, so one long command is silent for all its run: test runs of up to an hour are
+ * ordinary, and twice that is not.
+ */
+const CHILD_SILENCE_LIMIT_MS = 2 * 60 * 60_000
+
 type ResumptionChannel = {
   readonly id: string
   readonly description: string
   readonly startedAtMs: number
+}
+
+type ChannelReport = {
+  readonly channels: readonly ResumptionChannel[]
+  /** senpi's `StalledWakeSourceItem`: children that cannot go on by themselves; an older senpi ignores the list. */
+  readonly stalled: readonly { readonly id: string; readonly description: string; readonly reason: string }[]
+  /** senpi's `SilentWakeSourceItem`. */
+  readonly silent: readonly { readonly id: string; readonly description: string; readonly sinceMs: number }[]
+}
+
+const NOTHING_LIVE: ChannelReport = { channels: [], stalled: [], silent: [] }
+
+export type ResumptionChannelClock = {
+  readonly now: () => number
+  /** Runs `run` once after `delayMs`, without keeping the process alive; the answer cancels it. */
+  readonly after: (delayMs: number, run: () => void) => () => void
+}
+
+const SYSTEM_CLOCK: ResumptionChannelClock = {
+  now: Date.now,
+  after: (delayMs, run) => {
+    const timer = setTimeout(run, delayMs)
+    timer.unref()
+    return () => clearTimeout(timer)
+  },
 }
 
 type ResumptionChannelEmitterManager = {
@@ -45,12 +80,15 @@ export type ResumptionChannelEmitterDeps = {
   readonly settings: OmoTaskSettings
   readonly isOwnedTeamMember?: OwnedTeamMemberResolver
   readonly logger?: Pick<ComponentLogger, "warn">
+  readonly clock?: ResumptionChannelClock
 }
 
 export function createResumptionChannelEmitter(deps: ResumptionChannelEmitterDeps): ResumptionChannelEmitter {
   const resolveOwnedTeamMember = deps.isOwnedTeamMember ?? isOwnedTeamMemberTask
   let active = false
-  let lastIds = ""
+  const clock = deps.clock ?? SYSTEM_CLOCK
+  let lastPublished = ""
+  let cancelSilenceCheck = () => {}
   let pending = Promise.resolve()
   let refreshQueued = false
 
@@ -59,10 +97,14 @@ export function createResumptionChannelEmitter(deps: ResumptionChannelEmitterDep
     return pending
   }
 
-  async function snapshot(): Promise<readonly ResumptionChannel[]> {
+  async function snapshot(): Promise<ChannelReport> {
     const sessionId = deps.sessionId()
-    if (sessionId === undefined) return []
+    if (sessionId === undefined) return NOTHING_LIVE
     const channels: ResumptionChannel[] = []
+    const stalled: ChannelReport["stalled"][number][] = []
+    const silent: ChannelReport["silent"][number][] = []
+    const now = clock.now()
+    let nextCheckMs: number | undefined
     // A workpool worker is claimed without a terminal notification, yet it is this session's child work (#10782).
     // An unreadable pool store must not cost this emission: it is logged once, and every record it can no longer
     // classify stays counted, so a store failure can delay "done" but never announce it while workers run.
@@ -97,21 +139,51 @@ export function createResumptionChannelEmitter(deps: ResumptionChannelEmitterDep
             taskSettings: deps.settings,
           })
       if (!background && !owned && poolStoreReadable) continue
-      channels.push({
-        id: record.task_id,
-        description: taskStatusDescription(record),
-        startedAtMs: Date.parse(record.created_at),
-      })
+      const id = record.task_id
+      const description = taskStatusDescription(record)
+      const startedAtMs = Date.parse(record.created_at)
+      channels.push({ id, description, startedAtMs })
+      const awaitingInput = awaitingInputDetails(record)
+      if (awaitingInput !== undefined) {
+        stalled.push({ id, description, reason: awaitingInput.explanation })
+        continue
+      }
+      const sinceMs = lastActivityMs(id, startedAtMs)
+      const isSilent = now - sinceMs >= CHILD_SILENCE_LIMIT_MS
+      if (isSilent) silent.push({ id, description, sinceMs })
+      const checkInMs = isSilent ? CHILD_SILENCE_LIMIT_MS : sinceMs + CHILD_SILENCE_LIMIT_MS - now
+      nextCheckMs = Math.min(nextCheckMs ?? checkInMs, checkInMs)
     }
-    return channels
+    cancelSilenceCheck()
+    cancelSilenceCheck = nextCheckMs === undefined ? () => {} : clock.after(nextCheckMs, checkSilence)
+    return { channels, stalled, silent }
+  }
+
+  function checkSilence(): void {
+    emitter.emitIfChanged().catch((error: unknown) => {
+      deps.logger?.warn("resumption channels: the check for silent children failed", {
+        error: error instanceof Error ? error.message : String(error),
+      })
+    })
+  }
+
+  function lastActivityMs(taskId: string, startedAtMs: number): number {
+    const writtenAt = readDagNodeActivityAt(resolveStateDir(deps.stateDir), taskId)
+    return writtenAt === undefined ? startedAtMs : Math.max(startedAtMs, Date.parse(writtenAt))
   }
 
   // senpi reads `items` (WakeSourceStateItem: id, description, startedAtMs); `channels` stays for
-  // existing readers. A change is a change of WHICH children are live, not only how many.
-  const idsOf = (channels: readonly ResumptionChannel[]) => channels.map((channel) => channel.id).join("\u0000")
+  // existing readers. A change is a change of WHICH children are live, stalled or silent, not only how many.
+  const keyOf = ({ channels, stalled, silent }: ChannelReport) =>
+    JSON.stringify([
+      channels.map(({ id }) => id),
+      stalled.map(({ id, reason }) => [id, reason]),
+      silent.map(({ id, sinceMs }) => [id, sinceMs]),
+    ])
 
-  function publish(channels: readonly ResumptionChannel[]): void {
-    lastIds = idsOf(channels)
+  function publish(report: ChannelReport): void {
+    lastPublished = keyOf(report)
+    const { channels, stalled, silent } = report
     deps.pi.events?.emit(RESUMPTION_CHANNEL_STATE_EVENT, {
       source: RESUMPTION_CHANNEL_SOURCE,
       // senpi#3864: children's work keeps the parent's lifecycle off "done" until it is delivered.
@@ -119,10 +191,14 @@ export function createResumptionChannelEmitter(deps: ResumptionChannelEmitterDep
       activeCount: channels.length,
       items: channels,
       channels,
+      // Always present, empty included: senpi reads an empty list as "this source watches its
+      // children and none of them is blocked right now". An older senpi ignores the lists.
+      stalled,
+      silent,
     })
   }
 
-  return {
+  const emitter: ResumptionChannelEmitter = {
     // Coalesce bursts of store mutations into the one queued refresh: while a refresh is queued
     // but has not started, its snapshot will list the current state when it runs, so later calls
     // only await that same chain tail. The flag clears the moment a refresh starts building its
@@ -134,9 +210,9 @@ export function createResumptionChannelEmitter(deps: ResumptionChannelEmitterDep
       return enqueue(async () => {
         refreshQueued = false
         if (!active) return
-        const channels = await snapshot()
-        if (idsOf(channels) === lastIds) return
-        publish(channels)
+        const report = await snapshot()
+        if (keyOf(report) === lastPublished) return
+        publish(report)
       })
     },
     emitSessionStart: () => {
@@ -145,7 +221,11 @@ export function createResumptionChannelEmitter(deps: ResumptionChannelEmitterDep
     },
     emitShutdown: () => {
       active = false
-      return enqueue(() => publish([]))
+      return enqueue(() => {
+        cancelSilenceCheck()
+        publish(NOTHING_LIVE)
+      })
     },
   }
+  return emitter
 }

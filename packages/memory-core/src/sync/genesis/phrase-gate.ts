@@ -1,14 +1,19 @@
+import { stripDisplayControls } from "../../display-text.ts"
 import type { AccountHttp } from "../account/http.ts"
 
 /**
  * A device the service names as blocking phrase keys for this account (per-account phrase gate): it synced recently
  * without declaring the phrase capability, so it must update first. Labels only, never ids.
  */
+/** Why a device blocks a new recovery-phrase key (#16125). */
+export type PhraseKeyBlockerReason = "older_client" | "never_synced" | "duplicate_record"
+
 export interface PhraseKeyBlocker {
   readonly label: string
   readonly kind: string
   readonly platform: string
   readonly lastSyncAt: string
+  readonly reason?: PhraseKeyBlockerReason
 }
 
 /**
@@ -36,15 +41,12 @@ export interface PhraseRefusal {
 const MAX_BLOCKERS = 20
 const MAX_FIELD_CHARS = 120
 
-// Service-supplied text reaches a terminal: control characters (escape sequences included), bidi overrides and
-// isolates, zero-width and other invisible format characters are dropped, and the cap counts code points so a
-// surrogate pair is never cut in half.
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the class strips exactly the control characters
-const UNSAFE =
-  /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u180e\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\u3164\ufeff\uffa0\ufff9-\ufffb]/g
 // ZWNJ and ZWJ shape Persian, Indic and emoji labels, so they stay; a label made only of them still counts as blank.
 const JOINERS = /[\u200c\u200d]/g
-const clean = (value: string): string => Array.from(value.replace(UNSAFE, "")).slice(0, MAX_FIELD_CHARS).join("")
+const clean = (value: string): string => Array.from(stripDisplayControls(value)).slice(0, MAX_FIELD_CHARS).join("")
+
+const isBlockerReason = (value: unknown): value is PhraseKeyBlockerReason =>
+  value === "older_client" || value === "never_synced" || value === "duplicate_record"
 
 const blockerOf = (value: unknown): PhraseKeyBlocker | null => {
   if (typeof value !== "object" || value === null) return null
@@ -52,11 +54,13 @@ const blockerOf = (value: unknown): PhraseKeyBlocker | null => {
   const label = typeof row["label"] === "string" ? clean(row["label"]) : ""
   if (label.replace(JOINERS, "").trim().length === 0) return null
   const text = (key: string) => (typeof row[key] === "string" ? clean(row[key] as string) : "")
+  const reason = isBlockerReason(row["reason"]) ? row["reason"] : undefined
   return {
     label,
     kind: text("kind"),
     platform: text("platform"),
     lastSyncAt: text("lastSyncAt") || text("last_sync_at"),
+    ...(reason === undefined ? {} : { reason }),
   }
 }
 

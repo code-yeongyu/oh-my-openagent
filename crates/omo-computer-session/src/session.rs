@@ -2,6 +2,8 @@
 //! the thinnest `click` and `typeText`. Both verbs reach the backend only through the mutate
 //! funnel (`crate::mutate`); consent, receipts and settle policy are added there by later rows.
 
+use std::path::Path;
+
 use omo_computer_core::backend::{Backend, InputEvent, PermissionProbe, Refusal};
 use omo_computer_core::capabilities::{Capabilities, InputMode, LegacyCapabilities};
 use omo_computer_core::error::EngineCode;
@@ -9,11 +11,10 @@ use omo_computer_core::methods::Method;
 use omo_computer_core::params::{
     Button, ClickParams, ReportMode, SessionOpenParams, TypeTextParams,
 };
-use omo_computer_core::params::{StopPathStartParams, StopPathStopParams};
 use omo_computer_core::paths::Roots;
 use omo_computer_core::requests::{read_click, read_session_open, read_type_text, V1Request, Verb};
 use omo_computer_core::results::{
-    CapabilitiesReply, ExecReply, PermissionState, SessionOpened, StopPathStatus,
+    CapabilitiesReply, ConsentFault, ExecReply, PermissionState, SessionOpened,
 };
 use omo_computer_core::session_state::Tristate;
 use omo_computer_safety::{Call, Guard, HostAdditions, StopPolicy, TargetRef, Transport, VerbKind};
@@ -37,6 +38,8 @@ pub(crate) struct Opened {
         omo_computer_core::settings::ExactKeyTable<omo_computer_core::settings::ToolkitClass>,
     pub(crate) key_priming: bool,
     pub(crate) cursor: Option<crate::presence::reports::Publisher>,
+    /// `showCursor`: the user sees where the agent acts unless they turned it off.
+    pub(crate) show_cursor: bool,
     pub(crate) preview_enabled: bool,
     pub(crate) report_mode: ReportMode,
     pub(crate) tag: u64,
@@ -50,6 +53,7 @@ pub struct Session {
     pub(crate) opened: Option<Opened>,
     pub(crate) funnel: Funnel,
     pub(crate) refs: crate::refs::RefRegistry,
+    pub(crate) handles: crate::apps::Handles,
     pub(crate) frames: crate::frames::FrameStore,
     pub(crate) trace: crate::trace::Trace,
     /// The session-scoped display-awake hold (design row C22).
@@ -57,6 +61,9 @@ pub struct Session {
     pub(crate) settle: crate::settle::SettleState,
     /// Highest trusted eval action sequence consumed in this engine session.
     pub(crate) eval_click_high_water: u64,
+    /// What `session.open` gave its host for `stopPath.resume`; empty before the first one.
+    pub(crate) resume_token: String,
+    pub(crate) down: crate::intervention::Down,
 }
 
 impl Drop for Session {
@@ -64,6 +71,8 @@ impl Drop for Session {
         if self.funnel.control.presence.is_shown() {
             self.close_control();
         }
+        // Nobody is left to answer to; the failure is logged.
+        let _ = self.release_holds();
     }
 }
 
@@ -81,6 +90,14 @@ impl Session {
         Self::build(backend, Guard::for_roots(roots), Funnel::for_roots(roots))
     }
 
+    /// An engine that can take no lock and reads only, and says `why`.
+    #[must_use]
+    pub fn read_only(backend: Box<dyn Backend>, state: &Path, why: ConsentFault) -> Self {
+        let mut session = Self::with_guard(backend, Guard::for_state(state));
+        session.set_consent_source(Box::new(why));
+        session
+    }
+
     #[must_use]
     pub fn with_guard(backend: Box<dyn Backend>, guard: Guard) -> Self {
         Self::build(backend, guard, Funnel::in_memory())
@@ -96,11 +113,22 @@ impl Session {
         if self.opened.is_some() {
             self.close_control();
         }
+        self.release_holds()?;
         self.opened = None;
+        self.handles = crate::apps::Handles::default();
         self.eval_click_high_water = 0;
         self.reset_cell();
+        let artifacts = request.config.as_ref().map(|config| &config.artifacts);
+        let audit_log = artifacts.and_then(|kept| kept.audit_log.as_ref());
+        let screenshot_gc = artifacts.and_then(|kept| kept.screenshot_gc.as_ref());
+        if let Some(store) = self.artifacts() {
+            store.keep_for(screenshot_gc);
+        }
+        self.funnel
+            .set_audit_off(audit_log.and_then(|log| log.enabled) == Some(false));
+        self.funnel.set_telemetry(request.telemetry);
         self.guard.open(policy, HostAdditions::default())?;
-        self.opened = Some(Opened {
+        let opened = Opened {
             toolkit_routes: request
                 .config
                 .as_ref()
@@ -111,11 +139,12 @@ impl Session {
                 .or_else(|| request.config.as_ref()?.input.macos_key_priming)
                 .unwrap_or(false),
             cursor: None,
+            show_cursor: request.show_cursor != Some(false),
             preview_enabled: request.config.as_ref().and_then(|c| c.capture.preview) == Some(true),
             report_mode: request.report_mode,
             tag: random_u64(),
             settings: crate::intervention::OpenSettings::read(&request),
-        });
+        };
         let resume_token = format!("{:016x}{:016x}", random_u64(), random_u64());
         // Row 21 (A-IS-62, R70ai): the open request's stop_hotkey is compared with the consent file's.
         let stop_hotkey = request
@@ -123,55 +152,26 @@ impl Session {
             .as_ref()
             .and_then(|config| config.stop.stop_hotkey.as_deref());
         self.open_control(&resume_token[..16], stop_hotkey)?;
+        // A refused open leaves the session closed: exec verbs read this state first.
+        self.opened = Some(opened);
+        // The host's consent grants the hold; a session can only decline it.
+        self.funnel.control.guard_policy = omo_computer_core::backend::input_guard::GuardPolicy {
+            engine_tag: self.opened.as_ref().map(|opened| opened.tag),
+            hold: self.consent().view().foreground_input_lock
+                && request
+                    .config
+                    .as_ref()
+                    .and_then(|config| config.consent.foreground_input_lock)
+                    != Some(false),
+        };
         self.register_cursor();
         self.funnel.sweep(SweepTrigger::Open);
         self.open_trace(request.trace, &resume_token[..16]);
+        self.resume_token.clone_from(&resume_token);
         Ok(SessionOpened {
             capabilities: self.capabilities(),
             resume_token,
         })
-    }
-
-    /// `stopPath.start`: arms (or re-arms a parked) stop listener.
-    pub fn stop_path_start(&mut self, params: StopPathStartParams) -> StopPathStatus {
-        // Row 21 (A-IS-62 rev 5, R70aq): the wire entry is `stop_path_start_checked`; this form
-        // keeps its callers' shape and answers the status either way.
-        self.stop_path_start_checked(params)
-            .unwrap_or_else(|_| self.stop_path_status())
-    }
-
-    /// `stopPath.start{chord?}` as the engine answers it: the configured chord is armed FIRST, as
-    /// before, then a carried chord is compared through the one parser.
-    ///
-    /// # Errors
-    /// Row 21 (A-IS-62 rev 5, R70aq): a carried chord that differs from the consent file's or does
-    /// not parse: the call is refused, nothing is disarmed, and the hand reads tampered.
-    pub fn stop_path_start_checked(
-        &mut self,
-        params: StopPathStartParams,
-    ) -> Result<StopPathStatus, Refusal> {
-        let StopPathStartParams { chord } = params;
-        // R70as(3): an unreadable configured chord arms NOTHING and refuses.
-        self.refuse_unreadable_chord()?;
-        let status = self.arm_configured_chord();
-        self.refuse_carried_chord(chord.as_deref(), "stopPath.start")?;
-        Ok(status)
-    }
-
-    /// `stopPath.stop{source}`: latches and commits the stop.
-    pub fn stop_path_stop(&mut self, params: StopPathStopParams) -> StopPathStatus {
-        self.stop_control(params.source.as_deref())
-    }
-
-    /// `stopPath.heartbeat` from the session's host.
-    pub fn stop_path_heartbeat(&mut self) {
-        self.guard.heartbeat();
-        self.reconcile_stop();
-    }
-
-    #[must_use]
-    pub fn stop_path_status(&self) -> StopPathStatus {
-        self.guard.status()
     }
 
     /// The capabilities in the open session's report mode; with no session, the v1 shape.
@@ -186,14 +186,27 @@ impl Session {
         }
     }
 
-    pub fn close(&mut self) {
+    #[must_use]
+    pub const fn is_open(&self) -> bool {
+        self.opened.is_some()
+    }
+
+    /// Closes the session whatever becomes of its held input.
+    ///
+    /// # Errors
+    /// `InputFailed` when a key or button may still be down.
+    pub fn close(&mut self) -> Result<(), Refusal> {
+        self.handles = crate::apps::Handles::default();
         self.eval_click_high_water = 0;
         self.reset_cell();
         self.close_control();
+        self.clear_cursor();
+        let released = self.release_holds();
         if self.opened.take().is_some() {
             self.funnel.sweep(SweepTrigger::IdleExit);
             self.close_trace();
         }
+        released
     }
 
     /// The point is in the coordinate space of the frame the call names (or the target's
@@ -405,7 +418,7 @@ mod tests {
             .expect("open");
         assert!(matches!(opened.capabilities, CapabilitiesReply::Object(_)));
         assert_eq!(opened.resume_token.len(), 32);
-        session.close();
+        session.close().expect("nothing is down");
         assert!(matches!(
             session.capabilities(),
             CapabilitiesReply::Legacy(_)

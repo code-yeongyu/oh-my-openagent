@@ -54,8 +54,15 @@ export type RemoteAttach = {
   readonly detached: Promise<AttachEnd>
   /** Every event of this attach in order, replayed from the latest snapshot for a listener added later. */
   readonly onEvent: (listener: (event: RemoteAttachEvent) => void) => () => void
-  /** One page of older history; entries too large to fetch are marked `too_large`. */
-  readonly read: (options?: { readonly before?: string; readonly tail?: number }) => Promise<ReadPage>
+  /**
+   * One page of older history; entries too large to fetch are marked `too_large`. `waitMs` is for a session on this
+   * device's own engine. The relay ends a read after 30 s itself, so it is not looked at here.
+   */
+  readonly read: (options?: {
+    readonly before?: string
+    readonly tail?: number
+    readonly waitMs?: number | undefined
+  }) => Promise<ReadPage>
   /**
    * Sends one engine RPC record, unchanged, to the attached session's host on this connection's delegated channel
    * (`session.command {attach, rpc, delegated: true}`) and settles with the first command state that is not a progress
@@ -284,16 +291,22 @@ export function openAttach(
                 reject(error)
               })
           }),
-        read: (options = {}) =>
-          withDeadline(
+        read: (options = {}) => {
+          const controller = new AbortController()
+          return withDeadline(
             client.read(attach, {
               ...(options.before === undefined ? {} : { before_entry_id: options.before }),
               ...(options.tail === undefined ? {} : { tail: options.tail }),
+              signal: controller.signal,
             }),
             timers,
             ATTACH_READ_WAIT_MS,
-            () => new LocalApiError("request_timeout", "session read timed out"),
-          ),
+            () => {
+              controller.abort()
+              return new LocalApiError("request_timeout", "session read timed out")
+            },
+          )
+        },
         // The local side ends whatever the service answers: a refused or timed-out detach still rejects, so the caller
         // knows the remote attachment may live on, but this attach no longer holds the connection's subscription.
         detach: async () => {

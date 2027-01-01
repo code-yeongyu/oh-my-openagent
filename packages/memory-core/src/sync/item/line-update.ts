@@ -79,6 +79,9 @@ function lineHunks(a: readonly string[], b: readonly string[]): Hunk[] | null {
   const n = a.length - head - tail
   const m = b.length - head - tail
   if (n === 0 && m === 0) return []
+  // #16138: fast path for pure insert/delete avoids O(M^2) Myers allocation while keeping the #12526 MAX_EDITS bound.
+  if (n === 0) return m <= MAX_EDITS ? [{ from: head, to: head, lines: b.slice(head, head + m) }] : null
+  if (m === 0) return n <= MAX_EDITS ? [{ from: head, to: head + n, lines: [] }] : null
   const script = myersScript(a.slice(head, head + n), b.slice(head, head + m))
   if (script === null) return null
   const hunks: Hunk[] = []

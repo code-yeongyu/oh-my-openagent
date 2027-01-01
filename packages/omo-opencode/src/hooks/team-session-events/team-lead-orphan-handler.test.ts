@@ -78,7 +78,7 @@ describe("createTeamLeadOrphanHandler", () => {
     const teamRunId = randomUUID()
     await seedRuntimeState(createRuntimeState(teamRunId), config)
     const deleteTeamSpy = spyOn(deleteTeamModule, "deleteTeam")
-    deleteTeamSpy.mockResolvedValue({ removedLayout: true, removedWorktrees: [] })
+    deleteTeamSpy.mockResolvedValue({ removedLayout: true, removedWorktrees: [], keptWorktrees: [] })
     const handler = createTeamLeadOrphanHandler(config)
 
     // when
@@ -114,7 +114,7 @@ describe("createTeamLeadOrphanHandler", () => {
       role: "lead",
     })
     const deleteTeamSpy = spyOn(deleteTeamModule, "deleteTeam")
-    deleteTeamSpy.mockResolvedValue({ removedLayout: false, removedWorktrees: [] })
+    deleteTeamSpy.mockResolvedValue({ removedLayout: false, removedWorktrees: [], keptWorktrees: [] })
     const handler = createTeamLeadOrphanHandler(config)
 
     // when
@@ -152,7 +152,7 @@ describe("createTeamLeadOrphanHandler", () => {
       role: "lead",
     })
     const deleteTeamSpy = spyOn(deleteTeamModule, "deleteTeam")
-    deleteTeamSpy.mockResolvedValue({ removedLayout: false, removedWorktrees: [] })
+    deleteTeamSpy.mockResolvedValue({ removedLayout: false, removedWorktrees: [], keptWorktrees: [] })
     const handler = createTeamLeadOrphanHandler(config)
 
     // when

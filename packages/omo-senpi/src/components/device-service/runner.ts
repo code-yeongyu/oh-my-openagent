@@ -1,3 +1,4 @@
+import { inheritedRuntimeArgs } from "@oh-my-opencode/utils/inherited-runtime-args"
 import { spawn } from "node:child_process"
 
 // The bootstrap itself runs in its own omo process (the internal `omo __device-service-bootstrap --json` entry, never a
@@ -65,7 +66,7 @@ export function runBootstrapWorker(
 ): Promise<BootstrapReport | undefined> {
   const execPath = options.execPath ?? process.execPath
   const [command, ...args] = omoBin.endsWith(".js")
-    ? [execPath, omoBin, ...BOOTSTRAP_ARGS]
+    ? [execPath, ...inheritedRuntimeArgs(), omoBin, ...BOOTSTRAP_ARGS]
     : [omoBin, ...BOOTSTRAP_ARGS]
   return new Promise((resolve, reject) => {
     const child = spawn(command ?? omoBin, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true })

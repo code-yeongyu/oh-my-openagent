@@ -36,6 +36,7 @@ export interface ExtensionOutputPaths {
   computerUseOutputPath: string
   gatewayStoreWorkerOutputPath: string
   threadSdkOutputPath: string
+  remoteSdkOutputPath: string
 }
 
 export type SharedExtensionBuild = { root: string } & ExtensionOutputPaths & BuildResult

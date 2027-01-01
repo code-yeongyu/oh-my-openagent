@@ -126,18 +126,28 @@ impl CaptureHelper for FakeHelper {
     }
 }
 
+/// The SkyLight fake: one pixel repeated, or a fault.
 pub struct FakeSkylight {
     pub calls: u32,
-    pub alpha: u8,
+    pub answer: Result<[u8; 4], CaptureFault>,
+}
+
+impl FakeSkylight {
+    pub const OPAQUE: Self = Self::answering(Ok([10, 20, 30, 255]));
+    pub const TRANSPARENT: Self = Self::answering(Ok([0, 0, 0, 0]));
+
+    pub const fn answering(answer: Result<[u8; 4], CaptureFault>) -> Self {
+        Self { calls: 0, answer }
+    }
 }
 
 impl SkylightCapture for FakeSkylight {
     fn capture_window(&mut self, _number: u32) -> Result<RawFrame, CaptureFault> {
         self.calls += 1;
-        Ok(RawFrame {
+        self.answer.map(|pixel| RawFrame {
             width: 4,
             height: 2,
-            rgba: [10, 20, 30, self.alpha].repeat(8),
+            rgba: pixel.repeat(8),
         })
     }
 }

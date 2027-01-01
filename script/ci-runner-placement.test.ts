@@ -330,6 +330,7 @@ const MACOS =
   "macOS: hosted; the OMO_MACOS_RUNNER switch covers ci.yml's compute legs only, where the start watchdog runs (#16412)"
 const RELEASE_LANE =
   "release path: placed by the omo-release lane (#16569); hosted keeps npm provenance (OIDC) and publish keys"
+const DARWIN_REBUILD = "Darwin provenance requires GitHub-hosted runners throughout the rebuild"
 const RELEASE_KEYLESS =
   "keyless half of a release job split from its key job (#16569): publish.yml also runs on workflow_run, which a fork's CI run can start, so the file names no dedicated runner"
 const PR_EVENT_SIGNAL =
@@ -339,6 +340,8 @@ const FORK_DATA_BOOKKEEPING =
 
 const MUTATES_HOST =
   "loads a kernel module, adds an input device and starts Xorg; its probe refuses any runner but a GitHub-hosted one (xorg-uinput-probe.ts)"
+const OWN_DESKTOP =
+  "installs a window manager and an X server with apt and runs a whole desktop session; the live rows need a host no other job shares"
 const REAL_FILESYSTEMS =
   "loop-mounts btrfs and ext4 images and loads the zfs module; the InstaBox VM kernel has no btrfs (#16872)"
 const DEPLOY_DRY_RUN =
@@ -364,6 +367,8 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "ci.yml/macos-start-watchdog ubuntu-26.04": PUBLIC_CI,
   "ci.yml/macos-test-1-status ubuntu-26.04": PUBLIC_CI,
   "ci.yml/macos-test-2-status ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/native-binary-parity ubuntu-26.04":
+    "Only reports status for the unselected OS on a single-platform PR (#18156)",
   "ci.yml/omo-ai-payload-check ubuntu-26.04": PUBLIC_CI,
   "ci.yml/save-shard-timings ubuntu-26.04": PUBLIC_CI,
   "ci.yml/senpi-bundle-check ubuntu-26.04": PUBLIC_CI,
@@ -401,6 +406,7 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "refresh-release-state.yml/alert ubuntu-26.04": PUBLIC_CI,
   "refresh-release-state.yml/generate ubuntu-26.04": PUBLIC_CI,
   "review-evidence.yml/review-evidence ubuntu-26.04": PUBLIC_CI,
+  "review-evidence.yml/tla-mutations ubuntu-26.04": PUBLIC_CI,
   "sdk-parity.yml/sdk-parity ubuntu-26.04": PUBLIC_CI,
   "stats.yml/stats ubuntu-26.04": PUBLIC_CI,
   "trust-mutations.yml/mutations ubuntu-26.04": PUBLIC_CI,
@@ -409,6 +415,7 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "web-deploy.yml/build ubuntu-26.04": PUBLIC_CI,
   "web-deploy.yml/verify ubuntu-26.04": PUBLIC_CI,
   "computer-live-linux.yml/xorg-uinput ubuntu-26.04": MUTATES_HOST,
+  "computer-live-linux.yml/xvnc-scenarios ubuntu-26.04": OWN_DESKTOP,
   "isolation-linux-fs.yml/linux-fs ubuntu-26.04": REAL_FILESYSTEMS,
   "get-worker-deploy.yml/deploy-dry-run ubuntu-24.04": DEPLOY_DRY_RUN,
   "web-deploy.yml/deploy-dry-run ubuntu-24.04": DEPLOY_DRY_RUN,
@@ -445,6 +452,9 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "computer-live-windows-lease.yml/lease windows-11-arm": WINDOWS,
   "computer-live-windows-lease.yml/lease windows-latest": WINDOWS,
   "computer-live-windows-lease.yml/placement-reader windows-latest": WINDOWS,
+  "computer-live-windows-lease.yml/capture windows-latest": WINDOWS,
+  "computer-live-windows-lease.yml/presence windows-11-arm": WINDOWS,
+  "computer-live-windows-lease.yml/presence windows-latest": WINDOWS,
   "computer-uia-settle.yml/uia-settle windows-11-arm": WINDOWS,
   "computer-uia-settle.yml/uia-settle windows-latest": WINDOWS,
   "computer-sentinel-macos.yml/sentinel-selftest macos-15": MACOS,
@@ -470,6 +480,7 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "publish-platform.yml/desktop-engine ubuntu-22.04-arm": ARM64,
   "publish-platform.yml/desktop-engine windows-11-arm": WINDOWS,
   "publish-platform.yml/desktop-engine windows-latest": WINDOWS,
+  "publish-platform.yml/instabox-start-watch ubuntu-24.04": RELEASE_LANE,
   "publish-platform.yml/operator-darwin ubuntu-24.04": RELEASE_LANE,
   "publish-platform.yml/publish ubuntu-24.04": RELEASE_LANE,
   "publish-platform.yml/smoke-linux-arm64 ubuntu-24.04-arm": ARM64,
@@ -493,6 +504,11 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "publish.yml/tag-prepared-source ubuntu-24.04": RELEASE_LANE,
   "publish.yml/unpin-ci ubuntu-24.04": RELEASE_LANE,
   "publish.yml/verify-exact-pinned-stamp ubuntu-24.04": RELEASE_LANE,
+  "rebuild-darwin-hosted.yml/attest ubuntu-24.04": DARWIN_REBUILD,
+  "rebuild-darwin-hosted.yml/build ubuntu-24.04": DARWIN_REBUILD,
+  "rebuild-darwin-hosted.yml/engine macos-26": DARWIN_REBUILD,
+  "rebuild-darwin-hosted.yml/helpers macos-26": DARWIN_REBUILD,
+  "rebuild-darwin-hosted.yml/validate ubuntu-24.04": DARWIN_REBUILD,
   "windows-flake-soak.yml/soak windows-latest": WINDOWS,
 }
 
@@ -878,6 +894,22 @@ describe("macOS and Windows runner switches (#16412, #16742)", () => {
     if (!isRecord(probe)) throw new Error("placement-reader probe step missing")
     const run = String(probe["run"] ?? "")
     expect(run).toContain("./script/qa/computer/pool/windows-placement-reader-guard.sh")
+  })
+
+  test("#then the opt-in capture legs are graded by the one shared single-test guard", () => {
+    const workflow = workflows.get("computer-live-windows-lease.yml")
+    const dispatch = workflow?.on ?? workflow?.true
+    const inputs = isRecord(dispatch) && isRecord(dispatch["workflow_dispatch"]) ? dispatch["workflow_dispatch"] : {}
+    expect(inputs["inputs"]).toMatchObject({ run_capture: { type: "boolean", required: true, default: false } })
+
+    const job = workflow?.jobs?.["capture"]
+    expect(job).toMatchObject({
+      if: "inputs.run_capture",
+      env: { GUARD: "./script/qa/computer/pool/windows-placement-reader-guard.sh" },
+    })
+    const steps = Array.isArray(job?.["steps"]) ? job["steps"].filter(isRecord) : []
+    const graded = steps.flatMap((step) => String(step["run"] ?? "").match(/^"\$GUARD" "\$log" \S+$/gm) ?? [])
+    expect(graded).toEqual(['"$GUARD" "$log" capture_marker_pixels', '"$GUARD" "$log" capture_session0_refused'])
   })
 
   test.skipIf(POSIX_WORKFLOW_ONLY)(

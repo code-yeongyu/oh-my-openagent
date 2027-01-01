@@ -6,7 +6,7 @@ use omo_computer_core::params::ReportMode;
 
 use super::super::record::target_id;
 use super::{binding, Admitted, Mutation, Record, Refused};
-use crate::grant::Plan;
+use crate::grant::{Plan, CANCELLED};
 use crate::{Session, NOT_OPEN};
 
 impl Session {
@@ -28,10 +28,15 @@ impl Session {
         self.funnel.audit().admit()?;
         let call_id = mutation.call_id.clone().unwrap_or_else(mint_call_id);
         self.reconcile_stop();
+        self.funnel.control.interrupted = None;
         let mut epoch = self.guard.supervisor().stop_epoch();
         let target = target_id(&mutation.call.target);
         let secure = self.funnel.secure.secure(self.backend.as_ref(), target);
         let mut record = Record::new(&self.funnel, &mutation, &call_id, secure);
+        if self.funnel.control.cancel.is_requested() {
+            let stage = Some("Lease".to_owned());
+            return Err(self.refuse_stamped(record, stage, CANCELLED.into(), object));
+        }
         if let Some(blocked) = self.funnel.cell.blocked() {
             let mut out = Refused::from(blocked);
             out.detail = self
@@ -54,6 +59,11 @@ impl Session {
                     && out.refusal.code
                         == omo_computer_core::error::EngineCode::BackgroundUnavailable
                     && out.refusal != super::super::route::UNADDRESSED_BACKGROUND
+                    && self
+                        .funnel
+                        .control
+                        .no_lease_here(self.backend.as_mut())
+                        .is_none()
                 {
                     out.detail = Some(Box::new(
                         serde_json::json!({"nextCall":"computer.control.acquire({ reason })"}),
@@ -91,6 +101,12 @@ impl Session {
         let waited_ms = match busy {
             Ok(waited_ms) => waited_ms,
             Err(busy) => {
+                // A cancel ends the wait early; the target is not what kept the call.
+                let busy = if self.funnel.control.cancel.is_requested() {
+                    CANCELLED.into()
+                } else {
+                    busy
+                };
                 return Err(self.refuse_stamped(record, Some("Busy".to_owned()), busy, object));
             }
         };
@@ -130,6 +146,8 @@ impl Session {
             pausing,
             route,
             escalation,
+            page: None,
+            waited: waited_ms > 0,
         };
         Ok((plan, admitted))
     }

@@ -1,3 +1,29 @@
+## 2026-12-30 - Keep a running Windows runtime whole (#18208)
+
+Windows renames a directory while a program in it runs, so the rename was no in-use check. Pruning now tries to open the runtime's programs for writing, before the rename, after it, and before it clears an abandoned `.prune-*` folder. The launcher is deleted first, so a runtime that starts in between stays whole.
+
+## 2026-12-20 - Load command handlers only on their routes (#17372)
+
+The package entry selects the home directory, runs legacy cleanup and handles help before importing command handlers. On Bun, host and daemon help each loaded 13 modules instead of 108 in an isolated launch.
+
+## 2026-12-28 - The compiled start prints its banner first (#18095)
+
+`showStartupBanner` in `startup-banner.ts` prints the banner, and the loading line of an interactive start, as soon as the embedded manifest is read: before provisioning, the trust stage and the re-execs. `OMO_STARTUP_BANNER_SHOWN` keeps the re-executed processes silent, and `takeStartupBannerShown` removes it before the engine starts. A start whose first argument is a single bare word may be a command, so its banner is still printed once no command has answered.
+
+## 2026-12-25 - Provisioning leaves nothing partial under a final name (#17910)
+
+`materializeProvisionedExecutable` moved to `provisioned-executable.ts`. On Windows it copies to a temporary file and renames it, compares an existing file byte for byte once (`omo.exe.verified` keeps the answer), moves a wrong file that is in use aside and retries a refused rename for about 3 seconds. `provisionEmbeddedRuntime` writes main files through `installFile` in `provisioned-file.ts`, as the shell pass does, and withdraws another build's marker first. The sweep of temporary files runs at every start, entry by entry, and never through a link. `bundled_shell_removed_again` is now `bundled_shell_missing_or_changed_again` and is printed once per build.
+
+## 2026-12-22 - Optional bundled shell pass in runtime provisioning (#17368)
+
+`provisionBundledShell` unpacks `native/shell/**` as the last step of `provisionLauncher`, after the main payload, the
+copy of the executable and the install receipts. Each file is written to a temporary name and renamed, and
+`native/shell/<host>/.provisioned` appears only when every file is in place. A start skips the pass when that marker matches
+and every shell file still has its size. A file lost under a valid marker is put back once per build, recorded in
+`.restored`; a later loss is only reported until the folder is deleted (#17717). A pass first removes the temporary files
+that ended processes left in that folder. A manifest entry may name a zstd-compressed `stored` asset; both the stored and the unpacked bytes are
+checked. Bytes that differ from the manifest still stop the start.
+
 ## 2026-12-20 - Refresh remote conversation clients (#17412)
 
 Regenerated the bundled clients so they release stopped watches on reused connections.

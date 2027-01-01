@@ -13,6 +13,7 @@ const REPO_ROOT = join(import.meta.dir, "..")
 const RUNTIMES = [
   ...runtimeArtifactPaths().map((artifact) => join("packages", "omo-senpi", "plugin", artifact)),
   "packages/omo-senpi/plugin/runtime/thread-sdk/sdk.js",
+  "packages/omo-senpi/plugin/runtime/remote-sdk/sdk.js",
 ]
 
 describe("the shipped SDK runtimes' raw TLS client hits", () => {

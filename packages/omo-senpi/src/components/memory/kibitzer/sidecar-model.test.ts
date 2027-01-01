@@ -11,7 +11,6 @@ import {
   kibitzerConfigurationFailure,
   resolveKibitzerSidecarModel,
 } from "./sidecar-model"
-import { KIBITZER_SIDECAR_TOOL_NAMES } from "./sidecar-prompt"
 import { createWakeToolBudget } from "./tools/budget"
 import { createKibitzerSidecarNudgeTool } from "./tools/nudge"
 
@@ -103,6 +102,47 @@ describe("resolveKibitzerSidecarModel", () => {
   )
 })
 
+describe("resolveKibitzerSidecarModel on the session's own model", () => {
+  // One OpenAI-compatible endpoint, as after a first setup with a custom provider: no category chain knows it.
+  const own: SenpiModelPort = { provider: "my-endpoint", id: "house-model" }
+  const other: SenpiModelPort = { provider: "my-endpoint", id: "frontier-1" }
+  const endpoint = { getAvailable: () => [other, own], find: () => undefined }
+  const resolve = (config: OmoConfig, over: Partial<Parameters<typeof resolveKibitzerSidecarModel>[0]> = {}) =>
+    resolveKibitzerSidecarModel({ config, registry: endpoint, sessionModel: own, ...over })
+
+  test("#given a default category without a connected model #when resolved #then the session's model answers at low effort and no other one", () => {
+    const resolution = resolve({ categories: {} })
+    expect(resolution).toMatchObject({
+      kind: "resolved",
+      category: "quick",
+      model: "my-endpoint/house-model",
+      thinking: "low",
+      fallbacks: [],
+    })
+    const reason = resolution.kind === "resolved" ? resolution.sessionModelFor : undefined
+    expect(reason?.category).toBe("quick")
+    expect(reason?.missingProviders).toContain("chatgpt-subscription")
+  })
+
+  test("#given a category that has a model #when resolved #then the session's model is not used", () => {
+    const both = { getAvailable: () => [own, model], find: registry.find }
+    const resolution = resolve(config, { registry: both })
+    expect(resolution).toMatchObject({ kind: "resolved", model: "omo-mock/mock-1" })
+    expect(resolution).not.toHaveProperty("sessionModelFor")
+  })
+
+  test.each<[string, OmoConfig, Partial<Parameters<typeof resolveKibitzerSidecarModel>[0]>]>([
+    ["the user pinned a model for it", { categories: { quick: { model: "openai/gone" } } }, {}],
+    ["the user turned it off", { categories: { quick: { disable: true } } }, {}],
+    ["the user chose another recall category", { categories: {} }, { category: "personal-recall" }],
+    ["the session's model is excluded", { categories: {}, exclude_models: ["my-endpoint/house-model"] }, {}],
+    ["the session's model is not connected", { categories: {} }, { sessionModel: { provider: "gone", id: "x" } }],
+    ["the session's model is unknown", { categories: {} }, { sessionModel: undefined }],
+  ])("#given %s #when resolved #then recall stays off", (_case, config, over) => {
+    expect(resolve(config, over).kind).toBe("unavailable")
+  })
+})
+
 // A catalog that knows every model below, and an availability list naming only the connected ones:
 // `find` answers for an unconnected provider's model exactly like the live catalog does (#9216).
 const CATALOG = [
@@ -188,7 +228,7 @@ describe("resolveKibitzerSidecarModel connected-first ordering (#9216)", () => {
     const start = createKibitzerSidecarChildStarter({
       cwd: "/workspace",
       sessionDir: "/state/recall/sidecars/cGFyZW50LTE",
-      agentDir: "/home/agent",
+      agentDir: () => "/home/agent",
       loadConfig: () => unconnectedPin,
       modelRegistry: () => connectedRegistry(["anthropic/claude-haiku-5-5"]) as unknown as ChildModelRegistry,
       loadPersona: () => "persona text",
@@ -202,7 +242,7 @@ describe("resolveKibitzerSidecarModel connected-first ordering (#9216)", () => {
 })
 
 describe("buildKibitzerSidecarSpec", () => {
-  test("#given the sidecar tools #when the spec is built #then exactly the five read-only names are visible, the seed is bare, and completion is per turn", () => {
+  test("#given the sidecar tools #when the spec is built #then exactly these are visible, the seed is bare, and completion is per turn", () => {
     const tools = [nudgeTool()]
 
     const spec = buildKibitzerSidecarSpec({
@@ -220,7 +260,7 @@ describe("buildKibitzerSidecarSpec", () => {
     })
 
     expect(spec.taskId).toBe("kibitzer-parent-1-3")
-    expect(spec.toolAllowlist).toEqual([...KIBITZER_SIDECAR_TOOL_NAMES])
+    expect(spec.toolAllowlist).toEqual(["nudge"])
     expect(spec.memberScopedTools).toBe(tools)
     expect(spec.memberScopedToolNames).toEqual(["nudge"])
     expect(spec).toMatchObject({
@@ -302,7 +342,7 @@ describe("createKibitzerSidecarChildStarter", () => {
   const base = {
     cwd: "/workspace",
     sessionDir: "/state/recall/sidecars/cGFyZW50LTE",
-    agentDir: "/home/agent",
+    agentDir: () => "/home/agent",
     loadConfig: () => config,
     // The resolver reads only the port half (getAvailable/find); the runner seam below never touches the rest.
     modelRegistry: () => registry as unknown as ChildModelRegistry,

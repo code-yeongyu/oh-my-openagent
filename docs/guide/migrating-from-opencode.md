@@ -2,7 +2,7 @@
 
 You've been running omo as the OpenCode plugin (oh-my-openagent 4.19.x, or a 5.x beta) and want the standalone `omo` command instead. This page walks that move, one command per step. Setup never writes to OpenCode's files, and you can run both editions side by side for as long as you like. The one OpenCode file omo does move, on its first session, is covered in [Keeping OpenCode around](#keeping-opencode-around).
 
-The standalone edition is called **OmO Native**. It ships as the npm package `omo-ai`, installs one command (`omo`), and runs a pinned senpi engine with the OMO extension built in. No host app, no plugin registration.
+The standalone edition is called **OmO Native**. It installs one command (`omo`) and runs a pinned senpi engine with the OMO extension built in. No host app, no plugin registration.
 
 Sections:
 
@@ -31,30 +31,31 @@ npm ls -g oh-my-openagent oh-my-opencode
 
 If bun installed it instead, it sits under `~/.bun/install/global/node_modules/`. Either way, `omo doctor` names the package, its version and the directory once OmO Native is in, so you don't have to hunt for it now.
 
-You don't have to remove anything before installing. The installer in the next step handles the stale command for you.
+You don't have to remove anything before installing.
 
-You need bun (recommended) or npm, and Node 24 or newer. Everything below uses bun; where npm differs, the note says so.
+You don't need bun, npm or Node: the script in the next step installs a standalone binary.
 
 ## Install
 
-Run the installer, not a raw `bun add -g`:
-
 ```bash
-bunx oh-my-openagent install --platform=native
+curl -fsSL https://get.omo.dev/install.sh | bash
 ```
 
-Without bun, use `npx oh-my-openagent install --platform=native`. It needs oh-my-openagent 5.0.0 or newer; 4.19.x has no `native` platform.
+On Windows, in PowerShell:
 
-What the command does, in order:
+```powershell
+irm https://get.omo.dev/install.ps1 | iex
+```
 
-1. Looks for a global `omo` owned by oh-my-openagent, oh-my-opencode or lazycodex and removes that one file. The package that owns it and every other command it installs stay in place. An installer doesn't get to uninstall someone's whole global package.
-2. Runs `bun add -g --trust omo-ai` (or `npm i -g omo-ai`).
-3. Checks that `omo --version` on your PATH now answers as omo-ai. If another `omo` still shadows it, the installer prints the exact `export PATH="...:$PATH"` line that fixes the order.
-4. Offers to run `omo setup` right away. With `--no-tui` it prints the command to run instead.
+The script installs `omo` into `~/.local/bin`. Open a new terminal and check it:
 
-Why the raw install isn't enough on an older machine: npm refuses to overwrite the existing `omo` (EEXIST), and bun installs beside it, so `omo --version` keeps printing `4.19.4`. The installer removes the stale command first.
+```bash
+omo --version
+```
 
-If you already ran `bun add -g --trust omo-ai` by hand and the old `omo` still wins, run the installer line anyway. It's idempotent, and it prints the repair it made.
+If that prints an older version, such as `4.19.4` or `5.1.164`, another `omo` comes first on your `PATH`. [Installing OmO](./install.md) shows how to find it. An `omo` from the npm package `omo-ai` goes away with `bun remove -g omo-ai` (or `npm uninstall -g omo-ai`); then delete `~/.bun/bin/omo` if it is still there.
+
+Then run `omo setup`.
 
 ## Setup
 
@@ -173,7 +174,7 @@ Update omo with its own command:
 omo update
 ```
 
-It prints the package-manager line it runs (`bun add -g --trust omo-ai`, or `npm i -g omo-ai` for an npm install) and then the version change. `omo update --print` shows the line without running it. The engine is pinned by the package, so this is the only update path; there's no separate engine update.
+It prints the version change. The engine comes with OmO, so there's no separate engine update.
 
 Removing the legacy package once you're settled: use the package manager that installed it. The `WARN legacy package` line of `omo doctor` names it and prints the exact command. For an npm install:
 
@@ -183,14 +184,12 @@ npm uninstall -g oh-my-openagent
 
 For a bun install, `bun remove -g oh-my-openagent`. The other manager's command doesn't help: `bun remove -g` on an npm install exits cleanly and leaves the package where it was. Use `oh-my-opencode` instead if that's the name you had.
 
-npm unlinks every bin name the package declared, including an `omo` that an npm-installed omo-ai now owns. If you installed omo-ai with npm too, run `npm i -g omo-ai` right after the uninstall to put the command back. An omo-ai installed with bun keeps its `omo`. The installer prints the same warning when it installs omo-ai with npm after removing a legacy `omo`.
-
 Removing OmO Native itself:
 
 ```bash
-bun remove -g omo-ai
+rm ~/.local/bin/omo
 ```
 
-(or `npm uninstall -g omo-ai`). On a bun install, omo-ai replaces bun's `omo` symlink with a small launcher shim so each start skips a node boot, and `bun remove` leaves that file behind; delete it with `rm ~/.bun/bin/omo` (the shim says so in its header). Your state under `~/.omo/agent/` and `~/.omo/omo.jsonc` stays on disk; delete it yourself if you want a clean slate. The OpenCode plugin, if you kept it, is unaffected.
+Your state under `~/.omo/agent/` and `~/.omo/omo.jsonc` stays on disk; delete it yourself if you want a clean slate. The OpenCode plugin, if you kept it, is unaffected.
 
 See also: [Installation](./installation.md#omo-native-omo-via-omo-ai) for where omo keeps its state, and [Agent Model Matching](./agent-model-matching.md) for choosing models per category.

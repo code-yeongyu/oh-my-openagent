@@ -1,10 +1,14 @@
 import {
-  agreementItemsOf,
+  parseAgreementsLedger,
+  parseMemoryFile,
+  queueAgreementRefusals,
   DEFAULT_AGREEMENTS_POLICY,
   knownAgreementsOf,
   readAgreementsWorktree,
   type AgreementsPolicy,
-  type FactsKnownAgreement,
+  type AgreementItem,
+  type AgreementRefusal,
+  type MemoryIdentityPaths,
 } from "@oh-my-opencode/memory-core"
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
 
@@ -29,10 +33,23 @@ export function resolveFactsAgreements(config: OmoConfig, identity: string): Fac
   }
 }
 
-export async function readFactsAgreementsPayload(
-  repoDir: string,
-  settings: FactsAgreementsSettings,
-): Promise<{ readonly agreements?: readonly FactsKnownAgreement[] }> {
-  if (!settings.enabled) return {}
-  return { agreements: knownAgreementsOf(agreementItemsOf(await readAgreementsWorktree(repoDir))) }
+export interface AgreementCapacity {
+  readonly items: readonly AgreementItem[]
+  readonly receipts: readonly string[]
+  readonly policy: AgreementsPolicy
+  readonly onRefusal: (notice: AgreementRefusal) => Promise<void>
+}
+
+export async function readFactsAgreementsPayload(paths: MemoryIdentityPaths, settings: FactsAgreementsSettings) {
+  if (!settings.enabled) return { payload: {} }
+  const content = await readAgreementsWorktree(paths.repo)
+  const { items, receipts } = parseAgreementsLedger(content === undefined ? "" : parseMemoryFile(content).body)
+  // Dates, flags and source receipts stay in the parent, outside the model's payload.
+  const capacity: AgreementCapacity = {
+    items,
+    receipts,
+    policy: settings.policy,
+    onRefusal: (notice) => queueAgreementRefusals({ noticesDir: paths.notices, locksDir: paths.locks }, [notice]),
+  }
+  return { payload: { agreements: knownAgreementsOf(items) }, capacity }
 }

@@ -1,7 +1,8 @@
-import { describe, expect, it } from "bun:test"
+import { beforeEach, describe, expect, it } from "bun:test"
 
 import { createConfigWatchComponent } from "../components/config-watch"
 import { FakeExtensionAPI, withInertSenpiSeams } from "../../test-support/fake-extension-api"
+import { testTempCwd } from "../../test-support/temp-dir"
 import { composeOmoSenpiExtension } from "./compose"
 import type { ComponentLogger } from "./types"
 import extension from "./index"
@@ -35,6 +36,10 @@ function containsTodoContinuity(value: unknown): boolean {
 }
 
 describe("omo-senpi extension entry", () => {
+  beforeEach(() => {
+    testTempCwd("omo-extension-entry-")
+  })
+
   it("#given the real extension entry #when registered with a fake API #then configured components are wired", async () => {
     const pi = new FakeExtensionAPI()
 

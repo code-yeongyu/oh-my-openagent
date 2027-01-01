@@ -218,6 +218,7 @@ describe("runCliInstaller", () => {
       codexHome: "/tmp/codex-home",
       marketplaceName: "sisyphuslabs",
       gitBashPath: null,
+      legacyClaudeNotices: ["notice about old hooks"],
       projectCleanup: {
         projectRoot: null,
         configPath: null,
@@ -244,6 +245,7 @@ describe("runCliInstaller", () => {
     expect(addPluginSpy).not.toHaveBeenCalled()
     expect(writeConfigSpy).not.toHaveBeenCalled()
     const output = mockConsoleLog.mock.calls.map((call) => call.join(" ")).join("\n")
+    expect(output).toContain("notice about old hooks")
     expect(output).not.toContain("Model Assignment")
     expect(output).not.toContain("OpenAI/ChatGPT")
     expect(output).not.toContain("Sisyphus agent performs best")

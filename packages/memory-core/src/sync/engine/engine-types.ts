@@ -1,15 +1,28 @@
 // The engine's public shapes: what its status shows, a failure as shown, and what one cycle reports.
 
 import type { SyncFailure } from "./failure"
+import type { SyncStage } from "./failure-cause"
 import type { FreezeReason, RefusalCode } from "./ports"
 
+/** Active cycle progress reported while a sync pass is running (#16138). */
+export interface CycleProgress {
+  readonly stage: SyncStage
+  readonly completed: number
+  readonly total: number
+}
+
 export type EngineStatus =
-  | { readonly kind: "never_synced" }
+  | { readonly kind: "never_synced"; readonly progress?: CycleProgress }
   /**
    * `updatedWhileOffline`: the memories the catch-up after this device's latest offline gap updated (`gap` in
    * SyncEngine says what a gap is). Absent when the latest entries it received came in with no gap before them.
    */
-  | { readonly kind: "synced"; readonly at: number; readonly updatedWhileOffline?: number }
+  | {
+      readonly kind: "synced"
+      readonly at: number
+      readonly updatedWhileOffline?: number
+      readonly progress?: CycleProgress
+    }
   | { readonly kind: "paused"; readonly seq: number; readonly code: RefusalCode; readonly held?: HeldShown }
   /** Pushes are frozen by the service until a key rotation lands (sync-design section 7). */
   | { readonly kind: "frozen"; readonly reason: FreezeReason; readonly since: number }
@@ -18,7 +31,7 @@ export type EngineStatus =
    * Files held out of the push (#12284) while everything else syncs: not a failure (#12392). `at` is the last
    * successful sync, as in `synced`; null only before any cycle completed.
    */
-  | { readonly kind: "held"; readonly at: number | null; readonly held: HeldShown }
+  | { readonly kind: "held"; readonly at: number | null; readonly held: HeldShown; readonly progress?: CycleProgress }
 
 /** Held items as a UI shows them: the oversized-item failure naming them, when the hold began, how many cycles it lasted. */
 export interface HeldShown {

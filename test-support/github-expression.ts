@@ -19,6 +19,7 @@ function toJavaScript(expression: string): string {
 
 export interface ExpressionContext {
   readonly github: unknown
+  readonly inputs?: unknown
   readonly needs?: unknown
   readonly matrix?: unknown
   readonly steps?: unknown
@@ -47,7 +48,7 @@ export function evaluate(expression: unknown, context: ExpressionContext): unkno
     context.needs ?? {},
     context.matrix ?? {},
     context.steps ?? {},
-    {},
+    context.inputs ?? {},
     new Proxy((context.vars ?? {}) as object, { get: (target, key) => Reflect.get(target, key) ?? "" }),
     ...Object.values(functions),
   )

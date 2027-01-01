@@ -4,6 +4,7 @@ import { join } from "node:path"
 
 import { SessionManager, createReadToolDefinition, type ToolDefinition } from "@code-yeongyu/senpi"
 import { buildChildSessionOptions } from "../runners/in-process/child-options"
+import { CURATED_READONLY_AGENT_NAMES } from "../agents/builtin"
 
 import { createTaskRecord, isSpawnSpecV1, type ResolvedModelRecord } from "../state"
 import { FakeRunner, baseSpec, cleanupProjects, makeManager } from "./__fixtures__/manager-fakes"
@@ -129,6 +130,45 @@ describe("spawn_spec v1 persistence", () => {
 })
 
 describe("buildRespawnManagedSpec", () => {
+  for (const agent of CURATED_READONLY_AGENT_NAMES) {
+    test.each([false, true])(
+      `#given an old saved ${agent} record with bash allowed and denied=%s #when restored #then gh_curl retains that decision and the real shell is excluded`,
+      (denied) => {
+        // given
+        const { store, project } = makeManager()
+        const record = createTaskRecord({
+          parent_session_id: "parent",
+          root_session_id: "parent",
+          depth: 1,
+          execution_mode: "in-process",
+          model: "anthropic/claude-opus-4",
+          agent_type: agent,
+          tool_allow: ["read", "bash"],
+          ...(denied ? { tool_deny: ["bash"] } : {}),
+          notify_on_terminal: false,
+        })
+        store.save({ ...record, spawn_spec: { version: 1, cwd: project, prompt: "saved request" } })
+        const saved = store.load(record.task_id)
+        if (saved === null) throw new Error("missing saved task record")
+
+        // when
+        const rebuilt = buildRespawnManagedSpec(saved, store.stateDir)
+        if (!rebuilt.ok) throw new Error(rebuilt.reason)
+        const options = buildChildSessionOptions({
+          spec: { ...rebuilt.spec, model: undefined, sessionDir: project },
+          sessionManager: SessionManager.inMemory(project),
+          sharedParentTools: [makeTool("bash")],
+          uiOnlyToolNames: [],
+        })
+
+        // then
+        expect(options.tools).toEqual(["read", "gh_curl"])
+        expect(options.excludeTools).toEqual(denied ? ["bash", "gh_curl"] : ["bash"])
+        expect(options.customTools?.map((tool) => tool.name)).toEqual(["gh_curl"])
+      },
+    )
+  }
+
   test("#given an older curated spec allowing write and a member-scoped write tool #when child options are restored #then the current curated floor excludes both", () => {
     // given / when
     const options = buildChildSessionOptions({
@@ -151,8 +191,8 @@ describe("buildRespawnManagedSpec", () => {
     })
     // then
     expect(options.tools).toEqual(["read"])
-    expect(options.excludeTools).toEqual(["edit"])
-    expect(options.customTools?.map((tool) => tool.name)).toEqual(["bash"])
+    expect(options.excludeTools).toEqual(["edit", "bash"])
+    expect(options.customTools?.map((tool) => tool.name)).toEqual(["gh_curl"])
   })
 
   test("#given a spawned in-process record #when a respawn spec is built #then it matches the original start spec minus runtime-only objects", async () => {
@@ -188,6 +228,7 @@ describe("buildRespawnManagedSpec", () => {
       rootSessionId: original.rootSessionId,
       model: original.model,
       resolvedModel: RESOLVED,
+      reasoning: original.reasoning,
       variant: "high",
       agentType: "explore",
       instructions: "planner instructions",

@@ -34,7 +34,9 @@ afterEach(() => {
 
 function firstCell(runtime: Runtime, language: "js" | "py"): Promise<EvalResult> {
   const code =
-    language === "js" ? 'print(await computer({ action: "first-js" }))' : 'print(computer({"action": "first-py"}))'
+    language === "js"
+      ? "print(await computer.window('first-js').type('x'))"
+      : "print(computer.window('first-py').type('x'))"
   return runtime.session.executeTool("eval", {
     language,
     code,
@@ -67,11 +69,8 @@ async function createRuntime(admit: Admission | undefined): Promise<{
         load: async () => {
           runtimeLoads += 1
           return {
-            computerTool: {
-              execute: async (_name: string, input: Readonly<Record<string, unknown>>) => ({
-                details: { value: `accepted:${String(input.action)}` },
-              }),
-            },
+            dispatch: async (_toolCallId: string, input: unknown) =>
+              `accepted:${(input as { chain: { args: string[] }[] }).chain[0]?.args[0]}`,
           }
         },
       },

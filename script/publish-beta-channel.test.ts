@@ -74,7 +74,6 @@ describe("publish.yml beta channel (#16562)", () => {
     const release = job("release").steps
     const mirror = release.find((candidate) => candidate.name === "Mirror release to master")
     expect(mirror?.if ?? "").toContain("inputs.channel != 'beta'")
-    expect(step("release", "github-release").run).toContain("--latest=false")
   })
 
   test("#then promotion moves latest through the read-back move script and moves nothing else first", () => {
@@ -187,6 +186,68 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta review 6312427157 (#16577
       expect(needsOf(downstream)).toContain("promote")
       expect(job(downstream).if ?? "").not.toContain("always()")
     }
+  })
+
+  // The release page as GitHub would hold it: create and edit keep their flags, edit and view share the body.
+  const RELEASE_STUB = `git() { [ "$1" = push ] && printf 'git %s\\n' "$*" >> "$CALLS"; printf '%s\\n' "\${RELEASE_SHA:-}"; }
+bun() { cat >/dev/null; printf '%s' '--latest'; }
+cat() { if [ "$*" = /tmp/changelog.md ]; then printf '**A big change.** It works.\\n\\n- one\\n'; else command cat "$@"; fi; }
+gh() {
+  printf 'gh %s\\n' "$*" >> "$CALLS"
+  case "$1 $2" in
+    "release list") printf 'v5.1.107\\n' ;;
+    "release view") if [ -n "\${BODY:-}" ]; then printf '%s\\n' "$BODY"; else return 1; fi ;;
+    "release create"|"release edit") case "$*" in *"--notes-file -") command cat | sed 's/^/body: /' >> "$CALLS" ;; esac ;;
+  esac
+}`
+  const REPO = { GITHUB_REPOSITORY: "code-yeongyu/oh-my-openagent", VERSION: "5.1.108" }
+  const createRelease = (channel: string) =>
+    runStep(
+      step("release", "github-release").run,
+      { ...REPO, CHANNEL: channel, RELEASE_SHA: "a".repeat(40) },
+      RELEASE_STUB,
+    )
+  const bodyOf = (calls: string) =>
+    calls
+      .split("\n")
+      .filter((line) => line.startsWith("body: "))
+      .map((line) => line.slice("body: ".length))
+
+  test("#given the beta channel #when the release is created #then it is a pre-release without the badge that names the way to stable first (#18025)", () => {
+    const beta = createRelease("beta")
+
+    expect(beta.status, beta.text).toBe(0)
+    expect(beta.calls).toMatch(/^gh release create v5\.1\.108 --prerelease --latest=false /m)
+    const [notice, blank, ...changelog] = bodyOf(beta.calls)
+    expect(notice).toMatch(/^> \*\*Beta\.\*\* .*\/releases\/latest.*get\.omo\.dev\/install\.sh/)
+    expect([blank, ...changelog]).toEqual(["", "**A big change.** It works.", "", "- one"])
+  })
+
+  test("#given the stable channel #when the release is created #then it is a full release", () => {
+    const stable = createRelease("stable")
+
+    expect(stable.status, stable.text).toBe(0)
+    expect(stable.calls).toMatch(/^gh release create v5\.1\.108 --latest /m)
+    expect(stable.calls).not.toContain("--prerelease")
+  })
+
+  test("#given a beta's page #when it is promoted #then one edit makes it the latest full release without the notice, before master and the announcement (#18025)", () => {
+    const page = bodyOf(createRelease("beta").calls).join("\n")
+    const promote = (body: string) =>
+      runStep(step("promote-finish", "finish").run, { ...REPO, BODY: body }, RELEASE_STUB)
+    const promoted = promote(page)
+
+    expect(promoted.status, promoted.text).toBe(0)
+    expect(bodyOf(promoted.calls)).toEqual(["**A big change.** It works.", "", "- one"])
+    const done = promoted.calls.split("\n").filter((line) => /^(gh release edit|git push|gh workflow run)/.test(line))
+    expect(done.map((line) => line.replace(/ (--repo|-f) .*/, ""))).toEqual([
+      "gh release edit v5.1.108 --prerelease=false --latest --notes-file -",
+      "git push origin v5.1.108^{commit}:refs/heads/master",
+      "gh workflow run refresh-release-state.yml",
+      "gh workflow run release-announce.yml",
+    ])
+    // A second run of the job, or a beta from before the notice, keeps its text.
+    expect(bodyOf(promote("**A big change.** It works.\n\n- one").calls)).toEqual(bodyOf(promoted.calls))
   })
 
   test("#given parent A reserved v5.1.108 but npm still reports 5.1.107 #when parent B allocates #then B takes 5.1.109", () => {

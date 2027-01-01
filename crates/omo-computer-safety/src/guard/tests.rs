@@ -85,7 +85,7 @@ fn deaf_listener_refuses_exec_before_any_os_call() {
             )
             .expect("open");
         let deaf_reason = backend.capabilities().stop_path.deaf_reason;
-        guard.start(backend.stop_listener(), deaf_reason);
+        guard.start(backend.stop_listener(), deaf_reason, &mut NoHolds);
         guard.heartbeat();
         let reads = Cell::new(0);
         let refused = admit(&mut guard, &mut backend, &reads).expect_err("deaf");
@@ -161,7 +161,7 @@ fn a_self_set_window_is_refused_on_every_fake_persona() {
             guard
                 .open(StopPolicy::default_for(Transport::Local), additions.clone())
                 .expect("open");
-            guard.start(backend.stop_listener(), None);
+            guard.start(backend.stop_listener(), None, &mut NoHolds);
             let refused = admit(&mut guard, &mut backend, &Cell::new(0)).expect_err("self target");
             assert_eq!(
                 (refused.refusal.code.wire(), refused.refusal.reason),
@@ -178,7 +178,7 @@ fn a_self_set_window_is_refused_on_every_fake_persona() {
                 HostAdditions::default(),
             )
             .expect("open");
-        other.start(backend.stop_listener(), None);
+        other.start(backend.stop_listener(), None, &mut NoHolds);
         assert_eq!(
             admit(&mut other, &mut backend, &Cell::new(0)),
             Ok(()),

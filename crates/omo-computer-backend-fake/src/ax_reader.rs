@@ -6,24 +6,44 @@
 //! nodes per millisecond, as many per children read as fit in the slice.
 
 use omo_computer_core::ax::{
-    AxHandle, AxReader, Evidence, NativeObject, NodeRead, RootRead, Slice, WindowKey, DEADLINE_MS,
+    AxHandle, AxReader, Evidence, NativeObject, NodeRead, RootRead, Seen, Slice, WindowKey,
+    DEADLINE_MS,
 };
 use omo_computer_core::backend::{BackendResult, Refusal};
 use omo_computer_core::error::EngineCode;
 
 use crate::ax_tree::{NODES_PER_MS, PAD_ROLE};
 use crate::backend::FakeBackend;
+use crate::faults::Fault;
+use crate::method::FakeMethod;
 use crate::scenario::FakeAxNode;
 use crate::state::FakeState;
 
 const INDEXED: u64 = 1 << 63;
 
+/// Which entry of `ax_versions` a window serves now; 0 is its `ax` tree.
+fn version_of(state: &FakeState, window: &str) -> usize {
+    let reads = state.ax_reads.get(window).copied().unwrap_or(1).max(1);
+    let versions = state.scenario.ax_versions.get(window);
+    versions.map_or(0, |list| (reads - 1).min(list.len()))
+}
+
+/// The tree a window serves now, for what a script or an input changes in it.
+pub(crate) fn current_mut<'a>(
+    state: &'a mut FakeState,
+    window: &str,
+) -> Option<&'a mut FakeAxNode> {
+    match version_of(state, window) {
+        0 => state.scenario.ax.get_mut(window),
+        k => state.scenario.ax_versions.get_mut(window)?.get_mut(k - 1),
+    }
+}
+
 /// The tree version a window serves now, with its window index and padding count.
 fn current<'a>(state: &'a FakeState, window: &str) -> Option<(u64, u64, &'a FakeAxNode, u32)> {
     let index = state.scenario.ax.keys().position(|id| id == window)?;
-    let reads = state.ax_reads.get(window).copied().unwrap_or(1).max(1);
     let versions = state.scenario.ax_versions.get(window);
-    let version = versions.map_or(0, |list| (reads - 1).min(list.len()));
+    let version = version_of(state, window);
     let root = match version {
         0 => state.scenario.ax.get(window)?,
         k => versions?.get(k - 1)?,
@@ -50,6 +70,11 @@ fn handle(window: u64, version: u64, flat: usize, node: Option<&FakeAxNode>) -> 
 }
 
 fn read(node: &FakeAxNode, handle: AxHandle, pad: u32) -> NodeRead {
+    let known = Evidence::of(
+        node.title.is_some(),
+        node.value.is_some(),
+        node.description.is_some(),
+    );
     NodeRead {
         handle: Some(handle),
         object: node.object.map(NativeObject),
@@ -57,7 +82,7 @@ fn read(node: &FakeAxNode, handle: AxHandle, pad: u32) -> NodeRead {
         native_role: node.native_role.clone(),
         title: node.title.clone(),
         description: node.description.clone(),
-        value: node.value.clone(),
+        value: node.value.clone().filter(|_| !node.value_unread),
         native_id: node.native_id.clone(),
         enabled: node.enabled,
         focused: Some(node.focused),
@@ -66,11 +91,14 @@ fn read(node: &FakeAxNode, handle: AxHandle, pad: u32) -> NodeRead {
         child_count: u32::try_from(node.children.len())
             .unwrap_or(u32::MAX)
             .saturating_add(pad),
-        evidence: Evidence::of(
-            node.title.is_some(),
-            node.value.is_some(),
-            node.description.is_some(),
-        ),
+        evidence: Evidence {
+            value: if node.value_unread {
+                Seen::Unknown
+            } else {
+                known.value
+            },
+            ..known
+        },
         ..NodeRead::default()
     }
 }
@@ -84,7 +112,7 @@ fn pad_read(handle: AxHandle) -> NodeRead {
 }
 
 /// Where `handle` lives now: window, version, flat index (padding past the real nodes).
-fn locate(state: &FakeState, wanted: AxHandle) -> Option<(String, usize)> {
+pub(crate) fn locate(state: &FakeState, wanted: AxHandle) -> Option<(String, usize)> {
     for window in state.scenario.ax.keys() {
         if state.exited.contains(window) {
             continue;
@@ -142,10 +170,15 @@ impl AxReader for FakeBackend {
 
     fn root(&mut self, window: &str) -> BackendResult<RootRead> {
         let mut state = self.lock();
+        state.show_loaded_pages(self.clock.now_ms());
         let listed = state.windows.iter().find(|w| w.id == window).cloned();
         let Some(listed) = listed.filter(|_| !state.exited.contains(window)) else {
             return Err(Refusal::bare(EngineCode::WindowNotFound));
         };
+        // The first read of a walk is this backend's `ax_snapshot`.
+        if let Fault::Fail { code, reason } = state.faults.pop(FakeMethod::AxSnapshot) {
+            return Err(Fault::refusal(code, reason));
+        }
         *state.ax_reads.entry(window.to_owned()).or_insert(0) += 1;
         let (node, _) =
             Self::node_at(&state, window, 0).ok_or(Refusal::bare(EngineCode::AxFailed))?;

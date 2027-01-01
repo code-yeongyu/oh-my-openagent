@@ -193,6 +193,14 @@ describe("judgeStarts (#16569)", () => {
 })
 
 describe("watch (#16569)", () => {
+  test("#given the watcher starts after a queued job's deadline #then it cancels on the first read", async () => {
+    const created = T0 - (INSTABOX_START_TIMEOUT_MINUTES + 1) * MINUTE
+    const result = await runWatch("fail", 3, () => [queued("darwin-helpers", created)])
+    expect(result.code).toBe(1)
+    expect(result.cancelled).toBe(1)
+    expect(result.elapsedMinutes).toBe(0)
+  })
+
   test("#given the darwin build legs are queued only after desktop-engine finishes #then the watcher keeps going and fails when they do not start", async () => {
     const engine = running("desktop-engine (darwin-arm64)", T0)
     const linux = running("build (linux-x64)", T0, "instabox-large")
@@ -242,7 +250,7 @@ describe("watch (#16569)", () => {
 // so its start deadline is longer than InstaBox's; the instabox-macos deadline and the default label do not change.
 describe("caller-named labels (#16806)", () => {
   const HOSTED = ["macos-latest", "macos-15"]
-  const HOSTED_DEADLINE_MINUTES = 30
+  const HOSTED_DEADLINE_MINUTES = 60
 
   test("#given a macos-latest leg still queued past the hosted deadline #then the run is cancelled and the log and summary name the leg and its label", async () => {
     const result = await runWatch(
@@ -322,8 +330,8 @@ describe("publish-platform.yml wiring (#16569)", () => {
   const jobs = z.object({ jobs: z.record(z.string(), Job.passthrough()) }).parse(load(text)).jobs
   const watcher = jobs["instabox-start-watch"]
 
-  test("#then a watcher on the dedicated Linux runner fails the release when a darwin leg does not start", () => {
-    expect(watcher?.["runs-on"]).toBe("instabox-small")
+  test("#then a watcher on hosted Linux fails the release when a darwin leg does not start", () => {
+    expect(watcher?.["runs-on"]).toBe("ubuntu-24.04")
     expect(watcher?.needs).toBeUndefined()
     expect(watcher?.if ?? "").toContain("inputs.operator_darwin_artifacts == ''")
     expect(watcher?.permissions).toEqual({ contents: "read", actions: "write" })

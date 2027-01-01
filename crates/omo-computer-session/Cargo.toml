@@ -9,8 +9,10 @@ crate-type = ["rlib"]
 
 [dependencies]
 arc-swap = "=1.9.5"
+image.workspace = true
 omo-computer-core = { path = "../omo-computer-core" }
 omo-computer-safety = { path = "../omo-computer-safety" }
+schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -30,3 +32,6 @@ windows-sys = { workspace = true, features = [
 [dev-dependencies]
 omo-computer-backend-fake = { path = "../omo-computer-backend-fake" }
 tempfile.workspace = true
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

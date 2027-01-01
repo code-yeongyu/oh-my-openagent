@@ -23,7 +23,10 @@ With `OMO_HOME` set, each of these lives under `<OMO_HOME>` instead of `~/.omo`:
 - `agent/`: the engine's agent dir (settings, auth, models, sessions, the gateway store).
 - `omo.json` / `omo.jsonc`: the user config layer, plus the config-migration journal, lock and backups.
 - `account-state/` and `session-locks/`: omo account sign-in state. `omo account show`, sign-in and sign-out read and
-  write only the omo home, so a bundled omo starts signed out even when the user's own omo is signed in.
+  write only the omo home, so a bundled omo starts signed out even when the user's own omo is signed in. The keychain of
+  the operating system is shared by every omo of a user, so each omo home other than `~/.omo` has an entry of its own
+  there. An existing sign-in is not copied into a new omo home. On a Mac, OmO's own keychain (`omo account store`) exists
+  once per user and serves the default omo home alone; the others use the login keychain.
 - `device-service/`: the device service's state dir, on every platform. An explicit device-service state-dir
   override still takes precedence.
 - `engine-trust/`, `memory/` (unless `OMO_MEMORY_HOME` is set), `cache/`, `engines/`, `runtime/`, `lsp-daemon/`,

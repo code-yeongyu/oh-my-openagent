@@ -24,7 +24,7 @@ LINE#ID FORMAT:
 
 OPERATION CHOICE:
   replace with pos only -> replace one line at pos
-  replace with pos+end -> replace range pos..end inclusive as a block (ranges MUST NOT overlap across edits)
+  replace with pos+end -> replace range pos..end inclusive as a block (MUST NOT contain a line that another edit replaces or inserts at)
   append with pos/end anchor -> insert after that anchor
   prepend with pos/end anchor -> insert before that anchor
   append/prepend without anchors -> EOF/BOF insertion (also creates missing files)

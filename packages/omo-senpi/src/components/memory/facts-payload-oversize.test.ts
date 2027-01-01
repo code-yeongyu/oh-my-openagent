@@ -80,6 +80,29 @@ function launch(
 }
 
 describe("facts oversize payload classification", () => {
+  test("a failed oversized preflight immediately releases every conversation for retry", async () => {
+    // given
+    const { root, identity, queue } = await fixture()
+    await publish(queue, identity, "large", [message("m2", oversizeText())])
+    const pending = await queue.listPending()
+
+    // when
+    await expect(
+      launch(root, identity, queue, {
+        createPreflightId: () => {
+          throw new Error("preflight interrupted")
+        },
+      }),
+    ).rejects.toThrow("preflight interrupted")
+
+    // then
+    expect((await new FactsFailureStore({ identityPaths: identity.paths }).readFailures()).entries).toEqual([])
+    expect((await queue.claim(pending, "retry")).map((entry) => entry.conversationId).sort()).toEqual([
+      "large",
+      "session-1",
+    ])
+  })
+
   test("#given one entry larger than the whole cap #when a launch runs #then it parks immediately while other conversations still ship", async () => {
     // given: session-1 (small, from the fixture) plus an oversize session-2 entry.
     const { root, identity, queue } = await fixture()

@@ -59,6 +59,8 @@ The one-shot `desktop.stop` calls `stopPath.stop`.
 | `menu.select` | exec | public | `MenuSelectParams` | `ExecReply` |
 | `apps.open` | exec | public | `AppsOpenParams` | `ExecReply` |
 | `apps.quit` | exec | public | `AppsQuitParams` | `ExecReply` |
+| `apps.get` | exec | public | `AppsGetParams` | `AppHandle` |
+| `apps.release` | read | hostOnly(session) | `AppsReleaseParams` | `()` |
 | `window.raise` | exec | public | `WindowParams` | `ExecReply` |
 | `window.activate` | exec | public | `WindowParams` | `ExecReply` |
 | `window.setFrame` | exec | public | `WindowFrameParams` | `ExecReply` |
@@ -70,6 +72,7 @@ The one-shot `desktop.stop` calls `stopPath.stop`.
 | `control.revoke` | exec | hostOnly(authority) | `EmptyParams` | `()` |
 | `control.acquire` | exec | hostOnly(authority) | `EmptyParams` | `ControlState` |
 | `control.release` | read | hostOnly(session) | `EmptyParams` | `()` |
+| `control.userMessage` | exec | hostOnly(authority) | `EmptyParams` | `()` |
 | `display.release` | exec | hostOnly(session) | `EmptyParams` | `()` |
 | `display.resume` | exec | hostOnly(session) | `EmptyParams` | `()` |
 | `preview.subscribe` | read | hostOnly(session) | `EmptyParams` | `()` |
@@ -90,6 +93,10 @@ No other `OMO_COMPUTER_*` variable is read; a fake-only seam with a real backend
 | variable | read | fake only | purpose |
 |---|---|---|---|
 | `OMO_COMPUTER_BACKEND` | launch | no | selects the backend; `fake` admits the fake-only seams |
+| `OMO_COMPUTER_CONSENT_FILE` | launch | no | names the file the host wrote the user's consent to; read by the session at launch and before every call |
+| `OMO_COMPUTER_CONSENT_KEY` | launch | no | the key of this launch that seals the consent file, 64 hex digits; read by the session |
+| `OMO_COMPUTER_CAPTURE_HELPER` | launch | no | the capture helper of this engine's release; without it the one beside the engine |
+| `OMO_COMPUTER_PRESENCE_HELPER` | launch | no | the overlay helper of this engine's release; without it the one beside the engine |
 | `OMO_COMPUTER_FAKE_CLOCK` | launch | yes | installs the fake clock |
 | `OMO_COMPUTER_FAKE_STOP_PATH` | launch | yes | scripts the fake stop listener |
 | `OMO_COMPUTER_FAKE_SCENARIO` | launch | yes | selects the fake backend's scenario file |

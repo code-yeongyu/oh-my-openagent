@@ -43,6 +43,7 @@ fn addressed_routes_do_not_depend_on_visibility_or_a_grant() {
             info: &info,
             facts: WindowRouteFacts {
                 key_primeable: primeable,
+                wheel: method == Method::Scroll,
                 ..Default::default()
             },
             toolkit: None,
@@ -77,6 +78,17 @@ fn only_automatic_delivery_with_authority_can_escalate_a_pre_send_refusal() {
             Reason::UserActiveInTarget,
         ),
         (Method::Move, normal, None, false, true, Reason::PointerHw),
+        (
+            Method::TypeText,
+            WindowRouteFacts {
+                unaddressable: true,
+                ..normal
+            },
+            None,
+            true,
+            true,
+            Reason::WaylandWindowTargeting,
+        ),
         (
             Method::Click,
             WindowRouteFacts {
@@ -126,7 +138,29 @@ fn only_automatic_delivery_with_authority_can_escalate_a_pre_send_refusal() {
             true,
             Reason::KeyRouteUnproven,
         ),
-        (Method::Scroll, normal, None, false, false, Reason::Toolkit),
+        (
+            Method::Drag,
+            WindowRouteFacts {
+                raises_window: true,
+                ..normal
+            },
+            None,
+            false,
+            true,
+            Reason::ProviderSelfActivates,
+        ),
+        (Method::Scroll, normal, None, false, true, Reason::PointerHw),
+        (
+            Method::Scroll,
+            WindowRouteFacts {
+                wheel: true,
+                ..normal
+            },
+            None,
+            false,
+            false,
+            Reason::Toolkit,
+        ),
     ] {
         let target = Window {
             info: &info,

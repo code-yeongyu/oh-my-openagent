@@ -1,7 +1,16 @@
 import { execFileSync } from "node:child_process"
-import { appendFileSync } from "node:fs"
-import { projectRelease, verifyProjection } from "./overlapping-release.ts"
-import { olderLandingRefusals, RELEASE_SCHEMA_FILES, stampRefusals, versionRefusals } from "./release-state-paths.mjs"
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { projectRelease, textAt, verifyProjection } from "./overlapping-release.ts"
+import {
+  commitAt,
+  olderLandingRefusals,
+  RELEASE_SCHEMA_FILES,
+  stampRefusals,
+  treeAt,
+  versionRefusals,
+} from "./release-state-paths.mjs"
 
 export function git(...args: string[]): string {
   return execFileSync("git", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
@@ -18,9 +27,13 @@ function refuse(errors: string[]): void {
 // What the published cut says about itself. No base is involved, so one cut proven against two bases is read once.
 export function readStamp(stamp: string, tag: string) {
   const version = tag.slice(1)
-  const native: string = JSON.parse(git("show", `${stamp}:packages/omo-native/package.json`)).version
-  const pin = `${stamp}^1`
-  refuse([...stampRefusals(pin, stamp), ...versionRefusals(pin, stamp, version, native)])
+  const pin = commitAt(stamp).parents[0] ?? `${stamp}^1`
+  const manifest = `${stamp}:packages/omo-native/package.json`
+  // Anything but a file there stops the run, as reading it with git show did.
+  if (treeAt(stamp).get("packages/omo-native/package.json")?.type !== "blob") JSON.parse(git("show", manifest))
+  const refusals = stampRefusals(pin, stamp)
+  const native: string = JSON.parse(textAt(git, manifest)).version
+  refuse([...refusals, ...versionRefusals(pin, stamp, version, native)])
   return { stamp, tag, version, native }
 }
 
@@ -35,20 +48,41 @@ export function inspectStamp(base: string, stamp: string, tag: string): Stamp {
 }
 
 export function verifyLanding({ base, stamp, proof, version, native }: Stamp, landing: string): void {
-  if (git("show", "-s", "--format=%P", landing).trim() !== `${base} ${stamp}`) throw new Error("wrong landing parents")
+  if (commitAt(landing).parents.join(" ") !== `${base} ${stamp}`) throw new Error("wrong landing parents")
   verifyProjection(git, base, landing, proof.expected)
   if (proof.older) return refuse(olderLandingRefusals(base, landing, proof))
   refuse([...stampRefusals(base, landing), ...versionRefusals(base, landing, version, native)])
-  git("diff", "--quiet", stamp, landing, "--", ...RELEASE_SCHEMA_FILES)
+  const schema = (commit: string, path: string) => JSON.stringify(treeAt(commit).get(path))
+  if (RELEASE_SCHEMA_FILES.some((path) => schema(stamp, path) !== schema(landing, path)))
+    git("diff", "--quiet", stamp, landing, "--", ...RELEASE_SCHEMA_FILES)
+}
+
+// One git writes every text. The texts pass through files outside the checkout, so no checkout filter touches them.
+function writeBlobs(texts: readonly string[]): string[] {
+  if (!texts.length) return []
+  const dir = mkdtempSync(join(tmpdir(), "release-notes-"))
+  try {
+    const files = texts.map((text, index) => {
+      const file = join(dir, String(index))
+      writeFileSync(file, text)
+      return file
+    })
+    const args = ["hash-object", "-w", "--no-filters", "--stdin-paths"]
+    return execFileSync("git", args, { input: files.map((file) => `${file}\n`).join(""), encoding: "utf8" })
+      .trim()
+      .split("\n")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 }
 
 // Stage only the projection. Writing blobs straight to the index also avoids checkout filters and symlink traversal.
 function stageNotes({ remaining, writes }: Stamp["proof"]): void {
   const edits = remaining.map((path) => `0 ${"0".repeat(40)}\t${path}\0`)
-  for (const [path, text] of writes) {
-    const id = execFileSync("git", ["hash-object", "-w", "--stdin"], { input: text, encoding: "utf8" }).trim()
-    edits.push(`100644 ${id}\t${path}\0`)
-  }
+  const paths = [...writes.keys()]
+  writeBlobs([...writes.values()]).forEach((id, index) => {
+    edits.push(`100644 ${id}\t${paths[index]}\0`)
+  })
   if (edits.length) execFileSync("git", ["update-index", "-z", "--index-info"], { input: edits.join("") })
 }
 
@@ -72,9 +106,8 @@ export function generateLanding(input: Stamp): string {
       },
     )
     // The schemas describe the published cut, not unreleased changes on dev (#13256).
-    for (const path of RELEASE_SCHEMA_FILES) {
-      if (git("ls-tree", stamp, "--", path)) git("restore", "--staged", `--source=${stamp}`, "--", path)
-    }
+    const schemas = RELEASE_SCHEMA_FILES.filter((path) => treeAt(stamp).has(path))
+    if (schemas.length) git("restore", "--staged", `--source=${stamp}`, "--", ...schemas)
   }
   stageNotes(proof)
   const tree = git("write-tree").trim()

@@ -31,6 +31,7 @@ describe("session team cleanup", () => {
     const deleteTeamMock = mock(async () => ({
       removedLayout: true,
       removedWorktrees: [],
+      keptWorktrees: [],
     })) as typeof deleteTeam
 
     registerTeamRunForSessionCleanup("team-run-a")

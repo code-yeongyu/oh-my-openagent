@@ -102,11 +102,37 @@ const BUNDLES = [
     regenerate: ["bun", "run", "--cwd", "packages/omo-computer-tool", "generate"],
   },
   {
+    bundle: /^packages\/omo-computer-prelude\/src\/generated\/kernel-source\.ts$/,
+    producer: "packages/omo-computer-prelude/scripts/generate-kernel-source.ts",
+    sources: [/^packages\/omo-computer-prelude\//],
+    check: "packages/omo-computer-prelude/test/kernel-source.test.ts",
+    regenerate: ["bun", "run", "--cwd", "packages/omo-computer-prelude", "generate"],
+  },
+  {
+    bundle: /^packages\/omo-senpi\/skills\/computer-use\/SKILL\.md$/,
+    producer: "packages/omo-computer-prelude/scripts/generate-skill.ts",
+    sources: [/^packages\/omo-computer-prelude\//],
+    check: "packages/omo-computer-prelude/test/skill.test.ts",
+    regenerate: ["bun", "run", "--cwd", "packages/omo-computer-prelude", "generate:skill"],
+  },
+  {
     bundle: /^packages\/senpi-desktop-prelude\/src\/assets\.generated\.json$/,
     producer: "packages/senpi-desktop-prelude/scripts/generate-assets.ts",
     sources: [/^packages\/senpi-desktop-prelude\//],
     check: "packages/senpi-desktop-prelude/test/assets-byte-identity.test.ts",
     regenerate: ["bun", "run", "--cwd", "packages/senpi-desktop-prelude", "generate"],
+  },
+  {
+    bundle: /^packages\/omo-senpi\/src\/components\/builtin-mcps\/seed-catalogs\.generated\.json$/,
+    producer: "script/refresh-mcp-seed-catalogs.ts (live MCP tools/list capture)",
+    sources: [
+      /^script\/refresh-mcp-seed-catalogs\.ts$/,
+      /^script\/mcp-seed-catalog\.ts$/,
+      /^script\/mcp-seed-catalog-live\.ts$/,
+    ],
+    check: "script/check-mcp-seed-catalogs.ts in publish.yml release-metadata",
+    unreproducible:
+      "a live MCP tools/list capture from the context7 and grep_app servers; refresh with bun script/refresh-mcp-seed-catalogs.ts",
   },
   {
     bundle: /^packages\/omo-opencode\/src\/generated\/model-capabilities\.generated\.json$/,

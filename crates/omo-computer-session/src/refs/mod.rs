@@ -123,6 +123,24 @@ impl RefRegistry {
         self.windows.get(window)?.latest_top()
     }
 
+    /// The token of a resolved element in the window's newest full observation, or `None` when
+    /// that observation does not hold it.
+    #[must_use]
+    pub fn newest_token(&self, found: &Resolved) -> Option<String> {
+        let entry = &self.generation(&found.window, found.generation)?.entries[found.index];
+        let latest = self.latest(&found.window)?;
+        latest.same_as(entry).map(|index| latest.token(index))
+    }
+
+    /// The token of the element `token` names in the window's newest full observation, by its
+    /// number alone: a new label does not make it another element.
+    #[must_use]
+    pub fn newest_by_number(&self, token: &str) -> Option<String> {
+        let n = RefToken::parse(token)?.n();
+        let latest = self.latest(self.owner.get(&n)?)?;
+        latest.position(n).map(|index| latest.token(index))
+    }
+
     /// The generation and entry `token` names, before any re-identification. On an
     /// object-mode session a bare `e<n>` is refused; on a null-mode session it names the
     /// newest generation that holds `n`.

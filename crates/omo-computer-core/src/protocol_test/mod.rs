@@ -122,6 +122,8 @@ const ALLOWLIST: &[(&str, Effect, Exposure)] = &[
     ("menu.select", X, P),
     ("apps.open", X, P),
     ("apps.quit", X, P),
+    ("apps.get", X, P),
+    ("apps.release", R, S),
     ("window.raise", X, P),
     ("window.activate", X, P),
     ("window.setFrame", X, P),
@@ -133,6 +135,7 @@ const ALLOWLIST: &[(&str, Effect, Exposure)] = &[
     ("control.revoke", X, A),
     ("control.acquire", X, A),
     ("control.release", R, S),
+    ("control.userMessage", X, A),
     ("display.release", X, S),
     ("display.resume", X, S),
     ("preview.subscribe", R, S),
@@ -190,12 +193,18 @@ fn host_only_methods_are_split_by_peer_kind() {
         "display.release",
         "display.resume",
     ];
-    session.extend(["control.release", "preview.subscribe", "presence.cursorTrace"]);
+    session.extend([
+        "apps.release",
+        "control.release",
+        "preview.subscribe",
+        "presence.cursorTrace",
+    ]);
     session.sort_unstable();
     let mut authority = vec![
         "control.grant",
         "control.revoke",
         "control.acquire",
+        "control.userMessage",
         "stopPath.start",
         "stopPath.resume",
         "desktop.shutdown",

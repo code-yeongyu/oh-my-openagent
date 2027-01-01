@@ -1,8 +1,15 @@
 import { existsSync } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
-import { preflightReflectionDescriptions, validateCompletion } from "@oh-my-opencode/memory-core"
+import {
+  createLockRecord,
+  memoryWriterLockPath,
+  withLock,
+  preflightReflectionDescriptions,
+  validateCompletion,
+} from "@oh-my-opencode/memory-core"
 
+import { loadMemoryCommandsRuntime } from "../commands/runtime-loader"
 import { emitMemoryReceipt, runReceipt } from "../receipts-port"
 import { commitReflectionChildEdits } from "./child-edits-commit"
 import {
@@ -18,8 +25,7 @@ import {
 } from "./run-artifacts"
 import { REFLECTION_HOST_STOPPING } from "./launcher-identity"
 import { withRunFinalizationClaim, type ClaimedRunResult } from "./run-finalization-claim"
-import { cleanupAndRecord, resolveFinalizationDecision } from "./run-finalization-git"
-import { settleReservationRun } from "./run-finalization-settlement"
+import { cleanupAndRecord, settleReservationRun } from "./run-finalization-settlement"
 import { heldRunResult } from "./run-integration-hold"
 import { withRunTerminalGate } from "./run-terminal-gate"
 import { checkRunAbandonmentPrecedence } from "./run-terminal-precedence"
@@ -67,10 +73,13 @@ export async function recoverUnpublishedWorktreeTip(
     runDir,
     agentId: context.identity.id,
     kind: ledger.kind === "dream" ? "dream" : "reflection",
+    targetDoc: ledger.targetDoc,
   })
   if (committed.status === "failed") return false
   await preflightReflectionDescriptions(worktree, ledger.baseSha, worktree.exec, context.warn)
-  const validation = await validateCompletion(worktree, ledger.baseSha, worktree.exec)
+  const validation = await validateCompletion(worktree, ledger.baseSha, worktree.exec, {
+    kind: ledger.kind,
+  })
   if (validation.status !== "valid") return false
   const outcome: RunOutcome = {
     version: 1,
@@ -241,17 +250,33 @@ export async function abandonReservationRun(
   return claimedValue(claimed)
 }
 
+export async function loadRunRuntime(context: Pick<RunFinalizationContext, "automaticDream">) {
+  const runtime = await loadMemoryCommandsRuntime().catch(() => undefined)
+  if (typeof runtime?.resolveFinalizationDecision === "function" && typeof runtime.setAsideStaleQueue === "function")
+    return runtime
+  context.automaticDream?.warnHeld("The memory runtime could not load. Check your installation.")
+  return undefined
+}
+
 async function finalizeClaimedOutcome(
   context: RunFinalizationContext,
   runDir: string,
   runId: string,
-): Promise<ReservationRunResult> {
+): Promise<ReservationRunResult | undefined> {
   const ledger = await readLedger(runDir, runId)
   const outcome = await readRunJson<RunOutcome>(join(runDir, "outcome.json"))
   if (!runOutcomeMatchesLedger(ledger, outcome)) {
     throw new Error(`Run outcome attempt ${outcome.attempt ?? "legacy"} does not match ${ledger.attempt ?? "legacy"}`)
   }
-  const decision = await resolveFinalizationDecision(context, runDir, ledger, outcome)
+  const runtime = await loadRunRuntime(context)
+  if (!runtime) return
+  const decision = await runtime.resolveFinalizationDecision(
+    { ...context, withWriterLock: (operation) => writerLock(context, operation) },
+    runDir,
+    ledger,
+    outcome,
+  )
+  if (!decision) return
   if ("kind" in decision) return heldRunResult(context, runDir, ledger, decision)
   return settleReservationRun(
     context,
@@ -290,4 +315,12 @@ async function checkpointFailure(runDir: string, decision: DurableFinalizationDe
 
 function claimedValue(claimed: ClaimedRunResult<ReservationRunResult | undefined>): ReservationRunResult | undefined {
   return claimed.status === "busy" ? undefined : claimed.value
+}
+
+async function writerLock<T>(context: RunFinalizationContext, operation: () => Promise<T>): Promise<T> {
+  if (context.withWriterLock !== undefined) return await context.withWriterLock(operation)
+  const record = await createLockRecord("memory-write")
+  return await withLock(memoryWriterLockPath(context.identity.paths.locks), record, operation, {
+    waitTimeoutMs: 5_000,
+  })
 }

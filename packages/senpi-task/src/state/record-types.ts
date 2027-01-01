@@ -159,6 +159,8 @@ export type TaskRecord = TaskRecordInput &
     readonly host_liveness?: import("./host-liveness").HostLivenessStatus
     readonly terminal_at?: string
     readonly pid?: number
+    readonly child_start?: string
+    readonly child_boot?: string
     readonly host_pid?: number
     /**
      * Stamped by the process named in `host_pid` when it writes a record it owns, and stored only while
@@ -218,6 +220,8 @@ export type TaskRecord = TaskRecordInput &
     readonly fallback_handoff_epoch?: number
     readonly fallback_closing_child?: {
       readonly pid?: number
+      readonly child_start?: string
+      readonly child_boot?: string
       readonly host_session?: HostSessionIdentity
       // #9350: silence is not proof of closure after a suspended daemon child is failed.
       readonly requires_confirmation?: boolean

@@ -5,6 +5,7 @@ import {
   REFLECTION_PARK_PROBE_INTERVAL_MS,
   PENDING_NUDGES_VERSION,
   containsSecretLikeMaterial,
+  isFactsQueueBatchFile,
   isValidHint,
   readReflectionParkFile,
   sanitizeSessionFilename,
@@ -50,19 +51,12 @@ export function createPanelMemoryReader(
     ])
     return {
       identity: identity.id,
-      factsQueued: queued.filter(isQueuedBatch).length,
+      factsQueued: queued.filter(isFactsQueueBatchFile).length,
       ...recall,
       ...optional("reflection", reflectionFrom(park)),
       ...optional("kibitzer", kibitzer),
     }
   }
-}
-
-/** The queue directory also holds its own bookkeeping; only the batch files are backlog. */
-const QUEUE_BOOKKEEPING: readonly string[] = ["claims.json", "consumed.json", "failures.json"]
-
-function isQueuedBatch(name: string): boolean {
-  return name.endsWith(".json") && !QUEUE_BOOKKEEPING.includes(name)
 }
 
 function reflectionFrom(park: ReflectionParkState | undefined): PanelMemoryReflection | undefined {

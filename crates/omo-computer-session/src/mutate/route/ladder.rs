@@ -28,13 +28,22 @@ impl Window<'_> {
                 .then_some(Route::Ax)
                 .ok_or(Reason::Toolkit);
         }
+        if self.facts.unaddressable {
+            return Err(Reason::WaylandWindowTargeting);
+        }
         if self.user_in_sibling {
             return Err(Reason::UserActiveInTarget);
         }
-        if method == Method::Move || (method == Method::Drag && self.facts.cross_window) {
+        if method == Method::Move
+            || (method == Method::Drag && self.facts.cross_window)
+            || (method == Method::Scroll && !self.facts.wheel)
+        {
             return Err(Reason::PointerHw);
         }
-        if method == Method::Click && (self.facts.raises_window || self.facts.opens_surface) {
+        // A drag begins with the same press as a click.
+        if matches!(method, Method::Click | Method::Drag)
+            && (self.facts.raises_window || self.facts.opens_surface)
+        {
             return Err(Reason::ProviderSelfActivates);
         }
         let keyboard = matches!(

@@ -44,11 +44,11 @@ describe("link repair keeps each link's original target (#12642)", () => {
       "notes/user.md": note("User", "[[notes/facts/2026-01.md]]\n"),
     })
     await git(worktree.dir, "rm", "-q", "notes/facts/2026-01.md")
-    await put(worktree.dir, "ARCHIVE.md", "# Archive\n\n- 2026-01.md: one old fact.\n")
+    await put(worktree.dir, "ARCHIVE.md", "# Archive\n\n- 2026-01.md: one old fact.\n- [2026-01-02] Old fact.\n")
     await commitAll(worktree.dir, "chore(dream): archive January")
 
     // when
-    const result = await validateCompletion(worktree, worktree.baseSha, worktree.exec)
+    const result = await validateCompletion(worktree, worktree.baseSha, worktree.exec, { kind: "dream" })
 
     // then
     expect(result.status).toBe("valid")

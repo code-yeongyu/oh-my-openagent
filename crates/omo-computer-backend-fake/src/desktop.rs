@@ -15,6 +15,7 @@ mod capture;
 mod foreground;
 mod geometry;
 mod input;
+mod launcher;
 mod listing;
 mod session;
 
@@ -70,12 +71,34 @@ impl Backend for FakeBackend {
                 }),
             raises_window: matches!(role, Some("titlebar" | "toolbar")),
             opens_surface: matches!(role, Some("menu" | "popup")),
+            wheel: !state.scenario.background_wheel_refused,
             ..Default::default()
         }
     }
 
     fn post_input(&mut self, input: &TaggedInput, route: Route) -> BackendResult<Delivered> {
-        self.record_input(input, &route)
+        let sent = self.record_input(input, &route)?;
+        if matches!(input.event, omo_computer_core::backend::InputEvent::Text(_)) {
+            return Ok(sent);
+        }
+        let stall = {
+            let mut state = self.lock();
+            state.posted += 1;
+            state.unit_sent();
+            let posted = state.posted;
+            state.scenario.input_stall.filter(|s| s.after == posted)
+        };
+        if let Some(stall) = stall {
+            self.stall(stall, &mut |fake| fake.cancel.is_requested());
+        }
+        Ok(sent)
+    }
+
+    fn holds(&mut self) -> Box<dyn omo_computer_core::backend::Holds> {
+        Box::new(crate::handles::FakeHolds::new(
+            self.shared.clone(),
+            self.sink.clone(),
+        ))
     }
 
     fn stop_listener(&mut self) -> BackendResult<Box<dyn StopListener>> {
@@ -93,6 +116,10 @@ impl Backend for FakeBackend {
     fn foreground(
         &mut self,
     ) -> Option<&mut dyn omo_computer_core::backend::foreground::Foreground> {
+        Some(self)
+    }
+
+    fn launcher(&mut self) -> Option<&mut dyn omo_computer_core::backend::launcher::AppLauncher> {
         Some(self)
     }
 
@@ -115,6 +142,10 @@ impl Backend for FakeBackend {
     }
 
     fn ax_reader(&mut self) -> Option<&mut dyn omo_computer_core::ax::AxReader> {
+        Some(self)
+    }
+
+    fn ax_actor(&mut self) -> Option<&mut dyn omo_computer_core::ax::AxActor> {
         Some(self)
     }
 
@@ -166,6 +197,10 @@ impl Backend for FakeBackend {
 
     fn host_consent(&self) -> Option<serde_json::Value> {
         self.scripted_host_consent()
+    }
+
+    fn watch_cancel(&mut self, cancel: omo_computer_core::backend::cancel::Cancel) {
+        self.cancel = cancel;
     }
 
     fn clock(&self) -> Option<&dyn omo_computer_core::backend::BackendClock> {

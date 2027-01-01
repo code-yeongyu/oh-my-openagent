@@ -1,6 +1,6 @@
 //! Report and wait for the same visible point, before taking the interaction lock.
 
-use omo_computer_core::backend::{Route, WindowFilter};
+use omo_computer_core::backend::{BackendClock, Route, WindowFilter};
 use omo_computer_core::listing::{Placement, WindowInfo};
 use omo_computer_core::methods::Method;
 use omo_computer_core::params::{Point, ReportMode};
@@ -10,6 +10,7 @@ use super::Admitted;
 use crate::intervention::MidSend;
 use crate::presence::motion::Travel;
 use crate::presence::units::Points;
+use crate::presence::{Glide, FRAME_MS};
 use crate::Session;
 
 fn visible(windows: &[WindowInfo], id: &str, point: Point) -> bool {
@@ -29,7 +30,10 @@ fn visible(windows: &[WindowInfo], id: &str, point: Point) -> bool {
 
 impl Session {
     pub(super) fn cursor_aim(&mut self, call: &Admitted<'_>) -> Option<Point> {
-        if call.mutation.method != Method::Click {
+        if !matches!(
+            call.mutation.method,
+            Method::Click | Method::Scroll | Method::Drag
+        ) {
             return None;
         }
         let point = *call.mutation.call.points.first()?;
@@ -51,7 +55,7 @@ impl Session {
     }
 
     pub(super) fn wait_for_landing(
-        &self,
+        &mut self,
         call: &Admitted<'_>,
         previous: Option<Point>,
         aim: Option<Point>,
@@ -59,7 +63,13 @@ impl Session {
         if call.report_mode == ReportMode::Null {
             return None;
         }
-        let to = aim?;
+        let Some(to) = aim else {
+            // Typing and a click nobody can see show their badge and wait for nothing.
+            if matches!(call.mutation.method, Method::Click | Method::TypeText) {
+                self.draw_badge();
+            }
+            return None;
+        };
         let clock = self.backend.clock()?;
         let reported = clock.now_ms();
         // Frame admission already converted backing pixels to logical desktop points.
@@ -69,9 +79,12 @@ impl Session {
         let travel = Travel::from_rest(Points(distance), fade);
         // The shipped table bounds travel to 450 ms. Never round down to an early send.
         let arrival = reported.saturating_add(travel.duration_ms().ceil() as u64);
-        let remaining = arrival.saturating_sub(clock.now_ms());
-        if remaining > 0 {
-            clock.wait_ms(remaining);
+        match self.glide_to((previous, to), reported, fade) {
+            Some(glide) => self.wait_drawing(&glide, arrival),
+            None => {
+                let now = self.backend.clock().map_or(arrival, BackendClock::now_ms);
+                self.wait_guarded(arrival.saturating_sub(now));
+            }
         }
         // The ordinary pre-send attribution window can be shorter than a glide.
         (travel != Travel::Place).then_some(MidSend {
@@ -79,5 +92,21 @@ impl Session {
             since_ms: reported,
             policy: call.policy,
         })
+    }
+
+    /// Waits like [`Self::wait_guarded`] until `arrival` and draws the path meanwhile. The overlay is
+    /// never waited for, so the input goes out at `arrival` whatever became of it.
+    fn wait_drawing(&mut self, glide: &Glide, arrival: u64) {
+        loop {
+            let Some(now) = self.backend.clock().map(BackendClock::now_ms) else {
+                return;
+            };
+            self.draw_cursor(glide.at(now));
+            let left = arrival.saturating_sub(now);
+            if left == 0 || self.funnel.control.cancel.is_requested() {
+                return;
+            }
+            self.wait_guarded(left.min(FRAME_MS));
+        }
     }
 }

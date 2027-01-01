@@ -16,6 +16,7 @@ import { spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
 import { Socket } from "node:net"
 import { fileURLToPath } from "node:url"
+import { FAKE_ENGINE_MODULE } from "./fake-engine.fixture"
 
 const SOURCE_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)))
 const roots: string[] = []
@@ -103,7 +104,7 @@ function createFixture(
       exports: { ".": "./dist/index.js", "./runtime-manifest.json": "./dist/bundle/runtime-manifest.json" },
     }),
   )
-  writeFile(join(senpiRoot, "dist", "index.js"), "export const fixture = true\n")
+  writeFile(join(senpiRoot, "dist", "index.js"), FAKE_ENGINE_MODULE)
   writeFile(
     join(senpiRoot, "dist", "bundle", "cli.js"),
     `
@@ -276,8 +277,12 @@ await runLauncher(["say", "hi", "-e", "/user/plugin"])
       expect(existsSync(fixture.captureFile)).toBe(false)
       const handed = JSON.parse(readFileSync(execCapture, "utf8"))
       expect(handed.file).toBe(process.execPath)
+      const own = join(fixture.packageRoot, "bin", "lib", "own-runtime")
       expect(handed.argv).toEqual([
         process.execPath,
+        `--config=${own}.toml`,
+        "--no-env-file",
+        `--tsconfig-override=${own}.json`,
         join(fixture.packageRoot, "node_modules", "@code-yeongyu", "senpi", "dist", "bundle", "cli.js"),
         "--extension",
         join(fixture.packageRoot, "plugin"),
@@ -374,6 +379,53 @@ await runLauncher(["say", "hi"])
         expect(result.stderr).not.toContain("ExperimentalWarning")
       })
     }
+  })
+
+  describe("the shell for Windows", () => {
+    function launch(source: string, env: Record<string, string>) {
+      const fixture = createFixture()
+      const probe = join(fixture.packageRoot, "probe.mjs")
+      writeFile(
+        probe,
+        `import { runLauncher } from "./bin/lib/launcher.js"\n${source}\nawait runLauncher(["say", "hi"])\n`,
+      )
+      // Windows sets ProgramFiles in every new process from ProgramW6432, whatever its parent passed: that one goes too.
+      const own = /^(ProgramW6432|ProgramFiles|ProgramFiles\(x86\)|SENPI_WINDOWS_SHELL|SENPI_GIT_BASH_PATH)$/i
+      const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !own.test(name)))
+      const result = spawnSync(process.execPath, [probe], {
+        encoding: "utf8",
+        cwd: fixture.root,
+        env: {
+          ...inherited,
+          CAPTURE_FILE: fixture.captureFile,
+          OMO_CODING_AGENT_DIR: join(fixture.root, "agent"),
+          ProgramFiles: join(fixture.root, "programs"),
+          "ProgramFiles(x86)": join(fixture.root, "programs"),
+          ...env,
+        },
+      })
+      return { fixture, result }
+    }
+
+    test("#given Windows without Git for Windows #when omo starts the engine #then it hands down the shell omo ships", () => {
+      const { fixture, result } = launch('Object.defineProperty(process, "platform", { value: "win32" })', {
+        FAKE_SHELL: "found",
+      })
+      expect(result.status, result.stderr).toBe(0)
+      expect(capture(fixture).env.SENPI_WINDOWS_SHELL).toBe("bundled")
+    })
+
+    test.skipIf(process.platform === "win32")(
+      "#given a folder that was deleted meanwhile #when omo starts there on another system #then the engine starts",
+      () => {
+        const { fixture, result } = launch(
+          'import { mkdirSync, rmdirSync } from "node:fs"\nmkdirSync("gone")\nprocess.chdir("gone")\nrmdirSync("../gone")',
+          { FAKE_SHELL: "found" },
+        )
+        expect(result.status, result.stderr).toBe(0)
+        expect(capture(fixture).env.SENPI_WINDOWS_SHELL).toBeUndefined()
+      },
+    )
   })
 
   describe("#given a fake senpi package", () => {
