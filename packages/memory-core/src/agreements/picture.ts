@@ -52,12 +52,17 @@ export function pictureDiagnostics(content: string) {
   return inspect(content).bad
 }
 
-// A marked row is derived and cannot be imported as a new operation. Do
-// not discard a person's staged wording just because it parses as a row.
-export function stagedPictureEdit(index: string, head?: string, work?: string) {
+// Generated rows are not imported from the picture. A change in either
+// direction would disappear on redraw, including a staged deletion.
+export function stagedPictureEdit(index: string | undefined, head?: string, work?: string) {
+  if (!index) return true
   const { bad, file, rows } = inspect(index)
-  const committed = new Set(inspect(head).rows.map((row) => row.raw))
-  if (rows.some(({ item, raw }) => item.log && !committed.has(raw))) return true
+  // A released writer replaces marked rows with unmarked rows. These
+  // participate in intake by ID and do not represent a deletion.
+  const incoming = new Set(rows.filter((row) => !row.item.log).map((row) => row.item.id))
+  const committed = inspect(head).rows.filter((row) => row.item.log && !incoming.has(row.item.id))
+  const staged = rows.filter((row) => row.item.log)
+  if (committed.length !== staged.length || staged.some((row, i) => committed[i]?.raw !== row.raw)) return true
   if (bad.length) return true
   if (!file || index === work) return false
   const header = index.slice(0, index.length - file.body.length)

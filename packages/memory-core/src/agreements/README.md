@@ -142,10 +142,11 @@ checks the checkout under the memory writer lock using a fresh repository.
 If a log line or EVENT from HEAD is missing from the index or
 working files, it restores both files from their union. When the log is
 unchanged, recovery keeps the committed rule rows and their flags even if
-someone added a comment. The index may still hold the exact previous
-commit's list after an interruption. A new staged edit to a generated rule
-stops recovery so the person can commit or unstage it. A difference in
-derived rows alone waits for the next drawing.
+someone added a comment. Recovery recognizes the previous committed
+list in the index, even across consecutive interruptions of recovery
+itself. A staged edit or deletion of a generated row stops recovery so
+the person can commit or unstage it. Removing a line does not retire a
+rule. A difference in derived rows alone waits for the next drawing.
 
 There is a window after HEAD moves and before the index catches up. A plain
 `git commit` can include the staged reversal. After a crash, `git commit -a`

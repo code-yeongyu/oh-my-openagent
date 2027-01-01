@@ -3,6 +3,7 @@ import { GitMemoryRepo, type GitCommitAuthor, type GitPathState } from "../git"
 import { advanceHead, commitTree } from "../git/private-tree"
 import { provenanceStrippedTrailers, strippedLegacyUserHeader } from "../tools/claim-frontmatter"
 import { decodeLedgerBytes, encodeLedgerBytes } from "./bytes"
+import { parseLsTreeBlobs } from "../git/repo-tree"
 import { parseLog } from "./ops"
 import { stagedPictureEdit } from "./picture"
 import { settleImages, stale, union, type Images, type RequiredImages } from "./images"
@@ -61,11 +62,28 @@ async function checkout(repo: GitMemoryRepo, paths: Awaited<ReturnType<typeof ta
 
 type Change<T> = (before: Images) => Promise<{ value: T; images?: RequiredImages; message: string; receipt?: boolean }>
 
-// Before the first index setter the staged picture is still the previous
-// commit's exact blob. Distinguish that interrupted checkout from an edit.
-async function previousPicture(repo: GitMemoryRepo, parent: string, oid?: string) {
-  const result = await repo.git.result(["rev-parse", "--verify", "-q", parent + "^:" + AGREEMENTS_PATH])
-  return result.code === 0 && result.stdout.trim() === oid
+const recoveryMessage = "Settle working agreements\n\nOmo-Writer: recovery"
+
+// Recovery can itself stop before checkout. Walk back only through single-parent
+// settlement commits touching the ledger, never through ordinary history.
+async function previousPicture(repo: GitMemoryRepo, tip: string, oid?: string) {
+  let sha = tip
+  for (;;) {
+    const tree = await repo.git.result(["ls-tree", "-z", sha + "^", "--", AGREEMENTS_PATH])
+    if (tree.code !== 0) return false
+    if (parseLsTreeBlobs(tree.stdout)[0]?.oid === oid) return true
+    const commit = (await repo.git.run(["cat-file", "commit", sha])).stdout
+    const [header] = commit.split("\n\n", 1)
+    const parents = header?.match(/^parent [a-f0-9]+$/gm)
+    if (parents?.length !== 1 || !parents[0]) return false
+    const message = commit.slice(commit.indexOf("\n\n") + 2).trimEnd()
+    const stripped = provenanceStrippedTrailers([AGREEMENTS_PATH])
+    if (message !== recoveryMessage && message !== [recoveryMessage, ...stripped].join("\n")) return false
+    const parent = parents[0].slice(7)
+    const diff = await repo.git.run(["diff", "--name-only", "--no-renames", "-z", parent, sha, "--"])
+    if (!diff.stdout || diff.stdout.split("\0").some((path) => path && !ledgerPaths.includes(path))) return false
+    sha = parent
+  }
 }
 
 // Caller holds memory-write for the whole operation, including ordinary facts planning or sync capture.
@@ -93,8 +111,7 @@ export async function publish<T>(repo: GitMemoryRepo, author: GitCommitAuthor, c
       parseLog(index.log).bad.length
     const foreignPicture =
       index.picture !== head.picture &&
-      index.picture !== released &&
-      index.picture &&
+      (released === undefined || index.picture !== released) &&
       stagedPictureEdit(index.picture, head.picture, work.picture) &&
       (change || !(await previousPicture(repo, parent, states.get(AGREEMENTS_PATH)?.index?.oid)))
     if (foreignLog || foreignPicture) {
@@ -115,7 +132,7 @@ export async function publish<T>(repo: GitMemoryRepo, author: GitCommitAuthor, c
     let sha = parent
     if (images.log !== head.log || images.picture !== head.picture || result?.receipt) {
       const stripped = strippedLegacyUserHeader(head.picture, images.picture) ? [AGREEMENTS_PATH] : []
-      const message = result?.message ?? "Settle working agreements\n\nOmo-Writer: recovery"
+      const message = result?.message ?? recoveryMessage
       sha = await commitTree(
         repo.git,
         parent,
