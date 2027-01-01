@@ -212,9 +212,12 @@ Only a normal completion with visible answer text qualifies. After the first
 eligible reply, the program shows the speaker up to three
 questions, newest first. It writes one `asked` line under the memory lock
 after display. The reply finishes independently. If the writer is busy, the
-next eligible reply tries again. After a failed save the process keeps the
-original line and retries on the next reply or session start for that memory.
-A crash before publication can repeat the notice.
+next eligible reply tries again. After display, a local directory marker under runtime notices records the
+IDs, day and time before Git publication. All windows check under the writer
+lock. After a failed save the next reply or session start can publish the
+original line unless the log already has that day. A matching published
+line replaces the marker. If the process stops before marking, or neither
+the marker nor the log can be written, the notice can repeat.
 The local calendar day covers the whole memory. The next batch also needs
 at least 20 hours since the last recorded display. Each question gets at most
 two distinct days. Offline devices can repeat a question until they sync.

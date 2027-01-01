@@ -92,3 +92,8 @@ export async function publishEpisodes({ noticesDir, onWarn }: Store, sent: Reado
     onWarn?.("[memory] Published agreements watermark directory sync failed:", error.code)
   }
 }
+
+// The caller holds the notice or memory writer lock through display and marking.
+export async function markNoticeShown(path: string) {
+  await mkdir(path, { recursive: true, mode: 0o700 })
+}

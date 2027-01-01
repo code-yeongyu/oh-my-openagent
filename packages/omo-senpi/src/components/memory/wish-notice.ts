@@ -9,6 +9,7 @@ import {
   createLockRecord,
   withLock,
   plainText,
+  markNoticeShown,
   type AgreementProposal,
 } from "@oh-my-opencode/memory-core"
 
@@ -76,7 +77,7 @@ async function show(path: string, name: string, surface: Surface, dated: boolean
       if (existsSync(claim)) return
       // A crash between display and marking may repeat the line. Twice is better than never.
       if (!surface.show(line)) return
-      await make(claim)
+      await markNoticeShown(claim)
     },
     { waitTimeoutMs: 2000 },
   )

@@ -78,12 +78,17 @@ export async function changeLedger<T extends Decision | AdmissionResult>(
   return lock ? lock("memory-write", write) : withLedgerLock(repo, locksDir, write)
 }
 
-export async function withLedgerLock<T>(repo: GitMemoryRepo, locksDir: string | undefined, fn: () => Promise<T>) {
+export async function withLedgerLock<T>(
+  repo: GitMemoryRepo,
+  locksDir: string | undefined,
+  fn: () => Promise<T>,
+  waitTimeoutMs = 0,
+) {
   const locks =
     locksDir ??
     (basename(repo.dir) === REPO_DIRNAME
       ? join(dirname(repo.dir), RUNTIME_DIRNAME, "locks")
       : gitPath(repo.dir, "omo-locks"))
   await mkdir(locks, { recursive: true, mode: 0o700 })
-  return withLock(memoryWriterLockPath(locks), await createLockRecord("agreements"), fn)
+  return withLock(memoryWriterLockPath(locks), await createLockRecord("agreements"), fn, { waitTimeoutMs })
 }

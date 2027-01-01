@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import { admitAgreement } from "./admission"
+import { deliverAgreementQuestions } from "./question-delivery"
 import { settleLedger } from "./publication"
 import { AGREEMENTS_LOG_PATH } from "./types"
 import { author, killWriter } from "./devices.test-support"
@@ -130,7 +131,7 @@ for (const step of [
   "remove marker",
   "sync removal",
 ]) {
-  test("a kill after display at " + step + " only counts a published batch", async () => {
+  test("a kill after display at " + step + " recovers once without another display", async () => {
     // given
     const { a } = await syncStores()
     await changeLedger(a, author, () => ({ outcome: "ignored", ops: hold(1) }))
@@ -143,6 +144,18 @@ for (const step of [
     expect(!!pickAgreementQuestions(view.ops, 3, now)).toBe(before.includes(step))
     expect(pickAgreementQuestions(view.ops, 3, now + 86400000)?.questions).toHaveLength(1)
     expect(view.rows).toHaveLength(0)
+    const shown: string[] = []
+    await deliverAgreementQuestions(a, undefined, {
+      threshold: 3,
+      korean: false,
+      now: () => now + 1,
+      show(line) {
+        shown.push(line)
+        return true
+      },
+    })
+    expect(shown).toEqual([])
+    expect((await readLedger(a)).ops.filter((o) => o.op === "asked").map((o) => o.at)).toEqual([now])
     expect(await a.status()).toBe("")
   })
 }

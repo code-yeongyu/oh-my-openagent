@@ -264,7 +264,7 @@ test("a busy writer skips this answer and the next answer finishes before displa
   expect(next.questions).toHaveLength(1)
 })
 
-for (const retry of ["answer", "session start"]) {
+for (const retry of ["answer", "session start", "second process", "already saved day"]) {
   test("a failed save retries without display at the next " + retry, async () => {
     // given
     const { turn, repo } = await setup()
@@ -279,9 +279,43 @@ for (const retry of ["answer", "session start"]) {
     } finally {
       await unlink(lock)
     }
-    const next = await turn("retry", { clock: now + 100, bind: retry !== "answer", aborted: retry !== "answer" })
+    if (retry === "second process") {
+      const child = Bun.spawn(
+        [
+          process.execPath,
+          "-e",
+          `
+        const { GitMemoryRepo, deliverAgreementQuestions } = await import("@oh-my-opencode/memory-core")
+        const repo = new GitMemoryRepo({dir:process.argv[1], agentId:"test"})
+        await deliverAgreementQuestions(repo, undefined, {
+          threshold:3, korean:false, now: () => ${now + 75},
+          show(line) { console.log(line); return true },
+        })
+      `,
+          repo.dir,
+        ],
+        { stdout: "pipe", stderr: "inherit" },
+      )
+      expect(await child.exited).toBe(0)
+      expect(await new Response(child.stdout).text()).toBe("")
+      expect((await readLedger(repo)).ops.filter((o) => o.op === "asked")).toMatchObject([{ at: now }])
+    }
+    if (retry === "already saved day") {
+      const ids = (await readLedger(repo)).refused.map((q) => q.id)
+      await changeLedger(repo, author, () => ({
+        outcome: "ignored",
+        ops: [{ op: "asked", ids, day: "2027-01-01", at: now + 75 }],
+      }))
+    }
+    const next = await turn("retry", {
+      clock: now + 100,
+      bind: retry === "session start",
+      aborted: retry === "session start",
+    })
     // then
     expect(next.questions).toEqual([])
-    expect((await readLedger(repo)).ops.filter((o) => o.op === "asked")).toMatchObject([{ at: now }])
+    expect((await readLedger(repo)).ops.filter((o) => o.op === "asked").map((o) => o.at)).toEqual([
+      retry === "already saved day" ? now + 75 : now,
+    ])
   })
 }
