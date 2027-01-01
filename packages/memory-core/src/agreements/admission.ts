@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util"
 import { coversArea, replacementArea } from "./admission-area"
+import { normalizeAgreementText } from "./format"
 import { cause, effectiveLog } from "./effective-log"
 import { question, answerQuestion } from "./questions"
 import { decideMessage, type AgreementAct, type Decision } from "./decide"
@@ -91,41 +92,38 @@ export interface AdmissionResult {
   readonly id?: string
 }
 
-// A repetition can still be held by the exit check when a row joins scopes.
-export function agreementMeaning(
-  candidate: AgreementCandidate,
-  rows: readonly Row[],
-  from: string | undefined,
-  quote: string,
-  supplied = candidate.action === "new" ? ruleFields(candidate, from) : undefined,
-) {
-  const { action, id, replaces, conflictsWith } = candidate
-  const target = action === "new" ? (replaces ?? conflictsWith) : id
-  const named = target ? rows.find((r) => r.ids.includes(target)) : undefined
-  const extending = action === "extend"
-  if (extending && named) {
-    const before = fieldsOf(named)
-    const about = candidate.about?.trim()
-    if (about && coversArea(before, about)) candidate = { ...candidate, action: "restate", id: named.id }
-    else {
-      supplied = { ...before, about }
-      const { date, source } = candidate
-      candidate = { action: "new", date, source, quote, replaces: named.id, applies: named.scope }
-    }
-  }
-  const fields = named && candidate.replaces && supplied ? replacementArea(named, supplied, quote, extending) : supplied
-  const same = fields === "overflow" ? undefined : repeated(candidate, rows, from, fields)
-  const row = target ? named : same
-  const repetition = same && same === row && (!candidate.replaces || (candidate.applies ?? same.scope) === same.scope)
-  const canReplace =
-    named && candidate.replaces && supplied && replaceable(named, supplied, candidate.applies ?? "project", from)
-  const question = conflictsWith || fields === "overflow" || (candidate.replaces && named && !canReplace)
-  const kind = repetition ? "repeat" : question ? "question" : target ? "change" : "new"
-  return { candidate, supplied, fields, same, row, target, kind, canReplace } as const
+// Compare the decisions themselves. A question can be implicit, and the exit check can hold a repetition.
+export function agreementMeaning(candidate: AgreementCandidate, context: AdmissionContext) {
+  const { outcome, ops, id } = evaluate(candidate, context, "meaning")
+  const refusal = ops.find((op) => op.op === "refuse")
+  const write = ops.find((op): op is Extract<Op, { op: "new" | "again" }> => op.op === "new" || op.op === "again")
+  const repeat = outcome === "restated" || outcome === "repeated"
+  const target =
+    candidate.action === "new"
+      ? (candidate.replaces ?? candidate.conflictsWith ?? refusal?.target ?? (repeat ? id : undefined))
+      : candidate.id
+  const kind = repeat
+    ? "repeat"
+    : outcome === "held_conflict" || outcome === "held_no_target"
+      ? "question"
+      : target
+        ? "change"
+        : "new"
+  const text = refusal?.text ?? write?.text
+  const decision = repeat ? kind : JSON.stringify([outcome, text && normalizeAgreementText(text), write?.scope])
+  return { target, kind, decision } as const
 }
 
 /** The only way from something somebody said to a rule. The first matching check decides. */
 export function admitAgreement(candidate: AgreementCandidate, context: AdmissionContext): AdmissionResult {
+  return evaluate(candidate, context, "admit")
+}
+
+function evaluate(
+  candidate: AgreementCandidate,
+  context: AdmissionContext,
+  mode: "admit" | "meaning",
+): AdmissionResult {
   const { policy, now = Date.now() } = context
   const log = effectiveLog(context.ops)
   const { ops, held } = log
@@ -156,7 +154,7 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   const view = project(log, options)
   const { action, replaces, applies, id, conflictsWith } = candidate
   const result = answering ? answerQuestion(candidate, view, ops, now, from, t, quote, admit) : admit()
-  if (!result.ops.length || result.ops.every((op) => op.op === "refuse")) return result
+  if (mode === "meaning" || !result.ops.length || result.ops.every((op) => op.op === "refuse")) return result
   const after = project([...context.ops, ...result.ops], options)
   const retired = result.ops.filter((op) => op.op === "retire")
   // Compare the submitted subject before adding back any earlier areas.
@@ -230,18 +228,21 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
         const summary = Array.from(about).slice(0, 119).join("") + "…"
         return ask("conflict", encode({ ...before, about: summary }), rule.id)
       }
+      if (coversArea(before, about)) candidate = { ...candidate, action: "restate", id: rule.id }
+      else {
+        supplied = { ...before, about }
+        const { date, source } = candidate
+        candidate = { action: "new", date, source, quote, replaces: rule.id, applies: rule.scope }
+      }
     }
 
     // "new" together with the id of a rule can mean three things. The model has to say which.
     if (candidate.action === "new" && candidate.replaces === undefined && named(candidate.id, all))
       return none("unclear_action")
 
-    const meaning = agreementMeaning(candidate, all, from, quote, supplied)
-    candidate = meaning.candidate
-    supplied = meaning.supplied
-    const { fields, same } = meaning
     const previous = named(candidate.replaces, all)
     const old = named(candidate.replaces)
+    const fields = previous && supplied ? replacementArea(previous, supplied, quote, extending) : supplied
     if (fields === "overflow") return ask("conflict", undefined, previous?.id)
     const unlimited = fields !== supplied && !fields?.about
     const words = fields ? encode(fields) : named(candidate.id, all)?.text
@@ -275,6 +276,7 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
       const id = reportedRule(ops, messageKey(messageId, t), fields, speaker, quote, message)
       if (id) return { ...none("repeated"), id }
     }
+    const same = repeated(candidate, all, from, fields)
     if (same && (!old || same === old)) {
       const { id, text } = same
       // Both would apply again, the old rule and the one that replaced it.
@@ -295,7 +297,7 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
     if (!old && conflict && onlyReachChanged(conflict, fields)) return none("unclear_action")
     const scope = candidate.applies ?? "project"
     const instruction = { op: "instruction", text: encode(fields), scope } as const
-    if (old && meaning.canReplace) {
+    if (old && replaceable(old, supplied ?? fields, scope, from)) {
       if (t <= lastWord(old, ops)) return none("held_outdated")
       if (same && view.retired.includes(same)) {
         const later = ops.some((op) => op.op === "retire" && op.t >= t && same.ids.includes(op.id))

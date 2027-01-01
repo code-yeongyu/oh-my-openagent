@@ -1,6 +1,6 @@
 import { plainText } from "../display-text"
 import { areas, coversArea } from "./admission-area"
-import { fieldsOf, locateQuote, sameSpeaker } from "./admission-match"
+import { fieldsOf, locateQuote, ruleFields, sameSpeaker } from "./admission-match"
 import {
   admitAgreement,
   agreementMeaning,
@@ -8,7 +8,6 @@ import {
   type AdmissionResult,
   type AgreementCandidate,
 } from "./admission"
-import { normalizeAgreementText } from "./format"
 import { citations } from "./questions"
 import { messageKey } from "./ops"
 import { project } from "./project"
@@ -45,38 +44,29 @@ function areaKey(subject = "") {
   )
 }
 
-// Different positions can express the same decision, even through different tool actions.
-function decisionKey({ candidate, kind, fields, supplied }: ReturnType<typeof agreementMeaning>) {
-  if (kind === "repeat") return kind
-  const words = fields === "overflow" ? supplied : fields
-  if (!words) return candidate.action
-  return JSON.stringify([
-    kind,
-    normalizeAgreementText(encode(words)),
-    kind === "question" ? undefined : candidate.applies,
-    candidate.until === "task",
-  ])
-}
-
 // Resolve the finished extraction against one ledger, before any provisional edit can move an id.
 export function agreementDisputes(
   records: AgreementProposal[],
   capacity: Omit<AdmissionContext, "evidence"> | undefined,
 ) {
   const result = new Map<AgreementProposal, ProposalGroup | null>()
-  if (!capacity) return result
+  if (!capacity || records.length < 2) return result
+  const byMessage = Map.groupBy(records, (r) => r.candidate.source.messageId)
+  const shared = records.filter((r) => (byMessage.get(r.candidate.source.messageId)?.length ?? 0) > 1)
+  if (!shared.length) return result
   const rows = project(capacity.ops, { threshold: capacity.policy.needsHumanThreshold }).rows
-  const members = records.flatMap((record) => {
+  const members = shared.flatMap((record) => {
     const { candidate, evidence } = record
     const { source } = candidate
     const said = evidence(source.sessionId, source.messageId)
     const quote = locateQuote(candidate.quote, said?.text)
     if (!quote || said?.origin !== "person" || !said.sentAt) return []
     const from = said.sender && speakerName(said.sender)
-    const meaning = agreementMeaning(candidate, rows, from, quote.quote)
-    const { row, target, supplied, kind } = meaning
+    const { target, kind, decision } = agreementMeaning(candidate, { ...capacity, evidence })
+    const row = target ? rows.find((r) => r.ids.includes(target)) : undefined
+    const supplied = candidate.action === "new" && ruleFields(candidate, from)
     if (row && !sameSpeaker(row, from)) return []
-    const text = candidate.action === "new" && supplied ? encode(supplied) : row?.text
+    const text = supplied ? encode(supplied) : row?.text
     if (!text) return []
     const key = messageKey(source.messageId, Date.parse(said.sentAt))
     const priority = { repeat: 0, question: 1, change: 2, new: 3 }[kind]
@@ -90,7 +80,7 @@ export function agreementDisputes(
         quote,
         name: instruction(text),
         priority,
-        decision: decisionKey(meaning),
+        decision,
       },
     ]
   })
@@ -194,12 +184,11 @@ export function admitBatchProposal(
   return { ...result, ops }
 }
 
-// A second addition can ask the very same question at a disjoint position.
+// A second report can ask the very same question at a disjoint position.
 // Preserve both pieces of evidence under that id, even if the first one already blocked it.
 function admitOne(candidate: AgreementCandidate, context: AdmissionContext, start: number) {
   const result = admitAgreement(candidate, context)
-  if (candidate.action !== "extend" || result.ops.length || !result.id || !result.outcome.startsWith("held_"))
-    return result
+  if (result.ops.length || !result.id || !result.outcome.startsWith("held_")) return result
   const first = context.ops.findIndex((op, i) => i >= start && op.op === "refuse" && op.id === result.id)
   if (first < 0) return result
   const alone = admitAgreement(candidate, { ...context, ops: context.ops.slice(0, first) })

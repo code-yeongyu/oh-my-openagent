@@ -51,6 +51,7 @@ const log = ops.map(line).join("\n") + "\n"
 type Call = Parameters<FactsAgreementTool["execute"]>[1]
 type Rule = { id: string; scope: AgreementScope; text: string; about: string }
 type Proposal = {
+  matter?: string
   scopeVote?: string | null
   sender?: string
   call: Call
@@ -177,7 +178,7 @@ function batch(
         return JSON.stringify({
           holds_again: item.vote,
           words: call.quote,
-          matter: call.quote,
+          matter: item.matter ?? call.quote,
           changes_scope: scopeVote ?? undefined,
         })
       },
@@ -950,6 +951,99 @@ for (const scope of ["project", "global"] as const) {
             const view = projectAgreements(parseLog(joined.map(line).join("\n") + "\n").ops, { threshold: 3 })
             for (const id of [x.rule.id, copy.rule.id]) expect(view.rules.get(id)?.scope).toBe(scope)
           }
+        }
+      }),
+  )
+  test.each(["named", "implicit"])(
+    `#given several statements about a ${scope} rule with an exception (%s) #when the second place is declined #then the copy there stays out`,
+    (kind) =>
+      withFile(async (file) => {
+        // given
+        const x = seed("archive", "Archive", "reports", ["audits"])
+        const initial = [...x.ops]
+        const before = initial.map(line).join("\n") + "\n"
+        const a = proposal(0, x.rule, "hold", "", "yes")
+        Object.assign(a.call, { text: "Archive", quote: "Always archive all reports." })
+        if (kind === "implicit") delete a.call.conflicts_with
+        const b = structuredClone(a)
+        delete b.call.conflicts_with
+        b.call.quote = a.call.quote.toUpperCase()
+        const c = structuredClone(b)
+        c.call.about = "all reports"
+        const now = Date.parse(date + "T09:00:01Z")
+        for (const order of permutations([c, a, b])) {
+          // when
+          const result = await batch(file, order, true, before, initial, kind, false, [
+            a.call.quote + " " + b.call.quote,
+          ])()
+          const saved = parseLog(result.log).ops
+          const picked = pickAgreementQuestions(saved, 3, now)
+          if (!picked) throw Error("Missing question")
+          saved.push(picked.line)
+          const no = admitAgreement(
+            {
+              action: "new",
+              question: picked.questions[0]?.id,
+              decline: true,
+              quote: "No.",
+              source: { sessionId: "s", messageId: "no" },
+              date,
+            },
+            {
+              ops: saved,
+              policy,
+              now: now + 1000,
+              evidence: () => ({ origin: "person", text: "No.", sentAt: new Date(now + 1000).toISOString() }),
+            },
+          )
+          // then
+          expect(no.outcome).toBe("declined")
+          const joined = parseLog([...saved, ...no.ops].map(line).join("\n") + "\n").ops
+          expect(projectAgreements(joined, { threshold: 3 }).rows.map((r) => decode(r.text).about)).not.toContain(
+            "all reports",
+          )
+          expect(saved.flatMap((o) => (o.op === "refuse" ? [o.quote] : []))).toEqual([a.call.quote, b.call.quote])
+        }
+      }),
+  )
+  test.each(["missing subject", "extra target"])(
+    `#given several statements with one ${scope} decision (%s) #when the fields differ #then one check decides without a notice`,
+    (kind) =>
+      withFile(async (file) => {
+        // given
+        const x = seed("label")
+        const initial = [...x.ops]
+        const before = initial.map(line).join("\n") + "\n"
+        const a = proposal(0, x.rule, "replace", "", "yes")
+        a.call.quote = "Always sort reports."
+        if (kind === "missing subject") {
+          a.call.text = "Label"
+          a.call.quote = "Always label those."
+          delete a.call.about
+          a.matter = ""
+        }
+        const b = structuredClone(a)
+        b.call.quote = a.call.quote.toUpperCase()
+        b.call.conflicts_with = x.rule.id
+        if (kind === "missing subject") delete b.call.replaces
+        for (const order of permutations([a, b])) {
+          // when
+          const result = await batch(file, order, true, before, initial, kind, false, [
+            a.call.quote + " " + b.call.quote,
+          ])()
+          const saved = parseLog(result.log).ops
+          // then
+          expect(result.events).toEqual([])
+          expect(result.asked).toHaveLength(1)
+          if (kind === "missing subject") {
+            const questions = pickAgreementQuestions(saved, 3, Date.parse(date + "T10:00:00Z"))
+            expect(questions?.questions).toHaveLength(1)
+            expect(saved.flatMap((op) => (op.op === "refuse" && op.why === "no_target" ? [op.quote] : []))).toEqual([
+              a.call.quote,
+              b.call.quote,
+            ])
+          } else
+            expect(projectAgreements(saved, { threshold: 3 }).rows.map((r) => decode(r.text).text)).toEqual(["Sort"])
         }
       }),
   )
