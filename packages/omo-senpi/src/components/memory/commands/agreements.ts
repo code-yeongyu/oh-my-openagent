@@ -94,7 +94,7 @@ export function registerAgreementsCommand(pi: MemoryCommandPort, deps: MemoryCom
           {
             threshold,
             ...(command.op === "answer"
-              ? { lock: createMemoryWriterLock(identity.identity, identity.identityPaths, {}) }
+              ? { lock: createMemoryWriterLock(identity.identity, identity.identityPaths, { lockWaitTimeoutMs: 500 }) }
               : { locksDir: identity.identityPaths.locks }),
             ...(sessionId && { provenance: { sessionId, userTurns: 0 } }),
           },

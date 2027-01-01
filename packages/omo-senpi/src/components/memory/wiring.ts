@@ -363,6 +363,7 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
       kibitzerRef.current = kibitzer
       deliveryRef.current = kibitzer.delivery
       registerMemoryStatic({
+        work,
         pi,
         ctx,
         options,

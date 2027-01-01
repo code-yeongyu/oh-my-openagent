@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import {
+  InFlightReads,
   admitAgreement,
   changeLedger,
   decideCommand,
@@ -15,6 +16,7 @@ import {
   sessionContext,
 } from "./memory.test-support"
 import { fakeCommandContext, invoke } from "./commands/commands.test-support"
+import { createMemoryWriterLock } from "./engine-session"
 import { createMemoryWiring } from "./wiring"
 
 const now = new Date(2027, 0, 1, 12).getTime()
@@ -64,10 +66,16 @@ async function setup() {
       facts = true,
       agreements = true,
       sender = "",
+      typing = false,
+      queued = false,
+      newInput = false,
+      closed = false,
     } = {},
   ) => {
     const pi = new MemoryFakeExtensionAPI()
+    const work = new InFlightReads()
     const wiring = createMemoryWiring({
+      work,
       sessions: new Map([
         [id, { context: foreign ? { ...context, binding: { ...context.binding, identity: "other" } } : context }],
       ]),
@@ -89,7 +97,9 @@ async function setup() {
     const ctx = {
       ...session,
       mode: source === "rpc" ? "rpc" : "tui",
-      ui: { ...session.ui, setStatus() {} },
+      ui: { ...session.ui, setStatus() {}, getEditorText: () => (typing ? "draft" : "") },
+      hasPendingMessages: () => queued,
+      isIdle: () => true,
       hasUI,
       sessionManager: { ...session.sessionManager, getBranch: () => [] },
     }
@@ -127,6 +137,10 @@ async function setup() {
       { type: "agent_end", aborted, messages: [{ role: "assistant", stopReason: "stop" }] },
       ctx,
     )
+    const atEnd = lines()
+    if (newInput) await pi.dispatch("input", { inputId: "next" }, ctx)
+    if (closed) await pi.dispatch("session_shutdown", {}, ctx)
+    await work.settled()
     if (source === "rpc" && attribution === "agent") {
       const commandCtx = { ...fakeCommandContext({ sessionId: id }), mode: "rpc" }
       expect(await invoke(pi, "agreements", "list", commandCtx)).not.toContain(quote)
@@ -134,9 +148,9 @@ async function setup() {
     await wiring.onSessionShutdown({ sessionId: id, reason: "quit", deadlineAt: Date.now() + 5000, eventCtx: ctx })
     const projection = result as { message?: { content: string }; systemPrompt: string }
     const content = projection.message?.content ?? ""
-    return { questions: lines(), content, prompt: projection.systemPrompt }
+    return { atEnd, questions: lines(), content, prompt: projection.systemPrompt }
   }
-  return { turn, repo }
+  return { turn, repo, context }
 }
 
 test("two interactive starts deliver once, only to the speaker, and silence admits nothing", async () => {
@@ -161,6 +175,10 @@ test("only a person at the bound interactive parent can consume today's batch", 
   const { turn, repo } = await setup()
   // when
   for (const options of [
+    { typing: true },
+    { queued: true },
+    { newInput: true },
+    { closed: true },
     { child: true },
     { source: "scheduled" },
     { source: "rpc", attribution: "agent" },
@@ -215,4 +233,20 @@ test("the question never enters prompt or model messages", async () => {
   expect(first.content).not.toContain(quote)
   expect(first.prompt).not.toContain(quote)
   expect(later.prompt + later.content).not.toContain(quote)
+})
+
+test("a busy writer skips this answer and the next answer finishes before display", async () => {
+  // given
+  const { turn, context } = await setup()
+  const lock = createMemoryWriterLock(context.identity, context.identityPaths, {})
+  // when
+  const start = performance.now()
+  const busy = await lock("memory-write", () => turn("busy"))
+  const duration = performance.now() - start
+  const next = await turn("free")
+  // then
+  expect(busy.questions).toEqual([])
+  expect(duration).toBeLessThan(2000)
+  expect(next.atEnd).toEqual([])
+  expect(next.questions).toHaveLength(1)
 })

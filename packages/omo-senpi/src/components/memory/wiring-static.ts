@@ -5,6 +5,7 @@ import { join } from "node:path"
 import {
   resolveMemoryRoot,
   type MemoryBlockCache,
+  type InFlightReads,
   type ReservedRun,
   type TranscriptProjection,
 } from "@oh-my-opencode/memory-core"
@@ -57,6 +58,7 @@ export function registerMemoryStatic(input: {
   readonly pi: SenpiExtensionAPI
   readonly ctx: ComponentContext
   readonly options: MemoryWiringOptions
+  readonly work: InFlightReads
   readonly promptCache: MemoryBlockCache
   /** Set to the prompt handler's prebuild once registered; session bind calls it. */
   readonly promptPrebuild: { current?: (context: MemoryIdentityContext) => Promise<void> }
@@ -138,8 +140,17 @@ export function registerMemoryStatic(input: {
     onWarn: (message, detail) => options.logger?.warn(message, detail),
   })
   const wishTurns = registerQuestionTurns(pi, options.env)
-  type Window = { dir: string; person?: { sender?: { id: string } }; questions?: () => Promise<void> }
+  type Window = {
+    interrupted?: boolean
+    dir: string
+    person?: { sender?: { id: string } }
+    questions?: () => Promise<void>
+  }
   const attending = new Map<string, Window>()
+  pi.on("input", (_, eventCtx) => {
+    const owner = attending.get(sessionIdFrom(eventCtx) ?? "")
+    if (owner) owner.interrupted = true
+  })
   const promptHandler = createPromptHandler({
     resolveContext,
     cache: promptCache,
@@ -215,7 +226,23 @@ export function registerMemoryStatic(input: {
             const memory = loadCommandSettings().settings
             const { enabled, policy } = resolveFactsAgreements({ memory }, context.identity)
             if (!enabled || !(memory.agents[context.identity]?.facts?.enabled ?? memory.facts.enabled)) return
-            await reserveQuestions(context, policy.needsHumanThreshold, turn, surface.show, options.now ?? Date.now)
+            await reserveQuestions(
+              context,
+              policy.needsHumanThreshold,
+              turn,
+              (line) => {
+                const editor = eventCtx.ui
+                if (
+                  owner.interrupted ||
+                  (typeof eventCtx.isIdle === "function" && !eventCtx.isIdle()) ||
+                  (typeof eventCtx.hasPendingMessages === "function" && eventCtx.hasPendingMessages()) ||
+                  (isRecord(editor) && typeof editor.getEditorText === "function" && editor.getEditorText())
+                )
+                  return false
+                return surface.show(line)
+              },
+              options.now ?? Date.now,
+            )
           }
           await factsRun
             .attendWishes(dir, id, surface)
@@ -231,7 +258,7 @@ export function registerMemoryStatic(input: {
     },
     { previewSafe: true },
   )
-  pi.on("agent_end", async (payload, eventCtx) => {
+  pi.on("agent_end", (payload, eventCtx) => {
     const owner = attending.get(sessionIdFrom(eventCtx) ?? "")
     if (!owner?.questions || !isRecord(payload) || payload.willRetry) return
     const ask = owner.questions
@@ -246,7 +273,10 @@ export function registerMemoryStatic(input: {
       last.stopReason === "aborted"
     )
       return
-    await ask().catch((error) => ctx.logger.warn("Agreement questions unavailable", { error }))
+    void input.work.track(ask).catch((error) => {
+      if (!(error instanceof Error && error.name === "LockContentionError"))
+        ctx.logger.warn("Agreement questions unavailable", { error })
+    })
   })
   // Recall owns a SEPARATE before_agent_start handler registered AFTER the projection handler:
   // senpi merges one message per handler in registration order, so the hint lands last and the

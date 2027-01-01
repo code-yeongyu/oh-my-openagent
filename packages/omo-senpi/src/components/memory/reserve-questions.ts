@@ -53,7 +53,7 @@ export async function reserveQuestions(
   const repo = new GitMemoryRepo({ dir: identityPaths.repo, agentId: identity })
   const current = await readLedger(repo, "HEAD", { threshold })
   if (!pickAgreementQuestions(current.ops, threshold, now(), turn.sender)) return
-  const lock = createMemoryWriterLock(identity, identityPaths, {})
+  const lock = createMemoryWriterLock(identity, identityPaths, { lockWaitTimeoutMs: 0 })
   let shown: Batch | undefined
   await changeLedger(
     repo,
