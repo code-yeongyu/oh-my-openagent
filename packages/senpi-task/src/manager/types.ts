@@ -74,6 +74,7 @@ export type ManagedStartSpec = {
   // The delegating turn's W3C traceparent, for a process child's own turn spans. Launch-time only:
   // never persisted on the spawn spec, so a respawned or resumed child starts its own trace.
   readonly traceparent?: string
+  readonly contextOrigin?: import('../state').ChildContextOrigin
 }
 
 // A created child whose first prompt is not sent yet; `begin` sends it and returns that turn.

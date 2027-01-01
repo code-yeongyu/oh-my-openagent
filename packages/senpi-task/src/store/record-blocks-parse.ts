@@ -152,6 +152,7 @@ export function parseOptionalSpawnSpec(record: Record<string, unknown>): TaskSpa
     const prompt = readString(value, "prompt")
     const instructions = readOptionalString(value, "instructions")
     const memberScopedToolNames = readOptionalStringArray(value, "member_scoped_tool_names")
+    const contextOrigin = readOptionalContextOrigin(value["context_origin"])
     const isolation: TaskIsolationSpec | undefined =
       value["isolation"] === undefined ? undefined : parseIsolationSpec(value["isolation"])
     return {
@@ -161,11 +162,19 @@ export function parseOptionalSpawnSpec(record: Record<string, unknown>): TaskSpa
       prompt,
       ...(instructions === undefined ? {} : { instructions }),
       ...(memberScopedToolNames === undefined ? {} : { member_scoped_tool_names: memberScopedToolNames }),
+      ...(contextOrigin === undefined ? {} : { context_origin: contextOrigin }),
     }
   }
 
   // Legacy: only cwd survives; extensions/member_env are untrusted launch inputs, never persisted.
   return { cwd: readString(value, "cwd") }
+}
+
+function readOptionalContextOrigin(value: unknown): { readonly cwd: string; readonly repoRoot: string } | undefined {
+  if (!isRecord(value)) return undefined
+  const cwd = readString(value, "cwd")
+  const repoRoot = readString(value, "repoRoot")
+  return { cwd, repoRoot }
 }
 
 export function parseOptionalPendingSteering(
