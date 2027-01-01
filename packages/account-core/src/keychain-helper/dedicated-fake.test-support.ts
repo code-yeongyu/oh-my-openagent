@@ -12,6 +12,8 @@ import { fakeKeychain } from "./fake-keychain.test-support"
 export function dedicatedFake(
   options: {
     readonly loginLocked?: boolean
+    /** The login keychain file is gone: writes fail as a missing keychain, not as locked. */
+    readonly loginMissing?: boolean
     /** No usable login keychain (a user who never logged in at the screen has none): writes to it fail. */
     readonly loginUnusable?: boolean
     readonly state?: DedicatedStoreState
@@ -28,6 +30,8 @@ export function dedicatedFake(
   const calls: HelperCall[] = []
   const toLogin = (request: HelperCall, lease?: HelperLease): Promise<HelperReply> => {
     if (loginLocked && request.verb !== "remove") return Promise.resolve({ error: "locked" })
+    if (options.loginMissing === true && request.verb === "write")
+      return Promise.resolve({ error: "missing", reason: "keychain", status: -25307 })
     if (options.loginUnusable === true && request.verb === "write") return Promise.resolve({ error: "store" })
     return login.access.kind === "ready" ? login.access.call(request, lease) : Promise.resolve({ error: "store" })
   }

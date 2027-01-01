@@ -53,8 +53,21 @@ describe("omo account store", () => {
     fake.omo.put(A, "dummy-sign-in", "helper")
     const result = await store(["disable"], fake)
     expect(result.code).toBe(ACCOUNT_EXIT.failed)
-    expect(result.reply).toEqual({ error: "store-switch", store: "omo" })
+    expect(result.reply).toEqual({ error: "store-switch", store: "omo", reason: "locked" })
+    expect(result.errors.some((line) => line.includes("login keychain is locked"))).toBe(true)
     expect(fake.state()).toBe("active")
+  })
+
+  test("#given a missing login keychain #when disable runs #then exit 1, reason missing, and the store stays active (#18305)", async () => {
+    const fake = dedicatedFake({ state: "active", loginMissing: true })
+    fake.omo.put(A, "dummy-sign-in", "helper")
+    const result = await store(["disable"], fake)
+    expect(result.code).toBe(ACCOUNT_EXIT.failed)
+    expect(result.reply).toEqual({ error: "store-switch", store: "omo", reason: "missing" })
+    expect(result.errors.some((line) => line.includes("login keychain is missing"))).toBe(true)
+    expect(result.errors.some((line) => line.includes("locked"))).toBe(false)
+    expect(fake.state()).toBe("active")
+    expect(fake.omo.items.get(A)?.value).toBe("dummy-sign-in")
   })
 
   test("#given Linux #when status runs #then the login store; #when enable runs #then refused without a helper call", async () => {

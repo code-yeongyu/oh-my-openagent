@@ -54,6 +54,7 @@ function storeRefusal(refusal: StoreRefusal): OmoFailure {
       return failed("credential_store_unavailable", "OmO could not move the sign-in between keychains.", {
         reason: "switch_failed",
         store: refusal.store,
+        ...(refusal.reason === undefined ? {} : { login_keychain: refusal.reason }),
       })
   }
 }

@@ -78,6 +78,74 @@ describe("account.store on the root", () => {
     })
   })
 
+  test("#given a missing login keychain #when disabled #then details.login_keychain is missing and the store stays active", async () => {
+    const home = mkdtempSync(join(tmpdir(), "omo-sdk-store-missing-"))
+    homes.push(home)
+    const fake = dedicatedFake({ state: "active", loginMissing: true })
+    fake.omo.put(A, CANARY, "helper")
+    const sdk = assembleOmoSdk(
+      {
+        principal: { kind: "person", uid: 501 },
+        env: { OMO_SERVICE_API_URL: API },
+        cwd: home,
+        ports: {
+          desktopLaunch: () => false,
+          accountStore: storeSwitchPort({
+            api: API,
+            platform: "darwin",
+            state: fake.state,
+            access: async () => fake.access,
+            home,
+          }),
+        },
+      },
+      {},
+    )
+    expect(await sdk.account.store.disable()).toMatchObject({
+      kind: "error",
+      error: {
+        code: "credential_store_unavailable",
+        details: { reason: "switch_failed", store: "omo", login_keychain: "missing" },
+      },
+    })
+    expect(fake.state()).toBe("active")
+    expect(fake.omo.items.get(A)?.value).toBe(CANARY)
+  })
+
+  test("#given a locked login keychain #when disabled #then details.login_keychain is locked and the store stays active", async () => {
+    const home = mkdtempSync(join(tmpdir(), "omo-sdk-store-locked-"))
+    homes.push(home)
+    const fake = dedicatedFake({ state: "active", loginLocked: true })
+    fake.omo.put(A, CANARY, "helper")
+    const sdk = assembleOmoSdk(
+      {
+        principal: { kind: "person", uid: 501 },
+        env: { OMO_SERVICE_API_URL: API },
+        cwd: home,
+        ports: {
+          desktopLaunch: () => false,
+          accountStore: storeSwitchPort({
+            api: API,
+            platform: "darwin",
+            state: fake.state,
+            access: async () => fake.access,
+            home,
+          }),
+        },
+      },
+      {},
+    )
+    expect(await sdk.account.store.disable()).toMatchObject({
+      kind: "error",
+      error: {
+        code: "credential_store_unavailable",
+        details: { reason: "switch_failed", store: "omo", login_keychain: "locked" },
+      },
+    })
+    expect(fake.state()).toBe("active")
+    expect(fake.omo.items.get(A)?.value).toBe(CANARY)
+  })
+
   test("#given an active store still holding a sign-in #when disabled with discard #then the helper's refusal comes back as data, naming the store", async () => {
     const { sdk } = rootWith({})
     await sdk.account.store.enable()

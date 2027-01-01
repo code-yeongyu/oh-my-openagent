@@ -89,6 +89,27 @@ bool target_keychain_locked(void) {
   return locked;
 }
 
+static bool missing_keychain_status(OSStatus status) {
+  return status == errSecNoSuchKeychain || status == errSecNoDefaultKeychain || status == errSecInvalidKeychain;
+}
+
+// The login keychain file can be gone while OmO's own keychain stays active. That is missing, not locked:
+// there is no default keychain to unlock, or the one that is open can no longer be queried.
+bool target_keychain_missing(void) {
+  SecKeychainRef keychain = store.keychain;
+  OSStatus status;
+  if (keychain != NULL) CFRetain(keychain);
+  else {
+    status = SecKeychainCopyDefault(&keychain);
+    if (status != errSecSuccess || keychain == NULL) return true;
+  }
+  if (keychain == NULL) return true;
+  SecKeychainStatus keychain_status = 0;
+  status = SecKeychainGetStatus(keychain, &keychain_status);
+  CFRelease(keychain);
+  return missing_keychain_status(status);
+}
+
 static SecKeychainRef copy_holder(const char *account) {
   item_state found = {0};
   SecKeychainRef holder = NULL;

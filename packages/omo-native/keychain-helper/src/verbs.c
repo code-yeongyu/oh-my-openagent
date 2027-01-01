@@ -199,6 +199,11 @@ void verb_write(const char *account, const buffer *value, const char *not_owned_
   if (status == errSecSuccess) reply_ok("created");
   else if (status == errSecDuplicateItem) update_owned(account, value, not_owned_reason);
   // An add targets the default keychain (or --keychain), not one holding a same-named item elsewhere on the list.
+  // A missing login keychain can answer InteractionNotAllowed with --no-ui; that is missing, not locked.
+  else if (!store.dedicated &&
+           (target_keychain_missing() || status == errSecNoSuchKeychain || status == errSecNoDefaultKeychain ||
+            status == errSecInvalidKeychain))
+    reply_error("missing", "keychain", status);
   else reply_error(status == errSecInteractionNotAllowed || (status == errSecAuthFailed && target_keychain_locked()) ? "locked" : "store", NULL, status);
 }
 

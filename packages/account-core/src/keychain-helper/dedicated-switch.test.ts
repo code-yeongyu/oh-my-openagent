@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
-import { A } from "./fake-keychain.test-support"
+import { storeDisable, storeSwitchPort } from "../calls/store"
+import { temporaryHome } from "../test-support"
+import { A, API } from "./fake-keychain.test-support"
 import { dedicatedFake, LEASE } from "./dedicated-fake.test-support"
 import { StoreSwitchError, storeSwitch } from "./dedicated-switch"
 
@@ -58,10 +60,57 @@ describe("turning OmO's own keychain off (#13116)", () => {
   test("#given a locked login keychain #when disabled #then it refuses and changes nothing", async () => {
     const fake = dedicatedFake({ state: "active", loginLocked: true })
     fake.omo.put(A, "dummy-sign-in", "helper")
-    await expect(switcherFor(fake).disable(false)).rejects.toThrow(/login keychain is locked/)
+    await expect(switcherFor(fake).disable(false)).rejects.toThrow(
+      "The login keychain is locked, so nothing was changed. OmO's own keychain stays active. Sign in at this Mac's screen to set up or unlock the login keychain and retry omo account store disable, or run omo logout then omo account store disable --discard.",
+    )
     expect(fake.state()).toBe("active")
     expect(fake.omo.items.get(A)?.value).toBe("dummy-sign-in")
     expect(fake.calls.some((call) => call.verb === "store-deactivate")).toBe(false)
+  })
+
+  test("#given a missing login keychain #when disabled #then it says the keychain is missing and what to do, and changes nothing (#18305)", async () => {
+    const fake = dedicatedFake({ state: "active", loginMissing: true })
+    fake.omo.put(A, "dummy-sign-in", "helper")
+    const failure: unknown = await switcherFor(fake)
+      .disable(false)
+      .catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(StoreSwitchError)
+    expect(String(failure)).toBe(
+      "StoreSwitchError: The login keychain is missing, so nothing was changed. OmO's own keychain stays active. Sign in at this Mac's screen to set up the login keychain and retry omo account store disable, or run omo logout then omo account store disable --discard.",
+    )
+    expect(fake.state()).toBe("active")
+    expect(fake.omo.items.get(A)?.value).toBe("dummy-sign-in")
+    expect(fake.calls.some((call) => call.verb === "store-deactivate")).toBe(false)
+  })
+
+  test("#given a missing login keychain and a locked one #when disable is refused #then the machine-readable reasons differ and nothing changes (#18305)", async () => {
+    const home = await temporaryHome()
+    const missing = dedicatedFake({ state: "active", loginMissing: true })
+    missing.omo.put(A, "dummy-sign-in", "helper")
+    const locked = dedicatedFake({ state: "active", loginLocked: true })
+    locked.omo.put(A, "dummy-sign-in", "helper")
+    const disable = (fake: ReturnType<typeof dedicatedFake>) =>
+      storeDisable(
+        storeSwitchPort({
+          api: API,
+          platform: "darwin",
+          state: fake.state,
+          access: async () => fake.access,
+          home,
+        }),
+        {},
+      )
+
+    const missingAnswer = await disable(missing)
+    const lockedAnswer = await disable(locked)
+
+    expect(missingAnswer).toMatchObject({ kind: "refused", code: "switch_failed", store: "omo", reason: "missing" })
+    expect(lockedAnswer).toMatchObject({ kind: "refused", code: "switch_failed", store: "omo", reason: "locked" })
+    expect(missingAnswer).not.toEqual(lockedAnswer)
+    expect(missing.state()).toBe("active")
+    expect(locked.state()).toBe("active")
+    expect(missing.omo.items.get(A)?.value).toBe("dummy-sign-in")
+    expect(locked.omo.items.get(A)?.value).toBe("dummy-sign-in")
   })
 
   test("#given a login keychain that cannot take the sign-in (missing, not locked) #when disabled #then it refuses, says nothing changed with the way out, and the store keeps the sign-in (#17315)", async () => {
