@@ -1,7 +1,6 @@
 import { appendFile } from "@oh-my-opencode/memory-core/fs"
 import {
   admitAgreement,
-  BatchExtensions,
   agreementActionFields,
   agreementEvidence,
   cleanAgreementText,
@@ -11,6 +10,7 @@ import {
   normalizeAgreementSubject,
   parseAgreementProposal,
   projectAgreements,
+  type Op,
   resolveAgreementTargets,
   DEFAULT_AGREEMENTS_POLICY,
   type AdmissionResult,
@@ -99,10 +99,13 @@ type FactsAgreementToolInput = {
 
 export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsAgreementTool {
   const policy = input.capacity?.policy ?? DEFAULT_AGREEMENTS_POLICY
-  const extensions = new BatchExtensions()
-  const ops = [...(input.capacity?.ops ?? [])]
+  const base = input.capacity?.ops ?? []
   const evidence = agreementEvidence(input.payload)
-  const beforeRemoval = new Map<string, number>()
+  // A later message can explicitly name one provisional rule. No other proposed edit is visible.
+  const provisional = new Map<
+    string,
+    { source: string; original: string; rule: Extract<Op, { op: "new" | "again" }> }
+  >()
   let tail = Promise.resolve()
   let active = true
   let count = 0
@@ -156,21 +159,22 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
           }
           if (typeof args.quote !== "string" || !args.quote.trim()) return wrongQuote()
           const parsed = parseAgreementProposal(args, count)
-          const candidate = resolveAgreementTargets(extensions.resolve(parsed), { ops, policy })
+          const target = parsed.replaces ?? parsed.conflictsWith ?? parsed.id
+          const previous = target ? provisional.get(target) : undefined
+          const ops = previous && previous.source !== parsed.source.messageId ? [...base, previous.rule] : base
+          const candidate = resolveAgreementTargets(parsed, { ops, policy })
           if (typeof candidate === "string") return refuse(canonicalCall(parsed), result(candidate, true))
-          const original = parsed.action === "extend" ? extensions.resolve(parsed, "original") : candidate
+          const original =
+            previous && previous.source !== candidate.source.messageId && candidate.action === "extend"
+              ? { ...candidate, id: previous.original }
+              : candidate
           const { aboutMessageId, conflictsWith, ...fields } = original
           const line =
             canonicalCall({ ...fields, about_message_id: aboutMessageId, conflicts_with: conflictsWith }) + "\n"
           const prior = writes.get(line)
-          if (prior) return prior.isError ? { ...prior, terminate: true } : prior
+          if (prior && original === candidate) return prior.isError ? { ...prior, terminate: true } : prior
           const context = { ops, policy, evidence, picture: input.capacity?.picture }
-          let decision = admitAgreement(candidate, context)
-          // An unconfirmed change can retire or evict a rule which is still in force.
-          if (decision.outcome === "unknown_rule" && original.id) {
-            const end = beforeRemoval.get(original.id)
-            if (end !== undefined) decision = admitAgreement(original, { ...context, ops: ops.slice(0, end) })
-          }
+          const decision = admitAgreement(candidate, context)
           if (decision.outcome === "held_not_said") return wrongQuote()
           if (candidate.action === "extend" && decision.outcome === "unknown_rule")
             return invalidFields("Use an existing active rule id from agreements.")
@@ -180,8 +184,16 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
               decision.outcome === "held_outdated" ||
               decision.outcome === "held_task_only" ||
               decision.outcome === "held_conflict") &&
-            (count > 0 || projectAgreements(ops, { threshold: policy.needsHumanThreshold }).rows.length > 0)
+            projectAgreements(ops, { threshold: policy.needsHumanThreshold }).rows.length > 0
           if (decision.ops.length || needsAgreementCheck(decision) || retry) {
+            for (const rule of decision.ops)
+              if (rule.op === "new" && rule.id === decision.id)
+                provisional.set(rule.id, {
+                  source: candidate.source.messageId,
+                  original: original.action === "extend" ? (original.id ?? rule.id) : rule.id,
+                  rule,
+                })
+            if (prior) return prior
             if (count >= AGREEMENT_RECORD_LIMIT)
               return reject(`the agreement limit (${AGREEMENT_RECORD_LIMIT}) has been reached`)
             const lineBytes = Buffer.byteLength(line, "utf8")
@@ -190,13 +202,6 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
             await appendFile(input.extractionPath, line, "utf8")
             count++
             bytes += lineBytes
-            for (const op of decision.ops) {
-              if ((op.op === "retire" || op.op === "evict") && !beforeRemoval.has(op.id))
-                beforeRemoval.set(op.id, ops.length)
-            }
-            extensions.record(original, decision)
-            // Only a confirmed scope collision may stop another clause of this message.
-            if (!decision.checkReplacement) ops.push(...decision.ops)
           }
           const reply = answer(decision, policy.maxItems, candidate.text, candidate.id, input.payload)
           writes.set(line, reply)

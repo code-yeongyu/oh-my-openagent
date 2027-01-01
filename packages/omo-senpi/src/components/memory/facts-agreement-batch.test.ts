@@ -172,7 +172,20 @@ function batch(
         targets.set(i, call.id ?? call.replaces ?? call.conflicts_with)
         if (item.vote !== "yes") {
           refused.add(i)
-          for (const [j, p] of proposals.entries()) if (call.quotes?.includes(p.call.quote)) refused.add(j)
+          for (const [j, p] of proposals.entries()) {
+            // M5 freezes the whole extension. A covered area is not a new vote or an independent repeat.
+            if (
+              call.quotes?.includes(p.call.quote) ||
+              (shared &&
+                call.action === "extend" &&
+                p.call.action === "extend" &&
+                p.call.id === call.id &&
+                projectAgreements(initial, { threshold: 3 }).rows.some(
+                  (r) => r.ids.includes(call.id) && decode(r.text).about?.split(", ").includes(String(p.call.about)),
+                ))
+            )
+              refused.add(j)
+          }
         }
         const scopeVote = item.scopeVote === undefined ? "yes" : item.scopeVote
         return JSON.stringify({
@@ -193,30 +206,26 @@ function batch(
     const steps = new Map<number, string>()
     let previous = atCommit
     let count = 0
-    for (const [i, item] of [...proposals.entries()].sort((a, b) =>
-      shared ? 0 : Number(a[1].call.source.messageId) - Number(b[1].call.source.messageId),
-    )) {
-      if (omit.has(i)) continue
-      const record = records[count]
-      let next = previous
-      if (
-        record &&
-        record.candidate.quote === item.call.quote &&
-        (shared || record.candidate.source.messageId === item.call.source.messageId)
-      ) {
-        const result = previewAgreementRecords(
-          { picture: "", log: atCommit },
-          records.slice(0, ++count),
-          capacity.policy,
-        )
-        events = result.events
-        next = result.images?.log ?? atCommit
-      }
+    const byMessage = Map.groupBy(
+      [...proposals.entries()].filter(([i]) => !omit.has(i)),
+      ([, item]) => (shared ? "0" : item.call.source.messageId),
+    )
+    for (const [mid, group] of [...byMessage].sort(([a], [b]) => Number(a) - Number(b))) {
+      const added = records.filter((r) => r.candidate.source.messageId === (earlier ? "previous" : mid))
+      count += added.length
+      const result = previewAgreementRecords({ picture: "", log: atCommit }, records.slice(0, count), capacity.policy)
+      events = result.events
+      const next = result.images?.log ?? atCommit
       expect(next.startsWith(previous), where).toBe(true)
       const { ops: changes, bad } = parseLog(next.slice(previous.length))
       expect(bad, where).toHaveLength(0)
-      verify(parseLog(previous).ops, changes, item, where + " proposal " + i)
-      steps.set(i, next)
+      verify(
+        parseLog(previous).ops,
+        changes,
+        group.map(([, p]) => p),
+        where + " message " + mid,
+      )
+      for (const [i] of group) steps.set(i, next)
       previous = next
     }
     expect(count, where).toBe(records.length)
@@ -267,7 +276,7 @@ test.each(["separate messages", "one message"] as const)(
     }),
 )
 
-test("#given a scope conflict is confirmed #when the same message retries it #then the question stays with the person", () =>
+test("#given a scope conflict and an extension of another rule #when both are confirmed #then the question stays with the person", () =>
   withFile(async (file) => {
     // given
     const run = batch(
@@ -278,10 +287,16 @@ test("#given a scope conflict is confirmed #when the same message retries it #th
     // when
     const result = await run()
     // then
-    expect(result.asked).toEqual([0])
+    expect(result.asked).toEqual([0, 1])
     const view = projectAgreements(parseLog(result.log).ops, { threshold: 3 })
     expect(view.refused.map((q) => q.why)).toEqual(["conflict"])
-    expect(view.rows).toEqual(projectAgreements(ops, { threshold: 3 }).rows)
+    expect(view.rules.get(rules[0].id)?.scope).toBe("global")
+    expect(view.rows).toContainEqual(
+      expect.objectContaining({
+        scope: "project",
+        text: encode({ text: "Label", about: "reports, drafts, archives" }),
+      }),
+    )
   }))
 
 test("#given two project rules #when an extension matches the second and is refused #then the second id still names its own rule", () =>
@@ -661,8 +676,15 @@ test.each(["distinct", "same", "alias", "takeover", "mixed", "earlier"] as const
           false,
           mode === "earlier" ? [prior.call.quote, message] : [message],
         )()
-        if (mixed) expect(result.asked.filter((i) => calls[i]?.call.action === "extend")).toHaveLength(2)
         const saved = parseLog(result.log).ops
+        if (mixed) {
+          // The same decision at two places is confirmed once. Both places belong to the question.
+          expect(result.asked.filter((i) => calls[i]?.call.action === "extend")).toHaveLength(1)
+          expect(saved.flatMap((o) => (o.op === "refuse" && o.why === "conflict" ? [o.quote] : []))).toEqual([
+            first.call.quote,
+            last.call.quote,
+          ])
+        }
         const now = Date.parse(date + "T10:00:00Z")
         const picked = pickAgreementQuestions(saved, 3, now)
         const question = picked?.questions.find(
@@ -742,15 +764,13 @@ test.each(["manual", "overflow"] as const)(
         const result = await batch(file, order, true, before, initial)()
         const saved = parseLog(result.log.slice(before.length)).ops
         // then
-        expect(saved.filter((o) => o.op === "refuse")).toHaveLength(kind === "manual" ? 2 : 1)
+        expect(saved.filter((o) => o.op === "refuse")).toHaveLength(2)
         const questions = pickAgreementQuestions(
           parseLog(result.log).ops,
           3,
           Date.parse(date + "T10:00:00Z"),
         )?.questions
-        expect(questions?.map((q) => q.quote).sort()).toEqual(
-          (kind === "manual" ? calls : order.slice(1)).map((p) => p.call.quote).sort(),
-        )
+        expect(questions?.map((q) => q.quote).sort()).toEqual(calls.map((p) => p.call.quote).sort())
       }
     }),
 )
@@ -1448,8 +1468,8 @@ test("#given several statements in successive messages #when the first edit is d
   }))
 
 // The oracle reads the serialized result. It does not use the admission matcher or its row resolution.
-function verify(before: Op[], changes: Op[], item: Proposal, where: string) {
-  const { call, scope, sender } = item
+function verify(before: Op[], changes: Op[], items: Proposal[], where: string) {
+  const sender = items[0]?.sender
   const old = projectAgreements(before, { threshold: 3 }).rules
   const now = projectAgreements(before.concat(changes), { threshold: 3 }).rules
   for (const [id, rule] of old) {
@@ -1468,6 +1488,13 @@ function verify(before: Op[], changes: Op[], item: Proposal, where: string) {
         expect(projectAgreements(earlier, { threshold: 3 }).rules.get(id)?.scope, where).toBe(next.scope)
         continue
       }
+      const call = items.find(
+        (p) =>
+          typeof p.call.replaces === "string" &&
+          old.get(p.call.replaces)?.text === rule.text &&
+          p.call.applies === next.scope,
+      )?.call
+      if (!call) throw Error(where + " missing scope approval " + id)
       const named = typeof call.replaces === "string" && old.get(call.replaces)
       expect(
         named &&
@@ -1476,7 +1503,7 @@ function verify(before: Op[], changes: Op[], item: Proposal, where: string) {
           call.text === decode(rule.text).text &&
           call.about === decode(rule.text).about &&
           call.applies === next.scope &&
-          !changes.some((o) => o.op === "retire"),
+          !changes.some((o) => o.op === "retire" && o.id === id),
         where + " scope of " + id,
       ).toBe(true)
     }
@@ -1487,14 +1514,21 @@ function verify(before: Op[], changes: Op[], item: Proposal, where: string) {
       const source = old.get(op.id)
       expect(successor?.state, where + " successor").toBe("live")
       expect(decode(successor?.text ?? "").from, where).toBe(decode(source?.text ?? "").from)
-      if (call.action === "extend") {
+      const extension = items.find((p) => p.call.action === "extend" && p.call.id === op.id)
+      if (extension) {
+        const scope = extension.scope
         expect(source?.scope, where + " translated source").toBe(scope)
         expect(successor?.scope, where + " successor").toBe(scope)
       }
     }
     if (op.op === "new" || op.op === "again") {
       expect(decode(op.text).from, where).toBe(sender)
-      if (call.action === "extend") expect(op.scope, where + " translated extension").toBe(scope)
+      const extension = items.find(
+        (p) =>
+          p.call.action === "extend" &&
+          changes.some((o) => o.op === "source" && o.id === op.id && o.quote === p.call.quote),
+      )
+      if (extension) expect(op.scope, where + " translated extension").toBe(extension.scope)
     }
   }
 }
@@ -1547,7 +1581,7 @@ function history(seed: number) {
     verify(
       device,
       [...result.ops],
-      { call: { ...candidate, except: candidate.except?.slice() }, vote: "yes", scope: applies, sender },
+      [{ call: { ...candidate, except: candidate.except?.slice() }, vote: "yes", scope: applies, sender }],
       "seed " + seed + " device " + serial,
     )
     device.push(...result.ops)

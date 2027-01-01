@@ -68,6 +68,10 @@ test("3.8 only an instruction increasing the row count can evict, and it evicts 
     "proposal",
   ])
   expect(refused.ops).toMatchObject([{ op: "refuse", text: next.text }])
+  expect(decideMessage([agent, other, ...proposed.ops, ...refused.ops], next, policy)).toEqual({
+    outcome: "refuse",
+    ops: [],
+  })
   expect(decideMessage([agent, ...refused.ops], next, policy).outcome).toBe("new")
   expect(
     decideMessage([agent, other], instruction, { ...policy, limit: 0 })

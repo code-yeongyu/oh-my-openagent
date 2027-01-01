@@ -124,7 +124,7 @@ export function decideMessage(
       !ops.some((o) => recordedMessage(o) && o.id === id && o.key === key)
     )
   }
-  const duplicate = (op: "refuse" | "breach" | "propose", id: string) =>
+  const duplicate = (op: "breach" | "propose", id: string) =>
     ops.some((candidate) => "key" in candidate && candidate.op === op && candidate.key === key && candidate.id === id)
   const ignored: Decision = { outcome: "ignored", ops: [] }
   const changes: RuleOp[] = []
@@ -164,31 +164,15 @@ export function decideMessage(
   if (!first) return ignored
   const after = project({ ...log, ops: [...ops, ...changes] }, { threshold })
   if (message.op === "instruction") {
-    const waiting = waitingRows(picture, raw)
-      .filter((row) => !ended(row, now))
-      .map((item) => normalizeAgreementText(item.text, item.literal))
-    const size = (view: Projection) =>
-      new Set([
-        ...waiting,
-        ...view.rows.filter((row) => !ended(row, now)).map((row) => normalizeAgreementText(row.text, row.literal)),
-      ]).size
-    if (size(after) > limit && size(after) > size(before)) {
-      const { from } = decode(message.text)
-      // Somebody else's rule never pushes out one of the owner's.
-      const rows = after.rows.filter(
-        (row) => from === undefined || (!row.literal && decode(row.text).from !== undefined),
-      )
-      const row = victim({ ...after, rows }, new Set(changes.map((op) => op.id)), waiting, now)
-      if (!row) {
-        const { text } = message
-        const id = messageRuleId(text, key)
-        return {
-          outcome: "refuse",
-          ops: duplicate("refuse", id) ? [] : [{ op: "refuse", t, key, id, text }],
-        }
-      }
-      changes.push(...evict(ops, row, after, t).map((o) => (message.span ? { ...o, cause: cause(first.id, key) } : o)))
-    }
+    const overflow = capacityChanges(
+      raw,
+      before,
+      after,
+      { text: message.text, id: first.id, t, key },
+      { limit, now, picture, touched: new Set(changes.map((o) => o.id)), linked: !!message.span },
+    )
+    if (overflow?.outcome === "refuse") return overflow
+    if (overflow) changes.push(...overflow.ops)
   }
   const { speaker } = message
   const words = message.quote && redactSecretLikeMaterial(message.quote)
@@ -208,4 +192,47 @@ export function decideMessage(
   }
   const used = Array.from(receipts, (ev): Op => ({ op: "used", ev }))
   return { outcome: first.op, ops: [...changes, ...used] }
+}
+
+export function capacityChanges(
+  raw: readonly Op[],
+  before: Projection,
+  after: Projection,
+  { text, id: firstId, t, key }: { text: string; id: string; t: number; key: string },
+  {
+    limit,
+    now,
+    picture,
+    touched,
+    linked,
+  }: { limit: number; now: number; picture: string | undefined; touched: Set<string>; linked: boolean },
+): Decision<RuleOp> | undefined {
+  const waiting = waitingRows(picture, raw)
+    .filter((row) => !ended(row, now))
+    .map((item) => normalizeAgreementText(item.text, item.literal))
+  const size = (view: Projection) =>
+    new Set([
+      ...waiting,
+      ...view.rows.filter((row) => !ended(row, now)).map((row) => normalizeAgreementText(row.text, row.literal)),
+    ]).size
+  if (size(after) > limit && size(after) > size(before)) {
+    const { from } = decode(text)
+    // Somebody else's rule never pushes out one of the owner's.
+    const rows = after.rows.filter((row) => from === undefined || (!row.literal && decode(row.text).from !== undefined))
+    const row = victim({ ...after, rows }, touched, waiting, now)
+    const { ops } = effectiveLog(raw)
+    if (!row) {
+      const id = messageRuleId(text, key)
+      return {
+        outcome: "refuse",
+        ops: ops.some((o) => o.op === "refuse" && o.id === id && o.key === key)
+          ? []
+          : [{ op: "refuse", t, key, id, text }],
+      }
+    }
+    return {
+      outcome: "evict",
+      ops: evict(ops, row, after, t).map((o) => (linked ? { ...o, cause: cause(firstId, key) } : o)),
+    }
+  }
 }

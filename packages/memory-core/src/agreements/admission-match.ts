@@ -159,7 +159,7 @@ export function lastWord(row: Row, ops: readonly Op[]): number {
 }
 
 /** The same words about the same thing with another end or exception: only the person knows which one holds. */
-export function clashes(row: Row, next: RowFields): boolean {
+export function clashes(row: Shown, next: RowFields): boolean {
   const { text, about } = fieldsOf(row)
   return sameSpeaker(row, next.from) && plain(text) === plain(next.text) && plain(about) === plain(next.about)
 }

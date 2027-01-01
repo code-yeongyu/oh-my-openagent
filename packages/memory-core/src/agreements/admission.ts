@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from "node:util"
 import { coversArea, replacementArea } from "./admission-area"
-import { normalizeAgreementText } from "./format"
 import { cause, effectiveLog } from "./effective-log"
 import { question, answerQuestion } from "./questions"
 import { decideMessage, type AgreementAct, type Decision } from "./decide"
@@ -92,38 +91,8 @@ export interface AdmissionResult {
   readonly id?: string
 }
 
-// Compare the decisions themselves. A question can be implicit, and the exit check can hold a repetition.
-export function agreementMeaning(candidate: AgreementCandidate, context: AdmissionContext) {
-  const { outcome, ops, id } = evaluate(candidate, context, "meaning")
-  const refusal = ops.find((op) => op.op === "refuse")
-  const write = ops.find((op): op is Extract<Op, { op: "new" | "again" }> => op.op === "new" || op.op === "again")
-  const repeat = outcome === "restated" || outcome === "repeated"
-  const target =
-    candidate.action === "new"
-      ? (candidate.replaces ?? candidate.conflictsWith ?? refusal?.target ?? (repeat ? id : undefined))
-      : candidate.id
-  const kind = repeat
-    ? "repeat"
-    : outcome === "held_conflict" || outcome === "held_no_target"
-      ? "question"
-      : target
-        ? "change"
-        : "new"
-  const text = refusal?.text ?? write?.text
-  const decision = repeat ? kind : JSON.stringify([outcome, text && normalizeAgreementText(text), write?.scope])
-  return { target, kind, decision } as const
-}
-
 /** The only way from something somebody said to a rule. The first matching check decides. */
 export function admitAgreement(candidate: AgreementCandidate, context: AdmissionContext): AdmissionResult {
-  return evaluate(candidate, context, "admit")
-}
-
-function evaluate(
-  candidate: AgreementCandidate,
-  context: AdmissionContext,
-  mode: "admit" | "meaning",
-): AdmissionResult {
   const { policy, now = Date.now() } = context
   const log = effectiveLog(context.ops)
   const { ops, held } = log
@@ -152,35 +121,16 @@ function evaluate(
 
   const options = { threshold: policy.needsHumanThreshold, limit: policy.maxItems, now }
   const view = project(log, options)
-  const { action, replaces, applies, id, conflictsWith } = candidate
+  const submitted = candidate
+  const { action, replaces, id, conflictsWith } = candidate
   const result = answering ? answerQuestion(candidate, view, ops, now, from, t, quote, admit) : admit()
-  if (mode === "meaning" || !result.ops.length || result.ops.every((op) => op.op === "refuse")) return result
-  const after = project([...context.ops, ...result.ops], options)
-  const retired = result.ops.filter((op) => op.op === "retire")
-  // Compare the submitted subject before adding back any earlier areas.
-  const onlyScope = action === "new" && replaces && result.outcome === "superseded" && !retired.length
-  const original = onlyScope ? repeated(candidate, view.rows, from, supplied) : undefined
-  const editable = replaces && original?.ids.includes(replaces) ? original.ids : []
-  let scopeChange: AgreementScope | undefined
-  for (const [id, rule] of view.rules) {
-    const next = after.rules.get(id)
-    if (!sameSpeaker(rule, from) && !isDeepStrictEqual(rule, next)) return conflict()
-    if (next && next.scope !== rule.scope) {
-      if (!editable.includes(id) || next.scope !== applies) return conflict()
-      if (rule.state === "live" && !ended(rule, now)) scopeChange = next.scope
-    }
-  }
-  for (const op of retired) {
-    const next = op.to && after.rules.get(op.to)
-    const old = view.rules.get(op.id)
-    if (!old || !next || next.state !== "live" || ended(next, now)) return conflict()
-    if (!sameSpeaker(next, fieldsOf(old).from) || (action === "extend" && old.scope !== next.scope)) return conflict()
-    if (old.state === "live" && old.scope !== next.scope && !ended(old, now)) scopeChange = next.scope
-  }
+  if (!result.ops.length || result.ops.every((op) => op.op === "refuse")) return result
+  const scopeChange = checkExit(submitted, context, result, from, view)
+  if (scopeChange === false) return conflict()
   if (!scopeChange) return result
   if (context.approvedScope !== undefined && context.approvedScope !== scopeChange) {
     const before = view.rows.find((r) => replaces && r.ids.includes(replaces))
-    if (!before || before.scope === applies) return conflict()
+    if (!before || before.scope === candidate.applies) return conflict()
     return admitAgreement({ ...candidate, applies: before.scope }, context)
   }
   return { ...result, scopeChange }
@@ -190,7 +140,7 @@ function evaluate(
     const write = result.ops.find((op) => op.op === "new" || op.op === "again")
     const text = write && "text" in write ? write.text : target && view.rules.get(target)?.text
     const held = ask("conflict", action === "new" ? undefined : text, target)
-    return retired.length ? { ...held, checkReplacement: true } : held
+    return result.ops.some((op) => op.op === "retire") ? { ...held, checkReplacement: true } : held
   }
 
   function admit(): AdmissionResult {
@@ -342,4 +292,41 @@ function landed(outcome: AdmissionOutcome, decision: Decision, id = firstId(deci
   if (decision.outcome === "refuse") return { outcome: "held_ledger_full", ops, ...(id && { id }) }
   if (!ops.length) return { ...none("repeated"), ...(id && { id }) }
   return { outcome, ops, ...(id && { id }) }
+}
+
+// An invalid transition returns false. A change of scope returns the direction requiring approval.
+export function checkExit(
+  candidate: AgreementCandidate,
+  context: AdmissionContext,
+  result: AdmissionResult,
+  from: string | undefined,
+  view: ReturnType<typeof project>,
+) {
+  const { action, replaces, applies } = candidate
+  const now = context.now ?? Date.now()
+  const options = { threshold: context.policy.needsHumanThreshold }
+  const supplied = action === "new" ? ruleFields(candidate, from) : undefined
+  const after = project([...context.ops, ...result.ops], options)
+  const retired = result.ops.filter((op) => op.op === "retire")
+  // Compare the submitted subject before adding back any earlier areas.
+  const onlyScope = action === "new" && replaces && result.outcome === "superseded" && !retired.length
+  const original = onlyScope ? repeated(candidate, view.rows, from, supplied) : undefined
+  const editable = replaces && original?.ids.includes(replaces) ? original.ids : []
+  let scopeChange: AgreementScope | undefined
+  for (const [id, rule] of view.rules) {
+    const next = after.rules.get(id)
+    if (!sameSpeaker(rule, from) && !isDeepStrictEqual(rule, next)) return false
+    if (next && next.scope !== rule.scope) {
+      if (!editable.includes(id) || next.scope !== applies) return false
+      if (rule.state === "live" && !ended(rule, now)) scopeChange = next.scope
+    }
+  }
+  for (const op of retired) {
+    const next = op.to && after.rules.get(op.to)
+    const old = view.rules.get(op.id)
+    if (!old || !next || next.state !== "live" || ended(next, now)) return false
+    if (!sameSpeaker(next, fieldsOf(old).from) || (action === "extend" && old.scope !== next.scope)) return false
+    if (old.state === "live" && old.scope !== next.scope && !ended(old, now)) scopeChange = next.scope
+  }
+  return scopeChange
 }

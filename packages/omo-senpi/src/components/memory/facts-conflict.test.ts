@@ -107,6 +107,7 @@ for (const scenario of cases) {
       expect(ops.some((op) => op.op === "retire" && op.id === id)).toBe(!conflict)
     }
     expect(JSON.stringify(reply.content)).toMatch(conflict ? /conflict.*skip/i : /replaces/i)
-    expect(JSON.stringify(retry.content)).toMatch(conflict ? /conflict.*skip/i : /replaced/i)
+    // The reply judges the second call on its own. Only the complete message decides what gets written.
+    expect(JSON.stringify(retry.content)).toMatch(/replaced/i)
   })
 }

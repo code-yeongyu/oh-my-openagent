@@ -1,18 +1,11 @@
-import { admitBatchProposal, splitHeldExtensions } from "../agreements/disputes"
-import { proposedId } from "../agreements/admission"
-import {
-  BatchExtensions,
-  targetScope,
-  needsAgreementCheck,
-  resolveAgreementTargets,
-  type AgreementProposal,
-} from "../agreements/record"
+import { planMessage, messageBatches } from "../agreements/plan-message"
+import { BatchTargets, type AgreementProposal } from "../agreements/record"
 import { decideMessage, type AgreementMessage } from "../agreements/decide"
 import { agreementEventKey } from "../agreements/events"
 import { agreementId } from "../agreements/format"
 import { ledgerInput, renderChange, type Images, type RequiredImages } from "../agreements/images"
 import { project } from "../agreements/project"
-import type { AgreementEvent, AgreementExtractionRecord, AgreementScope, AgreementsPolicy } from "../agreements/types"
+import type { AgreementEvent, AgreementExtractionRecord, AgreementsPolicy } from "../agreements/types"
 
 function agreementMessageOf(record: AgreementExtractionRecord): AgreementMessage | undefined {
   const { source } = record
@@ -36,58 +29,23 @@ export function renderAgreementsTarget(
   const options = { threshold: policy.needsHumanThreshold, limit: policy.maxItems }
   const { ops } = ledgerInput(before)
   const start = ops.length
-  const original = new Set(ops.flatMap((op) => ("id" in op ? [op.id] : [])))
   const events: AgreementEvent[] = []
-  const extensions = new BatchExtensions()
-  const aliases = new Map<string, { id: string; scope: AgreementScope }>()
-  const pending = [...records]
-  for (let record = pending.shift(); record; record = pending.shift()) {
-    if ("candidate" in record) {
-      const { candidate: proposal, evidence } = record
-      const group = typeof record.check === "object" ? record.check.group : undefined
-      if (group && "kind" in group) {
-        events.push(group)
+  const targets = new BatchTargets(ops)
+  const proposals = records.filter((r): r is AgreementProposal => "candidate" in r)
+  for (const batch of messageBatches(proposals)) {
+    const mapped = batch.map((r) => ({ ...r, candidate: targets.resolve(r.candidate) }))
+    for (const { candidate, decision, records: members, event } of planMessage(mapped, {
+      ops,
+      policy,
+      picture: before.picture,
+      now: Date.now(),
+    })) {
+      if (event) {
+        events.push(event)
         continue
       }
-      const mapped = group ? { ...proposal, about: group.about } : { ...proposal }
-      const verdict = typeof record.check === "object" ? record.check.verdict : record.check
-      for (const field of ["id", "replaces", "conflictsWith"] as const) {
-        const id = proposal[field]
-        if (id) mapped[field] = aliases.get(id)?.id ?? id
-      }
-      const target = proposal.replaces ?? proposal.conflictsWith ?? proposal.id
-      const scope = typeof record.check === "object" ? record.check.scope : target && aliases.get(target)?.scope
-      const candidate = resolveAgreementTargets(extensions.resolve(mapped), { ops, policy })
-      const current = scope && typeof candidate !== "string" && targetScope(candidate, { ops, policy })
-      if (typeof candidate === "string" || (current && current !== scope)) {
-        record.onRefused()
-        continue
-      }
-      const decision = admitBatchProposal(
-        candidate,
-        {
-          ops,
-          policy,
-          evidence,
-          picture: before.picture,
-          missingMatter: verdict === "no_target",
-          approvedScope: typeof record.check === "object" ? (record.check.approvedScope ?? null) : null,
-        },
-        start,
-        group?.quotes,
-      )
-      const separate = splitHeldExtensions(record, group, decision)
-      if (separate) {
-        pending.unshift(...separate)
-        continue
-      }
-      // A question or repetition at extraction can become a change against a different ledger.
-      if (verdict === "bypass" && needsAgreementCheck(decision)) continue
-      if (candidate.action === "new" && candidate.applies && decision.id) {
-        const provisional = proposedId(candidate, evidence)
-        if (provisional && !original.has(provisional))
-          aliases.set(provisional, { id: decision.id, scope: candidate.applies })
-      }
+      const record = members[0]
+      if (!record) continue
       const { date, id } = candidate
       if (
         decision.outcome === "unclear_action" ||
@@ -106,10 +64,12 @@ export function renderAgreementsTarget(
           if (item) events.push({ kind: "evicted", item, date, forText: candidate.text ?? "" })
         }
       }
-      extensions.record(candidate, decision)
+      targets.record(candidate, decision, record.evidence)
       ops.push(...decision.ops)
-      continue
     }
+  }
+  for (const record of records) {
+    if ("candidate" in record) continue
     const message = agreementMessageOf(record)
     if (!message) continue
     const decision = decideMessage(ops, message, options, before.picture)

@@ -1,12 +1,12 @@
 import { canonicalInput as cleanAgreementText, decode, encode } from "./row-fields"
 import type { FactsPayload } from "../facts/extraction"
 import { project } from "./project"
+import { proposedId } from "./admission"
 import type { AdmissionContext, AdmissionEvidence, AdmissionResult, AgreementCandidate } from "./admission"
 import { isTranscriptTimestamp, transcriptOriginOf, transcriptSenderOf } from "../journal/entries"
 import {
   AGREEMENT_TEXT_MAX_CHARS,
   type AgreementExtractionRecord,
-  type AgreementEvent,
   type AgreementSourceEvent,
   type AgreementScope,
 } from "./types"
@@ -105,22 +105,8 @@ export function parseAgreementRecordsJsonl(
 }
 
 type Verdict = "yes" | "no_target" | "bypass"
-export type ProposalGroup =
-  | { about?: string; quotes: string[]; additions?: AgreementCandidate[] }
-  | Extract<AgreementEvent, { kind: "contradiction" }>
 export type AgreementCheck =
-  Verdict | { verdict: Verdict; scope?: AgreementScope; approvedScope?: AgreementScope; group?: ProposalGroup }
-
-// Scope is absent from rule ids. A concurrent report can change it before the writer starts.
-export function targetScope(
-  { id, replaces, conflictsWith }: AgreementCandidate,
-  { ops, policy }: Pick<AdmissionContext, "ops" | "policy">,
-) {
-  const target = replaces ?? conflictsWith ?? id
-  if (!target) return
-  const view = project(ops, { threshold: policy.needsHumanThreshold })
-  return [...view.rows, ...view.evicted, ...view.retired].find((row) => row.ids.includes(target))?.scope
-}
+  Verdict | { verdict: Verdict; scope?: AgreementScope; approvedScope?: AgreementScope; joined?: string }
 
 // Recheck this at commit as the ledger may have changed since extraction.
 export function needsAgreementCheck({ outcome, checkReplacement }: AdmissionResult): boolean {
@@ -351,31 +337,42 @@ export function parseAgreementProposal(value: unknown, index: number): Agreement
   }
 }
 
-// Save the original id because a check can reject any provisional extension.
-// Each pass follows only the extensions it actually made in this batch.
-export class BatchExtensions {
-  private readonly original = new Map<string, string>()
-  private readonly current = new Map<string, string>()
+// Only completed messages can supply ids to a later message of this batch.
+export class BatchTargets {
+  private readonly original: Set<string>
+  private readonly fresh = new Map<string, string>()
+  private readonly extended = new Map<string, string>()
 
-  resolve(candidate: AgreementCandidate, use: "original" | "current" = "current") {
-    const id = candidate.action === "extend" && candidate.id && this[use].get(candidate.id)
-    return id ? { ...candidate, id } : candidate
+  constructor(ops: AdmissionContext["ops"]) {
+    this.original = new Set(ops.flatMap((o) => ("id" in o ? [o.id] : [])))
   }
 
-  record(candidate: AgreementCandidate, decision: AdmissionResult) {
-    if (candidate.action !== "extend" || !candidate.id || decision.outcome !== "superseded" || !decision.id) return
-    // An existing successor keeps its own identity. Only a fresh id depends on this proposal.
-    if (decision.ops.some((op) => op.op === "new" && op.id === decision.id))
-      this.original.set(decision.id, this.original.get(candidate.id) ?? candidate.id)
+  resolve(candidate: AgreementCandidate) {
+    const mapped = { ...candidate }
+    for (const field of ["id", "replaces", "conflictsWith"] as const) {
+      const id = mapped[field]
+      if (id) mapped[field] = this.fresh.get(id) ?? id
+    }
+    if (mapped.action === "extend" && mapped.id) mapped.id = this.extended.get(mapped.id) ?? mapped.id
+    return mapped
+  }
+
+  record(candidate: AgreementCandidate, decision: AdmissionResult, evidence: AdmissionContext["evidence"]) {
+    if (!decision.id) return
+    if (candidate.action === "new") {
+      const id = proposedId(candidate, evidence)
+      if (id && !this.original.has(id)) this.fresh.set(id, decision.id)
+    }
+    if (candidate.action !== "extend" || decision.outcome !== "superseded") return
     for (const op of decision.ops) {
       if (op.op !== "retire" || op.to !== decision.id) continue
-      for (const [id, current] of this.current) if (current === op.id) this.current.set(id, decision.id)
-      this.current.set(op.id, decision.id)
+      for (const [id, current] of this.extended) if (current === op.id) this.extended.set(id, decision.id)
+      this.extended.set(op.id, decision.id)
     }
   }
 }
 
-// Resolve after earlier calls in this batch and any provisional ids have been applied.
+// Resolve against the ledger at the start of the message.
 export function resolveAgreementTargets(
   candidate: AgreementCandidate,
   { ops, policy }: Pick<AdmissionContext, "ops" | "policy">,
