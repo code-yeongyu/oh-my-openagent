@@ -1,5 +1,5 @@
 import {
-  admitAgreement,
+  admitBatchProposal,
   BatchExtensions,
   agreementTargetScope,
   agreementQuote,
@@ -7,6 +7,7 @@ import {
   factsRecordsHash,
   parseAgreementProposalsJsonl,
   agreementDisputes,
+  splitHeldExtensions,
   resolveAgreementTargets,
   needsAgreementCheck,
   type AgreementCheck,
@@ -31,10 +32,11 @@ export async function checkAgreements(
   const checks: Record<string, AgreementCheck> = {}
   const extensions = new BatchExtensions()
   const ops = [...(capacity?.ops ?? [])]
+  const start = ops.length
   const policy = capacity?.policy ?? DEFAULT_AGREEMENTS_POLICY
   const records = parseAgreementProposalsJsonl(raw, payload, () => {})
   const grouped = agreementDisputes(records, capacity)
-  for (const record of records) {
+  for (let record = records.shift(); record; record = records.shift()) {
     const group = grouped.get(record)
     if (group === null) continue
     const key = factsRecordsHash([], [record])
@@ -46,7 +48,12 @@ export async function checkAgreements(
     const candidate = resolveAgreementTargets(extensions.resolve(original), { ops, policy })
     if (typeof candidate === "string") continue
     const context = { ops, policy, picture: capacity?.picture, evidence: record.evidence }
-    let decision = admitAgreement(candidate, context)
+    let decision = admitBatchProposal(candidate, context, start)
+    const separate = splitHeldExtensions(record, group, decision)
+    if (separate) {
+      records.unshift(...separate)
+      continue
+    }
     if (candidate.action === "extend" && decision.outcome === "unknown_rule") {
       unanswered = true
       continue
@@ -80,7 +87,7 @@ export async function checkAgreements(
       if (!check) unanswered = true
       if (!check || check === "no") continue
       checks[key] = scope || group ? { verdict: check, scope, group } : check
-      if (check === "no_target") decision = admitAgreement(candidate, { ...context, missingMatter: true })
+      if (check === "no_target") decision = admitBatchProposal(candidate, { ...context, missingMatter: true }, start)
     } else if (!checks[key]) checks[key] = scope || group ? { verdict: "bypass", scope, group } : "bypass"
     extensions.record(candidate, decision)
     ops.push(...decision.ops)

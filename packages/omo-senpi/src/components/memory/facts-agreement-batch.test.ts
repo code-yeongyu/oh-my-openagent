@@ -520,26 +520,84 @@ for (const scope of ["global", "project"] as const) {
   )
 }
 
-test.each(["distinct", "same", "alias", "takeover"] as const)(
-  "#given several statements extending a manual rule (%s) #when drafts are declined #then the independent middle rule and the original survive",
+for (const scope of ["project", "global"] as const) {
+  test.each(["repeat", "extend", "replace"] as const)(
+    `#given several statements about a ${scope} rule joined with another scope #when the repetition is held #then neither scope changes (%s)`,
+    (action) =>
+      withFile(async (file) => {
+        // given
+        const base = rules[0]
+        const initial = ops.filter((op) => "id" in op && op.id === base.id)
+        const second = admitAgreement(
+          {
+            action: "new",
+            text: base.text,
+            about: base.about,
+            applies: "project",
+            source: { sessionId: "other", messageId: "other" },
+            date,
+            quote: "Always label reports",
+          },
+          {
+            ops: [],
+            policy,
+            evidence: () => ({ origin: "person", sentAt: date + "T00:00:00Z", text: "Always label reports" }),
+          },
+        )
+        initial.push(...second.ops)
+        const row = projectAgreements(initial, { threshold: 3 }).rows[0]
+        if (!row || row.ids.length !== 2) throw Error("Expected two ids")
+        const seed = initial.map((o) =>
+          o.op === "new"
+            ? {
+                ...o,
+                scope: o.id === row.id ? scope : scope === "project" ? ("global" as const) : ("project" as const),
+              }
+            : o,
+        )
+        const before = seed.map(line).join("\n") + "\n"
+        const rule = { ...base, id: row.id, scope }
+        const repeat = proposal(0, rule, action, "reports", "yes")
+        if (action === "replace") repeat.call.text = rule.text
+        repeat.call.quote = "Always label reports"
+        const change = statements(rule)[0]
+        if (!change) throw Error("Missing change")
+        change.call.quote = repeat.call.quote + (scope === "project" ? " in this project only." : " in every project.")
+        for (const order of permutations([repeat, change])) {
+          // when
+          const result = await batch(file, order, true, before, seed, "mixed", false, [change.call.quote])()
+          // then
+          const view = projectAgreements(parseLog(result.log).ops, { threshold: 3 })
+          for (const op of seed) if (op.op === "new") expect(view.rules.get(op.id)?.scope).toBe(op.scope)
+          expect(view.refused.map((q) => q.quote)).toEqual([repeat.call.quote])
+        }
+      }),
+  )
+}
+
+test.each(["distinct", "same", "alias", "takeover", "mixed", "earlier"] as const)(
+  "#given several statements extending a held rule (%s) #when drafts are declined #then the independent middle rule and the original survive",
   (mode) =>
     withFile(async (file) => {
       // given
-      const extracted = mode === "takeover" ? ops.filter((o) => "id" in o && o.id === rules[0].id) : []
-      const initial = [
-        ...extracted,
-        ...decideCommand(
-          extracted,
-          {
-            op: "add",
-            scope: mode === "takeover" ? "global" : "project",
-            text: encode({ text: "Label", about: "reports" }),
-          },
-          Date.parse(date + "T01:00:00Z"),
-        ).ops,
-      ]
-      const row = projectAgreements(initial, { threshold: 3 }).rows[0]
-      if (!row) throw Error("Missing manual rule")
+      const mixed = mode === "mixed" || mode === "earlier"
+      const extracted = mode === "takeover" || mixed ? ops.filter((o) => "id" in o && o.id === rules[0].id) : []
+      const initial = mixed
+        ? [...extracted, ...ops.filter((op) => mode === "mixed" && "id" in op && op.id === rules[1].id)]
+        : [
+            ...extracted,
+            ...decideCommand(
+              extracted,
+              {
+                op: "add",
+                scope: mode === "takeover" ? "global" : "project",
+                text: encode({ text: "Label", about: "reports" }),
+              },
+              Date.parse(date + "T01:00:00Z"),
+            ).ops,
+          ]
+      const row = projectAgreements(initial, { threshold: 3 }).rows.find((r) => decode(r.text).about === "reports")
+      if (!row) throw Error("Missing initial rule")
       const rule = { ...rules[0], id: row.id, scope: row.scope }
       const first = proposal(0, rule, "extend", mode === "distinct" ? "archives" : "drafts", "yes")
       const last = proposal(2, rule, "extend", "drafts", "yes")
@@ -557,18 +615,27 @@ test.each(["distinct", "same", "alias", "takeover"] as const)(
       })
       const before = initial.map(line).join("\n") + "\n"
       const message = [first, other, last].map((p) => p.call.quote).join(" ")
+      const prior = proposal(0, rules[1], "replace", "", "yes")
+      delete prior.call.replaces
+      Object.assign(prior.call, { text: "Label", quote: "In this project always label reports and drafts." })
       for (const order of permutations([first, last, copy])) {
+        const calls = [...order, other]
+        if (mode === "earlier") {
+          for (const item of calls) item.call.source.messageId = "1"
+          calls.unshift(prior)
+        }
         // when
         const result = await batch(
           file,
-          [...order, other],
-          true,
+          calls,
+          mode !== "earlier",
           before,
-          extracted.length ? extracted : initial,
+          mode === "takeover" ? extracted : initial,
           "decline",
           false,
-          [message],
+          mode === "earlier" ? [prior.call.quote, message] : [message],
         )()
+        if (mixed) expect(result.asked.filter((i) => calls[i]?.call.action === "extend")).toHaveLength(2)
         const saved = parseLog(result.log).ops
         const now = Date.parse(date + "T10:00:00Z")
         const picked = pickAgreementQuestions(saved, 3, now)

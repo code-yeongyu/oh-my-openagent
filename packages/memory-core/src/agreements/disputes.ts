@@ -55,29 +55,24 @@ export function agreementDisputes(
     if (!quote || said?.origin !== "person" || !said.sentAt) return []
     const from = said.sender && speakerName(said.sender)
     const fields = action === "new" ? ruleFields(candidate, from) : undefined
-    const row = target ? rows.find((r) => r.ids.includes(target)) : repeated(candidate, rows, from, fields)
+    const same = repeated(candidate, rows, from, fields)
+    const row = target ? rows.find((r) => r.ids.includes(target)) : same
     if (row && !sameSpeaker(row, from)) return []
     const text = fields ? encode(fields) : row?.text
     if (!text) return []
     const key = messageKey(source.messageId, Date.parse(said.sentAt))
-    return [{ record, c: candidate, key, row, target, quote, name: instruction(text) }]
+    // A repetition can itself be held when the row includes ids of different scopes.
+    const repeats =
+      row &&
+      ((same === row && (!replaces || !candidate.applies || candidate.applies === row.scope)) ||
+        (action === "extend" && areas(candidate.about ?? "").every((area) => coversArea(fieldsOf(row), area))))
+    const priority = repeats ? 0 : conflictsWith ? 1 : target ? 2 : 3
+    return [{ record, c: candidate, key, row, target, quote, name: instruction(text), priority }]
   })
   type Member = (typeof members)[number]
   const overlap = (a: Member, b: Member) => overlaps(a.quote.span, b.quote.span)
-  function priority({ c, row, record, target }: Member) {
-    if (row && capacity) {
-      const decision = admitAgreement(c, { ...capacity, evidence: record.evidence })
-      if (
-        (decision.outcome === "restated" || decision.outcome === "repeated") &&
-        decision.id &&
-        row.ids.includes(decision.id)
-      )
-        return 0
-    }
-    return c.conflictsWith ? 1 : target ? 2 : 3
-  }
   const careful = (a: Member, b: Member) =>
-    priority(a) - priority(b) ||
+    a.priority - b.priority ||
     b.quote.quote.length - a.quote.quote.length ||
     byText(a.c.text ?? "", b.c.text ?? "") ||
     byText(JSON.stringify(a.c), JSON.stringify(b.c))
@@ -122,10 +117,8 @@ export function agreementDisputes(
           added.push(area)
       }
       const about = added.find((a) => a.toLowerCase() === "everywhere") ?? (added.join(", ") || subjects[0])
-      const decision = admitAgreement({ ...first.c, about }, { ...capacity, evidence: first.record.evidence })
-      if (decision.outcome.startsWith("held_")) {
-        for (const part of parts) result.delete(part.record)
-      } else result.set(first.record, { about, quotes, additions: parts.map((p) => p.c) })
+      const additions = records.filter((r) => parts.some((p) => p.record === r)).map((r) => r.candidate)
+      result.set(first.record, { about, quotes, additions })
     } else {
       const rules = group.flatMap((m) => (m.row ? [agreementDisplayText(m.row)] : []))
       result.set(first.record, {
@@ -140,7 +133,7 @@ export function agreementDisputes(
   return result
 }
 
-// Admission can change between confirmation and the locked write. Each held addition needs its own evidence.
+// Earlier decisions can change admission before confirmation or the locked write.
 export function splitHeldExtensions(
   record: AgreementProposal,
   group: ProposalGroup | undefined,
@@ -158,7 +151,8 @@ export function admitBatchProposal(candidate: AgreementCandidate, context: Admis
   const result = admitAgreement(candidate, context)
   if (candidate.action !== "extend" || result.ops.length || !result.id || !result.outcome.startsWith("held_"))
     return result
-  if (!context.ops.slice(start).some((op) => op.op === "refuse" && op.id === result.id)) return result
-  const alone = admitAgreement(candidate, { ...context, ops: context.ops.slice(0, start) })
+  const first = context.ops.findIndex((op, i) => i >= start && op.op === "refuse" && op.id === result.id)
+  if (first < 0) return result
+  const alone = admitAgreement(candidate, { ...context, ops: context.ops.slice(0, first) })
   return alone.id === result.id && alone.outcome === result.outcome ? alone : result
 }
