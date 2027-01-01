@@ -64,7 +64,9 @@ export async function closePublication(tree: PublicationTarget, index: string, r
 async function releaseIndex(tree: PublicationTarget, index: string, record: RecordOnDisk, land: boolean) {
   if ((await lockState(index, record)) !== "ours") return false
   const file = join(dirname(index), record.file ?? record.prepared)
-  if (land && existsSync(file)) {
+  // An owned legacy merge already has the verified tree staged. Installing it
+  // again would rewrite index metadata such as the fsmonitor token on older Git.
+  if (land && !record.owned && existsSync(file)) {
     await rename(file, index)
     tree.afterPublicationWrite?.()
     await syncDirectory(dirname(index))
