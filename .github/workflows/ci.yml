@@ -2551,3 +2551,50 @@ jobs:
             - Creates or updates the `next` draft release.
           JOB_SUMMARY_NEXT: Check changelog generation output first, then GitHub release permissions.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  release-stamp-dry-run:
+    # Dry-run the release stamp and proof steps without tagging or publishing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    if: >
+      github.event_name == 'pull_request' &&
+      github.ref == 'refs/pull/*/head'
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - run: git fetch --force --tags
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.5.0"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Get version from package.json
+        run: echo "VERSION=$(jq -r .version packages/omo-native/package.json)" >> $GITHUB_ENV
+
+      - name: Get OMO_AI_VERSION from package.json
+        run: echo "OMO_AI_VERSION=$(jq -r .omoAiVersion packages/omo-native/package.json)" >> $GITHUB_ENV
+
+      - name: Dry-run stamp release changelog
+        run: bun run script/stamp-release-changelog.ts ${{ env.VERSION }} ${{ env.DATE || '' }}
+
+      - name: Verify release stamp tree
+        run: node script/verify-release-stamp-tree.mjs ${{ env.VERSION }} ${{ env.OMO_AI_VERSION }} ${{ github.sha }}
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Release stamp dry-run
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Dry-runs the release stamp and proof steps without tagging or publishing.
+            - Verifies the stamp tree is valid using VERSION and OMO_AI_VERSION env vars.
+          JOB_SUMMARY_NEXT: Check dry-run output for any stamp integrity issues.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
