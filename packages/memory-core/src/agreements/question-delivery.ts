@@ -121,22 +121,18 @@ async function save(
     { agentId: repo.agentId, authorName: repo.agentId },
     async (ops): Promise<Decision> => {
       const local = receipts(repo.dir)
-      const days = new Set(ops.flatMap((o) => (o.op === "asked" ? [o.day] : [])))
-      const logged = new Set(ops.filter((o) => o.op === "asked").map(line))
+      const known = ops.filter((o) => o.op === "asked")
       const additions: Op[] = []
       receipt = pending.get(repo.dir)
-      for (const prior of local) {
-        // Another device's line for this day can cover different questions. Keep our own count locally.
-        if (!days.has(prior.line.day) || logged.has(line(prior.line))) saved.push(prior)
-        if (!days.has(prior.line.day)) {
-          additions.push(prior.line)
-          days.add(prior.line.day)
-        }
+      for (const { line: batch } of receipt ? [...local, receipt] : local) {
+        // Several synced batches can cover one local display. Preserve its original time if any ID is missing.
+        if (batch.ids.every((id) => known.some((row) => row.day === batch.day && row.ids.includes(id)))) continue
+        additions.push(batch)
+        known.push(batch)
       }
-      if (receipt && !days.has(receipt.line.day)) additions.push(receipt.line)
+      saved.push(...local)
       if (!receipt && display && !additions.length) {
-        const history = [...ops, ...local.map((r) => r.line)]
-        const batch = pickAgreementQuestions(history, threshold, display.now(), display.sender)
+        const batch = pickAgreementQuestions(ops, threshold, display.now(), display.sender)
         if (batch && display.show(notice(batch, display.korean))) {
           receipt = { line: batch.line, threshold }
           pending.set(repo.dir, receipt)

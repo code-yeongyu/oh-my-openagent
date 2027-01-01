@@ -214,12 +214,13 @@ questions, newest first. A statement waits until the local clock reaches
 its timestamp. The program writes one `asked` line under the memory lock
 after display. The reply finishes independently. If the writer is busy, the
 next eligible reply tries again. After display, a local directory marker
-under runtime notices records the
-IDs, day and time before Git publication. All windows check under the writer
-lock. After a failed save the next reply or session start can publish the
-original line unless the log already has that day. A matching published
-line replaces the marker. If the process stops before marking, or neither
-the marker nor the log can be written, the notice can repeat.
+under runtime notices records the IDs, day and time before Git publication.
+All windows check under the writer lock. After a failed save the next reply
+or session start checks all published batches for that day. If any local ID
+is missing, it saves the entire original batch with its display time. Once
+the log covers every ID, recovery clears the marker. If the process stops
+before marking, or neither the marker nor the log can be written, the
+notice can repeat.
 The local calendar day covers the whole memory. The next batch also needs
 at least 20 hours since the last recorded display. Each question gets at most
 two distinct days. Offline devices can repeat a question until they sync.
