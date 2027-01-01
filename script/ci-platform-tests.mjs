@@ -28,6 +28,7 @@ export function runRelated(files, { run, read, dir }) {
     const junit = join(dir, "result.xml")
     run("bun", [
       "test",
+      "--timeout=20000",
       "--timings=" + timings,
       "--update-timings",
       "--reporter=junit",

@@ -45,3 +45,18 @@ test("#given a Node test and a Bun test #then each receives its own file as an a
     ["node", "./node.test.mjs"],
   ])
 })
+
+test("#given Bun tests #when the related leg runs them #then each gets the same time limit as in the whole suite", async () => {
+  const { scripts } = await import("../package.json")
+  const limit = /--timeout (\d+)/.exec(scripts.test)?.[1]
+  let args: string[] = []
+  runRelated(files, {
+    dir: "tmp",
+    run: (_command: string, given: string[]) => {
+      args = given
+    },
+    read: (file: string) => (file.endsWith(".json") ? JSON.stringify(timings) : file.endsWith(".xml") ? junit : ""),
+  })
+  expect(limit).toBeDefined()
+  expect(args).toContain("--timeout=" + limit)
+})
