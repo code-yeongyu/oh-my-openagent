@@ -28,7 +28,8 @@ export function pickAgreementQuestions(ops: readonly Op[], threshold: number, no
     .flatMap((rule) => {
       const { id, why, quote, t } = rule
       if (!quote || (why !== "conflict" && why !== "no_target")) return []
-      if ((days.get(id)?.size ?? 0) >= 2 || !sameSpeaker(rule, from)) return []
+      const asked = new Set((rule.aliases ?? [id]).flatMap((alias) => [...(days.get(alias) ?? [])]))
+      if (asked.size >= 2 || !sameSpeaker(rule, from)) return []
       const recommendation =
         why === "conflict" ? "replace the older rule with the newer one" : "keep it for that task only"
       return [{ id, day: localDay(t), quote, why, recommendation }]
@@ -85,11 +86,15 @@ export function answerQuestion(
   quote: string,
   admit: () => AdmissionResult,
 ): AdmissionResult {
-  const episode = episodes(view, now).find((item) => item.kind === "refusal" && item.key === candidate.question)
+  const id = candidate.question
+  if (!id) return { outcome: "unknown_rule", ops: [] }
+  const episode = episodes(view, now).find(
+    (item) => item.kind === "refusal" && (item.key === id || item.rule.aliases?.includes(id)),
+  )
   const held = episode?.kind === "refusal" ? episode.rule : undefined
   if (!held || (held.why !== "no_target" && held.why !== "conflict")) return { outcome: "unknown_rule", ops: [] }
   const asked = ops.some(
-    (o) => o.op === "asked" && o.at !== undefined && o.at >= held.t && o.at < t && o.ids.includes(held.id),
+    (o) => o.op === "asked" && o.at !== undefined && o.at >= held.t && o.at < t && o.ids.includes(id),
   )
   if (!asked) return { outcome: "held_outdated", ops: [] }
   if (!sameSpeaker(held, from)) return { outcome: "held_other_speaker", ops: [] }
@@ -103,7 +108,7 @@ export function answerQuestion(
   const answer: Op = {
     op: "answer",
     t,
-    id: held.id,
+    id,
     key,
     speaker: from ? `person:${speakerId(from)}` : "person",
     quote: boundedQuote(quote),

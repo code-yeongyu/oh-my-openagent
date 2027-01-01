@@ -1,10 +1,30 @@
 import { normalizeAgreementText } from "./format"
 import { decode } from "./row-fields"
-import { speaker } from "./proposal"
+import type { Refusal } from "./project"
+import { instruction, sameProposal, speaker } from "./proposal"
 import { compareOps, type Op } from "./ops"
 
 const words = (text: string) => JSON.stringify([speaker(text), normalizeAgreementText(decode(text).text, true)])
 const report = (o: { key: string; text: string }) => JSON.stringify([o.key, normalizeAgreementText(o.text)])
+
+// A fork may phrase the same question differently. Keep the conflict recommendation
+// and count reservations and answers under every id that was shown.
+function questionsByMessage(refusals: Refusal[]) {
+  const groups = new Map<Refusal, Refusal[]>()
+  for (const entries of Map.groupBy(refusals, (op) => op.key).values()) {
+    const heads: Refusal[] = []
+    for (const op of entries.sort((a, b) => Number(b.why === "conflict") - Number(a.why === "conflict"))) {
+      const ask = op.why === "conflict" || op.why === "no_target"
+      const head = ask && heads.find((h) => sameProposal(h, op, instruction(h.text), instruction(op.text)))
+      if (head) groups.get(head)?.push(op)
+      else {
+        if (ask) heads.push(op)
+        groups.set(op, [op])
+      }
+    }
+  }
+  return groups
+}
 
 export function openQuestions(ops: readonly Op[], closed: ReadonlySet<string>) {
   const refused = ops.filter((o) => o.op === "refuse").sort(compareOps)
@@ -30,9 +50,15 @@ export function openQuestions(ops: readonly Op[], closed: ReadonlySet<string>) {
       answered.set(key, Math.max(op.t, answered.get(key) ?? -Infinity))
     }
   }
-  return refused.filter((o) => {
-    if (latest.get(o.id) !== o || admitted.has(o.id) || repeated.has(report(o))) return false
-    if (o.target && (retirements.get(o.target + speaker(o.text)) ?? -Infinity) >= o.t) return false
-    return !o.why || o.why === "conflict" || (answered.get(words(o.text)) ?? -Infinity) < o.t
+  const groups = questionsByMessage([...latest.values()])
+  function resolved(o: Refusal) {
+    if (admitted.has(o.id) || repeated.has(report(o))) return true
+    return !!o.target && (retirements.get(o.target + speaker(o.text)) ?? -Infinity) >= o.t
+  }
+  return refused.flatMap((o) => {
+    const group = groups.get(o)
+    if (!group || group.some(resolved)) return []
+    if (o.why && o.why !== "conflict" && (answered.get(words(o.text)) ?? -Infinity) >= o.t) return []
+    return group.length === 1 ? [o] : [{ ...o, aliases: group.map((q) => q.id) }]
   })
 }

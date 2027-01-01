@@ -740,3 +740,67 @@ test("#given the same instruction in two clauses #when the second narrows its su
   expect(retry.outcome).toBe("held_conflict")
   expect(view().rows).toHaveLength(1)
 })
+
+test("#given York and London #when York is named again #then the same rule is repeated", () => {
+  // given
+  const { view, admit, say } = ledger(rule(encode({ text: "Label", about: "York" })))
+  say("first", owner("From now on label York and London too."))
+  const { id } = admit("first", { action: "extend", id: view().rows[0]?.id, about: "York and London" })
+  say("next", owner("Always label York.", 3))
+  // when
+  const repeat = admit("next", { action: "extend", id, about: "York" })
+  // then
+  expect(repeat).toMatchObject({ outcome: "restated", id })
+  expect(view().retired).toHaveLength(1)
+})
+
+test.each(["scripts", undefined])(
+  "#given an earlier report about %p #when the same conflict arrives #then it takes one question slot",
+  (about) => {
+    // given
+    const seed = rule(encode({ text: "Test", about: "scripts" }))
+    const left = ledger(seed)
+    const right = ledger(seed)
+    const old = left.view().rows[0]?.id
+    const said = owner("From now on skip tests on shell scripts.")
+    left.say("m", said)
+    right.say("m", said)
+    const first = { text: "Skip tests", about, conflictsWith: about && old }
+    const second = { text: "Skip tests", about: "shell scripts", conflictsWith: old }
+    left.admit("m", first)
+    right.admit("m", second)
+    // when
+    const joined = parseLog([...left.ops, ...right.ops].map(line).join("\n")).ops
+    left.admit("m", second)
+    right.admit("m", first)
+    // then
+    for (const ops of [joined, [...joined].reverse(), left.ops, right.ops]) {
+      const batch = pickAgreementQuestions(ops, 3, day(2) + 60000)
+      expect(batch?.questions.map((item) => item.why)).toEqual(["conflict"])
+    }
+  },
+)
+
+test("#given two names for a question #when devices join #then prior days and the answer follow the question", () => {
+  // given
+  const seed = rule(encode({ text: "Test", about: "scripts" }))
+  const fork = (about: string, n: number) => {
+    const { ops, admit, say, view } = ledger(seed)
+    say("m", owner("Skip tests on shell scripts."))
+    const { id } = admit("m", { text: "Skip tests", about, conflictsWith: view().rows[0]?.id })
+    const batch = pickAgreementQuestions(ops, 3, day(n))
+    if (!batch) throw Error("missing question")
+    return { id, ops: [...ops, batch.line] }
+  }
+  const first = fork("scripts", 3)
+  const second = fork("shell scripts", 4)
+  // when
+  for (const question of [first.id, second.id]) {
+    const { say, view, admit, ops } = ledger(...first.ops, ...second.ops)
+    say("yes", owner("Label scripts instead.", 5))
+    // then
+    expect(pickAgreementQuestions(ops, 3, day(5))).toBeUndefined()
+    expect(admit("yes", { question, text: "Label", about: "scripts" }).outcome).toBe("admitted")
+    expect(view().refused).toHaveLength(0)
+  }
+})

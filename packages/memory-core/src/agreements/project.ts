@@ -6,7 +6,7 @@ import { withCreationFields } from "./row-fields"
 import { compareOps, type Op, type RuleOp } from "./ops"
 import type { AgreementItem } from "./types"
 
-export type Refusal = Extract<RuleOp, { op: "refuse" }>
+export type Refusal = Extract<RuleOp, { op: "refuse" }> & { readonly aliases?: readonly string[] }
 export interface Rule extends AgreementItem {
   readonly state: "live" | "retired" | "gone" | "evicted"
   readonly keys: readonly string[]

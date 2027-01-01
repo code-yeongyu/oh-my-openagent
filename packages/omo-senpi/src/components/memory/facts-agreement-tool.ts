@@ -99,6 +99,7 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
   const policy = input.capacity?.policy ?? DEFAULT_AGREEMENTS_POLICY
   const ops = [...(input.capacity?.ops ?? [])]
   const evidence = agreementEvidence(input.payload)
+  const beforeRetirement = new Map<string, number>()
   let tail = Promise.resolve()
   let active = true
   let count = 0
@@ -159,17 +160,19 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
             canonicalCall({ ...fields, about_message_id: aboutMessageId, conflicts_with: conflictsWith }) + "\n"
           const prior = writes.get(line)
           if (prior) return prior.isError ? { ...prior, terminate: true } : prior
-          const decision = admitAgreement(candidate, {
-            ops,
-            policy,
-            evidence,
-            picture: input.capacity?.picture,
-          })
+          const context = { ops, policy, evidence, picture: input.capacity?.picture }
+          let decision = admitAgreement(candidate, context)
+          // Only an unresolved id needs a fallback. A provisional retirement may fail its check.
+          if (decision.outcome === "unknown_rule" && candidate.id) {
+            const end = beforeRetirement.get(candidate.id)
+            if (end !== undefined) decision = admitAgreement(candidate, { ...context, ops: ops.slice(0, end) })
+          }
           if (decision.outcome === "held_not_said") return wrongQuote()
           if (candidate.action === "extend" && decision.outcome === "unknown_rule")
             return invalidFields("Use an existing active rule id from agreements.")
           // The checker may reject the earlier proposal that would make this one a duplicate.
-          if (decision.ops.length || needsAgreementCheck(decision.outcome)) {
+          const repeat = count > 0 && decision.outcome === "repeated"
+          if (decision.ops.length || needsAgreementCheck(decision.outcome) || repeat) {
             if (count >= AGREEMENT_RECORD_LIMIT)
               return reject(`the agreement limit (${AGREEMENT_RECORD_LIMIT}) has been reached`)
             const lineBytes = Buffer.byteLength(line, "utf8")
@@ -178,6 +181,9 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
             await appendFile(input.extractionPath, line, "utf8")
             count++
             bytes += lineBytes
+            for (const op of decision.ops) {
+              if (op.op === "retire" && !beforeRetirement.has(op.id)) beforeRetirement.set(op.id, ops.length)
+            }
             ops.push(...decision.ops)
           }
           const reply = answer(decision, policy.maxItems, candidate.text, candidate.id, input.payload)
