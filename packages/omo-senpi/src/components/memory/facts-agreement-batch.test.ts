@@ -81,6 +81,7 @@ async function checked(
       holds_again: "yes",
       words: quote,
       matter: "drafts",
+      work_instruction: "yes",
       limits_complete: limits,
     }),
   )

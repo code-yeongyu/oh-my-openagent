@@ -128,6 +128,7 @@ export function scriptedConfirmation(spec: ChildSpec) {
   return JSON.stringify({
     after_end: "yes",
     differs: "yes",
+    work_instruction: "yes",
     limits_complete: "yes",
     holds_again: "yes",
     words: cited.text,

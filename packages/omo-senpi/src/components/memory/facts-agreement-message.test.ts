@@ -622,6 +622,7 @@ function prepare(
                 ? answer
                 : "yes"
             return JSON.stringify({
+              work_instruction: "yes",
               limits_complete: "yes",
               differs: "yes",
               after_end: duration,

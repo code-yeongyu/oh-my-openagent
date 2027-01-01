@@ -88,6 +88,7 @@ function confirmation(answer: string | undefined, text: string, previous: Transc
       if (!("differs" in result)) return
       return result.differs === "yes" ? ({ verdict: "yes" } as const) : "no"
     }
+    if (!("work_instruction" in result) || result.work_instruction !== "yes") return "no"
     if (
       !("limits_complete" in result) ||
       (result.limits_complete !== "yes" && result.limits_complete !== "none") ||

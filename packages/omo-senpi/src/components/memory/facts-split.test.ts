@@ -118,7 +118,13 @@ test.each(["record_fact", "record_agreement", "check", "none"])(
   "#given two requests #when %s fails #then the other work survives and only a checked rule is kept",
   async (fail) => {
     // given
-    const yes = JSON.stringify({ limits_complete: "yes", holds_again: "yes", words: "Always", matter: "scripts" })
+    const yes = JSON.stringify({
+      work_instruction: "yes",
+      limits_complete: "yes",
+      holds_again: "yes",
+      words: "Always",
+      matter: "scripts",
+    })
     // when
     const { starts, ledger, facts, pending, result } = await split(fail, yes, "scripts")
     // then
@@ -143,6 +149,7 @@ test.each(["", "no", "unsure", "yes"])(
     const response =
       answer &&
       JSON.stringify({
+        work_instruction: "yes",
         limits_complete: "yes",
         holds_again: answer,
         words: answer === "yes" ? "not said" : instruction,
@@ -165,7 +172,13 @@ test.each([
   "#given %s without a subject #when the second answer is negative or uncertain #then nobody is asked",
   async (_, quote, holds_again) => {
     // given
-    const answer = JSON.stringify({ limits_complete: "yes", holds_again, words: quote, matter: "" })
+    const answer = JSON.stringify({
+      work_instruction: "yes",
+      limits_complete: "yes",
+      holds_again,
+      words: quote,
+      matter: "",
+    })
     // when
     const { ledger, starts } = await split("none", answer, undefined, quote)
     // then
@@ -195,7 +208,13 @@ test.each([
   "#given %s #when either request lacks a grounded subject #then the person is asked once",
   async (quote, about, matter) => {
     // given
-    const answer = JSON.stringify({ limits_complete: "yes", holds_again: "yes", words: quote, matter })
+    const answer = JSON.stringify({
+      work_instruction: "yes",
+      limits_complete: "yes",
+      holds_again: "yes",
+      words: quote,
+      matter,
+    })
     // when
     const { ledger, starts } = await split("none", answer, about, quote)
     // then
@@ -208,6 +227,7 @@ test("#given a matter in the previous turn #when the checker quotes it #then the
   // given
   const previous = "Should I always fold the receipts?"
   const answer = JSON.stringify({
+    work_instruction: "yes",
     limits_complete: "yes",
     holds_again: "yes",
     words: "always fold",
@@ -255,7 +275,13 @@ test.each([
   "#given $name #when the checker names the same matter with another ending #then the proposed subject stays",
   async ({ quote, words, matter, previous }) => {
     // given
-    const answer = JSON.stringify({ limits_complete: "yes", holds_again: "yes", words, matter })
+    const answer = JSON.stringify({
+      work_instruction: "yes",
+      limits_complete: "yes",
+      holds_again: "yes",
+      words,
+      matter,
+    })
     // when
     const { ledger } = await split("none", answer, "original subject", quote, previous)
     // then
@@ -266,6 +292,7 @@ test.each([
 test("#given a named matter #when the words proving duration only have a common beginning #then no rule or question is recorded", async () => {
   // given
   const answer = JSON.stringify({
+    work_instruction: "yes",
     limits_complete: "yes",
     holds_again: "yes",
     words: "Always use tabulation",
@@ -281,7 +308,13 @@ test.each(["both", "empty"])(
   "#given two pending entries and no saved facts (%s) #when the check fails #then both stay pending",
   async (fail) => {
     // given
-    const answer = JSON.stringify({ limits_complete: "yes", holds_again: "yes", words: "Always", matter: "scripts" })
+    const answer = JSON.stringify({
+      work_instruction: "yes",
+      limits_complete: "yes",
+      holds_again: "yes",
+      words: "Always",
+      matter: "scripts",
+    })
     // when
     const { result, pending, ledger } = await split(fail, answer, "scripts")
     // then
@@ -295,7 +328,13 @@ test.each(["Just do it today.", "Just do it today. Always label those."])(
   "#given a proposal quoting %s without a subject #when only the second holds again #then the person is asked about it",
   async (first) => {
     // given
-    const answer = JSON.stringify({ limits_complete: "yes", holds_again: "yes", words: "Always", matter: "those" })
+    const answer = JSON.stringify({
+      work_instruction: "yes",
+      limits_complete: "yes",
+      holds_again: "yes",
+      words: "Always",
+      matter: "those",
+    })
     // when
     const { starts, ledger } = await split(
       "none",
@@ -320,4 +359,13 @@ test("a note cannot turn a temporary instruction into a preference beside a book
   const notes = (await Promise.all(facts.map((path) => repo.show("HEAD", path)))).join("")
   expect(notes).toContain("Maple Hall")
   expect(notes).not.toContain("green")
+})
+
+test.each([
+  ["The new custodian of Elm Hall is Robin Park.", "Elm Hall"],
+  ["The committee chose cedar for the new footbridge. That decision is final.", "the new footbridge"],
+])("#given a lasting fact %s #when duration alone is affirmed #then no rule survives", async (words, matter) => {
+  const answer = JSON.stringify({ work_instruction: "no", limits_complete: "none", holds_again: "yes", words, matter })
+  const { ledger } = await split("none", answer, matter, words)
+  expect(ledger.rows).toEqual([])
 })

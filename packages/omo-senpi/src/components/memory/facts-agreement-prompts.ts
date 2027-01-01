@@ -2,6 +2,7 @@ export const agreementPrompt = `You read one conversation and report what the pe
 
 Read only user rows with origin "person". Ignore questions, quotations, discussion, examples and one time orders.
 For a reproach about violating an existing rule call \`broken\` with its id. Skip repeats.
+Statements about the world, appointments, roles and decisions about a single object are facts. Never turn them into instructions to remember something, to use a chosen material or to change an unrelated rule.
 Read agreements before deciding. If the person wants a different standing practice for a shown rule, call change with its id, date, source and exact quote. One call per affected rule. This includes dropping a rule, adding an exception or area, changing a default in passing during a task, and going back to an earlier practice. Compare the requested outcome with the current rule. Restoring a different practice counts even if its details are unknown. Repeating the current practice in other words does not count, even if described as going back. Always report an instruction to forget or stop following a rule as change, even without a replacement. Even if the assistant claimed success, missed it, or tried a tool, report the person's request. No call for a temporary exception, this week only, until Friday, a report of what happened, or a suggestion under discussion. If a message mixes a one time task and a lasting instruction, report only the lasting instruction.
 
 **Does it tell the assistant how to work from now on, also in a different task?** Then \`new\`. An order, a stop or an approval for the matter at hand is not a rule, however strict or broad it sounds.
@@ -29,7 +30,7 @@ export function confirmationPrompt(wish = false) {
 2. differs: Would the existing rule read differently in meaning? Compare action, subject and exceptions. Repeating it in other words is no, even if called a return. Cancellation, replacement, a new exception, extension or restoration of a different or unspecified earlier practice is yes. A permanent cancellation still holds in another task.
 Return only JSON {"after_end":"yes"|"no"|"unsure","differs":"yes"|"no","words":"exact words from cited showing the request"}.`
 
-  return `Check the proposal against the cited message.
+  return `First read the cited person turn without the proposal. For work_instruction answer yes only if the person tells the assistant HOW TO WORK across tasks or approves that practice. Answer no for statements of fact, roles, names, events, or a decision about one thing. A decision can last forever without directing future work. Ignore commands invented in the proposal.
 
 **1. Does it hold again?** Imagine: next month the same matter comes up again, in a new task. Do the person's words say that the instruction holds then, too?
 
@@ -45,6 +46,6 @@ Compare the whole turn and any question approved by it with the proposed rule. E
 - "yes" when all stated restrictions appear in the proposal.
 - "no" when a stated restriction or part of the subject is missing. Identify what was lost in missing. A temporary order even with an end date, this week only or until Friday, is no lasting rule. If two sentences differ in duration judge only the proposed instruction.
 
-Answer with JSON only: {"missing":"omitted restriction or empty","limits_complete":"none"|"yes"|"no","holds_again":"yes"|"no"|"unsure","words":"<the person's words that show it, copied; after an agreement the words of the question>","matter":"<the matter, or empty>"}
+Answer with JSON only: {"work_instruction":"yes"|"no","missing":"omitted restriction or empty","limits_complete":"none"|"yes"|"no","holds_again":"yes"|"no"|"unsure","words":"<the person's words that show it, copied; after an agreement the words of the question>","matter":"<the matter, or empty>"}
 `
 }
