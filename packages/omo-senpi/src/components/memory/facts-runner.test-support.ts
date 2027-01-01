@@ -123,7 +123,8 @@ export async function enqueue(
 
 export function scriptedConfirmation(spec: ChildSpec) {
   if (spec.toolAllowlist?.length) return ""
-  const { cited } = JSON.parse(spec.prompt)
+  const { cited, notes } = JSON.parse(spec.prompt)
+  if (notes) return JSON.stringify({ keep: notes.map((n: { index: number }) => n.index) })
   return JSON.stringify({ limits_complete: "yes", holds_again: "yes", words: cited.text, matter: cited.text })
 }
 

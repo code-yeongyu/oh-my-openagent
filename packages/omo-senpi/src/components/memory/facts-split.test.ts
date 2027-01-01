@@ -48,9 +48,24 @@ async function split(
       async start(spec) {
         starts.push(spec)
         const tool = spec.memberScopedTools?.[0]
+        if (!tool && JSON.parse(spec.prompt).notes) {
+          const handle = await base.createRunner?.({}).start(spec)
+          if (!handle) throw Error("missing fixture")
+          return {
+            ...handle,
+            waitForIdle: async () => ({ status: "completed" as const, finalResponse: '{"keep":[0]}' }),
+          }
+        }
         if (tool?.name === "record_fact") {
+          if (fail === "mixed")
+            await (tool as FactsRecordTool).execute("venue", { date, text: "We booked Maple Hall.", scope: "project" })
+
           if (fail !== "empty")
-            await (tool as FactsRecordTool).execute("fact", { date, text: "The project uses Bun.", scope: "project" })
+            await (tool as FactsRecordTool).execute("fact", {
+              date,
+              text: fail === "mixed" ? "They want green titles." : "The project uses Bun.",
+              scope: "project",
+            })
         } else if (tool?.name === "record_agreement") {
           if (first)
             await (tool as FactsAgreementTool).execute("first", {
@@ -90,6 +105,7 @@ async function split(
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
   const files = await repo.lsTree("HEAD")
   return {
+    repo,
     result,
     starts,
     ledger: await readLedger(repo),
@@ -107,9 +123,9 @@ test.each(["record_fact", "record_agreement", "check", "none"])(
     const { starts, ledger, facts, pending, result } = await split(fail, yes, "scripts")
     // then
     expect(starts.map((s) => s.toolAllowlist)).toEqual(
-      fail === "record_agreement"
-        ? [["record_fact"], ["record_agreement"]]
-        : [["record_fact"], ["record_agreement"], []],
+      fail === "record_agreement" || fail === "record_fact"
+        ? [["record_fact"], ["record_agreement"], []]
+        : [["record_fact"], ["record_agreement"], [], []],
     )
     expect(starts[1]?.thinkingLevel).toBe("medium")
     if (starts[2]) expect(starts[2].thinkingLevel).toBe("low")
@@ -135,7 +151,7 @@ test.each(["", "no", "unsure", "yes"])(
     // when
     const { ledger, starts } = await split("none", response, "scripts")
     // then
-    expect(starts).toHaveLength(3)
+    expect(starts).toHaveLength(4)
     expect(ledger.ops).toEqual([])
   },
 )
@@ -154,7 +170,7 @@ test.each([
     const { ledger, starts } = await split("none", answer, undefined, quote)
     // then
     expect(ledger.ops).toEqual([])
-    expect(starts).toHaveLength(3)
+    expect(starts).toHaveLength(4)
   },
 )
 
@@ -184,7 +200,7 @@ test.each([
     const { ledger, starts } = await split("none", answer, about, quote)
     // then
     expect(ledger.ops).toMatchObject([{ op: "refuse", why: "no_target", text: quote }])
-    expect(starts).toHaveLength(3)
+    expect(starts).toHaveLength(4)
   },
 )
 
@@ -290,7 +306,18 @@ test.each(["Just do it today.", "Just do it today. Always label those."])(
       first,
     )
     // then
-    expect(starts.filter((spec) => !spec.toolAllowlist?.length)).toHaveLength(2)
+    expect(starts.filter((spec) => !spec.toolAllowlist?.length && JSON.parse(spec.prompt).proposal)).toHaveLength(2)
     expect(ledger.ops).toMatchObject([{ op: "refuse", why: "no_target", text: "Label" }])
   },
 )
+
+test("a note cannot turn a temporary instruction into a preference beside a booking", async () => {
+  // given
+  const turn = "We booked Maple Hall. Only today make titles green."
+  // when
+  const { facts, repo } = await split("mixed", '{"holds_again":"no"}', "titles", turn)
+  // then
+  const notes = (await Promise.all(facts.map((path) => repo.show("HEAD", path)))).join("")
+  expect(notes).toContain("Maple Hall")
+  expect(notes).not.toContain("green")
+})

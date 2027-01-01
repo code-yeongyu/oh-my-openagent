@@ -150,7 +150,9 @@ async function launchCandidate(
           },
         })
       : undefined
-  const agreementPayload = known && typeof payload !== "string" ? payloadForAgreements(payloadText, payload) : undefined
+  const visible: FactsPayload | undefined = typeof payload === "string" ? undefined : JSON.parse(payloadText)
+  const agreementPayload =
+    known && visible && typeof payload !== "string" ? payloadForAgreements(visible, payload) : undefined
   const agreementTool = !agreementPayload
     ? undefined
     : (await import("#omo-memory-commands-runtime")).createFactsAgreementTool({
@@ -200,6 +202,7 @@ async function launchCandidate(
     state,
     guard,
     extractionPath,
+    visible,
     agreementTool && agreementPayload
       ? {
           tool: agreementTool,
@@ -287,8 +290,7 @@ function isChildModelRegistry(value: unknown): value is ChildModelRegistry {
 }
 
 // Check the same masked words the parent will read. A private lead can only supply a subject.
-function payloadForAgreements(text: string, original: FactsPayload): FactsPayload {
-  const payload: FactsPayload = JSON.parse(text)
+function payloadForAgreements(payload: FactsPayload, original: FactsPayload): FactsPayload {
   const entries = payload.entries.map((entry, index) => {
     const lead = original.entries[index]?.lead
     const reply = entry.entries[0]
