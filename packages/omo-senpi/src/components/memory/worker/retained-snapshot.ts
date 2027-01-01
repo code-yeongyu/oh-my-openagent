@@ -89,7 +89,7 @@ async function compareCurrent(repo: string, path: string, copy: string, body: Bu
       if (info.isDirectory()) continue
       if (!info.isFile() || current !== join(repo, path)) return "unavailable"
       // A newly created note can still be linked to its saved copy. An in-place edit changes both.
-      if (info.ino !== 0n && info.dev === saved.dev && info.ino === saved.ino) return
+      if (info.ino !== 0n && info.nlink > 1n && info.dev === saved.dev && info.ino === saved.ino) return
       const live = await readFile(current)
       return live.equals(body) || containsEveryLine(live, body) ? undefined : "fewer"
     }
