@@ -1,6 +1,6 @@
 import { attendWishes, leaveWishes } from "./wish-notice"
 import { expect, test } from "bun:test"
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import {
@@ -238,7 +238,7 @@ test("an interrupted mixed batch retains the speaker and suffix through recovery
   expect(await repo.status()).toBe("")
 })
 
-const recoveryStages = ["planned", "receipt", "removed", "killed", "concurrent"]
+const recoveryStages = ["planned", "receipt", "removed", "killed", "concurrent", "denied"]
 test.each(recoveryStages)("a confirmed wish survives a %s run", async (stage) => {
   // given
   const { root, identity, queue } = await fixture()
@@ -323,7 +323,28 @@ test.each(recoveryStages)("a confirmed wish survives a %s run", async (stage) =>
     if (stage === "killed") expect(child.signalCode).toBe("SIGKILL")
     else expect(child.exitCode, child.stderr.toString()).toBe(0)
   }
-  const session = stage === "killed" ? "next" : queued.sessionId
+  if (stage === "denied") {
+    await attendWishes(dir, queued.sessionId, { show: () => false })
+    const parent = join(dir, "wish-sessions")
+    const [session] = await readdir(parent)
+    if (!session) throw Error("Missing session folder")
+    const folder = join(parent, session)
+    const [name] = await readdir(folder)
+    if (!name) throw Error("Missing window registration")
+    const file = join(folder, name)
+    await rename(file, file + ".saved")
+    await mkdir(file)
+    try {
+      await expect(leaveWishes(dir, queued.sessionId)).rejects.toThrow()
+    } finally {
+      await rm(file, { recursive: true })
+      await rename(file + ".saved", file)
+    }
+    await attendWishes(dir, "other", { sender: "partner", show: () => false })
+    await leaveWishes(dir, "other")
+    expect(await readdir(folder)).toEqual([])
+  }
+  const session = stage === "killed" || stage === "denied" ? "next" : queued.sessionId
   const lines: string[] = []
   for (let i = 0; i < 2; i++)
     await attendWishes(dir, session, {
@@ -336,5 +357,5 @@ test.each(recoveryStages)("a confirmed wish survives a %s run", async (stage) =>
   // then
   expect(await queue.listPending()).toHaveLength(0)
   expect(lines).toEqual([expect.stringContaining(text)])
-  expect(lines[0]?.startsWith(payload.today)).toBe(stage === "killed")
+  expect(lines[0]?.startsWith(payload.today)).toBe(session === "next")
 })

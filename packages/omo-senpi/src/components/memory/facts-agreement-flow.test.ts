@@ -1,7 +1,7 @@
 import { wishMarker } from "./wish-notice"
 import { wishSurface } from "./wish-surface.test-support"
 import { describe, expect, test } from "bun:test"
-import { writeFile } from "node:fs/promises"
+import { rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -665,41 +665,42 @@ test("the facts payload omits an ended rule while the ledger keeps its count", a
   expect((await readLedger(repo)).rows[0]?.n).toBe(2)
 })
 
-test.each([
-  ["en", "tui"],
-  ["ko", "rpc"],
-  ["en", "mixed"],
-  ["en", "lease"],
-  ["en", "partial"],
-  ["en", "shared"],
-  ["en", "windows"],
-  ["en", "label"],
-  ["ko", "quoted"],
-  ["ko", "closed"],
-  ["en", "closed"],
-])("a confirmed %s wish displays once on the person's own %s surface", async (language, mode) => {
+const wishCases: [string, string, string[]][] = [
+  ["en", "tui", []],
+  ["ko", "rpc", []],
+  ["en", "mixed", ["We booked Maple Hall."]],
+  ["en", "lease", ["Monica signed the lease."]],
+  ["en", "partial", ["Marta signed the lease."]],
+  ["en", "shared", ["Monica bought a monitor."]],
+  ["en", "offline", ["The monitor is offline."]],
+  ["en", "first", ["Cedar opens Tuesday."]],
+  ["en", "between", ["Cedar opens Tuesday.", "Dylan signed the lease."]],
+  ["ko", "first", ["화요일에 문을 열어"]],
+  ["en", "blocked", ["Dylan leased the warehouse."]],
+  ["en", "windows", []],
+  ["en", "label", []],
+  ["ko", "quoted", []],
+  ["ko", "closed", []],
+  ["en", "closed", []],
+]
+test.each(wishCases)("a confirmed %s wish displays once (%s)", async (language, mode, facts) => {
   // given
   const { root, identity, queue } = await fixture()
   const wish =
-    mode === "label"
-      ? "Always include the Korean label 한국 in drafts."
-      : mode === "quoted"
-        ? '앞으로 "Always include this very long label in all documents"도 써 줘.'
-        : language === "en"
-          ? "From now on filter the message monitor."
-          : "앞으로 메시지 모니터를 필터링해 줘."
-  const mixed = ["mixed", "lease", "partial", "shared"].includes(mode)
-  const fact =
-    mode === "lease"
-      ? "Monica signed the lease."
-      : mode === "partial"
-        ? "Marta signed the lease."
-        : mode === "shared"
-          ? "Monica bought a monitor."
-          : "We booked Maple Hall."
-  const text = mixed
-    ? fact + " " + (mode === "partial" ? wish.slice(0, -1) + " so only alerts are visible." : wish)
-    : wish
+    {
+      label: "Always include the Korean label 한국 in drafts.",
+      quoted: '앞으로 "Always include this very long label in all documents"도 써 줘.',
+      offline: "From now on filter offline monitor messages.",
+    }[mode] ?? (language === "en" ? "From now on filter the message monitor." : "앞으로 메시지 모니터를 필터링해 줘.")
+  const mixed = facts.length > 0
+  const words = mode === "partial" || mode === "first" ? wish.slice(0, -1) : wish
+  const parts = [...facts]
+  parts.splice(
+    mode === "first" ? 0 : 1,
+    0,
+    mode === "partial" ? "Please " + words + " so only alerts are visible." : words,
+  )
+  const text = parts.join(mode === "first" ? "\n" : " ")
   const evidence: string[][] = []
   await enqueueRule(queue, identity.id, "m2", text)
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
@@ -715,8 +716,17 @@ test.each([
       )
       if (mixed && !spec.toolAllowlist?.length) {
         const input = JSON.parse(spec.prompt)
-        if (input.notes) evidence.push(input.turns)
-        else
+        if (input.notes) {
+          evidence.push(input.turns)
+          expect(input.notes.map((n: { text: string }) => n.text)).toEqual([...facts, "The monitor is now filtered."])
+          return {
+            ...handle(spec),
+            waitForIdle: async () => ({
+              status: "completed" as const,
+              finalResponse: JSON.stringify({ keep: facts.map((_, i) => i) }),
+            }),
+          }
+        } else
           return {
             ...handle(spec),
             waitForIdle: async () => ({
@@ -724,13 +734,13 @@ test.each([
               finalResponse: JSON.stringify({
                 after_end: "yes",
                 differs: "yes",
-                words: mode === "partial" ? wish.slice(0, -1) : wish,
+                words,
               }),
             }),
           }
       }
       if (recorder) {
-        if (mixed) await recorder.execute("venue", { scope: "project", date: "2026-08-10", text: fact })
+        for (const fact of facts) await recorder.execute(fact, { scope: "project", date: "2026-08-10", text: fact })
         const result = await recorder.execute("note", {
           scope: "project",
           text: "The monitor is now filtered.",
@@ -750,19 +760,36 @@ test.each([
       return handle(spec)
     },
   })
-  const runner = new FactsExtractorRunner(runnerOptions(root, identity, queue, "empty", { createRunner }))
+  let runner = new FactsExtractorRunner(runnerOptions(root, identity, queue, "empty", { createRunner }))
   const { turn, dispose } = wishSurface(identity)
   try {
     const active = await turn("session-1", mode)
     if (mode === "closed") await active.close()
     if (mode === "windows") await (await turn("session-1")).close()
     // when
+    if (mode === "blocked") {
+      const folder = join(identity.paths.notices, "wishes")
+      const pending = await queue.listPending()
+      await writeFile(folder, "blocked")
+      try {
+        expect((await runner.launchPending()).status).toBe("failed")
+        expect(await repo.head()).toBe(before)
+        expect(await queue.listPending()).toEqual(pending)
+        expect(evidence).toEqual([])
+      } finally {
+        await rm(folder)
+      }
+      runner = new FactsExtractorRunner(
+        runnerOptions(root, identity, queue, "empty", { createRunner, now: () => new Date("2026-08-10T12:10:00Z") }),
+      )
+    }
     expect((await runner.launchPending()).status).toBe(mixed ? "committed" : "no_facts")
     // then
+    expect(await queue.listPending()).toHaveLength(0)
     if (mixed) {
-      expect(evidence).toEqual([[fact]])
+      expect(evidence).toEqual([facts])
       const notes = await repo.show("HEAD", "notes/facts/2026-08.md")
-      expect(notes).toContain(fact)
+      for (const fact of facts) expect(notes).toContain(fact)
       expect(notes).not.toContain("filtered")
     } else expect(await repo.head()).toBe(before)
     for (const kind of ["child", "scheduled", "unattended", "agent"])
@@ -784,15 +811,17 @@ test.each([
 
 test.each([
   ["ko", "앞으로 pull request description은 짧게 써 줘."],
-  ["ko", "Use the pull request template 써줘."],
+  ["en", "Use the pull request template 써줘."],
   ["ko", "앞으로 description은 short please."],
   ["ko", "PR은 short."],
   ["ko", "보고서는 항상 한글로 작성해."],
-  ["ko", "API docs examples in English 부탁해!"],
+  ["en", "API docs examples in English 부탁해!"],
   ["ko", '이제 "Use the longer version" 대신 short.'],
   ["ko", "앞으로 ‘a long English label’ 빼 줘."],
   ["ko", "본문은 concise, 제목은 English."],
-  ["ko", "Always write API documentation 한국어로."],
+  ["en", "Always write API documentation 한국어로."],
+  ["en", "Always finish with 한국"],
+  ["ko", "Always finish with 한국어로 써줘"],
   ["en", "Always include the Korean label 한국 in drafts."],
   ["en", "Use 한국어 for labels."],
   ["en", "Please write in English."],

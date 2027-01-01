@@ -144,69 +144,36 @@ export async function mentionsAgreement(entry: FactsQueueEntry, dir: string) {
   return entry.entries.some((m) => m.kind === "user" && m.origin === "person" && mentionsLiveRule(m, rows, Date.now()))
 }
 
-function contentWords(text: string) {
+function matterWords(text: string): string[] {
   const words =
     text
       .normalize("NFKC")
       .toLowerCase()
       .match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
-  return words.filter(meaningfulAgreementWord)
-}
-function matterWords(text: string): string[] {
-  return contentWords(text).map((word) => word.match(/^[가-힣]{2}|^\p{L}{4}/u)?.[0] ?? word)
+  return words.filter(meaningfulAgreementWord).map((word) => word.match(/^[가-힣]{2}|^\p{L}{4}/u)?.[0] ?? word)
 }
 
 export function noteEvidence(
   people: readonly (TranscriptEntry & { text: string })[],
   wishes: ReadonlyMap<TranscriptEntry, readonly string[]>,
-  notes: readonly { text: string }[],
 ) {
-  const excluded = new Set<string>()
-  // An unrelated task beside a wish is not evidence for a note from another turn.
-  const subjects = new Set(
-    wishes.size ? notes.flatMap(({ text }) => contentWords(text).filter((word) => word.length > 1)) : [],
-  )
-  const remaining = new Set<string>()
-  const untouched = people.some((row) => !wishes.has(row))
-  const turns = people.flatMap((row) => {
+  return people.flatMap((row) => {
     const quotes = wishes.get(row)
-    if (!quotes) {
-      if (wishes.size) for (const word of contentWords(row.text)) remaining.add(word)
-      return [row.text]
-    }
-    const text = row.text.normalize("NFKC").replace(/\s+/gu, " ").trim()
+    if (!quotes) return [row.text]
+    // Match agreementQuote's whitespace while keeping line boundaries at the same offsets.
+    const text = row.text
+      .normalize("NFKC")
+      .trim()
+      .replace(/\s+/gu, (space) => (/[\r\n\u2028\u2029]/u.test(space) ? "\n" : " "))
+    const flat = text.replaceAll("\n", " ")
     const spans = quotes.flatMap((quote) => {
-      const spans: [number, number][] = []
-      for (let i = text.indexOf(quote); i >= 0; i = text.indexOf(quote, i + 1)) {
-        const stop = i + quote.length
-        const tail = /[.!?。！？]$/u.test(quote)
-          ? ""
-          : (text.slice(stop).match(/^[^.!?。！？]*[.!?。！？]?/u)?.[0] ?? "")
-        spans.push([i, stop + tail.length])
-        for (const word of contentWords(quote + tail)) excluded.add(word)
-      }
-      return spans
+      const matches: [number, number][] = []
+      for (let i = flat.indexOf(quote); i >= 0; i = flat.indexOf(quote, i + 1)) matches.push([i, i + quote.length])
+      return matches
     })
-    const parts: string[] = []
-    let end = 0
-    for (const [start, stop] of spans.sort(([a], [b]) => a - b)) {
-      if (start > end) parts.push(text.slice(end, start).trim())
-      end = Math.max(end, stop)
-    }
-    parts.push(text.slice(end).trim())
-    for (const word of contentWords(parts.join(" "))) remaining.add(word)
-    return parts.filter((part) =>
-      untouched ? contentWords(part).some((word) => subjects.has(word)) : /[\p{L}\p{N}]/u.test(part),
-    )
+    return Array.from(text.matchAll(/[^.!?。！？\n]+[.!?。！？]*/gu)).flatMap(({ 0: sentence, index: start }) => {
+      if (spans.some(([a, b]) => a < start + sentence.length && b > start)) return []
+      return /[\p{L}\p{N}]/u.test(sentence) ? [sentence.trim()] : []
+    })
   })
-  return {
-    turns,
-    untouched,
-    eligible({ text }: { text: string }) {
-      if (!wishes.size) return true
-      const words = [...new Set(contentWords(text))]
-      const overlap = (source: Set<string>) => words.filter((word) => source.has(word)).length
-      return overlap(remaining) > overlap(excluded)
-    },
-  }
 }

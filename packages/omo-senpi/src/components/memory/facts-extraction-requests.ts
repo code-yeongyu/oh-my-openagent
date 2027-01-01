@@ -135,13 +135,11 @@ export async function runExtractions(
       e.entries.flatMap((row) => (row.kind === "user" && row.origin === "person" ? [row] : [])),
     )
     if (!people.length) return result
-    const extracted = parseFactsExtractionJsonl(await readFile(extractionPath, "utf8"))
-    if (!extracted.length) return result
+    const records = parseFactsExtractionJsonl(await readFile(extractionPath, "utf8"))
+    if (!records.length) return result
     await ruleCheck
-    const { turns, eligible, untouched } = noteEvidence(people, wishes, extracted)
-    // Keep the original verifier request for other turns.
-    const records = untouched ? extracted : extracted.filter(eligible)
-    if (!turns.length || !records.length) {
+    const turns = noteEvidence(people, wishes)
+    if (!turns.length) {
       await writeFile(extractionPath, "")
       return result
     }
@@ -160,7 +158,7 @@ export async function runExtractions(
     await writeFile(
       extractionPath,
       records
-        .filter((record, i) => keep.includes(i) && eligible(record))
+        .filter((_, i) => keep.includes(i))
         .map((r) => JSON.stringify(r) + "\n")
         .join(""),
     )
@@ -205,11 +203,13 @@ export async function runExtractions(
       return { status: "failed", cause: "child_failed" } as const
     })
     if (!agreement) return await checkedNotes
-    ruleCheck = rules(agreement).catch(() => {
+    // A thrown check (including a notice write failure) must also stop notes awaiting it.
+    ruleCheck = rules(agreement)
+    const checkedRules = ruleCheck.catch(() => {
       input.options.logger?.warn("Agreement extraction failed", { runId: input.runId })
       return { status: "failed", cause: "child_failed" } as const
     })
-    const [factResult, ruleResult] = await Promise.all([checkedNotes, ruleCheck])
+    const [factResult, ruleResult] = await Promise.all([checkedNotes, checkedRules])
     if (state.cancelled) return { status: "failed", cause: "cancelled" } as const
     if (factResult.status === "failed" && ruleResult.status === "failed") return factResult
     // Never commit partial output from a failed child. With no other work to save, keep the normal queue retry.

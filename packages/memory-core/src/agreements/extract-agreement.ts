@@ -44,8 +44,8 @@ export function extractAgreement(
   if (same) return { ...none("repeated"), id: same.id }
   const other = rows.find((r) => touch(meaning(fieldsOf(r)), proposed))
   if (other) return { ...none("held_conflict"), touched: other.id }
-  for (const row of view.rows) {
-    if (!sameSpeaker(row, from) || ended(row, context.now ?? Date.now())) continue
+  for (const row of rows) {
+    if (ended(row, context.now ?? Date.now())) continue
     const prior = meaning(fieldsOf(row))
     if (prior.about.length || !sharesInstructionWord(prior.text, proposed.text)) continue
     const key = JSON.stringify([row.id, prior, row.scope])

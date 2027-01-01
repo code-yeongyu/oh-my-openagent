@@ -205,35 +205,42 @@ test("a different practice for a bounded task cannot trigger a standing change",
 })
 
 test.each([
-  ["Never use color", "yes", 1, 0],
-  ["Never use color", "no", 0, 1],
-  ["Answer in Korean", "yes", 0, 1],
-] as const)("a general rule %s is checked for a related request (%s)", async (text, differs, lines, writes) => {
-  // given
-  const words = "Always use color for drafts"
-  const before = { ...rule, text }
-  const input = {
-    ...payload,
-    agreements: [{ id, text, scope: "global" as const, by: "agent" as const, n: 0, status: "active" as const }],
-    entries: payload.entries.map((entry) => ({
-      ...entry,
-      entries: projectTranscriptEntries(
-        { kind: "user", origin: "person", text: words, messageId: "m", sent_at: entry.enqueuedAt },
-        entry.enqueuedAt,
-      ),
-    })),
-  }
-  // when
-  const result = await checked(
-    [before],
-    [before],
-    [{ quote: words, text: words, about: "drafts" }],
-    "yes",
-    input,
-    differs,
-  )
-  // then
-  expect(result.added.filter((o) => o.op === "new")).toHaveLength(writes)
-  expect(result.wishes).toHaveLength(lines)
-  expect(result.targets).toEqual(text === "Answer in Korean" ? [undefined] : lines ? [id] : [id, undefined])
-})
+  ["Never use color", "yes", 1, 0, false],
+  ["Never use color", "yes", 1, 0, true],
+  ["Never use color", "no", 0, 1, false],
+  ["Answer in Korean", "yes", 0, 1, false],
+] as const)(
+  "a general rule %s is checked for a related request (%s)",
+  async (text, differs, lines, writes, retired) => {
+    // given
+    const words = "Always use color for drafts"
+    const before: Op[] = [{ ...rule, text }]
+    if (retired) before.push({ op: "retire", by: "human", id, t: 2, text, scope: rule.scope })
+    const input = {
+      ...payload,
+      agreements: retired
+        ? []
+        : [{ id, text, scope: "global" as const, by: "agent" as const, n: 0, status: "active" as const }],
+      entries: payload.entries.map((entry) => ({
+        ...entry,
+        entries: projectTranscriptEntries(
+          { kind: "user", origin: "person", text: words, messageId: "m", sent_at: entry.enqueuedAt },
+          entry.enqueuedAt,
+        ),
+      })),
+    }
+    // when
+    const result = await checked(
+      before,
+      before,
+      [{ quote: words, text: words, about: "drafts" }],
+      "yes",
+      input,
+      differs,
+    )
+    // then
+    expect(result.added.filter((o) => o.op === "new")).toHaveLength(writes)
+    expect(result.wishes).toHaveLength(lines)
+    expect(result.targets).toEqual(text === "Answer in Korean" ? [undefined] : lines ? [id] : [id, undefined])
+  },
+)

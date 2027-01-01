@@ -35,7 +35,7 @@ export function wishMarker(proposal: AgreementProposal, id: string, words: strin
   const korean = (word: string) => /\p{Script=Hangul}/u.test(word)
   const hangul = tokens.filter(korean).length
   const latin = tokens.filter((word) => /^\p{Script=Latin}+$/u.test(word)).length
-  const language = korean(tokens.at(-1) ?? "") || (hangul > 0 && hangul >= latin) ? "ko" : "en"
+  const language = (hangul >= 2 && korean(tokens.at(-1) ?? "")) || (hangul > 0 && hangul >= latin) ? "ko" : "en"
   const date = said.sentAt.slice(0, 10)
   return {
     words: excerpt(words),
@@ -107,12 +107,30 @@ async function entries(dir: string) {
   })
 }
 
+const pendingRemoval = new Set<string>()
+async function removeWindow(file: string, retry = false) {
+  try {
+    await rm(file, { force: true })
+    pendingRemoval.delete(file)
+  } catch (error) {
+    pendingRemoval.add(file)
+    if (!retry) throw error
+  }
+}
+
 async function attended(dir: string, sender?: string) {
   let live = false
   for (const name of await entries(dir)) {
     const match = /^([a-f0-9]{64})\.(\d+)\.([\w-]+)\.[a-f0-9-]{36}$/.exec(name)
     if (!match?.[3]) continue
     const pid = Number(match[2])
+    if (pid === process.pid) {
+      const files = await Promise.all(Array.from(open.get(dir)?.values() ?? [], (entry) => entry.file))
+      if (!files.includes(join(dir, name))) {
+        await removeWindow(join(dir, name), true)
+      } else if (match[1] === key(sender)) live = true
+      continue
+    }
     const recorded = Buffer.from(match[3], "base64url").toString()
     const state = getPidLiveness(pid)
     const actual = state === "alive" ? await getProcessStartIdentity(pid) : null
@@ -124,6 +142,7 @@ async function attended(dir: string, sender?: string) {
 }
 
 export async function attendWishes(dir: string, session: string, surface: Surface) {
+  for (const file of pendingRemoval) await removeWindow(file, true)
   const current = sessionPath(dir, session)
   const windows = open.get(current) ?? new Map<object | undefined, Attendance>()
   const prior = windows.get(surface.window)
@@ -138,7 +157,7 @@ export async function attendWishes(dir: string, session: string, surface: Surfac
     if (windows.get(surface.window) === entry) windows.delete(surface.window)
     throw error
   }
-  if (prior && !reuse) await rm(await prior.file, { force: true })
+  if (prior && !reuse) await removeWindow(await prior.file)
   if (!reuse) await attended(current, surface.sender)
   const folder = join(dir, "wishes", key(surface.sender))
   const names = await entries(folder)
@@ -157,7 +176,7 @@ export async function leaveWishes(dir: string, session: string, window?: object)
   const entry = windows?.get(window)
   windows?.delete(window)
   if (!windows?.size) open.delete(current)
-  if (entry) await rm(await entry.file, { force: true })
+  if (entry) await removeWindow(await entry.file)
 }
 
 export function learningNotice(korean: boolean) {
