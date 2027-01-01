@@ -589,6 +589,8 @@ describe("checkExtensionCurrent", () => {
       "packages/omo-senpi/src/components/memory/dream-selector.ts",
       // The maintenance pass loads runtime retention and the host sweep from this sidecar when one is due (keeps omo.js inside its byte budget).
       "packages/omo-senpi/src/components/memory/memory-retention-pass.ts",
+      "packages/omo-senpi/src/components/memory/worker/run-finalization-git.ts",
+      "packages/omo-senpi/src/components/memory/worker/run-reconciliation-stale-queue.ts",
       // A finalized dream or reflection run loads the archive link repair (#12642) from this sidecar (keeps omo.js inside its byte budget).
       "packages/memory-core/src/reflection/completion-links.ts",
       "packages/memory-core/src/reflection/link-removals.ts",

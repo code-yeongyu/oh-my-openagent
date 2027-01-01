@@ -8,10 +8,12 @@ function getAbortResponseError(response: unknown): unknown | undefined {
   return error === undefined || error === null ? undefined : error
 }
 
+export const ABORT_TIMEOUT_MS = 10_000
+
 export async function abortWithTimeout(
   client: OpencodeClient,
   sessionID: string,
-  timeoutMs = 10_000,
+  timeoutMs = ABORT_TIMEOUT_MS,
 ): Promise<boolean> {
   let timeoutHandle: ReturnType<typeof setTimeout> | undefined
 

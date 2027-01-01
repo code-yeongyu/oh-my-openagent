@@ -41,7 +41,8 @@ export const OUTPUTS: readonly SdkOutput[] = [
     // 44cc283ba7 at 269,799 -> 272,083 (+2,284; hosted.sessions, the hand_link approval families and the session filter
     // the vendored client now carries) + 2 KB margin; bun 1.4.4
     // #14931: 273,124 -> 275,467 B for local routing and the lazy engine leg, plus 2 KiB version margin (Bun 1.5.0).
-    ceiling: 277_515,
+    // #18325: 275,904 -> 277,851 B to open a parked session by its id and to say why one is not reached, same margin.
+    ceiling: 279_825,
   } /* train 19: 586,705 + #15519 +940 + #14490 +2,210 + #15735 +54 + 78 B from #15794/#15725/dev (LEAD tolerance <100 B) */,
   // 1,256,607 at train 18 (#15762 f40497b4b6), measured: +8,261 B all train-brought, mostly #15762 enrollment grant and
   // device invite (enrollment-grant.ts +1,682, invite-sign-in.ts +1,324, codes.ts +1,041); #15737 adds 0 B to it.

@@ -1,3 +1,4 @@
+export { hasAgentMarker } from "./attribution"
 export {
   REDACTED_REASONING_TEXT,
   TOOL_ARGS_TRUNCATE_LIMIT,

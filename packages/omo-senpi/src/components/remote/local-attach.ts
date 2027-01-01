@@ -10,7 +10,8 @@ import {
 import { openRpcSocketStream, type RpcObject, RpcStreamError } from "@oh-my-opencode/senpi-task/rpc-socket-client"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { resolveThreadSocket } from "../thread/live-surface-paths"
-import { engineErrorCode, LocalEngineUnavailable } from "./codes"
+import { engineErrorCode, LEAVING_ENGINE, LocalEngineUnavailable } from "./codes"
+import { DEADLINES } from "./deadlines"
 import type { JsonObject, SnapshotBody } from "./types"
 
 // A session on THIS device, attached through its owning engine endpoint (#13414 local watch). The device service
@@ -59,7 +60,10 @@ const isObject = (value: unknown): value is JsonObject =>
 const text = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined)
 
 // Every reply is a parsed JSON line, so it is a JsonObject; the RPC host auth reads it as its own RpcObject.
-type Connection = { readonly request: (command: RpcObject) => Promise<JsonObject>; readonly close: () => void }
+type Connection = {
+  readonly request: (command: RpcObject, timeoutMs?: number) => Promise<JsonObject>
+  readonly close: () => void
+}
 
 /**
  * One authenticated connection to the endpoint over senpi-task's shared host stream: correlated requests; every other
@@ -84,8 +88,8 @@ async function connectEndpoint(
     throw engineFailure(error)
   })
   return {
-    request: (command) =>
-      stream.request(command).then(
+    request: (command, timeoutMs) =>
+      stream.request(command, timeoutMs).then(
         (reply) => (isObject(reply) ? reply : {}),
         (error: unknown) => {
           throw requestFailure(error)
@@ -106,6 +110,9 @@ function dataOf(reply: JsonObject, what: string): JsonObject {
   const reason = engineErrorCode(reply["errorCode"]) ?? `${what} was refused`
   if (code === "unknown_session" || code === "session_identity_mismatch")
     throw new LocalApiError("session_not_found", reason)
+  const cause = isObject(reply["errorData"]) ? reply["errorData"]["reason"] : undefined
+  const leaving = LEAVING_ENGINE.find((known) => known === code || known === cause)
+  if (leaving !== undefined) throw new LocalApiError("closed", leaving)
   throw new LocalApiError(ARGUMENT_REFUSALS.has(code) ? "invalid_request" : "unsupported", reason)
 }
 
@@ -167,12 +174,6 @@ export function createLocalAttach(
     const onLine = (line: JsonObject): void => {
       if (end !== undefined || routing === undefined || line["sessionId"] !== routing) return
       const type = line["type"]
-      // The engine takes its snapshot, then writes this marker, then the answer (get-snapshot.js): the records held
-      // before it are already in the snapshot, so only the ones after it stream as new.
-      if (type === "snapshot_marker") {
-        if (!snapshotted) early.length = 0
-        return
-      }
       if (type === "session_closed") return finish("session_closed")
       if (type === "session_released") return finish("peer_detached")
       if (type === "extension_ui_request") {
@@ -221,7 +222,13 @@ export function createLocalAttach(
     // The records written after the snapshot's marker (all of them on an engine without get_snapshot) follow it, in order.
     deliver({ kind: "snapshot", snapshot })
     snapshotted = true
-    records(early.splice(0))
+    // The engine writes a snapshot's marker, by the id its answer carries, before what the snapshot does not hold yet
+    // (get-snapshot.js); it writes none to a connection that did not subscribe. Any other marker belongs to a snapshot
+    // the client asked for itself (`command`) and goes on as a record.
+    const own = early.findIndex(
+      (line) => line["type"] === "snapshot_marker" && line["markerId"] === snapshot.cursor.marker_id,
+    )
+    records(early.splice(0).slice(own + 1))
     const session = (): string => routing ?? target.session
     // Once the attach ended its socket is ended or gone, and close already failed what was pending: a request written
     // now would wait out REQUEST_TIMEOUT_MS. read and command refuse it alike. A session the engine ended (closed, or
@@ -247,12 +254,15 @@ export function createLocalAttach(
       read: async (page = {}) => {
         live()
         const data = dataOf(
-          await connection.request({
-            type: "get_entries",
-            sessionId: session(),
-            tail: page.tail ?? READ_TAIL,
-            ...(page.before === undefined ? {} : { before: page.before }),
-          }),
+          await connection.request(
+            {
+              type: "get_entries",
+              sessionId: session(),
+              tail: page.tail ?? READ_TAIL,
+              ...(page.before === undefined ? {} : { before: page.before }),
+            },
+            page.waitMs,
+          ),
           "get_entries",
         )
         const entries = (Array.isArray(data["entries"]) ? data["entries"] : []).filter(isObject)
@@ -261,9 +271,10 @@ export function createLocalAttach(
           next_before: text(data["next_before"]) ?? null,
         }
       },
-      command: async (rpc): Promise<CommandResult> => {
+      // The engine answers a prompt only after it shortened a long conversation, so a command waits as on the relay leg.
+      command: async (rpc, options): Promise<CommandResult> => {
         live()
-        const response = await connection.request({ ...rpc, sessionId: session() })
+        const response = await connection.request({ ...rpc, sessionId: session() }, options?.waitMs ?? DEADLINES.drive)
         return {
           outcome: {
             type: "event",

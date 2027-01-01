@@ -15,6 +15,7 @@ import { lowerReasoningForModel } from "../../shared/agent-variant"
 import { abortWithTimeout } from "./abort-with-timeout"
 import { ensureCurrentAttempt, scheduleRetryAttempt } from "./attempt-lifecycle"
 import { filterProvidersServingModel } from "./fallback-provider-model-filter"
+import { captureTaskRun, isSameTaskRun } from "./task-run"
 import { allowedFallbackChain, liveAllowedProviders } from "../../shared/delegation-allowed-providers"
 
 export class TeamModeFallbackError extends Error {
@@ -278,9 +279,11 @@ export async function tryFallbackRetry(args: {
     onSessionCreated: task.onSessionCreated,
   }
 
+  const retryRun = captureTaskRun(task)
   if (previousSessionID) {
     await abortWithTimeout(client, previousSessionID).catch(() => {})
   }
+  if (!isSameTaskRun(task, retryRun)) return false
 
   queue.push({ task, input: retryInput, attemptID: nextAttempt.attemptId, rawConcurrencyKey: rawKey })
   queuesByKey.set(key, queue)
