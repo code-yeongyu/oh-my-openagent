@@ -16,7 +16,7 @@ function counting(fail: (argv: readonly string[]) => boolean = () => false) {
       return { code: 0, stdout: `answer ${started.length}`, stderr: "" }
     },
   }
-  return { started, git: rememberObjectReads(exec) }
+  return { started, git: rememberObjectReads(exec), exec }
 }
 
 const id = (letter: string): string => letter.repeat(40)
@@ -41,6 +41,19 @@ function objects(texts: Readonly<Record<string, string>>, bytes = true) {
 }
 
 describe("rememberObjectReads", () => {
+  test("#given validation and publication in one pass #when another pass begins #then only the first two share a reader", async () => {
+    const { started, git, exec } = counting()
+    const listing = ["ls-tree", "-r", "-z", "--full-tree", TIP]
+    const publication = rememberObjectReads(git)
+    const nextPass = rememberObjectReads(exec)
+
+    const first = await git.run(listing, at("/repo"))
+    expect(await publication.run(listing, at("/repo"))).toEqual(first)
+    expect(await nextPass.run(listing, at("/repo"))).not.toEqual(first)
+    expect(started).toHaveLength(2)
+    expect(publication).toBe(git)
+  })
+
   test("#given a tree listing, a diff and an ancestor test by full id #when each is asked for again #then git starts once for each", async () => {
     const { started, git } = counting()
     const reads = [

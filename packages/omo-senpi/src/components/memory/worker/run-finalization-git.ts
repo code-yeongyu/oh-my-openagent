@@ -12,6 +12,7 @@ import {
   preflightReflectionDescriptions,
   publicationPending,
   readDroppedTrailers,
+  rememberObjectReads,
   resolveCommonGitDir,
   redactSecretLikeMaterial,
   validateCompletion,
@@ -108,7 +109,8 @@ export async function resolveFinalizationDecision(
     return checkpointed
   }
 
-  const worktree = worktreeFromLedger(context.identity, ledger)
+  const recorded = worktreeFromLedger(context.identity, ledger)
+  const worktree = { ...recorded, exec: rememberObjectReads(recorded.exec) }
   const previous = ledger
   let validated = validatedFromLedger(ledger)
   const finishProbe = async (published: Awaited<ReturnType<typeof checkDisabledDream>>) => {
