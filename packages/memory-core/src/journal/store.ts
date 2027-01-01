@@ -107,7 +107,7 @@ export class TranscriptJournal {
     this.lockPath = join(options.journalDir, "state.lock")
     this.now = options.now ?? (() => new Date())
     this.lock = options.lock ?? withLocalJournalLock
-    this.transcript = new TranscriptTailCache(this.transcriptPath)
+    this.transcript = new TranscriptTailCache(this.transcriptPath, options.warn)
   }
 
   /** Drops the in-memory rows; the journal on disk is untouched and the next read reloads it. */
@@ -297,7 +297,8 @@ export class TranscriptJournal {
     }
     let allEntries: readonly TranscriptEntry[]
     if (fresh.length > 0) {
-      await appendFile(this.transcriptPath, `${fresh.map((entry) => JSON.stringify(entry)).join("\n")}\n`, "utf8")
+      const rows = fresh.map((entry) => JSON.stringify(entry)).join("\n")
+      await appendFile(this.transcriptPath, this.transcript.separator + rows + "\n", "utf8")
       const grown = [...existing, ...fresh]
       await this.transcript.record(grown)
       allEntries = grown
