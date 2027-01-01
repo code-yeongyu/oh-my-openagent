@@ -104,6 +104,7 @@ export function createFactsRecordTool(input: FactsRecordToolInput): FactsRecordT
       try {
         const { source, user_quote: userQuote, ...fact } = params
         const receipt = resolveClaimReceipt({ source, userQuote }, input.exchanges)
+        if (fact.scope === "project" && fact.person && redundantPerson(fact.person, fact.text)) delete fact.person
         const record = parseFactsExtractionRecord({ ...fact, receipt }, count)
         const line = `${JSON.stringify(record)}\n`
         const lineBytes = Buffer.byteLength(line, "utf8")
@@ -125,7 +126,13 @@ export function createFactsRecordTool(input: FactsRecordToolInput): FactsRecordT
         const call = canonicalCall(params)
         if (!refused.has(call)) {
           refused.add(call)
-          return reject(`${reason}. Fix this call or skip this fact; the same call will not be accepted`)
+          if (params.scope === "project" && params.person)
+            return reject(
+              `${reason}: omit person for project facts or use scope person with a name and aliases for a personal fact.`,
+            )
+          return reject(
+            `${reason}: send a nonempty text, YYYY-MM-DD date and valid scope with person only for personal facts.`,
+          )
         }
         ended = true
         return {
@@ -137,6 +144,21 @@ export function createFactsRecordTool(input: FactsRecordToolInput): FactsRecordT
       }
     },
   }
+}
+
+function redundantPerson(person: NonNullable<FactsRecordParams["person"]>, text: string) {
+  if (
+    typeof text !== "string" ||
+    typeof person.name !== "string" ||
+    !Array.isArray(person.aliases) ||
+    person.aliases.length ||
+    Object.keys(person).some((key) => key !== "name" && key !== "aliases")
+  )
+    return false
+  const name = person.name.trim()
+  if (!name) return false
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?:은|는|이|가|을|를|의)?(?![\\p{L}\\p{N}])`, "iu").test(text)
 }
 
 type Answers = Map<string, string | null>
