@@ -1128,14 +1128,26 @@ describe("A3: an existing thread is named by id or alias only; a device only to 
       const a = account({ refuse: reason })
       const { run } = surface(a.remote)
       const read = await run("thread_read", { thread: "dur-on-b" })
-      expect(read).toMatchObject({
-        kind: "error",
-        error: {
-          code: reason === "record_too_large" ? "unsupported" : "device_unavailable",
-          details: { device: "b", reason },
-        },
-      })
-      if (read.kind === "error") expect(read.error.next_action).not.toContain("Update omo")
+      if (reason === "record_too_large") {
+        // With the fix, record_too_large should succeed with omitted entries
+        expect(read).toMatchObject({
+          kind: "ok",
+          messages: expect.arrayContaining([
+            expect.objectContaining({ _omitted: true }),
+          ]),
+          truncated: true,
+        })
+      } else {
+        // Other reasons should still result in device_unavailable error
+        expect(read).toMatchObject({
+          kind: "error",
+          error: {
+            code: "device_unavailable",
+            details: { device: "b", reason },
+          },
+        })
+        if (read.kind === "error") expect(read.error.next_action).not.toContain("Update omo")
+      }
     },
   )
 
