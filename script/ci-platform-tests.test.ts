@@ -55,7 +55,8 @@ test("#given Bun tests #when the related leg runs them #then each system keeps t
       await readFile(new URL("../.github/scripts/windows-ci-telemetry.ps1", import.meta.url), "utf8"),
     )?.[1],
   }
-  for (const [platform, limit] of Object.entries(limits)) {
+  for (const platform of ["linux", "darwin", "win32"] as const) {
+    const limit = limits[platform]
     let args: string[] = []
     runRelated(files, {
       dir: "tmp",
