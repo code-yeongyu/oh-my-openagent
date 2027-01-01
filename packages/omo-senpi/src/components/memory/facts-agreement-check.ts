@@ -1,6 +1,8 @@
 import {
   extractAgreement,
   mentionsLiveRule,
+  meaningfulAgreementWord,
+  agreementModelText,
   readLedger,
   GitMemoryRepo,
   type FactsQueueEntry,
@@ -34,9 +36,11 @@ export async function checkAgreements(
   const ops = [...(capacity?.ops ?? [])]
   const policy = capacity?.policy ?? DEFAULT_AGREEMENTS_POLICY
   const records = parseAgreementProposalsJsonl(raw, payload, () => {})
-  for (const record of records) {
+  nextRecord: for (const record of records) {
     const { candidate, evidence } = record
-    const decision = extractAgreement(candidate, { ops, policy, evidence, picture: capacity?.picture })
+    const independent: string[] = []
+    const context = { ops, policy, evidence, picture: capacity?.picture, independent }
+    let decision = extractAgreement(candidate, context)
     let answer: AgreementCheck = "bypass"
     if (decision.touched || needsAgreementCheck(decision)) {
       const { sessionId, messageId } = candidate.source
@@ -60,16 +64,31 @@ export async function checkAgreements(
       const proposal = JSON.parse(
         canonicalCall({ ...fields, about_message_id: aboutMessageId, conflicts_with: conflictsWith }),
       )
-      const existing = decision.touched ? payload.agreements?.find((row) => row.id === decision.touched) : undefined
-      const response = await ask(
-        JSON.stringify({ previous, cited, proposal, existing }, null, 2),
-        confirmationPrompt(!!decision.touched),
-      )
-      const check = confirmation(response, cited.text, previous, !!decision.touched)
-      if (!check) unanswered = true
-      if (!check || check === "no") continue
-      if (decision.touched) wishes.add(cited)
-      answer = decision.touched ? { verdict: "wish", target: decision.touched } : check.verdict
+      while (true) {
+        const { touched, general } = decision
+        let existing = touched ? payload.agreements?.find((row) => row.id === touched) : undefined
+        if (!existing && general) {
+          const { id, scope, by, n, status } = general.row
+          existing = { id, scope, by, text: agreementModelText(general.row), n, status }
+        }
+        const response = await ask(
+          JSON.stringify({ previous, cited, proposal, existing }, null, 2),
+          confirmationPrompt(!!touched),
+        )
+        const check = confirmation(response, cited.text, previous, !!touched)
+        if (!check) unanswered = true
+        if (general && check === "no") {
+          independent.push(general.key)
+          decision = extractAgreement(candidate, context)
+          if (decision.touched || needsAgreementCheck(decision)) continue
+          break
+        }
+        if (!check || check === "no") continue nextRecord
+        if (touched) wishes.add(cited)
+        answer = touched ? { verdict: "wish", target: touched } : check.verdict
+        break
+      }
+      if (independent.length) answer = { ...(typeof answer === "string" ? { verdict: answer } : answer), independent }
     }
     checks[factsRecordsHash([], [record])] = answer
   }
@@ -108,26 +127,9 @@ function confirmation(answer: string | undefined, text: string, previous: Transc
   }
 }
 
-// Only the matter tolerates inflection. Shorter names must match as whole words.
-const functionWords = new Set(
-  (
-    "a an the and or but nor so if as of to from for on in into at with without by about between through " +
-    "this that these those it its them they their theirs there here such same one ones something anything itself themselves " +
-    "is am are was were be been being do does did have has had i me my we us our you your he she his her " +
-    "이 그 저 것 거 및 또 그리고 또는 혹은 이나 와 과 하고 에 에서 하지만 그러나 그래서"
-  ).split(" "),
-)
-
-// Korean particles can attach directly to a demonstrative.
-const pointingWord =
-  /^(?:[이그저](?:것|거|건|걸|게|런|쪽)|여기|거기|저기)(?:들)?(?:이|가|은|는|을|를|도|만|에|에서|의|와|과|으로|로|까지|부터|처럼|에게|한테|보다|조차|마저|밖에|마다|뿐|나|랑|하고|께|만큼|라도|든지|대로|마냥|요)*$/u
-
 export async function mentionsAgreement(entry: FactsQueueEntry, dir: string) {
   const { rows } = await readLedger(new GitMemoryRepo({ dir, agentId: entry.identity }))
-  const meaningful = (word: string) => !functionWords.has(word) && !pointingWord.test(word)
-  return entry.entries.some(
-    (m) => m.kind === "user" && m.origin === "person" && mentionsLiveRule(m, rows, meaningful, Date.now()),
-  )
+  return entry.entries.some((m) => m.kind === "user" && m.origin === "person" && mentionsLiveRule(m, rows, Date.now()))
 }
 
 function matterWords(text: string): string[] {
@@ -136,7 +138,5 @@ function matterWords(text: string): string[] {
       .normalize("NFKC")
       .toLowerCase()
       .match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
-  return words
-    .filter((word) => !functionWords.has(word) && !pointingWord.test(word))
-    .map((word) => word.match(/^[가-힣]{2}|^\p{L}{4}/u)?.[0] ?? word)
+  return words.filter(meaningfulAgreementWord).map((word) => word.match(/^[가-힣]{2}|^\p{L}{4}/u)?.[0] ?? word)
 }

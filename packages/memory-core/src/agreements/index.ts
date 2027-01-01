@@ -22,7 +22,7 @@ export {
 export { encode, decode, ended, type RowFields } from "./row-fields"
 export { mentionsLiveRule } from "./admission-area"
 export { extractAgreement } from "./extract-agreement"
-export { items as normalizeAgreementSubject } from "./meaning"
+export { items as normalizeAgreementSubject, meaningfulAgreementWord } from "./meaning"
 export { explainAgreement, type AgreementExplanation } from "./explain"
 export type { AgreementEvent } from "./types"
 export {

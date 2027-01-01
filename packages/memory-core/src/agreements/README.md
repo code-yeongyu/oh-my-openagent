@@ -91,6 +91,10 @@ edits notes. Background extraction can add a new rule or record a breach.
 A repeat does nothing. Old proposals for edits remain readable and cannot
 change the ledger. When the person requests a lasting change, the conversation
 shows which rule remains in force and how to change it.
+A rule without a subject covers everything. A shared instruction word
+triggers a check for a change before the learner considers a new rule.
+Two devices working offline can each learn a contradictory rule. Both
+remain visible after sync until the person resolves them in `/agreements`.
 A conflict leaves a question for the person. Its optional `target` identifies
 the rule in doubt even if a retry uses a different subject. A new or changed
 rule on that matter needs a later message from the same speaker. A missing

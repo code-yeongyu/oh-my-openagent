@@ -1,17 +1,18 @@
 import { admitAgreement, type AdmissionContext, type AdmissionResult, type AgreementCandidate } from "./admission"
 import { fieldsOf, locateQuote, ruleFields, sameSpeaker } from "./admission-match"
 import { meaning, satisfies, touch } from "./meaning"
-import { project } from "./project"
+import { sharesInstructionWord } from "./admission-area"
+import { project, type Row } from "./project"
 import { question } from "./questions"
 import type { AgreementProposal } from "./record"
 import { encode, ended, speakerName } from "./row-fields"
 
-type Extraction = AdmissionResult & { readonly touched?: string }
+type Extraction = AdmissionResult & { readonly touched?: string; readonly general?: { row: Row; key: string } }
 
 // Old proposal files can describe edits. They have no authority to perform them.
 export function extractAgreement(
   candidate: AgreementCandidate,
-  context: AdmissionContext,
+  context: AdmissionContext & { independent?: readonly string[] },
   conflict = false,
 ): Extraction {
   if (candidate.action === "broken") return admitAgreement(candidate, context)
@@ -43,6 +44,13 @@ export function extractAgreement(
   if (same) return { ...none("repeated"), id: same.id }
   const other = rows.find((r) => touch(meaning(fieldsOf(r)), proposed))
   if (other) return { ...none("held_conflict"), touched: other.id }
+  for (const row of view.rows) {
+    if (!sameSpeaker(row, from) || ended(row, context.now ?? Date.now())) continue
+    const prior = meaning(fieldsOf(row))
+    if (prior.about.length || !sharesInstructionWord(prior.text, proposed.text)) continue
+    const key = JSON.stringify([row.id, prior, row.scope])
+    if (!context.independent?.includes(key)) return { ...none("held_conflict"), touched: row.id, general: { row, key } }
+  }
   if (conflict) return question("conflict", encode(fields), { messageId, t, ...place }, context.ops)
   const decision = admitAgreement(candidate, context)
   if (decision.ops.some((op) => op.op === "evict")) return none("held_ledger_full")
@@ -58,7 +66,14 @@ export function conflictingStatements(
   const fresh = records.flatMap((record) => {
     const { candidate: c, evidence, check } = record
     if ((typeof check === "object" ? check.verdict : check) !== "yes" || c.action !== "new") return []
-    if (extractAgreement(c, { ...context, evidence }).outcome !== "admitted") return []
+    if (
+      extractAgreement(c, {
+        ...context,
+        evidence,
+        independent: typeof check === "object" ? check.independent : undefined,
+      }).outcome !== "admitted"
+    )
+      return []
     const fields = ruleFields(c, undefined)
     return fields ? [{ record, subject: meaning(fields, c.applies), source: c.source }] : []
   })

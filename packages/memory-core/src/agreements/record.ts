@@ -99,7 +99,7 @@ export function parseAgreementRecordsJsonl(
 }
 
 type Verdict = "wish" | "incomplete" | "yes" | "no_target" | "bypass"
-export type AgreementCheck = Verdict | { verdict: Verdict; target?: string }
+export type AgreementCheck = Verdict | { verdict: Verdict; target?: string; independent?: readonly string[] }
 
 export function needsAgreementCheck({ outcome }: AdmissionResult) {
   return (

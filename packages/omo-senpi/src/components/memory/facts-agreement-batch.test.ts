@@ -74,17 +74,20 @@ async function checked(
   const raw = calls
     .map((c) => JSON.stringify({ source, date, quote, action: "new", applies: "project", ...c }))
     .join("\n")
-  const { checks } = await checkAgreements(raw, input, { ops: before, policy, picture: undefined }, async () =>
-    JSON.stringify({
+  const targets: (string | undefined)[] = []
+  const { checks } = await checkAgreements(raw, input, { ops: before, policy, picture: undefined }, async (prompt) => {
+    const { existing, proposal } = JSON.parse(prompt)
+    targets.push(existing?.id)
+    return JSON.stringify({
       after_end: afterEnd,
       differs,
       holds_again: "yes",
-      words: quote,
+      words: proposal.quote,
       matter: "drafts",
       work_instruction: "yes",
       limits_complete: limits,
-    }),
-  )
+    })
+  })
   const wishes = new Set<string>()
   const refused: number[] = []
   const parsed = parseAgreementProposalsJsonl(raw, input, (i) => refused.push(i))
@@ -97,7 +100,7 @@ async function checked(
   const result = previewAgreementRecords({ picture: "", log }, records, policy)
   const next = result.images?.log ?? log
   expect(next.startsWith(log)).toBe(true)
-  return { ...result, refused, wishes: [...wishes], added: parseLog(next.slice(log.length)).ops }
+  return { ...result, targets, refused, wishes: [...wishes], added: parseLog(next.slice(log.length)).ops }
 }
 test("a new rule cannot share an area or instruction even when another device saves or retires it during confirmation", async () => {
   // given
@@ -193,4 +196,38 @@ test("a different practice for a bounded task cannot trigger a standing change",
     expect(result.wishes).toEqual([])
     expect(result.added).toEqual([])
   }
+})
+
+test.each([
+  ["Never use color", "yes", 1, 0],
+  ["Never use color", "no", 0, 1],
+  ["Answer in Korean", "yes", 0, 1],
+] as const)("a general rule %s is checked for a related request (%s)", async (text, differs, lines, writes) => {
+  // given
+  const words = "Always use color for drafts"
+  const before = { ...rule, text }
+  const input = {
+    ...payload,
+    agreements: [{ id, text, scope: "global" as const, by: "agent" as const, n: 0, status: "active" as const }],
+    entries: payload.entries.map((entry) => ({
+      ...entry,
+      entries: projectTranscriptEntries(
+        { kind: "user", origin: "person", text: words, messageId: "m", sent_at: entry.enqueuedAt },
+        entry.enqueuedAt,
+      ),
+    })),
+  }
+  // when
+  const result = await checked(
+    [before],
+    [before],
+    [{ quote: words, text: words, about: "drafts" }],
+    "yes",
+    input,
+    differs,
+  )
+  // then
+  expect(result.added.filter((o) => o.op === "new")).toHaveLength(writes)
+  expect(result.wishes).toHaveLength(lines)
+  expect(result.targets).toEqual(text === "Answer in Korean" ? [undefined] : lines ? [id] : [id, undefined])
 })

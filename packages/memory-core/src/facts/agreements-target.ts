@@ -57,6 +57,7 @@ export function renderAgreementsTarget(
         policy,
         evidence,
         picture: before.picture,
+        independent: typeof check === "object" ? check.independent : undefined,
         missingMatter: verdict === "no_target",
       },
       conflicts.has(record) || verdict === "incomplete",
