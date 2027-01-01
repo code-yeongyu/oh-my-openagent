@@ -667,12 +667,17 @@ test("the facts payload omits an ended rule while the ledger keeps its count", a
 test.each([
   ["en", "tui"],
   ["ko", "rpc"],
+  ["en", "mixed"],
   ["ko", "closed"],
   ["en", "closed"],
 ])("a confirmed %s wish displays once on the person's own %s surface", async (language, mode) => {
   // given
   const { root, identity, queue } = await fixture()
-  const text = language === "en" ? "From now on filter the message monitor." : "앞으로 메시지 모니터를 필터링해 줘."
+  const wish = language === "en" ? "From now on filter the message monitor." : "앞으로 메시지 모니터를 필터링해 줘."
+  const mixed = mode === "mixed"
+  const fact = "We booked Maple Hall."
+  const text = mixed ? fact + " " + wish : wish
+  const evidence: string[][] = []
   await enqueueRule(queue, identity.id, "m2", text)
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
   await repo.init({ seedFiles: [...buildDefaultSeedFiles(), { relativePath: AGREEMENTS_PATH, content: LEDGER }] })
@@ -685,7 +690,20 @@ test.each([
       const recorder = (spec.memberScopedTools as readonly AgreementToolLike[] | undefined)?.find(
         (t) => t.name === "record_fact",
       )
+      if (mixed && !spec.toolAllowlist?.length) {
+        const input = JSON.parse(spec.prompt)
+        if (input.notes) evidence.push(input.turns)
+        else
+          return {
+            ...handle(spec),
+            waitForIdle: async () => ({
+              status: "completed" as const,
+              finalResponse: JSON.stringify({ after_end: "yes", differs: "yes", words: wish }),
+            }),
+          }
+      }
       if (recorder) {
+        if (mixed) await recorder.execute("venue", { scope: "project", date: "2026-08-10", text: fact })
         const result = await recorder.execute("note", {
           scope: "project",
           text: "The monitor is now filtered.",
@@ -711,9 +729,14 @@ test.each([
     const active = await turn("session-1", mode)
     if (mode === "closed") await active.close()
     // when
-    expect((await runner.launchPending()).status).toBe("no_facts")
+    expect((await runner.launchPending()).status).toBe(mixed ? "committed" : "no_facts")
     // then
-    expect(await repo.head()).toBe(before)
+    if (mixed) {
+      expect(evidence).toEqual([[fact]])
+      const notes = await repo.show("HEAD", "notes/facts/2026-08.md")
+      expect(notes).toContain(fact)
+      expect(notes).not.toContain("filtered")
+    } else expect(await repo.head()).toBe(before)
     for (const kind of ["child", "scheduled", "unattended", "agent"])
       expect((await turn("other", kind)).lines()).toEqual([])
     expect((await turn("other", "interactive", "partner")).lines()).toEqual([])

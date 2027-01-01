@@ -6,7 +6,7 @@ import {
   type TranscriptEntry,
 } from "@oh-my-opencode/memory-core"
 import { join } from "node:path"
-import { checkAgreements } from "./facts-agreement-check"
+import { checkAgreements, noteEvidence } from "./facts-agreement-check"
 import { agreementPrompt } from "./facts-agreement-prompts"
 import type { FactsAgreementTool } from "./facts-agreement-tool"
 import type { AgreementCapacity } from "./facts-agreements"
@@ -125,7 +125,7 @@ export async function runExtractions(
     return checked.status === "completed" ? answer : undefined
   }
 
-  let wishes = new Set<TranscriptEntry>()
+  let wishes = new Map<TranscriptEntry, string[]>()
   let ruleCheck: Promise<MemoryChildResult> | undefined
   async function notes(): Promise<MemoryChildResult> {
     const result = await run(facts, guard)
@@ -134,11 +134,12 @@ export async function runExtractions(
       e.entries.flatMap((row) => (row.kind === "user" && row.origin === "person" ? [row] : [])),
     )
     if (!people.length) return result
-    const records = parseFactsExtractionJsonl(await readFile(extractionPath, "utf8"))
-    if (!records.length) return result
+    const extracted = parseFactsExtractionJsonl(await readFile(extractionPath, "utf8"))
+    if (!extracted.length) return result
     await ruleCheck
-    const turns = people.filter((row) => !wishes.has(row)).map((row) => row.text)
-    if (!turns.length) {
+    const { turns, eligible } = noteEvidence(people, wishes)
+    const records = extracted.filter(eligible)
+    if (!turns.length || !records.length) {
       await writeFile(extractionPath, "")
       return result
     }

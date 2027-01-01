@@ -31,7 +31,7 @@ export async function checkAgreements(
   )
     throw Error("Agreement proposals exceed the extraction limits")
   let unanswered = false
-  const wishes = new Set<TranscriptEntry>()
+  const wishes = new Map<TranscriptEntry, string[]>()
   const checks: Record<string, AgreementCheck> = {}
   const ops = [...(capacity?.ops ?? [])]
   const policy = capacity?.policy ?? DEFAULT_AGREEMENTS_POLICY
@@ -84,7 +84,10 @@ export async function checkAgreements(
           break
         }
         if (!check || check === "no") continue nextRecord
-        if (touched) wishes.add(cited)
+        if (touched && "words" in check) {
+          const words = agreementQuote(check.words, cited.text) ?? agreementQuote(candidate.quote, cited.text)
+          if (words) wishes.set(cited, [...(wishes.get(cited) ?? []), words])
+        }
         answer = touched ? { verdict: "wish", target: touched } : check.verdict
         break
       }
@@ -107,7 +110,7 @@ function confirmation(answer: string | undefined, text: string, previous: Transc
     if (!agreementQuote(result.words, text) && !agreementQuote(result.words, question)) return
     if (wish) {
       if (!("differs" in result)) return
-      return result.differs === "yes" ? ({ verdict: "yes" } as const) : "no"
+      return result.differs === "yes" ? ({ verdict: "yes", words: result.words } as const) : "no"
     }
     if (!("work_instruction" in result) || result.work_instruction !== "yes") return "no"
     if (
@@ -139,4 +142,44 @@ function matterWords(text: string): string[] {
       .toLowerCase()
       .match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
   return words.filter(meaningfulAgreementWord).map((word) => word.match(/^[가-힣]{2}|^\p{L}{4}/u)?.[0] ?? word)
+}
+
+export function noteEvidence(
+  people: readonly (TranscriptEntry & { text: string })[],
+  wishes: ReadonlyMap<TranscriptEntry, readonly string[]>,
+) {
+  const excluded = new Set<string>()
+  const remaining = new Set<string>()
+  let untouched = false
+  const turns = people.flatMap((row) => {
+    const quotes = wishes.get(row)
+    if (!quotes) {
+      untouched = true
+      return [row.text]
+    }
+    const text = row.text.normalize("NFKC").replace(/\s+/gu, " ").trim()
+    const spans = quotes.flatMap((quote) => {
+      const spans: [number, number][] = []
+      for (let i = text.indexOf(quote); i >= 0; i = text.indexOf(quote, i + 1)) spans.push([i, i + quote.length])
+      for (const word of matterWords(quote)) excluded.add(word)
+      return spans
+    })
+    const parts: string[] = []
+    let end = 0
+    for (const [start, stop] of spans.sort(([a], [b]) => a - b)) {
+      if (start > end) parts.push(text.slice(end, start).trim())
+      end = Math.max(end, stop)
+    }
+    parts.push(text.slice(end).trim())
+    for (const word of matterWords(parts.join(" "))) remaining.add(word)
+    return parts.filter((part) => /[\p{L}\p{N}]/u.test(part))
+  })
+  return {
+    turns,
+    eligible({ text }: { text: string }) {
+      if (!wishes.size) return true
+      const words = matterWords(text)
+      return !words.some((word) => excluded.has(word)) && (untouched || words.some((word) => remaining.has(word)))
+    },
+  }
 }
