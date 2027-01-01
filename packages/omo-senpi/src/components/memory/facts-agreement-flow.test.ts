@@ -712,7 +712,19 @@ const domain = "From now on filter the monitor at example.org only."
 const decimal = "From now on filter the monitor at 3.5 GB."
 const offline = "From now on filter offline monitor messages."
 const marta = "Marta signed the lease."
+const marker = "The new trail marker is the symbol below."
+const change = wish + "."
 const wishCases: [string, string[], string, string, string?, string[]?, string?][] = [
+  ...["▲", "---", "\u{1F6A9}"].map((symbol): [string, string[], string, string, string, string[]] => [
+    "marker " + symbol,
+    ["The new trail marker is " + symbol + "."],
+    [marker, symbol, change].join("\n"),
+    change,
+    change,
+    [marker, symbol],
+  ]),
+  ["symbol alone", ["The marker is ▲."], "▲\n" + change, change, change, ["▲"]],
+  ["bold alone", [], "**" + change + "**", change, change],
   ["routers", [router], router + " " + request, phrase, request],
   ["reverse", [router], request + "  " + router, phrase, phrase, [request + "  " + router]],
   ["whole", [router], router + " " + request, phrase, router + " " + request, [router + " " + request]],
@@ -762,7 +774,7 @@ test.each(turns)("a confirmed %s wish displays once (%s)", async (language, mode
       const recorder = (spec.memberScopedTools as readonly AgreementToolLike[] | undefined)?.find(
         (t) => t.name === "record_fact",
       )
-      if (mixed && !spec.toolAllowlist?.length) {
+      if ((mixed || mode === "bold alone") && !spec.toolAllowlist?.length) {
         const input = JSON.parse(spec.prompt)
         if (input.notes) {
           evidence.push(input.turns)
@@ -834,6 +846,7 @@ test.each(turns)("a confirmed %s wish displays once (%s)", async (language, mode
     expect((await runner.launchPending()).status).toBe(mixed ? "committed" : "no_facts")
     // then
     expect(await queue.listPending()).toHaveLength(0)
+    if (mode === "bold alone") expect(evidence).toEqual([])
     if (mixed) {
       expect(evidence).toEqual([expected])
       const notes = await repo.show("HEAD", "notes/facts/2026-08.md")

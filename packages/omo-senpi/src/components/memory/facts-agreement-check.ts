@@ -164,13 +164,23 @@ function matterWords(text: string): string[] {
 }
 
 export function noteEvidence(people: readonly (TranscriptEntry & { text: string })[], wishes: WishSpans) {
-  const space = (s: string) => (/[\r\n\u2028\u2029]/u.test(s) ? "\n" : " ")
   return people.flatMap((row) => {
     const spans = wishes.get(row)
     if (!spans?.length) return [row.text]
-    const text = row.text.normalize("NFKC").trim().replace(/\s+/gu, space)
-    return Array.from(text.matchAll(/.*?(?:[!?。]|(?<!\d)\.|\.(?!\d)|$)/gmu), ({ 0: s, index: i }) =>
-      spans.some(([a, b]) => a < i + s.length && b > i) ? "" : s.trim(),
-    ).filter((s) => /[\p{L}\p{N}]/u.test(s))
+    // Match normalized wish offsets but send the original fragments to verification.
+    const flat = row.text.normalize("NFKC").trim().replace(/\s+/gu, " ")
+    const rest: string[] = []
+    let offset = 0
+    const sentences = /.*?(?:[!?！？。｡]|(?<!\p{Nd})[.．]|[.．](?!\p{Nd})|$)/gmu
+    for (const [sentence] of row.text.matchAll(sentences)) {
+      const fragment = sentence.trim()
+      if (!fragment) continue
+      const words = fragment.normalize("NFKC").replace(/\s+/gu, " ")
+      const start = flat.indexOf(words, offset)
+      if (start < 0) return [row.text]
+      offset = start + words.length
+      if (!spans.some(([a, b]) => a < offset && b > start)) rest.push(fragment)
+    }
+    return /^[\p{P}\s]*$/u.test(rest.join("")) ? [] : rest
   })
 }
