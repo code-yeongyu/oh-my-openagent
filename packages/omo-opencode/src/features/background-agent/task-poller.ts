@@ -1,7 +1,6 @@
 import { log } from "../../shared"
 import type { BackgroundTaskConfig } from "../../config/schema"
 import type { BackgroundTask } from "./types"
-import type { ConcurrencyManager } from "./concurrency"
 import type { OpencodeClient } from "./opencode-client"
 
 import {
@@ -19,6 +18,7 @@ import { checkSessionExistence, MIN_SESSION_GONE_POLLS } from "./session-existen
 import { isActiveSessionStatus } from "./session-status-classifier"
 import { getSessionActivityFromClient, type SessionActivityResolver } from "./session-activity"
 import { refreshTaskActivityFromSession } from "./task-activity-refresh"
+import { captureTaskRun, isSameTaskRun } from "./task-run"
 
 const TERMINAL_TASK_STATUSES = new Set<BackgroundTask["status"]>(["completed", "error", "cancelled", "interrupt"])
 
@@ -120,31 +120,17 @@ async function interruptStaleTask(args: {
   task: BackgroundTask
   client: OpencodeClient
   directory?: string
-  concurrencyManager: ConcurrencyManager
-  notifyParentSession: (task: BackgroundTask) => Promise<void>
-  onTaskInterrupted: (task: BackgroundTask) => void
   sessionID: string
   reason: string
   staleMinutes: number
   timeoutConfigKey: "messageStalenessTimeoutMs" | "sessionGoneTimeoutMs" | "staleTimeoutMs"
   errorSuffix: string
   logReason: string
+  settleStaleTask?: (task: BackgroundTask, errorMessage: string) => Promise<unknown> | unknown
 }): Promise<void> {
-  const {
-    task,
-    client,
-    directory,
-    concurrencyManager,
-    notifyParentSession,
-    onTaskInterrupted,
-    sessionID,
-    reason,
-    staleMinutes,
-    timeoutConfigKey,
-    errorSuffix,
-    logReason,
-  } = args
+  const { task, client, directory, sessionID, reason, staleMinutes, timeoutConfigKey, errorSuffix, logReason } = args
 
+  const run = captureTaskRun(task)
   const aborted = await abortWithTimeout(client, sessionID)
   if (!aborted) {
     const existence = await checkSessionExistence(client, sessionID, directory)
@@ -163,25 +149,11 @@ async function interruptStaleTask(args: {
     })
   }
 
-  if (task.status !== "running" || task.sessionId !== sessionID) return
+  if (!isSameTaskRun(task, run) || task.sessionId !== sessionID) return
 
-  task.status = "cancelled"
-  task.error = `Stale timeout (${reason} for ${staleMinutes}min${errorSuffix}). This is a FINAL cancellation - do NOT create a replacement task. If the timeout is too short, increase 'background_task.${timeoutConfigKey}' in .omo/omo.jsonc.`
-  task.completedAt = new Date()
-
-  if (task.concurrencyKey) {
-    concurrencyManager.release(task.concurrencyKey)
-    task.concurrencyKey = undefined
-  }
-
-  onTaskInterrupted(task)
+  const errorMessage = `Stale timeout (${reason} for ${staleMinutes}min${errorSuffix}). This is a FINAL cancellation - do NOT create a replacement task. If the timeout is too short, increase 'background_task.${timeoutConfigKey}' in .omo/omo.jsonc.`
+  await args.settleStaleTask?.(task, errorMessage)
   log(`[background-agent] Task ${task.id} interrupted: ${logReason}`)
-
-  try {
-    await notifyParentSession(task)
-  } catch (err) {
-    log("[background-agent] Error in notifyParentSession for stale task:", { taskId: task.id, error: err })
-  }
 }
 
 export async function checkAndInterruptStaleTasks(args: {
@@ -189,22 +161,11 @@ export async function checkAndInterruptStaleTasks(args: {
   client: OpencodeClient
   directory?: string
   config: BackgroundTaskConfig | undefined
-  concurrencyManager: ConcurrencyManager
-  notifyParentSession: (task: BackgroundTask) => Promise<void>
   sessionStatuses?: SessionStatusMap
-  onTaskInterrupted?: (task: BackgroundTask) => void
   getSessionActivity?: SessionActivityResolver
+  settleStaleTask?: (task: BackgroundTask, errorMessage: string) => Promise<unknown> | unknown
 }): Promise<void> {
-  const {
-    tasks,
-    client,
-    directory,
-    config,
-    concurrencyManager,
-    notifyParentSession,
-    sessionStatuses,
-    onTaskInterrupted = (task) => removeTaskToastTracking(task.id),
-  } = args
+  const { tasks, client, directory, config, sessionStatuses } = args
   const staleTimeoutMs = config?.staleTimeoutMs ?? DEFAULT_STALE_TIMEOUT_MS
   const sessionGoneTimeoutMs = config?.sessionGoneTimeoutMs ?? DEFAULT_SESSION_GONE_TIMEOUT_MS
   const now = Date.now()
@@ -220,6 +181,7 @@ export async function checkAndInterruptStaleTasks(args: {
     const startedAt = task.startedAt
     const sessionID = task.sessionId
     if (!startedAt || !sessionID) continue
+    const run = captureTaskRun(task)
 
     const sessionStatus = sessionStatuses?.[sessionID]?.type
     const sessionMissing = sessionStatuses !== undefined && sessionStatus === undefined
@@ -244,12 +206,14 @@ export async function checkAndInterruptStaleTasks(args: {
 
       if (shouldRefreshFromSessionActivity) {
         const activityRefresh = await refreshTaskActivityFromSession(task, getSessionActivity)
+        if (!isSameTaskRun(task, run)) continue
         if (activityRefresh.type === "unavailable") continue
         if (activityRefresh.type === "activity" && now - activityRefresh.activityTime <= effectiveTimeout) continue
       }
 
       if (sessionGone) {
         const existence = await checkSessionExistence(client, sessionID, directory)
+        if (!isSameTaskRun(task, run)) continue
         if (existence === "exists") {
           task.consecutiveMissedPolls = 0
           continue
@@ -264,15 +228,13 @@ export async function checkAndInterruptStaleTasks(args: {
           task,
           client,
           directory,
-          concurrencyManager,
-          notifyParentSession,
-          onTaskInterrupted,
           sessionID,
           reason,
           staleMinutes,
           timeoutConfigKey: sessionGone ? "sessionGoneTimeoutMs" : "messageStalenessTimeoutMs",
           errorSuffix: " since start",
           logReason: "no progress since start",
+          settleStaleTask: args.settleStaleTask,
         }),
       )
       continue
@@ -288,6 +250,7 @@ export async function checkAndInterruptStaleTasks(args: {
 
     if (shouldRefreshFromSessionActivity) {
       const activityRefresh = await refreshTaskActivityFromSession(task, getSessionActivity)
+      if (!isSameTaskRun(task, run)) continue
       if (activityRefresh.type === "unavailable") continue
       const refreshedLastUpdate =
         task.progress?.lastUpdate.getTime() ??
@@ -298,10 +261,11 @@ export async function checkAndInterruptStaleTasks(args: {
       }
     }
 
-    if (task.status !== "running") continue
+    if (!isSameTaskRun(task, run)) continue
 
     if (sessionGone) {
       const existence = await checkSessionExistence(client, sessionID, directory)
+      if (!isSameTaskRun(task, run)) continue
       if (existence === "exists") {
         task.consecutiveMissedPolls = 0
         continue
@@ -316,15 +280,13 @@ export async function checkAndInterruptStaleTasks(args: {
         task,
         client,
         directory,
-        concurrencyManager,
-        notifyParentSession,
-        onTaskInterrupted,
         sessionID,
         reason,
         staleMinutes,
         timeoutConfigKey: sessionGone ? "sessionGoneTimeoutMs" : "staleTimeoutMs",
         errorSuffix: "",
         logReason: "stale timeout",
+        settleStaleTask: args.settleStaleTask,
       }),
     )
   }

@@ -37,6 +37,7 @@ const REQUIRED_ARTIFACTS = [
   "plugin/runtime/bunshin-ts/sdk.js",
   // omo thread and omo daemon adopt import it (bin/lib/thread.js).
   "plugin/runtime/thread-sdk/sdk.js",
+  "plugin/runtime/remote-sdk/sdk.js",
   // Eval cells and seat tools import the omo SDK from the installed plugin root.
   "plugin/runtime/omo-sdk/sdk.js",
   // The SDK runtime files' build stamp; it also lists the chunks the files share (#15857), each required below.

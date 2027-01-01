@@ -7,6 +7,7 @@ import {
   UnsettledCommandError,
 } from "../src/index.ts"
 import { connectLocalApi } from "../src/local-api/client.ts"
+import { realTimers } from "../src/timers.ts"
 import { type FakeClock, fakeClock } from "./local-api/conformance/fake-clock.ts"
 import type { FakeOwner } from "./local-api/conformance/fake-owner.ts"
 import { defaultWorld, PEER, SESSION_ID, type World } from "./local-api/conformance/world.ts"
@@ -34,6 +35,18 @@ const outcomeOf = (promise: Promise<unknown>): Promise<string> =>
     (error: unknown) =>
       error instanceof LocalApiError ? error.code : error instanceof Error ? error.message : String(error),
   )
+
+test.each([2 ** 31, Number.POSITIVE_INFINITY])(
+  "#given a wait of %p ms #when it is armed #then it does not fire at once",
+  async (ms) => {
+    const fired: string[] = []
+    const cancel = realTimers.after(ms, () => fired.push("long"))
+    // A timer that Node or Bun cannot hold fires after 1 ms, so before this one.
+    await new Promise<void>((resolve) => realTimers.after(20, resolve))
+    cancel()
+    expect(fired).toEqual([])
+  },
+)
 
 describe("device service clock seam", () => {
   test("the handshake bound runs on the given timers", async () => {

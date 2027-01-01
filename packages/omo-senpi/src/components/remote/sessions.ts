@@ -25,7 +25,8 @@ import { replyData } from "../thread/remote/remote-ops"
 import { stampThisDevice } from "../thread/remote/this-device"
 import { type ClientCore, ok, type Outcome, type RemoteClient } from "./client"
 import { nextActionFor, readFailureFromError, remoteFailure } from "./codes"
-import { DEADLINES } from "./deadlines"
+import { localSelfRow } from "./device-connection"
+import { DEADLINES, withinDeadline } from "./deadlines"
 import { createDeviceServiceSessions } from "./port/device-service"
 import { idShaped } from "@oh-my-opencode/thread-address-core"
 import { budget, listingIncomplete, resolveRemoteDevice, type Stage } from "./resolve"
@@ -111,6 +112,17 @@ type LaunchProfile = { readonly provider?: string; readonly modelId?: string; re
 const openRequestOf = (request: OpenRequest): (SessionOpenRequest & LaunchProfile) | RemoteFailure => {
   const model = request.model === undefined ? undefined : splitModel(request.model)
   if (model !== undefined && "kind" in model) return model
+  if (request.session !== undefined) {
+    const { device: _device, session, workspace: _folder, first: _first, idempotency_key: _key, ...settings } = request
+    const given = Object.entries(settings).flatMap(([name, value]) => (value === undefined ? [] : [name]))
+    if (session === "" || given.length > 0)
+      return remoteFailure(
+        "invalid_arguments",
+        "An open of an existing session takes its durable id, a workspace and no new settings.",
+        "Set the model or name on the opened session.",
+        { details: { reason: "existing_session", fields: given } },
+      )
+  }
   return {
     ...(request.workspace === undefined ? {} : { cwd: request.workspace }),
     ...(request.name === undefined ? {} : { name: request.name }),
@@ -322,10 +334,26 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     }
     return run()
   }
-  const member: ClientCore["member"] = (opts, defaultMs, mutating, body, absent) =>
-    refusalTextsLoaded()
-      ? core.member(opts, defaultMs, mutating, body, absent)
-      : afterLoad(() => core.member(opts, defaultMs, mutating, body, absent))
+  const member = <T>(
+    device: string,
+    opts: Opts | undefined,
+    defaultMs: number,
+    mutating: boolean,
+    body: (svc: DeviceService | undefined) => Promise<Outcome<T>>,
+    absent?: () => Outcome<T>,
+  ): R<T> => {
+    const run = () =>
+      device === "local" && core.deps.ownDevice
+        ? withinDeadline(core.timers, opts, defaultMs, mutating, () => body(undefined))
+        : core.member(
+            opts,
+            defaultMs,
+            mutating,
+            async (svc) => body((await svc.thisDevice())?.id === device ? undefined : svc),
+            absent,
+          )
+    return refusalTextsLoaded() ? run() : afterLoad(run)
+  }
   const { sender } = core
   const receipts = createReceipts(() => core.timers.now())
   // Keyed opens, newest last: a repeat replays (and refreshes) one; past KEYS_KEPT the oldest settled is forgotten.
@@ -346,7 +374,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       dialEndpoint: async () => ({ conn: await core.dial(), owned: true }),
     })
     // The port's held attaches and their idle timers end with the client, not only with the borrowed connection.
-    core.onClose(() => void port.close?.())
+    core.closed.addEventListener("abort", () => void port.close?.(), { once: true })
     const remote: RemoteThreadSurface = {
       // The thread bodies this member runs read the account through the client they belong to (#13414 U5).
       client: core.self(),
@@ -378,6 +406,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     budget(core.timers, opts, DEADLINES.openEndpoint + (request.first === undefined ? 0 : DEADLINES.drive))
 
   const deviceRow = async (id: string, opts: Opts | undefined): Promise<Outcome<DeviceRow>> => {
+    if (id === "local" && core.deps.ownDevice) return ok(localSelfRow())
     const listed = await core.devicesList(opts)
     if (listed.kind === "error") return listed
     const row = listed.value.find((candidate) => candidate.id === id)
@@ -444,9 +473,6 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     if (settled.kind === "error" && settled.uncertain !== true) localSends.delete(key)
     return settled
   }
-  const isThisDevice = async (svc: DeviceService, device: string): Promise<boolean> =>
-    (await svc.thisDevice())?.id === device
-
   const resolve = async (thread: ThreadHandle, stage: Stage): Promise<Outcome<SessionTarget>> => {
     const parsed = canonicalizeThreadHandle(thread, {})
     if (parsed.kind === "error") return parsed
@@ -460,6 +486,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     const device = await resolveRemoteDevice(core, target.device, stage)
     if (device.kind === "error") return device
     const { ref, row: deviceRow } = device.value
+    if (core.deps.ownDevice && deviceRow.self) return ok({ device: ref.id, session: target.session, deviceRow })
     const listed =
       device.value.listed !== undefined
         ? ok(device.value.listed)
@@ -494,8 +521,8 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     const resolved = await resolve(thread, stage)
     if (resolved.kind === "error") return resolved
     const target = resolved.value
-    return member(stage(), DEADLINES.drive, true, async (svc) => {
-      if (await isThisDevice(svc, target.device)) return await onThisDevice(target)
+    return member(target.device, stage(), DEADLINES.drive, true, async (svc) => {
+      if (svc === undefined) return await onThisDevice(target)
       const result = await answered(() => body(controlOf(svc, target), target, svc))
       return result.kind === "error" ? fromThread(result.error) : ok(value(result))
     })
@@ -558,8 +585,8 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     if ("kind" in from) return from
     const device = target.deviceRow
     let preSend: PreSend | undefined
-    const sent = await member<SendReceipt>(stage(), DEADLINES.drive, true, async (svc) => {
-      if (await isThisDevice(svc, target.device))
+    const sent = await member<SendReceipt>(target.device, stage(), DEADLINES.drive, true, async (svc) => {
+      if (svc === undefined)
         return from.sender.kind === "person"
           ? await localSend(thread, target, device, request, from.caller)
           : selfDelivery(target.device)
@@ -646,6 +673,13 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     // for a session may keep or narrow that session's mode; absent, it keeps it. Not told its mode, only `ask` passes, and
     // an open without a preset asks for `ask`.
     if (sender.kind === "session" || sender.kind === "connector") {
+      // The session comes back in the approval mode it was saved with, which may allow more than this caller's.
+      if (request.session !== undefined)
+        return remoteFailure(
+          "sender_not_allowed",
+          "Only a person's client opens an existing session again.",
+          "Open the thread again with thread_create.",
+        )
       const told = core.deps.permissionPreset?.()
       const own = told !== undefined && isPermissionPreset(told) ? told : undefined
       if (preset !== undefined && !presetWithin(preset, own))
@@ -680,7 +714,8 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     keepNewest(opens, key, entry)
     const settled = await entry.result
     entry.settled = true
-    if (settled.kind === "error" && settled.partial === undefined && settled.uncertain !== true) opens.delete(key)
+    // An open of an existing session creates none, so a retry after a first prompt that did not go out is safe too.
+    if (settled.kind === "error" && (!settled.partial || request.session) && !settled.uncertain) opens.delete(key)
     return settled
   }
 
@@ -690,6 +725,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     stage: Stage,
   ): R<OpenResult> => {
     const made = await member(
+      request.device,
       stage(DEADLINES.openEndpoint),
       DEADLINES.openEndpoint,
       true,
@@ -697,15 +733,39 @@ export function sessionMembers(core: ClientCore): SessionMembers {
         const device = await deviceRow(request.device, stage(DEADLINES.devices))
         if (device.kind === "error") return device
         // This device opens on its own operator endpoint, never through the relay to itself (#13787).
-        if (device.value.self === true) {
+        if (svc === undefined || device.value.self === true) {
           // A session's message to a session on its own device belongs to its thread tools: refused before the open.
           if (request.first !== undefined && sender.kind !== "person" && sender.kind !== "cli")
             return selfDelivery(device.value.id)
           const leg = await core.localSessions()
           if (leg === undefined) return noLocalSessions(device.value.id)
-          const local = await leg.open(device.value.id, asked)
+          const local =
+            request.session === undefined
+              ? await leg.open(device.value.id, asked)
+              : await leg.reopen(device.value.id, request.session, request.workspace)
           if (local.kind === "ok") return ok({ device: device.value, key: local.key, warnings: [] })
           return "error" in local ? fromThread(local.error) : modelUnavailable(local, request.model)
+        }
+        if (request.session !== undefined) {
+          if (request.workspace !== undefined)
+            return remoteFailure(
+              "unsupported",
+              "A session on another device is opened again in its own folder.",
+              "Call this again without workspace.",
+              { details: { feature: "reopen_workspace", device: device.value.id } },
+            )
+          const reopen = core.deps.reopenParked
+          if (reopen === undefined)
+            return remoteFailure(
+              "unsupported",
+              "This client cannot reopen a session on another device.",
+              "Use a client that openRemote() made.",
+            )
+          const reopened = await reopen(legOf(svc).remote, device.value.id, request.session)
+          if ("row" in reopened) return ok({ device: device.value, key: reopened.row.session_id, warnings: [] })
+          return reopened.result.kind === "error"
+            ? fromThread(reopened.result.error)
+            : remoteFailure("internal_error", "The device answered no session.", nextActionFor("internal_error"))
         }
         const outcome = await createRelaySessionHost(legOf(svc).remote, device.value.id).open(asked)
         if (outcome.kind === "error") return modelUnavailable(fromThread(outcome.error), request.model)
@@ -715,8 +775,7 @@ export function sessionMembers(core: ClientCore): SessionMembers {
           warnings: (outcome.thread.warnings ?? []).map((warning) => warning.message),
         })
       },
-      // No device service on this device (the connection says so, not a row): the operator endpoint could open a session,
-      // but no handle would address it, since every session member reaches a session through the service.
+      // Clients without an independent engine leg still require the device service.
       () =>
         request.device === "local"
           ? remoteFailure(
@@ -770,10 +829,9 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       const target = resolved.value
       // A session the listing does not carry yet (one just opened) is read from its device as named, like every member:
       // only the device's own unknown_session makes it not_found.
-      return member(stage(), DEADLINES.observeRead, false, async (svc) => {
+      return member(target.device, stage(), DEADLINES.observeRead, false, async (svc) => {
         const device = target.deviceRow
-        if (await isThisDevice(svc, target.device))
-          return await onThisDevice(target.device, (local) => local.get(target, thread, device))
+        if (svc === undefined) return await onThisDevice(target.device, (local) => local.get(target, thread, device))
         const state = await engineState(svc, target)
         if (state.kind === "error") return state
         return ok(sessionDetail(handleOf(target.device, target.session), device, target.row, state.value))
@@ -784,9 +842,8 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       const resolved = await resolve(thread, stage)
       if (resolved.kind === "error") return resolved
       const target = resolved.value
-      return member(stage(), DEADLINES.observeRead, false, async (svc) => {
-        if (await isThisDevice(svc, target.device))
-          return await onThisDevice(target.device, (local) => local.read(target, page))
+      return member(target.device, stage(), DEADLINES.observeRead, false, async (svc) => {
+        if (svc === undefined) return await onThisDevice(target.device, (local) => local.read(target, page))
         return await readOn(svc, target, page)
       })
     },
@@ -796,9 +853,8 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       const resolved = await resolve(thread, stage)
       if (resolved.kind === "error") return resolved
       const target = resolved.value
-      return member(stage(), DEADLINES.drive, true, async (svc) => {
-        if (await isThisDevice(svc, target.device))
-          return await onThisDevice(target.device, (local) => local.interrupt(target, thread))
+      return member(target.device, stage(), DEADLINES.drive, true, async (svc) => {
+        if (svc === undefined) return await onThisDevice(target.device, (local) => local.interrupt(target, thread))
         const { device, session } = target
         const outcome = await legOf(svc).remote.sessions.sessionCommand(device, session, {
           type: "interrupt",
@@ -891,8 +947,8 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       const resolved = await resolve(thread, stage)
       if (resolved.kind === "error") return resolved
       const target = resolved.value
-      return member(stage(), DEADLINES.close, true, async (svc) => {
-        if (await isThisDevice(svc, target.device))
+      return member(target.device, stage(), DEADLINES.close, true, async (svc) => {
+        if (svc === undefined)
           return await onThisDevice(target.device, (local) => local.close(target, closeOptions(opts ?? {})))
         const result = await answered(() => closeThread(controlOf(svc, target), closeOptions(opts ?? {})))
         if (result.kind === "error") return fromThread(result.error)

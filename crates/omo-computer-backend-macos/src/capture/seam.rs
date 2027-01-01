@@ -5,7 +5,7 @@ use omo_computer_core::backend::Refusal;
 
 use super::helper::{HelperFrame, HelperRequest};
 use super::placement::SpaceReader;
-use super::types::{AxWindowFacts, CaptureFault, CgWindow, DisplayRecord, RawFrame};
+use super::types::{AxWindow, CaptureFault, CgWindow, DisplayRecord, RawFrame};
 
 /// The OS side of capture.
 pub trait CaptureOs: SpaceReader + Send {
@@ -22,8 +22,8 @@ pub trait CaptureOs: SpaceReader + Send {
     /// The pid of the frontmost application (the system-wide `AXFocusedApplication`); `None`
     /// when no application is frontmost or AX cannot read it.
     fn frontmost_pid(&mut self) -> Option<u32>;
-    /// The accessibility facts of the window; `None` when AX cannot match it.
-    fn ax_window(&mut self, window: &CgWindow) -> Option<AxWindowFacts>;
+    /// What accessibility says of the window.
+    fn ax_window(&mut self, window: &CgWindow) -> AxWindow;
     /// `CGGetActiveDisplayList` with each display's bounds and backing size.
     ///
     /// # Errors

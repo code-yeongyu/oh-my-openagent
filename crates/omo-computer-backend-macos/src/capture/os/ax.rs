@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use super::cf::{self, cf_string, CfRef, CgPoint, CgSize, Owned};
 use super::symbols;
-use crate::capture::types::{AxWindowFacts, CgWindow};
+use crate::capture::types::{AxWindow, AxWindowFacts, CgWindow};
 
 const AX_SUCCESS: i32 = 0;
 const VALUE_CGPOINT: u32 = 1;
@@ -85,25 +85,38 @@ pub fn frontmost_pid() -> Option<u32> {
         .and_then(|p| u32::try_from(p).ok())
 }
 
-/// The facts of `window`; `None` without the Accessibility grant or without a match.
-pub fn facts(window: &CgWindow) -> Option<AxWindowFacts> {
-    let app = application(window.pid, LISTING_LIMIT)?;
-    let windows = attribute(app.get(), c"AXWindows")?;
+/// What accessibility says of `window`.
+pub fn facts(window: &CgWindow) -> AxWindow {
+    let Some(app) = application(window.pid, LISTING_LIMIT) else {
+        return AxWindow::Unanswered;
+    };
+    let Some(windows) = attribute(app.get(), c"AXWindows") else {
+        return AxWindow::Unanswered;
+    };
     let focused = attribute(app.get(), c"AXFocusedWindow");
+    let mut are_all_named = true;
     // SAFETY: `windows` is a CFArray of AXUIElements.
     let count = unsafe { cf::CFArrayGetCount(windows.get()) };
-    (0..count).find_map(|index| {
+    for index in 0..count {
         // SAFETY: `index` is in bounds; the element is owned by the array.
         let element = unsafe { cf::CFArrayGetValueAtIndex(windows.get(), index) };
-        same_window(bounded(element, LISTING_LIMIT), window).then(|| AxWindowFacts {
-            minimized: attribute(element, c"AXMinimized").is_some_and(|v| cf::boolean(v.get())),
-            // SAFETY: both are AXUIElements; AX hands out distinct references to one window.
-            focused_in_app: focused
-                .as_ref()
-                .is_some_and(|f| unsafe { cf::CFEqual(f.get(), element) }),
-            title: attribute(element, c"AXTitle").and_then(|v| cf::string(v.get())),
-        })
-    })
+        if same_window(bounded(element, LISTING_LIMIT), window) {
+            return AxWindow::Known(AxWindowFacts {
+                minimized: attribute(element, c"AXMinimized").is_some_and(|v| cf::boolean(v.get())),
+                // SAFETY: both are AXUIElements; AX hands out distinct references to one window.
+                focused_in_app: focused
+                    .as_ref()
+                    .is_some_and(|f| unsafe { cf::CFEqual(f.get(), element) }),
+                title: attribute(element, c"AXTitle").and_then(|v| cf::string(v.get())),
+            });
+        }
+        are_all_named = are_all_named && window_number(element).is_some();
+    }
+    if are_all_named {
+        AxWindow::NotListed
+    } else {
+        AxWindow::Unanswered
+    }
 }
 
 /// The element with a short timeout of its own: a child does not inherit its application's.
