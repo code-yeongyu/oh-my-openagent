@@ -389,8 +389,8 @@ await runLauncher(["say", "hi"])
         probe,
         `import { runLauncher } from "./bin/lib/launcher.js"\n${source}\nawait runLauncher(["say", "hi"])\n`,
       )
-      // Windows names don't care about case: the machine's own "PROGRAMFILES" must not stand beside the one given here.
-      const own = /^(ProgramFiles|ProgramFiles\(x86\)|SENPI_WINDOWS_SHELL|SENPI_GIT_BASH_PATH)$/i
+      // Windows sets ProgramFiles in every new process from ProgramW6432, whatever its parent passed: that one goes too.
+      const own = /^(ProgramW6432|ProgramFiles|ProgramFiles\(x86\)|SENPI_WINDOWS_SHELL|SENPI_GIT_BASH_PATH)$/i
       const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !own.test(name)))
       const result = spawnSync(process.execPath, [probe], {
         encoding: "utf8",
