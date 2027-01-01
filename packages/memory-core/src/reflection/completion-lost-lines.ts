@@ -145,23 +145,30 @@ export async function findLostLines(
     return [...after.keys()].filter((path) => !stays.has(path))
   }
 
+  // Soul files have to return regardless of other copies; count those copies before restoring another note.
+  const ordered = [...before].sort(([a], [b]) => Number(soulPaths.includes(b)) - Number(soulPaths.includes(a)))
   for (;;) {
     const losses = new Map<string, string>()
-    for (const [path, old] of before) {
+    for (const [path, old] of ordered) {
       if (dropped.has(path)) continue
       const [owner, soul, held] = [person(path), soulPaths.includes(path), tally(after.get(path)?.lines ?? [])]
       let lost = 0
       for (const [line, copies] of tally(old.lines)) {
         if ((held.get(line) ?? 0) >= copies) continue
-        if (soul || now.count(line, owner) < was.count(line, owner)) lost += 1
+        if (soul || now.count(line, owner) < was.count(line, owner) || now.count(line, "") < was.count(line, ""))
+          lost += 1
       }
-      if (lost > 0) losses.set(path, `the dream would lose ${lost} line${lost === 1 ? "" : "s"}`)
+      if (lost > 0) {
+        const reason = `the dream would lose ${lost} line${lost === 1 ? "" : "s"}`
+        losses.set(path, reason)
+        putBack(path, reason)
+      }
     }
     if (losses.size === 0 && dropped.size > 0) {
       for (const path of newNotesWithoutOldLines())
         losses.set(path, "the dream put notes back, and this new note repeats no line of an old one")
     }
     if (losses.size === 0) return dropped
-    for (const [path, reason] of losses) putBack(path, reason)
+    for (const [path, reason] of losses) if (!dropped.has(path)) putBack(path, reason)
   }
 }

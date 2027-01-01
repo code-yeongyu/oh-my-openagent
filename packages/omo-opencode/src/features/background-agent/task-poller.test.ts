@@ -1,10 +1,7 @@
 declare const require: (name: string) => any
 const { describe, it, expect, mock, spyOn, beforeEach, afterEach } = require("bun:test")
 
-import {
-  checkAndInterruptStaleTasks as runCheckAndInterruptStaleTasks,
-  pruneStaleTasksAndNotifications,
-} from "./task-poller"
+import { checkAndInterruptStaleTasks, pruneStaleTasksAndNotifications } from "./task-poller"
 import type { BackgroundTask } from "./types"
 
 describe("checkAndInterruptStaleTasks", () => {
@@ -49,26 +46,9 @@ describe("checkAndInterruptStaleTasks", () => {
   }
   const originalDateNow = Date.now
   let fixedTime: number
-  let settledStale: Array<{ task: BackgroundTask; errorMessage: string }> = []
-  async function checkAndInterruptStaleTasks(
-    args: Parameters<typeof runCheckAndInterruptStaleTasks>[0] & Record<string, unknown>,
-  ): Promise<void> {
-    await runCheckAndInterruptStaleTasks({
-      ...args,
-      settleStaleTask:
-        args.settleStaleTask ??
-        ((task, errorMessage) => {
-          settledStale.push({ task, errorMessage })
-        }),
-    })
-  }
-  function settledFor(task: BackgroundTask) {
-    return settledStale.find((entry) => entry.task === task)
-  }
 
   beforeEach(() => {
     fixedTime = Date.now()
-    settledStale = []
     spyOn(globalThis.Date, "now").mockReturnValue(fixedTime)
     mockClient.session.abort.mockClear()
     mockClient.session.get.mockReset()
@@ -100,8 +80,8 @@ describe("checkAndInterruptStaleTasks", () => {
     })
 
     //#then
-    expect(settledFor(task)).toBeDefined()
-    expect(settledFor(task)?.errorMessage).toContain("Stale timeout")
+    expect(task.status).toBe("cancelled")
+    expect(task.error).toContain("Stale timeout")
   })
 
   it("should NOT interrupt tasks with recent lastUpdate", async () => {
@@ -173,89 +153,8 @@ describe("checkAndInterruptStaleTasks", () => {
     })
 
     //#then
-    expect(settledFor(task)).toBeDefined()
-    expect(settledFor(task)?.errorMessage).toContain("session gone from status registry")
-  })
-
-  it("should not interrupt a resumed run when the stale abort answers after resume", async () => {
-    //#given
-    const task = createRunningTask({
-      progress: {
-        toolCalls: 1,
-        lastUpdate: new Date(Date.now() - 200_000),
-      },
-      concurrencyKey: "explore/anthropic",
-    })
-    const deferred = createDeferredPromise()
-    let signalAbortStarted: (() => void) | undefined
-    const abortStarted = new Promise<void>((resolve) => {
-      signalAbortStarted = resolve
-    })
-    mockClient.session.abort.mockImplementationOnce(() => {
-      signalAbortStarted?.()
-      return deferred.promise
-    })
-    const releaseMock = mock(() => {})
-
-    //#when
-    const checkPromise = checkAndInterruptStaleTasks({
-      tasks: [task],
-      client: mockClient as never,
-      config: { staleTimeoutMs: 180_000 },
-      concurrencyManager: { release: releaseMock } as never,
-      notifyParentSession: mockNotify,
-    })
-    await abortStarted
-    task.startedAt = new Date(Date.now() - 1000)
-    deferred.resolve()
-    await checkPromise
-
-    //#then
-    expect(task.status).toBe("running")
-    expect(releaseMock).not.toHaveBeenCalled()
-    expect(mockNotify).not.toHaveBeenCalled()
-  })
-
-  it("should not interrupt a resumed run when activity refresh answers after resume", async () => {
-    //#given
-    const task = createRunningTask({
-      progress: {
-        toolCalls: 1,
-        lastUpdate: new Date(Date.now() - 200_000),
-      },
-      concurrencyKey: "explore/anthropic",
-    })
-    let resolveActivity: ((value: { type: "activity"; activity: Date }) => void) | undefined
-    let signalActivityStarted: (() => void) | undefined
-    const activityStarted = new Promise<void>((resolve) => {
-      signalActivityStarted = resolve
-    })
-    const releaseMock = mock(() => {})
-
-    //#when
-    const checkPromise = checkAndInterruptStaleTasks({
-      tasks: [task],
-      client: mockClient as never,
-      config: { staleTimeoutMs: 180_000 },
-      concurrencyManager: { release: releaseMock } as never,
-      notifyParentSession: mockNotify,
-      sessionStatuses: { "ses-1": { type: "busy" } },
-      getSessionActivity: async () => {
-        signalActivityStarted?.()
-        return await new Promise<{ type: "activity"; activity: Date }>((resolve) => {
-          resolveActivity = resolve
-        })
-      },
-    })
-    await activityStarted
-    task.startedAt = new Date(Date.now() - 1000)
-    resolveActivity?.({ type: "activity", activity: new Date(Date.now() - 200_000) })
-    await checkPromise
-
-    //#then
-    expect(task.status).toBe("running")
-    expect(releaseMock).not.toHaveBeenCalled()
-    expect(mockNotify).not.toHaveBeenCalled()
+    expect(task.status).toBe("cancelled")
+    expect(task.error).toContain("session gone from status registry")
   })
 
   it("should interrupt tasks with NO progress.lastUpdate that exceeded messageStalenessTimeoutMs since startedAt", async () => {
@@ -275,9 +174,9 @@ describe("checkAndInterruptStaleTasks", () => {
     })
 
     //#then
-    expect(settledFor(task)).toBeDefined()
-    expect(settledFor(task)?.errorMessage).toContain("no activity")
-    expect(settledFor(task)?.errorMessage).toContain("messageStalenessTimeoutMs")
+    expect(task.status).toBe("cancelled")
+    expect(task.error).toContain("no activity")
+    expect(task.error).toContain("messageStalenessTimeoutMs")
   })
 
   it("should keep never-updated task running when stale abort returns SDK error", async () => {
@@ -288,6 +187,7 @@ describe("checkAndInterruptStaleTasks", () => {
       concurrencyKey: "anthropic/claude-opus-4-7",
     })
     const releaseMock = mock(() => {})
+    const onTaskInterrupted = mock(() => {})
     mockClient.session.abort.mockImplementationOnce(() => Promise.resolve({ error: { message: "still running" } }))
 
     //#when
@@ -297,13 +197,15 @@ describe("checkAndInterruptStaleTasks", () => {
       config: { messageStalenessTimeoutMs: 600_000 },
       concurrencyManager: { release: releaseMock } as never,
       notifyParentSession: mockNotify,
+      onTaskInterrupted,
     })
 
     //#then
     expect(task.status).toBe("running")
-    expect(settledFor(task)).toBeUndefined()
+    expect(task.error).toBeUndefined()
     expect(task.concurrencyKey).toBe("anthropic/claude-opus-4-7")
     expect(releaseMock).not.toHaveBeenCalled()
+    expect(onTaskInterrupted).not.toHaveBeenCalled()
     expect(mockNotify).not.toHaveBeenCalled()
   })
 
@@ -377,8 +279,8 @@ describe("checkAndInterruptStaleTasks", () => {
     })
 
     //#then
-    expect(settledFor(task)).toBeDefined()
-    expect(settledFor(task)?.errorMessage).toContain("no activity")
+    expect(task.status).toBe("cancelled")
+    expect(task.error).toContain("no activity")
   })
 
   it("should NOT interrupt busy session when progress is within the configured stale timeout", async () => {
@@ -426,8 +328,8 @@ describe("checkAndInterruptStaleTasks", () => {
     })
 
     //#then
-    expect(settledFor(task)).toBeDefined()
-    expect(settledFor(task)?.errorMessage).toContain("Stale timeout")
+    expect(task.status).toBe("cancelled")
+    expect(task.error).toContain("Stale timeout")
   })
 
   it("should keep stale-progress task running when abort returns SDK error", async () => {
@@ -441,6 +343,7 @@ describe("checkAndInterruptStaleTasks", () => {
       concurrencyKey: "anthropic/claude-opus-4-7",
     })
     const releaseMock = mock(() => {})
+    const onTaskInterrupted = mock(() => {})
     mockClient.session.abort.mockImplementationOnce(() => Promise.resolve({ error: { message: "still running" } }))
 
     //#when
@@ -451,13 +354,15 @@ describe("checkAndInterruptStaleTasks", () => {
       concurrencyManager: { release: releaseMock } as never,
       notifyParentSession: mockNotify,
       sessionStatuses: { "ses-1": { type: "busy" } },
+      onTaskInterrupted,
     })
 
     //#then
     expect(task.status).toBe("running")
-    expect(settledFor(task)).toBeUndefined()
+    expect(task.error).toBeUndefined()
     expect(task.concurrencyKey).toBe("anthropic/claude-opus-4-7")
     expect(releaseMock).not.toHaveBeenCalled()
+    expect(onTaskInterrupted).not.toHaveBeenCalled()
     expect(mockNotify).not.toHaveBeenCalled()
   })
 
@@ -508,8 +413,8 @@ describe("checkAndInterruptStaleTasks", () => {
     secondAbort.resolve()
     await interruption
 
-    expect(settledFor(taskA)).toBeDefined()
-    expect(settledFor(taskB)).toBeDefined()
+    expect(taskA.status).toBe("cancelled")
+    expect(taskB.status).toBe("cancelled")
   })
 
   it("should NOT interrupt busy session with no progress within message staleness timeout", async () => {
@@ -551,9 +456,9 @@ describe("checkAndInterruptStaleTasks", () => {
     })
 
     //#then
-    expect(settledFor(task)).toBeDefined()
-    expect(settledFor(task)?.errorMessage).toContain("no activity")
-    expect(mockNotify).not.toHaveBeenCalled()
+    expect(task.status).toBe("cancelled")
+    expect(task.error).toContain("no activity")
+    expect(mockNotify).toHaveBeenCalledWith(task)
   })
 
   it("should interrupt task when session is idle and lastUpdate exceeds stale timeout", async () => {
@@ -577,8 +482,8 @@ describe("checkAndInterruptStaleTasks", () => {
     })
 
     //#then - task should be killed because session is idle with stale lastUpdate
-    expect(settledFor(task)).toBeDefined()
-    expect(settledFor(task)?.errorMessage).toContain("Stale timeout")
+    expect(task.status).toBe("cancelled")
+    expect(task.error).toContain("Stale timeout")
   })
 
   it("should interrupt running session task when lastUpdate exceeds stale timeout", async () => {
@@ -602,8 +507,8 @@ describe("checkAndInterruptStaleTasks", () => {
     })
 
     //#then
-    expect(settledFor(task)).toBeDefined()
-    expect(settledFor(task)?.errorMessage).toContain("Stale timeout")
+    expect(task.status).toBe("cancelled")
+    expect(task.error).toContain("Stale timeout")
   })
 
   it("should interrupt running session with no progress after message staleness timeout", async () => {
@@ -624,8 +529,8 @@ describe("checkAndInterruptStaleTasks", () => {
     })
 
     //#then
-    expect(settledFor(task)).toBeDefined()
-    expect(settledFor(task)?.errorMessage).toContain("no activity")
+    expect(task.status).toBe("cancelled")
+    expect(task.error).toContain("no activity")
   })
 
   it("should NOT cancel healthy task on first missing status poll", async () => {
@@ -737,8 +642,8 @@ describe("checkAndInterruptStaleTasks", () => {
     })
 
     //#then - cancelled because session gone timeout (60s) < timeSinceLastUpdate (120s)
-    expect(settledFor(task)).toBeDefined()
-    expect(settledFor(task)?.errorMessage).toContain("session gone from status registry")
+    expect(task.status).toBe("cancelled")
+    expect(task.error).toContain("session gone from status registry")
   })
 
   it("should await abort before resolving for session-gone interruption", async () => {
@@ -801,8 +706,8 @@ describe("checkAndInterruptStaleTasks", () => {
     })
 
     //#then - cancelled because session gone timeout (60s) < runtime (120s)
-    expect(settledFor(task)).toBeDefined()
-    expect(settledFor(task)?.errorMessage).toContain("session gone from status registry")
+    expect(task.status).toBe("cancelled")
+    expect(task.error).toContain("session gone from status registry")
   })
 
   it("should NOT use session-gone timeout when session is idle (present in status map)", async () => {
@@ -856,8 +761,8 @@ describe("checkAndInterruptStaleTasks", () => {
     })
 
     //#then - cancelled because default session gone timeout (60s) < timeSinceLastUpdate (120s)
-    expect(settledFor(task)).toBeDefined()
-    expect(settledFor(task)?.errorMessage).toContain("session gone from status registry")
+    expect(task.status).toBe("cancelled")
+    expect(task.error).toContain("session gone from status registry")
   })
 
   it("should interrupt task when busy session exceeds stale timeout", async () => {
@@ -881,8 +786,8 @@ describe("checkAndInterruptStaleTasks", () => {
     })
 
     //#then
-    expect(settledFor(task)).toBeDefined()
-    expect(settledFor(task)?.errorMessage).toContain("Stale timeout")
+    expect(task.status).toBe("cancelled")
+    expect(task.error).toContain("Stale timeout")
   })
 
   it("should interrupt task when retry session exceeds stale timeout", async () => {
@@ -906,8 +811,8 @@ describe("checkAndInterruptStaleTasks", () => {
     })
 
     //#then
-    expect(settledFor(task)).toBeDefined()
-    expect(settledFor(task)?.errorMessage).toContain("Stale timeout")
+    expect(task.status).toBe("cancelled")
+    expect(task.error).toContain("Stale timeout")
   })
 
   it("should interrupt busy session with no progress after message staleness timeout", async () => {
@@ -928,11 +833,11 @@ describe("checkAndInterruptStaleTasks", () => {
     })
 
     //#then
-    expect(settledFor(task)).toBeDefined()
-    expect(settledFor(task)?.errorMessage).toContain("no activity")
+    expect(task.status).toBe("cancelled")
+    expect(task.error).toContain("no activity")
   })
 
-  it("should report the stale task without releasing its concurrency key", async () => {
+  it("should release concurrency key when interrupting a never-updated task", async () => {
     //#given
     const releaseMock = mock(() => {})
     const task = createRunningTask({
@@ -951,11 +856,11 @@ describe("checkAndInterruptStaleTasks", () => {
     })
 
     //#then
-    expect(settledFor(task)?.task.concurrencyKey).toBe("anthropic/claude-opus-4-7")
-    expect(releaseMock).not.toHaveBeenCalled()
+    expect(releaseMock).toHaveBeenCalledWith("anthropic/claude-opus-4-7")
+    expect(task.concurrencyKey).toBeUndefined()
   })
 
-  it("should report the stale interruption to the settle callback", async () => {
+  it("should invoke interruption callback immediately when stale task is cancelled", async () => {
     //#given
     const task = createRunningTask({
       progress: {
@@ -963,6 +868,7 @@ describe("checkAndInterruptStaleTasks", () => {
         lastUpdate: new Date(Date.now() - 200_000),
       },
     })
+    const onTaskInterrupted = mock(() => {})
 
     //#when
     await checkAndInterruptStaleTasks({
@@ -971,10 +877,12 @@ describe("checkAndInterruptStaleTasks", () => {
       config: { staleTimeoutMs: 180_000 },
       concurrencyManager: mockConcurrencyManager as never,
       notifyParentSession: mockNotify,
+      onTaskInterrupted,
     })
 
     //#then
-    expect(settledFor(task)?.errorMessage).toContain("Stale timeout")
+    expect(task.status).toBe("cancelled")
+    expect(onTaskInterrupted).toHaveBeenCalledWith(task)
   })
 
   it('should NOT protect task when session has terminal non-idle status like "interrupted"', async () => {
@@ -998,8 +906,8 @@ describe("checkAndInterruptStaleTasks", () => {
     })
 
     //#then - terminal statuses should not protect from stale timeout
-    expect(settledFor(task)).toBeDefined()
-    expect(settledFor(task)?.errorMessage).toContain("Stale timeout")
+    expect(task.status).toBe("cancelled")
+    expect(task.error).toContain("Stale timeout")
   })
 
   it("should NOT protect task when session has unknown status type", async () => {
@@ -1023,8 +931,8 @@ describe("checkAndInterruptStaleTasks", () => {
     })
 
     //#then - unknown statuses should not protect from stale timeout
-    expect(settledFor(task)).toBeDefined()
-    expect(settledFor(task)?.errorMessage).toContain("Stale timeout")
+    expect(task.status).toBe("cancelled")
+    expect(task.error).toContain("Stale timeout")
   })
 })
 

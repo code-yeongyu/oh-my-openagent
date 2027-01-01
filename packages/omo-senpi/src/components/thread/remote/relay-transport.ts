@@ -465,7 +465,7 @@ export function createRelayTransport(
       const wakeable = parked !== undefined ? view === "on_disk" : listed.state === "ended"
       if (wakeable && (await remote.sessions.canWake?.()) === true) return { row: listed, ended: true }
       // omo#14799: with no wake path, the parked session is reopened on its device and sent to there.
-      const reopened = await reopenParkedRow(remote, listed, view)
+      const reopened = await reopenParkedRow(remote, listed)
       if ("row" in reopened) return { row: reopened.row, ended: false }
       if (reopened.result.kind === "error") return reopened.result
       return fail("relay.reopen_no_row", { device: listed.device, thread }, details)
