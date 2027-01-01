@@ -34,9 +34,8 @@ function runningTask(lastUpdate: Date): BackgroundTask {
   }
 }
 
-async function sweep(task: BackgroundTask) {
+async function sweep(task: BackgroundTask): Promise<ReturnType<typeof mock>> {
   const notify = mock(() => Promise.resolve())
-  const settled: Array<{ task: BackgroundTask; errorMessage: string }> = []
   await checkAndInterruptStaleTasks({
     tasks: [task],
     client: unreachableClient(),
@@ -44,32 +43,27 @@ async function sweep(task: BackgroundTask) {
     concurrencyManager: unsafeTestValue<StaleSweepArgs["concurrencyManager"]>({ release: mock(() => {}) }),
     notifyParentSession: notify,
     sessionStatuses: undefined,
-    settleStaleTask: (settledTask, errorMessage) => {
-      settled.push({ task: settledTask, errorMessage })
-    },
   })
-  return { notify, settled }
+  return notify
 }
 
 describe("checkAndInterruptStaleTasks while the OpenCode server is unreachable", () => {
   test("#given a task stale past the default timeout #when every session call rejects as unreachable #then the task is finalized and the parent is told once", async () => {
     const task = runningTask(new Date(Date.now() - 46 * MINUTE_MS))
 
-    const { notify, settled } = await sweep(task)
+    const notify = await sweep(task)
 
-    expect(settled).toHaveLength(1)
-    expect(settled[0]?.task).toBe(task)
-    expect(settled[0]?.errorMessage).toContain("Stale timeout")
-    expect(notify).not.toHaveBeenCalled()
+    expect(task.status).toBe("cancelled")
+    expect(task.error).toContain("Stale timeout")
+    expect(notify).toHaveBeenCalledTimes(1)
   })
 
   test("#given a task with recent activity #when every session call rejects as unreachable #then the task keeps running and the parent is not told", async () => {
     const task = runningTask(new Date(Date.now() - 5 * MINUTE_MS))
 
-    const { notify, settled } = await sweep(task)
+    const notify = await sweep(task)
 
     expect(task.status).toBe("running")
-    expect(settled).toEqual([])
     expect(notify).not.toHaveBeenCalled()
   })
 })
