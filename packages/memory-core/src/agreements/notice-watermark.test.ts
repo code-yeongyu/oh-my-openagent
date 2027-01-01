@@ -6,7 +6,7 @@ import { join } from "node:path"
 
 import { GitMemoryRepo } from "../git"
 import { removeTree } from "../../../../test-support/remove-tree"
-import { consumeAgreementsNoticeDelta } from "./notice-watermark"
+import { consumeAgreementsNoticeDelta, queueAgreementRefusals } from "./notice-watermark"
 import { AGREEMENTS_PATH } from "./types"
 import { observeWatermarkPublication, withWatermarkReadFault } from "../concurrency/watermark-publication.test-support"
 import { createLockRecord, noticeLockPath, withLock } from "../locks"
@@ -146,4 +146,29 @@ describe("needs-human notice watermark (exactly-once contract)", () => {
     // then
     expect(again.map((item) => item.n)).toEqual([3])
   })
+})
+
+it("#given a legacy pending refusal #when more requests arrive #then one line covers the rule and only recent sources are retained", async () => {
+  // given
+  const { repo, options, commitLedger } = await fixture()
+  await commitLedger(line(1, "active"))
+  const target = join(options.noticesDir, "agreements-flagged.json")
+  const rule = { text: "Ask before merging", maxItems: 64 }
+  await mkdir(options.noticesDir, { recursive: true })
+  await writeFile(target, JSON.stringify({ version: 1, announced: [], pending: [rule] }))
+  const seen: unknown[] = []
+  const deliver = () => consumeAgreementsNoticeDelta(repo, { ...options, onRefusal: (notice) => seen.push(notice) })
+  // when
+  await deliver()
+  expect(seen).toEqual([rule])
+  const requests = Array.from({ length: 257 }, (_, i) => ({ ...rule, eventKey: i.toString(16).padStart(64, "0") }))
+  await queueAgreementRefusals(options, requests)
+  await deliver()
+  await commitLedger(line(3, "needs-human"))
+  await deliver()
+  await queueAgreementRefusals(options, requests.slice(1))
+  await deliver()
+  // then
+  expect(seen).toEqual([rule, rule])
+  expect(JSON.parse(await readFile(target, "utf8")).delivered).toEqual(requests.slice(1).map((item) => item.eventKey))
 })

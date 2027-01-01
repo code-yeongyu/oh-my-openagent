@@ -6,7 +6,7 @@ import { createHash } from "node:crypto"
 import { join } from "node:path"
 
 import type { MemoryIdentityPaths } from "../identity"
-import { isCanonicalEntry, type TranscriptEntry } from "../journal"
+import { isCanonicalEntry, isTranscriptEntry, type TranscriptEntry } from "../journal"
 
 export const FACTS_QUEUE_VERSION = 1 as const
 
@@ -33,9 +33,8 @@ export interface FactsQueueEntry {
   readonly enqueuedAt: string
   readonly entries: readonly TranscriptEntry[]
   /**
-   * The transcript entry right before `entries[0]` (reasoning skipped), when there is one. A queue entry starts at the
-   * user's message, so this is the assistant proposal that message answered; consent binding (#10488) needs it even
-   * after the previous queue entry was consumed.
+   * The predecessor of the first reply on its session branch, when known. Consent binding
+   * needs this even after the batch containing the proposal was consumed.
    */
   readonly lead?: TranscriptEntry
 }
@@ -177,28 +176,11 @@ export function parseQueueEntry(raw: string): FactsQueueEntry | undefined {
   ) {
     return undefined
   }
-  const entries = parsed.entries.filter((row): row is TranscriptEntry => isTranscriptEntry(row))
-  if (entries.length !== parsed.entries.length) return undefined
+  const entries = parsed.entries
+  if (!entries.every(isTranscriptEntry)) return undefined
   if (parsed.lead !== undefined && !isTranscriptEntry(parsed.lead)) return undefined
   const lead = parsed.lead === undefined ? {} : { lead: parsed.lead }
   return { version: FACTS_QUEUE_VERSION, identity, sessionId, conversationId, range, enqueuedAt, entries, ...lead }
-}
-
-function isTranscriptEntry(value: unknown): value is TranscriptEntry {
-  if (!isRecord(value)) return false
-  if (
-    typeof value.kind !== "string" ||
-    typeof value.captured_at !== "string" ||
-    typeof value.source_line_id !== "string" ||
-    typeof value.source_message_id !== "string"
-  ) {
-    return false
-  }
-  if (value.kind === "tool_call") return true
-  return (
-    (value.kind === "user" || value.kind === "assistant" || value.kind === "reasoning" || value.kind === "error") &&
-    typeof value.text === "string"
-  )
 }
 
 export function parseCursor(raw: string): FactsCursor {

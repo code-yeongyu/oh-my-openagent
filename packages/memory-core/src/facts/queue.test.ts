@@ -239,6 +239,20 @@ test("#given the abort fires after the publish lands #when the cursor advance is
 })
 
 describe("facts queue consent lead", () => {
+  test("a missing predecessor never borrows a lead from file order", async () => {
+    // given
+    const queue = new FactsQueue({ identityPaths: await identityFixture() })
+    const first = journal(1)
+    await queue.enqueue(request(first))
+
+    // when
+    const result = await queue.enqueue(request([...first, entry("user", "m2", "ok")]))
+
+    // then
+    expect(result.enqueued).toBe(true)
+    expect(result.enqueued && result.entry.lead).toBeUndefined()
+  })
+
   test("#given a second settle #when it is enqueued #then the queue entry keeps the assistant message right before it as lead and the file round-trips", async () => {
     // given
     const paths = await identityFixture()
@@ -247,7 +261,8 @@ describe("facts queue consent lead", () => {
     await queue.enqueue(request(first))
 
     // when
-    const result = await queue.enqueue(request([...first, entry("user", "m2", "ok"), entry("assistant", "m2", "done")]))
+    const reply = { ...entry("user", "m2", "ok"), previous_message_id: "m1" }
+    const result = await queue.enqueue(request([...first, reply, entry("assistant", "m2", "done")]))
 
     // then
     expect(result.enqueued && result.entry.lead).toEqual(entry("assistant", "m1", "answer 1"))
@@ -261,7 +276,8 @@ describe("facts queue consent lead", () => {
     const queue = new FactsQueue({ identityPaths: paths, now: clockFrom(Date.parse("2026-01-01T00:00:00.000Z")) })
     const first = journal(1)
     await queue.enqueue(request(first))
-    const result = await queue.enqueue(request([...first, entry("user", "m2", ""), entry("user", "m3", "ok")]))
+    const reply = { ...entry("user", "m3", "ok"), previous_message_id: "m2" }
+    const result = await queue.enqueue(request([...first, entry("user", "m2", ""), reply]))
     expect(result.enqueued && result.entry.lead).toEqual(entry("user", "m2", ""))
   })
 })

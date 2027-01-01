@@ -8,7 +8,7 @@
 // LOSSLESS: nothing here truncates an entry, drops one silently, or advances a watermark. An
 // entry that does not fit stays in the queue, byte-identical, for the next launch.
 
-import type { TranscriptEntry } from "../journal/entries"
+import { normalizeTranscriptEntry, type TranscriptEntry } from "../journal/entries"
 import { redactSecretLikeMaterial } from "../sync/redact"
 import type { FactsPayload } from "./extraction"
 import type { FactsQueueEntry } from "./schema"
@@ -39,7 +39,8 @@ export interface CappedFactsBatch {
   readonly envelopeOversized: boolean
 }
 
-function redactTranscriptEntry(entry: TranscriptEntry): TranscriptEntry {
+function redactTranscriptEntry(row: TranscriptEntry): TranscriptEntry {
+  const entry = normalizeTranscriptEntry(row)
   if (entry.kind !== "tool_call") return { ...entry, text: redactSecretLikeMaterial(entry.text) }
   return {
     ...entry,

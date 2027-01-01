@@ -21,7 +21,7 @@ export function reflectionRemediation(
   }
   const combined = `${reason ?? ""} ${detail ?? ""}`.toLowerCase()
   if (combined.includes("budget_not_met")) {
-    return "run /dream again and trim or demote the largest system/ files until the committed estimate is below $SYSTEM_TOKEN_TARGET"
+    return "move whole notes to reference/ when safe. Otherwise keep the text intact and report the missed target"
   }
   // Pre-spawn resolution failure: no child ever ran, so never point at child-stderr.log here.
   if (combined.includes("category_unavailable") || combined.includes("could not resolve a usable model")) {

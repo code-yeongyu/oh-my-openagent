@@ -262,17 +262,34 @@ function sessionSourceOf(eventCtx: unknown): SessionSource | undefined {
             const count: unknown = Reflect.apply(getEntryCount, manager, [])
             return typeof count === "number" ? count : -1
           },
-          getEntry: async (entryId: string) => await Reflect.apply(getEntry, manager, [entryId]),
+          getEntry: async (entryId: string) =>
+            withoutImageData(await Reflect.apply(getEntry, manager, [entryId, { withoutImages: true }])),
         }
       : undefined
   return {
     id,
     manager,
     getBranch: async () => {
-      const entries: unknown = await Reflect.apply(getBranch, manager, [])
-      return Array.isArray(entries) ? entries : []
+      const entries: unknown = await Reflect.apply(getBranch, manager, [undefined, { withoutImages: true }])
+      return Array.isArray(entries) ? entries.map(withoutImageData) : []
     },
     incremental,
+  }
+}
+
+/**
+ * The entry without the data of its images. The window keeps its last entries to scan them for paths and texts, and an
+ * engine that does not know `withoutImages` hands the payloads over: megabytes for every screenshot a tool returned.
+ */
+function withoutImageData(entry: unknown): unknown {
+  if (!isRecord(entry) || !isRecord(entry.message) || !Array.isArray(entry.message.content)) return entry
+  const content: readonly unknown[] = entry.message.content
+  const holdsImage = (part: unknown): part is Record<string, unknown> =>
+    isRecord(part) && part.type === "image" && typeof part.data === "string" && part.data.length > 0
+  if (!content.some(holdsImage)) return entry
+  return {
+    ...entry,
+    message: { ...entry.message, content: content.map((part) => (holdsImage(part) ? { ...part, data: "" } : part)) },
   }
 }
 

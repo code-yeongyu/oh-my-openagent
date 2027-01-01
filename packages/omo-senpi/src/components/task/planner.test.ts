@@ -223,7 +223,7 @@ describe("createTaskChildPlanner", () => {
       "find",
       "grep",
       "ls",
-      "bash",
+      "gh_curl",
       "x_search",
       "web_search",
       "webfetch",

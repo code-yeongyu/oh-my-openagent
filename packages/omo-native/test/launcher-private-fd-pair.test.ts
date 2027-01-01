@@ -5,6 +5,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { Socket } from "node:net"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
+import { FAKE_ENGINE_MODULE } from "./fake-engine.fixture"
 
 const SOURCE = resolve(import.meta.dir, "..")
 
@@ -31,7 +32,7 @@ describe.skipIf(process.platform !== "win32")("Windows launcher pipe pair (#1195
             exports: { ".": "./dist/index.js", "./runtime-manifest.json": "./dist/bundle/runtime-manifest.json" },
           }),
         )
-        writeFileSync(join(engine, "dist", "index.js"), "export {}\n")
+        writeFileSync(join(engine, "dist", "index.js"), FAKE_ENGINE_MODULE)
         writeFileSync(join(engine, "dist", "bundle", "runtime-manifest.json"), "{}\n")
         // This stand-in models an installed, prepared engine. It deliberately has no
         // provider/RPC implementation for postinstall to patch.

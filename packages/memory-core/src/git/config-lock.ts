@@ -3,6 +3,10 @@ import { resolve } from "node:path"
 const CONFIG_LOCK_ERROR = /(could not lock config file|unable to create '[^']*config\.lock')/i
 const LOCK_CONTENTION_ERROR =
   /(could not lock config file|unable to create '[^']*\.lock'|cannot lock ref|another git process seems to be running)/i
+// #16800: git prune / prune-packed removes empty `.git/objects/<2hex>` fanout directories during
+// background maintenance; a concurrent git commit/add/write-tree that checked the directory just
+// before it was removed fails transiently with this exact error and succeeds on retry.
+const OBJECT_DIR_RACE_ERROR = /unable to create temporary file: No such file or directory/i
 const ATTEMPTS = 5
 const BASE_DELAY_MS = 25
 const mutationQueues = new Map<string, Promise<void>>()
@@ -19,6 +23,11 @@ export function isGitConfigLockError(error: unknown): boolean {
  */
 export function isGitLockError(error: unknown): boolean {
   return LOCK_CONTENTION_ERROR.test(errorText(error))
+}
+
+/** Transient race when background maintenance removes an empty `.git/objects/<2hex>` dir mid-write (#16800). */
+export function isGitObjectDirRaceError(error: unknown): boolean {
+  return OBJECT_DIR_RACE_ERROR.test(errorText(error))
 }
 
 function errorText(error: unknown): string {
@@ -42,7 +51,7 @@ export async function withGitLockRetry<T>(operation: () => Promise<T>): Promise<
     try {
       return await operation()
     } catch (error) {
-      if (!isGitLockError(error) || attempt === ATTEMPTS) throw error
+      if ((!isGitLockError(error) && !isGitObjectDirRaceError(error)) || attempt === ATTEMPTS) throw error
       await delay(BASE_DELAY_MS * 2 ** (attempt - 1))
     }
   }

@@ -1,4 +1,5 @@
 import type { AgentDefinition } from "../types"
+import { CURATED_READONLY_TOOL_NAME } from "./curated-readonly-tool-name"
 
 // Ported and senpi-adapted from the OpenCode edition's plan-review prompt (base default prompt only; per-model variant routing is not ported - the fallback chain owns model choice).
 export const PLAN_REVIEWER_AGENT: AgentDefinition = {
@@ -203,7 +204,7 @@ If REJECT:
     { pattern: "find", allow: true },
     { pattern: "grep", allow: true },
     { pattern: "ls", allow: true },
-    { pattern: "bash", allow: true },
+    { pattern: CURATED_READONLY_TOOL_NAME, allow: true },
     { pattern: "lsp_diagnostics", allow: true },
     { pattern: "lsp_goto_definition", allow: true },
     { pattern: "lsp_find_references", allow: true },

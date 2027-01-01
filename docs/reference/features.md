@@ -35,7 +35,7 @@ Ask @explore for the policy on this feature
 
 | Agent             | Restrictions                                                                            |
 | ----------------- | --------------------------------------------------------------------------------------- |
-| explore           | Read-only allowlist: `read`, `find`, `grep`, `ls`, curated `bash`, read-only LSP tools; cannot write, edit, or delegate |
+| explore           | Read-only allowlist: `read`, `find`, `grep`, `ls`, `gh_curl` (read-only `gh` and `curl` requests, no shell), read-only LSP tools; cannot write, edit, or delegate |
 | plan-consultant   | Same read-only allowlist; plan-gated                                                     |
 | plan-reviewer     | Same read-only allowlist; plan-gated and one-shot (`task_send` is refused)              |
 

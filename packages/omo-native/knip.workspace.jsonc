@@ -54,6 +54,9 @@
         // the SDK root and member devices the memory-sync definition-of-done SDK cases drive (#10178): a test-support module, so
         // knip's test plugin lists it as an exports-unchecked entry and its exports would go unchecked without this row
         "test/sdk-sync-dod.test-support.ts",
+        // the clients and contract host the own-device tests of omo-ai/remote share (#18310): a test-support module, so knip's
+        // test plugin lists it as an exports-unchecked entry and its exports would go unchecked without this row
+        "test/remote-sdk-own-device.test-support.ts",
         "test/sync-cli-recover.test-support.ts",
         "test/fixtures/compiled-setup/entry.ts",
         // the host process host-exit-record.test.ts spawns by path (omo#15673)

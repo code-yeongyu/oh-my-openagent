@@ -349,7 +349,7 @@ describe("InProcessRunner", () => {
     expect(customNames).toEqual(["lsp_diagnostics", "grep"])
   })
 
-  test("#given a curated child with bash allowed #when the session is constructed #then a restricted bash override replaces the builtin", async () => {
+  test("#given a curated child whose allowlist still says bash #when the session is constructed #then it gets the restricted gh_curl tool and no shell", async () => {
     // given
     let captured: CreateAgentSessionOptions | undefined
     const fake = createFakeSession()
@@ -366,9 +366,11 @@ describe("InProcessRunner", () => {
     await handle.waitForIdle()
 
     // then
-    const bashTools = (captured?.customTools ?? []).filter((tool) => tool.name === "bash")
-    expect(bashTools).toHaveLength(1)
-    expect(bashTools[0]?.description).toContain("read-only")
+    const customNames = (captured?.customTools ?? []).map((tool) => tool.name)
+    expect(customNames).toEqual(["gh_curl"])
+    expect(captured?.customTools?.[0]?.description).toContain("read-only")
+    expect(captured?.tools).toEqual(["gh_curl"])
+    expect(captured?.excludeTools).toEqual(["bash"])
   })
 
   test("#given a non-curated child #when the session is constructed #then no bash override is injected", async () => {

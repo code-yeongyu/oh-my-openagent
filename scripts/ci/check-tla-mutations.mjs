@@ -43,6 +43,31 @@ const faults = {
     ['  if (find(revision) !== "heap") return\n', "", "blobWrittenOnce", "publish"],
     ["  if (!covered) return\n", "", "liveTextKept", "removeOld"],
   ],
+  "remote-attach-open": [
+    ['body = abandoned ? "detaching" : "snapshot"', 'body = "snapshot"', "errorLeavesNoAttach", "snapshotArrives"],
+    ["if (opened) held = false", "if (opened) held = held", "errorLeavesNoAttach", "answerCaller"],
+    ["if (watching) held = false", "if (watching) held = held", "closeLeavesNoAttach", "clientCloses"],
+  ],
+  "remote-session-copies": [
+    [
+      '    if (second === listedSecond && secondWhole) gotSecond = "whole"\n    else moving = true\n  }\n  step = "listA2"',
+      '    if (second === listedSecond && secondWhole) gotSecond = "whole"\n  }\n  step = "listA2"',
+      "severalAreNeverOne",
+      "decides",
+    ],
+    ["  if (moving) {\n    looks++", "  if (false) {\n    looks++", "neverAbsent", "decides"],
+  ],
+  "remote-session-absence": [
+    ["folders === before && ", "", "existingIsNeverAbsent", "opens"],
+    [" && behind === behindBefore", "", "existingIsNeverAbsent", "opens"],
+    ['  if (unclear) return settle("cannot_say")\n', "", "existingIsNeverAbsent", "opens"],
+    [
+      '  if (asked !== "absent" && shard === "alive" && busy) return settle("cannot_say")\n',
+      '  if (asked !== "absent" && shard === "alive" && busy) return void (step = "check")\n',
+      "existingIsNeverAbsent",
+      "opens",
+    ],
+  ],
   "lsp-daemon-lock": [
     [
       "if (GUARDED_PROTOCOL ? !guard : guard) return",

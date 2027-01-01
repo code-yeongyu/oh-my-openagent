@@ -3,7 +3,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterEach, describe, expect, test } from "bun:test"
-import { firstOmoBinOnPath, legacyOmoBins, nativeOmoBin, resolveOmoBinEnvironment, scanOmoBins } from "./legacy-omo-bin"
+import { legacyOmoBins, resolveOmoBinEnvironment, scanOmoBins } from "./legacy-omo-bin"
 import { createBinFixtureRoot, writeCodexLightRuntimeWrapper, writeGlobalPackageBin } from "./omo-bin-test-fixtures"
 
 const roots: string[] = []
@@ -59,7 +59,7 @@ describe("scanOmoBins", () => {
     // then
     expect(entries[0]?.kind).toBe("native")
     expect(entries[0]?.packageName).toBe("omo-ai")
-    expect(nativeOmoBin(entries)?.binPath).toBe(bun.binPath)
+    expect(entries.find((entry) => entry.kind === "native")?.binPath).toBe(bun.binPath)
     expect(legacyOmoBins(entries)).toEqual([])
   })
 
@@ -72,8 +72,8 @@ describe("scanOmoBins", () => {
     const entries = scanOmoBins(environmentOf([npm.binDir, bun.binDir]))
 
     // then
-    expect(firstOmoBinOnPath(entries)?.kind).toBe("legacy")
-    expect(nativeOmoBin(entries)?.binPath).toBe(bun.binPath)
+    expect(entries.find((entry) => entry.onPath)?.kind).toBe("legacy")
+    expect(entries.find((entry) => entry.kind === "native")?.binPath).toBe(bun.binPath)
     expect(legacyOmoBins(entries).map((entry) => entry.binPath)).toEqual([npm.binPath])
   })
 
@@ -99,7 +99,7 @@ describe("scanOmoBins", () => {
 
     // then
     expect(entries[0]?.onPath).toBe(false)
-    expect(firstOmoBinOnPath(entries)).toBeNull()
+    expect(entries.some((entry) => entry.onPath)).toBe(false)
   })
 
   test("#given an omo linked straight out of a source checkout #when scanning #then it is foreign, not a package-owned bin", () => {
@@ -186,7 +186,7 @@ describe("scanOmoBins", () => {
     expect(entries[0]?.binPath).toBe(join(binDir, "omo.exe"))
     expect(entries[0]?.kind).toBe("native")
     expect(entries[0]?.packageName).toBe("omo-ai")
-    expect(nativeOmoBin(entries)?.binPath).toBe(join(binDir, "omo.exe"))
+    expect(entries.find((entry) => entry.kind === "native")?.binPath).toBe(join(binDir, "omo.exe"))
   })
 
   test("#given the user's own omo script that only mentions a legacy package path #when scanning #then it stays foreign and is never removed", () => {
