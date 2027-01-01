@@ -1,13 +1,7 @@
 import { canonicalInput as cleanAgreementText, decode, encode } from "./row-fields"
 import type { FactsPayload } from "../facts/extraction"
 import { project } from "./project"
-import type {
-  AdmissionContext,
-  AdmissionEvidence,
-  AdmissionOutcome,
-  AdmissionResult,
-  AgreementCandidate,
-} from "./admission"
+import type { AdmissionContext, AdmissionEvidence, AdmissionResult, AgreementCandidate } from "./admission"
 import { isTranscriptTimestamp, transcriptOriginOf, transcriptSenderOf } from "../journal/entries"
 import { AGREEMENT_TEXT_MAX_CHARS, type AgreementExtractionRecord, type AgreementSourceEvent } from "./types"
 
@@ -107,8 +101,9 @@ export function parseAgreementRecordsJsonl(
 export type AgreementCheck = "yes" | "no_target" | "bypass"
 
 // Recheck this at commit as the ledger may have changed since extraction.
-export function needsAgreementCheck(outcome: AdmissionOutcome): boolean {
+export function needsAgreementCheck({ outcome, checkReplacement }: AdmissionResult): boolean {
   return (
+    checkReplacement === true ||
     outcome === "admitted" ||
     outcome === "superseded" ||
     outcome === "held_ledger_full" ||
@@ -343,6 +338,8 @@ export class BatchExtensions {
 
   record(candidate: AgreementCandidate, decision: AdmissionResult) {
     if (candidate.action !== "extend" || !candidate.id || decision.outcome !== "superseded" || !decision.id) return
+    // An "again" names an independent rule, even when the wording is identical.
+    if (!decision.ops.some((op) => op.op === "new" && op.id === decision.id)) return
     const target = this.targets.get(candidate.id) ?? { original: candidate.id, current: candidate.id }
     target.current = decision.id
     for (const op of decision.ops) {

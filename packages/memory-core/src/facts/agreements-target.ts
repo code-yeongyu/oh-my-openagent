@@ -58,10 +58,15 @@ export function renderAgreementsTarget(
         missingMatter: record.check === "no_target",
       })
       // A question or repetition at extraction can become a change against a different ledger.
-      if (record.check === "bypass" && needsAgreementCheck(decision.outcome)) continue
+      if (record.check === "bypass" && needsAgreementCheck(decision)) continue
       if (candidate.action === "new" && decision.id) {
         const provisional = proposedId(candidate, evidence)
-        if (provisional) aliases.set(provisional, decision.id)
+        if (
+          provisional &&
+          provisional !== decision.id &&
+          !ops.some((op, i) => i < start && "id" in op && op.id === provisional)
+        )
+          aliases.set(provisional, decision.id)
       }
       const { date, id } = candidate
       if (

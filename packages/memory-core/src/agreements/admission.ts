@@ -81,6 +81,8 @@ export type AdmissionOutcome =
 
 export interface AdmissionResult {
   readonly outcome: AdmissionOutcome
+  /** The proposed change still needs confirmation before asking about a collision in scope. */
+  readonly checkReplacement?: boolean
   readonly ops: readonly Op[]
   readonly id?: string
 }
@@ -191,6 +193,9 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
       if (id) return { ...none("repeated"), id }
     }
     const same = repeated(candidate, all, from, fields)
+    // A replacement may reuse another rule's id. It cannot change that rule's scope.
+    if (same && candidate.replaces && same !== old && same.scope !== (candidate.applies ?? "project"))
+      return { ...ask("conflict", same.text, same.id), checkReplacement: !!old }
     if (same && (!old || same === old)) {
       const { id, text } = same
       // Both would apply again, the old rule and the one that replaced it.

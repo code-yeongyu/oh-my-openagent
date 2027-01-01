@@ -41,7 +41,7 @@ export async function checkAgreements(
       continue
     }
     const key = factsRecordsHash([], [record])
-    if (needsAgreementCheck(decision.outcome)) {
+    if (needsAgreementCheck(decision)) {
       const { sessionId, messageId } = candidate.source
       const entry = payload.entries.find(
         (e) =>

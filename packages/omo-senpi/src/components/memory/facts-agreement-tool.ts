@@ -165,7 +165,7 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
           const context = { ops, policy, evidence, picture: input.capacity?.picture }
           let decision = admitAgreement(candidate, context)
           // Only an unresolved id needs a fallback. A provisional retirement may fail its check.
-          if (decision.outcome === "unknown_rule" && candidate.id && candidate.action !== "extend") {
+          if (decision.outcome === "unknown_rule" && candidate.id) {
             const end = beforeRetirement.get(candidate.id)
             if (end !== undefined) decision = admitAgreement(candidate, { ...context, ops: ops.slice(0, end) })
           }
@@ -174,7 +174,7 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
             return invalidFields("Use an existing active rule id from agreements.")
           // The checker may reject the earlier proposal that would make this one a duplicate.
           const repeat = count > 0 && decision.outcome === "repeated"
-          if (decision.ops.length || needsAgreementCheck(decision.outcome) || repeat) {
+          if (decision.ops.length || needsAgreementCheck(decision) || repeat) {
             if (count >= AGREEMENT_RECORD_LIMIT)
               return reject(`the agreement limit (${AGREEMENT_RECORD_LIMIT}) has been reached`)
             const lineBytes = Buffer.byteLength(line, "utf8")
