@@ -19,7 +19,7 @@ export function pickAgreementQuestions(ops: readonly Op[], threshold: number, no
   const days = new Map<string, Set<string>>()
   for (const line of log.ops) {
     if (line.op !== "asked") continue
-    if (line.day === day) return
+    if (line.day === day || (line.at !== undefined && now - line.at < 20 * 3_600_000)) return
     for (const id of line.ids) {
       const seen = days.get(id) ?? new Set<string>()
       seen.add(line.day)

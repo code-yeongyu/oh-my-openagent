@@ -5,4 +5,4 @@
 <!-- changes-log: packages/omo-senpi/changes.md -->
 ## 2027-01-02 - Ask about unclear rules after the reply
 
-The terminal and user RPC show one notice per local day. The questions stay out of the prompt. Each question can appear on two days and remains in `/agreements` until answered or expired.
+The terminal and user RPC show at most one notice per local day, at least 20 hours apart. The questions stay out of the prompt. Each question can appear on two days and remains in `/agreements` until answered or expired.

@@ -215,7 +215,8 @@ after display. The reply finishes independently. If the writer is busy, the
 next eligible reply tries again. After a failed save the process keeps the
 original line and retries on the next reply or session start for that memory.
 A crash before publication can repeat the notice.
-The local calendar day covers the whole memory. Each question gets at most
+The local calendar day covers the whole memory. The next batch also needs
+at least 20 hours since the last recorded display. Each question gets at most
 two distinct days. Offline devices can repeat a question until they sync.
 After sync each counts the union of days for each ID.
 

@@ -36,7 +36,7 @@ function reserve(repo: GitMemoryRepo, clock = now) {
   )
 }
 
-test("local midnight opens a new batch, a fourth waits and silence leaves questions open", () => {
+test("a new local date and 20 hours are both required even across zone and clock changes", () => {
   // given
   const history = [1, 2, 3, 4].flatMap((n) => hold(n))
   const tz = process.env.TZ
@@ -47,15 +47,21 @@ test("local midnight opens a new batch, a fourth waits and silence leaves questi
     const first = pick(history, "2027-01-02T07:59:59Z")
     if (!first) throw Error("missing first batch")
     history.push(first.line)
-    const second = pick(history, "2027-01-02T08:00:00Z")
+    expect(pick(history, "2027-01-02T08:00:00Z")).toBeUndefined()
+    process.env.TZ = "UTC"
+    expect(pick(history, "2027-01-02T07:59:59Z")).toBeUndefined()
+    expect(pick(history, "2027-01-02T07:00:00Z")).toBeUndefined()
+    process.env.TZ = "America/Los_Angeles"
+    expect(pick(history, "2027-01-03T03:59:58Z")).toBeUndefined()
+    const second = pick(history, "2027-01-03T03:59:59Z")
     if (!second) throw Error("missing second batch")
     history.push(second.line)
     // then
     expect(first.questions.map((q) => q.quote)).toEqual(["Original words 4", "Original words 3", "Original words 2"])
     expect(first.line.day).toBe("2027-01-01")
     expect(second.line.day).toBe("2027-01-02")
-    expect(pick(history, "2027-01-03T00:01:00Z")).toBeUndefined()
-    expect(pick(history, "2027-01-03T08:00:00Z")?.questions.map((q) => q.quote)).toEqual(["Original words 1"])
+    expect(pick(history, "2027-01-03T07:59:59Z")).toBeUndefined()
+    expect(pick(history, "2027-01-03T23:59:59Z")?.questions.map((q) => q.quote)).toEqual(["Original words 1"])
   } finally {
     if (tz === undefined) delete process.env.TZ
     else process.env.TZ = tz
