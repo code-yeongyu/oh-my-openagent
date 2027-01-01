@@ -10,7 +10,7 @@ import { agreementEventKey } from "../agreements/events"
 import { agreementId } from "../agreements/format"
 import { ledgerInput, renderChange, type Images, type RequiredImages } from "../agreements/images"
 import { project } from "../agreements/project"
-import type { AgreementEvent, AgreementExtractionRecord, AgreementsPolicy } from "../agreements/types"
+import type { AgreementEvent, AgreementExtractionRecord, AgreementScope, AgreementsPolicy } from "../agreements/types"
 
 export function agreementMessageOf(record: AgreementExtractionRecord): AgreementMessage | undefined {
   const { source } = record
@@ -36,14 +36,15 @@ export function renderAgreementsTarget(
   const start = ops.length
   const events: AgreementEvent[] = []
   const extensions = new BatchExtensions()
-  const aliases = new Map<string, string>()
+  const aliases = new Map<string, { id: string; scope: AgreementScope }>()
   for (const record of records) {
     if ("candidate" in record) {
       const { candidate: proposal, evidence } = record
       const mapped = { ...proposal }
       for (const field of ["id", "replaces", "conflictsWith"] as const) {
         const target = proposal[field]
-        if (target) mapped[field] = aliases.get(target) ?? target
+        const alias = target && aliases.get(target)
+        if (alias && project(ops, options).rules.get(alias.id)?.scope === alias.scope) mapped[field] = alias.id
       }
       const candidate = resolveAgreementTargets(extensions.resolve(mapped), { ops, policy })
       if (typeof candidate === "string") {
@@ -59,14 +60,14 @@ export function renderAgreementsTarget(
       })
       // A question or repetition at extraction can become a change against a different ledger.
       if (record.check === "bypass" && needsAgreementCheck(decision)) continue
-      if (candidate.action === "new" && decision.id) {
+      if (candidate.action === "new" && candidate.applies && decision.id) {
         const provisional = proposedId(candidate, evidence)
         if (
           provisional &&
           provisional !== decision.id &&
           !ops.some((op, i) => i < start && "id" in op && op.id === provisional)
         )
-          aliases.set(provisional, decision.id)
+          aliases.set(provisional, { id: decision.id, scope: candidate.applies })
       }
       const { date, id } = candidate
       if (

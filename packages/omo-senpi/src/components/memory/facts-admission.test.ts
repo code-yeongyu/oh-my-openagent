@@ -6,6 +6,7 @@ import {
   GitMemoryRepo,
   changeLedger,
   decideCommand,
+  decideMessage,
   decode,
   line,
   projectTranscriptEntries,
@@ -30,7 +31,7 @@ type Script = (tool: FactsAgreementTool, payload: FactsPayload) => Promise<void>
 async function extractor(
   script: Script,
   rules: (typeof cases)[number]["existingRules"] = [],
-  confirm?: (quote: string) => string,
+  confirm?: (quote: string) => string | Promise<string>,
 ) {
   const { root, identity, queue } = await fixture()
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
@@ -49,7 +50,7 @@ async function extractor(
         if (tool) await script(tool, JSON.parse(spec.prompt))
         const handle = await runner.start(spec)
         if (!confirm || spec.toolAllowlist?.length) return handle
-        const finalResponse = confirm(JSON.parse(spec.prompt).proposal.quote)
+        const finalResponse = await confirm(JSON.parse(spec.prompt).proposal.quote)
         return { ...handle, waitForIdle: async () => ({ status: "completed" as const, finalResponse }) }
       },
     }
@@ -568,6 +569,67 @@ test.each([
       extend
         ? { text: "Label", about: vote === "yes" ? "reports, drafts, archives" : "reports, archives" }
         : { text: "Use tabs", about: "scripts" },
+    ])
+  },
+)
+
+test.each(["global", "project"] as const)(
+  "#given an extension with a provisional project id #when a %s rule arrives during the check #then the writer never widens the project",
+  async (scope) => {
+    // given
+    const words = ["In this project always label reports.", "In this project always label archives too."] as const
+    const cite = (i: 0 | 1) => ({ date: day, source: { sessionId: "s", messageId: String(i) }, quote: words[i] })
+    const { options, enqueue, identity, repo } = await extractor(
+      async (tool) => {
+        const first = await tool.execute("1", {
+          action: "new",
+          text: "Label",
+          about: "reports",
+          applies: "project",
+          ...cite(0),
+        })
+        const id = JSON.stringify(first.content).match(/[0-9a-f]{10}/)?.[0]
+        if (!id) throw Error("Expected a provisional id")
+        await tool.execute("2", { action: "extend", id, about: "archives", ...cite(1) })
+      },
+      [],
+      async (quote) => {
+        if (quote === words[1])
+          await changeLedger(repo, { authorName: "test", agentId: identity.id }, (ops) =>
+            decideMessage(
+              ops,
+              {
+                op: "instruction",
+                text: 'Label [about "reports"]',
+                scope,
+                source: { sessionId: "other", messageId: "earlier" },
+                sentAt: Date.parse(sent_at) - 1000,
+                speaker: "person",
+                quote: "Always label reports.",
+              },
+              { threshold: 3, limit: 128 },
+            ),
+          )
+        return JSON.stringify({ holds_again: "yes", words: quote, matter: quote === words[1] ? "archives" : "reports" })
+      },
+    )
+    await enqueue(
+      "s",
+      words.flatMap((text, i) => {
+        const time = new Date(Date.parse(sent_at) + i * 1000).toISOString()
+        return projectTranscriptEntries(
+          { kind: "user", origin: "person", messageId: String(i), text, sent_at: time },
+          time,
+        )
+      }),
+    )
+    // when
+    const result = await new FactsExtractorRunner(options).launchPending()
+    // then
+    expect(result.status).toBe("committed")
+    const { rows } = await readLedger(repo)
+    expect(rows.map((r) => ({ scope: r.scope, about: decode(r.text).about }))).toEqual([
+      { scope, about: scope === "project" ? "reports, archives" : "reports" },
     ])
   },
 )

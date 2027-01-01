@@ -66,7 +66,9 @@ function proposal(
   }
 }
 
-function batch(file: string, proposals: Proposal[]) {
+function batch(file: string, proposals: Proposal[], shared = false, atCommit = log) {
+  const turns = shared ? [proposals.map(({ call }) => call.quote).join(" ")] : proposals.map(({ call }) => call.quote)
+
   const payload: FactsPayload = {
     version: 1,
     identity: "demo",
@@ -89,16 +91,16 @@ function batch(file: string, proposals: Proposal[]) {
         enqueuedAt: date + "T10:00:00Z",
         range: {
           start_message_id: "0",
-          end_message_id: String(proposals.length - 1),
+          end_message_id: String(turns.length - 1),
           start_line: 0,
-          end_snapshot_line: proposals.length,
+          end_snapshot_line: turns.length,
         },
-        entries: proposals.map(({ call }, i) => {
+        entries: turns.map((text, i) => {
           const time = date + "T09:00:0" + i + "Z"
           return {
             kind: "user",
             origin: "person",
-            text: call.quote,
+            text,
             source_message_id: String(i),
             source_line_id: String(i),
             sent_at: time,
@@ -111,14 +113,16 @@ function batch(file: string, proposals: Proposal[]) {
   return async (omit = new Set<number>()) => {
     writeFileSync(file, "")
     const tool = createFactsAgreementTool({ extractionPath: file, capacity, payload })
-    for (const [i, { call }] of proposals.entries()) if (!omit.has(i)) await tool.execute(String(i), call)
+    for (const [i, { call }] of proposals.entries())
+      if (!omit.has(i))
+        await tool.execute(String(i), shared ? { ...call, source: { ...call.source, messageId: "0" } } : call)
     const raw = readFileSync(file, "utf8")
     const refused = new Set<number>()
     const asked: number[] = []
     const targets = new Map<number, string>()
     const { checks, unanswered } = await checkAgreements(raw, payload, capacity, async (prompt) => {
       const { proposal: call } = JSON.parse(prompt)
-      const i = Number(call.source.messageId)
+      const i = shared ? proposals.findIndex((p) => p.call.quote === call.quote) : Number(call.source.messageId)
       const item = proposals[i]
       if (!item) throw Error("Unknown source")
       asked.push(i)
@@ -132,8 +136,8 @@ function batch(file: string, proposals: Proposal[]) {
       const check = checks[factsRecordsHash([], [record])]
       return check ? [{ ...record, check }] : []
     })
-    const result = previewAgreementRecords({ picture: "", log }, records, policy)
-    return { log: result.images?.log ?? log, asked, refused, unanswered, targets }
+    const result = previewAgreementRecords({ picture: "", log: atCommit }, records, policy)
+    return { log: result.images?.log ?? atCommit, asked, refused, unanswered, targets }
   }
 }
 
@@ -146,31 +150,55 @@ async function withFile(run: (file: string) => Promise<void>) {
   }
 }
 
-test("#given a global extension reuses a project id #when the first check says no #then archives stay in the project", () =>
+test.each(["separate messages", "one message"] as const)(
+  "#given a global extension reuses a project id in %s #when the first check says no #then archives stay in the project",
+  (mode) =>
+    withFile(async (file) => {
+      // given
+      const first = proposal(0, rules[0], "extend", "drafts", "no")
+      first.call.quote = "Label drafts today only."
+      const second = proposal(1, rules[1], "extend", "archives", "yes")
+      second.call.quote = "In this project always label archives too."
+      const run = batch(file, [first, second], mode === "one message")
+      // when
+      const both = await run()
+      const alone = await run(new Set([0]))
+      // then
+      expect(both.asked).toEqual([0, 1])
+      expect(both.targets.get(1)).toBe(rules[1].id)
+      expect(both.log).toBe(alone.log)
+      const { rows } = projectAgreements(parseLog(both.log).ops, { threshold: 3 })
+      expect(rows).toContainEqual(
+        expect.objectContaining({
+          id: rules[0].id,
+          scope: "global",
+          text: encode({ text: "Label", about: "reports" }),
+        }),
+      )
+      expect(rows).toContainEqual(
+        expect.objectContaining({
+          scope: "project",
+          text: encode({ text: "Label", about: "reports, drafts, archives" }),
+        }),
+      )
+    }),
+)
+
+test("#given a scope conflict is confirmed #when the same message retries it #then the question stays with the person", () =>
   withFile(async (file) => {
     // given
-    const first = proposal(0, rules[0], "extend", "drafts", "no")
-    first.call.quote = "Label drafts today only."
-    const second = proposal(1, rules[1], "extend", "archives", "yes")
-    second.call.quote = "In this project always label archives too."
-    const run = batch(file, [first, second])
+    const run = batch(
+      file,
+      [proposal(0, rules[0], "extend", "drafts", "yes"), proposal(1, rules[1], "extend", "archives", "yes")],
+      true,
+    )
     // when
-    const both = await run()
-    const alone = await run(new Set([0]))
+    const result = await run()
     // then
-    expect(both.asked).toEqual([0, 1])
-    expect(both.targets.get(1)).toBe(rules[1].id)
-    expect(both.log).toBe(alone.log)
-    const { rows } = projectAgreements(parseLog(both.log).ops, { threshold: 3 })
-    expect(rows).toContainEqual(
-      expect.objectContaining({ id: rules[0].id, scope: "global", text: encode({ text: "Label", about: "reports" }) }),
-    )
-    expect(rows).toContainEqual(
-      expect.objectContaining({
-        scope: "project",
-        text: encode({ text: "Label", about: "reports, drafts, archives" }),
-      }),
-    )
+    expect(result.asked).toEqual([0])
+    const view = projectAgreements(parseLog(result.log).ops, { threshold: 3 })
+    expect(view.refused.map((q) => q.why)).toEqual(["conflict"])
+    expect(view.rows).toEqual(projectAgreements(ops, { threshold: 3 }).rows)
   }))
 
 test("#given two project rules #when an extension matches the second and is refused #then the second id still names its own rule", () =>
@@ -232,7 +260,7 @@ function randomBatch(seed: number) {
     if (value === undefined) throw Error("Missing choice")
     return value
   }
-  return Array.from({ length: pick([2, 3, 4]) }, (_, i) =>
+  const proposals = Array.from({ length: pick([2, 3, 4]) }, (_, i) =>
     proposal(
       i,
       pick(rules),
@@ -241,6 +269,15 @@ function randomBatch(seed: number) {
       pick(["yes", "no", "unsure"] as const),
     ),
   )
+  const intervening: Op = {
+    op: "new",
+    id: "6666666666",
+    key: "earlier",
+    t: 1,
+    text: pick(['Sort [about "reports"]', 'Label [about "reports, archives"]', 'Label [about "mail, reports"]']),
+    scope: pick(["global", "project"] as const),
+  }
+  return { proposals, atCommit: pick([log, log + line(intervening) + "\n"]) }
 }
 
 test.each(Array.from({ length: 200 }, (_, i) => 100 * i))(
@@ -249,18 +286,24 @@ test.each(Array.from({ length: 200 }, (_, i) => 100 * i))(
     withFile(async (file) => {
       for (let seed = start; seed < start + 100; seed++) {
         // given
-        const proposals = randomBatch(seed)
-        const run = batch(file, proposals)
+        const { proposals, atCommit } = randomBatch(seed)
+        const shared = seed % 2 === 0
+        if (shared) for (const [i, p] of proposals.entries()) p.call.quote = i + 1 + ". " + p.call.quote
+        const run = batch(file, proposals, shared, atCommit)
         // when
         const all = await run()
         // then
         const where = "seed " + seed + " " + JSON.stringify(proposals)
         const scopes = new Map<string, string>(rules.map((r) => [r.id, r.scope]))
-        for (const op of parseLog(all.log).ops) {
+        const events = parseLog(all.log).ops
+        for (const op of events) {
           if (!("scope" in op)) continue
           if (scopes.has(op.id)) expect(scopes.get(op.id), where).toBe(op.scope)
           if ((op.op === "new" || op.op === "again") && op.t > 1) {
-            const source = Number(JSON.parse(op.key)[0])
+            const receipt = events.find((s) => s.op === "source" && s.key === op.key && s.id === op.id)
+            const source = shared
+              ? proposals.findIndex((p) => receipt?.op === "source" && receipt.quote === p.call.quote)
+              : Number(JSON.parse(op.key)[0])
             expect(op.scope, where).toBe(proposals[source]?.scope)
           }
           scopes.set(op.id, op.scope)

@@ -329,23 +329,24 @@ export function parseAgreementProposal(value: unknown, index: number): Agreement
 // Save the original id because a check can reject any provisional extension.
 // Each pass follows only the extensions it actually made in this batch.
 export class BatchExtensions {
-  private readonly targets = new Map<string, { original: string; current: string }>()
+  private readonly original = new Map<string, string>()
+  private readonly current = new Map<string, string>()
 
   resolve(candidate: AgreementCandidate, use: "original" | "current" = "current") {
-    const target = candidate.action === "extend" && candidate.id && this.targets.get(candidate.id)
-    return target ? { ...candidate, id: target[use] } : candidate
+    const id = candidate.action === "extend" && candidate.id && this[use].get(candidate.id)
+    return id ? { ...candidate, id } : candidate
   }
 
   record(candidate: AgreementCandidate, decision: AdmissionResult) {
     if (candidate.action !== "extend" || !candidate.id || decision.outcome !== "superseded" || !decision.id) return
-    // An "again" names an independent rule, even when the wording is identical.
-    if (!decision.ops.some((op) => op.op === "new" && op.id === decision.id)) return
-    const target = this.targets.get(candidate.id) ?? { original: candidate.id, current: candidate.id }
-    target.current = decision.id
+    // An existing successor keeps its own identity. Only a fresh id depends on this proposal.
+    if (decision.ops.some((op) => op.op === "new" && op.id === decision.id))
+      this.original.set(decision.id, this.original.get(candidate.id) ?? candidate.id)
     for (const op of decision.ops) {
-      if (op.op === "retire" && op.to === decision.id) this.targets.set(op.id, target)
+      if (op.op !== "retire" || op.to !== decision.id) continue
+      for (const [id, current] of this.current) if (current === op.id) this.current.set(id, decision.id)
+      this.current.set(op.id, decision.id)
     }
-    this.targets.set(decision.id, target)
   }
 }
 
