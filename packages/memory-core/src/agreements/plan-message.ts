@@ -66,7 +66,7 @@ export function planMessage(records: readonly AgreementProposal[], base: Base): 
   const view = project(base.ops, options)
   const rows = [...view.rows, ...view.evicted, ...view.retired]
   const result: Plan[] = []
-  const members = records.flatMap((record) => {
+  function judge(record: AgreementProposal) {
     // Invalid evidence stays out of the groups. Keep the outcome for the writer's refusal diagnostics.
     function refuse(outcome: AdmissionResult["outcome"]) {
       result.push({ candidate: record.candidate, records: [record], quotes: [], decision: { outcome, ops: [] } })
@@ -105,7 +105,8 @@ export function planMessage(records: readonly AgreementProposal[], base: Base): 
     ])
     const priority = repeat ? 0 : hold?.why === "conflict" ? 1 : row ? 2 : 3
     return [{ record, c, context, place, decision, scope, row, fields, change, ids, key, priority }]
-  })
+  }
+  const members = records.flatMap(judge)
   type Member = (typeof members)[number]
   const order = (a: Member, b: Member) =>
     a.place.span[0] - b.place.span[0] ||
@@ -156,7 +157,7 @@ export function planMessage(records: readonly AgreementProposal[], base: Base): 
         missingMatter: verdict === "no_target",
         approvedScope: approvedScope ?? null,
       })
-    const places = [...new Map(parts.map((m) => [m.place.quote, m.place])).values()]
+    const places = [...new Map([first, ...parts].map((m) => [m.place.quote, m.place])).values()]
     if (places.length > 1) {
       const ops = [...decision.ops]
       for (const place of places.slice(1))
@@ -177,22 +178,34 @@ export function planMessage(records: readonly AgreementProposal[], base: Base): 
       return
     result.push({ candidate, decision, records: parts.map((m) => m.record), scope, quotes: places.map((p) => p.quote) })
   }
-  function extensions(parts: Member[], row: Row) {
-    const before = fieldsOf(row)
+  // Joining areas can create an id none of the individual extensions touched.
+  // Keep its original places, then compare the completed decision with the rest.
+  const joined = new Map<Member, Member[]>()
+  function combine(parts: Member[]) {
+    const extensions = parts.filter((m) => m.c.action === "extend")
+    const seed = extensions[0]
+    if (
+      !seed?.row ||
+      extensions.length < 2 ||
+      extensions.some((m) => m.row !== seed.row) ||
+      extensions.every((m) => m.key === seed.key)
+    )
+      return parts
+    const before = fieldsOf(seed.row)
     const added = new Map<string, string>()
-    const extra = parts.filter((m) => areas(m.c.about ?? "").some((a) => !coversArea(before, a)))
+    const extra = extensions.filter((m) => areas(m.c.about ?? "").some((a) => !coversArea(before, a)))
     const first = extra[0]
-    if (!first) return false
+    if (!first) return parts
+    const rest = parts.filter((m) => m.c.action !== "extend")
+    if (extra.length === 1) return [first, ...rest]
     for (const m of extra)
       for (const a of areas(m.c.about ?? ""))
         if (!coversArea(before, a) && !added.has(plain(a))) added.set(plain(a), a.trim())
-    if (extra.length === 1) {
-      emit(first, extra)
-      return true
-    }
-    const candidate = { ...first.c, about: added.get("everywhere") ?? [...added.values()].join(", ") }
-    const decision = admitAgreement(candidate, first.context)
-    if (decision.outcome.startsWith("held_")) {
+    const about = added.get("everywhere") ?? [...added.values()].join(", ")
+    const [combined] = judge({ ...first.record, candidate: { ...first.c, about } })
+    if (!combined) return parts
+    if (combined.decision.outcome.startsWith("held_")) {
+      if (rest.length) return parts
       for (const m of extra) {
         const written = m.change
         const held = written
@@ -201,14 +214,18 @@ export function planMessage(records: readonly AgreementProposal[], base: Base): 
               written.text,
               { messageId: m.c.source.messageId, t: written.t, quote: m.place.quote, span: m.place.span },
               base.ops,
-              row.id,
+              seed.row.id,
             )
           : m.decision
         emit(m, [m], m.c, held)
       }
-    } else emit(first, extra, candidate, decision)
-    return true
+      return []
+    }
+    joined.set(combined, extra)
+    return [combined, ...rest]
   }
+  type Group = { ready: Member[]; originals: Member[] }
+  const groups: Group[] = []
   for (const group of components(members.sort(order), connected)) {
     const readings = components(
       group,
@@ -221,29 +238,42 @@ export function planMessage(records: readonly AgreementProposal[], base: Base): 
           !intersects(items(a.c.about), items(b.c.about))
         ),
     )
-    const parts = readings.map((r) => r.reduce((x, y) => (careful(x, y) <= 0 ? x : y))).sort(order)
-    const first = parts[0]
+    const chosen = readings.map((r) => r.reduce((x, y) => (careful(x, y) <= 0 ? x : y))).sort(order)
+    const ready = combine(chosen)
+    if (ready.length) groups.push({ ready, originals: group })
+  }
+  const connectsAfterJoin = (a: Group, b: Group) =>
+    a.ready.some((x) => b.ready.some((y) => (joined.has(x) || joined.has(y)) && connected(x, y)))
+  for (const connectedGroups of components(groups, connectsAfterJoin)) {
+    const group = connectedGroups.flatMap((g) => g.ready).sort(order)
+    const combined = group.find((m) => joined.has(m))
+    const first = combined ?? group[0]
     if (!first) continue
-    if (parts.every((m) => m.key === first.key)) {
+    const parts = combined ? group.flatMap((m) => joined.get(m) ?? [m]).sort(order) : group
+    // A restatement of the entire resulting list supports the very same successor.
+    if (
+      group.every(
+        (m) =>
+          m.key === first.key ||
+          (combined?.change &&
+            m.decision.outcome === "admitted" &&
+            m.change?.id === combined.change.id &&
+            m.change.scope === combined.change.scope),
+      )
+    ) {
       if (!first.record.check && first.decision.outcome === "admitted" && parts.length > 1)
         for (const m of parts) emit(m, [m])
       else emit(first, parts)
       continue
     }
-    if (
-      parts.length > 1 &&
-      first.row &&
-      parts.every((m) => m.row === first.row && m.c.action === "extend") &&
-      extensions(parts, first.row)
-    )
-      continue
     const { date, source } = first.c
-    const rules = group.flatMap((m) =>
+    const originals = connectedGroups.flatMap((g) => g.originals).sort(order)
+    const rules = originals.flatMap((m) =>
       m.row ? [agreementDisplayText(m.row)] : m.fields ? [plainText(m.fields.text)] : [],
     )
     result.push({
       candidate: first.c,
-      records: group.map((m) => m.record),
+      records: originals.map((m) => m.record),
       quotes: [],
       decision: { outcome: "repeated", ops: [] },
       event: {
@@ -255,6 +285,11 @@ export function planMessage(records: readonly AgreementProposal[], base: Base): 
       },
     })
   }
+  // Split questions and completed groups go back into the order of their supporting places.
+  const position = new Map(members.map((member, i) => [member.record, i]))
+  const start = (plan: Plan) =>
+    plan.records.reduce((i, r) => Math.min(i, position.get(r) ?? members.length), members.length)
+  result.sort((a, b) => start(a) - start(b))
   // Capacity sees all the protected ids. A capacity decision never supplies evidence to another proposal.
   const protectedIds = new Set(result.flatMap((p) => p.decision.ops.flatMap((o) => ("id" in o ? [o.id] : []))))
   const prior = [...base.ops]

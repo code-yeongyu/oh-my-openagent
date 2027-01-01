@@ -650,3 +650,30 @@ test("two equal extensions keep the spelling and both sources of a single extens
     expect(together.changes.flatMap((o) => (o.op === "source" ? [o.quote] : []))).toEqual(quotes)
   }
 })
+
+test.each(["project", "global"] as const)(
+  "a joined %s extension and a third proposal for its successor",
+  async (scope) => {
+    const quotes = ["Also archive drafts.", "Also archive mail.", "Archive reports, drafts, mail."] as const
+    const run = prepare(quotes.join(" "), [["Archive", "reports", scope]])
+    for (const applies of ["project", "global"] as const)
+      for (const target of [undefined, 0]) {
+        const calls = [
+          { action: "extend", target: 0, about: "drafts", quote: quotes[0] },
+          { action: "extend", target: 0, about: "mail", quote: quotes[1] },
+          { action: "new", target, text: "Archive", about: "reports, drafts, mail", applies, quote: quotes[2] },
+        ]
+        for (const order of permutations(calls)) {
+          const out = await run(order)
+          if (applies === scope) {
+            expect(out.events).toEqual([])
+            expect(out.rules).toEqual([["Archive", "reports, drafts, mail", scope]])
+            expect(out.changes.flatMap((o) => (o.op === "source" ? [o.quote] : []))).toEqual([...quotes])
+          } else {
+            expect(out.events.map((e) => e.kind)).toEqual(["contradiction"])
+            expect(out.changes).toEqual([])
+          }
+        }
+      }
+  },
+)
