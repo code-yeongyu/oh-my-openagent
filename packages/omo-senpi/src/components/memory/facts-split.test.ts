@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { GitMemoryRepo, projectTranscriptEntries, readLedger } from "@oh-my-opencode/memory-core"
-import type { ChildSpec } from "@oh-my-opencode/senpi-task"
+import type { ChildSpec, ChildSessionListener } from "@oh-my-opencode/senpi-task"
 import type { FactsAgreementTool } from "./facts-agreement-tool"
 import type { FactsRecordTool } from "./facts-record-tool"
 import { FactsExtractorRunner, fixture, runnerOptions } from "./facts-runner.test-support"
@@ -98,12 +98,27 @@ async function split(
             waitForIdle: async () => ({ status: "completed" as const, finalResponse: '{"holds_again":"no"}' }),
           }
         }
+        let listener: ChildSessionListener | undefined
         let switched = learner === "unknown"
         return {
           ...handle,
-          effectiveModel: () => (switched ? { provider: "qa", id: "untested" } : handle.effectiveModel()),
+          subscribe(next: ChildSessionListener) {
+            listener = next
+            return () => {
+              listener = undefined
+            }
+          },
+          effectiveModel: () =>
+            switched
+              ? { provider: "qa", id: learner === "fallback" ? "gpt-6-luna" : "untested" }
+              : handle.effectiveModel(),
           waitForIdle: async () => {
-            if (learner === "fallback" && tool?.name === "record_agreement") switched = true
+            if (learner === "fallback" && tool?.name === "record_agreement") {
+              switched = true
+              listener?.({ type: "message_end", message: { role: "assistant", content: [], stopReason: "stop" } })
+              switched = false
+              listener?.({ type: "message_end", message: { role: "assistant", content: [], stopReason: "stop" } })
+            }
             return { status: "completed" as const, finalResponse: answer }
           },
         }
