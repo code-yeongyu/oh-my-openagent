@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import {
   admitAgreement,
   DEFAULT_AGREEMENTS_POLICY as policy,
+  decideCommand,
   decode,
   factsRecordsHash,
   line,
@@ -24,6 +25,7 @@ type Change = {
   about?: string
   applies?: string
   except?: string[]
+  until?: string
   once?: boolean
 }
 type Example = [string, Rule[], Change[], Rule[], number, string?]
@@ -506,7 +508,14 @@ function permutations<T>(items: T[]): T[][] {
 function prepare(
   message: string,
   prior: Rule[],
-  options: { unknown?: boolean; later?: string; unchecked?: boolean } = {},
+  options: {
+    unknown?: boolean
+    later?: string
+    unchecked?: boolean
+    inactive?: "retired" | "evicted" | "replaced"
+    atWrite?: boolean
+    copy?: boolean
+  } = {},
 ) {
   const ops: Op[] = []
   const ids = prior.map(([text, about, applies], i) => {
@@ -563,7 +572,24 @@ function prepare(
         },
       ],
     }
-  const before = { picture: "", log: ops.map((o) => line(o) + "\n").join("") }
+  const saved = [...ops]
+  if (options.inactive) {
+    const creation = ops.find((o) => o.op === "new")
+    if (creation?.op !== "new") throw Error("Missing original rule")
+    const { id } = creation,
+      t = Date.parse(sent) - 5000
+    const retire = decideCommand(saved, { op: "retire", id }, t).ops
+    if (options.inactive === "evicted") saved.push({ op: "evict", id, t, keys: [] })
+    else if (options.inactive === "replaced") {
+      const to = "aaaa000002"
+      saved.push(
+        { ...creation, id: to, text: 'Tag [about "releases"]', t, key: JSON.stringify(["tag", t]) },
+        ...retire.map((o) => ({ ...o, to })),
+      )
+    } else saved.push(...retire)
+    if (options.copy) saved.push({ ...creation, id: "bbbb000003", key: JSON.stringify(["other", creation.t]) })
+  }
+  const before = { picture: "", log: saved.map((o) => line(o) + "\n").join("") }
   return async (calls: (Change & { quote: string })[], answer = "yes") => {
     const raw = calls
       .map(({ target, once: _once, ...p }) => {
@@ -577,18 +603,25 @@ function prepare(
         })
       })
       .join("\n")
+    let asked = 0
     const { checks } = options.unchecked
       ? { checks: undefined }
-      : await checkAgreements(raw, payload, { ops, policy, picture: undefined }, async (prompt) => {
-          const { proposal: p } = JSON.parse(prompt)
-          const once = calls.some((c) => c.once && c.quote === p.quote && c.text === p.text)
-          return JSON.stringify({
-            holds_again: once ? "no" : message.startsWith(p.quote) ? answer : "yes",
-            words: p.quote,
-            matter: p.quote,
-            changes_scope: "yes",
-          })
-        })
+      : await checkAgreements(
+          raw,
+          payload,
+          { ops: options.atWrite ? ops : saved, policy, picture: undefined },
+          async (prompt) => {
+            asked++
+            const { proposal: p } = JSON.parse(prompt)
+            const once = calls.some((c) => c.once && c.quote === p.quote && c.text === p.text)
+            return JSON.stringify({
+              holds_again: once ? "no" : message.startsWith(p.quote) ? answer : "yes",
+              words: p.quote,
+              matter: p.quote,
+              changes_scope: "yes",
+            })
+          },
+        )
     const records = parseAgreementProposalsJsonl(raw, payload, () => {
       throw Error("Bad input")
     }).flatMap((r) => {
@@ -608,6 +641,7 @@ function prepare(
         })
         .sort(),
       changes,
+      asked,
       events: result.events,
     }
   }
@@ -767,3 +801,66 @@ test.each(["project", "global"] as const)("a saved proposal without confirmation
   ])
   expect(out.rules).toEqual([["Label", "reports", scope]])
 })
+
+test.each(["retired", "evicted"] as const)("a %s rule needs confirmation before it returns", async (inactive) => {
+  const quote = "Always sign releases."
+  const rule: Rule = ["Sign", "releases", "project"]
+  const run = prepare(quote, [rule], { inactive })
+  const call = { action: "new", text: "Sign", about: "releases", applies: "project", quote }
+  for (const proposal of [call, { action: "restate", target: 0, quote }]) {
+    expect((await run([proposal], "no")).rules).toEqual([])
+    const accepted = await run([proposal])
+    expect(accepted.asked).toBe(1)
+    expect(accepted.rules).toEqual([rule])
+    const late = await prepare(quote, [rule], { inactive, atWrite: true })([proposal])
+    expect(late.asked).toBe(0)
+    expect(late.changes).toEqual([])
+    const unchecked = await prepare(quote, [rule], { inactive, unchecked: true })([proposal])
+    expect(unchecked.changes).toEqual([])
+  }
+})
+
+test.each(["retired", "evicted", "active"] as const)(
+  "one task cannot revive or widen a rule in state %s",
+  async (inactive) => {
+    const quote = "Sign releases just this once."
+    const run = prepare(quote, [["Sign", "releases", "project"]], {
+      inactive: inactive === "active" ? undefined : inactive,
+    })
+    const out = await run([
+      {
+        action: "new",
+        text: "Sign",
+        about: "releases",
+        applies: inactive === "active" ? "global" : "project",
+        target: inactive === "active" ? 0 : undefined,
+        until: "task",
+        quote,
+      },
+    ])
+    expect(out.changes).toEqual([])
+  },
+)
+
+test("a live copy cannot bring back the id that already has a successor", async () => {
+  const quote = "Always sign releases."
+  const run = prepare(quote, [["Sign", "releases", "project"]], { inactive: "replaced", copy: true })
+  const out = await run([{ action: "new", text: "Sign", about: "releases", applies: "project", quote }])
+  expect(out.changes.map((o) => o.op)).toEqual(["refuse"])
+})
+
+test.each(["global", "project"] as const)(
+  "confirmation in another scope cannot restore a retired %s rule",
+  async (scope) => {
+    // given
+    const applies = scope === "global" ? "project" : "global"
+    const quote =
+      applies === "project" ? "In this project only, always label reports." : "Always label reports everywhere."
+    const run = prepare(quote, [["Label", "reports", scope]], { inactive: "retired" })
+    // when
+    const out = await run([{ action: "new", text: "Label", about: "reports", applies, quote }])
+    // then
+    expect(out.rules).toEqual([])
+    expect(out.changes.map((op) => op.op)).toEqual(["refuse"])
+  },
+)

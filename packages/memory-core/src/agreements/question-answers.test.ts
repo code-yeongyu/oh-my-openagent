@@ -181,8 +181,9 @@ test("a declined replacement cannot become a successor link when both rules are 
   // when
   a.ops.push(...b.ops)
   a.ops.push(...decideCommand(a.ops, { op: "retire", id: old }, start + 13).ops)
-  const repeat = a.save("Again", start + 14, wait)
+  const revival = a.save("Again", start + 14, wait)
   // then
-  expect(repeat.outcome).toBe("restated")
+  expect(revival).toMatchObject({ outcome: "admitted", id: old })
+  expect(a.view().rules.get(old)?.state).toBe("live")
   expect(a.view().rows).toHaveLength(2)
 })

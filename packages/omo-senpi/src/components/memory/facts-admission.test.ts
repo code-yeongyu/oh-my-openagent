@@ -653,9 +653,10 @@ test.each(["global", "project", "joined", "joined reversed", "same global", "cha
     // when
     const result = await new FactsExtractorRunner(options).launchPending()
     // then
-    // A report of m0 already has its receipt. Only a distinct earlier message adds a repetition.
-    expect(result.status).toBe(global && history !== "global" ? "no_facts" : "committed")
-    const { rows, retired } = await readLedger(repo)
+    // A project-only request cannot reaffirm the global rule that arrived during confirmation.
+    expect(result.status).toBe(global ? "no_facts" : "committed")
+    const { rows, retired, ops } = await readLedger(repo)
+    if (history === "global") expect(ops.filter((op) => op.op === "again")).toEqual([])
     if (joined) expect(rows[0]?.ids).toHaveLength(2)
     if (global) expect(retired).toHaveLength(0)
     expect(rows.map((r) => ({ scope: r.scope, about: decode(r.text).about }))).toEqual([

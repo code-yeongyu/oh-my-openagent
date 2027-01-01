@@ -890,3 +890,112 @@ test.each(["extend", "restate", "replace"] as const)(
     expect(view().rules).toEqual(before)
   },
 )
+
+test("an ended rule cannot be reaffirmed by id", () => {
+  const { say, admit, view } = ledger(rule(encode({ text: words, about: "code", until: "2027-01-05" })))
+  say("m", owner(words, 8))
+  expect(admit("m", { action: "restate", id: view().rows[0]?.id }).ops).toEqual([])
+})
+
+test("an agreement retired on another device stays retired after a one-time request", () => {
+  // given
+  const seed = rule(encode({ text: "Sign", about: "releases" }))
+  if (seed.op !== "new") throw Error("Missing rule")
+  const retirement = decideCommand([seed], { op: "retire", id: seed.id }, day(2)).ops
+  const other = ledger(seed)
+  // when
+  other.say("once", owner("Sign releases just this once.", 3))
+  other.admit("once", { text: "Sign", about: "releases", until: "task" })
+  // then
+  for (const union of [
+    [...other.ops, ...retirement],
+    [...retirement, ...other.ops],
+  ])
+    expect(
+      ledger(...union)
+        .view()
+        .rules.get(seed.id)?.state,
+    ).toBe("retired")
+})
+
+test("a new request with an exception cannot restore a broader instruction", () => {
+  // given
+  const seed = rule("Label")
+  if (seed.op !== "new") throw Error("Missing rule")
+  const retired = decideCommand([seed], { op: "retire", id: seed.id }, day(2)).ops
+  const { admit, say, view } = ledger(seed, ...retired)
+  // when
+  say("reports", owner("Always label reports except audits.", 3))
+  const answer = admit("reports", { text: "Label", about: "reports", except: ["audits"] })
+  // then
+  expect(answer.outcome).toBe("held_conflict")
+  expect(view().rows).toEqual([])
+})
+
+test.each(["global", "project"] as const)(
+  "repeating a %s rule cannot revive a manual copy with another scope",
+  (scope) => {
+    // given
+    const text = encode({ text: "Label", about: "reports" })
+    const active: Op = { op: "new", t: day(1), id: "abba000001", text, key: "active", scope }
+    const other: Op = {
+      op: "add",
+      t: day(1),
+      id: "abba000002",
+      text,
+      scope: scope === "project" ? "global" : "project",
+    }
+    const retired = [other, ...decideCommand([other], { op: "retire", id: other.id }, day(2)).ops]
+    for (const history of [
+      [active, ...retired],
+      [...retired, active],
+    ]) {
+      for (const candidate of [
+        { action: "restate" as const, id: active.id },
+        { text: "Label", about: "reports", applies: scope },
+      ]) {
+        // when
+        const { say, admit, view } = ledger(...history)
+        say(
+          "repeat",
+          owner(
+            scope === "project" ? "Keep labeling reports in this project only." : "Keep labeling reports everywhere.",
+            3,
+          ),
+        )
+        admit("repeat", candidate)
+        // then
+        expect(view().rules.get(other.id)?.state).toBe("retired")
+        expect(view().rows).toMatchObject([{ id: active.id, scope }])
+      }
+    }
+  },
+)
+
+test.each(["area", "scope"])("a request narrower in %s cannot bring a broad rule back at sync", (kind) => {
+  // given
+  const text = kind === "area" ? "Label" : encode({ text: "Label", about: "reports" })
+  const seed: Op = { op: "new", t: day(1), id: "abba000001", text, key: "old", scope: "global" }
+  const retirement = decideCommand([seed], { op: "retire", id: seed.id }, day(2)).ops
+  const other = ledger(seed)
+  // when
+  other.say(
+    "narrow",
+    owner(kind === "area" ? "Always label reports except audits." : "Always label reports here only.", 3),
+  )
+  other.admit("narrow", {
+    text: "Label",
+    about: "reports",
+    ...(kind === "area" && { applies: "global", except: ["audits"] }),
+  })
+  // then
+  for (const union of [
+    [...other.ops, ...retirement],
+    [...retirement, ...other.ops],
+  ])
+    expect(
+      ledger(...union)
+        .view()
+        .rules.get(seed.id)?.state,
+    ).toBe("retired")
+})

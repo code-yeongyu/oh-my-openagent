@@ -139,6 +139,12 @@ export function planMessage(records: readonly AgreementProposal[], base: Base): 
     const verdict = typeof check === "object" ? check.verdict : check
     const approvedScope = typeof check === "object" ? check.approvedScope : undefined
     if (
+      !base.confirming &&
+      !check &&
+      initial.ops.some((op) => op.op === "again" && view.rules.get(op.id)?.state !== "live")
+    )
+      return
+    if (
       needsAgreementCheck(initial) &&
       parts.some((m) => {
         const answer = m.record.check

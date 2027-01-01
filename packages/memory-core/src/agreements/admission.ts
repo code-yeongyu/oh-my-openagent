@@ -1,11 +1,13 @@
 import { isDeepStrictEqual } from "node:util"
 import { coversArea, replacementArea } from "./admission-area"
 import { cause, effectiveLog } from "./effective-log"
+import { normalizeAgreementText } from "./format"
 import { question, answerQuestion } from "./questions"
 import { decideMessage, type AgreementAct, type Decision } from "./decide"
 import {
   fieldsOf,
   onlyReachChanged,
+  plain,
   locateQuote,
   replaceable,
   liveReplacement,
@@ -229,13 +231,33 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
     const same = repeated(candidate, all, from, fields)
     if (same && (!old || same === old)) {
       const { id, text } = same
-      // Both would apply again, the old rule and the one that replaced it.
-      const successor = liveReplacement(same, ops, view)
-      if (successor) return ask("conflict", text, successor)
+      if (ended(same, now)) return none("held_task_only")
       const scope = old ? (candidate.applies ?? same.scope) : same.scope
+      const decision = decide({ op: "instruction", text, scope })
+      // One displayed rule can also match inactive ids on another device.
+      const inactive = new Set(
+        decision.ops.flatMap((op) => (op.op === "again" && view.rules.get(op.id)?.state !== "live" ? [op.id] : [])),
+      )
+      // An ordinary reaffirmation could undo a retirement received at the next sync.
+      if (candidate.until === "task" || (fields && ended(fields, now)))
+        return inactive.size || scope !== same.scope ? none("held_task_only") : { ...none("repeated"), id }
+      // Recognizing a standing rule does not authorize writing a wider instruction at the next sync.
+      if (
+        (fields &&
+          ((candidate.applies ?? scope) !== scope ||
+            normalizeAgreementText(encode(fields)) !== normalizeAgreementText(text, same.literal))) ||
+        (extending && plain(submitted.about) !== plain(fieldsOf(same).about))
+      )
+        return inactive.size ? ask("conflict", fields ? encode(fields) : text, id) : { ...none("restated"), id }
+      for (const row of view.retired) {
+        if (!row.ids.some((id) => inactive.has(id))) continue
+        const successor = liveReplacement(row, ops, view)
+        if (successor) return ask("conflict", text, successor)
+      }
+      if (inactive.size && context.missingMatter) return ask("no_target", text)
       if (scope !== same.scope && same.by === "human") return ask("conflict", text, same.id)
       if (scope !== same.scope && t <= lastWord(same, ops)) return none("held_outdated")
-      return landed(scope === same.scope ? "restated" : "superseded", decide({ op: "instruction", text, scope }), id)
+      return landed(scope !== same.scope ? "superseded" : inactive.size ? "admitted" : "restated", decision, id)
     }
     if (!fields) return none("unknown_rule")
     if (candidate.until === "task" || ended(fields, now)) return none("held_task_only")
@@ -320,6 +342,14 @@ export function checkExit(
       if (!editable.includes(id) || next.scope !== applies) return false
       if (rule.state === "live" && !ended(rule, now)) scopeChange = next.scope
     }
+  }
+  // A manual copy keeps its own scope on revival, even when the operation names another one.
+  for (const op of result.ops) {
+    if (op.op !== "again") continue
+    const next = after.rules.get(op.id)
+    if (next?.state !== "live" || view.rules.get(op.id)?.state === "live") continue
+    if (next.scope !== op.scope) return false
+    if (action === "restate" && candidate.id && next.scope !== view.rules.get(candidate.id)?.scope) return false
   }
   for (const op of retired) {
     const next = op.to && after.rules.get(op.to)

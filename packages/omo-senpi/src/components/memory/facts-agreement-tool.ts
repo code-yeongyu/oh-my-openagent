@@ -183,6 +183,7 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
           // A statement that writes nothing on its own can still contradict another about a live rule.
           const retry =
             (decision.outcome === "repeated" ||
+              decision.outcome === "restated" ||
               decision.outcome === "held_outdated" ||
               decision.outcome === "held_task_only" ||
               decision.outcome === "held_conflict") &&
