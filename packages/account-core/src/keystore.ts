@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto"
 import { basename } from "node:path"
+import { accountHome, ownOmoHome } from "./account-home"
 import type { z } from "zod"
 import { signInRoute } from "./accounts-gate"
 import { credentialSchema, type Credentials, serviceOrigin, SignInError } from "./protocol"
@@ -318,6 +319,7 @@ export function createSealedStore<T>(
           : null
   if (platformName === null) throw new SignInError("This platform has no supported OS credential store.")
   const key = { service: namespace, name: credentialId(api) }
+  const ownHome = ownOmoHome(home ?? accountHome()) !== undefined
   const slot = `${key.service}\n${key.name}`
   const helper = bindKeychainHelper({
     platform,
@@ -381,9 +383,11 @@ export function createSealedStore<T>(
   // #13116: a Mac whose login keychain stays locked (another user at the screen, nobody signed in) can opt in to OmO's
   // own keychain; the hint is the only place that names it, and nothing switches stores on its own.
   const lockedHint =
-    platform === "darwin"
-      ? " On an unattended Mac, omo account store enable keeps the sign-in in OmO's own keychain."
-      : ""
+    platform !== "darwin"
+      ? ""
+      : ownHome
+        ? " An omo with an OMO_HOME of its own keeps its sign-in only in the login keychain: over SSH, run security unlock-keychain first, or use the default omo home."
+        : " On an unattended Mac, omo account store enable keeps the sign-in in OmO's own keychain."
   const unavailable = (error: unknown) =>
     isLocked(error)
       ? new KeychainLockedError(`${platformName} is locked. Unlock it, then try again.${neverInAFile}${lockedHint}`)
