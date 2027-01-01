@@ -8,6 +8,44 @@ import { createCorpusRepo } from "./fixtures/reg007-corpus-helpers"
 import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 describe.skipIf(POSIX_WORKFLOW_ONLY)("release-state landing planner first-parent pin walk", () => {
+  test.each(["before", "restored", "after"])(
+    "#given a prior landing reverted %s the indirect pin merge #when landing its successor #then missing published history is refused",
+    (timing) => {
+      const f = createCorpusRepo("1.0.0")
+      f.add(1)
+      const previous = f.cut("1.0.1")
+      f.land(previous)
+      const landed = f.g("rev-parse", "HEAD")
+      f.g("switch", "-qc", "source", previous)
+      const pin = f.add(2)
+      f.put("source.txt", "after pin\n")
+      f.commit("extend source")
+      f.g("switch", "-q", "dev")
+      if (timing !== "after") {
+        f.g("revert", "-m", "1", "--no-edit", landed)
+        if (timing === "restored") f.g("revert", "--no-edit", "HEAD")
+      }
+      f.g("merge", "-q", "--no-ff", "-m", "merge indirect pin", "source")
+      if (timing === "after") f.g("revert", "-m", "1", "--no-edit", landed)
+      f.g("switch", "-q", "--detach", pin)
+      f.cut("1.0.2")
+      const base = f.sync(f.start)
+      const run = f.wake(["v1.0.0", "v1.0.1", "v1.0.2"])
+      if (timing !== "restored") {
+        expect(() => run.step("generate")).toThrow(/unrestored release-state revert of v1\.0\.1/)
+        expect(run.calls()).toBe("")
+      } else {
+        expect(run.step("generate")).toContain("Generated v1.0.2 landing")
+        run.finish()
+        const head = f.open("v1.0.2").head.sha
+        expect(f.g("show", `${head}:CHANGELOG.md`)).toContain("## [1.0.1]")
+        expect(f.g("ls-tree", "--name-only", head, fragment(1))).toBe("")
+        f.land(head)
+        expect(f.changelogGate("v1.0.2", base, head)).toContain("changelog-gate: PASS")
+      }
+    },
+  )
+
   test.each(["before", "with"])(
     "#given a pin on a prior tag whose state enters dev %s the pin merge, behind branch updates (#occ17) #when same-day cuts are projected #then only the new cut's fragment lands",
     (landing) => {

@@ -242,6 +242,21 @@ export function projectRelease(git: Git, stamp: string, base: string, tag: strin
     start = earlier
   }
   const blobs = readBlobs([...trees.values()].flatMap((notes) => [...notes.values()]))
+  // Entry at a merge can hide an earlier revert on dev. The pin's published history must survive
+  // on the final base, even when no transition in the replay interval exposes its removal.
+  const headings = (text: string) =>
+    new Set(
+      [...text.matchAll(/^## \[(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\] - \d{4}-\d{2}-\d{2}$/gm)].map((m) => `v${m[1]}`),
+    )
+  const sourceLog = target.cut.source.get("CHANGELOG.md")
+  const retained = headings(blobs.get(tree(base).get("CHANGELOG.md") ?? "") ?? "")
+  const missing = [...headings(blobs.get(sourceLog ?? "") ?? "")].filter((name) => !retained.has(name))
+  if (missing.length) {
+    const published = new Set(git("for-each-ref", "--format=%(refname:strip=2)", "refs/tags").trim().split("\n"))
+    for (const name of missing) {
+      if (published.has(name)) throw new Error(`unrestored release-state revert of ${name} on ${base}`)
+    }
+  }
   const projection = projectNotes(target.cut, tree(start), history, blobs)
   const baseVersion = version(git, base)
   const older = Bun.semver.order(tag.slice(1), baseVersion) < 0
