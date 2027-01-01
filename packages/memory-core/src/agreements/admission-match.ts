@@ -119,11 +119,10 @@ export function replaceable(old: Row, next: RowFields, scope: AgreementScope, fr
   return old.scope === scope && !!before.about && plain(before.about) === plain(next.about)
 }
 
-export function replaced(row: Row, ops: readonly Op[], view: Projection): boolean {
-  if (!view.retired.includes(row)) return false
-  return ops.some(
-    (op) => op.op === "retire" && !!op.to && row.ids.includes(op.id) && view.rules.get(op.to)?.state === "live",
-  )
+export function liveReplacement(row: Row, ops: readonly Op[], view: Projection): string | undefined {
+  if (!view.retired.includes(row)) return
+  for (const op of ops)
+    if (op.op === "retire" && op.to && row.ids.includes(op.id) && view.rules.get(op.to)?.state === "live") return op.to
 }
 
 /** A message that arrives late must not undo what the person has said since. */
@@ -139,4 +138,20 @@ export function lastWord(row: Row, ops: readonly Op[]): number {
 export function clashes(row: Row, next: RowFields): boolean {
   const { text, about } = fieldsOf(row)
   return sameSpeaker(row, next.from) && plain(text) === plain(next.text) && plain(about) === plain(next.about)
+}
+
+export function priorConflict(
+  ops: readonly Op[],
+  key: string,
+  from: string | undefined,
+  fields: RowFields | undefined,
+  target?: string,
+) {
+  for (const op of ops) {
+    if (op.op !== "refuse" || op.why !== "conflict" || op.key !== key || !sameSpeaker(op, from)) continue
+    if (target && op.target === target) return op.id
+    const old = decode(op.text)
+    if (fields && (old.about ? plain(old.about) === plain(fields.about) : plain(old.text) === plain(fields.text)))
+      return op.id
+  }
 }

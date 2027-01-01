@@ -34,13 +34,27 @@ export function withoutDeclined(ops: readonly Op[]): readonly Op[] {
   const keys = declinedMessages(ops)
   if (!keys.size) return ops
   const blocked = new Set<string>()
+  const missing = new Set<string>()
   const kept = ops.filter((op) => {
     if (op.op !== "new" && op.op !== "again") return true
     if (!keys.has(speakerOf(op.key, decode(op.text).from))) return true
+    if (op.op === "new") missing.add(op.id)
     blocked.add(JSON.stringify([op.id, op.t]))
     return false
   })
-  return kept.filter((op) => op.op !== "retire" || !op.to || !blocked.has(JSON.stringify([op.to, op.t])))
+  // A later instruction can be the first surviving evidence for this ID.
+  const first = new Map<string, Extract<Op, { op: "new" | "again" }>>()
+  for (const op of kept) {
+    if (op.op !== "again" || !missing.has(op.id)) continue
+    const prior = first.get(op.id)
+    if (!prior || compareOps(op, prior) < 0) first.set(op.id, op)
+  }
+  return kept.flatMap((op): Op[] => {
+    if (op.op === "retire" && op.to && blocked.has(JSON.stringify([op.to, op.t]))) return []
+    if (op.op === "seen" && op.by === "agent" && missing.has(op.id)) return []
+    if (op.op === "again" && first.get(op.id) === op) return [{ ...op, op: "new" }]
+    return [op]
+  })
 }
 
 function questionWords(row: string) {

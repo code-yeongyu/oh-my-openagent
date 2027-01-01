@@ -4,11 +4,12 @@ import { decideMessage, type AgreementAct, type Decision } from "./decide"
 import {
   locateQuote,
   replaceable,
-  replaced,
+  liveReplacement,
   lastWord,
   clashes,
   repeated,
   reportedRule,
+  priorConflict,
   ruleFields,
   sameSpeaker,
 } from "./admission-match"
@@ -162,11 +163,17 @@ function admitRule(
     const id = reportedRule(ops, messageKey(messageId, t), fields, speaker, quote, message)
     if (id) return { ...none("repeated"), id }
   }
+  const conflict = priorConflict(ops, messageKey(messageId, t), from, fields, candidate.replaces ?? candidate.id)
+  if (conflict) {
+    if (candidate.until === "task" || (fields && ended(fields, now))) return none("held_task_only")
+    return { ...none("held_conflict"), id: conflict }
+  }
   const same = repeated(candidate, all, from, fields)
   if (same && (!old || same === old)) {
     const { id, text } = same
     // Both would apply again, the old rule and the one that replaced it.
-    if (replaced(same, ops, view)) return ask("conflict", text, same.id)
+    const successor = liveReplacement(same, ops, view)
+    if (successor) return ask("conflict", text, successor)
     const scope = old ? (candidate.applies ?? same.scope) : same.scope
     if (scope !== same.scope && same.by === "human") return ask("conflict")
     if (scope !== same.scope && t <= lastWord(same, ops)) return none("held_outdated")

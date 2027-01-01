@@ -2,6 +2,8 @@ import { expect, test } from "bun:test"
 import { admitAgreement, type AgreementCandidate } from "./admission"
 import { decideCommand } from "./decide"
 import { line, parseLog, type Op } from "./ops"
+import { draw } from "./picture"
+import { parseAgreementsLedger } from "./format"
 import { project } from "./project"
 import { pickAgreementQuestions } from "./questions"
 import { DEFAULT_AGREEMENTS_POLICY as policy } from "./types"
@@ -20,7 +22,7 @@ function shuffle(seed: number) {
   return actions
 }
 
-function play(seed: number) {
+function play(seed: number, forced = false) {
   // given two devices with the same rules and a shared original message
   const start = Date.UTC(2027, 0, 1)
   let ops: Op[] = []
@@ -45,10 +47,13 @@ function play(seed: number) {
   let joined = false
   let replacement: string | undefined
   const actions = shuffle(seed)
+  if (forced) actions.unshift("hold", "ask", "decline")
+  let picture: string | undefined
+  let later: string | undefined
   // when
   for (const action of actions) {
     now++
-    if (action === "hold") question = save("Original", start + 2, pending)
+    if (action === "hold" && !question) question = save("Original", start + 2, pending)
     if (action === "ask" && question) {
       const batch = pickAgreementQuestions(ops, 3, now)
       if (batch) {
@@ -72,17 +77,26 @@ function play(seed: number) {
     }
     if (action === "late" && declined) save("Original", start + 2, { ...pending, replaces: c })
     if (action === "reporter") {
-      save("Original", start + 2, { text: "Verify", about: "C" }, joined ? ops : other)
+      const fields = { text: "Verify", about: "C" }
+      save("Original", start + 2, fields, joined ? ops : other)
+      if (forced && !joined && seed % 2) later = save("Later", now, fields, other)
     }
     if (action === "join") {
+      picture = draw(undefined, other, 3, now)
       ops.push(...other)
       joined = true
     }
     if (action === "replay" || action === "join") ops = parseLog([...ops, ...ops].reverse().map(line).join("\n")).ops
     // then
     const view = project(ops, { threshold: 3 })
+    if (joined && later && !view.rows.some((r) => r.id === later)) return "lost repeat"
+    if (declined && picture) {
+      picture = draw(picture, ops, 3, now)
+      if (parseAgreementsLedger(picture).items.some((r) => ![c, sharp, replacement, later].includes(r.id)))
+        return "picture"
+    }
     if (ops.some((o) => o.op === "answer" && o.t <= asked)) return "premature"
-    if (declined && view.rows.some((r) => ![c, sharp, replacement].includes(r.id))) return "declined"
+    if (declined && view.rows.some((r) => ![c, sharp, replacement, later].includes(r.id))) return "declined"
     if (question && view.refused.some((r) => r.id === question) === closed) return closed ? "reopened" : "unrelated"
   }
 }
@@ -92,7 +106,7 @@ test("shuffled reports, answers and joins preserve the person's decision at ever
   const failures = new Map<string, number>()
   // when
   for (let seed = 1; seed <= 400; seed++) {
-    const fault = play(seed)
+    const fault = play(seed) ?? play(seed, true)
     if (fault && !failures.has(fault)) failures.set(fault, seed)
   }
   // then

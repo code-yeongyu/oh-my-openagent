@@ -278,8 +278,9 @@ test("#given an older or unfitting message #when it asks to replace a rule #then
   expect(admit("now", { text: words, about: "C#", id: old?.id }).outcome).toBe("unclear_action")
   expect(admit("now", { text: words, about: "C#" }).outcome).toBe("held_conflict")
   expect(view().rows).toMatchObject([{ id: old?.id, text }])
+  say("confirm", owner("Use one header globally", 6))
   expect(
-    admit("now", { text: words, about: "C#", except: ["docs"], replaces: old?.id, applies: "global" }).outcome,
+    admit("confirm", { text: words, about: "C#", except: ["docs"], replaces: old?.id, applies: "global" }).outcome,
   ).toBe("superseded")
   expect(view().rows).toMatchObject([{ id: old?.id, scope: "global" }])
 })
@@ -309,7 +310,8 @@ test("#given a rule with an exception and an end #when a replacement leaves one 
   expect(admit("m", { ...next, until: "2027-03-01" }).outcome).toBe("held_conflict")
   expect(admit("m", { ...next, except: ["payments"] }).outcome).toBe("held_conflict")
   expect(view().rows).toMatchObject([{ id: old?.id, text }])
-  const all = admit("m", { ...next, except: ["Payments", "keys"], until: "2027-02-01" })
+  say("confirm", owner("Merge after a review except for payments and keys until February", 6))
+  const all = admit("confirm", { ...next, except: ["Payments", "keys"], until: "2027-02-01" })
   expect(all.outcome).toBe("superseded")
   expect(view().rows).toHaveLength(1)
 })
@@ -338,7 +340,9 @@ test("#given a replaced rule #when a conversation repeats the old one #then the 
   expect(admit("again", { text: words, about: "code" }).ops).toEqual([])
   expect(view().refused).toMatchObject([{ text, why: "conflict" }])
   expect(view().rows).toMatchObject([{ id: next.id }])
-  expect(admit("again", { text: words, about: "code", replaces: next.id }).outcome).toBe("superseded")
+  expect(admit("again", { text: words, about: "code", replaces: next.id }).outcome).toBe("held_conflict")
+  say("confirm", owner(words, 7))
+  expect(admit("confirm", { text: words, about: "code", replaces: next.id }).outcome).toBe("superseded")
   expect(view().rows).toMatchObject([{ id: old?.id }])
 })
 

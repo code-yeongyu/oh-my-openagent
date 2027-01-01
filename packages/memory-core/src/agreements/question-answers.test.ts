@@ -3,6 +3,8 @@ import { admitAgreement, type AgreementCandidate } from "./admission"
 import { decideCommand } from "./decide"
 import { line, parseLog, type Op } from "./ops"
 import { project } from "./project"
+import { draw, takeOver } from "./picture"
+import { parseAgreementsLedger, serializeAgreementsLedger } from "./format"
 import { pickAgreementQuestions } from "./questions"
 import { DEFAULT_AGREEMENTS_POLICY as policy } from "./types"
 
@@ -92,4 +94,63 @@ test.each(["task", "repeated"])("a %s reply closes the hold without adding a rul
   expect(answer.ops.map((o) => o.op)).toEqual(["answer"])
   expect(view().refused).toEqual([])
   expect(view().rows).toHaveLength(mode === "task" ? 0 : 1)
+})
+
+test.each([false, true])(
+  "a declined creation cannot leak from the picture and a later repeat survives, repeat=%s",
+  (repeat) => {
+    // given
+    const a = history()
+    const b = history()
+    const fields = { text: "Check", about: "C" }
+    const question = a.save("Original", start, { text: "Check" }).id
+    a.ask()
+    a.save("No", start + 12, { question, decline: true })
+    const saved = b.save("Original", start, fields)
+    if (!saved.id) throw Error("Missing offline rule")
+    if (repeat) expect(b.save("Later", start + 20, fields).outcome).toBe("restated")
+    // when
+    a.ops.push(...b.ops)
+    const before = draw(undefined, b.ops, 3, start + 30)
+    const after = draw(before, a.ops, 3, start + 30)
+    expect(a.view().rows.map((r) => r.id)).toEqual(repeat ? [saved.id] : [])
+    const items = parseAgreementsLedger(before).items.map(({ log, ...item }) => item)
+    const released = serializeAgreementsLedger(items)
+    a.ops.push(...takeOver(released, a.ops))
+    // then
+    expect(items).toHaveLength(1)
+    expect(parseAgreementsLedger(after).items.map((r) => r.id)).toEqual(repeat ? [saved.id] : [])
+    expect(a.view().rows.map((r) => r.id)).toEqual(repeat ? [saved.id] : [])
+    if (repeat) expect(a.save("Later", start + 20, fields).outcome).toBe("repeated")
+  },
+)
+
+test("a request to bring back a replaced rule conflicts with the live successor", () => {
+  // given
+  const { save, view, ops } = history()
+  const first = { text: "Wait", about: "C" }
+  const old = save("Original", start, first)
+  const next = save("Change", start + 1, { text: "Check", about: "C", replaces: old.id })
+  if (!next.id) throw Error("Missing successor")
+  // when
+  save("Again", start + 2, first)
+  const target = view().refused[0]?.target
+  ops.push(...decideCommand(ops, { op: "retire", id: next.id }, start + 3).ops)
+  // then
+  expect(target).toBe(next.id)
+  expect(view().refused).toEqual([])
+})
+
+test("an unanswered conflict cannot be reinterpreted as a replacement by another reporter", () => {
+  // given
+  const { save, view } = history()
+  const old = save("Original", start, { text: "Wait", about: "C" })
+  if (!old.id) throw Error("Missing original rule")
+  const proposal = { text: "Check", about: "C" }
+  const held = save("Check", start + 1, { ...proposal, conflictsWith: old.id })
+  // when
+  const retry = save("Check", start + 1, { ...proposal, text: "Verify", replaces: old.id })
+  // then
+  expect(retry).toEqual({ outcome: "held_conflict", ops: [], id: held.id })
+  expect(view().rows[0]?.id).toBe(old.id)
 })

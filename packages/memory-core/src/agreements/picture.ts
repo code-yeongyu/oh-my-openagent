@@ -97,7 +97,9 @@ export function draw(
   const { file, rows, other } = inspect(existing)
   const { rules } = project(ops, { threshold })
   const live = [...rules.values()].filter((rule) => rule.state === "live" && !ended(rule, now))
-  const pending = rows.filter(({ item }) => item.log && !rules.has(item.id))
+  const known = new Set(rules.keys())
+  for (const op of ops) if (op.op === "new") known.add(op.id)
+  const pending = rows.filter(({ item }) => item.log && !known.has(item.id))
   const events = ops.flatMap((op) => (op.op === "used" ? [op.ev] : []))
   const body =
     serializeAgreementsLedger(
