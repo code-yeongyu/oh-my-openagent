@@ -18,7 +18,12 @@ for (const prepared of [false, true]) {
         join(engine, "package.json"),
         '{"name":"@code-yeongyu/senpi","type":"module","exports":{".":"./dist/index.js","./runtime-manifest.json":"./dist/bundle/runtime-manifest.json"}}',
       )
-      writeFileSync(join(engine, "dist", "index.js"), "export {}\n")
+      writeFileSync(
+        join(engine, "dist", "index.js"),
+        `export const SettingsManager = { create: () => ({ getShellPath: () => undefined }) }
+export const locateBundledWindowsShell = async () => ({ kind: "missing" })
+`,
+      )
       writeFileSync(join(engine, "dist", "bundle", "runtime-manifest.json"), "{}\n")
       writeFileSync(join(engine, "dist", "bundle", "cli.js"), "export {}\n")
       if (prepared) writeFileSync(join(engine, ".omo-engine-prepared"), "0.0.0-test\n")
