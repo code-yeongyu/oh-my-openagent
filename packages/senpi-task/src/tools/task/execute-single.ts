@@ -60,6 +60,7 @@ export async function runSpawn(deps: TaskToolDeps, input: RunSpawnInput): Promis
     return result(selection.error.message, {
       task_id: "",
       status: "invalid_arguments",
+      isError: true,
       mode: "spawn",
       reason: selection.error.message,
     })

@@ -31,7 +31,7 @@ function result(text: string, details: TaskToolDetails): AgentToolResult<TaskToo
 }
 
 function invalidArguments(message: string): AgentToolResult<TaskToolDetails> {
-  return result(message, { task_id: "", status: "invalid_arguments", mode: "spawn", reason: message })
+  return result(message, { task_id: "", status: "invalid_arguments", mode: "spawn", reason: message, isError: true })
 }
 
 /**

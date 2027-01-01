@@ -38,6 +38,7 @@ export function failedStartDetail(
         name: start.name,
         status: "error",
         error_message: start.error_message,
+        isError: true,
         ...(start.failure_kind === undefined ? {} : { failure_kind: start.failure_kind }),
         ...(start.failure_reason === undefined ? {} : { failure_reason: start.failure_reason }),
         ...(skills === undefined ? {} : { skills }),
