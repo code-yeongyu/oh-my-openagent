@@ -184,22 +184,16 @@ test("#given a breach #when a resend changes only applies #then it records one e
   })
 })
 
-for (const action of ["new", "broken"] as const) {
-  test(`#given a new call naming an existing rule #when clarified as ${action} #then only the clarification is written`, async () => {
-    const failures: string[] = []
-    const { tool, extractionPath } = await fixture([known], (reason) => failures.push(reason))
-    const rule = params("u1")
-    const ambiguous = await tool.execute("ambiguous", { ...rule, id: known.id })
-    expect(ambiguous.isError).toBe(true)
-    const reply = JSON.stringify(ambiguous.content)
-    expect(reply).toContain(known.id)
-    expect(reply).toContain(known.text)
-    expect(failures).toEqual([])
-    const corrected = action === "new" ? rule : { action, quote, id: known.id, source: rule.source, date: rule.date }
-    expect((await tool.execute("corrected", corrected)).isError).not.toBe(true)
-    expect(JSON.parse(await readFile(extractionPath, "utf8"))).toEqual(corrected)
-  })
-}
+test("a new call naming a rule reaches confirmation without permission to edit", async () => {
+  // given
+  const { tool, extractionPath } = await fixture([known])
+  const call = { ...params("u1"), id: known.id }
+  // when
+  const reply = await tool.execute("named", call)
+  // then
+  expect(reply.isError).not.toBe(true)
+  expect(JSON.parse(await readFile(extractionPath, "utf8"))).toEqual(call)
+})
 
 test("#given a rejected source #when only ignored arguments and key order change #then the same refusal ends the loop", async () => {
   const { tool } = await fixture()
@@ -428,7 +422,7 @@ test.each([
   },
 )
 
-test("#given a new rule naming a known id #when the writer reads it too #then both ask for a clear action", async () => {
+test("#given a new rule naming a known id #when the writer reads it too #then neither edits without confirmation", async () => {
   // given
   const { tool } = await fixture([known])
   const ambiguous = { ...params("u1"), id: known.id }
@@ -439,9 +433,9 @@ test("#given a new rule naming a known id #when the writer reads it too #then bo
   const reply = await tool.execute("ambiguous", ambiguous)
   const result = previewAgreementRecords(before, records, { maxItems: 128, needsHumanThreshold: 3 })
   // then
-  expect(reply.isError).toBe(true)
+  expect(reply.isError).not.toBe(true)
   expect(result.images).toBeUndefined()
-  expect(refused).toEqual([0])
+  expect(refused).toEqual([])
 })
 
 test("#given missing information #when the person is asked #then the answer explains what the extractor can do", async () => {

@@ -79,23 +79,12 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
     await fail("invalid_extraction", describe(error))
     return { status: "failed", runId }
   }
-  const notices: [string, string][] = []
-  function notify() {
-    for (const [session, message] of notices) {
-      try {
-        input.options.notifyAgreement?.(session, message)
-      } catch {
-        input.logger?.warn("Could not display an agreement notice", { runId })
-      }
-    }
-  }
   async function unchanged(): Promise<FactsLaunchResult> {
     if (ledger.retryIfUnchanged) {
       await fail("child_exit", "incomplete extraction saved no facts or agreements")
       return { status: "failed", runId }
     }
     await terminal.succeed(runDir, runId, "no_facts", batch)
-    notify()
     return { status: "no_facts", runId }
   }
   if (!extraction) return unchanged()
@@ -112,7 +101,6 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
       people: resolveFactsPeopleRouting(config, input.identity.id),
       identity: input.identity,
       logger: input.logger,
-      notifyAgreement: (session, message) => notices.push([session, message]),
       withWriterLock: input.withWriterLock,
       retryDelay: input.options.retryDelay,
       random: input.options.random,
@@ -138,6 +126,5 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
   }
   if (applied.outcome === "unchanged") return unchanged()
   await terminal.succeed(runDir, runId, "committed", batch, applied.sha)
-  notify()
   return { status: "committed", runId, sha: applied.sha }
 }

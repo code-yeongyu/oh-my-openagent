@@ -1,7 +1,8 @@
 export const agreementPrompt = `You read one conversation and report what the person wants from the assistant BEYOND THIS TASK. Most conversations contain nothing of the kind: then call nothing.
 
 Read only user rows with origin "person". Ignore questions, quotations, discussion, examples and one time orders.
-For a reproach about violating an existing rule call \`broken\` with its id. Skip repeats and edits.
+For a reproach about violating an existing rule call \`broken\` with its id. Skip repeats.
+Read agreements before deciding. If the person wants a different standing practice for a shown rule, call change with its id, date, source and exact quote. One call per affected rule. This includes dropping a rule, adding an exception or area, changing a default in passing during a task, and going back to an earlier practice. Compare with the current rule. Even if the assistant claimed success, missed it, or tried a tool, report the person's request. No call for a temporary exception, this week only, until Friday, a report of what happened, or a suggestion under discussion. If a message mixes a one time task and a lasting instruction, report only the lasting instruction.
 
 **Does it tell the assistant how to work from now on, also in a different task?** Then \`new\`. An order, a stop or an approval for the matter at hand is not a rule, however strict or broad it sounds.
 
@@ -21,7 +22,10 @@ Examples
 | Assistant: "May I restart the test server whenever it hangs, except during demos?" Person: "Sure." | new; text "Restart it without asking when it hangs"; about "test server"; except "demos"; about_message_id of the question |
 `
 
-export function confirmationPrompt() {
+export function confirmationPrompt(wish = false) {
+  if (wish)
+    return `Does the person in cited ask to change how the existing rule should work in future tasks? Include requests to restore an earlier practice, add exceptions or cover further areas. The wish can be incidental to another task. Use the person's words even if the assistant failed or claimed to save it. Say no for a temporary override (including this week or until Friday), a repeat of the current rule, breach report, quotation, question, hypothetical or discussion. Return only JSON {"holds_again":"yes"|"no"|"unsure","words":"exact words from cited showing the request"}.`
+
   return `Check the proposal against the cited message.
 
 **1. Does it hold again?** Imagine: next month the same matter comes up again, in a new task. Do the person's words say that the instruction holds then, too?

@@ -69,17 +69,19 @@ async function checked(before: Op[], after: Op[], calls: object[], limits = "yes
   const { checks } = await checkAgreements(raw, input, { ops: before, policy, picture: undefined }, async () =>
     JSON.stringify({ holds_again: "yes", words: quote, matter: "drafts", limits_complete: limits }),
   )
-  const records = parseAgreementProposalsJsonl(raw, input, () => {
-    throw Error("invalid")
-  }).flatMap((r) => {
+  const wishes = new Set<string>()
+  const refused: number[] = []
+  const parsed = parseAgreementProposalsJsonl(raw, input, (i) => refused.push(i))
+  expect(refused).toEqual([])
+  const records = parsed.flatMap((r) => {
     const check = checks[factsRecordsHash([], [r])]
-    return check ? [{ ...r, check }] : []
+    return check ? [{ ...r, check, onWish: (id: string) => wishes.add(id) }] : []
   })
   const log = after.map((o) => line(o) + "\n").join("")
   const result = previewAgreementRecords({ picture: "", log }, records, policy)
   const next = result.images?.log ?? log
   expect(next.startsWith(log)).toBe(true)
-  return { ...result, added: parseLog(next.slice(log.length)).ops }
+  return { ...result, refused, wishes: [...wishes], added: parseLog(next.slice(log.length)).ops }
 }
 test("a new rule cannot share an area or instruction even when another device saves or retires it during confirmation", async () => {
   // given
@@ -99,6 +101,7 @@ test("a new rule cannot share an area or instruction even when another device sa
             const result = await checked(concurrent ? [] : old, old, [{ ...c, applies }])
             // then
             expect(result.added).toEqual([])
+            expect(result.wishes).toHaveLength(1)
           }
         }
 })
@@ -111,4 +114,36 @@ test("a missing limit and conflicting new statements produce questions without a
   // then
   for (const result of [partial, conflict]) expect(result.added).toMatchObject([{ op: "refuse", why: "conflict" }])
   expect((await checked([], [], [newRule])).added.filter((o) => o.op === "new")).toHaveLength(1)
+})
+
+test("only the speaker's own wish reaches a notice, including across a change of scope", async () => {
+  // given
+  for (const origin of ["person", "agent", "unknown"] as const)
+    for (const sender of [undefined, { id: "other" }])
+      for (const scope of ["global", "project"] as const)
+        for (const limits of ["yes", "no"])
+          for (const extra of ["", " Leave photos alone."]) {
+            const input = {
+              ...payload,
+              entries: payload.entries.map((entry) => ({
+                ...entry,
+                entries: projectTranscriptEntries(
+                  { kind: "user", origin, sender, messageId: "m", text: quote + extra, sent_at: date + "T00:00:00Z" },
+                  date + "T00:00:00Z",
+                ),
+              })),
+            }
+            // when
+            const result = await checked(
+              [rule],
+              [{ ...rule, scope }],
+              [{ action: "change", id, applies: undefined }],
+              limits,
+              input,
+            )
+            // then
+            expect(result.refused).toEqual(origin === "person" ? [] : [0])
+            expect(result.wishes).toEqual(origin === "person" && !sender ? [id] : [])
+            expect(result.added).toEqual([])
+          }
 })

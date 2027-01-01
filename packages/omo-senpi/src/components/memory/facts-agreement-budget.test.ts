@@ -151,8 +151,8 @@ test.each([
   [60170, 212000, true],
   [30085, 120000, true],
   [30000, 120000, true],
-  [32000, 120000, true],
-  [32400, 120000, false],
+  [32000, 120000, false],
+  [31500, 120000, true],
   [29500, 120000, true],
 ] as const)("both full child requests fit separately at %i characters", async (length, contextWindow, fitsRule) => {
   // given

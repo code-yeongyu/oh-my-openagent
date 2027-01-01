@@ -158,11 +158,6 @@ export function createMemoryRuntimeWiring(
       // A facts launch handed no selection (unpark, reconcile, final delta) may use the current
       // session's model only when that session belongs to this identity: never another agent's.
       resolveSessionModel: () => ownSessionModel(identity),
-      notifyAgreement(sessionId, message) {
-        const live = liveSession?.()
-        if (live?.sessionId === sessionId && resolveContext(sessionId)?.identity === identity.identity)
-          live.ui?.notify(message, "warning")
-      },
       env: options.env,
       ...(options.logger === undefined ? {} : { logger: options.logger }),
     })

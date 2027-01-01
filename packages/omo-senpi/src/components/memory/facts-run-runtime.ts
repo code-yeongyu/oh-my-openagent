@@ -1,3 +1,5 @@
+import { queueWish, wishMarker } from "./wish-notice"
+export { attendWishes, leaveWishes } from "./wish-notice"
 import { join } from "node:path"
 import { readFile } from "@oh-my-opencode/memory-core/fs"
 import {
@@ -41,10 +43,19 @@ export async function prepareFactsExtraction(
   if (!ledger.applyRecovery && !claimsUser && !raw.trim()) return extracted.length ? { records: extracted } : undefined
 
   // A new plan needs the journal as it stands after acquiring the writer lock, including on retry.
-  if (!ledger.applyRecovery) return { records: extracted, recheck: checkSources }
+  const pending = new Map<string, NonNullable<ReturnType<typeof wishMarker>>>()
+  if (!ledger.applyRecovery)
+    return {
+      records: extracted,
+      recheck: checkSources,
+      async deliverWishes(dir: string) {
+        for (const item of pending.values()) await queueWish(dir, item)
+      },
+    }
   return checkSources()
 
   async function checkSources() {
+    pending.clear()
     let records = extracted
     const refused = new Set<number>()
     const onRefused = (index: number) => refused.add(index + 1)
@@ -64,7 +75,16 @@ export async function prepareFactsExtraction(
         : parsed?.flatMap((proposal) => {
             const check = checks[factsRecordsHash([], [proposal])]
             if (!check) return []
-            return [{ ...proposal, check }]
+            return [
+              {
+                ...proposal,
+                check,
+                onWish(id: string) {
+                  const item = wishMarker(proposal, id)
+                  if (item) pending.set(item.name, item)
+                },
+              },
+            ]
           })
     let agreements =
       proposals ??

@@ -1,0 +1,75 @@
+import { createHash } from "node:crypto"
+import { join } from "node:path"
+import { mkdir, readdir, rm, existsSync } from "@oh-my-opencode/memory-core/fs"
+import type { AgreementProposal } from "@oh-my-opencode/memory-core"
+
+function key(...parts: unknown[]) {
+  return createHash("sha256").update(JSON.stringify(parts)).digest("hex")
+}
+type Surface = { sender?: string; show: (line: string) => boolean }
+const open = new Map<string, Surface>()
+const make = (dir: string) => mkdir(dir, { recursive: true, mode: 0o700 })
+function sessionPath(dir: string, session: string) {
+  return join(dir, "wish-sessions", key(session))
+}
+
+export function wishMarker(proposal: AgreementProposal, id: string) {
+  const { sessionId, messageId } = proposal.candidate.source
+  const said = proposal.evidence(sessionId, messageId)
+  if (said?.origin !== "person" || !said.sentAt || !said.text) return
+  const language = /\p{Script=Hangul}/u.test(said.text) ? "ko" : "en"
+  const date = said.sentAt.slice(0, 10)
+  return {
+    sessionId,
+    sender: said.sender?.id,
+    name: [key(sessionId), key(messageId, said.sentAt), id, language, date].join("."),
+  }
+}
+
+export async function queueWish(dir: string, item: NonNullable<ReturnType<typeof wishMarker>>) {
+  const { sessionId, sender, name } = item
+  const path = join(dir, "wishes", key(sender), name)
+  await make(path)
+  const live = open.get(sessionPath(dir, sessionId))
+  if (live && live.sender === sender) await show(path, name, live, false)
+}
+
+async function show(path: string, name: string, surface: Surface, dated: boolean) {
+  const [, , id, language, date] = name.split(".")
+  const line =
+    (dated ? date + " " : "") +
+    (language === "ko"
+      ? `규칙 ${id}은 아직 변경되지 않았어요. /agreements에서 변경해 주세요.`
+      : `Rule ${id} has not changed yet. Use /agreements to change it.`)
+  const claim = join(path, "shown")
+  if (!(await make(claim))) return
+  let shown = false
+  try {
+    shown = surface.show(line)
+  } finally {
+    if (!shown) await rm(claim, { recursive: true, force: true })
+  }
+}
+
+export async function attendWishes(dir: string, session: string, surface: Surface) {
+  const current = sessionPath(dir, session)
+  open.set(current, surface)
+  await rm(join(current, "closed"), { recursive: true, force: true })
+  const folder = join(dir, "wishes", key(surface.sender))
+  const names = await readdir(folder).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return []
+    throw error
+  })
+  for (const name of names) {
+    if (!/^[a-f0-9]{64}\.[a-f0-9]{64}\.[a-f0-9]{10}\.(en|ko)\.\d{4}-\d{2}-\d{2}$/.test(name)) continue
+    const original = join(dir, "wish-sessions", name.slice(0, 64))
+    if (original !== current && !existsSync(join(original, "closed"))) continue
+    if (open.get(current) !== surface) return
+    await show(join(folder, name), name, surface, original !== current)
+  }
+}
+export async function leaveWishes(dir: string, session: string) {
+  const current = sessionPath(dir, session)
+  open.delete(current)
+  await make(join(current, "closed"))
+}

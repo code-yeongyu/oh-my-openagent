@@ -32,7 +32,7 @@ export interface AdmissionEvidence {
 export interface AgreementCandidate {
   readonly question?: string
   readonly decline?: boolean
-  readonly action: "new" | "extend" | "restate" | "broken" | "propose-retire"
+  readonly action: "change" | "new" | "extend" | "restate" | "broken" | "propose-retire"
   readonly date: string
   readonly source: AgreementSourceEvent
   readonly id?: string
@@ -330,7 +330,7 @@ function landed(outcome: AdmissionOutcome, decision: Decision, id = firstId(deci
 }
 
 // An invalid transition returns false. A change of scope returns the direction requiring approval.
-export function checkExit(
+function checkExit(
   candidate: AgreementCandidate,
   context: AdmissionContext,
   result: AdmissionResult,

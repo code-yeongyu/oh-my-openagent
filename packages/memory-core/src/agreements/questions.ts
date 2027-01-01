@@ -52,18 +52,6 @@ function boundedQuote(quote: string) {
   return Array.from(quote).slice(0, 240).join("")
 }
 
-export function citations(quotes: readonly string[]) {
-  const parts = [...new Set(quotes)].map((q) => Array.from(q))
-  let left = 240 - (parts.length - 1)
-  let remaining = parts.length
-  for (const part of parts.toSorted((a, b) => a.length - b.length)) {
-    const limit = Math.floor(left / remaining--)
-    if (part.length > limit) part.splice(limit - 1, Infinity, "…")
-    left -= part.length
-  }
-  return parts.map((p) => p.join("")).join(" ")
-}
-
 export function question(
   why: HoldReason,
   text: string,

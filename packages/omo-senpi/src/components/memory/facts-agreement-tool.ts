@@ -33,7 +33,7 @@ const optionalText = (description?: string) =>
 
 const FactsAgreementParams = Type.Object(
   {
-    action: Type.Union([Type.Literal("new"), Type.Literal("broken")]),
+    action: Type.Union([Type.Literal("new"), Type.Literal("change"), Type.Literal("broken")]),
     id: optionalText(),
     applies: Type.Optional(
       Type.Union([Type.Literal("global"), Type.Literal("project"), blank, Type.Null(), emptyList], {
@@ -67,7 +67,8 @@ type FactsAgreementParams = Static<typeof FactsAgreementParams>
 
 export const factsAgreementContract = {
   name: FACTS_AGREEMENT_TOOL_NAME,
-  description: "Report a new standing rule or a breach of an existing rule. Cite the person’s words.",
+  description:
+    "Report a new rule, a wish to change a shown rule (change with id), or a breach. Cite the person’s words.",
   parameters: FactsAgreementParams,
 }
 
@@ -130,14 +131,11 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
             return mistakes ? closedClaim() : checkQuote()
           }
           if (typeof args.quote !== "string" || !args.quote.trim()) return wrongQuote()
-          if (args.action !== "new" && args.action !== "broken") return invalidFields("Unknown action.")
+          if (args.action !== "new" && args.action !== "change" && args.action !== "broken")
+            return invalidFields("Unknown action.")
           const candidate = resolveAgreementTargets(parseAgreementProposal(args, count), { ops: base, policy })
           if (typeof candidate === "string") return invalidFields(candidate)
           if (candidate.replaces || candidate.conflictsWith) return invalidFields("Cannot edit an existing rule.")
-          if (candidate.action === "new" && candidate.id) {
-            const known = input.payload.agreements?.find((item) => item.id === candidate.id)
-            return invalidFields("Cannot edit rule " + candidate.id + " " + (known?.text ?? ""))
-          }
           const { aboutMessageId, ...fields } = candidate
           const line = canonicalCall({ ...fields, about_message_id: aboutMessageId }) + "\n"
           const prior = writes.get(line)
@@ -150,6 +148,7 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
           if (decision.outcome === "held_not_said") return wrongQuote()
           if (decision.outcome === "admitted" && decision.id) provisional.add(decision.id)
           if (
+            decision.touched ||
             decision.ops.length ||
             needsAgreementCheck(decision) ||
             (candidate.action === "broken" && candidate.id && provisional.has(candidate.id))
@@ -163,7 +162,9 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
             count++
             bytes += lineBytes
           }
-          const reply = answer(decision, policy.maxItems, candidate.text)
+          const reply = decision.touched
+            ? result("Noted the request. The rule is unchanged.", false)
+            : answer(decision, policy.maxItems, candidate.text)
           writes.set(line, reply)
           return reply
         })

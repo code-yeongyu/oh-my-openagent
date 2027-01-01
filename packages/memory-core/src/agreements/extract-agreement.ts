@@ -27,14 +27,18 @@ export function extractAgreement(
       ? admitAgreement(candidate, context)
       : none("held_not_person")
   }
-  if (candidate.action !== "new") return none("repeated")
-  if (candidate.id) return none("unclear_action")
+
   if (candidate.replaces || candidate.conflictsWith) return none("repeated")
   const from = said.sender && speakerName(said.sender)
-  const fields = ruleFields(candidate, from)
-  if (!fields || candidate.until === "task" || ended(fields, context.now ?? Date.now())) return none("held_task_only")
   const view = project(context.ops, { threshold: context.policy.needsHumanThreshold })
   const rows = [...view.rows, ...view.evicted, ...view.retired].filter((r) => sameSpeaker(r, from))
+  if (candidate.action === "change" || (candidate.action === "new" && candidate.id)) {
+    const row = rows.find((r) => r.ids.includes(candidate.id ?? ""))
+    return row ? { ...none("held_conflict"), touched: row.id } : none("unknown_rule")
+  }
+  if (candidate.action !== "new") return none("repeated")
+  const fields = ruleFields(candidate, from)
+  if (!fields || candidate.until === "task" || ended(fields, context.now ?? Date.now())) return none("held_task_only")
   const proposed = meaning(fields, candidate.applies)
   const same = rows.find((r) => satisfies(meaning(fieldsOf(r), r.scope), proposed))
   if (same) return { ...none("repeated"), id: same.id }

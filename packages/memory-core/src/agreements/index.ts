@@ -48,6 +48,7 @@ export {
   agreementEvidence,
   agreementActionFields,
   type AgreementCheck,
+  type AgreementProposal,
   needsAgreementCheck,
   parseAgreementProposal,
   resolveAgreementTargets,
@@ -62,7 +63,6 @@ export { project as projectAgreements, episodes, type Episode, type Projection a
 export { groupNotices } from "./episodes"
 export {
   decideCommand,
-  decideMessage,
   type AgreementCommand,
   type AgreementMessage,
   type Decision as AgreementDecision,

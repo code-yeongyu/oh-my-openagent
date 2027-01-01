@@ -98,8 +98,8 @@ export function parseAgreementRecordsJsonl(
   )
 }
 
-type Verdict = "incomplete" | "yes" | "no_target" | "bypass"
-export type AgreementCheck = Verdict | { verdict: Verdict }
+type Verdict = "wish" | "incomplete" | "yes" | "no_target" | "bypass"
+export type AgreementCheck = Verdict | { verdict: Verdict; target?: string }
 
 export function needsAgreementCheck({ outcome }: AdmissionResult) {
   return (
@@ -115,6 +115,7 @@ export interface AgreementProposal {
   readonly check?: AgreementCheck
   readonly candidate: AgreementCandidate
   readonly evidence: AdmissionContext["evidence"]
+  onWish?(id: string): void
   onRefused(): void
 }
 
@@ -225,6 +226,7 @@ export function agreementEvidence(payload: FactsPayload): AdmissionContext["evid
 // The session validates arguments before calling the tool. The writer reads the same fields on replay.
 export function agreementActionFields(input: Record<string, unknown>): Record<string, unknown> {
   const { action, id, quote, source, date, reason, about } = input
+  if (action === "change") return { action, id, quote, source, date }
   if (action === "extend") return { action, id, quote, source, date, about }
   if (action === "new") {
     const { reason: _ignored, ...fields } = input
@@ -258,6 +260,7 @@ export function parseAgreementProposal(value: unknown, index: number): Agreement
   const { action, applies, quote, except } = r
   if (
     action !== "new" &&
+    action !== "change" &&
     action !== "extend" &&
     action !== "restate" &&
     action !== "broken" &&

@@ -16,9 +16,19 @@ export interface AgreementFlaggedRecord {
 export type AgreementNoticeRecord =
   AgreementFlaggedRecord | AgreementRefusal | { readonly text: string; readonly details: string }
 
-export const renderAgreementFlaggedEntry: EntryRenderer<AgreementNoticeRecord> = (entry, options, theme) => {
+export const renderAgreementFlaggedEntry: EntryRenderer<AgreementNoticeRecord | { wish: string }> = (
+  entry,
+  options,
+  theme,
+) => {
   const record = entry.data
   if (!record) return undefined
+  if ("wish" in record)
+    return {
+      render: (width: number) =>
+        wrapTextWithAnsi(theme.fg("warning", stripDisplayControls(normalizeRendererText(record.wish))), width),
+      invalidate: () => {},
+    }
   const text = stripDisplayControls(normalizeRendererText(record.text))
   if ("maxItems" in record || "details" in record) {
     const line =

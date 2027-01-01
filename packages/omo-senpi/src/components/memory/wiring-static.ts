@@ -1,3 +1,4 @@
+import { AGREEMENT_FLAGGED_ENTRY_TYPE } from "./agreement-notice"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 
@@ -136,6 +137,8 @@ export function registerMemoryStatic(input: {
     ...(entryApi === undefined ? {} : { appendEntry: (customType, data) => entryApi.appendEntry(customType, data) }),
     onWarn: (message, detail) => options.logger?.warn(message, detail),
   })
+  const wishTurns = registerQuestionTurns(pi, options.env, true)
+  const attending = new Map<string, { dir: string }>()
   const promptHandler = createPromptHandler({
     resolveContext,
     cache: promptCache,
@@ -184,6 +187,47 @@ export function registerMemoryStatic(input: {
         lastEventCtx.current = eventCtx
         const id = sessionIdFrom(eventCtx)
         const context = id && (!unattended.has(id) || input.hasUserActivity(id)) && resolveContext(id)
+        if (id) {
+          const prior = attending.get(id)
+          if (prior) attending.set(id, { dir: prior.dir })
+        }
+        const turn = id && wishTurns(payload, eventCtx, id)
+        if (
+          id &&
+          turn &&
+          context &&
+          !context.oneShot &&
+          !unattended.has(id) &&
+          context.binding.identity === context.identity &&
+          entryApi &&
+          resolveFactsAgreements({ memory: loadCommandSettings().settings }, context.identity).enabled &&
+          isRecord(eventCtx)
+        ) {
+          const dir = context.identityPaths.notices
+          const ui = readUi(eventCtx)
+          const owner = { dir }
+          attending.set(id, owner)
+          const { factsRun } = await import("#omo-memory-commands-runtime")
+          await factsRun
+            .attendWishes(dir, id, {
+              sender: turn.sender?.id,
+              show(line) {
+                if (
+                  attending.get(id) !== owner ||
+                  unattended.has(id) ||
+                  resolveContext(id)?.identityPaths.notices !== dir ||
+                  (activeSession.current && activeSession.current !== id)
+                )
+                  return false
+                if (eventCtx.mode === "rpc") {
+                  if (!ui) return false
+                  ui.notify(line, "warning")
+                } else entryApi.appendEntry(AGREEMENT_FLAGGED_ENTRY_TYPE, { wish: line })
+                return true
+              },
+            })
+            .catch((error) => ctx.logger.warn("Agreement notice unavailable", { error }))
+        }
         const ui = isRecord(eventCtx) && eventCtx.hasUI === true && readUi(eventCtx)
         if (ui && context && !context.oneShot)
           await checkMemoryLoss(context, (message) => ui.notify(message, "warning")).catch((error) =>
@@ -210,9 +254,14 @@ export function registerMemoryStatic(input: {
     if (isRecord(payload) && payload.attended === false) unattended.add(id)
     else unattended.delete(id)
   })
-  pi.on("session_shutdown", (_payload, eventCtx) => {
+  pi.on("session_shutdown", async (_payload, eventCtx) => {
     const id = sessionIdFrom(eventCtx)
-    if (id !== undefined) unattended.delete(id)
+    if (id !== undefined) {
+      unattended.delete(id)
+      const owner = attending.get(id)
+      attending.delete(id)
+      if (owner) await (await import("#omo-memory-commands-runtime")).factsRun.leaveWishes(owner.dir, id)
+    }
   })
   registerJournalSettleDelivery(pi, {
     resolveContext,

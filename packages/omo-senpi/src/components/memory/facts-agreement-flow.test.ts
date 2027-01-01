@@ -1,3 +1,4 @@
+import { wishSurface } from "./wish-surface.test-support"
 import { describe, expect, test } from "bun:test"
 import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
@@ -661,4 +662,59 @@ test("the facts payload omits an ended rule while the ledger keeps its count", a
   // then
   expect(payload.agreements).toEqual([])
   expect((await readLedger(repo)).rows[0]?.n).toBe(2)
+})
+
+test.each([
+  ["en", "tui"],
+  ["ko", "rpc"],
+  ["ko", "closed"],
+  ["en", "closed"],
+])("a confirmed %s wish displays once on the person's own %s surface", async (language, mode) => {
+  // given
+  const { root, identity, queue } = await fixture()
+  const text = language === "en" ? "From now on filter the message monitor." : "앞으로 메시지 모니터를 필터링해 줘."
+  await enqueueRule(queue, identity.id, "m2", text)
+  const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
+  await repo.init({ seedFiles: [...buildDefaultSeedFiles(), { relativePath: AGREEMENTS_PATH, content: LEDGER }] })
+  const before = await repo.head()
+  const createRunner = (): InProcessRunnerLike => ({
+    start: async (spec: ChildSpec) => {
+      const tool = (spec.memberScopedTools as readonly AgreementToolLike[] | undefined)?.find(
+        (t) => t.name === FACTS_AGREEMENT_TOOL_NAME,
+      )
+      if (tool)
+        for (const quote of [text, text.slice(0, -1)])
+          await tool.execute("wish", {
+            action: "change",
+            id: MONITOR_ID,
+            date: "2026-08-10",
+            source: { sessionId: "session-1", messageId: "m2" },
+            quote,
+          })
+      return handle(spec)
+    },
+  })
+  const runner = new FactsExtractorRunner(runnerOptions(root, identity, queue, "empty", { createRunner }))
+  const { turn, dispose } = wishSurface(identity)
+  try {
+    const active = await turn("session-1", mode)
+    if (mode === "closed") await active.close()
+    // when
+    expect((await runner.launchPending()).status).toBe("no_facts")
+    // then
+    expect(await repo.head()).toBe(before)
+    for (const kind of ["child", "scheduled", "unattended", "agent"])
+      expect((await turn("other", kind)).lines()).toEqual([])
+    expect((await turn("other", "interactive", "partner")).lines()).toEqual([])
+    const lines = mode === "closed" ? (await turn("next")).lines() : active.lines()
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toContain(MONITOR_ID)
+    expect(lines[0]).toContain("/agreements")
+    expect(lines[0]).toMatch(language === "ko" ? /아직/ : /not changed yet/)
+    expect(lines[0]?.includes("2026-08-10")).toBe(mode === "closed")
+    expect((await turn("session-1")).lines()).toEqual([])
+    expect((await turn("other")).lines()).toEqual([])
+  } finally {
+    await dispose()
+  }
 })

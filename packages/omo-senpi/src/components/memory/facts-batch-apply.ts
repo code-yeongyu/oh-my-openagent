@@ -149,7 +149,7 @@ type ClaimedApplyOptions = Extraction & {
   readonly repo: GitMemoryRepo
   readonly recheck?: () => Promise<Extraction>
   readonly agreementsPolicy?: AgreementsPolicy
-  readonly notifyAgreement?: (sessionId: string, message: string) => void
+  readonly deliverWishes?: (dir: string) => Promise<void>
   readonly people: FactsPeopleRouting
   readonly identity: MemoryIdentity
   readonly logger?: ComponentLogger
@@ -226,6 +226,7 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
       },
     },
   )
+  if (result.outcome !== "parent_dirty") await options.deliverWishes?.(identity.paths.notices)
   return result.outcome === "no_facts" ? { outcome: "unchanged" } : result
 }
 

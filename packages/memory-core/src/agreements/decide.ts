@@ -194,7 +194,7 @@ export function decideMessage(
   return { outcome: first.op, ops: [...changes, ...used] }
 }
 
-export function capacityChanges(
+function capacityChanges(
   raw: readonly Op[],
   before: Projection,
   after: Projection,

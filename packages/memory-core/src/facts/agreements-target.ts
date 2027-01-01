@@ -59,6 +59,14 @@ export function renderAgreementsTarget(
       },
       conflicts.has(record) || verdict === "incomplete",
     )
+    if (
+      decision.touched &&
+      (verdict === "wish" || verdict === "yes" || verdict === "incomplete" || verdict === "no_target")
+    ) {
+      record.onWish?.(decision.touched)
+      continue
+    }
+    if (verdict === "wish") continue
     if (needsAgreementCheck(decision) && verdict !== "yes" && verdict !== "no_target") continue
     if (candidate.action === "new" && decision.id && ["repeated", "restated", "admitted"].includes(decision.outcome)) {
       const fresh = proposedId(candidate, evidence)

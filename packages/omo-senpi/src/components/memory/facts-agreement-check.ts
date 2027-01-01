@@ -33,7 +33,7 @@ export async function checkAgreements(
     const { candidate, evidence } = record
     const decision = extractAgreement(candidate, { ops, policy, evidence, picture: capacity?.picture })
     let answer: AgreementCheck = "bypass"
-    if (needsAgreementCheck(decision)) {
+    if (decision.touched || needsAgreementCheck(decision)) {
       const { sessionId, messageId } = candidate.source
       const entry = payload.entries.find(
         (e) =>
@@ -55,11 +55,15 @@ export async function checkAgreements(
       const proposal = JSON.parse(
         canonicalCall({ ...fields, about_message_id: aboutMessageId, conflicts_with: conflictsWith }),
       )
-      const response = await ask(JSON.stringify({ previous, cited, proposal }, null, 2), confirmationPrompt())
+      const existing = decision.touched ? payload.agreements?.find((row) => row.id === decision.touched) : undefined
+      const response = await ask(
+        JSON.stringify({ previous, cited, proposal, existing }, null, 2),
+        confirmationPrompt(!!decision.touched),
+      )
       const check = confirmation(response, cited.text, previous)
       if (!check) unanswered = true
       if (!check || check === "no") continue
-      answer = check.verdict
+      answer = decision.touched ? { verdict: "wish", target: decision.touched } : check.verdict
     }
     checks[factsRecordsHash([], [record])] = answer
   }
