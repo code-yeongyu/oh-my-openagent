@@ -1,3 +1,4 @@
+import { replacementArea } from "./admission-area"
 import { decideMessage, type AgreementAct, type Decision } from "./decide"
 import {
   conflictHeld,
@@ -86,9 +87,9 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   const { quote, message, span } = located
 
   const from = said.sender && speakerName(said.sender)
-  const fields = ruleFields(candidate, from)
+  const supplied = ruleFields(candidate, from)
   const t = Date.parse(said.sentAt ?? "")
-  const ask = (why: HoldReason, text = fields && encode(fields), target?: string): AdmissionResult =>
+  const ask = (why: HoldReason, text = supplied && encode(supplied), target?: string): AdmissionResult =>
     text === undefined ? none(`held_${why}`) : question(why, text, messageId, Number.isFinite(t) ? t : now, ops, target)
   if (said.origin !== "person" || !Number.isFinite(t)) return ask("unknown_speaker")
 
@@ -114,7 +115,11 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   if (candidate.action === "new" && candidate.replaces === undefined && named(candidate.id, all))
     return none("unclear_action")
 
+  const previous = named(candidate.replaces, all)
   const old = named(candidate.replaces)
+  const fields = previous && supplied ? replacementArea(previous, supplied, quote) : supplied
+  if (fields === "overflow") return ask("conflict", undefined, previous?.id)
+  const unlimited = fields !== supplied && !fields?.about
   if (candidate.action === "new" && fields && (!old || sameSpeaker(old, from))) {
     const id = reportedRule(ops, messageKey(messageId, t), fields, speaker, quote, message)
     if (id) return { ...none("repeated"), id }
@@ -134,7 +139,7 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   if (!fields) return none("unknown_rule")
   if (candidate.until === "task" || ended(fields, now)) return none("held_task_only")
   const { aboutMessageId } = candidate
-  if (!fields.about || (aboutMessageId !== undefined && !context.evidence(sessionId, aboutMessageId)))
+  if ((!fields.about && !unlimited) || (aboutMessageId !== undefined && !context.evidence(sessionId, aboutMessageId)))
     return ask("no_target")
 
   const conflict = named(candidate.conflictsWith)
@@ -143,7 +148,7 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
 
   const scope = candidate.applies ?? "project"
   const instruction = { op: "instruction", text: encode(fields), scope } as const
-  if (old && replaceable(old, fields, scope, from)) {
+  if (old && replaceable(old, supplied ?? fields, scope, from)) {
     if (t <= lastWord(old, ops)) return none("held_outdated")
     const retired = old.ids.map(
       (id) => ({ op: "retire", t, id, by: "agent", text: old.text, scope: old.scope }) as const,

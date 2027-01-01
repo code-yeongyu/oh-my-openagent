@@ -475,3 +475,57 @@ test("#given two speakers #when the same subject is in doubt for one #then the o
   expect(admit("theirs", change).outcome).toBe("admitted")
   expect(view().rows).toHaveLength(2)
 })
+
+test.each(["everywhere", undefined])(
+  "#given successive areas #when the person says everywhere with subject %p #then a single rule covers all of them",
+  (everywhere) => {
+    // given
+    const { say, admit, view } = ledger()
+    let replaces: string | undefined
+    const areas = ["reports", "messaging", "monitoring", everywhere]
+    for (const [i, about] of areas.entries()) {
+      const id = String(i)
+      say(id, owner("Always use images " + (i === 3 ? "everywhere" : "for " + about), i + 1))
+      // when
+      const result = admit(id, { text: i === 1 ? "Always   use IMAGES" : "Always use images", about, replaces })
+      // then
+      expect(result.outcome).toBe(i ? "superseded" : "admitted")
+      expect(view().rows).toHaveLength(1)
+      expect(decode(view().rows[0]?.text ?? "").about).toBe(i === 3 ? undefined : areas.slice(0, i + 1).join(", "))
+      replaces = result.id
+    }
+  },
+)
+
+test.each([
+  ["Use images for messaging instead of reports", "messaging", "messaging"],
+  ["Use images for messaging", "reports and messaging", "reports and messaging"],
+  ["Use images for messaging", "messaging", "reports, messaging"],
+  ["Use images for reports", undefined, "reports"],
+] as const)(
+  "#given reports #when the person says %s with subject %p #then the rule covers %s",
+  (quote, about, expected) => {
+    // given
+    const { say, admit, view } = ledger(rule(encode({ text: "Use images", about: "reports" })))
+    say("m", owner(quote))
+    // when
+    const result = admit("m", { text: "Use images", about, replaces: view().rows[0]?.id })
+    // then
+    expect(result.outcome).toBe(about ? "superseded" : "held_no_target")
+    expect(view().rows).toHaveLength(1)
+    expect(decode(view().rows[0]?.text ?? "").about).toBe(expected)
+  },
+)
+
+test("#given a long subject #when both areas do not fit #then the person decides and the old subject stays", () => {
+  // given
+  const about = "a".repeat(115)
+  const { say, admit, view } = ledger(rule(encode({ text: words, about })))
+  say("m", owner(words + " for libraries"))
+  // when
+  const result = admit("m", { text: words, about: "libraries", replaces: view().rows[0]?.id })
+  // then
+  expect(result.outcome).toBe("held_conflict")
+  expect(view().refused).toHaveLength(1)
+  expect(decode(view().rows[0]?.text ?? "").about).toBe(about)
+})
