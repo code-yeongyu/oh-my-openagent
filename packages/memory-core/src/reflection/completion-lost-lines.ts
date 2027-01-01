@@ -1,6 +1,7 @@
 import { parseCatFileBatch } from "../git/repo-tree"
 import { FRONTMATTER_RE } from "../memfs/frontmatter-scalar"
 import { noteLines } from "./completion-note-text"
+import { lineBalance } from "./line-movements"
 import { noteChanges } from "./link-removals"
 
 type Git = Parameters<typeof noteChanges>[0]
@@ -21,41 +22,6 @@ export async function markdownTree(git: Git, revision: string): Promise<Map<stri
     if ((mode === "100644" || mode === "100755") && oid && path.endsWith(".md")) tree.set(path, oid)
   }
   return tree
-}
-
-/** Whose note a path is. A line of a person's notes counts only there and in notes of nobody. */
-function person(path: string): string {
-  return path.startsWith("people/") ? (path.slice("people/".length).split("/")[0]?.replace(/\.md$/, "") ?? "") : ""
-}
-
-/** How often each line stands in the notes, by the person whose notes hold it ("" for notes of nobody). */
-class Copies {
-  private readonly byLine = new Map<string, Map<string, number>>()
-
-  add(path: string, lines: readonly string[], delta: 1 | -1): void {
-    const owner = person(path)
-    for (const line of lines) {
-      const owners = this.byLine.get(line) ?? new Map<string, number>()
-      this.byLine.set(line, owners)
-      owners.set(owner, (owners.get(owner) ?? 0) + delta)
-    }
-  }
-
-  /** The copies a note of `owner` can count on: all of them, or for a person's note that person's and nobody's. */
-  count(line: string, owner: string): number {
-    const owners = this.byLine.get(line)
-    if (owners === undefined) return 0
-    if (owner) return (owners.get(owner) ?? 0) + (owners.get("") ?? 0)
-    let all = 0
-    for (const copies of owners.values()) all += copies
-    return all
-  }
-}
-
-function tally(lines: readonly string[]): Map<string, number> {
-  const counts = new Map<string, number>()
-  for (const line of lines) counts.set(line, (counts.get(line) ?? 0) + 1)
-  return counts
 }
 
 /**
@@ -101,19 +67,16 @@ export async function findLostLines(
   // Link repair has already rebased relative links at the destination.
   const after = new Map([...tip].map(([path, oid]) => [path, read(path, oid)]))
   const before = new Map(changed.map(([path, oid]) => [path, read(path, oid)]))
-  const [was, now] = [new Copies(), new Copies()]
-  for (const path of base.keys()) was.add(path, (before.get(path) ?? after.get(path))?.lines ?? [], 1)
-  for (const [path, note] of after) now.add(path, note.lines, 1)
+  const balance = lineBalance()
+  for (const [path, note] of before) balance.record(path, note.lines, after.get(path)?.lines ?? [])
+  for (const [path, note] of after) if (!base.has(path)) balance.record(path, [], note.lines)
 
   function putBack(path: string, reason: string): void {
     dropped.set(path, reason)
-    now.add(path, after.get(path)?.lines ?? [], -1)
+    balance.restore(path)
     const old = before.get(path)
     if (old === undefined) after.delete(path)
-    else {
-      after.set(path, old)
-      now.add(path, old.lines, 1)
-    }
+    else after.set(path, old)
   }
 
   // A rule or a bare fence stands in many notes: only a line with a letter or a digit ties a new note to old text.
@@ -132,23 +95,19 @@ export async function findLostLines(
     return [...after.keys()].filter((path) => !stays.has(path))
   }
 
+  // Soul files have to return regardless of other copies; count those copies before restoring another note.
+  const ordered = [...before.keys()].sort((a, b) => Number(soulPaths.includes(b)) - Number(soulPaths.includes(a)))
   for (;;) {
-    const losses = new Map<string, string>()
-    for (const [path, old] of before) {
+    const previous = dropped.size
+    for (const path of ordered) {
       if (dropped.has(path)) continue
-      const [owner, soul, held] = [person(path), soulPaths.includes(path), tally(after.get(path)?.lines ?? [])]
-      let lost = 0
-      for (const [line, copies] of tally(old.lines)) {
-        if ((held.get(line) ?? 0) >= copies) continue
-        if (soul || now.count(line, owner) < was.count(line, owner)) lost += 1
-      }
-      if (lost > 0) losses.set(path, `the dream would lose ${lost} line${lost === 1 ? "" : "s"}`)
+      const lost = balance.losses(path, soulPaths.includes(path))
+      if (lost) putBack(path, `the dream would lose ${lost} line${lost === 1 ? "" : "s"}`)
     }
-    if (losses.size === 0 && (alreadyRestored || dropped.size > 0)) {
+    if (previous === dropped.size && (alreadyRestored || dropped.size > 0)) {
       for (const path of newNotesWithoutOldLines())
-        losses.set(path, "the dream put notes back, and this new note repeats no line of an old one")
+        putBack(path, "the dream put notes back, and this new note repeats no line of an old one")
     }
-    if (losses.size === 0) return dropped
-    for (const [path, reason] of losses) putBack(path, reason)
+    if (previous === dropped.size) return dropped
   }
 }

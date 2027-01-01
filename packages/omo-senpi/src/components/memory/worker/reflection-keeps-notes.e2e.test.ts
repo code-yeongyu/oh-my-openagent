@@ -263,6 +263,25 @@ describe("a reflection run (#16207)", () => {
 })
 
 describe("a dream run (#16207)", () => {
+  test("#given two people share a reminder #when the child consolidates it into one shared note #then one card returns and two copies remain", async () => {
+    const reminder = "INSTRUCTION: ask before sending mail."
+    const ann = text(`IDENTITY: Ann.\n${reminder}`)
+    const bo = text(`IDENTITY: Bo.\n${reminder}`)
+    const { validation, landed } = await reflect("dream", { "people/ann/card.md": ann, "people/bo/card.md": bo }, [
+      edit("people/ann/card.md", `${reminder}\n`, ""),
+      edit("people/bo/card.md", `${reminder}\n`, ""),
+      write("system/base.md", text(reminder)),
+    ])
+    expect(validation).toMatchObject({
+      status: "valid",
+      changedPaths: ["people/bo/card.md", "system/base.md"],
+      dropped: [{ path: "people/ann/card.md", reason: "the dream would lose 1 line" }],
+    })
+    expect(await landed("people/ann/card.md")).toBe(ann)
+    expect(await landed("people/bo/card.md")).toBe(text("IDENTITY: Bo."))
+    expect(await landed("system/base.md")).toBe(text(reminder))
+  })
+
   test("#given old facts, a misplaced note and protected notes #when the model tidies up #then it can archive and move, but not touch what is protected", async () => {
     const seed = {
       "notes/facts/2026-01.md": note(6),

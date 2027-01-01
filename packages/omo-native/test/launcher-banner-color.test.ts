@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { CACHE_FILENAME, CACHE_VERSION, setupDetectInputStats } from "../bin/lib/setup-detect-cache.js"
+import { FAKE_ENGINE_MODULE } from "./fake-engine.fixture"
 
 const SOURCE_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)))
 const TTY_DRIVER = resolve(fileURLToPath(new URL("tty-driver.py", import.meta.url)))
@@ -45,7 +46,7 @@ function createFixture() {
       exports: { ".": "./dist/index.js", "./runtime-manifest.json": "./dist/bundle/runtime-manifest.json" },
     }),
   )
-  write(join(senpiRoot, "dist", "index.js"), "export const fixture = true\n")
+  write(join(senpiRoot, "dist", "index.js"), FAKE_ENGINE_MODULE)
   write(
     join(senpiRoot, "dist", "bundle", "cli.js"),
     `

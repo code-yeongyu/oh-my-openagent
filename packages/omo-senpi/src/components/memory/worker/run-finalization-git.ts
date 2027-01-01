@@ -139,8 +139,27 @@ export async function resolveFinalizationDecision(
     await cleanupAndRecord(context, ledger, runDir)
     return decision
   }
-  const disabled = context.automaticDream?.disabled(ledger)
-  if (disabled === "hold") return
+  const publicationVeto: PublicationVeto = () => {
+    const stopped = context.automaticDream?.disabled(ledger)
+    if (stopped === "hold") return "publication_held"
+    if (stopped) return "publication_cancelled"
+  }
+  const probeDisabled = async () => {
+    // Revalidation may have replaced a tip that another writer just landed.
+    const probe = await checkDisabledDream(worktree, ledger)
+    if (
+      probe.status === "integrated" ||
+      !previous.validatedTipSha ||
+      previous.validatedTipSha === ledger.validatedTipSha
+    )
+      return probe
+    return checkDisabledDream(worktree, previous)
+  }
+  const finishStopped = async (stop: ReturnType<PublicationVeto>) => {
+    if (stop === "publication_cancelled") return finishProbe(await context.withWriterLock(probeDisabled))
+  }
+  const disabled = publicationVeto()
+  if (disabled === "publication_held") return
   // An older merge may still own staged changes. Keep its evidence even when dreams are off.
   if (ledger.kind === "dream" && (validated || disabled)) {
     const request = { runId: ledger.runId, validated }
@@ -151,7 +170,7 @@ export async function resolveFinalizationDecision(
       return finish(blocked)
     }
   }
-  if (disabled) return finishProbe(await context.withWriterLock(() => checkDisabledDream(worktree, ledger)))
+  if (disabled) return finishStopped(disabled)
   // A checkpoint can prove a publication, never authorize one. Recheck unlanded dreams.
   let alreadyPublished = false
   if (ledger.kind === "dream" && validated) {
@@ -194,6 +213,8 @@ export async function resolveFinalizationDecision(
         ...(await dropMetadata(validation.dropped ?? [], worktree)),
       })
     } else if (validation.status === "no_changes") {
+      const stopped = publicationVeto()
+      if (stopped) return finishStopped(stopped)
       const decision = await checkpointNoChanges(context, ledgerPath, ledger, worktree, validation, child.finishedAt)
       await cleanupAndRecord(context, ledger, runDir)
       return decision
@@ -248,11 +269,6 @@ export async function resolveFinalizationDecision(
   const droppedNote = dropped.length > 0 ? describeDroppedEntries(dropped) : undefined
   const tip = validated
   const integrated = await context.withWriterLock(async () => {
-    const publicationVeto: PublicationVeto = () => {
-      const stopped = context.automaticDream?.disabled(ledger)
-      if (stopped === "hold") return "publication_held"
-      if (stopped) return "publication_cancelled"
-    }
     const stopped = publicationVeto()
     const result = stopped
       ? { outcome: "no_changes" as const, reason: stopped }
@@ -265,13 +281,7 @@ export async function resolveFinalizationDecision(
           withWriterLock: (operation) => operation(),
         })
     if (result.reason === "publication_held") return
-    if (result.reason === "publication_cancelled") {
-      // Revalidation may have replaced a tip that another writer just landed.
-      let disabled = await checkDisabledDream(worktree, ledger)
-      if (disabled.status !== "integrated" && previous.validatedTipSha && previous.validatedTipSha !== tip.tipSha)
-        disabled = await checkDisabledDream(worktree, previous)
-      return { disabled }
-    }
+    if (result.reason === "publication_cancelled") return { disabled: await probeDisabled() }
     return result
   })
   if (!integrated) return
