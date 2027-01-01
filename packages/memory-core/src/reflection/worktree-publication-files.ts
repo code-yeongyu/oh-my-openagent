@@ -35,7 +35,7 @@ export async function sameBytes(root: string, path: string, expected: string | u
 export class PublicationConflict extends Error {}
 
 export async function changes(tree: PublicationTarget, head: string, commit: string) {
-  const args = gitArgs("diff", "--raw", "--no-abbrev", "--no-renames", "-z", head, commit, "--")
+  const args = gitArgs("diff", "--raw", "--no-abbrev", "--no-renames", "-z", `${head}..${commit}`, "--")
   const fields = (await gitOrThrow(tree.exec, tree.parent.dir, args)).stdout.split("\0")
   const plan: Change[] = []
   const blob = (mode: string, id: string) => {

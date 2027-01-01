@@ -6,9 +6,10 @@ import { publicationNotice } from "../git/git-dir"
 import { sweepStrandedGitLockFiles } from "../git/repo-lock-sweep"
 import { inspectStrandedGitLock, unlockStrandedGitLock } from "../git/repo-lock-unlock"
 import { cleanupLinkFixtures, git } from "./completion-links.test-support"
-import { a, b, first, setupLock } from "./worktree-publication-lock.test-support"
+import { a, b, first, lockFixtures } from "./worktree-publication-lock.test-support"
 
 afterEach(cleanupLinkFixtures)
+const setupLock = lockFixtures()
 const nobody = { findHolders: async () => [], findRepoUsers: async () => [] }
 
 for (const failing of ["mkdir", "rename"] as const) {

@@ -3,6 +3,7 @@ import { rm } from "../fs/resilient"
 import { resolve } from "node:path"
 import type { GitExec } from "../git"
 import { listedWorktreePaths } from "../git/git-dir"
+import { rememberObjectReads } from "../git/remembered-reads"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import { type ReflectionCleanupReceipt, type ReflectionWorktree } from "./worktree"
 import {
@@ -110,11 +111,12 @@ export async function probeReflectionIntegration(
 }
 
 export async function integrateValidatedReflection(
-  worktree: ReflectionWorktree,
+  tree: ReflectionWorktree,
   input: IntegrateValidatedReflectionInput,
 ): Promise<ReflectionIntegrationResult> {
   const retry = input.indexLockRetry ?? DEFAULT_INDEX_LOCK_RETRY
   return input.withWriterLock(async () => {
+    const worktree = { ...tree, exec: rememberObjectReads(tree.exec) }
     const { resumePublication, healStrandedMerge, mergeValidatedTip } = await import("#memory-completion-links")
     await resumePublication(worktree)
     const legacy = await healStrandedMerge(worktree, input, retry)

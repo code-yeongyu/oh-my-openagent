@@ -3,10 +3,11 @@ import { chmodSync, closeSync, existsSync, openSync, readFileSync, renameSync, s
 import { join } from "node:path"
 import * as fs from "../fs/resilient"
 import { cleanupLinkFixtures, git, put, read } from "./completion-links.test-support"
-import { a, b, z, before, after, setup, saved } from "./worktree-save.test-support"
+import { a, b, z, before, after, saveFixtures, saved } from "./worktree-save.test-support"
 import { probeReflectionIntegration } from "./worktree-integration"
 
 afterEach(cleanupLinkFixtures)
+const setup = saveFixtures()
 test("#given an interrupted rename #when a real sync commits another note #then a copy exists on disk before claiming integration", async () => {
   const { root, tree, run, sync, validated } = await setup("rename")
   const stopped = () => {

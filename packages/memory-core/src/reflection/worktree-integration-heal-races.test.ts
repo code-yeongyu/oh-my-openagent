@@ -3,9 +3,10 @@ import { existsSync } from "node:fs"
 import { chmod, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { cleanupLinkFixtures, commitAll, git, put } from "./completion-links.test-support"
-import { legacy } from "./worktree-integration-heal.test-support"
+import { legacyFixtures } from "./worktree-integration-heal.test-support"
 
 afterEach(cleanupLinkFixtures)
+const legacy = legacyFixtures()
 
 for (const separate of [false, true]) {
   test.each(["staged", "empty", "late empty"])(

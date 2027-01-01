@@ -4,11 +4,12 @@ import { dirname, join } from "node:path"
 import { publicationNotice } from "../git/git-dir"
 import { cleanupLinkFixtures, commitAll, git, linkFixture } from "./completion-links.test-support"
 import { note } from "./completion-dream.test-support"
-import { a, b, setupLock } from "./worktree-publication-lock.test-support"
+import { a, b, lockFixtures } from "./worktree-publication-lock.test-support"
 import { DEFAULT_INDEX_LOCK_RETRY } from "./worktree-integration-git"
 import { publish } from "./worktree-publication"
 
 afterEach(cleanupLinkFixtures)
+const setupLock = lockFixtures()
 for (const size of [10, 200]) {
   test(`#given ${size} notes #when all gain a sentence #then the index and checkout match the new commit`, async () => {
     const seed = Object.fromEntries(

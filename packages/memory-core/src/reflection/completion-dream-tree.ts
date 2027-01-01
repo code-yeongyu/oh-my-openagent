@@ -63,7 +63,7 @@ export async function calculateDream(
     return { status: "failed", detail: "Dream proposal is not based on the recorded launch SHA" }
   const original = proposal
   const changes = async (tip: string) =>
-    (await run(["diff", "--no-renames", "--name-only", "-z", base, tip, "--"])).split("\0").filter(Boolean)
+    (await run(["diff", "--no-renames", "--name-only", "-z", `${base}..${tip}`, "--"])).split("\0").filter(Boolean)
   const paths = await changes(original)
   for (const path of paths) {
     if (!isConfinedRepoPath(tree.parent.dir, path) || path.split("/").includes(".git"))
@@ -129,7 +129,9 @@ export async function calculateDream(
         await writeBodies(index, writes, proposed, base.length)
       }
       let candidate = (await writeTree()).trim()
-      const invalid = await findFrontmatterFailures(exec, dir, base, candidate, await changes(candidate), bodies)
+      // Without child edits the private index still contains exactly the proposal.
+      let changed = options.child ? await changes(candidate) : paths
+      const invalid = await findFrontmatterFailures(exec, dir, base, candidate, changed, bodies)
       for (const [path, reason] of await findProtectedNotes(git, base, candidate, "dream", bodies))
         invalid.set(path, reason)
       for (const { path, detail } of await findCommitSecretFailures(raw, candidate, base)) invalid.set(path, detail)
@@ -137,13 +139,14 @@ export async function calculateDream(
       if (invalid.size) {
         await restore(invalid.keys())
         candidate = (await writeTree()).trim()
+        changed = await changes(candidate)
       }
       // Count the tree with links repaired. If a note goes back, plan links again
       // from the untouched candidate, since their old destination may now survive.
       let result: string
       let linkRepairs: string[]
       for (;;) {
-        const byChild = new Set(await changes(candidate))
+        const byChild = new Set(changed)
         if (!byChild.size) return none()
         const kept = new Set([AGREEMENTS_PATH, ...dropped.keys()])
         const needed = await findLinkedRemovals(exec, dir, base, candidate, kept)
@@ -165,6 +168,7 @@ export async function calculateDream(
         const next = (await writeTree()).trim()
         if (next === candidate && previous === dropped.size) throw new Error("Cannot restore a protected dream entry")
         candidate = next
+        changed = await changes(candidate)
       }
       const tipSha = await finalTip(run, base, original, result, report().dropped ?? [], options.child?.agentId)
       return {

@@ -11,7 +11,7 @@ import { isAncestor } from "./worktree-integration-git"
 
 type Git = Parameters<typeof findLostLines>[0]
 type Dream = NonNullable<ValidatedReflectionTip["dream"]>
-const RAW = /* @__PURE__ */ gitArgs("--raw", "--no-renames", "--no-abbrev", "-z")
+const RAW = /* @__PURE__ */ gitArgs("--raw", "--no-abbrev", "--no-renames", "-z")
 
 /** Include intermediate changes, even when a later commit undoes one or a repair hides it. */
 async function edits(git: Git, base: string, tip: string) {
@@ -31,12 +31,8 @@ async function edits(git: Git, base: string, tip: string) {
 
 /** Compare changes per file. Counting occurrences catches opposite duplicate removals,
  * while a shared, untouched heading does not make otherwise independent edits conflict. */
-async function changedLines(git: Git, notes: Awaited<ReturnType<typeof edits>>["notes"]) {
-  const ids = new Set(notes.flatMap(({ old, next }) => [old, next]).filter(Boolean))
+function changedLines(blobs: ReadonlyMap<string, string>, notes: Awaited<ReturnType<typeof edits>>["notes"]) {
   const changed = { removed: new Set<string>(), added: new Set<string>() }
-  if (!ids.size) return changed
-  const batch = await git(["cat-file", "--batch"], [...ids].join("\n") + "\n")
-  const blobs = parseCatFileBatch(batch.stdoutBytes ?? Buffer.from(batch.stdout))
   for (const { path, old, next } of notes) {
     if (old === next) continue
     const counts = new Map<string, number>()
@@ -102,15 +98,18 @@ export async function isStaleDream(
     }
   }
   if (dream) for (const path of writer.paths) if (proposal.paths.has(path)) return true
-  const touched = await changedLines(git, writer.notes)
-  const planned = await changedLines(git, proposal.notes)
+  const ids = new Set([...writer.notes, ...proposal.notes].flatMap(({ old, next }) => [old, next]).filter(Boolean))
+  const batch = ids.size ? await git(["cat-file", "--batch"], [...ids].join("\n") + "\n") : undefined
+  const blobs = batch ? parseCatFileBatch(batch.stdoutBytes ?? Buffer.from(batch.stdout)) : new Map<string, string>()
+  const touched = changedLines(blobs, writer.notes)
+  const planned = changedLines(blobs, proposal.notes)
   for (const line of planned.removed) if (touched.removed.has(line) || touched.added.has(line)) return true
   for (const line of planned.added) if (touched.removed.has(line)) return true
 
   if (!dream) return false
   // Identical path, mode and blob deltas preserve all per-file checks. Re-run the
   // checks that depend on other files against the exact tree that would land.
-  const delta = async (from: string, to: string) => (await git(["diff", ...RAW, from, to, "--"])).stdout
+  const delta = async (from: string, to: string) => (await git(["diff", ...RAW, `${from}..${to}`, "--"])).stdout
   if ((await delta(base, tip)) !== (await delta(head, merged))) return true
   if ((await findLostLines(git, head, merged, SOUL_PATHS, dream.restoredPaths.length > 0)).size) return true
   return wouldBreakLinks(head, merged, writer.paths, proposal.paths)

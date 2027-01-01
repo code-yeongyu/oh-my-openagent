@@ -3,9 +3,10 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { win32 } from "node:path"
 import { isIndexLockPath, listedWorktreePaths, resolveGitPath } from "../git/git-dir"
 import { cleanupLinkFixtures, git } from "./completion-links.test-support"
-import { b, setupLock } from "./worktree-publication-lock.test-support"
+import { b, lockFixtures } from "./worktree-publication-lock.test-support"
 
 afterEach(cleanupLinkFixtures)
+const setupLock = lockFixtures()
 
 test("#given Git and Node spell a Windows path differently #when checking locks #then only this repository's index lock matches", () => {
   const repo = win32.resolve("C:/Users/A B/repo")

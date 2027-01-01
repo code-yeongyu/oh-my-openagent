@@ -2,9 +2,10 @@ import { afterEach, expect, test } from "bun:test"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { cleanupLinkFixtures, git } from "./completion-links.test-support"
-import { a, b, scenarios, setupLock } from "./worktree-publication-lock.test-support"
+import { a, b, scenarios, lockFixtures } from "./worktree-publication-lock.test-support"
 
 afterEach(cleanupLinkFixtures)
+const setupLock = lockFixtures()
 for (const separate of [false, true]) {
   test.each(scenarios)(
     `#given a %s (separate ${separate}) #when Git writes during each locked step #then no competing mutation gets through`,

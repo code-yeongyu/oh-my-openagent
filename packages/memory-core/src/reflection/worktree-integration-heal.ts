@@ -1,5 +1,6 @@
 import { dirname, join } from "node:path"
 import { existsSync, readFile, rm, writeFile } from "../fs/resilient"
+import { resolveGitPath } from "../git/git-dir"
 import { gitArgs } from "../git/repo-arguments"
 import { readEntries } from "./completion-dream-index"
 import { parseReservationRunLedger } from "./run-ledger"
@@ -92,7 +93,7 @@ async function settled(tree: ReflectionWorktree, marker: StrandedReflectionMerge
   // Check the index and file contents separately so a mode-only change can be reviewed.
   const staged = gitArgs("--literal-pathspecs", "diff", "--cached", "--name-only", "--ignore-submodules=none")
   if (paths.length && (await git([...staged, "--", ...paths]))) return false
-  const entries = await readEntries(git, head)
+  const entries = head === marker.head ? before : await readEntries(git, head)
   const config = await runGit(tree.exec, dir, ["config", "--type=bool", "--get", "core.fileMode"])
   const unset = config.code === 1 && !config.stderr
   const checkMode = process.platform !== "win32" && (unset || config.stdout.trim() === "true")
@@ -193,9 +194,16 @@ export async function healStrandedMerge(
 }
 
 export async function clearOwnedMerge(tree: ReflectionWorktree, tip: string) {
-  const mergePath = await gitPath(tree, "MERGE_HEAD")
-  for (const name of ["MERGE_MSG", "MERGE_MODE", "AUTO_MERGE", "MERGE_HEAD"]) {
-    const path = name === "MERGE_HEAD" ? mergePath : await gitPath(tree, name)
+  const names = ["MERGE_HEAD", "MERGE_MSG", "MERGE_MODE", "AUTO_MERGE"]
+  const dir = tree.parent.dir
+  const result = await gitOrThrow(tree.exec, dir, ["rev-parse", ...names.flatMap((name) => ["--git-path", name])])
+  const paths = result.stdout.replace(/\r?\n$/, "").split(/\r?\n/)
+  // A separate Git directory may itself contain a newline. Never remove an ambiguous path.
+  const resolved = paths.length === names.length ? paths.map((path) => resolveGitPath(dir, path)) : []
+  if (!resolved.length) for (const name of names) resolved.push(await gitPath(tree, name))
+  const [mergePath, ...others] = resolved
+  if (!mergePath) throw new Error("Missing merge path")
+  for (const path of [...others, mergePath]) {
     if ((await singleMergeHead(mergePath)) !== tip) return
     await rm(path, { force: true })
   }
