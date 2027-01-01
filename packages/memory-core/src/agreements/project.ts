@@ -37,13 +37,25 @@ export function creation(op: Op): boolean {
   return op.op === "add" || op.op === "new" || op.op === "seen"
 }
 
-function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, number>): Rule | undefined {
+function reduceRule(
+  history: RuleOp[],
+  threshold: number,
+  drops: Map<string, number>,
+  declinedAt?: number,
+): Rule | undefined {
   history.sort(compareOps)
-  const first = history.find((op) => op.op === "add" || op.op === "new" || op.op === "seen")
+  // After a decline, a later decision establishes the row. Keep its original
+  // operation so a restore takes ownership and a restatement reactivates it.
+  const first = history.find((op) =>
+    declinedAt === undefined
+      ? creation(op)
+      : op.t > declinedAt &&
+        (op.op === "again" || op.op === "restore" || op.op === "add" || (op.op === "seen" && op.by === "human")),
+  )
   if (!first || !("scope" in first)) return
   const { id } = first
-  const own = history.find((o) => o.op === "new" || o.op === "add")
-  const original = own && "scope" in own ? own.text : undefined
+  const own = declinedAt !== undefined ? first : history.find((o) => o.op === "new" || o.op === "add")
+  const original = own && own.op !== "seen" && "scope" in own ? own.text : undefined
   const literal = original === undefined
   const sightings = history.filter((o) => o.op === "seen")
   const winner = literal ? latestSighting(sightings) : undefined
@@ -161,7 +173,8 @@ function show(rules: Rule[]): Row[] {
 }
 
 export function project(ops: readonly Op[], { threshold }: { threshold: number }): Projection {
-  ops = withoutDeclined(ops)
+  const filtered = withoutDeclined(ops)
+  ops = filtered.ops
   const histories = new Map<string, RuleOp[]>()
   for (const op of currentHistory(ops)) {
     if (op.op === "answer" || op.op === "asked" || op.op === "source" || op.op === "used") continue
@@ -172,7 +185,7 @@ export function project(ops: readonly Op[], { threshold }: { threshold: number }
   const drops = new Map<string, number>()
   const rules = new Map<string, Rule>()
   for (const [id, history] of histories) {
-    const rule = reduceRule(history, threshold, drops)
+    const rule = reduceRule(history, threshold, drops, filtered.declined.get(id))
     if (rule) rules.set(id, rule)
   }
   // Open breaches follow a rule to the one that replaced it, also those another device recorded meanwhile.
@@ -188,7 +201,7 @@ export function project(ops: readonly Op[], { threshold }: { threshold: number }
     if (!open.length) continue
     const history = [...next, ...open]
     histories.set(to, history)
-    const rule = reduceRule(history, threshold, drops)
+    const rule = reduceRule(history, threshold, drops, filtered.declined.get(to))
     if (rule) rules.set(to, rule)
   }
   const rows = (state: Rule["state"]) => show([...rules.values()].filter((rule) => rule.state === state))

@@ -50,6 +50,7 @@ function play(seed: number, forced = false) {
   if (forced) actions.unshift("hold", "ask", "decline")
   let picture: string | undefined
   let later: string | undefined
+  const mode = seed % 5
   // when
   for (const action of actions) {
     now++
@@ -78,8 +79,19 @@ function play(seed: number, forced = false) {
     if (action === "late" && declined) save("Original", start + 2, { ...pending, replaces: c })
     if (action === "reporter") {
       const fields = { text: "Verify", about: "C" }
-      save("Original", start + 2, fields, joined ? ops : other)
-      if (forced && !joined && seed % 2) later = save("Later", now, fields, other)
+      const id = save("Original", start + 2, fields, joined ? ops : other)
+      if (forced && !joined && id) {
+        const row = project(other, { threshold: 3 }).rules.get(id)
+        if (!row) throw Error("Missing offline rule")
+        if (mode === 1) {
+          other.push(...decideCommand(other, { op: "add", scope: "project", text: row.text }, now).ops)
+          later = id
+        }
+        if (mode === 2) other.push(...decideCommand(other, { op: "retire", id }, now).ops)
+        if (mode === 3) other.push({ op: "seen", id, t: start, text: row.text, scope: "project", by: "agent", n: 5 })
+        if (mode === 2 || mode === 3) later = save("Later", now + 2, fields, other)
+        if (mode === 4) save("Earlier", start + 1, fields, other)
+      }
     }
     if (action === "join") {
       picture = draw(undefined, other, 3, now)
@@ -89,7 +101,12 @@ function play(seed: number, forced = false) {
     if (action === "replay" || action === "join") ops = parseLog([...ops, ...ops].reverse().map(line).join("\n")).ops
     // then
     const view = project(ops, { threshold: 3 })
-    if (joined && later && !view.rows.some((r) => r.id === later)) return "lost repeat"
+    if (joined && later) {
+      const survivor = view.rows.find((r) => r.id === later)
+      if (!survivor) return mode === 1 ? "lost human" : "lost repeat"
+      if (mode === 1 && survivor.by !== "human") return "lost owner"
+      if (mode === 3 && (survivor.n !== 5 || survivor.status !== "needs-human")) return "lost breaches"
+    }
     if (declined && picture) {
       picture = draw(picture, ops, 3, now)
       if (parseAgreementsLedger(picture).items.some((r) => ![c, sharp, replacement, later].includes(r.id)))

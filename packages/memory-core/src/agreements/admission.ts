@@ -163,7 +163,7 @@ function admitRule(
     const id = reportedRule(ops, messageKey(messageId, t), fields, speaker, quote, message)
     if (id) return { ...none("repeated"), id }
   }
-  const conflict = priorConflict(ops, messageKey(messageId, t), from, fields, candidate.replaces ?? candidate.id)
+  const conflict = priorConflict(ops, messageKey(messageId, t), from, fields, quote, candidate.replaces ?? candidate.id)
   if (conflict) {
     if (candidate.until === "task" || (fields && ended(fields, now))) return none("held_task_only")
     return { ...none("held_conflict"), id: conflict }

@@ -121,8 +121,23 @@ export function replaceable(old: Row, next: RowFields, scope: AgreementScope, fr
 
 export function liveReplacement(row: Row, ops: readonly Op[], view: Projection): string | undefined {
   if (!view.retired.includes(row)) return
-  for (const op of ops)
-    if (op.op === "retire" && op.to && row.ids.includes(op.id) && view.rules.get(op.to)?.state === "live") return op.to
+  const successors = new Map<string, Set<string>>()
+  for (const op of ops) {
+    if (op.op !== "retire" || !op.to) continue
+    const targets = successors.get(op.id) ?? new Set<string>()
+    targets.add(op.to)
+    successors.set(op.id, targets)
+  }
+  const pending = new Set(row.ids)
+  const live: string[] = []
+  for (const id of pending) {
+    for (const next of successors.get(id) ?? []) {
+      const state = view.rules.get(next)?.state
+      if (state === "live") live.push(next)
+      if (state === "retired") pending.add(next)
+    }
+  }
+  return live.sort()[0]
 }
 
 /** A message that arrives late must not undo what the person has said since. */
@@ -145,11 +160,13 @@ export function priorConflict(
   key: string,
   from: string | undefined,
   fields: RowFields | undefined,
+  quote: string,
   target?: string,
 ) {
   for (const op of ops) {
     if (op.op !== "refuse" || op.why !== "conflict" || op.key !== key || !sameSpeaker(op, from)) continue
     if (target && op.target === target) return op.id
+    if (op.quote && !quote.includes(op.quote) && !op.quote.includes(quote)) continue
     const old = decode(op.text)
     if (fields && (old.about ? plain(old.about) === plain(fields.about) : plain(old.text) === plain(fields.text)))
       return op.id

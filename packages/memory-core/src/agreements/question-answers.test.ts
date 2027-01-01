@@ -154,3 +154,37 @@ test("an unanswered conflict cannot be reinterpreted as a replacement by another
   expect(retry).toEqual({ outcome: "held_conflict", ops: [], id: held.id })
   expect(view().rows[0]?.id).toBe(old.id)
 })
+
+test("a second successor still blocks an obsolete rule", () => {
+  // given
+  const { save, view } = history()
+  const first = { text: "Wait", about: "C" }
+  const old = save("First", start, first)
+  const mid = save("Second", start + 1, { text: "Check", about: "C", replaces: old.id })
+  const last = save("Third", start + 2, { text: "Test", about: "C", replaces: mid.id })
+  // when
+  const again = save("Fourth", start + 3, first)
+  // then
+  expect(again.outcome).toBe("held_conflict")
+  expect(view().refused).toMatchObject([{ target: last.id }])
+  expect(view().rows).toMatchObject([{ id: last.id }])
+})
+
+test("a separate quote about the same subject remains independent of a held conflict", () => {
+  // given
+  const { save, view } = history()
+  const old = save("First", start, { text: "Wait", about: "C" })
+  const message = "Check instead of waiting for C. Also lint C before merging."
+  save(message, start + 1, {
+    text: "Check",
+    about: "C",
+    conflictsWith: old.id,
+    quote: "Check instead of waiting for C",
+  })
+  // when
+  const lint = save(message, start + 1, { text: "Lint", about: "C", quote: "Also lint C before merging" })
+  // then
+  expect(lint.outcome).toBe("admitted")
+  expect(view().refused).toHaveLength(1)
+  expect(view().rows).toHaveLength(2)
+})

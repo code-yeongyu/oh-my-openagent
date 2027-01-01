@@ -19,42 +19,36 @@ function answers(ops: readonly Op[], onlyNo = false) {
 
 export function declinedMessages(ops: readonly Op[]) {
   const closed = answers(ops, true)
-  const keys = new Set<string>()
+  const keys = new Map<string, number>()
   if (!closed.size) return keys
   for (const op of ops) {
     if (op.op !== "refuse") continue
     const { from } = decode(op.text)
-    if ((closed.get(speakerOf(op.id, from)) ?? -Infinity) > op.t) keys.add(speakerOf(op.key, from))
+    const t = closed.get(speakerOf(op.id, from))
+    const key = speakerOf(op.key, from)
+    if (t !== undefined && t > op.t) keys.set(key, Math.max(t, keys.get(key) ?? -Infinity))
   }
   return keys
 }
 
 // A disconnected device can have saved the refused message, including a linked retirement.
-export function withoutDeclined(ops: readonly Op[]): readonly Op[] {
+export function withoutDeclined(ops: readonly Op[]) {
   const keys = declinedMessages(ops)
-  if (!keys.size) return ops
+  const declined = new Map<string, number>()
+  if (!keys.size) return { ops, declined }
   const blocked = new Set<string>()
-  const missing = new Set<string>()
   const kept = ops.filter((op) => {
     if (op.op !== "new" && op.op !== "again") return true
-    if (!keys.has(speakerOf(op.key, decode(op.text).from))) return true
-    if (op.op === "new") missing.add(op.id)
+    const no = keys.get(speakerOf(op.key, decode(op.text).from))
+    if (no === undefined) return true
+    if (op.op === "new") declined.set(op.id, no)
     blocked.add(JSON.stringify([op.id, op.t]))
     return false
   })
-  // A later instruction can be the first surviving evidence for this ID.
-  const first = new Map<string, Extract<Op, { op: "new" | "again" }>>()
-  for (const op of kept) {
-    if (op.op !== "again" || !missing.has(op.id)) continue
-    const prior = first.get(op.id)
-    if (!prior || compareOps(op, prior) < 0) first.set(op.id, op)
+  return {
+    declined,
+    ops: kept.filter((op) => op.op !== "retire" || !op.to || !blocked.has(JSON.stringify([op.to, op.t]))),
   }
-  return kept.flatMap((op): Op[] => {
-    if (op.op === "retire" && op.to && blocked.has(JSON.stringify([op.to, op.t]))) return []
-    if (op.op === "seen" && op.by === "agent" && missing.has(op.id)) return []
-    if (op.op === "again" && first.get(op.id) === op) return [{ ...op, op: "new" }]
-    return [op]
-  })
 }
 
 function questionWords(row: string) {
