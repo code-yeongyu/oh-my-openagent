@@ -665,6 +665,41 @@ test("the facts payload omits an ended rule while the ledger keeps its count", a
   expect((await readLedger(repo)).rows[0]?.n).toBe(2)
 })
 
+test("an untouched symbol reaches note verification as its own message", async () => {
+  // given
+  const { root, identity, queue } = await fixture()
+  const statement = "The new trail marker is the symbol in my next message."
+  const fact = "The new trail marker is ▲."
+  await enqueueRule(queue, identity.id, "m2", statement)
+  await enqueueRule(queue, identity.id, "m3", "▲")
+  const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
+  await repo.init({ seedFiles: buildDefaultSeedFiles() })
+  const evidence: string[][] = []
+  const createRunner = (): InProcessRunnerLike => ({
+    start: async (spec) => {
+      const recorder = (spec.memberScopedTools as readonly AgreementToolLike[] | undefined)?.find(
+        (tool) => tool.name === "record_fact",
+      )
+      if (recorder) await recorder.execute("marker", { scope: "project", date: "2026-08-10", text: fact })
+      if (spec.toolAllowlist?.length) return handle(spec)
+      const { turns } = JSON.parse(spec.prompt)
+      evidence.push(turns)
+      const keep = turns.includes("▲") ? [0] : []
+      return {
+        ...handle(spec),
+        waitForIdle: async () => ({ status: "completed" as const, finalResponse: JSON.stringify({ keep }) }),
+      }
+    },
+  })
+  // when
+  const runner = new FactsExtractorRunner(runnerOptions(root, identity, queue, "empty", { createRunner }))
+  const result = await runner.launchPending()
+  // then
+  expect(evidence).toEqual([[statement, "▲"]])
+  expect(result.status).toBe("committed")
+  expect(await repo.show("HEAD", "notes/facts/2026-08.md")).toContain(fact)
+})
+
 const phrase = "always filter the message monitor"
 const router = "Both routers " + phrase + "."
 const request = "You must " + phrase + "."
@@ -679,7 +714,7 @@ const offline = "From now on filter offline monitor messages."
 const marta = "Marta signed the lease."
 const wishCases: [string, string[], string, string, string?, string[]?, string?][] = [
   ["routers", [router], router + " " + request, phrase, request],
-  ["reverse", [router], request + " " + router, phrase, phrase, [request + " " + router]],
+  ["reverse", [router], request + "  " + router, phrase, phrase, [request + "  " + router]],
   ["whole", [router], router + " " + request, phrase, router + " " + request, [router + " " + request]],
   ["unique words", [router], request + " " + router, request, phrase],
   ["Nora", [nora], nora + " " + wish, wish, wish, [nora + " " + wish]],

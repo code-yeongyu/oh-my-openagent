@@ -165,13 +165,12 @@ function matterWords(text: string): string[] {
 
 export function noteEvidence(people: readonly (TranscriptEntry & { text: string })[], wishes: WishSpans) {
   const space = (s: string) => (/[\r\n\u2028\u2029]/u.test(s) ? "\n" : " ")
-  const turns = people.flatMap((row) => {
+  return people.flatMap((row) => {
     const spans = wishes.get(row)
     if (!spans?.length) return [row.text]
     const text = row.text.normalize("NFKC").trim().replace(/\s+/gu, space)
     return Array.from(text.matchAll(/.*?(?:[!?。]|(?<!\d)\.|\.(?!\d)|$)/gmu), ({ 0: s, index: i }) =>
       spans.some(([a, b]) => a < i + s.length && b > i) ? "" : s.trim(),
-    )
+    ).filter((s) => /[\p{L}\p{N}]/u.test(s))
   })
-  return turns.filter((s) => /[\p{L}\p{N}]/u.test(s))
 }
