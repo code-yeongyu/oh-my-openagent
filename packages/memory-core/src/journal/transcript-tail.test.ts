@@ -6,6 +6,7 @@ import { join } from "node:path"
 
 import { removeTree } from "../../../../test-support/remove-tree"
 import * as resilient from "../fs/resilient"
+import * as fsync from "./fsync"
 import { TranscriptJournal, withLocalJournalLock } from "./store"
 
 const roots: string[] = []
@@ -15,14 +16,14 @@ afterEach(async () => {
 
 const messages = ["first", "second", "third"].map((text) => ({ kind: "user" as const, messageId: text, text }))
 
-async function sample() {
+async function sample(turns = messages) {
   const journalDir = await mkdtemp(join(tmpdir(), "journal-tail-"))
   roots.push(journalDir)
   const warnings: { message: string; fields: Readonly<Record<string, unknown>> }[] = []
   const cold = () =>
     new TranscriptJournal({ journalDir, warn: (message, fields) => warnings.push({ message, fields }) })
   const journal = cold()
-  await journal.reconcile(messages.slice(0, 2))
+  await journal.reconcile(turns.slice(0, 2))
   const path = journal.transcriptPath
   const original = await readFile(path)
   return { journalDir, cold, journal, warnings, path, original }
@@ -79,6 +80,40 @@ describe("journal recovery at the last line", () => {
     const saved = warnings[0]?.fields.savedPath
     if (typeof saved !== "string") throw new Error("Missing path to the saved fragment")
     expect(await readFile(saved)).toEqual(fragment)
+  })
+
+  test("#given cached rows A and B #when another writer replaces torn B with C and D #then reconciliation restores only B", async () => {
+    const turns = ["A", "B", "C", "D"].map((text) => ({ kind: "user" as const, messageId: text, text }))
+    const { journal, cold, path, original } = await sample(turns)
+    await truncate(path, original.length - 9)
+    await cold().reconcile(turns.slice(2))
+
+    const result = await journal.reconcile(turns)
+
+    const rows = await cold().readEntries()
+    expect(rows.map((row) => row.source_message_id)).toEqual(["A", "C", "D", "B"])
+    expect(await journal.readEntries()).toEqual(rows)
+    expect(result).toEqual({ appended: 1, skipped: 3 })
+  })
+
+  test("#given an error syncing the repaired journal directory #when retrying #then the saved line was already announced", async () => {
+    const { journal, cold, path, original, warnings } = await sample()
+    await truncate(path, original.length - 9)
+    const sync = fsync.syncJournalDirectory
+    const spy = spyOn(fsync, "syncJournalDirectory").mockImplementation(async (dir) => {
+      if ((await stat(path)).size < original.length - 9) throw new Error("Failed after repair")
+      return sync(dir)
+    })
+
+    try {
+      await expect(journal.reconcile(messages)).rejects.toThrow("Failed after repair")
+    } finally {
+      spy.mockRestore()
+    }
+    await cold().reconcile(messages)
+
+    expect(warnings).toHaveLength(1)
+    expect(await cold().readEntries()).toHaveLength(3)
   })
 
   test("#given the fragment cannot be saved #when reconciling #then no source bytes are removed", async () => {

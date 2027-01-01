@@ -173,9 +173,8 @@ export class TranscriptJournal {
   }
 
   /**
-   * Makes the journal durable WITHOUT the state lock (IC-11). Locking is unnecessary here —
-   * transcript.jsonl is append-only and state.json is published by atomic rename, so fsync
-   * races no writer — and it is harmful: the shutdown drain that calls this owns a 1500ms
+   * Makes the journal durable without the state lock (IC-11). Transcripts grow by append,
+   * and repairs and state updates use atomic rename. The shutdown drain has a 1500ms
    * budget, while the lock's acquisition wait alone is 5000ms, so a scanner holding state.lock
    * used to exhaust the whole drain. The signal is re-checked before each fsync so an aborted
    * flush STARTS no further I/O once the drain has returned.
