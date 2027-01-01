@@ -130,6 +130,7 @@ export function watchHeadLog(
       }
       recovering = false
       cannotWatch(error)
+      if (!stopped && appeared) onChange()
       return
     }
     if (stopped) {

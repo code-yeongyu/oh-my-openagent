@@ -337,6 +337,34 @@ test("watchHeadLog warns instead of staying silent when arming keeps failing for
   expect(warnings).toHaveLength(1)
 })
 
+test("watchHeadLog #18345 warns and wakes once when a new reflog cannot be watched", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omo-watch-arm-fail-"))
+  dirs.push(root)
+  const gitDir = join(root, ".git")
+  await mkdir(join(gitDir, "logs"), { recursive: true })
+  let wakes = 0
+  const warnings: string[] = []
+  let attempts = 0
+  const stop = watchHeadLog(
+    gitDir,
+    () => wakes++,
+    (message) => warnings.push(message),
+    () => {
+      attempts += 1
+      throw new Error("cannot watch")
+    },
+    (target, created) => {
+      writeFileSync(target, "first entry")
+      created()
+      return () => undefined
+    },
+  )
+  stop()
+  expect(wakes).toBe(1)
+  expect(attempts).toBe(2)
+  expect(warnings).toHaveLength(1)
+})
+
 test("watchHeadLog stop while waiting for logs/HEAD closes the creation watch and calls nothing afterwards", async () => {
   const root = await mkdtemp(join(tmpdir(), "omo-watch-stop-wait-"))
   dirs.push(root)

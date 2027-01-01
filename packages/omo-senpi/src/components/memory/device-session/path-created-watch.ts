@@ -3,7 +3,7 @@
 // one level down each time the next one appears. After each arming one bounded late state check covers an event lost in
 // the instant the watch becomes active; nothing here polls, and the runner's backoff stays the fallback.
 
-import { existsSync, watch } from "@oh-my-opencode/memory-core/fs"
+import { existsSync, statSync, watch } from "@oh-my-opencode/memory-core/fs"
 import { dirname } from "node:path"
 
 type FSWatcher = ReturnType<typeof watch>
@@ -18,35 +18,29 @@ export type WatchDirectory = (
 const WATCH_RECHECK_MS = 50
 
 export interface WatchPathCreatedOptions {
-  /**
-   * Fire `onCreated` for a target that already exists when the watch is first armed. Default false: the caller found no
-   * target and a writer may still be finishing, so the retry timer covers it without a wake loop. head-log-watch sets
-   * true because an existing HEAD reflog is good news.
-   */
+  /** Also observe a target present at startup. */
   readonly fireIfPresent?: boolean
-  /**
-   * Extra condition for a state observation (an existence check, not a delivered watch event) to wake the caller. The
-   * resolver requires a real commit; head-log-watch leaves it always true.
-   */
+  /** A path is only a hint. Wake once the caller confirms the change. */
   readonly ready?: () => boolean
+  /** If the first path appears too soon, follow the file that completes the write. */
+  readonly nextTarget?: () => string | undefined
   /** Test seam for the one-shot late re-check; defaults to setTimeout. */
   readonly setTimeout?: (run: () => void, ms: number) => unknown
   readonly clearTimeout?: (handle: unknown) => void
 }
 
-function nearestExisting(path: string): string {
+const MAX_ARMS_WITHOUT_EVENT = 6
+
+function nearestExisting(path: string) {
   let dir = dirname(path)
-  while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir)
-  return dir
+  for (;;) {
+    const stat = statSync(dir, { throwIfNoEntry: false, bigint: true })
+    if (stat) return { dir, key: `${stat.dev}:${stat.ino}` }
+    if (dirname(dir) === dir) throw new Error(`Cannot find a directory to watch for ${path}`)
+    dir = dirname(dir)
+  }
 }
 
-/**
- * Calls `onCreated` once when `target` comes into existence while watched, and answers the stop. A target that already
- * exists when the watch is armed only fires when the caller asks for it (`fireIfPresent`); otherwise the caller's retry
- * timer covers it. After arming a watch the state is looked at again, and once more after a short delay if no event
- * came first, so an appearance between checks or at a watch error still reaches `onCreated`. A watch that cannot be
- * kept reports through `onError`.
- */
 export function watchPathCreated(
   target: string,
   onCreated: () => void,
@@ -55,7 +49,9 @@ export function watchPathCreated(
   options: WatchPathCreatedOptions = {},
 ): () => void {
   let watcher: FSWatcher | null = null
-  let watchedDir: string | null = null
+  let watched: ReturnType<typeof nearestExisting> | undefined
+  let pending = target
+  let attempts = 0
   let recheck: unknown
   let stopped = false
   const setTimer = options.setTimeout ?? ((run: () => void, ms: number) => setTimeout(run, ms))
@@ -73,22 +69,23 @@ export function watchPathCreated(
     cancelRecheck()
     watcher?.close()
     watcher = null
-    watchedDir = null
+    watched = undefined
   }
-  const created = (): void => {
+  const notifyIfReady = (): boolean => {
+    if (!ready()) return false
     stop()
     onCreated()
+    return true
   }
-  const scheduleRecheck = (dir: string): void => {
-    cancelRecheck()
+  const fail = (error: unknown): void => {
+    if (stopped || (existsSync(pending) && notifyIfReady())) return
+    stop()
+    onError?.(error)
+  }
+  const scheduleRecheck = (): void => {
     const handle = setTimer(() => {
       recheck = undefined
-      if (stopped) return
-      if (existsSync(target)) {
-        if (ready()) created()
-        return
-      }
-      if (nearestExisting(target) !== dir) arm()
+      arm()
     }, WATCH_RECHECK_MS)
     if (typeof handle === "object" && handle !== null) {
       const unref = (handle as { unref?: unknown }).unref
@@ -96,68 +93,52 @@ export function watchPathCreated(
     }
     recheck = handle
   }
-  const handleEvent = (): void => {
-    if (stopped) return
-    cancelRecheck()
-    // A delivered event is a real change: wake even if the caller's condition cannot be read yet.
-    if (existsSync(target)) {
-      created()
-      return
-    }
-    arm()
-  }
+  // Every event, late check and successful arm comes back through the same observation.
+  // Reuse a watch only while both its path and the directory behind it are unchanged.
   const arm = (): void => {
-    if (stopped) return
-    if (existsSync(target)) {
-      if (ready()) created()
-      return
-    }
-    const dir = nearestExisting(target)
-    if (watcher !== null && watchedDir === dir) return
-    cancelRecheck()
-    const previous = watcher
-    watcher = null
-    watchedDir = null
-    previous?.close()
-    let next: FSWatcher
-    try {
-      next = watchDirectory(dir, { persistent: false }, handleEvent)
-    } catch (error) {
-      if (stopped) return
-      if (existsSync(target) && ready()) created()
-      else onError?.(error)
-      return
-    }
-    if (stopped) {
-      next.close()
-      return
-    }
-    watcher = next
-    watchedDir = dir
-    next.on("error", (error) => {
-      if (stopped || watcher !== next) return
-      watcher = null
-      watchedDir = null
+    while (!stopped) {
+      if (existsSync(pending)) {
+        if (notifyIfReady()) return
+        const next = pending === target ? options.nextTarget?.() : undefined
+        if (next) pending = next
+        else if (watcher) return
+      }
+      let current: ReturnType<typeof nearestExisting>
+      try {
+        current = nearestExisting(pending)
+      } catch (error) {
+        fail(error)
+        return
+      }
+      if (watched?.dir === current.dir && watched.key === current.key) return
+      if (++attempts > MAX_ARMS_WITHOUT_EVENT) {
+        fail(new Error("The directory kept changing while its watch was armed"))
+        return
+      }
       cancelRecheck()
-      next.close()
-      if (existsSync(target) && ready()) created()
-      else onError?.(error)
-    })
-    // After arming, look at the state again and act on what changed while it was being armed.
-    if (existsSync(target)) {
-      if (ready()) created()
-      // A target whose caller condition is not met yet stays watched; the one late check may find it met.
-    } else if (nearestExisting(target) !== dir) {
-      arm()
-      return
+      watched = current
+      watcher?.close()
+      watcher = null
+      let next: FSWatcher
+      try {
+        next = watchDirectory(current.dir, { persistent: false }, () => {
+          if (stopped || watched !== current || !watcher) return
+          attempts = 0
+          cancelRecheck()
+          arm()
+        })
+      } catch (error) {
+        fail(error)
+        return
+      }
+      watcher = next
+      next.on("error", (error) => {
+        if (watcher === next) fail(error)
+      })
+      scheduleRecheck()
     }
-    if (!stopped) scheduleRecheck(dir)
   }
 
-  if (existsSync(target)) {
-    if (options.fireIfPresent === true && ready()) created()
-    return stop
-  }
-  arm()
+  if (options.fireIfPresent || !existsSync(target)) arm()
   return stop
 }
