@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { detectHarnesses, needsSetupSuggestion } from "../bin/lib/setup-detect.js"
 import { formatSetupReport } from "../bin/lib/setup-report.js"
+import { FAKE_ENGINE_MODULE } from "./fake-engine.fixture"
 
 function sqlLiteral(value: string | null): string {
   return value === null ? "NULL" : `'${value.replace(/'/g, "''")}'`
@@ -183,7 +184,7 @@ function createLauncherFixture(fixture: Fixture): string {
       exports: { ".": "./dist/index.js", "./runtime-manifest.json": "./dist/bundle/runtime-manifest.json" },
     }),
   )
-  write(join(senpiRoot, "dist", "index.js"), "export const fixture = true\n")
+  write(join(senpiRoot, "dist", "index.js"), FAKE_ENGINE_MODULE)
   write(join(senpiRoot, "dist", "bundle", "cli.js"), "process.exit(0)\n")
   write(join(senpiRoot, "dist", "bundle", "runtime-manifest.json"), "{}\n")
   for (const artifact of ["plugin/package.json", "plugin/extensions/omo.js", "plugin/runtime/lsp-daemon/dist/cli.js"])

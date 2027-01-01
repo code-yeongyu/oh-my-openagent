@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { runSelfUpdate } from "../bin/lib/self-update.js"
+import { FAKE_ENGINE_MODULE } from "./fake-engine.fixture"
 
 // Asking for help or mistyping a flag must never replace the install (#9207); only the bare
 // command and its documented `--self` spelling install.
@@ -150,7 +151,7 @@ function launcherFixture(): { root: string; launcher: string; captureFile: strin
       exports: { ".": "./dist/index.js", "./runtime-manifest.json": "./dist/bundle/runtime-manifest.json" },
     }),
   )
-  writeFile(join(senpiRoot, "dist", "index.js"), "export const fixture = true\n")
+  writeFile(join(senpiRoot, "dist", "index.js"), FAKE_ENGINE_MODULE)
   writeFile(
     join(senpiRoot, "dist", "bundle", "cli.js"),
     `
