@@ -2,7 +2,7 @@ import { isPublicationLock } from "./git-dir"
 import { hostname } from "node:os"
 import { join } from "node:path"
 
-import { lstat, readFile, readdir, unlink } from "../fs/resilient"
+import { existsSync, lstat, readFile, readdir, unlink } from "../fs/resilient"
 import { memoryWriterLockPath, parseLockRecord, type LockRecord } from "../locks"
 import { isLockOwnerProvenDead } from "../locks/acquire"
 import { provenDeadTakeoverFor } from "../locks/proven-dead-takeovers"
@@ -155,7 +155,11 @@ export async function sweepStrandedGitLockFiles(
 ): Promise<GitLockSweepReport> {
   const present = await presentLockFiles(join(dir, ".git"))
   if (present.size === 0) return { removed: [], kept: [] }
-  const ours = [...present.keys()].find((path) => isPublicationLock(dir, path))
+  const ours = [...present.keys()].find(
+    (path) =>
+      isPublicationLock(dir, path, true) ||
+      (path === join(dir, ".git/index.lock") && existsSync(join(dir, ".git/omo-unverified-index"))),
+  )
   if (ours && present.size === 1) return keepAll(present, "repo-in-use")
   const previous = await authorizedPreviousOwner(dir)
   if (previous === null) return keepAll(present, "owner-not-proven-dead")

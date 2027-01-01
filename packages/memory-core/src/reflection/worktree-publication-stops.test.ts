@@ -43,25 +43,38 @@ for (const failing of ["mkdir", "rename"] as const) {
   })
 }
 
-test("#given a stop with a note in flight #when recovery stops right after returning it #then the next start finishes the save", async () => {
-  // given
-  const { root, tree, run, disk, lock, marker, recover } = await setupLock(false, "move")
-  const { resumePublication } = await import("./worktree-publication")
-  const stopWhen = (reached: () => boolean) => () => {
-    if (reached()) throw new Error("stop")
-  }
-  await expect(run({ afterPublicationWrite: stopWhen(() => !existsSync(join(root, a))) })).rejects.toThrow("stop")
-  const again = { ...tree, afterPublicationWrite: stopWhen(() => existsSync(join(root, a))) }
-  await expect(resumePublication(again)).rejects.toThrow("stop")
-  expect(disk(a)).toBe(first)
-  // when
-  await recover()
-  // then
-  expect(await git(root, "status", "--porcelain")).toBe("")
-  expect(disk(a)).not.toContain("Moving line.")
-  expect(disk(b)).toContain("Moving line.")
-  expect(existsSync(lock) || existsSync(marker)).toBe(false)
-})
+for (const links of [true, false])
+  test(
+    "#given links=" +
+      links +
+      " and a stop with a note in flight #when recovery stops right after returning it #then the next start finishes the save",
+    async () => {
+      // given
+      const { root, tree, run, disk, lock, marker, recover } = await setupLock(false, "move")
+      const { resumePublication } = await import("./worktree-publication")
+      const spy = links
+        ? undefined
+        : spyOn(fs, "link").mockRejectedValue(Object.assign(Error("EPERM"), { code: "EPERM" }))
+      try {
+        const stopWhen = (reached: () => boolean) => () => {
+          if (reached()) throw new Error("stop")
+        }
+        await expect(run({ afterPublicationWrite: stopWhen(() => !existsSync(join(root, a))) })).rejects.toThrow("stop")
+        const again = { ...tree, afterPublicationWrite: stopWhen(() => existsSync(join(root, a))) }
+        await expect(resumePublication(again)).rejects.toThrow("stop")
+        expect(disk(a)).toBe(first)
+        // when
+        await recover()
+        // then
+        expect(await git(root, "status", "--porcelain")).toBe("")
+        expect(disk(a)).not.toContain("Moving line.")
+        expect(disk(b)).toContain("Moving line.")
+        expect(existsSync(lock) || existsSync(marker)).toBe(false)
+      } finally {
+        spy?.mockRestore()
+      }
+    },
+  )
 
 test("#given a save that stopped before its lock #when another program left index.lock #then unlock frees it and the save closes", async () => {
   // given

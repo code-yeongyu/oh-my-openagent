@@ -1,4 +1,4 @@
-import { isPublicationLock } from "./git-dir"
+import { isPublicationLock, resolveCommonGitDir } from "./git-dir"
 import { hostname } from "node:os"
 import { join, resolve } from "node:path"
 
@@ -80,10 +80,11 @@ export async function inspectStrandedGitLock(
   ownWriterNonce?: string,
 ): Promise<UnlockInspection> {
   const target = resolve(lockPath)
-  const present = await presentLockFiles(join(resolve(repoDir), ".git"))
+  const git = resolveCommonGitDir(resolve(repoDir))
+  const present = await presentLockFiles(git)
   if (!present.has(target)) {
     const status = await lstat(target).catch(() => undefined)
-    return status === undefined && target.startsWith(join(resolve(repoDir), ".git")) && target.endsWith(".lock")
+    return status === undefined && target.startsWith(git) && target.endsWith(".lock")
       ? { kind: "missing" }
       : { kind: "not-a-git-lock" }
   }

@@ -48,15 +48,16 @@ async function priority(folder: string) {
   }
 }
 
-type Saved = { folder: string; version?: string; error?: string }
+type Saved = { folder: string; version?: string; changes?: string[]; error?: string }
 async function inspect(item: Awaited<ReturnType<typeof priority>>, repo: string): Promise<Saved | undefined> {
   const { folder, receipt, writable } = item
   try {
-    const version = await retainedSnapshot(folder, repo)
-    if (!version) return
-    if (!writable) return { folder }
+    const snapshot = await retainedSnapshot(folder, repo)
+    if (!snapshot) return
+    const { version, changes } = snapshot
+    if (!writable) return { folder, changes }
     if (receipt && (await readFile(receiptPath(folder), "utf8")) === version) return
-    return { folder, version }
+    return { folder, version, changes }
   } catch (error) {
     return { folder, error: reason(error) }
   }
@@ -64,20 +65,24 @@ async function inspect(item: Awaited<ReturnType<typeof priority>>, repo: string)
 
 // RPC clients may ignore notify. Share only an in-memory reminder across engine sessions and reloads.
 const rpcKey = Symbol.for("omo.memory.retained-rpc")
+const rpcId = ({ folder, version, changes }: Saved) => version ?? JSON.stringify([folder, changes])
 const rpcShown = ((globalThis as { [rpcKey]?: Set<string> })[rpcKey] ??= new Set<string>())
 
 async function show(ui: ReflectionCompletionUi, root: string, batch: Saved[], terminal: boolean) {
-  if (!terminal) batch = batch.filter(({ folder }) => !rpcShown.has(folder))
+  if (!terminal) batch = batch.filter((item) => !rpcShown.has(rpcId(item)))
   if (!batch.length) return
-  const list = batch.slice(0, 3).map(({ folder, error }) => (error ? `${folder} (${error})` : folder))
-  if (batch.length > 3) list.push(`and ${batch.length - 3} more in ${root}`)
+  const list = batch.flatMap((item) => item.changes ?? [])
+  const other = batch.filter((item) => !item.changes?.length)
+  for (const { folder, error } of other.slice(0, 3))
+    list.push(error ? folder + " (" + error + ")" : "Check saved memory copies in " + folder)
+  if (other.length > 3) list.push("and " + (other.length - 3) + " more in " + root)
   try {
-    const shown = ui.notify(stripTerminalControls("Check saved memory copies in " + list.join(", ")), "warning")
-    if (!terminal) for (const { folder } of batch) rpcShown.add(folder)
+    const shown = ui.notify(stripTerminalControls(list.join("\n")), "warning")
+    if (!terminal) for (const item of batch) rpcShown.add(rpcId(item))
     await shown
     if (!terminal) return
   } catch {
-    if (!terminal) for (const { folder } of batch) rpcShown.delete(folder)
+    if (!terminal) for (const item of batch) rpcShown.delete(rpcId(item))
     return
   }
   // A crash or a failed write can repeat the notice. Neither can hide a save.

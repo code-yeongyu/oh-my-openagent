@@ -1,3 +1,4 @@
+import { cannotLink } from "../fs/exclusive-copy"
 import { randomUUID } from "node:crypto"
 import { EINTR_RETRY_CAP, link, mkdir, open, unlink, writeHandleAll } from "../fs/resilient"
 import type { FileHandle } from "../fs/resilient"
@@ -6,8 +7,6 @@ import path from "node:path"
 import { CANDIDATE_UNLINK_ATTEMPTS, forgetLeakedCandidate, trackLeakedCandidate } from "./candidate-sweep"
 import type { LockRecord } from "./lock-record"
 import { rearmCandidateSweep } from "./sweep-memo"
-
-const LINK_FALLBACK_ERRORS = new Set(["EACCES", "EPERM", "ENOTSUP"])
 
 function errorCode(error: unknown): string | undefined {
   if (!(error instanceof Error) || !("code" in error)) return undefined
@@ -124,7 +123,7 @@ export async function publishExclusive(lockPath: string, record: LockRecord): Pr
       if (isCandidatePublishRace(error)) return false
       // Awaited so the finally below removes the candidate only after the fallback settles; a bare
       // return would leave a fallback rejection unhandled while the candidate unlink is pending.
-      if (LINK_FALLBACK_ERRORS.has(errorCode(error) ?? "")) return await publishFallback(lockPath, record)
+      if (cannotLink(error)) return await publishFallback(lockPath, record)
       throw error
     }
   } finally {

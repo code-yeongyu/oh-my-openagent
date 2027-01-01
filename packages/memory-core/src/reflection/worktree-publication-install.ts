@@ -1,5 +1,8 @@
+import { linkOrCopy } from "../fs/exclusive-copy"
+import { randomUUID } from "node:crypto"
+import { union } from "./worktree-publication-prepare"
 import { dirname, join } from "node:path"
-import { existsSync, link, mkdir, rename, unlink } from "../fs/resilient"
+import { existsSync, mkdir, readFile, rename, unlink, writeFile } from "../fs/resilient"
 import { assertSafeParents, errorCode } from "../git/path-state-files"
 import {
   inspect,
@@ -20,9 +23,9 @@ type Pass = 1 | 2
 const slot = (kept: string, pass: Pass) => kept + ".moving-" + pass
 const done = (kept: string, pass: Pass) => kept + "." + pass
 
-async function finish(tree: PublicationTarget, kept: string, path: string, pass: Pass) {
-  const target = join(done(kept, pass), path)
-  await assertSafeParents(done(kept, pass), path)
+async function finish(tree: PublicationTarget, kept: string, path: string, pass: Pass, folder = done(kept, pass)) {
+  const target = join(folder, path)
+  await assertSafeParents(folder, path)
   if (await mkdir(dirname(target), { recursive: true })) tree.afterPublicationWrite?.()
   await rename(join(slot(kept, pass), path), target)
   tree.afterPublicationWrite?.()
@@ -38,14 +41,27 @@ export async function restoreVacancies(tree: PublicationTarget, kept: string, pl
       if (!staged) continue
       const source = join(moving, path)
       const dest = await inspect(tree.parent.dir, path)
-      const placed = dest?.ino === staged.ino && dest.dev === staged.dev
+      const placed = !!staged.ino && dest?.ino === staged.ino && dest.dev === staged.dev
+      // A copied placement has its own inode. A new path already carrying all
+      // the lines needs no more additions. The cut still requires exact bytes.
+      const live = dest && !placed ? await readFile(join(tree.parent.dir, path)) : undefined
       if (!before) {
-        if (placed) await finish(tree, kept, path, pass)
+        if (placed || (live && union(await readFile(source), live) === live)) await finish(tree, kept, path, pass)
         else await unlink(source)
-      } else if (placed || (await offer(tree, path, source))) {
-        await unlink(source)
-        tree.afterPublicationWrite?.()
-      } else await finish(tree, kept, path, pass)
+      } else {
+        const returned = placed
+          ? "linked"
+          : live?.equals(await readFile(source))
+            ? "copied"
+            : await offer(tree, path, source)
+        if (!returned) await finish(tree, kept, path, pass)
+        else if (returned === "copied")
+          await finish(tree, kept, path, pass, kept + ".returned-" + randomUUID() + "-" + pass)
+        else {
+          await unlink(source)
+          tree.afterPublicationWrite?.()
+        }
+      }
     }
   }
 }
@@ -60,7 +76,7 @@ async function addLines(tree: PublicationTarget, kept: string, change: PreparedC
     else {
       const candidate = join(moving, path)
       if (await mkdir(dirname(candidate), { recursive: true })) tree.afterPublicationWrite?.()
-      await link(both.file, candidate)
+      await linkOrCopy(both.file, candidate)
       tree.afterPublicationWrite?.()
     }
     if (!(await offer(tree, path, both.file))) throw new PublicationConflict()
@@ -76,6 +92,14 @@ async function addLines(tree: PublicationTarget, kept: string, change: PreparedC
 
 export async function installFiles(tree: PublicationTarget, kept: string, plan: PreparedChange[]) {
   const dir = tree.parent.dir
+  // Record the expected bytes before an editor can write through a moved descriptor.
+  const manifest = kept + ".json"
+  if (!existsSync(manifest)) {
+    await mkdir(dirname(kept), { recursive: true, mode: 0o700 })
+    const hashes = plan.map(({ path, old, both }) => [path, old.hash ?? both.hash, both.hash])
+    await writeFile(manifest, JSON.stringify(hashes), { flag: "wx", mode: 0o600, flush: true })
+    tree.afterPublicationWrite?.()
+  }
   const remaining = new Map<PreparedChange, Version>()
   const patch: Kept = new Map()
   let held = false

@@ -1,5 +1,6 @@
+import { fileIdentity, sameIdentity } from "../git/git-dir"
 import { basename, dirname, join } from "node:path"
-import { existsSync, readFile, stat, writeFile } from "../fs/resilient"
+import { existsSync, lstat, readFile, stat, writeFile } from "../fs/resilient"
 import {
   hashBytes,
   inspect,
@@ -38,18 +39,35 @@ export async function rescue(
   for (let i = 0; ; i++) {
     const copy = "reference/kept/" + date + "-" + tag + (i ? "-" + i : "") + "-" + name
     const source = kept + ".rescue-" + tag + "-" + i
+    const identity = source + ".identity"
     const placed = await inspect(dir, copy)
     if (placed) {
       if (!existsSync(source)) continue
       const ours = await stat(source)
-      if (placed.dev !== ours.dev || placed.ino !== ours.ino) continue
+      if (placed.dev !== ours.dev || placed.ino !== ours.ino) {
+        if (!existsSync(identity)) continue
+        const saved = JSON.parse(await readFile(identity, "utf8"))
+        const actual = await lstat(join(dir, copy), { bigint: true })
+        if (
+          !actual.isFile() ||
+          !sameIdentity(fileIdentity(actual), saved) ||
+          !(await readFile(source)).equals(await readFile(join(dir, copy)))
+        )
+          continue
+      }
     } else {
       const content = await checkout(tree, copy, input.oid)
       if (!existsSync(source)) {
         await writeFile(source, content, { flag: "wx", mode: 0o600 })
         tree.afterPublicationWrite?.()
       } else if (!content.equals(await readFile(source))) continue
-      if (!(await offer(tree, copy, source))) continue
+      if (existsSync(identity)) continue
+      if (
+        !(await offer(tree, copy, source, (info) =>
+          writeFile(identity, JSON.stringify(fileIdentity(info)), { flag: "wx", flush: true }),
+        ))
+      )
+        continue
     }
     const empty = await tree.exec.run(["hash-object", "-w", "--stdin"], { cwd: dir, stdin: "", timeoutMs: 30000 })
     if (empty.code !== 0) throw new Error(empty.stderr)

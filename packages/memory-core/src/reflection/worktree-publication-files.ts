@@ -1,6 +1,7 @@
+import { linkOrCopy } from "../fs/exclusive-copy"
 import { createHash } from "node:crypto"
 import { dirname, join } from "node:path"
-import { link, lstat, mkdir, readFile, readFileSync, rename } from "../fs/resilient"
+import { lstat, mkdir, readFile, readFileSync, rename } from "../fs/resilient"
 import { assertSafeParents, errorCode } from "../git/path-state-files"
 import { gitArgs } from "../git/repo-arguments"
 import type { ReflectionWorktree } from "./worktree"
@@ -67,7 +68,16 @@ export async function inspect(root: string, path: string) {
   await assertSafeParents(root, path)
   try {
     const stat = await lstat(join(root, path))
-    if (!stat.isFile()) throw new PublicationConflict()
+    if (!stat.isFile()) {
+      const cause = stat.isSymbolicLink() ? "symlink" : stat.isDirectory() ? "directory" : "non-regular file"
+      throw new PublicationConflict(
+        "Cannot restore " +
+          join(root, path) +
+          " because a " +
+          cause +
+          " is in its place. Move it aside to resume the save.",
+      )
+    }
     return stat
   } catch (error) {
     if (errorCode(error) !== "ENOENT") throw error
@@ -111,12 +121,17 @@ export async function takeOriginal(tree: PublicationTarget, kept: string, path: 
   if (!(await sameBytes(kept, path, original))) throw new PublicationConflict()
 }
 
-export async function offer(tree: PublicationTarget, path: string, source: string) {
+export async function offer(
+  tree: PublicationTarget,
+  path: string,
+  source: string,
+  remember?: Parameters<typeof linkOrCopy>[2],
+) {
   await ensureParent(tree, tree.parent.dir, path)
   try {
-    await link(source, join(tree.parent.dir, path))
+    const placed = await linkOrCopy(source, join(tree.parent.dir, path), remember)
     tree.afterPublicationWrite?.()
-    return true
+    return placed
   } catch (error) {
     if (errorCode(error) === "EEXIST") return false
     throw error

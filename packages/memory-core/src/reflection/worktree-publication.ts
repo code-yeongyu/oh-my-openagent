@@ -1,3 +1,4 @@
+import { saveRecord } from "./worktree-publication-held"
 import { resolveCommonGitDir } from "../git/git-dir"
 import { createNodeGitExec } from "../git/exec"
 import { randomUUID } from "node:crypto"
@@ -7,7 +8,7 @@ import { assertSafeParents } from "../git/path-state-files"
 import { keptNotesFolder } from "./worktree"
 import type { PublicationVeto } from "./worktree-integration"
 import { gitOrThrow, gitPath, type IndexLockRetry } from "./worktree-integration-git"
-import { changes, offer, sameBytes, type PublicationTarget } from "./worktree-publication-files"
+import { changes, PublicationConflict, sameBytes, type PublicationTarget } from "./worktree-publication-files"
 import { installed } from "./worktree-publication-checks"
 import { withPreparedFiles } from "./worktree-publication-prepare"
 import { installFiles, restoreVacancies } from "./worktree-publication-install"
@@ -54,29 +55,18 @@ function parse(raw: string): RecordOnDisk {
 export async function resumePublication(tree: PublicationTarget) {
   const marker = publicationMarker(tree)
   if (!existsSync(marker)) return
-  const raw = await readFile(marker, "utf8")
-  if (!raw.startsWith("{")) {
-    // Pre-lock versions kept newline records. Recover vacancies only.
-    const [base, tip, folder] = raw.split("\n")
-    if (
-      !base ||
-      !tip ||
-      !sha.test(tip) ||
-      (await gitOrThrow(tree.exec, tree.parent.dir, ["rev-parse", tip + "^1"])).stdout.trim() !== base
-    )
-      throw Error("Invalid publication record")
-    if (folder) {
-      const plan = await changes(tree, base, tip)
-      const missing = plan.filter((entry) => entry.before && !existsSync(join(tree.parent.dir, entry.path)))
-      const original = missing.map((entry) => ({ ...entry, after: entry.before }))
-      await withPreparedFiles(tree, original, async (entries) => {
-        for (const { path, next } of entries) if (next.file) await offer(tree, path, next.file)
-      })
+  const record = parse(await readFile(marker, "utf8"))
+  try {
+    await resume(tree, record)
+  } catch (error) {
+    if (error instanceof PublicationConflict && error.message && record.blocked !== error.message) {
+      await saveRecord(tree, marker, { ...record, blocked: error.message })
     }
-    await unlink(marker)
-    return
+    throw error
   }
-  const record = parse(raw)
+}
+
+async function resume(tree: PublicationTarget, record: RecordOnDisk) {
   const { head, commit, folder } = record
   const common = dirname(tree.commonConfigPath)
   await assertSafeParents(common, folder + "/note")
@@ -85,6 +75,22 @@ export async function resumePublication(tree: PublicationTarget) {
   const index = await gitPath(tree, "index")
   const state = await lockState(index, record)
   await restoreVacancies(tree, kept, plan)
+  if (record.exclusive && (state === "foreign" || state === "partial")) {
+    const current = (await gitOrThrow(tree.exec, tree.parent.dir, ["rev-parse", "HEAD"])).stdout.trim()
+    if (current !== head) {
+      if (state === "partial") throw new Error("Damaged publication lock: " + index + ".lock")
+      return
+    }
+    if (state === "partial" && (await lockState(index, record)) === "partial") await unlink(index + ".lock")
+    else
+      await writeFile(join(common, "omo-unverified-index"), "", { flag: "ax" }).catch(
+        (error: NodeJS.ErrnoException) => {
+          if (error.code !== "EEXIST") throw error
+        },
+      )
+    await closePublication(tree, index, record)
+    return
+  }
   if (state === "foreign") return
   if (state === "ours") {
     await complete(tree, index, record, () =>
@@ -116,7 +122,7 @@ export async function publish(
   runId: string,
   foreignMerge: () => Promise<boolean>,
   publicationVeto?: PublicationVeto,
-) {
+): Promise<"unsupported" | Awaited<ReturnType<typeof publishWithIndexLock>>> {
   const { head, commit } = publication
   const folder = keptNotesFolder(runId).slice(".git/".length) + "/" + randomUUID()
   const common = dirname(tree.commonConfigPath)

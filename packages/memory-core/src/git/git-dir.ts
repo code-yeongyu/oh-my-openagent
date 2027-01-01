@@ -60,10 +60,22 @@ export function publicationPending(dir: string) {
   return existsSync(publicationMarkerPath(dir))
 }
 
-/** A save locks with its prepared index under a second name. Equal bytes would prove nothing. */
-export function isPreparedIndex(index: string, prepared: string) {
+export type ExclusiveIdentity = { dev: string; ino: string; birth: string }
+
+export function fileIdentity(info: { dev: bigint; ino: bigint; birthtimeNs: bigint }): ExclusiveIdentity {
+  return { dev: String(info.dev), ino: String(info.ino), birth: String(info.birthtimeNs) }
+}
+
+export function sameIdentity(info: ExclusiveIdentity, saved: ExclusiveIdentity) {
+  return info.ino !== "0" && info.dev === saved.dev && info.ino === saved.ino && info.birth === saved.birth
+}
+
+/** Equal bytes alone never prove ownership. */
+export function isPreparedIndex(index: string, prepared: string, exclusive?: ExclusiveIdentity | "creating") {
   const file = join(dirname(index), prepared)
   const lock = lstatSync(index + ".lock", { bigint: true })
+  if (exclusive !== undefined)
+    return exclusive !== "creating" && lock.isFile() && lock.nlink === 1n && sameIdentity(fileIdentity(lock), exclusive)
   const source = lstatSync(existsSync(file) ? file : index, { bigint: true })
   return (
     lock.isFile() &&
@@ -77,11 +89,13 @@ export function isPreparedIndex(index: string, prepared: string) {
 }
 
 /** Only the save's own lock waits for its recovery. Another program's lock would keep that recovery waiting. */
-export function isPublicationLock(dir: string, lock: string) {
+export function isPublicationLock(dir: string, lock: string, sweeping = false) {
   if (!isIndexLockPath(resolveCommonGitDir(dir), lock) || !publicationPending(dir)) return false
   try {
     const marker = readFileSync(publicationMarkerPath(dir), "utf8")
-    return marker.startsWith("{") && isPreparedIndex(lock.slice(0, -".lock".length), JSON.parse(marker).prepared)
+    const { prepared, exclusive } = JSON.parse(marker)
+    if (sweeping && exclusive) return true
+    return isPreparedIndex(lock.slice(0, -".lock".length), prepared, exclusive)
   } catch {
     // A damaged record can't prove that the lock belongs to somebody else.
     return true
@@ -101,13 +115,21 @@ export function publicationNotice(dir: string) {
     }
   }
   const pending = read("omo-reflection-publication")
-  if (pending) {
+  if (pending || (existsSync(join(git, "omo-unverified-index")) && existsSync(join(git, "index.lock")))) {
+    if (pending) {
+      try {
+        const { blocked } = JSON.parse(pending)
+        if (typeof blocked === "string") messages.push(blocked)
+      } catch {
+        messages.push("Cannot read the pending save record.")
+      }
+    }
     const lock = ["index", "HEAD", read("HEAD").replace("ref: ", "")]
       .map((name) => join(git, name + ".lock"))
       .find((path) => existsSync(path) && !isPublicationLock(dir, path))
     messages.push(
       lock
-        ? `OmO can't finish saving your notes while another program's ${lock} is there. If no Git command is running, remove it with /memory unlock ${lock}.`
+        ? `OmO cannot verify who owns ${lock}. If no Git command is running, remove it with /memory unlock ${lock}.`
         : "OmO will finish saving your notes at its next start. Leave index.lock in place.",
     )
   }

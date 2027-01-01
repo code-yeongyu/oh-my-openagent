@@ -1,6 +1,7 @@
+import { cannotLink } from "../fs/exclusive-copy"
 import { dirname, join } from "node:path"
 import { randomUUID } from "node:crypto"
-import { link, open, rename, stat, unlink, writeFile } from "../fs/resilient"
+import { existsSync, link, open, rename, stat, unlink, writeFile } from "../fs/resilient"
 import { syncDirectory } from "../git/path-state-files"
 import { commitTree } from "../git/private-tree"
 import { replaceEntries } from "./completion-dream-index"
@@ -28,9 +29,18 @@ export async function saveRecord(tree: PublicationTarget, marker: string, record
   await writeFile(temporary, JSON.stringify(record), { flag: "wx" })
   tree.afterPublicationWrite?.()
   await sync(temporary)
-  if (record.child) await rename(temporary, marker)
+  if (record.child || record.exclusive || record.blocked) await rename(temporary, marker)
   else {
-    await link(temporary, marker)
+    try {
+      await link(temporary, marker)
+    } catch (error) {
+      // Only the memory writer owns this marker. Never replace a pending save.
+      if (!cannotLink(error) || existsSync(marker)) throw error
+      await rename(temporary, marker)
+      await syncDirectory(dirname(marker))
+      tree.afterPublicationWrite?.()
+      return
+    }
     tree.afterPublicationWrite?.()
     await unlink(temporary)
   }

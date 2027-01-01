@@ -70,7 +70,6 @@ test.each(["missing", "consumed", "expired"])(
         JSON.stringify({
           ...f.record,
           finishedAt: "2000-01-01T00:00:00Z",
-          retainedFolder: join(f.kept, f.record.runId),
           delivery: { status: state === "expired" ? "pending" : "consumed" },
         }),
       )
@@ -116,13 +115,13 @@ test.each([false, true])(
         },
       },
     }
-    const retainedFolder = join(f.kept, f.record.runId)
+    const savedDir = join(f.kept, f.record.runId)
     await publishFinalizedReflectionRun({
       result: {
         runId: f.record.runId,
         outcome: "parent_dirty",
         integrationPending: true,
-        notice: { ...f.record, retainedFolder, outcome: "parent_dirty" },
+        notice: { ...f.record, outcome: "parent_dirty" },
       },
       options: {
         identity: { id: context.identity, safeSlug: context.identity, paths: context.identityPaths },
@@ -141,7 +140,7 @@ test.each([false, true])(
 
     expect(JSON.stringify(f.entries)).not.toContain("omo-kept")
     await f.start()
-    expect(f.notices.join(" ")).toContain(retainedFolder)
+    expect(f.notices.join(" ")).toContain(savedDir)
     f.queue(f.record.runId)
     await f.start()
     expect(f.notices).toHaveLength(1)

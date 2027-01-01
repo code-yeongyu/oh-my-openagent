@@ -169,3 +169,22 @@ describe("the dead-owner reclaim authorization is scoped to one acquisition of o
     30_000,
   )
 })
+
+test("#given a remounted exclusive lock #when the writer's successor sweeps #then the unproven lock stays", async () => {
+  // given
+  const paths = await identityWithDeadWriter("remounted")
+  const gitDir = join(paths.repo, ".git")
+  const index = join(gitDir, "index.lock")
+  await writeFile(index, "")
+  await writeFile(
+    join(gitDir, "omo-reflection-publication"),
+    JSON.stringify({ prepared: "omo-index-1", exclusive: { dev: "1", ino: "0", birth: "1" } }),
+  )
+  // when
+  const report = await withWriterLock(paths, () =>
+    sweepStrandedGitLockFiles(paths.repo, 0, { findRepoUsers: async () => [], findHolders: async () => [] }),
+  )
+  // then
+  expect(report.removed).toEqual([])
+  expect(existsSync(index)).toBe(true)
+})

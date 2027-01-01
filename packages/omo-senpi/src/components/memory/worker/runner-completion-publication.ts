@@ -114,9 +114,8 @@ export async function publishFinalizedReflectionRun(input: {
   if (input.result.integrationPending === true) {
     // The held run's one parent_dirty notice reuses the completion entry; no record is written yet.
     if (live !== undefined && input.result.notice !== undefined) {
-      const { retainedFolder: _folder, ...entry } = input.result.notice
       live.api.appendEntry(REFLECTION_COMPLETION_ENTRY_TYPE, {
-        ...entry,
+        ...input.result.notice,
         delivery: { status: "consumed", sessionId: live.sessionId, consumedAt: new Date().toISOString() },
       })
     }
