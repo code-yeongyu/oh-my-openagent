@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto"
+import { join } from "node:path"
+import { rm } from "../fs/resilient"
 import type { GitExec } from "../git"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import { redactSecretLikeMaterial } from "../sync/redact"
@@ -41,8 +44,9 @@ function parseTrailerValue(value: string): DroppedEntry | undefined {
 }
 
 /**
- * The dropped entries a previous squash recorded on `tipSha`, when the branch is exactly that one commit on
- * the base; empty otherwise. Lets a second validation of an already-repaired tip report what was dropped.
+ * The dropped entries the squashes of this run recorded on the branch, in any commit of `baseSha..tipSha`. Lets a
+ * later validation report them and keep them out: of an already-repaired tip, and of one a stopped repair left
+ * behind with the run's changes committed on it again.
  */
 export async function readDroppedTrailers(
   exec: GitExec,
@@ -51,9 +55,7 @@ export async function readDroppedTrailers(
   tipSha: string,
 ): Promise<DroppedEntry[]> {
   const run = literalPathspecRunner(exec, dir)
-  const parent = await run(["rev-parse", "--verify", `${tipSha}^`])
-  if (parent.code !== 0 || parent.stdout.trim() !== baseSha) return []
-  const body = await must(run, [...STABLE_LOG_OUTPUT, "log", "-1", "--format=%B", tipSha])
+  const body = await must(run, [...STABLE_LOG_OUTPUT, "log", "--format=%B", `${baseSha}..${tipSha}`])
   const entries: DroppedEntry[] = []
   for (const line of body.split("\n")) {
     if (!line.startsWith(`${DROPPED_TRAILER}: `)) continue
@@ -66,6 +68,7 @@ export async function readDroppedTrailers(
 export type Run = (
   argv: readonly string[],
   env?: Readonly<Record<string, string>>,
+  stdin?: string,
 ) => Promise<{ code: number; stdout: string; stderr: string; stdoutBytes?: Buffer }>
 
 /**
@@ -73,11 +76,13 @@ export type Run = (
  * one match only that exact path: without it a name such as `k*.md`, `k[e]ep1.md` or `:!x.md` is a glob or magic
  * pathspec, and dropping it would delete or revert OTHER notes.
  */
-export function literalPathspecRunner(exec: GitExec, dir: string): Run {
-  return (argv, env) =>
+export function literalPathspecRunner(exec: GitExec, dir: string, indexFile?: string): Run {
+  return (argv, env, stdin) =>
     exec.run(argv, {
       cwd: dir,
       timeoutMs: GIT_TIMEOUT_MS,
+      ...(indexFile === undefined ? {} : { indexFile }),
+      ...(stdin === undefined ? {} : { stdin }),
       // git refuses literal pathspecs combined with glob/icase ones, so a user's own setting must not fail every drop.
       env: {
         ...process.env,
@@ -91,8 +96,8 @@ export function literalPathspecRunner(exec: GitExec, dir: string): Run {
     })
 }
 
-async function must(run: Run, argv: readonly string[]): Promise<string> {
-  const result = await run(argv)
+async function must(run: Run, argv: readonly string[], stdin?: string): Promise<string> {
+  const result = await run(argv, undefined, stdin)
   if (result.code !== 0) throw new Error(result.stderr.trim() || `git ${argv.join(" ")} failed`)
   return result.stdout
 }
@@ -118,8 +123,9 @@ async function renameSources(run: Run, baseSha: string, tipSha: string): Promise
 }
 
 export async function commitCount(exec: GitExec, dir: string, baseSha: string, tipSha: string): Promise<number> {
-  const out = await must(literalPathspecRunner(exec, dir), ["rev-list", "--count", `${baseSha}..${tipSha}`])
-  return Number.parseInt(out.trim(), 10)
+  // Spelled as the secret scan lists the same commits, so one check asks git once.
+  const out = await must(literalPathspecRunner(exec, dir), ["rev-list", "--reverse", `${baseSha}..${tipSha}`])
+  return out.split("\n").filter(Boolean).length
 }
 
 /**
@@ -128,7 +134,12 @@ export async function commitCount(exec: GitExec, dir: string, baseSha: string, t
  * blob a dropped entry introduced in an earlier commit would otherwise still ride along. A dropped
  * path returns to its base content (or disappears when the base lacked it); when it was the
  * destination of a rename, the rename's source is restored too so no file is lost. Returns the new
- * tip, which is the base itself when nothing is left to keep.
+ * tip. When nothing is left to keep it has the base's tree and still carries the drop report; it is the base itself
+ * only when there is nothing to report either.
+ *
+ * The commit is built in an index of its own, and the branch moves to it before the worktree follows. A stop at
+ * any point so leaves the branch on the run's tip or on the finished commit, never on a half-restored tree without a
+ * report: a recovery that commits what the worktree still held finds the report on the branch below it.
  */
 export async function squashWithoutPaths(
   exec: GitExec,
@@ -146,29 +157,36 @@ export async function squashWithoutPaths(
     const source = sources.get(path)
     if (source !== undefined) restore.add(source)
   }
-  await must(run, ["reset", "--soft", baseSha])
-  for (const path of restore) {
-    const inBase = (await run(["cat-file", "-e", `${baseSha}:${path}`])).code === 0
-    if (inBase) await must(run, ["checkout", baseSha, "--", path])
-    else await must(run, ["rm", "-rf", "-q", "--ignore-unmatch", "--", path])
+  // `ls-tree` records are what `update-index --index-info` reads; a path the base lacks is removed by mode 0.
+  const inBase = new Map<string, string>()
+  for (const record of (await must(run, ["ls-tree", "-r", "-z", "--full-tree", baseSha])).split("\0")) {
+    inBase.set(record.slice(record.indexOf("\t") + 1), record)
   }
-  if ((await run(["diff", "--cached", "--quiet", baseSha, "--"])).code !== 0) {
-    const [name = "reflection", email = "reflection@omo.local", subject = "reflection"] = identity
-    // The agent's subject is copied forward, so it gets the same redaction as every other recorded text.
-    const message = [`${redactSecretLikeMaterial(subject)} (kept valid entries)`, "", ...record.map(trailerLine)].join(
-      "\n",
-    )
-    await must(run, [
-      "-c",
-      `user.name=${name}`,
-      "-c",
-      `user.email=${email}`,
-      "commit",
-      "-q",
-      "--no-verify",
-      "-m",
-      message,
-    ])
+  const entries = [...restore].map((path) => inBase.get(path) ?? `0 ${"0".repeat(baseSha.length)}\t${path}`)
+  const indexFile = join((await must(run, ["rev-parse", "--absolute-git-dir"])).trim(), `omo-squash-${randomUUID()}`)
+  const staged = literalPathspecRunner(exec, dir, indexFile)
+  let tree: string
+  try {
+    await must(staged, ["read-tree", tipSha])
+    if (entries.length > 0) {
+      await must(staged, ["update-index", "-z", "--replace", "--index-info"], `${entries.join("\0")}\0`)
+    }
+    tree = (await must(staged, ["write-tree"])).trim()
+  } finally {
+    await rm(indexFile, { force: true })
   }
-  return (await must(run, ["rev-parse", "--verify", "HEAD"])).trim()
+  const [name = "reflection", email = "reflection@omo.local", subject = "reflection"] = identity
+  // The agent's subject is copied forward, so it gets the same redaction as every other recorded text.
+  const message = [`${redactSecretLikeMaterial(subject)} (kept valid entries)`, "", ...record.map(trailerLine)].join(
+    "\n",
+  )
+  const identityArgs = ["-c", `user.name=${name}`, "-c", `user.email=${email}`]
+  const baseTree = (await must(run, ["rev-parse", "--verify", `${baseSha}^{tree}`])).trim()
+  const squashed =
+    record.length === 0 && tree === baseTree
+      ? baseSha
+      : (await must(run, [...identityArgs, "commit-tree", tree, "-p", baseSha, "-m", message])).trim()
+  await must(run, ["update-ref", "HEAD", squashed])
+  await must(run, ["reset", "-q", "--hard", squashed])
+  return squashed
 }

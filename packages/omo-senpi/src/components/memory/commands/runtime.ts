@@ -26,6 +26,7 @@ export {
 } from "@oh-my-opencode/memory-core"
 // Dream conversation loading and selection run only when a dream fires, so the entry bundle loads them from here.
 export { computeUnreflectedVolumeFast, loadConversations, selectLoadedConversations } from "../dream-selector"
+export { notesUnchangedSincePutBack } from "../dream-put-back-hold"
 // The background maintenance pass runs runtime retention and the host sweep only when one is due, so the entry bundle loads them from here.
 export { retentionResumePending, runMaintenanceHostSweep, runMaintenanceRetention } from "../memory-retention-pass"
 // The stale reflection-lock reaper runs once per session on the first settled turn, on a stuck holder, and from
@@ -36,12 +37,17 @@ export { formatStaleLockFixLines, reclaimDeadOwnerLocks, runStaleLockReaper } fr
 export {
   applyLinkRepair,
   dreamBudget,
+  findLinkedRemovals,
+  findLostLines,
   findProtectedNotes,
   findSecretLikeFailures,
   findShrunkNotes,
   recognizeLinkRepair,
+  squashWithoutPaths,
 } from "@oh-my-opencode/memory-core/completion-links"
 export { estimateSystemTokens } from "./tokens"
+export { resolveFinalizationDecision } from "../worker/run-finalization-git"
+export { setAsideStaleQueue } from "../worker/run-reconciliation-stale-queue"
 export { validateSystemBudget, writeSystemTokenEstimate } from "../worker/system-budget"
 export { deliverDreamBudgetNotice } from "../dream-budget-delivery"
 // Older entry bundles still request the guard directly.
