@@ -3,11 +3,114 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { fragment } from "./fixtures/release-reconciler"
+import { fragment, log } from "./fixtures/release-reconciler"
 import { createCorpusRepo } from "./fixtures/reg007-corpus-helpers"
 import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 describe.skipIf(POSIX_WORKFLOW_ONLY)("release-state landing planner first-parent pin walk", () => {
+  test.each(["before", "with"])(
+    "#given a pin on a prior tag whose state enters dev %s the pin merge, behind branch updates (#occ17) #when same-day cuts are projected #then only the new cut's fragment lands",
+    (landing) => {
+      const f = createCorpusRepo("1.0.0")
+      f.g("switch", "-qc", "earlier-source")
+      f.add(1)
+      const previous = f.cut("1.0.1")
+      f.g("merge", "-q", "--no-ff", "-m", "ordinary dev merge before prior landing", "earlier-source")
+      f.add(3)
+      f.add(2)
+      f.g("switch", "-qc", "source-pin", previous)
+      const pin = f.add(2)
+      f.g("switch", "-qc", "source", "dev")
+      f.g("merge", "-q", "--no-ff", "-m", "merge pin into source branch", "source-pin")
+      f.put("source.txt", "post-pin branch update\n")
+      f.commit("update source branch")
+      f.g("switch", "-q", "dev")
+      if (landing === "before") f.land(previous)
+      f.g("switch", "-q", "source")
+      f.g("merge", "-q", "--no-ff", "-m", "update source with dev", "dev")
+      f.g("switch", "-q", "dev")
+      f.g("merge", "-q", "--no-ff", "-m", "merge source containing pin", "source")
+      f.add(4)
+      f.g("switch", "-q", "--detach", pin)
+      const stamp = f.cut("1.0.2")
+      const base = f.sync(f.start)
+      const run = f.wake(["v1.0.0", "v1.0.1", "v1.0.2"])
+
+      expect(run.step("generate")).toContain("Generated v1.0.2 landing")
+      run.finish()
+
+      const head = f.open("v1.0.2").head.sha
+      expect(f.g("show", "-s", "--format=%P", head)).toBe(`${base} ${stamp}`)
+      f.land(head)
+      expect(f.g("ls-files", "changes/unreleased").split("\n").sort()).toEqual([fragment(3), fragment(4)])
+      for (const id of [1, 2]) {
+        expect(f.read("CHANGELOG.md").split(`Fixed case ${id}.`)).toHaveLength(2)
+        expect(f.read(log).split(`Case ${id}`)).toHaveLength(2)
+      }
+      expect(f.read("CHANGELOG.md")).toContain("## [1.0.1] - 2026-12-19")
+      expect(f.read("CHANGELOG.md")).toContain("## [1.0.2] - 2026-12-19")
+      expect(f.changelogGate("v1.0.2", base, head)).toContain("changelog-gate: PASS")
+    },
+  )
+
+  test.each(["first-parent", "side-before-landing", "side-after-landing"])(
+    "#given a %s pin #when a prior release and the pin enter dev #then projection preserves the prior release and later fragments",
+    (shape) => {
+      const f = createCorpusRepo("1.0.0")
+      f.add(1)
+      const previous = f.cut("1.0.1")
+      if (shape !== "side-before-landing") f.land(previous)
+      if (shape !== "first-parent") f.g("switch", "-qc", "source")
+      const pin = f.add(2)
+      if (shape !== "first-parent") {
+        f.put("source.txt", "post-pin branch update\n")
+        f.commit("update source branch")
+        f.g("switch", "-q", "dev")
+        f.add(3)
+        f.g("merge", "-q", "--no-ff", "-m", "merge source containing pin", "source")
+      } else f.add(3)
+      if (shape === "side-before-landing") f.land(previous)
+      f.add(4)
+      f.g("switch", "-q", "--detach", pin)
+      const stamp = f.cut("1.0.2")
+      const base = f.sync(f.start)
+      const run = f.wake(["v1.0.0", "v1.0.1", "v1.0.2"])
+
+      expect(run.step("generate")).toContain("Generated v1.0.2 landing")
+      run.finish()
+
+      const head = f.open("v1.0.2").head.sha
+      expect(f.g("show", "-s", "--format=%P", head)).toBe(`${base} ${stamp}`)
+      f.land(head)
+      expect(f.g("ls-files", "changes/unreleased").split("\n").sort()).toEqual([fragment(3), fragment(4)])
+      for (const id of [1, 2]) expect(f.read("CHANGELOG.md").split(`Fixed case ${id}.`)).toHaveLength(2)
+      expect(f.changelogGate("v1.0.2", base, head)).toContain("changelog-gate: PASS")
+    },
+  )
+
+  test("#given an indirect side pin followed by a real release-state revert #when the planner walks dev #then it still refuses the unrestored revert", () => {
+    const f = createCorpusRepo("1.0.0")
+    f.add(1)
+    const previous = f.cut("1.0.1")
+    f.land(previous)
+    const landed = f.g("rev-parse", "HEAD")
+    f.g("switch", "-qc", "source", previous)
+    const pin = f.add(2)
+    f.put("source.txt", "post-pin branch update\n")
+    f.commit("update source branch")
+    f.g("merge", "-q", "--no-ff", "-m", "update source with dev", "dev")
+    f.g("switch", "-q", "dev")
+    f.g("merge", "-q", "--no-ff", "-m", "merge source containing pin", "source")
+    f.g("switch", "-q", "--detach", pin)
+    f.cut("1.0.2")
+    f.g("revert", "-m", "1", "--no-edit", landed)
+    f.sync(f.start)
+    const run = f.wake(["v1.0.0", "v1.0.1", "v1.0.2"])
+
+    expect(() => run.step("generate")).toThrow(/unrestored release-state revert of v1\.0\.1/)
+    expect(run.calls()).toBe("")
+  })
+
   test("#given a pin that is the second parent of a dev merge carrying the previous release #when the planner projects the next release #then it walks from the merge that brought the pin in and lands every remaining fragment once", () => {
     const f = createCorpusRepo("5.1.201")
     f.add(1)
