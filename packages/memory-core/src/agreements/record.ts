@@ -1,5 +1,5 @@
 import type { FactsPayload } from "../facts/extraction"
-import { transcriptOriginOf, transcriptSenderOf } from "../journal/entries"
+import { isJournalWork, transcriptOriginOf, transcriptSenderOf } from "../journal/entries"
 import { AGREEMENT_TEXT_MAX_CHARS, type AgreementExtractionRecord, type AgreementSourceEvent } from "./types"
 
 export class AgreementRecordValidationError extends Error {
@@ -40,7 +40,7 @@ export function validateAgreementSource(
   for (const entry of payload.entries) {
     if (entry.sessionId !== source.sessionId) continue
     for (const row of entry.entries) {
-      if (row.kind !== "user" || row.source_message_id !== source.messageId) continue
+      if (row.kind !== "user" || row.source_message_id !== source.messageId || !isJournalWork(row)) continue
       if (!row.text.trim()) throw invalid(index, "an agreement requires nonblank text from the person")
       if (transcriptOriginOf(row) === "person" && transcriptSenderOf(row) === undefined) return
       throw invalid(index, "an agreement requires the person's own message with no outside sender")

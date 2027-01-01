@@ -5,6 +5,7 @@ export {
   REDACTED_REASONING_TEXT,
   TOOL_ARGS_TRUNCATE_LIMIT,
   TOOL_RESULT_TRUNCATE_LIMIT,
+  isJournalWork,
   isTranscriptTimestamp,
   projectTranscriptEntries,
   transcriptOriginOf,

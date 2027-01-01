@@ -6,7 +6,7 @@ import { mkdir, readFile, rename, rm, writeFile } from "../fs/resilient"
 import { join } from "node:path"
 
 import type { MemoryIdentityPaths } from "../identity"
-import { isCanonicalEntry, type TranscriptEntry } from "../journal"
+import { isCanonicalEntry, isJournalWork, type TranscriptEntry } from "../journal"
 import { leadOf } from "./queue-lead"
 import { migrateParkedEntries } from "./parked"
 import { scanQueueEntries, type ScannedQueueEntry } from "./queue-scan"
@@ -96,7 +96,7 @@ export class FactsQueue {
           end_snapshot_line: request.entries.length,
         },
         enqueuedAt: at.toISOString(),
-        entries: request.entries.slice(startIndex),
+        entries: request.entries.slice(startIndex).filter(isJournalWork),
         ...leadOf(request.entries, startIndex),
       }
 

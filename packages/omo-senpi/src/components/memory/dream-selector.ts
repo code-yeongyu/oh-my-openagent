@@ -7,6 +7,7 @@ import {
   deriveState,
   initialReflectionState,
   isCanonicalEntry,
+  isJournalWork,
   searchTranscripts,
   type ReflectionTranscriptState,
   type SearchDocument,
@@ -64,13 +65,8 @@ export async function computeUnreflectedVolumeFast(options: DreamSelectorOptions
       .filter((entry) => entry.isDirectory())
       .map(async (entry) => {
         const journalDir = join(options.transcriptsDir, entry.name)
-        const transcriptSize = await stat(join(journalDir, "transcript.jsonl"))
-          .then((value) => value.size)
-          .catch((error: unknown) => (errorCode(error) === "ENOENT" ? 0 : Promise.reject(error)))
-        const state = await readReflectionState(join(journalDir, "state.json"), [])
-        if (state.reflected_through_byte_offset !== undefined) {
-          return Math.max(0, transcriptSize - state.reflected_through_byte_offset)
-        }
+        const activity = await journalActivity(journalDir, false)
+        if (activity.bytes !== undefined) return activity.bytes
         // Legacy journals are parsed once; preserve the old payload-byte semantics for this probe
         // while publishing the offset for all subsequent fires.
         const journal = new TranscriptJournal({ journalDir })
@@ -166,13 +162,8 @@ export async function loadConversations(
           await Promise.all(
             names.map(async (conversationId) => {
               const journalDir = join(transcriptsDir, conversationId)
-              const transcript = await stat(join(journalDir, "transcript.jsonl"))
-                .then((value) => ({ size: value.size, mtimeMs: value.mtimeMs }))
-                .catch(() => ({ size: 0, mtimeMs: 0 }))
-              const offset = (await readReflectionState(join(journalDir, "state.json"), []))
-                .reflected_through_byte_offset
-              const exhausted = transcript.size === 0 || (offset !== undefined && transcript.size <= offset)
-              return { conversationId, mtimeMs: transcript.mtimeMs, exhausted }
+              const { bytes, mtimeMs } = await journalActivity(journalDir, true)
+              return { conversationId, mtimeMs, exhausted: bytes === 0 }
             }),
           )
         )
@@ -199,7 +190,7 @@ export async function loadConversations(
       if (snapshot === null || newest === undefined) return null
       return {
         conversationId,
-        entries: journalEntries,
+        entries: journalEntries.filter(isJournalWork),
         stepsSinceLastSuccessfulReflection: state.steps_since_last_successful_reflection,
         reflectedThroughMessageId: state.reflected_through_message_id,
         newestMessageId: newest.source_message_id,
@@ -211,9 +202,36 @@ export async function loadConversations(
   return conversations.filter((conversation): conversation is LoadedConversation => conversation !== null)
 }
 
+// A gap between on-disk and pending bytes can be recovered history or an append
+// interrupted before the state write. Never use the recovery's file timestamp as activity.
+async function journalActivity(journalDir: string, ranking: boolean) {
+  const transcript = await stat(join(journalDir, "transcript.jsonl")).catch((error: unknown) => {
+    if (errorCode(error) !== "ENOENT") throw error
+    return undefined
+  })
+  if (!transcript?.size) return { bytes: 0, mtimeMs: 0 }
+  const { size, mtimeMs } = transcript
+  const statePath = join(journalDir, "state.json")
+  const state = await readReflectionState(statePath)
+  const offset = state.reflected_through_byte_offset
+  const tail = Math.max(0, size - (offset ?? 0))
+  const bytes = state.unreflected_bytes
+  if (!tail || bytes === undefined || bytes === tail) {
+    return { bytes: offset === undefined ? undefined : tail, mtimeMs }
+  }
+  if ((!ranking || bytes === 0) && ((await stat(statePath).catch(() => undefined))?.mtimeMs ?? 0) > mtimeMs)
+    return { bytes: offset === undefined ? undefined : bytes, mtimeMs }
+  const rows = await new TranscriptJournal({ journalDir }).readEntriesSnapshot()
+  const newest = rows.findLast(isCanonicalEntry)
+  return {
+    bytes: deriveState(state, rows).unreflected_bytes,
+    mtimeMs: newest ? Date.parse(newest.captured_at) : 0,
+  }
+}
+
 async function readReflectionState(
   statePath: string,
-  entries: readonly TranscriptEntry[],
+  entries?: readonly TranscriptEntry[],
 ): Promise<ReflectionTranscriptState> {
   let parsed: unknown
   try {
@@ -238,15 +256,17 @@ async function readReflectionState(
     value.reflected_through_byte_offset >= 0
       ? value.reflected_through_byte_offset
       : undefined
-  return deriveState(
-    {
-      ...initialReflectionState(),
-      ...(reflectedThrough === undefined ? {} : { reflected_through_message_id: reflectedThrough }),
-      ...(reflectedOffset === undefined ? {} : { reflected_through_byte_offset: reflectedOffset }),
-      reflected_completed_steps: reflectedSteps,
-    },
-    entries,
-  )
+  const state = {
+    ...initialReflectionState(),
+    ...(reflectedThrough === undefined ? {} : { reflected_through_message_id: reflectedThrough }),
+    ...(reflectedOffset === undefined ? {} : { reflected_through_byte_offset: reflectedOffset }),
+    reflected_completed_steps: reflectedSteps,
+  }
+  if (entries) return deriveState(state, entries)
+  const bytes = value.unreflected_bytes
+  return typeof bytes === "number" && Number.isSafeInteger(bytes) && bytes >= 0
+    ? { ...state, unreflected_bytes: bytes }
+    : state
 }
 
 function conversationByteLength(entries: readonly TranscriptEntry[]): number {

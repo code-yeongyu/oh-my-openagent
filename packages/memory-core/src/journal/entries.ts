@@ -43,7 +43,14 @@ export type ToolCallTranscriptEntry = {
   readonly source_message_id: string
 }
 
-export type TranscriptEntry = TextTranscriptEntry | ToolCallTranscriptEntry
+type Recovery = { readonly recovered?: true }
+
+export type TranscriptEntry = (TextTranscriptEntry | ToolCallTranscriptEntry) & Recovery
+
+/** History caught up outside the current window stays readable without starting background work. */
+export function isJournalWork(entry: TranscriptEntry): boolean {
+  return entry.recovered !== true
+}
 
 // Legacy journal and queue rows keep their expanded text, with unknown origin and no proof of consent.
 export function transcriptOriginOf(entry: TranscriptEntry): TranscriptOrigin {
@@ -110,16 +117,18 @@ export type ProjectedToolCall = {
 
 export type ProjectedReasoning = string | { readonly redacted: true }
 
-export type TranscriptProjection =
-  | (UserInput & { readonly messageId: string; readonly text: string })
-  | { readonly kind: "error"; readonly messageId: string; readonly text: string }
-  | {
-      readonly kind: "assistant"
-      readonly messageId: string
-      readonly textBlocks?: readonly string[]
-      readonly reasoningBlocks?: readonly ProjectedReasoning[]
-      readonly toolCalls?: readonly ProjectedToolCall[]
-    }
+export type TranscriptProjection = Recovery &
+  (
+    | (UserInput & { readonly messageId: string; readonly text: string })
+    | { readonly kind: "error"; readonly messageId: string; readonly text: string }
+    | {
+        readonly kind: "assistant"
+        readonly messageId: string
+        readonly textBlocks?: readonly string[]
+        readonly reasoningBlocks?: readonly ProjectedReasoning[]
+        readonly toolCalls?: readonly ProjectedToolCall[]
+      }
+  )
 
 function textRow(
   kind: TextTranscriptEntry["kind"],
@@ -147,6 +156,11 @@ export function truncateToolResult(text: string, limit = TOOL_RESULT_TRUNCATE_LI
 }
 
 export function projectTranscriptEntries(message: TranscriptProjection, capturedAt: string): TranscriptEntry[] {
+  const rows = projectRows(message, capturedAt)
+  return message.recovered ? rows.map((row) => ({ ...row, recovered: true })) : rows
+}
+
+function projectRows(message: TranscriptProjection, capturedAt: string): TranscriptEntry[] {
   if (message.kind === "user" || message.kind === "error") {
     // An image-only user message is still a user turn: it is kept as an empty, non-canonical row so consent binding
     // (#10488) sees that it broke the adjacency between a proposal and the next reply. An empty error is dropped.

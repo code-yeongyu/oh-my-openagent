@@ -28,7 +28,7 @@ const payload: FactsPayload = {
       sessionId: "session-a",
       conversationId: "session-a",
       enqueuedAt: "2026-10-01T00:00:00.000Z",
-      range: { start_message_id: "u1", end_message_id: "a1", start_line: 0, end_snapshot_line: 9 },
+      range: { start_message_id: "u1", end_message_id: "a1", start_line: 0, end_snapshot_line: 10 },
       lead: { ...message("user", "lead"), origin: "person" },
       entries: [
         { ...message("user", "u1"), origin: "person" },
@@ -39,6 +39,7 @@ const payload: FactsPayload = {
         { ...message("user", "blank"), origin: "person", text: " \n " },
         { ...message("user", "relay"), origin: "person", text: "<hc>ok" },
         { ...message("user", "outside"), origin: "person", sender: { id: "external" } },
+        { ...message("user", "old"), origin: "person", recovered: true },
         message("assistant", "a1"),
       ],
     },
@@ -99,7 +100,7 @@ test("only the person can supply a rule or a breach and a refused source leaves 
 
 test("assistant messages, lead context and foreign sessions cannot supply event identity", async () => {
   const { tool } = await fixture()
-  for (const candidate of [params("a1"), params("lead"), params("missing"), params("u1", "foreign")]) {
+  for (const candidate of [params("a1"), params("lead"), params("old"), params("missing"), params("u1", "foreign")]) {
     expect((await tool.execute("tool-1", candidate)).isError).toBe(true)
   }
 })

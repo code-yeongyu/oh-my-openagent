@@ -69,7 +69,10 @@ export function createMemoryJournalWiring(options: MemoryJournalWiringOptions): 
     const surface = await readBranchSurface(eventCtx, branch)
     if (surface === undefined) return NOOP_APPEND
     try {
-      return await journalFor(surface.sessionId).reconcile(projectSessionEntries(surface.entries), signal)
+      return await journalFor(surface.sessionId).reconcile(
+        projectSessionEntries(surface.entries, surface.currentIds),
+        signal,
+      )
     } catch (error: unknown) {
       // A contended journal lock is best-effort bookkeeping: the next settle or session_start
       // reconcile is idempotent (keyed by source_line_id), so degrade instead of surfacing an
@@ -100,6 +103,7 @@ export function createMemoryJournalWiring(options: MemoryJournalWiringOptions): 
 interface BranchSurface {
   readonly sessionId: string
   readonly entries: readonly unknown[]
+  readonly currentIds?: ReadonlySet<string>
 }
 
 export async function readBranchSurface(
@@ -110,16 +114,26 @@ export async function readBranchSurface(
   const manager = eventCtx.sessionManager
   if (!isRecord(manager)) return undefined
   // Only opening a session needs entries outside the last compaction window.
-  const getBranch =
-    branch === "full" && typeof manager.getFullBranch === "function" ? manager.getFullBranch : manager.getBranch
+  const getBranch = manager.getBranch
+  const full = branch === "full" ? manager.getFullBranch : undefined
   const getSessionId = manager.getSessionId
   if (typeof getBranch !== "function" || typeof getSessionId !== "function") return undefined
   const sessionId: unknown = Reflect.apply(getSessionId, manager, [])
-  const entries: unknown = await Reflect.apply(getBranch, manager, [undefined, { withoutImages: true }])
-  if (!Array.isArray(entries) || typeof sessionId !== "string" || sessionId.length === 0) {
-    return undefined
+  // An explicit leaf makes getBranch read the whole path too. Pin only the full read.
+  const leaf =
+    typeof full === "function" && typeof manager.getLeafId === "function"
+      ? Reflect.apply(manager.getLeafId, manager, [])
+      : undefined
+  const current: unknown = await Reflect.apply(getBranch, manager, [undefined, { withoutImages: true }])
+  if (!Array.isArray(current) || typeof sessionId !== "string" || !sessionId) return undefined
+  if (typeof full !== "function") return { sessionId, entries: current }
+  const entries: unknown = await Reflect.apply(full, manager, [leaf ?? undefined, { withoutImages: true }])
+  if (!Array.isArray(entries)) return { sessionId, entries: current }
+  const currentIds = new Set<string>()
+  for (const entry of current) {
+    if (isRecord(entry) && typeof entry.id === "string") currentIds.add(entry.id)
   }
-  return { sessionId, entries }
+  return { sessionId, entries, currentIds }
 }
 
 interface SessionMessage {
@@ -168,7 +182,10 @@ export function sessionMessages(entries: readonly unknown[]): SessionMessage[] {
   return messages
 }
 
-export function projectSessionEntries(entries: readonly unknown[]): TranscriptProjection[] {
+export function projectSessionEntries(
+  entries: readonly unknown[],
+  currentIds?: ReadonlySet<string>,
+): TranscriptProjection[] {
   const toolResults = new Map<string, { readonly resultText: string; readonly resultOk: boolean }>()
   const messages = sessionMessages(entries)
   const projections: TranscriptProjection[] = []
@@ -205,7 +222,9 @@ export function projectSessionEntries(entries: readonly unknown[]): TranscriptPr
     }
     projections.push(assistantProjection(message.id, message.body, toolResults))
   }
-  return projections.reverse()
+  projections.reverse()
+  if (!currentIds) return projections
+  return projections.map((row) => (currentIds.has(row.messageId) ? row : { ...row, recovered: true }))
 }
 
 function assistantProjection(

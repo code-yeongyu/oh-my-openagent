@@ -96,6 +96,7 @@ test("#given a fork of a compacted session #when it settles and opens again #the
   await fresh.dispatch("session_start", {}, { sessionManager: reopened })
 
   expect((await rows()).map((row) => row.kind === "user" && row.text)).toEqual([...texts, next])
+  expect((await rows()).map((row) => row.recovered)).toEqual([true, true, true, undefined, undefined])
   expect(opened).toEqual([{ appended: 4, skipped: 0 }])
   expect(settled).toEqual([{ appended: 1, skipped: 1 }])
 })
@@ -122,6 +123,7 @@ test("#given a tool ID reused across compaction #when catching up #then each res
   await wiring.catchUpSession({ sessionManager: manager })
   const rows = await wiring.journalFor(manager.getSessionId()).readEntries()
 
+  expect(rows.map((row) => row.recovered)).toEqual([true, true, undefined])
   expect(rows.filter((row) => row.kind === "tool_call").map((row) => [row.argsText, row.resultText])).toEqual([
     [JSON.stringify({ path: "apple" }), "apple"],
     [JSON.stringify({ path: "lemon" }), undefined],
