@@ -375,4 +375,7 @@ test("only fresh words from the speaker about a live rule start a check on the s
   for (const unrelated of ["the", "outlines", "packages"]) expect(await turn(unrelated)).toBe(3)
   expect(await turn("charts")).toBe(4)
   expect(await turn("unrelated")).toBe(4)
+  expect(await turn("Where are the charts?")).toBe(4)
+  expect(await turn("Sort the receipts.")).toBe(4)
+  expect(await turn("Please sort charts from now on.")).toBe(5)
 })
