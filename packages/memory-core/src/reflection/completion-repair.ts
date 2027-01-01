@@ -105,7 +105,7 @@ async function must(run: Run, argv: readonly string[], stdin?: string): Promise<
 }
 
 /** destination -> source of every rename in base..tip, so dropping a moved file also undoes the move. */
-export async function renameSources(run: Run, baseSha: string, tipSha: string): Promise<Map<string, string>> {
+async function renameSources(run: Run, baseSha: string, tipSha: string): Promise<Map<string, string>> {
   const out = await must(run, ["diff", "--name-status", "-M", "-z", `${baseSha}..${tipSha}`, "--"])
   const parts = out.split("\0")
   const sources = new Map<string, string>()

@@ -93,7 +93,6 @@ export async function calculateDream(
   const bodies = await changedBodies(tree, paths, before, proposed)
   const literal = literalPathspecRunner(exec, dir)
   const movements = lineMovements(bodies.before, bodies.after)
-  const aliases = new Map([...movements.moved].map(([from, to]) => [to, from]))
   const raw = (argv: readonly string[], stdin?: string) => exec.run(argv, { cwd: dir, timeoutMs: 30_000, stdin })
   const git = async (argv: readonly string[], stdin?: string) => {
     const result = await raw(argv, stdin)
@@ -107,11 +106,7 @@ export async function calculateDream(
     async (index, writeTree): Promise<CompletionValidation> => {
       const restore = async (removed: Iterable<string>) => {
         const patch = new Map<string, string | undefined>()
-        for (const path of removed) {
-          patch.set(path, before.get(path))
-          const from = aliases.get(path)
-          if (from) patch.set(from, before.get(from))
-        }
+        for (const path of removed) patch.set(path, before.get(path))
         await replaceEntries(index, patch, base.length)
       }
       if (options.child) {

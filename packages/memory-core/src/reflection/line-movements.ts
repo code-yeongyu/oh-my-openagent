@@ -75,6 +75,8 @@ export function lineMovements(before: Texts, after: Texts, rebased = false) {
   // Both notes may still exist and a guide may already link to both. Compare link counts, not membership.
   function keepRoutes(restored: Map<string, string>) {
     for (const guide of restored.keys()) {
+      const origin = origins.get(guide)
+      if (origin && !restored.has(origin)) restored.set(origin, `the dream could not move the note to ${guide}`)
       const old = before.get(guide)
       const next = after.get(guide)
       if (!old || !next) continue
