@@ -16,6 +16,7 @@ import { spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
 import { Socket } from "node:net"
 import { fileURLToPath } from "node:url"
+import { FAKE_ENGINE_MODULE } from "./fake-engine.fixture"
 
 const SOURCE_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)))
 const roots: string[] = []
@@ -103,12 +104,7 @@ function createFixture(
       exports: { ".": "./dist/index.js", "./runtime-manifest.json": "./dist/bundle/runtime-manifest.json" },
     }),
   )
-  writeFile(
-    join(senpiRoot, "dist", "index.js"),
-    `export const SettingsManager = { create: () => ({ getShellPath: () => undefined }) }
-export const locateBundledWindowsShell = async () => ({ kind: process.env.FAKE_SHELL ?? "missing" })
-`,
-  )
+  writeFile(join(senpiRoot, "dist", "index.js"), FAKE_ENGINE_MODULE)
   writeFile(
     join(senpiRoot, "dist", "bundle", "cli.js"),
     `
@@ -393,7 +389,9 @@ await runLauncher(["say", "hi"])
         probe,
         `import { runLauncher } from "./bin/lib/launcher.js"\n${source}\nawait runLauncher(["say", "hi"])\n`,
       )
-      const { SENPI_WINDOWS_SHELL: _mode, SENPI_GIT_BASH_PATH: _bash, ...inherited } = process.env
+      // Windows sets ProgramFiles in every new process from ProgramW6432, whatever its parent passed: that one goes too.
+      const own = /^(ProgramW6432|ProgramFiles|ProgramFiles\(x86\)|SENPI_WINDOWS_SHELL|SENPI_GIT_BASH_PATH)$/i
+      const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !own.test(name)))
       const result = spawnSync(process.execPath, [probe], {
         encoding: "utf8",
         cwd: fixture.root,

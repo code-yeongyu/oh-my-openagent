@@ -8,6 +8,7 @@ import { capturedStdoutHandoffFor } from "../bin/lib/private-fd-table.js"
 import { endpointFindings, formatEndpointLines } from "../bin/lib/daemon-status.js"
 import { buildSenpiArgs } from "../compile-args"
 import { launchOperatorHost } from "../operator-host-launch"
+import { FAKE_ENGINE_MODULE } from "./fake-engine.fixture"
 
 test("npm daemon run, host ensure, host handoff and host session open give the engine the product launch spec", () => {
   // The launcher names its spec by its own real path, so the expectation does too: macOS tmpdir is /var -> /private/var,
@@ -33,7 +34,7 @@ test("npm daemon run, host ensure, host handoff and host session open give the e
       }),
     )
     writeFileSync(join(engine, ".omo-engine-prepared"), "1.0.0\n")
-    writeFileSync(join(engine, "dist/index.js"), "")
+    writeFileSync(join(engine, "dist/index.js"), FAKE_ENGINE_MODULE)
     writeFileSync(join(engine, "dist/bundle/runtime-manifest.json"), "{}\n")
     writeFileSync(
       join(engine, "dist/bundle/cli.js"),

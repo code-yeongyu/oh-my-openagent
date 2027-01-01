@@ -35,7 +35,6 @@ describe("checkAndInterruptStaleTasks abort failure on a confirmed-gone session"
       },
     })
     const notify = mock(() => Promise.resolve())
-    let settled: { task: BackgroundTask; errorMessage: string } | undefined
 
     //#when - the stale sweep runs well past the session-gone timeout
     await checkAndInterruptStaleTasks({
@@ -47,14 +46,10 @@ describe("checkAndInterruptStaleTasks abort failure on a confirmed-gone session"
       }),
       notifyParentSession: notify,
       sessionStatuses: {},
-      settleStaleTask: (staleTask, errorMessage) => {
-        settled = { task: staleTask, errorMessage }
-      },
     })
 
-    //#then - the stale decision is reported instead of waiting on a session that no longer exists
-    expect(settled?.task).toBe(task)
-    expect(settled?.errorMessage).toContain("Stale timeout")
-    expect(notify).not.toHaveBeenCalled()
+    //#then - the task is cancelled and the parent is told, instead of waiting on a session that no longer exists
+    expect(task.status).toBe("cancelled")
+    expect(notify).toHaveBeenCalledTimes(1)
   })
 })

@@ -7,11 +7,59 @@ type Counts = Map<string, number>
 
 const body = (text: string) => FRONTMATTER_RE.exec(text)?.[2] ?? text
 
-function difference(before: string[], after: string[]) {
+function difference(before: readonly string[], after: readonly string[]) {
   const counts: Counts = new Map()
   for (const line of before) counts.set(line, (counts.get(line) ?? 0) - 1)
   for (const line of after) counts.set(line, (counts.get(line) ?? 0) + 1)
   return counts
+}
+
+function person(path: string): string {
+  return path.startsWith("people/") ? (path.slice("people/".length).split("/")[0]?.replace(/\.md$/, "") ?? "") : ""
+}
+
+/** Count the same departures and arrivals after link repair. Restoring a path reverses its entire change. */
+export function lineBalance() {
+  const changes = new Map<string, Counts>()
+  const totals: Counts = new Map()
+  const owners = new Map<string, Counts>()
+
+  function adjust(path: string, deltas: Counts, sign: 1 | -1) {
+    const owner = person(path)
+    const counts = owners.get(owner) ?? new Map<string, number>()
+    owners.set(owner, counts)
+    for (const [line, delta] of deltas) {
+      if (!delta) continue
+      totals.set(line, (totals.get(line) ?? 0) + sign * delta)
+      counts.set(line, (counts.get(line) ?? 0) + sign * delta)
+    }
+  }
+
+  function record(path: string, before: readonly string[], after: readonly string[]) {
+    const deltas = difference(before, after)
+    changes.set(path, deltas)
+    adjust(path, deltas, 1)
+  }
+
+  function restore(path: string) {
+    const deltas = changes.get(path)
+    if (deltas) adjust(path, deltas, -1)
+    changes.delete(path)
+  }
+
+  function losses(path: string, soul: boolean) {
+    const owner = person(path)
+    let lost = 0
+    for (const [line, delta] of changes.get(path) ?? []) {
+      if (delta >= 0) continue
+      // A shared copy can cover a person's card, but it cannot cover two missing copies.
+      const personal = (owners.get(owner)?.get(line) ?? 0) + (owners.get("")?.get(line) ?? 0)
+      if (soul || (totals.get(line) ?? 0) < 0 || (owner && personal < 0)) lost++
+    }
+    return lost
+  }
+
+  return { record, restore, losses }
 }
 
 /** Only new occurrences can account for a move. Ignore copies already at the destination. */

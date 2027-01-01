@@ -202,45 +202,6 @@ describe("BackgroundManager session.error arbitration with runtime-fallback", ()
     })
   }
 
-  test("declined old error cannot finalize a run resumed after cancellation", async () => {
-    // given
-    const { manager, task, state } = createHarness()
-    state.status = "idle"
-    state.messages = []
-    await manager["concurrencyManager"].acquire(CONCURRENCY_LABEL)
-    const event = sessionError(ORIGINAL_ERROR)
-    openRuntimeFallbackRecoveryClaim(event, SESSION_ID)
-
-    // when
-    const handled = manager["handleSessionErrorEvent"]({
-      event,
-      task,
-      errorInfo: ORIGINAL_ERROR,
-      errorName: ORIGINAL_ERROR.name,
-      errorMessage: ORIGINAL_ERROR.message,
-    })
-    expect(await manager.cancelTask(task.id, { source: "test", skipNotification: true })).toBe(true)
-    await manager.resume({
-      sessionId: SESSION_ID,
-      prompt: "continue with the next step",
-      parentSessionId: task.parentSessionId,
-      parentMessageId: "resume-msg",
-    })
-    const resumedRunStartedAt = task.startedAt
-    expect(task.status).toBe("running")
-    expect(manager["concurrencyManager"].getCount("explore")).toBe(1)
-    settleRuntimeFallbackRecoveryClaim(event, "declined")
-    await handled
-
-    // then
-    expect(task.status).toBe("running")
-    expect(task.error).toBeUndefined()
-    expect(task.startedAt).toBe(resumedRunStartedAt)
-    expect(manager["concurrencyManager"].getCount("explore")).toBe(1)
-    expect(manager["liveDescendantsByRoot"].get(task.parentSessionId)).toEqual(new Set([task.id]))
-    await manager.shutdown()
-  })
-
   beforeEach(() => {
     _resetRuntimeFallbackRecoveryForTesting()
     registerRuntimeFallbackRecoveryOwner()

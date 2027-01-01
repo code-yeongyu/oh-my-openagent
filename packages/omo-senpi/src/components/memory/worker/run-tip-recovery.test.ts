@@ -101,38 +101,42 @@ describe("tip recovery after a dead supervisor", () => {
     expect(await events(item)).toEqual(["recovered", "merged"])
   }, 30_000)
 
-  test("#given an automatic dream with a clean child exit #when recovery finds dreams disabled #then discard it before recording a budget miss", async () => {
-    const { identity, repo, ledger, store, runDir } = await deadSupervisorRun(CLEAN_EXIT, "dream")
-    const disabled: string[] = []
-    await reconcileReflectionRuns({
-      identity,
-      reservation: store,
-      now: () => HARD_DEADLINE_AT + 60_000,
-      getPidLiveness: () => "dead",
-      automaticDream: {
-        disabled: () => true,
-        warnHeld: () => {
-          throw new Error("Unexpected hold")
+  test.each(["before", "during"])(
+    "#given a clean automatic dream exit #when dreams turn off %s recovery validation #then discard it without a budget miss",
+    async (when) => {
+      let checks = 0
+      const { identity, repo, ledger, store, runDir } = await deadSupervisorRun(CLEAN_EXIT, "dream")
+      const disabled: string[] = []
+      await reconcileReflectionRuns({
+        identity,
+        reservation: store,
+        now: () => HARD_DEADLINE_AT + 60_000,
+        getPidLiveness: () => "dead",
+        automaticDream: {
+          disabled: () => when === "before" || ++checks > 1,
+          warnHeld: () => {
+            throw new Error("Unexpected hold")
+          },
+          logDisabled: (id) => disabled.push(id),
         },
-        logDisabled: (id) => disabled.push(id),
-      },
-    })
-    expect(await readRunJson(join(runDir, "final.json"))).toMatchObject({
-      outcome: "no_changes",
-      reason: "stale_dream",
-    })
-    expect(await repo.head()).toBe(ledger.baseSha)
-    expect((await store.readState()).active).toBeUndefined()
-    expect(disabled).toEqual([ledger.runId])
-    expect((await readMemoryReceipts(identity.paths.runtime, {})).receipts).toContainEqual(
-      expect.objectContaining({ runId: ledger.runId, event: "no_changes", reason: "stale_dream" }),
-    )
-    const misses: unknown[] = []
-    await deliverDreamBudgetMiss(identity.paths, (miss) => {
-      misses.push(miss)
-    })
-    expect(misses).toHaveLength(0)
-  })
+      })
+      expect(await readRunJson(join(runDir, "final.json"))).toMatchObject({
+        outcome: "no_changes",
+        reason: "stale_dream",
+      })
+      expect(await repo.head()).toBe(ledger.baseSha)
+      expect((await store.readState()).active).toBeUndefined()
+      expect(disabled).toEqual([ledger.runId])
+      expect((await readMemoryReceipts(identity.paths.runtime, {})).receipts).toContainEqual(
+        expect.objectContaining({ runId: ledger.runId, event: "no_changes", reason: "stale_dream" }),
+      )
+      const misses: unknown[] = []
+      await deliverDreamBudgetMiss(identity.paths, (miss) => {
+        misses.push(miss)
+      })
+      expect(misses).toHaveLength(0)
+    },
+  )
 
   test.each(["dream", "reflection"] as const)(
     "#given a clean %s exit with every edit refused #when the supervisor stops before saving the outcome #then recovery reports the refusal",

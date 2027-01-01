@@ -1,11 +1,11 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import * as fs from "../fs/resilient"
 import { inspectStrandedGitLock, unlockStrandedGitLock } from "../git/repo-lock-unlock"
 import { isPublicationLock, publicationNotice } from "../git/git-dir"
 import { cleanupLinkFixtures, git } from "./completion-links.test-support"
-import { a, b, lockFixtures } from "./worktree-publication-lock.test-support"
+import { a, b, lockFixtures, second } from "./worktree-publication-lock.test-support"
 
 afterEach(cleanupLinkFixtures)
 const setup = lockFixtures()
@@ -122,7 +122,6 @@ test("#given no links and a save in a vacancy #when interrupted after rescue #th
   const { root, run, recover, disk } = await setup(false, "move")
   const folder = join(root, "reference/kept")
   const spy = denyLinks("EPERM")
-  const { readdirSync } = await import("node:fs")
   try {
     // when
     await expect(
@@ -201,6 +200,33 @@ test("#given an interrupted copy to a new name #when edited before recovery #the
     // then
     expect(await git(root, "diff", "--numstat", "--", name)).toBe("1\t0\t" + name)
   } finally {
+    spy.mockRestore()
+  }
+})
+
+test("#given no hard links #when a copy stops partway #then the notice names the complete copy and the partial note", async () => {
+  const { root, run, recover, disk } = await setup(false, "move")
+  const spy = denyLinks("EPERM")
+  const partial = second.slice(0, 8)
+  const copy = fs.copyFile
+  const interrupted = spyOn(fs, "copyFile").mockImplementation(async (source, target, mode) => {
+    if (target !== join(root, b)) return copy(source, target, mode)
+    writeFileSync(target, partial, { flag: "wx" })
+    throw Error("stop")
+  })
+  try {
+    await expect(run()).rejects.toThrow("stop")
+    await recover()
+    const copies = readdirSync(join(root, "reference/kept"))
+    expect(copies).toHaveLength(1)
+    const full = "reference/kept/" + copies[0]
+    expect(disk(full)).toBe(second)
+    expect(disk(b)).toBe(partial)
+    const notice = publicationNotice(root)
+    expect(notice).toContain(full)
+    expect(notice).toContain(b)
+  } finally {
+    interrupted.mockRestore()
     spy.mockRestore()
   }
 })

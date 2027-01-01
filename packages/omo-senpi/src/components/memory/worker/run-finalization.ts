@@ -68,15 +68,19 @@ export async function recoverUnpublishedWorktreeTip(
     const runtime = await loadRunRuntime(context)
     if (!runtime) return "hold"
     const validation = await runtime.validateChildEdits(context, runDir, ledger, worktree)
-    if (validation.status === "no_changes" && validation.dropped?.length) {
-      await runtime.checkpointNoChanges(
-        context,
-        join(runDir, "ledger.json"),
-        ledger,
-        worktree,
-        validation,
-        exit.finishedAt,
-      )
+    if (validation.status === "no_changes") {
+      if (!validation.dropped?.length) return false
+      // Only reflection validation can erase the proposal. Dreams keep it for the publication veto.
+      if (ledger.kind === "reflection") {
+        await runtime.checkpointNoChanges(
+          context,
+          join(runDir, "ledger.json"),
+          ledger,
+          worktree,
+          validation,
+          exit.finishedAt,
+        )
+      }
     } else if (validation.status !== "valid") return false
   }
   const outcome: RunOutcome = {
