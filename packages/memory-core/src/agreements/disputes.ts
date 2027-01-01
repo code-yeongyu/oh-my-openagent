@@ -8,6 +8,7 @@ import {
   type AdmissionResult,
   type AgreementCandidate,
 } from "./admission"
+import { normalizeAgreementText } from "./format"
 import { citations } from "./questions"
 import { messageKey } from "./ops"
 import { project } from "./project"
@@ -44,6 +45,14 @@ function areaKey(subject = "") {
   )
 }
 
+// Different positions can express the same decision, even through different tool actions.
+function decisionKey({ candidate, kind, fields, supplied }: ReturnType<typeof agreementMeaning>) {
+  if (kind === "repeat") return kind
+  const words = fields === "overflow" ? supplied : fields
+  if (!words) return candidate.action
+  return JSON.stringify([kind, normalizeAgreementText(encode(words)), candidate.applies, candidate.until === "task"])
+}
+
 // Resolve the finished extraction against one ledger, before any provisional edit can move an id.
 export function agreementDisputes(
   records: AgreementProposal[],
@@ -59,13 +68,26 @@ export function agreementDisputes(
     const quote = locateQuote(candidate.quote, said?.text)
     if (!quote || said?.origin !== "person" || !said.sentAt) return []
     const from = said.sender && speakerName(said.sender)
-    const { row, target, supplied, kind } = agreementMeaning(candidate, rows, from, quote.quote)
+    const meaning = agreementMeaning(candidate, rows, from, quote.quote)
+    const { row, target, supplied, kind } = meaning
     if (row && !sameSpeaker(row, from)) return []
     const text = candidate.action === "new" && supplied ? encode(supplied) : row?.text
     if (!text) return []
     const key = messageKey(source.messageId, Date.parse(said.sentAt))
     const priority = { repeat: 0, question: 1, change: 2, new: 3 }[kind]
-    return [{ record, c: candidate, key, row, target, quote, name: instruction(text), priority }]
+    return [
+      {
+        record,
+        c: candidate,
+        key,
+        row,
+        target,
+        quote,
+        name: instruction(text),
+        priority,
+        decision: decisionKey(meaning),
+      },
+    ]
   })
   type Member = (typeof members)[number]
   const overlap = (a: Member, b: Member) => overlaps(a.quote.span, b.quote.span)
@@ -117,6 +139,8 @@ export function agreementDisputes(
       const about = added.find((a) => a.toLowerCase() === "everywhere") ?? (added.join(", ") || subjects[0])
       const additions = records.filter((r) => parts.some((p) => p.record === r)).map((r) => r.candidate)
       result.set(first.record, { about, quotes, additions })
+    } else if (parts.every((m) => m.row === first.row && m.decision === first.decision)) {
+      result.set(first.record, { about: first.c.about, quotes })
     } else {
       const rules = group.flatMap((m) => (m.row ? [agreementDisplayText(m.row)] : []))
       result.set(first.record, {

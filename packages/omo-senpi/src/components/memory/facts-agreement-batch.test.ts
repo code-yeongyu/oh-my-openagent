@@ -835,6 +835,46 @@ for (const rule of [rules[0], rules[2]])
       }),
   )
 
+for (const scope of ["project", "global"] as const) {
+  test.each(["repeat", "I repeat", "covered area", "scope", "question"])(
+    `#given several statements with one decision for a ${scope} rule (%s) #when the order varies #then the decision counts once without a notice`,
+    (kind) =>
+      withFile(async (file) => {
+        // given
+        const rule = { ...rules[0], scope }
+        const initial = ops
+          .filter((o) => "id" in o && o.id === rule.id)
+          .map((o) => (o.op === "new" ? { ...o, scope } : o))
+        const before = initial.map(line).join("\n") + "\n"
+        const first =
+          kind === "scope" ? statements(rule)[0] : proposal(0, rule, kind === "question" ? "hold" : "repeat", "", "yes")
+        if (!first) throw Error("Missing statement")
+        if (kind !== "scope") first.call.quote = kind === "question" ? "Never label reports." : "Always label reports."
+        const second = kind === "covered area" ? proposal(0, rule, "extend", "reports", "yes") : structuredClone(first)
+        second.call.quote = (kind === "I repeat" ? "I repeat, " : "") + first.call.quote.toUpperCase()
+        const quotes = [first.call.quote, second.call.quote]
+        for (const order of permutations([first, second])) {
+          // when
+          const result = await batch(file, order, true, before, initial, kind, false, [quotes.join(" ")])()
+          const saved = parseLog(result.log.slice(before.length)).ops
+          // then
+          expect(result.events).toEqual([])
+          expect(result.asked).toHaveLength(kind === "scope" ? 1 : 0)
+          if (kind === "question") {
+            const held = saved.filter((op) => op.op === "refuse")
+            expect(new Set(held.map((op) => op.id)).size).toBe(1)
+            expect(held.map((op) => op.quote)).toEqual(quotes)
+          } else {
+            expect(saved.filter((op) => op.op === "again")).toHaveLength(1)
+            expect(projectAgreements(initial.concat(saved), { threshold: 3 }).rules.get(rule.id)?.scope).toBe(
+              kind === "scope" ? first.scope : scope,
+            )
+          }
+        }
+      }),
+  )
+}
+
 test("#given several statements including a rule repeated by name and by id #when a third contradicts it #then none count", () =>
   withFile(async (file) => {
     // given

@@ -108,8 +108,9 @@ export function renderAgreementsTarget(
       }
       extensions.record(candidate, decision)
       ops.push(...decision.ops)
-      const source = group && decision.ops.find((o) => o.op === "source")
-      if (group && source) {
+      // A single decision can have several citations, including a question the person may decline.
+      const source = group && decision.ops.find((o) => o.op === "source" || o.op === "refuse")
+      if (group && source && (source.op === "source" || source.why)) {
         const text = evidence(proposal.source.sessionId, proposal.source.messageId)?.text
         for (const q of group.quotes.slice(1)) {
           const found = locateQuote(q, text)

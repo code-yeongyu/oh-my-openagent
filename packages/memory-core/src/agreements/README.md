@@ -96,7 +96,8 @@ Before confirmation, the extractor compares statements from one message that
 name the same active rule. When quotes overlap, it prefers a repetition,
 then a conflict question, then a change, then a new rule. It joins
 extensions only when they can be applied together. Held extensions keep
-separate questions and citations. For contradictory statements with
+separate questions and citations. Equal decisions at separate positions count
+once and retain their citations. For contradictory statements with
 disjoint quotes it sends one notice with the cited words and
 leaves the log untouched. The person's reply is a new message.
 Separate extractions of the same message cannot be grouped. The log then
