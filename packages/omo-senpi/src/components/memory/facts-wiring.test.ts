@@ -378,4 +378,5 @@ test("only fresh words from the speaker about a live rule start a check on the s
   expect(await turn("Where are the charts?")).toBe(4)
   expect(await turn("Sort the receipts.")).toBe(4)
   expect(await turn("Please sort charts from now on.")).toBe(5)
+  expect(await turn("앞으로 회의록에는 표를 넣자.")).toBe(6)
 })

@@ -5,7 +5,7 @@ import type { AgreementCandidate } from "./admission"
 import { ended, speakerName, type RowFields } from "./row-fields"
 
 const particles = "(?:에(?:서)?|와|과|은|는|을|를|이|가|으?로)?(?:만|도)?"
-const suffix = new RegExp("(?<=[가-힣])" + particles + "$", "u")
+const suffix = /(?<=[가-힣])(?:에(?:서)?|와|과|을|를|이|가|으?로|부터|까지)?(?:만|도|은|는)?$/u
 
 export function mentionsLiveRule(
   message: { text: string; sender?: { id: string } },
