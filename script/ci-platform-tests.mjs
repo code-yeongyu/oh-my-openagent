@@ -14,7 +14,7 @@ export function checkCoverage(files, timings, junit) {
   if (!(count("tests") > count("skipped")) || count("failures") !== 0) throw new Error("No passing platform tests")
 }
 
-export function runRelated(files, { run, read, dir }) {
+export function runRelated(files, { run, read, dir, platform = process.platform }) {
   if (!Array.isArray(files) || !files.length || !files.every(safeTestPath))
     throw new Error("Invalid platform test selection")
   const nodeTests = []
@@ -28,7 +28,8 @@ export function runRelated(files, { run, read, dir }) {
     const junit = join(dir, "result.xml")
     run("bun", [
       "test",
-      "--timeout=20000",
+      // The limits of the full suites: windows-ci-telemetry.ps1, and the test script in package.json elsewhere.
+      "--timeout=" + (platform === "win32" ? 30000 : 20000),
       "--timings=" + timings,
       "--update-timings",
       "--reporter=junit",
