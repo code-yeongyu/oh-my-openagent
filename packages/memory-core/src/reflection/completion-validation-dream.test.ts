@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
+import { validateCompletion } from "./completion-validation"
 import { dream, note, records, screen } from "./completion-dream.test-support"
 import { cleanupLinkFixtures, LINK_TEST_TIMEOUT_MS, read } from "./completion-links.test-support"
 
@@ -376,6 +377,37 @@ describe("a note that is put back takes the notes that depended on its new text 
 })
 
 describe("what only adds to the rule", () => {
+  test.each([
+    ["two cards", ["people/ann/card.md", "people/bo/card.md"], [], ["people/ann/card.md"]],
+    [
+      "three cards",
+      ["people/ann/card.md", "people/bo/card.md", "people/cy/card.md"],
+      [],
+      ["people/ann/card.md", "people/bo/card.md"],
+    ],
+    ["one retained card", ["people/ann/card.md", "people/bo/card.md"], ["people/ann/card.md"], []],
+    ["a soul file and a card", ["people/ann/card.md", "system/persona.md"], [], ["system/persona.md"]],
+  ])(
+    "#given %s share a reminder #when moved into one shared copy #then only the needed originals return",
+    async (_, paths: string[], retained: string[], restored: string[]) => {
+      const reminder = "INSTRUCTION: ask before sending mail."
+      const before = Object.fromEntries(paths.map((path) => [path, note(`Note at ${path}.\n${reminder}`)]))
+      const proposed = Object.fromEntries(
+        paths.filter((path) => !retained.includes(path)).map((path) => [path, note(`Note at ${path}.`)]),
+      )
+      const { tree, result, putBack, changed } = await dream(before, {
+        ...proposed,
+        "system/base.md": note(reminder),
+      })
+      expect(putBack).toEqual(restored)
+      expect(changed).toEqual(
+        [...paths.filter((path) => !retained.includes(path) && !restored.includes(path)), "system/base.md"].sort(),
+      )
+      expect(await read(tree.dir, "system/base.md")).toBe(note(reminder))
+      expect(await validateCompletion(tree, tree.baseSha, tree.exec, { kind: "dream" })).toEqual(result)
+    },
+  )
+
   test("#given a card line #when the dream moves it to another person's card #then the card stays as it was", async () => {
     const { putBack } = await dream(
       {

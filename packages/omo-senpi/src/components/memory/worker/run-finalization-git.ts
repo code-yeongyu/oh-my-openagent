@@ -135,6 +135,9 @@ export async function resolveFinalizationDecision(
         ...drop,
       })
     } else if (validation.status === "no_changes") {
+      const stopped = context.automaticDream?.disabled(ledger)
+      if (stopped === "hold") return
+      if (stopped) return discard()
       // Every entry the run wrote was refused: say so instead of reading as "nothing to do".
       const note = validation.dropped?.length ? describeDroppedEntries(validation.dropped) : undefined
       const budget = await validateSystemBudget(context, ledger, worktree, validation, ledger.baseSha, child.finishedAt)

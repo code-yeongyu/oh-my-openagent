@@ -301,6 +301,35 @@ describe("a dream that archives old facts word for word", () => {
 })
 
 describe("a dream that would lose text, dropped because dreams are off", () => {
+  test.each([true, "hold"] as const)(
+    "#given a lossy automatic dream #when the setting becomes %s during validation #then its journal remains available without a put-back hold",
+    async (stopped) => {
+      let checks = 0
+      let policy: boolean | "hold" = stopped
+      const { item, parent, result, paths, context } = await run(
+        { seedFiles: { [GUIDE]: guide }, automatic: true, commit: edits({ [GUIDE]: note("Build first.") }) },
+        undefined,
+        { automaticDream: { disabled: () => (++checks === 1 ? false : policy), warnHeld() {}, logDisabled() {} } },
+      )
+      if (stopped === true) expect(result).toMatchObject({ outcome: "no_changes", reason: "stale_dream" })
+      else expect(result).toBeUndefined()
+      expect(result?.completion?.dropReason).toBeUndefined()
+      expect(await notes(paths.repo)).toEqual(parent)
+      expect((await item.journal.getState()).reflected_completed_steps).toBe(0)
+      expect(await item.journal.captureReflectionSnapshot()).not.toBeNull()
+      expect(existsSync(join(paths.runtime, "dream", "state.json"))).toBe(false)
+      expect(existsSync(item.worktree.dir)).toBe(stopped === "hold")
+      if (stopped === "hold") {
+        policy = false
+        expect(await finalizeRecordedOutcome(context, item.runDir, item.ledger)).toMatchObject({
+          outcome: "no_changes",
+          completion: { dropReason: "lost_text" },
+        })
+        expect((await item.journal.getState()).reflected_completed_steps).toBe(1)
+      }
+    },
+  )
+
   for (const checkpoint of [false, true]) {
     test(`#given dreams are off ${checkpoint ? "after" : "before"} the check #when the run settles #then it is dropped whole: no hold, nothing reported as left, and what waits starts`, async () => {
       const launched: string[] = []
