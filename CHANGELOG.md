@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.210] - 2027-01-01
+
+### Fixed
+
+- `explore`, `plan-consultant` and `plan-reviewer` can now run their read-only `gh` and `curl` requests on a Claude subscription model, where every request used to be refused. Their restricted tool is named `gh_curl` instead of `bash`; a `bash` entry in these agents' `tools` or `disallowed_tools`, and your `bash` permission rules, still apply to it. ([#18371](https://github.com/code-yeongyu/oh-my-openagent/pull/18371))
+- A hook of your own whose matcher says `Bash` no longer matches this tool; it is now named `gh_curl`. ([#18371](https://github.com/code-yeongyu/oh-my-openagent/pull/18371))
+
+### Changed
+
+- Memory now keeps who sent each message it reads: a person, another agent, or unknown. An approval typed by another agent no longer counts as the person's own when a memory is saved. Older records stay readable and count as unknown. ([#18328](https://github.com/code-yeongyu/oh-my-openagent/pull/18328))
+
+## [5.1.209] - 2027-01-01
+
+### Fixed
+
+- omo now runs on senpi 2027.1.1-3. What you may notice:
+  - Signing in to Claude works again after omo's memory helper has run.
+  - A message that reaches a session while it holds back is delivered once, in order, when you go on. ([#18395](https://github.com/code-yeongyu/oh-my-openagent/pull/18395))
+
+### Changed
+
+- The model list no longer offers Kimi K2.6 through OpenGateway. If a session used it, omo picks another model when you open the session again. ([#18395](https://github.com/code-yeongyu/oh-my-openagent/pull/18395))
+
 ## [5.1.208] - 2027-01-01
 
 The computer engine's macOS backend gains a background pointer route that clicks one window of an app on the current Space without bringing it to the front. A window on another Space is refused. It is not registered yet, so nothing uses it. ([#17656](https://github.com/code-yeongyu/oh-my-openagent/pull/17656))
