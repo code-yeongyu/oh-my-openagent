@@ -24,6 +24,7 @@ export async function checkAgreements(
     raw.split("\n").filter((line) => line.trim()).length > AGREEMENT_RECORD_LIMIT
   )
     throw Error("Agreement proposals exceed the extraction limits")
+  let unanswered = false
   const checks: Record<string, AgreementCheck> = {}
   const ops = [...(capacity?.ops ?? [])]
   const policy = capacity?.policy ?? DEFAULT_AGREEMENTS_POLICY
@@ -58,28 +59,23 @@ export async function checkAgreements(
       )
       const answer = await ask(JSON.stringify({ previous, cited, proposal }, null, 2))
       const check = confirmation(answer, cited.text, previous)
-      if (!check) continue
+      if (!check) unanswered = true
+      if (!check || check === "no") continue
       checks[key] = check
       if (check === "no_target") decision = admitAgreement(candidate, { ...context, missingMatter: true })
     } else if (!checks[key]) checks[key] = "bypass"
     ops.push(...decision.ops)
   }
-  return checks
+  return { checks, unanswered }
 }
 
 function confirmation(answer: string | undefined, text: string, previous: TranscriptEntry | null) {
   if (!answer) return
   try {
     const result: unknown = JSON.parse(answer)
-    if (
-      !result ||
-      typeof result !== "object" ||
-      !("holds_again" in result) ||
-      result.holds_again !== "yes" ||
-      !("words" in result) ||
-      typeof result.words !== "string"
-    )
-      return
+    if (!result || typeof result !== "object" || !("holds_again" in result)) return
+    if (result.holds_again === "no" || result.holds_again === "unsure") return "no"
+    if (result.holds_again !== "yes" || !("words" in result) || typeof result.words !== "string") return
     const question = previous?.kind === "assistant" && /[?？]/u.test(previous.text) ? previous.text : undefined
     if (!agreementQuote(result.words, text) && !agreementQuote(result.words, question)) return
     const matter = "matter" in result && typeof result.matter === "string" ? result.matter : undefined
@@ -104,7 +100,7 @@ const functionWords = new Set(
 
 // Korean particles can attach directly to a demonstrative.
 const pointingWord =
-  /^(?:[이그저](?:것|거|건|걸|게|런|쪽)|여기|거기|저기)(?:들)?(?:이|가|은|는|을|를|도|만|에|에서|의|와|과|으로|로|까지|부터|처럼)?$/u
+  /^(?:[이그저](?:것|거|건|걸|게|런|쪽)|여기|거기|저기)(?:들)?(?:이|가|은|는|을|를|도|만|에|에서|의|와|과|으로|로|까지|부터|처럼|에게|한테|보다|조차|마저|밖에|마다|뿐|나|랑|하고|께|만큼|라도|든지|대로|마냥)*$/u
 
 function matterWords(text: string): string[] {
   const words =

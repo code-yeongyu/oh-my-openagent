@@ -17,16 +17,17 @@ export function coversArea(before: RowFields, area: string): boolean {
   return !before.about || before.about.split(", ").some((part) => fold(part) === fold(area))
 }
 
-/** A further area extends the instruction unless the person spoke about the old area too. */
-export function replacementArea(old: Row, next: RowFields, quote: string): RowFields | "overflow" {
+/** Only an explicit replacement can remove an area named in the quote. */
+export function replacementArea(old: Row, next: RowFields, quote: string, extending: boolean): RowFields | "overflow" {
   const before = fieldsOf(old)
   if (!before.about || !sameSpeaker(old, next.from) || fold(before.text) !== fold(next.text)) return next
   if (fold(next.about ?? "") === "everywhere" || (!next.about && mentions(quote, "everywhere"))) {
     const { about: _area, ...unlimited } = next
     return unlimited
   }
-  if (!next.about || mentions(quote, before.about)) return next
-  const missing = before.about.split(", ").filter((area) => !mentions(next.about ?? "", area))
+  if (!next.about || (!extending && mentions(quote, before.about))) return next
+  const areas = new Set(next.about.split(/,\s*|\s+and\s+/iu).map(fold))
+  const missing = before.about.split(", ").filter((area) => !areas.has(fold(area)))
   if (!missing.length) return next
   const about = [...missing, next.about].join(", ")
   return Array.from(about).length > 120 ? "overflow" : { ...next, about }

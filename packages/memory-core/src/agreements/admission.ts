@@ -141,7 +141,8 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
         : none("held_not_said")
     }
 
-    if (candidate.action === "extend") {
+    const extending = candidate.action === "extend"
+    if (extending) {
       const rule = named(candidate.id, view.rows)
       if (!rule || ended(rule, now)) return none("unknown_rule")
       if (!sameSpeaker(rule, from)) return none("held_other_speaker")
@@ -164,7 +165,7 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
 
     const previous = named(candidate.replaces, all)
     const old = named(candidate.replaces)
-    const fields = previous && supplied ? replacementArea(previous, supplied, quote) : supplied
+    const fields = previous && supplied ? replacementArea(previous, supplied, quote, extending) : supplied
     if (fields === "overflow") return ask("conflict", undefined, previous?.id)
     const unlimited = fields !== supplied && !fields?.about
     const words = fields ? encode(fields) : named(candidate.id, all)?.text

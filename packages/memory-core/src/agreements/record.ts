@@ -105,6 +105,7 @@ export function needsAgreementCheck(outcome: AdmissionOutcome): boolean {
   return (
     outcome === "admitted" ||
     outcome === "superseded" ||
+    outcome === "held_ledger_full" ||
     outcome === "held_no_target" ||
     outcome === "held_unknown_speaker"
   )

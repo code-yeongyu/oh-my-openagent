@@ -5,6 +5,7 @@ import {
   agreementEvidence,
   cleanAgreementText,
   decode,
+  needsAgreementCheck,
   normalizeAgreementText,
   normalizeAgreementSubject,
   parseAgreementProposal,
@@ -167,7 +168,8 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
           if (decision.outcome === "held_not_said") return wrongQuote()
           if (candidate.action === "extend" && decision.outcome === "unknown_rule")
             return invalidFields("Use an existing active rule id from agreements.")
-          if (decision.ops.length) {
+          // The checker may reject the earlier proposal that would make this one a duplicate.
+          if (decision.ops.length || needsAgreementCheck(decision.outcome)) {
             if (count >= AGREEMENT_RECORD_LIMIT)
               return reject(`the agreement limit (${AGREEMENT_RECORD_LIMIT}) has been reached`)
             const lineBytes = Buffer.byteLength(line, "utf8")

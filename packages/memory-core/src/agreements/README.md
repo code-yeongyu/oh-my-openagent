@@ -86,6 +86,9 @@ carries a reason. Instruction replay checks every prior new or again with
 matching key and wording. For a new proposal the exact rule ID takes priority.
 A second report of the same message and subject also repeats a rule when
 one quote contains the other. A different rule can come from the same message.
+An `extend` keeps every earlier area, even when the quote names it. Only an
+explicit replacement can drop a named area. The extractor checks proposed
+rules before writing a question about their subject or a full list.
 A conflict leaves a question for the person. Its optional `target` identifies
 the rule in doubt even if a retry uses a different subject. A new or changed
 rule on that matter needs a later message from the same speaker. A missing

@@ -79,10 +79,15 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
     await fail("invalid_extraction", describe(error))
     return { status: "failed", runId }
   }
-  if (!extraction) {
+  async function unchanged(): Promise<FactsLaunchResult> {
+    if (ledger.retryIfUnchanged) {
+      await fail("child_exit", "incomplete extraction saved no facts or agreements")
+      return { status: "failed", runId }
+    }
     await terminal.succeed(runDir, runId, "no_facts", batch)
     return { status: "no_facts", runId }
   }
+  if (!extraction) return unchanged()
 
   let applied
   try {
@@ -119,10 +124,7 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
     await fail("parent_dirty", applied.detail ?? "memory repository contains foreign state", "parent_dirty")
     return { status: "parent_dirty", runId }
   }
-  if (applied.outcome === "unchanged") {
-    await terminal.succeed(runDir, runId, "no_facts", batch)
-    return { status: "no_facts", runId }
-  }
+  if (applied.outcome === "unchanged") return unchanged()
   await terminal.succeed(runDir, runId, "committed", batch, applied.sha)
   return { status: "committed", runId, sha: applied.sha }
 }

@@ -178,6 +178,8 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
           key: op.key,
           speaker: "person",
           quote: "Use the fixture convention",
+          span: [0, 26],
+          receipts: [expect.any(String), expect.any(String)],
         })
     expect(parseAgreementsLedger(parseMemoryFile(await repo.show(head, AGREEMENTS_PATH)).body).items).toMatchObject([
       { text: 'Use the fixture convention [about "fixtures"]', n: 0, status: "active" },
@@ -413,15 +415,16 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
   })
 })
 
-async function fullLedgerRefusal(staged: boolean, flagged = false) {
+async function fullLedgerRefusal(staged: boolean, flagged = false, taskOnly = false) {
   const { root, identity, queue } = await fixture()
-  const text = "Always ask before merging"
-  await enqueueRule(queue, identity.id, "m2", text)
+  const text = taskOnly ? "Use tabs" : "Always ask before merging"
+  const quote = taskOnly ? "Just for today use tabs in scripts." : text
+  await enqueueRule(queue, identity.id, "m2", quote)
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
   const rules = Array.from({ length: 128 }, (_, i) => `Check release gate ${i}`)
   const lines = rules.map(
     (rule, index) =>
-      `- [global] ${rule} <!-- id: ${agreementId(rule)}; by: agent; ${flagged && index === 0 ? "n: 3; status: needs-human" : "n: 1; status: active"} -->`,
+      `- [global] ${rule} <!-- id: ${agreementId(rule)}; by: ${taskOnly ? "human" : "agent"}; ${flagged && index === 0 ? "n: 3; status: needs-human" : "n: 1; status: active"} -->`,
   )
   const content = `---\ndescription: Agreements\n---\n\n${lines.join("\n")}\n`
   await repo.init({ seedFiles: [...buildDefaultSeedFiles(), { relativePath: AGREEMENTS_PATH, content }] })
@@ -430,16 +433,24 @@ async function fullLedgerRefusal(staged: boolean, flagged = false) {
     action: "new",
     applies: "global",
     text,
-    quote: text,
-    about: "merging",
+    quote,
+    about: taskOnly ? "scripts" : "merging",
     date: "2026-08-10",
     get source() {
       return { sessionId: "session-1", messageId }
     },
   } as const
   const answers: Awaited<ReturnType<FactsAgreementTool["execute"]>>[] = []
+  const checks: string[] = []
   const createRunner = (): InProcessRunnerLike => ({
     start: async (spec: ChildSpec) => {
+      if (taskOnly && !spec.toolAllowlist?.length) {
+        checks.push(spec.prompt)
+        return {
+          ...handle(spec),
+          waitForIdle: async () => ({ status: "completed", finalResponse: '{"holds_again":"no"}' }),
+        }
+      }
       if (!spec.toolAllowlist?.includes(FACTS_AGREEMENT_TOOL_NAME)) return handle(spec)
       if (staged) {
         // A run may have staged a proposal while there was still room.
@@ -471,8 +482,32 @@ async function fullLedgerRefusal(staged: boolean, flagged = false) {
     messageId = id
     await enqueueRule(queue, identity.id, id, text, "retry-" + id)
   }
-  return { runner, resolve, pi, context, text: text + ' [about "merging"]', rules, answers, repo, root, requeue }
+  return {
+    runner,
+    checks,
+    resolve,
+    pi,
+    context,
+    text: text + ' [about "merging"]',
+    rules,
+    answers,
+    repo,
+    root,
+    requeue,
+  }
 }
+
+test("#given a full list of human rules #when the proposal is for today only #then no refusal is stored", async () => {
+  // given
+  const { runner, repo, checks } = await fullLedgerRefusal(false, false, true)
+  // when
+  await runner.launchPending()
+  const ledger = await readLedger(repo)
+  // then
+  expect(ledger.rows).toHaveLength(128)
+  expect(checks).toHaveLength(1)
+  expect(ledger.ops.some((op) => op.op === "refuse")).toBe(false)
+})
 
 test.each([false, true])(
   "#given a full legacy ledger (already staged: %s) #when a rule is refused #then its one notice offers working commands",

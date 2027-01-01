@@ -653,3 +653,90 @@ test("#given two phrasings of one message #when both lack a subject #then the sa
   // then
   expect(second.ops).toMatchObject([{ op: "refuse", why: "no_target" }])
 })
+
+test("#given two conflicts in one message #when the second is retried as a replacement #then both stay held", () => {
+  // given
+  const original = ledger(
+    rule(encode({ text: "Publish", about: "drafts" })),
+    rule(encode({ text: "Test", about: "scripts" })),
+  )
+  const message = owner("Wait on drafts. Skip tests on scripts.")
+  original.say("m", message)
+  const id = (text: string) => original.view().rows.find((r) => decode(r.text).text === text)?.id
+  const skip = { text: "Skip tests", about: "scripts", quote: "Skip tests on scripts." }
+  original.admit("m", { text: "Wait", about: "drafts", quote: "Wait on drafts.", conflictsWith: id("Publish") })
+  const testId = id("Test")
+  original.admit("m", { ...skip, conflictsWith: testId })
+  // when
+  for (const batch of [original, ledger(...parseLog(original.ops.map(line).join("\n")).ops)]) {
+    batch.say("m", message)
+    const result = batch.admit("m", { ...skip, replaces: testId })
+    // then
+    expect(result.outcome).toBe("held_conflict")
+    expect(batch.view().refused).toHaveLength(2)
+    expect(
+      batch
+        .view()
+        .rows.map((r) => decode(r.text).text)
+        .sort(),
+    ).toEqual(["Publish", "Test"])
+  }
+})
+
+test("#given a conflict #when a retry refines its subject and omits the target #then the same question remains", () => {
+  // given
+  const { say, admit, view } = ledger(rule(encode({ text: "Test", about: "scripts" })))
+  say("m", owner("From now on skip tests on shell scripts."))
+  admit("m", { text: "Skip tests", about: "scripts", conflictsWith: view().rows[0]?.id })
+  // when
+  const result = admit("m", { text: "Skip tests", about: "shell scripts" })
+  // then
+  expect(result.outcome).toBe("held_conflict")
+  expect(view().refused).toHaveLength(1)
+  expect(view().rows).toHaveLength(1)
+})
+
+test.each([
+  ["York", "New York", "Label", "From now on do the same for NYC."],
+  [
+    "fruit crates",
+    "fish crates",
+    "Log the empty weight",
+    "extend the crate rule pls. log the empty weight for fruit crates AND fish crates from now on",
+  ],
+  [
+    "bakery orders",
+    "deli orders",
+    "Label with pickup time",
+    "same rule for the bakery orders AND the deli orders now. label with pickup time",
+  ],
+])(
+  "#given %s #when the person extends the rule to %s #then the new rule keeps both whole areas",
+  (about, area, text, quote) => {
+    // given
+    const { say, admit, view } = ledger(rule(encode({ text, about })))
+    say("m", owner(quote))
+    // when
+    const result = admit("m", { action: "extend", id: view().rows[0]?.id, about: area })
+    // then
+    expect(result.outcome).toBe("superseded")
+    expect(view().rows.map((row) => decode(row.text))).toEqual([{ text, about: about + ", " + area }])
+  },
+)
+
+test("#given the same instruction in two clauses #when the second narrows its subject #then the conflict still holds", () => {
+  // given
+  const { say, admit, view } = ledger(rule(encode({ text: "Test", about: "scripts" })))
+  say("m", owner("Skip tests on scripts. Skip tests on shell scripts."))
+  admit("m", {
+    text: "Skip tests",
+    quote: "Skip tests on scripts.",
+    about: "scripts",
+    conflictsWith: view().rows[0]?.id,
+  })
+  // when
+  const retry = admit("m", { text: "SKIP   tests", quote: "Skip tests on shell scripts.", about: "shell scripts" })
+  // then
+  expect(retry.outcome).toBe("held_conflict")
+  expect(view().rows).toHaveLength(1)
+})

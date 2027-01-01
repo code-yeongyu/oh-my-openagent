@@ -10,7 +10,14 @@ const date = "2026-08-10"
 const sent_at = date + "T12:00:00Z"
 const source = { sessionId: "s", messageId: "one" }
 
-async function split(fail: string, answer: string, about?: string, quote = instruction, previous?: string) {
+async function split(
+  fail: string,
+  answer: string,
+  about?: string,
+  quote = instruction,
+  previous?: string,
+  first?: string,
+) {
   const { root, identity, queue } = await fixture()
   await queue.enqueue({
     identity: identity.id,
@@ -42,21 +49,39 @@ async function split(fail: string, answer: string, about?: string, quote = instr
         starts.push(spec)
         const tool = spec.memberScopedTools?.[0]
         if (tool?.name === "record_fact") {
-          await (tool as FactsRecordTool).execute("fact", { date, text: "The project uses Bun.", scope: "project" })
+          if (fail !== "empty")
+            await (tool as FactsRecordTool).execute("fact", { date, text: "The project uses Bun.", scope: "project" })
         } else if (tool?.name === "record_agreement") {
+          if (first)
+            await (tool as FactsAgreementTool).execute("first", {
+              action: "new",
+              text: "Do it",
+              applies: "project",
+              date,
+              quote: first,
+              source,
+            })
           await (tool as FactsAgreementTool).execute("rule", {
             action: "new",
-            text: quote,
+            text: first ? "Label" : quote,
             about,
             applies: "project",
             date,
-            quote,
+            quote: first ? "Always label those." : quote,
             source,
           })
         }
+        if (fail === "empty" && !tool) throw Error("request failed")
+        if (fail === "both" && tool?.name !== "record_agreement") throw Error("request failed")
         if ((tool?.name ?? "check") === fail) throw Error("request failed")
         const handle = await base.createRunner?.({}).start(spec)
         if (!handle) throw Error("missing fixture")
+        if (first && !tool && JSON.parse(spec.prompt).proposal.quote === first) {
+          return {
+            ...handle,
+            waitForIdle: async () => ({ status: "completed" as const, finalResponse: '{"holds_again":"no"}' }),
+          }
+        }
         return { ...handle, waitForIdle: async () => ({ status: "completed" as const, finalResponse: answer }) }
       },
     }),
@@ -136,6 +161,8 @@ test.each([
   ["앞으로는 그거 꼭 접어서 보내. 매번", "발송", "그거"],
   ["Fold it every time", "receipts", "it"],
   ["Always fold these and those", "receipts", "these and those"],
+  ["앞으로 그걸로만 해줘", "택배", "그걸로만"],
+  ["앞으로 그것에서부터만 해줘", "택배", "그것에서부터만"],
   ["그것도 늘 접어 줘", "영수증", "그것도"],
   ["Leave the spare copy with me", "mail", "with the courier"],
   ["Always hide the badge", "bag", "badminton"],
@@ -217,3 +244,37 @@ test("#given a named matter #when the words proving duration only have a common 
   // then
   expect(ledger.ops).toEqual([])
 })
+
+test.each(["both", "empty"])(
+  "#given two pending entries and no saved facts (%s) #when the check fails #then both stay pending",
+  async (fail) => {
+    // given
+    const answer = JSON.stringify({ holds_again: "yes", words: "Always", matter: "scripts" })
+    // when
+    const { result, pending, ledger } = await split(fail, answer, "scripts")
+    // then
+    expect(pending).toHaveLength(2)
+    expect(result.status).toBe("failed")
+    expect(ledger.ops).toEqual([])
+  },
+)
+
+test.each(["Just do it today.", "Just do it today. Always label those."])(
+  "#given a proposal quoting %s without a subject #when only the second holds again #then the person is asked about it",
+  async (first) => {
+    // given
+    const answer = JSON.stringify({ holds_again: "yes", words: "Always", matter: "those" })
+    // when
+    const { starts, ledger } = await split(
+      "none",
+      answer,
+      undefined,
+      "Just do it today. Always label those.",
+      undefined,
+      first,
+    )
+    // then
+    expect(starts.filter((spec) => !spec.toolAllowlist?.length)).toHaveLength(2)
+    expect(ledger.ops).toMatchObject([{ op: "refuse", why: "no_target", text: "Label" }])
+  },
+)

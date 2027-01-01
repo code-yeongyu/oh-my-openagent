@@ -67,6 +67,7 @@ export async function runExtractions(
     return result
   }
 
+  let unanswered = false
   async function rules(batch: NonNullable<typeof agreement>): Promise<MemoryChildResult> {
     const names = [batch.tool.name]
     const spec = {
@@ -114,13 +115,14 @@ export async function runExtractions(
       )
       return checked.status === "completed" ? answer : undefined
     }
-    const checks = await checkAgreements(
+    const checked = await checkAgreements(
       await readFile(batch.path, "utf8"),
       batch.payload,
       input.agreementCapacity,
       ask,
     )
-    await updateRunLedger(join(facts.sessionDir, "ledger.json"), { agreementChecks: checks })
+    unanswered = checked.unanswered
+    await updateRunLedger(join(facts.sessionDir, "ledger.json"), { agreementChecks: checked.checks })
     return result
   }
 
@@ -150,6 +152,10 @@ export async function runExtractions(
         input.options.logger?.warn("Invalid facts extraction", { runId: input.runId })
         await writeFile(extractionPath, "")
       }
+    }
+    // Only the locked writer can tell whether a surviving proposal actually changed the ledger.
+    if (unanswered || factResult.status === "failed" || ruleResult.status === "failed") {
+      await updateRunLedger(join(facts.sessionDir, "ledger.json"), { retryIfUnchanged: true })
     }
     return { status: "completed" } as const
   } finally {
