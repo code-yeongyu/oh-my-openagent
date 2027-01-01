@@ -51,6 +51,82 @@ describe("codex PostToolUse hook", () => {
 		expect(paths).toEqual(["src/new.ts", "src/existing.ts"]);
 	});
 
+	it("#given apply_patch adds, updates, and moves files #when extracting #then moved source paths are omitted", () => {
+		const paths = extractMutatedFilePaths({
+			tool_name: "apply_patch",
+			tool_input: {
+				command: [
+					"*** Begin Patch",
+					"*** Add File: src/new.ts",
+					"+export const created = true;",
+					"*** Update File: src/existing.ts",
+					"@@",
+					"-export const old = true;",
+					"+export const old = false;",
+					"*** Update File: src/old-a.ts",
+					"*** Move to: src/moved-a.ts",
+					"@@",
+					"-export const a = 1;",
+					"+export const a = 2;",
+					"*** Update File: src/old-b.ts",
+					"*** Move to: src/moved-b.ts",
+					"@@",
+					"-export const b = 1;",
+					"+export const b = 2;",
+					"*** End Patch",
+				].join("\n"),
+			},
+			tool_response: "Success. Updated files.",
+		});
+
+		expect(paths).toEqual(["src/new.ts", "src/existing.ts", "src/moved-a.ts", "src/moved-b.ts"]);
+	});
+
+	it("#given apply_patch moves a file and recreates the source path #when extracting #then both paths are returned", () => {
+		const paths = extractMutatedFilePaths({
+			tool_name: "apply_patch",
+			tool_input: {
+				command: [
+					"*** Begin Patch",
+					"*** Update File: src/old.ts",
+					"*** Move to: src/new.ts",
+					"@@",
+					"-export const old = true;",
+					"+export const moved = true;",
+					"*** Add File: src/old.ts",
+					"+export const recreated = true;",
+					"*** End Patch",
+				].join("\n"),
+			},
+			tool_response: "Success. Updated files.",
+		});
+
+		expect(paths).toEqual(["src/new.ts", "src/old.ts"]);
+	});
+
+	it("#given structured move records #when extracting #then only their destinations are returned", () => {
+		const paths = extractMutatedFilePaths({
+			tool_name: "apply_patch",
+			tool_input: {
+				files: [{ path: "src/old.ts", movePath: "src/new.ts" }],
+				changes: [{ file_path: "src/legacy.ts", move_path: "src/migrated.ts" }],
+			},
+			tool_response: { ok: true },
+		});
+
+		expect(paths).toEqual(["src/new.ts", "src/migrated.ts"]);
+	});
+
+	it("#given a top-level move record #when extracting #then only the destination is returned", () => {
+		const paths = extractMutatedFilePaths({
+			tool_name: "apply_patch",
+			tool_input: { path: "src/old.ts", movePath: "src/new.ts", paths: ["src/old.ts"] },
+			tool_response: { ok: true },
+		});
+
+		expect(paths).toEqual(["src/new.ts"]);
+	});
+
 	it("extracts files from edit-style tool input aliases", () => {
 		const paths = extractMutatedFilePaths({
 			tool_name: "Edit",
@@ -94,6 +170,37 @@ describe("codex PostToolUse hook", () => {
 				"- error[typescript] (2304) at 1:1: Cannot find name 'missing'.",
 		});
 		expect(parsed).toHaveProperty("decision", "block");
+	});
+
+	it("#given apply_patch moves a file and the destination has diagnostics #when the hook runs #then it skips the source and blocks on the destination", async () => {
+		const checked: string[] = [];
+		const output = await runLspPostToolUseHook(
+			{
+				tool_name: "apply_patch",
+				tool_input: {
+					command: [
+						"*** Begin Patch",
+						"*** Update File: src/old.ts",
+						"*** Move to: src/new.ts",
+						"@@",
+						"-export const value = 1;",
+						"+export const value: string = 1;",
+						"*** End Patch",
+					].join("\n"),
+				},
+				tool_response: "Success. Updated files.",
+			},
+			async (filePath) => {
+				checked.push(filePath);
+				return "error[typescript] (2322) at 1:14: Type 'number' is not assignable to type 'string'.";
+			},
+		);
+
+		const parsed: unknown = JSON.parse(output);
+		if (!isPostToolUseHookOutput(parsed)) throw new TypeError("Expected PostToolUse hook output");
+
+		expect(checked).toEqual(["src/new.ts"]);
+		expect(parsed.reason).toContain("LSP diagnostics after editing src/new.ts");
 	});
 
 	it("#given adjacent TypeScript diagnostics #when the hook blocks #then it renders each diagnostic on its own bullet line", async () => {
