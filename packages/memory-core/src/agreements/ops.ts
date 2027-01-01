@@ -1,6 +1,9 @@
+import type { Span } from "./proposal"
+import { encode } from "./encode-operation"
 import { agreementCount } from "./types"
 import { createHash } from "node:crypto"
-import { normalizeAgreementText, validDay } from "./format"
+import type { RowFields } from "./row-fields"
+import { normalizeAgreementRow, validDay } from "./format"
 import type { AgreementAuthor, AgreementScope } from "./types"
 
 export { AGREEMENTS_LOG_PATH } from "./types"
@@ -21,18 +24,35 @@ export type HoldReason = (typeof HOLD_REASONS)[number]
 export type RuleOp =
   | (Message & {
       readonly op: "source"
+      readonly event?: "breach" | "propose"
       readonly speaker: AgreementSpeaker
       readonly quote?: string
-      readonly span?: readonly [number, number]
+      readonly span?: Span
+      readonly receipts?: readonly string[]
     })
   | (Target & Words & { readonly op: "add" | "restore" })
-  | (Target & Words & { readonly op: "retire"; readonly by: AgreementAuthor; readonly to?: string })
+  | (Target &
+      Words & { readonly op: "retire"; readonly by: AgreementAuthor; readonly to?: string; readonly cause?: string })
   | (Target & { readonly op: "drop" | "ack"; readonly keys: readonly string[]; readonly shown: number })
   | (Message & Words & { readonly op: "new" | "again" })
   | (Message & { readonly op: "breach"; readonly base: number; readonly text?: string })
   | (Message & { readonly op: "propose"; readonly reason: string })
-  | (Target & { readonly op: "evict"; readonly keys: readonly string[] })
-  | (Message & { readonly op: "refuse"; readonly text: string; readonly why?: HoldReason; readonly target?: string })
+  | (Target & { readonly op: "evict"; readonly cause?: string; readonly keys: readonly string[] })
+  | (Message & {
+      readonly op: "refuse"
+      readonly text: string
+      readonly why?: HoldReason
+      readonly target?: string
+      readonly span?: Span
+      readonly quote?: string
+    })
+  | (Message & {
+      readonly op: "answer"
+      readonly cause?: string
+      readonly speaker: AgreementSpeaker
+      readonly quote: string
+      readonly result: "no" | "rule"
+    })
   | (Target &
       Words & {
         readonly op: "seen"
@@ -42,7 +62,10 @@ export type RuleOp =
         readonly over?: string
       })
 
-export type Op = RuleOp | { readonly op: "used"; readonly ev: string }
+export type Op =
+  | RuleOp
+  | { readonly op: "asked"; readonly at?: number; readonly day: string; readonly ids: readonly string[] }
+  | { readonly op: "used"; readonly ev: string }
 
 export function recordedMessage(op: Op): op is Extract<RuleOp, { op: "new" | "again" | "breach" | "propose" }> {
   return op.op === "new" || op.op === "again" || op.op === "breach" || op.op === "propose"
@@ -52,9 +75,9 @@ export function messageKey(messageId: string, sent: number): string {
   return JSON.stringify([messageId, sent])
 }
 
-export function messageRuleId(text: string, key: string): string {
+export function messageRuleId(text: string, key: string, row?: RowFields): string {
   return createHash("sha256")
-    .update(JSON.stringify([normalizeAgreementText(text), key]))
+    .update(JSON.stringify([normalizeAgreementRow(text, row), key]))
     .digest("hex")
     .slice(0, 10)
 }
@@ -68,47 +91,6 @@ function bounded(op: Op): Op {
 
 export function line(op: Op): string {
   return encode(bounded(op))
-}
-
-function encode(value: Op): string {
-  const { op } = value
-  if (op === "used") return JSON.stringify({ op, ev: value.ev })
-  const { t, id } = value
-  switch (op) {
-    case "source":
-      return JSON.stringify({ op, t, key: value.key, id, speaker: value.speaker, quote: value.quote, span: value.span })
-    case "add":
-    case "restore":
-      return JSON.stringify({ op, t, id, text: value.text, scope: value.scope })
-    case "retire":
-      return JSON.stringify({ op, t, id, by: value.by, text: value.text, scope: value.scope, to: value.to })
-    case "drop":
-    case "ack":
-      return JSON.stringify({ op, t, id, keys: [...new Set(value.keys)].sort(), shown: value.shown })
-    case "new":
-    case "again":
-      return JSON.stringify({ op, t, key: value.key, id, text: value.text, scope: value.scope })
-    case "breach":
-      return JSON.stringify({ op, t, key: value.key, id, text: value.text, base: value.base })
-    case "refuse":
-      return JSON.stringify({ op, t, key: value.key, id, text: value.text, why: value.why, target: value.target })
-    case "propose":
-      return JSON.stringify({ op, t, key: value.key, id, reason: value.reason })
-    case "evict":
-      return JSON.stringify({ op, t, id, keys: [...new Set(value.keys)].sort() })
-    case "seen":
-      return JSON.stringify({
-        op,
-        t,
-        id,
-        by: value.by,
-        text: value.text,
-        scope: value.scope,
-        n: value.n,
-        last: value.last,
-        over: value.over,
-      })
-  }
 }
 
 export function compareOps(a: RuleOp, b: RuleOp): number {
@@ -140,16 +122,37 @@ function known(input: unknown): input is Op {
   const digest = (key: unknown) => typeof key === "string" && /^[a-f0-9]{64}$/.test(key)
   if (v.op === "used") return digest(v.ev)
   const ruleId = (id: unknown) => typeof id === "string" && /^[0-9a-f]{10}$/.test(id)
+  if (v.op === "asked")
+    return (
+      (v.at === undefined || validTime(v.at)) &&
+      typeof v.day === "string" &&
+      validDay(v.day) &&
+      Array.isArray(v.ids) &&
+      v.ids.length > 0 &&
+      v.ids.length <= 3 &&
+      v.ids.every(ruleId)
+    )
   if (!validTime(v.t) || !ruleId(v.id)) return false
+  if ((v.op === "retire" || v.op === "answer" || v.op === "evict") && v.cause !== undefined && !nonempty(v.cause))
+    return false
   const words = () => wording(v.text) && (v.scope === "global" || v.scope === "project")
   const author = () => v.by === "agent" || v.by === "human"
+  if ((v.op === "source" || v.op === "refuse") && v.span !== undefined) {
+    const { span } = v
+    if (
+      !nonempty(v.quote) ||
+      !Array.isArray(span) ||
+      span.length < 2 ||
+      !span.every(count) ||
+      span[1] <= span[0] ||
+      span.some((x, i) => i >= 2 && x <= span[i === 2 ? 0 : i - 1])
+    )
+      return false
+  }
   switch (v.op) {
     case "source":
-      if (v.span !== undefined) {
-        const { span } = v
-        if (!nonempty(v.quote) || !Array.isArray(span) || span.length !== 2 || !span.every(count) || span[1] <= span[0])
-          return false
-      }
+      if (v.event !== undefined && v.event !== "breach" && v.event !== "propose") return false
+      if (v.receipts !== undefined && (!Array.isArray(v.receipts) || !v.receipts.every(digest))) return false
       return nonempty(v.key) && isPerson(v.speaker) && (v.quote === undefined || nonempty(v.quote))
     case "add":
     case "restore":
@@ -176,10 +179,13 @@ function known(input: unknown): input is Op {
     case "refuse":
       return (
         nonempty(v.key) &&
+        (v.target === undefined || (v.why === "conflict" && ruleId(v.target))) &&
+        (v.quote === undefined || nonempty(v.quote)) &&
         wording(v.text) &&
-        (v.why === undefined || HOLD_REASONS.some((why) => why === v.why)) &&
-        (v.target === undefined || (v.why === "conflict" && ruleId(v.target)))
+        (v.why === undefined || HOLD_REASONS.some((why) => why === v.why))
       )
+    case "answer":
+      return nonempty(v.key) && isPerson(v.speaker) && nonempty(v.quote) && (v.result === "no" || v.result === "rule")
     case "propose":
       return nonempty(v.key) && nonempty(v.reason)
     default:

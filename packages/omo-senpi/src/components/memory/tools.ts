@@ -51,7 +51,9 @@ export const MemoryToolParams = Type.Object({
   quote: optionalText("Exact excerpt from the person's message."),
   about: optionalText("What the rule applies to."),
   except: Type.Optional(Type.Array(Type.String(), { maxItems: 3 })),
-  until: optionalText("ISO end date or instant, if given."),
+  until: optionalText("ISO end date or instant, or task for a task-only answer."),
+  question: optionalText("Held question ID being answered. Supply the answer in quote."),
+  decline: Type.Optional(Type.Boolean({ description: "Only for an explicit no to that question." })),
   replaces: optionalText("Rule ID being changed."),
   reason: optionalText("Commit message required for file edits."),
   file_path: optionalText(
@@ -140,6 +142,7 @@ export interface MemoryToolWriteNoticeOptions {
 }
 
 export interface MemoryToolsOptions {
+  readonly now?: () => number
   readonly resolveAgreements?: (identity: string) => FactsAgreementsSettings
   readonly userTurns?: (sessionId: string) => number | undefined
   /** Writer-lock wait budget before contention is reported; defaults to 5000ms. */
@@ -209,14 +212,21 @@ function createMemoryTool(
       const write = async (): Promise<RuleWriteResult> => {
         if (params.command === "rule") {
           const { rememberRule } = await import("#omo-memory-commands-runtime")
-          return rememberRule(params, ctx, sessionId, options.resolveAgreements?.(context.identity), async () => {
-            const engine = await prepareEngine(context, options)
-            stage = "lock"
-            return {
-              ...engine,
-              userTurns: sessionId ? options.userTurns?.(sessionId) : undefined,
-            }
-          })
+          return rememberRule(
+            params,
+            ctx,
+            sessionId,
+            options.resolveAgreements?.(context.identity),
+            options.now ?? Date.now,
+            async () => {
+              const engine = await prepareEngine(context, options)
+              stage = "lock"
+              return {
+                ...engine,
+                userTurns: sessionId ? options.userTurns?.(sessionId) : undefined,
+              }
+            },
+          )
         }
         const { repo, lock, author } = await prepareEngine(context, options)
         const provenance = readToolProvenance(params)

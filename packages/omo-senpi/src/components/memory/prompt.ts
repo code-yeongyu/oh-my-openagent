@@ -5,7 +5,6 @@ import {
   GitMemoryRepo,
   MemoryBlockCache,
   markMemoryBlock,
-  replaceMemoryBlock,
   stripMemoryBlock,
   type ExternalProjectionLimits,
   type MemoryExpiry,
@@ -25,6 +24,7 @@ import {
 } from "./projection-pin"
 import { renderMemoryNotice } from "./prompt-notice"
 import { estimateSystemTokens, MEMORY_PRESSURE_SOFT_RATIO } from "./status"
+import { turnMemoryPrompt } from "./turn-memory-prompt"
 import { readUi } from "./wiring-context"
 
 export {
@@ -51,6 +51,12 @@ export interface MemoryPromptInjectionOptions {
   /** Persists a pin as a session entry so a resumed or restarted session reproduces the same bytes. */
   readonly recordPin?: (record: ProjectionPinRecord) => void
   readonly onRepin?: (sessionId: string, reason: Exclude<ProjectionRepinReason, "first-turn">) => void
+  readonly questionTurn?: (payload: unknown, eventCtx: unknown, id: string) => { sender?: { id: string } } | undefined
+  readonly reserveQuestions?: (
+    context: MemoryIdentityContext,
+    person: { sender?: { id: string } },
+    used: number,
+  ) => Promise<string | undefined>
   readonly resolveCompileWarnTokens?: (identity: string) => number
   readonly resolveAgreementThreshold?: (identity: string) => number
   readonly resolveProjectionLimits?: (identity: string) => ExternalProjectionLimits
@@ -229,7 +235,15 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
       expired,
       agreementNotices: agreementNotices ?? [],
     })
-    const nextPrompt = replaceMemoryBlock(systemPrompt, markMemoryBlock(context.identity, pressureBlock))
+    let questionNote: string | undefined
+    const person = preview ? undefined : options.questionTurn?.(payload, eventCtx, session.id)
+    if (person && !context.oneShot && context.binding.identity === context.identity && turn.revision !== null) {
+      const used = Buffer.byteLength(markMemoryBlock(context.identity, pressureBlock)) + Buffer.byteLength(notice ?? "")
+      questionNote = await noticeInput("agreements", session.id, () =>
+        options.reserveQuestions?.(context, person, used),
+      )
+    }
+    const nextPrompt = turnMemoryPrompt(systemPrompt, context.identity, pressureBlock, questionNote)
     if (notice === undefined) return { systemPrompt: nextPrompt }
     return {
       systemPrompt: nextPrompt,

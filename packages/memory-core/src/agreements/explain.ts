@@ -1,4 +1,4 @@
-import { currentHistory } from "./sightings"
+import { effectiveLog } from "./effective-log"
 import { decode, ended, withCreationFields } from "./row-fields"
 import { messageKey, recordedMessage, type Op } from "./ops"
 import { pictureFile } from "./picture"
@@ -73,7 +73,7 @@ export function explainAgreement(
   const members = row?.ids.map((key) => ({ id: key, n: projection?.rules.get(key)?.n ?? 0 }))
   const until = row && !row.literal && decode(row.text).until
   return {
-    ...(projection?.ops && { sources: origins(projection.ops, row?.ids ?? [id]) }),
+    ...(projection?.ops && { sources: origins(effectiveLog(projection.ops).ops, row?.ids ?? [id]) }),
     ...(until && item && { until, ended: ended(item, now) }),
     ...(members && { members }),
     item: item && details(item),
@@ -90,7 +90,7 @@ function receiptMatch(
 ) {
   const event = sourceEventKey(id, source)
   if (!view?.ops) return receipts.includes(event)
-  const ops = currentHistory(view.ops)
+  const ops = effectiveLog(view.ops).ops
   const used = ops.some((op) => op.op === "used" && op.ev === event)
   const sent = source.sentAt ? Date.parse(source.sentAt) : undefined
   const candidates = new Set<string>()

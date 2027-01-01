@@ -6,6 +6,7 @@ import {
   decideCommand,
   decode,
   readLedger,
+  pickAgreementQuestions,
   type MemoryToolCommit,
 } from "@oh-my-opencode/memory-core"
 import { createMemoryTools } from "./tools"
@@ -202,4 +203,68 @@ test("no timestamp from the session means no admission, even with a supplied tim
   // then
   expect(result.details.outcome).toBe("held_unknown_speaker")
   expect((await readLedger(repo)).rows).toHaveLength(0)
+})
+
+test.each(["no", "task", "rule"])("a later answer by the speaker closes the exact hold, %s", async (mode) => {
+  const decline = mode === "no"
+  // given
+  const { context, repo } = await boundFixture()
+  const [tool] = createMemoryTools(() => context, { now: () => timestamp + 3 })
+  await tool.execute("hold", { command: "rule", text, quote }, undefined, undefined, session([entry]))
+  const question = (await readLedger(repo)).refused[0]?.id
+  if (!question) throw Error("missing refusal")
+  await changeLedger(repo, author, (ops) => {
+    const batch = pickAgreementQuestions(ops, 3, timestamp + 1)
+    if (!batch) throw Error("missing question")
+    return { outcome: "ignored", ops: [batch.line] }
+  })
+  const reply = {
+    ...entry,
+    id: "m2",
+    message: {
+      ...entry.message,
+      timestamp: timestamp + 2,
+      content: decline ? "No" : mode === "task" ? "Just this time" : "For private drafts",
+    },
+  }
+  const answer = {
+    command: "rule" as const,
+    question,
+    decline,
+    quote: reply.message.content,
+    ...(decline ? {} : mode === "task" ? { until: "task" } : { text: "Restrict sharing", about: "private drafts" }),
+  }
+  // when
+  const wrong = await tool.execute(
+    "foreign",
+    answer,
+    undefined,
+    undefined,
+    session([entry, { ...reply, inputSender: { id: "other" } }]),
+  )
+  expect(wrong.details.outcome).toBe("held_other_speaker")
+  const missing = await tool.execute("silent", answer, undefined, undefined, session([entry]))
+  expect(missing.details.outcome).toBe("held_not_said")
+  const stale = await tool.execute(
+    "stale",
+    answer,
+    undefined,
+    undefined,
+    session([
+      entry,
+      reply,
+      { ...entry, id: "m3", message: { ...entry.message, timestamp: timestamp + 3, content: "New task" } },
+    ]),
+  )
+  expect(stale.details.outcome).toBe("held_not_said")
+  expect((await readLedger(repo)).refused).toHaveLength(1)
+  const result = await tool.execute("answer", answer, undefined, undefined, session([entry, reply]))
+  // then
+  expect(result.details.outcome).toBe(mode !== "rule" ? "declined" : "admitted")
+  const view = await readLedger(repo)
+  expect(view.refused).toHaveLength(0)
+  expect(view.ops.filter((op) => op.op === "answer")).toMatchObject([
+    { id: question, result: mode !== "rule" ? "no" : "rule", quote: reply.message.content },
+  ])
+  expect(view.rows.map((row) => decode(row.text).about)).toEqual(mode !== "rule" ? [] : ["private drafts"])
 })

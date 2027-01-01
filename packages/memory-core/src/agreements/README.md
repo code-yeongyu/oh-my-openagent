@@ -90,9 +90,10 @@ A conflict leaves a question for the person. Its optional `target` identifies
 the rule in doubt even if a retry uses a different subject. A new or changed
 rule on that matter needs a later message from the same speaker. A missing
 subject or an incorrect quote can still be corrected on the original turn.
-A source stores at most 240 characters of masked text. For longer quotes,
-`span` gives the start and exclusive end in UTF-16 units in the masked, normalized
-message. A later reporter can compare the full quote using that same message.
+A source stores at most 240 characters of masked text. In new sources and refusals,
+`span` gives the first start and exclusive end in UTF-16 units in the masked,
+normalized message, followed by the start of each additional occurrence.
+Only the occurrences themselves count toward overlap.
 Breach and proposal replay check all members of
 the targeted row. A drop blocks older instructions for every wording in
 that ID's operations, including wording a merge hides from view.
@@ -172,3 +173,28 @@ actually delivered on that device. A crash between delivery and recording can
 repeat a notice. A damaged record is renamed and reported by doctor.
 An acknowledgement or drop starts a new
 flag episode even if the count never falls below threshold on this device.
+
+## Held questions
+
+A refusal about a missing subject or a conflict stores a masked excerpt of
+up to 240 characters. Unquoted refusals remain available in the list.
+An interactive turn can reserve the newest three open questions for its
+speaker. The writer checks the log under the memory lock and commits one
+`asked` line before returning the note. A crash can cost a day of delivery.
+The local calendar day covers the whole memory. Each question gets at most
+two distinct days. Offline devices can repeat a question until they sync.
+After sync each counts the union of days for each ID.
+
+The note lives in the system memory block for one turn. The reservation
+records the instant in `at`. A day alone still counts against delivery limits
+but cannot prove that a reply came later. Only the same speaker can answer
+an open, unexpired question after a recorded reservation.
+
+An explicit no or task-only answer writes `answer` with result `no`.
+The latest no from that speaker excludes earlier reports of the same
+instruction and subject, including reports that lack a subject. A conflict
+or decline also excludes other reports of the same proposal in its message.
+A replacement and the retirement it caused count together. A successful rule answer records result `rule` in the same
+commit, including when another reporter already saved that reply. A
+retirement or replacement closes a conflict by target ID. Released
+readers edit the picture and leave the log alone.

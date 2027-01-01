@@ -4,6 +4,7 @@ import { join } from "node:path"
 
 import {
   AGREEMENTS_PATH,
+  changeLedger,
   readLedger,
   ended,
   decode,
@@ -423,4 +424,31 @@ test("pasting a released literal adds a separate finite rule and identifies the 
   expect(reply).toContain("/agreements retire 1234567890")
   await run("retire 1234567890")
   expect((await readLedger(repo)).rows.filter((row) => !ended(row, Date.parse("2100-01-01")))).toEqual([])
+})
+
+test("an old unquoted question and one asked on two days remain listed", async () => {
+  // given
+  const { run, repo, deps } = await setup()
+  const t = deps.now?.() ?? 0
+  const ids = ["abc1234567", "abc1234568"]
+  const day = (ago: number) => new Date(t - ago * 86400000).toISOString().slice(0, 10)
+  await changeLedger(repo, { agentId: "test", authorName: "test" }, () => ({
+    outcome: "ignored",
+    ops: [
+      ...ids.map((id, i) => ({
+        op: "refuse" as const,
+        t: t - 3 * 86400000,
+        id,
+        key: JSON.stringify([id, t - 3 * 86400000]),
+        text: "Draft " + i,
+        why: "no_target" as const,
+        ...(i && { quote: "Draft" }),
+      })),
+      ...[1, 2].map((ago) => ({ op: "asked" as const, day: day(ago), ids: ids.slice(1) })),
+    ],
+  }))
+  // when
+  const list = await run("list")
+  // then
+  for (const id of ids) expect(list).toContain(id)
 })

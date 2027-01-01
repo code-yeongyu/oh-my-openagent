@@ -1,3 +1,4 @@
+import { effectiveLog } from "./effective-log"
 import { parseMemoryFile, renderMemoryFile } from "../memfs/frontmatter"
 import { stampReceipt } from "../tools/claim-frontmatter"
 import { parseAgreementEventLine, serializeAgreementEvents } from "./events"
@@ -54,7 +55,8 @@ export function pictureDiagnostics(content: string) {
 
 export function waitingRows(picture: string | undefined, ops: readonly Op[]): AgreementItem[] {
   const { rows } = inspect(picture)
-  const known = new Set(currentHistory(ops).flatMap((op) => ("id" in op && creation(op) ? [op.id] : [])))
+  const { ops: visible, hidden: known, roots } = effectiveLog(ops)
+  for (const op of visible) if ("id" in op && (creation(op) || roots.has(op.id))) known.add(op.id)
   return rows.flatMap(({ item }) => (item.log && !known.has(item.id) ? [item] : []))
 }
 
@@ -95,10 +97,12 @@ export function draw(
   now = Date.now(),
 ): string {
   const { file, rows, other } = inspect(existing)
-  const { rules } = project(ops, { threshold })
+  const log = effectiveLog(ops)
+  const { rules } = project(log, { threshold })
   const live = [...rules.values()].filter((rule) => rule.state === "live" && !ended(rule, now))
-  const pending = rows.filter(({ item }) => item.log && !rules.has(item.id))
-  const events = ops.flatMap((op) => (op.op === "used" ? [op.ev] : []))
+  const { ops: visible, hidden } = log
+  const pending = rows.filter(({ item }) => item.log && !rules.has(item.id) && !hidden.has(item.id))
+  const events = visible.flatMap((op) => (op.op === "used" ? [op.ev] : []))
   const body =
     serializeAgreementsLedger(
       live.map((row) => ({ ...row, log: row.literal ? "l" : "s" })),

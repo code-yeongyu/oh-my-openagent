@@ -72,7 +72,13 @@ export async function deliverNotices(repo: GitMemoryRepo, options: Delivery) {
     async () => {
       const view = await readLedger(repo, "HEAD", { threshold })
       const { sent, changed } = await readEpisodes(options)
-      const groups = groupNotices(episodes(view).filter((item) => !sent.has(item.key)))
+      const groups = groupNotices(
+        episodes(view).filter(
+          (item) =>
+            !sent.has(item.key) &&
+            !(item.kind === "refusal" && (item.rule.why === "no_target" || item.rule.why === "conflict")),
+        ),
+      )
       const delivered: AgreementNoticeRecord[] = []
       try {
         if (!groups.length && changed) await publishEpisodes(options, sent)

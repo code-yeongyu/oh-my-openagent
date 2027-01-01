@@ -1,6 +1,8 @@
-import { currentHistory, estimateCount, latestSighting } from "./sightings"
+import { effectiveLog } from "./effective-log"
+import { openQuestions } from "./open-questions"
+import { estimateCount, latestSighting } from "./sightings"
 import { normalizeAgreementText } from "./format"
-import { decode, speakerId, withCreationFields } from "./row-fields"
+import { withCreationFields } from "./row-fields"
 import { compareOps, type Op, type RuleOp } from "./ops"
 import type { AgreementItem } from "./types"
 
@@ -36,13 +38,13 @@ export function creation(op: Op): boolean {
   return op.op === "add" || op.op === "new" || op.op === "seen"
 }
 
-function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, number>): Rule | undefined {
+function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, number>, root?: RuleOp): Rule | undefined {
   history.sort(compareOps)
-  const first = history.find((op) => op.op === "add" || op.op === "new" || op.op === "seen")
+  const first = root ?? history.find(creation)
   if (!first || !("scope" in first)) return
   const { id } = first
-  const own = history.find((o) => o.op === "new" || o.op === "add")
-  const original = own && "scope" in own ? own.text : undefined
+  const own = root ?? history.find((o) => o.op === "new" || o.op === "add")
+  const original = own && own.op !== "seen" && "scope" in own ? own.text : undefined
   const literal = original === undefined
   const sightings = history.filter((o) => o.op === "seen")
   const winner = literal ? latestSighting(sightings) : undefined
@@ -159,41 +161,18 @@ function show(rules: Rule[]): Row[] {
   return [...groups.values()]
 }
 
-/** An answer may add the missing subject, so only the words and whose rule it is count. */
-function questionWords(row: string): string {
-  const { text, from } = decode(row)
-  return JSON.stringify([normalizeAgreementText(text, true), from && speakerId(from)])
-}
-
-export function project(ops: readonly Op[], { threshold }: { threshold: number }): Projection {
-  const histories = new Map<string, RuleOp[]>()
-  const refused = new Map<string, Refusal>()
-  const admitted = new Set<string>()
-  const repeated = new Set<string>()
-  for (const op of currentHistory(ops)) {
-    if (op.op === "used" || op.op === "source") continue
-    if (op.op === "refuse") {
-      const prior = refused.get(op.id)
-      // Supplying the missing subject can reveal a conflict on the very same proposal.
-      const priority = Number(op.why === "conflict") - Number(prior?.why === "conflict")
-      if (!prior || (priority || compareOps(op, prior)) > 0) refused.set(op.id, op)
-    }
-    if (op.op === "new") admitted.add(op.id)
-    if (op.op === "again") repeated.add(JSON.stringify([op.key, normalizeAgreementText(op.text)]))
-    const history = histories.get(op.id)
-    if (history) history.push(op)
-    else histories.set(op.id, [op])
-  }
-  const answered = new Map<string, number>()
-  for (const op of ops) {
-    if (op.op !== "add" && op.op !== "new" && op.op !== "restore") continue
-    const words = questionWords(op.text)
-    answered.set(words, Math.max(op.t, answered.get(words) ?? -Infinity))
-  }
+export function project(
+  input: readonly Op[] | ReturnType<typeof effectiveLog>,
+  { threshold }: { threshold: number },
+): Projection {
+  const filtered = "ops" in input ? input : effectiveLog(input)
+  const { ops } = filtered
+  const actions = ops.filter((o) => o.op !== "asked" && o.op !== "used" && o.op !== "source" && o.op !== "answer")
+  const histories = Map.groupBy<string, RuleOp>(actions, (o) => o.id)
   const drops = new Map<string, number>()
   const rules = new Map<string, Rule>()
   for (const [id, history] of histories) {
-    const rule = reduceRule(history, threshold, drops)
+    const rule = reduceRule(history, threshold, drops, filtered.roots.get(id))
     if (rule) rules.set(id, rule)
   }
   // Open breaches follow a rule to the one that replaced it, also those another device recorded meanwhile.
@@ -209,7 +188,7 @@ export function project(ops: readonly Op[], { threshold }: { threshold: number }
     if (!open.length) continue
     const history = [...next, ...open]
     histories.set(to, history)
-    const rule = reduceRule(history, threshold, drops)
+    const rule = reduceRule(history, threshold, drops, filtered.roots.get(to))
     if (rule) rules.set(to, rule)
   }
   const rows = (state: Rule["state"]) => show([...rules.values()].filter((rule) => rule.state === state))
@@ -219,10 +198,7 @@ export function project(ops: readonly Op[], { threshold }: { threshold: number }
     rows: rows("live"),
     retired: rows("retired"),
     evicted: rows("evicted"),
-    refused: [...refused.values()]
-      .filter((op) => !admitted.has(op.id) && !repeated.has(JSON.stringify([op.key, normalizeAgreementText(op.text)])))
-      .filter((op) => !op.why || (answered.get(questionWords(op.text)) ?? -Infinity) < op.t)
-      .sort(compareOps),
+    refused: openQuestions(ops, filtered.closed),
   }
 }
 

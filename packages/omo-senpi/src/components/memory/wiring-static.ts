@@ -46,6 +46,7 @@ import type { MemoryIdentityContext } from "./context"
 import { createMemoryPromptHandler as createPromptHandler } from "./prompt"
 import { createMemoryNoticeInputs } from "./wiring-notice-inputs"
 import { createProjectionPins, PROJECTION_PIN_ENTRY_TYPE } from "./projection-pin"
+import { registerQuestionTurns } from "./question-turns"
 import { projectionLimits } from "./projection-limits"
 import { resolveMemoryModelRegistry } from "./model-registry-resolver"
 import { resolveMemorySessionModel } from "./session-model-resolver"
@@ -156,6 +157,22 @@ export function registerMemoryStatic(input: {
         error: error instanceof Error ? error.message : String(error),
       })
     },
+    questionTurn: registerQuestionTurns(pi, options.env),
+    reserveQuestions: async (context, person, used) => {
+      const settings = loadCommandSettings().settings
+      const { enabled, policy } = resolveFactsAgreements({ memory: settings }, context.identity)
+      if (!enabled) return
+      const budget = (settings.agents[context.identity]?.compile_warn_tokens ?? settings.compile_warn_tokens) * 4
+      if (used >= budget) return
+      const { reserveQuestions } = await import("#omo-memory-commands-runtime")
+      return reserveQuestions(
+        context,
+        policy.needsHumanThreshold,
+        person.sender,
+        budget - used,
+        options.now ?? Date.now,
+      )
+    },
     ...noticeInputs,
   })
   promptPrebuild.current = (context) => promptHandler.prebuild(context)
@@ -239,6 +256,7 @@ export function registerMemoryStatic(input: {
   }
   registerMemoryToolSurface(pi, (id = activeSession.current) => (id === undefined ? undefined : resolveContext(id)), {
     userTurns: (sessionId) => nudgeWiring.provenance(sessionId)?.userTurns,
+    now: options.now,
     resolveAgreements: (identity) => resolveFactsAgreements({ memory: loadCommandSettings().settings }, identity),
     onCommit: (commit) => {
       const context = activeSession.current === undefined ? undefined : resolveContext(activeSession.current)

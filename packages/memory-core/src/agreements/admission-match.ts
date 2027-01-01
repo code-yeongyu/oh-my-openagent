@@ -1,7 +1,9 @@
+import { locate } from "./proposal"
 import type { AgreementCandidate } from "./admission"
 import { normalizeAgreementText } from "./format"
 import { messageRuleId, type AgreementSpeaker, type Op } from "./ops"
-import type { Projection, Row } from "./project"
+import type { AgreementScope } from "./types"
+import type { Row, Projection } from "./project"
 import { canonicalInput, decode, encode, speakerId, type RowFields } from "./row-fields"
 import { redactSecretLikeMaterial } from "../sync/redact"
 
@@ -24,8 +26,8 @@ export function locateQuote(value: string, text: string | undefined) {
   // The extractor receives an already masked transcript. Locate both reporters in that same text.
   const message = maskedWords(text)
   const quote = maskedWords(value)
-  const start = message.indexOf(quote)
-  if (start >= 0) return { quote, message, span: [start, start + quote.length] as const }
+  const span = locate(message, quote)
+  if (span) return { quote, message, span }
 }
 
 export function ruleFields(candidate: AgreementCandidate, from: string | undefined): RowFields | undefined {
@@ -96,36 +98,13 @@ export function reportedRule(
   if (!matching.size) return
   let prior: string | undefined
   for (const op of ops) {
-    if (op.op !== "source" || op.key !== key || op.speaker !== speaker || !op.quote || !matching.has(op.id)) continue
-    const saved = op.span ? message.slice(...op.span) : op.quote
+    if (op.op !== "source" || op.event || op.key !== key || op.speaker !== speaker || !op.quote || !matching.has(op.id))
+      continue
+    const saved = op.span ? message.slice(op.span[0], op.span[1]) : op.quote
     if (!saved.startsWith(op.quote) || (!quote.includes(saved) && !saved.includes(quote))) continue
     if (prior === undefined || op.id < prior) prior = op.id
   }
   return prior
-}
-
-/** A fork or retry can change the words and still try to replace the same rule. */
-export function conflictHeld(
-  ops: readonly Op[],
-  view: Projection,
-  t: number,
-  fields: RowFields,
-  target?: Row,
-): boolean {
-  const subjects = new Set([plain(fields.about)])
-  if (target) subjects.add(plain(fieldsOf(target).about))
-  subjects.delete("")
-  return ops.some((op) => {
-    if (op.op !== "refuse" || op.why !== "conflict" || op.t < t || !sameSpeaker(op, fields.from)) return false
-    if (op.target) {
-      if (target?.ids.includes(op.target)) return true
-      const rule = view.rules.get(op.target)
-      if (rule && subjects.has(plain(fieldsOf(rule).about))) return true
-    }
-    const held = decode(op.text)
-    if (!held.about) return plain(held.text) === plain(fields.text)
-    return subjects.has(plain(held.about))
-  })
 }
 
 /** Changing only the reach of an instruction needs a replacement id, not a conflict question. */
@@ -139,4 +118,48 @@ export function onlyReachChanged(row: Row, next: RowFields): boolean {
     before.until === next.until &&
     JSON.stringify(before.except) === JSON.stringify(next.except)
   )
+}
+
+export function replaceable(old: Row, next: RowFields, scope: AgreementScope, from: string | undefined): boolean {
+  if (old.by === "human" || !sameSpeaker(old, from)) return false
+  const before = fieldsOf(old)
+  // A model that forgets an exception or an end would widen what the person allowed.
+  const except = new Set(next.except?.map(plain))
+  if ((before.until && !next.until) || before.except?.some((part) => !except.has(plain(part)))) return false
+  if (plain(before.text) === plain(next.text)) return true
+  return old.scope === scope && !!before.about && plain(before.about) === plain(next.about)
+}
+
+export function liveReplacement(row: Row, ops: readonly Op[], view: Projection): string | undefined {
+  if (!view.retired.includes(row)) return
+  const successors = Map.groupBy(
+    ops.filter((o) => o.op === "retire"),
+    (o) => o.id,
+  )
+  const pending = new Set(row.ids)
+  const live: string[] = []
+  for (const id of pending) {
+    for (const { to: next } of successors.get(id) ?? []) {
+      if (!next) continue
+      const state = view.rules.get(next)?.state
+      if (state === "live") live.push(next)
+      if (state === "retired") pending.add(next)
+    }
+  }
+  return live.sort()[0]
+}
+
+/** A message that arrives late must not undo what the person has said since. */
+export function lastWord(row: Row, ops: readonly Op[]): number {
+  let last = -Infinity
+  for (const op of ops)
+    if ((op.op === "add" || op.op === "new" || op.op === "again" || op.op === "restore") && row.ids.includes(op.id))
+      last = Math.max(last, op.t)
+  return last
+}
+
+/** The same words about the same thing with another end or exception: only the person knows which one holds. */
+export function clashes(row: Row, next: RowFields): boolean {
+  const { text, about } = fieldsOf(row)
+  return sameSpeaker(row, next.from) && plain(text) === plain(next.text) && plain(about) === plain(next.about)
 }

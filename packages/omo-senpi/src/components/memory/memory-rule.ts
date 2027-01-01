@@ -28,10 +28,11 @@ const missing: RuleWriteResult = {
 }
 
 export async function rememberRule(
-  { text, about, except, until, replaces, quote }: Static<typeof MemoryToolParams>,
+  { text, about, except, until, replaces, quote, question, decline }: Static<typeof MemoryToolParams>,
   ctx: unknown,
   sessionId: string | undefined,
   settings: FactsAgreementsSettings | undefined,
+  now: () => number,
   prepare: () => Promise<MemoryEngineSession & { userTurns: number | undefined }>,
 ): Promise<RuleWriteResult> {
   if (settings?.enabled === false) return { isError: true, message: "Working agreements are disabled." }
@@ -40,26 +41,31 @@ export async function rememberRule(
   if (!branch) return missing
   const users = projectSessionEntries(branch).filter((row) => row.kind === "user")
   const said = users.findLast((row) => row.origin === "person" && agreementQuote(quote, row.text))
-  if (!said) return missing
+  if (!said || (question !== undefined && users.at(-1) !== said)) return missing
 
   const { messageId, sent_at, sender } = said
+  if (decline && (!question || text || replaces || about || until || except))
+    return { isError: true, message: "To decline, give only the question ID and the person's quote." }
   let candidate: AgreementCandidate
   try {
-    candidate = parseAgreementProposal(
-      {
-        action: "new",
-        applies: "project",
-        text,
-        about,
-        except,
-        until,
-        replaces,
-        quote,
-        source: { sessionId, messageId },
-        date: (sent_at ?? new Date().toISOString()).slice(0, 10),
-      },
-      0,
-    )
+    candidate =
+      decline || (question && until === "task")
+        ? { action: "new", quote, until, source: { sessionId, messageId }, date: (sent_at ?? "").slice(0, 10) }
+        : parseAgreementProposal(
+            {
+              action: "new",
+              applies: "project",
+              text,
+              about,
+              except,
+              until,
+              replaces,
+              quote,
+              source: { sessionId, messageId },
+              date: (sent_at ?? new Date().toISOString()).slice(0, 10),
+            },
+            0,
+          )
   } catch {
     return { isError: true, message: "Supply one rule with text, a subject, and valid exceptions and end if needed." }
   }
@@ -72,15 +78,19 @@ export async function rememberRule(
     (ops, picture): AdmissionResult => {
       const resolved = resolveAgreementTargets(candidate, { ops, policy })
       if (typeof resolved === "string") return { outcome: "unknown_rule", ops: [] }
-      return admitAgreement(resolved, {
-        ops,
-        policy,
-        picture,
-        evidence: (session, id) =>
-          session === sessionId && id === messageId
-            ? { origin: "person", text: said.text, ...(sender && { sender }), ...(sent_at && { sentAt: sent_at }) }
-            : undefined,
-      })
+      return admitAgreement(
+        { ...resolved, question, decline },
+        {
+          ops,
+          policy,
+          picture,
+          now: now(),
+          evidence: (session, id) =>
+            session === sessionId && id === messageId
+              ? { origin: "person", text: said.text, ...(sender && { sender }), ...(sent_at && { sentAt: sent_at }) }
+              : undefined,
+        },
+      )
     },
     { lock, writer: "memory-tool", threshold: policy.needsHumanThreshold, provenance: { sessionId, userTurns } },
   )
@@ -88,8 +98,10 @@ export async function rememberRule(
   return { outcome, message: answer(result), ...(sha && { commit: { sha, subject, affectedPaths } }) }
 }
 
-function answer({ outcome, id, ops }: AdmissionResult): string {
+function answer({ outcome, id }: AdmissionResult): string {
   switch (outcome) {
+    case "declined":
+      return "Closed the question without saving a rule."
     case "admitted":
       return `Saved rule ${id}.`
     case "superseded":
@@ -99,9 +111,7 @@ function answer({ outcome, id, ops }: AdmissionResult): string {
     case "repeated":
       return "This message makes no change to the rules."
     case "held_no_target":
-      return ops.length
-        ? "Before saving this rule, ask the person once what it applies to."
-        : "The question about this rule's subject is already open."
+      return "The rule is on hold until its subject is known."
     case "held_ledger_full":
       return "The list is full, so the rule was not saved."
     case "held_task_only":
