@@ -32,6 +32,8 @@ export { readSessionFacts } from "../components/thread/session-facts"
  * Built to `plugin/runtime/thread-sdk/sdk.js`, two levels below the `extensions/` directory that holds the store worker
  * sidecar. The directory is joined as a path: a literal `new URL("...", import.meta.url)` is an asset reference to the
  * bundler, which would emit it as a second output.
+ * 
+ * FIX: When bundled, resolve relative to the agent directory instead of the bundle's module URL.
  */
 const workerAnchor = storeWorkerAnchor(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "extensions"))
 
@@ -53,9 +55,20 @@ export function createThreadSdk(options: ThreadSdkOptions): ThreadSdk {
       env: options.env ?? process.env,
       cwd: options.cwd,
     })
+  
+  // FIX: When the SDK is bundled (import.meta.url points outside the omo-senpi package),
+  // resolve workerModuleUrl relative to the agent directory instead of the bundle location
+  const isBundled = import.meta.url.startsWith("file:") && 
+    !import.meta.url.includes("omo-senpi") &&
+    !import.meta.url.includes("packages/omo-senpi")
+  
+  const effectiveWorkerModuleUrl = isBundled 
+    ? undefined  // Let the SDK use agentDir-based resolution
+    : (options.workerModuleUrl !== undefined || workerAnchor === undefined ? {} : { workerModuleUrl: workerAnchor })
+
   return createSdk({
     ...options,
     remote,
-    ...(options.workerModuleUrl !== undefined || workerAnchor === undefined ? {} : { workerModuleUrl: workerAnchor }),
+    ...effectiveWorkerModuleUrl,
   })
 }
