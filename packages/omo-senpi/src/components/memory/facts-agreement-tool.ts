@@ -137,7 +137,13 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
       if (!active || input.state?.cancelled === true)
         return result("Agreement rejected: the facts run is no longer active", true)
       const args = { ...params }
-      const extension = args.action === "extend" ? canonicalCall([args.source, args.about]) : undefined
+      const extension =
+        args.action === "extend"
+          ? canonicalCall([
+              args.source,
+              normalizeAgreementSubject(typeof args.about === "string" ? args.about : undefined),
+            ])
+          : undefined
       const closedExtension = () => ({
         ...result("Skip this extension after two failed attempts.", true),
         terminate: true,

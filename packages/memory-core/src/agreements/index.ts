@@ -21,7 +21,7 @@ export {
 } from "./format"
 export { encode, decode, ended, type RowFields } from "./row-fields"
 export { planMessage, messageBatches } from "./plan-message"
-export { plain as normalizeAgreementSubject } from "./admission-match"
+export { items as normalizeAgreementSubject } from "./meaning"
 export { explainAgreement, type AgreementExplanation } from "./explain"
 export type { AgreementEvent } from "./types"
 export {

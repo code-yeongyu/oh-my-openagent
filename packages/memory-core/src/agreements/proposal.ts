@@ -1,3 +1,4 @@
+import { meaning, sameItems } from "./meaning"
 import { messageRuleId } from "./ops"
 import { decode, speakerId } from "./row-fields"
 
@@ -32,16 +33,16 @@ export function overlaps([left, end, ...more]: Span, [right, stop, ...others]: S
   return false
 }
 
-const fold = (value = "") => value.trim().replace(/\s+/gu, " ").toLowerCase()
 export function instruction(text: string) {
   const row = decode(text)
   const who = speaker(text, row)
-  return { row, who, words: JSON.stringify([who, fold(row.text)]), about: row.about ? fold(row.about) : undefined }
+  const { text: body, about } = meaning(row)
+  return { row, who, words: JSON.stringify([who, body]), about }
 }
 type Instruction = ReturnType<typeof instruction>
 
 export function sameInstruction(a: Instruction, b: Instruction) {
-  return a.words === b.words && (a.about === undefined || b.about === undefined || a.about === b.about)
+  return a.words === b.words && (!a.about.length || !b.about.length || sameItems(a.about, b.about))
 }
 
 export function sameProposal(a: Proposal, b: Proposal, first: Instruction, second: Instruction) {

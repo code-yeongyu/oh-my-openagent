@@ -61,6 +61,7 @@ export type AgreementExtractionRecord = (
 export type AgreementEvent =
   | {
       readonly kind: "contradiction"
+      readonly existing: boolean
       readonly speaker: AgreementSpeaker | "unknown"
       readonly date: string
       readonly sessionId: string

@@ -664,23 +664,26 @@ test("the facts payload omits an ended rule while the ledger keeps its count", a
   expect((await readLedger(repo)).rows[0]?.n).toBe(2)
 })
 
-test.each(["owner", "Pat"])(
+test.each(["owner", "empty", "Pat"])(
   "#given one contradiction from %s #when the run ends #then only the owner sees their own notice",
   async (speaker) => {
     // given
     const { root, identity, queue } = await fixture()
     const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
-    const content =
-      line({ op: "new", t: 1, id: MONITOR_ID, text: 'Label [about "reports"]', scope: "project", key: "old" }) + "\n"
+    const empty = speaker === "empty"
+    const content = empty
+      ? ""
+      : line({ op: "new", t: 1, id: MONITOR_ID, text: 'Label [about "reports"]', scope: "project", key: "old" }) + "\n"
     await repo.init({ seedFiles: [{ relativePath: "agreements.ops", content }] })
     const before = await repo.head()
     const outside = speaker === "Pat"
-    const quotes = outside
-      ? ["Always sign releases everywhere.", "Actually, sign releases only here."]
-      : ["Always label reports everywhere.", "Never label reports."]
+    const quotes =
+      outside || empty
+        ? ["Always sign releases everywhere.", "Actually, sign releases only here."]
+        : ["Always label reports everywhere.", "Never label reports."]
     await enqueueRule(queue, identity.id, "m2", quotes.join(" "), "session-1", outside ? { id: "pat" } : undefined)
     const notices: string[][] = []
-    expect((await readLedger(repo)).rows.map((r) => r.id)).toEqual([MONITOR_ID])
+    expect((await readLedger(repo)).rows.map((r) => r.id)).toEqual(empty ? [] : [MONITOR_ID])
     const createRunner = (): InProcessRunnerLike => ({
       start: async (spec: ChildSpec) => {
         if (spec.toolAllowlist?.includes(FACTS_AGREEMENT_TOOL_NAME)) {
@@ -693,11 +696,11 @@ test.each(["owner", "Pat"])(
               source: { sessionId: "session-1", messageId: "m2" },
               date: "2026-08-10",
               action: "new",
-              text: outside ? "Sign" : i ? "Never label" : "Label",
-              applies: outside && i ? "project" : "global",
-              about: outside ? "releases" : "reports",
+              text: outside || empty ? "Sign" : i ? "Never label" : "Label",
+              applies: (outside || empty) && i ? "project" : "global",
+              about: outside || empty ? "releases" : "reports",
               quote,
-              ...(outside ? {} : i ? { conflicts_with: MONITOR_ID } : { replaces: MONITOR_ID }),
+              ...(outside || empty ? {} : i ? { conflicts_with: MONITOR_ID } : { replaces: MONITOR_ID }),
             })
         }
         return handle(spec)
@@ -721,6 +724,13 @@ test.each(["owner", "Pat"])(
     }
     expect(notices).toHaveLength(1)
     expect(notices[0]?.[0]).toBe("session-1")
-    for (const text of ["Label", ...quotes]) expect(notices[0]?.[1]).toContain(text)
+    expect(notices[0]?.[1]).not.toContain("You said")
+    for (const text of [
+      empty ? "Sign" : "Label",
+      empty ? "not saved yet" : "left it as it is",
+      "one clear sentence",
+      ...quotes,
+    ])
+      expect(notices[0]?.[1]).toContain(text)
   },
 )

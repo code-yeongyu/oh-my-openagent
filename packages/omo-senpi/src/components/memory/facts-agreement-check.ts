@@ -90,12 +90,8 @@ export async function checkAgreements(
       }
     }
     if (batch !== batches.at(-1))
-      for (const {
-        candidate,
-        decision,
-        records: [first],
-      } of planMessage(accepted, base)) {
-        if (first) targets.record(candidate, decision, first.evidence)
+      for (const { decision, records: members } of planMessage(accepted, base)) {
+        for (const member of members) targets.record(member.candidate, decision, member.evidence)
         ops.push(...decision.ops)
       }
   }

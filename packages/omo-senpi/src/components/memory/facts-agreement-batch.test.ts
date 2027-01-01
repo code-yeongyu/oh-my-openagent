@@ -303,7 +303,7 @@ test("#given two project rules #when an extension matches the second and is refu
   withFile(async (file) => {
     // given
     const run = batch(file, [
-      proposal(0, rules[2], "extend", "drafts", "unsure"),
+      proposal(0, rules[2], "extend", "mail, drafts", "unsure"),
       proposal(1, rules[4], "extend", "archives", "yes"),
     ])
     // when
@@ -1294,7 +1294,7 @@ for (const rule of [rules[0], rules[2]]) {
           first.call.quote += " A".repeat(150)
           calls.push(proposal(2, rule, "repeat", "", "yes"))
         }
-        const hold = !["another rule", "separate", "equal"].includes(kind)
+        const hold = !["another rule", "separate", "equal", "extend"].includes(kind)
         const quotes = calls.map((p) => p.call.quote)
         let messages: string[] | undefined
         if (kind === "omitted subject") delete second.call.about
@@ -1328,9 +1328,14 @@ for (const rule of [rules[0], rules[2]]) {
           const view = projectAgreements(stored, { threshold: 3 })
           // then
           expect(result.asked).toHaveLength(hold && kind !== "prior extension" ? 0 : 1)
+          if (kind === "extend") {
+            expect(result.events).toEqual([])
+            expect(view.rows.map((row) => decode(row.text).about)).toContain(rule.about + ", art")
+            expect(stored.filter((op) => op.op === "source" && op.quote === quotes[1])).toHaveLength(0)
+          }
           if (kind === "prior extension")
             expect(view.rows.map((row) => decode(row.text).about)).toContain(rule.about + ", archives")
-          expect(view.rules.get(rule.id)?.scope).toBe(hold ? rule.scope : first.scope)
+          expect(view.rules.get(rule.id)?.scope).toBe(hold || kind === "extend" ? rule.scope : first.scope)
           if (hold) {
             if (kind === "prior extension") {
               const alone = await batch(
@@ -1354,7 +1359,9 @@ for (const rule of [rules[0], rules[2]]) {
             for (const quote of quotes) expect(event.quotes).toContain(quote.slice(0, 18))
           }
           const questions = pickAgreementQuestions(stored, 3, Date.parse(date + "T10:00:00Z"))?.questions ?? []
-          expect(questions.map((q) => q.quote)).toEqual(hold || kind === "equal" ? [] : [second.call.quote])
+          expect(questions.map((q) => q.quote)).toEqual(
+            hold || kind === "equal" || kind === "extend" ? [] : [second.call.quote],
+          )
         }
       }),
   )
@@ -1655,7 +1662,10 @@ function history(seed: number) {
     const left = grow(a, text, combined, base)
     const right = grow(b, text, combined, opposite)
     const sourceScope = kind === 5 && left && right && right < left ? opposite : base
-    const x = target(grow(a, text, first, sourceScope), first, sourceScope)
+    // The narrower rule must predate the join. On either device it would only agree with the list.
+    const third = devices[2] ?? []
+    if (!devices[2]) devices.push(third)
+    const x = target(grow(third, text, first, sourceScope), first, sourceScope)
     if (kind >= 6) {
       const partner = pick(devices)
       grow(partner, text, first, scope(), {}, "Pat")

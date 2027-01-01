@@ -123,7 +123,7 @@ export function answerQuestion(
   const saved =
     result.outcome === "repeated" &&
     ops.some((o) => (o.op === "new" || o.op === "again") && o.key === key && o.id === result.id)
-  if (!saved && !["declined", "admitted", "restated", "superseded"].includes(result.outcome)) return result
+  if (!decline && !saved && !result.ops.some((op) => op.op === "new" || op.op === "again")) return result
   const answer: Op = {
     op: "answer",
     t,

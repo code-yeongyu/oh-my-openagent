@@ -1,10 +1,9 @@
 import { normalizeAgreementText } from "./format"
-import { decode } from "./row-fields"
 import type { Refusal } from "./project"
 import { instruction, sameProposal, speaker } from "./proposal"
 import { compareOps, type Op } from "./ops"
 
-const words = (text: string) => JSON.stringify([speaker(text), normalizeAgreementText(decode(text).text, true)])
+const words = (text: string) => instruction(text).words
 const report = (o: { key: string; text: string }) => JSON.stringify([o.key, normalizeAgreementText(o.text)])
 
 // A fork may phrase the same question differently. Keep the conflict recommendation
@@ -40,7 +39,7 @@ export function openQuestions(ops: readonly Op[], closed: ReadonlySet<string>) {
       if (question && op.t > question.t && op.speaker === speaker(question.text)) admitted.add(op.id)
     }
     if (op.op === "new") admitted.add(op.id)
-    if (op.op === "again") repeated.add(report(op))
+    if (op.op === "again" || op.op === "new") repeated.add(report(op))
     if (op.op === "retire") {
       const key = op.id + speaker(op.text)
       retirements.set(key, Math.max(op.t, retirements.get(key) ?? -Infinity))

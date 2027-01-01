@@ -187,3 +187,18 @@ test("a declined replacement cannot become a successor link when both rules are 
   expect(a.view().rules.get(old)?.state).toBe("live")
   expect(a.view().rows).toHaveLength(2)
 })
+
+test("recognizing an existing rule without saving a reply leaves the question open", () => {
+  // given
+  const { save, ask, view, ops } = history()
+  save("Label reports everywhere", start, { text: "Label", about: "reports", applies: "global" })
+  const question = save("Which files?", start + 1, { text: "Sort" }).id
+  if (!question) throw Error("Expected an open question")
+  ask()
+  const before = [...ops]
+  // when
+  save("Label reports here", start + 12, { question, text: "Label", about: "reports", applies: "project" })
+  // then
+  expect(ops).toEqual(before)
+  expect(view().refused.map((r) => r.id)).toEqual([question])
+})

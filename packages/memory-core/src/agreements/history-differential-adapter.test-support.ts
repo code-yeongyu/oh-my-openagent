@@ -3,7 +3,13 @@ import { AGREEMENTS_DESCRIPTION } from "./types"
 import { decideCommand, decideMessage } from "./decide"
 import { episodes, groupNotices, type Episode } from "./episodes"
 import { serializeAgreementEvents, sourceEventKey } from "./events"
-import { agreementId, normalizeAgreementText, parseAgreementsLedger, serializeAgreementsLedger } from "./format"
+import {
+  agreementId,
+  normalizeAgreementRow,
+  normalizeAgreementText,
+  parseAgreementsLedger,
+  serializeAgreementsLedger,
+} from "./format"
 import { line, messageKey, parseLog, type Op, type RuleOp } from "./ops"
 import { draw, takeOver, unionPictures } from "./picture"
 import { project, type Row } from "./project"
@@ -59,6 +65,7 @@ export function loadAdapter() {
   return {
     format: {
       normalize: normalizeAgreementText,
+      digestText: normalizeAgreementRow,
       key: (m: Message, t: number) => messageKey(m.message, t),
       event: (id: string, m: Message) => sourceEventKey(id, source(m)),
       releasedId: agreementId,

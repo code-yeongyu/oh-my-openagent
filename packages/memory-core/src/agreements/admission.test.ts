@@ -868,11 +868,12 @@ test.each(["extend", "restate", "replace"] as const)(
       device.say("device" + i, owner("Label reports and archives"))
       device.admit("device" + i, { text: "Label", about: "reports, archives", applies: i ? "project" : "global" })
     }
-    const { say, admit, view } = ledger(...one.ops, ...two.ops)
-    const joined = view().rows[0]
+    const joined = ledger(...one.ops, ...two.ops).view().rows[0]
     if (!joined || joined.ids.length !== 2) throw Error("Expected two independent ids")
-    say("base", owner("Label reports", 3))
-    const id = admit("base", { text: "Label", about: "reports", applies: joined.scope }).id
+    const base = ledger()
+    base.say("base", owner("Label reports", 3))
+    const id = base.admit("base", { text: "Label", about: "reports", applies: joined.scope }).id
+    const { say, admit, view } = ledger(...one.ops, ...two.ops, ...base.ops)
     const before = view().rules
     say("change", owner("Label reports and archives", 4))
     // when
@@ -1028,3 +1029,63 @@ test.each(["area", "scope"])("a request narrower in %s cannot bring a broad rule
         .rules.get(seed.id)?.state,
     ).toBe("retired")
 })
+
+test("naming drafts alone cannot restore reports when another device retired both", () => {
+  // given
+  const seed = rule(encode({ text: "Label", about: "reports, drafts" }))
+  if (seed.op !== "new") throw Error("Missing rule")
+  const retirement = decideCommand([seed], { op: "retire", id: seed.id }, day(2)).ops
+  const other = ledger(seed)
+  // when
+  other.say("drafts", owner("From now on, label drafts only.", 3))
+  other.admit("drafts", { text: "Label", about: "drafts", replaces: seed.id })
+  // then
+  for (const union of [
+    [...other.ops, ...retirement],
+    [...retirement, ...other.ops],
+  ])
+    expect(ledger(...union).view().rows).toEqual([])
+})
+
+test("an area added to one rule cannot renew another rule completed from it", () => {
+  // given
+  const text = encode({ text: "Label", about: "reports" })
+  const smaller = rule(text)
+  const wider = rule(encode({ text: "Label", about: "reports, drafts" }))
+  const { say, admit } = ledger(smaller, wider)
+  say("drafts", owner("Label drafts too"))
+  // when
+  const result = admit("drafts", { action: "extend", id: messageRuleId(text, "old"), about: "drafts" })
+  // then
+  expect(result.ops).toEqual([])
+})
+
+test("a replacement naming a retired rule cannot bring it back in a different scope", () => {
+  // given
+  const seed = rule(encode({ text: "Label", about: "reports" }))
+  if (seed.op !== "new") throw Error("Missing rule")
+  const { say, admit, view } = ledger(seed, ...decideCommand([seed], { op: "retire", id: seed.id }, day(2)).ops)
+  // when
+  say("global", owner("Label reports in every project.", 3))
+  admit("global", { text: "Label", about: "reports", applies: "global", replaces: seed.id })
+  // then
+  expect(view().rules.get(seed.id)?.state).toBe("retired")
+})
+
+test.each([{ except: ["direct quotes"] }, { until: "2027-04-01" }])(
+  "extending an unrestricted rule with %p keeps it in force everywhere",
+  (limits) => {
+    // given
+    const text = "Use British spelling"
+    const { say, admit, view } = ledger(rule(encode({ text, about: "reports", ...limits })))
+    say("all", owner("Use British spelling everywhere."))
+    const all = admit("all", { action: "extend", id: view().rows[0]?.id, about: "everywhere" })
+    expect(all.outcome).toBe("superseded")
+    say("news", owner("Always use British spelling in newsletters too.", 3))
+    // when
+    const next = admit("news", { action: "extend", id: all.id, about: "newsletters" })
+    // then
+    expect(next).toMatchObject({ outcome: "restated", id: all.id, ops: [] })
+    expect(view().rows).toMatchObject([{ id: all.id, text: encode({ text, ...limits }) }])
+  },
+)

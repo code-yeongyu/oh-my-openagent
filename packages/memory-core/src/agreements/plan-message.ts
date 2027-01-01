@@ -7,9 +7,9 @@ import {
   type AdmissionResult,
   type AgreementCandidate,
 } from "./admission"
-import { areas, coversArea } from "./admission-area"
-import { clashes, fieldsOf, locateQuote, plain, ruleFields } from "./admission-match"
-import { normalizeAgreementText } from "./format"
+import { clashes } from "./admission-area"
+import { fieldsOf, locateQuote, ruleFields } from "./admission-match"
+import { areas, items, meaning, sameItems, satisfies } from "./meaning"
 import type { Op } from "./ops"
 import { project, type Row } from "./project"
 import { overlaps } from "./proposal"
@@ -55,7 +55,6 @@ function byText(a: string, b: string) {
   return a === b ? 0 : a < b ? -1 : 1
 }
 
-const items = (about = "") => areas(about).map(plain).filter(Boolean)
 const intersects = <T>(a: T[], b: T[]) => a.some((x) => b.includes(x))
 
 // Every member is evaluated on the same snapshot. Only the finished decisions leave this function.
@@ -87,6 +86,7 @@ export function planMessage(records: readonly AgreementProposal[], base: Base): 
     const hold = ops.find((o) => o.op === "refuse")
     const change = ops.find((o): o is Extract<Op, { op: "new" | "again" }> => o.op === "new" || o.op === "again")
     const repeat = outcome === "restated" || outcome === "repeated"
+    if (outcome === "unknown_rule") return refuse(outcome)
     const target = c.replaces ?? c.conflictsWith ?? c.id
     const row = rows.find((r) => r.ids.includes(target ?? hold?.target ?? (repeat ? id : undefined) ?? ""))
     const scope = target ? row?.scope : undefined
@@ -94,43 +94,64 @@ export function planMessage(records: readonly AgreementProposal[], base: Base): 
     const text = change?.text ?? hold?.text
     const fields = text ? decode(text) : c.action === "new" ? ruleFields(c, from) : row && fieldsOf(row)
     const ids = ops.flatMap((o) => ("id" in o && o.op !== "evict" && o.op !== "source" ? [o.id] : [])).sort()
+    // A fresh id embeds the spelling of the list. Existing ids must still match exactly.
+    const fresh = change?.op === "new" || !!hold
+    const normalized = fields && meaning(fields, change?.scope)
+    const affected =
+      fresh && fields ? ids.map((other) => (other === id ? JSON.stringify(meaning(fields)) : other)) : ids
     const key = JSON.stringify([
       outcome,
-      ids,
-      id,
+      fresh ? ids.filter((other) => other !== id) : ids,
+      fresh ? undefined : id,
       hold?.target,
-      text && normalizeAgreementText(text),
-      change?.scope,
+      text && normalized,
       c.reason,
     ])
     const priority = repeat ? 0 : hold?.why === "conflict" ? 1 : row ? 2 : 3
-    return [{ record, c, from, context, place, decision, scope, row, fields, change, ids, key, priority }]
+    return [
+      {
+        record,
+        c,
+        normalized,
+        repeat,
+        from,
+        context,
+        place,
+        decision,
+        scope,
+        row,
+        fields,
+        change,
+        ids: affected,
+        key,
+        priority,
+      },
+    ]
   }
   const members = records.flatMap(judge)
   type Member = (typeof members)[number]
+  // An unwritten proposal (for example an unknown speaker's extension) has no operation
+  // to tell it apart. Use the submitted meaning before breaking a spelling tie.
+  const submitted = (c: AgreementCandidate) =>
+    JSON.stringify({ ...c, ...meaning({ ...c, text: c.text ?? "" }, c.applies) })
+  const byContent = (a: Member, b: Member) =>
+    byText(a.key, b.key) || byText(submitted(a.c), submitted(b.c)) || byText(JSON.stringify(a.c), JSON.stringify(b.c))
   const order = (a: Member, b: Member) =>
-    a.place.span[0] - b.place.span[0] ||
-    byText(a.place.quote, b.place.quote) ||
-    byText(a.row?.text ?? "", b.row?.text ?? "") ||
-    byText(JSON.stringify(a.c), JSON.stringify(b.c))
+    a.place.span[0] - b.place.span[0] || byText(a.place.quote, b.place.quote) || byContent(a, b)
   const overlap = (a: Member, b: Member) => overlaps(a.place.span, b.place.span)
   const careful = (a: Member, b: Member) =>
     Number(a.decision.outcome === "held_no_target") - Number(b.decision.outcome === "held_no_target") ||
     a.priority - b.priority ||
     b.place.quote.length - a.place.quote.length ||
-    byText(a.c.text ?? "", b.c.text ?? "") ||
-    byText(JSON.stringify(a.c), JSON.stringify(b.c))
+    byText(a.c.text ? (a.normalized?.text ?? "") : "", b.c.text ? (b.normalized?.text ?? "") : "") ||
+    byContent(a, b)
   const connected = (a: Member, b: Member) => {
     if ((a.row && a.row === b.row) || intersects(a.ids, b.ids)) return true
-    if (!a.fields || !b.fields || plain(a.fields.text) !== plain(b.fields.text)) return false
+    if (!a.fields || !b.fields || a.normalized?.text !== b.normalized?.text) return false
     if (a.change && b.change && clashes(a.change, b.fields)) return true
     if (!overlap(a, b)) return false
     if (a.row && b.row)
-      return (
-        a.c.action === "extend" &&
-        b.c.action === "extend" &&
-        items(a.c.about).sort().join() === items(b.c.about).sort().join()
-      )
+      return a.c.action === "extend" && b.c.action === "extend" && sameItems(items(a.c.about), items(b.c.about))
     return !a.fields.about || !b.fields.about || intersects(items(a.fields.about), items(b.fields.about))
   }
   function emit(first: Member, parts: Member[], candidate = first.c, initial = first.decision) {
@@ -151,7 +172,8 @@ export function planMessage(records: readonly AgreementProposal[], base: Base): 
         return (
           answer === "bypass" ||
           (typeof answer === "object" &&
-            (answer.verdict === "bypass" || (answer.joined && answer.joined !== candidate.about)))
+            (answer.verdict === "bypass" ||
+              (answer.joined && !sameItems(items(answer.joined), items(candidate.about)))))
         )
       })
     )
@@ -197,16 +219,14 @@ export function planMessage(records: readonly AgreementProposal[], base: Base): 
       extensions.every((m) => m.key === seed.key)
     )
       return parts
-    const before = fieldsOf(seed.row)
     const added = new Map<string, string>()
-    const extra = extensions.filter((m) => areas(m.c.about ?? "").some((a) => !coversArea(before, a)))
+    const extra = extensions.filter((m) => !m.repeat)
     const first = extra[0]
     if (!first) return parts
     const rest = parts.filter((m) => m.c.action !== "extend")
     if (extra.length === 1) return [first, ...rest]
     for (const m of extra)
-      for (const a of areas(m.c.about ?? ""))
-        if (!coversArea(before, a) && !added.has(plain(a))) added.set(plain(a), a.trim())
+      for (const [name, original] of areas(m.c.about)) if (!added.has(name)) added.set(name, original)
     const about = added.get("everywhere") ?? [...added.values()].join(", ")
     const [combined] = judge({ ...first.record, candidate: { ...first.c, about } })
     if (!combined) return parts
@@ -251,7 +271,13 @@ export function planMessage(records: readonly AgreementProposal[], base: Base): 
           !intersects(items(a.c.about), items(b.c.about))
         ),
     )
-    const ready = combine(choose(readings))
+    const ready = combine(
+      choose(readings).filter((m) => {
+        if (!m.repeat || m.decision.ops.length) return true
+        emit(m, [m])
+        return false
+      }),
+    )
     if (ready.length) groups.push({ ready, originals: group })
   }
   const connectsAfterJoin = (a: Group, b: Group) =>
@@ -267,24 +293,28 @@ export function planMessage(records: readonly AgreementProposal[], base: Base): 
               (joined.get(a) ?? [a]).some((x) => (joined.get(b) ?? [b]).some((y) => overlap(x, y))),
             ),
           )
-    const combined = group.find((m) => joined.has(m))
-    const first = combined ?? group[0]
+    // The result must also replace every old rule the statements would replace.
+    // Covering its areas while leaving a different instruction in force isn't enough.
+    const ends = group.filter(
+      ({ change, normalized }) =>
+        change &&
+        normalized &&
+        group.every((other) => other.change && other.normalized && satisfies(normalized, other.normalized)),
+    )
+    const winner = ends.find(({ row, repeat }) => group.every((m) => !m.row || m.repeat || (!repeat && m.row === row)))
+    const first = winner ?? group[0]
     if (!first) continue
-    const parts = combined ? group.flatMap((m) => joined.get(m) ?? [m]).sort(order) : group
-    // A restatement of the entire resulting list supports the very same successor.
-    if (
-      group.every(
-        (m) =>
-          m.key === first.key ||
-          (combined?.change &&
-            m.decision.outcome === "admitted" &&
-            m.change?.id === combined.change.id &&
-            m.change.scope === combined.change.scope),
-      )
-    ) {
-      if (!first.record.check && first.decision.outcome === "admitted" && parts.length > 1)
-        for (const m of parts) emit(m, [m])
-      else emit(first, parts)
+    const parts = group.flatMap((m) => joined.get(m) ?? [m]).sort(order)
+    if (winner) {
+      // A narrower statement cannot justify the additional areas. If the wider rule
+      // is declined, the writer still needs each independently confirmed narrower rule.
+      if (base.confirming && needsAgreementCheck(winner.decision))
+        for (const m of group) if (!ends.includes(m)) emit(m, [m], m.c, { ...m.decision, id: undefined, ops: [] })
+      emit(winner, ends.flatMap((m) => joined.get(m) ?? [m]).sort(order))
+      continue
+    }
+    if (group.every((m) => !m.change && m.key === first.key)) {
+      emit(first, parts)
       continue
     }
     const { date, source } = first.c
@@ -306,6 +336,7 @@ export function planMessage(records: readonly AgreementProposal[], base: Base): 
             : `person:${speakerId(first.from)}`,
         date,
         sessionId: source.sessionId,
+        existing: originals.some((m) => m.row && view.rows.includes(m.row)),
         rules: citations(rules),
         quotes: citations(parts.map((m) => plainText(m.place.quote))),
       },

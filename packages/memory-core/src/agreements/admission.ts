@@ -1,19 +1,15 @@
 import { isDeepStrictEqual } from "node:util"
-import { coversArea, replacementArea } from "./admission-area"
+import { clashes, repeated, replacementArea } from "./admission-area"
 import { cause, effectiveLog } from "./effective-log"
-import { normalizeAgreementText } from "./format"
 import { question, answerQuestion } from "./questions"
 import { decideMessage, type AgreementAct, type Decision } from "./decide"
 import {
   fieldsOf,
   onlyReachChanged,
-  plain,
   locateQuote,
   replaceable,
   liveReplacement,
   lastWord,
-  clashes,
-  repeated,
   reportedRule,
   ruleFields,
   sameSpeaker,
@@ -129,6 +125,20 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   if (!result.ops.length || result.ops.every((op) => op.op === "refuse")) return result
   const scopeChange = checkExit(submitted, context, result, from, view)
   if (scopeChange === false) return conflict()
+  // A completed replacement may land on a second, already existing rule.
+  if (result.ops.some((op) => op.op === "retire")) {
+    const renewal = result.ops.find((op): op is Op & { op: "again" } => op.op === "again")
+    if (
+      renewal &&
+      !repeated(
+        { ...candidate, replaces: renewal.id },
+        [...view.rows, ...view.evicted, ...view.retired],
+        from,
+        supplied,
+      )?.whole
+    )
+      return { ...none("repeated"), id: renewal.id }
+  }
   if (!scopeChange) return result
   if (context.approvedScope !== undefined && context.approvedScope !== scopeChange) {
     const before = view.rows.find((r) => replaces && r.ids.includes(replaces))
@@ -180,12 +190,9 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
         const summary = Array.from(about).slice(0, 119).join("") + "…"
         return ask("conflict", encode({ ...before, about: summary }), rule.id)
       }
-      if (coversArea(before, about)) candidate = { ...candidate, action: "restate", id: rule.id }
-      else {
-        supplied = { ...before, about }
-        const { date, source } = candidate
-        candidate = { action: "new", date, source, quote, replaces: rule.id, applies: rule.scope }
-      }
+      supplied = { ...before, about }
+      const { date, source } = candidate
+      candidate = { action: "new", date, source, quote, replaces: rule.id, applies: rule.scope }
     }
 
     // "new" together with the id of a rule can mean three things. The model has to say which.
@@ -194,10 +201,18 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
 
     const previous = named(candidate.replaces, all)
     const old = named(candidate.replaces)
-    const fields = previous && supplied ? replacementArea(previous, supplied, quote, extending) : supplied
+    const match =
+      repeated(candidate, view.rows, from, supplied, old) ??
+      repeated(candidate, [...view.evicted, ...view.retired], from, supplied, old)
+    const fields = match
+      ? fieldsOf(match.row)
+      : previous && supplied
+        ? replacementArea(previous, supplied, quote, extending)
+        : supplied
     if (fields === "overflow") return ask("conflict", undefined, previous?.id)
     const unlimited = fields !== supplied && !fields?.about
-    const words = fields ? encode(fields) : named(candidate.id, all)?.text
+    const literal = match?.row.literal ? match.row.text : undefined
+    const words = literal ?? (fields ? encode(fields) : named(candidate.id, all)?.text)
     const key = messageKey(messageId, t)
     let stop = words && held({ key, t, text: words, span, id: candidate.id })
     // Check an extension's starting rule too. An untargeted retry can refine this message's subject.
@@ -222,14 +237,14 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
       return none("held_conflict")
     if (context.missingMatter && supplied) {
       const { about: _area, ...withoutSubject } = supplied
-      return ask("no_target", encode(withoutSubject))
+      return ask("no_target", literal ?? encode(withoutSubject))
     }
-    if (candidate.action === "new" && fields && (!old || sameSpeaker(old, from))) {
+    if (candidate.action === "new" && fields && !literal && (!old || sameSpeaker(old, from))) {
       const id = reportedRule(ops, messageKey(messageId, t), fields, speaker, quote, message)
       if (id) return { ...none("repeated"), id }
     }
-    const same = repeated(candidate, all, from, fields)
-    if (same && (!old || same === old)) {
+    if (match) {
+      const { row: same } = match
       const { id, text } = same
       if (ended(same, now)) return none("held_task_only")
       const scope = old ? (candidate.applies ?? same.scope) : same.scope
@@ -241,14 +256,11 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
       // An ordinary reaffirmation could undo a retirement received at the next sync.
       if (candidate.until === "task" || (fields && ended(fields, now)))
         return inactive.size || scope !== same.scope ? none("held_task_only") : { ...none("repeated"), id }
-      // Recognizing a standing rule does not authorize writing a wider instruction at the next sync.
-      if (
-        (fields &&
-          ((candidate.applies ?? scope) !== scope ||
-            normalizeAgreementText(encode(fields)) !== normalizeAgreementText(text, same.literal))) ||
-        (extending && plain(submitted.about) !== plain(fieldsOf(same).about))
-      )
-        return inactive.size ? ask("conflict", fields ? encode(fields) : text, id) : { ...none("restated"), id }
+      if (!match.whole) {
+        if (scope !== same.scope || (inactive.size && (!fields?.about || scope !== candidate.applies)))
+          return ask("conflict", literal ?? (supplied && encode(supplied)), id)
+        return { ...none(view.rows.includes(same) ? "restated" : "repeated"), id }
+      }
       for (const row of view.retired) {
         if (!row.ids.some((id) => inactive.has(id))) continue
         const successor = liveReplacement(row, ops, view)
@@ -271,8 +283,9 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
     const instruction = { op: "instruction", text: encode(fields), scope } as const
     if (old && replaceable(old, supplied ?? fields, scope, from)) {
       if (t <= lastWord(old, ops)) return none("held_outdated")
-      if (same && view.retired.includes(same)) {
-        const later = ops.some((op) => op.op === "retire" && op.t >= t && same.ids.includes(op.id))
+      const destination = repeated({ ...candidate, replaces: undefined }, view.retired, from, fields)?.row
+      if (destination) {
+        const later = ops.some((op) => op.op === "retire" && op.t >= t && destination.ids.includes(op.id))
         if (later) return none("held_outdated")
       }
       const retired = old.ids.map(
@@ -332,8 +345,9 @@ export function checkExit(
   const retired = result.ops.filter((op) => op.op === "retire")
   // Compare the submitted subject before adding back any earlier areas.
   const onlyScope = action === "new" && replaces && result.outcome === "superseded" && !retired.length
-  const original = onlyScope ? repeated(candidate, view.rows, from, supplied) : undefined
-  const editable = replaces && original?.ids.includes(replaces) ? original.ids : []
+  const target = onlyScope ? view.rows.find((r) => r.ids.includes(replaces)) : undefined
+  const original = target && repeated(candidate, [target], from, supplied, target)
+  const editable = original?.whole ? original.row.ids : []
   let scopeChange: AgreementScope | undefined
   for (const [id, rule] of view.rules) {
     const next = after.rules.get(id)

@@ -1,10 +1,10 @@
 import { locate } from "./proposal"
 import type { AgreementCandidate } from "./admission"
-import { normalizeAgreementText } from "./format"
-import { messageRuleId, type AgreementSpeaker, type Op } from "./ops"
+import { meaning, sameItems, sameLimits } from "./meaning"
+import type { AgreementSpeaker, Op } from "./ops"
 import type { AgreementScope } from "./types"
 import type { Row, Projection } from "./project"
-import { canonicalInput, decode, encode, speakerId, type RowFields } from "./row-fields"
+import { canonicalInput, decode, speakerId, type RowFields } from "./row-fields"
 import { redactSecretLikeMaterial } from "../sync/redact"
 
 const squash = (text: string) => text.normalize("NFKC").replace(/\s+/gu, " ").trim()
@@ -48,34 +48,10 @@ export function ruleFields(candidate: AgreementCandidate, from: string | undefin
 
 type Shown = Pick<Row, "text" | "literal">
 export const fieldsOf = (row: Shown): RowFields => (row.literal ? { text: row.text } : decode(row.text))
-// "C#" and "C" are different subjects, so only the punctuation at the end goes.
-export const plain = (text = "") =>
-  squash(text)
-    .toLowerCase()
-    .replace(/[.!?\u3002\uff01\uff1f\s]+$/u, "")
 
 export function sameSpeaker(row: Shown, from: string | undefined): boolean {
   const other = fieldsOf(row).from
   return (other && speakerId(other)) === (from && speakerId(from))
-}
-
-export function repeated(
-  { action, id, replaces }: AgreementCandidate,
-  rows: readonly Row[],
-  from: string | undefined,
-  fields: RowFields | undefined,
-): Row | undefined {
-  const own = rows.filter((row) => sameSpeaker(row, from))
-  if (action === "restate") return own.find((row) => id !== undefined && row.ids.includes(id))
-  if (!fields) return
-  const wanted = normalizeAgreementText(encode(fields))
-  const same = own.find((row) => normalizeAgreementText(row.text, row.literal) === wanted)
-  if (same || replaces !== undefined) return same
-  // Older rules have no subject. The same words still mean the same rule.
-  return own.find((row) => {
-    const { about, except, until, text } = fieldsOf(row)
-    return !about && !except && !until && plain(text) === plain(fields.text)
-  })
 }
 
 /** A fork can report the same instruction using different words. A message can also contain several instructions. */
@@ -87,13 +63,14 @@ export function reportedRule(
   quote: string,
   message: string,
 ): string | undefined {
-  const id = messageRuleId(encode(fields), key)
-  const subject = plain(fields.about)
+  const subject = meaning(fields)
   const matching = new Set<string>()
   for (const op of ops) {
     if ((op.op !== "new" && op.op !== "again") || op.key !== key) continue
-    if (op.id === id) return id
-    if (subject && plain(decode(op.text).about) === subject) matching.add(op.id)
+    const prior = meaning(decode(op.text))
+    if (subject.from !== prior.from || !sameItems(prior.about, subject.about)) continue
+    if (subject.text === prior.text && sameLimits(subject, prior)) return op.id
+    if (subject.about.length) matching.add(op.id)
   }
   if (!matching.size) return
   let prior: string | undefined
@@ -109,25 +86,29 @@ export function reportedRule(
 
 /** Changing only the reach of an instruction needs a replacement id, not a conflict question. */
 export function onlyReachChanged(row: Row, next: RowFields): boolean {
-  const before = fieldsOf(row)
+  const before = meaning(fieldsOf(row))
+  const proposed = meaning(next)
   return (
     row.by === "agent" &&
-    sameSpeaker(row, next.from) &&
-    plain(before.text) === plain(next.text) &&
-    plain(before.about) !== plain(next.about) &&
-    before.until === next.until &&
-    JSON.stringify(before.except) === JSON.stringify(next.except)
+    before.from === proposed.from &&
+    before.text === proposed.text &&
+    !sameItems(before.about, proposed.about) &&
+    sameLimits(before, proposed)
   )
 }
 
 export function replaceable(old: Row, next: RowFields, scope: AgreementScope, from: string | undefined): boolean {
   if (old.by === "human" || !sameSpeaker(old, from)) return false
-  const before = fieldsOf(old)
+  const before = meaning(fieldsOf(old), old.scope)
+  const proposed = meaning(next, scope)
   // A model that forgets an exception or an end would widen what the person allowed.
-  const except = new Set(next.except?.map(plain))
-  if ((before.until && !next.until) || before.except?.some((part) => !except.has(plain(part)))) return false
-  if (plain(before.text) === plain(next.text)) return true
-  return old.scope === scope && !!before.about && plain(before.about) === plain(next.about)
+  if (
+    (before.until !== undefined && proposed.until === undefined) ||
+    before.except.some((part) => !proposed.except.includes(part))
+  )
+    return false
+  if (before.text === proposed.text) return true
+  return before.scope === proposed.scope && !!before.about.length && sameItems(before.about, proposed.about)
 }
 
 export function liveReplacement(row: Row, ops: readonly Op[], view: Projection): string | undefined {
@@ -156,10 +137,4 @@ export function lastWord(row: Row, ops: readonly Op[]): number {
     if ((op.op === "add" || op.op === "new" || op.op === "again" || op.op === "restore") && row.ids.includes(op.id))
       last = Math.max(last, op.t)
   return last
-}
-
-/** The same words about the same thing with another end or exception: only the person knows which one holds. */
-export function clashes(row: Shown, next: RowFields): boolean {
-  const { text, about } = fieldsOf(row)
-  return sameSpeaker(row, next.from) && plain(text) === plain(next.text) && plain(about) === plain(next.about)
 }

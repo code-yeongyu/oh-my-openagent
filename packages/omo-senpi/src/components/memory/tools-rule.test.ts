@@ -5,6 +5,7 @@ import {
   changeLedger,
   decideCommand,
   decode,
+  encode,
   readLedger,
   pickAgreementQuestions,
   type MemoryToolCommit,
@@ -267,4 +268,86 @@ test.each(["no", "task", "rule"])("a later answer by the speaker closes the exac
     { id: question, result: mode !== "rule" ? "no" : "rule", quote: reply.message.content },
   ])
   expect(view.rows.map((row) => decode(row.text).about)).toEqual(mode !== "rule" ? [] : ["private drafts"])
+})
+
+test("the rule command reports an existing agreement when nothing is saved", async () => {
+  // given
+  const { context, repo } = await boundFixture()
+  const [tool] = createMemoryTools(() => context)
+  await changeLedger(repo, author, (ops) =>
+    decideCommand(ops, { op: "add", text: text + ' [about "drafts"]', scope: "global" }, timestamp - 1),
+  )
+  const head = await repo.head()
+  // when
+  const reply = await tool.execute("save", rule, undefined, undefined, session([entry]))
+  // then
+  expect(await repo.head()).toBe(head)
+  expect(reply.details.message).toContain("already in force")
+})
+
+test.each([
+  ["reports, drafts", "drafts, reports", { except: ["audits"] }],
+  ["reports, drafts", "drafts, reports", { until: "2099-04-01" }],
+  ["reports", "reports.", { except: ["audits"] }],
+  ["reports", "reports.", { until: "2099-04-01" }],
+] as const)(
+  "when %s becomes %s without %p the rule command asks before changing what applies",
+  async (before, about, limits) => {
+    // given
+    const { context, repo } = await boundFixture()
+    const [tool] = createMemoryTools(() => context)
+    const text = encode({ text: "Label", about: before, ...limits })
+    await changeLedger(repo, author, (ops) => decideCommand(ops, { op: "add", text, scope: "project" }, timestamp - 1))
+    const quote =
+      before === "reports"
+        ? "Remember to keep labeling reports as before."
+        : "Remember to keep labeling drafts and reports as before."
+    const branch = session([{ ...entry, message: { ...entry.message, content: quote } }])
+    // when
+    const reply = await tool.execute("save", { ...rule, text: "Label", about, quote }, undefined, undefined, branch)
+    // then
+    expect(reply.details.outcome).toBe("held_conflict")
+    expect((await readLedger(repo)).rows).toMatchObject([{ text }])
+  },
+)
+
+test.each([
+  [
+    "London, York",
+    "New London and New York",
+    "Remember to flag New London and New York too.",
+    "London, York, New London and New York",
+  ],
+  ["York", "New York", "Flag New York too.", "York, New York"],
+  ["York", "London", "Keep flagging York and add London.", "York, London"],
+  ["York", "London", "Keep flagging York. Only London needs a new flag.", "York, London"],
+  ["York", "London", "Flag London, not York.", "London"],
+  ["York", "London", "For York and London, flag only London.", "London"],
+  ["York", "London", "Flag not only London but York too.", "York, London"],
+  ["York, Leeds", "London", "Flag London instead of York.", "Leeds, London"],
+  ["York", "New York", "Flag New York instead of York.", "New York"],
+  ["London, York", "New York", "Flag New York instead of York and London.", "New York"],
+] as const)("changing %s to %s with %s only drops a place named separately", async (before, about, quote, expected) => {
+  // given
+  const { context, repo } = await boundFixture()
+  const [tool] = createMemoryTools(() => context)
+  const original = "Always flag " + before + "."
+  const start = { ...entry, message: { ...entry.message, content: original } }
+  await tool.execute(
+    "first",
+    { ...rule, text: "Flag", quote: original, about: before },
+    undefined,
+    undefined,
+    session([start]),
+  )
+  const [first] = (await readLedger(repo)).rows
+  if (!first) throw Error("Missing first rule")
+  const ctx = session([
+    start,
+    { ...entry, id: "m2", message: { ...entry.message, content: quote, timestamp: timestamp + 1 } },
+  ])
+  // when
+  await tool.execute("change", { ...rule, text: "Flag", quote, about, replaces: first.id }, undefined, undefined, ctx)
+  // then
+  expect((await readLedger(repo)).rows.map((r) => decode(r.text).about)).toEqual([expected])
 })

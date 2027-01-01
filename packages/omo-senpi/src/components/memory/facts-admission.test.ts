@@ -31,7 +31,7 @@ type Script = (tool: FactsAgreementTool, payload: FactsPayload) => Promise<void>
 async function extractor(
   script: Script,
   rules: (typeof cases)[number]["existingRules"] = [],
-  confirm?: (quote: string) => string | Promise<string>,
+  confirm?: (quote: string, quotes?: string[]) => string | Promise<string>,
 ) {
   const { root, identity, queue } = await fixture()
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
@@ -50,7 +50,8 @@ async function extractor(
         if (tool) await script(tool, JSON.parse(spec.prompt))
         const handle = await runner.start(spec)
         if (!confirm || spec.toolAllowlist?.length) return handle
-        const finalResponse = await confirm(JSON.parse(spec.prompt).proposal.quote)
+        const { quote, quotes } = JSON.parse(spec.prompt).proposal
+        const finalResponse = await confirm(quote, quotes)
         return { ...handle, waitForIdle: async () => ({ status: "completed" as const, finalResponse }) }
       },
     }
@@ -498,6 +499,45 @@ test("#given R5 #when the extractor corrects the id and extends each area #then 
   expect(ops.filter((op) => op.op === "retire")).toHaveLength(3)
 })
 
+test("two places for one new rule in a message supply one check with both quotes", async () => {
+  // given
+  const quotes = ["Use tabs in scripts today.", "Always use tabs in scripts."]
+  const checks: string[][] = []
+  const { options, enqueue, repo } = await extractor(
+    async (tool) => {
+      for (const quote of quotes)
+        await tool.execute(quote, {
+          action: "new",
+          date: day,
+          source: { sessionId: "s", messageId: "one" },
+          quote,
+          applies: "project",
+          text: "Use tabs",
+          about: "scripts",
+        })
+    },
+    [],
+    (quote, places) => {
+      checks.push(places ?? [quote])
+      return JSON.stringify({ holds_again: "yes", words: quotes[1], matter: "scripts" })
+    },
+  )
+  await enqueue(
+    "s",
+    projectTranscriptEntries(
+      { kind: "user", origin: "person", messageId: "one", text: quotes.join(" "), sent_at },
+      sent_at,
+    ),
+  )
+  // when
+  await new FactsExtractorRunner(options).launchPending()
+  const { rows, ops } = await readLedger(repo)
+  // then
+  expect(checks).toEqual([quotes])
+  expect(rows.map((row) => decode(row.text))).toEqual([{ text: "Use tabs", about: "scripts" }])
+  expect(ops.flatMap((op) => (op.op === "source" ? [op.quote] : []))).toEqual(quotes)
+})
+
 test.each([
   ["new", "no", "original"],
   ["extend", "no", "original"],
@@ -521,7 +561,7 @@ test.each([
       async (tool) => {
         let id = ids.get(caseId("Label", "reports"))
         for (const quote of [first, second]) {
-          const source = { sessionId: "s", messageId: extend ? quote : "one" }
+          const source = { sessionId: "s", messageId: quote }
           const reply = await tool.execute(
             quote,
             extend
@@ -554,12 +594,9 @@ test.each([
     )
     await enqueue(
       "s",
-      (extend ? [first, second] : [first + " " + second]).flatMap((text, i) => {
+      [first, second].flatMap((text, i) => {
         const time = new Date(Date.parse(sent_at) + i * 1000).toISOString()
-        return projectTranscriptEntries(
-          { kind: "user", origin: "person", messageId: extend ? text : "one", text, sent_at: time },
-          time,
-        )
+        return projectTranscriptEntries({ kind: "user", origin: "person", messageId: text, text, sent_at: time }, time)
       }),
     )
     // when

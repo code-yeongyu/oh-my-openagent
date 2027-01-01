@@ -1,3 +1,4 @@
+import { meaning } from "./meaning"
 import { decode, speakerId } from "./row-fields"
 import { agreementCount } from "./types"
 import { createHash } from "node:crypto"
@@ -17,10 +18,10 @@ const LINE_RE = /^-\s+\[(global|project)\]\s+(.+?)\s*(?:<!--\s*(.*?)\s*-->)?\s*$
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const ID_RE = /^[0-9a-f]{10}$/
 export function normalizeAgreementText(text: string, literal = false): string {
-  if (literal) return normalizeObservationText(text)
-  return normalizeAgreementRow(text)
+  return JSON.stringify(meaning(literal ? { text } : decode(text)))
 }
 
+// Historical digest input. Changing this would change ids when replaying a saved log.
 export function normalizeAgreementRow(text: string, row = decode(text)) {
   if (row.text === text) return normalizeObservationText(text)
   // A released normalizer strips punctuation even inside the last quoted field.
@@ -35,7 +36,7 @@ export function normalizeAgreementRow(text: string, row = decode(text)) {
 }
 
 export function agreementId(text: string): string {
-  return createHash("sha256").update(normalizeAgreementText(text)).digest("hex").slice(0, 10)
+  return createHash("sha256").update(normalizeAgreementRow(text)).digest("hex").slice(0, 10)
 }
 
 // Released readers derive their EVENT key from the original whole-string normalization.

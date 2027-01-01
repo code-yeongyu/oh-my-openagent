@@ -139,13 +139,14 @@ function resolve(ops: RuleOperation[], threshold: number) {
 type Message = Extract<Request, { message: string }>
 const referenceFormat = {
   normalize,
+  digestText: normalize,
   key: (m: Message, t: number) => JSON.stringify([m.message, t]),
   event: (id: string, m: Message) => JSON.stringify([m.session ?? "", m.message, id]),
   releasedId: (text: string) => hash(normalize(text)),
 }
 
 // Only representation choices cross the differential boundary.
-export function reference({ normalize, key: messageKey, event, releasedId } = referenceFormat) {
+export function reference({ normalize, digestText, key: messageKey, event, releasedId } = referenceFormat) {
   // 3.6 and 3.12. Only display and delivery combine ids.
   function calculate(log: Log, record: RecordSet = new Set(), threshold = 3) {
     const ops = [...new Map(named(log).map((o) => [line(o), canonical(o)])).values()].sort(compare)
@@ -273,7 +274,7 @@ export function reference({ normalize, key: messageKey, event, releasedId } = re
     if (ops.some((o) => (o.op === "new" || o.op === "again") && o.key === key && normalize(o.text) === normalize(text)))
       return []
     const op = ids.length ? "again" : "new"
-    const fresh = hash(JSON.stringify([normalize(text), key]))
+    const fresh = hash(JSON.stringify([digestText(text), key]))
     if (op === "new" && t < droppedAt(log, text)) return []
     const targets = ids.length ? ids : [fresh]
     const writes = targets.filter((id) => !migrated(id)).map((id) => ({ op, t, key, id, text, scope }) as const)

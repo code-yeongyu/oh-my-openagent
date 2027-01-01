@@ -98,7 +98,7 @@ export async function rememberRule(
   return { outcome, message: answer(result), ...(sha && { commit: { sha, subject, affectedPaths } }) }
 }
 
-function answer({ outcome, id }: AdmissionResult): string {
+function answer({ outcome, id, ops }: AdmissionResult): string {
   switch (outcome) {
     case "declined":
       return "Closed the question without saving a rule."
@@ -107,7 +107,7 @@ function answer({ outcome, id }: AdmissionResult): string {
     case "superseded":
       return `Replaced the earlier rule with ${id}.`
     case "restated":
-      return `Recorded the restatement of rule ${id}.`
+      return ops.length ? `Recorded the restatement of rule ${id}.` : `Rule ${id} is already in force.`
     case "repeated":
       return "This message makes no change to the rules."
     case "held_no_target":

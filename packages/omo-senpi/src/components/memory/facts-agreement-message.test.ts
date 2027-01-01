@@ -8,6 +8,7 @@ import {
   line,
   parseAgreementProposalsJsonl,
   parseLog,
+  proposedId,
   previewAgreementRecords,
   projectAgreements,
   type FactsPayload,
@@ -20,7 +21,8 @@ const source = { sessionId: "s", messageId: "m" }
 type Rule = [string, string, ("project" | "global")?, string?]
 type Change = {
   action: string
-  target?: number
+  target?: number | string
+  conflict?: number
   text?: string
   about?: string
   applies?: string
@@ -592,13 +594,14 @@ function prepare(
   const before = { picture: "", log: saved.map((o) => line(o) + "\n").join("") }
   return async (calls: (Change & { quote: string })[], answer = "yes") => {
     const raw = calls
-      .map(({ target, once: _once, ...p }) => {
-        const id = target === undefined ? undefined : ids[target]
+      .map(({ target, conflict, once: _once, ...p }) => {
+        const id = typeof target === "number" ? ids[target] : target
         return JSON.stringify({
           ...p,
           date,
           source: options.later?.includes(p.quote) ? { ...source, sessionId: "other" } : source,
           ...(p.action === "new" ? { replaces: id } : { id }),
+          conflicts_with: conflict === undefined ? undefined : ids[conflict],
           reason: p.action === "propose-retire" ? p.quote : undefined,
         })
       })
@@ -615,7 +618,11 @@ function prepare(
             const { proposal: p } = JSON.parse(prompt)
             const once = calls.some((c) => c.once && c.quote === p.quote && c.text === p.text)
             return JSON.stringify({
-              holds_again: once ? "no" : message.startsWith(p.quote) ? answer : "yes",
+              holds_again: once
+                ? "no"
+                : (p.quotes ?? [p.quote]).some((quote: string) => message.startsWith(quote))
+                  ? answer
+                  : "yes",
               words: p.quote,
               matter: p.quote,
               changes_scope: "yes",
@@ -662,6 +669,19 @@ test.each(examples)("%s", async (message, prior, changes, expected, count, event
   }
 })
 
+// The generated pairs start with Archive for reports. A statement can only add mail,
+// change the verb or restate the original. Compare their requested rules directly.
+function commonRule(pair: (Change & { quote: string })[], scope: string) {
+  const wanted = pair.map((c) => ({
+    text: c.text ?? "Archive",
+    areas: c.action === "extend" ? ["reports", c.about] : (c.about ?? "reports").split(", "),
+  }))
+  const rule = wanted.find((r) =>
+    wanted.every((w) => w.text === r.text && w.areas.every((name) => r.areas.includes(name))),
+  )
+  if (rule) return [rule.text, [...new Set(rule.areas)].join(", "), scope]
+}
+
 test.each(
   (["project", "global"] as const).flatMap((scope) =>
     ["yes", "no", "unsure"].map((answer) => [scope, answer] as const),
@@ -684,6 +704,13 @@ test.each(
       const forward = await run([a, b], answer)
       expect(await run([b, a], answer)).toEqual(forward)
       expect(forward.rules.every(([, , applies]) => applies === scope)).toBe(true)
+      if (answer === "yes" && a.quote !== b.quote) {
+        const expected = commonRule([a, b], scope)
+        if (expected) {
+          expect(forward.events).toEqual([])
+          expect(forward.rules).toContainEqual(expected)
+        }
+      }
       for (const op of forward.changes)
         if (op.op === "source") {
           expect(
@@ -693,6 +720,50 @@ test.each(
           ).toBe(true)
         }
     }
+})
+
+test("a renewal of the destination cannot stand in for retiring the previous rule", async () => {
+  const rule = { action: "new", text: "Archive", about: "reports", applies: "project" }
+  const calls = [
+    { ...rule, conflict: 1, quote: "Always archive reports." },
+    { ...rule, target: 1, quote: "Archive reports instead of sorting them." },
+  ]
+  const prior: Rule[] = [
+    ["Archive", "reports", "project"],
+    ["Sort", "reports", "project"],
+  ]
+  const run = prepare(calls.map((c) => c.quote).join(" "), prior)
+  for (const pair of permutations(calls)) {
+    const result = await run(pair)
+    expect(result.events).toEqual([])
+    expect(result.rules).toEqual([prior[0]])
+    expect(result.asked).toBe(1)
+  }
+})
+
+test("covering the same areas cannot substitute for changing a different rule", async () => {
+  const calls = [
+    { action: "extend", target: 0, about: "archives", quote: "Always label archives too." },
+    {
+      action: "new",
+      target: 1,
+      text: "Label",
+      about: "mail",
+      applies: "project",
+      quote: "Label mail instead of sorting it.",
+    },
+  ] as const
+  const prior: Rule[] = [
+    ["Label", "mail", "project"],
+    ["Sort", "mail", "project"],
+  ]
+  const run = prepare(calls.map((c) => c.quote).join(" "), prior)
+  for (const pair of permutations([...calls])) {
+    const result = await run(pair)
+    expect(result.events.map((e) => e.kind)).toEqual(["contradiction"])
+    expect(result.changes).toEqual([])
+    expect(result.rules).toEqual(prior)
+  }
 })
 
 test("two equal extensions keep the spelling and both sources of a single extension", async () => {
@@ -862,5 +933,125 @@ test.each(["global", "project"] as const)(
     // then
     expect(out.rules).toEqual([])
     expect(out.changes.map((op) => op.op)).toEqual(["refuse"])
+  },
+)
+
+test.each(["new", "replace", "extend"] as const)(
+  "a partial list submitted by %s agrees with the whole rule without renewing it",
+  async (action) => {
+    // given
+    const prior: Rule = ["Label", "reports, drafts", "project"]
+    const whole = { action: "restate", target: 0, quote: "Keep labeling reports and drafts." }
+    const part = {
+      ...(action === "extend"
+        ? { action, target: 0 }
+        : { action: "new", text: "Label", applies: "project", target: action === "replace" ? 0 : undefined }),
+      about: "drafts",
+      quote: "That includes drafts too.",
+    }
+    const run = prepare(whole.quote + " " + part.quote, [prior])
+    // when
+    const alone = await run([part])
+    // then
+    expect(alone.changes).toEqual([])
+    for (const order of permutations([whole, part])) {
+      const together = await run(order)
+      expect(together.events).toEqual([])
+      expect(together.rules).toEqual([prior])
+      expect(together.changes.flatMap((op) => (op.op === "source" ? [op.quote] : []))).toEqual([whole.quote])
+    }
+  },
+)
+
+test("a whole list in another order renews the same rule", async () => {
+  // given
+  const prior: Rule = ["Label", "reports, mail, drafts", "project"]
+  const quote = "Keep labeling drafts, reports and mail."
+  const run = prepare(quote, [prior])
+  // when
+  const out = await run([
+    { action: "new", target: 0, text: "Label", applies: "project", about: "drafts, reports and mail", quote },
+  ])
+  // then
+  expect(out.rules).toEqual([prior])
+  expect(out.changes.filter((op) => op.op === "again")).toHaveLength(1)
+})
+
+test.each(["Label", "Label."])(
+  "one new instruction repeated as %s in reverse area order gets one check and both citations",
+  async (text) => {
+    // given
+    const first = {
+      action: "new",
+      text: "Label",
+      applies: "project",
+      quote: "Always label reports and drafts.",
+      about: "reports and drafts",
+    }
+    const second = { ...first, text, quote: "To repeat, always label drafts and reports.", about: "drafts and reports" }
+    const run = prepare(first.quote + " " + second.quote, [])
+    // when
+    for (const order of permutations([first, second])) {
+      const out = await run(order)
+      // then
+      expect(out.events).toEqual([])
+      expect(out.asked).toBe(1)
+      expect(out.rules).toEqual([["Label", first.about, "project"]])
+      expect(out.changes.flatMap((o) => (o.op === "source" ? [o.quote] : []))).toEqual([first.quote, second.quote])
+      expect((await run(order, "no")).changes).toEqual([])
+    }
+  },
+)
+
+test("a later message may extend either name of the same new rule", async () => {
+  // given
+  const first = {
+    action: "new",
+    text: "Label",
+    applies: "project",
+    quote: "Always label reports and drafts.",
+    about: "reports and drafts",
+  } as const
+  const second = { ...first, quote: "To repeat, always label drafts and reports.", about: "drafts and reports" }
+  const message = first.quote + " " + second.quote
+  const later = "Label mail too."
+  const run = prepare(message, [], { later })
+  for (const call of [second, first]) {
+    const target = proposedId({ ...call, date, source }, () => ({
+      origin: "person",
+      text: message,
+      sentAt: date + "T09:00:00Z",
+    }))
+    if (!target) throw Error("Expected a provisional id")
+    // when
+    const out = await run([first, second, { action: "extend", target, about: "mail", quote: later }])
+    // then
+    expect(out.asked).toBe(2)
+    expect(out.rules).toEqual([["Label", "reports, drafts, mail", "project"]])
+  }
+})
+
+test.each(["project", "global"] as const)(
+  "one addition and a recap of the %s rule support one successor",
+  async (scope) => {
+    // given
+    const quotes = ["Always archive drafts too.", "In short, always archive drafts and reports."] as const
+    const run = prepare(quotes.join(" "), [["Archive", "reports", scope]])
+    for (const about of ["drafts and reports", "reports, drafts", "DRAFTS,  REPORTS."])
+      for (const order of permutations([
+        { action: "extend", target: 0, about: "drafts", quote: quotes[0] },
+        { action: "new", text: "Archive", about, applies: scope, quote: quotes[1] },
+      ])) {
+        // when
+        const out = await run(order)
+        // then
+        expect(out.events).toEqual([])
+        expect(out.asked).toBe(1)
+        expect(out.rules).toEqual([["Archive", "reports, drafts", scope]])
+        expect(out.changes.flatMap((o) => (o.op === "source" ? [o.quote] : []))).toEqual([...quotes])
+        const declined = await run(order, "no")
+        expect(declined.changes).toEqual([])
+        expect(declined.events).toEqual([])
+      }
   },
 )

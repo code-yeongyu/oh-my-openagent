@@ -238,10 +238,10 @@ function logAgreementEvent(
   switch (event.kind) {
     case "contradiction":
       if (event.speaker !== "person") return
-      logger?.warn("Contradictory agreement proposals left the rule unchanged", { batchId })
+      logger?.warn("Could not resolve the agreement proposals", { batchId })
       notify?.(
         event.sessionId,
-        `You said two different things about this rule: ${event.rules}. “${event.quotes}” It stays as it is. Tell me which one applies.`,
+        `omo could not tell which sentence applies to “${event.rules}”. ${event.existing ? "omo left it as it is." : "This rule is not saved yet."} “${event.quotes}” Please give the rule in one clear sentence.`,
       )
       return
     case "evicted":

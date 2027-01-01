@@ -64,7 +64,7 @@ export function renderAgreementsTarget(
           if (item) events.push({ kind: "evicted", item, date, forText: candidate.text ?? "" })
         }
       }
-      targets.record(candidate, decision, record.evidence)
+      for (const member of members) targets.record(member.candidate, decision, member.evidence)
       ops.push(...decision.ops)
     }
   }

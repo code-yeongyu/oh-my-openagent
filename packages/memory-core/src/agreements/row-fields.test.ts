@@ -52,11 +52,12 @@ test("canonical fields have separate Unicode limits and survive JSON punctuation
     expect(() => encode({ text, ...invalid })).toThrow()
 })
 
-test("a change to just one field creates a distinct rule even at the last punctuation", () => {
+test("sentence endings preserve the stored ids but only a change of meaning adds a row", () => {
   // given
   const fields = { text: "Check", about: "docs", except: ["drafts"], until: "2030-01-01" }
   const ops: Op[] = []
   const bare: string[] = []
+  const separate: Op[] = []
   // when
   for (const variant of [
     fields,
@@ -68,12 +69,14 @@ test("a change to just one field creates a distinct rule even at the last punctu
   ]) {
     const text = encode(variant)
     bare.push("- [project] " + text)
+    separate.push(...decideMessage([], { ...request, text }, { ...options, limit: 6 }).ops)
     ops.push(...decideMessage(ops, { ...request, text }, { ...options, limit: 6 }).ops)
   }
   // then
   expect(parseAgreementsLedger(bare.join("\n")).items).toHaveLength(5)
-  expect(project(ops, options).rows).toHaveLength(6)
-  expect(new Set(ops.flatMap((o) => ("id" in o ? [o.id] : []))).size).toBe(6)
+  expect(project(ops, options).rows).toHaveLength(3)
+  expect(project(separate, options).rows).toHaveLength(3)
+  expect(new Set(separate.flatMap((o) => ("id" in o ? [o.id] : []))).size).toBe(6)
 })
 
 test("an end affects readers, never the projection or the decision clock", () => {
