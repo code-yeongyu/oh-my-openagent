@@ -75,8 +75,8 @@ function tracked(cache: MemoryBlockCache): MemoryBlockCache {
   return cache
 }
 
-function persistedCache(): MemoryBlockCache {
-  return tracked(new MemoryBlockCache({ store }))
+function persistedCache(budgetMs = 5000): MemoryBlockCache {
+  return tracked(new MemoryBlockCache({ store, storeBudgetMs: budgetMs }))
 }
 
 async function settle(cache: MemoryBlockCache): Promise<void> {
