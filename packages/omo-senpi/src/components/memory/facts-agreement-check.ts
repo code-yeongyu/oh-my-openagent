@@ -6,6 +6,8 @@ import {
   DEFAULT_AGREEMENTS_POLICY,
   factsRecordsHash,
   parseAgreementProposalsJsonl,
+  projectAgreements,
+  decode,
   resolveAgreementTargets,
   needsAgreementCheck,
   type AgreementCheck,
@@ -14,6 +16,50 @@ import {
 } from "@oh-my-opencode/memory-core"
 import { AGREEMENT_RECORD_BYTES, AGREEMENT_RECORD_LIMIT, type AgreementCapacity } from "./facts-agreements"
 import { canonicalCall } from "./facts-record-tool"
+
+// Resolve all names on the original ledger, before any provisional edit can move an id.
+function disputes(records: ReturnType<typeof parseAgreementProposalsJsonl>, capacity: AgreementCapacity | undefined) {
+  const result = new Map<(typeof records)[number], string[] | null>()
+  if (!capacity) return result
+  const verb = (text = "") => text.trim().toLowerCase().replace(/\s+/gu, " ")
+  const rows = projectAgreements(capacity.ops, { threshold: capacity.policy.needsHumanThreshold }).rows
+  const members = records.flatMap((record) => {
+    const { candidate, evidence } = record
+    const { action, replaces, conflictsWith, id, source } = candidate
+    const target = action === "extend" || action === "restate" ? id : (replaces ?? conflictsWith)
+    const row = target && rows.find((row) => row.ids.includes(target))
+    if (!row) return []
+    const said = evidence(source.sessionId, source.messageId)
+    if (said?.origin !== "person" || !said.sentAt) return []
+    const { outcome, checkReplacement } = admitAgreement(candidate, { ...capacity, evidence })
+    const change = outcome === "superseded" || outcome === "held_conflict"
+    if (!change && outcome !== "restated" && outcome !== "repeated") return []
+    const key = JSON.stringify([source.messageId, Date.parse(said.sentAt), row.id])
+    const position = said.text?.indexOf(candidate.quote) ?? -1
+    // A standalone conflict also needs its subject when its verb names another active rule.
+    const separate =
+      outcome === "held_conflict" &&
+      !checkReplacement &&
+      candidate.conflictsWith &&
+      rows.some((other) => other !== row && verb(decode(other.text).text) === verb(candidate.text))
+    return [{ key, record, position, change, separate }]
+  })
+  for (const group of Map.groupBy(members, (m) => m.key).values()) {
+    if (group.length === 1 ? !group[0]?.separate : !group.some((m) => m.change)) continue
+    group.sort(
+      (a, b) =>
+        a.position - b.position || canonicalCall(a.record.candidate).localeCompare(canonicalCall(b.record.candidate)),
+    )
+    for (const { record } of group) result.set(record, null)
+    const first = group[0]
+    if (first)
+      result.set(
+        first.record,
+        group.map((m) => m.record.candidate.quote),
+      )
+  }
+  return result
+}
 
 export async function checkAgreements(
   raw: string,
@@ -31,11 +77,15 @@ export async function checkAgreements(
   const extensions = new BatchExtensions()
   const ops = [...(capacity?.ops ?? [])]
   const policy = capacity?.policy ?? DEFAULT_AGREEMENTS_POLICY
-  const records = parseAgreementProposalsJsonl(raw, payload, () => {})
+  const parsed = parseAgreementProposalsJsonl(raw, payload, () => {})
+  const records = [...new Map(parsed.map((record) => [factsRecordsHash([], [record]), record])).values()]
+  const grouped = disputes(records, capacity)
   for (const record of records) {
+    const dispute = grouped.get(record)
+    if (dispute === null) continue
     const candidate = resolveAgreementTargets(extensions.resolve(record.candidate), { ops, policy })
     if (typeof candidate === "string") continue
-    const context = { ops, policy, picture: capacity?.picture, evidence: record.evidence }
+    const context = { ops, policy, picture: capacity?.picture, evidence: record.evidence, dispute }
     let decision = admitAgreement(candidate, context)
     if (candidate.action === "extend" && decision.outcome === "unknown_rule") {
       unanswered = true
@@ -43,7 +93,8 @@ export async function checkAgreements(
     }
     const key = factsRecordsHash([], [record])
     const scope = agreementTargetScope(candidate, context)
-    if (needsAgreementCheck(decision)) {
+    if (dispute) checks[key] = { verdict: "conflict", quotes: dispute }
+    else if (needsAgreementCheck(decision)) {
       const { sessionId, messageId } = candidate.source
       const entry = payload.entries.find(
         (e) =>

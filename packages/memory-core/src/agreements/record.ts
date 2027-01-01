@@ -104,7 +104,8 @@ export function parseAgreementRecordsJsonl(
 }
 
 type Verdict = "yes" | "no_target" | "bypass"
-export type AgreementCheck = Verdict | { verdict: Verdict; scope: AgreementScope }
+export type AgreementCheck =
+  Verdict | { verdict: Verdict; scope: AgreementScope } | { verdict: "conflict"; quotes: string[]; scope?: never }
 
 // Scope is absent from rule ids. A concurrent report can change it before the writer starts.
 export function targetScope(
@@ -143,6 +144,8 @@ export function parseAgreementProposalsJsonl(
   onRefused: (index: number) => void,
 ): AgreementProposal[] {
   const evidence = agreementEvidence(payload)
+  const sent = ({ candidate: { source } }: AgreementProposal) =>
+    Date.parse(evidence(source.sessionId, source.messageId)?.sentAt ?? "") || 0
   return parseRecords(
     raw,
     (value, index) => ({
@@ -151,7 +154,7 @@ export function parseAgreementProposalsJsonl(
       onRefused: () => onRefused(index),
     }),
     onRefused,
-  )
+  ).sort((a, b) => sent(a) - sent(b))
 }
 
 function parseRecords<T>(

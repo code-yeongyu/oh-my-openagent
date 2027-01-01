@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util"
 import { coversArea, replacementArea } from "./admission-area"
 import { cause, effectiveLog } from "./effective-log"
-import { question, answerQuestion } from "./questions"
+import { question, answerQuestion, citations } from "./questions"
 import { decideMessage, type AgreementAct, type Decision } from "./decide"
 import {
   fieldsOf,
@@ -59,6 +59,7 @@ export interface AdmissionContext {
   readonly now?: number
   /** The independent check found no subject in the conversation. */
   readonly missingMatter?: boolean
+  readonly dispute?: readonly string[]
   evidence(sessionId: string, messageId: string): AdmissionEvidence | undefined
 }
 
@@ -119,8 +120,26 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   const options = { threshold: policy.needsHumanThreshold, limit: policy.maxItems, now }
   const view = project(log, options)
   const { action, replaces, applies, id, conflictsWith } = candidate
+  if (context.dispute) {
+    const target = replaces ?? conflictsWith ?? id
+    const rule = view.rows.find((row) => target && row.ids.includes(target))
+    if (!rule || !sameSpeaker(rule, from)) return none("unknown_rule")
+    const quotes = context.dispute.map((q) => locateQuote(q, said.text)?.quote)
+    if (!quotes.every((q) => q !== undefined)) return none("held_not_said")
+    const fields = supplied ?? fieldsOf(rule)
+    // Identify the disputed matter even if a different rule uses the same verb.
+    const topic = fields.about?.replace(/[<>\r\n\u2028\u2029]/gu, " ") ?? rule.id
+    const text =
+      Array.from(fields.text)
+        .slice(0, 237 - Array.from(topic).length)
+        .join("") +
+      " (" +
+      topic +
+      ")"
+    return question("conflict", encode({ ...fields, text }), { ...evidence, quote: citations(quotes) }, ops, target)
+  }
   const result = answering ? answerQuestion(candidate, view, ops, now, from, t, quote, admit) : admit()
-  if (!result.ops.length) return result
+  if (!result.ops.length || result.ops.every((op) => op.op === "refuse")) return result
   const after = project([...context.ops, ...result.ops], options)
   const retired = result.ops.filter((op) => op.op === "retire")
   // Compare the submitted subject before adding back any earlier areas.

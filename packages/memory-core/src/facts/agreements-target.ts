@@ -62,6 +62,8 @@ export function renderAgreementsTarget(
         evidence,
         picture: before.picture,
         missingMatter: verdict === "no_target",
+        dispute:
+          typeof record.check === "object" && record.check.verdict === "conflict" ? record.check.quotes : undefined,
       })
       // A question or repetition at extraction can become a change against a different ledger.
       if (verdict === "bypass" && needsAgreementCheck(decision)) continue

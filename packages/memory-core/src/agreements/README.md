@@ -89,6 +89,11 @@ one quote contains the other. A different rule can come from the same message.
 An `extend` keeps every earlier area, even when the quote names it. Only an
 explicit replacement can drop a named area. The extractor checks proposed
 rules before writing a question about their subject or a full list.
+Before confirmation, the extractor compares statements from one message that
+name the same active rule. If they differ and any would change or contradict
+the rule, it asks one question with the cited words and applies none of them.
+Separate extractions of the same message cannot be grouped. The log then
+applies its usual conflict rules and can undo an earlier edit from that message.
 A conflict leaves a question for the person. Its optional `target` identifies
 the rule in doubt even if a retry uses a different subject. A new or changed
 rule on that matter needs a later message from the same speaker. A missing

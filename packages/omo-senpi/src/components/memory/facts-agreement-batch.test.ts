@@ -13,6 +13,7 @@ import {
   line,
   parseAgreementProposalsJsonl,
   parseLog,
+  pickAgreementQuestions,
   previewAgreementRecords,
   projectAgreements,
   proposedId,
@@ -74,9 +75,20 @@ function proposal(
   }
 }
 
-function batch(file: string, proposals: Proposal[], shared = false, atCommit = log, initial = ops, where = "batch") {
+function batch(
+  file: string,
+  proposals: Proposal[],
+  shared = false,
+  atCommit = log,
+  initial = ops,
+  where = "batch",
+  earlier = false,
+) {
   const capacity = { ops: initial, policy, picture: undefined }
-  const turns = shared ? [proposals.map(({ call }) => call.quote).join(" ")] : proposals.map(({ call }) => call.quote)
+  const words = proposals
+    .toSorted((a, b) => Number(a.call.source.messageId) - Number(b.call.source.messageId))
+    .map((p) => p.call.quote)
+  const turns = shared ? [words.join(" ")] : words
 
   const payload: FactsPayload = {
     version: 1,
@@ -99,13 +111,13 @@ function batch(file: string, proposals: Proposal[], shared = false, atCommit = l
           end_snapshot_line: turns.length,
         },
         entries: turns.map((text, i) => {
-          const time = date + "T09:00:0" + i + "Z"
+          const time = date + (earlier ? "T08:00:0" : "T09:00:0") + i + "Z"
           return {
             kind: "user",
             origin: "person",
             ...(proposals[i]?.sender && { sender: { id: proposals[i].sender } }),
             text,
-            source_message_id: String(i),
+            source_message_id: earlier ? "previous" : String(i),
             source_line_id: String(i),
             sent_at: time,
             captured_at: time,
@@ -119,14 +131,19 @@ function batch(file: string, proposals: Proposal[], shared = false, atCommit = l
     const tool = createFactsAgreementTool({ extractionPath: file, capacity, payload })
     for (const [i, { call }] of proposals.entries())
       if (!omit.has(i))
-        await tool.execute(String(i), shared ? { ...call, source: { ...call.source, messageId: "0" } } : call)
+        await tool.execute(
+          String(i),
+          shared ? { ...call, source: { ...call.source, messageId: earlier ? "previous" : "0" } } : call,
+        )
     const raw = readFileSync(file, "utf8")
     const refused = new Set<number>()
     const asked: number[] = []
     const targets = new Map<number, string>()
     const { checks, unanswered } = await checkAgreements(raw, payload, capacity, async (prompt) => {
       const { proposal: call } = JSON.parse(prompt)
-      const i = shared ? proposals.findIndex((p) => p.call.quote === call.quote) : Number(call.source.messageId)
+      const i = proposals.findIndex(
+        (p) => p.call.quote === call.quote && (shared || p.call.source.messageId === call.source.messageId),
+      )
       const item = proposals[i]
       if (!item) throw Error("Unknown source")
       asked.push(i)
@@ -143,14 +160,16 @@ function batch(file: string, proposals: Proposal[], shared = false, atCommit = l
     const steps = new Map<number, string>()
     let previous = atCommit
     let count = 0
-    for (const [i, item] of proposals.entries()) {
+    for (const [i, item] of [...proposals.entries()].sort((a, b) =>
+      shared ? 0 : Number(a[1].call.source.messageId) - Number(b[1].call.source.messageId),
+    )) {
       if (omit.has(i)) continue
       const record = records[count]
       let next = previous
       if (
         record &&
         record.candidate.quote === item.call.quote &&
-        (shared || record.candidate.source.messageId === String(i))
+        (shared || record.candidate.source.messageId === item.call.source.messageId)
       ) {
         const result = previewAgreementRecords({ picture: "", log: atCommit }, records.slice(0, ++count), policy)
         next = result.images?.log ?? atCommit
@@ -277,6 +296,88 @@ test("#given a live id matches the id a proposal would get #when the writer find
     expect.objectContaining({ id: rules[2].id, scope: "project", text: encode({ text: "Label", about: "mail" }) }),
   )
 })
+
+function statements(rule: Rule, other = rule, opposite = false): Proposal[] {
+  const { id, text, about } = rule
+  const applies = rule.scope === "project" ? "global" : "project"
+  const base = { action: "new", date, applies, text, about } as const
+  const quote = "Always " + text + " " + about + (applies === "global" ? " in all projects." : " in this project only.")
+  const first = { ...base, replaces: id, quote, source: { sessionId: "s", messageId: "0" } }
+  const second = { ...base, conflicts_with: other.id, about: other.about, source: { sessionId: "s", messageId: "1" } }
+  const hold = opposite
+    ? { ...second, text: "Never " + text, quote: "Never " + text + " " + about + "." }
+    : { ...second, except: ["Fridays"], quote: text + " " + other.about + " except on Fridays." }
+  return [first, hold].map((call) => ({ call, vote: "yes", scope: applies }))
+}
+
+for (const rule of [rules[0], rules[2]]) {
+  test.each(["same", "separate", "opposite", "another rule", "three", "equal", "extend"] as const)(
+    "#given several statements about a " +
+      rule.scope +
+      " rule (%s) #when reported in either order #then each rule gets one decision",
+    (kind) =>
+      withFile(async (file) => {
+        // given
+        const other = kind === "another rule" ? (rule === rules[0] ? rules[2] : rules[0]) : rule
+        const calls = statements(rule, other, kind === "opposite")
+        const first = calls[0],
+          second = calls[1]
+        if (!first || !second) throw Error("Expected a pair")
+        if (kind === "equal") calls[1] = first
+        if (kind === "extend")
+          calls.splice(0, 2, proposal(0, rule, "extend", "art", "yes"), proposal(1, rule, "repeat", "", "yes"))
+        if (kind === "three") {
+          first.call.quote += " A".repeat(150)
+          calls.push(proposal(2, rule, "repeat", "", "yes"))
+        }
+        const hold = !["another rule", "separate", "equal"].includes(kind)
+        const quotes = calls.map((p) => p.call.quote)
+        // when
+        for (const ordered of [calls, calls.toReversed()]) {
+          const result = await batch(file, ordered, kind !== "separate")()
+          const stored = parseLog(result.log).ops
+          const view = projectAgreements(stored, { threshold: 3 })
+          // then
+          expect(result.asked).toHaveLength(hold ? 0 : 1)
+          expect(view.rules.get(rule.id)?.scope).toBe(hold ? rule.scope : first.scope)
+          if (hold) expect(stored.slice(ops.length).map((o) => o.op)).toEqual(["refuse"])
+          const questions = pickAgreementQuestions(stored, 3, Date.parse(date + "T10:00:00Z"))?.questions ?? []
+          expect(questions).toHaveLength(kind === "equal" ? 0 : 1)
+          if (kind === "equal") continue
+          const citation = questions[0]?.quote ?? ""
+          expect(Array.from(citation).length).toBeLessThanOrEqual(240)
+          if (kind === "three") for (const q of quotes) expect(citation).toContain(q.slice(0, 18))
+          else expect(citation).toBe(hold ? quotes.join(" ") : second.call.quote)
+        }
+      }),
+  )
+}
+
+test("#given several statements in successive messages #when the first edit is disputed #then the second gets its own decision", () =>
+  withFile(async (file) => {
+    // given
+    for (const reverse of [false, true]) {
+      const first = statements(rules[0])
+      const second = statements(rules[0], rules[2])
+      for (const p of first) p.call.quote = p.call.quote.replace("Fridays", "Sundays")
+      if (reverse) {
+        first.reverse()
+        second.reverse()
+      }
+      // when
+      const prior = await batch(file, first, true, log, ops, "Sunday", true)()
+      const result = await batch(file, second, true, prior.log, parseLog(prior.log).ops)()
+      // then
+      const stored = parseLog(result.log).ops
+      expect(projectAgreements(stored, { threshold: 3 }).rules.get(rules[0].id)?.scope).toBe("project")
+      expect(pickAgreementQuestions(stored, 3, Date.parse(date + "T10:00:00Z"))?.questions.map((q) => q.quote)).toEqual(
+        [
+          "Label mail except on Fridays.",
+          "Always Label reports in this project only. Label reports except on Sundays.",
+        ],
+      )
+    }
+  }))
 
 // The oracle reads the serialized result. It does not use the admission matcher or its row resolution.
 function verify(before: Op[], changes: Op[], item: Proposal, where: string) {
@@ -428,6 +529,15 @@ function history(seed: number) {
       { call: candidate, vote: "yes", scope: "project" },
       proposal(1, target(id, first, "project"), "extend", area, "yes"),
     ]
+  } else if (kind === 9 || kind === 10) {
+    const base = scope()
+    const rule = target(grow(a, text, first, base), first, base)
+    grow(b, text, other, scope(), {}, "Pat")
+    initial = joinDevices()
+    shared = true
+    proposals = statements(rule, rule, kind === 10)
+    if (pick([true, false])) proposals.push(proposal(2, rule, "repeat", "", "yes"))
+    if (pick([true, false])) proposals.reverse()
   } else {
     const base = scope()
     const opposite = base === "project" ? "global" : "project"
@@ -493,6 +603,33 @@ async function compare(file: string, seed: number) {
   const where = "seed " + seed + " " + JSON.stringify(proposals)
   const run = batch(file, proposals, shared, atCommit, initial, where)
   const all = await run()
+  const edit = proposals.find((p) => p.call.replaces)
+  if (
+    shared &&
+    edit &&
+    proposals.some(
+      (p) =>
+        (p.call.except || p.call.text === "Never " + edit.call.text) && p.call.conflicts_with === edit.call.replaces,
+    )
+  ) {
+    const changes = parseLog(all.log.slice(atCommit.length)).ops
+    expect(
+      changes.map((o) => o.op),
+      where,
+    ).toEqual(["refuse"])
+    expect(all.asked, where).toEqual([])
+    const separate = await run(new Set(proposals.map((_, i) => i).filter((i) => proposals[i] !== edit)))
+    const held = await run(new Set([proposals.indexOf(edit)]))
+    // Two batches of this message still use the ordinary log. It can suppress the earlier edit.
+    const joined = projectAgreements(parseLog(separate.log + held.log).ops, { threshold: 3 })
+    const target = String(edit.call.replaces)
+    const before = projectAgreements(initial, { threshold: 3 }).rules.get(target)
+    expect([before?.scope, edit.scope], where).toContain(joined.rules.get(target)?.scope)
+    expect(
+      joined.refused.some((q) => q.target === target),
+      where,
+    ).toBe(true)
+  }
   if (!all.refused.size) return
   const kept = await run(all.refused)
   expect(kept.log, where).toBe(all.log)
