@@ -14,10 +14,11 @@ afterEach(async () => {
 }, GIT_TEST_TIMEOUT)
 
 // #14476: an event stream the service refuses (a lease 429, a 426, a 5xx) must still leave the device polling, on a
-// 10 s clock that the transport's 5 s retries never push back; the refusal and the recovery each reach the log once.
+// 10 s clock independent of stream retry delays; the refusal and the recovery each reach the log once.
 test("#given an event stream refused on every attempt #when another device pushes #then the receiver polls it in within 10 s, and the poll stops once the stream connects", async () => {
   const server = new FakeSyncServer()
   server.streamRefusal = "HTTP 429 rate_limited"
+  server.missAdvanced.add("device:b")
   const lines: string[] = []
   const a = await makeDevice(server, "a")
   const b = await makeDevice(server, "b", undefined, { log: (line) => lines.push(line) })
@@ -36,9 +37,21 @@ test("#given an event stream refused on every attempt #when another device pushe
 
   expect(await b.read("x.md")).toBe("x\n")
 
+  // when: the stream remains refused through a full capped retry interval, peer edits still arrive on each poll.
+  for (let poll = 1; poll <= 90; poll++) {
+    if (poll === 30 || poll === 90) {
+      await a.write("x.md", `revision ${poll}\n`)
+      await a.engine.runCycle()
+    }
+    const received = b.engine.nextCycle()
+    b.clock.advance(10_000)
+    await awaitWithinTestBudget(received, `poll ${poll} while the stream waits`)
+    if (poll >= 30) expect(await b.read("x.md")).toBe(`revision ${poll < 90 ? 30 : 90}\n`)
+  }
+
   server.connectStreams()
   b.clock.advance(30_000)
-  expect(b.engine.cyclesRun).toBe(2)
+  expect(b.engine.cyclesRun).toBe(92)
   expect(lines.filter((line) => line.startsWith("sync event stream"))).toEqual([
     "sync event stream down (HTTP 429 rate_limited), polling every 10 s",
     "sync event stream connected",
