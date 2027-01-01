@@ -17,7 +17,7 @@ const STREAM_RETRY_MS = 5_000
 const STREAM_BACKOFF_MAX_MS = 5 * 60_000
 const STREAM_HEALTHY_MS = 60_000
 const STREAM_CONNECT_MS = 3_000
-/** A cursor stream that lived this long resumes at once; shorter streams back off. */
+/** A cursor stream that lived this long resumes at once; shorter streams wait five seconds. */
 const STREAM_RESUME_MIN_MS = 1_000
 /** How long the event stream waits after a 426 client-floor refusal before it asks again (#14483). */
 const STREAM_FLOOR_RETRY_MS = 15 * 60_000
@@ -48,7 +48,10 @@ function retryAfterMs(response: Response): number {
     return Number.isFinite(ms) ? ms : 0
   }
   const at = Date.parse(value)
-  return Number.isFinite(at) && new Date(at).toUTCString() === value ? Math.max(0, at - Date.now()) : 0
+  const date = response.headers.get("date")?.trim() ?? ""
+  const serverNow = Date.parse(date)
+  const now = Number.isFinite(serverNow) && new Date(serverNow).toUTCString() === date ? serverNow : Date.now()
+  return Number.isFinite(at) && new Date(at).toUTCString() === value ? Math.max(0, at - now) : 0
 }
 
 /**
@@ -57,7 +60,7 @@ function retryAfterMs(response: Response): number {
  * replays what landed in between and the engine never drops to its poll for a routine reconnect. Any other end - a
  * refused, failed or stalled connect (each connect has a deadline), a broken stream, one that ended before its first
  * cursor or sooner than that - is reported as `onConnected(false, cause)` with the HTTP status and code or the
- * failure, and retried with backoff; the engine polls meanwhile (#14476).
+ * failure. Only 429/503 refusals grow the retry wait; the engine polls meanwhile (#14476).
  */
 export async function streamLoop(
   stream: EventStreamOptions,
@@ -69,8 +72,9 @@ export async function streamLoop(
   while (!signal.aborted) {
     let cause: string
     let opened: number | undefined
+    let accepted = false
     let retryAfter = 0
-    let unauthorized = false
+    let refused = false
     try {
       const headers: Record<string, string> = {
         ...(await stream.headers()),
@@ -88,10 +92,11 @@ export async function streamLoop(
       }
       if (!response.ok || response.body === null) {
         retryAfter = retryAfterMs(response)
-        unauthorized = response.status === 401
+        refused = response.status === 429 || response.status === 503
         cause = await refusalOf(response)
       } else {
         opened = Date.now()
+        accepted = response.status === 200
         handlers.onConnected(true)
         let resumable = false
         for await (const frame of streamFrames(response.body)) {
@@ -113,17 +118,17 @@ export async function streamLoop(
       if (!(error instanceof Error)) throw error
       cause = error instanceof ConnectTimeout ? "connect timed out" : error.name
     } finally {
-      if (opened !== undefined && Date.now() - opened >= STREAM_HEALTHY_MS) backoff = STREAM_RETRY_MS
+      if (accepted && opened !== undefined && Date.now() - opened >= STREAM_HEALTHY_MS) backoff = STREAM_RETRY_MS
     }
     handlers.onConnected(false, cause)
-    const jitter = Math.random() * 1_000
-    const wait = unauthorized
+    const jitter = refused ? Math.random() * 1_000 : 0
+    const wait = !refused
       ? STREAM_RETRY_MS
       : Math.max(
           Math.min(STREAM_BACKOFF_MAX_MS, backoff + jitter),
           Math.min(STREAM_FLOOR_RETRY_MS, retryAfter + jitter),
         )
-    if (!unauthorized) backoff = Math.min(STREAM_BACKOFF_MAX_MS, backoff * 2)
+    if (refused) backoff = Math.min(STREAM_BACKOFF_MAX_MS, backoff * 2)
     await pause(wait, signal)
   }
 }

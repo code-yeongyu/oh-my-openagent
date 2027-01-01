@@ -18,7 +18,7 @@ test.each([
   [429, "Infinity", 5_500],
   [429, "", 5_500],
   [503, "Thu, 31 Dec 2026 23:59:59 GMT", 5_500],
-  [500, "120", 5_500],
+  [500, "120", 5_000],
 ] as const)("#given HTTP %s Retry-After %s #then the reconnect waits %s ms", async (status, header, delay) => {
   const stream = streamFixture()
   stream.settings.status = status
@@ -70,15 +70,16 @@ test.each([0, 0.9])("#given random %s #then jitter only adds to the service dela
 })
 
 test.each([
-  [59_999, 0, false, false, 20_000],
-  [58_000, 2_000, false, false, 20_000],
-  [60_000, 0, false, false, 5_000],
-  [60_000, 0, true, false, 5_000],
-  [1_000, 0, false, true, 20_000],
-  [60_000, 0, false, true, 5_000],
+  [59_999, 0, false, false, 20_000, 200],
+  [58_000, 2_000, false, false, 20_000, 200],
+  [60_000, 0, false, false, 5_000, 200],
+  [60_000, 0, true, false, 5_000, 200],
+  [1_000, 0, false, true, 20_000, 200],
+  [60_000, 0, false, true, 5_000, 200],
+  [60_000, 0, false, false, 20_000, 201],
 ] as const)(
-  "#given a stream open for %s ms after %s ms connecting (broken %s, cursor %s) #then next wait is %s ms",
-  async (openMs, connectMs, broken, cursor, delay) => {
+  "#given a stream open for %s ms after %s ms connecting (broken %s, cursor %s) #then next refusal wait is %s ms (accepted status %s)",
+  async (openMs, connectMs, broken, cursor, delay, status) => {
     const stream = streamFixture()
     stream.random.mockReturnValue(0)
     try {
@@ -87,7 +88,7 @@ test.each([
       stream.advance(5_000)
       await refused
       expect(stream.wait()).toBe(10_000)
-      stream.settings.status = 200
+      stream.settings.status = status
       stream.settings.connectDelay = connectMs
       stream.settings.cursor = cursor
       const opened = stream.report()
@@ -98,6 +99,12 @@ test.each([
       const closed = stream.report()
       stream.end(broken)
       expect(await closed).toBe(false)
+      if (!cursor) {
+        expect(stream.wait()).toBe(5_000)
+        const refusedAgain = stream.report()
+        stream.advance(5_000)
+        expect(await refusedAgain).toBe(false)
+      }
       expect(stream.wait()).toBe(delay)
     } finally {
       await stream.stop()

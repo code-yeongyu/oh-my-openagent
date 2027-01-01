@@ -33,6 +33,8 @@ export function streamFixture() {
     abortOnDown: false,
     connectDelay: 0,
     cursor: false,
+    networkError: false,
+    date: "Fri, 01 Jan 2027 00:00:00 GMT",
     requests,
     abort,
     random,
@@ -50,12 +52,15 @@ export function streamFixture() {
     idleTimeout: 0,
     fetch(request) {
       requests.push(request.headers)
-      if (fixture.status !== 200) {
+      if (fixture.status !== 200 && fixture.status !== 201) {
         return Response.json(
           { error: { code: "refused" } },
           {
             status: fixture.status,
-            headers: fixture.retryAfter === null ? {} : { "retry-after": fixture.retryAfter },
+            headers: {
+              date: fixture.date,
+              ...(fixture.retryAfter === null ? {} : { "retry-after": fixture.retryAfter }),
+            },
           },
         )
       }
@@ -66,7 +71,7 @@ export function streamFixture() {
             controller.enqueue(new TextEncoder().encode(fixture.cursor ? "id: cursor\n\n" : ": open\n\n"))
           },
         }),
-        { headers: { "content-type": "text/event-stream" } },
+        { status: fixture.status, headers: { "content-type": "text/event-stream" } },
       )
     },
   })
@@ -77,7 +82,10 @@ export function streamFixture() {
         fixture.advance(fixture.connectDelay)
         return { authorization: "Bearer fixture" }
       },
-      fetch,
+      fetch: Object.assign(async (...args: Parameters<typeof fetch>) => {
+        if (fixture.networkError) throw new TypeError("network unavailable")
+        return fetch(...args)
+      }, fetch),
     },
     {
       onConnected(up) {
