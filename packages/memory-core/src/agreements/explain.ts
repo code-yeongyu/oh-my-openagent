@@ -3,7 +3,7 @@ import { decode, ended, withCreationFields } from "./row-fields"
 import { messageKey, recordedMessage, type Op } from "./ops"
 import { pictureFile } from "./picture"
 import { memoryExpiresAtMs } from "../memfs"
-import { sourceEventKey } from "./events"
+import { legacyAgreementEventKey, sourceEventKey } from "./events"
 import { parseAgreementsLedger, releasedAgreementId } from "./format"
 import type { Projection } from "./project"
 import type { AgreementItem, AgreementSourceEvent } from "./types"
@@ -83,18 +83,32 @@ function receiptMatch(
   source: AgreementSourceEvent,
 ) {
   const event = sourceEventKey(id, source)
-  if (!view?.ops) return receipts.includes(event)
+  const row = items.find((item) => item.id === id)
+  const legacy = row?.last && legacyAgreementEventKey(id, row.last)
+  if (!view?.ops) {
+    if (receipts.includes(event)) return true
+    return legacy && receipts.includes(legacy) ? "uncertain" : false
+  }
   const ops = currentHistory(view.ops)
-  const used = ops.some((op) => op.op === "used" && op.ev === event)
-  const sent = source.sentAt ? Date.parse(source.sentAt) : undefined
+  const times = new Set<number>()
+  let released = false
+  let dateOnly = false
+  for (const op of ops) {
+    if (op.op !== "used") continue
+    if (op.ev === legacy) dateOnly = true
+    if (op.ev !== event) continue
+    if (op.sent === undefined) released = true
+    else times.add(op.sent)
+  }
+  const sent = source.sentAt === undefined ? undefined : Date.parse(source.sentAt)
   const candidates = new Set<string>()
   for (const op of ops) {
     if (!recordedMessage(op) || op.key !== messageKey(source.messageId, op.t)) continue
-    if (op.id === id && used && (sent === undefined || sent === op.t)) return true
+    if (op.id === id && times.has(op.t) && (sent === undefined || sent === op.t)) return true
     candidates.add(op.id)
   }
-  if (candidates.has(id)) return "uncertain"
-  if (!used) return false
+  if (candidates.has(id) || times.size) return "uncertain"
+  if (!released) return dateOnly ? "uncertain" : false
   for (const row of items) {
     if (row.log && !view.rules.has(row.id) && (row.id === id || releasedAgreementId(row.text) === id))
       return "uncertain"

@@ -171,15 +171,18 @@ export function decideMessage(
       changes.push(...evict(ops, row, after, t))
     }
   }
-  const receipts = new Set<string>()
+  const receipts = new Map<string, number | undefined>()
   for (const change of changes.filter(recordedMessage)) {
     const { id } = change
-    receipts.add(sourceEventKey(id, source))
+    receipts.set(sourceEventKey(id, source), t)
     const rule = after.rules.get(id)
-    if (rule) receipts.add(sourceEventKey(releasedAgreementId(rule.text), source))
+    if (rule) {
+      const alias = sourceEventKey(releasedAgreementId(rule.text), source)
+      if (!receipts.has(alias)) receipts.set(alias, undefined)
+    }
     if (change.op !== "propose" && isPerson(message.speaker))
       changes.push({ op: "source", t, key, id, speaker: message.speaker })
   }
-  const used = Array.from(receipts, (ev): Op => ({ op: "used", ev }))
+  const used = Array.from(receipts, ([ev, sent]): Op => ({ op: "used", ev, sent }))
   return { outcome: first.op, ops: [...changes, ...used] }
 }

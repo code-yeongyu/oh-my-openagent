@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test"
 
 import { corrections } from "./picture"
-import { calculate, renderChange } from "./images"
+import { calculate, renderChange, type Images } from "./images"
 import { decideMessage } from "./decide"
 import { project } from "./project"
 import type { Op } from "./ops"
 import { explainAgreement } from "./explain"
 import { agreementId } from "./format"
-import { sourceEventKey } from "./events"
+import { legacyAgreementEventKey, sourceEventKey } from "./events"
 import { renderMemoryFile } from "../memfs"
 const TEXT = "Private fixture wording"
 const ID = agreementId(TEXT)
@@ -210,4 +210,62 @@ test("a marked receipt without its log waits for evidence", () => {
     expect(view.waiting).toMatchObject([{ id: ID }])
     expect(explainAgreement(view, ID, SOURCE).sourceMatch).toBe("uncertain")
   }
+})
+
+test("two conversations reuse a message id and each receipt identifies only its own send time", () => {
+  // given
+  const other = { ...SOURCE, sessionId: "second" }
+  const start = { log: undefined, picture: undefined }
+  const record = (images: Images, source: typeof SOURCE, sentAt: number) =>
+    renderChange(
+      images,
+      decideMessage(
+        calculate(images, 3).ops,
+        { op: "instruction", text: TEXT, scope: "global", source, sentAt },
+        { threshold: 3, limit: 128 },
+      ),
+    )
+  const images = record(record(start, SOURCE, 1), other, 2)
+  const view = calculate(images, 3)
+  const id = view.rows[0]?.id
+  if (!id) throw new Error("missing rule")
+  // when
+  const check = (source: typeof SOURCE, time: number) =>
+    explainAgreement(view, id, { ...source, sentAt: new Date(time).toISOString() }).sourceMatch
+  // then
+  expect([check(SOURCE, 1), check(other, 2)]).toEqual([true, true])
+  expect([check(SOURCE, 2), check(other, 1)]).toEqual(["uncertain", "uncertain"])
+  expect(explainAgreement(view, id, SOURCE).sourceMatch).toBe(true)
+  expect(explainAgreement(view, id, { ...SOURCE, messageId: "absent" }).sourceMatch).toBe(false)
+})
+
+test("a receipt without a session binding stays unchanged and cannot certify the recorded message", () => {
+  // given
+  const before = renderChange(
+    { log: undefined, picture: undefined },
+    {
+      ops: [
+        { op: "new", id: ID, key: JSON.stringify([SOURCE.messageId, 1]), t: 1, scope: "global", text: TEXT },
+        { op: "used", ev: sourceEventKey(ID, SOURCE) },
+      ],
+    },
+  )
+  // when
+  const view = calculate(before, 3)
+  const after = renderChange(before, { ops: [] })
+  // then
+  expect(after).toEqual(before)
+  expect(view.bad).toEqual([])
+  expect(explainAgreement(view, ID, SOURCE).sourceMatch).toBe("uncertain")
+})
+
+test("a date-only release receipt cannot identify the conversation", () => {
+  // given
+  const original = picture(0).replace(sourceEventKey(ID, SOURCE), legacyAgreementEventKey(ID, DATE))
+  // when
+  const view = calculate({ picture: original, log: undefined }, 3)
+  // then
+  expect(explainAgreement(original, ID, SOURCE).sourceMatch).toBe("uncertain")
+  expect(explainAgreement(view, ID, SOURCE).sourceMatch).toBe("uncertain")
+  expect(explainAgreement(view, ID, { ...SOURCE, messageId: "later" }).sourceMatch).toBe(true)
 })

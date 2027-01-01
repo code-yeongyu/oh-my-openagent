@@ -33,7 +33,7 @@ export type RuleOp =
         readonly over?: string
       })
 
-export type Op = RuleOp | { readonly op: "used"; readonly ev: string }
+export type Op = RuleOp | { readonly op: "used"; readonly ev: string; readonly sent?: number }
 
 export function recordedMessage(op: Op): op is Extract<RuleOp, { op: "new" | "again" | "breach" | "propose" }> {
   return op.op === "new" || op.op === "again" || op.op === "breach" || op.op === "propose"
@@ -63,7 +63,7 @@ export function line(op: Op): string {
 
 function encode(value: Op): string {
   const { op } = value
-  if (op === "used") return JSON.stringify({ op, ev: value.ev })
+  if (op === "used") return JSON.stringify({ op, ev: value.ev, sent: value.sent })
   const { t, id } = value
   switch (op) {
     case "source":
@@ -129,7 +129,7 @@ function known(input: unknown): input is Op {
   if (!input || typeof input !== "object") return false
   const v = input as Record<string, unknown>
   const digest = (key: unknown) => typeof key === "string" && /^[a-f0-9]{64}$/.test(key)
-  if (v.op === "used") return digest(v.ev)
+  if (v.op === "used") return digest(v.ev) && (v.sent === undefined || validTime(v.sent))
   if (!validTime(v.t) || typeof v.id !== "string" || !/^[0-9a-f]{10}$/.test(v.id)) return false
   const words = () => wording(v.text) && (v.scope === "global" || v.scope === "project")
   const author = () => v.by === "agent" || v.by === "human"

@@ -117,9 +117,16 @@ any missing receipts from older writers. Rules created here deduplicate by
 operation, ID and message key alone. In the same conversation a structured
 rule recorded first blocks its literal twin unless this version already
 recorded that message on the twin. In reverse order or across conversations
-both rules can count it. A message ID without a matching conversation and
-time is uncertain. So is a released receipt that another rule could own
-through an earlier wording or a picture still waiting for its log.
+both rules can count it.
+
+Each direct `used` receipt binds the digest of rule ID, session ID and message ID to
+the send time in `sent`. Compatibility receipts for another ID have no time.
+An older message operation without this binding stays uncertain, even if
+another session recorded the same message ID at the requested time.
+A released session and message receipt can still identify a released rule
+when no competing operation exists. A date alone cannot identify a session.
+A released receipt remains uncertain if another rule could own it through
+an earlier wording or a picture still waiting for its log.
 Source lines identify speakers for explanation only and do not establish a rule.
 
 Writers read HEAD, the index and the working tree. They collect log lines
