@@ -77,7 +77,7 @@ test("#given ten long compacted conversations #when each settles once #then only
   for (let pass = 0; pass < 2; pass++) expect(await computeUnreflectedVolumeFast(selector)).toBeLessThanOrEqual(8192)
   const conversations = await loadConversations(selector.transcriptsDir)
   expect(conversations.map((c) => c.entries.length)).toEqual(Array(10).fill(3))
-}, 30000)
+})
 
 test("#given a 2025 instruction later reversed #when leaving before speaking #then the old instruction cannot become an agreement", async () => {
   const { wiring, facts, queue } = await setup()
