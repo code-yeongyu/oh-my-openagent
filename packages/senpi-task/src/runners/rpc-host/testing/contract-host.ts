@@ -55,6 +55,13 @@ export type ContractHostOptions = {
   readonly afterMarker?: readonly Frame[]
   /** As the engine does for a connection that did not subscribe: the snapshot comes without its marker. */
   readonly unmarkedSnapshot?: boolean
+  /**
+   * As the engine does: `snapshot_marker` only when this connection holds a `subscribe_sessions` subscription with
+   * `mirror` other than `"none"`. Without it the snapshot still answers, with no marker.
+   */
+  readonly markerRequiresMirror?: boolean
+  /** Records written to the attached connection right after `attach_session` answers, before `get_snapshot`. */
+  readonly afterAttach?: readonly Frame[]
   /** The session's status in a `subscribe_sessions` snapshot ("idle" by default). */
   readonly subscribeStatus?: string
   /** Records written right behind the `subscribe_sessions` answer, before the client could read its snapshot. */
@@ -186,6 +193,7 @@ export async function withContractHost(
   const firstSnapshot = Promise.withResolvers<void>()
   const firstSubscribe = Promise.withResolvers<void>()
   const subscribers = new Map<Socket, ReadonlySet<string>>()
+  const mirroredSubscribers = new Set<Socket>()
   const streamed = (record: Frame) => `${JSON.stringify({ sessionId: "rpc-1", ...record })}\n`
   const mirrored = (mirror: ReadonlySet<string>, record: Frame) =>
     record.type === "session_status" || mirror.has(String(record.type))
@@ -295,6 +303,8 @@ export async function withContractHost(
               attachedClients.add(client)
               client.once("close", () => attachedClients.delete(client))
               respond(frame, { sessionId: "rpc-1", attached: true })
+              for (const record of options.afterAttach ?? [])
+                client.write(`${JSON.stringify({ ...record, sessionId: "rpc-1" })}\n`)
             }
             continue
           }
@@ -333,7 +343,11 @@ export async function withContractHost(
             }
             const mirror = new Set(Array.isArray(frame.mirror) ? frame.mirror.map(String) : [])
             subscribers.set(client, mirror)
-            client.once("close", () => subscribers.delete(client))
+            if (frame.mirror === "all" || mirror.size > 0) mirroredSubscribers.add(client)
+            client.once("close", () => {
+              subscribers.delete(client)
+              mirroredSubscribers.delete(client)
+            })
             const row = { type: "session_status", ...session(), status: options.subscribeStatus ?? "idle" }
             respond(frame, { subscriptionId: "sub-1", snapshot: ended ? [] : [row], seq: 0 })
             for (const record of options.afterSubscribe ?? [])
@@ -477,8 +491,10 @@ export async function withContractHost(
             const markerId = randomUUID()
             for (const record of options.beforeSnapshot ?? [])
               client.write(`${JSON.stringify({ ...record, sessionId: "rpc-1" })}\n`)
-            if (options.unmarkedSnapshot !== true)
-              client.write(`${JSON.stringify({ type: "snapshot_marker", markerId, sessionId: "rpc-1" })}\n`)
+            const marked =
+              options.unmarkedSnapshot !== true &&
+              (options.markerRequiresMirror !== true || mirroredSubscribers.has(client))
+            if (marked) client.write(`${JSON.stringify({ type: "snapshot_marker", markerId, sessionId: "rpc-1" })}\n`)
             for (const record of options.afterMarker ?? [])
               client.write(`${JSON.stringify({ sessionId: "rpc-1", ...record })}\n`)
             respond(frame, {

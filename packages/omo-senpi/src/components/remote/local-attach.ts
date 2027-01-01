@@ -174,6 +174,8 @@ export function createLocalAttach(
     const onLine = (line: JsonObject): void => {
       if (end !== undefined || routing === undefined || line["sessionId"] !== routing) return
       const type = line["type"]
+      // The mirrored subscription is only the snapshot border: status records stay off the attach stream.
+      if (type === "session_status") return
       if (type === "session_closed") return finish("session_closed")
       if (type === "session_released") return finish("peer_detached")
       if (type === "extension_ui_request") {
@@ -209,6 +211,20 @@ export function createLocalAttach(
         await connection.request({ type: "attach_session", sessionId: routing, durableSessionId: target.durableId }),
         "attach_session",
       )
+      // The engine writes snapshot_marker only for a connection that subscribed with mirror. Subscribe
+      // before the snapshot so records it already holds can be dropped and later ones kept. An older
+      // engine without subscribe_sessions still takes the snapshot; any other refusal fails the attach.
+      const subscribed = await connection.request({
+        type: "subscribe_sessions",
+        sessions: { ids: [routing] },
+        include_workers: true,
+        mirror: ["snapshot_marker"],
+        observe: true,
+      })
+      if (subscribed["success"] !== true) {
+        const code = text(subscribed["errorCode"]) ?? text(subscribed["error"])
+        if (code !== "unknown_command") dataOf(subscribed, "subscribe_sessions")
+      }
       const reply = await connection.request({ type: "get_snapshot", sessionId: routing, observe: true })
       return snapshotOf(
         reply["success"] === true

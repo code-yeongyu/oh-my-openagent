@@ -228,6 +228,39 @@ describe("a session on this device (local watch)", () => {
     })
   })
 
+  test("#given a record written between attach_session and the snapshot answer #when attach opens #then the record appears exactly once", async () => {
+    const owner = await startOwner(selfWorld())
+    const gap = { type: "message_end", id: "gap-1" }
+    await withContractHost(
+      {
+        history: [gap],
+        afterAttach: [gap],
+        afterMarker: [{ type: "agent_start", runId: "after" }],
+        markerRequiresMirror: true,
+      },
+      async (host) => {
+        const client = clientOn(owner.stateDir, fakeClock(), undefined, {
+          localAttach: createLocalAttach({ socket: host.socket, keyRoot: host.root }),
+        })
+        const opened = await client.attach(THREAD)
+        if (opened.kind !== "ok") throw new Error(`expected an attach, got ${JSON.stringify(opened)}`)
+        const inSnapshot = opened.value.snapshot.entries.filter(
+          (entry) => typeof entry === "object" && entry !== null && "id" in entry && entry["id"] === "gap-1",
+        ).length
+        const events = reader(opened.value.events)
+        const first = await events.next("the first record after the snapshot")
+        const inEvents = first !== "done" && first.kind === "record" && first.record["id"] === "gap-1" ? 1 : 0
+        expect(inSnapshot + inEvents).toBe(1)
+        expect(inSnapshot).toBe(1)
+        expect(first).toEqual({
+          kind: "record",
+          record: { type: "agent_start", runId: "after", sessionId: "rpc-1" },
+        })
+        await opened.value.detach()
+      },
+    )
+  })
+
   test("#given another marker before the snapshot's answer #when attach opens #then only what lies before its own marker is left out", async () => {
     const owner = await startOwner(selfWorld())
     const beforeSnapshot = [{ type: "agent_start", runId: "covered" }]
