@@ -20,6 +20,8 @@ export interface MemoryCommandUi {
 
 /** Structural slice of senpi's ExtensionCommandContext the memory commands read. */
 export interface MemoryCommandContext {
+  readonly commandStartedAt?: number
+  readonly inputSender?: unknown
   readonly mode?: string
   readonly hasUI?: boolean
   readonly cwd?: string
@@ -89,6 +91,7 @@ export interface MemoryCommandSettings {
 export interface MemoryCommandDeps {
   readonly logger?: Pick<ComponentLogger, "error">
   /** Bound identity for a session; undefined when the session has no memory binding. */
+  canAnswerQuestions?(sessionId: string, sender?: string, mode?: string): boolean
   contextForSession(sessionId: string): MemoryCommandIdentity | undefined
   /** Config-resolved identity for `/memfs init`, which may run before any binding exists. */
   resolveIdentity?(): MemoryCommandIdentity | undefined

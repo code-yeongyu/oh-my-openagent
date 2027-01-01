@@ -1,7 +1,7 @@
 import { GitMemoryRepo } from "../git"
 import { applyFactsBatch, type FactsBatch } from "../facts/extraction"
 import type { FactsApplyRecovery } from "../facts/mutation-plan"
-import { decideCommand, type AgreementCommand } from "./decide"
+import { decideCommand, type AgreementCommand, type Decision } from "./decide"
 import { renderChange, ledgerInput } from "./images"
 import { pickAgreementQuestions } from "./questions"
 import { publish } from "./publication"
@@ -65,12 +65,18 @@ repo.pathState.writeWorktreeIfIdentity = async (...args) => {
 }
 if (save) {
   await withLedgerLock(repo, undefined, () =>
-    publish(
+    publish<Decision>(
       repo,
       author,
       save === "recovery"
         ? undefined
         : async (before) => {
+            if (askAt) {
+              const batch = pickAgreementQuestions(ledgerInput(before).ops, 3, askAt)
+              if (!batch) throw Error("No questions")
+              const value = { outcome: "ignored" as const, ops: [batch.line] }
+              return { value, images: renderChange(before, value), message: "Record questions" }
+            }
             if (!command) throw Error("Missing test command")
             const value = decideCommand(ledgerInput(before).ops, command, 1800000000000)
             return { value, images: renderChange(before, value), message: "Record agreement" }
@@ -87,16 +93,5 @@ if (save) {
       await pause("plan")
     },
   })
-else if (askAt)
-  await changeLedger(
-    repo,
-    author,
-    (ops) => {
-      const batch = pickAgreementQuestions(ops, 3, askAt)
-      if (!batch) throw Error("No questions")
-      return { outcome: "ignored", ops: [batch.line] }
-    },
-    { writer: "agreement-questions" },
-  )
 else if (command) await changeLedger(repo, author, (ops) => decideCommand(ops, command, 1800000000000))
 throw new Error("Did not reach write " + step)

@@ -18,20 +18,29 @@ export function indexRefusals(refusals: readonly Refusal[], answers: readonly An
   }
 
   const latest = new Map<string, number>()
+  const dismissed = new Map<string, number>()
+  const messages = new Map(refusals.map((h) => [h.id, h.key]))
   for (const reply of answers) {
     if (reply.result !== "no") continue
     const key = reply.id + ":" + reply.speaker
-    latest.set(key, Math.max(latest.get(key) ?? -Infinity, reply.t))
+    // A slash dismissal cites the held message itself. Older replies with their
+    // own message key also rejected earlier instructions with the same words.
+    const times = reply.key === messages.get(reply.id) ? dismissed : latest
+    times.set(key, Math.max(times.get(key) ?? -Infinity, reply.t))
   }
   const barriers: Barrier[] = []
   for (const h of refusals) {
     if (!h.why || h.why === "unknown_speaker") continue
-    const until = Math.max(h.t, latest.get(h.id + ":" + read(h).who) ?? h.t)
+    const key = h.id + ":" + read(h).who
+    const until = Math.max(h.t, latest.get(key) ?? h.t, dismissed.get(key) ?? h.t)
     if (until > h.t || h.why !== "no_target") barriers.push({ ...h, until })
   }
   barriers.sort(precedence)
   const byMessage = Map.groupBy(barriers, (h) => h.key)
-  const declines = barriers.filter((h) => h.until > h.t)
+  const declines = barriers.flatMap((h) => {
+    const until = latest.get(h.id + ":" + read(h).who)
+    return until !== undefined && until > h.t ? [{ ...h, until }] : []
+  })
   const byWords = Map.groupBy(declines, (h) => read(h).words)
   const messageMatch = (p: Proposal, onlyNo = false) =>
     byMessage.get(p.key)?.find((h) => (!onlyNo || h.until > h.t) && sameProposal(h, p, read(h), read(p)))

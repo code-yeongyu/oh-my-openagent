@@ -1,5 +1,7 @@
 import {
-  episodes,
+  agreementQuestions,
+  answerAgreementQuestion,
+  transcriptAttribution,
   holdText,
   agreementModelText,
   agreementDisplayText,
@@ -12,6 +14,8 @@ import {
   type AgreementCommand,
   type Ledger,
 } from "@oh-my-opencode/memory-core"
+import { createMemoryWriterLock } from "../engine-session"
+import { resolveFactsAgreements } from "../facts-agreements"
 import { explain } from "./agreements-explain"
 import { hasGitRepo, openRepo } from "./repo"
 import {
@@ -56,23 +60,42 @@ export function registerAgreementsCommand(pi: MemoryCommandPort, deps: MemoryCom
         settings.agreements.needs_human_threshold
       const clock = () => deps.now?.() ?? Date.now()
       if (verb === "explain") return explain(repo, ctx, rest, threshold, clock())
-      const list = async () => renderList(await readLedger(repo, "HEAD", { threshold }), clock())
+      const sessionId = sessionIdOf(ctx)
+      const person = transcriptAttribution("person", ctx.inputSender, args)
+      const enabled =
+        ctx.hasUI === true &&
+        sessionId &&
+        deps.canAnswerQuestions?.(sessionId, person.sender?.id, ctx.mode) !== false &&
+        person.origin === "person" &&
+        (settings.agents[identity.identity]?.facts?.enabled ?? settings.facts.enabled) &&
+        resolveFactsAgreements({ memory: settings }, identity.identity).enabled
+      const list = async () =>
+        renderList(await readLedger(repo, "HEAD", { threshold }), clock(), !!enabled, person.sender)
       try {
         if (verb === "list" && !rest.length) return respond(ctx, await list())
-        const command = commandFor(verb, args.trim().slice(verb.length).trim())
+        const reply = /^(?:drop\s+question\s+([a-f0-9]{10})|answer\s+([a-f0-9]{10})\s+(.+))$/u.exec(args.trim())
+        const question = reply?.[1] ?? reply?.[2]
+        const sent = ctx.commandStartedAt ?? clock()
+        const command =
+          question && enabled
+            ? { op: "answer" as const, id: question, text: reply?.[3] }
+            : commandFor(verb, args.trim().slice(verb.length).trim())
         if (typeof command === "string") return respond(ctx, command, "error")
-        const sessionId = sessionIdOf(ctx)
         const result = await changeLedger(
           repo,
           { agentId: identity.identity, authorName: "Human" },
           (ops) => {
+            if (command.op === "answer")
+              return answerAgreementQuestion(ops, command.id, command.text, sent, clock(), person.sender)
             const decision = decideCommand(ops, command, clock())
             if (!decision.ops.length && command.op !== "add") throw new Error("no agreement has id " + command.id)
             return decision
           },
           {
             threshold,
-            locksDir: identity.identityPaths.locks,
+            ...(command.op === "answer"
+              ? { lock: createMemoryWriterLock(identity.identity, identity.identityPaths, {}) }
+              : { locksDir: identity.identityPaths.locks }),
             ...(sessionId && { provenance: { sessionId, userTurns: 0 } }),
           },
         )
@@ -92,7 +115,7 @@ export function registerAgreementsCommand(pi: MemoryCommandPort, deps: MemoryCom
   })
 }
 
-function renderList(view: Ledger, now: number): string {
+function renderList(view: Ledger, now: number, enabled: boolean, sender?: { id: string }): string {
   const current = (row: { text: string }) => !ended(row, now)
   const lines: string[] = []
   for (const [label, rows] of [
@@ -120,10 +143,14 @@ function renderList(view: Ledger, now: number): string {
       if (label !== "Ended" && row.proposal) lines.push("  Proposed retirement: " + displayLine(row.proposal.reason))
     }
   }
-  for (const item of episodes(view, now)) {
-    if (item.kind === "refusal" && item.rule.why)
-      lines.push(item.rule.id + "  " + agreementDisplayText(item.rule), holdText(item.rule.why))
-  }
+  if (enabled)
+    for (const rule of agreementQuestions(view, now, sender)) {
+      if (rule.why)
+        lines.push(
+          "Question " + rule.id + "  " + (rule.quote ? displayLine(rule.quote) : agreementDisplayText(rule)),
+          holdText(rule.why),
+        )
+    }
   const waiting = view.waiting.filter(current)
   if (waiting.length) lines.push("Waiting for sync", ...waiting.map(agreementModelText))
   return lines.join("\n") || "no agreements yet; /agreements add <text> records one in your words"

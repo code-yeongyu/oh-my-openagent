@@ -27,15 +27,7 @@ export function wishMarker(proposal: AgreementProposal, id: string, words: strin
   const { sessionId, messageId } = proposal.candidate.source
   const said = proposal.evidence(sessionId, messageId)
   if (said?.origin !== "person" || !said.sentAt || !said.text) return
-  const prose = said.text.replace(
-    /"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\p{L})'[^']*'(?!\p{L})|「[^」]*」|\x60[^\x60]*\x60/gu,
-    " ",
-  )
-  const tokens = prose.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
-  const korean = (word: string) => /\p{Script=Hangul}/u.test(word)
-  const hangul = tokens.filter(korean).length
-  const latin = tokens.filter((word) => /^\p{Script=Latin}+$/u.test(word)).length
-  const language = (hangul >= 2 && korean(tokens.at(-1) ?? "")) || (hangul > 0 && hangul >= latin) ? "ko" : "en"
+  const language = wishLanguage(said.text)
   const date = said.sentAt.slice(0, 10)
   return {
     words: excerpt(words),
@@ -183,4 +175,13 @@ export function learningNotice(korean: boolean) {
   return korean
     ? "이 모델은 새 규칙을 배우지 않아요. /agreements add로 직접 추가해 주세요."
     : "This model doesn’t learn new rules. Use /agreements add to add one by hand."
+}
+
+export function wishLanguage(text: string) {
+  const prose = text.replace(/"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\p{L})'[^']*'(?!\p{L})|「[^」]*」|\x60[^\x60]*\x60/gu, " ")
+  const tokens = prose.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
+  const korean = (word: string) => /\p{Script=Hangul}/u.test(word)
+  const hangul = tokens.filter(korean).length
+  const latin = tokens.filter((word) => /^\p{Script=Latin}+$/u.test(word)).length
+  return (hangul >= 2 && korean(tokens.at(-1) ?? "")) || (hangul > 0 && hangul >= latin) ? "ko" : "en"
 }

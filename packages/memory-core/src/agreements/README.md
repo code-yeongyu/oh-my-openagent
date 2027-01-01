@@ -207,19 +207,21 @@ flag episode even if the count never falls below threshold on this device.
 ## Held questions
 
 A refusal about a missing subject, a missing limit or a conflict stores a
-masked excerpt of up to 240 characters. If the proposed rule omits a limit,
-the question asks only which limit to include. Unquoted refusals remain available in the list.
-An interactive turn can reserve the newest three open questions for its
-speaker. The writer checks the log under the memory lock and commits one
-`asked` line before returning the note. A crash can cost a day of delivery.
+masked excerpt of up to 240 characters. Unquoted refusals remain in the list.
+After the first eligible reply, the program shows the speaker up to three
+questions, newest first. It writes one `asked` line under the memory lock
+after display. A crash during the write can repeat the notice.
 The local calendar day covers the whole memory. Each question gets at most
 two distinct days. Offline devices can repeat a question until they sync.
 After sync each counts the union of days for each ID.
 
-The note lives in the system memory block for one turn. The reservation
-records the instant in `at`. A day alone still counts against delivery limits
-but cannot prove that a reply came later. Only the same speaker can answer
-an open, unexpired question after a recorded reservation.
+Questions stay out of the prompt. The display time in `at` lets the writer
+check that the speaker answered later. A day alone counts against delivery
+limits but cannot establish that order. Questions expire after 14 days.
+`/agreements drop question <id>` records a no keyed to the original message.
+Other reports of that proposal cannot turn it into a rule.
+`/agreements answer <id> <complete new rule>` adds the supplied project rule
+and records the answer in one commit. Existing rules still require manual edits.
 
 When reading older logs, an explicit no or task-only answer has an `answer` with result `no`.
 The latest no from that speaker excludes earlier reports of the same

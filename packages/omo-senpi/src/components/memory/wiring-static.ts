@@ -47,6 +47,7 @@ import type { MemoryIdentityContext } from "./context"
 import { createMemoryPromptHandler as createPromptHandler } from "./prompt"
 import { createMemoryNoticeInputs } from "./wiring-notice-inputs"
 import { createProjectionPins, PROJECTION_PIN_ENTRY_TYPE } from "./projection-pin"
+import { isOneShotSurface } from "./transient-identity"
 import { registerQuestionTurns } from "./question-turns"
 import { projectionLimits } from "./projection-limits"
 import { resolveMemoryModelRegistry } from "./model-registry-resolver"
@@ -136,8 +137,9 @@ export function registerMemoryStatic(input: {
     ...(entryApi === undefined ? {} : { appendEntry: (customType, data) => entryApi.appendEntry(customType, data) }),
     onWarn: (message, detail) => options.logger?.warn(message, detail),
   })
-  const wishTurns = registerQuestionTurns(pi, options.env, true)
-  const attending = new Map<string, { dir: string }>()
+  const wishTurns = registerQuestionTurns(pi, options.env)
+  type Window = { dir: string; person?: { sender?: { id: string } }; questions?: () => Promise<void> }
+  const attending = new Map<string, Window>()
   const promptHandler = createPromptHandler({
     resolveContext,
     cache: promptCache,
@@ -159,22 +161,6 @@ export function registerMemoryStatic(input: {
         sessionId,
         error: error instanceof Error ? error.message : String(error),
       })
-    },
-    questionTurn: registerQuestionTurns(pi, options.env),
-    reserveQuestions: async (context, person, used) => {
-      const settings = loadCommandSettings().settings
-      const { enabled, policy } = resolveFactsAgreements({ memory: settings }, context.identity)
-      if (!enabled) return
-      const budget = (settings.agents[context.identity]?.compile_warn_tokens ?? settings.compile_warn_tokens) * 4
-      if (used >= budget) return
-      const { reserveQuestions } = await import("#omo-memory-commands-runtime")
-      return reserveQuestions(
-        context,
-        policy.needsHumanThreshold,
-        person.sender,
-        budget - used,
-        options.now ?? Date.now,
-      )
     },
     ...noticeInputs,
   })
@@ -204,28 +190,35 @@ export function registerMemoryStatic(input: {
         ) {
           const dir = context.identityPaths.notices
           const ui = readUi(eventCtx)
-          const owner = { dir }
+          const owner: Window = { dir, person: { sender: turn.sender } }
           attending.set(id, owner)
-          const { factsRun } = await import("#omo-memory-commands-runtime")
+          const { factsRun, reserveQuestions } = await import("#omo-memory-commands-runtime")
+          const surface = {
+            window: attending,
+            sender: turn.sender?.id,
+            show(line: string) {
+              if (
+                attending.get(id) !== owner ||
+                unattended.has(id) ||
+                resolveContext(id)?.identityPaths.notices !== dir ||
+                (activeSession.current && activeSession.current !== id)
+              )
+                return false
+              if (eventCtx.mode === "rpc") {
+                if (!ui) return false
+                ui.notify(line, "warning")
+              } else entryApi.appendEntry(AGREEMENT_FLAGGED_ENTRY_TYPE, { wish: line })
+              return true
+            },
+          }
+          owner.questions = async () => {
+            const memory = loadCommandSettings().settings
+            const { enabled, policy } = resolveFactsAgreements({ memory }, context.identity)
+            if (!enabled || !(memory.agents[context.identity]?.facts?.enabled ?? memory.facts.enabled)) return
+            await reserveQuestions(context, policy.needsHumanThreshold, turn, surface.show, options.now ?? Date.now)
+          }
           await factsRun
-            .attendWishes(dir, id, {
-              window: attending,
-              sender: turn.sender?.id,
-              show(line) {
-                if (
-                  attending.get(id) !== owner ||
-                  unattended.has(id) ||
-                  resolveContext(id)?.identityPaths.notices !== dir ||
-                  (activeSession.current && activeSession.current !== id)
-                )
-                  return false
-                if (eventCtx.mode === "rpc") {
-                  if (!ui) return false
-                  ui.notify(line, "warning")
-                } else entryApi.appendEntry(AGREEMENT_FLAGGED_ENTRY_TYPE, { wish: line })
-                return true
-              },
-            })
+            .attendWishes(dir, id, surface)
             .catch((error) => ctx.logger.warn("Agreement notice unavailable", { error }))
         }
         const ui = isRecord(eventCtx) && eventCtx.hasUI === true && readUi(eventCtx)
@@ -238,6 +231,23 @@ export function registerMemoryStatic(input: {
     },
     { previewSafe: true },
   )
+  pi.on("agent_end", async (payload, eventCtx) => {
+    const owner = attending.get(sessionIdFrom(eventCtx) ?? "")
+    if (!owner?.questions || !isRecord(payload) || payload.willRetry) return
+    const ask = owner.questions
+    delete owner.questions
+    const last = Array.isArray(payload.messages) ? payload.messages.at(-1) : undefined
+    if (
+      payload.aborted ||
+      !isRecord(last) ||
+      last.role !== "assistant" ||
+      last.stopReason === "toolUse" ||
+      last.stopReason === "error" ||
+      last.stopReason === "aborted"
+    )
+      return
+    await ask().catch((error) => ctx.logger.warn("Agreement questions unavailable", { error }))
+  })
   // Recall owns a SEPARATE before_agent_start handler registered AFTER the projection handler:
   // senpi merges one message per handler in registration order, so the hint lands last and the
   // prompt handler stays the only writer of systemPrompt.
@@ -366,6 +376,19 @@ export function registerMemoryStatic(input: {
   )
   registerMemoryCommands(pi, {
     logger: ctx.logger,
+    now: options.now,
+    canAnswerQuestions(id, sender, mode) {
+      const context = resolveContext(id)
+      const window = attending.get(id)
+      return (
+        !!context &&
+        !context.oneShot &&
+        context.binding.identity === context.identity &&
+        !unattended.has(id) &&
+        !isOneShotSurface({ pi, env: options.env }) &&
+        (window ? !!window.person && window.person.sender?.id === sender : mode !== "rpc")
+      )
+    },
     contextForSession: (sessionId) => asCommandIdentity(resolveContext(sessionId)),
     resolveIdentity: () =>
       activeSession.current === undefined ? undefined : asCommandIdentity(resolveContext(activeSession.current)),

@@ -1,11 +1,16 @@
+import { randomBytes } from "node:crypto"
+import { plainText } from "../display-text"
+import { normalizeAgreementText } from "./format"
+import { DEFAULT_AGREEMENTS_POLICY } from "./types"
+import type { Decision } from "./decide"
 import { instruction, sameInstruction, sameProposal, type Span } from "./proposal"
 import { effectiveLog } from "./effective-log"
 import { sameSpeaker } from "./admission-match"
 import { episodes } from "./episodes"
 import type { AdmissionResult } from "./admission"
 import { compareOps, messageKey, messageRuleId, type HoldReason, type Op } from "./ops"
-import { project } from "./project"
-import { speakerName } from "./row-fields"
+import { project, type Projection } from "./project"
+import { speakerName, speakerId, decode, encode, canonicalInput, ended } from "./row-fields"
 
 export function pickAgreementQuestions(ops: readonly Op[], threshold: number, now: number, sender?: { id: string }) {
   const day = localDay(now)
@@ -21,22 +26,14 @@ export function pickAgreementQuestions(ops: readonly Op[], threshold: number, no
       days.set(id, seen)
     }
   }
-  const from = sender && speakerName(sender)
-  const questions = episodes(project(log, { threshold }), now)
-    .flatMap((item) => (item.kind === "refusal" ? [item.rule] : []))
+  const questions = agreementQuestions(project(log, { threshold }), now, sender)
     .sort((a, b) => compareOps(b, a))
     .flatMap((rule) => {
       const { id, why, quote, t } = rule
       if (!quote || !why || why === "unknown_speaker") return []
       const asked = new Set((rule.aliases ?? [id]).flatMap((alias) => [...(days.get(alias) ?? [])]))
-      if (asked.size >= 2 || !sameSpeaker(rule, from)) return []
-      const recommendation =
-        why === "missing_limit"
-          ? "ask which limit to include"
-          : why === "conflict"
-            ? "replace the older rule with the newer one"
-            : "keep it for that task only"
-      return [{ id, day: localDay(t), quote, why, recommendation }]
+      if (asked.size >= 2) return []
+      return [{ id, day: localDay(t), quote, why, target: rule.target }]
     })
     .slice(0, 3)
   if (questions.length)
@@ -85,4 +82,63 @@ export function question(
   const evidence = why === "unknown_speaker" ? {} : { quote: boundedQuote(quote), span }
   const refusal: Op = { op: "refuse", t, key, id, text, why, ...(conflict && { target }), ...evidence }
   return { outcome: `held_${why}`, id, ops: [refusal] }
+}
+
+export function agreementQuestions(view: Projection, now: number, sender?: { id: string }) {
+  const from = sender && speakerName(sender)
+  return episodes(view, now).flatMap((item) =>
+    item.kind === "refusal" && item.rule.why && sameSpeaker(item.rule, from) ? [item.rule] : [],
+  )
+}
+
+export function answerAgreementQuestion(
+  ops: readonly Op[],
+  id: string,
+  text: string | undefined,
+  sent: number,
+  now: number,
+  sender?: { id: string },
+): Decision {
+  const view = project(ops, { threshold: DEFAULT_AGREEMENTS_POLICY.needsHumanThreshold })
+  const question = agreementQuestions(view, now, sender).find((q) => q.id === id || q.aliases?.includes(id))
+  const asked = ops.some(
+    (o) =>
+      o.op === "asked" && o.ids.includes(id) && o.at !== undefined && o.at < sent && question && o.at >= question.t,
+  )
+  if (!question?.quote || question.why === "unknown_speaker" || !asked)
+    throw Error("No open question shown to you with that number.")
+  const from = decode(question.text).from
+  const answer: Extract<Op, { op: "answer" }> = {
+    op: "answer",
+    t: sent,
+    id,
+    speaker: from ? `person:${speakerId(from)}` : "person",
+    key: question.key,
+    quote: "/agreements drop question " + id,
+    result: "no",
+  }
+  if (text === undefined) return { outcome: "answer", ops: [answer] }
+
+  const fields = decode(canonicalInput(text))
+  if (fields.from) throw Error("Leave out who said it.")
+  const rule = encode({ ...fields, from })
+  const key = normalizeAgreementText(rule)
+  if (
+    ended({ text: rule }, now) ||
+    view.drops.has(key) ||
+    [...view.rules.values()].some((r) => normalizeAgreementText(r.text, r.literal) === key)
+  )
+    throw Error("That rule already exists or ended. Review /agreements before changing it.")
+  return {
+    outcome: "add",
+    ops: [
+      { op: "add", id: randomBytes(5).toString("hex"), scope: "project", t: sent, text: rule },
+      {
+        ...answer,
+        result: "rule",
+        key: messageKey("answer " + id, sent),
+        quote: boundedQuote(plainText("/agreements answer " + id + " " + text)),
+      },
+    ],
+  }
 }

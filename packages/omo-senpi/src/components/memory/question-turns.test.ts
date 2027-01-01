@@ -14,6 +14,7 @@ import {
   memorySettings,
   sessionContext,
 } from "./memory.test-support"
+import { fakeCommandContext, invoke } from "./commands/commands.test-support"
 import { createMemoryWiring } from "./wiring"
 
 const now = new Date(2027, 0, 1, 12).getTime()
@@ -57,6 +58,12 @@ async function setup() {
       budget = 30000,
       preview = false,
       foreign = false,
+      attended = true,
+      aborted = false,
+      fail = false,
+      facts = true,
+      agreements = true,
+      sender = "",
     } = {},
   ) => {
     const pi = new MemoryFakeExtensionAPI()
@@ -64,25 +71,70 @@ async function setup() {
       sessions: new Map([
         [id, { context: foreign ? { ...context, binding: { ...context.binding, identity: "other" } } : context }],
       ]),
-      loadConfig: () => loadedMemoryConfig(memorySettings({ compile_warn_tokens: budget })),
+      loadConfig: () =>
+        loadedMemoryConfig(
+          memorySettings({
+            compile_warn_tokens: budget,
+            facts: { ...memorySettings().facts, enabled: facts },
+            agreements: { ...memorySettings().agreements, enabled: agreements },
+          }),
+        ),
       cwd: () => repo.dir,
       env: child ? { OMO_SENPI_TASK_RPC_CHILD: "1" } : {},
       now: () => now,
     })
     wiring.registerStatic(pi, componentContext())
-    const session = sessionContext({ sessionId: id })
-    const ctx = { ...session, hasUI, sessionManager: { ...session.sessionManager, getBranch: () => [] } }
-    await pi.dispatch("input", { type: "input", inputId: id, text: prompt, source, attribution }, ctx)
+    const notifications: { message: string; level: string }[] = []
+    const session = sessionContext({ sessionId: id, notifications })
+    const ctx = {
+      ...session,
+      mode: source === "rpc" ? "rpc" : "tui",
+      ui: { ...session.ui, setStatus() {} },
+      hasUI,
+      sessionManager: { ...session.sessionManager, getBranch: () => [] },
+    }
+    await pi.dispatch("session_start", { attended }, ctx)
+    await pi.dispatch(
+      "input",
+      {
+        type: "input",
+        inputId: id,
+        text: prompt,
+        source,
+        attribution,
+        inputSender: sender ? { id: sender } : undefined,
+      },
+      ctx,
+    )
     const [result] = await pi.dispatch(
       "before_agent_start",
       { type: "before_agent_start", systemPrompt, prompt, trigger, preview },
       ctx,
     )
+    const lines = () => [
+      ...notifications.map((n) => n.message).filter((m) => m.includes("/agreements")),
+      ...pi.entries.flatMap((e) =>
+        e.data && typeof e.data === "object" && "wish" in e.data ? [String(e.data.wish)] : [],
+      ),
+    ]
+    expect(lines()).toEqual([])
+    if (fail)
+      pi.appendEntry = () => {
+        throw Error("window closed")
+      }
+    await pi.dispatch(
+      "agent_end",
+      { type: "agent_end", aborted, messages: [{ role: "assistant", stopReason: "stop" }] },
+      ctx,
+    )
+    if (source === "rpc" && attribution === "agent") {
+      const commandCtx = { ...fakeCommandContext({ sessionId: id }), mode: "rpc" }
+      expect(await invoke(pi, "agreements", "list", commandCtx)).not.toContain(quote)
+    }
     await wiring.onSessionShutdown({ sessionId: id, reason: "quit", deadlineAt: Date.now() + 5000, eventCtx: ctx })
     const projection = result as { message?: { content: string }; systemPrompt: string }
     const content = projection.message?.content ?? ""
-    const fields = (content + "\n" + projection.systemPrompt).split("\n").find((line) => line.startsWith("[{"))
-    return { questions: fields ? JSON.parse(fields) : [], content, prompt: projection.systemPrompt }
+    return { questions: lines(), content, prompt: projection.systemPrompt }
   }
   return { turn, repo }
 }
@@ -93,7 +145,11 @@ test("two interactive starts deliver once, only to the speaker, and silence admi
   // when
   const results = await Promise.all([turn("left"), turn("right")])
   // then
-  expect(results.flatMap((r) => r.questions)).toMatchObject([{ quote, why: "no_target", day: "2027-01-01" }])
+  const shown = results.flatMap((r) => r.questions)
+  expect(shown).toHaveLength(1)
+  expect(shown[0]).toContain(quote)
+  expect(shown[0]).toContain("2027-01-01")
+  expect(shown[0]).not.toContain("Private message")
   const view = await readLedger(repo)
   expect(view.ops.filter((o) => o.op === "asked")).toHaveLength(1)
   expect(view.refused).toHaveLength(2)
@@ -106,6 +162,13 @@ test("only a person at the bound interactive parent can consume today's batch", 
   // when
   for (const options of [
     { child: true },
+    { source: "scheduled" },
+    { source: "rpc", attribution: "agent" },
+    { attended: false },
+    { aborted: true },
+    { agreements: false },
+    { facts: false },
+    { fail: true },
     { hasUI: false },
     { attribution: "agent" },
     { source: "extension" },
@@ -115,27 +178,34 @@ test("only a person at the bound interactive parent can consume today's batch", 
     { prompt: "<hc from=other>hello" },
   ]) {
     const result = await turn("blocked", options)
+    expect(result.questions).toEqual([])
     expect(result.content + result.prompt).not.toContain(quote)
+    expect(result.questions).toEqual([])
     expect(result.content + result.prompt).not.toContain("Private message from another person")
   }
   // then
   expect((await readLedger(repo)).ops.some((o) => o.op === "asked")).toBe(false)
-  expect((await turn("person")).questions).toMatchObject([{ quote }])
+  expect((await turn("person")).questions).toHaveLength(1)
 })
 
-test("a full memory block keeps the rule and leaves the batch for a later turn", async () => {
+test("the RPC speaker sees only their own question after the answer even when the prompt is full", async () => {
   // given
   const { turn, repo } = await setup()
   // when
-  const result = await turn("full", { budget: 1 })
+  const result = await turn("rpc", { source: "rpc", prompt: "다시 확인해 줘", sender: "two", budget: 1 })
   // then
   expect(result.prompt).toContain(rule)
-  expect(result.questions).toEqual([])
-  expect((await readLedger(repo)).ops.some((o) => o.op === "asked")).toBe(false)
-  expect((await turn("room")).questions).toMatchObject([{ quote }])
+  expect(result.questions).toHaveLength(1)
+  expect(result.questions[0]).toContain("Private message from another person")
+  expect(result.questions[0]).not.toContain(quote)
+  expect(result.questions[0]).toMatch(/\p{Script=Hangul}/u)
+  const asked = (await readLedger(repo)).ops.find((o) => o.op === "asked")
+  expect(result.questions[0]).toContain("/agreements drop question " + asked?.ids[0])
+  expect(result.questions[0]).toContain("/agreements answer " + asked?.ids[0])
+  expect((await turn("room")).questions).toEqual([])
 })
 
-test("the question lasts one turn and never enters persisted messages", async () => {
+test("the question never enters prompt or model messages", async () => {
   // given
   const { turn } = await setup()
   // when
@@ -143,6 +213,6 @@ test("the question lasts one turn and never enters persisted messages", async ()
   const later = await turn("parent", { attribution: "agent", systemPrompt: first.prompt })
   // then
   expect(first.content).not.toContain(quote)
-  expect(first.prompt).toContain(quote)
+  expect(first.prompt).not.toContain(quote)
   expect(later.prompt + later.content).not.toContain(quote)
 })

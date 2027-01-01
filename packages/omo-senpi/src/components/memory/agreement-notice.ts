@@ -26,7 +26,11 @@ export const renderAgreementFlaggedEntry: EntryRenderer<AgreementNoticeRecord | 
   if ("wish" in record)
     return {
       render: (width: number) =>
-        wrapTextWithAnsi(theme.fg("warning", stripDisplayControls(normalizeRendererText(record.wish))), width),
+        record.wish
+          .split("\n")
+          .flatMap((line) =>
+            wrapTextWithAnsi(theme.fg("warning", stripDisplayControls(normalizeRendererText(line))), width),
+          ),
       invalidate: () => {},
     }
   const text = stripDisplayControls(normalizeRendererText(record.text))

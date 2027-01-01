@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { answerAgreementQuestion } from "./questions"
 import { decideCommand } from "./decide"
 import { draw, takeOver } from "./picture"
 import { parseAgreementsLedger, serializeAgreementsLedger } from "./format"
@@ -201,4 +202,19 @@ test("recognizing an existing rule without saving a reply leaves the question op
   // then
   expect(ops).toEqual(before)
   expect(view().refused.map((r) => r.id)).toEqual([question])
+})
+
+test("dismissing a question leaves an independent rule with the same instruction in force", () => {
+  // given
+  const { ops, view, save, ask } = history()
+  const old = save("Earlier", start, { text: "Check", about: "Labels" })
+  const question = save("Check it", start + 1, { text: "Check", about: "Labels", conflictsWith: old.id })
+  ask()
+  if (!old.id || !question.id) throw Error("Missing conflict")
+  // when
+  ops.push(...answerAgreementQuestion(ops, question.id, undefined, start + 11, start + 11).ops)
+  // then
+  expect(view().refused).toHaveLength(0)
+  expect(view().rows.map((r) => r.id)).toEqual([old.id])
+  expect(save("Check it", start + 1, { text: "Verify", about: "Labels" }).ops).toEqual([])
 })

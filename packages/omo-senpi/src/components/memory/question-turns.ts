@@ -4,11 +4,7 @@ import { isOneShotSurface } from "./transient-identity"
 import { sessionIdFrom, isRecord } from "./wiring-context"
 
 // The current message enters the branch only after before_agent_start.
-export function registerQuestionTurns(
-  pi: SenpiExtensionAPI,
-  env: Record<string, string | undefined>,
-  allowRpc = false,
-) {
+export function registerQuestionTurns(pi: SenpiExtensionAPI, env: Record<string, string | undefined>) {
   const pending = new Map<string, { inputId: string; text: string; sender?: { id: string } }>()
   pi.on("input", (event, ctx) => {
     const id = sessionIdFrom(ctx)
@@ -17,8 +13,7 @@ export function registerQuestionTurns(
     if (
       !isRecord(event) ||
       event.attribution !== "user" ||
-      (event.source !== "interactive" &&
-        !(allowRpc && event.source === "rpc" && isRecord(ctx) && ctx.mode === "rpc")) ||
+      (event.source !== "interactive" && !(event.source === "rpc" && isRecord(ctx) && ctx.mode === "rpc")) ||
       event.chainCount !== undefined ||
       typeof event.inputId !== "string" ||
       typeof event.text !== "string" ||
@@ -47,6 +42,6 @@ export function registerQuestionTurns(
       isOneShotSurface({ pi, env })
     )
       return
-    return { sender: input.sender }
+    return input
   }
 }

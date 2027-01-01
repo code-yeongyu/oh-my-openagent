@@ -452,3 +452,102 @@ test("an old unquoted question and one asked on two days remain listed", async (
   // then
   for (const id of ids) expect(list).toContain(id)
 })
+
+test.each(["drop question", "answer"])(
+  "only an open question shown before /agreements %s can be answered",
+  async (verb) => {
+    // given
+    const { repo, run, deps } = await setup()
+    const now = deps.now?.() ?? 0
+    const id = "abcd123456"
+    const text = "Check the labels on boxes"
+    const cmd = verb + " " + id + (verb === "answer" ? " " + text : "")
+    const author = { agentId: "test", authorName: "test" }
+    await changeLedger(repo, author, () => ({
+      outcome: "ignored",
+      ops: [
+        {
+          op: "refuse",
+          t: now - 20,
+          key: JSON.stringify(["m", now - 20]),
+          id,
+          text: "Check",
+          quote: "Always check it",
+          why: "no_target",
+        },
+      ],
+    }))
+    // when
+    await run(cmd)
+    expect((await readLedger(repo)).ops).toHaveLength(1)
+    await changeLedger(repo, author, () => ({
+      outcome: "ignored",
+      ops: [{ op: "asked", day: new Date(now).toISOString().slice(0, 10), at: now, ids: [id] }],
+    }))
+    await run(cmd)
+    expect((await readLedger(repo)).ops).toHaveLength(2)
+    deps.now = () => now + 1
+    expect(await run("list")).toContain("Always check it")
+    await run(cmd)
+    const head = await repo.head()
+    await run("answer " + id + " A different rule")
+    // then
+    expect(await repo.head()).toBe(head)
+    const view = await readLedger(repo)
+    expect(view.refused).toHaveLength(0)
+    expect(view.rows.map((row) => row.text)).toEqual(verb === "answer" ? [text] : [])
+    expect(view.ops.filter((o) => o.op === "answer")).toMatchObject([{ id, result: verb === "answer" ? "rule" : "no" }])
+  },
+)
+
+test("a stranger, a later retirement and expiry each block an answer", async () => {
+  // given
+  const { repo, run, pi, ctx, deps } = await setup()
+  const now = deps.now?.() ?? 0
+  await run("add Check labels")
+  const target = (await readLedger(repo)).rows[0]?.id
+  if (!target) throw Error("Missing target")
+  const id = "aa11112222"
+  const other = "bb11112222"
+  const quote = "Check the front"
+  await changeLedger(repo, { agentId: "test", authorName: "test" }, () => ({
+    outcome: "ignored",
+    ops: [
+      {
+        op: "refuse",
+        id,
+        t: now + 1,
+        key: JSON.stringify(["c", now + 1]),
+        quote,
+        text: "Check fronts",
+        why: "conflict",
+        target,
+      },
+      {
+        op: "refuse",
+        id: other,
+        t: now + 2,
+        key: JSON.stringify(["limit", now + 2]),
+        quote: "Mark it",
+        text: "Mark",
+        why: "missing_limit",
+      },
+      { op: "asked", at: now + 3, ids: [id, other], day: new Date(now).toISOString().slice(0, 10) },
+    ],
+  }))
+  deps.now = () => now + 4
+  // when
+  const foreign = { ...ctx, inputSender: { id: "elsewhere" } }
+  expect(await invoke(pi, "agreements", "list", foreign)).not.toContain(quote)
+  await invoke(pi, "agreements", "drop question " + id, foreign)
+  expect(await run("list")).toContain(quote)
+  await run("retire " + target)
+  const head = await repo.head()
+  await run("answer " + id + " Change the labels")
+  await run("answer " + other + " Check labels")
+  deps.now = () => now + 15 * 86400000
+  await run("answer " + other + " Label the sample")
+  // then
+  expect(await repo.head()).toBe(head)
+  expect((await readLedger(repo)).retired.map((r) => r.id)).toEqual([target])
+})

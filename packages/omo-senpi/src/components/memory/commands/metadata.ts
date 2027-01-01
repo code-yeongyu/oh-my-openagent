@@ -54,7 +54,7 @@ export const LAZY_MEMORY_COMMANDS = {
   agreements: {
     description: "List, explain, add, retire, restore, acknowledge or drop local working agreements.",
     argumentHint:
-      "[list] | explain <id> [<session-id> <message-id>] | add [--project] <text> | retire <id> | restore <id> | ack <id> | drop <id>",
+      "[list] | explain <id> [<session-id> <message-id>] | add [--project] <text> | retire <id> | restore <id> | ack <id> | drop <id> | drop question <id> | answer <id> <new project rule>",
   },
 } as const satisfies Record<string, { readonly description: string; readonly argumentHint: string }>
 

@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test"
 import { admitAgreement } from "./admission"
+import { settleLedger } from "./publication"
+import { AGREEMENTS_LOG_PATH } from "./types"
 import { author, killWriter } from "./devices.test-support"
 import { syncStores } from "./sync-stores.test-support"
 import { changeLedger, readLedger } from "./ledger"
@@ -103,16 +105,38 @@ test("two disconnected devices can repeat a question and count both batches afte
   }
 })
 
-test("a stop after HEAD before delivery loses the note without asking twice", async () => {
-  // given
-  const { a } = await syncStores()
-  await changeLedger(a, author, () => ({ outcome: "ignored", ops: hold(1) }))
-
-  // when
-  await killWriter(a, "HEAD", { askAt: now })
-  // then
-  const view = await readLedger(a)
-  expect(view.ops.filter((op) => op.op === "asked")).toHaveLength(1)
-  expect(pickAgreementQuestions(view.ops, 3, now)).toBeUndefined()
-  expect(pickAgreementQuestions(view.ops, 3, now + 86400000)?.questions).toHaveLength(1)
-})
+const before = [
+  "read tree",
+  "private index",
+  "write tree",
+  "commit tree",
+  "write marker",
+  "sync marker",
+  "install marker",
+  "sync directory",
+  "before HEAD",
+]
+for (const step of [
+  ...before,
+  "HEAD",
+  "index " + AGREEMENTS_LOG_PATH,
+  "work " + AGREEMENTS_LOG_PATH,
+  "remove marker",
+  "sync removal",
+]) {
+  test("a kill after display at " + step + " only counts a published batch", async () => {
+    // given
+    const { a } = await syncStores()
+    await changeLedger(a, author, () => ({ outcome: "ignored", ops: hold(1) }))
+    // when
+    await killWriter(a, step, { save: "rule", askAt: now })
+    await settleLedger(a.dir)
+    // then
+    const view = await readLedger(a)
+    expect(view.ops.filter((o) => o.op === "asked")).toHaveLength(before.includes(step) ? 0 : 1)
+    expect(!!pickAgreementQuestions(view.ops, 3, now)).toBe(before.includes(step))
+    expect(pickAgreementQuestions(view.ops, 3, now + 86400000)?.questions).toHaveLength(1)
+    expect(view.rows).toHaveLength(0)
+    expect(await a.status()).toBe("")
+  })
+}
