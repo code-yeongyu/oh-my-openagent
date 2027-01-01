@@ -23,6 +23,8 @@ import { queueWish, wishMarker } from "./wish-notice"
 import { confirmationPrompt } from "./facts-agreement-prompts"
 import { canonicalCall } from "./facts-record-tool"
 
+export type WishSpans = Map<TranscriptEntry, [number, number][]>
+
 export async function checkAgreements(
   raw: string,
   payload: FactsPayload,
@@ -36,7 +38,7 @@ export async function checkAgreements(
   )
     throw Error("Agreement proposals exceed the extraction limits")
   let unanswered = false
-  const wishes = new Map<TranscriptEntry, string[]>()
+  const wishes: WishSpans = new Map()
   const checks: Record<string, AgreementCheck> = {}
   const ops = [...(capacity?.ops ?? [])]
   const policy = capacity?.policy ?? DEFAULT_AGREEMENTS_POLICY
@@ -94,8 +96,13 @@ export async function checkAgreements(
           const shown = row ? agreementDisplayText(row) : (existing?.text ?? "")
           const item = wishMarker(record, touched, row?.literal ? shown : decode(shown).text)
           if (notices && item) await queueWish(notices, item)
-          const words = agreementQuote(check.words, cited.text) ?? agreementQuote(candidate.quote, cited.text)
-          if (words) wishes.set(cited, [...(wishes.get(cited) ?? []), words])
+          const quote = agreementQuote(candidate.quote, cited.text)
+          const words = agreementQuote(check.words, cited.text) ?? quote
+          if (words) {
+            const flat = cited.text.normalize("NFKC").trim().replace(/\s+/gu, " ")
+            const start = quote?.includes(words) ? flat.lastIndexOf(quote) + quote.indexOf(words) : flat.indexOf(words)
+            wishes.set(cited, [...(wishes.get(cited) ?? []), [start, start + words.length]])
+          }
         }
         answer = touched ? { verdict: "wish", target: touched } : check.verdict
         break
@@ -153,25 +160,17 @@ function matterWords(text: string): string[] {
   return words.filter(meaningfulAgreementWord).map((word) => word.match(/^[가-힣]{2}|^\p{L}{4}/u)?.[0] ?? word)
 }
 
-export function noteEvidence(
-  people: readonly (TranscriptEntry & { text: string })[],
-  wishes: ReadonlyMap<TranscriptEntry, readonly string[]>,
-) {
+export function noteEvidence(people: readonly (TranscriptEntry & { text: string })[], wishes: WishSpans) {
   return people.flatMap((row) => {
-    const quotes = wishes.get(row)
-    if (!quotes) return [row.text]
-    // Match agreementQuote's whitespace while keeping line boundaries at the same offsets.
+    const spans = wishes.get(row)
+    if (!spans) return [row.text]
+    // Keep fullwidth sentence ends and line breaks at their normalized quote offsets.
     const text = row.text
-      .normalize("NFKC")
+      .replace(/[^！？]+/gu, (part) => part.normalize("NFKC"))
       .trim()
       .replace(/\s+/gu, (space) => (/[\r\n\u2028\u2029]/u.test(space) ? "\n" : " "))
-    const flat = text.replaceAll("\n", " ")
-    const spans = quotes.flatMap((quote) => {
-      const matches: [number, number][] = []
-      for (let i = flat.indexOf(quote); i >= 0; i = flat.indexOf(quote, i + 1)) matches.push([i, i + quote.length])
-      return matches
-    })
-    return Array.from(text.matchAll(/[^.!?。！？\n]+[.!?。！？]*/gu)).flatMap(({ 0: sentence, index: start }) => {
+    const sentences = /.*?(?:[。！？]|[.!?](?=[\s"'\p{Pf}\p{Pe}]|$)|$)["'\p{Pf}\p{Pe}]*/gmu
+    return Array.from(text.matchAll(sentences)).flatMap(({ 0: sentence, index: start }) => {
       if (spans.some(([a, b]) => a < start + sentence.length && b > start)) return []
       return /[\p{L}\p{N}]/u.test(sentence) ? [sentence.trim()] : []
     })

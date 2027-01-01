@@ -666,6 +666,10 @@ test("the facts payload omits an ended rule while the ledger keeps its count", a
 })
 
 const wishCases: [string, string, string[]][] = [
+  ["en", "routers", ["Both routers always filter the message monitor."]],
+  ["en", "Nora", ["Nora published “From now on filter the message monitor” yesterday."]],
+  ["en", "decimal", ["Cedar opens Tuesday."]],
+  ["en", "domain", ["Cedar opens Tuesday."]],
   ["en", "tui", []],
   ["ko", "rpc", []],
   ["en", "mixed", ["We booked Maple Hall."]],
@@ -686,12 +690,25 @@ const wishCases: [string, string, string[]][] = [
 test.each(wishCases)("a confirmed %s wish displays once (%s)", async (language, mode, facts) => {
   // given
   const { root, identity, queue } = await fixture()
+  const proposal = {
+    routers: "You must always filter the message monitor.",
+    Nora: "From now on filter the message monitor",
+    decimal: "From now on filter the monitor at 3.5 GB.",
+    domain: "From now on filter the monitor at example.org only.",
+  }[mode]
+  const confirmed = {
+    routers: "always filter the message monitor",
+    decimal: "filter the monitor",
+    domain: "filter the monitor",
+  }[mode]
   const wish =
+    proposal ??
     {
       label: "Always include the Korean label 한국 in drafts.",
       quoted: '앞으로 "Always include this very long label in all documents"도 써 줘.',
       offline: "From now on filter offline monitor messages.",
-    }[mode] ?? (language === "en" ? "From now on filter the message monitor." : "앞으로 메시지 모니터를 필터링해 줘.")
+    }[mode] ??
+    (language === "en" ? "From now on filter the message monitor." : "앞으로 메시지 모니터를 필터링해 줘.")
   const mixed = facts.length > 0
   const words = mode === "partial" || mode === "first" ? wish.slice(0, -1) : wish
   const parts = [...facts]
@@ -734,7 +751,7 @@ test.each(wishCases)("a confirmed %s wish displays once (%s)", async (language, 
               finalResponse: JSON.stringify({
                 after_end: "yes",
                 differs: "yes",
-                words,
+                words: confirmed ?? words,
               }),
             }),
           }
@@ -749,7 +766,7 @@ test.each(wishCases)("a confirmed %s wish displays once (%s)", async (language, 
         expect(result.isError).toBeUndefined()
       }
       if (tool)
-        for (const quote of [text, text.slice(0, -1)])
+        for (const quote of proposal ? [proposal] : [text, text.slice(0, -1)])
           await tool.execute("wish", {
             action: "change",
             id: MONITOR_ID,
