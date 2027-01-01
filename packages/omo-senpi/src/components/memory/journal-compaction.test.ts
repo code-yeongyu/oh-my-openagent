@@ -7,6 +7,7 @@ import { SessionManager } from "../../senpi-test-runtime"
 import { createMemoryIdentityContext } from "./context"
 import { createMemoryJournalWiring } from "./journal-wiring"
 import { MemoryFakeExtensionAPI, componentContext, loadedMemoryConfig, memorySettings } from "./memory.test-support"
+import { assistantMessage, toolResultMessage } from "./session-window.test-support"
 import { rmEfaultTolerant } from "./teardown.test-support"
 import { createMemoryWiring } from "./wiring"
 
@@ -97,4 +98,33 @@ test("#given a fork of a compacted session #when it settles and opens again #the
   expect((await rows()).map((row) => row.kind === "user" && row.text)).toEqual([...texts, next])
   expect(opened).toEqual([{ appended: 4, skipped: 0 }])
   expect(settled).toEqual([{ appended: 1, skipped: 1 }])
+})
+
+test("#given a tool ID reused across compaction #when catching up #then each result belongs only to its own call", async () => {
+  const root = await mkdtemp(join(tmpdir(), "journal-tool-calls-"))
+  roots.push(root)
+  const session = SessionManager.create(root, join(root, "sessions"))
+  managers.push(session)
+  const call = (path: string) =>
+    session.appendMessage(assistantMessage("", { id: "call_1", name: "read", arguments: { path } }))
+  call("apple")
+  session.appendMessage(toolResultMessage("call_1", "apple"))
+  call("lemon")
+  const kept = call("pear")
+  session.appendMessage(toolResultMessage("call_1", "pear"))
+  session.appendCompaction("Fruit", kept, 300)
+  const file = session.getSessionFile()
+  if (!file) throw new Error("The session was not saved")
+  const manager = SessionManager.open(file)
+  managers.push(manager)
+
+  const wiring = createMemoryJournalWiring({ identityPaths: buildIdentityPaths(root, "fruit") })
+  await wiring.catchUpSession({ sessionManager: manager })
+  const rows = await wiring.journalFor(manager.getSessionId()).readEntries()
+
+  expect(rows.filter((row) => row.kind === "tool_call").map((row) => [row.argsText, row.resultText])).toEqual([
+    [JSON.stringify({ path: "apple" }), "apple"],
+    [JSON.stringify({ path: "lemon" }), undefined],
+    [JSON.stringify({ path: "pear" }), "pear"],
+  ])
 })

@@ -171,19 +171,21 @@ export function sessionMessages(entries: readonly unknown[]): SessionMessage[] {
 export function projectSessionEntries(entries: readonly unknown[]): TranscriptProjection[] {
   const toolResults = new Map<string, { readonly resultText: string; readonly resultOk: boolean }>()
   const messages = sessionMessages(entries)
-  for (const message of messages) {
-    if (message.role !== "toolResult" || message.id === undefined) continue
-    const toolCallId = stringOf(message.body.toolCallId)
-    if (toolCallId === undefined) continue
-    toolResults.set(toolCallId, {
-      resultText: textBlocksOf(message.body.content).join("\n"),
-      resultOk: message.body.isError !== true,
-    })
-  }
-
   const projections: TranscriptProjection[] = []
-  for (const [index, message] of messages.entries()) {
+  // Providers can reuse call IDs. Walk backwards so each call consumes only its own following result.
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index]
     if (message.id === undefined) continue
+    if (message.role === "toolResult") {
+      const toolCallId = stringOf(message.body.toolCallId)
+      if (toolCallId !== undefined) {
+        toolResults.set(toolCallId, {
+          resultText: textBlocksOf(message.body.content).join("\n"),
+          resultOk: message.body.isError !== true,
+        })
+      }
+      continue
+    }
     const previous = messages[index - 1]?.id
     if (message.role === "user") {
       const timestamp = sentAt(message.body.timestamp, message.entry.timestamp)
@@ -197,19 +199,19 @@ export function projectSessionEntries(entries: readonly unknown[]): TranscriptPr
       continue
     }
     if (message.role !== "assistant") continue
-    projections.push(assistantProjection(message.id, message.body, toolResults))
     const errorMessage = stringOf(message.body.errorMessage)
     if (errorMessage !== undefined && errorMessage.trim().length > 0) {
       projections.push({ kind: "error", messageId: message.id, text: errorMessage })
     }
+    projections.push(assistantProjection(message.id, message.body, toolResults))
   }
-  return projections
+  return projections.reverse()
 }
 
 function assistantProjection(
   messageId: string,
   body: Record<string, unknown>,
-  toolResults: ReadonlyMap<string, { readonly resultText: string; readonly resultOk: boolean }>,
+  toolResults: Map<string, { readonly resultText: string; readonly resultOk: boolean }>,
 ): TranscriptProjection {
   const content = body.content
   const textBlocks: string[] =
@@ -234,6 +236,7 @@ function assistantProjection(
       const name = stringOf(block.name)
       const argsText = safeStringify(block.arguments)
       const result = toolResults.get(callId)
+      toolResults.delete(callId)
       toolCalls.push({
         callId,
         ...(name === undefined ? {} : { name }),
