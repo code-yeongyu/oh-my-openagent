@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:9301c603060170dfc3c96dab20b80a2b6854197f2ffffaab023318b5c34edded:be006c3391794260c9e3e09feb3e09a5c51d3a176c224d8f17bc442acb4f6de2
+// omo-codex-install:b54dae9d2879ff0a7aa78f08f8fd4461d7d8d313eb8912b3663d7f7aecd14058:b133a7fedd5b3ed72e3c19f06d6737558a20cbc840e4feffc0c673cb8ac732c3
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -6714,7 +6714,7 @@ var init_memory = __esm(() => {
     every_user_turns: number2().int().min(1).default(10)
   }).strict();
   OmoMemoryFactsSchema = object({
-    enabled: boolean2().default(false),
+    enabled: boolean2().default(true),
     debounce_settles: number2().int().min(1).default(4),
     model: string2().min(1).optional()
   }).strict();
@@ -6858,7 +6858,7 @@ var init_memory = __esm(() => {
       sandbox: "auto"
     }),
     nudge: OmoMemoryNudgeSchema.default({ enabled: true, every_user_turns: 10 }),
-    facts: OmoMemoryFactsSchema.default({ enabled: false, debounce_settles: 4 }),
+    facts: OmoMemoryFactsSchema.default({ enabled: true, debounce_settles: 4 }),
     dream: OmoMemoryDreamSchema.default({
       enabled: true,
       idle_minutes: 30,
