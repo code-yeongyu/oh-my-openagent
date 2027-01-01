@@ -210,9 +210,11 @@ A refusal about a missing subject, a missing limit or a conflict stores a
 masked excerpt of up to 240 characters. Unquoted refusals remain in the list.
 Only a normal completion with visible answer text qualifies. After the first
 eligible reply, the program shows the speaker up to three
-questions, newest first. It writes one `asked` line under the memory lock
+questions, newest first. A statement waits until the local clock reaches
+its timestamp. The program writes one `asked` line under the memory lock
 after display. The reply finishes independently. If the writer is busy, the
-next eligible reply tries again. After display, a local directory marker under runtime notices records the
+next eligible reply tries again. After display, a local directory marker
+under runtime notices records the
 IDs, day and time before Git publication. All windows check under the writer
 lock. After a failed save the next reply or session start can publish the
 original line unless the log already has that day. A matching published

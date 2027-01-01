@@ -30,7 +30,7 @@ export function pickAgreementQuestions(ops: readonly Op[], threshold: number, no
     .sort((a, b) => compareOps(b, a))
     .flatMap((rule) => {
       const { id, why, quote, t } = rule
-      if (!quote || !why || why === "unknown_speaker") return []
+      if (t > now || !quote || !why || why === "unknown_speaker") return []
       const asked = new Set((rule.aliases ?? [id]).flatMap((alias) => [...(days.get(alias) ?? [])]))
       if (asked.size >= 2) return []
       return [{ id, day: localDay(t), quote, why, target: rule.target }]

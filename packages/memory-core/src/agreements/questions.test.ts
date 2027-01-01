@@ -6,7 +6,7 @@ import { AGREEMENTS_LOG_PATH } from "./types"
 import { author, killWriter } from "./devices.test-support"
 import { syncStores } from "./sync-stores.test-support"
 import { changeLedger, readLedger } from "./ledger"
-import { pickAgreementQuestions } from "./questions"
+import { answerAgreementQuestion, pickAgreementQuestions } from "./questions"
 import { DEFAULT_AGREEMENTS_POLICY as policy } from "./types"
 import { type Op } from "./ops"
 import type { GitMemoryRepo } from "../git"
@@ -159,3 +159,23 @@ for (const step of [
     expect(await a.status()).toBe("")
   })
 }
+
+test("a future statement waits and a receipt earlier than the statement cannot authorize either command", () => {
+  // given
+  const history = hold(1)
+  const question = history.find((o) => o.op === "refuse")
+  if (!question) throw Error("Missing statement")
+  const { id, t } = question
+  const early = { op: "asked" as const, at: t - 60_000, day: "2027-01-01", ids: [id] }
+  // when
+  const before = pickAgreementQuestions(history, 3, early.at)
+  const ready = pickAgreementQuestions(history, 3, t)
+  // then
+  for (const text of [undefined, "Check package seals"]) {
+    const answer = (receipt: Op) => answerAgreementQuestion([...history, receipt], id, text, t + 120_000, t + 120_000)
+    expect(() => answer(early)).toThrow("No open question")
+    if (!ready) throw Error("Missing display at statement time")
+    expect(answer(ready.line).ops.some((o) => o.op === "answer" && o.id === id)).toBe(true)
+  }
+  expect(before).toBeUndefined()
+})
