@@ -13,7 +13,13 @@ import {
   type ReflectionSnapshot,
   type ReflectionTranscriptState,
 } from "./cursor"
-import { projectTranscriptEntries, type TranscriptEntry, type TranscriptProjection } from "./entries"
+import {
+  normalizeTranscriptEntry,
+  projectTranscriptEntries,
+  transcriptOriginOf,
+  type TranscriptEntry,
+  type TranscriptProjection,
+} from "./entries"
 import { withLocalJournalLock, JournalLockTimeoutError, type JournalLock } from "./lock"
 import { syncJournalDirectory, syncJournalFile } from "./fsync"
 import { TranscriptTailCache, isTranscriptEntry } from "./transcript-cache"
@@ -156,7 +162,7 @@ export class TranscriptJournal {
     return this.locked(async () => {
       const entries = await this.readEntriesUnlocked()
       const state = deriveState(await this.readStateUnlocked(), entries)
-      const snapshot = captureCursorSnapshot(entries, state, {
+      const snapshot = captureCursorSnapshot(entries.map(normalizeTranscriptEntry), state, {
         maxBytes: options.maxBytes ?? this.snapshotMaxBytes,
       })
       if (snapshot === null) return null
@@ -284,7 +290,9 @@ export class TranscriptJournal {
         skipped += 1
       } else {
         sourceIds.add(entry.source_line_id)
-        fresh.push(entry)
+        fresh.push(
+          entry.kind === "user" && entry.origin === undefined ? { ...entry, origin: transcriptOriginOf(entry) } : entry,
+        )
       }
     }
     let allEntries: readonly TranscriptEntry[]

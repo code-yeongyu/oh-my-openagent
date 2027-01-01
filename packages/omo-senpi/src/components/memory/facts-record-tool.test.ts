@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { proposalId, type FactsPayload } from "@oh-my-opencode/memory-core"
+import { proposalId, type FactsPayload, type TranscriptOrigin } from "@oh-my-opencode/memory-core"
 
 import { createFactsRecordTool, payloadExchanges } from "./facts-record-tool"
 
@@ -308,9 +308,11 @@ describe("facts record tool", () => {
 })
 
 describe("payload consent exchanges", () => {
-  const line = (kind: "user" | "assistant" | "reasoning", text: string, id: string) => ({
+  const line = (kind: "user" | "assistant" | "reasoning", text: string, id: string, previous?: string) => ({
     kind,
+    ...(previous === undefined ? {} : { previous_message_id: previous }),
     text,
+    ...(kind === "user" ? { origin: "person" as TranscriptOrigin } : {}),
     captured_at: "2026-10-19T00:00:00.000Z",
     source_line_id: id,
     source_message_id: id,
@@ -328,7 +330,7 @@ describe("payload consent exchanges", () => {
         sessionId: "s",
         conversationId: "s",
         enqueuedAt: "2026-10-19T00:00:00.000Z",
-        range: { start_message_id: "a", end_message_id: "z", start_line: 0, end_snapshot_line: 0 },
+        range: { start_message_id: "a", end_message_id: "z", start_line: 0, end_snapshot_line: items.length },
         entries: items,
       },
     ],
@@ -341,11 +343,115 @@ describe("payload consent exchanges", () => {
           line("user", "ok", "1"),
           line("assistant", "Shall I delete plugin X?", "2"),
           line("reasoning", "thinking", "3"),
-          line("user", "yes delete it", "4"),
+          line("user", "yes delete it", "4", "2"),
           line("user", "ok", "5"),
         ]),
       ),
     ).toEqual([{ proposal: "Shall I delete plugin X?", reply: "yes delete it" }])
+  })
+
+  test("two answers to a proposal in one batch leave consent unproven", () => {
+    // given
+    const rows = [
+      line("assistant", "Save A?", "a"),
+      line("user", "no", "u", "a"),
+      line("assistant", "Save B?", "b"),
+      line("user", "ok", "v", "a"),
+    ]
+
+    // when
+    const exchanges = payloadExchanges(payload(rows))
+
+    // then
+    expect(exchanges).toEqual([])
+  })
+
+  test("two answers in different entries leave consent unproven in either order", () => {
+    // given
+    const first = payload([line("assistant", "Save?", "a"), line("user", "ok", "u", "a")])
+    const [original] = first.entries
+    if (!original) throw new Error("missing entry")
+    const later = {
+      ...original,
+      range: { start_message_id: "v", end_message_id: "v", start_line: 2, end_snapshot_line: 3 },
+      entries: [line("user", "no", "v", "a")],
+    }
+
+    // when
+    const exchanges = payloadExchanges({ ...first, entries: [later, original] })
+
+    // then
+    expect(exchanges).toEqual([])
+    expect(payloadExchanges({ ...first, entries: [original, later] })).toEqual([])
+    const empty = { ...later, entries: [line("user", "", "v", "a")] }
+    expect(payloadExchanges({ ...first, entries: [original, empty] })).toEqual([])
+    const fork = { ...original, conversationId: "fork" }
+    expect(payloadExchanges({ ...first, entries: [original, empty, fork] })).toEqual([
+      { proposal: "Save?", reply: "ok" },
+    ])
+  })
+
+  test("a later reply finds its predecessor across selected queue entries of only its conversation", () => {
+    // given
+    const proposal = payload([line("assistant", "Save A?", "a")])
+    const replies = payload([line("assistant", "Save B?", "b"), line("user", "ok", "v", "a")])
+    const other = payload([line("assistant", "Other?", "a")]).entries.map((entry) => ({
+      ...entry,
+      conversationId: "other",
+    }))
+
+    // when
+    const exchanges = payloadExchanges({ ...proposal, entries: [...replies.entries, ...proposal.entries, ...other] })
+
+    // then
+    expect(exchanges).toEqual([{ proposal: "Save A?", reply: "ok" }])
+    expect(payloadExchanges({ ...replies, entries: [...replies.entries, ...other] })).toEqual([])
+  })
+
+  test("a future, abandoned or unknown proposal cannot grant consent in one batch", () => {
+    // given
+    const proposal = line("assistant", "Save this?", "old")
+
+    // when
+    const mismatched = payloadExchanges(payload([proposal, line("user", "ok", "u", "active")]))
+    const missing = payloadExchanges(payload([proposal, line("user", "ok", "u")]))
+    const future = payloadExchanges(payload([line("user", "ok", "u", "old"), proposal]))
+
+    // then
+    expect(mismatched).toEqual([])
+    expect(missing).toEqual([])
+    expect(future).toEqual([])
+  })
+
+  test("unknown and legacy replies cannot approve a facts proposal", () => {
+    // given
+    const proposal = line("assistant", "Save this?", "1")
+    const { origin: _origin, ...legacy } = line("user", "ok", "2", "1")
+
+    // when
+    const exchanges = payloadExchanges(payload([proposal, legacy, proposal, { ...legacy, origin: "unknown" }]))
+
+    // then
+    expect(exchanges).toEqual([])
+  })
+
+  test.each([
+    ["an agent", { origin: "agent" }],
+    ["an outside sender", { origin: "person", sender: { id: "external-1" } }],
+  ] as const)("%s cannot grant consent or leave the proposal open for a later reply", (_, attribution) => {
+    // given
+    const reply = { ...line("user", "ok", "2", "1"), ...attribution }
+    const person = { ...line("user", "yes", "3", "1"), origin: "person" as const }
+    const proposal = line("assistant", "Save this?", "1")
+
+    // when
+    const exchanges = payloadExchanges(
+      payload([proposal, reply, { ...person, previous_message_id: reply.source_message_id }]),
+    )
+
+    // then
+    expect(exchanges).toEqual([])
+    expect(payloadExchanges(payload([proposal, person]))).toEqual([{ proposal: "Save this?", reply: "yes" }])
   })
 
   test("#given a queue entry that starts with the user's reply #when its lead is the assistant proposal #then the reply pairs with it", () => {
@@ -359,10 +465,12 @@ describe("payload consent exchanges", () => {
       return { ...base, entries: [lead === undefined ? only : { ...only, lead }] }
     }
     expect(
-      payloadExchanges(withLead(line("assistant", "Shall I delete plugin X?", "0"), [line("user", "ok", "1")])),
+      payloadExchanges(withLead(line("assistant", "Shall I delete plugin X?", "0"), [line("user", "ok", "1", "0")])),
     ).toEqual([{ proposal: "Shall I delete plugin X?", reply: "ok" }])
-    expect(payloadExchanges(withLead(line("user", "", "0"), [line("user", "ok", "1")]))).toEqual([])
-    expect(payloadExchanges(withLead(undefined, [line("user", "ok", "1")]))).toEqual([])
+    expect(payloadExchanges(withLead(line("user", "", "0"), [line("user", "ok", "1", "0")]))).toEqual([])
+    expect(payloadExchanges(withLead(line("assistant", "Save?", "old"), [line("user", "ok", "1", "0")]))).toEqual([])
+    expect(payloadExchanges(withLead(line("assistant", "Save?", "0"), [line("user", "ok", "1")]))).toEqual([])
+    expect(payloadExchanges(withLead(undefined, [line("user", "ok", "1", "0")]))).toEqual([])
     expect(
       payloadExchanges(payload([line("assistant", "Shall I?", "1"), line("user", "", "2"), line("user", "ok", "3")])),
     ).toEqual([])
