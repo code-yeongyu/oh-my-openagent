@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { appendFile, mkdir, readFile, rename, rm, stat, writeFile } from "../fs/resilient"
 import { join } from "node:path"
 
+import { REFLECTION_PARK_PROBE_INTERVAL_MS, REFLECTION_PARK_RETRYABLE_STREAK } from "../reflection/park"
 import {
   REFLECTION_SNAPSHOT_MAX_BYTES,
   captureCursorSnapshot,
@@ -237,12 +238,18 @@ export class TranscriptJournal {
     return this.readStateUnlocked()
   }
 
-  async recordReflectionFailure(): Promise<void> {
+  /** `ownFault`: false when the run failed for a reason outside this conversation, such as a dirty parent (#15415). */
+  async recordReflectionFailure(ownFault = true): Promise<void> {
     await this.locked(async () => {
       const entries = await this.readEntriesUnlocked()
       const state = await this.readStateUnlocked()
       const failures = (state.consecutive_failures ?? 0) + 1
-      const delay = Math.min(300_000, 5_000 * 2 ** (failures - 1))
+      // The breaker in park.ts counts failures in a row over all conversations, so one that succeeds in between keeps it
+      // open. A conversation whose text fails every time has to slow down by itself.
+      const delay =
+        ownFault && failures >= REFLECTION_PARK_RETRYABLE_STREAK
+          ? REFLECTION_PARK_PROBE_INTERVAL_MS
+          : Math.min(300_000, 5_000 * 2 ** (failures - 1))
       await this.writeStateUnlocked(
         {
           ...state,
