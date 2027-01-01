@@ -25,7 +25,7 @@ describe("OmoMemorySettingsSchema v2 block defaults", () => {
     expect(result.success).toBe(false)
   })
 
-  test("#given facts defaults #when parsing empty #then facts is disabled with debounce_settles 4", () => {
+  test("#given facts defaults #when parsing empty #then facts is enabled with debounce_settles 4", () => {
     // given
     const input = {}
 
@@ -33,9 +33,7 @@ describe("OmoMemorySettingsSchema v2 block defaults", () => {
     const parsed = OmoMemorySettingsSchema.parse(input)
 
     // then
-    expect(parsed.facts).toEqual({ enabled: false, debounce_settles: 4 })
-    expect(OmoMemorySettingsSchema.parse({ facts: { debounce_settles: 2 } }).facts.enabled).toBe(false)
-    expect(OmoMemorySettingsSchema.parse({ facts: { enabled: true } }).facts.enabled).toBe(true)
+    expect(parsed.facts).toEqual({ enabled: true, debounce_settles: 4 })
   })
 
   test("#given facts with a category field #when parsed #then the strict schema rejects it", () => {

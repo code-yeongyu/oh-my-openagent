@@ -116,7 +116,7 @@ export const OmoMemoryNudgeSchema = z
 
 export const OmoMemoryFactsSchema = z
   .object({
-    enabled: z.boolean().default(false),
+    enabled: z.boolean().default(true),
     debounce_settles: z.number().int().min(1).default(4),
     model: z.string().min(1).optional(),
   })
@@ -376,7 +376,7 @@ export const OmoMemorySettingsSchema = z
       sandbox: "auto",
     }),
     nudge: OmoMemoryNudgeSchema.default({ enabled: true, every_user_turns: 10 }),
-    facts: OmoMemoryFactsSchema.default({ enabled: false, debounce_settles: 4 }),
+    facts: OmoMemoryFactsSchema.default({ enabled: true, debounce_settles: 4 }),
     dream: OmoMemoryDreamSchema.default({
       enabled: true,
       idle_minutes: 30,

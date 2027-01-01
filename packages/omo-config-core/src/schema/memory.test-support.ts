@@ -14,7 +14,7 @@ export const FULL_DEFAULTS: OmoMemorySettings = {
     sandbox: "auto",
   },
   nudge: { enabled: true, every_user_turns: 10 },
-  facts: { enabled: false, debounce_settles: 4 },
+  facts: { enabled: true, debounce_settles: 4 },
   dream: {
     enabled: true,
     idle_minutes: 30,
