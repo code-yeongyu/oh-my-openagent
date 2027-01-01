@@ -245,7 +245,7 @@ export class ReflectionReservationStore {
         const succeeded = outcome === "merged" || outcome === "no_changes"
         if (!succeeded && current.active?.request.trigger !== "manual" && current.active?.request.trigger !== "dream") {
           for (const id of current.active?.request.conversationIds ?? [])
-            await journals.get(id)?.recordReflectionFailure()
+            await journals.get(id)?.recordReflectionFailure(outcome !== "parent_dirty")
         }
         for (const captured of transition.finalize) {
           const journal = journals.get(captured.conversationId)
