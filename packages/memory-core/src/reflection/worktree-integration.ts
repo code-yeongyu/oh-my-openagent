@@ -2,8 +2,10 @@ import { existsSync } from "../fs/resilient"
 import { rm } from "../fs/resilient"
 import { resolve } from "node:path"
 import type { GitExec } from "../git"
+import { listedWorktreePaths } from "../git/git-dir"
+import { rememberObjectReads } from "../git/remembered-reads"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
-import { refusedPublication, type ReflectionCleanupReceipt, type ReflectionWorktree } from "./worktree"
+import { type ReflectionCleanupReceipt, type ReflectionWorktree } from "./worktree"
 import {
   DEFAULT_INDEX_LOCK_RETRY,
   isAncestor,
@@ -39,8 +41,11 @@ export type LegacyAutoRunReceiptProbe =
   | { readonly status: "integrated"; readonly evidence: "receipt"; readonly integrationSha: string }
   | { readonly status: "not_integrated" }
 
+type PublicationStop = "publication_held" | "publication_cancelled"
+export type PublicationVeto = () => PublicationStop | undefined
+
 export interface ReflectionIntegrationResult {
-  readonly reason?: "stale_dream" | "agreement_log_changed"
+  readonly reason?: "outdated_dream" | "legacy_merge" | "agreement_log_changed" | PublicationStop
   readonly outcome: "merged" | "no_changes" | "parent_dirty" | "merge_conflict" | "failed"
   readonly integrationSha?: string
   readonly detail?: string
@@ -61,6 +66,8 @@ export interface IntegrateValidatedReflectionInput {
   readonly summary: string
   readonly validated: ValidatedReflectionTip
   readonly withWriterLock: WriterLock
+  /** Last veto under the index lock, before HEAD moves. Recovery must always finish a landed save. */
+  readonly publicationVeto?: PublicationVeto
   /** How long a held index.lock is waited out; tests inject the sleep. */
   readonly indexLockRetry?: IndexLockRetry
 }
@@ -71,16 +78,16 @@ export async function probeLegacyAutoRunReceipt(
   runId: string,
 ): Promise<LegacyAutoRunReceiptProbe> {
   const head = await optionalRevision(worktree.exec, worktree.parent.dir, "HEAD")
-  if (!head || existsSync(refusedPublication(worktree, runId))) return { status: "not_integrated" }
+  if (!head) return { status: "not_integrated" }
   const integrationSha = await findExactRunReceipt(worktree, head, runId)
   return integrationSha === null || !(await checkoutVerified(worktree, head))
     ? { status: "not_integrated" }
     : { status: "integrated", evidence: "receipt", integrationSha }
 }
 
-async function checkoutVerified(tree: ReflectionWorktree, head: string) {
+async function checkoutVerified(tree: ReflectionWorktree, head: string, mode: ReflectionIntegrationMode = "auto") {
   const { installed, publicationMarker } = await import("#memory-completion-links")
-  return !existsSync(publicationMarker(tree)) && (await installed(tree, head))
+  return !existsSync(publicationMarker(tree)) && (mode === "integration" || (await installed(tree, head)))
 }
 
 export async function probeReflectionIntegration(
@@ -89,11 +96,10 @@ export async function probeReflectionIntegration(
 ): Promise<ReflectionIntegrationProbe> {
   if (input.withWriterLock) {
     const { publicationMarker, resumePublication } = await import("#memory-completion-links")
-    if (existsSync(publicationMarker(worktree)))
-      await input.withWriterLock(() => resumePublication(worktree, DEFAULT_INDEX_LOCK_RETRY))
+    if (existsSync(publicationMarker(worktree))) await input.withWriterLock(() => resumePublication(worktree))
   }
   const head = await optionalRevision(worktree.exec, worktree.parent.dir, "HEAD")
-  if (!head || existsSync(refusedPublication(worktree, input.runId))) return { status: "not_integrated" }
+  if (!head) return { status: "not_integrated" }
   if (input.mode === "auto") {
     const receipt = await findExactRunReceipt(worktree, head, input.runId, input.validatedTipSha)
     if (receipt !== null && (await checkoutVerified(worktree, head))) {
@@ -103,25 +109,23 @@ export async function probeReflectionIntegration(
 
   if (
     (await isAncestor(worktree.exec, worktree.parent.dir, input.validatedTipSha, head)) &&
-    (await checkoutVerified(worktree, head))
+    (await checkoutVerified(worktree, head, input.mode))
   )
     return { status: "integrated", evidence: "ancestry", integrationSha: head }
   return { status: "not_integrated" }
 }
 
 export async function integrateValidatedReflection(
-  worktree: ReflectionWorktree,
+  tree: ReflectionWorktree,
   input: IntegrateValidatedReflectionInput,
 ): Promise<ReflectionIntegrationResult> {
   const retry = input.indexLockRetry ?? DEFAULT_INDEX_LOCK_RETRY
   return input.withWriterLock(async () => {
+    const worktree = { ...tree, exec: rememberObjectReads(tree.exec) }
     const { resumePublication, healStrandedMerge, mergeValidatedTip } = await import("#memory-completion-links")
-    await resumePublication(worktree, retry)
-    if (existsSync(refusedPublication(worktree, input.runId)))
-      return input.validated.dream
-        ? { outcome: "no_changes", reason: "stale_dream" }
-        : { outcome: "merge_conflict", detail: "An interrupted publication was withdrawn" }
-    await healStrandedMerge(worktree, retry)
+    await resumePublication(worktree)
+    const legacy = await healStrandedMerge(worktree, input, retry)
+    if (legacy && "outcome" in legacy) return legacy
     const existing = await probeReflectionIntegration(worktree, {
       mode: input.mode,
       runId: input.runId,
@@ -134,11 +138,7 @@ export async function integrateValidatedReflection(
       return { outcome: "failed", detail: "Reflection branch tip is not reachable from parent HEAD" }
     }
 
-    const mergeHead = await optionalRevision(worktree.exec, worktree.parent.dir, "MERGE_HEAD")
-    if (mergeHead !== null && mergeHead !== input.validated.tipSha) {
-      return { outcome: "parent_dirty", detail: "Parent repository contains another interrupted merge" }
-    }
-    return mergeValidatedTip(worktree, { ...input, retry, owned: mergeHead !== null })
+    return mergeValidatedTip(worktree, { ...input, retry, owned: legacy?.owned ?? false })
   })
 }
 
@@ -154,8 +154,7 @@ export async function cleanupReflectionWorktree(worktree: ReflectionWorktree): P
     `refs/heads/${worktree.branch}`,
   ])
   return {
-    worktreeRemoved:
-      !existsSync(worktree.dir) && !listed.stdout.split(/\r?\n/).includes(`worktree ${resolve(worktree.dir)}`),
+    worktreeRemoved: !existsSync(worktree.dir) && !listedWorktreePaths(listed.stdout).has(resolve(worktree.dir)),
     branchRemoved: branchRef.code !== 0,
   }
 }

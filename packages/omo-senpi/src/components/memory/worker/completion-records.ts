@@ -52,7 +52,8 @@ export async function readCompletionRecord(path: string): Promise<ReflectionComp
 }
 
 function sameCompletion(left: ReflectionCompletionRecord, right: ReflectionCompletionRecord): boolean {
-  return JSON.stringify({ ...left, delivery: undefined }) === JSON.stringify({ ...right, delivery: undefined })
+  const fields = (record: ReflectionCompletionRecord) => JSON.stringify({ ...record, delivery: undefined })
+  return fields(left) === fields(right)
 }
 
 function isCompletionRecord(value: unknown): value is ReflectionCompletionRecord {
@@ -79,7 +80,6 @@ function isCompletionRecord(value: unknown): value is ReflectionCompletionRecord
     typeof record.outcome === "string" &&
     typeof record.startedAt === "string" &&
     typeof record.finishedAt === "string" &&
-    (record.retainedFolder === undefined || typeof record.retainedFolder === "string") &&
     (record.notifyDirtyParent === undefined || typeof record.notifyDirtyParent === "boolean") &&
     (record.droppedPaths === undefined ||
       (Array.isArray(record.droppedPaths) && record.droppedPaths.every((path) => typeof path === "string"))) &&

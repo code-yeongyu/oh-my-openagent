@@ -25,8 +25,9 @@ for (const patch of ["move-1.diff", "move-3.diff"]) {
     })
     expect(await result.text(source)).toBe(before[source])
     expect(await result.text(card)).toBe(before[card])
-    expect(result.dropped).toEqual([card, source])
-    expect(await result.text("system/work.md")).toContain("(../reference/release.md)")
+    const restored = [card, source, "reference/index.md", "reference/old.md", "system/work.md"] as const
+    expect(result.dropped).toEqual([...restored].sort())
+    for (const path of restored) expect(await result.text(path)).toBe(before[path])
     expect(await result.text("reference/release.md")).toContain(
       "Verify both release branches before sending the final report.",
     )

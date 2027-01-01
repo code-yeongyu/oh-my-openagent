@@ -23,6 +23,7 @@ export * as factsRun from "../facts-run-runtime"
 export { auditMemoryRepo, applyFactsUnderLock } from "@oh-my-opencode/memory-core"
 // Dream conversation loading and selection run only when a dream fires, so the entry bundle loads them from here.
 export { computeUnreflectedVolumeFast, loadConversations, selectLoadedConversations } from "../dream-selector"
+export { notesUnchangedSincePutBack } from "../dream-put-back-hold"
 // The background maintenance pass runs runtime retention and the host sweep only when one is due, so the entry bundle loads them from here.
 export { retentionResumePending, runMaintenanceHostSweep, runMaintenanceRetention } from "../memory-retention-pass"
 // The stale reflection-lock reaper runs once per session on the first settled turn, on a stuck holder, and from
@@ -37,21 +38,25 @@ export {
   installed,
   publicationMarker,
   resumePublication,
+  resumeRepository,
   healStrandedMerge,
   mergeValidatedTip,
   dreamBudget,
+  findLinkedRemovals,
   findProtectedNotes,
   findSecretLikeFailures,
   findShrunkNotes,
-  findLostLines,
   isStaleDream,
   recognizeLinkRepair,
+  squashWithoutPaths,
 } from "@oh-my-opencode/memory-core/completion-links"
 export { measureSystemProjection, readLedger, ended, agreementModelText } from "@oh-my-opencode/memory-core"
 export { displayLine } from "./types"
 export { deliverNotices } from "../agreement-delivery"
 export { createFactsAgreementTool } from "../facts-agreement-tool"
 export { estimateSystemTokens } from "./tokens"
+export { checkpointNoChanges, resolveFinalizationDecision, validateChildEdits } from "../worker/run-finalization-git"
+export { setAsideStaleQueue } from "../worker/run-reconciliation-stale-queue"
 export { validateSystemBudget, writeSystemTokenEstimate } from "../worker/system-budget"
 export { deliverDreamBudgetNotice } from "../dream-budget-delivery"
 // Older entry bundles still request the guard directly.

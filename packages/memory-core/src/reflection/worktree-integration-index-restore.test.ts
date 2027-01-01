@@ -7,6 +7,7 @@ import { GitMemoryRepo, createNodeGitExec } from "../git"
 import { disableFixtureAutoMaintenance } from "../git/test-repo-config.test-support"
 import { validateCompletion } from "./completion-validation"
 import { integrateValidatedReflection } from "./worktree-integration"
+import { writeLedger } from "./worktree-integration-heal.test-support"
 import { createReflectionWorktree, type ReflectionWorktree } from "./worktree"
 import { removeTree } from "../../../../test-support/remove-tree"
 
@@ -37,6 +38,7 @@ async function validatedRun(parent: Parent, runId: string, path: string) {
   await child.commitWrite([path], "reflect", { agentId: "agent-one", authorName: "Reflection Agent" })
   const validated = await validateCompletion(worktree, worktree.baseSha, worktree.exec)
   if (validated.status !== "valid") throw new Error(`expected a valid reflection, got ${validated.status}`)
+  await writeLedger(worktree, runId, "reflection", validated.tipSha)
   return { worktree, validated }
 }
 

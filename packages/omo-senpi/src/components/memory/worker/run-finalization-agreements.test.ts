@@ -1,10 +1,11 @@
 import { afterEach, expect, test } from "bun:test"
+import { existsSync } from "node:fs"
 import { readFile, readdir, rename, unlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { AGREEMENTS_LOG_PATH as log, AGREEMENTS_PATH as picture, renderMemoryFile } from "@oh-my-opencode/memory-core"
 import { renderReflectionCompletionEntry } from "./completion-renderers"
 import { finalizeRecordedOutcome } from "./run-finalization"
-import { cleanupFinalizationFixtures, pendingFinalizationFixture } from "./run-finalization.test-support"
+import { cleanupFinalizationFixtures, recordedRun } from "./run-finalization.test-support"
 import { parseReservationRunLedger } from "./reservation-run-ledger"
 
 afterEach(cleanupFinalizationFixtures)
@@ -21,7 +22,7 @@ const base = {
 const latest = { [log]: base[log] + '{"op":"future","unknown":2}\r\n', [picture]: note("Use the new window.") }
 
 async function fixture(kind: "dream" | "reflection", moved: boolean) {
-  const item = await pendingFinalizationFixture({
+  const item = await recordedRun({
     kind,
     seedFiles: { ...base, "system/rollout.md": note(duplicate) },
   })
@@ -51,8 +52,8 @@ async function fixture(kind: "dream" | "reflection", moved: boolean) {
       expect(await readFile(join(repo.dir, name))).toEqual(bytes)
     }
     expect((await git(repo.dir, "log", "--format=%H", before + "..HEAD", "--", ...files)).length).toBe(0)
-    const folder = result?.completion?.retainedFolder
-    if (folder) {
+    const folder = join(repo.dir, ".git", "omo-kept")
+    if (existsSync(folder)) {
       const copies = await readdir(folder, { recursive: true })
       for (const name of files) expect(copies.some((copy) => copy.endsWith(name))).toBe(false)
     }
@@ -156,7 +157,7 @@ for (const kind of ["dream", "reflection"] as const) {
     const { result, paths } = await finish()
     expect(result?.outcome).toBe("merged")
     expect(paths).toEqual([learned])
-    expect(result?.completion?.droppedCount).toBeUndefined()
+    expect(result?.completion?.droppedPaths).toEqual(["system/base.md"])
   })
 }
 

@@ -8,7 +8,7 @@ import { FRONTMATTER_RE, renderStringScalar } from "../memfs/frontmatter-scalar"
 import { describeFrontmatterViolation, MAX_DESCRIPTION_LENGTH } from "../memfs/frontmatter-validation"
 import { isMemoryContentPath } from "../memfs/paths"
 import { redactSecretLikeMaterial } from "../sync/redact"
-import { frontmatterBlock, listReflectionChangedPaths } from "./completion-validation"
+import { frontmatterBlock, listReflectionChangedPaths, textsAt } from "./completion-validation"
 import type { ReflectionWorktree } from "./worktree"
 
 export interface TrimmedDescription {
@@ -90,11 +90,12 @@ async function trimDescriptions(
   if (based.code !== 0) return []
 
   const trimmed: TrimmedDescription[] = []
-  for (const path of await listReflectionChangedPaths(exec, worktree.dir, recordedBase, tipSha)) {
-    if (isAgreementFile(path) || !isMemoryContentPath(path)) continue
-    const blob = await exec.run(["cat-file", "blob", `${tipSha}:${path}`], { cwd: worktree.dir, timeoutMs: 30_000 })
-    if (blob.code !== 0) continue // Deleted paths have no description to repair.
-    const content = blob.stdout
+  const changed = await listReflectionChangedPaths(exec, worktree.dir, recordedBase, tipSha)
+  const paths = changed.filter((path) => !isAgreementFile(path) && isMemoryContentPath(path))
+  const texts = await textsAt(exec, worktree.dir, tipSha, new Set(paths))
+  for (const path of paths) {
+    const content = texts.get(path)
+    if (content === undefined) continue // Deleted paths have no description to repair.
     const violation = describeFrontmatterViolation(content)
     if (violation === null) continue
     // Grammar is validated before description length, so equality excludes every other violation.

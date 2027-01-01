@@ -18,70 +18,82 @@ import { sanitizeReflectionReport, type ReflectionRecap } from "./reflection-rec
 // unchanged) but have no renderer, so they never draw. Repeated failures surface through the
 // health and park alerts instead.
 
-type ReflectionCompletionEntry = ReflectionCompletionRecord & { readonly recap?: ReflectionRecap }
+type ReflectionCompletionEntry = ReflectionCompletionRecord & {
+  readonly recap?: ReflectionRecap
+}
 
 export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletionEntry> = (entry, options, theme) => {
   const record = entry.data
   if (record === undefined) return undefined
-  const retained = record.retainedFolder
-    ? "Earlier versions and any later saves to them are in " + stripTerminalControls(record.retainedFolder)
-    : undefined
-  const notice = (spec: NoticeSpec) =>
-    buildNoticeBox(
-      retained ? { ...spec, extra: [...(spec.extra ?? []), { text: retained, tone: "dim" }] } : spec,
-      options,
-      theme,
-    )
+  const notice = (spec: NoticeSpec) => buildNoticeBox(spec, options, theme)
+  if (record.notifyDirtyParent && record.reason === "legacy_merge" && record.detail)
+    return notice({ title: stripTerminalControls(record.detail), why: "" })
+  if (record.notifyDirtyParent && record.trigger === "dream")
+    return notice({
+      title: "Unsaved edits stopped memory tidying.",
+      why: "Commit or move your changes in the memory folder before the next tidy-up.",
+      tone: "accent",
+    })
   if (record.notifyDirtyParent)
     return notice({
       title: "Reflection is waiting for your edits.",
       why: "Commit or move your changes in the memory folder so reflection can finish.",
       tone: "accent",
     })
-  if (record.reason === "stale_dream" && record.staleDreamCount === 3)
+  if (record.reason === "outdated_dream" && record.staleDreamCount === 3)
     return notice({
-      title: "Your notes changed during tidying. I’ll try again later.",
+      title: "I couldn’t safely combine the tidy-up with your changes. I’ll try again later.",
       why: record.droppedPaths?.includes(agreementDrop.path) ? agreementDrop.reason : "",
       tone: "accent",
     })
-  const droppedCount = record.droppedCount ?? 0
-  const agreementsOnly = droppedCount === 1 && record.droppedPaths?.includes(agreementDrop.path)
-  if (agreementsOnly) {
+  const refusedRules = record.droppedPaths?.includes(agreementDrop.path)
+  const droppedCount = (record.droppedCount ?? 0) - (refusedRules ? 1 : 0)
+  if (refusedRules && droppedCount === 0) {
     if (record.outcome !== "merged") return notice({ title: agreementDrop.reason, why: "", tone: "warning" })
     const spec = reflectionNoticeSpec(record)
     return notice({ ...spec, extra: [...(spec.extra ?? []), { text: agreementDrop.reason, tone: "warning" }] })
   }
+  const merged = record.outcome === "merged"
+  // A note a tidy-up left as it was is told calmly; an entry the gate refused for another reason stays a warning.
+  const calm = record.dropReason === "lost_text"
+  const rules = refusedRules ? " " + agreementDrop.reason : ""
   const drop =
-    droppedCount > 0
-      ? {
-          title: `Reflection dropped ${droppedCount} memory ${droppedCount === 1 ? "entry" : "entries"}`,
-          why: keptNotes(record) ?? dropWhy(record.dropReason),
-        }
-      : undefined
-  if (record.outcome !== "merged") {
-    if (drop) return notice({ ...drop, tone: "warning" })
-    return retained
-      ? notice({ title: "Your notes changed while memory was being updated.", why: "", tone: "accent" })
-      : undefined
+    droppedCount === 0
+      ? undefined
+      : calm
+        ? {
+            title: "Notes left as they were",
+            why: leftAsTheyWere(droppedCount, merged) + (keptNotes(record, droppedCount) ?? "") + rules,
+          }
+        : {
+            title: `Reflection dropped ${droppedCount} memory ${droppedCount === 1 ? "entry" : "entries"}`,
+            why: dropWhy(record.dropReason) + rules,
+          }
+  if (!merged) {
+    return drop && buildNoticeBox({ ...drop, tone: calm ? "accent" : "warning" }, options, theme)
   }
   const spec = reflectionNoticeSpec(record)
-  return notice(
-    drop === undefined
-      ? spec
-      : { ...spec, extra: [...(spec.extra ?? []), { text: `${drop.title}: ${drop.why}`, tone: "warning" }] },
-  )
+  if (drop === undefined) return buildNoticeBox(spec, options, theme)
+  const line = calm
+    ? { text: drop.why, tone: "dim" as const }
+    : { text: `${drop.title}: ${drop.why}`, tone: "warning" as const }
+  return buildNoticeBox({ ...spec, extra: [...(spec.extra ?? []), line] }, options, theme)
 }
 
-function keptNotes(record: ReflectionCompletionEntry): string | undefined {
-  if (record.droppedPaths?.includes(agreementDrop.path)) {
-    const other = record.droppedPaths.filter((path) => path !== agreementDrop.path)
-    const rest = keptNotes({ ...record, droppedPaths: other, droppedCount: (record.droppedCount ?? 1) - 1 })
-    return agreementDrop.reason + " " + (rest ?? dropWhy(record.dropReason))
-  }
+/** One calm sentence for notes a tidy-up (a dream) did not take over, because a line of them would have been gone. */
+function leftAsTheyWere(count: number, restTidied: boolean): string {
+  const notes = count === 1 ? "1 note was left as it was" : `${count} notes were left as they were`
+  return `${notes} because the tidy-up would have lost text${restTidied ? ". The rest was tidied" : ""}.`
+}
+
+function keptNotes(record: ReflectionCompletionEntry, count: number): string | undefined {
   if (record.trigger !== "dream" || !record.droppedPaths?.length) return undefined
-  const paths = record.droppedPaths.slice(0, 3).map((path) => normalizeRendererText(path))
-  const other = (record.droppedCount ?? 0) - paths.length
-  return `Kept ${paths.join(", ")}${other > 0 ? ` and ${other} more` : ""} unchanged. To remove text, delete it yourself or ask the agent outside a dream.`
+  const paths = record.droppedPaths
+    .filter((path) => path !== agreementDrop.path)
+    .slice(0, Math.min(3, count))
+    .map((path) => normalizeRendererText(path))
+  const other = count - paths.length
+  return ` Kept ${paths.join(", ")}${other > 0 ? ` and ${other} more` : ""} unchanged. To remove text, delete it yourself or ask the agent outside a dream.`
 }
 
 function dropWhy(reason: string | undefined): string {

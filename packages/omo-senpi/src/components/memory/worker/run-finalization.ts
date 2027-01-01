@@ -1,6 +1,9 @@
 import { existsSync } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
+import { createLockRecord, memoryWriterLockPath, withLock } from "@oh-my-opencode/memory-core"
+
+import { loadMemoryCommandsRuntime } from "../commands/runtime-loader"
 import { emitMemoryReceipt, runReceipt } from "../receipts-port"
 import {
   CHILD_EXIT_FILENAME,
@@ -15,8 +18,7 @@ import {
 } from "./run-artifacts"
 import { REFLECTION_HOST_STOPPING } from "./launcher-identity"
 import { withRunFinalizationClaim, type ClaimedRunResult } from "./run-finalization-claim"
-import { cleanupAndRecord, resolveFinalizationDecision, validateChildEdits } from "./run-finalization-git"
-import { settleReservationRun } from "./run-finalization-settlement"
+import { cleanupAndRecord, settleReservationRun } from "./run-finalization-settlement"
 import { heldRunResult } from "./run-integration-hold"
 import { withRunTerminalGate } from "./run-terminal-gate"
 import { checkRunAbandonmentPrecedence } from "./run-terminal-precedence"
@@ -44,24 +46,39 @@ export async function finalizeRecordedOutcome(
 }
 
 /**
- * A supervisor that died after its child exited never published `outcome.json`. Recovery trusts the
- * child's tip only when the bootstrap durably recorded that this attempt's child exited 0, by
- * itself, before the hard deadline, and the tip passes the same validation a successful child's tip
- * passes. The outcome then carries that recorded exit, marked `recoveredFromWorktree`, so the normal
- * validate, merge and settle path takes it. Anything less returns false and writes nothing.
+ * Recover only this attempt's clean exit before the deadline. A validated tip can
+ * land, and a refusal can settle even when it left no tip. An empty worktree
+ * without a refusal still gives no evidence of completed work.
  */
 export async function recoverUnpublishedWorktreeTip(
   context: RunFinalizationContext,
   runDir: string,
   ledger: ReservationRunLedger,
-): Promise<boolean> {
+): Promise<boolean | "hold"> {
   if (existsSync(join(runDir, "outcome.json"))) return false
   const exit = await readCleanChildExit(runDir, ledger)
   if (exit === undefined) return false
   const worktree = worktreeFromLedger(context.identity, ledger)
   if (!existsSync(worktree.dir)) return false
-  const validation = await validateChildEdits(context, runDir, ledger, worktree)
-  if (validation.status !== "valid") return false
+  const refused = ledger.finalizeOutcome === "no_changes" && (ledger.droppedCount ?? 0) > 0
+  // A disabled automatic run goes straight to the landed-or-stale decision.
+  const disabled = context.automaticDream?.disabled(ledger)
+  if (disabled === "hold") return "hold"
+  if (!refused && !disabled) {
+    const runtime = await loadRunRuntime(context)
+    if (!runtime) return "hold"
+    const validation = await runtime.validateChildEdits(context, runDir, ledger, worktree)
+    if (validation.status === "no_changes" && validation.dropped?.length) {
+      await runtime.checkpointNoChanges(
+        context,
+        join(runDir, "ledger.json"),
+        ledger,
+        worktree,
+        validation,
+        exit.finishedAt,
+      )
+    } else if (validation.status !== "valid") return false
+  }
   const outcome: RunOutcome = {
     version: 1,
     runId: ledger.runId,
@@ -134,8 +151,10 @@ export async function failReservationRun(
         await cleanupAndRecord(context, current, runDir)
         return settleReservationRun(context, runDir, current, decision)
       }
-      if (options.recoverWorktreeTip === true && (await recoverUnpublishedWorktreeTip(context, runDir, current))) {
-        return finalizeClaimedOutcome(context, runDir, current.runId)
+      if (options.recoverWorktreeTip) {
+        const recovered = await recoverUnpublishedWorktreeTip(context, runDir, current)
+        if (recovered === "hold") return
+        if (recovered) return finalizeClaimedOutcome(context, runDir, current.runId)
       }
       const described = await describeUnpublishedFailure(runDir, detail)
       const decision: DurableFinalizationDecision = {
@@ -231,17 +250,38 @@ export async function abandonReservationRun(
   return claimedValue(claimed)
 }
 
+export async function loadRunRuntime(context: Pick<RunFinalizationContext, "automaticDream">) {
+  const runtime = await loadMemoryCommandsRuntime().catch(() => undefined)
+  if (
+    typeof runtime?.resolveFinalizationDecision === "function" &&
+    typeof runtime.setAsideStaleQueue === "function" &&
+    typeof runtime.validateChildEdits === "function" &&
+    typeof runtime.checkpointNoChanges === "function"
+  )
+    return runtime
+  context.automaticDream?.warnHeld("The memory runtime could not load. Check your installation.")
+  return undefined
+}
+
 async function finalizeClaimedOutcome(
   context: RunFinalizationContext,
   runDir: string,
   runId: string,
-): Promise<ReservationRunResult> {
+): Promise<ReservationRunResult | undefined> {
   const ledger = await readLedger(runDir, runId)
   const outcome = await readRunJson<RunOutcome>(join(runDir, "outcome.json"))
   if (!runOutcomeMatchesLedger(ledger, outcome)) {
     throw new Error(`Run outcome attempt ${outcome.attempt ?? "legacy"} does not match ${ledger.attempt ?? "legacy"}`)
   }
-  const decision = await resolveFinalizationDecision(context, runDir, ledger, outcome)
+  const runtime = await loadRunRuntime(context)
+  if (!runtime) return
+  const decision = await runtime.resolveFinalizationDecision(
+    { ...context, withWriterLock: (operation) => writerLock(context, operation) },
+    runDir,
+    ledger,
+    outcome,
+  )
+  if (!decision) return
   if ("kind" in decision) return heldRunResult(context, runDir, ledger, decision)
   return settleReservationRun(
     context,
@@ -280,4 +320,12 @@ async function checkpointFailure(runDir: string, decision: DurableFinalizationDe
 
 function claimedValue(claimed: ClaimedRunResult<ReservationRunResult | undefined>): ReservationRunResult | undefined {
   return claimed.status === "busy" ? undefined : claimed.value
+}
+
+async function writerLock<T>(context: RunFinalizationContext, operation: () => Promise<T>): Promise<T> {
+  if (context.withWriterLock !== undefined) return await context.withWriterLock(operation)
+  const record = await createLockRecord("memory-write")
+  return await withLock(memoryWriterLockPath(context.identity.paths.locks), record, operation, {
+    waitTimeoutMs: 5_000,
+  })
 }

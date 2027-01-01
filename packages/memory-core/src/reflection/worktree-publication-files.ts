@@ -1,32 +1,44 @@
 import { isAgreementFile } from "../memfs/agreement-paths"
-import { randomUUID } from "node:crypto"
+import { linkOrCopy } from "../locks/publish"
+import { createHash } from "node:crypto"
 import { dirname, join } from "node:path"
-import { chmod, link, lstat, mkdir, readFile, rename, rm, writeFile } from "../fs/resilient"
+import { lstat, mkdir, readFile, readFileSync, rename } from "../fs/resilient"
 import { assertSafeParents, errorCode } from "../git/path-state-files"
+import { gitArgs } from "../git/repo-arguments"
 import type { ReflectionWorktree } from "./worktree"
 import { gitOrThrow } from "./worktree-integration-git"
 
+export type PublicationTarget = Pick<ReflectionWorktree, "commonConfigPath" | "exec" | "afterPublicationWrite"> & {
+  parent: { dir: string }
+}
 export interface Change {
   path: string
   before?: string
   after?: string
+  oldMode: string
   mode: number
+}
+export interface Version {
+  hash?: string
+  oid?: string
+  file?: string
+}
+export interface PreparedChange extends Change {
+  old: Version
+  both: Version
+  next: Version
+}
+export const hashBytes = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex")
+
+export async function sameBytes(root: string, path: string, expected: string | undefined) {
+  if (!(await inspect(root, path))) return expected === undefined
+  return expected !== undefined && hashBytes(readFileSync(join(root, path))) === expected
 }
 export class PublicationConflict extends Error {}
 
-export async function changes(tree: ReflectionWorktree, head: string, commit: string) {
-  const fields = (
-    await gitOrThrow(tree.exec, tree.parent.dir, [
-      "diff",
-      "--raw",
-      "--no-abbrev",
-      "--no-renames",
-      "-z",
-      head,
-      commit,
-      "--",
-    ])
-  ).stdout.split("\0")
+export async function changes(tree: PublicationTarget, head: string, commit: string) {
+  const args = gitArgs("diff", "--raw", "--no-abbrev", "--no-renames", "-z", `${head}..${commit}`, "--")
+  const fields = (await gitOrThrow(tree.exec, tree.parent.dir, args)).stdout.split("\0")
   const plan: Change[] = []
   const blob = (mode: string, id: string) => {
     if (mode === "000000") return undefined
@@ -43,7 +55,13 @@ export async function changes(tree: ReflectionWorktree, head: string, commit: st
       path.split("/").some((part) => !part || part === "." || part === ".." || part.toLowerCase() === ".git")
     )
       throw new Error("Unsafe memory path")
-    plan.push({ path, before: blob(from, old), after: blob(to, next), mode: to === "100755" ? 0o755 : 0o644 })
+    plan.push({
+      path,
+      oldMode: from,
+      before: blob(from, old),
+      after: blob(to, next),
+      mode: to === "100755" ? 0o755 : 0o644,
+    })
   }
   return plan
 }
@@ -52,7 +70,16 @@ export async function inspect(root: string, path: string) {
   await assertSafeParents(root, path)
   try {
     const stat = await lstat(join(root, path))
-    if (!stat.isFile()) throw new PublicationConflict()
+    if (!stat.isFile()) {
+      const cause = stat.isSymbolicLink() ? "symlink" : stat.isDirectory() ? "directory" : "non-regular file"
+      throw new PublicationConflict(
+        "Cannot restore " +
+          join(root, path) +
+          " because a " +
+          cause +
+          " is in its place. Move it aside to resume the save.",
+      )
+    }
     return stat
   } catch (error) {
     if (errorCode(error) !== "ENOENT") throw error
@@ -62,7 +89,7 @@ export async function inspect(root: string, path: string) {
 
 // Compare the actual inode we acquired using the attributes of its original path.
 // Git handles clean filters, encodings and CRLF, including in a renamed private copy.
-export async function matches(tree: ReflectionWorktree, root: string, path: string, oid: string | undefined) {
+export async function matches(tree: PublicationTarget, root: string, path: string, oid: string | undefined) {
   if (!(await inspect(root, path))) return !oid
   if (!oid) return false
   const result = await tree.exec.run(["hash-object", "--path=" + path, "--stdin"], {
@@ -74,7 +101,7 @@ export async function matches(tree: ReflectionWorktree, root: string, path: stri
   return result.stdout.trim() === oid
 }
 
-async function ensureParent(tree: ReflectionWorktree, root: string, path: string) {
+async function ensureParent(tree: PublicationTarget, root: string, path: string) {
   await assertSafeParents(root, path)
   if ((await mkdir(dirname(join(root, path)), { recursive: true, mode: 0o700 })) !== undefined)
     tree.afterPublicationWrite?.()
@@ -84,53 +111,31 @@ async function ensureParent(tree: ReflectionWorktree, root: string, path: string
 // This is the only operation that takes a working file away. Its destination is
 // unique to this attempt. Keep the inode even on success: an editor may still
 // write through a descriptor opened before the rename, arbitrarily far in the future.
-export async function takeOriginal(tree: ReflectionWorktree, kept: string, change: Change) {
-  const { path, before } = change
+export async function takeOriginal(tree: PublicationTarget, kept: string, path: string, original: string | undefined) {
   const root = tree.parent.dir
   await ensureParent(tree, kept, path)
   await rename(join(root, path), join(kept, path), async (begin) => {
     // The resilient rename calls this again before every Windows retry.
-    if ((await inspect(kept, path)) || !(await matches(tree, root, path, before))) throw new PublicationConflict()
+    if ((await inspect(kept, path)) || !(await sameBytes(root, path, original))) throw new PublicationConflict()
     await begin()
   })
   tree.afterPublicationWrite?.()
-  if (!(await matches(tree, kept, path, before))) throw new PublicationConflict()
+  if (!(await sameBytes(kept, path, original))) throw new PublicationConflict()
 }
 
-async function offer(tree: ReflectionWorktree, path: string, source: string) {
+export async function offer(
+  tree: PublicationTarget,
+  path: string,
+  source: string,
+  remember?: Parameters<typeof linkOrCopy>[2],
+) {
   await ensureParent(tree, tree.parent.dir, path)
   try {
-    await link(source, join(tree.parent.dir, path))
+    const placed = await linkOrCopy(source, join(tree.parent.dir, path), remember)
     tree.afterPublicationWrite?.()
-    return true
+    return placed
   } catch (error) {
     if (errorCode(error) === "EEXIST") return false
     throw error
-  }
-}
-
-// Publish a complete checkout by an exclusive link. Only private scratch paths
-// are ever unlinked. Neither an editor's atomic save nor its permissions can be clobbered.
-export async function addCheckout(tree: ReflectionWorktree, path: string, id: string, mode: number) {
-  const data = await gitOrThrow(tree.exec, tree.parent.dir, ["cat-file", "--filters", "--path=" + path, id])
-  const scratch = join(dirname(tree.commonConfigPath), "omo-checkout-" + randomUUID())
-  try {
-    await writeFile(scratch, data.stdoutBytes ?? Buffer.from(data.stdout), { mode: 0o600, flag: "wx" })
-    tree.afterPublicationWrite?.()
-    await chmod(scratch, mode)
-    tree.afterPublicationWrite?.()
-    if (!(await offer(tree, path, scratch))) throw new PublicationConflict()
-  } finally {
-    await rm(scratch, { force: true })
-    tree.afterPublicationWrite?.()
-  }
-}
-
-// A failed installation may only add back an absent original. If an editor has
-// already reclaimed its path, both versions remain, with the old one in the notice.
-export async function returnOriginals(tree: ReflectionWorktree, kept: string, plan: Change[]) {
-  for (const { path, before } of plan) {
-    if (!before) continue
-    if (await inspect(kept, path)) await offer(tree, path, join(kept, path))
   }
 }

@@ -3,7 +3,6 @@ import { join } from "node:path"
 import type { ReservedRun } from "@oh-my-opencode/memory-core"
 
 import type { ReflectionCompletionRecord } from "./completion"
-import { retainedNotesFolder } from "./retained-notice"
 import { readRunJson } from "./run-artifacts"
 import type { DurableFinalizationDecision, RunFinalizationContext } from "./run-finalization-types"
 import type { ReservationRunLedger } from "./reservation-run-ledger"
@@ -42,11 +41,9 @@ export function ledgerCompletionRecord(input: {
   readonly notifyDirtyParent?: boolean
 }): ReflectionCompletionRecord {
   const { current, decision, finishedAt } = input
-  const retainedFolder = retainedNotesFolder(input.context.identity.paths.repo, current.runId)
   return {
     schemaVersion: 1,
     ...(input.notifyDirtyParent ? { notifyDirtyParent: true } : {}),
-    ...(retainedFolder ? { retainedFolder } : {}),
     runId: current.runId,
     identity: input.context.identity.id,
     category: input.identity.category,

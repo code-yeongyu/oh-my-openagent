@@ -64,7 +64,7 @@ test("#given a deleted note #when invalid frontmatter removes its destination be
   expect(await result.text(path)).toBe(note(detail))
 })
 
-test("#given a moved line #when a hollow destination is removed #then the source returns", async () => {
+test("#given a moved line #when the destination contains the line only as a label #then the source returns", async () => {
   const result = await land(
     { [source]: note(detail + "\n" + keeper) },
     {
@@ -101,7 +101,7 @@ test("#given external links #when one changes case and another disappears #then 
 test("#given an external link alone #when a note points to it #then it supplies content for both notes", async () => {
   const url = note("[Guide](https://example.org/guide)")
   const result = await land(
-    { [source]: note(keeper) },
+    { [source]: note("") },
     { [source]: url, "reference/index.md": note("[[reference/project]]") },
   )
   expect(await result.text(source)).toBe(url)
@@ -158,13 +158,14 @@ for (const [path, text] of [
   })
 }
 
-test("#given a partial refusal #when a reference heading is cut #then restore it but ignore empty markup", async () => {
+test("#given a partial refusal #when a reference heading is cut #then restore the heading and every non-blank markup line", async () => {
+  const markup = note("---\n-\n*\n1.\n##\n- - -\n- [ ]\n" + keeper)
   const original = note("## Never email drafts\n" + keeper)
   const result = await land(
-    { [source]: original, [work]: note(instruction), [card]: note("---\n-\n*\n1.\n##\n- - -\n- [ ]\n" + keeper) },
+    { [source]: original, [work]: note(instruction), [card]: markup },
     { [source]: note(keeper), [work]: note(typo), [card]: note(keeper) },
   )
-  expect(result.dropped).toEqual([source, work])
+  expect(result.dropped).toEqual([card, source, work])
   expect(await result.text(source)).toBe(original)
-  expect(await result.text(card)).toBe(note(keeper))
+  expect(await result.text(card)).toBe(markup)
 })

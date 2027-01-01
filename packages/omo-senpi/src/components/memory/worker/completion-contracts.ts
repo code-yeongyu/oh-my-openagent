@@ -41,7 +41,6 @@ export interface ReflectionCompletionRecord {
   readonly outcome: ReflectionOutcome
   readonly reason?: string
   readonly staleDreamCount?: number
-  readonly retainedFolder?: string
   readonly notifyDirtyParent?: true
   readonly detail?: string
   readonly startedAt: string
@@ -74,7 +73,6 @@ export interface ReflectionCompletionUi {
 export interface ReflectionLiveSession {
   readonly sessionId: string
   readonly identityContext?: import("../context").MemoryIdentityContext
-  readonly retainedSession?: ReturnType<typeof import("./retained-session").createRetainedSession>
   readonly api: ReflectionCompletionApi
   readonly ui?: ReflectionCompletionUi
   readonly onCompletion?: (runId: string) => void | Promise<void>

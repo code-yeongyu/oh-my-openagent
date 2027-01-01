@@ -30,7 +30,7 @@ export async function snapshotProposal(tree: ReflectionWorktree, run: TreeGit, h
 
 export async function readEntries(git: TreeGit, revision: string) {
   const entries = new Map<string, string>()
-  for (const record of (await git(["ls-tree", "-r", "-z", revision])).split("\0")) {
+  for (const record of (await git(["ls-tree", "-r", "-z", "--full-tree", revision])).split("\0")) {
     if (!record) continue
     const tab = record.indexOf("\t")
     const [mode, , oid] = record.slice(0, tab).split(" ")

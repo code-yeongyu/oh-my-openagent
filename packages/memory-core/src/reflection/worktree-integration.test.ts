@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it } from "bun:test"
 import { existsSync, realpathSync } from "node:fs"
-import { mkdtemp, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { GitMemoryRepo, createNodeGitExec } from "../git"
 import { NO_AUTO_MAINTENANCE } from "../git/no-auto-maintenance"
 import { disableFixtureAutoMaintenance } from "../git/test-repo-config.test-support"
+import { writeLedger } from "./worktree-integration-heal.test-support"
 import { validateCompletion } from "./completion-validation"
 import {
   cleanupReflectionWorktree,
@@ -14,6 +15,7 @@ import {
   probeReflectionIntegration,
 } from "./worktree-integration"
 import { createReflectionWorktree, type ReflectionWorktree } from "./worktree"
+import { seededRepository } from "./completion-links.test-support"
 import { removeTree } from "../../../../test-support/remove-tree"
 
 const roots: string[] = []
@@ -25,8 +27,7 @@ async function fixture(runId = "run-123") {
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "reflection-integration-")))
   roots.push(root)
   const parentDir = join(root, "memory")
-  const repo = new GitMemoryRepo({ dir: parentDir, agentId: "agent-one" })
-  await repo.init({ seedFiles: [{ relativePath: "memory.md", content: "base\n" }] })
+  const repo = await seededRepository(parentDir, { "memory.md": "base\n" })
   disableFixtureAutoMaintenance(parentDir)
   const worktree = await createReflectionWorktree(repo, runId, join(root, "worktrees"))
   return { root, parentDir, repo, worktree }
@@ -58,6 +59,11 @@ describe("reflection worktree integration", () => {
     const seen: string[][] = []
     const capture = {
       run: async (argv: readonly string[], options: Parameters<typeof exec.run>[1]) => {
+        if (argv.includes("merge") || argv.includes("--merge")) {
+          expect(options.cwd).not.toBe(worktree.parent.dir)
+          expect(options.cwd).not.toBe(worktree.dir)
+          expect(argv).toContain("--no-commit")
+        }
         seen.push([...argv])
         return exec.run(argv, options)
       },
@@ -69,8 +75,9 @@ describe("reflection worktree integration", () => {
     )
 
     expect(result.outcome).toBe("merged")
-    expect(seen.some((argv) => argv.includes("merge") || argv.includes("--merge"))).toBe(false)
-    const merges = seen.filter((argv) => argv.includes("commit-tree") || argv.includes("update-ref"))
+    const merges = seen.filter(
+      (argv) => argv.includes("commit-tree") || argv.includes("update-ref") || argv.includes("merge"),
+    )
     expect(merges).not.toHaveLength(0)
     for (const argv of merges) {
       for (let flag = 0; flag < NO_AUTO_MAINTENANCE.length; flag += 1) {
@@ -205,6 +212,7 @@ describe("reflection worktree integration", () => {
         validatedTipSha: validation.tipSha,
       }),
     ).resolves.toEqual({ status: "integrated", evidence: "ancestry", integrationSha })
+    await writeFile(join(repo.dir, "draft.md"), "unfinished")
     await expect(
       probeReflectionIntegration(worktree, {
         mode: "integration",
@@ -212,16 +220,29 @@ describe("reflection worktree integration", () => {
         validatedTipSha: validation.tipSha,
       }),
     ).resolves.toEqual({ status: "integrated", evidence: "ancestry", integrationSha })
+    expect(
+      await integrateValidatedReflection(worktree, {
+        mode: "integration",
+        runId: "external",
+        summary: "done by hand",
+        validated: validation,
+        withWriterLock: unlocked,
+      }),
+    ).toEqual({ outcome: "merged", integrationSha })
+    expect(await readFile(join(repo.dir, "draft.md"), "utf8")).toBe("unfinished")
   })
 
   it("#given an owned interrupted merge #when auto integration retries #then it aborts that merge and lands one clean merge", async () => {
+    // given
     const { parentDir, worktree } = await fixture("owned")
+    await writeLedger(worktree, "owned", "reflection")
     await commit(worktree, "owned.md", "owned\n")
     const validation = await validateCompletion(worktree, worktree.baseSha, worktree.exec)
     if (validation.status !== "valid") throw new Error("expected valid reflection")
     expect((await git(parentDir, ["merge", "--no-ff", "--no-commit", validation.tipSha])).code).toBe(0)
     expect((await git(parentDir, ["rev-parse", "-q", "--verify", "MERGE_HEAD"])).stdout.trim()).toBe(validation.tipSha)
 
+    // when
     const result = await integrateValidatedReflection(worktree, {
       mode: "auto",
       runId: "owned",
@@ -230,6 +251,7 @@ describe("reflection worktree integration", () => {
       withWriterLock: unlocked,
     })
 
+    // then
     expect(result.outcome).toBe("merged")
     expect((await git(parentDir, ["rev-parse", "-q", "--verify", "MERGE_HEAD"])).code).not.toBe(0)
     expect((await git(parentDir, ["status", "--porcelain"])).stdout).toBe("")
@@ -256,6 +278,7 @@ describe("reflection worktree integration", () => {
     })
 
     expect(result.outcome).toBe("parent_dirty")
+    expect(result.reason).toBeUndefined()
     expect((await git(parentDir, ["rev-parse", "-q", "--verify", "MERGE_HEAD"])).stdout.trim()).toBe(foreignTip)
     expect((await git(parentDir, ["status", "--porcelain=v2"])).stdout).toBe(beforeStatus)
     expect((await git(parentDir, ["write-tree"])).stdout.trim()).toBe(beforeTree)

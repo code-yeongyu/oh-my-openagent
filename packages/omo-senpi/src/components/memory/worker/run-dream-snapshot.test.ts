@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { renderMemoryFile, type GitExec } from "@oh-my-opencode/memory-core"
+import { renderMemoryFile, validateCompletion, type GitExec } from "@oh-my-opencode/memory-core"
 import { finalizeRecordedOutcome } from "./run-finalization"
 import { validateChildEdits } from "./run-finalization-git"
 import { cleanupFinalizationFixtures, finalizationFixture } from "./run-finalization.test-support"
@@ -19,7 +19,7 @@ const original = note("Keep this.\n" + sentence)
 const invalid = "---\ndescription: One\ndescription: Two\n---\n" + sentence + "\n"
 async function fixture() {
   const item = await finalizationFixture(false, {
-    seedFiles: { [source]: original, [card]: note("금지") },
+    seedFiles: { [source]: original, [card]: note("금지"), "reference/other.md": note("Earlier entry.") },
     targetDoc: source,
     async commit(dir) {
       await writeFile(join(dir, source), original + "Next.\n")
@@ -64,6 +64,53 @@ for (const version of ["dev", "2fa689cd"]) {
   })
 }
 
+for (const checkpoint of [false, true]) {
+  test(`#given a move to a rejected card #when recovery starts ${checkpoint ? "after" : "before"} the old checkpoint #then the guide keeps the sentence`, async () => {
+    // given the old validator kept the shorter guide and rejected the card
+    const { worktree, git, context, runDir, repo, save, load } = await fixture()
+    const other = "reference/other.md"
+    await writeFile(join(worktree.dir, source), note("Keep this."))
+    await writeFile(join(worktree.dir, card), invalid)
+    if (checkpoint) await writeFile(join(worktree.dir, other), note("Earlier entry.\nA separate edit."))
+    await git("add", "-A")
+    await git("commit", "--no-verify", "-qm", "Move the Friday instruction")
+    const old = await validateCompletion(worktree, worktree.baseSha, worktree.exec)
+    if (old.status !== "valid") throw new Error("Expected a partially accepted move")
+    expect(old.dropped?.map((entry) => entry.path)).toEqual([card])
+    expect(await git("show", "HEAD:" + source)).toBe(note("Keep this.").trim())
+
+    // when recovery stops repeatedly before integration
+    if (checkpoint) {
+      await save({
+        finalizePhase: "validated",
+        validatedTipSha: old.tipSha,
+        validatedChangedPaths: old.changedPaths,
+        droppedCount: 1,
+        droppedPaths: [card],
+      })
+      const interrupted = {
+        ...context,
+        async withWriterLock(): Promise<never> {
+          throw new Error("Stopped before integration")
+        },
+      }
+      for (let i = 0; i < 3; i++) {
+        await expect(finalizeRecordedOutcome(interrupted, runDir, await load())).rejects.toThrow(
+          "Stopped before integration",
+        )
+      }
+    }
+    const result = await finalizeRecordedOutcome(context, runDir, await load())
+
+    // then the guide and card keep their original text and independent edits can land
+    expect(await readFile(join(repo.dir, source), "utf8")).toBe(original)
+    expect(await readFile(join(repo.dir, card), "utf8")).toBe(note("금지"))
+    expect(result?.completion?.droppedPaths).toContain(source)
+    expect(result?.outcome).toBe(checkpoint ? "merged" : "no_changes")
+    if (checkpoint) expect(await readFile(join(repo.dir, other), "utf8")).toBe(note("Earlier entry.\nA separate edit."))
+  })
+}
+
 test("#given an interruption after removing an invalid card but before committing #then the original proposal remains authoritative", async () => {
   const { worktree, load, context, runDir, ledger, repo, git } = await fixture()
   const newCard = "people/new.md"
@@ -90,76 +137,80 @@ test("#given an interruption after removing an invalid card but before committin
   expect(result?.completion?.droppedPaths).toContain(newCard)
 })
 
-test("#given unstaged child edits #when interrupted at each snapshot write #then a retry reads exactly the same proposal", async () => {
-  const item = await fixture()
-  const { worktree, load, context, runDir, ledger, git, save } = item
-  await writeFile(join(worktree.dir, "people/new.md"), invalid)
-  await writeFile(join(worktree.dir, source), note("Keep this."))
-  const originalStatus = await git("status", "--porcelain")
-  let count = 0
-  for (let stop = 1; ; stop++) {
-    await save({})
-    let step = 0
-    const exec: GitExec = {
-      async run(argv, options) {
-        const result = await worktree.exec.run(argv, options)
-        if (
-          argv.some((arg) =>
-            [
-              "add",
-              "read-tree",
-              "write-tree",
-              "commit-tree",
-              "commit",
-              "update-index",
-              "hash-object",
-              "reset",
-              "checkout",
-              "rm",
-            ].includes(arg),
-          ) &&
-          ++step === stop
-        )
-          throw new Error("interrupted")
-        return result
-      },
-    }
-    const run = () =>
-      validateChildEdits(context, runDir, ledger, {
-        ...worktree,
-        exec,
-        afterPublicationWrite() {
-          if (++step === stop) throw new Error("interrupted")
+const groups = 4
+for (let group = 1; group <= groups; group++) {
+  test(`#given unstaged child edits #when interrupted at each snapshot write (group ${group} of ${groups}) #then a retry reads exactly the same proposal`, async () => {
+    const item = await fixture()
+    const { worktree, load, context, runDir, ledger, git, save } = item
+    await writeFile(join(worktree.dir, "people/new.md"), invalid)
+    await writeFile(join(worktree.dir, source), note("Keep this."))
+    const originalStatus = await git("status", "--porcelain")
+    for (let stop = group; ; stop += groups) {
+      await save({})
+      let step = 0
+      const exec: GitExec = {
+        async run(argv, options) {
+          const result = await worktree.exec.run(argv, options)
+          if (
+            argv.some((arg) =>
+              [
+                "add",
+                "read-tree",
+                "write-tree",
+                "commit-tree",
+                "commit",
+                "update-index",
+                "hash-object",
+                "reset",
+                "checkout",
+                "rm",
+              ].includes(arg),
+            ) &&
+            ++step === stop
+          )
+            throw new Error("interrupted")
+          return result
         },
-      })
-    const result = await run().catch(() => ({ status: "failed" }))
-    expect(await git("status", "--porcelain")).toBe(originalStatus)
-    expect(await git("rev-parse", "HEAD")).toBe(ledger.baseSha)
-    if (step < stop) break
-    count++
-    expect(result.status).toBe("failed")
-    const retry = await validateChildEdits(context, runDir, await load(), worktree)
-    expect(retry.status).toBe("no_changes")
-    expect("dropped" in retry && retry.dropped?.map((entry) => entry.path)).toContain(source)
-    const saved = await load()
-    expect(await git("show", saved.proposalTipSha + ":people/new.md")).toBe(invalid.trim())
-  }
-  expect(count).toBeGreaterThan(3)
-})
+      }
+      const run = () =>
+        validateChildEdits(context, runDir, ledger, {
+          ...worktree,
+          exec,
+          afterPublicationWrite() {
+            if (++step === stop) throw new Error("interrupted")
+          },
+        })
+      const result = await run().catch(() => ({ status: "failed" }))
+      expect(await git("status", "--porcelain")).toBe(originalStatus)
+      expect(await git("rev-parse", "HEAD")).toBe(ledger.baseSha)
+      if (step < stop) {
+        expect(step).toBeGreaterThan(3)
+        break
+      }
+      expect(result.status).toBe("failed")
+      const retry = await validateChildEdits(context, runDir, await load(), worktree)
+      expect(retry.status).toBe("no_changes")
+      expect("dropped" in retry && retry.dropped?.map((entry) => entry.path)).toContain(source)
+      const saved = await load()
+      expect(await git("show", saved.proposalTipSha + ":people/new.md")).toBe(invalid.trim())
+    }
+  })
+}
 
-test("#given consecutive stale dreams #then the third alone draws a notice and successful work resets the count", async () => {
+test("#given consecutive outdated dreams #then the third alone draws a notice and successful work resets the count", async () => {
   const { context, ledger, runDir, save } = await fixture()
   const theme = { fg: (_: string, s: string) => s, bg: (_: string, s: string) => s }
   const seen: number[] = []
-  for (let i = 1; i <= 8; i++) {
+  for (let i = 1; i <= 9; i++) {
     const runId = "stale-" + i
     await save({ runId })
     const result = await settleReservationRun(
       context,
       runDir,
       { ...ledger, runId },
-      { outcome: "no_changes", ...(i === 5 ? {} : { reason: "stale_dream" }) },
+      { outcome: "no_changes", ...(i === 6 ? {} : { reason: i === 3 ? "stale_dream" : "outdated_dream" }) },
     )
+    if (i === 3) expect(result.completion?.staleDreamCount).toBeUndefined()
     const view = renderReflectionCompletionEntry(
       { data: result.completion } as never,
       { expanded: false },
@@ -167,7 +218,7 @@ test("#given consecutive stale dreams #then the third alone draws a notice and s
     )
     if (view?.render(120).length) seen.push(i)
   }
-  expect(seen).toEqual([3, 8])
+  expect(seen).toEqual([4, 9])
   expect(await readLastDreamAtMs(context.identity.paths.runtime)).toBe(context.now())
 })
 
@@ -210,14 +261,19 @@ test("#given a file still open in an editor #when a dream lands #then the notice
     await fd.close()
   })
   expect(result?.outcome).toBe("merged")
-  const theme = { fg: (_: string, s: string) => s, bg: (_: string, s: string) => s }
-  const view = renderReflectionCompletionEntry(
-    { data: result?.completion } as never,
-    { expanded: false },
-    theme as never,
+  const { notifyRetainedCopies } = await import("./retained-notice")
+  const messages: string[] = []
+  await notifyRetainedCopies(
+    repo.dir,
+    {
+      notify(message) {
+        messages.push(message)
+      },
+    },
+    () => true,
   )
   const folder = join(".git", "omo-kept", ledger.runId)
-  expect(view?.render(160).join("")).toContain(folder)
+  expect(messages.join(" ")).toContain(folder)
   const copies = (await readdir(join(repo.dir, folder), { recursive: true })).filter((p) => p.endsWith("source.md"))
   expect(copies).toHaveLength(1)
   expect(await readFile(join(repo.dir, folder, copies[0] ?? ""), "utf8")).toContain("Late editor save")

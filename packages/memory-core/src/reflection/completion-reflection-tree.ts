@@ -1,3 +1,4 @@
+import { findLinkedRemovals } from "./completion-links"
 import type { GitExec } from "../git"
 import { findProtectedNotes } from "./completion-protected"
 import {
@@ -7,7 +8,7 @@ import {
   type DroppedEntry,
 } from "./completion-repair"
 import { findSecretLikeFailures, type CompletionGitRun } from "./completion-secret-scan"
-import { findShrunkReflectionNotes as findShrunkNotes } from "./completion-shrink"
+import { findShrunkNotes } from "./completion-shrink"
 import {
   findFrontmatterFailures,
   isConfinedRepoPath,
@@ -15,14 +16,13 @@ import {
   type CompletionValidation,
 } from "./completion-validation"
 import type { ReflectionWorktree } from "./worktree"
-import { gitOrThrow } from "./worktree-integration-git"
 
 const MAX_REPAIR_ROUNDS = 3
 
 /**
  * One entry that fails validation must not discard the run's valid entries.
  *
- * This REWRITES the run's branch when an entry is dropped (reset --soft to the base, then one commit without
+ * This REWRITES the run's branch when an entry is dropped (one commit on the base without
  * the dropped paths), also when a caller only probes eligibility, and also on a later failure: a run that then
  * fails is discarded, so the rewrite is never merged. The squashed commit carries one
  * `Omo-Completion-Dropped` trailer per dropped entry, so validating the same tip again reports them. Each round collects
@@ -39,7 +39,11 @@ export async function screenEntries(
   const dir = worktree.dir
   const run: CompletionGitRun = (argv, stdin) =>
     exec.run(argv, { cwd: dir, timeoutMs: 30_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }, stdin })
-  const git = (argv: readonly string[]) => gitOrThrow(exec, dir, argv)
+  const git = async (argv: readonly string[], stdin?: string) => {
+    const result = await run(argv, stdin)
+    if (result.code !== 0) throw new Error(result.stderr.trim() || "Cannot read reflection tree")
+    return result
+  }
   const dropped = new Map<string, string>()
   // A retry can start on any repair commit. Its earlier refusals must make this screen strict
   // before checking the remaining proposal against the original launch tree.
@@ -50,6 +54,8 @@ export async function screenEntries(
   for (let round = 0; ; round += 1) {
     if (tipSha === recordedBase) return { status: "no_changes", tipSha, changedPaths: [], ...droppedList() }
     const changedPaths = await listReflectionChangedPaths(exec, dir, recordedBase, tipSha)
+    if (changedPaths.length === 0 && dropped.size > 0)
+      return { status: "no_changes", tipSha, changedPaths: [], ...droppedList() }
     for (const path of changedPaths) {
       if (!isConfinedRepoPath(worktree.parent.dir, path) || path.split("/").includes(".git")) {
         return { status: "failed", detail: `Changed path escapes the memory repository: ${path}` }
@@ -59,10 +65,18 @@ export async function screenEntries(
     const invalid = await findFrontmatterFailures(exec, dir, recordedBase, tipSha, changedPaths)
     const kept = await findProtectedNotes(git, recordedBase, tipSha, "reflection")
     for (const [path, reason] of kept) invalid.set(path, reason)
+    for (const path of changedPaths) {
+      const reason = dropped.get(path)
+      if (reason !== undefined) invalid.set(path, reason)
+    }
     // Checked on the notes that will land: an entry about to be dropped is out of the branch in the next round.
     if (secrets.length === 0 && invalid.size === 0) {
       const losses = await findShrunkNotes(git, recordedBase, tipSha)
       for (const [path, reason] of losses) invalid.set(path, reason)
+    }
+    const stays = new Set([...dropped.keys(), ...invalid.keys(), ...secrets.map(({ path }) => path)])
+    for (const [path, reason] of await findLinkedRemovals(exec, dir, recordedBase, tipSha, stays)) {
+      if (!invalid.has(path)) invalid.set(path, reason)
     }
     if (secrets.length === 0 && invalid.size === 0 && changedPaths.length === 0) {
       return { status: "failed", detail: "Reflection commits contain no changed paths" }

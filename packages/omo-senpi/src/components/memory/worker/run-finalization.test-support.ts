@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -11,6 +11,7 @@ import {
   createReflectionWorktree,
   integrateValidatedReflection,
   validateCompletion,
+  type DreamOrigin,
   type MemoryIdentity,
 } from "@oh-my-opencode/memory-core"
 
@@ -26,18 +27,23 @@ export async function cleanupFinalizationFixtures(): Promise<void> {
 
 interface RunSetup {
   readonly seedFiles: Readonly<Record<string, string>>
+  readonly preparedRepo?: string
+  /** Absent for a dream over the whole memory. */
+  readonly targetDoc?: string
   readonly commit: (worktreeDir: string) => Promise<void>
+  /** Reserves the run as an idle dream, so that settling it writes the dream state an automatic dream reads. */
+  readonly automatic?: true
+  /** The run's first check is the one a version before the lost-text rule made. */
+  readonly checkedBy?: "reflection"
 }
 
-export interface TargetedDreamSetup extends RunSetup {
-  readonly targetDoc: string
-}
+export type TargetedDreamSetup = RunSetup
+type Setup = RunSetup | (RunSetup & { readonly kind: "reflection" })
 
-export async function pendingFinalizationFixture(
-  setup?:
-    | TargetedDreamSetup
-    | (RunSetup & { readonly kind: "reflection" })
-    | { kind: "dream" | "reflection"; seedFiles: RunSetup["seedFiles"] },
+/** A run whose child has ended and that nothing has checked yet: reserved, its worktree committed, its outcome recorded. */
+export async function recordedRun(
+  setup?: Setup | (Omit<RunSetup, "commit"> & { kind: "dream" | "reflection" }),
+  origin?: DreamOrigin,
 ) {
   const root = await mkdtemp(join(tmpdir(), "run-finalization-"))
   roots.push(root)
@@ -47,12 +53,15 @@ export async function pendingFinalizationFixture(
     paths: buildIdentityPaths(root, "agent-test"),
   }
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
-  await repo.init({
-    seedFiles: [
-      { relativePath: "system/base.md", content: "---\ndescription: Base\n---\nbase\n" },
-      ...Object.entries(setup?.seedFiles ?? {}).map(([relativePath, content]) => ({ relativePath, content })),
-    ],
-  })
+  if (setup?.preparedRepo !== undefined) await cp(setup.preparedRepo, repo.dir, { recursive: true })
+  else {
+    await repo.init({
+      seedFiles: [
+        { relativePath: "system/base.md", content: "---\ndescription: Base\n---\nbase\n" },
+        ...Object.entries(setup?.seedFiles ?? {}).map(([relativePath, content]) => ({ relativePath, content })),
+      ],
+    })
+  }
   const journal = new TranscriptJournal({ journalDir: join(identity.paths.transcripts, "conversation-a") })
   await journal.reconcile([{ kind: "assistant", messageId: "assistant-1", textBlocks: ["remember"] }])
   const store = new ReflectionReservationStore({
@@ -63,12 +72,13 @@ export async function pendingFinalizationFixture(
   })
   const snapshot = await journal.captureReflectionSnapshot()
   if (snapshot === null) throw new Error("expected snapshot")
+  const dreamOrigin = origin ?? (setup?.automatic === true ? ("idle" as const) : undefined)
   const reserved = await store.tryReserve({
-    trigger: "step-count",
+    ...(dreamOrigin ? { trigger: "dream" as const, origin: dreamOrigin } : { trigger: "step-count" as const }),
     conversationIds: ["conversation-a"],
     snapshots: [{ conversationId: "conversation-a", snapshot }],
   })
-  if (reserved.status === "parked") throw new Error("fixture reservation was parked")
+  if (reserved.status !== "active") throw new Error("Expected an active reservation")
   const worktree = await createReflectionWorktree(repo, reserved.run.runId, identity.paths.worktrees)
   if (setup === undefined) {
     await mkdir(join(worktree.dir, "system"), { recursive: true })
@@ -96,8 +106,8 @@ export async function pendingFinalizationFixture(
       : {
           kind: "dream" as const,
           trigger: "dream" as const,
-          origin: "manual" as const,
-          ...("targetDoc" in setup ? { targetDoc: setup.targetDoc } : {}),
+          origin: dreamOrigin ?? ("manual" as const),
+          ...(setup.targetDoc === undefined ? {} : { targetDoc: setup.targetDoc }),
         }),
     startedAt: "2026-08-11T10:00:00.000Z",
     hardDeadlineAt: 1,
@@ -125,27 +135,28 @@ export async function pendingFinalizationFixture(
 }
 
 /** A settled reflection run: committed worktree, published outcome, and (by default) a landed merge. */
-export async function finalizationFixture(
-  integrate = true,
-  setup?: TargetedDreamSetup | (RunSetup & { readonly kind: "reflection" }),
-) {
-  const item = await pendingFinalizationFixture(setup)
-  const { worktree, ledger } = item
+export async function finalizationFixture(integrate = true, setup?: Setup, origin?: DreamOrigin) {
+  const run = await recordedRun(setup, origin)
+  const { worktree, ledger } = run
   const validation = await validateCompletion(worktree, worktree.baseSha, worktree.exec, {
-    kind: ledger.kind,
+    kind: setup?.checkedBy ?? ledger.kind,
   })
-  if (validation.status !== "valid") throw new Error(`expected valid worktree: ${validation.status}`)
+  // A dream whose every note is put back is a result too: the finalization under test settles it.
+  if (validation.status !== "valid" && (ledger.kind !== "dream" || validation.status !== "no_changes")) {
+    throw new Error(`expected valid worktree: ${validation.status}`)
+  }
   if (integrate) {
+    if (validation.status !== "valid") throw new Error("nothing to integrate")
     const integrated = await integrateValidatedReflection(worktree, {
       mode: "auto",
-      runId: ledger.runId,
+      runId: run.ledger.runId,
       summary: "step-count run-1",
       validated: { tipSha: validation.tipSha, changedPaths: validation.changedPaths },
       withWriterLock: async (operation) => operation(),
     })
     if (integrated.outcome !== "merged") throw new Error(`expected a landed merge: ${integrated.outcome}`)
   }
-  return { ...item, validation }
+  return { ...run, validation }
 }
 
 /** A real run starts after its reservation; reconciliation skips an older ledger as a retired generation. */

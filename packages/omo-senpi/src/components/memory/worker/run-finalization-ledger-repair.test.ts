@@ -12,7 +12,7 @@ import { renderReflectionCompletionEntry } from "./completion-renderers"
 import { parseReservationRunLedger } from "./reservation-run-ledger"
 import { finalizeRecordedOutcome } from "./run-finalization"
 import { validateChildEdits } from "./run-finalization-git"
-import { cleanupFinalizationFixtures, pendingFinalizationFixture } from "./run-finalization.test-support"
+import { cleanupFinalizationFixtures, recordedRun } from "./run-finalization.test-support"
 
 afterEach(cleanupFinalizationFixtures)
 
@@ -27,13 +27,15 @@ const newer = '{"op":"add","t":1770000000000,"id":"53b3b94609","text":"Review ev
 const initial = raw + "\n"
 const current = initial + newer + "\r\nunknown\r\n"
 const latest = note("New rules")
-const kept = note("Release planning starts Monday.")
+const plan = "Release planning starts Monday."
+const kept = note(plan + "\nBring the revised budget.")
 
 async function fixture(kind: "dream" | "reflection", duplicate = false) {
-  const item = await pendingFinalizationFixture({
+  const item = await recordedRun({
     kind,
     seedFiles: {
       [billing]: original,
+      [separate]: note(plan),
       ...(duplicate ? { "reference/other.md": original } : {}),
       [log]: initial,
       [picture]: note("Rules"),
@@ -77,16 +79,16 @@ async function fixture(kind: "dream" | "reflection", duplicate = false) {
     )
     expect(result?.outcome).toBe("merged")
     if (duplicate) {
-      expect(await Bun.file(join(repo.dir, billing)).exists()).toBe(false)
       expect(await readFile(join(repo.dir, "reference/other.md"), "utf8")).toBe(original)
-    } else expect(await readFile(join(repo.dir, billing), "utf8")).toBe(original)
+    }
+    expect(await readFile(join(repo.dir, billing), "utf8")).toBe(original)
     expect(await readFile(join(repo.dir, separate), "utf8")).toBe(kept)
     expect(await readFile(join(repo.dir, log))).toEqual(Buffer.from(current))
     expect(await readFile(join(repo.dir, picture), "utf8")).toBe(latest)
     const prompt = await compileMemoryBlock(repo, { agentId: identity.id })
     expect(prompt).not.toContain(raw)
     expect(prompt).not.toContain(newer)
-    expect((await load()).validatedChangedPaths).toEqual(duplicate ? [billing, separate] : [separate])
+    expect((await load()).validatedChangedPaths).toEqual([separate])
     expect(result?.completion?.detail).toContain("/agreements")
     expect(await repo.status()).toBe("")
     return result?.completion
@@ -197,7 +199,7 @@ test("#given the third stale dream #when it also refused an agreement edit #then
   await writeFile(join(repo.dir, billing), note("New billing policy."))
   await repo.commitWrite([billing], "Owner revises billing", { agentId: ctx.identity.id, authorName: "Owner" })
   const result = await finalizeRecordedOutcome(ctx, runDir, await load())
-  expect(result?.completion?.reason).toBe("stale_dream")
+  expect(result?.completion?.reason).toBe("outdated_dream")
   const data = { ...result?.completion, staleDreamCount: 3 }
   const theme = { fg: (_: string, s: string) => s, bg: (_: string, s: string) => s }
   const notice = renderReflectionCompletionEntry({ data } as never, { expanded: false }, theme as never)

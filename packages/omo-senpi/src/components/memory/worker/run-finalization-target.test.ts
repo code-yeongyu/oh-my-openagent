@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import { createNodeGitExec } from "@oh-my-opencode/memory-core"
+import { createNodeGitExec, readMemoryReceipts } from "@oh-my-opencode/memory-core"
 
 import { renderReflectionCompletionEntry } from "./completion-renderers"
 import { finalizeRecordedOutcome } from "./run-finalization"
@@ -106,13 +106,12 @@ test("#given a dream that loses 300 reference lines #when its recorded outcome f
 })
 
 describe("targeted dream finalization scope (#12642)", () => {
-  test("#given a targeted dream that removes its linked target #when its recorded outcome finalizes #then it merges with the gate's link repair", async () => {
+  test("#given a targeted dream that removes a blank note #when link repair would drop the original link #then both notes survive", async () => {
     // when
     const { item, result } = await finalize({
       seedFiles: {
-        [TARGET]: note("Target", "t\n"),
+        [TARGET]: note("Target", ""),
         "reference/user.md": note("User", "[[reference/target.md|the target]]\n"),
-        "reference/archive.md": note("Archive", "t\n"),
       },
       targetDoc: TARGET,
       commit: async (dir) => {
@@ -122,8 +121,11 @@ describe("targeted dream finalization scope (#12642)", () => {
     })
 
     // then
-    expect(result?.outcome).toBe("merged")
-    expect(await readFile(join(item.identity.paths.repo, "reference/user.md"), "utf8")).toContain("the target\n")
+    expect(result?.outcome).toBe("no_changes")
+    expect(await readFile(join(item.identity.paths.repo, TARGET), "utf8")).toBe(note("Target", ""))
+    expect(await readFile(join(item.identity.paths.repo, "reference/user.md"), "utf8")).toBe(
+      note("User", "[[reference/target.md|the target]]\n"),
+    )
   }, 30_000)
 
   test("#given a targeted dream that edits agreements #when it also edits another note #then the refusal names /agreements", async () => {
@@ -147,10 +149,10 @@ describe("targeted dream finalization scope (#12642)", () => {
       seedFiles: { [TARGET]: note("Target", "t\n"), "reference/other.md": note("Other", "o\n") },
       targetDoc: TARGET,
       commit: async (dir) => {
-        await writeFile(join(dir, TARGET), note("Target", "t2\n"))
+        await writeFile(join(dir, TARGET), note("Target", "t\nt2\n"))
         await git(dir, "add", "-A")
         await commit(dir, "chore(dream): maintain the target")
-        await writeFile(join(dir, "reference/other.md"), note("Other", "rewritten\n"))
+        await writeFile(join(dir, "reference/other.md"), note("Other", "o\nrewritten\n"))
         await git(dir, "add", "-A")
         await commit(dir, "chore(memory): repoint links to removed notes\n\nOmo-Link-Repair: 1")
       },
@@ -174,7 +176,7 @@ describe("a commit message file next to a targeted dream's edit", () => {
         seedFiles: { [TARGET]: note("Target", "t\n"), ...committed },
         targetDoc: TARGET,
         commit: async (dir) => {
-          await writeFile(join(dir, TARGET), note("Target", "t2\n"))
+          await writeFile(join(dir, TARGET), note("Target", "t\nt2\n"))
           await commit(dir, "fixture", "-a")
         },
       },
@@ -281,7 +283,10 @@ test("#given a validated dream checkpoint #when the owner changes a restored pat
   expect(await readFile(join(parent, TARGET), "utf8")).toBe(original)
   expect(await readFile(join(parent, card), "utf8")).toContain("Skip review.")
   expect(result?.outcome).toBe("no_changes")
-  expect(result?.reason).toBe("stale_dream")
+  expect(result?.reason).toBe("outdated_dream")
+  expect((await readMemoryReceipts(item.identity.paths.runtime, {})).receipts).toContainEqual(
+    expect.objectContaining({ runId: ledger.runId, event: "no_changes", reason: "outdated_dream" }),
+  )
   expect(result?.completion?.droppedCount).toBeUndefined()
   expect(notice(result?.completion)).toBeUndefined()
   expect((await item.store.readState()).active).toBeUndefined()
@@ -313,7 +318,7 @@ test("#given a card emptied before commit #when the owner edits its other copy #
     item.runDir,
     item.ledger,
   )
-  expect(result?.reason).toBe("stale_dream")
+  expect(result?.reason).toBe("outdated_dream")
   expect(await readFile(join(parent, TARGET), "utf8")).toBe(original)
   expect(notice(result?.completion)).toBeUndefined()
 })

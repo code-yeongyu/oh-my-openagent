@@ -2,10 +2,11 @@ import { createConnection, type Socket } from "node:net"
 import { LocalApiError } from "@oh-my-opencode/device-service-core/device-service"
 import type { createLiveThreadSurface, LiveThreadSurfaceOptions } from "../thread/live-surface"
 import type { ThreadSocketConnect } from "../thread/live-surface-wire"
-import { engineErrorCode } from "./codes"
+import { engineErrorCode, NOT_LISTED } from "./codes"
 import { createLocalAttach, type LocalAttachTarget } from "./local-attach"
 import { localOwner } from "./local-owner"
 import { createLocalSessions } from "./local-sessions"
+import type { FindTranscript } from "./local-transcript"
 
 /**
  * The public client's private engine leg, loaded from the thread client sidecar. It gets the live surface passed in: the
@@ -13,7 +14,10 @@ import { createLocalSessions } from "./local-sessions"
  * sidecar that cannot be loaded.
  */
 export function ownDeviceOn(
-  liveSurface: typeof createLiveThreadSurface,
+  {
+    liveSurface,
+    transcripts,
+  }: { readonly liveSurface: typeof createLiveThreadSurface; readonly transcripts: FindTranscript },
   engine: { readonly agentDir: string; readonly socket?: string } | undefined,
   ApiError: typeof LocalApiError,
 ) {
@@ -39,7 +43,7 @@ export function ownDeviceOn(
   // session, and a miss would then be a false not_found.
   const surface = (connect: ThreadSocketConnect) =>
     liveSurface(undefined, { ...options, enumerations: new Map(), connect })
-  const sessions = createLocalSessions(async (connect) => surface(connect), { ownDevice: true })
+  const sessions = createLocalSessions(async (connect) => surface(connect), { ownDevice: true, transcripts })
   const attach = async (target: LocalAttachTarget, signal?: AbortSignal) => {
     const sockets = new Set<Socket>()
     const cancel = () => {
@@ -59,14 +63,14 @@ export function ownDeviceOn(
         signal,
       })
       if (owner === "listing_incomplete") throw new ApiError("closed", "listing_incomplete")
-      if (owner === "not_found") throw new LocalApiError("session_not_found", "No endpoint holds this session.")
+      if (owner === "not_found") throw new LocalApiError("session_not_found", NOT_LISTED)
       if (owner.endpoint_kind === "tui") throw new LocalApiError("unsupported", "A terminal cannot be attached.")
       if (!owner.socket) throw new ApiError("closed", "listing_incomplete")
       const attached = await createLocalAttach({ socket: owner.socket, keyRoot: engine?.agentDir, connect })(target)
       return {
         ...attached,
         read: (page: Parameters<typeof attached.read>[0]) => attached.read(page).catch(translate),
-        command: (rpc: Parameters<typeof attached.command>[0]) => attached.command(rpc).catch(translate),
+        command: (...asked: Parameters<typeof attached.command>) => attached.command(...asked).catch(translate),
       }
     } catch (error) {
       return translate(error)

@@ -20,11 +20,7 @@ interface ChangedNote {
  * for the others: the next screening, which no longer sees it, then agrees with this one. A deleted note is an explicit
  * act and passes. `git` throws when a command fails: an old text that cannot be read never counts as "no note".
  */
-export async function findShrunkReflectionNotes(
-  git: Git,
-  baseSha: string,
-  tipSha: string,
-): Promise<Map<string, string>> {
+export async function findShrunkNotes(git: Git, baseSha: string, tipSha: string): Promise<Map<string, string>> {
   const raw = await git(["diff", "--raw", "--no-renames", "-z", `${baseSha}..${tipSha}`, "--"])
   const fields = raw.stdout.split("\0")
   const linesAt = async (mode: string, revision: string, path: string): Promise<Set<string>> => {
@@ -44,25 +40,13 @@ export async function findShrunkReflectionNotes(
   for (;;) {
     const landing = notes.filter((note) => !shrunk.has(note.path))
     const kept = new Set(landing.flatMap((note) => [...note.after]))
-    const shortened = landing.filter(({ before, after }) => after.size < before.size / 2)
-    const losses = findShrunkNotes(shortened, kept, MIN_LOST_LINES)
-    if (!losses.size) return shrunk
-    for (const [path, reason] of losses) shrunk.set(path, reason)
+    const known = shrunk.size
+    for (const { path, before, after } of landing) {
+      if (after.size >= before.size / 2) continue
+      const lost = [...before].filter((line) => !kept.has(line)).length
+      if (lost < MIN_LOST_LINES || lost <= before.size / 2) continue
+      shrunk.set(path, `the change would lose ${lost} of ${before.size} lines; edit the note instead of rewriting it`)
+    }
+    if (shrunk.size === known) return shrunk
   }
-}
-
-/** Each caller supplies the notes it protects and all the places their lines can survive. */
-export function findShrunkNotes(
-  notes: readonly Pick<ChangedNote, "path" | "before">[],
-  kept: Pick<ReadonlySet<string>, "has">,
-  minimumLostLines: number,
-): Map<string, string> {
-  const shrunk = new Map<string, string>()
-  for (const { path, before } of notes) {
-    if (before.size < minimumLostLines) continue
-    const lost = [...before].filter((line) => !kept.has(line)).length
-    if (lost < minimumLostLines || lost <= before.size / 2) continue
-    shrunk.set(path, `the change would lose ${lost} of ${before.size} lines; edit the note instead of rewriting it`)
-  }
-  return shrunk
 }

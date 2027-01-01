@@ -10,7 +10,7 @@ function lines(name: string, length: number) {
 
 const body = (records: string[]) => note(records.join("\n"))
 
-test("#given condensed notes #when a dream loses at least ten lines and a majority #then the remaining cuts also depend on whether anything was refused", async () => {
+test("#given condensed notes #when a dream cuts text #then only the verbatim move survives at every size", async () => {
   const before: Record<string, string> = {}
   const edits: Record<string, string> = {}
   for (const [path, count, removed] of [
@@ -29,18 +29,22 @@ test("#given condensed notes #when a dream loses at least ten lines and a majori
     if (path === "reference/moved.md") edits["notes/details.md"] = body(records.slice(0, removed))
   }
   const restored = ["reference/majority.md", "reference/ten.md"]
-  // Exercise the thresholds without a refusal in the same proposal.
+  // Even without the two largest proportional cuts, the other losses are refused.
   const clean = await land(
     before,
     Object.fromEntries(Object.entries(edits).filter(([path]) => !restored.includes(path))),
   )
-  expect(clean.dropped).toEqual([])
+  const allowed = ["reference/moved.md", "notes/details.md"]
+  expect(clean.dropped).toEqual(
+    Object.keys(before)
+      .filter((path) => !restored.includes(path) && !allowed.includes(path))
+      .sort(),
+  )
   for (const [path, text] of Object.entries(edits)) {
-    expect(await clean.text(path)).toBe(restored.includes(path) ? before[path] : text)
+    expect(await clean.text(path)).toBe(allowed.includes(path) ? text : before[path])
   }
 
   const result = await land(before, edits)
-  const allowed = ["reference/moved.md", "notes/details.md"]
   for (const [path, text] of Object.entries(edits)) {
     expect(await result.text(path)).toBe(allowed.includes(path) ? text : before[path])
   }

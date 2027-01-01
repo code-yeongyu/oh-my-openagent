@@ -3,10 +3,11 @@ import { chmodSync, closeSync, existsSync, openSync, readFileSync, renameSync, s
 import { join } from "node:path"
 import * as fs from "../fs/resilient"
 import { cleanupLinkFixtures, git, put, read } from "./completion-links.test-support"
-import { a, b, z, before, after, setup, saved } from "./worktree-save.test-support"
+import { a, b, z, before, after, saveFixtures, saved } from "./worktree-save.test-support"
 import { probeReflectionIntegration } from "./worktree-integration"
 
 afterEach(cleanupLinkFixtures)
+const setup = saveFixtures()
 test("#given an interrupted rename #when a real sync commits another note #then a copy exists on disk before claiming integration", async () => {
   const { root, tree, run, sync, validated } = await setup("rename")
   const stopped = () => {
@@ -34,7 +35,7 @@ test("#given an interrupted install #when a person removes the other copy #then 
   await expect(
     run({
       afterPublicationWrite() {
-        if (existsSync(marker) && readFileSync(marker, "utf8").includes("\ninstall")) throw new Error("interrupted")
+        if (existsSync(marker) && !existsSync(join(root, a))) throw new Error("interrupted")
       },
     }),
   ).rejects.toThrow("interrupted")
@@ -165,19 +166,19 @@ test("#given a Windows sharing violation #when the editor saves before the retry
   expect(await read(root, a)).toBe("Saved during contention")
 })
 
-test("#given an interrupted removal with no later edits #when reopened twice #then recovery cannot start the removal again", async () => {
+test("#given an interrupted removal with no later edits #when reopened twice #then recovery completes the cut only once", async () => {
   const { root, run } = await setup()
   const marker = join(root, ".git", "omo-reflection-publication")
   await expect(
     run({
       afterPublicationWrite() {
-        if (existsSync(marker) && readFileSync(marker, "utf8").includes("\ninstall")) throw new Error("interrupted")
+        if (existsSync(marker) && !existsSync(join(root, a))) throw new Error("interrupted")
       },
     }),
   ).rejects.toThrow("interrupted")
   for (let i = 0; i < 2; i++) {
-    expect((await run()).outcome).not.toBe("merged")
-    expect(await read(root, a)).toBe(before)
+    expect((await run()).outcome).toBe("merged")
+    expect(await read(root, a)).toBe(after)
   }
 })
 
@@ -187,27 +188,6 @@ test("#given a restricted note #when renamed #then preserve its permissions", as
   const mode = statSync(join(root, a)).mode
   expect((await run()).outcome).toBe("merged")
   expect(statSync(join(root, z)).mode).toBe(mode)
-})
-
-test("#given a v4 rename interrupted before adding its destination #when sync advanced HEAD #then recovery offers the original without replaying the removal", async () => {
-  const { root, run, sync } = await setup("rename")
-  const marker = join(root, ".git", "omo-reflection-publication")
-  await expect(
-    run({
-      afterPublicationWrite() {
-        if (!existsSync(marker)) return
-        const text = readFileSync(marker, "utf8")
-        if (!text.includes("\ninstall")) return
-        writeFileSync(marker, text.split("\n").slice(0, 2).join("\n") + "\ninstall")
-        throw new Error("v4 stopped")
-      },
-    }),
-  ).rejects.toThrow("v4 stopped")
-  await fs.unlink(join(root, a))
-  await sync()
-  expect((await run()).outcome).not.toBe("merged")
-  expect(await read(root, a)).toBe(before)
-  expect(await read(root, "reference/synced.md")).toContain("Unrelated sync.")
 })
 
 test("#given a Git clean and smudge filter #when the raw checkout differs from its blob #then compare and publish through that filter", async () => {
@@ -238,7 +218,7 @@ test("#given a file hidden from Git's dirty check #when the receipt survives but
   expect(result.status).toBe("not_integrated")
 })
 
-test("#given another interruption while refusing an installation #when the other note looks clean again #then do not resume the cut", async () => {
+test("#given another interruption after recording a held file #when the other note looks clean again #then do not resume the cut", async () => {
   const { root, run } = await setup()
   const marker = join(root, ".git", "omo-reflection-publication")
   await expect(
@@ -253,12 +233,12 @@ test("#given another interruption while refusing an installation #when the other
   await expect(
     run({
       afterPublicationWrite() {
-        if (existsSync(marker)) throw new Error("refusal interrupted")
+        if (existsSync(marker) && JSON.parse(readFileSync(marker, "utf8")).child) throw new Error("child interrupted")
       },
     }),
-  ).rejects.toThrow("refusal interrupted")
+  ).rejects.toThrow("child interrupted")
   await put(root, b, before)
-  expect((await run()).outcome).not.toBe("merged")
+  expect((await run()).outcome).toBe("merged")
   expect(await read(root, a)).toBe(before)
   expect(await git(root, "status", "--porcelain")).toBe("")
 })

@@ -10,7 +10,7 @@ import {
 } from "@oh-my-opencode/memory-core"
 import { collectHistory } from "../palace/history-collector"
 import { finalizeRecordedOutcome } from "./run-finalization"
-import { cleanupFinalizationFixtures, pendingFinalizationFixture } from "./run-finalization.test-support"
+import { cleanupFinalizationFixtures, recordedRun } from "./run-finalization.test-support"
 
 afterEach(cleanupFinalizationFixtures)
 
@@ -29,7 +29,7 @@ const minutes = note("Keep a copy of the weekly report. ".repeat(80))
 const independent = note("Use concise replies.")
 
 async function fixture(kind: "dream" | "reflection", extra: Record<string, string> = {}) {
-  const { identity, store, repo, worktree, runDir, ledger } = await pendingFinalizationFixture({
+  const { identity, store, repo, worktree, runDir, ledger } = await recordedRun({
     kind,
     seedFiles: { [log]: initial, [picture]: note("Rules"), ...extra },
   })
@@ -121,7 +121,7 @@ for (const kind of ["dream", "reflection"] as const) {
 
   for (const editPicture of [false, true]) {
     test(`#given a ${kind} ${editPicture ? "editing the picture" : "with intact agreements"} #when link repair recreates a log line #then only safe notes land`, async () => {
-      const f = await fixture(kind, { [source]: minutes, [dest]: minutes })
+      const f = await fixture(kind, { [source]: minutes, [dest]: minutes, [persona]: note("") })
       await unlink(f.child(source))
       await writeFile(f.child(archive), note(row.replace("deploying.", "[deploying.](minutes.md)")))
       if (editPicture) {
@@ -253,7 +253,7 @@ for (const kind of ["dream", "reflection"] as const) {
       if (concurrent) await f.save(source, minutes + "New minutes.\n")
       const result = await f.finish()
       if (concurrent && kind === "dream") {
-        expect(result).toMatchObject({ outcome: "no_changes", reason: "stale_dream" })
+        expect(result).toMatchObject({ outcome: "no_changes", reason: "outdated_dream" })
         expect(await readFile(f.parent(source), "utf8")).toBe(minutes + "New minutes.\n")
         expect(await Bun.file(f.parent(dest)).exists()).toBe(false)
       } else {
@@ -272,7 +272,7 @@ test("#given a dream whose archive is refused #when the owner changed that path 
   await writeFile(f.child(archive), note(row))
   await f.save(archive, note("Owner's archive"))
   const result = await f.finish()
-  expect(result).toMatchObject({ outcome: "no_changes", reason: "stale_dream" })
+  expect(result).toMatchObject({ outcome: "no_changes", reason: "outdated_dream" })
   expect(await readFile(f.parent(archive), "utf8")).toBe(note("Owner's archive"))
   expect(await Bun.file(f.parent(persona)).exists()).toBe(false)
 })

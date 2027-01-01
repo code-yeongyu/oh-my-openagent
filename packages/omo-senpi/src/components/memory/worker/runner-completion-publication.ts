@@ -8,7 +8,6 @@ import {
   type ReflectionCompletionRecord,
   type ReflectionLiveSession,
 } from "./completion"
-import { deliverRetainedNotice } from "./retained-notice"
 import { classifyReflectionFailure } from "./failure-policy"
 import { readReflectionHealth } from "./health"
 import { emitReflectionHealthAlert } from "./health-alert"
@@ -115,12 +114,10 @@ export async function publishFinalizedReflectionRun(input: {
   if (input.result.integrationPending === true) {
     // The held run's one parent_dirty notice reuses the completion entry; no record is written yet.
     if (live !== undefined && input.result.notice !== undefined) {
-      const entry: ReflectionCompletionRecord = {
+      live.api.appendEntry(REFLECTION_COMPLETION_ENTRY_TYPE, {
         ...input.result.notice,
         delivery: { status: "consumed", sessionId: live.sessionId, consumedAt: new Date().toISOString() },
-      }
-      if (entry.retainedFolder) await deliverRetainedNotice(live, entry)
-      else live.api.appendEntry(REFLECTION_COMPLETION_ENTRY_TYPE, entry)
+      })
     }
     return input.result
   }
