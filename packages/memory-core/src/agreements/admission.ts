@@ -123,15 +123,14 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   if (!result.ops.length) return result
   const after = project([...context.ops, ...result.ops], options)
   const retired = result.ops.filter((op) => op.op === "retire")
-  // Only an explicit, in-place change of scope can change an existing id.
-  const edit =
-    action === "new" && replaces && result.outcome === "superseded" && !retired.length
-      ? view.rows.find((row) => row.ids.includes(replaces))
-      : undefined
+  // Compare the submitted subject before adding back any earlier areas.
+  const onlyScope = action === "new" && replaces && result.outcome === "superseded" && !retired.length
+  const original = onlyScope ? repeated(candidate, view.rows, from, supplied) : undefined
+  const editable = replaces && original?.ids.includes(replaces) ? original.ids : []
   for (const [id, rule] of view.rules) {
     const next = after.rules.get(id)
     if (!sameSpeaker(rule, from) && !isDeepStrictEqual(rule, next)) return conflict()
-    if (next && next.scope !== rule.scope && !(edit?.ids.includes(id) && next.scope === applies)) return conflict()
+    if (next && next.scope !== rule.scope && !(editable.includes(id) && next.scope === applies)) return conflict()
   }
   for (const op of retired) {
     const next = op.to && after.rules.get(op.to)
@@ -145,7 +144,7 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
     const target = replaces ?? conflictsWith ?? id
     const write = result.ops.find((op) => op.op === "new" || op.op === "again")
     const text = write && "text" in write ? write.text : target && view.rules.get(target)?.text
-    const held = ask("conflict", text, target)
+    const held = ask("conflict", action === "new" ? undefined : text, target)
     return retired.length ? { ...held, checkReplacement: true } : held
   }
 

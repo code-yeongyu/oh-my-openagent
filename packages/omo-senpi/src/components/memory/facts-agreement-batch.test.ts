@@ -457,6 +457,18 @@ function history(seed: number) {
     const author = pick([undefined, undefined, "Pat"])
     proposals = Array.from({ length: pick([2, 3, 4]) }, (_, i) => {
       if (i === 0 && kind <= 7) return proposal(0, x, "extend", area, "yes")
+      if (i === 0 && kind === 8) {
+        const row = rows.find((r) => r.ids.includes(left ?? ""))
+        if (!row) throw Error("Missing joined area")
+        const applies = row.scope === "project" ? "global" : "project"
+        const quote = "Always " + text + " " + area + (applies === "global" ? " in all projects." : " in this project.")
+        const source = { sessionId: "s", messageId: "0" }
+        return {
+          call: { action: "new", text, about: area, quote, applies, replaces: row.id, date, source },
+          vote: vote(),
+          scope: applies,
+        }
+      }
       const row = pick(rows)
       const fields = decode(row.text)
       const p = proposal(
@@ -466,7 +478,7 @@ function history(seed: number) {
         pick([area, other, first, "everywhere"]),
         vote(),
       )
-      p.sender = shared ? (kind <= 7 ? undefined : author) : pick([fields.from, fields.from, author])
+      p.sender = shared ? (kind <= 8 ? undefined : author) : pick([fields.from, fields.from, author])
       return p
     })
     if (kind >= 6 && pick([true, false])) grow(pick(devices), text, pick([first, combined, other]), scope())
@@ -503,5 +515,32 @@ test.each(Array.from({ length: 400 }, (_, i) => 50 * i))(
   (start) =>
     withFile(async (file) => {
       for (let seed = Math.max(6, start); seed < start + 50; seed++) await compare(file, seed)
+    }),
+)
+
+test.each(["drafts", "reports, drafts"])(
+  "#given a project rule for two areas #when the proposal makes %s global #then only the whole subject permits a scope change",
+  (about) =>
+    withFile(async (file) => {
+      // given
+      const source = { sessionId: "s", messageId: "0" }
+      const quote = "Always label " + about + " in all projects."
+      const call = {
+        action: "new",
+        text: "Label",
+        applies: "global",
+        about,
+        replaces: rules[1].id,
+        source,
+        date,
+        quote,
+      } as const
+      // when
+      const result = await batch(file, [{ call, vote: "yes", scope: "global" }])()
+      const view = projectAgreements(parseLog(result.log).ops, { threshold: 3 })
+      // then
+      const whole = about === "reports, drafts"
+      expect(view.rules.get(rules[1].id)?.scope).toBe(whole ? "global" : "project")
+      expect(view.refused.map((row) => [row.why, decode(row.text).about])).toEqual(whole ? [] : [["conflict", about]])
     }),
 )
