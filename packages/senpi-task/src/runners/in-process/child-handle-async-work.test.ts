@@ -45,8 +45,8 @@ function harness() {
       scheduler.runNext()
       await flushSettlement()
     },
-    endTurnWithDetachedCell: async () => {
-      fake.endTurnWithDetachedCell()
+    endTurnWithDetachedCell: async (text?: string) => {
+      fake.endTurnWithDetachedCell(text)
       await flushSettlement()
     },
   }
@@ -79,6 +79,25 @@ describe("createChildHandle pending async work from the engine lifecycle (omo#10
     await flushSettlement()
 
     // then - the outcome the parent was already waiting on is the real answer
+    expect(h.settled()).toEqual({ status: "completed", finalResponse: FINAL_RESULT })
+    await h.handle.dispose()
+  })
+
+  test("#given a turn that ended without any text while the cell runs #when the cell wakes the child and it answers #then the task never failed and completes with that answer (#13383)", async () => {
+    // given
+    const h = harness()
+    await h.endTurnWithDetachedCell("")
+    await h.confirm()
+    expect(h.settled()).toBeUndefined()
+
+    // when
+    h.setWaits(undefined)
+    h.emit({ type: "agent_start" })
+    h.emit(assistantEnd(FINAL_RESULT))
+    h.emit({ type: "agent_end" })
+    await flushSettlement()
+
+    // then
     expect(h.settled()).toEqual({ status: "completed", finalResponse: FINAL_RESULT })
     await h.handle.dispose()
   })

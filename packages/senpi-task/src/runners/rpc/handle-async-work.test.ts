@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { FINAL_RESULT, lifecycleRecord, wokenTurn } from "../async-work.test-support"
+import { DETACHED_CELL_WAITS, FINAL_RESULT, lifecycleRecord, wokenTurn } from "../async-work.test-support"
 import { STALE_CHECKS, harness } from "./handle-async-work.test-support"
 import { flushSettlement } from "./turn-settlement.test-support"
 
@@ -38,6 +38,50 @@ describe("createRpcChildHandle pending async work from the engine lifecycle (omo
     expect(h.settled()).toEqual({ status: "completed", finalResponse: FINAL_RESULT })
     expect(resumed).toBe(0)
     await h.handle.dispose()
+  })
+
+  test("#given a turn that ended without any text while the cell runs #when the cell wakes the child and it answers #then the task never failed and completes with that answer (#13383)", async () => {
+    // given
+    const h = harness()
+    await h.endTurnWithDetachedCell("")
+    await h.confirm()
+    expect(h.settled()).toBeUndefined()
+
+    // when
+    h.setWaits(undefined)
+    h.emit(lifecycleRecord())
+    for (const record of wokenTurn(FINAL_RESULT)) h.emit(record)
+    await flushSettlement()
+
+    // then
+    expect(h.settled()).toEqual({ status: "completed", finalResponse: FINAL_RESULT })
+    await h.handle.dispose()
+  })
+
+  test("#given a turn that ended without any text while the cell runs #when the child is torn down #then it fails as the abandoned work (#13383)", async () => {
+    // given
+    const h = harness()
+    await h.endTurnWithDetachedCell("")
+
+    // when
+    h.child.emit("close", 0, null)
+    await flushSettlement()
+
+    // then
+    expect(h.settled()).toMatchObject({ status: "error", failure: { kind: "async_work_pending" } })
+  })
+
+  test("#given a child that wrote nothing and still owns a cell #when its process exits cleanly before the turn's end #then it fails as the abandoned work (#13383)", async () => {
+    // given
+    const h = harness()
+    h.emit(lifecycleRecord(DETACHED_CELL_WAITS))
+
+    // when
+    h.child.emit("close", 0, null)
+    await flushSettlement()
+
+    // then
+    expect(h.settled()).toMatchObject({ status: "error", failure: { kind: "async_work_pending" } })
   })
 
   test("#given a held turn whose work never settles #when the child keeps showing progress #then the bound restarts and the task stays running", async () => {

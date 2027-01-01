@@ -99,6 +99,8 @@ export async function sessionTailReconciliation(
 ): Promise<
   | (ConversationTail & {
       readonly finishedText?: string
+      /** The last turn ended cleanly without any text (omo#13383); a failed or stopped turn never does. */
+      readonly endedSilently: boolean
       readonly needsContinuation: boolean
       readonly endsAtIgnoredUserPrompt: boolean
     })
@@ -107,9 +109,16 @@ export async function sessionTailReconciliation(
   try {
     const tail = await readConversationTail(sessionPath)
     if (tail === undefined) return undefined
+    const finishedText = tailFinishedText(tail)
+    const last = tail.lastMessage
     return {
       ...tail,
-      finishedText: tailFinishedText(tail),
+      finishedText,
+      endedSilently:
+        last.role === "assistant" &&
+        last.stopReason === "stop" &&
+        finishedText === undefined &&
+        !messageNeedsContinuation(last),
       needsContinuation:
         tailNeedsContinuation(tail) && ignoredUserPrompts.every((prompt) => tailNeedsContinuation(tail, prompt)),
       endsAtIgnoredUserPrompt:

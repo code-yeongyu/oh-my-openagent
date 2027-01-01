@@ -40,6 +40,24 @@ describe("createHostSessionHandle pending async work from the engine lifecycle (
     await h.handle.detach()
   })
 
+  test("#given a turn that ended without any text while the cell runs #when the cell wakes the child and it answers #then the task never failed and completes with that answer (#13383)", async () => {
+    // given
+    const h = harness()
+    await h.endTurnWithDetachedCell("")
+    await h.confirm()
+    expect(h.settled()).toBeUndefined()
+
+    // when
+    h.setWaits(undefined)
+    h.emit(lifecycleRecord())
+    for (const record of wokenTurn(FINAL_RESULT)) h.emit(record)
+    await flushSettlement()
+
+    // then
+    expect(h.settled()).toEqual({ status: "completed", finalResponse: FINAL_RESULT })
+    await h.handle.detach()
+  })
+
   test("#given a held turn whose work never settles #when the child keeps showing progress #then the bound restarts and the task stays running", async () => {
     // given
     const h = harness()

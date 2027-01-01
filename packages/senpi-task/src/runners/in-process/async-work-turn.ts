@@ -1,5 +1,5 @@
 import { createAsyncWorkHold, type AsyncWorkScheduler } from "../async-work-hold"
-import { readLifecyclePendingWork, type PendingAsyncWork } from "../pending-async-work"
+import { mayAwaitPendingWork, readLifecyclePendingWork, type PendingAsyncWork } from "../pending-async-work"
 import type { ChildSessionEvent, ChildSessionListener, RunnerOutcome } from "./child-handle"
 
 export type InProcessAsyncWorkOptions = {
@@ -78,7 +78,7 @@ export function createInProcessAsyncWork(input: {
   const answerWork = (): PendingAsyncWork | undefined => (answerWindow ? (current() ?? latched) : current())
 
   const settle = (outcome: RunnerOutcome): Promise<RunnerOutcome> => {
-    if (outcome.status !== "completed") return Promise.resolve(outcome)
+    if (!mayAwaitPendingWork(outcome)) return Promise.resolve(outcome)
     const work = answerWork()
     if (work === undefined) return Promise.resolve(outcome)
     if (stopped) return Promise.resolve({ status: "cancelled" })

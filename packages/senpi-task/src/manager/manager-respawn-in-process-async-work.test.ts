@@ -23,7 +23,13 @@ function lifecycleRow(waits: unknown): Record<string, unknown> {
 }
 
 /** A session file whose last answer is `answer`, with the engine's lifecycle records before and after it. */
-function transcript(dir: string, answer: string, after: readonly unknown[], before: readonly unknown[] = []): string {
+function transcript(
+  dir: string,
+  answer: string,
+  after: readonly unknown[],
+  before: readonly unknown[] = [],
+  stopReason = "stop",
+): string {
   mkdirSync(dir, { recursive: true })
   const path = join(dir, "2026-11-26_child.jsonl")
   const rows = [
@@ -33,7 +39,7 @@ function transcript(dir: string, answer: string, after: readonly unknown[], befo
     {
       type: "message",
       id: "a1",
-      message: { role: "assistant", content: [{ type: "text", text: answer }], stopReason: "stop" },
+      message: { role: "assistant", content: [{ type: "text", text: answer }], stopReason },
     },
     ...after.map(lifecycleRow),
   ]
@@ -60,6 +66,7 @@ async function restore(
   answer: string,
   after: readonly unknown[],
   before: readonly unknown[] = [],
+  stopReason?: string,
 ): Promise<RunnerOutcome> {
   const project = tempProject()
   const record = {
@@ -78,7 +85,7 @@ async function restore(
   }
   const withSpec = { ...record, spawn_spec: { version: 1 as const, cwd: project, prompt: "run the delayed eval" } }
   const sessionDir = resolveChildSessionDir(join(project, "children", record.task_id), record.task_id)
-  const sessionPath = transcript(sessionDir, answer, after, before)
+  const sessionPath = transcript(sessionDir, answer, after, before, stopReason)
   const runner = new InProcessRunner({ createSession: async () => restoredSession(answer) })
   const result = await respawnManagedTask({
     beforeLaunch: () => undefined,
@@ -115,6 +122,22 @@ describe("respawn restores an in-process child whose last answer waited on its o
     if (outcome.status !== "error") throw new Error("expected the typed failure")
     expect(outcome.failure.kind).toBe("async_work_pending")
     expect(outcome.failure.message).toContain("senpi-codemode: 1 [eval cell]")
+  })
+
+  test("#given a transcript whose last turn ended without any text while a cell was pending #when a fresh parent restores it #then its outcome is async_work_pending (#13383)", async () => {
+    // given / when
+    const outcome = await restore("", [DETACHED_CELL_WAITS])
+
+    // then
+    expect(outcome).toMatchObject({ status: "error", failure: { kind: "async_work_pending" } })
+  })
+
+  test("#given a transcript whose last turn failed without text while a cell was pending #when a fresh parent restores it #then it stays a failed turn, not abandoned work", async () => {
+    // given / when
+    const outcome = await restore("", [DETACHED_CELL_WAITS], [], "error")
+
+    // then
+    expect(outcome).toMatchObject({ status: "error", failure: { kind: "child-turn-failed" } })
   })
 
   test("#given a transcript whose last answer left no work pending #when a fresh parent restores it #then that answer is the outcome", async () => {

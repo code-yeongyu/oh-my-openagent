@@ -90,6 +90,14 @@ function describePendingAsyncWork(work: PendingAsyncWork): string {
   return parts.join("; ")
 }
 
+/**
+ * A turn that ended on its own can leave its answer to the async work it still owns, whether it wrote a
+ * progress note (omo#10487) or nothing at all (omo#13383). A failed or stopped turn never does.
+ */
+export function mayAwaitPendingWork(outcome: RunnerOutcome): boolean {
+  return outcome.status === "completed" || (outcome.status === "error" && outcome.failure.no_output === true)
+}
+
 /** Any end of a turn but a completed answer. */
 export type UnfinishedOutcome = Exclude<RunnerOutcome, { readonly status: "completed" }>
 
@@ -108,13 +116,17 @@ export function pendingWorkOf(evidence: PendingWorkEvidence): PendingAsyncWork |
 }
 
 /**
- * The one classifier for an answer whose turn has ended for good - an exit, a park, a teardown, a
- * restore or reopen by a fresh parent: no later turn on this handle can answer the work it waited on,
- * so an answer given while that work was pending is the abandoned work, never the result.
+ * The one classifier for a turn that has ended for good - an exit, a park, a teardown, a restore or
+ * reopen by a fresh parent: no later turn on this handle can answer the work it waited on, so a turn
+ * that ended while that work was pending is the abandoned work, whether it wrote a note or nothing.
  */
+export function endedTurnOutcome(outcome: RunnerOutcome, evidence: PendingWorkEvidence): RunnerOutcome {
+  const work = mayAwaitPendingWork(outcome) ? pendingWorkOf(evidence) : undefined
+  return work === undefined ? outcome : abandonedAsyncWorkOutcome(work)
+}
+
 export function finishedTurnOutcome(finalResponse: string, evidence: PendingWorkEvidence): RunnerOutcome {
-  const work = pendingWorkOf(evidence)
-  return work === undefined ? { status: "completed", finalResponse } : abandonedAsyncWorkOutcome(work)
+  return endedTurnOutcome({ status: "completed", finalResponse }, evidence)
 }
 
 // What a held turn amounts to once the session that owned its work is gone (teardown, a reopened

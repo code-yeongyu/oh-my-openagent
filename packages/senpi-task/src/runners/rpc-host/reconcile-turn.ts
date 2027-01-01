@@ -126,6 +126,11 @@ export async function reconcileHostTurn(
       throw new Error(`Unexpected input outcome: ${exhaustive}`)
     }
   }
+  // omo#10487: a turn that ended while the child's own async work was still pending waits for that work,
+  // whether it wrote an interim note or nothing. A session reopened from its file runs nothing the old one
+  // started, so that work is lost; a live one holds the turn until the turn that work wakes answers.
+  const evidence = tail?.workEvidence ?? "unrecorded"
+  const lostWork = port.reopened === true ? pendingWorkOf(evidence) : undefined
   const finished = tail?.finishedText
   if (finished !== undefined || outcome?.kind === "completed") {
     // Pre-S1 test transcripts need not carry ids; real message entries always do.
@@ -136,13 +141,8 @@ export async function reconcileHostTurn(
         (entryId === record.host_session?.adopted_entry_id && record.final_response !== undefined))
     )
       return "adopted"
-    // omo#10487: an answer the child gave while its own async work was still pending is an interim
-    // note. A session reopened from its file runs nothing the old one started, so that work is lost;
-    // a live one holds the note on its work until the turn that work wakes answers.
-    const evidence = tail?.workEvidence ?? "unrecorded"
-    const held = pendingWorkOf(evidence)
-    if (held !== undefined && port.reopened === true) {
-      port.settle(abandonedAsyncWorkOutcome(held))
+    if (lostWork !== undefined) {
+      port.settle(abandonedAsyncWorkOutcome(lostWork))
       return "failed"
     }
     if (entryId !== undefined && entryId !== record.host_session?.adopted_entry_id)
@@ -167,6 +167,10 @@ export async function reconcileHostTurn(
     if (tail?.lastMessage.stopReason === "aborted") port.notify({ kind: "interrupted", reason: INTERRUPTED_REASON })
     return "continued"
   }
-  port.adopt("", tail?.workEvidence ?? "unrecorded")
+  if (lostWork !== undefined && tail?.endedSilently === true) {
+    port.settle(abandonedAsyncWorkOutcome(lostWork))
+    return "failed"
+  }
+  port.adopt("", evidence)
   return "idle_empty"
 }

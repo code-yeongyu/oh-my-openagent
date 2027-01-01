@@ -80,6 +80,8 @@ export type RunnerFailure = {
   readonly message: string
   readonly reason?: RunnerFailureReason
   readonly cause?: unknown
+  // Set only with `child-turn-failed`: the turn stopped without an error and without writing any text.
+  readonly no_output?: true
   // Set only with `launch_spec_insecure`: the refused spec path omo resolved itself, never child
   // output, so the public start failure may name the file and its fix (#9208).
   readonly launch_spec_path?: string
@@ -159,6 +161,8 @@ export type CreateRestoredChildHandleInput = {
   readonly session: ChildSession
   // What the session file records about the child's own async work after its last answer (omo#10487).
   readonly workEvidence: PendingWorkEvidence
+  /** Whether the file's last turn ended cleanly without any text (omo#13383), not on a failure or a stop. */
+  readonly endedSilently?: boolean
   readonly completion?: ChildCompletionPolicy
   readonly asyncWork?: InProcessAsyncWorkOptions
 }
@@ -208,6 +212,7 @@ function createTrackedChildHandle(
   asyncWorkOptions?: InProcessAsyncWorkOptions,
   // A fresh session has run no turn yet, so it owns no work; a restored one says so in its file.
   workEvidence: PendingWorkEvidence = "none-pending",
+  endedSilently = false,
 ): TrackedChildHandle {
   let aborted = false
   let disposed = false
@@ -225,7 +230,9 @@ function createTrackedChildHandle(
   const whenJoined = <T>(read: () => T | Promise<T>): T | Promise<T> =>
     joining.size === 0 ? read() : joined().then(read)
   // Seeded for the restored case; createChildHandle's beginTurn replaces it immediately.
-  let running: Promise<RunnerOutcome> = Promise.resolve(settledSessionOutcome(session, completion, workEvidence))
+  let running: Promise<RunnerOutcome> = Promise.resolve(
+    settledSessionOutcome(session, completion, workEvidence, endedSilently),
+  )
   const observation: TurnObservation = {
     text: undefined,
     stopReason: undefined,
@@ -388,6 +395,12 @@ export function createStagedChildHandle(input: CreateChildHandleInput): {
 // replayed. The handle restores IDLE - its first followUp() starts a fresh tracked turn exactly
 // like a resident revival (any continuation nudge is manager-owned, todo 12, never the runner's).
 export function createRestoredChildHandle(input: CreateRestoredChildHandleInput): ChildHandle {
-  return createTrackedChildHandle(input.taskId, input.session, input.completion, input.asyncWork, input.workEvidence)
-    .handle
+  return createTrackedChildHandle(
+    input.taskId,
+    input.session,
+    input.completion,
+    input.asyncWork,
+    input.workEvidence,
+    input.endedSilently,
+  ).handle
 }

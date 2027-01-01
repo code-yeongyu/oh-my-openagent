@@ -262,11 +262,14 @@ async function continueInterruptedTurn(
 
 // The child finished its turn while no parent was attached (a handoff, a reload, a stalled host), so
 // no agent_end will ever arrive for it: settle the reopened handle with the transcript's final answer
-// and let the ordinary outcome tracking complete the record (omo#9069).
+// and let the ordinary outcome tracking complete the record (omo#9069). A turn that ended without any text
+// is settled the same way, or the child would stay running for good (omo#13383).
 async function adoptFinishedTurn(record: TaskRecord, sessionPath: string, handle: RpcChildHandle): Promise<void> {
   if (isTerminalRecord(record) || handle.adoptFinishedTurn === undefined) return
   const tail = await sessionTailReconciliation(sessionPath)
-  if (tail?.finishedText !== undefined) await handle.adoptFinishedTurn(tail.finishedText, tail.workEvidence)
+  if (tail === undefined) return
+  if (tail.finishedText !== undefined || tail.endedSilently)
+    await handle.adoptFinishedTurn(tail.finishedText ?? "", tail.workEvidence)
 }
 
 async function cleanupFailure(handle: RpcChildHandle, reason: string): Promise<RespawnResult> {

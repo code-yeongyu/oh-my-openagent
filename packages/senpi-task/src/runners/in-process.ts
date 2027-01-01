@@ -371,6 +371,7 @@ export class InProcessRunner {
       taskId: spec.taskId,
       session,
       workEvidence: tail?.workEvidence ?? "unrecorded",
+      endedSilently: tail?.endedSilently ?? false,
       ...(spec.completion === undefined ? {} : { completion: spec.completion }),
     })
   }
