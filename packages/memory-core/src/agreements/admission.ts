@@ -117,8 +117,11 @@ export function agreementMeaning(
   const same = fields === "overflow" ? undefined : repeated(candidate, rows, from, fields)
   const row = target ? named : same
   const repetition = same && same === row && (!candidate.replaces || (candidate.applies ?? same.scope) === same.scope)
-  const kind = repetition ? "repeat" : conflictsWith ? "question" : target ? "change" : "new"
-  return { candidate, supplied, fields, same, row, target, kind } as const
+  const canReplace =
+    named && candidate.replaces && supplied && replaceable(named, supplied, candidate.applies ?? "project", from)
+  const question = conflictsWith || fields === "overflow" || (candidate.replaces && named && !canReplace)
+  const kind = repetition ? "repeat" : question ? "question" : target ? "change" : "new"
+  return { candidate, supplied, fields, same, row, target, kind, canReplace } as const
 }
 
 /** The only way from something somebody said to a rule. The first matching check decides. */
@@ -292,7 +295,7 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
     if (!old && conflict && onlyReachChanged(conflict, fields)) return none("unclear_action")
     const scope = candidate.applies ?? "project"
     const instruction = { op: "instruction", text: encode(fields), scope } as const
-    if (old && replaceable(old, supplied ?? fields, scope, from)) {
+    if (old && meaning.canReplace) {
       if (t <= lastWord(old, ops)) return none("held_outdated")
       if (same && view.retired.includes(same)) {
         const later = ops.some((op) => op.op === "retire" && op.t >= t && same.ids.includes(op.id))

@@ -1,5 +1,4 @@
 import { admitBatchProposal, splitHeldExtensions } from "../agreements/disputes"
-import { locateQuote } from "../agreements/admission-match"
 import { proposedId } from "../agreements/admission"
 import {
   BatchExtensions,
@@ -75,6 +74,7 @@ export function renderAgreementsTarget(
           approvedScope: typeof record.check === "object" ? (record.check.approvedScope ?? null) : null,
         },
         start,
+        group?.quotes,
       )
       const separate = splitHeldExtensions(record, group, decision)
       if (separate) {
@@ -108,15 +108,6 @@ export function renderAgreementsTarget(
       }
       extensions.record(candidate, decision)
       ops.push(...decision.ops)
-      // A single decision can have several citations, including a question the person may decline.
-      const source = group && decision.ops.find((o) => o.op === "source" || o.op === "refuse")
-      if (group && source && (source.op === "source" || source.why)) {
-        const text = evidence(proposal.source.sessionId, proposal.source.messageId)?.text
-        for (const q of group.quotes.slice(1)) {
-          const found = locateQuote(q, text)
-          if (found) ops.push({ ...source, span: found.span, quote: Array.from(found.quote).slice(0, 240).join("") })
-        }
-      }
       continue
     }
     const message = agreementMessageOf(record)

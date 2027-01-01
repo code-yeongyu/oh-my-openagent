@@ -875,6 +875,126 @@ for (const scope of ["project", "global"] as const) {
   )
 }
 
+for (const scope of ["project", "global"] as const) {
+  function seed(messageId: string, text = "Label", about = "reports", except?: string[]) {
+    const quote = text + " " + about
+    const result = admitAgreement(
+      { action: "new", date, source: { sessionId: "s", messageId }, quote, text, about, applies: scope, except },
+      { ops: [], policy, evidence: () => ({ origin: "person", text: quote, sentAt: date + "T08:59:00Z" }) },
+    )
+    if (!result.id) throw Error("Missing seed")
+    return { ops: result.ops, rule: { id: result.id, text, about, scope } }
+  }
+  test.each(["initial", "at commit"])(
+    `#given several statements changing two joined ${scope} ids (%s) #when the second citation is declined #then neither id changes scope after sync`,
+    (when) =>
+      withFile(async (file) => {
+        // given
+        const x = seed("orig"),
+          copy = seed("copy"),
+          y = seed("other", "Sort", "all reports")
+        const initial = [...x.ops, ...y.ops, ...copy.ops]
+        const before = initial.map(line).join("\n") + "\n"
+        const first = statements(x.rule)[0]
+        if (!first) throw Error("Missing change")
+        first.call.quote = first.call.quote.replace("reports", "all reports")
+        const second = structuredClone(first)
+        second.call.quote = first.call.quote.toUpperCase()
+        const question = proposal(0, y.rule, "hold", "", "yes")
+        Object.assign(question.call, { text: "Label", applies: first.scope, quote: second.call.quote })
+        const now = Date.parse(date + "T09:00:00Z")
+        const retirement = decideCommand(copy.ops, { op: "retire", id: copy.rule.id }, now - 1000).ops
+        for (const order of permutations([first, second, question])) {
+          // when
+          const result = await batch(
+            file,
+            order,
+            true,
+            before,
+            when === "initial" ? initial : [...x.ops, ...y.ops],
+            "two ids",
+            false,
+            [first.call.quote + " " + second.call.quote],
+          )()
+          const saved = parseLog(result.log).ops
+          expect(result.asked).toHaveLength(1)
+          for (const id of [x.rule.id, copy.rule.id]) {
+            const sources = saved.filter((op) => op.op === "source").filter((op) => op.id === id && op.t === now)
+            expect(sources.map((op) => op.quote)).toEqual([first.call.quote, second.call.quote])
+            expect(sources[1]?.receipts).toEqual(sources[0]?.receipts)
+          }
+          const picked = pickAgreementQuestions(saved, 3, now + 1000)
+          if (!picked) throw Error("Missing question")
+          expect(picked.questions.map((q) => q.quote)).toEqual([second.call.quote])
+          saved.push(picked.line)
+          const no = admitAgreement(
+            {
+              action: "new",
+              question: picked.questions[0]?.id,
+              decline: true,
+              quote: "No.",
+              source: { sessionId: "s", messageId: "no" },
+              date,
+            },
+            {
+              ops: saved,
+              policy,
+              now: now + 2000,
+              evidence: () => ({ origin: "person", text: "No.", sentAt: new Date(now + 2000).toISOString() }),
+            },
+          )
+          // then
+          expect(no.outcome).toBe("declined")
+          saved.push(...no.ops)
+          for (const joined of [saved, [...saved, ...retirement], [...retirement, ...saved]]) {
+            const view = projectAgreements(parseLog(joined.map(line).join("\n") + "\n").ops, { threshold: 3 })
+            for (const id of [x.rule.id, copy.rule.id]) expect(view.rules.get(id)?.scope).toBe(scope)
+          }
+        }
+      }),
+  )
+  test.each(["manual", "exception"])(
+    `#given several statements asking for the same protected ${scope} change (%s) #when one names a replacement and one a conflict #then one question keeps both places`,
+    (kind) =>
+      withFile(async (file) => {
+        // given
+        const initial =
+          kind === "manual"
+            ? [
+                ...decideCommand(
+                  [],
+                  { op: "add", scope, text: encode({ text: "Label", about: "reports" }) },
+                  Date.parse(date),
+                ).ops,
+              ]
+            : [...seed("except", "Label", "reports", ["audits"]).ops]
+        const row = projectAgreements(initial, { threshold: 3 }).rows[0]
+        if (!row) throw Error("Missing rule")
+        const rule = { ...rules[0], scope, id: row.id }
+        const before = initial.map(line).join("\n") + "\n"
+        const replace = proposal(0, rule, "replace", "", "yes"),
+          hold = proposal(0, rule, "hold", "", "yes")
+        replace.call.quote = "Always sort reports."
+        Object.assign(hold.call, { text: "Sort", quote: replace.call.quote.toUpperCase() })
+        for (const order of permutations([replace, hold])) {
+          // when
+          const result = await batch(file, order, true, before, initial, kind, false, [
+            "Always sort reports. ALWAYS SORT REPORTS.",
+          ])()
+          const saved = parseLog(result.log).ops
+          // then
+          expect(result.events).toEqual([])
+          expect(result.asked).toEqual([])
+          expect(pickAgreementQuestions(saved, 3, Date.parse(date + "T10:00:00Z"))?.questions).toHaveLength(1)
+          expect(saved.flatMap((o) => (o.op === "refuse" ? [o.quote] : []))).toEqual([
+            replace.call.quote,
+            hold.call.quote,
+          ])
+        }
+      }),
+  )
+}
+
 test("#given several statements including a rule repeated by name and by id #when a third contradicts it #then none count", () =>
   withFile(async (file) => {
     // given
@@ -1247,6 +1367,13 @@ function verify(before: Op[], changes: Op[], item: Proposal, where: string) {
       ).toBe(true)
     if (decode(rule.text).from !== sender) expect(next, where + " another person " + id).toEqual(rule)
     if (next && next.scope !== rule.scope) {
+      // A question can hide a report from this same message. Only the earlier scope may reappear.
+      const question = changes[0]
+      if (question?.op === "refuse" && changes.every((op) => op.op === "refuse" && op.key === question.key)) {
+        const earlier = before.filter((op) => !("key" in op && op.key === question.key))
+        expect(projectAgreements(earlier, { threshold: 3 }).rules.get(id)?.scope, where).toBe(next.scope)
+        continue
+      }
       const named = typeof call.replaces === "string" && old.get(call.replaces)
       expect(
         named &&

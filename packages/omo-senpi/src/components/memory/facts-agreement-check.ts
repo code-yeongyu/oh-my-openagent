@@ -49,7 +49,7 @@ export async function checkAgreements(
     const candidate = resolveAgreementTargets(extensions.resolve(original), { ops, policy })
     if (typeof candidate === "string") continue
     const context = { ops, policy, picture: capacity?.picture, evidence: record.evidence }
-    let decision = admitBatchProposal(candidate, context, start)
+    let decision = admitBatchProposal(candidate, context, start, group?.quotes)
     const separate = splitHeldExtensions(record, group, decision)
     if (separate) {
       records.unshift(...separate)
@@ -99,6 +99,7 @@ export async function checkAgreements(
           candidate,
           { ...context, missingMatter: verdict === "no_target", approvedScope: approvedScope ?? null },
           start,
+          group?.quotes,
         )
     } else if (!checks[key]) checks[key] = scope || group ? { verdict: "bypass", scope, group } : "bypass"
     extensions.record(candidate, decision)

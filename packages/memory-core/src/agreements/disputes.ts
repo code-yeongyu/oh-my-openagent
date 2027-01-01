@@ -50,7 +50,12 @@ function decisionKey({ candidate, kind, fields, supplied }: ReturnType<typeof ag
   if (kind === "repeat") return kind
   const words = fields === "overflow" ? supplied : fields
   if (!words) return candidate.action
-  return JSON.stringify([kind, normalizeAgreementText(encode(words)), candidate.applies, candidate.until === "task"])
+  return JSON.stringify([
+    kind,
+    normalizeAgreementText(encode(words)),
+    kind === "question" ? undefined : candidate.applies,
+    candidate.until === "task",
+  ])
 }
 
 // Resolve the finished extraction against one ledger, before any provisional edit can move an id.
@@ -167,9 +172,31 @@ export function splitHeldExtensions(
   return group.additions?.map((candidate) => ({ ...record, candidate, check }))
 }
 
+// Every id affected by a decision needs every citation. A later decline can match any one of them.
+export function admitBatchProposal(
+  candidate: AgreementCandidate,
+  context: AdmissionContext,
+  start: number,
+  quotes?: readonly string[],
+): AdmissionResult {
+  const result = admitOne(candidate, context, start)
+  if (!quotes || quotes.length < 2 || !result.ops.length) return result
+  const { sessionId, messageId } = candidate.source
+  const text = context.evidence(sessionId, messageId)?.text
+  const ops = [...result.ops]
+  for (const q of quotes.slice(1)) {
+    const found = locateQuote(q, text)
+    if (!found) continue
+    const citation = { span: found.span, quote: Array.from(found.quote).slice(0, 240).join("") }
+    for (const op of result.ops)
+      if (op.op === "source" || (op.op === "refuse" && op.why)) ops.push({ ...op, ...citation })
+  }
+  return { ...result, ops }
+}
+
 // A second addition can ask the very same question at a disjoint position.
 // Preserve both pieces of evidence under that id, even if the first one already blocked it.
-export function admitBatchProposal(candidate: AgreementCandidate, context: AdmissionContext, start: number) {
+function admitOne(candidate: AgreementCandidate, context: AdmissionContext, start: number) {
   const result = admitAgreement(candidate, context)
   if (candidate.action !== "extend" || result.ops.length || !result.id || !result.outcome.startsWith("held_"))
     return result
