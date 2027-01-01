@@ -1,6 +1,6 @@
 import { plainText } from "../display-text"
 import { coversArea } from "./admission-area"
-import { fieldsOf, locateQuote, ruleFields, sameSpeaker } from "./admission-match"
+import { fieldsOf, locateQuote, repeated, ruleFields, sameSpeaker } from "./admission-match"
 import type { AdmissionContext } from "./admission"
 import { citations } from "./questions"
 import { messageKey } from "./ops"
@@ -22,13 +22,13 @@ export function agreementDisputes(
     const { candidate, evidence } = record
     const { action, replaces, conflictsWith, id, source } = candidate
     const target = action === "new" ? (replaces ?? conflictsWith) : id
-    const row = rows.find((r) => target && r.ids.includes(target))
     const said = evidence(source.sessionId, source.messageId)
     const quote = locateQuote(candidate.quote, said?.text)
     if (!quote || said?.origin !== "person" || !said.sentAt) return []
     const from = said.sender && speakerName(said.sender)
+    const fields = action === "new" ? ruleFields(candidate, from) : undefined
+    const row = target ? rows.find((r) => r.ids.includes(target)) : repeated(candidate, rows, from, fields)
     if (row && !sameSpeaker(row, from)) return []
-    const fields = action === "new" && ruleFields(candidate, from)
     const text = fields ? encode(fields) : row?.text
     if (!text) return []
     const key = messageKey(source.messageId, Date.parse(said.sentAt))

@@ -370,26 +370,65 @@ test("#given several statements exceeding the area limit together #when joined #
     }
   }))
 
-test("#given several statements with a shared quote #when each changes a different instruction #then both scopes change", () =>
+test("#given several statements including a rule repeated by name and by id #when a third contradicts it #then none count", () =>
   withFile(async (file) => {
     // given
-    const quote = "Label reports and sort mail in this project only."
-    const calls = [rules[0], rules[3]].map((rule) => {
-      const change = statements(rule)[0]
-      if (!change) throw Error("Missing edit")
-      change.call.quote = quote
-      return change
-    })
-    for (const order of permutations(calls)) {
+    const rule = rules[0]
+    const repeat = proposal(0, rule, "repeat", "", "yes")
+    const words = {
+      ...repeat,
+      call: {
+        ...repeat.call,
+        action: "new" as const,
+        id: undefined,
+        applies: rule.scope,
+        text: rule.text,
+        about: rule.about,
+      },
+    }
+    const conflict = proposal(1, rule, "hold", "", "yes")
+    for (const order of permutations([repeat, words, conflict])) {
       // when
-      const result = await batch(file, order, true, log, ops, "one sentence", false, [quote])()
-      const view = projectAgreements(parseLog(result.log).ops, { threshold: 3 })
+      const result = await batch(file, order, true, log, ops, "repeated", false, [
+        repeat.call.quote + " " + conflict.call.quote,
+      ])()
       // then
-      expect(result.asked).toHaveLength(2)
-      for (const rule of [rules[0], rules[3]]) expect(view.rules.get(rule.id)?.scope).toBe("project")
-      expect(result.events).toEqual([])
+      expect(result.log).toBe(log)
+      expect(result.events.map((e) => e.kind)).toEqual(["contradiction"])
     }
   }))
+
+test.each(["global", "project"] as const)(
+  "#given several statements with a shared quote #when two rules become %s #then both scopes change",
+  (scope) =>
+    withFile(async (file) => {
+      // given
+      const pair = [rules[0], rules[3]].map((rule) => ({
+        ...rule,
+        scope: scope === "global" ? ("project" as const) : ("global" as const),
+      }))
+      const initial = ops.map((op) =>
+        op.op === "new" ? { ...op, scope: pair.find((r) => r.id === op.id)?.scope ?? op.scope } : op,
+      )
+      const seed = initial.map(line).join("\n") + "\n"
+      const quote = "Label reports and sort mail " + (scope === "global" ? "in all projects." : "in this project only.")
+      const calls = pair.map((rule) => {
+        const change = statements(rule)[0]
+        if (!change) throw Error("Missing edit")
+        change.call.quote = quote
+        return change
+      })
+      for (const order of permutations(calls)) {
+        // when
+        const result = await batch(file, order, true, seed, initial, "one sentence", false, [quote])()
+        const view = projectAgreements(parseLog(result.log).ops, { threshold: 3 })
+        // then
+        expect(result.asked).toHaveLength(2)
+        for (const rule of pair) expect(view.rules.get(rule.id)?.scope).toBe(scope)
+        expect(result.events).toEqual([])
+      }
+    }),
+)
 
 for (const rule of [rules[0], rules[2]]) {
   test.each([
