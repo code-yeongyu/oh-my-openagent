@@ -102,3 +102,27 @@ test.each([list, log])(
     expect(await a.pathState.capture(path)).toEqual(staged)
   },
 )
+
+test.each([list, log])(
+  "#given a cut after the final file #when I restage the old %s #then sync preserves the choice",
+  async (path) => {
+    const { a, sync } = await devices()
+    await command(a, add)
+    await killWriter(a, "work " + log, { command: ack })
+    expect(await a.status()).toBe("")
+    await a.git.run(["restore", "--source=HEAD^", "--staged", "--", path])
+    const before = await a.pathState.captureAll(ledgerPaths)
+    await expect(sync()).rejects.toThrow(path)
+    expect(await a.pathState.captureAll(ledgerPaths)).toEqual(before)
+  },
+)
+
+test("#given the log index was written #when I restore both copies of the previous list #then sync cannot claim its index", async () => {
+  const { a, sync } = await devices()
+  await command(a, add)
+  await killWriter(a, "index " + log, { command: ack })
+  await a.git.run(["restore", "--source=HEAD^", "--staged", "--worktree", "--", list])
+  const before = await a.pathState.captureAll(ledgerPaths)
+  await expect(sync()).rejects.toThrow(list)
+  expect(await a.pathState.captureAll(ledgerPaths)).toEqual(before)
+})

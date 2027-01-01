@@ -5,7 +5,8 @@ import { gitPath } from "../git/git-dir"
 import type { GitPathState } from "../git/path-state"
 import { errorCode, syncDirectory } from "../git/path-state-files"
 import { prepareRecord } from "../git/publication-record"
-import { ledgerPaths } from "./types"
+import type { Images } from "./images"
+import { AGREEMENTS_LOG_PATH, AGREEMENTS_PATH, ledgerPaths } from "./types"
 
 export const markerPath = (dir: string) => gitPath(dir, "omo-agreements-publication")
 export type AfterWrite = (step: string) => void | Promise<void>
@@ -73,4 +74,36 @@ export async function saveMarker(
   await after?.("install marker")
   await syncDirectory(dirname(path))
   await after?.("sync directory")
+}
+
+// Checkout writes list index, list file, log index, log file. Once a later
+// write is visible, an earlier index entry cannot still be waiting for us.
+export function unownedStaging(
+  {
+    head,
+    work,
+    states,
+    staged,
+  }: {
+    head: Images
+    work: Images
+    states: ReadonlyMap<string, GitPathState>
+    staged: string[]
+  },
+  pending?: Pending,
+) {
+  if (!pending || !staged.length) return staged
+  const held: string[] = []
+  let passed = false
+  for (const path of [AGREEMENTS_LOG_PATH, AGREEMENTS_PATH]) {
+    const key = path === AGREEMENTS_PATH ? "picture" : "log"
+    const prior = pending.current.before[path]
+    const live = states.get(path)
+    const changed = JSON.stringify(prior?.worktree) !== JSON.stringify(live?.worktree)
+    const saved = head[key]
+    if (changed && saved && work[key]?.startsWith(saved)) passed = true
+    if (JSON.stringify(prior?.index) !== JSON.stringify(live?.index)) passed = true
+    if (passed && staged.includes(path)) held.push(path)
+  }
+  return held
 }

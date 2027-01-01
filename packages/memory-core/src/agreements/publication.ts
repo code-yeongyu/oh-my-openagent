@@ -4,7 +4,7 @@ import { advanceHead, commitTree } from "../git/private-tree"
 import { provenanceStrippedTrailers, restampContent, strippedLegacyUserHeader } from "../tools/claim-frontmatter"
 import { decodeLedgerBytes, encodeLedgerBytes } from "./bytes"
 import { existsSync } from "../fs/resilient"
-import { clearMarker, markerPath, pendingSave, saveMarker, type AfterWrite } from "./publication-marker"
+import { clearMarker, markerPath, pendingSave, saveMarker, unownedStaging, type AfterWrite } from "./publication-marker"
 import { parseLog } from "./ops"
 import { ledgerInput, renderChange, withMissingReceipts, union, type Images, type RequiredImages } from "./images"
 import { AGREEMENTS_LOG_PATH, AGREEMENTS_PATH, ledgerPaths } from "./types"
@@ -88,14 +88,12 @@ async function resume(
         continue
       }
     }
-    if (
-      path === AGREEMENTS_PATH &&
-      work.picture &&
-      prior?.kind === "file" &&
-      current?.kind === "file" &&
-      current.mode === prior.mode
-    ) {
-      const base = work.picture.startsWith(picture) ? picture : await readImage(repo, prior.oid)
+    if (path === AGREEMENTS_PATH && work.picture && current?.kind === "file") {
+      const base = work.picture.startsWith(picture)
+        ? picture
+        : prior?.kind === "file" && current.mode === prior.mode
+          ? await readImage(repo, prior.oid)
+          : undefined
       if (base && work.picture.startsWith(base) && work.picture.length > base.length) {
         picture = restampContent(picture, picture + work.picture.slice(base.length), undefined)
         continue
@@ -132,11 +130,8 @@ export async function publish<T>(
     if (!parent) throw new Error("Missing agreement HEAD")
     const pending = await pendingSave(marker, parent)
     const input = await snapshot(repo, parent)
-    const { head, index, work, states, verify, staged } = input
-    const foreign = staged.filter((path) => {
-      const expected = pending?.current.before[path]?.index
-      return JSON.stringify(expected) !== JSON.stringify(states.get(path)?.index)
-    })
+    const { head, index, work, states, verify } = input
+    const foreign = unownedStaging(input, pending)
     if (foreign.length) {
       if ((await repo.head()) !== parent) continue
       throw new Error(

@@ -143,39 +143,61 @@ test("#given an interrupted save #when an earlier unrelated list is staged #then
   expect(await a.pathState.capture(AGREEMENTS_PATH)).toEqual(staged)
 })
 
-test.each(["first save", "breach"])(
-  "#given a completed %s #when the person stages the previous list #then sync holds that exact edit",
-  async (scenario) => {
-    const { a, sync } = await devices()
-    if (scenario === "first save") {
-      await a.git.run(["rm", AGREEMENTS_PATH])
-      await a.git.run([
-        "-c",
-        "user.name=Owner",
-        "-c",
-        "user.email=fixture@example.org",
-        "commit",
-        "-m",
-        "Start without a list",
-      ])
-    } else await command(a, { op: "ack", id })
-    const source = { sessionId: "review", messageId: scenario }
-    const message =
-      scenario === "first save"
-        ? { op: "instruction" as const, text: "Check the date", scope: "global" as const, speaker: "person" as const }
-        : { op: "breach" as const, id }
-    await changeLedger(a, author, (ops) =>
-      decideMessage(ops, { ...message, source, sentAt: Date.parse("2026-12-02") }, { threshold: 3, limit: 128 }),
-    )
-    await sync()
-    const head = await a.head()
-    expect(await a.status()).toBe("")
-    expect(await a.show("HEAD", AGREEMENTS_PATH)).toContain("<!-- agreement-event:")
-    if (scenario === "first save") await a.git.run(["rm", "--cached", AGREEMENTS_PATH])
-    else await a.git.run(["restore", "--source=HEAD^", "--staged", "--", AGREEMENTS_PATH])
-    const staged = await a.pathState.capture(AGREEMENTS_PATH)
-    await expect(sync()).rejects.toThrow(/staged.*agreements/i)
-    expect(await a.pathState.capture(AGREEMENTS_PATH)).toEqual(staged)
-    expect(await a.head()).toBe(head)
-  },
-)
+async function saveList(scenario: string, stop?: string) {
+  const { a, sync } = await devices()
+  if (scenario === "first save") {
+    await a.git.run(["rm", AGREEMENTS_PATH])
+    await a.git.run([
+      "-c",
+      "user.name=Owner",
+      "-c",
+      "user.email=fixture@example.org",
+      "commit",
+      "-m",
+      "Start without a list",
+    ])
+  } else await command(a, { op: "ack", id })
+  const stopped = stop && interrupt(a, stop)
+  const source = { sessionId: "review", messageId: scenario }
+  const message =
+    scenario === "first save"
+      ? { op: "instruction" as const, text: "Check the date", scope: "global" as const, speaker: "person" as const }
+      : { op: "breach" as const, id }
+  await changeLedger(a, author, (ops) =>
+    decideMessage(ops, { ...message, source, sentAt: Date.parse("2026-12-02") }, { threshold: 3, limit: 128 }),
+  )
+  if (stopped) stopped()
+  else await sync()
+  return { a, sync }
+}
+
+for (const stop of [undefined, AGREEMENTS_PATH, AGREEMENTS_LOG_PATH]) {
+  test.each(["first save", "breach"])(
+    `#given a %s after ${stop ?? "completion"} #when the person stages the previous list #then sync holds that exact edit`,
+    async (scenario) => {
+      const { a, sync } = await saveList(scenario, stop)
+      const head = await a.head()
+      if (stop !== AGREEMENTS_PATH) expect(await a.status()).toBe("")
+      expect(await a.show("HEAD", AGREEMENTS_PATH)).toContain("<!-- agreement-event:")
+      if (scenario === "first save") await a.git.run(["rm", "--cached", AGREEMENTS_PATH])
+      else await a.git.run(["restore", "--source=HEAD^", "--staged", "--", AGREEMENTS_PATH])
+      const staged = await a.pathState.capture(AGREEMENTS_PATH)
+      await expect(sync()).rejects.toThrow(/staged.*agreements/i)
+      expect(await a.pathState.capture(AGREEMENTS_PATH)).toEqual(staged)
+      expect(await a.head()).toBe(head)
+    },
+  )
+}
+
+test("#given a first save stopped after writing the list #when a comment is appended #then sync keeps it and the next rule can land", async () => {
+  const { a, sync } = await saveList("first save", AGREEMENTS_PATH)
+  const saved = await a.show("HEAD", AGREEMENTS_PATH)
+  const file = join(a.dir, AGREEMENTS_PATH)
+  expect(await readFile(file, "utf8")).toBe(saved)
+  await appendFile(file, "Check the itinerary\n")
+  await sync()
+  expect(await a.show("HEAD", AGREEMENTS_PATH)).toBe(saved + "Check the itinerary\n")
+  await command(a, { op: "add", scope: "global", text: "Bring supplies" })
+  expect(await a.show("HEAD", AGREEMENTS_PATH)).toContain("Check the itinerary")
+  expect(await a.status()).toBe("")
+})
