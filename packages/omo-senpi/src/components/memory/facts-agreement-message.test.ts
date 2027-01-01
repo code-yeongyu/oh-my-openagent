@@ -2,7 +2,6 @@ import { expect, test } from "bun:test"
 import {
   admitAgreement,
   DEFAULT_AGREEMENTS_POLICY as policy,
-  decideCommand,
   decode,
   factsRecordsHash,
   line,
@@ -29,7 +28,7 @@ type Change = {
   until?: string
   once?: boolean
 }
-type Example = [string, Rule[], Change[], Rule[], number, string?]
+type Example = [string, Rule[], Change[], Rule[] | "unchanged", number]
 const examples: Example[] = [
   [
     "Always sign and tag releases.",
@@ -38,10 +37,7 @@ const examples: Example[] = [
       { action: "new", text: "Sign", about: "releases", applies: "global" },
       { action: "new", text: "Tag", about: "releases", applies: "global" },
     ],
-    [
-      ["Sign", "releases", "global"],
-      ["Tag", "releases", "global"],
-    ],
+    [],
     2,
   ],
   [
@@ -54,11 +50,8 @@ const examples: Example[] = [
       { target: 0, action: "new", text: "Sign", about: "releases", applies: "project" },
       { target: 1, action: "new", text: "Tag", about: "releases", applies: "project" },
     ],
-    [
-      ["Sign", "releases", "project"],
-      ["Tag", "releases", "project"],
-    ],
-    2,
+    "unchanged",
+    0,
   ],
   [
     "Label reports and drafts everywhere.",
@@ -70,11 +63,8 @@ const examples: Example[] = [
       { target: 0, action: "new", text: "Label", about: "reports", applies: "global" },
       { target: 1, action: "new", text: "Label", about: "drafts", applies: "global" },
     ],
-    [
-      ["Label", "reports", "global"],
-      ["Label", "drafts", "global"],
-    ],
-    2,
+    "unchanged",
+    0,
   ],
   [
     "Please label both reports and drafts from now on.",
@@ -83,10 +73,7 @@ const examples: Example[] = [
       { action: "new", text: "Label", about: "reports", applies: "global" },
       { action: "new", text: "Label", about: "drafts", applies: "global" },
     ],
-    [
-      ["Label", "reports", "global"],
-      ["Label", "drafts", "global"],
-    ],
+    [],
     2,
   ],
   [
@@ -106,8 +93,8 @@ const examples: Example[] = [
       { target: 0, action: "restate" },
       { target: 0, action: "restate" },
     ],
-    [["Sign", "releases", "global"]],
-    2,
+    "unchanged",
+    0,
   ],
   [
     "Label drafts too.· And invoices.",
@@ -116,8 +103,8 @@ const examples: Example[] = [
       { target: 0, action: "extend", about: "drafts" },
       { target: 0, action: "extend", about: "invoices" },
     ],
-    [["Label", "reports, drafts, invoices", "global"]],
-    2,
+    "unchanged",
+    0,
   ],
   [
     "Keep labeling reports.· Also label drafts.",
@@ -126,8 +113,8 @@ const examples: Example[] = [
       { target: 0, action: "extend", about: "reports" },
       { target: 0, action: "extend", about: "drafts" },
     ],
-    [["Label", "reports, drafts", "global"]],
-    1,
+    "unchanged",
+    0,
   ],
   [
     "Apply that to mail and tickets as well.",
@@ -136,8 +123,8 @@ const examples: Example[] = [
       { target: 0, action: "extend", about: "mail" },
       { target: 0, action: "extend", about: "tickets" },
     ],
-    [["Sort", "reports, mail, tickets", "global"]],
-    1,
+    "unchanged",
+    0,
   ],
   [
     "From now on sign releases except previews.",
@@ -150,16 +137,15 @@ const examples: Example[] = [
     "Sort mail instead of labeling it from now on.",
     [["Label", "mail", "global"]],
     [{ target: 0, action: "new", text: "Sort", about: "mail", applies: "global" }],
-    [["Sort", "mail", "global"]],
-    1,
+    "unchanged",
+    0,
   ],
   [
     "No longer archive reports.",
     [["Archive", "reports", "global"]],
     [{ target: 0, action: "propose-retire" }],
-    [["Archive", "reports", "global"]],
-    1,
-    "propose",
+    "unchanged",
+    0,
   ],
   [
     "Sign releases in every project.· Actually, keep that here only.",
@@ -168,9 +154,8 @@ const examples: Example[] = [
       { target: 0, action: "new", text: "Sign", about: "releases", applies: "global" },
       { target: 0, action: "restate" },
     ],
-    [["Sign", "releases", "project"]],
+    "unchanged",
     0,
-    "contradiction",
   ],
   [
     "Always file reports.· Sorry, sort reports instead.",
@@ -179,9 +164,8 @@ const examples: Example[] = [
       { target: 0, action: "new", text: "File", about: "reports", applies: "global" },
       { target: 0, action: "new", text: "Sort", about: "reports", applies: "global" },
     ],
-    [["Archive", "reports", "global"]],
+    "unchanged",
     0,
-    "contradiction",
   ],
   [
     "Always sign releases.· Tag this one too, just today.",
@@ -191,7 +175,7 @@ const examples: Example[] = [
       { action: "new", text: "Tag", about: "releases", applies: "global", once: true },
     ],
     [["Sign", "releases", "global"]],
-    1,
+    2,
   ],
   [
     "Always archive reports and label mail.",
@@ -216,11 +200,8 @@ const examples: Example[] = [
       { target: 0, action: "new", text: "File", about: "reports", applies: "global", except: ["drafts"] },
       { target: 1, action: "restate" },
     ],
-    [
-      ["File", "reports", "global", "drafts"],
-      ["Sort", "mail", "global"],
-    ],
-    2,
+    "unchanged",
+    0,
   ],
   [
     "Continue to label reports.· Sort mail only here.",
@@ -232,11 +213,8 @@ const examples: Example[] = [
       { target: 0, action: "restate" },
       { target: 1, action: "new", text: "Sort", about: "mail", applies: "project" },
     ],
-    [
-      ["Label", "reports", "global"],
-      ["Sort", "mail", "project"],
-    ],
-    2,
+    "unchanged",
+    0,
   ],
   [
     "Please sign releases in this project only.· Same for tags.",
@@ -248,11 +226,8 @@ const examples: Example[] = [
       { target: 0, action: "new", text: "Sign", about: "releases", applies: "project" },
       { target: 1, action: "new", text: "Sign", about: "tags", applies: "project" },
     ],
-    [
-      ["Sign", "releases", "project"],
-      ["Sign", "tags", "project"],
-    ],
-    2,
+    "unchanged",
+    0,
   ],
   [
     "Label drafts too.· And mail.· And tickets, please.",
@@ -262,8 +237,8 @@ const examples: Example[] = [
       { target: 0, action: "extend", about: "mail" },
       { target: 0, action: "extend", about: "tickets" },
     ],
-    [["Label", "reports, drafts, mail, tickets", "global"]],
-    3,
+    "unchanged",
+    0,
   ],
   [
     "앞으로 릴리스에는 항상 서명하고 태그도 달아 줘.",
@@ -272,10 +247,7 @@ const examples: Example[] = [
       { action: "new", text: "서명", about: "릴리스", applies: "global" },
       { action: "new", text: "태그", about: "릴리스", applies: "global" },
     ],
-    [
-      ["서명", "릴리스", "global"],
-      ["태그", "릴리스", "global"],
-    ],
+    [],
     2,
   ],
   [
@@ -288,11 +260,8 @@ const examples: Example[] = [
       { target: 0, action: "new", text: "서명", about: "릴리스", applies: "project" },
       { target: 1, action: "new", text: "태그", about: "릴리스", applies: "project" },
     ],
-    [
-      ["서명", "릴리스", "project"],
-      ["태그", "릴리스", "project"],
-    ],
-    2,
+    "unchanged",
+    0,
   ],
   [
     "보고서와 초안에 라벨 붙이는 건 모든 프로젝트에서 해 줘.",
@@ -304,11 +273,8 @@ const examples: Example[] = [
       { target: 0, action: "new", text: "라벨", about: "보고서", applies: "global" },
       { target: 1, action: "new", text: "라벨", about: "초안", applies: "global" },
     ],
-    [
-      ["라벨", "보고서", "global"],
-      ["라벨", "초안", "global"],
-    ],
-    2,
+    "unchanged",
+    0,
   ],
   [
     "이제부터 보고서랑 초안 둘 다 분류해 줘.",
@@ -317,10 +283,7 @@ const examples: Example[] = [
       { action: "new", text: "분류", about: "보고서", applies: "global" },
       { action: "new", text: "분류", about: "초안", applies: "global" },
     ],
-    [
-      ["분류", "보고서", "global"],
-      ["분류", "초안", "global"],
-    ],
+    [],
     2,
   ],
   [
@@ -340,8 +303,8 @@ const examples: Example[] = [
       { target: 0, action: "restate" },
       { target: 0, action: "restate" },
     ],
-    [["서명", "커밋", "global"]],
-    2,
+    "unchanged",
+    0,
   ],
   [
     "초안에도 똑같이 해 줘.· 영수증에도 부탁해.",
@@ -350,8 +313,8 @@ const examples: Example[] = [
       { target: 0, action: "extend", about: "초안" },
       { target: 0, action: "extend", about: "영수증" },
     ],
-    [["라벨", "보고서, 초안, 영수증", "global"]],
-    2,
+    "unchanged",
+    0,
   ],
   [
     "보고서는 계속 분류해.· 메일도 분류하고.",
@@ -360,8 +323,8 @@ const examples: Example[] = [
       { target: 0, action: "extend", about: "보고서" },
       { target: 0, action: "extend", about: "메일" },
     ],
-    [["분류", "보고서, 메일", "global"]],
-    1,
+    "unchanged",
+    0,
   ],
   [
     "앞으로 메일이랑 알림에도 적용해 줘.",
@@ -370,8 +333,8 @@ const examples: Example[] = [
       { target: 0, action: "extend", about: "메일" },
       { target: 0, action: "extend", about: "알림" },
     ],
-    [["분류", "보고서, 메일, 알림", "global"]],
-    1,
+    "unchanged",
+    0,
   ],
   [
     "임시본만 빼고 보고서는 항상 보관해 줘.",
@@ -384,16 +347,15 @@ const examples: Example[] = [
     "메일은 앞으로 보관 대신 분류해 줘.",
     [["보관", "메일", "global"]],
     [{ target: 0, action: "new", text: "분류", about: "메일", applies: "global" }],
-    [["분류", "메일", "global"]],
-    1,
+    "unchanged",
+    0,
   ],
   [
     "이제 초안에 라벨 안 붙여도 돼.",
     [["라벨", "초안", "global"]],
     [{ target: 0, action: "propose-retire" }],
-    [["라벨", "초안", "global"]],
-    1,
-    "propose",
+    "unchanged",
+    0,
   ],
   [
     "모든 프로젝트에서 커밋에 서명해.· 아니, 여기서만 해.",
@@ -402,9 +364,8 @@ const examples: Example[] = [
       { target: 0, action: "new", text: "서명", about: "커밋", applies: "global" },
       { target: 0, action: "restate" },
     ],
-    [["서명", "커밋", "project"]],
+    "unchanged",
     0,
-    "contradiction",
   ],
   [
     "보고서는 이제 분류해.· 아, 그게 아니라 압축해 줘.",
@@ -413,9 +374,8 @@ const examples: Example[] = [
       { target: 0, action: "new", text: "분류", about: "보고서", applies: "global" },
       { target: 0, action: "new", text: "압축", about: "보고서", applies: "global" },
     ],
-    [["보관", "보고서", "global"]],
+    "unchanged",
     0,
-    "contradiction",
   ],
   [
     "메일은 늘 분류해 줘.· 오늘만 메일을 보관해 줘.",
@@ -425,7 +385,7 @@ const examples: Example[] = [
       { action: "new", text: "보관", about: "메일", applies: "global", once: true },
     ],
     [["분류", "메일", "global"]],
-    1,
+    2,
   ],
   [
     "매번 보고서는 보관하고 메일은 분류해 줘.",
@@ -450,11 +410,8 @@ const examples: Example[] = [
       { target: 0, action: "new", text: "분류", about: "보고서", applies: "global", except: ["초안"] },
       { target: 1, action: "restate" },
     ],
-    [
-      ["분류", "보고서", "global", "초안"],
-      ["보관", "메일", "global"],
-    ],
-    2,
+    "unchanged",
+    0,
   ],
   [
     "초안 라벨은 계속 붙여 줘.· 메일 분류는 여기서만 해.",
@@ -466,11 +423,8 @@ const examples: Example[] = [
       { target: 0, action: "restate" },
       { target: 1, action: "new", text: "분류", about: "메일", applies: "project" },
     ],
-    [
-      ["라벨", "초안", "global"],
-      ["분류", "메일", "project"],
-    ],
-    2,
+    "unchanged",
+    0,
   ],
   [
     "릴리스 서명은 이 프로젝트에서만 부탁해.· 커밋 서명도 여기서만.",
@@ -482,11 +436,8 @@ const examples: Example[] = [
       { target: 0, action: "new", text: "서명", about: "릴리스", applies: "project" },
       { target: 1, action: "new", text: "서명", about: "커밋", applies: "project" },
     ],
-    [
-      ["서명", "릴리스", "project"],
-      ["서명", "커밋", "project"],
-    ],
-    2,
+    "unchanged",
+    0,
   ],
   [
     "초안에도 적용해 줘.· 메일에도.· 참, 알림도 포함해 줘.",
@@ -496,8 +447,8 @@ const examples: Example[] = [
       { target: 0, action: "extend", about: "메일" },
       { target: 0, action: "extend", about: "알림" },
     ],
-    [["라벨", "보고서, 초안, 메일, 알림", "global"]],
-    3,
+    "unchanged",
+    0,
   ],
 ]
 function permutations<T>(items: T[]): T[][] {
@@ -506,18 +457,7 @@ function permutations<T>(items: T[]): T[][] {
     : items.flatMap((x, i) => permutations(items.filter((_, j) => j !== i)).map((t) => [x, ...t]))
 }
 
-function prepare(
-  message: string,
-  prior: Rule[],
-  options: {
-    unknown?: boolean
-    later?: string
-    unchecked?: boolean
-    inactive?: "retired" | "evicted" | "replaced"
-    atWrite?: boolean
-    copy?: boolean
-  } = {},
-) {
+function prepare(message: string, prior: Rule[]) {
   const ops: Op[] = []
   const ids = prior.map(([text, about, applies], i) => {
     const quote = text + " " + about
@@ -530,7 +470,7 @@ function prepare(
     return a.id
   })
   const sent = date + "T09:00:00Z"
-  let payload: FactsPayload = {
+  const payload: FactsPayload = {
     version: 1,
     identity: "demo",
     today: date,
@@ -547,7 +487,7 @@ function prepare(
         entries: [
           {
             kind: "user",
-            origin: options.unknown ? "unknown" : "person",
+            origin: "person",
             source_message_id: "m",
             source_line_id: "m",
             text: message,
@@ -558,47 +498,15 @@ function prepare(
       },
     ],
   }
-  const entry = payload.entries[0]
-  const row = entry?.entries[0]
-  if (options.later && entry && row?.kind === "user")
-    payload = {
-      ...payload,
-      entries: [
-        entry,
-        {
-          ...entry,
-          sessionId: "other",
-          conversationId: "other",
-          entries: [{ ...row, text: options.later, sent_at: date + "T09:00:05Z" }],
-        },
-      ],
-    }
-  const saved = [...ops]
-  if (options.inactive) {
-    const creation = ops.find((o) => o.op === "new")
-    if (creation?.op !== "new") throw Error("Missing original rule")
-    const { id } = creation,
-      t = Date.parse(sent) - 5000
-    const retire = decideCommand(saved, { op: "retire", id }, t).ops
-    if (options.inactive === "evicted") saved.push({ op: "evict", id, t, keys: [] })
-    else if (options.inactive === "replaced") {
-      const to = "aaaa000002"
-      saved.push(
-        { ...creation, id: to, text: 'Tag [about "releases"]', t, key: JSON.stringify(["tag", t]) },
-        ...retire.map((o) => ({ ...o, to })),
-      )
-    } else saved.push(...retire)
-    if (options.copy) saved.push({ ...creation, id: "bbbb000003", key: JSON.stringify(["other", creation.t]) })
-  }
-  const before = { picture: "", log: saved.map((o) => line(o) + "\n").join("") }
-  return async (calls: (Change & { quote: string })[], answer = "yes") => {
+  const before = { picture: "", log: ops.map((o) => line(o) + "\n").join("") }
+  return async (calls: (Change & { quote: string })[]) => {
     const raw = calls
       .map(({ target, conflict, once: _once, ...p }) => {
         const id = typeof target === "number" ? ids[target] : target
         return JSON.stringify({
           ...p,
           date,
-          source: options.later?.includes(p.quote) ? { ...source, sessionId: "other" } : source,
+          source,
           ...(p.action === "new" ? { replaces: id } : { id }),
           conflicts_with: conflict === undefined ? undefined : ids[conflict],
           reason: p.action === "propose-retire" ? p.quote : undefined,
@@ -606,36 +514,24 @@ function prepare(
       })
       .join("\n")
     let asked = 0
-    const { checks } = options.unchecked
-      ? { checks: undefined }
-      : await checkAgreements(
-          raw,
-          payload,
-          { ops: options.atWrite ? ops : saved, policy, picture: undefined },
-          async (prompt) => {
-            asked++
-            const { proposal: p } = JSON.parse(prompt)
-            const once = calls.some((c) => c.once && c.quote === p.quote && c.text === p.text)
-            const duration = once
-              ? "no"
-              : (p.quotes ?? [p.quote]).some((quote: string) => message.startsWith(quote))
-                ? answer
-                : "yes"
-            return JSON.stringify({
-              work_instruction: "yes",
-              limits_complete: "yes",
-              differs: "yes",
-              after_end: duration,
-              holds_again: duration,
-              words: p.quote,
-              matter: p.quote,
-            })
-          },
-        )
+    const { checks } = await checkAgreements(raw, payload, { ops, policy, picture: undefined }, async (prompt) => {
+      asked++
+      const { proposal: p } = JSON.parse(prompt)
+      const once = calls.some((c) => c.once && c.quote === p.quote && c.text === p.text)
+      const duration = once ? "no" : "yes"
+      return JSON.stringify({
+        work_instruction: "yes",
+        limits_complete: "yes",
+        differs: "yes",
+        after_end: duration,
+        holds_again: duration,
+        words: p.quote,
+        matter: p.quote,
+      })
+    })
     const records = parseAgreementProposalsJsonl(raw, payload, () => {
       throw Error("Bad input")
     }).flatMap((r) => {
-      if (!checks) return [r]
       const check = checks[factsRecordsHash([], [r])]
       return check ? [{ ...r, check }] : []
     })
@@ -652,21 +548,26 @@ function prepare(
         .sort(),
       changes,
       asked,
-      events: result.events,
     }
   }
 }
 
-test.each(examples)("historical proposals cannot renew or replace rules: %s", async (message, prior, changes) => {
-  // given
-  const quotes = message.split("·")
-  const run = prepare(quotes.join(""), prior)
-  const calls = changes.map((c, i) => ({ ...c, quote: (quotes[i] ?? message).trim() }))
-  for (const order of permutations(calls)) {
-    // when
-    const result = await run(order)
-    // then
-    expect(result.changes.filter((o) => ["again", "propose", "retire", "evict"].includes(o.op))).toEqual([])
-    for (const [text, about, scope] of prior) expect(result.rules).toContainEqual([text, about, scope ?? "project"])
-  }
-})
+test.each(examples)(
+  "historical proposals cannot renew or replace rules: %s",
+  async (message, prior, changes, expected, count) => {
+    // given
+    const quotes = message.split("·")
+    const run = prepare(quotes.join(""), prior)
+    const calls = changes.map((c, i) => ({ ...c, quote: (quotes[i] ?? message).trim() }))
+    for (const order of permutations(calls)) {
+      // when
+      const result = await run(order)
+      // then
+      expect(result.changes.filter((o) => ["again", "propose", "retire", "evict"].includes(o.op))).toEqual([])
+      expect({ rows: result.rules, asked: result.asked }).toEqual({
+        rows: [...(expected === "unchanged" ? prior : expected)].sort(),
+        asked: count,
+      })
+    }
+  },
+)
