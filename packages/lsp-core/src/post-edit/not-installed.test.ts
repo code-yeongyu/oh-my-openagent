@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "bun:test"
@@ -13,12 +13,23 @@ import {
 } from "./index.js"
 
 const tempDirectories: string[] = []
+const originalHome = process.env["HOME"]
+const originalUserProfile = process.env["USERPROFILE"]
+const originalPlatform = process.platform
 
 afterEach(() => {
+  restoreEnv("HOME", originalHome)
+  restoreEnv("USERPROFILE", originalUserProfile)
+  Object.defineProperty(process, "platform", { value: originalPlatform })
   for (const directory of tempDirectories.splice(0)) {
     rmSync(directory, { recursive: true, force: true })
   }
 })
+
+function restoreEnv(key: string, value: string | undefined): void {
+  if (value === undefined) delete process.env[key]
+  else process.env[key] = value
+}
 
 function tempRoot(prefix: string): string {
   const root = mkdtempSync(join(tmpdir(), prefix))
@@ -104,6 +115,55 @@ describe("classifyPostEditFileLocation", () => {
       expect(classifyPostEditFileLocation(nested, options)).toBe("outside_project")
     })
   }
+
+  for (const variable of ["HOME", "USERPROFILE"]) {
+    it(`#given ${variable} names a marked home and no home dirs are passed #when classified #then it is not a project`, () => {
+      const home = tempRoot("lsp-postedit-envhome-")
+      touch(join(home, "package.json"), "{}\n")
+      const file = touch(join(home, "scratch", "draft.ts"))
+      process.env[variable] = home
+
+      expect(classifyPostEditFileLocation(file, { cwd: home, agentDirs: [], tempDirs: [] })).toBe("outside_project")
+    })
+  }
+
+  it("#given Windows names a marked home in another case #when classified #then it is not a project", () => {
+    const home = tempRoot("lsp-postedit-case-")
+    touch(join(home, "package.json"), "{}\n")
+    const file = touch(join(home, "scratch", "draft.ts"))
+    Object.defineProperty(process, "platform", { value: "win32" })
+
+    const homeDirs = [realpathSync(home).toUpperCase()]
+    expect(classifyPostEditFileLocation(file, { cwd: home, agentDirs: [], tempDirs: [], homeDirs })).toBe(
+      "outside_project",
+    )
+  })
+
+  it.skipIf(process.platform !== "win32")(
+    "#given Windows names a marked temp dir in another case #when classified #then the file is a temp file",
+    () => {
+      const temp = tempRoot("lsp-postedit-tempcase-")
+      touch(join(temp, "package.json"), "{}\n")
+      const file = touch(join(temp, "scratch", "draft.ts"))
+
+      const tempDirs = [realpathSync(temp).toUpperCase()]
+      expect(classifyPostEditFileLocation(file, { cwd: temp, agentDirs: [], tempDirs })).toBe("temp")
+    },
+  )
+
+  it.skipIf(process.platform === "win32")(
+    "#given a home, temp or agent dir that is a symlink loop #when a project file is classified #then it is still a project",
+    () => {
+      const project = tempRoot("lsp-postedit-loop-")
+      touch(join(project, "package.json"), "{}\n")
+      const file = touch(join(project, "src", "a.ts"))
+      const loop = join(project, "loop")
+      symlinkSync(loop, loop)
+
+      const options = { cwd: project, agentDirs: [loop], tempDirs: [loop], homeDirs: [loop] }
+      expect(classifyPostEditFileLocation(file, options)).toBe("project")
+    },
+  )
 
   it("#given a marked HOME and a project under it #when a project file is classified #then it is still a project", () => {
     const home = tempRoot("lsp-postedit-homeproject-")

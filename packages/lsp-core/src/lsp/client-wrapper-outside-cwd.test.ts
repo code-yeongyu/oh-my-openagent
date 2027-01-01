@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, parse } from "node:path"
 import { afterEach, describe, expect, it } from "bun:test"
@@ -75,7 +75,8 @@ describe("LSP read-only access outside request cwd", () => {
     it(`#given a ${marker} directly in home #when inferring the workspace of a file in the agent dir #then uses the file's own directory (#16434)`, () => {
       const root = tempRoot("lsp-outcwd-home-root-")
       const home = tempRoot("lsp-outcwd-home-")
-      mkdirSync(join(home, marker))
+      if (marker === ".git") mkdirSync(join(home, marker))
+      else writeFileSync(join(home, marker), "{}\n")
       const agentDir = join(home, ".omo", "agent")
       mkdirSync(agentDir, { recursive: true })
       const file = join(agentDir, "keybindings.json")
@@ -90,6 +91,52 @@ describe("LSP read-only access outside request cwd", () => {
       expect(workspace).toBe(realpathSync(agentDir))
     })
   }
+
+  it("#given a marked home #when inferring the workspace of a file in a directory that does not exist #then names that directory, never home (#16434)", () => {
+    const root = tempRoot("lsp-outcwd-missing-root-")
+    const home = tempRoot("lsp-outcwd-missing-")
+    writeFileSync(join(home, "package.json"), "{}\n")
+    process.env["HOME"] = home
+    process.env["USERPROFILE"] = home
+
+    const workspace = runWithRequestContext(createStandaloneMcpRequestContext({ cwd: root }), () =>
+      findWorkspaceRoot(join(home, "missing", "deep", "probe.json")),
+    )
+
+    expect(workspace).toBe(join(realpathSync(home), "missing", "deep"))
+  })
+
+  it("#given a file directly in home #when inferring workspace #then uses its own directory, which is home", () => {
+    const root = tempRoot("lsp-outcwd-homefile-root-")
+    const home = tempRoot("lsp-outcwd-homefile-")
+    writeFileSync(join(home, "probe.json"), "{}\n")
+    process.env["HOME"] = home
+    process.env["USERPROFILE"] = home
+
+    const workspace = runWithRequestContext(createStandaloneMcpRequestContext({ cwd: root }), () =>
+      findWorkspaceRoot(join(home, "probe.json")),
+    )
+
+    expect(workspace).toBe(realpathSync(home))
+  })
+
+  it.skipIf(process.platform === "win32")(
+    "#given HOME is a symlink loop #when inferring the workspace of a marked project #then still uses the project root",
+    () => {
+      const root = tempRoot("lsp-outcwd-loop-root-")
+      const project = tempRoot("lsp-outcwd-loop-")
+      writeFileSync(join(project, "package.json"), "{}\n")
+      const loop = join(root, "loop")
+      symlinkSync(loop, loop)
+      process.env["HOME"] = loop
+
+      const workspace = runWithRequestContext(createStandaloneMcpRequestContext({ cwd: root }), () =>
+        findWorkspaceRoot(join(project, "probe.ts")),
+      )
+
+      expect(workspace).toBe(realpathSync(project))
+    },
+  )
 
   it("#given a marked project below a marked home #when inferring workspace #then uses the project root", () => {
     const root = tempRoot("lsp-outcwd-homeproject-root-")

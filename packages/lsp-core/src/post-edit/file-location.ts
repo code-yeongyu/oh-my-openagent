@@ -1,6 +1,12 @@
 import { dirname, resolve } from "node:path"
 
-import { homeDirectories, nearestMarkedAncestor, tempDirectories } from "../lsp/outside-context-workspace.js"
+import {
+  canonicalDirectories,
+  homeDirectories,
+  isSameDirectory,
+  nearestMarkedAncestor,
+  tempDirectories,
+} from "../lsp/outside-context-workspace.js"
 import { canonicalizeExistingOrNearestAncestor, isPathInside } from "../request-context.js"
 
 export type PostEditFileLocation = "project" | "outside_project" | "agent_config" | "temp"
@@ -38,15 +44,13 @@ export function classifyPostEditFileLocation(
     isPathInside(directory, file),
   )
   if (tempRoot !== undefined) {
-    const ownProject = projectRoot !== undefined && projectRoot !== tempRoot && isPathInside(tempRoot, projectRoot)
+    const ownProject =
+      projectRoot !== undefined && !isSameDirectory(projectRoot, tempRoot) && isPathInside(tempRoot, projectRoot)
     return ownProject ? "project" : "temp"
   }
   if (projectRoot === undefined) return "outside_project"
-  return canonicalDirectories(options.homeDirs ?? homeDirectories()).includes(projectRoot)
-    ? "outside_project"
-    : "project"
-}
-
-function canonicalDirectories(directories: readonly string[]): readonly string[] {
-  return directories.map((directory) => canonicalizeExistingOrNearestAncestor(directory))
+  const inHome = canonicalDirectories(options.homeDirs ?? homeDirectories()).some((home) =>
+    isSameDirectory(home, projectRoot),
+  )
+  return inHome ? "outside_project" : "project"
 }
