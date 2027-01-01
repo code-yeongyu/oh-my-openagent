@@ -238,7 +238,8 @@ test("an interrupted mixed batch retains the speaker and suffix through recovery
   expect(await repo.status()).toBe("")
 })
 
-test.each(["planned", "receipt", "removed"])("a confirmed wish survives a %s run", async (stage) => {
+const recoveryStages = ["planned", "receipt", "removed", "killed", "concurrent"]
+test.each(recoveryStages)("a confirmed wish survives a %s run", async (stage) => {
   // given
   const { root, identity, queue } = await fixture()
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
@@ -296,16 +297,44 @@ test.each(["planned", "receipt", "removed"])("a confirmed wish survives a %s run
   await writeRunJsonAtomic(join(runDir, "outcome.json"), { runId, timedOut: false, childExit: { code: 0 } })
   // when
   await new FactsExtractorRunner(runnerOptions(root, identity, queue, "empty")).reconcilePending()
+  const dir = identity.paths.notices
+  if (stage === "killed" || stage === "concurrent") {
+    if (stage === "concurrent") await attendWishes(dir, queued.sessionId, { show: () => false })
+    const child = Bun.spawnSync(
+      [
+        process.execPath,
+        "-e",
+        `
+      import { attendWishes, leaveWishes } from "./wish-notice"
+      const [dir, session, stage] = process.argv.slice(1)
+      await attendWishes(dir, session, {show() {
+        if (stage === "killed") process.kill(process.pid, "SIGKILL")
+        return false
+      }})
+      await leaveWishes(dir, session)
+      await attendWishes(dir, "other", {show() { throw Error("claimed a live window's line") }})
+    `,
+        dir,
+        queued.sessionId,
+        stage,
+      ],
+      { cwd: import.meta.dir },
+    )
+    if (stage === "killed") expect(child.signalCode).toBe("SIGKILL")
+    else expect(child.exitCode, child.stderr.toString()).toBe(0)
+  }
+  const session = stage === "killed" ? "next" : queued.sessionId
   const lines: string[] = []
   for (let i = 0; i < 2; i++)
-    await attendWishes(identity.paths.notices, queued.sessionId, {
+    await attendWishes(dir, session, {
       show(line) {
         lines.push(line)
         return true
       },
     })
-  await leaveWishes(identity.paths.notices, queued.sessionId)
+  await leaveWishes(dir, session)
   // then
   expect(await queue.listPending()).toHaveLength(0)
   expect(lines).toEqual([expect.stringContaining(text)])
+  expect(lines[0]?.startsWith(payload.today)).toBe(stage === "killed")
 })
