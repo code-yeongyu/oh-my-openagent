@@ -1,5 +1,6 @@
 import type { AgentToolResult, AgentToolUpdateCallback } from "@code-yeongyu/senpi"
 
+import { toolErrorResult } from "../control/tool-result"
 import { createChildProgress } from "../../progress"
 import { loadSenpiBarrel } from "../../lazy/senpi-barrel"
 import type { TaskRecord } from "../../state"
@@ -53,11 +54,11 @@ export async function runSpawn(deps: TaskToolDeps, input: RunSpawnInput): Promis
   const { params, signal, onUpdate, ctx, env, scheduleDeadline } = input
   if (signal?.aborted) {
     const reason = "Parent aborted before spawn"
-    return result(reason, { task_id: "", status: "cancelled", mode: "spawn", reason })
+    return toolErrorResult(reason, { task_id: "", status: "cancelled", mode: "spawn", reason })
   }
   const selection = validateTaskTarget(params)
   if (selection.kind === "error") {
-    return result(selection.error.message, {
+    return toolErrorResult(selection.error.message, {
       task_id: "",
       status: "invalid_arguments",
       mode: "spawn",
@@ -69,7 +70,7 @@ export async function runSpawn(deps: TaskToolDeps, input: RunSpawnInput): Promis
       ? evaluateSpawnPolicy(deps, selection.subagentType, params.prompt, ctx.sessionManager.getSessionId(), ctx.cwd)
       : undefined
   if (policy?.kind === "deny") {
-    return result(policy.message, { task_id: "", status: "denied", mode: "spawn", reason: policy.message })
+    return toolErrorResult(policy.message, { task_id: "", status: "denied", mode: "spawn", reason: policy.message })
   }
   const effectiveParams = policy?.kind === "force" ? { ...params, prompt: policy.prompt, load_skills: [] } : params
   const target =
@@ -100,7 +101,7 @@ export async function runSpawn(deps: TaskToolDeps, input: RunSpawnInput): Promis
           ? ` Valid category names: ${categories.join(", ")}. Retry one of these, or configure categories.<name>.models in omo.json: model overrides cannot be combined with category.`
           : ` Available categories: ${categories.join(", ")}.`
         : ""
-    return result(started.error.message + agentSuffix + categorySuffix, {
+    return toolErrorResult(started.error.message + agentSuffix + categorySuffix, {
       task_id: "",
       status: "plan_error",
       mode: "spawn",
@@ -108,17 +109,17 @@ export async function runSpawn(deps: TaskToolDeps, input: RunSpawnInput): Promis
     })
   }
   if (started.kind === "held")
-    return result("Task admission is held by your Stop. Resume the run to continue.", {
+    return toolErrorResult("Task admission is held by your Stop. Resume the run to continue.", {
       task_id: started.task_id,
       status: "paused",
       mode: "spawn",
       pause_seq: started.pauseSeq,
     })
   if (started.kind === "depth_denied") {
-    return result(started.reason, { task_id: "", status: "denied", mode: "spawn", reason: started.reason })
+    return toolErrorResult(started.reason, { task_id: "", status: "denied", mode: "spawn", reason: started.reason })
   }
   if (started.kind === "start_failed") {
-    return result(appendMissingSkills(started.error_message, spec.skills), {
+    return toolErrorResult(appendMissingSkills(started.error_message, spec.skills), {
       task_id: started.task_id,
       status: "error",
       mode: "spawn",
@@ -136,7 +137,12 @@ export async function runSpawn(deps: TaskToolDeps, input: RunSpawnInput): Promis
     })
   }
   if (started.kind === "residency_denied") {
-    return result(started.reason, { task_id: "", status: "residency_denied", mode: "spawn", reason: started.reason })
+    return toolErrorResult(started.reason, {
+      task_id: "",
+      status: "residency_denied",
+      mode: "spawn",
+      reason: started.reason,
+    })
   }
   // What the started child actually runs as. The spec names no mode only when omo.json says `auto`
   // and this wiring has no daemon gate at all, which IS in-process.

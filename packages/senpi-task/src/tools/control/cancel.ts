@@ -6,7 +6,7 @@ import type { TaskStatus } from "../../state"
 import { withDroppedSteeringNotice } from "../../state/queued-steering"
 import { defaultResolveCallerSessionId } from "./caller-session"
 import { renderTaskCancelCall, renderTaskCancelResult } from "./renderers"
-import { toolResult } from "./tool-result"
+import { toolErrorResult, toolResult } from "./tool-result"
 import type { CallerSessionResolver, CancelManager, CancelResultDetails, CancelToolResult } from "./types"
 
 export const TaskCancelParams = Type.Object({
@@ -40,7 +40,7 @@ export async function runTaskCancel(
 ): Promise<CancelToolResult> {
   const idOrName = params.task_id ?? params.name
   if (idOrName === undefined) {
-    return toolResult("Provide task_id or name to identify the child task.", {
+    return toolErrorResult("Provide task_id or name to identify the child task.", {
       kind: "invalid_arguments",
       reason: "Provide task_id or name to identify the child task.",
     })
@@ -110,14 +110,14 @@ export async function runTaskCancel(
       )
     case "stale":
       // task_cancel never names a run, so only a handle-fenced caller reaches this; keep the tool's result shapes.
-      return toolResult(`${outcome.reason} No change.`, {
+      return toolErrorResult(`${outcome.reason} No change.`, {
         kind: "noop",
         task_id: outcome.task_id,
         status: outcome.status,
         reason: outcome.reason,
       })
     case "not_found":
-      return toolResult(outcome.reason, { kind: "not_found", reason: outcome.reason })
+      return toolErrorResult(outcome.reason, { kind: "not_found", reason: outcome.reason })
   }
 }
 

@@ -207,7 +207,7 @@ describe("buildTaskExecute batch fanout", () => {
     expect(updates.at(-1)?.details.items?.map((item) => item.status)).toEqual(["cancelled", "cancelled", "cancelled"])
   })
 
-  test(" w2batch #given one tasks item #when compared with a legacy prompt #then the single-spawn result is identical", async () => {
+  test(" w2batch #given one tasks item #when compared with a legacy prompt #then the batch adds counts and preserves the single-spawn result", async () => {
     // given
     const makeManager = () =>
       createFakeManager({
@@ -237,7 +237,11 @@ describe("buildTaskExecute batch fanout", () => {
       CTX,
     )
     // then
-    expect(batched).toEqual(legacy)
+    expect(batched).toEqual({
+      ...legacy,
+      content: [{ type: "text", text: `1 of 1 tasks started.\n${textOf(legacy)}` }],
+      details: { started: 1, total: 1, ...legacy.details },
+    })
   })
 
   test(" w2batch #given one denied item #when other sync items complete #then denial has an empty id and aggregate error", async () => {

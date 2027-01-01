@@ -1,5 +1,6 @@
 import type { AgentToolResult, AgentToolUpdateCallback } from "@code-yeongyu/senpi"
 
+import { toolErrorResult, toolResult } from "../control/tool-result"
 import type { StartResult, TaskManager } from "../../manager"
 import type { TaskRecord } from "../../state"
 import { failedStartDetail, itemError, startedDetail, type StartedResult } from "./batch-item-details"
@@ -44,7 +45,17 @@ export type ExecuteBatchInput = ForegroundWaitOptions & {
 }
 
 function result(text: string, details: TaskToolDetails): AgentToolResult<TaskToolDetails> {
-  return { content: [{ type: "text", text }], details }
+  return details.started === 0 ? toolErrorResult(text, details) : toolResult(text, details)
+}
+
+function startSummary(starts: readonly BatchStart[]): string {
+  const live = starts.filter((start) => start.kind === "started").length
+  const failures = starts.flatMap((start, index) =>
+    start.kind === "failed"
+      ? [`${index + 1}. ${start.detail.name ?? "task"}: ${start.detail.error_message ?? "start failed"}`]
+      : [],
+  )
+  return [`${live} of ${starts.length} tasks started.`, ...failures].join("\n")
 }
 
 function continuationFooter(taskId: string): string {
@@ -96,10 +107,12 @@ function backgroundResult(starts: readonly BatchStart[]): AgentToolResult<TaskTo
   )
   return result(
     appendMissingSkills(
-      backgroundText(starts, status),
+      `${startSummary(starts)}\n${backgroundText(starts, status)}`,
       starts.map((start) => start.skills),
     ),
     {
+      started: live.length,
+      total: starts.length,
       task_id: taskId,
       ...(runEpoch === undefined ? {} : { run_epoch: runEpoch }),
       status,
@@ -263,10 +276,12 @@ async function syncResult(
   const runInBackground = items.some((item) => item.run_in_background === true)
   return result(
     appendMissingSkills(
-      syncText(status, outputs),
+      `${startSummary(starts)}\n${syncText(status, outputs)}`,
       starts.map((start) => start.skills),
     ),
     {
+      started: live.length,
+      total: starts.length,
       task_id: taskId,
       ...(runEpoch === undefined ? {} : { run_epoch: runEpoch }),
       status,
@@ -280,7 +295,14 @@ async function syncResult(
 export async function executeBatch(input: ExecuteBatchInput): Promise<AgentToolResult<TaskToolDetails>> {
   if (input.signal?.aborted === true) {
     const reason = "Parent aborted before spawn"
-    return result(reason, { task_id: "", status: "cancelled", mode: "spawn", reason })
+    return toolErrorResult(`0 of ${input.items.length} tasks started.\n${reason}`, {
+      started: 0,
+      total: input.items.length,
+      task_id: "",
+      status: "cancelled",
+      mode: "spawn",
+      reason,
+    })
   }
   const starts = await startAll(input)
   if (input.runInBackground) return backgroundResult(starts)

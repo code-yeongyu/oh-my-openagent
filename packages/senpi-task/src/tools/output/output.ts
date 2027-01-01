@@ -9,7 +9,7 @@ import { inSession } from "../../manager/manager-helpers"
 import type { TaskRecord } from "../../state"
 import { hostLivenessText } from "../../state/host-liveness"
 import { isolationLine } from "../../isolation/details"
-import { defaultResolveCallerSessionId, toolResult } from "../control"
+import { defaultResolveCallerSessionId, toolErrorResult, toolResult } from "../control"
 import { renderTaskOutputCall, renderTaskOutputResult, taskOutputModelText } from "./renderers"
 import { renderTranscript } from "./render"
 import { buildTaskSnapshot } from "./snapshot"
@@ -215,7 +215,7 @@ function notFound(candidates: readonly TaskRecord[], idOrName: string): TaskOutp
 }
 
 function invalidArguments(reason: string): TaskOutputToolResult {
-  return toolResult(reason, { kind: "invalid_arguments", reason })
+  return toolErrorResult(reason, { kind: "invalid_arguments", reason })
 }
 
 function noProgress(record: TaskRecord): TaskOutputToolResult {

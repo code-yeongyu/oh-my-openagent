@@ -70,7 +70,7 @@ export async function runTaskSend(
   options: TaskSendRunOptions = {},
 ): Promise<SendToolResult> {
   if (options.signal?.aborted === true) {
-    return toolResult(`Not sent to ${params.to}: the turn was aborted before the message went out.`, {
+    return toolErrorResult(`Not sent to ${params.to}: the turn was aborted before the message went out.`, {
       kind: "aborted",
       to: params.to,
     })
