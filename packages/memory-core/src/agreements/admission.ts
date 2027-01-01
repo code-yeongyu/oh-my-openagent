@@ -1,7 +1,18 @@
+import { question, answerQuestion } from "./questions"
 import { decideMessage, type AgreementAct, type Decision } from "./decide"
-import { locateQuote, fieldsOf, plain, repeated, reportedRule, ruleFields, sameSpeaker } from "./admission-match"
+import {
+  locateQuote,
+  replaceable,
+  replaced,
+  lastWord,
+  clashes,
+  repeated,
+  reportedRule,
+  ruleFields,
+  sameSpeaker,
+} from "./admission-match"
 import { messageKey, messageRuleId, type AgreementSpeaker, type HoldReason, type Op } from "./ops"
-import { project, type Projection, type Row } from "./project"
+import { project, type Projection } from "./project"
 import { encode, ended, speakerId, speakerName, type RowFields } from "./row-fields"
 import type { AgreementScope, AgreementSourceEvent, AgreementsPolicy } from "./types"
 
@@ -16,6 +27,8 @@ export interface AdmissionEvidence {
 }
 
 export interface AgreementCandidate {
+  readonly question?: string
+  readonly decline?: boolean
   readonly action: "new" | "restate" | "broken" | "propose-retire"
   readonly date: string
   readonly source: AgreementSourceEvent
@@ -43,6 +56,7 @@ export interface AdmissionContext {
 }
 
 export type AdmissionOutcome =
+  | "declined"
   | "admitted"
   | "restated"
   | "broken"
@@ -67,7 +81,7 @@ export interface AdmissionResult {
 
 /** The only way from something somebody said to a rule. The first matching check decides. */
 export function admitAgreement(candidate: AgreementCandidate, context: AdmissionContext): AdmissionResult {
-  const { ops, policy, picture, now = Date.now() } = context
+  const { ops, policy, now = Date.now() } = context
   const { sessionId, messageId } = candidate.source
   const said = context.evidence(sessionId, messageId)
   if (said?.origin === "agent") return none("held_not_person")
@@ -79,14 +93,51 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   const fields = ruleFields(candidate, from)
   const t = Date.parse(said.sentAt ?? "")
   const ask = (why: HoldReason, text = fields && encode(fields)): AdmissionResult =>
-    text === undefined ? none(`held_${why}`) : question(why, text, messageId, Number.isFinite(t) ? t : now, ops)
-  if (said.origin !== "person" || !Number.isFinite(t)) return ask("unknown_speaker")
+    text === undefined
+      ? none(`held_${why}`)
+      : question(
+          why,
+          text,
+          messageId,
+          Number.isFinite(t) ? t : now,
+          ops,
+          quote,
+          candidate.replaces ?? candidate.conflictsWith,
+        )
+  const answering = candidate.question !== undefined || candidate.decline
+  if (said.origin !== "person" || !Number.isFinite(t)) return answering ? none("held_not_said") : ask("unknown_speaker")
 
-  const speaker: AgreementSpeaker = from === undefined ? "person" : `person:${speakerId(from)}`
   const options = { threshold: policy.needsHumanThreshold, limit: policy.maxItems, now }
+  const view = project(ops, options)
+  const admit = () => admitRule(candidate, context, { from, t, quote, span, message, ask, options, view, fields })
+  if (answering) return answerQuestion(candidate, view.refused, from, t, quote, admit)
+  return admit()
+}
+
+function admitRule(
+  candidate: AgreementCandidate,
+  context: AdmissionContext,
+  verified: {
+    fields: RowFields | undefined
+    from: string | undefined
+    t: number
+    quote: string
+    span: readonly [number, number]
+    message: string
+    ask: (why: HoldReason, text?: string) => AdmissionResult
+    options: { threshold: number; limit: number; now: number }
+    view: Projection
+  },
+): AdmissionResult {
+  const { ops, picture } = context
+  const { sessionId, messageId } = candidate.source
+  const { from, t, quote, span, message, ask, options, view, fields } = verified
+  const { now } = options
+  const speaker: AgreementSpeaker = from === undefined ? "person" : `person:${speakerId(from)}`
+
   const decide = (act: AgreementAct, before: readonly Op[] = ops) =>
     decideMessage(before, { source: candidate.source, sentAt: t, speaker, quote, span, ...act }, options, picture)
-  const view = project(ops, options)
+
   const active = [...view.rows, ...view.evicted]
   const all = [...active, ...view.retired]
   const named = (id: string | undefined, rows = active) => rows.find((row) => id !== undefined && row.ids.includes(id))
@@ -168,45 +219,4 @@ function landed(outcome: AdmissionOutcome, decision: Decision, id = firstId(deci
   if (decision.outcome === "refuse") return { outcome: "held_ledger_full", ops, ...(id && { id }) }
   if (!ops.length) return { ...none("repeated"), ...(id && { id }) }
   return { outcome, ops, ...(id && { id }) }
-}
-
-function question(why: HoldReason, text: string, messageId: string, t: number, ops: readonly Op[]): AdmissionResult {
-  const key = messageKey(messageId, t)
-  // Without a recorded time the key differs on every attempt, so the message itself decides.
-  const asked = ops.find((op) => op.op === "refuse" && op.text === text && JSON.parse(op.key)[0] === messageId)
-  if (asked?.op === "refuse") return { ...none(`held_${why}`), id: asked.id }
-  const id = messageRuleId(text, key)
-  return { outcome: `held_${why}`, id, ops: [{ op: "refuse", t, key, id, text, why }] }
-}
-
-function replaceable(old: Row, next: RowFields, scope: AgreementScope, from: string | undefined): boolean {
-  if (old.by === "human" || !sameSpeaker(old, from)) return false
-  const before = fieldsOf(old)
-  // A model that forgets an exception or an end would widen what the person allowed.
-  const except = new Set(next.except?.map(plain))
-  if ((before.until && !next.until) || before.except?.some((part) => !except.has(plain(part)))) return false
-  if (plain(before.text) === plain(next.text)) return true
-  return old.scope === scope && !!before.about && plain(before.about) === plain(next.about)
-}
-
-function replaced(row: Row, ops: readonly Op[], view: Projection): boolean {
-  if (!view.retired.includes(row)) return false
-  return ops.some(
-    (op) => op.op === "retire" && !!op.to && row.ids.includes(op.id) && view.rules.get(op.to)?.state === "live",
-  )
-}
-
-/** A message that arrives late must not undo what the person has said since. */
-function lastWord(row: Row, ops: readonly Op[]): number {
-  let last = -Infinity
-  for (const op of ops)
-    if ((op.op === "add" || op.op === "new" || op.op === "again" || op.op === "restore") && row.ids.includes(op.id))
-      last = Math.max(last, op.t)
-  return last
-}
-
-/** The same words about the same thing with another end or exception: only the person knows which one holds. */
-function clashes(row: Row, next: RowFields): boolean {
-  const { text, about } = fieldsOf(row)
-  return sameSpeaker(row, next.from) && plain(text) === plain(next.text) && plain(about) === plain(next.about)
 }

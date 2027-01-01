@@ -1,0 +1,123 @@
+import { sameSpeaker } from "./admission-match"
+import { episodes } from "./episodes"
+import type { AgreementCandidate, AdmissionResult } from "./admission"
+import { compareOps, messageKey, messageRuleId, type HoldReason, type Op } from "./ops"
+import { project, type Refusal } from "./project"
+import { speakerId, speakerName } from "./row-fields"
+
+export function pickAgreementQuestions(ops: readonly Op[], threshold: number, now: number, sender?: { id: string }) {
+  const day = localDay(now)
+  if (!ops.some((o) => o.op === "refuse" && o.quote)) return
+  const days = new Map<string, Set<string>>()
+  for (const line of ops) {
+    if (line.op !== "asked") continue
+    if (line.day === day) return
+    for (const id of line.ids) {
+      const seen = days.get(id) ?? new Set<string>()
+      seen.add(line.day)
+      days.set(id, seen)
+    }
+  }
+  const from = sender && speakerName(sender)
+  const questions = episodes(project(ops, { threshold }), now)
+    .flatMap((item) => (item.kind === "refusal" ? [item.rule] : []))
+    .sort((a, b) => compareOps(b, a))
+    .flatMap((rule) => {
+      const { id, why, quote, t } = rule
+      if (
+        !quote ||
+        (why !== "conflict" && why !== "no_target") ||
+        (days.get(id)?.size ?? 0) >= 2 ||
+        !sameSpeaker(rule, from)
+      )
+        return []
+      return [
+        {
+          id,
+          day: localDay(t),
+          quote,
+          why,
+          recommendation:
+            why === "conflict" ? "replace the older rule with the newer one" : "keep it for that task only",
+        },
+      ]
+    })
+    .slice(0, 3)
+  if (questions.length) return { questions, line: { op: "asked", day, ids: questions.map((q) => q.id) } as const }
+}
+
+function localDay(t: number) {
+  const date = new Date(t)
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-")
+}
+
+function boundedQuote(quote: string) {
+  return Array.from(quote).slice(0, 240).join("")
+}
+
+export function question(
+  why: HoldReason,
+  text: string,
+  messageId: string,
+  t: number,
+  ops: readonly Op[],
+  quote: string,
+  target?: string,
+): AdmissionResult {
+  const key = messageKey(messageId, t)
+  // Without a recorded time the key differs on every attempt, so the message itself decides.
+  const asked = ops.find((op) => op.op === "refuse" && op.text === text && JSON.parse(op.key)[0] === messageId)
+  if (asked?.op === "refuse") return { outcome: `held_${why}`, ops: [], id: asked.id }
+  const id = messageRuleId(text, key)
+  return {
+    outcome: `held_${why}`,
+    id,
+    ops: [
+      {
+        op: "refuse",
+        t,
+        key,
+        id,
+        text,
+        why,
+        ...(why === "conflict" && target && /^[a-f0-9]{10}$/.test(target) && { target }),
+        ...(why !== "unknown_speaker" && { quote: boundedQuote(quote) }),
+      },
+    ],
+  }
+}
+
+export function answerQuestion(
+  candidate: AgreementCandidate,
+  refused: readonly Refusal[],
+  from: string | undefined,
+  t: number,
+  quote: string,
+  admit: () => AdmissionResult,
+): AdmissionResult {
+  const held = refused.find((q) => q.id === candidate.question)
+  if (!held || (held.why !== "no_target" && held.why !== "conflict")) return { outcome: "unknown_rule", ops: [] }
+  if (t <= held.t) return { outcome: "held_outdated", ops: [] }
+  if (!sameSpeaker(held, from)) return { outcome: "held_other_speaker", ops: [] }
+  const result: AdmissionResult = candidate.decline ? { outcome: "declined", ops: [] } : admit()
+  if (!["declined", "admitted", "restated", "superseded"].includes(result.outcome)) return result
+  return {
+    ...result,
+    ops: [
+      ...result.ops,
+      {
+        op: "answer",
+        t,
+        id: held.id,
+        key: messageKey(candidate.source.messageId, t),
+        speaker: from ? `person:${speakerId(from)}` : "person",
+        quote: boundedQuote(quote),
+        result: candidate.decline ? "no" : "rule",
+      },
+    ],
+  }
+}

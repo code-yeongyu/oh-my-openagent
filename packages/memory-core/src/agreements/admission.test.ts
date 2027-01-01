@@ -1,3 +1,5 @@
+import { pickAgreementQuestions } from "./questions"
+import { decideCommand } from "./decide"
 import { expect, test } from "bun:test"
 
 import { admitAgreement, proposedId, type AdmissionEvidence, type AgreementCandidate } from "./admission"
@@ -173,11 +175,17 @@ test("#given a rule with open breaches #when the person changes it #then the new
 })
 
 test("#given a rule the person typed #when a conversation wants to replace it #then the person decides", () => {
-  const { admit, say, view } = ledger(rule(encode({ text: words, about: "code" }), day(1), "person"))
+  const { admit, say, view, ops } = ledger(rule(encode({ text: words, about: "code" }), day(1), "person"))
   const [old] = view().rows
   say("m", owner("Write the tests last", 5))
   expect(admit("m", { text: "Write the tests last", about: "code", replaces: old?.id }).outcome).toBe("held_conflict")
   expect(view().rows).toMatchObject([{ id: old?.id }])
+  if (!old) throw Error("Missing rule")
+  expect(pickAgreementQuestions(ops, 3, day(6))?.questions).toMatchObject([
+    { why: "conflict", quote: "Write the tests last" },
+  ])
+  ops.push(...decideCommand(ops, { op: "retire", id: old.id }, day(7)).ops)
+  expect(view().refused).toHaveLength(0)
 })
 
 test("#given the same words about the same thing #when only the exception differs #then the person decides", () => {
@@ -387,6 +395,21 @@ test.each([240, 241, 560])("a quote of %d characters matches its ending in eithe
     expect(result).toEqual({ outcome: "repeated", id, ops: [] })
     expect(copy.admit("m", { text: "Review first", about: "changes", quote: "review first" }).outcome).toBe("admitted")
   }
+})
+
+test("the refusal stores and delivers only the bounded masked excerpt", () => {
+  // given
+  const { say, admit, ops } = ledger()
+  const assignment = "password=" + "v".repeat(24)
+  const message = "Review " + assignment + " " + "x".repeat(300)
+  say("m", owner(message))
+  // when
+  admit("m", { text: "Review changes" })
+  const log = ops.map(line).join("\n")
+  const batch = pickAgreementQuestions(parseLog(log).ops, 3, day(3))
+  // then
+  expect(log).not.toContain(assignment)
+  expect(batch?.questions.map((q) => q.quote)).toEqual([redactSecretLikeMaterial(message).slice(0, 240)])
 })
 
 test.each(["before", "inside"])("masking %s a clipped quote preserves both ends of the quoted span", (position) => {

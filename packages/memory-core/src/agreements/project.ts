@@ -1,6 +1,7 @@
+import { openQuestions } from "./open-questions"
 import { currentHistory, estimateCount, latestSighting } from "./sightings"
 import { normalizeAgreementText } from "./format"
-import { decode, speakerId, withCreationFields } from "./row-fields"
+import { withCreationFields } from "./row-fields"
 import { compareOps, type Op, type RuleOp } from "./ops"
 import type { AgreementItem } from "./types"
 
@@ -159,34 +160,13 @@ function show(rules: Rule[]): Row[] {
   return [...groups.values()]
 }
 
-/** An answer may add the missing subject, so only the words and whose rule it is count. */
-function questionWords(row: string): string {
-  const { text, from } = decode(row)
-  return JSON.stringify([normalizeAgreementText(text, true), from && speakerId(from)])
-}
-
 export function project(ops: readonly Op[], { threshold }: { threshold: number }): Projection {
   const histories = new Map<string, RuleOp[]>()
-  const refused = new Map<string, Refusal>()
-  const admitted = new Set<string>()
-  const repeated = new Set<string>()
   for (const op of currentHistory(ops)) {
-    if (op.op === "used" || op.op === "source") continue
-    if (op.op === "refuse") {
-      const prior = refused.get(op.id)
-      if (!prior || compareOps(op, prior) > 0) refused.set(op.id, op)
-    }
-    if (op.op === "new") admitted.add(op.id)
-    if (op.op === "again") repeated.add(JSON.stringify([op.key, normalizeAgreementText(op.text)]))
+    if (op.op === "answer" || op.op === "asked" || op.op === "source" || op.op === "used") continue
     const history = histories.get(op.id)
     if (history) history.push(op)
     else histories.set(op.id, [op])
-  }
-  const answered = new Map<string, number>()
-  for (const op of ops) {
-    if (op.op !== "add" && op.op !== "new" && op.op !== "restore") continue
-    const words = questionWords(op.text)
-    answered.set(words, Math.max(op.t, answered.get(words) ?? -Infinity))
   }
   const drops = new Map<string, number>()
   const rules = new Map<string, Rule>()
@@ -217,10 +197,7 @@ export function project(ops: readonly Op[], { threshold }: { threshold: number }
     rows: rows("live"),
     retired: rows("retired"),
     evicted: rows("evicted"),
-    refused: [...refused.values()]
-      .filter((op) => !admitted.has(op.id) && !repeated.has(JSON.stringify([op.key, normalizeAgreementText(op.text)])))
-      .filter((op) => !op.why || (answered.get(questionWords(op.text)) ?? -Infinity) < op.t)
-      .sort(compareOps),
+    refused: openQuestions(ops),
   }
 }
 

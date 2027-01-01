@@ -168,3 +168,19 @@ actually delivered on that device. A crash between delivery and recording can
 repeat a notice. A damaged record is renamed and reported by doctor.
 An acknowledgement or drop starts a new
 flag episode even if the count never falls below threshold on this device.
+
+## Held questions
+
+A refusal about a missing subject or a conflict stores a masked excerpt of
+up to 240 characters. Unquoted refusals remain available in the list.
+An interactive turn can reserve the newest three open questions for its
+speaker. The writer checks the log under the memory lock and commits one
+`asked` line before returning the note. A crash can cost a day of delivery.
+The local calendar day covers the whole memory. Each question gets at most
+two distinct days. Offline devices can repeat a question until they sync.
+After sync each counts the union of days for each ID.
+
+A later quoted answer from the same person records an `answer` line with
+result `no` or `rule`. Only successful admission changes a rule. The answer
+and its rule share a commit. Matching rules and retirements also close
+questions. Released readers edit the picture and leave the log alone.

@@ -1,7 +1,8 @@
 import type { AgreementCandidate } from "./admission"
 import { normalizeAgreementText } from "./format"
 import { messageRuleId, type AgreementSpeaker, type Op } from "./ops"
-import type { Row } from "./project"
+import type { AgreementScope } from "./types"
+import type { Row, Projection } from "./project"
 import { canonicalInput, decode, encode, speakerId, type RowFields } from "./row-fields"
 import { redactSecretLikeMaterial } from "../sync/redact"
 
@@ -106,4 +107,36 @@ export function reportedRule(
     if (prior === undefined || op.id < prior) prior = op.id
   }
   return prior
+}
+
+export function replaceable(old: Row, next: RowFields, scope: AgreementScope, from: string | undefined): boolean {
+  if (old.by === "human" || !sameSpeaker(old, from)) return false
+  const before = fieldsOf(old)
+  // A model that forgets an exception or an end would widen what the person allowed.
+  const except = new Set(next.except?.map(plain))
+  if ((before.until && !next.until) || before.except?.some((part) => !except.has(plain(part)))) return false
+  if (plain(before.text) === plain(next.text)) return true
+  return old.scope === scope && !!before.about && plain(before.about) === plain(next.about)
+}
+
+export function replaced(row: Row, ops: readonly Op[], view: Projection): boolean {
+  if (!view.retired.includes(row)) return false
+  return ops.some(
+    (op) => op.op === "retire" && !!op.to && row.ids.includes(op.id) && view.rules.get(op.to)?.state === "live",
+  )
+}
+
+/** A message that arrives late must not undo what the person has said since. */
+export function lastWord(row: Row, ops: readonly Op[]): number {
+  let last = -Infinity
+  for (const op of ops)
+    if ((op.op === "add" || op.op === "new" || op.op === "again" || op.op === "restore") && row.ids.includes(op.id))
+      last = Math.max(last, op.t)
+  return last
+}
+
+/** The same words about the same thing with another end or exception: only the person knows which one holds. */
+export function clashes(row: Row, next: RowFields): boolean {
+  const { text, about } = fieldsOf(row)
+  return sameSpeaker(row, next.from) && plain(text) === plain(next.text) && plain(about) === plain(next.about)
 }

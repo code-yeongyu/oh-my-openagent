@@ -51,6 +51,12 @@ export interface MemoryPromptInjectionOptions {
   /** Persists a pin as a session entry so a resumed or restarted session reproduces the same bytes. */
   readonly recordPin?: (record: ProjectionPinRecord) => void
   readonly onRepin?: (sessionId: string, reason: Exclude<ProjectionRepinReason, "first-turn">) => void
+  readonly questionTurn?: (payload: unknown, eventCtx: unknown, id: string) => { sender?: { id: string } } | undefined
+  readonly reserveQuestions?: (
+    context: MemoryIdentityContext,
+    person: { sender?: { id: string } },
+    used: number,
+  ) => Promise<string | undefined>
   readonly resolveCompileWarnTokens?: (identity: string) => number
   readonly resolveAgreementThreshold?: (identity: string) => number
   readonly resolveProjectionLimits?: (identity: string) => ExternalProjectionLimits
@@ -221,7 +227,7 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
           nowMs: turn.nowMs,
         })
     if (expired.length > 0) pins.noticeExpiries({ sessionId: session.id, throughMs: turn.nowMs, record: recordPin })
-    const notice = renderMemoryNotice({
+    let notice = renderMemoryNotice({
       compactedMessageCount: session.compactedMessageCount,
       nudgeTurns,
       soulNotice,
@@ -229,7 +235,14 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
       expired,
       agreementNotices: agreementNotices ?? [],
     })
-    const nextPrompt = replaceMemoryBlock(systemPrompt, markMemoryBlock(context.identity, pressureBlock))
+    const block = markMemoryBlock(context.identity, pressureBlock)
+    const nextPrompt = replaceMemoryBlock(systemPrompt, block)
+    const person = preview ? undefined : options.questionTurn?.(payload, eventCtx, session.id)
+    if (person && !context.oneShot && context.binding.identity === context.identity && turn.revision !== null) {
+      const used = Buffer.byteLength(block) + Buffer.byteLength(notice ?? "")
+      const note = await noticeInput("agreements", session.id, () => options.reserveQuestions?.(context, person, used))
+      if (note) notice = notice ? notice + "\n" + note : note
+    }
     if (notice === undefined) return { systemPrompt: nextPrompt }
     return {
       systemPrompt: nextPrompt,

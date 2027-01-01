@@ -52,6 +52,8 @@ export const MemoryToolParams = Type.Object({
   about: optionalText("What the rule applies to."),
   except: Type.Optional(Type.Array(Type.String(), { maxItems: 3 })),
   until: optionalText("ISO end date or instant, if given."),
+  question: optionalText("Held question ID being answered. Supply the answer in quote."),
+  decline: Type.Optional(Type.Boolean({ description: "Only for an explicit no to that question." })),
   replaces: optionalText("Rule ID being changed."),
   reason: optionalText("Commit message required for file edits."),
   file_path: optionalText(

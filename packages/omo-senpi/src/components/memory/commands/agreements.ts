@@ -1,4 +1,6 @@
 import {
+  episodes,
+  holdText,
   agreementModelText,
   agreementDisplayText,
   agreementTextProblem,
@@ -117,6 +119,10 @@ function renderList(view: Ledger, now: number): string {
         )
       if (label !== "Ended" && row.proposal) lines.push("  Proposed retirement: " + displayLine(row.proposal.reason))
     }
+  }
+  for (const item of episodes(view, now)) {
+    if (item.kind === "refusal" && item.rule.why)
+      lines.push(item.rule.id + "  " + agreementDisplayText(item.rule), holdText(item.rule.why))
   }
   const waiting = view.waiting.filter(current)
   if (waiting.length) lines.push("Waiting for sync", ...waiting.map(agreementModelText))

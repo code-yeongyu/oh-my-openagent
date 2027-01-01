@@ -3,6 +3,7 @@ import { applyFactsBatch, type FactsBatch } from "../facts/extraction"
 import type { FactsApplyRecovery } from "../facts/mutation-plan"
 import { decideCommand, type AgreementCommand } from "./decide"
 import { changeLedger } from "./ledger"
+import { pickAgreementQuestions } from "./questions"
 import { ledgerPaths } from "./types"
 
 const {
@@ -11,8 +12,15 @@ const {
   batch,
   command,
   saved,
-}: { dir: string; step: string; batch?: FactsBatch; saved?: FactsApplyRecovery; command?: AgreementCommand } =
-  JSON.parse(process.argv[2] ?? "")
+  askAt,
+}: {
+  dir: string
+  step: string
+  askAt?: number
+  batch?: FactsBatch
+  saved?: FactsApplyRecovery
+  command?: AgreementCommand
+} = JSON.parse(process.argv[2] ?? "")
 const repo = new GitMemoryRepo({ dir, agentId: "kill" })
 const author = { agentId: "kill", authorName: "Fixture" }
 let recovery: FactsApplyRecovery | undefined
@@ -58,5 +66,16 @@ if (batch)
       await pause("plan")
     },
   })
+else if (askAt)
+  await changeLedger(
+    repo,
+    author,
+    (ops) => {
+      const batch = pickAgreementQuestions(ops, 3, askAt)
+      if (!batch) throw Error("No questions")
+      return { outcome: "ignored", ops: [batch.line] }
+    },
+    { writer: "agreement-questions" },
+  )
 else if (command) await changeLedger(repo, author, (ops) => decideCommand(ops, command, 1800000000000))
 throw new Error("Did not reach write " + step)

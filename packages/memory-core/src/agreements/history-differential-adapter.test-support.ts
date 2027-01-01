@@ -31,10 +31,12 @@ function source(m: Message) {
   return { sessionId: m.session ?? "history", messageId: m.message }
 }
 function operation(o: RuleOp): RuleOperation {
+  if (o.op === "answer") throw new Error("Unexpected answer in a C4 history")
   return "keys" in o ? { ...o, keys: [...o.keys] } : o
 }
 function convert(ops: readonly Op[]): Operation[] {
   return ops.map((o) => {
+    if (o.op === "asked") throw new Error("Unexpected question delivery in a C4 history")
     return o.op === "used" ? o : operation(o)
   })
 }

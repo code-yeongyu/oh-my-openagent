@@ -53,7 +53,7 @@ export async function changeLedger<T extends Decision | AdmissionResult>(
     provenance,
     writer = "human-command",
   }: {
-    writer?: "memory-tool" | "human-command"
+    writer?: "agreement-questions" | "memory-tool" | "human-command"
     provenance?: Provenance
     threshold?: number
     locksDir?: string

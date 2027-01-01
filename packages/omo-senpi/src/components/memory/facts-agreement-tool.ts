@@ -205,6 +205,8 @@ function answer(
   payload: FactsPayload,
 ): FactsRecordToolResult {
   switch (outcome) {
+    case "declined":
+      return result("The question is closed.", false)
     case "admitted":
       return result(`Kept the rule as ${id}.`, false)
     case "repeated":
