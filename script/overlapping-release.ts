@@ -54,8 +54,14 @@ function isAncestor(git: Git, ancestor: string, descendant: string): boolean {
 
 function firstParentWalkStart(git: Git, pin: string, base: string): string {
   if (pin === base) return pin
-  const descendants = git("rev-list", "--first-parent", "--ancestry-path", `${pin}..${base}`).trim()
-  const oldest = descendants.split("\n").filter(Boolean).at(-1)
+  // Trace ancestry through every parent before selecting dev's first-parent entry point. Combining the
+  // flags hides pins behind side-branch commits or merges of dev back into the source branch.
+  const descendants = new Set(git("rev-list", "--ancestry-path", `${pin}..${base}`).trim().split("\n"))
+  const oldest = git("rev-list", "--first-parent", `${pin}..${base}`)
+    .trim()
+    .split("\n")
+    .filter((rev) => rev !== "" && descendants.has(rev))
+    .at(-1)
   if (oldest === undefined) return pin
   const [firstParent] = git("show", "-s", "--format=%P", oldest).trim().split(" ")
   return firstParent === pin ? pin : oldest
