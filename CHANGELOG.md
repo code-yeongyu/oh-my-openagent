@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.209] - 2027-01-01
+
+### Fixed
+
+- omo now runs on senpi 2027.1.1-3. What you may notice:
+  - Signing in to Claude works again after omo's memory helper has run.
+  - A message that reaches a session while it holds back is delivered once, in order, when you go on. ([#18395](https://github.com/code-yeongyu/oh-my-openagent/pull/18395))
+
+### Changed
+
+- The model list no longer offers Kimi K2.6 through OpenGateway. If a session used it, omo picks another model when you open the session again. ([#18395](https://github.com/code-yeongyu/oh-my-openagent/pull/18395))
+
 ## [5.1.208] - 2027-01-01
 
 The computer engine's macOS backend gains a background pointer route that clicks one window of an app on the current Space without bringing it to the front. A window on another Space is refused. It is not registered yet, so nothing uses it. ([#17656](https://github.com/code-yeongyu/oh-my-openagent/pull/17656))
