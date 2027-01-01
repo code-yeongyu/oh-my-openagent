@@ -423,7 +423,7 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
       reflectionLive.attach(sessionId)
       maintenance.schedule(identity)
       if (branchEntryCount(eventCtx) > 0) {
-        await journalWiringFor(identity).reconcileSession(eventCtx)
+        await journalWiringFor(identity).catchUpSession(eventCtx)
       }
       factsWiringFor(identity).reconcileExtractor(sessionId)
       await reflectionLive.bind(pi, sessionId, identity, eventCtx, () => {

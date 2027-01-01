@@ -36,6 +36,7 @@ export interface MemoryJournalWiring {
   journalFor(sessionId: string): TranscriptJournal
   /** Drops the session's cached transcript once the session ends; its journal on disk is kept. */
   release(sessionId: string): void
+  catchUpSession(eventCtx: unknown): Promise<AppendResult>
   reconcileSession(eventCtx: unknown, signal?: AbortSignal): Promise<AppendResult>
 }
 
@@ -61,8 +62,11 @@ export function createMemoryJournalWiring(options: MemoryJournalWiringOptions): 
   )
   const journalFor = residency.journalFor
 
-  async function reconcileSession(eventCtx: unknown, signal?: AbortSignal): Promise<AppendResult> {
-    const surface = await readBranchSurface(eventCtx)
+  const catchUpSession = (eventCtx: unknown) => reconcile(eventCtx, "full")
+  const reconcileSession = (eventCtx: unknown, signal?: AbortSignal) => reconcile(eventCtx, "current", signal)
+
+  async function reconcile(eventCtx: unknown, branch: "full" | "current", signal?: AbortSignal): Promise<AppendResult> {
+    const surface = await readBranchSurface(eventCtx, branch)
     if (surface === undefined) return NOOP_APPEND
     try {
       return await journalFor(surface.sessionId).reconcile(projectSessionEntries(surface.entries), signal)
@@ -84,9 +88,10 @@ export function createMemoryJournalWiring(options: MemoryJournalWiringOptions): 
   return {
     journalFor,
     release: residency.release,
+    catchUpSession,
     reconcileSession,
     register(pi) {
-      pi.on("session_start", (_payload, eventCtx) => reconcileSession(eventCtx))
+      pi.on("session_start", (_payload, eventCtx) => catchUpSession(eventCtx))
       pi.on("agent_settled", (_payload, eventCtx) => reconcileSession(eventCtx))
     },
   }
@@ -97,11 +102,16 @@ interface BranchSurface {
   readonly entries: readonly unknown[]
 }
 
-export async function readBranchSurface(eventCtx: unknown): Promise<BranchSurface | undefined> {
+export async function readBranchSurface(
+  eventCtx: unknown,
+  branch: "full" | "current" = "current",
+): Promise<BranchSurface | undefined> {
   if (!isRecord(eventCtx)) return undefined
   const manager = eventCtx.sessionManager
   if (!isRecord(manager)) return undefined
-  const getBranch = manager.getBranch
+  // Only opening a session needs entries outside the last compaction window.
+  const getBranch =
+    branch === "full" && typeof manager.getFullBranch === "function" ? manager.getFullBranch : manager.getBranch
   const getSessionId = manager.getSessionId
   if (typeof getBranch !== "function" || typeof getSessionId !== "function") return undefined
   const sessionId: unknown = Reflect.apply(getSessionId, manager, [])
