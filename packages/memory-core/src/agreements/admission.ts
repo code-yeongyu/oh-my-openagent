@@ -1,4 +1,4 @@
-import { replacementArea } from "./admission-area"
+import { coversArea, replacementArea } from "./admission-area"
 import { decideMessage, type AgreementAct, type Decision } from "./decide"
 import {
   conflictHeld,
@@ -27,7 +27,7 @@ export interface AdmissionEvidence {
 }
 
 export interface AgreementCandidate {
-  readonly action: "new" | "restate" | "broken" | "propose-retire"
+  readonly action: "new" | "extend" | "restate" | "broken" | "propose-retire"
   readonly date: string
   readonly source: AgreementSourceEvent
   readonly id?: string
@@ -87,7 +87,7 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   const { quote, message, span } = located
 
   const from = said.sender && speakerName(said.sender)
-  const supplied = ruleFields(candidate, from)
+  let supplied = candidate.action === "extend" ? undefined : ruleFields(candidate, from)
   const t = Date.parse(said.sentAt ?? "")
   const ask = (why: HoldReason, text = supplied && encode(supplied), target?: string): AdmissionResult =>
     text === undefined ? none(`held_${why}`) : question(why, text, messageId, Number.isFinite(t) ? t : now, ops, target)
@@ -100,7 +100,8 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   const view = project(ops, options)
   const active = [...view.rows, ...view.evicted]
   const all = [...active, ...view.retired]
-  const named = (id: string | undefined, rows = active) => rows.find((row) => id !== undefined && row.ids.includes(id))
+  const named = (id: string | undefined, rows: readonly Row[] = active) =>
+    rows.find((row) => id !== undefined && row.ids.includes(id))
 
   if (candidate.action === "broken" || candidate.action === "propose-retire") {
     const rule = named(candidate.id)
@@ -109,6 +110,22 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
     if (candidate.action === "broken") return landed("broken", decide({ op: "breach", id: rule.id }), rule.id)
     const reason = candidate.reason?.trim()
     return reason ? landed("proposed", decide({ op: "propose", id: rule.id, reason }), rule.id) : none("held_not_said")
+  }
+
+  if (candidate.action === "extend") {
+    const rule = named(candidate.id, view.rows)
+    if (!rule || ended(rule, now)) return none("unknown_rule")
+    if (!sameSpeaker(rule, from)) return none("held_other_speaker")
+    const about = candidate.about?.trim()
+    if (!about) return none("held_no_target")
+    const before = fieldsOf(rule)
+    if (coversArea(before, about))
+      return landed("restated", decide({ op: "instruction", text: rule.text, scope: rule.scope }), rule.id)
+    supplied = { ...before, about }
+    if (conflictHeld(ops, view, t, supplied, rule)) return none("held_conflict")
+    // Reuse replacement checks with the ledger's words, including the original speaker label.
+    const { date, source } = candidate
+    candidate = { action: "new", date, source, quote, replaces: rule.id, applies: rule.scope }
   }
 
   // "new" together with the id of a rule can mean three things. The model has to say which.

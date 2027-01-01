@@ -33,6 +33,7 @@ const FactsAgreementParams = Type.Object(
   {
     action: Type.Union([
       Type.Literal("new"),
+      Type.Literal("extend"),
       Type.Literal("restate"),
       Type.Literal("broken"),
       Type.Literal("propose-retire"),
@@ -74,7 +75,7 @@ type FactsAgreementParams = Static<typeof FactsAgreementParams>
 export const factsAgreementContract = {
   name: FACTS_AGREEMENT_TOOL_NAME,
   description:
-    "Use new for a standing rule, restate when repeated, broken for a reported breach, or propose-retire with a reason. Cite the person’s words.",
+    "Use new for a standing rule, extend with id and about alone for a further area, restate when repeated, broken for a reported breach, or propose-retire with a reason. Cite the person’s words.",
   parameters: FactsAgreementParams,
 }
 
@@ -102,6 +103,7 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
   let bytes = 0
   const writes = new Map<string, FactsRecordToolResult>()
   const wrongQuotes = new Map<string, number>()
+  const wrongExtensions = new Map<string, number>()
   const refused = new Set<string>()
   const refuse = (key: string, reply: FactsRecordToolResult): FactsRecordToolResult => {
     const repeated = refused.has(key)
@@ -126,8 +128,20 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
         return result("Agreement rejected: the facts run is no longer active", true)
       const args = { ...params }
       if (args.action === "broken") delete args.applies
+      const extension = args.action === "extend" ? canonicalCall([args.source, args.about]) : undefined
+      const closedExtension = () => ({
+        ...result("Skip this extension after two failed attempts.", true),
+        terminate: true,
+      })
+      const invalidFields = (message: string) => {
+        if (!extension) return refuse(canonicalCall(args), result(message, true))
+        const count = (wrongExtensions.get(extension) ?? 0) + 1
+        wrongExtensions.set(extension, count)
+        return count === 1 ? result(message, true) : closedExtension()
+      }
       const write = tail
         .then(async () => {
+          if (extension && (wrongExtensions.get(extension) ?? 0) >= 2) return closedExtension()
           const claim = quoteClaim(args)
           const mistakes = wrongQuotes.get(claim) ?? 0
           if (mistakes >= 2) return closedClaim()
@@ -151,6 +165,8 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
             picture: input.capacity?.picture,
           })
           if (decision.outcome === "held_not_said") return wrongQuote()
+          if (candidate.action === "extend" && decision.outcome === "unknown_rule")
+            return invalidFields("Use an existing active rule id from agreements.")
           if (decision.ops.length) {
             if (count >= AGREEMENT_RECORD_LIMIT)
               return reject(`the agreement limit (${AGREEMENT_RECORD_LIMIT}) has been reached`)
@@ -168,7 +184,7 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
         })
         .catch((error: unknown) => {
           if (error instanceof Error && error.name === "AgreementRecordValidationError")
-            return refuse(canonicalCall(args), result(error.message, true))
+            return invalidFields(error.message)
           return reject(error instanceof Error ? error.message : String(error))
         })
       tail = write.then(() => undefined)
@@ -232,7 +248,8 @@ function answer(
       )
     }
     case "unclear_action": {
-      if (!named) return result("For a change of area alone, use replaces instead of conflicts_with.", true)
+      if (!named)
+        return result("For a further area use extend with id and about, or use replaces to change the subject.", true)
       const known = payload.agreements?.find((item) => item.id === named)
       return result(
         `For ${named}${known ? " (" + JSON.stringify(known.text) + ")" : ""} use restate or broken, or omit id for a new rule.`,

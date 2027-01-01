@@ -436,3 +436,54 @@ test.each([32, 33, 16384, 16385])(
     expect((await readLedger(repo)).rows).toHaveLength(size === 32 || size === 16384 ? 1 : 0)
   },
 )
+
+test("#given R5 #when the extractor corrects the id and extends each area #then the writer keeps one instruction word for word", async () => {
+  // given
+  const text = "Always  use IMAGES!"
+  const areas = ["reports", "messaging", "monitoring", "everywhere"]
+  const replies: string[] = []
+  const { repo, enqueue, options } = await extractor(async (tool) => {
+    let id: string | undefined
+    for (const [index, about] of areas.entries()) {
+      const source = { sessionId: "R5", messageId: String(index) }
+      const common = { source, date: day, quote: text + " " + about, about }
+      if (index === 1) {
+        const wrong = await tool.execute("wrong", { ...common, action: "extend", id: "0000000000" })
+        replies.push(JSON.stringify(wrong.content))
+      }
+      const response = await tool.execute(
+        String(index),
+        index === 0 ? { ...common, action: "new", text, applies: "global" } : { ...common, action: "extend", id },
+      )
+      const answer = JSON.stringify(response.content)
+      replies.push(answer)
+      id = answer.match(/\b[0-9a-f]{10}\b/)?.[0]
+    }
+  })
+  await enqueue(
+    "R5",
+    areas.flatMap((area, i) => {
+      const time = new Date(Date.parse(sent_at) + i * 1000).toISOString()
+      return projectTranscriptEntries(
+        { kind: "user", origin: "person", text: text + " " + area, messageId: String(i), sent_at: time },
+        time,
+      )
+    }),
+  )
+
+  // when
+  await new FactsExtractorRunner(options).launchPending()
+  const { rows, ops } = await readLedger(repo)
+
+  // then
+  expect(replies[1]).toMatch(/existing.*id/i)
+  expect(replies.slice(2)).toEqual(Array(3).fill(expect.stringMatching(/replaced/i)))
+  expect(ops.flatMap((op) => (op.op === "new" ? [decode(op.text)] : []))).toEqual([
+    { text, about: "reports" },
+    { text, about: "reports, messaging" },
+    { text, about: "reports, messaging, monitoring" },
+    { text },
+  ])
+  expect(rows).toMatchObject([{ text, scope: "global" }])
+  expect(ops.filter((op) => op.op === "retire")).toHaveLength(3)
+})

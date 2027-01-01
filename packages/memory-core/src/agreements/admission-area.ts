@@ -13,6 +13,10 @@ function mentions(text: string, area: string) {
   return new RegExp(`(?<![\\p{L}\\p{N}+#])${escaped}${particle}(?![\\p{L}\\p{N}+#])`, "u").test(fold(text))
 }
 
+export function coversArea(before: RowFields, area: string): boolean {
+  return !before.about || before.about.split(", ").some((part) => fold(part) === fold(area))
+}
+
 /** A further area extends the instruction unless the person spoke about the old area too. */
 export function replacementArea(old: Row, next: RowFields, quote: string): RowFields | "overflow" {
   const before = fieldsOf(old)

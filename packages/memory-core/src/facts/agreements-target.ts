@@ -57,6 +57,7 @@ export function renderAgreementsTarget(
       const { date, id } = candidate
       if (
         decision.outcome === "unclear_action" ||
+        (decision.outcome === "unknown_rule" && candidate.action === "extend") ||
         decision.outcome === "held_not_said" ||
         decision.outcome === "held_not_person" ||
         decision.outcome === "held_other_speaker"

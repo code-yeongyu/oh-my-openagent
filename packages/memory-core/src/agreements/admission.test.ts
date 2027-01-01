@@ -541,3 +541,73 @@ test("#given a Korean subject #when the person names it with a particle #then th
   expect(result.outcome).toBe("superseded")
   expect(decode(view().rows[0]?.text ?? "").about).toBe("내 레시피 전체")
 })
+
+test("#given a rule with exceptions and an end #when the same speaker extends it #then only the area changes", () => {
+  // given
+  const before = {
+    text: "Always  use IMAGES!",
+    about: "reports",
+    from: "Ann (7)",
+    except: ["drafts", "tests"],
+    until: "2027-05-31",
+  }
+  const { say, admit, view } = ledger(rule(encode(before)))
+  const id = view().rows[0]?.id
+  const call = { action: "extend", id, about: "messaging" } as const
+  say("other", owner("Messaging too."))
+  say("more", { ...owner("Messaging too."), sender: { id: "7", label: "Anna" } })
+  say("again", { ...owner("Keep using images for reports.", 3), sender: { id: "7" } })
+
+  // when
+  expect(admit("other", call).outcome).toBe("held_other_speaker")
+  const next = admit("more", call)
+  const repeat = admit("again", { ...call, id: next.id, about: "reports" })
+
+  // then
+  expect(next.outcome).toBe("superseded")
+  expect(repeat.outcome).toBe("restated")
+  expect(view().rows).toMatchObject([{ id: next.id, text: encode({ ...before, about: "reports, messaging" }) }])
+  expect(admit("again", call).outcome).toBe("unknown_rule")
+})
+
+test("#given an ended rule #when a message extends it #then the extractor needs another id", () => {
+  // given
+  const { say, admit, view } = ledger(rule(encode({ text: words, about: "code", until: "2027-01-04" })))
+  say("m", owner("Also for scripts", 8))
+  // when
+  const change = admit("m", { action: "extend", id: view().rows[0]?.id, about: "scripts" })
+  // then
+  expect(change.outcome).toBe("unknown_rule")
+  expect(change.ops).toEqual([])
+})
+
+test("#given a conflict #when the same message extends the rule #then only a later message can make the change", () => {
+  // given
+  const { say, admit, view } = ledger(rule(encode({ text: words, about: "code" })))
+  const id = view().rows[0]?.id
+  say("m", owner("Use a different order for scripts"))
+  say("later", owner("For scripts too", 3))
+  expect(admit("m", { text: "Tests last", about: "scripts", conflictsWith: id }).outcome).toBe("held_conflict")
+  // when
+  const call = { action: "extend", id, about: "scripts" } as const
+  const retry = admit("m", call)
+  // then
+  expect(retry.outcome).toBe("held_conflict")
+  expect(retry.ops).toEqual([])
+  expect(admit("later", call).outcome).toBe("superseded")
+})
+
+test.each(["reports", "reports, messaging", undefined])(
+  "#given a rule covering %p #when reports are named again #then this repeats the rule",
+  (about) => {
+    // given
+    const { say, admit, view } = ledger(rule(encode({ text: words, about })))
+    say("m", owner("For reports too"))
+    const id = view().rows[0]?.id
+    // when
+    const result = admit("m", { action: "extend", id, about: "reports" })
+    // then
+    expect(result).toMatchObject({ outcome: "restated", id })
+    expect(view().rows).toHaveLength(1)
+  },
+)

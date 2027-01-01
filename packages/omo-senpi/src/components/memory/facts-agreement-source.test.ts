@@ -584,3 +584,41 @@ test("a failed correction for C does not close a rule about C# with the same wor
   expect(last.isError).not.toBe(true)
   expect(JSON.parse(await readFile(extractionPath, "utf8"))).toEqual(other)
 })
+
+test("#given an extension with two wrong ids #when a third id arrives #then the claim stays closed", async () => {
+  // given
+  const { tool } = await fixture([known])
+  const extend = (id: string) => tool.execute(id, { ...params("u1"), action: "extend", id })
+  // when
+  const first = await extend("0000000000")
+  const second = await extend("0000000001")
+  const third = await extend(known.id)
+  // then
+  expect(first.isError).toBe(true)
+  expect(first.terminate).not.toBe(true)
+  expect(second.terminate).toBe(true)
+  expect(third.terminate).toBe(true)
+})
+
+test("#given a rule removed after extraction #when the parent reads an extension #then it refuses the stale id", async () => {
+  // given
+  const { tool, extractionPath } = await fixture([{ ...known, text: 'Wait for approval [about "code"]' }])
+  const call = { ...params("u1"), action: "extend", id: known.id } as const
+  const refused: number[] = []
+  // when
+  expect((await tool.execute("extend", call)).isError).not.toBe(true)
+  const raw = await readFile(extractionPath, "utf8")
+  const records = parseAgreementProposalsJsonl(raw, payload, (index) => refused.push(index))
+  const result = previewAgreementRecords({ picture: "", log: "" }, records, { maxItems: 128, needsHumanThreshold: 3 })
+  // then
+  expect(JSON.parse(raw)).toEqual({
+    action: "extend",
+    id: known.id,
+    about: call.about,
+    quote,
+    source: call.source,
+    date: call.date,
+  })
+  expect(result.images).toBeUndefined()
+  expect(refused).toEqual([0])
+})

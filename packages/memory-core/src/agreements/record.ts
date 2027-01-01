@@ -228,7 +228,13 @@ export function parseAgreementProposal(value: unknown, index: number): Agreement
       delete r[key]
   }
   const { action, applies, quote, except } = r
-  if (action !== "new" && action !== "restate" && action !== "broken" && action !== "propose-retire")
+  if (
+    action !== "new" &&
+    action !== "extend" &&
+    action !== "restate" &&
+    action !== "broken" &&
+    action !== "propose-retire"
+  )
     throw invalid(index, "unknown action")
   const date = r.date
   if (typeof date !== "string" || !isTranscriptTimestamp(date + "T00:00:00Z"))
@@ -247,6 +253,14 @@ export function parseAgreementProposal(value: unknown, index: number): Agreement
   const replaces = optional("replaces")
   const conflictsWith = optional("conflicts_with")
   if (id && !/^[a-f0-9]{10}$/.test(id)) throw invalid(index, "use an existing agreement id")
+  if (action === "extend") {
+    if (!id) throw invalid(index, "supply the rule id")
+    const about = optional("about")?.trim()
+    if (!about || Array.from(about).length > 120)
+      throw invalid(index, "supply the new area in about (up to 120 characters)")
+    if (replaces || conflictsWith) throw invalid(index, "use only id and about to extend a rule")
+    return { action, date, source, quote, id, about }
+  }
   const text = boundedText(r.text, index)
   const reason = boundedText(r.reason, index)
   if (action === "new" && (!text || !applies)) throw invalid(index, "new requires text and applies")
