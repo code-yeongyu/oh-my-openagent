@@ -69,6 +69,7 @@ typedef struct {
 void item_state_release(item_state *state);
 void set_interaction(bool allowed);
 bool target_keychain_locked(void);
+bool target_keychain_missing(void);
 bool item_keychain_locked(const char *account);
 bool ui_available(void);
 bool buffer_is(const buffer *value, const char *text);

@@ -24,13 +24,38 @@ export type DisableOutcome = {
   readonly damagedLeftInPlace?: true
 }
 
-export class StoreSwitchError extends Error {}
+export class StoreSwitchError extends Error {
+  constructor(
+    message: string,
+    readonly reason?: "locked" | "missing",
+  ) {
+    super(message)
+    this.name = "StoreSwitchError"
+  }
+}
+
+// errSecNoSuchKeychain (-25294), errSecInvalidKeychain (-25295) and errSecNoDefaultKeychain (-25307): gone, not locked.
+const missingKeychain = (reply: HelperReply): boolean =>
+  reply.error === "missing" ||
+  reply.reason === "keychain" ||
+  reply.status === -25294 ||
+  reply.status === -25295 ||
+  reply.status === -25307
 
 // A user who never signed in at the screen may have no login keychain at all. Both failures leave OmO's store active.
-function loginCopyFailure(locked: boolean): StoreSwitchError {
-  const problem = locked ? "locked" : "missing or unwritable"
+function loginCopyFailure(reply: HelperReply): StoreSwitchError {
+  if (missingKeychain(reply))
+    return new StoreSwitchError(
+      "The login keychain is missing, so nothing was changed. OmO's own keychain stays active. Sign in at this Mac's screen to set up the login keychain and retry omo account store disable, or run omo logout then omo account store disable --discard.",
+      "missing",
+    )
+  if (reply.error === "locked")
+    return new StoreSwitchError(
+      "The login keychain is locked, so nothing was changed. OmO's own keychain stays active. Sign in at this Mac's screen to set up or unlock the login keychain and retry omo account store disable, or run omo logout then omo account store disable --discard.",
+      "locked",
+    )
   return new StoreSwitchError(
-    `The login keychain is ${problem}, so nothing was changed. OmO's own keychain stays active. Sign in at this Mac's screen to set up or unlock the login keychain and retry omo account store disable, or run omo logout then omo account store disable --discard.`,
+    "The login keychain is missing or unwritable, so nothing was changed. OmO's own keychain stays active. Sign in at this Mac's screen to set up or unlock the login keychain and retry omo account store disable, or run omo logout then omo account store disable --discard.",
   )
 }
 
@@ -55,7 +80,7 @@ export function storeSwitch(deps: StoreSwitchDeps) {
   const copy = async (value: string, to: "omo-migrate" | "login", step: string): Promise<void> => {
     const written = await call({ verb: "write", value, store: to })
     if (written.ok !== true) {
-      if (to === "login" && dedicatedStoreRefusal(written) === null) throw loginCopyFailure(written.error === "locked")
+      if (to === "login" && dedicatedStoreRefusal(written) === null) throw loginCopyFailure(written)
       throw refused(written, step)
     }
     const back = await call({ verb: "read", store: to })

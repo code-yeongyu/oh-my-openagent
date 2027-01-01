@@ -28,7 +28,12 @@ export type StoreRefusal =
   | { readonly code: "macos_only" }
   | { readonly code: "helper_unavailable" }
   /** The helper refused a step of the switch; `message` is this module's or the helper refusal table's own words. */
-  | { readonly code: "switch_failed"; readonly message: string; readonly store: "omo" | "login" }
+  | {
+      readonly code: "switch_failed"
+      readonly message: string
+      readonly store: "omo" | "login"
+      readonly reason?: "locked" | "missing"
+    }
 
 type Switched<Value> = CallOutcome<
   Value,
@@ -80,7 +85,12 @@ export function storeSwitchPort(deps: StoreDependencies): StorePort {
       )
     } catch (error) {
       if (!(error instanceof StoreSwitchError)) throw error
-      return refusedWith({ code: "switch_failed", message: error.message, store: storeOf(deps.state()) })
+      return refusedWith({
+        code: "switch_failed",
+        message: error.message,
+        store: storeOf(deps.state()),
+        ...(error.reason === undefined ? {} : { reason: error.reason }),
+      })
     }
   }
   // OmO's own keychain is the default omo home's alone: another home that erased it would take that sign-in along.

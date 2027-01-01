@@ -97,7 +97,13 @@ function refusal(deps: AccountStoreDependencies, refused: StoreRefusal): number 
       return ACCOUNT_EXIT.storeUnavailable
     case "switch_failed":
       deps.error(`omo account store: ${refused.message}`)
-      deps.output(JSON.stringify({ error: "store-switch", store: refused.store }))
+      deps.output(
+        JSON.stringify({
+          error: "store-switch",
+          store: refused.store,
+          ...(refused.reason === undefined ? {} : { reason: refused.reason }),
+        }),
+      )
       return ACCOUNT_EXIT.failed
   }
 }
