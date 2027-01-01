@@ -39,7 +39,8 @@ import {
   registerReflectionParkedRenderer,
   type ReflectionCompletionApi,
 } from "./worker"
-import { branchEntryCount, isRecord, sessionIdFrom } from "./wiring-context"
+import { checkMemoryLoss } from "./size-loss-notice"
+import { branchEntryCount, isRecord, readUi, sessionIdFrom } from "./wiring-context"
 import { registerMemoryWriteListener } from "./wiring-memory-write"
 import type { MemoryWiringOptions } from "./wiring-types"
 import type { MemoryIdentityContext } from "./context"
@@ -178,8 +179,17 @@ export function registerMemoryStatic(input: {
   promptPrebuild.current = (context) => promptHandler.prebuild(context)
   pi.on(
     "before_agent_start",
-    (payload, eventCtx) => {
-      if (!isPreview(payload)) lastEventCtx.current = eventCtx
+    async (payload, eventCtx) => {
+      if (!isPreview(payload)) {
+        lastEventCtx.current = eventCtx
+        const id = sessionIdFrom(eventCtx)
+        const context = id && (!unattended.has(id) || input.hasUserActivity(id)) && resolveContext(id)
+        const ui = isRecord(eventCtx) && eventCtx.hasUI === true && readUi(eventCtx)
+        if (ui && context && !context.oneShot)
+          await checkMemoryLoss(context, (message) => ui.notify(message, "warning")).catch((error) =>
+            ctx.logger.warn("Memory size check failed", { error }),
+          )
+      }
       return promptHandler(payload, eventCtx)
     },
     { previewSafe: true },

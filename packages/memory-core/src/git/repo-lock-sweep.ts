@@ -1,7 +1,8 @@
+import { isPublicationLock } from "./git-dir"
 import { hostname } from "node:os"
 import { join } from "node:path"
 
-import { lstat, readFile, readdir, unlink } from "../fs/resilient"
+import { existsSync, lstat, readFile, readdir, unlink } from "../fs/resilient"
 import { memoryWriterLockPath, parseLockRecord, type LockRecord } from "../locks"
 import { isLockOwnerProvenDead } from "../locks/acquire"
 import { provenDeadTakeoverFor } from "../locks/proven-dead-takeovers"
@@ -155,6 +156,12 @@ export async function sweepStrandedGitLockFiles(
 ): Promise<GitLockSweepReport> {
   const present = await presentLockFiles(gitPath(dir, "."))
   if (present.size === 0) return { removed: [], kept: [] }
+  const ours = [...present.keys()].find(
+    (path) =>
+      isPublicationLock(dir, path, true) ||
+      (path === join(dir, ".git/index.lock") && existsSync(join(dir, ".git/omo-unverified-index"))),
+  )
+  if (ours && present.size === 1) return keepAll(present, "repo-in-use")
   const previous = await authorizedPreviousOwner(dir)
   if (previous === null) return keepAll(present, "owner-not-proven-dead")
 
@@ -179,7 +186,10 @@ export async function sweepStrandedGitLockFiles(
     const removed: string[] = []
     const kept: KeptGitLock[] = []
     for (const [candidate, before] of present) {
-      const verdict = await settledVerdict(candidate, before, holders.get(candidate) ?? null, kernelVouches)
+      const verdict =
+        candidate === ours
+          ? "repo-in-use"
+          : await settledVerdict(candidate, before, holders.get(candidate) ?? null, kernelVouches)
       if (verdict !== "removable") {
         kept.push({ path: candidate, reason: verdict })
         continue
@@ -210,7 +220,8 @@ export async function withStrandedGitLockRecovery<T>(
     if (!isGitLockError(error)) throw error
     const report = await sweepStrandedGitLockFiles(dir, GIT_LOCK_SETTLE_MS, scans)
     if (report.removed.length === 0) {
-      if (report.kept.length > 0) throw new StrandedGitLockError(report.kept)
+      const foreign = report.kept.filter(({ path }) => !isPublicationLock(dir, path))
+      if (foreign.length > 0) throw new StrandedGitLockError(foreign)
       throw error
     }
     // Keep the transient-contention budget on the retry that follows the sweep.

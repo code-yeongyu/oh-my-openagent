@@ -1,6 +1,5 @@
-import { join } from "node:path"
-
 import { readFileSync } from "../fs/resilient"
+import { resolveGitPath } from "../git/git-dir"
 import { spawnGitSync } from "../git/git-sync-spawn"
 
 export interface StagedEntry {
@@ -65,7 +64,7 @@ export function mergeHeads(cwd: string): string[] {
   const path = git(cwd, ["rev-parse", "--git-path", "MERGE_HEAD"])?.trim()
   if (path === undefined || path === "") return []
   try {
-    const absolute = path.startsWith("/") || /^[A-Za-z]:/.test(path) ? path : join(cwd, path)
+    const absolute = resolveGitPath(cwd, path)
     return readFileSync(absolute, "utf8")
       .split("\n")
       .map((line) => line.trim())

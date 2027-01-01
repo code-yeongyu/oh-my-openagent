@@ -5,16 +5,43 @@ import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import { FRONTMATTER_RE } from "../memfs/frontmatter-scalar"
 import { describeFrontmatterViolation } from "../memfs/frontmatter-validation"
 import { isMemoryContentPath } from "../memfs/paths"
+import { parseCatFileBatch, parseCatFileBytes } from "../git/repo-tree"
 import { scanSecretLikeMaterial } from "../sync/redact"
 import { restampContent } from "../tools/claim-frontmatter"
+import { noteLines } from "./completion-note-text"
+import { isReadOnlyNote } from "./completion-protected"
 import { literalPathspecRunner, readDroppedTrailers, type Run } from "./completion-repair"
-import { listTree, must, removedPaths } from "./link-removals"
+import { listTree, must, removedPaths, type NoteChanges } from "./link-removals"
+import { isStaleDream as checkDream } from "./completion-dream-stale"
+import type { ReflectionWorktree } from "./worktree"
+import type { ValidatedReflectionTip } from "./worktree-integration"
 import { repointLinks } from "./link-rewrite"
+
+export { publicationMarker, resumePublication, resumeRepository, installed } from "./worktree-publication"
+export { healStrandedMerge } from "./worktree-integration-heal"
+export { mergeValidatedTip } from "./worktree-integration-merge"
+export { calculateDream } from "./completion-dream-tree"
 
 // Loaded with the link repair, only when a run is finalized.
 export { findSecretLikeFailures } from "./completion-secret-scan"
 export { findProtectedNotes } from "./completion-protected"
 export { findShrunkNotes } from "./completion-shrink"
+export { squashWithoutPaths } from "./completion-repair"
+
+export async function isStaleDream(
+  tree: ReflectionWorktree,
+  tip: string,
+  dream: ValidatedReflectionTip["dream"],
+  head: string,
+  merged: string,
+): Promise<boolean> {
+  return checkDream(tree, tip, dream, head, merged, async (head, merged, writerPaths, proposalPaths) => {
+    // Neither side may move a target out from under a link the other side wrote.
+    const needs = (from: string, paths: ReadonlySet<string>) =>
+      findLinkedRemovals(tree.exec, tree.parent.dir, from, merged, paths)
+    return (await needs(head, writerPaths)).size > 0 || (await needs(tip, proposalPaths)).size > 0
+  })
+}
 
 /** The gate's link-repair commit sitting on a run tip, recognised by recomputing it (#12642). */
 export interface RecognizedLinkRepair {
@@ -109,32 +136,97 @@ export async function applyLinkRepair(
   return { tipSha, linkRepairs: [...writes.keys()].filter((path) => !byRun.has(path)).sort() }
 }
 
-async function planLinkRepair(
+export async function planLinkRepair(
   run: Run,
   baseSha: string,
   runTip: string,
   skip: ReadonlySet<string>,
+  changes?: NoteChanges,
 ): Promise<Map<string, string>> {
   const tree = await listTree(run, runTip)
   const live = new Set(tree.map((entry) => entry.path))
-  const { removed, movedFrom } = await removedPaths(run, baseSha, runTip, live)
+  const { removed, movedFrom } = await removedPaths(run, baseSha, runTip, live, changes)
   const writes = new Map<string, string>()
   if (removed.size === 0) return writes
-  const notes = new Set(
-    tree
-      .filter((entry) => entry.regular && entry.path.endsWith(".md") && !skip.has(entry.path))
-      .map((entry) => entry.path),
-  )
   const candidates = new Set([...movedFrom.keys(), ...(await notesNaming(run, runTip, [...removed.keys()]))])
-  for (const path of [...candidates].filter((candidate) => notes.has(candidate)).sort()) {
-    const current = await noteText(run, runTip, path)
-    if (current === undefined) continue
+  const notes = tree.filter(
+    ({ regular, path }) => regular && path.endsWith(".md") && !skip.has(path) && candidates.has(path),
+  )
+  if (!notes.length) return writes
+  notes.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+  const ids = new Set(notes.map(({ blob }) => blob))
+  const batch = await run(["cat-file", "--batch"], undefined, [...ids].join("\n") + "\n")
+  if (batch.code !== 0) throw new Error(batch.stderr.trim() || "git cat-file --batch failed")
+  const blobs = parseCatFileBytes(batch.stdoutBytes ?? Buffer.from(batch.stdout))
+  for (const { path, blob } of notes) {
+    const bytes = blob && blobs.get(blob)
+    if (!bytes) throw new Error("Missing note in link repair")
+    const current = noteText(bytes)
+    if (current === undefined || isReadOnlyNote(current)) continue
     const next = repointLinks(path, current, { live, removed }, movedFrom.get(path))
     if (next === current) continue
     const stamped = restamped(current, next)
     if (screenAccepts(path, current, stamped)) writes.set(path, stamped)
   }
   return writes
+}
+
+/**
+ * Notes the run removed or moved away that a note the repair leaves alone still links to, with the reason: such a note
+ * (read-only, which is never rewritten, or an entry in `kept` that has or gets its old text back) keeps its old link,
+ * so the old destination has to stay. A note that comes back this way is checked for its own links to removed notes
+ * too. The caller lists the agreements ledger in `kept`; this module, which the SDK bundles, imports no agreement code.
+ */
+export async function findLinkedRemovals(
+  exec: GitExec,
+  dir: string,
+  baseSha: string,
+  runTip: string,
+  kept: ReadonlySet<string>,
+  changes?: NoteChanges,
+): Promise<Map<string, string>> {
+  const run = literalPathspecRunner(exec, dir)
+  const [after, before] = [await blobIds(run, runTip), await blobIds(run, baseSha)]
+  const { removed } = await removedPaths(run, baseSha, runTip, new Set(after.keys()), changes)
+  const needed = new Map<string, string>()
+  if (removed.size === 0) return needed
+  // A kept note is read at its old text; one the run created has none and goes away.
+  let wave = [
+    ...(await notesNaming(run, runTip, [...removed.keys()])).map((path) => [path, after.get(path), false] as const),
+    ...[...kept].map((path) => [path, before.get(path), true] as const),
+  ]
+  while (wave.length > 0) {
+    const ids = [...new Set(wave.flatMap(([, id]) => id ?? []))]
+    const batch = await run(["cat-file", "--batch"], undefined, `${ids.join("\n")}\n`)
+    if (batch.code !== 0) throw new Error(batch.stderr.trim() || "git cat-file --batch failed")
+    const texts = parseCatFileBatch(batch.stdoutBytes ?? Buffer.from(batch.stdout))
+    const next: typeof wave = []
+    for (const [path, id, old] of wave) {
+      const text = id === undefined ? undefined : texts.get(id)
+      if (text === undefined || !(old || isReadOnlyNote(text))) continue
+      noteLines(path, FRONTMATTER_RE.exec(text)?.[2] ?? text, (target, wiki) => {
+        const gone = wiki && !removed.has(target) ? `${target}.md` : target
+        if (removed.has(gone) && !needed.has(gone)) {
+          needed.set(gone, `${path} stays as it was and links to this note`)
+          next.push([gone, before.get(gone), true])
+        }
+        return target
+      })
+    }
+    wave = next
+  }
+  return needed
+}
+
+/** Path -> blob id of every file at `revision`. */
+async function blobIds(run: Run, revision: string): Promise<Map<string, string>> {
+  const ids = new Map<string, string>()
+  for (const record of (await must(run, ["ls-tree", "-r", "-z", "--full-tree", revision])).split("\0")) {
+    const tab = record.indexOf("\t")
+    const [, type, id] = record.slice(0, tab).split(" ")
+    if (type === "blob" && id !== undefined) ids.set(record.slice(tab + 1), id)
+  }
+  return ids
 }
 
 /** Notes whose text holds a removed note's file name; a link to it cannot be written without that name. */
@@ -177,11 +269,9 @@ const blob = (run: Run, revision: string, path: string): Promise<string> =>
 const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 
 /** A note's text, or undefined when it is not valid UTF-8: decoding it would rewrite bytes outside its links. */
-async function noteText(run: Run, revision: string, path: string): Promise<string | undefined> {
-  const result = await run(["cat-file", "blob", `${revision}:${path}`])
-  if (result.code !== 0) throw new Error(result.stderr.trim() || `git cat-file blob ${revision}:${path} failed`)
+function noteText(bytes: Buffer): string | undefined {
   try {
-    return UTF8.decode(result.stdoutBytes ?? Buffer.from(result.stdout, "utf8"))
+    return UTF8.decode(bytes)
   } catch (error) {
     if (error instanceof TypeError) return undefined
     throw error

@@ -17,10 +17,9 @@ export {
   normalizeAgreementText,
   parseAgreementsLedger,
   serializeAgreementsLedger,
-  sortAgreements,
   type AgreementsLedgerParse,
 } from "./format"
-export { encode, decode, ended, endInstant, type RowFields } from "./row-fields"
+export { encode, decode, ended, type RowFields } from "./row-fields"
 export { admitBatchProposal, agreementDisputes, splitHeldExtensions } from "./disputes"
 export { plain as normalizeAgreementSubject } from "./admission-match"
 export { explainAgreement, type AgreementExplanation } from "./explain"
@@ -55,7 +54,6 @@ export {
   parseAgreementProposal,
   resolveAgreementTargets,
   parseAgreementProposalsJsonl,
-  parseAgreementRecord,
   parseAgreementRecordsJsonl,
   validateAgreementSource,
 } from "./record"
@@ -74,5 +72,5 @@ export {
 export { decodeLedgerBytes } from "./bytes"
 export { draw, takeOver, pictureDiagnostics } from "./picture"
 export { readLedger, changeLedger, type Ledger } from "./ledger"
-export { agreementMessageOf, renderAgreementsTarget as previewAgreementRecords } from "../facts/agreements-target"
+export { renderAgreementsTarget as previewAgreementRecords } from "../facts/agreements-target"
 export { pickAgreementQuestions } from "./questions"

@@ -7,10 +7,11 @@
 
 import { readFile } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
+import { keptFolderStatus } from "../worker/retained-notice"
 import { memoryHookChecker } from "../worker/spawn-supervisor-support"
 import { rm } from "@oh-my-opencode/memory-core/fs"
 
-import { MirrorSync, installHooks } from "@oh-my-opencode/memory-core"
+import { MirrorSync, installHooks, publicationNotice } from "@oh-my-opencode/memory-core"
 
 import { parseCommandArgs } from "./args"
 import { createRepoBackup, withBackupLock } from "./backup"
@@ -29,6 +30,7 @@ import {
 
 // Fallback for a missing or older commands file. Child write confinement is mandatory.
 export { prepareSpawnFiles } from "../worker/spawn-files"
+export { notifyRetainedCopies } from "../worker/retained-notice"
 
 const SUBCOMMANDS = ["status", "init", "sync", "repair", "reset", "backup", "restore", "diff", "tokens"] as const
 
@@ -48,17 +50,15 @@ const memfsStatus: MemfsSubcommand = async ({ deps, ctx, identity }) => {
     `Working tree: ${dirty ? `dirty - ${porcelain.length} entr${porcelain.length === 1 ? "y" : "ies"}` : "clean"}`,
     `Mirror: ${mirror.redactedUrl ?? "not configured"}${mirror.url === undefined ? "" : ` (${mirror.aheadCount} ahead)`}`,
   ]
-  if (dirty) {
-    lines.push(
-      "",
-      ...porcelain.filter(visibleStatus),
-      "",
-      "uncommitted changes present; inspect with /memfs diff or commit through the memory tools",
-    )
-  }
+  lines.push(...(await keptFolderStatus(identity.identityPaths.repo)))
+  const notice = publicationNotice(repo.dir)
+  if (notice) lines.push(notice)
+  if (dirty) lines.push("", ...porcelain.filter(visibleStatus))
+  if (dirty && !notice)
+    lines.push("", "uncommitted changes present; inspect with /memfs diff or commit through the memory tools")
   const skillsBlock = await renderSkillsUsage(identity.identityPaths.runtime)
   if (skillsBlock !== undefined) lines.push(skillsBlock)
-  return respond(ctx, lines.join("\n"), dirty ? "warning" : "info")
+  return respond(ctx, lines.join("\n"), dirty || notice ? "warning" : "info")
 }
 
 const memfsInit: MemfsSubcommand = async ({ deps, ctx, identity }) => {

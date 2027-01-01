@@ -1,7 +1,8 @@
 import { existsSync } from "../fs/resilient"
 import { mkdir, readFile, rm } from "../fs/resilient"
 import { basename, isAbsolute, join, resolve } from "node:path"
-import { GitMemoryRepo, createNodeGitExec, type GitExec } from "../git"
+import { GitMemoryRepo, createNodeGitExec, rememberObjectReads, type GitExec } from "../git"
+import { listedWorktreePaths, resolveGitPath } from "../git/git-dir"
 import { describeDroppedEntries, pathsOutsideTarget, validateCompletion } from "./completion-validation"
 import { preflightReflectionDescriptions, type DescriptionPreflightWarn } from "./description-preflight"
 import { cleanupReflectionWorktree, integrateValidatedReflection } from "./worktree-integration"
@@ -12,6 +13,7 @@ import type { ReflectionOutcome } from "./machine"
 export type { ReflectionOutcome }
 
 export interface ReflectionWorktree {
+  readonly afterPublicationWrite?: () => void
   readonly parent: GitMemoryRepo
   readonly dir: string
   readonly branch: string
@@ -75,8 +77,7 @@ export async function createReflectionWorktree(
     const gitFilePath = join(dir, ".git")
     const gitFileSnapshot = await readFile(gitFilePath, "utf8")
     const commonDirResult = await git(exec, repo.dir, ["rev-parse", "--git-common-dir"])
-    const rawCommonDir = commonDirResult.stdout.trim()
-    const commonDir = isAbsolute(rawCommonDir) ? rawCommonDir : resolve(repo.dir, rawCommonDir)
+    const commonDir = resolveGitPath(repo.dir, commonDirResult.stdout)
     const commonConfigPath = join(commonDir, "config")
     const commonConfigSnapshot = await readOptional(commonConfigPath)
     return {
@@ -109,6 +110,7 @@ export async function finalizeReflectionWorktree(
   worktree: ReflectionWorktree,
   options: ReflectionFinalizeOptions,
 ): Promise<ReflectionFinalizeResult> {
+  worktree = { ...worktree, exec: rememberObjectReads(worktree.exec) }
   let status: ReflectionOutcome = "failed"
   let detail: string | undefined
 
@@ -169,7 +171,7 @@ async function removeWorktreeAndBranch(
   const listed = await run(exec, repo.dir, ["worktree", "list", "--porcelain"])
   const branchRef = await run(exec, repo.dir, ["show-ref", "--verify", `refs/heads/${branch}`])
   return {
-    worktreeRemoved: !existsSync(dir) && !listed.stdout.split(/\r?\n/).includes(`worktree ${resolve(dir)}`),
+    worktreeRemoved: !existsSync(dir) && !listedWorktreePaths(listed.stdout).has(resolve(dir)),
     branchRemoved: branchRef.code !== 0,
   }
 }
@@ -203,4 +205,9 @@ function sanitizeRunId(runId: string): string {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/** A retained original may still be open in another process even after settlement. */
+export function keptNotesFolder(runId: string) {
+  return ".git/omo-kept/" + sanitizeRunId(runId)
 }

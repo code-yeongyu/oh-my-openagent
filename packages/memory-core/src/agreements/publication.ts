@@ -1,5 +1,5 @@
 import { GitMemoryRepo, type GitCommitAuthor, type GitPathState } from "../git"
-import { advanceHead, commitTree } from "../git/private-tree"
+import { advanceHead, commitTree } from "../git/ledger-tree"
 import { provenanceStrippedTrailers, strippedLegacyUserHeader } from "../tools/claim-frontmatter"
 import { decodeLedgerBytes, encodeLedgerBytes } from "./bytes"
 import { parseLog } from "./ops"

@@ -8,7 +8,7 @@ export const GLOBAL_PATHS = [
   /^packages\/omo-senpi\/plugin\/scripts\/(?:stage-(?:lsp-daemon-runtime|ast-grep-mcp-runtime|x-search-skill)|build-(?:extension|stamp|daemon-launch-spec|install)|sync-skills|embed-directive)\.mjs$/,
   /^script\/qa\/omo-native-parity-smoke\.mjs$/,
   /^(?:bun\.lockb|rust-toolchain\.toml|\.git(?:attributes|modules))$/,
-  /^bunfig(?:\.root-shard-1b|\.win2\.parallel)?\.toml$/,
+  /^bunfig(?:\.win2\.parallel)?\.toml$/,
   /^(?:test-(?:env|setup)\.ts|bun-test\.d\.ts|postinstall\.mjs)$/,
 ]
 

@@ -15,7 +15,7 @@ import { ledgerInput, renderChange, type Images, type RequiredImages } from "../
 import { project } from "../agreements/project"
 import type { AgreementEvent, AgreementExtractionRecord, AgreementScope, AgreementsPolicy } from "../agreements/types"
 
-export function agreementMessageOf(record: AgreementExtractionRecord): AgreementMessage | undefined {
+function agreementMessageOf(record: AgreementExtractionRecord): AgreementMessage | undefined {
   const { source } = record
   if (!source?.sentAt) return
   const base = { source, sentAt: source.sentAt, ...(source.speaker && { speaker: source.speaker }) }

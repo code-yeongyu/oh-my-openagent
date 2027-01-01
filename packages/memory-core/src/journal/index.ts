@@ -1,4 +1,3 @@
-export { syncJournalDirectory } from "./fsync"
 export { isTranscriptEntry } from "./transcript-cache"
 export { transcriptAttribution } from "./attribution"
 export { hasAgentMarker } from "./attribution"

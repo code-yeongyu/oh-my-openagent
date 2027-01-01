@@ -15,6 +15,8 @@ import { createDeviceConnection, ok, type Outcome } from "./device-connection"
 import { streamMembers } from "./follow"
 import { deviceRefusal, resolveMember } from "./resolve"
 import type { LocalSessions } from "./local-sessions"
+import type { RemoteThreadSurface } from "../thread/remote/ports"
+import type { ReopenedRow } from "../thread/remote/reopen-parked"
 import { sessionMembers } from "./sessions"
 import { createSessionsList } from "./sessions-list"
 import type {
@@ -39,6 +41,8 @@ export type RemoteClientDeps = RemoteClientDepsOver<DeviceService, RemoteAttach>
    * member on this device answers `unsupported{feature:"local_sessions"}`.
    */
   readonly localSessions?: () => Promise<LocalSessions>
+  /** Opens a session another device parked, by its durable id (`thread/remote/reopen-parked.ts`). Injected like `localSessions`. */
+  readonly reopenParked?: (remote: RemoteThreadSurface, device: string, durableId: string) => Promise<ReopenedRow>
   /** The public remote SDK owns a complete engine leg, independent of service enrollment. */
   readonly ownDevice?: boolean
 }

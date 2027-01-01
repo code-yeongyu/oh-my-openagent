@@ -1,4 +1,3 @@
-import type { FactsPayload } from "../../facts/extraction"
 import type { AgreementCandidate, AdmissionEvidence } from "../admission"
 import { agreementId } from "../format"
 import { messageRuleId, type Op } from "../ops"
@@ -99,31 +98,4 @@ export const candidates: Readonly<Record<string, Proposal | null>> = {
   "R15-1": repeatPartner,
   "R15-2": repeatPartner,
   "R16-2": task("Do not write to workspace memory", "CI RAM", "R16-1"),
-}
-
-// The scripted extractor can only cite messages that actually reached its batch.
-export function scriptedProposals(
-  messages: readonly { id: string; source: string }[],
-  payload: FactsPayload,
-  supportsTargets: boolean,
-) {
-  const bySource = new Map(messages.map((message) => [message.source, message.id]))
-  return payload.entries.flatMap(({ sessionId, entries }) =>
-    entries.flatMap(({ source_message_id: messageId, kind }) => {
-      if (kind !== "user" && !(supportsTargets && kind === "assistant")) return []
-      const proposal = candidates[bySource.get(messageId) ?? ""]
-      if (!proposal) return []
-      const { aboutMessageId, conflictsWith, ...fields } = proposal
-      const args = supportsTargets
-        ? {
-            ...fields,
-            conflicts_with: conflictsWith,
-            about_message_id: aboutMessageId
-              ? messages.find((message) => message.id === aboutMessageId)?.source
-              : messageId,
-          }
-        : { action: "new", applies: proposal.applies, text: proposal.text }
-      return [{ ...args, source: { sessionId, messageId }, date: payload.today }]
-    }),
-  )
 }

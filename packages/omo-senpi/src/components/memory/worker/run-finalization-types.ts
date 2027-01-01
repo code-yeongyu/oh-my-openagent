@@ -29,6 +29,11 @@ export interface ReservationStatePort extends ReflectionReservationPort {
 }
 
 export interface RunFinalizationContext extends RunLivenessSeams {
+  readonly automaticDream?: {
+    disabled(request: Pick<ReservedRun["request"], "trigger" | "origin">): boolean | "hold"
+    warnHeld(reason: string): void
+    logDisabled(runId: string): void
+  }
   readonly identity: MemoryIdentity
   readonly reservation: ReservationStatePort
   readonly launch?: (run: ReservedRun) => void
@@ -57,6 +62,7 @@ export interface DurableFinalizationDecision {
   readonly integrationSha?: string
   readonly droppedCount?: number
   readonly dropReason?: string
+  readonly droppedPaths?: readonly string[]
   /** The supervisor died before publishing; its child's committed tip was validated and recovered. */
   readonly recoveredFromWorktree?: true
 }

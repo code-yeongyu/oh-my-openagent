@@ -27,6 +27,9 @@ export type WakeTarget =
       readonly retired?: Retirement
     }
 
+/** The engine's own bound for the search of a header (senpi session-header-cwd.ts). */
+export const HEADER_BYTES = 1024 * 1024
+
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
@@ -39,9 +42,16 @@ function headerOf(path: string): Record<string, unknown> | null {
     return null
   }
   try {
-    const buffer = Buffer.alloc(SESSION_FACTS_WINDOW_BYTES)
-    const read = readSync(fd, buffer, 0, buffer.length, 0)
-    return summarizeSessionEntries(parseSessionLines(buffer.subarray(0, read).toString("utf8"), false, true)).header
+    // As the engine reads a header: past a byte order mark, and in a first line of up to 1 MiB.
+    for (const length of [SESSION_FACTS_WINDOW_BYTES, HEADER_BYTES]) {
+      const buffer = Buffer.alloc(length)
+      const text = buffer
+        .subarray(0, readSync(fd, buffer, 0, length, 0))
+        .toString("utf8")
+        .replace(/^\uFEFF/, "")
+      if (text.includes("\n")) return summarizeSessionEntries(parseSessionLines(text, false, true)).header
+    }
+    return null
   } finally {
     closeSync(fd)
   }
@@ -66,6 +76,15 @@ export function resolveWakeTarget(sessionsDirectory: string, durableId: string):
   const [only] = found
   if (only === undefined) return { kind: "gone" }
   if (found.length > 1) return { kind: "ambiguous", session_paths: found.map((session) => session.session_path) }
+  return wakeTargetAt(sessionsDirectory, durableId, only)
+}
+
+/** The target a transcript already found for `durableId` makes: its kind, and whether it was closed or retired. */
+export function wakeTargetAt(
+  sessionsDirectory: string,
+  durableId: string,
+  only: { readonly session_path: string; readonly cwd: string },
+): Extract<WakeTarget, { readonly kind: "found" }> {
   const closedAt = closedAtOf(only.session_path)
   const retired = retirementOf(sessionsDirectory, durableId, closedAt)
   return {

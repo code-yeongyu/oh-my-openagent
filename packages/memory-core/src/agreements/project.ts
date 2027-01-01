@@ -30,7 +30,7 @@ export interface Projection {
   readonly drops: ReadonlyMap<string, number>
 }
 
-export function day(t: number): string {
+function day(t: number): string {
   return new Date(t).toISOString().slice(0, 10)
 }
 

@@ -40,6 +40,8 @@ export interface ReflectionCompletionRecord {
   readonly origin?: DreamOrigin
   readonly outcome: ReflectionOutcome
   readonly reason?: string
+  readonly staleDreamCount?: number
+  readonly notifyDirtyParent?: true
   readonly detail?: string
   readonly startedAt: string
   /** Palace Reflection-tab contract: ISO completion timestamp used for newest-first ordering. */
@@ -49,6 +51,7 @@ export interface ReflectionCompletionRecord {
   readonly filesChanged?: number
   readonly droppedCount?: number
   readonly dropReason?: string
+  readonly droppedPaths?: readonly string[]
   readonly consecutiveFailures?: number
   readonly launcher?: ReflectionLauncher
   readonly delivery: {

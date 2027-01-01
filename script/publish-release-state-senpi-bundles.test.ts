@@ -91,6 +91,15 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("release-state staging of the committed Sen
     expect(at(/^git add packages\/omo-senpi\/bundle-inputs\.json$/)).toBeGreaterThan(trace)
   })
 
+  // build-extension.mjs copies remote-sdk.generated.js into plugin/runtime/remote-sdk/sdk.js: built the other way round,
+  // the stamp would commit the last version's copy.
+  test("rebuilds the Remote SDK before the bundles that copy it", () => {
+    const at = (pattern: RegExp) => stampProcedure.findIndex((line) => pattern.test(line))
+    const sdk = at(/^bun script\/build-remote-sdk\.ts$/)
+    expect(sdk).toBeGreaterThan(at(/packages\/omo-native\/package\.json > tmp\.json/))
+    expect(at(/^node packages\/omo-senpi\/plugin\/scripts\/build-extension\.mjs$/)).toBeGreaterThan(sdk)
+  })
+
   // Release contract (#12046): the service-auth bundle inlines packages/omo-native/package.json's
   // version, so the release commit must rebuild it after the bump and stage it, or the release-state
   // PR fails build-service-auth.test.ts as stale.

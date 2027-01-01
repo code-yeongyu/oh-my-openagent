@@ -57,7 +57,7 @@ if (JSON.stringify(await json(dreamStatePath)) !== JSON.stringify(expectedState)
 const targetPath = process.env.DREAM_TARGET_PATH
 if (targetPath !== undefined) {
   await mkdir(dirname(targetPath), { recursive: true })
-  await writeFile(targetPath, "---\ndescription: Style\n---\nMaintained by dream.\n")
+  await writeFile(targetPath, "---\ndescription: Style\n---\nOriginal.\nMaintained by dream.\n")
 } else {
   await mkdir(join(memoryDir, "system"), { recursive: true })
   await writeFile(join(memoryDir, "system", "dream-dispatch.json"), `${JSON.stringify(policy, null, 2)}\n`)

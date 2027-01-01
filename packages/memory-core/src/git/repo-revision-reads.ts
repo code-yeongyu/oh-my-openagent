@@ -1,7 +1,7 @@
 // Read-only views of committed history: HEAD, trees, blobs and the commit log at a revision.
 
 import type { GitExecResult } from "./exec"
-import { commandError } from "./repo-arguments"
+import { commandError, gitArgs } from "./repo-arguments"
 import { readHeadFromFiles } from "./repo-head"
 import { parseLogOutput, parseLogOutputWithPaths } from "./repo-log"
 import { parseCatFileBatch, parseLsTreeBlobs, parseLsTreeSized } from "./repo-tree"
@@ -60,7 +60,7 @@ export class GitRevisionReads {
   async readBlobs(oids: readonly string[]): Promise<ReadonlyMap<string, string>> {
     const unique = [...new Set(oids)]
     if (unique.length === 0) return new Map()
-    const argv = ["cat-file", "--batch"]
+    const argv = gitArgs("cat-file", "--batch")
     const result = await this.git.result(argv, `${unique.join("\n")}\n`)
     if (result.code !== 0) throw commandError(argv, result)
     return parseCatFileBatch(result.stdoutBytes ?? Buffer.from(result.stdout, "utf8"))

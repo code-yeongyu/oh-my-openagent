@@ -1,6 +1,6 @@
 import type { EntryRenderer } from "@code-yeongyu/senpi"
 import { buildNoticeBox, type NoticeSpec } from "@oh-my-opencode/senpi-task/notice-box"
-import { normalizeRendererText } from "@oh-my-opencode/senpi-task/renderer-text"
+import { normalizeRendererText, stripTerminalControls } from "@oh-my-opencode/senpi-task/renderer-text"
 
 import { rememberedTitle, shortSha } from "../memory-notice-spec"
 import {
@@ -17,30 +17,71 @@ import { sanitizeReflectionReport, type ReflectionRecap } from "./reflection-rec
 // unchanged) but have no renderer, so they never draw. Repeated failures surface through the
 // health and park alerts instead.
 
-type ReflectionCompletionEntry = ReflectionCompletionRecord & { readonly recap?: ReflectionRecap }
+type ReflectionCompletionEntry = ReflectionCompletionRecord & {
+  readonly recap?: ReflectionRecap
+}
 
 export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletionEntry> = (entry, options, theme) => {
   const record = entry.data
   if (record === undefined) return undefined
+  const notice = (spec: NoticeSpec) => buildNoticeBox(spec, options, theme)
+  if (record.notifyDirtyParent && record.reason === "legacy_merge" && record.detail)
+    return notice({ title: stripTerminalControls(record.detail), why: "" })
+  if (record.notifyDirtyParent && record.trigger === "dream")
+    return notice({
+      title: "Unsaved edits stopped memory tidying.",
+      why: "Commit or move your changes in the memory folder before the next tidy-up.",
+      tone: "accent",
+    })
+  if (record.notifyDirtyParent)
+    return notice({
+      title: "Reflection is waiting for your edits.",
+      why: "Commit or move your changes in the memory folder so reflection can finish.",
+      tone: "accent",
+    })
+  if (record.reason === "outdated_dream" && record.staleDreamCount === 3)
+    return notice({
+      title: "I couldn’t safely combine the tidy-up with your changes. I’ll try again later.",
+      why: "",
+      tone: "accent",
+    })
   const droppedCount = record.droppedCount ?? 0
+  const merged = record.outcome === "merged"
+  // A note a tidy-up left as it was is told calmly; an entry the gate refused for another reason stays a warning.
+  const calm = record.dropReason === "lost_text"
   const drop =
-    droppedCount > 0
-      ? {
-          title: `Reflection dropped ${droppedCount} memory ${droppedCount === 1 ? "entry" : "entries"}`,
-          why: dropWhy(record.dropReason),
-        }
-      : undefined
-  if (record.outcome !== "merged") {
-    return drop === undefined ? undefined : buildNoticeBox({ ...drop, tone: "warning" }, options, theme)
+    droppedCount === 0
+      ? undefined
+      : calm
+        ? { title: "Notes left as they were", why: leftAsTheyWere(droppedCount, merged) + (keptNotes(record) ?? "") }
+        : {
+            title: `Reflection dropped ${droppedCount} memory ${droppedCount === 1 ? "entry" : "entries"}`,
+            why: dropWhy(record.dropReason),
+          }
+  if (!merged) {
+    return drop && buildNoticeBox({ ...drop, tone: calm ? "accent" : "warning" }, options, theme)
   }
   const spec = reflectionNoticeSpec(record)
-  return buildNoticeBox(
-    drop === undefined
-      ? spec
-      : { ...spec, extra: [...(spec.extra ?? []), { text: `${drop.title}: ${drop.why}`, tone: "warning" }] },
-    options,
-    theme,
-  )
+  if (drop === undefined) return buildNoticeBox(spec, options, theme)
+  const line = calm
+    ? { text: drop.why, tone: "dim" as const }
+    : { text: `${drop.title}: ${drop.why}`, tone: "warning" as const }
+  return buildNoticeBox({ ...spec, extra: [...(spec.extra ?? []), line] }, options, theme)
+}
+
+/** One calm sentence for notes a tidy-up (a dream) did not take over, because a line of them would have been gone. */
+function leftAsTheyWere(count: number, restTidied: boolean): string {
+  const notes = count === 1 ? "1 note was left as it was" : `${count} notes were left as they were`
+  return `${notes} because the tidy-up would have lost text${restTidied ? ". The rest was tidied" : ""}.`
+}
+
+function keptNotes(record: ReflectionCompletionEntry): string | undefined {
+  if (record.trigger !== "dream" || !record.droppedPaths?.length) return undefined
+  const paths = record.droppedPaths
+    .slice(0, Math.min(3, record.droppedCount ?? 0))
+    .map((path) => normalizeRendererText(path))
+  const other = (record.droppedCount ?? 0) - paths.length
+  return ` Kept ${paths.join(", ")}${other > 0 ? ` and ${other} more` : ""} unchanged. To remove text, delete it yourself or ask the agent outside a dream.`
 }
 
 function dropWhy(reason: string | undefined): string {

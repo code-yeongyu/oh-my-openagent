@@ -16,14 +16,14 @@ if (path) {
   if (audit.counts.link_dangling !== 1 || audit.counts.content_duplicate !== 1 || audit.counts.path_orphan !== 1) {
     throw new Error("three-defect audit input missing")
   }
+  // The dangling line and both copies stay as written: the destination goes on a new line, the copies in the report.
   const source = join(repo, "reference/a.md")
-  await writeFile(source, (await readFile(source, "utf8")).replace("reference/moved.md", "reference/moved-here.md"))
-  await writeFile(join(repo, "reference/dup2.md"), "---\ndescription: Duplicate pointer\n---\n[[reference/dup1.md]]\n")
+  await writeFile(source, `${await readFile(source, "utf8")}[[reference/moved-here.md]]\n`)
   await mkdir(join(repo, "reference"), { recursive: true })
   await git("git", ["mv", "scratch/stray.md", "reference/stray.md"], { cwd: repo })
   await git("git", ["add", "reference"], { cwd: repo })
   await git("git", ["commit", "-m", "fix(dream): repair corpus structure"], { cwd: repo })
-  console.log("fixed link_dangling 1, content_duplicate 1, path_orphan 1 / left none")
+  console.log("fixed path_orphan 1 / left link_dangling 1, content_duplicate 1 (reference/dup1.md, reference/dup2.md)")
 } else {
   console.log("No audit input; structural repairs unavailable")
 }

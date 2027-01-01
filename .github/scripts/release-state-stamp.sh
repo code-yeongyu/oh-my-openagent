@@ -45,6 +45,10 @@ apply_release_stamp() {
   mv bun.lock.stamped bun.lock
   rm -rf "$(dirname "$lock_helper")"
 
+  # The committed Remote SDK bundle embeds the version; rebuild it or verify-exact-pinned-stamp's
+  # `build-remote-sdk.ts --check` rejects the stamp as stale (v5.1.85 publish run 46141759988). It comes before
+  # build-extension.mjs, which copies remote-sdk.generated.js into plugin/runtime/remote-sdk/sdk.js.
+  bun script/build-remote-sdk.ts
   # The version bump restamps OMO_SENPI_PACKAGE_VERSION inside the committed Senpi
   # bundles; rebuild them so the release commit passes bundle-freshness CI.
   node packages/omo-senpi/plugin/scripts/build-extension.mjs
@@ -55,9 +59,6 @@ apply_release_stamp() {
   # The committed service-auth bundle inlines packages/omo-native/package.json's version;
   # rebuild it too or script/build-service-auth.test.ts rejects the release commit as stale (#12046).
   bun script/build-service-auth.ts
-  # The committed Remote SDK bundle embeds the same version; rebuild it too or verify-exact-pinned-stamp's
-  # `build-remote-sdk.ts --check` rejects the stamp as stale (v5.1.85 publish run 46141759988).
-  bun script/build-remote-sdk.ts
   # The committed config schemas the documented raw URL serves describe the release (#13256): this stamp is their only
   # writer, so pull requests never regenerate them. A landing on a newer base restores the published stamp's bytes
   # afterwards (publish.yml land-release-state), so they never describe unreleased config from that base.

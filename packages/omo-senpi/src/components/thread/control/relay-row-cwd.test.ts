@@ -19,6 +19,20 @@ describe("a thread on another device reports its working folder, not the folder'
     expect(result).toMatchObject({ kind: "ok", cwd: "/srv/runs/hcfree-kakao" })
   })
 
+  test("#given the thread's file held another session when it opened #when thread_create reopens it by name #then the answer names the thread that was asked for", async () => {
+    const other = { durableSessionId: "dur-other", cwd: "/other", sessionName: "other work" }
+    const a = account({
+      rows: [{ ...ROW, state: "ended" }],
+      openData: { sessionId: "rpc-9", state: { sessionId: "rpc-9", ...other } },
+    })
+    const { run } = surface(a.remote)
+
+    const result = await run("thread_create", { thread: "dur-on-b" })
+
+    expect(result).toMatchObject({ kind: "ok", thread: "dur-on-b", cwd: "/work/b", name: ROW.title })
+    expect(JSON.stringify(result)).not.toContain("other")
+  })
+
   test("#given b lists the thread #when thread_list runs with all_scope #then its cwd is the row's working folder", async () => {
     const a = account({ rows: [ROW] })
     const { run } = surface(a.remote)

@@ -28,7 +28,7 @@ export interface FactsRecoveryPath {
   }
 }
 
-export class FactsPlanParentDirtyError extends Error {
+class FactsPlanParentDirtyError extends Error {
   override readonly name = "FactsPlanParentDirtyError"
 }
 
