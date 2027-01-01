@@ -665,59 +665,55 @@ test("the facts payload omits an ended rule while the ledger keeps its count", a
   expect((await readLedger(repo)).rows[0]?.n).toBe(2)
 })
 
-const wishCases: [string, string, string[]][] = [
-  ["en", "routers", ["Both routers always filter the message monitor."]],
-  ["en", "Nora", ["Nora published “From now on filter the message monitor” yesterday."]],
-  ["en", "decimal", ["Cedar opens Tuesday."]],
-  ["en", "domain", ["Cedar opens Tuesday."]],
-  ["en", "tui", []],
-  ["ko", "rpc", []],
-  ["en", "mixed", ["We booked Maple Hall."]],
-  ["en", "lease", ["Monica signed the lease."]],
-  ["en", "partial", ["Marta signed the lease."]],
-  ["en", "shared", ["Monica bought a monitor."]],
-  ["en", "offline", ["The monitor is offline."]],
-  ["en", "first", ["Cedar opens Tuesday."]],
-  ["en", "between", ["Cedar opens Tuesday.", "Dylan signed the lease."]],
-  ["ko", "first", ["화요일에 문을 열어"]],
-  ["en", "blocked", ["Dylan leased the warehouse."]],
-  ["en", "windows", []],
-  ["en", "label", []],
-  ["ko", "quoted", []],
-  ["ko", "closed", []],
-  ["en", "closed", []],
+const phrase = "always filter the message monitor"
+const router = "Both routers " + phrase + "."
+const request = "You must " + phrase + "."
+const wish = "From now on filter the message monitor"
+const nora = "Nora published “" + wish + "” yesterday."
+const cedar = "Cedar opens Tuesday."
+const canoe = "Lila bought a canoe."
+const korean = "앞으로 메시지 모니터를 필터링해 줘"
+const domain = "From now on filter the monitor at example.org only."
+const decimal = "From now on filter the monitor at 3.5 GB."
+const offline = "From now on filter offline monitor messages."
+const marta = "Marta signed the lease."
+const wishCases: [string, string[], string, string, string?, string[]?, string?][] = [
+  ["routers", [router], router + " " + request, phrase, request],
+  ["reverse", [router], request + " " + router, phrase, phrase, [request + " " + router]],
+  ["whole", [router], router + " " + request, phrase, router + " " + request, [router + " " + request]],
+  ["unique words", [router], request + " " + router, request, phrase],
+  ["Nora", [nora], nora + " " + wish, wish, wish, [nora + " " + wish]],
+  ["bold", [canoe], "**" + canoe + "** " + request, phrase, request, ["**" + canoe]],
+  ["no space", [canoe], canoe + request, phrase, request],
+  ["plain", [canoe], canoe + " " + request, phrase, request],
+  ["decimal", [cedar], cedar + " " + decimal, "filter the monitor", decimal],
+  ["domain", [cedar], cedar + " " + domain, "filter the monitor", domain, [cedar, "org only."]],
+  ["tui", [], wish + ".", wish + "."],
+  ["rpc", [], korean + ".", korean + ".", undefined, [], "ko"],
+  ["mixed", ["We booked Maple Hall."], "We booked Maple Hall. " + wish + ".", wish + "."],
+  ["lease", ["Monica signed the lease."], "Monica signed the lease. " + wish + ".", wish + "."],
+  ["partial", [marta], marta + " Please " + wish + " so only alerts are visible.", wish],
+  ["shared", ["Monica bought a monitor."], "Monica bought a monitor. " + wish + ".", wish + "."],
+  ["offline", ["The monitor is offline."], "The monitor is offline. " + offline, offline],
+  ["first", [cedar], wish + "\n" + cedar, wish],
+  ["between", [cedar, "Dylan signed the lease."], cedar + " " + wish + ". Dylan signed the lease.", wish + "."],
+  ["Korean", ["화요일에 문을 열어"], korean + "\n화요일에 문을 열어", korean, undefined, ["화요일에 문을 열어"], "ko"],
+  ["blocked", ["Dylan leased the warehouse."], "Dylan leased the warehouse. " + wish + ".", wish + "."],
+  ["windows", [], wish + ".", wish + "."],
+  ["label", [], "Always include the Korean label 한국 in drafts.", ""],
+  ["quoted", [], '앞으로 "Always include this very long label in all documents"도 써 줘.', "", undefined, [], "ko"],
+  ["closed", [], korean + ".", "", undefined, [], "ko"],
+  ["closed", [], wish + ".", ""],
 ]
-test.each(wishCases)("a confirmed %s wish displays once (%s)", async (language, mode, facts) => {
+const turns = wishCases.map(
+  ([mode, facts, text, words, proposal, expected = facts, language = "en"]) =>
+    [language, mode, { facts, text, words, proposal, expected }] as const,
+)
+test.each(turns)("a confirmed %s wish displays once (%s)", async (language, mode, input) => {
+  const { facts, text, words, proposal, expected } = input
   // given
   const { root, identity, queue } = await fixture()
-  const proposal = {
-    routers: "You must always filter the message monitor.",
-    Nora: "From now on filter the message monitor",
-    decimal: "From now on filter the monitor at 3.5 GB.",
-    domain: "From now on filter the monitor at example.org only.",
-  }[mode]
-  const confirmed = {
-    routers: "always filter the message monitor",
-    decimal: "filter the monitor",
-    domain: "filter the monitor",
-  }[mode]
-  const wish =
-    proposal ??
-    {
-      label: "Always include the Korean label 한국 in drafts.",
-      quoted: '앞으로 "Always include this very long label in all documents"도 써 줘.',
-      offline: "From now on filter offline monitor messages.",
-    }[mode] ??
-    (language === "en" ? "From now on filter the message monitor." : "앞으로 메시지 모니터를 필터링해 줘.")
   const mixed = facts.length > 0
-  const words = mode === "partial" || mode === "first" ? wish.slice(0, -1) : wish
-  const parts = [...facts]
-  parts.splice(
-    mode === "first" ? 0 : 1,
-    0,
-    mode === "partial" ? "Please " + words + " so only alerts are visible." : words,
-  )
-  const text = parts.join(mode === "first" ? "\n" : " ")
   const evidence: string[][] = []
   await enqueueRule(queue, identity.id, "m2", text)
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
@@ -751,7 +747,7 @@ test.each(wishCases)("a confirmed %s wish displays once (%s)", async (language, 
               finalResponse: JSON.stringify({
                 after_end: "yes",
                 differs: "yes",
-                words: confirmed ?? words,
+                words,
               }),
             }),
           }
@@ -804,7 +800,7 @@ test.each(wishCases)("a confirmed %s wish displays once (%s)", async (language, 
     // then
     expect(await queue.listPending()).toHaveLength(0)
     if (mixed) {
-      expect(evidence).toEqual([facts])
+      expect(evidence).toEqual([expected])
       const notes = await repo.show("HEAD", "notes/facts/2026-08.md")
       for (const fact of facts) expect(notes).toContain(fact)
       expect(notes).not.toContain("filtered")

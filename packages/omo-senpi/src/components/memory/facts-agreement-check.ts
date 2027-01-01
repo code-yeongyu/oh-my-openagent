@@ -98,10 +98,13 @@ export async function checkAgreements(
           if (notices && item) await queueWish(notices, item)
           const quote = agreementQuote(candidate.quote, cited.text)
           const words = agreementQuote(check.words, cited.text) ?? quote
-          if (words) {
+          const prior = wishes.get(cited)
+          if (words && prior?.length !== 0) {
             const flat = cited.text.normalize("NFKC").trim().replace(/\s+/gu, " ")
-            const start = quote?.includes(words) ? flat.lastIndexOf(quote) + quote.indexOf(words) : flat.indexOf(words)
-            wishes.set(cited, [...(wishes.get(cited) ?? []), [start, start + words.length]])
+            const scope = quote?.includes(words) && flat.indexOf(quote) === flat.lastIndexOf(quote) ? quote : flat
+            const i = scope.indexOf(words)
+            const start = flat.indexOf(scope) + i
+            wishes.set(cited, i === scope.lastIndexOf(words) ? [...(prior ?? []), [start, start + words.length]] : [])
           }
         }
         answer = touched ? { verdict: "wish", target: touched } : check.verdict
@@ -161,18 +164,14 @@ function matterWords(text: string): string[] {
 }
 
 export function noteEvidence(people: readonly (TranscriptEntry & { text: string })[], wishes: WishSpans) {
-  return people.flatMap((row) => {
+  const space = (s: string) => (/[\r\n\u2028\u2029]/u.test(s) ? "\n" : " ")
+  const turns = people.flatMap((row) => {
     const spans = wishes.get(row)
-    if (!spans) return [row.text]
-    // Keep fullwidth sentence ends and line breaks at their normalized quote offsets.
-    const text = row.text
-      .replace(/[^！？]+/gu, (part) => part.normalize("NFKC"))
-      .trim()
-      .replace(/\s+/gu, (space) => (/[\r\n\u2028\u2029]/u.test(space) ? "\n" : " "))
-    const sentences = /.*?(?:[。！？]|[.!?](?=[\s"'\p{Pf}\p{Pe}]|$)|$)["'\p{Pf}\p{Pe}]*/gmu
-    return Array.from(text.matchAll(sentences)).flatMap(({ 0: sentence, index: start }) => {
-      if (spans.some(([a, b]) => a < start + sentence.length && b > start)) return []
-      return /[\p{L}\p{N}]/u.test(sentence) ? [sentence.trim()] : []
-    })
+    if (!spans?.length) return [row.text]
+    const text = row.text.normalize("NFKC").trim().replace(/\s+/gu, space)
+    return Array.from(text.matchAll(/.*?(?:[!?。]|(?<!\d)\.|\.(?!\d)|$)/gmu), ({ 0: s, index: i }) =>
+      spans.some(([a, b]) => a < i + s.length && b > i) ? "" : s.trim(),
+    )
   })
+  return turns.filter((s) => /[\p{L}\p{N}]/u.test(s))
 }
