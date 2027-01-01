@@ -59,6 +59,8 @@ export interface AdmissionContext {
   readonly now?: number
   /** The independent check found no subject in the conversation. */
   readonly missingMatter?: boolean
+  /** Only the extractor requires a separate answer. Null keeps the existing scope. */
+  readonly approvedScope?: AgreementScope | null
   evidence(sessionId: string, messageId: string): AdmissionEvidence | undefined
 }
 
@@ -84,6 +86,7 @@ export interface AdmissionResult {
   readonly outcome: AdmissionOutcome
   /** The proposed change still needs confirmation before asking about a collision in scope. */
   readonly checkReplacement?: boolean
+  readonly scopeChange?: AgreementScope
   readonly ops: readonly Op[]
   readonly id?: string
 }
@@ -157,18 +160,29 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   const onlyScope = action === "new" && replaces && result.outcome === "superseded" && !retired.length
   const original = onlyScope ? repeated(candidate, view.rows, from, supplied) : undefined
   const editable = replaces && original?.ids.includes(replaces) ? original.ids : []
+  let scopeChange: AgreementScope | undefined
   for (const [id, rule] of view.rules) {
     const next = after.rules.get(id)
     if (!sameSpeaker(rule, from) && !isDeepStrictEqual(rule, next)) return conflict()
-    if (next && next.scope !== rule.scope && !(editable.includes(id) && next.scope === applies)) return conflict()
+    if (next && next.scope !== rule.scope) {
+      if (!editable.includes(id) || next.scope !== applies) return conflict()
+      if (rule.state === "live" && !ended(rule, now)) scopeChange = next.scope
+    }
   }
   for (const op of retired) {
     const next = op.to && after.rules.get(op.to)
     const old = view.rules.get(op.id)
     if (!old || !next || next.state !== "live" || ended(next, now)) return conflict()
     if (!sameSpeaker(next, fieldsOf(old).from) || (action === "extend" && old.scope !== next.scope)) return conflict()
+    if (old.state === "live" && old.scope !== next.scope && !ended(old, now)) scopeChange = next.scope
   }
-  return result
+  if (!scopeChange) return result
+  if (context.approvedScope !== undefined && context.approvedScope !== scopeChange) {
+    const before = view.rows.find((r) => replaces && r.ids.includes(replaces))
+    if (!before || before.scope === applies) return conflict()
+    return admitAgreement({ ...candidate, applies: before.scope }, context)
+  }
+  return { ...result, scopeChange }
 
   function conflict(): AdmissionResult {
     const target = replaces ?? conflictsWith ?? id

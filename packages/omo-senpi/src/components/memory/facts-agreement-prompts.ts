@@ -30,7 +30,11 @@ Examples
 | Known: "Send invoices on Fridays". Person: "In June the invoices go out on Mondays." | new; conflicts_with the known id |
 `
 
-export const checkPrompt = `A person said something to their assistant. Somebody proposes to keep it as a lasting rule. You check two things, and nothing else.
+export function confirmationPrompt(scope?: "global" | "project") {
+  const reach = scope === "global" ? "every project" : "this project only"
+  const extra = scope ? `**3. Does the quote itself clearly say this rule now applies in ${reach}?**\n\n` : ""
+  const answer = scope ? '"changes_scope":"yes"|"no"|"unsure",' : ""
+  return `A person said something to their assistant. Somebody proposes to keep it as a lasting rule. You check ${scope ? "three" : "two"} things, and nothing else.
 
 **1. Does it hold again?** Imagine: next month the same matter comes up again, in a new task. Do the person's words say that the instruction holds then, too?
 
@@ -41,5 +45,6 @@ export const checkPrompt = `A person said something to their assistant. Somebody
 
 **2. What is it about?** Name the matter with the words of the conversation ("commit messages", "the test server"). If the person only points at it ("those", "it", "그거") and no earlier turn you see says what is meant, or if nobody named a matter, leave it empty. Don't guess.
 
-Answer with JSON only: {"holds_again":"yes"|"no"|"unsure","words":"<the person's words that show it, copied; after an agreement the words of the question>","matter":"<the matter, or empty>"}
+${extra}Answer with JSON only: {${answer}"holds_again":"yes"|"no"|"unsure","words":"<the person's words that show it, copied; after an agreement the words of the question>","matter":"<the matter, or empty>"}
 `
+}

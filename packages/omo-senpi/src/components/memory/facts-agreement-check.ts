@@ -15,13 +15,14 @@ import {
   type TranscriptEntry,
 } from "@oh-my-opencode/memory-core"
 import { AGREEMENT_RECORD_BYTES, AGREEMENT_RECORD_LIMIT, type AgreementCapacity } from "./facts-agreements"
+import { confirmationPrompt } from "./facts-agreement-prompts"
 import { canonicalCall } from "./facts-record-tool"
 
 export async function checkAgreements(
   raw: string,
   payload: FactsPayload,
   capacity: AgreementCapacity | undefined,
-  ask: (prompt: string) => Promise<string | undefined>,
+  ask: (prompt: string, systemPrompt: string) => Promise<string | undefined>,
 ) {
   if (
     Buffer.byteLength(raw) > AGREEMENT_RECORD_BYTES ||
@@ -82,12 +83,23 @@ export async function checkAgreements(
         canonicalCall({ ...fields, about_message_id: aboutMessageId, conflicts_with: conflictsWith }),
       )
       if (group) proposal.quotes = group.quotes
-      const answer = await ask(JSON.stringify({ previous, cited, proposal }, null, 2))
+      const answer = await ask(
+        JSON.stringify({ previous, cited, proposal }, null, 2),
+        confirmationPrompt(decision.scopeChange),
+      )
       const check = confirmation(answer, cited.text, previous)
       if (!check) unanswered = true
       if (!check || check === "no") continue
-      checks[key] = scope || group ? { verdict: check, scope, group } : check
-      if (check === "no_target") decision = admitBatchProposal(candidate, { ...context, missingMatter: true }, start)
+      const { verdict } = check
+      const approvedScope = check.changesScope ? decision.scopeChange : undefined
+      checks[key] =
+        scope || group || approvedScope ? { verdict, scope, group, ...(approvedScope && { approvedScope }) } : verdict
+      if (verdict === "no_target" || (decision.scopeChange && !approvedScope))
+        decision = admitBatchProposal(
+          candidate,
+          { ...context, missingMatter: verdict === "no_target", approvedScope: approvedScope ?? null },
+          start,
+        )
     } else if (!checks[key]) checks[key] = scope || group ? { verdict: "bypass", scope, group } : "bypass"
     extensions.record(candidate, decision)
     ops.push(...decision.ops)
@@ -105,10 +117,12 @@ function confirmation(answer: string | undefined, text: string, previous: Transc
     const question = previous?.kind === "assistant" && /[?？]/u.test(previous.text) ? previous.text : undefined
     if (!agreementQuote(result.words, text) && !agreementQuote(result.words, question)) return
     const matter = "matter" in result && typeof result.matter === "string" ? result.matter : undefined
-    if (!matter) return "no_target"
+    const changesScope = "changes_scope" in result && result.changes_scope === "yes"
+    if (!matter) return { verdict: "no_target", changesScope } as const
     const named = new Set(matterWords(matter))
     const mentions = (turn: string) => matterWords(turn).some((word) => named.has(word))
-    return mentions(text) || (previous && "text" in previous && mentions(previous.text)) ? "yes" : "no_target"
+    const namedMatter = mentions(text) || (previous && "text" in previous && mentions(previous.text))
+    return { verdict: namedMatter ? "yes" : "no_target", changesScope } as const
   } catch {
     return
   }

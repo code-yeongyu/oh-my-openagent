@@ -89,6 +89,9 @@ one quote contains the other. A different rule can come from the same message.
 An `extend` keeps every earlier area, even when the quote names it. Only an
 explicit replacement can drop a named area. The extractor checks proposed
 rules before writing a question about their subject or a full list.
+When a proposal changes an active rule between this project and all projects,
+the same check asks whether the quoted words say so. Only an explicit yes
+allows that scope change. The writer still evaluates the rest of the edit.
 Before confirmation, the extractor compares statements from one message that
 name the same active rule. When quotes overlap, it prefers a repetition,
 then a conflict question, then a change, then a new rule. It joins

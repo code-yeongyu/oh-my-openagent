@@ -22,6 +22,7 @@ import {
   type FactsPayload,
   type Op,
 } from "@oh-my-opencode/memory-core"
+import { confirmationPrompt } from "./facts-agreement-prompts"
 import { checkAgreements } from "./facts-agreement-check"
 import { createFactsAgreementTool, type FactsAgreementTool } from "./facts-agreement-tool"
 
@@ -49,7 +50,13 @@ const rules = [
 const log = ops.map(line).join("\n") + "\n"
 type Call = Parameters<FactsAgreementTool["execute"]>[1]
 type Rule = { id: string; scope: AgreementScope; text: string; about: string }
-type Proposal = { sender?: string; call: Call; vote: "yes" | "no" | "unsure"; scope: "project" | "global" }
+type Proposal = {
+  scopeVote?: string | null
+  sender?: string
+  call: Call
+  vote: "yes" | "no" | "unsure"
+  scope: "project" | "global"
+}
 
 function proposal(
   i: number,
@@ -143,25 +150,38 @@ function batch(
     const raw = readFileSync(file, "utf8")
     const refused = new Set<number>()
     const asked: number[] = []
+    const instructions: string[] = []
     const targets = new Map<number, string>()
-    const { checks, unanswered } = await checkAgreements(raw, payload, capacity, async (prompt) => {
-      const { proposal: call } = JSON.parse(prompt)
-      const i = proposals.findIndex(
-        (p) =>
-          p.call.quote === call.quote &&
-          p.call.action === call.action &&
-          (shared || p.call.source.messageId === call.source.messageId),
-      )
-      const item = proposals[i]
-      if (!item) throw Error("Unknown source")
-      asked.push(i)
-      targets.set(i, call.id ?? call.replaces ?? call.conflicts_with)
-      if (item.vote !== "yes") {
-        refused.add(i)
-        for (const [j, p] of proposals.entries()) if (call.quotes?.includes(p.call.quote)) refused.add(j)
-      }
-      return JSON.stringify({ holds_again: item.vote, words: call.quote, matter: call.quote })
-    })
+    const { checks, unanswered } = await checkAgreements(
+      raw,
+      payload,
+      capacity,
+      async (prompt, system = confirmationPrompt()) => {
+        instructions.push(system)
+        const { proposal: call } = JSON.parse(prompt)
+        const i = proposals.findIndex(
+          (p) =>
+            p.call.quote === call.quote &&
+            p.call.action === call.action &&
+            (shared || p.call.source.messageId === call.source.messageId),
+        )
+        const item = proposals[i]
+        if (!item) throw Error("Unknown source")
+        asked.push(i)
+        targets.set(i, call.id ?? call.replaces ?? call.conflicts_with)
+        if (item.vote !== "yes") {
+          refused.add(i)
+          for (const [j, p] of proposals.entries()) if (call.quotes?.includes(p.call.quote)) refused.add(j)
+        }
+        const scopeVote = item.scopeVote === undefined ? "yes" : item.scopeVote
+        return JSON.stringify({
+          holds_again: item.vote,
+          words: call.quote,
+          matter: call.quote,
+          changes_scope: scopeVote ?? undefined,
+        })
+      },
+    )
     const records = parseAgreementProposalsJsonl(raw, payload, () => {
       throw Error("Invalid proposal")
     }).flatMap((record) => {
@@ -199,7 +219,7 @@ function batch(
       previous = next
     }
     expect(count, where).toBe(records.length)
-    return { log: previous, events, asked, refused, unanswered, targets, steps }
+    return { log: previous, events, asked, instructions, refused, unanswered, targets, steps }
   }
 }
 
@@ -843,6 +863,89 @@ test("#given several statements including a rule repeated by name and by id #whe
     }
   }))
 
+for (const rule of [rules[0], rules[2]]) {
+  test.each(["yes", "no", "unsure", null, "true"])(
+    `#given several statements changing a ${rule.scope} rule #when the scope answer is %s #then the area survives and only explicit consent changes scope`,
+    (answer) =>
+      withFile(async (file) => {
+        // given
+        const initial = ops.filter((op) => "id" in op && op.id === rule.id)
+        const before = initial.map(line).join("\n") + "\n"
+        const change = statements(rule)[0]
+        if (!change) throw Error("Missing change")
+        change.scopeVote = answer
+        change.call.about = "archives"
+        change.call.quote =
+          "Always label archives too." +
+          (answer === "yes" ? (change.scope === "global" ? " In every project." : " In this project only.") : "")
+        // when
+        const result = await batch(file, [change], false, before, initial)()
+        const view = projectAgreements(parseLog(result.log).ops, { threshold: 3 })
+        // then
+        expect(view.rows).toMatchObject([
+          {
+            text: encode({ text: "Label", about: rule.about + ", archives" }),
+            scope: answer === "yes" ? change.scope : rule.scope,
+          },
+        ])
+        expect(result.instructions[0]).toContain("changes_scope")
+        expect(result.instructions[0]).toContain(change.scope === "global" ? "every project" : "this project only")
+      }),
+  )
+}
+
+test.each([rules[0], rules[2]])(
+  "#given several statements with an older yes about duration #when the writer sees a change from $scope #then the existing scope stands",
+  (rule) => {
+    // given
+    const quote = "Always label " + rule.about
+    const candidate = {
+      action: "new",
+      date,
+      source: { sessionId: "s", messageId: "a" },
+      text: rule.text,
+      about: rule.about,
+      replaces: rule.id,
+      applies: rule.scope === "global" ? "project" : "global",
+      quote,
+    } as const
+    const evidence = () => ({ origin: "person" as const, sentAt: date + "T10:00:00Z", text: quote })
+    // when
+    const saved = previewAgreementRecords(
+      { picture: "", log },
+      [
+        {
+          candidate,
+          evidence,
+          check: { verdict: "yes", scope: rule.scope },
+          onRefused() {
+            throw Error("Expected a repetition")
+          },
+        },
+      ],
+      policy,
+    )
+    // then
+    const final = parseLog(saved.images?.log ?? log).ops
+    expect(final.slice(ops.length).some((op) => op.op === "again" && op.id === rule.id)).toBe(true)
+    expect(projectAgreements(final, { threshold: 3 }).rules.get(rule.id)?.scope).toBe(rule.scope)
+  },
+)
+
+test("#given several statements about an unchanged scope #when the checker sees a new rule and an extension #then the original instructions are used", () =>
+  withFile(async (file) => {
+    // given
+    const add = proposal(0, rules[0], "replace", "", "yes")
+    delete add.call.replaces
+    add.call.text = "Archive"
+    add.call.quote = "Always archive reports."
+    const extension = proposal(1, rules[0], "extend", "images", "yes")
+    // when
+    const result = await batch(file, [add, extension])()
+    // then
+    expect(result.instructions).toEqual([confirmationPrompt(), confirmationPrompt()])
+  }))
+
 test.each(["global", "project"] as const)(
   "#given several statements with a shared quote #when two rules become %s #then both scopes change",
   (scope) =>
@@ -870,6 +973,7 @@ test.each(["global", "project"] as const)(
         // then
         expect(result.asked).toHaveLength(2)
         for (const rule of pair) expect(view.rules.get(rule.id)?.scope).toBe(scope)
+        for (const prompt of result.instructions) expect(prompt).toContain("changes_scope")
         expect(result.events).toEqual([])
       }
     }),

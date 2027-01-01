@@ -2,7 +2,7 @@ import { readFile, writeFile } from "@oh-my-opencode/memory-core/fs"
 import { parseFactsExtractionJsonl, type FactsPayload } from "@oh-my-opencode/memory-core"
 import { join } from "node:path"
 import { checkAgreements } from "./facts-agreement-check"
-import { agreementPrompt, checkPrompt } from "./facts-agreement-prompts"
+import { agreementPrompt } from "./facts-agreement-prompts"
 import type { FactsAgreementTool } from "./facts-agreement-tool"
 import type { AgreementCapacity } from "./facts-agreements"
 import { requestFits } from "./facts-oversized-budget"
@@ -85,8 +85,8 @@ export async function runExtractions(
     if (result.status === "failed") return result
     const model = spec.model
     let serial = 0
-    const ask = async (prompt: string) => {
-      if (model && typeof model.contextWindow === "number" && !requestFits(checkPrompt, prompt, [], model)) return
+    const ask = async (prompt: string, systemPrompt: string) => {
+      if (model && typeof model.contextWindow === "number" && !requestFits(systemPrompt, prompt, [], model)) return
       let answer: string | undefined
       const check =
         input.oversized && model
@@ -101,7 +101,7 @@ export async function runExtractions(
         {
           ...spec,
           taskId: spec.taskId + "-check-" + serial++,
-          systemPrompt: checkPrompt,
+          systemPrompt,
           prompt,
           memberScopedTools: [],
           toolAllowlist: [],

@@ -72,6 +72,7 @@ export function renderAgreementsTarget(
           evidence,
           picture: before.picture,
           missingMatter: verdict === "no_target",
+          approvedScope: typeof record.check === "object" ? (record.check.approvedScope ?? null) : null,
         },
         start,
       )
