@@ -214,13 +214,16 @@ async function journalActivity(journalDir: string, ranking: boolean) {
   const statePath = join(journalDir, "state.json")
   const state = await readReflectionState(statePath)
   const offset = state.reflected_through_byte_offset
+  if (!ranking && offset === undefined) return { bytes: undefined, mtimeMs }
   const tail = Math.max(0, size - (offset ?? 0))
   const bytes = state.unreflected_bytes
-  if (!tail || bytes === undefined || bytes === tail) {
-    return { bytes: offset === undefined ? undefined : tail, mtimeMs }
-  }
-  if ((!ranking || bytes === 0) && ((await stat(statePath).catch(() => undefined))?.mtimeMs ?? 0) > mtimeMs)
-    return { bytes: offset === undefined ? undefined : bytes, mtimeMs }
+  if (!tail || bytes === tail) return { bytes: tail, mtimeMs }
+  if (
+    bytes !== undefined &&
+    (!ranking || bytes === 0) &&
+    ((await stat(statePath).catch(() => undefined))?.mtimeMs ?? 0) > mtimeMs
+  )
+    return { bytes, mtimeMs }
   const rows = await new TranscriptJournal({ journalDir }).readEntriesSnapshot()
   const newest = rows.findLast(isCanonicalEntry)
   return {

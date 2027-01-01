@@ -203,13 +203,15 @@ export function projectSessionEntries(
       }
       continue
     }
-    const previous = messages[index - 1]?.id
     if (message.role === "user") {
+      const previous = messages[index - 1]?.id
+      // Keep adjacency within each history, without adding an old lead to the live window.
+      const sameWindow = previous && (!currentIds || currentIds.has(previous) === currentIds.has(message.id))
       const timestamp = sentAt(message.body.timestamp, message.entry.timestamp)
       projections.push({
         kind: "user",
         messageId: message.id,
-        ...(previous ? { previous_message_id: previous } : {}),
+        ...(sameWindow ? { previous_message_id: previous } : {}),
         ...sessionUserInput(message.entry, message.body.content),
         ...(timestamp === undefined ? {} : { sent_at: timestamp }),
       })

@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { appendFile, mkdtemp, stat } from "node:fs/promises"
+import { appendFile, mkdtemp, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { buildIdentityPaths, FactsQueue, TranscriptJournal, validateAgreementSource } from "@oh-my-opencode/memory-core"
@@ -211,4 +211,57 @@ test("#given older pending work with newly caught up history #when choosing one 
 
   const conversations = await loadConversations(selector.transcriptsDir, 1)
   expect(conversations.map((c) => c.conversationId)).toEqual(["newer"])
+})
+
+test("#given two pending replies #when an older line is found #then the first and later dream probes match the window alone", async () => {
+  const measure = async (history: unknown[]) => {
+    const { wiring, selector } = await setup()
+    const current = ["a", "b"].map((id) => message(id, "assistant", id.repeat(4000)))
+    await wiring.reconcileSession(session("train", [], current))
+    await wiring.catchUpSession(session("train", history, current))
+    return [await computeUnreflectedVolumeFast(selector), await computeUnreflectedVolumeFast(selector)]
+  }
+  const control = await measure([])
+  expect(control[0]).toBe(8001)
+  expect(await measure([message("old", "assistant", "Pack pencils")])).toEqual(control)
+})
+
+test("#given a window starting with a question #when older history is found #then reflection gets the same bytes and only current links", async () => {
+  const { wiring } = await setup()
+  const current = [
+    message("ask", "user", "A".repeat(130542)),
+    message("ok", "assistant", "Ok"),
+    message("next", "user", "Where?"),
+  ]
+  await wiring.reconcileSession(session("window", [], current))
+  await wiring.catchUpSession(session("full", [message("00000001", "assistant", "Earlier")], current))
+  const journal = wiring.journalFor("full")
+  expect((await journal.getState()).unreflected_bytes).toBe(
+    (await wiring.journalFor("window").getState()).unreflected_bytes,
+  )
+  expect(
+    (await journal.captureReflectionSnapshot())?.entries.map((row) =>
+      row.kind === "user" ? row.previous_message_id : undefined,
+    ),
+  ).toEqual([undefined, undefined, "ok"])
+})
+
+test("#given an offset without a saved size #when recovery stops after append #then old lines cannot lift the dream above its threshold", async () => {
+  const { wiring, selector } = await setup()
+  const journal = wiring.journalFor("platform")
+  await journal.reconcile([{ kind: "assistant", messageId: "live", textBlocks: ["Hi"] }])
+  const size = (await stat(journal.transcriptPath)).size
+  await writeFile(journal.statePath, JSON.stringify({ reflected_through_byte_offset: 0 }))
+  const [live] = await journal.readEntries()
+  await appendFile(
+    journal.transcriptPath,
+    JSON.stringify({
+      ...live,
+      source_message_id: "old",
+      source_line_id: "old:assistant",
+      recovered: true,
+      text: "x".repeat(9000),
+    }) + "\n",
+  )
+  expect(await computeUnreflectedVolumeFast(selector)).toBe(size)
 })
