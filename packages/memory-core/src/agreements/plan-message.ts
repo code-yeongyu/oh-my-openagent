@@ -16,7 +16,7 @@ import { overlaps } from "./proposal"
 import { citations, question } from "./questions"
 import { proposalMessage, resolveAgreementTargets, needsAgreementCheck, type AgreementProposal } from "./record"
 import { agreementDisplayText } from "./render"
-import { decode, speakerName } from "./row-fields"
+import { decode, speakerId, speakerName } from "./row-fields"
 import type { AgreementEvent, AgreementScope } from "./types"
 
 type Base = Pick<AdmissionContext, "ops" | "picture" | "policy"> & { now: number; confirming?: boolean }
@@ -104,7 +104,7 @@ export function planMessage(records: readonly AgreementProposal[], base: Base): 
       c.reason,
     ])
     const priority = repeat ? 0 : hold?.why === "conflict" ? 1 : row ? 2 : 3
-    return [{ record, c, context, place, decision, scope, row, fields, change, ids, key, priority }]
+    return [{ record, c, from, context, place, decision, scope, row, fields, change, ids, key, priority }]
   }
   const members = records.flatMap(judge)
   type Member = (typeof members)[number]
@@ -293,6 +293,11 @@ export function planMessage(records: readonly AgreementProposal[], base: Base): 
       decision: { outcome: "repeated", ops: [] },
       event: {
         kind: "contradiction",
+        speaker: originals.some((m) => m.from !== first.from)
+          ? "unknown"
+          : first.from === undefined
+            ? "person"
+            : `person:${speakerId(first.from)}`,
         date,
         sessionId: source.sessionId,
         rules: citations(rules),

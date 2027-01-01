@@ -237,6 +237,7 @@ function logAgreementEvent(
 ): void {
   switch (event.kind) {
     case "contradiction":
+      if (event.speaker !== "person") return
       logger?.warn("Contradictory agreement proposals left the rule unchanged", { batchId })
       notify?.(
         event.sessionId,

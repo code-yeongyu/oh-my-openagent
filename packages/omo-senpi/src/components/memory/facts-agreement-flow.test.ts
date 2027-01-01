@@ -36,13 +36,20 @@ const MONITOR = "Never filter the message monitor output"
 const MONITOR_ID = agreementId(MONITOR)
 const LEDGER = `---\ndescription: Agreements\n---\n\n- [global] ${MONITOR} <!-- id: ${MONITOR_ID}; by: agent; n: 2; since: 2026-08-01; last: 2026-08-09; status: active -->\n`
 
-function enqueueRule(queue: FactsQueue, identity: string, id: string, text: string, conversationId = "session-1") {
+function enqueueRule(
+  queue: FactsQueue,
+  identity: string,
+  id: string,
+  text: string,
+  conversationId = "session-1",
+  sender?: { id: string },
+) {
   return queue.enqueue({
     identity,
     sessionId: "session-1",
     conversationId,
     entries: projectTranscriptEntries(
-      { kind: "user", origin: "person", messageId: id, text, sent_at: "2026-08-10T00:00:00.000Z" },
+      { kind: "user", origin: "person", sender, messageId: id, text, sent_at: "2026-08-10T00:00:00.000Z" },
       "2026-08-10T00:00:00.000Z",
     ),
   })
@@ -657,53 +664,63 @@ test("the facts payload omits an ended rule while the ledger keeps its count", a
   expect((await readLedger(repo)).rows[0]?.n).toBe(2)
 })
 
-test("#given one contradiction #when the run ends #then the person sees it once and the ledger stays unchanged", async () => {
-  // given
-  const { root, identity, queue } = await fixture()
-  const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
-  const content =
-    line({ op: "new", t: 1, id: MONITOR_ID, text: 'Label [about "reports"]', scope: "project", key: "old" }) + "\n"
-  await repo.init({ seedFiles: [{ relativePath: "agreements.ops", content }] })
-  const before = await repo.head()
-  const quotes = ["Always label reports everywhere.", "Never label reports."]
-  await enqueueRule(queue, identity.id, "m2", quotes.join(" "))
-  const notices: string[][] = []
-  expect((await readLedger(repo)).rows.map((r) => r.id)).toEqual([MONITOR_ID])
-  const createRunner = (): InProcessRunnerLike => ({
-    start: async (spec: ChildSpec) => {
-      if (spec.toolAllowlist?.includes(FACTS_AGREEMENT_TOOL_NAME)) {
-        const tool = (spec.memberScopedTools as readonly AgreementToolLike[] | undefined)?.find(
-          (t) => t.name === FACTS_AGREEMENT_TOOL_NAME,
-        )
-        if (!tool) throw Error("Missing tool")
-        for (const [i, quote] of quotes.entries())
-          await tool.execute(String(i), {
-            source: { sessionId: "session-1", messageId: "m2" },
-            date: "2026-08-10",
-            action: "new",
-            text: i ? "Never label" : "Label",
-            applies: "global",
-            about: "reports",
-            quote,
-            ...(i ? { conflicts_with: MONITOR_ID } : { replaces: MONITOR_ID }),
-          })
-      }
-      return handle(spec)
-    },
-  })
-  const runner = new FactsExtractorRunner(
-    runnerOptions(root, identity, queue, "empty", {
-      createRunner,
-      notifyAgreement: (session, message) => notices.push([session, message]),
-    }),
-  )
-  // when
-  const result = await runner.launchPending()
-  await runner.launchPending()
-  // then
-  expect(notices).toHaveLength(1)
-  expect(notices[0]?.[0]).toBe("session-1")
-  for (const text of ["Label", ...quotes]) expect(notices[0]?.[1]).toContain(text)
-  expect(result.status).toBe("no_facts")
-  expect(await repo.head()).toBe(before)
-})
+test.each(["owner", "Pat"])(
+  "#given one contradiction from %s #when the run ends #then only the owner sees their own notice",
+  async (speaker) => {
+    // given
+    const { root, identity, queue } = await fixture()
+    const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
+    const content =
+      line({ op: "new", t: 1, id: MONITOR_ID, text: 'Label [about "reports"]', scope: "project", key: "old" }) + "\n"
+    await repo.init({ seedFiles: [{ relativePath: "agreements.ops", content }] })
+    const before = await repo.head()
+    const outside = speaker === "Pat"
+    const quotes = outside
+      ? ["Always sign releases everywhere.", "Actually, sign releases only here."]
+      : ["Always label reports everywhere.", "Never label reports."]
+    await enqueueRule(queue, identity.id, "m2", quotes.join(" "), "session-1", outside ? { id: "pat" } : undefined)
+    const notices: string[][] = []
+    expect((await readLedger(repo)).rows.map((r) => r.id)).toEqual([MONITOR_ID])
+    const createRunner = (): InProcessRunnerLike => ({
+      start: async (spec: ChildSpec) => {
+        if (spec.toolAllowlist?.includes(FACTS_AGREEMENT_TOOL_NAME)) {
+          const tool = (spec.memberScopedTools as readonly AgreementToolLike[] | undefined)?.find(
+            (t) => t.name === FACTS_AGREEMENT_TOOL_NAME,
+          )
+          if (!tool) throw Error("Missing tool")
+          for (const [i, quote] of quotes.entries())
+            await tool.execute(String(i), {
+              source: { sessionId: "session-1", messageId: "m2" },
+              date: "2026-08-10",
+              action: "new",
+              text: outside ? "Sign" : i ? "Never label" : "Label",
+              applies: outside && i ? "project" : "global",
+              about: outside ? "releases" : "reports",
+              quote,
+              ...(outside ? {} : i ? { conflicts_with: MONITOR_ID } : { replaces: MONITOR_ID }),
+            })
+        }
+        return handle(spec)
+      },
+    })
+    const runner = new FactsExtractorRunner(
+      runnerOptions(root, identity, queue, "empty", {
+        createRunner,
+        notifyAgreement: (session, message) => notices.push([session, message]),
+      }),
+    )
+    // when
+    const result = await runner.launchPending()
+    await runner.launchPending()
+    // then
+    expect(result.status).toBe("no_facts")
+    expect(await repo.head()).toBe(before)
+    if (outside) {
+      expect(notices).toEqual([])
+      return
+    }
+    expect(notices).toHaveLength(1)
+    expect(notices[0]?.[0]).toBe("session-1")
+    for (const text of ["Label", ...quotes]) expect(notices[0]?.[1]).toContain(text)
+  },
+)
