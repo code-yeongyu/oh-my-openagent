@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util"
 import { coversArea, replacementArea } from "./admission-area"
 import { cause, effectiveLog } from "./effective-log"
 import { question, answerQuestion } from "./questions"
@@ -117,8 +118,36 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
 
   const options = { threshold: policy.needsHumanThreshold, limit: policy.maxItems, now }
   const view = project(log, options)
-  if (answering) return answerQuestion(candidate, view, ops, now, from, t, quote, admit)
-  return admit()
+  const { action, replaces, applies, id, conflictsWith } = candidate
+  const result = answering ? answerQuestion(candidate, view, ops, now, from, t, quote, admit) : admit()
+  if (!result.ops.length) return result
+  const after = project([...context.ops, ...result.ops], options)
+  const retired = result.ops.filter((op) => op.op === "retire")
+  // Only an explicit, in-place change of scope can change an existing id.
+  const edit =
+    action === "new" && replaces && result.outcome === "superseded" && !retired.length
+      ? view.rows.find((row) => row.ids.includes(replaces))
+      : undefined
+  for (const [id, rule] of view.rules) {
+    const next = after.rules.get(id)
+    if (!sameSpeaker(rule, from) && !isDeepStrictEqual(rule, next)) return conflict()
+    if (next && next.scope !== rule.scope && !(edit?.ids.includes(id) && next.scope === applies)) return conflict()
+  }
+  for (const op of retired) {
+    const next = op.to && after.rules.get(op.to)
+    const old = view.rules.get(op.id)
+    if (!old || !next || next.state !== "live" || ended(next, now)) return conflict()
+    if (!sameSpeaker(next, fieldsOf(old).from) || (action === "extend" && old.scope !== next.scope)) return conflict()
+  }
+  return result
+
+  function conflict(): AdmissionResult {
+    const target = replaces ?? conflictsWith ?? id
+    const write = result.ops.find((op) => op.op === "new" || op.op === "again")
+    const text = write && "text" in write ? write.text : target && view.rules.get(target)?.text
+    const held = ask("conflict", text, target)
+    return retired.length ? { ...held, checkReplacement: true } : held
+  }
 
   function admit(): AdmissionResult {
     const { picture } = context
@@ -193,9 +222,6 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
       if (id) return { ...none("repeated"), id }
     }
     const same = repeated(candidate, all, from, fields)
-    // A replacement may reuse another rule's id. It cannot change that rule's scope.
-    if (same && candidate.replaces && same !== old && same.scope !== (candidate.applies ?? "project"))
-      return { ...ask("conflict", same.text, same.id), checkReplacement: !!old }
     if (same && (!old || same === old)) {
       const { id, text } = same
       // Both would apply again, the old rule and the one that replaced it.
@@ -218,6 +244,10 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
     const instruction = { op: "instruction", text: encode(fields), scope } as const
     if (old && replaceable(old, supplied ?? fields, scope, from)) {
       if (t <= lastWord(old, ops)) return none("held_outdated")
+      if (same && view.retired.includes(same)) {
+        const later = ops.some((op) => op.op === "retire" && op.t >= t && same.ids.includes(op.id))
+        if (later) return none("held_outdated")
+      }
       const retired = old.ids.map(
         (id) => ({ op: "retire", t, id, by: "agent", text: old.text, scope: old.scope }) as const,
       )
@@ -226,8 +256,6 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
       if (decision.outcome === "refuse" || to === undefined) return landed("superseded", decision, to)
       const link = cause(to, messageKey(messageId, t))
       const changes = [...decision.ops, ...retired.map((op) => ({ ...op, to, cause: link }))]
-      // An older message can't bring back a rule that was retired after it. Then nothing would be left.
-      if (project([...context.ops, ...changes], options).rules.get(to)?.state !== "live") return none("held_outdated")
       return landed("superseded", { ...decision, ops: changes }, to)
     }
     const { replaces, conflictsWith } = candidate

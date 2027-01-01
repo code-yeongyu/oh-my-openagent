@@ -1,7 +1,7 @@
 import { admitAgreement, proposedId } from "../agreements/admission"
 import {
   BatchExtensions,
-  targetFields,
+  targetScope,
   needsAgreementCheck,
   resolveAgreementTargets,
   type AgreementProposal,
@@ -35,6 +35,7 @@ export function renderAgreementsTarget(
   const options = { threshold: policy.needsHumanThreshold, limit: policy.maxItems }
   const { ops } = ledgerInput(before)
   const start = ops.length
+  const original = new Set(ops.flatMap((op) => ("id" in op ? [op.id] : [])))
   const events: AgreementEvent[] = []
   const extensions = new BatchExtensions()
   const aliases = new Map<string, { id: string; scope: AgreementScope }>()
@@ -42,19 +43,16 @@ export function renderAgreementsTarget(
     if ("candidate" in record) {
       const { candidate: proposal, evidence } = record
       const mapped = { ...proposal }
-      const checked = typeof record.check === "object" ? record.check : undefined
-      const verdict = checked?.verdict ?? record.check
-      const scopes = { ...checked?.scopes }
-      for (const field of targetFields) {
-        const target = proposal[field]
-        const alias = target && aliases.get(target)
-        if (alias) {
-          mapped[field] = alias.id
-          scopes[field] ??= alias.scope
-        }
+      const verdict = typeof record.check === "object" ? record.check.verdict : record.check
+      for (const field of ["id", "replaces", "conflictsWith"] as const) {
+        const id = proposal[field]
+        if (id) mapped[field] = aliases.get(id)?.id ?? id
       }
+      const target = proposal.replaces ?? proposal.conflictsWith ?? proposal.id
+      const scope = typeof record.check === "object" ? record.check.scope : target && aliases.get(target)?.scope
       const candidate = resolveAgreementTargets(extensions.resolve(mapped), { ops, policy })
-      if (typeof candidate === "string") {
+      const current = scope && typeof candidate !== "string" && targetScope(candidate, { ops, policy })
+      if (typeof candidate === "string" || (current && current !== scope)) {
         record.onRefused()
         continue
       }
@@ -65,31 +63,11 @@ export function renderAgreementsTarget(
         picture: before.picture,
         missingMatter: verdict === "no_target",
       })
-      // Admission changes the entire joined row. Resolve all ids first, even if the
-      // provisional id itself survived a concurrent change of scope.
-      if (decision.outcome !== "unknown_rule" && Object.keys(scopes).length) {
-        const view = project(ops, options)
-        const rows = [...view.rows, ...view.evicted, ...view.retired]
-        const matches = targetFields.every((field) => {
-          const scope = scopes[field],
-            id = candidate[field]
-          if (!scope) return true
-          const row = id && rows.find((row) => row.ids.includes(id))
-          return row && row.scope === scope && row.ids.every((key) => view.rules.get(key)?.scope === scope)
-        })
-        if (!matches) {
-          record.onRefused()
-          continue
-        }
-      }
       // A question or repetition at extraction can become a change against a different ledger.
       if (verdict === "bypass" && needsAgreementCheck(decision)) continue
       if (candidate.action === "new" && candidate.applies && decision.id) {
         const provisional = proposedId(candidate, evidence)
-        if (
-          provisional &&
-          (provisional === decision.id || !ops.some((op, i) => i < start && "id" in op && op.id === provisional))
-        )
+        if (provisional && !original.has(provisional))
           aliases.set(provisional, { id: decision.id, scope: candidate.applies })
       }
       const { date, id } = candidate

@@ -49,7 +49,7 @@ export {
   agreementEvidence,
   agreementActionFields,
   type AgreementCheck,
-  checkedAgreement,
+  targetScope as agreementTargetScope,
   needsAgreementCheck,
   parseAgreementProposal,
   resolveAgreementTargets,

@@ -4,7 +4,11 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
   DEFAULT_AGREEMENTS_POLICY as policy,
+  admitAgreement,
+  decode,
   encode,
+  type AgreementScope,
+  type AgreementCandidate,
   factsRecordsHash,
   line,
   parseAgreementProposalsJsonl,
@@ -18,30 +22,34 @@ import {
 import { checkAgreements } from "./facts-agreement-check"
 import { createFactsAgreementTool, type FactsAgreementTool } from "./facts-agreement-tool"
 
-const rules = [
-  { id: "1111111111", scope: "global", text: "Label", about: "reports" },
-  { id: "2222222222", scope: "project", text: "Label", about: "reports, drafts" },
-  { id: "3333333333", scope: "project", text: "Label", about: "mail" },
-  { id: "4444444444", scope: "global", text: "Sort", about: "mail" },
-  { id: "5555555555", scope: "project", text: "Label", about: "mail, drafts" },
-] as const
-const ops: Op[] = rules.map(({ id, scope, text, about }) => ({
-  op: "new",
-  t: 1,
-  key: id,
-  id,
-  scope,
-  text: encode({ text, about }),
-}))
-const log = ops.map(line).join("\n") + "\n"
-const capacity = { ops, policy, picture: undefined }
 const date = "2026-12-01"
+const ops: Op[] = []
+function declare(scope: AgreementScope, text: string, about: string) {
+  const quote = text + " " + about
+  const source = { sessionId: "s", messageId: "rule-" + ops.length }
+  const result = admitAgreement(
+    { action: "new", text, about, quote, date, source, applies: scope },
+    { ops, policy, evidence: () => ({ origin: "person", text: quote, sentAt: date + "T00:00:00Z" }) },
+  )
+  if (!result.id) throw Error("Expected a rule")
+  ops.push(...result.ops)
+  return { id: result.id, text, about, scope }
+}
+const rules = [
+  declare("global", "Label", "reports"),
+  declare("project", "Label", "reports, drafts"),
+  declare("project", "Label", "mail"),
+  declare("global", "Sort", "mail"),
+  declare("project", "Label", "mail, drafts"),
+] as const
+const log = ops.map(line).join("\n") + "\n"
 type Call = Parameters<FactsAgreementTool["execute"]>[1]
-type Proposal = { call: Call; vote: "yes" | "no" | "unsure"; scope: "project" | "global" }
+type Rule = { id: string; scope: AgreementScope; text: string; about: string }
+type Proposal = { sender?: string; call: Call; vote: "yes" | "no" | "unsure"; scope: "project" | "global" }
 
 function proposal(
   i: number,
-  rule: (typeof rules)[number],
+  rule: Rule,
   action: "extend" | "replace" | "repeat" | "hold",
   area: string,
   vote: Proposal["vote"],
@@ -66,7 +74,8 @@ function proposal(
   }
 }
 
-function batch(file: string, proposals: Proposal[], shared = false, atCommit = log) {
+function batch(file: string, proposals: Proposal[], shared = false, atCommit = log, initial = ops, where = "batch") {
+  const capacity = { ops: initial, policy, picture: undefined }
   const turns = shared ? [proposals.map(({ call }) => call.quote).join(" ")] : proposals.map(({ call }) => call.quote)
 
   const payload: FactsPayload = {
@@ -75,13 +84,7 @@ function batch(file: string, proposals: Proposal[], shared = false, atCommit = l
     today: date,
     knownPeople: [],
     primaryHuman: { slug: "human", aliases: [] },
-    agreements: rules.map(({ id, text, scope, about }) => ({
-      id,
-      scope,
-      text: encode({ text, about }),
-      n: 0,
-      by: "agent",
-    })),
+    agreements: projectAgreements(initial, { threshold: 3 }).rows,
     entries: [
       {
         version: 1,
@@ -100,6 +103,7 @@ function batch(file: string, proposals: Proposal[], shared = false, atCommit = l
           return {
             kind: "user",
             origin: "person",
+            ...(proposals[i]?.sender && { sender: { id: proposals[i].sender } }),
             text,
             source_message_id: String(i),
             source_line_id: String(i),
@@ -134,10 +138,32 @@ function batch(file: string, proposals: Proposal[], shared = false, atCommit = l
       throw Error("Invalid proposal")
     }).flatMap((record) => {
       const check = checks[factsRecordsHash([], [record])]
-      return check ? [{ ...record, check }] : []
+      return check ? [{ ...record, check, onRefused() {} }] : []
     })
-    const result = previewAgreementRecords({ picture: "", log: atCommit }, records, policy)
-    return { log: result.images?.log ?? atCommit, asked, refused, unanswered, targets }
+    const steps = new Map<number, string>()
+    let previous = atCommit
+    let count = 0
+    for (const [i, item] of proposals.entries()) {
+      if (omit.has(i)) continue
+      const record = records[count]
+      let next = previous
+      if (
+        record &&
+        record.candidate.quote === item.call.quote &&
+        (shared || record.candidate.source.messageId === String(i))
+      ) {
+        const result = previewAgreementRecords({ picture: "", log: atCommit }, records.slice(0, ++count), policy)
+        next = result.images?.log ?? atCommit
+      }
+      expect(next.startsWith(previous), where).toBe(true)
+      const { ops: changes, bad } = parseLog(next.slice(previous.length))
+      expect(bad, where).toHaveLength(0)
+      verify(parseLog(previous).ops, changes, item, where + " proposal " + i)
+      steps.set(i, next)
+      previous = next
+    }
+    expect(count, where).toBe(records.length)
+    return { log: previous, asked, refused, unanswered, targets, steps }
   }
 }
 
@@ -252,68 +278,230 @@ test("#given a live id matches the id a proposal would get #when the writer find
   )
 })
 
-function randomBatch(seed: number) {
-  let state = seed
-  const pick = <T>(items: readonly T[]): T => {
-    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
-    const value = items[Math.floor((state / 2 ** 32) * items.length)]
-    if (value === undefined) throw Error("Missing choice")
-    return value
+// The oracle reads the serialized result. It does not use the admission matcher or its row resolution.
+function verify(before: Op[], changes: Op[], item: Proposal, where: string) {
+  const { call, scope, sender } = item
+  const old = projectAgreements(before, { threshold: 3 }).rules
+  const now = projectAgreements(before.concat(changes), { threshold: 3 }).rules
+  for (const [id, rule] of old) {
+    const next = now.get(id)
+    if (next?.state === "retired" && rule.state !== "retired")
+      expect(
+        changes.some((o) => o.op === "retire" && o.id === id && o.to),
+        where,
+      ).toBe(true)
+    if (decode(rule.text).from !== sender) expect(next, where + " another person " + id).toEqual(rule)
+    if (next && next.scope !== rule.scope) {
+      const named = typeof call.replaces === "string" && old.get(call.replaces)
+      expect(
+        named &&
+          named.text === rule.text &&
+          named.state === rule.state &&
+          call.text === decode(rule.text).text &&
+          call.about === decode(rule.text).about &&
+          call.applies === next.scope &&
+          !changes.some((o) => o.op === "retire"),
+        where + " scope of " + id,
+      ).toBe(true)
+    }
   }
-  const proposals = Array.from({ length: pick([2, 3, 4]) }, (_, i) =>
-    proposal(
-      i,
-      pick(rules),
-      pick(["extend", "extend", "replace", "repeat", "hold"] as const),
-      pick(["drafts", "reports", "mail", "archives", "everywhere"]),
-      pick(["yes", "no", "unsure"] as const),
-    ),
-  )
-  const intervening: Op = {
-    op: "new",
-    id: "6666666666",
-    key: "earlier",
-    t: 1,
-    text: pick(['Sort [about "reports"]', 'Label [about "reports, archives"]', 'Label [about "mail, reports"]']),
-    scope: pick(["global", "project"] as const),
+  for (const op of changes) {
+    if (op.op === "retire") {
+      const successor = now.get(op.to ?? "")
+      const source = old.get(op.id)
+      expect(successor?.state, where + " successor").toBe("live")
+      expect(decode(successor?.text ?? "").from, where).toBe(decode(source?.text ?? "").from)
+      if (call.action === "extend") {
+        expect(source?.scope, where + " translated source").toBe(scope)
+        expect(successor?.scope, where + " successor").toBe(scope)
+      }
+    }
+    if (op.op === "new" || op.op === "again") {
+      expect(decode(op.text).from, where).toBe(sender)
+      if (call.action === "extend") expect(op.scope, where + " translated extension").toBe(scope)
+    }
   }
-  return { proposals, atCommit: pick([log, log + line(intervening) + "\n"]) }
 }
 
-test.each(Array.from({ length: 200 }, (_, i) => 100 * i))(
-  "#given existing ids in 100 batches from seed %i #when refusals are omitted #then every remaining result and scope stays the same",
+const scenarios = Array.from({ length: 24 }, (_, i) => i)
+function history(seed: number) {
+  let state = seed
+  const pick = <T>(choices: readonly T[]): T => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    if (!choices.length) throw Error("Empty choice")
+    return choices[Math.floor((state / 2 ** 32) * choices.length)] as T
+  }
+  const scope = () => pick(["global", "project"] as const)
+  const vote = () => pick(["yes", "no", "unsure"] as const)
+  const deviceCount = pick([2, 3])
+  const devices: Op[][] = Array.from({ length: deviceCount }, () => [])
+  let serial = 0
+  const now = Date.parse(date + "T09:00:00Z")
+  function grow(
+    device: Op[],
+    text: string,
+    about: string,
+    applies: AgreementScope,
+    extra: Partial<AgreementCandidate> = {},
+    sender?: string,
+  ) {
+    const messageId = "history-" + seed + "-" + ++serial
+    const quote = "Always " + text + " " + about + "."
+    const candidate: AgreementCandidate = {
+      action: "new",
+      source: { sessionId: "s", messageId },
+      date,
+      text,
+      about,
+      quote,
+      applies,
+      ...extra,
+    }
+    const result = admitAgreement(candidate, {
+      ops: device,
+      policy,
+      now,
+      evidence: () => ({
+        origin: "person",
+        text: candidate.quote,
+        sentAt: new Date(candidate.source.messageId === "0" ? now : now - 60000 + serial).toISOString(),
+        ...(sender && { sender: { id: sender } }),
+      }),
+    })
+    verify(
+      device,
+      [...result.ops],
+      { call: { ...candidate, except: candidate.except?.slice() }, vote: "yes", scope: applies, sender },
+      "seed " + seed + " device " + serial,
+    )
+    device.push(...result.ops)
+    return result.id
+  }
+  function joinDevices() {
+    const order = [...devices]
+    const joined: Op[] = []
+    while (order.length) joined.push(...order.splice(order.indexOf(pick(order)), 1).flat())
+    return joined
+  }
+  const [a, b] = devices
+  if (!a || !b) throw Error("Two devices required")
+  const kind = seed < 6 ? seed : pick(scenarios)
+  let shared = pick([true, false])
+  const text = pick(["Label", "Sort"])
+  const first = pick(["reports", "mail"])
+  const area = pick(["drafts", "archives"])
+  const combined = first + ", " + area
+  const other = area === "drafts" ? "archives" : "drafts"
+  const target = (id: string | undefined, about: string, scope: AgreementScope): Rule => {
+    if (!id) throw Error("Missing starting rule")
+    return { id, scope, text, about }
+  }
+  let initial: Op[]
+  let proposals: Proposal[]
+  if (kind < 2) {
+    const x = target(grow(a, text, first, "global"), first, "global")
+    const y = target(grow(b, text, combined, "project"), combined, "project")
+    initial = joinDevices()
+    shared = kind === 1
+    proposals = [proposal(0, x, "extend", area, "no"), proposal(1, y, "extend", other, "yes")]
+  } else if (kind < 5) {
+    shared = false
+    const quote = "In this project always " + text + " " + first + "."
+    const candidate = {
+      action: "new",
+      source: { sessionId: "s", messageId: "0" },
+      date,
+      quote,
+      text,
+      about: first,
+      applies: "project",
+    } as const
+    const id = proposedId(candidate, () => ({ origin: "person", sentAt: new Date(now).toISOString(), text: quote }))
+    initial = []
+    if (kind === 2) grow(a, text, first, "global")
+    if (kind === 3) grow(a, text, first, "global", { source: candidate.source, quote })
+    if (kind === 4) {
+      grow(a, "Tag", first, "project", { source: candidate.source, quote })
+      grow(b, "Tag", first, "global")
+    }
+    proposals = [
+      { call: candidate, vote: "yes", scope: "project" },
+      proposal(1, target(id, first, "project"), "extend", area, "yes"),
+    ]
+  } else {
+    const base = scope()
+    const opposite = base === "project" ? "global" : "project"
+    const left = grow(a, text, combined, base)
+    const right = grow(b, text, combined, opposite)
+    const sourceScope = kind === 5 && left && right && right < left ? opposite : base
+    const x = target(grow(a, text, first, sourceScope), first, sourceScope)
+    if (kind >= 6) {
+      const partner = pick(devices)
+      grow(partner, text, first, scope(), {}, "Pat")
+      const side = pick(devices)
+      const id = grow(side, "Review", "patches", base)
+      if (pick([true, false])) grow(side, "Check", "patches", base, { replaces: id })
+      else grow(side, "Defer", "patches", base, { conflictsWith: id })
+      for (let n = pick([0, 1, 2]); n > 0; n--)
+        grow(
+          pick(devices),
+          pick(["Label", "Sort"]),
+          pick([first, combined, other]),
+          scope(),
+          {},
+          pick([undefined, "Pat"]),
+        )
+    }
+    initial = joinDevices()
+    const rows = projectAgreements(initial, { threshold: 3 }).rows
+    const author = pick([undefined, undefined, "Pat"])
+    proposals = Array.from({ length: pick([2, 3, 4]) }, (_, i) => {
+      if (i === 0 && kind <= 7) return proposal(0, x, "extend", area, "yes")
+      const row = pick(rows)
+      const fields = decode(row.text)
+      const p = proposal(
+        i,
+        { id: row.id, scope: row.scope, text: fields.text, about: fields.about ?? first },
+        pick(["extend", "extend", "repeat", "replace", "hold"] as const),
+        pick([area, other, first, "everywhere"]),
+        vote(),
+      )
+      p.sender = shared ? (kind <= 7 ? undefined : author) : pick([fields.from, fields.from, author])
+      return p
+    })
+    if (kind >= 6 && pick([true, false])) grow(pick(devices), text, pick([first, combined, other]), scope())
+  }
+  if (shared) for (const [i, p] of proposals.entries()) p.call.quote = i + 1 + ". " + p.call.quote
+  const atCommit = joinDevices().map(line).join("\n") + "\n"
+  return { initial, atCommit, proposals, shared }
+}
+
+async function compare(file: string, seed: number) {
+  const { initial, atCommit, proposals, shared } = history(seed)
+  const where = "seed " + seed + " " + JSON.stringify(proposals)
+  const run = batch(file, proposals, shared, atCommit, initial, where)
+  const all = await run()
+  if (!all.refused.size) return
+  const kept = await run(all.refused)
+  expect(kept.log, where).toBe(all.log)
+  expect(kept.asked, where).toEqual(all.asked.filter((i) => !all.refused.has(i)))
+  for (const i of kept.asked) expect(kept.targets.get(i), where).toBe(all.targets.get(i))
+  for (const [i, value] of kept.steps) expect(all.steps.get(i), where).toBe(value)
+  expect(kept.unanswered, where).toBe(all.unanswered)
+}
+
+test.each(
+  ["a reused id", "two clauses", "another report", "an unchanged id", "a joined source", "a joined successor"].map(
+    (name, seed) => [name, seed] as const,
+  ),
+)("#given %s from seed %i #when devices join #then the proposal respects each id", (_, seed) =>
+  withFile((file) => compare(file, seed)),
+)
+
+test.each(Array.from({ length: 400 }, (_, i) => 50 * i))(
+  "#given joined device histories from seed %i #when batches are checked #then every decision respects the named person and scope",
   (start) =>
     withFile(async (file) => {
-      for (let seed = start; seed < start + 100; seed++) {
-        // given
-        const { proposals, atCommit } = randomBatch(seed)
-        const shared = seed % 2 === 0
-        if (shared) for (const [i, p] of proposals.entries()) p.call.quote = i + 1 + ". " + p.call.quote
-        const run = batch(file, proposals, shared, atCommit)
-        // when
-        const all = await run()
-        // then
-        const where = "seed " + seed + " " + JSON.stringify(proposals)
-        const scopes = new Map<string, string>(rules.map((r) => [r.id, r.scope]))
-        const events = parseLog(all.log).ops
-        for (const op of events) {
-          if (!("scope" in op)) continue
-          if (scopes.has(op.id)) expect(scopes.get(op.id), where).toBe(op.scope)
-          if ((op.op === "new" || op.op === "again") && op.t > 1) {
-            const receipt = events.find((s) => s.op === "source" && s.key === op.key && s.id === op.id)
-            const source = shared
-              ? proposals.findIndex((p) => receipt?.op === "source" && receipt.quote === p.call.quote)
-              : Number(JSON.parse(op.key)[0])
-            expect(op.scope, where).toBe(proposals[source]?.scope)
-          }
-          scopes.set(op.id, op.scope)
-        }
-        if (!all.refused.size) continue
-        const kept = await run(all.refused)
-        expect(kept.log, where).toBe(all.log)
-        expect(kept.asked, where).toEqual(all.asked.filter((i) => !all.refused.has(i)))
-        for (const i of kept.asked) expect(kept.targets.get(i), where).toBe(all.targets.get(i))
-        expect(kept.unanswered, where).toBe(all.unanswered)
-      }
+      for (let seed = Math.max(6, start); seed < start + 50; seed++) await compare(file, seed)
     }),
 )

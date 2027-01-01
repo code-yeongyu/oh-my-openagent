@@ -1,7 +1,7 @@
 import {
   admitAgreement,
   BatchExtensions,
-  checkedAgreement,
+  agreementTargetScope,
   agreementQuote,
   DEFAULT_AGREEMENTS_POLICY,
   factsRecordsHash,
@@ -42,6 +42,7 @@ export async function checkAgreements(
       continue
     }
     const key = factsRecordsHash([], [record])
+    const scope = agreementTargetScope(candidate, context)
     if (needsAgreementCheck(decision)) {
       const { sessionId, messageId } = candidate.source
       const entry = payload.entries.find(
@@ -68,9 +69,9 @@ export async function checkAgreements(
       const check = confirmation(answer, cited.text, previous)
       if (!check) unanswered = true
       if (!check || check === "no") continue
-      checks[key] = checkedAgreement(check, candidate, context)
+      checks[key] = scope ? { verdict: check, scope } : check
       if (check === "no_target") decision = admitAgreement(candidate, { ...context, missingMatter: true })
-    } else if (!checks[key]) checks[key] = checkedAgreement("bypass", candidate, context)
+    } else if (!checks[key]) checks[key] = scope ? { verdict: "bypass", scope } : "bypass"
     extensions.record(candidate, decision)
     ops.push(...decision.ops)
   }

@@ -842,3 +842,51 @@ test("#given York, London, and Paris #when Paris is named again #then the rule i
   expect(result).toMatchObject({ outcome: "restated", id })
   expect(view().retired).toHaveLength(0)
 })
+
+test("#given two people at capacity #when a new rule would displace the other person's rule #then only a conflict is recorded", () => {
+  // given
+  const { say, admit, view } = ledger()
+  say("first", { ...owner("Label reports"), sender: partner })
+  admit("first", { text: "Label", about: "reports" })
+  const before = view().rules
+  say("next", owner("Sort mail", 3))
+  // when
+  const result = admit("next", { text: "Sort", about: "mail" }, 1)
+  // then
+  expect(result.outcome).toBe("held_conflict")
+  expect(result.ops.map((o) => o.op)).toEqual(["refuse"])
+  expect(view().rules).toEqual(before)
+})
+
+test.each(["extend", "restate", "replace"] as const)(
+  "#given two scopes in a matching row #when the proposal would write to both by %s #then the whole change becomes a conflict",
+  (action) => {
+    // given
+    const one = ledger()
+    const two = ledger()
+    for (const [i, device] of [one, two].entries()) {
+      device.say("device" + i, owner("Label reports and archives"))
+      device.admit("device" + i, { text: "Label", about: "reports, archives", applies: i ? "project" : "global" })
+    }
+    const { say, admit, view } = ledger(...one.ops, ...two.ops)
+    const joined = view().rows[0]
+    if (!joined || joined.ids.length !== 2) throw Error("Expected two independent ids")
+    say("base", owner("Label reports", 3))
+    const id = admit("base", { text: "Label", about: "reports", applies: joined.scope }).id
+    const before = view().rules
+    say("change", owner("Label reports and archives", 4))
+    // when
+    const result = admit(
+      "change",
+      action === "extend"
+        ? { action, id, about: "archives" }
+        : action === "restate"
+          ? { action, id: joined.id }
+          : { text: "Label", about: "reports, archives", applies: joined.scope, replaces: id },
+    )
+    // then
+    expect(result.outcome).toBe("held_conflict")
+    expect(result.ops.map((o) => o.op)).toEqual(["refuse"])
+    expect(view().rules).toEqual(before)
+  },
+)

@@ -104,26 +104,17 @@ export function parseAgreementRecordsJsonl(
 }
 
 type Verdict = "yes" | "no_target" | "bypass"
-export const targetFields = ["id", "replaces", "conflictsWith"] as const
-type TargetScopes = Partial<Record<(typeof targetFields)[number], AgreementScope>>
-export type AgreementCheck = Verdict | { verdict: Verdict; scopes: TargetScopes }
+export type AgreementCheck = Verdict | { verdict: Verdict; scope: AgreementScope }
 
-// A message id and its words determine a rule id. Neither fixes its scope.
-export function checkedAgreement(
-  verdict: Verdict,
-  candidate: AgreementCandidate,
+// Scope is absent from rule ids. A concurrent report can change it before the writer starts.
+export function targetScope(
+  { id, replaces, conflictsWith }: AgreementCandidate,
   { ops, policy }: Pick<AdmissionContext, "ops" | "policy">,
-): AgreementCheck {
-  if (!candidate.id && !candidate.replaces && !candidate.conflictsWith) return verdict
+) {
+  const target = replaces ?? conflictsWith ?? id
+  if (!target) return
   const view = project(ops, { threshold: policy.needsHumanThreshold })
-  const scopes: TargetScopes = {}
-  for (const field of targetFields) {
-    const id = candidate[field]
-    if (!id) continue
-    const row = [...view.rows, ...view.evicted, ...view.retired].find((row) => row.ids.includes(id))
-    if (row) scopes[field] = row.scope
-  }
-  return { verdict, scopes }
+  return [...view.rows, ...view.evicted, ...view.retired].find((row) => row.ids.includes(target))?.scope
 }
 
 // Recheck this at commit as the ledger may have changed since extraction.
