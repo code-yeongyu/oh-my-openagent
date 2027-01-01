@@ -3,6 +3,7 @@ import { execFile } from "node:child_process"
 import type { ToolDefinition } from "@code-yeongyu/senpi"
 import { Type, type Static } from "typebox"
 
+import { CURATED_READONLY_TOOL_NAME } from "../../agents/builtin/curated-readonly-tool-name"
 import { loadSenpiBarrel, senpiBarrel } from "../../lazy/senpi-barrel"
 
 const CurlProgram = Type.Literal("curl")
@@ -97,7 +98,7 @@ export function planCuratedReadonlyCommand(request: CuratedReadonlyRequest): Cur
   }
   if (request.program === "gh" && isReadonlyGitHub(args)) return { program: "gh", args }
   throw new CuratedReadonlyCommandError(
-    "The curated bash tool accepts read-only GitHub and HTTPS retrieval operations only.",
+    `The ${CURATED_READONLY_TOOL_NAME} tool accepts read-only GitHub and HTTPS retrieval operations only.`,
   )
 }
 
@@ -110,11 +111,15 @@ export function createCuratedReadonlyBashTool(
   // to the engine barrel. The barrel values below (truncateHead/formatSize/limits) are read
   // lazily inside execute, which warms the boundary first.
   return {
-    name: "bash",
+    name: CURATED_READONLY_TOOL_NAME,
     label: "Read-only research",
     description: "Run a structured read-only gh or curl request directly, without a shell or filesystem-writing flags.",
     promptSnippet: "Structured read-only remote research through gh or curl; arbitrary shell commands are unavailable.",
     parameters: CuratedReadonlyBashParams,
+    // The engine judges a call in the permission class of its tool's name. Until #18356 this tool was
+    // named `bash`, so presets, the user's own `bash` rules and stored grants decided its calls. It
+    // stays in that class: a renamed tool would otherwise slip past a `bash` deny rule.
+    permissionParser: () => [{ permission: "bash", patterns: ["*"], always: ["*"] }],
     execute: async (_toolCallId, input: CuratedReadonlyBashInput, signal) => {
       await loadSenpiBarrel()
       const command = planCuratedReadonlyCommand(input)
