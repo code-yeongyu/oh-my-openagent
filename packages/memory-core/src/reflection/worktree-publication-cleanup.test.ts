@@ -1,9 +1,11 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
-import { spawnSync } from "node:child_process"
+import { spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
+import { once } from "node:events"
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import * as fs from "../fs/resilient"
+import { getPidLiveness } from "../locks/process-identity"
 import { cleanupLinkFixtures, git } from "./completion-links.test-support"
 import { setup } from "./worktree-save.test-support"
 
@@ -13,7 +15,7 @@ for (const stage of ["checkout", "input", "index", "locked", "published"] as con
   test(`#given a publisher killed after creating the ${stage} files #when the next writer saves #then only abandoned scratch files disappear`, async () => {
     const { root, tree, validated, writer, run } = await setup("append")
     const common = join(root, ".git")
-    const child = spawnSync(
+    const child = spawn(
       process.execPath,
       [
         "-e",
@@ -21,15 +23,19 @@ for (const stage of ["checkout", "input", "index", "locked", "published"] as con
       import {withLock,createLockRecord,memoryWriterLockPath} from "../locks"
       import {publish} from "./worktree-publication"
       import {createNodeGitExec} from "../git/exec"
-      import {readdirSync} from "node:fs"
+      import {readdirSync,writeFileSync} from "node:fs"
       import {join} from "node:path"
       const [dir,head,commit,stage]=process.argv.slice(1)
       const common=join(dir,".git")
+      const stop=()=>{
+        writeFileSync(join(dir,"..","stopped"),stage)
+        process.kill(process.pid,"SIGKILL")
+      }
       const exec=createNodeGitExec()
       const tree={parent:{dir},commonConfigPath:join(common,"config"),
       exec:{async run(args,options){
         const result=await exec.run(args,options)
-        if(stage==="published" && args.includes("update-ref") && result.code===0)process.kill(process.pid,"SIGKILL")
+        if(stage==="published" && args.includes("update-ref") && result.code===0)stop()
         return result
       }},
       afterPublicationWrite(){
@@ -39,7 +45,7 @@ for (const stage of ["checkout", "input", "index", "locked", "published"] as con
           stage==="input"?names.some(n=>n.startsWith("omo-index-")&&n.endsWith(".input")):
           stage==="index"?names.some(n=>n.startsWith("omo-index-")&&!n.endsWith(".input")):
           stage==="locked"&&names.includes("index.lock")
-        if(reached)process.kill(process.pid,"SIGKILL")
+        if(reached)stop()
       }}
       await withLock(memoryWriterLockPath(join(dir,"../runtime/locks")),await createLockRecord("publisher"),()=>
         publish(tree,{head,commit},{attempts:1,delayMs:0,sleep:async()=>{}},false,"run-1",async()=>false))
@@ -49,9 +55,12 @@ for (const stage of ["checkout", "input", "index", "locked", "published"] as con
         validated.tipSha,
         stage,
       ],
-      { cwd: import.meta.dir, encoding: "utf8", timeout: 15000 },
+      { cwd: import.meta.dir, stdio: ["ignore", "ignore", "inherit"], timeout: 15000 },
     )
-    expect(child.signal, child.stderr).toBe("SIGKILL")
+    await once(child, "exit")
+    if (!child.pid) throw new Error("The publisher did not start")
+    expect(getPidLiveness(child.pid)).toBe("dead")
+    expect(readFileSync(join(root, "..", "stopped"), "utf8")).toBe(stage)
     const leftovers = readdirSync(common).filter((name) => /^omo-(checkout|index)-/.test(name))
     expect(leftovers).toHaveLength({ checkout: 1, input: 2, index: 3, locked: 2, published: 2 }[stage])
     const foreign = join(common, "omo-index-" + randomUUID() + ".save")
