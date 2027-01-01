@@ -192,7 +192,9 @@ test("#given the same words about the same thing #when only the exception differ
   const { admit, say } = ledger(rule(encode({ text: words, about: "code" })))
   say("m", owner(words, 5))
   expect(admit("m", { text: words, about: "code", except: ["spikes"] }).outcome).toBe("held_conflict")
-  expect(admit("m", { text: words, about: "documents" }).outcome).toBe("admitted")
+  expect(admit("m", { text: words, about: "documents" }).outcome).toBe("held_conflict")
+  say("separate", owner(words, 6))
+  expect(admit("separate", { text: words, about: "documents" }).outcome).toBe("admitted")
 })
 
 test("#given a full list of the person's rules #when one more or a replacement comes #then none is lost", () => {

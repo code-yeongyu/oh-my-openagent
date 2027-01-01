@@ -6,13 +6,24 @@ export function encode(value: Op): string {
   if (op === "asked") return JSON.stringify({ op, at: value.at, day: value.day, ids: [...new Set(value.ids)].sort() })
   const { t, id } = value
   switch (op) {
-    case "source":
-      return JSON.stringify({ op, t, key: value.key, id, speaker: value.speaker, quote: value.quote, span: value.span })
+    case "source": {
+      const { key, speaker, quote, span, receipts, event } = value
+      return JSON.stringify({ op, t, key, id, speaker, quote, span, receipts, event })
+    }
     case "add":
     case "restore":
       return JSON.stringify({ op, t, id, text: value.text, scope: value.scope })
     case "retire":
-      return JSON.stringify({ op, t, id, by: value.by, text: value.text, scope: value.scope, to: value.to })
+      return JSON.stringify({
+        op,
+        t,
+        id,
+        by: value.by,
+        text: value.text,
+        scope: value.scope,
+        to: value.to,
+        cause: value.cause,
+      })
     case "drop":
     case "ack":
       return JSON.stringify({ op, t, id, keys: [...new Set(value.keys)].sort(), shown: value.shown })
@@ -21,42 +32,21 @@ export function encode(value: Op): string {
       return JSON.stringify({ op, t, key: value.key, id, text: value.text, scope: value.scope })
     case "breach":
       return JSON.stringify({ op, t, key: value.key, id, text: value.text, base: value.base })
-    case "refuse":
-      return JSON.stringify({
-        op,
-        t,
-        key: value.key,
-        id,
-        text: value.text,
-        why: value.why,
-        quote: value.quote,
-        target: value.target,
-      })
-    case "answer":
-      return JSON.stringify({
-        op,
-        t,
-        key: value.key,
-        id,
-        speaker: value.speaker,
-        quote: value.quote,
-        result: value.result,
-      })
+    case "refuse": {
+      const { key, text, why, quote, target, span } = value
+      return JSON.stringify({ op, t, key, id, text, why, quote, target, span })
+    }
+    case "answer": {
+      const { key, speaker, quote, result, cause } = value
+      return JSON.stringify({ op, t, key, id, speaker, quote, result, cause })
+    }
     case "propose":
       return JSON.stringify({ op, t, key: value.key, id, reason: value.reason })
     case "evict":
-      return JSON.stringify({ op, t, id, keys: [...new Set(value.keys)].sort() })
-    case "seen":
-      return JSON.stringify({
-        op,
-        t,
-        id,
-        by: value.by,
-        text: value.text,
-        scope: value.scope,
-        n: value.n,
-        last: value.last,
-        over: value.over,
-      })
+      return JSON.stringify({ op, t, id, keys: [...new Set(value.keys)].sort(), cause: value.cause })
+    case "seen": {
+      const { by, text, scope, n, last, over } = value
+      return JSON.stringify({ op, t, id, by, text, scope, n, last, over })
+    }
   }
 }

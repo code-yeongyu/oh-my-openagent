@@ -22,26 +22,31 @@ export type HoldReason = (typeof HOLD_REASONS)[number]
 export type RuleOp =
   | (Message & {
       readonly op: "source"
+      readonly event?: "breach" | "propose"
       readonly speaker: AgreementSpeaker
       readonly quote?: string
       readonly span?: readonly [number, number]
+      readonly receipts?: readonly string[]
     })
   | (Target & Words & { readonly op: "add" | "restore" })
-  | (Target & Words & { readonly op: "retire"; readonly by: AgreementAuthor; readonly to?: string })
+  | (Target &
+      Words & { readonly op: "retire"; readonly by: AgreementAuthor; readonly to?: string; readonly cause?: string })
   | (Target & { readonly op: "drop" | "ack"; readonly keys: readonly string[]; readonly shown: number })
   | (Message & Words & { readonly op: "new" | "again" })
   | (Message & { readonly op: "breach"; readonly base: number; readonly text?: string })
   | (Message & { readonly op: "propose"; readonly reason: string })
-  | (Target & { readonly op: "evict"; readonly keys: readonly string[] })
+  | (Target & { readonly op: "evict"; readonly cause?: string; readonly keys: readonly string[] })
   | (Message & {
       readonly op: "refuse"
       readonly text: string
       readonly why?: HoldReason
       readonly target?: string
+      readonly span?: readonly [number, number]
       readonly quote?: string
     })
   | (Message & {
       readonly op: "answer"
+      readonly cause?: string
       readonly speaker: AgreementSpeaker
       readonly quote: string
       readonly result: "no" | "rule"
@@ -125,15 +130,19 @@ function known(input: unknown): input is Op {
       v.ids.every((id) => typeof id === "string" && /^[0-9a-f]{10}$/.test(id))
     )
   if (!validTime(v.t) || typeof v.id !== "string" || !/^[0-9a-f]{10}$/.test(v.id)) return false
+  if ((v.op === "retire" || v.op === "answer" || v.op === "evict") && v.cause !== undefined && !nonempty(v.cause))
+    return false
   const words = () => wording(v.text) && (v.scope === "global" || v.scope === "project")
   const author = () => v.by === "agent" || v.by === "human"
+  if ((v.op === "source" || v.op === "refuse") && v.span !== undefined) {
+    const { span } = v
+    if (!nonempty(v.quote) || !Array.isArray(span) || span.length !== 2 || !span.every(count) || span[1] <= span[0])
+      return false
+  }
   switch (v.op) {
     case "source":
-      if (v.span !== undefined) {
-        const { span } = v
-        if (!nonempty(v.quote) || !Array.isArray(span) || span.length !== 2 || !span.every(count) || span[1] <= span[0])
-          return false
-      }
+      if (v.event !== undefined && v.event !== "breach" && v.event !== "propose") return false
+      if (v.receipts !== undefined && (!Array.isArray(v.receipts) || !v.receipts.every(digest))) return false
       return nonempty(v.key) && isPerson(v.speaker) && (v.quote === undefined || nonempty(v.quote))
     case "add":
     case "restore":

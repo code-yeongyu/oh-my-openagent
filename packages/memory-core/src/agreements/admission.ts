@@ -1,4 +1,4 @@
-import { declinedMessages, speakerOf } from "./open-questions"
+import { cause, effectiveLog } from "./effective-log"
 import { question, answerQuestion } from "./questions"
 import { decideMessage, type AgreementAct, type Decision } from "./decide"
 import {
@@ -9,13 +9,12 @@ import {
   clashes,
   repeated,
   reportedRule,
-  priorConflict,
   ruleFields,
   sameSpeaker,
 } from "./admission-match"
 import { messageKey, messageRuleId, type AgreementSpeaker, type HoldReason, type Op } from "./ops"
-import { project, type Projection } from "./project"
-import { encode, ended, speakerId, speakerName, type RowFields } from "./row-fields"
+import { project } from "./project"
+import { encode, ended, speakerId, speakerName } from "./row-fields"
 import type { AgreementScope, AgreementSourceEvent, AgreementsPolicy } from "./types"
 
 export { agreementQuote } from "./admission-match"
@@ -83,7 +82,9 @@ export interface AdmissionResult {
 
 /** The only way from something somebody said to a rule. The first matching check decides. */
 export function admitAgreement(candidate: AgreementCandidate, context: AdmissionContext): AdmissionResult {
-  const { ops, policy, now = Date.now() } = context
+  const { policy, now = Date.now() } = context
+  const log = effectiveLog(context.ops)
+  const { ops, held } = log
   const { sessionId, messageId } = candidate.source
   const said = context.evidence(sessionId, messageId)
   if (said?.origin === "agent") return none("held_not_person")
@@ -94,116 +95,96 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   const from = said.sender && speakerName(said.sender)
   const fields = ruleFields(candidate, from)
   const t = Date.parse(said.sentAt ?? "")
-  const ask = (why: HoldReason, text = fields && encode(fields), target?: string): AdmissionResult =>
-    text === undefined
-      ? none(`held_${why}`)
-      : question(
-          why,
-          text,
-          messageId,
-          Number.isFinite(t) ? t : now,
-          ops,
-          quote,
-          target ?? candidate.replaces ?? candidate.conflictsWith,
-        )
+  const evidence = { messageId, t: Number.isFinite(t) ? t : now, quote, span }
+  const ask = (
+    why: HoldReason,
+    text = fields && encode(fields),
+    target = candidate.replaces ?? candidate.conflictsWith,
+  ): AdmissionResult => (text === undefined ? none(`held_${why}`) : question(why, text, evidence, ops, target))
   const answering = candidate.question !== undefined || candidate.decline
   if (said.origin !== "person" || !Number.isFinite(t)) return answering ? none("held_not_said") : ask("unknown_speaker")
 
-  if (declinedMessages(ops).has(speakerOf(messageKey(messageId, t), from))) return none("held_outdated")
   const options = { threshold: policy.needsHumanThreshold, limit: policy.maxItems, now }
-  const view = project(ops, options)
-  const admit = () => admitRule(candidate, context, { from, t, quote, span, message, ask, options, view, fields })
+  const view = project(log, options)
   if (answering) return answerQuestion(candidate, view, ops, now, from, t, quote, admit)
   return admit()
-}
 
-function admitRule(
-  candidate: AgreementCandidate,
-  context: AdmissionContext,
-  verified: {
-    fields: RowFields | undefined
-    from: string | undefined
-    t: number
-    quote: string
-    span: readonly [number, number]
-    message: string
-    ask: (why: HoldReason, text?: string, target?: string) => AdmissionResult
-    options: { threshold: number; limit: number; now: number }
-    view: Projection
-  },
-): AdmissionResult {
-  const { ops, picture } = context
-  const { sessionId, messageId } = candidate.source
-  const { from, t, quote, span, message, ask, options, view, fields } = verified
-  const { now } = options
-  const speaker: AgreementSpeaker = from === undefined ? "person" : `person:${speakerId(from)}`
+  function admit(): AdmissionResult {
+    const { picture } = context
+    const speaker: AgreementSpeaker = from === undefined ? "person" : `person:${speakerId(from)}`
 
-  const decide = (act: AgreementAct, before: readonly Op[] = ops) =>
-    decideMessage(before, { source: candidate.source, sentAt: t, speaker, quote, span, ...act }, options, picture)
+    const decide = (act: AgreementAct, before: readonly Op[] = context.ops) =>
+      decideMessage(before, { source: candidate.source, sentAt: t, speaker, quote, span, ...act }, options, picture)
 
-  const active = [...view.rows, ...view.evicted]
-  const all = [...active, ...view.retired]
-  const named = (id: string | undefined, rows = active) => rows.find((row) => id !== undefined && row.ids.includes(id))
+    const active = [...view.rows, ...view.evicted]
+    const all = [...active, ...view.retired]
+    const named = (id: string | undefined, rows = active) =>
+      rows.find((row) => id !== undefined && row.ids.includes(id))
 
-  if (candidate.action === "broken" || candidate.action === "propose-retire") {
-    const rule = named(candidate.id)
-    if (!rule) return none("unknown_rule")
-    if (!sameSpeaker(rule, from)) return none("held_other_speaker")
-    if (candidate.action === "broken") return landed("broken", decide({ op: "breach", id: rule.id }), rule.id)
-    const reason = candidate.reason?.trim()
-    return reason ? landed("proposed", decide({ op: "propose", id: rule.id, reason }), rule.id) : none("held_not_said")
+    if (candidate.action === "broken" || candidate.action === "propose-retire") {
+      const rule = named(candidate.id)
+      if (!rule) return none("unknown_rule")
+      if (!sameSpeaker(rule, from)) return none("held_other_speaker")
+      if (candidate.action === "broken") return landed("broken", decide({ op: "breach", id: rule.id }), rule.id)
+      const reason = candidate.reason?.trim()
+      return reason
+        ? landed("proposed", decide({ op: "propose", id: rule.id, reason }), rule.id)
+        : none("held_not_said")
+    }
+
+    // "new" together with the id of a rule can mean three things. The model has to say which.
+    if (candidate.action === "new" && candidate.replaces === undefined && named(candidate.id, all))
+      return none("unclear_action")
+
+    const words = fields ? encode(fields) : named(candidate.id, all)?.text
+    const stop = words && held({ key: messageKey(messageId, t), text: words, span, id: candidate.id })
+    if (stop) {
+      if (candidate.until === "task" || (fields && ended(fields, now))) return none("held_task_only")
+      return stop.until > stop.t ? none("held_outdated") : { ...none("held_conflict"), id: stop.id }
+    }
+    const old = named(candidate.replaces)
+    if (candidate.action === "new" && fields && (!old || sameSpeaker(old, from))) {
+      const id = reportedRule(ops, messageKey(messageId, t), fields, speaker, quote, message)
+      if (id) return { ...none("repeated"), id }
+    }
+    const same = repeated(candidate, all, from, fields)
+    if (same && (!old || same === old)) {
+      const { id, text } = same
+      // Both would apply again, the old rule and the one that replaced it.
+      const successor = liveReplacement(same, ops, view)
+      if (successor) return ask("conflict", text, successor)
+      const scope = old ? (candidate.applies ?? same.scope) : same.scope
+      if (scope !== same.scope && same.by === "human") return ask("conflict")
+      if (scope !== same.scope && t <= lastWord(same, ops)) return none("held_outdated")
+      return landed(scope === same.scope ? "restated" : "superseded", decide({ op: "instruction", text, scope }), id)
+    }
+    if (!fields) return none("unknown_rule")
+    if (candidate.until === "task" || ended(fields, now)) return none("held_task_only")
+    const { aboutMessageId } = candidate
+    if (!fields.about || (aboutMessageId !== undefined && !context.evidence(sessionId, aboutMessageId)))
+      return ask("no_target")
+
+    const scope = candidate.applies ?? "project"
+    const instruction = { op: "instruction", text: encode(fields), scope } as const
+    if (old && replaceable(old, fields, scope, from)) {
+      if (t <= lastWord(old, ops)) return none("held_outdated")
+      const retired = old.ids.map(
+        (id) => ({ op: "retire", t, id, by: "agent", text: old.text, scope: old.scope }) as const,
+      )
+      const decision = decide(instruction, [...context.ops, ...retired])
+      const to = firstId(decision)
+      if (decision.outcome === "refuse" || to === undefined) return landed("superseded", decision, to)
+      const link = cause(to, messageKey(messageId, t))
+      const changes = [...decision.ops, ...retired.map((op) => ({ ...op, to, cause: link }))]
+      // An older message can't bring back a rule that was retired after it. Then nothing would be left.
+      if (project([...context.ops, ...changes], options).rules.get(to)?.state !== "live") return none("held_outdated")
+      return landed("superseded", { ...decision, ops: changes }, to)
+    }
+    const { replaces, conflictsWith } = candidate
+    const target = replaces ?? conflictsWith ?? active.find((row) => clashes(row, fields))?.id
+    if (target !== undefined) return ask("conflict", undefined, target)
+    return landed("admitted", decide(instruction))
   }
-
-  // "new" together with the id of a rule can mean three things. The model has to say which.
-  if (candidate.action === "new" && candidate.replaces === undefined && named(candidate.id, all))
-    return none("unclear_action")
-
-  const old = named(candidate.replaces)
-  if (candidate.action === "new" && fields && (!old || sameSpeaker(old, from))) {
-    const id = reportedRule(ops, messageKey(messageId, t), fields, speaker, quote, message)
-    if (id) return { ...none("repeated"), id }
-  }
-  const conflict = priorConflict(ops, messageKey(messageId, t), from, fields, quote, candidate.replaces ?? candidate.id)
-  if (conflict) {
-    if (candidate.until === "task" || (fields && ended(fields, now))) return none("held_task_only")
-    return { ...none("held_conflict"), id: conflict }
-  }
-  const same = repeated(candidate, all, from, fields)
-  if (same && (!old || same === old)) {
-    const { id, text } = same
-    // Both would apply again, the old rule and the one that replaced it.
-    const successor = liveReplacement(same, ops, view)
-    if (successor) return ask("conflict", text, successor)
-    const scope = old ? (candidate.applies ?? same.scope) : same.scope
-    if (scope !== same.scope && same.by === "human") return ask("conflict")
-    if (scope !== same.scope && t <= lastWord(same, ops)) return none("held_outdated")
-    return landed(scope === same.scope ? "restated" : "superseded", decide({ op: "instruction", text, scope }), id)
-  }
-  if (!fields) return none("unknown_rule")
-  if (candidate.until === "task" || ended(fields, now)) return none("held_task_only")
-  const { aboutMessageId } = candidate
-  if (!fields.about || (aboutMessageId !== undefined && !context.evidence(sessionId, aboutMessageId)))
-    return ask("no_target")
-
-  const scope = candidate.applies ?? "project"
-  const instruction = { op: "instruction", text: encode(fields), scope } as const
-  if (old && replaceable(old, fields, scope, from)) {
-    if (t <= lastWord(old, ops)) return none("held_outdated")
-    const retired = old.ids.map(
-      (id) => ({ op: "retire", t, id, by: "agent", text: old.text, scope: old.scope }) as const,
-    )
-    const decision = decide(instruction, [...ops, ...retired])
-    const to = firstId(decision)
-    if (decision.outcome === "refuse" || to === undefined) return landed("superseded", decision, to)
-    const changes = [...decision.ops, ...retired.map((op) => ({ ...op, to }))]
-    // An older message can't bring back a rule that was retired after it. Then nothing would be left.
-    if (project([...ops, ...changes], options).rules.get(to)?.state !== "live") return none("held_outdated")
-    return landed("superseded", { ...decision, ops: changes }, to)
-  }
-  const { replaces, conflictsWith } = candidate
-  const target = replaces ?? conflictsWith ?? active.find((row) => clashes(row, fields))?.id
-  if (target !== undefined) return ask("conflict", undefined, target)
-  return landed("admitted", decide(instruction))
 }
 
 /** The id a new rule gets. A writer that finds the rule already there can map later proposals that name this id. */

@@ -26,7 +26,7 @@ export function locateQuote(value: string, text: string | undefined) {
   const message = maskedWords(text)
   const quote = maskedWords(value)
   const start = message.indexOf(quote)
-  if (start >= 0) return { quote, message, span: [start, start + quote.length] as const }
+  if (start >= 0) return { quote, message, span: [start, message.lastIndexOf(quote) + quote.length] as const }
 }
 
 export function ruleFields(candidate: AgreementCandidate, from: string | undefined): RowFields | undefined {
@@ -101,7 +101,8 @@ export function reportedRule(
   if (!matching.size) return
   let prior: string | undefined
   for (const op of ops) {
-    if (op.op !== "source" || op.key !== key || op.speaker !== speaker || !op.quote || !matching.has(op.id)) continue
+    if (op.op !== "source" || op.event || op.key !== key || op.speaker !== speaker || !op.quote || !matching.has(op.id))
+      continue
     const saved = op.span ? message.slice(...op.span) : op.quote
     if (!saved.startsWith(op.quote) || (!quote.includes(saved) && !saved.includes(quote))) continue
     if (prior === undefined || op.id < prior) prior = op.id
@@ -121,17 +122,15 @@ export function replaceable(old: Row, next: RowFields, scope: AgreementScope, fr
 
 export function liveReplacement(row: Row, ops: readonly Op[], view: Projection): string | undefined {
   if (!view.retired.includes(row)) return
-  const successors = new Map<string, Set<string>>()
-  for (const op of ops) {
-    if (op.op !== "retire" || !op.to) continue
-    const targets = successors.get(op.id) ?? new Set<string>()
-    targets.add(op.to)
-    successors.set(op.id, targets)
-  }
+  const successors = Map.groupBy(
+    ops.filter((o) => o.op === "retire"),
+    (o) => o.id,
+  )
   const pending = new Set(row.ids)
   const live: string[] = []
   for (const id of pending) {
-    for (const next of successors.get(id) ?? []) {
+    for (const { to: next } of successors.get(id) ?? []) {
+      if (!next) continue
       const state = view.rules.get(next)?.state
       if (state === "live") live.push(next)
       if (state === "retired") pending.add(next)
@@ -153,22 +152,4 @@ export function lastWord(row: Row, ops: readonly Op[]): number {
 export function clashes(row: Row, next: RowFields): boolean {
   const { text, about } = fieldsOf(row)
   return sameSpeaker(row, next.from) && plain(text) === plain(next.text) && plain(about) === plain(next.about)
-}
-
-export function priorConflict(
-  ops: readonly Op[],
-  key: string,
-  from: string | undefined,
-  fields: RowFields | undefined,
-  quote: string,
-  target?: string,
-) {
-  for (const op of ops) {
-    if (op.op !== "refuse" || op.why !== "conflict" || op.key !== key || !sameSpeaker(op, from)) continue
-    if (target && op.target === target) return op.id
-    if (op.quote && !quote.includes(op.quote) && !op.quote.includes(quote)) continue
-    const old = decode(op.text)
-    if (fields && (old.about ? plain(old.about) === plain(fields.about) : plain(old.text) === plain(fields.text)))
-      return op.id
-  }
 }

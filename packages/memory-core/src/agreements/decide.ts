@@ -5,7 +5,8 @@ import { canonicalInput, decode, ended, validateNewText, withCreationFields } fr
 import { isPerson, messageKey, messageRuleId, recordedMessage, validTime, type Op, type RuleOp } from "./ops"
 import { waitingRows } from "./picture"
 import { project, type Projection, type Row, type Rule } from "./project"
-import { clearTime, currentHistory } from "./sightings"
+import { cause, effectiveLog } from "./effective-log"
+import { clearTime } from "./sightings"
 import { redactSecretLikeMaterial } from "../sync/redact"
 import { DEFAULT_AGREEMENTS_POLICY, type AgreementScope, type AgreementSourceEvent } from "./types"
 
@@ -48,8 +49,9 @@ function checkedInput(value: string) {
 
 export function decideCommand(ops: readonly Op[], command: AgreementCommand, now: number): Decision<RuleOp> {
   if (command.op === "add") command = { ...command, text: checkedInput(command.text) }
-  ops = currentHistory(ops)
-  const view = project(ops, { threshold: DEFAULT_AGREEMENTS_POLICY.needsHumanThreshold })
+  const log = effectiveLog(ops)
+  const view = project(log, { threshold: DEFAULT_AGREEMENTS_POLICY.needsHumanThreshold })
+  ops = log.ops
   let t = now
   for (const op of ops) if ("t" in op && op.op !== "source") t = Math.max(t, op.t + 1)
   if (!validTime(t))
@@ -109,8 +111,10 @@ export function decideMessage(
   if (!validTime(t)) return { outcome: "unknown-time", ops: [] }
   const { source } = message
   const key = messageKey(source.messageId, t)
-  ops = currentHistory(ops)
-  const before = project(ops, { threshold })
+  const raw = ops
+  const log = effectiveLog(raw)
+  const before = project(log, { threshold })
+  ops = log.ops
   const usedOnLiteral = ({ id, literal }: Rule) => {
     if (!literal) return false
     const ev = sourceEventKey(id, source)
@@ -125,6 +129,7 @@ export function decideMessage(
   const changes: RuleOp[] = []
   if (message.op === "instruction") {
     const { text, scope } = message
+    if (log.held({ key, text, span: message.span })) return ignored
     const normalized = normalizeAgreementText(text)
     if (
       ops.some(
@@ -156,9 +161,9 @@ export function decideMessage(
     }
   const first = changes[0]
   if (!first) return ignored
-  const after = project([...ops, ...changes], { threshold })
+  const after = project({ ...log, ops: [...ops, ...changes] }, { threshold })
   if (message.op === "instruction") {
-    const waiting = waitingRows(picture, ops)
+    const waiting = waitingRows(picture, raw)
       .filter((row) => !ended(row, now))
       .map((item) => normalizeAgreementText(item.text, item.literal))
     const size = (view: Projection) =>
@@ -181,22 +186,24 @@ export function decideMessage(
           ops: duplicate("refuse", id) ? [] : [{ op: "refuse", t, key, id, text }],
         }
       }
-      changes.push(...evict(ops, row, after, t))
+      changes.push(...evict(ops, row, after, t).map((o) => (message.span ? { ...o, cause: cause(first.id, key) } : o)))
     }
   }
   const { speaker } = message
   const words = message.quote && redactSecretLikeMaterial(message.quote)
   const quote = words && Array.from(words).slice(0, 240).join("")
-  // Only a clipped quote needs its offsets in the normalized message for a later reporter.
-  const span = quote !== words ? message.span : undefined
+  const span = message.span
   const receipts = new Set<string>()
   for (const change of changes.filter(recordedMessage)) {
     const { id } = change
-    receipts.add(sourceEventKey(id, source))
+    const events = [sourceEventKey(id, source)]
     const rule = after.rules.get(id)
-    if (rule) receipts.add(sourceEventKey(releasedAgreementId(rule.text), source))
-    if (isPerson(speaker))
-      changes.push({ op: "source", t, key, id, speaker, ...(quote && { quote }), ...(span && { span }) })
+    if (rule) events.push(sourceEventKey(releasedAgreementId(rule.text), source))
+    for (const event of events) receipts.add(event)
+    if (!isPerson(speaker)) continue
+    const event = span && (change.op === "breach" || change.op === "propose") ? change.op : undefined
+    const evidence = span && quote ? ({ span, receipts: events, event } as const) : {}
+    changes.push({ op: "source", t, key, id, speaker, ...(quote && { quote }), ...evidence })
   }
   const used = Array.from(receipts, (ev): Op => ({ op: "used", ev }))
   return { outcome: first.op, ops: [...changes, ...used] }

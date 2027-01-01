@@ -1,5 +1,6 @@
-import { openQuestions, withoutDeclined } from "./open-questions"
-import { currentHistory, estimateCount, latestSighting } from "./sightings"
+import { effectiveLog } from "./effective-log"
+import { openQuestions } from "./open-questions"
+import { estimateCount, latestSighting } from "./sightings"
 import { normalizeAgreementText } from "./format"
 import { withCreationFields } from "./row-fields"
 import { compareOps, type Op, type RuleOp } from "./ops"
@@ -37,24 +38,12 @@ export function creation(op: Op): boolean {
   return op.op === "add" || op.op === "new" || op.op === "seen"
 }
 
-function reduceRule(
-  history: RuleOp[],
-  threshold: number,
-  drops: Map<string, number>,
-  declinedAt?: number,
-): Rule | undefined {
+function reduceRule(history: RuleOp[], threshold: number, drops: Map<string, number>, root?: RuleOp): Rule | undefined {
   history.sort(compareOps)
-  // After a decline, a later decision establishes the row. Keep its original
-  // operation so a restore takes ownership and a restatement reactivates it.
-  const first = history.find((op) =>
-    declinedAt === undefined
-      ? creation(op)
-      : op.t > declinedAt &&
-        (op.op === "again" || op.op === "restore" || op.op === "add" || (op.op === "seen" && op.by === "human")),
-  )
+  const first = root ?? history.find(creation)
   if (!first || !("scope" in first)) return
   const { id } = first
-  const own = declinedAt !== undefined ? first : history.find((o) => o.op === "new" || o.op === "add")
+  const own = root ?? history.find((o) => o.op === "new" || o.op === "add")
   const original = own && own.op !== "seen" && "scope" in own ? own.text : undefined
   const literal = original === undefined
   const sightings = history.filter((o) => o.op === "seen")
@@ -172,20 +161,18 @@ function show(rules: Rule[]): Row[] {
   return [...groups.values()]
 }
 
-export function project(ops: readonly Op[], { threshold }: { threshold: number }): Projection {
-  const filtered = withoutDeclined(ops)
-  ops = filtered.ops
-  const histories = new Map<string, RuleOp[]>()
-  for (const op of currentHistory(ops)) {
-    if (op.op === "answer" || op.op === "asked" || op.op === "source" || op.op === "used") continue
-    const history = histories.get(op.id)
-    if (history) history.push(op)
-    else histories.set(op.id, [op])
-  }
+export function project(
+  input: readonly Op[] | ReturnType<typeof effectiveLog>,
+  { threshold }: { threshold: number },
+): Projection {
+  const filtered = "ops" in input ? input : effectiveLog(input)
+  const { ops } = filtered
+  const actions = ops.filter((o) => o.op !== "asked" && o.op !== "used" && o.op !== "source" && o.op !== "answer")
+  const histories = Map.groupBy<string, RuleOp>(actions, (o) => o.id)
   const drops = new Map<string, number>()
   const rules = new Map<string, Rule>()
   for (const [id, history] of histories) {
-    const rule = reduceRule(history, threshold, drops, filtered.declined.get(id))
+    const rule = reduceRule(history, threshold, drops, filtered.roots.get(id))
     if (rule) rules.set(id, rule)
   }
   // Open breaches follow a rule to the one that replaced it, also those another device recorded meanwhile.
@@ -201,7 +188,7 @@ export function project(ops: readonly Op[], { threshold }: { threshold: number }
     if (!open.length) continue
     const history = [...next, ...open]
     histories.set(to, history)
-    const rule = reduceRule(history, threshold, drops, filtered.declined.get(to))
+    const rule = reduceRule(history, threshold, drops, filtered.roots.get(to))
     if (rule) rules.set(to, rule)
   }
   const rows = (state: Rule["state"]) => show([...rules.values()].filter((rule) => rule.state === state))
@@ -211,7 +198,7 @@ export function project(ops: readonly Op[], { threshold }: { threshold: number }
     rows: rows("live"),
     retired: rows("retired"),
     evicted: rows("evicted"),
-    refused: openQuestions(ops),
+    refused: openQuestions(ops, filtered.closed),
   }
 }
 

@@ -1,91 +1,38 @@
 import { normalizeAgreementText } from "./format"
-import { decode, speakerId } from "./row-fields"
+import { decode } from "./row-fields"
+import { speaker } from "./effective-log"
 import { compareOps, type Op } from "./ops"
-import type { Refusal } from "./project"
 
-export function speakerOf(key: string, from?: string) {
-  return JSON.stringify([key, from ? "person:" + speakerId(from) : "person"])
-}
+const words = (text: string) => JSON.stringify([speaker(text), normalizeAgreementText(decode(text).text, true)])
+const report = (o: { key: string; text: string }) => JSON.stringify([o.key, normalizeAgreementText(o.text)])
 
-function answers(ops: readonly Op[], onlyNo = false) {
-  const closed = new Map<string, number>()
-  for (const op of ops) {
-    if (op.op !== "answer" || (onlyNo && op.result !== "no")) continue
-    const key = JSON.stringify([op.id, op.speaker])
-    closed.set(key, Math.max(op.t, closed.get(key) ?? -Infinity))
-  }
-  return closed
-}
-
-export function declinedMessages(ops: readonly Op[]) {
-  const closed = answers(ops, true)
-  const keys = new Map<string, number>()
-  if (!closed.size) return keys
-  for (const op of ops) {
-    if (op.op !== "refuse") continue
-    const { from } = decode(op.text)
-    const t = closed.get(speakerOf(op.id, from))
-    const key = speakerOf(op.key, from)
-    if (t !== undefined && t > op.t) keys.set(key, Math.max(t, keys.get(key) ?? -Infinity))
-  }
-  return keys
-}
-
-// A disconnected device can have saved the refused message, including a linked retirement.
-export function withoutDeclined(ops: readonly Op[]) {
-  const keys = declinedMessages(ops)
-  const declined = new Map<string, number>()
-  if (!keys.size) return { ops, declined }
-  const blocked = new Set<string>()
-  const kept = ops.filter((op) => {
-    if (op.op !== "new" && op.op !== "again") return true
-    const no = keys.get(speakerOf(op.key, decode(op.text).from))
-    if (no === undefined) return true
-    if (op.op === "new") declined.set(op.id, no)
-    blocked.add(JSON.stringify([op.id, op.t]))
-    return false
-  })
-  return {
-    declined,
-    ops: kept.filter((op) => op.op !== "retire" || !op.to || !blocked.has(JSON.stringify([op.to, op.t]))),
-  }
-}
-
-function questionWords(row: string) {
-  const { text, from } = decode(row)
-  return speakerOf(normalizeAgreementText(text, true), from)
-}
-
-export function openQuestions(ops: readonly Op[]) {
-  const refused = new Map<string, Refusal>()
-  const admitted = new Set<string>()
+export function openQuestions(ops: readonly Op[], closed: ReadonlySet<string>) {
+  const refused = ops.filter((o) => o.op === "refuse").sort(compareOps)
+  const latest = new Map(refused.map((o) => [o.id, o]))
+  for (const o of refused) if (o.why === "conflict") latest.set(o.id, o)
+  const admitted = new Set(closed)
   const repeated = new Set<string>()
-  const closed = answers(ops)
   const retirements = new Map<string, number>()
   const answered = new Map<string, number>()
   for (const op of ops) {
-    if (op.op === "refuse") {
-      const prior = refused.get(op.id)
-      if (!prior || compareOps(op, prior) > 0) refused.set(op.id, op)
+    if (op.op === "answer" && op.result === "rule") {
+      const question = latest.get(op.id)
+      if (question && op.t > question.t && op.speaker === speaker(question.text)) admitted.add(op.id)
     }
     if (op.op === "new") admitted.add(op.id)
-    if (op.op === "again") repeated.add(JSON.stringify([op.key, normalizeAgreementText(op.text)]))
+    if (op.op === "again") repeated.add(report(op))
     if (op.op === "retire") {
-      const key = speakerOf(op.id, decode(op.text).from)
+      const key = op.id + speaker(op.text)
       retirements.set(key, Math.max(op.t, retirements.get(key) ?? -Infinity))
     }
     if (op.op === "add" || op.op === "new" || op.op === "restore") {
-      const words = questionWords(op.text)
-      answered.set(words, Math.max(op.t, answered.get(words) ?? -Infinity))
+      const key = words(op.text)
+      answered.set(key, Math.max(op.t, answered.get(key) ?? -Infinity))
     }
   }
-  return [...refused.values()]
-    .filter((op) => {
-      const { from } = decode(op.text)
-      if (op.target && (retirements.get(speakerOf(op.target, from)) ?? -Infinity) >= op.t) return false
-      return (closed.get(speakerOf(op.id, from)) ?? -Infinity) <= op.t
-    })
-    .filter((op) => !admitted.has(op.id) && !repeated.has(JSON.stringify([op.key, normalizeAgreementText(op.text)])))
-    .filter((op) => !op.why || op.why === "conflict" || (answered.get(questionWords(op.text)) ?? -Infinity) < op.t)
-    .sort(compareOps)
+  return refused.filter((o) => {
+    if (latest.get(o.id) !== o || admitted.has(o.id) || repeated.has(report(o))) return false
+    if (o.target && (retirements.get(o.target + speaker(o.text)) ?? -Infinity) >= o.t) return false
+    return !o.why || o.why === "conflict" || (answered.get(words(o.text)) ?? -Infinity) < o.t
+  })
 }

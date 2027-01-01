@@ -1,34 +1,9 @@
 import { expect, test } from "bun:test"
-import { admitAgreement, type AgreementCandidate } from "./admission"
 import { decideCommand } from "./decide"
-import { line, parseLog, type Op } from "./ops"
-import { project } from "./project"
 import { draw, takeOver } from "./picture"
 import { parseAgreementsLedger, serializeAgreementsLedger } from "./format"
-import { pickAgreementQuestions } from "./questions"
-import { DEFAULT_AGREEMENTS_POLICY as policy } from "./types"
-
-const start = Date.UTC(2027, 0, 1)
+import { history, start } from "./question-ledger.test-support"
 const day = 86400000
-
-function history() {
-  const ops: Op[] = []
-  const view = () => project(ops, { threshold: 3 })
-  function save(messageId: string, t: number, fields: Partial<AgreementCandidate>, now = t) {
-    const result = admitAgreement(
-      { action: "new", date: "2027-01-01", quote: messageId, source: { sessionId: "s", messageId }, ...fields },
-      { ops, policy, now, evidence: () => ({ origin: "person", text: messageId, sentAt: new Date(t).toISOString() }) },
-    )
-    ops.push(...result.ops)
-    return result
-  }
-  function ask() {
-    const batch = pickAgreementQuestions(ops, 3, start + 10)
-    if (!batch) throw Error("Missing question")
-    ops.push(...parseLog(line(batch.line)).ops)
-  }
-  return { ops, view, save, ask }
-}
 
 for (const when of ["never", "before", "same instant", "expired"]) {
   test(`#given a hold #when answered outside its window (${when}) #then nothing changes`, () => {
@@ -187,4 +162,27 @@ test("a separate quote about the same subject remains independent of a held conf
   expect(lint.outcome).toBe("admitted")
   expect(view().refused).toHaveLength(1)
   expect(view().rows).toHaveLength(2)
+})
+
+test("a declined replacement cannot become a successor link when both rules are later independent", () => {
+  // given
+  const a = history()
+  const b = history()
+  const wait = { text: "Wait", about: "C" }
+  const check = { text: "Check", about: "C" }
+  const old = a.save("First", start, wait).id
+  if (!old) throw Error("Missing Wait")
+  b.ops.push(...a.ops)
+  const question = a.save("Change", start + 1, { ...check, conflictsWith: old }).id
+  a.ask()
+  a.save("No", start + 11, { question, decline: true })
+  b.save("Change", start + 1, { ...check, replaces: old })
+  b.save("Independently", start + 12, check)
+  // when
+  a.ops.push(...b.ops)
+  a.ops.push(...decideCommand(a.ops, { op: "retire", id: old }, start + 13).ops)
+  const repeat = a.save("Again", start + 14, wait)
+  // then
+  expect(repeat.outcome).toBe("restated")
+  expect(a.view().rows).toHaveLength(2)
 })
