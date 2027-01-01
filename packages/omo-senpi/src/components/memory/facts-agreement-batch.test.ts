@@ -110,9 +110,11 @@ test("a missing limit and conflicting new statements produce questions without a
   const newRule = { text: "Label", about: "drafts" }
   // when
   const partial = await checked([], [], [newRule], "no")
+  const unrestricted = await checked([], [], [newRule], "none")
   const conflict = await checked([], [], [newRule, { ...newRule, text: "Never label" }])
   // then
   for (const result of [partial, conflict]) expect(result.added).toMatchObject([{ op: "refuse", why: "conflict" }])
+  expect(unrestricted.added.filter((o) => o.op === "new")).toHaveLength(1)
   expect((await checked([], [], [newRule])).added.filter((o) => o.op === "new")).toHaveLength(1)
 })
 

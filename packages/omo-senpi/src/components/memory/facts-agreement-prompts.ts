@@ -40,8 +40,11 @@ Return only JSON {"before":"current practice","after":"requested practice","diff
 
 **2. What is it about?** Name the matter with the words of the conversation ("commit messages", "the test server"). If the person only points at it ("those", "it", "그거") and no earlier turn you see says what is meant, or if nobody named a matter, leave it empty. Don't guess.
 
-Compare the whole turn and any question approved by it with the proposed rule. Every exception, end, area and project restriction must be preserved. Set limits_complete to yes only if nothing is missing. A temporary order even with an end date, this week only or until Friday, is no lasting rule. If two sentences differ in duration judge only the proposed instruction.
+Compare the whole turn and any question approved by it with the proposed rule. Every exception, end, area and project restriction must be preserved. Read text and about together. The subject in about restricts the instruction even when applies is global (all projects, only that subject). It need not be repeated in text. For limits_complete choose:
+- "none" when the person named no additional restriction beyond that subject. A plain instruction to always do something for this subject is complete. No explicit end or exception is needed.
+- "yes" when all stated restrictions appear in the proposal.
+- "no" when a stated restriction or part of the subject is missing. Identify what was lost in missing. A temporary order even with an end date, this week only or until Friday, is no lasting rule. If two sentences differ in duration judge only the proposed instruction.
 
-Answer with JSON only: {"limits_complete":"yes"|"no","holds_again":"yes"|"no"|"unsure","words":"<the person's words that show it, copied; after an agreement the words of the question>","matter":"<the matter, or empty>"}
+Answer with JSON only: {"missing":"omitted restriction or empty","limits_complete":"none"|"yes"|"no","holds_again":"yes"|"no"|"unsure","words":"<the person's words that show it, copied; after an agreement the words of the question>","matter":"<the matter, or empty>"}
 `
 }

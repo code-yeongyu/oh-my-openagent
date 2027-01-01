@@ -87,7 +87,12 @@ function confirmation(answer: string | undefined, text: string, previous: Transc
       if (!("differs" in result)) return
       return result.differs === "yes" ? ({ verdict: "yes" } as const) : "no"
     }
-    if (!("limits_complete" in result) || result.limits_complete !== "yes") return { verdict: "incomplete" } as const
+    if (
+      !("limits_complete" in result) ||
+      (result.limits_complete !== "yes" && result.limits_complete !== "none") ||
+      ("missing" in result && !!result.missing)
+    )
+      return { verdict: "incomplete" } as const
     const matter = "matter" in result && typeof result.matter === "string" ? result.matter : undefined
     if (!matter) return { verdict: "no_target" } as const
     const named = new Set(matterWords(matter))
