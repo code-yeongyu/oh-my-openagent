@@ -3,7 +3,12 @@ import type { FactsPayload } from "../facts/extraction"
 import { project } from "./project"
 import type { AdmissionContext, AdmissionEvidence, AdmissionResult, AgreementCandidate } from "./admission"
 import { isTranscriptTimestamp, transcriptOriginOf, transcriptSenderOf } from "../journal/entries"
-import { AGREEMENT_TEXT_MAX_CHARS, type AgreementExtractionRecord, type AgreementSourceEvent } from "./types"
+import {
+  AGREEMENT_TEXT_MAX_CHARS,
+  type AgreementExtractionRecord,
+  type AgreementSourceEvent,
+  type AgreementScope,
+} from "./types"
 
 export class AgreementRecordValidationError extends Error {
   override readonly name = "AgreementRecordValidationError"
@@ -98,7 +103,28 @@ export function parseAgreementRecordsJsonl(
   )
 }
 
-export type AgreementCheck = "yes" | "no_target" | "bypass"
+type Verdict = "yes" | "no_target" | "bypass"
+export const targetFields = ["id", "replaces", "conflictsWith"] as const
+type TargetScopes = Partial<Record<(typeof targetFields)[number], AgreementScope>>
+export type AgreementCheck = Verdict | { verdict: Verdict; scopes: TargetScopes }
+
+// A message id and its words determine a rule id. Neither fixes its scope.
+export function checkedAgreement(
+  verdict: Verdict,
+  candidate: AgreementCandidate,
+  { ops, policy }: Pick<AdmissionContext, "ops" | "policy">,
+): AgreementCheck {
+  if (!candidate.id && !candidate.replaces && !candidate.conflictsWith) return verdict
+  const view = project(ops, { threshold: policy.needsHumanThreshold })
+  const scopes: TargetScopes = {}
+  for (const field of targetFields) {
+    const id = candidate[field]
+    if (!id) continue
+    const row = [...view.rows, ...view.evicted, ...view.retired].find((row) => row.ids.includes(id))
+    if (row) scopes[field] = row.scope
+  }
+  return { verdict, scopes }
+}
 
 // Recheck this at commit as the ledger may have changed since extraction.
 export function needsAgreementCheck({ outcome, checkReplacement }: AdmissionResult): boolean {

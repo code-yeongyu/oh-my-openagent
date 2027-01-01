@@ -573,12 +573,16 @@ test.each([
   },
 )
 
-test.each(["global", "project"] as const)(
+test.each(["global", "project", "joined", "joined reversed", "same global", "changed scope", "same project"] as const)(
   "#given an extension with a provisional project id #when a %s rule arrives during the check #then the writer never widens the project",
-  async (scope) => {
+  async (history) => {
     // given
     const words = ["In this project always label reports.", "In this project always label archives too."] as const
-    const cite = (i: 0 | 1) => ({ date: day, source: { sessionId: "s", messageId: String(i) }, quote: words[i] })
+    const start = Date.parse(day + "T00:00:00Z")
+    const joined = history.startsWith("joined")
+    const text = joined ? "Tag" : "Label"
+    const global = history !== "project" && history !== "same project"
+    const cite = (i: 0 | 1) => ({ date: day, source: { sessionId: "s", messageId: "m" + i }, quote: words[i] })
     const { options, enqueue, identity, repo } = await extractor(
       async (tool) => {
         const first = await tool.execute("1", {
@@ -595,30 +599,51 @@ test.each(["global", "project"] as const)(
       [],
       async (quote) => {
         if (quote === words[1])
-          await changeLedger(repo, { authorName: "test", agentId: identity.id }, (ops) =>
-            decideMessage(
-              ops,
-              {
-                op: "instruction",
-                text: 'Label [about "reports"]',
-                scope,
-                source: { sessionId: "other", messageId: "earlier" },
-                sentAt: Date.parse(sent_at) - 1000,
-                speaker: "person",
-                quote: "Always label reports.",
-              },
-              { threshold: 3, limit: 128 },
-            ),
-          )
+          await changeLedger(repo, { authorName: "test", agentId: identity.id }, (ops) => {
+            const message = (scope: "global" | "project", messageId: string, at: number, quote: string, before = ops) =>
+              decideMessage(
+                before,
+                {
+                  op: "instruction",
+                  text: text + ' [about "reports"]',
+                  scope,
+                  source: { sessionId: "s", messageId },
+                  sentAt: at,
+                  speaker: "person",
+                  quote,
+                },
+                { threshold: 3, limit: 128 },
+              )
+            const same = message(history === "same global" ? "global" : "project", "m0", start, words[0])
+            if (history.startsWith("same")) return same
+            if (history === "changed scope") {
+              const changed = message(
+                "global",
+                "change",
+                start + 500,
+                "Always label reports in every project.",
+                same.ops,
+              )
+              return { ...same, ops: [...same.ops, ...changed.ops] }
+            }
+            const other = message(
+              global ? "global" : "project",
+              "h",
+              start - 1000,
+              "Always " + text.toLowerCase() + " reports.",
+            )
+            if (!joined) return other
+            return { ...same, ops: history === "joined" ? [...same.ops, ...other.ops] : [...other.ops, ...same.ops] }
+          })
         return JSON.stringify({ holds_again: "yes", words: quote, matter: quote === words[1] ? "archives" : "reports" })
       },
     )
     await enqueue(
       "s",
       words.flatMap((text, i) => {
-        const time = new Date(Date.parse(sent_at) + i * 1000).toISOString()
+        const time = new Date(start + i * 1000).toISOString()
         return projectTranscriptEntries(
-          { kind: "user", origin: "person", messageId: String(i), text, sent_at: time },
+          { kind: "user", origin: "person", messageId: "m" + i, text, sent_at: time },
           time,
         )
       }),
@@ -626,10 +651,60 @@ test.each(["global", "project"] as const)(
     // when
     const result = await new FactsExtractorRunner(options).launchPending()
     // then
-    expect(result.status).toBe("committed")
-    const { rows } = await readLedger(repo)
+    // A report of m0 already has its receipt. Only a distinct earlier message adds a repetition.
+    expect(result.status).toBe(global && history !== "global" ? "no_facts" : "committed")
+    const { rows, retired } = await readLedger(repo)
+    if (joined) expect(rows[0]?.ids).toHaveLength(2)
+    if (global) expect(retired).toHaveLength(0)
     expect(rows.map((r) => ({ scope: r.scope, about: decode(r.text).about }))).toEqual([
-      { scope, about: scope === "project" ? "reports, archives" : "reports" },
+      { scope: global ? "global" : "project", about: global ? "reports" : "reports, archives" },
     ])
   },
 )
+
+test("#given a project id in the payload #when its scope changes during confirmation #then the writer leaves the global rule alone", async () => {
+  // given
+  const quote = "In this project always label archives too."
+  const { options, repo, ids, identity, enqueue } = await extractor(
+    async (tool) => {
+      await tool.execute("extend", {
+        action: "extend",
+        date: day,
+        source: { sessionId: "s", messageId: "m" },
+        quote,
+        id: ids.get(caseId("Label", "reports")),
+        about: "archives",
+      })
+    },
+    [{ id: "seed", text: "Label", about: "reports", speaker: "Owner" }],
+    async () => {
+      await changeLedger(repo, { authorName: "test", agentId: identity.id }, (ops) =>
+        decideMessage(
+          ops,
+          {
+            op: "instruction",
+            text: 'Label [about "reports"]',
+            scope: "global",
+            source: { sessionId: "s", messageId: "earlier" },
+            speaker: "person",
+            quote: "Always label reports everywhere.",
+            sentAt: Date.parse(sent_at) - 1000,
+          },
+          { threshold: 3, limit: 128 },
+        ),
+      )
+      return JSON.stringify({ holds_again: "yes", words: quote, matter: "archives" })
+    },
+  )
+  await enqueue(
+    "s",
+    projectTranscriptEntries({ kind: "user", origin: "person", messageId: "m", text: quote, sent_at }, sent_at),
+  )
+  // when
+  const result = await new FactsExtractorRunner(options).launchPending()
+  // then
+  const { rows, retired } = await readLedger(repo)
+  expect(rows).toMatchObject([{ scope: "global", text: 'Label [about "reports"]' }])
+  expect(retired).toHaveLength(0)
+  expect(result.status).toBe("no_facts")
+})

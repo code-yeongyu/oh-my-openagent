@@ -49,6 +49,7 @@ export {
   agreementEvidence,
   agreementActionFields,
   type AgreementCheck,
+  checkedAgreement,
   needsAgreementCheck,
   parseAgreementProposal,
   resolveAgreementTargets,

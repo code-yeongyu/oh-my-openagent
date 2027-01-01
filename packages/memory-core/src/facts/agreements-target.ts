@@ -1,6 +1,7 @@
 import { admitAgreement, proposedId } from "../agreements/admission"
 import {
   BatchExtensions,
+  targetFields,
   needsAgreementCheck,
   resolveAgreementTargets,
   type AgreementProposal,
@@ -41,10 +42,16 @@ export function renderAgreementsTarget(
     if ("candidate" in record) {
       const { candidate: proposal, evidence } = record
       const mapped = { ...proposal }
-      for (const field of ["id", "replaces", "conflictsWith"] as const) {
+      const checked = typeof record.check === "object" ? record.check : undefined
+      const verdict = checked?.verdict ?? record.check
+      const scopes = { ...checked?.scopes }
+      for (const field of targetFields) {
         const target = proposal[field]
         const alias = target && aliases.get(target)
-        if (alias && project(ops, options).rules.get(alias.id)?.scope === alias.scope) mapped[field] = alias.id
+        if (alias) {
+          mapped[field] = alias.id
+          scopes[field] ??= alias.scope
+        }
       }
       const candidate = resolveAgreementTargets(extensions.resolve(mapped), { ops, policy })
       if (typeof candidate === "string") {
@@ -56,16 +63,32 @@ export function renderAgreementsTarget(
         policy,
         evidence,
         picture: before.picture,
-        missingMatter: record.check === "no_target",
+        missingMatter: verdict === "no_target",
       })
+      // Admission changes the entire joined row. Resolve all ids first, even if the
+      // provisional id itself survived a concurrent change of scope.
+      if (decision.outcome !== "unknown_rule" && Object.keys(scopes).length) {
+        const view = project(ops, options)
+        const rows = [...view.rows, ...view.evicted, ...view.retired]
+        const matches = targetFields.every((field) => {
+          const scope = scopes[field],
+            id = candidate[field]
+          if (!scope) return true
+          const row = id && rows.find((row) => row.ids.includes(id))
+          return row && row.scope === scope && row.ids.every((key) => view.rules.get(key)?.scope === scope)
+        })
+        if (!matches) {
+          record.onRefused()
+          continue
+        }
+      }
       // A question or repetition at extraction can become a change against a different ledger.
-      if (record.check === "bypass" && needsAgreementCheck(decision)) continue
+      if (verdict === "bypass" && needsAgreementCheck(decision)) continue
       if (candidate.action === "new" && candidate.applies && decision.id) {
         const provisional = proposedId(candidate, evidence)
         if (
           provisional &&
-          provisional !== decision.id &&
-          !ops.some((op, i) => i < start && "id" in op && op.id === provisional)
+          (provisional === decision.id || !ops.some((op, i) => i < start && "id" in op && op.id === provisional))
         )
           aliases.set(provisional, { id: decision.id, scope: candidate.applies })
       }

@@ -1,6 +1,7 @@
 import {
   admitAgreement,
   BatchExtensions,
+  checkedAgreement,
   agreementQuote,
   DEFAULT_AGREEMENTS_POLICY,
   factsRecordsHash,
@@ -67,9 +68,9 @@ export async function checkAgreements(
       const check = confirmation(answer, cited.text, previous)
       if (!check) unanswered = true
       if (!check || check === "no") continue
-      checks[key] = check
+      checks[key] = checkedAgreement(check, candidate, context)
       if (check === "no_target") decision = admitAgreement(candidate, { ...context, missingMatter: true })
-    } else if (!checks[key]) checks[key] = "bypass"
+    } else if (!checks[key]) checks[key] = checkedAgreement("bypass", candidate, context)
     extensions.record(candidate, decision)
     ops.push(...decision.ops)
   }
