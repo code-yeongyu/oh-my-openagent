@@ -190,19 +190,6 @@ test("#given a restricted note #when renamed #then preserve its permissions", as
   expect(statSync(join(root, z)).mode).toBe(mode)
 })
 
-test("#given a v4 rename interrupted before adding its destination #when sync advanced HEAD #then recovery offers the original without replaying the removal", async () => {
-  const { root, run, sync, tree, validated } = await setup("rename")
-  const marker = join(root, ".git", "omo-reflection-publication")
-  await git(root, "update-ref", "HEAD", validated.tipSha, tree.baseSha)
-  await git(root, "read-tree", validated.tipSha)
-  writeFileSync(marker, [tree.baseSha, validated.tipSha, "install"].join("\n"))
-  await fs.unlink(join(root, a))
-  await sync()
-  expect((await run()).outcome).not.toBe("merged")
-  expect(await read(root, a)).toBe(before)
-  expect(await read(root, "reference/synced.md")).toContain("Unrelated sync.")
-})
-
 test("#given a Git clean and smudge filter #when the raw checkout differs from its blob #then compare and publish through that filter", async () => {
   const { root, run } = await setup("append")
   await git(root, "config", "filter.note.clean", "sed 's/Visible/Friday/g'")

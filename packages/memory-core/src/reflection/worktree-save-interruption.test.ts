@@ -6,7 +6,7 @@ import { a, saved, saveFixtures } from "./worktree-save.test-support"
 import type { GitExec } from "../git"
 
 const setup = saveFixtures()
-const writes = 35
+const writes = 36
 // Keep the five uninterrupted controls from the five interleaved traces.
 beforeAll(async () => {
   await setup()

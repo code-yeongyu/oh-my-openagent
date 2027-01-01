@@ -32,7 +32,18 @@ test("#given a pending save #when the native SDK takes the writer lock #then Nod
     commit()
     const base = git("rev-parse", "HEAD")
     commit()
-    writeFileSync(marker, base + "\n" + git("rev-parse", "HEAD"))
+    const id = "12345678-1234-4234-8234-123456789abc"
+    writeFileSync(
+      marker,
+      JSON.stringify({
+        head: base,
+        commit: git("rev-parse", "HEAD"),
+        prepared: "omo-index-" + id,
+        folder: "omo-kept/run/" + id,
+        size: 1,
+        hash: "0".repeat(64),
+      }),
+    )
     // when
     const write = `
       import { withLock, createLockRecord } from "./locks.mjs"

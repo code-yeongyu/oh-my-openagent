@@ -85,8 +85,7 @@ export async function deliverReflectionCompletion(
   const delivered = { ...record, delivery: deliveryFor(live.sessionId) }
   const recap =
     live.identityContext === undefined ? undefined : await readReflectionRecap(live.identityContext, delivered)
-  const { retainedFolder: _folder, ...entry } = delivered
-  live.api.appendEntry(REFLECTION_COMPLETION_ENTRY_TYPE, recap === undefined ? entry : { ...entry, recap })
+  live.api.appendEntry(REFLECTION_COMPLETION_ENTRY_TYPE, recap === undefined ? delivered : { ...delivered, recap })
   await writeCompletionRecord(completionsDir, delivered)
   return delivered
 }

@@ -31,10 +31,7 @@ export async function retainedFixture(separate = false) {
   }
   function queue(id: string) {
     mkdirSync(completionsDir, { recursive: true })
-    writeFileSync(
-      join(completionsDir, id + ".json"),
-      JSON.stringify({ ...record, runId: id, retainedFolder: join(kept, id) }),
-    )
+    writeFileSync(join(completionsDir, id + ".json"), JSON.stringify({ ...record, runId: id }))
   }
   const entries: unknown[] = []
   const notices: string[] = []

@@ -1,10 +1,12 @@
+import { linkOrCopy } from "../fs/exclusive-copy"
+import { acquire } from "./worktree-publication-acquire"
 import { randomUUID } from "node:crypto"
 import { dirname, join } from "node:path"
-import { existsSync, link, lstat, readFile, rename, rm, unlink, writeFile } from "../fs/resilient"
+import { existsSync, lstat, readFile, rename, rm, unlink, writeFile } from "../fs/resilient"
 import { errorCode, syncDirectory } from "../git/path-state-files"
 import { compareAndSwapHead } from "../git/private-tree"
 import { NO_AUTO_MAINTENANCE } from "../git/no-auto-maintenance"
-import { isPreparedIndex } from "../git/git-dir"
+import { isPreparedIndex, type ExclusiveIdentity } from "../git/git-dir"
 import { withStrandedGitLockRecovery } from "../git/repo-lock-sweep"
 import type { PublicationVeto } from "./worktree-integration"
 import { gitOrThrow, gitPath, type IndexLockRetry } from "./worktree-integration-git"
@@ -21,6 +23,8 @@ export interface Publication {
 }
 
 export interface RecordOnDisk extends Publication {
+  exclusive?: "creating" | ExclusiveIdentity
+  blocked?: string
   prepared: string
   child?: string
   file?: string
@@ -37,26 +41,11 @@ export async function lockState(index: string, record: RecordOnDisk) {
     if (errorCode(error) !== "ENOENT") throw error
   })
   if (!info) return "absent"
-  if (!isPreparedIndex(index, record.prepared)) return "foreign"
+  if (!isPreparedIndex(index, record.prepared, record.exclusive)) return "foreign"
+  if (record.exclusive && info.size < BigInt(record.size)) return "partial"
   if (info.size !== BigInt(record.size) || hashBytes(await readFile(lock)) !== record.hash)
     throw new Error("Damaged prepared index")
   return "ours"
-}
-
-async function acquire(index: string, prepared: string, retry: IndexLockRetry) {
-  const lock = index + ".lock"
-  for (let n = 1; ; n++) {
-    try {
-      await link(prepared, lock)
-      await syncDirectory(dirname(index))
-      return true
-    } catch (error) {
-      if (["EPERM", "ENOSYS", "EOPNOTSUPP", "ENOTSUP", "EXDEV"].includes(errorCode(error) ?? "")) return "unsupported"
-      if (errorCode(error) !== "EEXIST") throw error
-      if (n >= retry.attempts) return false
-      await retry.sleep(n * retry.delayMs)
-    }
-  }
 }
 
 export async function closePublication(tree: PublicationTarget, index: string, record: RecordOnDisk) {
@@ -136,12 +125,7 @@ export async function publishWithIndexLock(
   const prepared = "omo-index-" + randomUUID()
   const file = join(dirname(index), prepared)
   const input = file + ".input"
-  try {
-    await link(index, input)
-  } catch (error) {
-    if (["EPERM", "ENOSYS", "EOPNOTSUPP", "ENOTSUP", "EXDEV"].includes(errorCode(error) ?? "")) return "unsupported"
-    throw error
-  }
+  if ((await linkOrCopy(index, input)) === "copied") await sync(input, index)
   tree.afterPublicationWrite?.()
   const build = await exec.run(["read-tree", "-i", "-m", "--index-output=" + file, head, commit], {
     cwd: dir,
@@ -159,12 +143,12 @@ export async function publishWithIndexLock(
     return "dirty"
   }
   const data = await readFile(file)
-  const record = { ...plan, prepared, size: data.length, hash: hashBytes(data) }
+  const record: RecordOnDisk = { ...plan, prepared, size: data.length, hash: hashBytes(data) }
   await saveRecord(tree, publicationMarker(tree), record)
-  const acquired = await acquire(index, file, retry)
+  const acquired = await acquire(tree, index, record, data, retry)
   if (acquired !== true) {
     await closePublication(tree, index, record)
-    return acquired === "unsupported" ? "unsupported" : "dirty"
+    return "dirty"
   }
   tree.afterPublicationWrite?.()
   if ((await lockState(index, record)) !== "ours") throw new Error("Cannot verify publication lock")

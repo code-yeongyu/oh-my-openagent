@@ -261,7 +261,6 @@ test("#given a file still open in an editor #when a dream lands #then the notice
     await fd.close()
   })
   expect(result?.outcome).toBe("merged")
-  expect(result?.completion).not.toHaveProperty("retainedFolder")
   const { notifyRetainedCopies } = await import("./retained-notice")
   const messages: string[] = []
   await notifyRetainedCopies(

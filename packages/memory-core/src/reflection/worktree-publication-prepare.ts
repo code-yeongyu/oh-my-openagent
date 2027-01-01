@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { dirname, join } from "node:path"
 import { chmod, mkdir, readdir, rm, writeFile } from "../fs/resilient"
+import { parseCatFileBytes } from "../git/repo-tree"
 import { gitOrThrow } from "./worktree-integration-git"
 import {
   hashBytes,
@@ -14,6 +15,23 @@ import {
 export async function checkout(tree: PublicationTarget, path: string, oid: string) {
   const result = await gitOrThrow(tree.exec, tree.parent.dir, ["cat-file", "--filters", "--path=" + path, oid])
   return result.stdoutBytes ?? Buffer.from(result.stdout)
+}
+
+// A checkout with filters may have a different byte count than the blob header
+// in cat-file --batch. Only batch files that Git would return unchanged.
+async function plainBlobs(tree: PublicationTarget, plan: Change[]) {
+  if (plan.length < 4) return
+  const options = { cwd: tree.parent.dir, timeoutMs: 30000 }
+  const config = await tree.exec.run(["config", "--get", "core.autocrlf"], options)
+  if (config.code !== 1 && (config.code !== 0 || config.stdout.trim() !== "false")) return
+  const attrs = await tree.exec.run(["check-attr", "-z", "--stdin", "--all"], {
+    ...options,
+    stdin: plan.map((change) => change.path + "\0").join(""),
+  })
+  if (attrs.code || attrs.stdout) return
+  const ids = new Set(plan.flatMap((change) => [change.before, change.after]).filter(Boolean))
+  const result = await tree.exec.run(["cat-file", "--batch"], { ...options, stdin: [...ids].join("\n") + "\n" })
+  if (!result.code && result.stdoutBytes) return parseCatFileBytes(result.stdoutBytes)
 }
 
 // Count occurrences. When one version already contains the other, avoid a second replacement.
@@ -59,6 +77,7 @@ export async function withPreparedFiles<T>(
   await mkdir(scratch)
   try {
     tree.afterPublicationWrite?.()
+    const plain = await plainBlobs(tree, changes)
     for (const change of changes) {
       const { path, before, after, mode } = change
       const source = before ? path : changes.find((item) => !item.after && item.before === after)?.path
@@ -71,8 +90,8 @@ export async function withPreparedFiles<T>(
         tree.afterPublicationWrite?.()
         return { hash: hashBytes(data), file, oid }
       }
-      const prior = before ? await checkout(tree, path, before) : undefined
-      const data = after ? await checkout(tree, path, after) : undefined
+      const prior = before ? (plain?.get(before) ?? (await checkout(tree, path, before))) : undefined
+      const data = after ? (plain?.get(after) ?? (await checkout(tree, path, after))) : undefined
       const old: Version = prior ? { hash: hashBytes(prior), oid: before } : {}
       const next: Version = data && after ? await save(data, after) : {}
       let both = prior ? old : next

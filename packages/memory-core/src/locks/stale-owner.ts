@@ -1,5 +1,6 @@
+import { linkOrCopy } from "../fs/exclusive-copy"
 import { randomUUID } from "node:crypto"
-import { link, rename, unlink } from "../fs/resilient"
+import { rename, unlink } from "../fs/resilient"
 import { hostname } from "node:os"
 
 import type { LockRecord } from "./lock-record"
@@ -79,7 +80,7 @@ async function reclaimStaleRecoveryLock(
   }
 
   try {
-    await link(tombstonePath, recoveryPath)
+    await linkOrCopy(tombstonePath, recoveryPath)
   } catch (error) {
     const code = errorCode(error)
     if (code !== "EEXIST" && code !== "ENOENT") throw error

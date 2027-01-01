@@ -118,7 +118,7 @@ describe("#given a crash during publication", () => {
     await prepare()
     await cleanupLinkFixtures()
   })
-  const writes = 36
+  const writes = 37
   for (let stop = 1; stop <= writes + 8; stop++) {
     describe(`#when stopped at publication write ${stop}`, () => {
       let fixture: Awaited<ReturnType<typeof prepare>>

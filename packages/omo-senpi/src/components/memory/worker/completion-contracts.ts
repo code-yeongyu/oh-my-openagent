@@ -41,7 +41,6 @@ export interface ReflectionCompletionRecord {
   readonly outcome: ReflectionOutcome
   readonly reason?: string
   readonly staleDreamCount?: number
-  readonly retainedFolder?: string
   readonly notifyDirtyParent?: true
   readonly detail?: string
   readonly startedAt: string

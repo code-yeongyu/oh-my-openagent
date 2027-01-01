@@ -20,11 +20,19 @@ for (const size of [10, 200]) {
     await commitAll(tree.dir, "append")
     const commit = await git(tree.dir, "rev-parse", "HEAD")
     const root = tree.parent.dir
+    await git(root, "config", "core.autocrlf", "false")
     let start = 0,
       end = 0
+    let reads = 0
     const result = await publish(
       {
         ...tree,
+        exec: {
+          run(args, options) {
+            if (args.includes("cat-file")) reads++
+            return tree.exec.run(args, options)
+          },
+        },
         afterPublicationWrite() {
           if (existsSync(join(root, ".git/index.lock"))) start ||= performance.now()
           else if (start) end ||= performance.now()
@@ -38,6 +46,7 @@ for (const size of [10, 200]) {
     )
     expect(result).toEqual({ landed: commit })
     expect(end).toBeGreaterThan(start)
+    expect(reads).toBeLessThan(size)
     console.log(size, "notes held index.lock for", (end - start).toFixed(1), "ms")
     expect(await git(root, "status", "--porcelain")).toBe("")
   })
