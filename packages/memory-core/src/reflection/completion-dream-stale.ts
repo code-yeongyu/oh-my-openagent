@@ -31,12 +31,8 @@ async function edits(git: Git, base: string, tip: string) {
 
 /** Compare changes per file. Counting occurrences catches opposite duplicate removals,
  * while a shared, untouched heading does not make otherwise independent edits conflict. */
-async function changedLines(git: Git, notes: Awaited<ReturnType<typeof edits>>["notes"]) {
-  const ids = new Set(notes.flatMap(({ old, next }) => [old, next]).filter(Boolean))
+function changedLines(blobs: ReadonlyMap<string, string>, notes: Awaited<ReturnType<typeof edits>>["notes"]) {
   const changed = { removed: new Set<string>(), added: new Set<string>() }
-  if (!ids.size) return changed
-  const batch = await git(["cat-file", "--batch"], [...ids].join("\n") + "\n")
-  const blobs = parseCatFileBatch(batch.stdoutBytes ?? Buffer.from(batch.stdout))
   for (const { path, old, next } of notes) {
     if (old === next) continue
     const counts = new Map<string, number>()
@@ -102,8 +98,11 @@ export async function isStaleDream(
     }
   }
   if (dream) for (const path of writer.paths) if (proposal.paths.has(path)) return true
-  const touched = await changedLines(git, writer.notes)
-  const planned = await changedLines(git, proposal.notes)
+  const ids = new Set([...writer.notes, ...proposal.notes].flatMap(({ old, next }) => [old, next]).filter(Boolean))
+  const batch = ids.size ? await git(["cat-file", "--batch"], [...ids].join("\n") + "\n") : undefined
+  const blobs = batch ? parseCatFileBatch(batch.stdoutBytes ?? Buffer.from(batch.stdout)) : new Map<string, string>()
+  const touched = changedLines(blobs, writer.notes)
+  const planned = changedLines(blobs, proposal.notes)
   for (const line of planned.removed) if (touched.removed.has(line) || touched.added.has(line)) return true
   for (const line of planned.added) if (touched.removed.has(line)) return true
 

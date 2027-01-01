@@ -8,6 +8,7 @@ import { ARCHIVE_PATH, type Successor } from "./link-rewrite"
 export interface TreeEntry {
   readonly path: string
   readonly regular: boolean
+  readonly blob?: string
 }
 
 export interface Removals {
@@ -23,8 +24,12 @@ export async function listTree(run: Run, revision: string): Promise<TreeEntry[]>
     .filter(Boolean)
     .map((line) => {
       const tab = line.indexOf("\t")
-      const [mode = ""] = line.slice(0, tab).split(" ")
-      return { path: line.slice(tab + 1), regular: mode === "100644" || mode === "100755" }
+      const [mode = "", type, id] = line.slice(0, tab).split(" ")
+      return {
+        path: line.slice(tab + 1),
+        blob: type === "blob" ? id : undefined,
+        regular: mode === "100644" || mode === "100755",
+      }
     })
 }
 

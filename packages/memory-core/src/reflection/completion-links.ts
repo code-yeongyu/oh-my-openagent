@@ -5,7 +5,7 @@ import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import { FRONTMATTER_RE } from "../memfs/frontmatter-scalar"
 import { describeFrontmatterViolation } from "../memfs/frontmatter-validation"
 import { isMemoryContentPath } from "../memfs/paths"
-import { parseCatFileBatch } from "../git/repo-tree"
+import { parseCatFileBatch, parseCatFileBytes } from "../git/repo-tree"
 import { scanSecretLikeMaterial } from "../sync/redact"
 import { restampContent } from "../tools/claim-frontmatter"
 import { noteLines } from "./completion-note-text"
@@ -147,14 +147,20 @@ export async function planLinkRepair(
   const { removed, movedFrom } = await removedPaths(run, baseSha, runTip, live)
   const writes = new Map<string, string>()
   if (removed.size === 0) return writes
-  const notes = new Set(
-    tree
-      .filter((entry) => entry.regular && entry.path.endsWith(".md") && !skip.has(entry.path))
-      .map((entry) => entry.path),
-  )
   const candidates = new Set([...movedFrom.keys(), ...(await notesNaming(run, runTip, [...removed.keys()]))])
-  for (const path of [...candidates].filter((candidate) => notes.has(candidate)).sort()) {
-    const current = await noteText(run, runTip, path)
+  const notes = tree.filter(
+    ({ regular, path }) => regular && path.endsWith(".md") && !skip.has(path) && candidates.has(path),
+  )
+  if (!notes.length) return writes
+  notes.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+  const ids = new Set(notes.map(({ blob }) => blob))
+  const batch = await run(["cat-file", "--batch"], undefined, [...ids].join("\n") + "\n")
+  if (batch.code !== 0) throw new Error(batch.stderr.trim() || "git cat-file --batch failed")
+  const blobs = parseCatFileBytes(batch.stdoutBytes ?? Buffer.from(batch.stdout))
+  for (const { path, blob } of notes) {
+    const bytes = blob && blobs.get(blob)
+    if (!bytes) throw new Error("Missing note in link repair")
+    const current = noteText(bytes)
     if (current === undefined || isReadOnlyNote(current)) continue
     const next = repointLinks(path, current, { live, removed }, movedFrom.get(path))
     if (next === current) continue
@@ -261,11 +267,9 @@ const blob = (run: Run, revision: string, path: string): Promise<string> =>
 const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 
 /** A note's text, or undefined when it is not valid UTF-8: decoding it would rewrite bytes outside its links. */
-async function noteText(run: Run, revision: string, path: string): Promise<string | undefined> {
-  const result = await run(["cat-file", "blob", `${revision}:${path}`])
-  if (result.code !== 0) throw new Error(result.stderr.trim() || `git cat-file blob ${revision}:${path} failed`)
+function noteText(bytes: Buffer): string | undefined {
   try {
-    return UTF8.decode(result.stdoutBytes ?? Buffer.from(result.stdout, "utf8"))
+    return UTF8.decode(bytes)
   } catch (error) {
     if (error instanceof TypeError) return undefined
     throw error
