@@ -134,7 +134,7 @@ export async function applyFactsUnderLock(
   }
 }
 
-export function validateFactsRecovery(recovery: FactsApplyRecovery, batch: FactsBatch): void {
+function validateFactsRecovery(recovery: FactsApplyRecovery, batch: FactsBatch): void {
   validateFactsBatchId(batch.batchId)
   if (
     recovery.version !== 1 ||

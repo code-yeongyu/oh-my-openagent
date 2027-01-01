@@ -50,11 +50,10 @@ export {
   recognizeLinkRepair,
   squashWithoutPaths,
 } from "@oh-my-opencode/memory-core/completion-links"
-export { measureSystemProjection, readLedger, ended, agreementModelText } from "@oh-my-opencode/memory-core"
+export { readLedger, ended, agreementModelText } from "@oh-my-opencode/memory-core"
 export { displayLine } from "./types"
 export { deliverNotices } from "../agreement-delivery"
-export { createFactsAgreementTool } from "../facts-agreement-tool"
-export { estimateSystemTokens } from "./tokens"
+export { committedSystemProjection, estimateSystemTokens } from "./tokens"
 export { checkpointNoChanges, resolveFinalizationDecision, validateChildEdits } from "../worker/run-finalization-git"
 export { setAsideStaleQueue } from "../worker/run-reconciliation-stale-queue"
 export { validateSystemBudget, writeSystemTokenEstimate } from "../worker/system-budget"

@@ -17,7 +17,7 @@ import {
   type StartChildInput,
 } from "./in-process-memory-child"
 import { createFactsRecordTool, FACTS_RECORD_TOOL_NAME, journalExchanges } from "./facts-record-tool"
-import type { FactsAgreementTool } from "./facts-agreement-tool"
+import { createFactsAgreementTool, type FactsAgreementTool } from "./facts-agreement-tool"
 import { FACTS_AGREEMENT_TOOL_NAME, FACTS_AGREEMENTS_FILENAME, type AgreementCapacity } from "./facts-agreements"
 import type { FactsQueuedKey } from "./facts-failure-recording"
 import { type ReflectionModelCandidate, type ReflectionModelResolution } from "./worker/resolve-model"
@@ -136,7 +136,7 @@ async function launchCandidate(
   const agreementTool =
     known === undefined || typeof payload === "string"
       ? undefined
-      : (await import("#omo-memory-commands-runtime")).createFactsAgreementTool({
+      : createFactsAgreementTool({
           extractionPath: agreementsPath,
           capacity: input.agreementCapacity,
           state,

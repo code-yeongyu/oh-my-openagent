@@ -15,7 +15,7 @@ import { decideCommand, type AgreementCommand } from "./decide"
 export const author = { agentId: "fixture", authorName: "Fixture" }
 export const id = "1111111111"
 export const date = "2026-12-01"
-export const sentAt = date + "T10:00:00Z"
+const sentAt = date + "T10:00:00Z"
 export const initial =
   "---\ndescription: Agreements\n---\n- [project] Build <!-- id: 1111111111; by: agent; n: 2; since: 2026-10-01 -->\n"
 export const note = (text: string) => ({ scope: "project" as const, text, date })

@@ -137,7 +137,7 @@ function resolve(ops: RuleOperation[], threshold: number) {
 }
 
 type Message = Extract<Request, { message: string }>
-export const referenceFormat = {
+const referenceFormat = {
   normalize,
   key: (m: Message, t: number) => JSON.stringify([m.message, t]),
   event: (id: string, m: Message) => JSON.stringify([m.session ?? "", m.message, id]),

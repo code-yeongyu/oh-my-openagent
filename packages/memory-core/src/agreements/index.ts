@@ -17,10 +17,9 @@ export {
   normalizeAgreementText,
   parseAgreementsLedger,
   serializeAgreementsLedger,
-  sortAgreements,
   type AgreementsLedgerParse,
 } from "./format"
-export { encode, decode, ended, endInstant, type RowFields } from "./row-fields"
+export { encode, decode, ended, type RowFields } from "./row-fields"
 export { explainAgreement, type AgreementExplanation } from "./explain"
 export type { AgreementEvent } from "./types"
 export { agreementDisplayText, agreementModelText, renderAgreementRefusal, type AgreementRefusal } from "./render"

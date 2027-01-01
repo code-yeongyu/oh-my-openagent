@@ -1,9 +1,9 @@
-// bytes/4 system-prompt token estimate over the working-tree system/ directory.
-// Shared by `/memfs tokens` and the `/doctor` compile-warn advisory.
+// System token estimates for the working tree and for a committed revision.
 
-import { AGREEMENTS_LOG_PATH } from "@oh-my-opencode/memory-core"
+import { AGREEMENTS_LOG_PATH, measureSystemProjection } from "@oh-my-opencode/memory-core"
 import { readdir, readFile } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
+import type { GitRepoForStatus } from "../status"
 
 export interface SystemTokenFileEstimate {
   readonly path: string
@@ -46,9 +46,30 @@ export async function estimateSystemTokens(repoDir: string, asOfMs?: number): Pr
   } catch (error) {
     if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error
   }
-  const { measureSystemProjection } = await import("#omo-memory-commands-runtime")
   const { totalBytes, fileSizes } = measureSystemProjection(sources, asOfMs)
   const files = fileSizes().map(({ path, bytes }) => ({ path, bytes, tokens: Math.ceil(bytes / 4) }))
   files.sort((left, right) => right.tokens - left.tokens || left.path.localeCompare(right.path))
   return { totalBytes, totalTokens: Math.ceil(totalBytes / 4), files }
+}
+
+export async function committedSystemProjection(
+  repo: Pick<GitRepoForStatus, "lsTreeBlobs" | "readBlobs">,
+  head: string,
+  asOfMs?: number,
+  agreementNow?: number,
+) {
+  const files = (await repo.lsTreeBlobs(head)).filter(
+    ({ path }) => isSystemMarkdown(path) || path === AGREEMENTS_LOG_PATH,
+  )
+  const contents = await repo.readBlobs(files.map(({ oid }) => oid))
+  const sources = files.map(({ path, oid }) => {
+    const content = contents.get(oid)
+    if (content === undefined) throw new Error(`memory blob ${oid} is missing`)
+    return { path, content }
+  })
+  return measureSystemProjection(sources, asOfMs, agreementNow)
+}
+
+export function isSystemMarkdown(path: string): boolean {
+  return path.startsWith("system/") && path.endsWith(".md")
 }
