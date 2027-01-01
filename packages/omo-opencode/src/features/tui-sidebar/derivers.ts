@@ -10,6 +10,7 @@ const JOB_STATUS_PRIORITY: Record<BackgroundTaskStatus, number> = {
   error: 3,
   cancelled: 4,
   completed: 5,
+  stop_unconfirmed: 6,
 }
 
 export function deriveConfig(v: { readonly valid: boolean; readonly messages: readonly string[] }): ConfigState {
