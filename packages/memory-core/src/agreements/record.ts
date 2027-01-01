@@ -115,7 +115,7 @@ export interface AgreementProposal {
   readonly check?: AgreementCheck
   readonly candidate: AgreementCandidate
   readonly evidence: AdmissionContext["evidence"]
-  onWish?(id: string): void
+  onWish?(id: string, words: string): void
   onRefused(): void
 }
 

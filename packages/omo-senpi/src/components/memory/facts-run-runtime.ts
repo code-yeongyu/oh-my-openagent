@@ -79,8 +79,8 @@ export async function prepareFactsExtraction(
               {
                 ...proposal,
                 check,
-                onWish(id: string) {
-                  const item = wishMarker(proposal, id)
+                onWish(id: string, words: string) {
+                  const item = wishMarker(proposal, id, words)
                   if (item) pending.set(item.name, item)
                 },
               },

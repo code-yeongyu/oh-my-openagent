@@ -1,7 +1,8 @@
+import { writeRunTextAtomic } from "./worker/run-artifacts"
 import { createHash } from "node:crypto"
 import { join } from "node:path"
-import { mkdir, readdir, rm, existsSync } from "@oh-my-opencode/memory-core/fs"
-import type { AgreementProposal } from "@oh-my-opencode/memory-core"
+import { mkdir, readFile, readdir, rm, existsSync } from "@oh-my-opencode/memory-core/fs"
+import { plainText, type AgreementProposal } from "@oh-my-opencode/memory-core"
 
 function key(...parts: unknown[]) {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex")
@@ -13,13 +14,14 @@ function sessionPath(dir: string, session: string) {
   return join(dir, "wish-sessions", key(session))
 }
 
-export function wishMarker(proposal: AgreementProposal, id: string) {
+export function wishMarker(proposal: AgreementProposal, id: string, words: string) {
   const { sessionId, messageId } = proposal.candidate.source
   const said = proposal.evidence(sessionId, messageId)
   if (said?.origin !== "person" || !said.sentAt || !said.text) return
   const language = /\p{Script=Hangul}/u.test(said.text) ? "ko" : "en"
   const date = said.sentAt.slice(0, 10)
   return {
+    words: excerpt(words),
     sessionId,
     sender: said.sender?.id,
     name: [key(sessionId), key(messageId, said.sentAt), id, language, date].join("."),
@@ -28,19 +30,31 @@ export function wishMarker(proposal: AgreementProposal, id: string) {
 
 export async function queueWish(dir: string, item: NonNullable<ReturnType<typeof wishMarker>>) {
   const { sessionId, sender, name } = item
-  const path = join(dir, "wishes", key(sender), name)
+  const folder = join(dir, "wishes", key(sender))
+  const path = join(folder, name)
+  await make(folder)
+  await writeRunTextAtomic(path + ".rule", item.words)
   await make(path)
   const live = open.get(sessionPath(dir, sessionId))
   if (live && live.sender === sender) await show(path, name, live, false)
 }
 
+function excerpt(words: string) {
+  const chars = Array.from(plainText(words).replace(/\s+/gu, " ").trim())
+  return chars.length > 96 ? chars.slice(0, 95).join("") + "…" : chars.join("")
+}
+
 async function show(path: string, name: string, surface: Surface, dated: boolean) {
-  const [, , id, language, date] = name.split(".")
+  if (existsSync(join(path, "shown"))) return
+  const [, , , language, date] = name.split(".")
+  const file = path + ".rule"
+  const words = existsSync(file) ? excerpt(await readFile(file, "utf8")) : ""
+  const title = words ? " “" + words + "”" : ""
   const line =
     (dated ? date + " " : "") +
     (language === "ko"
-      ? `규칙 ${id}은 아직 변경되지 않았어요. /agreements에서 변경해 주세요.`
-      : `Rule ${id} has not changed yet. Use /agreements to change it.`)
+      ? `${title.trim()} 규칙은 아직 변경되지 않았어요. /agreements에서 변경해 주세요.`
+      : `The rule${title} has not changed yet. Use /agreements to change it.`)
   const claim = join(path, "shown")
   if (!(await make(claim))) return
   let shown = false

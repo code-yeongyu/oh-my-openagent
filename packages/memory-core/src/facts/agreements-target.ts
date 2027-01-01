@@ -1,3 +1,5 @@
+import { agreementDisplayText } from "../agreements/render"
+import { decode } from "../agreements/row-fields"
 import { proposedId } from "../agreements/admission"
 import { resolveAgreementTargets } from "../agreements/record"
 import { conflictingStatements, extractAgreement } from "../agreements/extract-agreement"
@@ -63,7 +65,11 @@ export function renderAgreementsTarget(
       decision.touched &&
       (verdict === "wish" || verdict === "yes" || verdict === "incomplete" || verdict === "no_target")
     ) {
-      record.onWish?.(decision.touched)
+      const row = project(ops, options).rules.get(decision.touched)
+      if (row && record.onWish) {
+        const shown = agreementDisplayText(row)
+        record.onWish(row.id, row.literal ? shown : decode(shown).text)
+      }
       continue
     }
     if (verdict === "wish") continue
