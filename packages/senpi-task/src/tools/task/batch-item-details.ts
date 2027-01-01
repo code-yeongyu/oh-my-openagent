@@ -2,7 +2,7 @@ import type { PlanResolutionError, StartResult } from "../../manager"
 import type { ResolvedSpawnItem, TaskSkillSummary, TaskToolItemDetail } from "./types"
 
 export type StartedResult = Extract<StartResult, { kind: "started" }>
-export type FailedStartResult = Exclude<StartResult, StartedResult>
+export type FailedStartResult = Exclude<StartResult, StartedResult | { kind: "held" }>
 
 export function itemError(
   item: ResolvedSpawnItem,
@@ -25,8 +25,6 @@ export function failedStartDetail(
   skills?: TaskSkillSummary,
 ): TaskToolItemDetail {
   switch (start.kind) {
-    case "held":
-      return { task_id: start.task_id, status: "paused" }
     case "plan_unresolved": {
       return itemError(item, "", start.error.message + categoryListSuffix(start.error), skills)
     }

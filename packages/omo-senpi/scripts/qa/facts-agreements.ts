@@ -62,6 +62,7 @@ const cases: Scenario[] = [
 function payloadFor(scenario: Scenario, language: 0 | 1, id: string): FactsPayload {
   const entries = scenario.turns.map((turn, i) => ({
     kind: "user" as const,
+    origin: scenario.name === "automation" ? ("agent" as const) : ("person" as const),
     text: turn[language],
     captured_at: timestamp,
     source_message_id: "m" + i,

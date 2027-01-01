@@ -8,6 +8,7 @@ import type { KernelToolGrant } from "../../kernel-tools/resolve"
 import { buildStartSpec } from "./execute-spec"
 import type { ForegroundWaitOptions } from "./foreground-wait"
 import { waitForForegroundTask } from "./foreground-wait"
+import { heldStartResult } from "./held-start-result"
 import {
   partialDetails,
   recordDetails,
@@ -108,13 +109,7 @@ export async function runSpawn(deps: TaskToolDeps, input: RunSpawnInput): Promis
       reason: started.error.message,
     })
   }
-  if (started.kind === "held")
-    return toolErrorResult("Task admission is held by your Stop. Resume the run to continue.", {
-      task_id: started.task_id,
-      status: "paused",
-      mode: "spawn",
-      pause_seq: started.pauseSeq,
-    })
+  if (started.kind === "held") return heldStartResult(deps.manager, started)
   if (started.kind === "depth_denied") {
     return toolErrorResult(started.reason, { task_id: "", status: "denied", mode: "spawn", reason: started.reason })
   }

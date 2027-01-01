@@ -19,7 +19,7 @@ export function backgroundStartText(started: StartedResult, labels: StartLabels)
     label === started.task_id
       ? `Started task ${started.task_id} (${started.status})${queue}. Completion is automatically delivered. End your turn if no independent work remains; otherwise keep working. Use task_send only to steer it.`
       : `Started task ${label} (${started.task_id}, ${started.status})${queue}. Completion is automatically delivered. End your turn if no independent work remains; otherwise keep working. Use task_send only to steer it.`
-  return base
+  return started.status === "pending" || started.starting === true ? `${base} Do not start it again.` : base
 }
 
 export function backgroundConversionText(started: StartedResult, labels: StartLabels, budgetSeconds: number): string {

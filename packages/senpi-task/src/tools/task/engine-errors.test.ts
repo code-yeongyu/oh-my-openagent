@@ -5,6 +5,7 @@ import type { TaskToolDetails } from "./types"
 import { createTaskTool } from "./tool"
 import { createFakeManager, makeDeps, makeRecord } from "./__fixtures__/task-tool-fakes"
 import { engineSession } from "./__fixtures__/engine-session"
+import { heldManager } from "./__fixtures__/held-manager"
 
 const refused: StartResult = {
   kind: "plan_unresolved",
@@ -21,6 +22,73 @@ const started: StartResult = {
 // This owner test observes the installed engine, not only the extension's return value: a lost
 // error flag otherwise paints a refusal as done and persists a successful toolResult.
 describe("task refusals through the real agent loop", () => {
+  for (const beforeCreation of [false, true]) {
+    for (const [total, background] of [
+      [0, false],
+      [1, false],
+      [2, false],
+      [0, true],
+      [1, true],
+      [2, true],
+    ] as const) {
+      test(`#given Stop ${beforeCreation ? "before" : "during"} creation, batch size ${total}, background=${background} #then only a retained child counts as started`, async () => {
+        // given
+        const h = heldManager(beforeCreation)
+        const tool = createTaskTool(
+          makeDeps(h.manager, {
+            resolveAncestry: () => ({ rootSessionId: "root", depth: 0 }),
+          }),
+        )
+        const item = { prompt: "Inspect retained input", category: "quick" }
+        // when
+        const run = await engineSession(tool, {
+          ...(total === 0 ? item : { tasks: Array.from({ length: total }, () => item) }),
+          run_in_background: background,
+        })
+        // then
+        const records = h.manager.list({ scope: "all" }).map(({ record }) => record)
+        expect(records).toHaveLength(beforeCreation ? 0 : 1)
+        expect(h.creations()).toBe(beforeCreation ? 0 : 1)
+        expect(h.child.promptCalls).toBe(0)
+        expect(h.held).toHaveLength(beforeCreation ? 0 : 1)
+        const message = run.messages[0]
+        expect(message?.isError).toBe(beforeCreation)
+        expect(run.hooks[0]).toMatchObject({ isError: beforeCreation })
+        expect(run.events.find((event) => event.type === "tool_execution_end")).toMatchObject({
+          isError: beforeCreation,
+        })
+        if (total > 0) expect(message?.details).toMatchObject({ started: beforeCreation ? 0 : 1, total })
+        if (beforeCreation) return
+        const record = records[0]
+        if (record === undefined) throw new Error("missing retained task")
+        expect(record.status).toBe("paused")
+        expect(message?.details).toMatchObject({ task_id: record.task_id, status: "paused" })
+        const heldPrompt = h.held[0]
+        expect(heldPrompt).toContain(item.prompt)
+        const terminal = h.manager.waitFor(record.task_id)
+        await h.manager.resumePausedTask?.(record.task_id, {
+          parentSessionId: "root",
+          parentPauseSeq: 1,
+          runRef: { kind: "task", id: record.task_id },
+          resumeId: "resume-once",
+          childSeqCutoff: 4,
+          resumeCredential: h.barrier.resume("root", 1, "resume-once"),
+        })
+        h.child.lastText.value = "Retained task finished"
+        h.child.resolvePrompt()
+        h.child.emit({ type: "agent_end" })
+        expect(await terminal).toMatchObject({
+          task_id: record.task_id,
+          status: "completed",
+          final_response: "Retained task finished",
+        })
+        expect(h.resumed()).toBe(1)
+        expect(h.creations()).toBe(1)
+        expect(h.child.promptTexts).toEqual([heldPrompt])
+      })
+    }
+  }
+
   for (const scenario of [
     { name: "missing prompt", args: { category: "quick" }, status: "invalid_arguments", start: refused },
     {
@@ -40,12 +108,6 @@ describe("task refusals through the real agent loop", () => {
       args: { prompt: "Inspect", category: "quick" },
       status: "denied",
       start: { kind: "depth_denied", reason: "Depth exceeded", child_depth: 2, max_depth: 1 } satisfies StartResult,
-    },
-    {
-      name: "held admission",
-      args: { prompt: "Inspect", category: "quick" },
-      status: "paused",
-      start: { kind: "held", task_id: "", pauseSeq: 1, root_session_id: "parent" } satisfies StartResult,
     },
     {
       name: "residency refusal",

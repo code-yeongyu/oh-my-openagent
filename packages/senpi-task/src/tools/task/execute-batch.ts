@@ -7,6 +7,7 @@ import { failedStartDetail, itemError, startedDetail, type StartedResult } from 
 import { trackBatchProgress } from "./batch-progress"
 import type { ForegroundWaitOptions, ForegroundWaitResult } from "./foreground-wait"
 import { waitForForegroundTask } from "./foreground-wait"
+import { heldStartResult } from "./held-start-result"
 import { appendMissingSkills } from "./skill-result"
 import { backgroundConversionText } from "./start-presentation"
 import type { ResolvedSpawnItem, TaskSkillSummary, TaskToolContext, TaskToolDetails, TaskToolItemDetail } from "./types"
@@ -22,6 +23,14 @@ type BatchStart =
       readonly kind: "failed"
       readonly item: ResolvedSpawnItem
       readonly detail: TaskToolItemDetail
+      readonly body?: string
+      readonly skills?: TaskSkillSummary
+    }
+  | {
+      readonly kind: "held"
+      readonly item: ResolvedSpawnItem
+      readonly detail: TaskToolItemDetail
+      readonly body: string
       readonly skills?: TaskSkillSummary
     }
 
@@ -49,7 +58,7 @@ function result(text: string, details: TaskToolDetails): AgentToolResult<TaskToo
 }
 
 function startSummary(starts: readonly BatchStart[]): string {
-  const live = starts.filter((start) => start.kind === "started").length
+  const live = starts.filter((start) => start.kind !== "failed").length
   const failures = starts.flatMap((start, index) =>
     start.kind === "failed"
       ? [`${index + 1}. ${start.detail.name ?? "task"}: ${start.detail.error_message ?? "start failed"}`]
@@ -68,6 +77,18 @@ async function startAll(input: ExecuteBatchInput): Promise<readonly BatchStart[]
     try {
       const start = await input.startItem(item)
       const skills = input.skillSummaryFor?.(item)
+      if (start.kind === "held") {
+        const output = heldStartResult(input.manager, start)
+        const body = output.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n")
+        starts.push({
+          kind: output.isError === true ? "failed" : "held",
+          item,
+          detail: { ...output.details, ...(output.isError === true ? { error_message: body } : {}) },
+          body,
+          ...(skills === undefined ? {} : { skills }),
+        })
+        continue
+      }
       starts.push(
         start.kind === "started"
           ? { kind: "started", item, result: start, ...(skills === undefined ? {} : { skills }) }
@@ -86,21 +107,25 @@ async function startAll(input: ExecuteBatchInput): Promise<readonly BatchStart[]
   return starts
 }
 
-function backgroundText(starts: readonly BatchStart[], status: "running" | "error"): string {
+function backgroundText(starts: readonly BatchStart[], status: string): string {
   const lines = starts.map((start, index) => {
     if (start.kind === "failed") {
       return `${index + 1}. ${start.detail.name ?? "task"} (error): ${start.detail.error_message ?? "start failed"}`
     }
+    if (start.kind === "held") return `${index + 1}. ${start.body}`
     const queue = start.result.queue_position === undefined ? "" : ` queue:${start.result.queue_position}`
-    return `${index + 1}. ${start.result.name} ${start.result.task_id} (${start.result.status})${queue}${continuationFooter(start.result.task_id)}`
+    const retained =
+      start.result.status === "pending" || start.result.starting === true ? " Do not start it again." : ""
+    return `${index + 1}. ${start.result.name} ${start.result.task_id} (${start.result.status})${queue}${retained}${continuationFooter(start.result.task_id)}`
   })
   return [`Batch ${status}.`, ...lines].join("\n")
 }
 
 function backgroundResult(starts: readonly BatchStart[]): AgentToolResult<TaskToolDetails> {
   const live = starts.filter((start): start is LiveStart => start.kind === "started")
-  const status = live.length > 0 ? "running" : "error"
-  const taskId = live[0]?.result.task_id ?? ""
+  const held = starts.filter((start) => start.kind === "held")
+  const status = live.length > 0 ? "running" : held.length > 0 ? "paused" : "error"
+  const taskId = live[0]?.result.task_id ?? held[0]?.detail.task_id ?? ""
   const runEpoch = live[0]?.result.run_epoch
   const items = starts.map((start) =>
     start.kind === "started" ? startedDetail(start.item, start.result, start.skills) : start.detail,
@@ -111,7 +136,7 @@ function backgroundResult(starts: readonly BatchStart[]): AgentToolResult<TaskTo
       starts.map((start) => start.skills),
     ),
     {
-      started: live.length,
+      started: live.length + held.length,
       total: starts.length,
       task_id: taskId,
       ...(runEpoch === undefined ? {} : { run_epoch: runEpoch }),
@@ -175,15 +200,16 @@ function rejectedOutput(start: LiveStart, aborted: boolean, reason: unknown): Ba
 function aggregateStatus(
   items: readonly TaskToolItemDetail[],
   aborted: boolean,
-): "running" | "error" | "cancelled" | "completed" {
+): "running" | "paused" | "error" | "cancelled" | "completed" {
   if (items.some((item) => item.status === "running" || item.status === "pending")) return "running"
+  if (items.some((item) => item.status === "paused")) return "paused"
   if (items.some((item) => item.status === "error" || item.status === "lost")) return "error"
   if (aborted || items.some((item) => item.status === "cancelled" || item.status === "interrupted")) return "cancelled"
   return "completed"
 }
 
 function syncText(
-  status: "running" | "error" | "cancelled" | "completed",
+  status: "running" | "paused" | "error" | "cancelled" | "completed",
   outputs: readonly BatchItemOutput[],
 ): string {
   const lines = outputs.map((output, index) => {
@@ -254,8 +280,12 @@ async function syncResult(
 
   let liveIndex = 0
   const outputs = starts.map((start): BatchItemOutput => {
-    if (start.kind === "failed") {
-      return { detail: start.detail, body: start.detail.error_message ?? "start failed", continuation: false }
+    if (start.kind !== "started") {
+      return {
+        detail: start.detail,
+        body: start.body ?? start.detail.error_message ?? "start failed",
+        continuation: false,
+      }
     }
     const entry = settled[liveIndex]
     liveIndex += 1
@@ -271,7 +301,8 @@ async function syncResult(
   })
   const items = outputs.map((output) => output.detail)
   const status = aggregateStatus(items, batchAborted)
-  const taskId = live[0]?.result.task_id ?? ""
+  const held = starts.filter((start) => start.kind === "held")
+  const taskId = live[0]?.result.task_id ?? held[0]?.detail.task_id ?? ""
   const runEpoch = items.find((item) => item.task_id === taskId)?.run_epoch
   const runInBackground = items.some((item) => item.run_in_background === true)
   return result(
@@ -280,7 +311,7 @@ async function syncResult(
       starts.map((start) => start.skills),
     ),
     {
-      started: live.length,
+      started: live.length + held.length,
       total: starts.length,
       task_id: taskId,
       ...(runEpoch === undefined ? {} : { run_epoch: runEpoch }),

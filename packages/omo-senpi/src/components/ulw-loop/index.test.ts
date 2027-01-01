@@ -243,8 +243,19 @@ describe("omo-senpi ulw-loop continuation", () => {
     it.each([
       ["edited a file", { toolName: "edit" }],
       ["ran a command", { toolName: "bash" }],
+      ["met a task refusal", { toolName: "task", isError: true, details: { mode: "spawn", status: "denied" } }],
+      ["met a send refusal", { toolName: "task_send", isError: true, details: { kind: "not_found" } }],
+      ["met a cancel refusal", { toolName: "task_cancel", isError: true, details: { kind: "noop" } }],
+      ["met an output refusal", { toolName: "task_output", isError: true, details: { kind: "invalid_arguments" } }],
       ["worked in an eval cell", { toolName: "eval", input: { code: "await build()" } }],
       ["edited beside the status read", { ...statusCell, details: { toolCalls: [{ name: "edit", ok: true }] } }],
+      [
+        "met a task refusal beside the status read",
+        {
+          ...statusCell,
+          details: { toolCalls: [{ name: "task", ok: false, details: { mode: "spawn", status: "denied" } }] },
+        },
+      ],
     ])("#when the turn %s #then the loop goes on, until a turn does nothing", async (_name, toolResult) => {
       const { pi, ctx, notices } = await secondTurn(toolResult)
       expect(pi.messages).toHaveLength(2)
@@ -258,6 +269,17 @@ describe("omo-senpi ulw-loop continuation", () => {
     it.each([
       ["only read the status", statusCell],
       ["failed to edit", { toolName: "edit", isError: true }],
+      ["threw while spawning", { toolName: "task", isError: true }],
+      ["threw while sending", { toolName: "task_send", isError: true, details: { kind: "send_failed" } }],
+      ["hit a pre-existing send error", { toolName: "task_send", isError: true, details: { kind: "failed" } }],
+      [
+        "hit a pre-existing redispatch error",
+        { toolName: "task_send", isError: true, details: { kind: "invalid_state" } },
+      ],
+      [
+        "hit a pre-existing admission error",
+        { toolName: "task_send", isError: true, details: { kind: "admission_refused" } },
+      ],
       [
         "failed to edit beside the status read",
         { ...statusCell, details: { toolCalls: [{ name: "edit", ok: false }] } },

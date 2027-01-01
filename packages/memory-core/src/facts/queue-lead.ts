@@ -1,12 +1,14 @@
 import type { TranscriptEntry } from "../journal"
 
-// The entry right before a queue delta, reasoning skipped: the assistant proposal the delta's first user message answered,
-// or the image-only user message / tool step that broke that adjacency (#10488 consent binding).
+// A branch switch can leave abandoned messages between the reply and its predecessor on disk.
+// Only the final non-reasoning row of the recorded predecessor can be its lead.
 export function leadOf(entries: readonly TranscriptEntry[], startIndex: number): { readonly lead?: TranscriptEntry } {
+  const reply = entries[startIndex]
+  if (reply?.kind !== "user" || !reply.previous_message_id) return {}
   for (let index = startIndex - 1; index >= 0; index -= 1) {
     const entry = entries[index]
     if (entry === undefined) return {}
-    if (entry.kind !== "reasoning") return { lead: entry }
+    if (entry.source_message_id === reply.previous_message_id && entry.kind !== "reasoning") return { lead: entry }
   }
   return {}
 }
