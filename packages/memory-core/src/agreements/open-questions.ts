@@ -1,6 +1,6 @@
 import { normalizeAgreementText } from "./format"
 import { decode } from "./row-fields"
-import { speaker } from "./effective-log"
+import { speaker } from "./proposal"
 import { compareOps, type Op } from "./ops"
 
 const words = (text: string) => JSON.stringify([speaker(text), normalizeAgreementText(decode(text).text, true)])

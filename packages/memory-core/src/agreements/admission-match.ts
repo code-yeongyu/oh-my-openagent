@@ -1,3 +1,4 @@
+import { locate } from "./proposal"
 import type { AgreementCandidate } from "./admission"
 import { normalizeAgreementText } from "./format"
 import { messageRuleId, type AgreementSpeaker, type Op } from "./ops"
@@ -25,8 +26,8 @@ export function locateQuote(value: string, text: string | undefined) {
   // The extractor receives an already masked transcript. Locate both reporters in that same text.
   const message = maskedWords(text)
   const quote = maskedWords(value)
-  const start = message.indexOf(quote)
-  if (start >= 0) return { quote, message, span: [start, message.lastIndexOf(quote) + quote.length] as const }
+  const span = locate(message, quote)
+  if (span) return { quote, message, span }
 }
 
 export function ruleFields(candidate: AgreementCandidate, from: string | undefined): RowFields | undefined {
@@ -103,7 +104,7 @@ export function reportedRule(
   for (const op of ops) {
     if (op.op !== "source" || op.event || op.key !== key || op.speaker !== speaker || !op.quote || !matching.has(op.id))
       continue
-    const saved = op.span ? message.slice(...op.span) : op.quote
+    const saved = op.span ? message.slice(op.span[0], op.span[1]) : op.quote
     if (!saved.startsWith(op.quote) || (!quote.includes(saved) && !saved.includes(quote))) continue
     if (prior === undefined || op.id < prior) prior = op.id
   }

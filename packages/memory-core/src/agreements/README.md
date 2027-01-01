@@ -86,9 +86,10 @@ carries a reason. Instruction replay checks every prior new or again with
 matching key and wording. For a new proposal the exact rule ID takes priority.
 A second report of the same message and subject also repeats a rule when
 one quote contains the other. A different rule can come from the same message.
-A source stores at most 240 characters of masked text. For longer quotes,
-`span` gives the start and exclusive end in UTF-16 units in the masked, normalized
-message. A later reporter can compare the full quote using that same message.
+A source stores at most 240 characters of masked text. In new sources and refusals,
+`span` gives the first start and exclusive end in UTF-16 units in the masked,
+normalized message, followed by the start of each additional occurrence.
+Only the occurrences themselves count toward overlap.
 Breach and proposal replay check all members of
 the targeted row. A drop blocks older instructions for every wording in
 that ID's operations, including wording a merge hides from view.
@@ -186,8 +187,10 @@ but cannot prove that a reply came later. Only the same speaker can answer
 an open, unexpired question after a recorded reservation.
 
 An explicit no or task-only answer writes `answer` with result `no`.
-The original message cannot become a rule through another reporter or a
-later join. A successful rule answer records result `rule` in the same
+The latest no from that speaker excludes earlier reports of the same
+instruction and subject, including reports that lack a subject. A conflict
+or decline also excludes other reports of the same proposal in its message.
+A replacement and the retirement it caused count together. A successful rule answer records result `rule` in the same
 commit, including when another reporter already saved that reply. A
 retirement or replacement closes a conflict by target ID. Released
 readers edit the picture and leave the log alone.

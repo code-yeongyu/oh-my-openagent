@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { admitAgreement } from "./admission"
 import { decideCommand } from "./decide"
 import { line, parseLog, type Op } from "./ops"
+import { effectiveLog } from "./effective-log"
 import { project } from "./project"
 import { pickAgreementQuestions } from "./questions"
 import { decode } from "./row-fields"
@@ -20,6 +21,30 @@ function compare(ops: Op[], history: Step[], original: string, where: string) {
     .join(",")
   const expected = expectedRules(history, original)
   if (actual !== expected) return where + " expected " + expected + " got " + actual
+}
+
+function partition(seed: number, logs: string[][]) {
+  let state = seed
+  const pick = (n: number) => (((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 2 ** 32) * n) | 0
+  const rows = [...new Set(logs.flat())]
+  const bytes = (lines: string[]) => {
+    const log = effectiveLog(parseLog(lines.join("\n")).ops)
+    return JSON.stringify([
+      log.ops.map(line),
+      [...log.closed],
+      [...log.hidden],
+      [...log.roots].map(([id, op]) => [id, line(op)]),
+    ])
+  }
+  const original = bytes(rows)
+  const devices = Array.from({ length: 2 + pick(2) }, () => new Set<string>())
+  while (rows.length) {
+    const index = pick(rows.length)
+    const [item] = rows.splice(index, 1)
+    if (!item) throw Error("Missing line")
+    devices[pick(devices.length)]?.add(item)
+  }
+  return bytes(devices.flatMap((d) => [...d])) === original
 }
 
 function exercise(seed: number) {
@@ -80,6 +105,7 @@ function exercise(seed: number) {
     logs.push(ops.map(line))
     histories.push(history)
   }
+  if (!partition(seed, logs)) return "view changed after repartition"
   const orders =
     logs.length === 2
       ? [

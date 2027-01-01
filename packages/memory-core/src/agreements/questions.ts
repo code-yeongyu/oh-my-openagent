@@ -1,3 +1,4 @@
+import type { Span } from "./proposal"
 import { cause, effectiveLog } from "./effective-log"
 import { sameSpeaker } from "./admission-match"
 import { episodes } from "./episodes"
@@ -53,7 +54,7 @@ function boundedQuote(quote: string) {
 export function question(
   why: HoldReason,
   text: string,
-  { messageId, t, quote, span }: { messageId: string; t: number; quote: string; span: readonly [number, number] },
+  { messageId, t, quote, span }: { messageId: string; t: number; quote: string; span: Span },
   ops: readonly Op[],
   target?: string,
 ): AdmissionResult {

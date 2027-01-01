@@ -1,3 +1,4 @@
+import type { Span } from "./proposal"
 import { randomBytes } from "node:crypto"
 import { sourceEventKey } from "./events"
 import { releasedAgreementId, normalizeAgreementText } from "./format"
@@ -21,7 +22,7 @@ export type AgreementMessage = {
   sentAt?: number | string
   speaker?: string
   quote?: string
-  span?: readonly [number, number]
+  span?: Span
 } & AgreementAct
 export interface Decision<T extends Op = Op> {
   ops: readonly T[]
@@ -129,7 +130,7 @@ export function decideMessage(
   const changes: RuleOp[] = []
   if (message.op === "instruction") {
     const { text, scope } = message
-    if (log.held({ key, text, span: message.span })) return ignored
+    if (log.held({ key, text, t, span: message.span })) return ignored
     const normalized = normalizeAgreementText(text)
     if (
       ops.some(

@@ -1,3 +1,4 @@
+import type { Span } from "./proposal"
 import { encode } from "./encode-operation"
 import { agreementCount } from "./types"
 import { createHash } from "node:crypto"
@@ -25,7 +26,7 @@ export type RuleOp =
       readonly event?: "breach" | "propose"
       readonly speaker: AgreementSpeaker
       readonly quote?: string
-      readonly span?: readonly [number, number]
+      readonly span?: Span
       readonly receipts?: readonly string[]
     })
   | (Target & Words & { readonly op: "add" | "restore" })
@@ -41,7 +42,7 @@ export type RuleOp =
       readonly text: string
       readonly why?: HoldReason
       readonly target?: string
-      readonly span?: readonly [number, number]
+      readonly span?: Span
       readonly quote?: string
     })
   | (Message & {
@@ -136,7 +137,14 @@ function known(input: unknown): input is Op {
   const author = () => v.by === "agent" || v.by === "human"
   if ((v.op === "source" || v.op === "refuse") && v.span !== undefined) {
     const { span } = v
-    if (!nonempty(v.quote) || !Array.isArray(span) || span.length !== 2 || !span.every(count) || span[1] <= span[0])
+    if (
+      !nonempty(v.quote) ||
+      !Array.isArray(span) ||
+      span.length < 2 ||
+      !span.every(count) ||
+      span[1] <= span[0] ||
+      span.some((x, i) => i >= 2 && x <= span[i === 2 ? 0 : i - 1])
+    )
       return false
   }
   switch (v.op) {

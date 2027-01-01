@@ -137,7 +137,7 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
       return none("unclear_action")
 
     const words = fields ? encode(fields) : named(candidate.id, all)?.text
-    const stop = words && held({ key: messageKey(messageId, t), text: words, span, id: candidate.id })
+    const stop = words && held({ key: messageKey(messageId, t), t, text: words, span, id: candidate.id })
     if (stop) {
       if (candidate.until === "task" || (fields && ended(fields, now))) return none("held_task_only")
       return stop.until > stop.t ? none("held_outdated") : { ...none("held_conflict"), id: stop.id }

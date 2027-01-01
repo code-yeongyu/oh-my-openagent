@@ -49,7 +49,7 @@ function play(seed: number, forced = false) {
   const actions = shuffle(seed)
   if (forced) actions.unshift("hold", "ask", "decline")
   let picture: string | undefined
-  let later: string | undefined
+  let independent: string | undefined
   const mode = seed % 5
   // when
   for (const action of actions) {
@@ -85,12 +85,12 @@ function play(seed: number, forced = false) {
         if (!row) throw Error("Missing offline rule")
         if (mode === 1) {
           other.push(...decideCommand(other, { op: "add", scope: "project", text: row.text }, now).ops)
-          later = id
+          independent = id
         }
         if (mode === 2) other.push(...decideCommand(other, { op: "retire", id }, now).ops)
         if (mode === 3) other.push({ op: "seen", id, t: start, text: row.text, scope: "project", by: "agent", n: 5 })
-        if (mode === 2 || mode === 3) later = save("Later", now + 2, fields, other)
-        if (mode === 4) save("Earlier", start + 1, fields, other)
+        if (mode === 2 || mode === 3) independent = save("Later", now + 2, fields, other)
+        if (mode === 4) independent = save("Earlier", start + 1, fields, other)
       }
     }
     if (action === "join") {
@@ -101,19 +101,19 @@ function play(seed: number, forced = false) {
     if (action === "replay" || action === "join") ops = parseLog([...ops, ...ops].reverse().map(line).join("\n")).ops
     // then
     const view = project(ops, { threshold: 3 })
-    if (joined && later) {
-      const survivor = view.rows.find((r) => r.id === later)
+    if (joined && independent) {
+      const survivor = view.rows.find((r) => r.id === independent)
       if (!survivor) return mode === 1 ? "lost human" : "lost repeat"
       if (mode === 1 && survivor.by !== "human") return "lost owner"
       if (mode === 3 && (survivor.n !== 5 || survivor.status !== "needs-human")) return "lost breaches"
     }
     if (declined && picture) {
       picture = draw(picture, ops, 3, now)
-      if (parseAgreementsLedger(picture).items.some((r) => ![c, sharp, replacement, later].includes(r.id)))
+      if (parseAgreementsLedger(picture).items.some((r) => ![c, sharp, replacement, independent].includes(r.id)))
         return "picture"
     }
     if (ops.some((o) => o.op === "answer" && o.t <= asked)) return "premature"
-    if (declined && view.rows.some((r) => ![c, sharp, replacement, later].includes(r.id))) return "declined"
+    if (declined && view.rows.some((r) => ![c, sharp, replacement, independent].includes(r.id))) return "declined"
     if (question && view.refused.some((r) => r.id === question) === closed) return closed ? "reopened" : "unrelated"
   }
 }
