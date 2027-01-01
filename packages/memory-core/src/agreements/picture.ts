@@ -52,23 +52,6 @@ export function pictureDiagnostics(content: string) {
   return inspect(content).bad
 }
 
-// Generated rows are not imported from the picture. A change in either
-// direction would disappear on redraw, including a staged deletion.
-export function stagedPictureEdit(index: string | undefined, head?: string, work?: string) {
-  if (!index) return true
-  const { bad, file, rows } = inspect(index)
-  // A released writer replaces marked rows with unmarked rows. These
-  // participate in intake by ID and do not represent a deletion.
-  const incoming = new Set(rows.filter((row) => !row.item.log).map((row) => row.item.id))
-  const committed = inspect(head).rows.filter((row) => row.item.log && !incoming.has(row.item.id))
-  const staged = rows.filter((row) => row.item.log)
-  if (committed.length !== staged.length || staged.some((row, i) => committed[i]?.raw !== row.raw)) return true
-  if (bad.length) return true
-  if (!file || index === work) return false
-  const header = index.slice(0, index.length - file.body.length)
-  return !head?.startsWith(header) && !work?.startsWith(header)
-}
-
 function pendingRows(rows: ReturnType<typeof inspect>["rows"], ops: readonly Op[]) {
   const known = new Set(currentHistory(ops).flatMap((op) => ("id" in op && creation(op) ? [op.id] : [])))
   return rows.filter(({ item }) => item.log && !known.has(item.id))
@@ -130,27 +113,6 @@ export function draw(
 function renderPicture(file: ReturnType<typeof pictureFile> | undefined, body: string) {
   const header = file ? stampReceipt(file, file.frontmatter, body, undefined) : { description: AGREEMENTS_DESCRIPTION }
   return renderMemoryFile(header, body)
-}
-
-// With no new operations the committed rows are authoritative, including
-// flags calculated with a threshold that background sync does not know.
-export function settlePicture(committed: string, incoming: string | undefined, ops: readonly Op[]) {
-  const prior = inspect(committed)
-  const { file, rows, other } = inspect(incoming)
-  const saved = new Set(prior.rows.map((row) => row.raw))
-  const extra = pendingRows(rows, ops).filter(({ raw }) => !saved.has(raw))
-  const events = new Set(prior.receipts)
-  for (const op of ops) if (op.op === "used") events.add(op.ev)
-  if (
-    !extra.length &&
-    events.size === prior.receipts.size &&
-    JSON.stringify(other) === JSON.stringify(prior.other) &&
-    JSON.stringify(file?.frontmatter) === JSON.stringify(prior.file?.frontmatter)
-  )
-    return committed
-  const lines = [...prior.rows, ...extra].map((row) => row.raw)
-  const body = [...lines, ...other, ...serializeAgreementEvents([...events])]
-  return renderPicture(file, body.join("\n") + "\n")
 }
 
 // Keep the current header and annotations.

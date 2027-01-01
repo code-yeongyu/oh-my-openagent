@@ -1,7 +1,7 @@
 import { appendLog, parseLog, type Op } from "./ops"
 import { parseAgreementEventLine } from "./events"
 import type { Sighting } from "./sightings"
-import { draw, settlePicture, takeOver, unionPictures, waitingRows } from "./picture"
+import { draw, takeOver, unionPictures, waitingRows } from "./picture"
 import { project } from "./project"
 import { DEFAULT_AGREEMENTS_POLICY } from "./types"
 
@@ -28,16 +28,6 @@ export function renderChange(
   }
 }
 
-export function settleImages(head: Images, before: Images): RequiredImages {
-  const { ops, migration } = ledgerInput(before)
-  const log = appendLog(before.log ?? "", migration)
-  const picture =
-    log === head.log && head.picture !== undefined
-      ? settlePicture(head.picture, before.picture, ops)
-      : draw(before.picture, ops)
-  return { log, picture }
-}
-
 export type RequiredImages = { log: string; picture: string }
 
 function lines(log = "") {
@@ -51,16 +41,13 @@ function events(picture = "") {
     .filter((line) => parseAgreementEventLine(line))
 }
 
-function missing(required: string[], actual: string[]) {
-  const present = new Set(actual)
-  return required.some((line) => line && !present.has(line))
-}
-
-export function stale(head: Images, copy: Images) {
-  return (
-    (head.log !== copy.log && missing(lines(head.log), lines(copy.log))) ||
-    (head.picture !== copy.picture && missing(events(head.picture), events(copy.picture)))
-  )
+// Released writers can omit receipts on a rewrite. Carry those lines
+// forward in the working copy without staging anything or replacing rows.
+export function withMissingReceipts(head: Images, work: Images) {
+  if (!work.picture || work.picture === head.picture) return
+  const present = new Set(events(work.picture))
+  const missing = events(head.picture).filter((line) => !present.has(line))
+  if (missing.length) return work.picture + (work.picture.endsWith("\n") ? "" : "\n") + missing.join("\n") + "\n"
 }
 
 export function union(head: Images, index: Images, work: Images, released?: string): Images {

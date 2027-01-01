@@ -2,7 +2,9 @@ import { GitMemoryRepo } from "../git"
 import { applyFactsBatch, type FactsBatch } from "../facts/extraction"
 import type { FactsApplyRecovery } from "../facts/mutation-plan"
 import { decideCommand, type AgreementCommand } from "./decide"
-import { changeLedger } from "./ledger"
+import { renderChange, ledgerInput } from "./images"
+import { publish } from "./publication"
+import { changeLedger, withLedgerLock } from "./ledger"
 import { ledgerPaths } from "./types"
 
 const {
@@ -11,8 +13,15 @@ const {
   batch,
   command,
   saved,
-}: { dir: string; step: string; batch?: FactsBatch; saved?: FactsApplyRecovery; command?: AgreementCommand } =
-  JSON.parse(process.argv[2] ?? "")
+  save,
+}: {
+  dir: string
+  step: string
+  save?: "rule" | "recovery"
+  batch?: FactsBatch
+  saved?: FactsApplyRecovery
+  command?: AgreementCommand
+} = JSON.parse(process.argv[2] ?? "")
 const repo = new GitMemoryRepo({ dir, agentId: "kill" })
 const author = { agentId: "kill", authorName: "Fixture" }
 let recovery: FactsApplyRecovery | undefined
@@ -34,6 +43,7 @@ repo.git.run = async (args, ...rest) => {
   const result = await git(args, ...rest)
   if (args.includes("read-tree")) await pause("read tree")
   if (args.includes("write-tree")) await pause("write tree")
+  if (args.includes("commit-tree")) await pause("commit tree")
   if (args.includes("update-ref")) await pause("HEAD")
   if (args.includes("commit")) await pause("facts commit")
   return result
@@ -50,7 +60,23 @@ repo.pathState.writeWorktreeIfIdentity = async (...args) => {
   await pause("work " + (ledgerPaths.includes(args[0]) ? args[0] : "note"))
   return result
 }
-if (batch)
+if (save) {
+  await withLedgerLock(repo, undefined, () =>
+    publish(
+      repo,
+      author,
+      save === "recovery"
+        ? undefined
+        : async (before) => {
+            if (!command) throw Error("Missing test command")
+            const value = decideCommand(ledgerInput(before).ops, command, 1800000000000)
+            return { value, images: renderChange(before, value), message: "Record agreement" }
+          },
+      undefined,
+      { after: pause },
+    ),
+  )
+} else if (batch)
   await applyFactsBatch(repo, batch, author, {
     ...(saved && { recovery: saved }),
     publishRecovery: async (plan) => {

@@ -139,14 +139,19 @@ update fails. Readers use the requested commit and never repair files.
 
 Before a ledger write, ordinary facts planning or sync capture, the writer
 checks the checkout under the memory writer lock using a fresh repository.
-If a log line or EVENT from HEAD is missing from the index or
-working files, it restores both files from their union. When the log is
-unchanged, recovery keeps the committed rule rows and their flags even if
-someone added a comment. Recovery recognizes the previous committed
-list in the index, even across consecutive interruptions of recovery
-itself. A staged edit or deletion of a generated row stops recovery so
-the person can commit or unstage it. Removing a line does not retire a
-rule. A difference in derived rows alone waits for the next drawing.
+Before moving HEAD it syncs a marker in this worktree's Git directory.
+The marker records both commits and the index and file identities for both
+paths. Recovery checks the checksum and the current commit. It finishes
+only the recorded checkout and removes the marker last. If a comment was
+appended to the list, settlement carries it forward with the committed
+rows and flags. Replacing the marker keeps the original inputs and covers
+both outcomes of the next HEAD update.
+
+A missing, damaged or stale marker cannot authorize an index change.
+The writer names staged changes so the person can commit or unstage them.
+Even a released facts plan supplies only input for a new save. It cannot
+claim a staged entry. Missing EVENT receipts can be copied back to the
+working list without staging it. Removing a line does not retire a rule.
 
 There is a window after HEAD moves and before the index catches up. A plain
 `git commit` can include the staged reversal. After a crash, `git commit -a`
