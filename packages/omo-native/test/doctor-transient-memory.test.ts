@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url"
 
 import { countTransientMemoryIdentities, transientMemoryFindings } from "../bin/lib/memory-identities.js"
 import { renderFindings } from "../bin/lib/diagnostics-findings.js"
+import { FAKE_ENGINE_MODULE } from "./fake-engine.fixture"
 
 const SOURCE_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)))
 const roots: string[] = []
@@ -79,7 +80,7 @@ describe("omo doctor transient memory identities", () => {
         exports: { ".": "./dist/index.js", "./runtime-manifest.json": "./dist/bundle/runtime-manifest.json" },
       }),
     )
-    writeFile(join(senpiRoot, "dist", "index.js"), "export const fixture = true\n")
+    writeFile(join(senpiRoot, "dist", "index.js"), FAKE_ENGINE_MODULE)
     writeFile(join(senpiRoot, "dist", "bundle", "cli.js"), "process.exit(0)\n")
     writeFile(join(senpiRoot, "dist", "bundle", "runtime-manifest.json"), "{}\n")
     for (const artifact of [

@@ -242,7 +242,7 @@ describe("reflection completion keeps valid notes when one entry fails validatio
     expect(again.dropped?.map((entry) => entry.path)).toEqual(["reference/a | b.md"])
   })
 
-  it("#given every changed note is invalid #when validated #then nothing is committed and the run reports no changes", async () => {
+  it("#given every changed note is invalid #when validated #then nothing of it is committed and the run reports no changes", async () => {
     const { worktree } = await fixture()
     await commit(worktree.dir, { "reference/leak.md": `---\ndescription: Leak\n---\n\n${PEM}` }, "leak")
 
@@ -250,7 +250,11 @@ describe("reflection completion keeps valid notes when one entry fails validatio
 
     expect(result.status).toBe("no_changes")
     if (result.status !== "no_changes") return
-    expect(result.tipSha).toBe(worktree.baseSha)
+    // The tip only carries the report: a later check of the same run still knows what was left out.
+    expect(await git(worktree.dir, "rev-parse", `${result.tipSha}^{tree}`)).toBe(
+      await git(worktree.dir, "rev-parse", `${worktree.baseSha}^{tree}`),
+    )
     expect(result.dropped?.map((entry) => entry.path)).toEqual(["reference/leak.md"])
+    expect(await validateCompletion(worktree, worktree.baseSha, worktree.exec)).toEqual(result)
   })
 })

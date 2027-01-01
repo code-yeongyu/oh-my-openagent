@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url"
 
 import { isEngineCommand } from "../bin/lib/engine-commands.js"
 import { buildSenpiArgs, shouldPrintCompiledBanner } from "../compile-args"
+import { FAKE_ENGINE_MODULE } from "./fake-engine.fixture"
 
 const SOURCE_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)))
 // The engine's own routing table, from its public cli-routing entry: every one-shot verb it claims.
@@ -122,7 +123,7 @@ function launcherWithFakeEngine() {
       exports: { ".": "./dist/index.js", "./runtime-manifest.json": "./dist/bundle/runtime-manifest.json" },
     }),
   )
-  write(join(senpiRoot, "dist", "index.js"), "export const fixture = true\n")
+  write(join(senpiRoot, "dist", "index.js"), FAKE_ENGINE_MODULE)
   write(join(senpiRoot, "dist", "bundle", "runtime-manifest.json"), "{}\n")
   write(
     join(senpiRoot, "dist", "bundle", "cli.js"),

@@ -1,4 +1,4 @@
-import { describe, expect, setDefaultTimeout, test } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import { fileURLToPath } from "node:url"
 
 import { MemoryFakeExtensionAPI } from "../memory.test-support"
@@ -6,13 +6,10 @@ import { fakeCommandContext, fakeDeps, invoke } from "./commands.test-support"
 import { registerMemoryCommands } from "./register"
 import { createMemoryCommandsRuntimeLoader } from "./runtime-loader"
 
-// The first scenario spawns a fresh Bun process that builds a Git-backed fixture.
-setDefaultTimeout(90_000)
-
 const PROBE = fileURLToPath(new URL("./lazy-runtime-probe.test-support.ts", import.meta.url))
 
-async function runProbe(): Promise<Record<string, unknown>> {
-  const child = Bun.spawn([process.execPath, PROBE], { stdout: "pipe", stderr: "pipe", env: process.env })
+async function runProbe(...args: string[]): Promise<Record<string, unknown>> {
+  const child = Bun.spawn([process.execPath, PROBE, ...args], { stdout: "pipe", stderr: "pipe", env: process.env })
   const [stdout, stderr, exitCode] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
@@ -35,6 +32,38 @@ describe("lazy memory commands sidecar", () => {
     expect(result.lazyMetadata).toEqual(result.eagerMetadata)
     const [memory] = result.lazy as Array<{ result: string }>
     expect(memory?.result).toContain("lazy probe")
+  })
+
+  test("#given unavailable budget code #when checking a miss #then pressure proceeds without writing or notifying", async () => {
+    // given / when
+    const result = await runProbe("--missing-budget")
+    // then
+    expect(result).toEqual({
+      withoutHistory: 0,
+      lockedAtImport: false,
+      status: "active",
+      notices: 0,
+      untouched: true,
+      warnings: [1, 1, 1],
+    })
+  })
+
+  test.each(["--old-commands", "--no-commands"])(
+    "#given %s #when preparing a reflection and a dream #then both keep confinement and omit unavailable inputs",
+    async (mode) => {
+      // given / when
+      const result = await runProbe(mode)
+      // then
+      const guarded = { guarded: true, target: 240 }
+      expect(result).toEqual({ runs: [guarded, guarded], warnings: 1 })
+    },
+  )
+
+  test("#given two older runtimes #when neither can write confinement #then preparation explains how to recover", async () => {
+    // given / when
+    const preparation = runProbe("--old-commands", "--old-memfs")
+    // then
+    await expect(preparation).rejects.toThrow(/different versions.*restart omo.*update/i)
   })
 
   test("#given a sidecar that fails to load #when a lazy command runs #then the actionable error is the reply and its error notification", async () => {

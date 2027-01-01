@@ -38,6 +38,7 @@ export async function fireDream(input: {
   const decision = await evaluateDreamGates(origin, settings, {
     nowMs: now(),
     lastDreamAtMs: () => readLastDreamAtMs(session.identityPaths.runtime),
+    notesUnchangedSincePutBack: async () => (await loadSelection()).notesUnchangedSincePutBack(session.identityPaths),
     unreflectedBytes: async () => {
       if (!shouldLoadConversations) return 0
       return (await loadSelection()).computeUnreflectedVolumeFast({
@@ -51,13 +52,6 @@ export async function fireDream(input: {
   })
   if (!decision.allowed) return { fired: false, rejection: decision.rejection }
   if (stopped()) return { fired: false, rejection: "aborted" }
-  // Pressure is re-checked on every settled turn (#15054). A run already in flight settles first and the
-  // next turn re-checks, so queueing behind it would only merge a redundant dream into the pending slot.
-  if (origin === "pressure") {
-    const reservation = await session.store.readState()
-    if (reservation.active !== undefined || reservation.pending !== undefined)
-      return { fired: false, rejection: "run_in_flight" }
-  }
   const selected =
     origin === "pressure"
       ? []
@@ -111,11 +105,12 @@ export async function fireDream(input: {
     if (stopped()) return { fired: false, rejection: "aborted" }
     throw error
   }
-  if (input.isStopping?.() === true) {
+  if (result.status === "busy" || result.status === "unchanged_system")
+    return { fired: false, rejection: result.status }
+  if (stopped()) {
     if (result.status === "active") await session.store.complete(result.run.runId, "failed", { deferPending: true })
     return { fired: false, rejection: "aborted" }
   }
-  if (expired()) return { fired: false, rejection: "aborted" }
   if (result.status === "parked") return { fired: false, rejection: "parked" }
   if (result.status === "active") {
     try {

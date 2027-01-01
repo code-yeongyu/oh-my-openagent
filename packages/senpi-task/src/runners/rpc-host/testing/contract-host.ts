@@ -51,6 +51,10 @@ export type ContractHostOptions = {
    * already holds them, as the engine takes it before it writes the marker and the answer (get-snapshot.js).
    */
   readonly beforeSnapshot?: readonly Frame[]
+  /** Records written between the marker and the snapshot's answer: the snapshot does not hold them. */
+  readonly afterMarker?: readonly Frame[]
+  /** As the engine does for a connection that did not subscribe: the snapshot comes without its marker. */
+  readonly unmarkedSnapshot?: boolean
   /** The session's status in a `subscribe_sessions` snapshot ("idle" by default). */
   readonly subscribeStatus?: string
   /** Records written right behind the `subscribe_sessions` answer, before the client could read its snapshot. */
@@ -473,7 +477,10 @@ export async function withContractHost(
             const markerId = randomUUID()
             for (const record of options.beforeSnapshot ?? [])
               client.write(`${JSON.stringify({ ...record, sessionId: "rpc-1" })}\n`)
-            client.write(`${JSON.stringify({ type: "snapshot_marker", markerId, sessionId: "rpc-1" })}\n`)
+            if (options.unmarkedSnapshot !== true)
+              client.write(`${JSON.stringify({ type: "snapshot_marker", markerId, sessionId: "rpc-1" })}\n`)
+            for (const record of options.afterMarker ?? [])
+              client.write(`${JSON.stringify({ sessionId: "rpc-1", ...record })}\n`)
             respond(frame, {
               state: { sessionId: "rpc-1", isStreaming: false, pendingDialogs: [] },
               entries,
