@@ -36,6 +36,7 @@ export interface MemoryJournalWiring {
   journalFor(sessionId: string): TranscriptJournal
   /** Drops the session's cached transcript once the session ends; its journal on disk is kept. */
   release(sessionId: string): void
+  catchUpSession(eventCtx: unknown): Promise<AppendResult>
   reconcileSession(eventCtx: unknown, signal?: AbortSignal): Promise<AppendResult>
 }
 
@@ -61,11 +62,17 @@ export function createMemoryJournalWiring(options: MemoryJournalWiringOptions): 
   )
   const journalFor = residency.journalFor
 
-  async function reconcileSession(eventCtx: unknown, signal?: AbortSignal): Promise<AppendResult> {
-    const surface = await readBranchSurface(eventCtx)
+  const catchUpSession = (eventCtx: unknown) => reconcile(eventCtx, "full")
+  const reconcileSession = (eventCtx: unknown, signal?: AbortSignal) => reconcile(eventCtx, "current", signal)
+
+  async function reconcile(eventCtx: unknown, branch: "full" | "current", signal?: AbortSignal): Promise<AppendResult> {
+    const surface = await readBranchSurface(eventCtx, branch)
     if (surface === undefined) return NOOP_APPEND
     try {
-      return await journalFor(surface.sessionId).reconcile(projectSessionEntries(surface.entries), signal)
+      return await journalFor(surface.sessionId).reconcile(
+        projectSessionEntries(surface.entries, surface.currentIds),
+        signal,
+      )
     } catch (error: unknown) {
       // A contended journal lock is best-effort bookkeeping: the next settle or session_start
       // reconcile is idempotent (keyed by source_line_id), so degrade instead of surfacing an
@@ -84,9 +91,10 @@ export function createMemoryJournalWiring(options: MemoryJournalWiringOptions): 
   return {
     journalFor,
     release: residency.release,
+    catchUpSession,
     reconcileSession,
     register(pi) {
-      pi.on("session_start", (_payload, eventCtx) => reconcileSession(eventCtx))
+      pi.on("session_start", (_payload, eventCtx) => catchUpSession(eventCtx))
       pi.on("agent_settled", (_payload, eventCtx) => reconcileSession(eventCtx))
     },
   }
@@ -95,21 +103,37 @@ export function createMemoryJournalWiring(options: MemoryJournalWiringOptions): 
 interface BranchSurface {
   readonly sessionId: string
   readonly entries: readonly unknown[]
+  readonly currentIds?: ReadonlySet<string>
 }
 
-export async function readBranchSurface(eventCtx: unknown): Promise<BranchSurface | undefined> {
+export async function readBranchSurface(
+  eventCtx: unknown,
+  branch: "full" | "current" = "current",
+): Promise<BranchSurface | undefined> {
   if (!isRecord(eventCtx)) return undefined
   const manager = eventCtx.sessionManager
   if (!isRecord(manager)) return undefined
+  // Only opening a session needs entries outside the last compaction window.
   const getBranch = manager.getBranch
+  const full = branch === "full" ? manager.getFullBranch : undefined
   const getSessionId = manager.getSessionId
   if (typeof getBranch !== "function" || typeof getSessionId !== "function") return undefined
   const sessionId: unknown = Reflect.apply(getSessionId, manager, [])
-  const entries: unknown = await Reflect.apply(getBranch, manager, [undefined, { withoutImages: true }])
-  if (!Array.isArray(entries) || typeof sessionId !== "string" || sessionId.length === 0) {
-    return undefined
+  // An explicit leaf makes getBranch read the whole path too. Pin only the full read.
+  const leaf =
+    typeof full === "function" && typeof manager.getLeafId === "function"
+      ? Reflect.apply(manager.getLeafId, manager, [])
+      : undefined
+  const current: unknown = await Reflect.apply(getBranch, manager, [undefined, { withoutImages: true }])
+  if (!Array.isArray(current) || typeof sessionId !== "string" || !sessionId) return undefined
+  if (typeof full !== "function") return { sessionId, entries: current }
+  const entries: unknown = await Reflect.apply(full, manager, [leaf ?? undefined, { withoutImages: true }])
+  if (!Array.isArray(entries)) return { sessionId, entries: current }
+  const currentIds = new Set<string>()
+  for (const entry of current) {
+    if (isRecord(entry) && typeof entry.id === "string") currentIds.add(entry.id)
   }
-  return { sessionId, entries }
+  return { sessionId, entries, currentIds }
 }
 
 interface SessionMessage {
@@ -158,48 +182,57 @@ export function sessionMessages(entries: readonly unknown[]): SessionMessage[] {
   return messages
 }
 
-export function projectSessionEntries(entries: readonly unknown[]): TranscriptProjection[] {
+export function projectSessionEntries(
+  entries: readonly unknown[],
+  currentIds?: ReadonlySet<string>,
+): TranscriptProjection[] {
   const toolResults = new Map<string, { readonly resultText: string; readonly resultOk: boolean }>()
   const messages = sessionMessages(entries)
-  for (const message of messages) {
-    if (message.role !== "toolResult" || message.id === undefined) continue
-    const toolCallId = stringOf(message.body.toolCallId)
-    if (toolCallId === undefined) continue
-    toolResults.set(toolCallId, {
-      resultText: textBlocksOf(message.body.content).join("\n"),
-      resultOk: message.body.isError !== true,
-    })
-  }
-
   const projections: TranscriptProjection[] = []
-  for (const [index, message] of messages.entries()) {
+  // Providers can reuse call IDs. Walk backwards so each call consumes only its own following result.
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index]
     if (message.id === undefined) continue
-    const previous = messages[index - 1]?.id
+    if (message.role === "toolResult") {
+      const toolCallId = stringOf(message.body.toolCallId)
+      if (toolCallId !== undefined) {
+        toolResults.set(toolCallId, {
+          resultText: textBlocksOf(message.body.content).join("\n"),
+          resultOk: message.body.isError !== true,
+        })
+      }
+      continue
+    }
     if (message.role === "user") {
+      const previous = messages[index - 1]?.id
+      // Keep adjacency within each history, without adding an old lead to the live window.
+      const sameWindow = previous && (!currentIds || currentIds.has(previous) === currentIds.has(message.id))
       const timestamp = sentAt(message.body.timestamp, message.entry.timestamp)
       projections.push({
         kind: "user",
         messageId: message.id,
-        ...(previous ? { previous_message_id: previous } : {}),
+        ...(sameWindow ? { previous_message_id: previous } : {}),
         ...sessionUserInput(message.entry, message.body.content),
         ...(timestamp === undefined ? {} : { sent_at: timestamp }),
       })
       continue
     }
     if (message.role !== "assistant") continue
-    projections.push(assistantProjection(message.id, message.body, toolResults))
     const errorMessage = stringOf(message.body.errorMessage)
     if (errorMessage !== undefined && errorMessage.trim().length > 0) {
       projections.push({ kind: "error", messageId: message.id, text: errorMessage })
     }
+    projections.push(assistantProjection(message.id, message.body, toolResults))
   }
-  return projections
+  projections.reverse()
+  if (!currentIds) return projections
+  return projections.map((row) => (currentIds.has(row.messageId) ? row : { ...row, recovered: true }))
 }
 
 function assistantProjection(
   messageId: string,
   body: Record<string, unknown>,
-  toolResults: ReadonlyMap<string, { readonly resultText: string; readonly resultOk: boolean }>,
+  toolResults: Map<string, { readonly resultText: string; readonly resultOk: boolean }>,
 ): TranscriptProjection {
   const content = body.content
   const textBlocks: string[] =
@@ -224,6 +257,7 @@ function assistantProjection(
       const name = stringOf(block.name)
       const argsText = safeStringify(block.arguments)
       const result = toolResults.get(callId)
+      toolResults.delete(callId)
       toolCalls.push({
         callId,
         ...(name === undefined ? {} : { name }),

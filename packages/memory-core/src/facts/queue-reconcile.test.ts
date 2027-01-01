@@ -97,6 +97,25 @@ describe("facts queue reconcile", () => {
     ])
   })
 
+  test("#given a queue file written by an older reader #when reopening #then only live rows reach extraction", async () => {
+    const paths = await identityFixture()
+    const queue = new FactsQueue({ identityPaths: paths })
+    const live = entry("user", "now", "Use white paper")
+    await queue.enqueue(request([live]))
+    const [name] = await queueFileNames(paths)
+    if (!name) throw new Error("missing queue file")
+    const path = join(paths.factsQueue, name)
+    const original = JSON.parse(await readFile(path, "utf8"))
+    const old = { ...entry("assistant", "old", "Use black paper"), recovered: true }
+    await writeFile(path, JSON.stringify({ ...original, lead: old, entries: [old, live] }))
+
+    const [pending] = await queue.listPending()
+    expect(pending?.entries).toEqual([live])
+    expect(pending?.lead).toBeUndefined()
+    await writeFile(path, JSON.stringify({ ...original, entries: [old] }))
+    expect(await queue.listPending()).toEqual([])
+  })
+
   test("5.1.207 expanded text stays unchanged and unknown in both journal and queue", async () => {
     // given
     const paths = await identityFixture()

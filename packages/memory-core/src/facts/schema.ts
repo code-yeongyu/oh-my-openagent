@@ -6,7 +6,7 @@ import { createHash } from "node:crypto"
 import { join } from "node:path"
 
 import type { MemoryIdentityPaths } from "../identity"
-import { isCanonicalEntry, isTranscriptEntry, type TranscriptEntry } from "../journal"
+import { isCanonicalEntry, isJournalWork, isTranscriptEntry, type TranscriptEntry } from "../journal"
 
 export const FACTS_QUEUE_VERSION = 1 as const
 
@@ -176,10 +176,12 @@ export function parseQueueEntry(raw: string): FactsQueueEntry | undefined {
   ) {
     return undefined
   }
-  const entries = parsed.entries
-  if (!entries.every(isTranscriptEntry)) return undefined
+  if (!parsed.entries.every(isTranscriptEntry)) return undefined
+  // An older host may have queued a marked row while reading the same journal.
+  const entries = parsed.entries.filter(isJournalWork)
+  if (!entries.length && parsed.entries.length) return undefined
   if (parsed.lead !== undefined && !isTranscriptEntry(parsed.lead)) return undefined
-  const lead = parsed.lead === undefined ? {} : { lead: parsed.lead }
+  const lead = parsed.lead === undefined || !isJournalWork(parsed.lead) ? {} : { lead: parsed.lead }
   return { version: FACTS_QUEUE_VERSION, identity, sessionId, conversationId, range, enqueuedAt, entries, ...lead }
 }
 

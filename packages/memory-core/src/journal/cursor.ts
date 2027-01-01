@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer"
-import type { TranscriptEntry } from "./entries"
+import { isJournalWork, type TranscriptEntry } from "./entries"
 
 export const REFLECTION_STATE_SCHEMA_VERSION = "v3_assistant_steps" as const
 
@@ -44,6 +44,7 @@ export type CaptureCursorOptions = {
 }
 
 function entryBytes(entry: TranscriptEntry): number {
+  if (!isJournalWork(entry)) return 0
   return Buffer.byteLength(`${JSON.stringify(entry)}\n`, "utf8")
 }
 
@@ -64,6 +65,7 @@ export function isCanonicalEntry(
   entry: TranscriptEntry,
 ): entry is TranscriptEntry & { readonly kind: "user" | "assistant" } {
   return (
+    isJournalWork(entry) &&
     (entry.kind === "user" || entry.kind === "assistant") &&
     entry.source_message_id.length > 0 &&
     entry.text.trim().length > 0
@@ -71,9 +73,7 @@ export function isCanonicalEntry(
 }
 
 export function countCompletedSteps(entries: readonly TranscriptEntry[]): number {
-  return entries.filter(
-    (entry) => entry.kind === "assistant" && entry.source_message_id.length > 0 && entry.text.trim().length > 0,
-  ).length
+  return entries.filter((entry) => entry.kind === "assistant" && isCanonicalEntry(entry)).length
 }
 
 export function deriveState(
@@ -149,13 +149,13 @@ export function captureCursorSnapshot(
   // whole backlog fit: leaving them behind would strand them until a later canonical row arrives.
   if (!budgetExhausted && bytes <= maxBytes) endLine = entries.length
 
-  const backlogRemaining = entries.length - endLine
+  const backlogRemaining = entries.slice(endLine).filter(isJournalWork).length
   return {
     start_message_id: start.source_message_id,
     end_message_id: endMessageId,
     start_line: windowStart,
     end_snapshot_line: endLine,
-    entries: entries.slice(windowStart, endLine),
+    entries: entries.slice(windowStart, endLine).filter(isJournalWork),
     ...(backlogRemaining > 0 ? { backlog_remaining: backlogRemaining } : {}),
   }
 }
