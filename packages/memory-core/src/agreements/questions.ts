@@ -119,12 +119,7 @@ export function answerAgreementQuestion(
   }
   if (text === undefined) return { outcome: "answer", ops: [answer] }
 
-  if (/^<.*>$/su.test(text.trim()))
-    throw Error(
-      /\p{Script=Hangul}/u.test(text)
-        ? "꺾쇠와 그 안의 문구를 지우고 새 프로젝트 규칙 전체를 적어 주세요."
-        : "Replace the angle brackets and their contents with your complete project rule.",
-    )
+  if (/^<.*>$/su.test(text.trim())) throw Error(answerInstruction(/\p{Script=Hangul}/u.test(text)))
   const fields = decode(canonicalInput(text))
   if (fields.from) throw Error("Leave out who said it.")
   const rule = encode({ ...fields, from })
@@ -147,4 +142,10 @@ export function answerAgreementQuestion(
       },
     ],
   }
+}
+
+export function answerInstruction(korean: boolean) {
+  return korean
+    ? "꺾쇠와 그 안의 문구를 지우고 새 프로젝트 규칙 전체를 적어 주세요."
+    : "Replace the angle brackets and their contents with your complete project rule."
 }

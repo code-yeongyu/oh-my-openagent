@@ -3,8 +3,9 @@ import { applyFactsBatch, type FactsBatch } from "../facts/extraction"
 import type { FactsApplyRecovery } from "../facts/mutation-plan"
 import { decideCommand, type AgreementCommand, type Decision } from "./decide"
 import { renderChange, ledgerInput } from "./images"
-import { pickAgreementQuestions } from "./questions"
-import { publish } from "./publication"
+import { spyOn } from "bun:test"
+import { deliverAgreementQuestions } from "./question-delivery"
+import * as publication from "./publication"
 import { changeLedger, withLedgerLock } from "./ledger"
 import { ledgerPaths } from "./types"
 
@@ -27,10 +28,11 @@ const {
 } = JSON.parse(process.argv[2] ?? "")
 const repo = new GitMemoryRepo({ dir, agentId: "kill" })
 const author = { agentId: "kill", authorName: "Fixture" }
+const displayed: string[] = []
 let recovery: FactsApplyRecovery | undefined
 async function pause(at: string) {
   if (at !== step) return
-  console.log(JSON.stringify({ at, recovery }))
+  console.log(JSON.stringify({ at, recovery, displayed }))
   await Bun.stdin.text()
   throw new Error("parent closed the pipe without killing writer")
 }
@@ -63,20 +65,32 @@ repo.pathState.writeWorktreeIfIdentity = async (...args) => {
   await pause("work " + (ledgerPaths.includes(args[0]) ? args[0] : "note"))
   return result
 }
-if (save) {
+if (askAt !== undefined) {
+  const original = publication.publish
+  const observer = spyOn(publication, "publish").mockImplementation((repo, author, change, released, options) =>
+    original(repo, author, change, released, { ...options, after: pause }),
+  )
+  try {
+    await deliverAgreementQuestions(repo, undefined, {
+      threshold: 3,
+      now: () => askAt,
+      korean: false,
+      show(line) {
+        displayed.push(line)
+        return true
+      },
+    })
+  } finally {
+    observer.mockRestore()
+  }
+} else if (save) {
   await withLedgerLock(repo, undefined, () =>
-    publish<Decision>(
+    publication.publish<Decision>(
       repo,
       author,
       save === "recovery"
         ? undefined
         : async (before) => {
-            if (askAt) {
-              const batch = pickAgreementQuestions(ledgerInput(before).ops, 3, askAt)
-              if (!batch) throw Error("No questions")
-              const value = { outcome: "ignored" as const, ops: [batch.line] }
-              return { value, images: renderChange(before, value), message: "Record questions" }
-            }
             if (!command) throw Error("Missing test command")
             const value = decideCommand(ledgerInput(before).ops, command, 1800000000000)
             return { value, images: renderChange(before, value), message: "Record agreement" }

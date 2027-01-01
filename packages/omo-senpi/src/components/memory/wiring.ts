@@ -1,10 +1,10 @@
-import { pendingQuestionReceipts } from "./question-receipts"
 import { activeToolNames } from "./capabilities"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 import {
   InFlightReads,
   publicationNotice,
+  questionReceiptPending,
   publicationPending,
   createLockRecord,
   memoryWriterLockPath,
@@ -434,7 +434,7 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
         })
         reportPublication(identity, eventCtx)
       }
-      if (pendingQuestionReceipts.has(repo))
+      if (questionReceiptPending(repo))
         void work
           .track(async () => {
             const { retryQuestionReceipt } = await import("#omo-memory-commands-runtime")

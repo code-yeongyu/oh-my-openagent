@@ -212,7 +212,6 @@ test("only a person at the bound interactive parent can consume today's batch", 
     const result = await turn("blocked", options)
     expect(result.questions).toEqual([])
     expect(result.content + result.prompt).not.toContain(quote)
-    expect(result.questions).toEqual([])
     expect(result.content + result.prompt).not.toContain("Private message from another person")
   }
   // then

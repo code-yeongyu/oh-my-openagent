@@ -135,7 +135,7 @@ for (const step of [
     const { a } = await syncStores()
     await changeLedger(a, author, () => ({ outcome: "ignored", ops: hold(1) }))
     // when
-    await killWriter(a, step, { save: "rule", askAt: now })
+    await killWriter(a, step, { askAt: now }, "Original words 1")
     await settleLedger(a.dir)
     // then
     const view = await readLedger(a)

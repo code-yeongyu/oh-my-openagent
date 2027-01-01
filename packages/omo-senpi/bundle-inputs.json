@@ -306,6 +306,7 @@
     "packages/memory-core/src/agreements/proposal.ts",
     "packages/memory-core/src/agreements/publication-marker.ts",
     "packages/memory-core/src/agreements/publication.ts",
+    "packages/memory-core/src/agreements/question-delivery.ts",
     "packages/memory-core/src/agreements/questions.ts",
     "packages/memory-core/src/agreements/record.ts",
     "packages/memory-core/src/agreements/refusal-index.ts",

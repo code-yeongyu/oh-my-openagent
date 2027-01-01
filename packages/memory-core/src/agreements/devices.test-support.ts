@@ -74,7 +74,7 @@ export function interrupt(repo: GitMemoryRepo, boundary: string) {
   return () => expect(reached).toBe(true)
 }
 
-export async function killWriter(repo: GitMemoryRepo, step: string, input: object) {
+export async function killWriter(repo: GitMemoryRepo, step: string, input: object, expectedQuote?: string) {
   const script = join(import.meta.dir, "publication-kill.test-support.ts")
   const args = JSON.stringify({ dir: repo.dir, step, ...input })
   const child = spawn(process.execPath, [script, args], { stdio: ["pipe", "pipe", "inherit"] })
@@ -83,8 +83,12 @@ export async function killWriter(repo: GitMemoryRepo, step: string, input: objec
   try {
     const { value, done } = await output[Symbol.asyncIterator]().next()
     if (done) throw Error("Writer exited before " + step)
-    const message: { at: string; recovery?: FactsApplyRecovery } = JSON.parse(value)
+    const message: { at: string; displayed?: string[]; recovery?: FactsApplyRecovery } = JSON.parse(value)
     expect(message.at).toBe(step)
+    if (expectedQuote) {
+      expect(message.displayed).toHaveLength(1)
+      expect(message.displayed?.[0]).toContain(expectedQuote)
+    }
     // The second process may read at every boundary, but cannot take the writer's place.
     expect((await readLedger(repo)).bad).toEqual([])
     await expect(command(repo, { op: "ack", id })).rejects.toMatchObject({ name: "LockContentionError" })
