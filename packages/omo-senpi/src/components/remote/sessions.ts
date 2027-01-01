@@ -189,6 +189,7 @@ export type SessionTarget = {
   readonly session: string
   readonly row?: SessionRow
   readonly deviceRow: DeviceRow
+  readonly workspace?: string
 }
 
 /**
@@ -789,7 +790,12 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     )
     if (made.kind === "error") return made
     const device = made.value.device
-    const target = { device: device.id, session: made.value.key, deviceRow: device }
+    const target = {
+      device: device.id,
+      session: made.value.key,
+      deviceRow: device,
+      ...(request.session === undefined || request.workspace === undefined ? {} : { workspace: request.workspace }),
+    }
     const thread = handleOf(target.device, target.session)
     const result: OpenResult = {
       thread,

@@ -1919,6 +1919,7 @@
     "packages/omo-senpi/src/components/remote/port/thread-runtime.ts",
     "packages/omo-senpi/src/components/remote/relay-availability.ts",
     "packages/omo-senpi/src/components/remote/resolve.ts",
+    "packages/omo-senpi/src/components/remote/running-folder.ts",
     "packages/omo-senpi/src/components/remote/seams.ts",
     "packages/omo-senpi/src/components/remote/send-transcript.ts",
     "packages/omo-senpi/src/components/remote/session-detail.ts",
