@@ -33,6 +33,7 @@
     "packages/omo-codex/scripts/install-local.mjs",
     "packages/omo-native/test/account-goldens.cases.ts",
     "packages/omo-native/test/account-goldens.test-support.ts",
+    "packages/omo-native/test/fake-engine.fixture.ts",
     "packages/omo-native/test/fixtures/linux-trust-containers/probe.mjs",
     "packages/omo-native/test/fixtures/sync-enable-phrase-pty.fixture.ts",
     "packages/omo-native/test/fixtures/tty-close-once.fixture.ts",
