@@ -166,6 +166,10 @@ describe("facts record tool", () => {
       const result = await tool.execute("project", { ...record, person: { name: "Mina", aliases: [] } })
       expect(result.isError).toBeUndefined()
       expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ ...record, receipt: { source: "inferred" } })
+      for (const name of ["human", "person-unresolved", "The user"]) {
+        const saved = await tool.execute("unresolved", { ...record, person: { name, aliases: [] } })
+        expect(saved.isError).toBeUndefined()
+      }
       for (const person of [
         { name: "Min", aliases: [] },
         { name: "Mina", aliases: ["Mo"] },

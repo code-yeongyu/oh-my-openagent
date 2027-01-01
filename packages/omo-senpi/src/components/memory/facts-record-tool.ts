@@ -27,7 +27,11 @@ const FactsRecordParams = Type.Object(
           name: Type.String(),
           aliases: Type.Array(Type.String()),
         },
-        { additionalProperties: false, description: "Only for scope person. Omit this field for scope project." },
+        {
+          additionalProperties: false,
+          description:
+            "Only for scope person. For project omit person or send an empty name and empty aliases if required.",
+        },
       ),
     ),
     text: Type.String(),
@@ -157,6 +161,7 @@ function redundantPerson(person: NonNullable<FactsRecordParams["person"]>, text:
     return false
   const name = person.name.trim()
   if (!name) return false
+  if (/^(?:(?:the )?(?:user|human)|person-unresolved)$/iu.test(name)) return true
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
   return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?:은|는|이|가|을|를|의)?(?![\\p{L}\\p{N}])`, "iu").test(text)
 }
