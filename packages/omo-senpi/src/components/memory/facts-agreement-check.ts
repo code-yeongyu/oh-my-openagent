@@ -29,6 +29,7 @@ export async function checkAgreements(
   )
     throw Error("Agreement proposals exceed the extraction limits")
   let unanswered = false
+  const wishes = new Set<TranscriptEntry>()
   const checks: Record<string, AgreementCheck> = {}
   const ops = [...(capacity?.ops ?? [])]
   const policy = capacity?.policy ?? DEFAULT_AGREEMENTS_POLICY
@@ -67,11 +68,12 @@ export async function checkAgreements(
       const check = confirmation(response, cited.text, previous, !!decision.touched)
       if (!check) unanswered = true
       if (!check || check === "no") continue
+      if (decision.touched) wishes.add(cited)
       answer = decision.touched ? { verdict: "wish", target: decision.touched } : check.verdict
     }
     checks[factsRecordsHash([], [record])] = answer
   }
-  return { checks, unanswered }
+  return { checks, unanswered, wishes }
 }
 
 function confirmation(answer: string | undefined, text: string, previous: TranscriptEntry | null, wish: boolean) {

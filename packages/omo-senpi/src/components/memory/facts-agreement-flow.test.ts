@@ -682,6 +682,17 @@ test.each([
       const tool = (spec.memberScopedTools as readonly AgreementToolLike[] | undefined)?.find(
         (t) => t.name === FACTS_AGREEMENT_TOOL_NAME,
       )
+      const recorder = (spec.memberScopedTools as readonly AgreementToolLike[] | undefined)?.find(
+        (t) => t.name === "record_fact",
+      )
+      if (recorder) {
+        const result = await recorder.execute("note", {
+          scope: "project",
+          text: "The monitor is now filtered.",
+          date: "2026-08-10",
+        })
+        expect(result.isError).toBeUndefined()
+      }
       if (tool)
         for (const quote of [text, text.slice(0, -1)])
           await tool.execute("wish", {
