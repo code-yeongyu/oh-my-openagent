@@ -58,7 +58,7 @@ export function openQuestions(ops: readonly Op[], closed: ReadonlySet<string>) {
   return refused.flatMap((o) => {
     const group = groups.get(o)
     if (!group || group.some(resolved)) return []
-    if (o.why && o.why !== "conflict" && (answered.get(words(o.text)) ?? -Infinity) >= o.t) return []
+    if (o.why && o.why !== "conflict" && group.some((q) => (answered.get(words(q.text)) ?? -Infinity) >= q.t)) return []
     return group.length === 1 ? [o] : [{ ...o, aliases: group.map((q) => q.id) }]
   })
 }

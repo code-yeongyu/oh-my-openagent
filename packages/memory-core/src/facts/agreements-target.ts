@@ -1,5 +1,10 @@
 import { admitAgreement, proposedId } from "../agreements/admission"
-import { needsAgreementCheck, resolveAgreementTargets, type AgreementProposal } from "../agreements/record"
+import {
+  BatchExtensions,
+  needsAgreementCheck,
+  resolveAgreementTargets,
+  type AgreementProposal,
+} from "../agreements/record"
 import { decideMessage, type AgreementMessage } from "../agreements/decide"
 import { agreementEventKey } from "../agreements/events"
 import { agreementId } from "../agreements/format"
@@ -30,6 +35,7 @@ export function renderAgreementsTarget(
   const { ops } = ledgerInput(before)
   const start = ops.length
   const events: AgreementEvent[] = []
+  const extensions = new BatchExtensions()
   const aliases = new Map<string, string>()
   for (const record of records) {
     if ("candidate" in record) {
@@ -39,7 +45,7 @@ export function renderAgreementsTarget(
         const target = proposal[field]
         if (target) mapped[field] = aliases.get(target) ?? target
       }
-      const candidate = resolveAgreementTargets(mapped, { ops, policy })
+      const candidate = resolveAgreementTargets(extensions.resolve(mapped), { ops, policy })
       if (typeof candidate === "string") {
         record.onRefused()
         continue
@@ -75,6 +81,7 @@ export function renderAgreementsTarget(
           if (item) events.push({ kind: "evicted", item, date, forText: candidate.text ?? "" })
         }
       }
+      extensions.record(candidate, decision)
       ops.push(...decision.ops)
       continue
     }

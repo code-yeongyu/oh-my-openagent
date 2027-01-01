@@ -43,6 +43,7 @@ export {
 } from "./admission"
 export {
   AgreementRecordValidationError,
+  BatchExtensions,
   agreementTextProblem,
   cleanAgreementText,
   agreementEvidence,

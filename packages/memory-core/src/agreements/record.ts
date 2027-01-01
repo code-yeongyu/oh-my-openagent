@@ -1,7 +1,13 @@
 import { canonicalInput as cleanAgreementText, decode, encode } from "./row-fields"
 import type { FactsPayload } from "../facts/extraction"
 import { project } from "./project"
-import type { AdmissionContext, AdmissionEvidence, AdmissionOutcome, AgreementCandidate } from "./admission"
+import type {
+  AdmissionContext,
+  AdmissionEvidence,
+  AdmissionOutcome,
+  AdmissionResult,
+  AgreementCandidate,
+} from "./admission"
 import { isTranscriptTimestamp, transcriptOriginOf, transcriptSenderOf } from "../journal/entries"
 import { AGREEMENT_TEXT_MAX_CHARS, type AgreementExtractionRecord, type AgreementSourceEvent } from "./types"
 
@@ -322,6 +328,27 @@ export function parseAgreementProposal(value: unknown, index: number): Agreement
     ...(until && { until }),
     ...(replaces && { replaces }),
     ...(conflictsWith && { conflictsWith }),
+  }
+}
+
+// Save the original id because a check can reject any provisional extension.
+// Each pass follows only the extensions it actually made in this batch.
+export class BatchExtensions {
+  private readonly targets = new Map<string, { original: string; current: string }>()
+
+  resolve(candidate: AgreementCandidate, use: "original" | "current" = "current") {
+    const target = candidate.action === "extend" && candidate.id && this.targets.get(candidate.id)
+    return target ? { ...candidate, id: target[use] } : candidate
+  }
+
+  record(candidate: AgreementCandidate, decision: AdmissionResult) {
+    if (candidate.action !== "extend" || !candidate.id || decision.outcome !== "superseded" || !decision.id) return
+    const target = this.targets.get(candidate.id) ?? { original: candidate.id, current: candidate.id }
+    target.current = decision.id
+    for (const op of decision.ops) {
+      if (op.op === "retire" && op.to === decision.id) this.targets.set(op.id, target)
+    }
+    this.targets.set(decision.id, target)
   }
 }
 

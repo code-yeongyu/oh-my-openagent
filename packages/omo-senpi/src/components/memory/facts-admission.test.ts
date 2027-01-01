@@ -495,19 +495,31 @@ test("#given R5 #when the extractor corrects the id and extends each area #then 
   expect(ops.filter((op) => op.op === "retire")).toHaveLength(3)
 })
 
-test.each(["new", "extend"] as const)(
-  "#given an unchecked %s #when the first quote is rejected #then the second can still take effect",
-  async (action) => {
+test.each([
+  ["new", "no", "original"],
+  ["extend", "no", "original"],
+  ["extend", "yes", "original"],
+  ["extend", "no", "returned"],
+  ["extend", "yes", "returned"],
+] as const)(
+  "#given an unchecked %s #when the first check says %s #then the second proposal works with the %s id",
+  async (action, vote, target) => {
     // given
     const extend = action === "extend"
-    const first = extend ? "Use labels on drafts today only." : "Use tabs in scripts today."
+    const first =
+      vote === "yes"
+        ? "Always label drafts too."
+        : extend
+          ? "Use labels on drafts today only."
+          : "Use tabs in scripts today."
     const second = extend ? "Always label archives too." : "Always use tabs in scripts."
     const checks: string[] = []
     const { options, enqueue, repo, ids } = await extractor(
       async (tool) => {
+        let id = ids.get(caseId("Label", "reports"))
         for (const quote of [first, second]) {
           const source = { sessionId: "s", messageId: extend ? quote : "one" }
-          await tool.execute(
+          const reply = await tool.execute(
             quote,
             extend
               ? {
@@ -515,20 +527,25 @@ test.each(["new", "extend"] as const)(
                   date: day,
                   source,
                   quote,
-                  id: ids.get(caseId("Label", "reports")),
+                  id,
                   about: quote === first ? "drafts" : "archives",
                 }
               : { action, date: day, source, quote, applies: "project", text: "Use tabs", about: "scripts" },
           )
+          if (quote === first && target === "returned") {
+            const answer = reply.content[0]
+            id = answer?.type === "text" ? answer.text.match(/\b[0-9a-f]{10}\b/)?.[0] : undefined
+            if (!id) throw Error("Missing provisional rule id")
+          }
         }
       },
       extend ? [{ id: "seed", text: "Label", about: "reports", speaker: "Owner" }] : [],
       (quote) => {
         checks.push(quote)
         return JSON.stringify({
-          holds_again: quote === first ? "no" : "yes",
+          holds_again: quote === first ? vote : "yes",
           words: quote,
-          matter: extend ? "archives" : "scripts",
+          matter: extend ? (quote === first ? "drafts" : "archives") : "scripts",
         })
       },
     )
@@ -548,7 +565,9 @@ test.each(["new", "extend"] as const)(
     expect(checks).toEqual([first, second])
     expect(result.status).toBe("committed")
     expect((await readLedger(repo)).rows.map((row) => decode(row.text))).toEqual([
-      extend ? { text: "Label", about: "reports, archives" } : { text: "Use tabs", about: "scripts" },
+      extend
+        ? { text: "Label", about: vote === "yes" ? "reports, drafts, archives" : "reports, archives" }
+        : { text: "Use tabs", about: "scripts" },
     ])
   },
 )

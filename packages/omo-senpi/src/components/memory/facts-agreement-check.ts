@@ -1,5 +1,6 @@
 import {
   admitAgreement,
+  BatchExtensions,
   agreementQuote,
   DEFAULT_AGREEMENTS_POLICY,
   factsRecordsHash,
@@ -26,14 +27,19 @@ export async function checkAgreements(
     throw Error("Agreement proposals exceed the extraction limits")
   let unanswered = false
   const checks: Record<string, AgreementCheck> = {}
+  const extensions = new BatchExtensions()
   const ops = [...(capacity?.ops ?? [])]
   const policy = capacity?.policy ?? DEFAULT_AGREEMENTS_POLICY
   const records = parseAgreementProposalsJsonl(raw, payload, () => {})
   for (const record of records) {
-    const candidate = resolveAgreementTargets(record.candidate, { ops, policy })
+    const candidate = resolveAgreementTargets(extensions.resolve(record.candidate), { ops, policy })
     if (typeof candidate === "string") continue
     const context = { ops, policy, picture: capacity?.picture, evidence: record.evidence }
     let decision = admitAgreement(candidate, context)
+    if (candidate.action === "extend" && decision.outcome === "unknown_rule") {
+      unanswered = true
+      continue
+    }
     const key = factsRecordsHash([], [record])
     if (needsAgreementCheck(decision.outcome)) {
       const { sessionId, messageId } = candidate.source
@@ -64,6 +70,7 @@ export async function checkAgreements(
       checks[key] = check
       if (check === "no_target") decision = admitAgreement(candidate, { ...context, missingMatter: true })
     } else if (!checks[key]) checks[key] = "bypass"
+    extensions.record(candidate, decision)
     ops.push(...decision.ops)
   }
   return { checks, unanswered }

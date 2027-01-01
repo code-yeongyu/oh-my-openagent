@@ -804,3 +804,41 @@ test("#given two names for a question #when devices join #then prior days and th
     expect(view().refused).toHaveLength(0)
   }
 })
+
+test.each(["Label", "Apply labels"])(
+  "#given two devices phrase a question differently #when a later rule answers %s #then joining keeps the question closed",
+  (text) => {
+    // given
+    const fork = (instruction: string) => {
+      const side = ledger()
+      side.say("m", owner("From now on always label those."))
+      expect(side.admit("m", { text: instruction }).outcome).toBe("held_no_target")
+      return side
+    }
+    const first = fork(text === "Label" ? "Apply labels" : "Label")
+    const second = fork(text)
+    second.say("later", owner("Always label receipts.", 3))
+    expect(second.admit("later", { text, about: "receipts" }).outcome).toBe("admitted")
+    // when
+    for (const [a, b] of [
+      [first, second],
+      [second, first],
+    ] as const) {
+      const joined = parseLog([...a.ops, ...b.ops].map(line).join("\n")).ops
+      // then
+      expect(pickAgreementQuestions(joined, 3, day(4))).toBeUndefined()
+    }
+  },
+)
+
+test("#given York, London, and Paris #when Paris is named again #then the rule is repeated", () => {
+  // given
+  const { view, admit, say } = ledger(rule(encode({ text: "Label", about: "York, London, and Paris" })))
+  const id = view().rows[0]?.id
+  say("m", owner("Always label Paris."))
+  // when
+  const result = admit("m", { action: "extend", id, about: "Paris" })
+  // then
+  expect(result).toMatchObject({ outcome: "restated", id })
+  expect(view().retired).toHaveLength(0)
+})

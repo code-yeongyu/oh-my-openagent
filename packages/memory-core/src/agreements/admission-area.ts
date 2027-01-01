@@ -14,7 +14,7 @@ function mentions(text: string, area: string) {
 }
 
 function areas(subject: string) {
-  return subject.split(/,\s*|\s+and\s+/iu)
+  return subject.split(/,\s*(?:and\s+)?|\s+and\s+/iu)
 }
 
 export function coversArea(before: RowFields, area: string): boolean {

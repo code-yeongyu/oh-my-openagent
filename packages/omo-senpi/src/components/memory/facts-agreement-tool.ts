@@ -1,6 +1,7 @@
 import { appendFile } from "@oh-my-opencode/memory-core/fs"
 import {
   admitAgreement,
+  BatchExtensions,
   agreementActionFields,
   agreementEvidence,
   cleanAgreementText,
@@ -97,6 +98,7 @@ type FactsAgreementToolInput = {
 
 export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsAgreementTool {
   const policy = input.capacity?.policy ?? DEFAULT_AGREEMENTS_POLICY
+  const extensions = new BatchExtensions()
   const ops = [...(input.capacity?.ops ?? [])]
   const evidence = agreementEvidence(input.payload)
   const beforeRetirement = new Map<string, number>()
@@ -153,9 +155,9 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
           }
           if (typeof args.quote !== "string" || !args.quote.trim()) return wrongQuote()
           const parsed = parseAgreementProposal(args, count)
-          const candidate = resolveAgreementTargets(parsed, { ops, policy })
+          const candidate = resolveAgreementTargets(extensions.resolve(parsed), { ops, policy })
           if (typeof candidate === "string") return refuse(canonicalCall(parsed), result(candidate, true))
-          const { aboutMessageId, conflictsWith, ...fields } = candidate
+          const { aboutMessageId, conflictsWith, ...fields } = extensions.resolve(candidate, "original")
           const line =
             canonicalCall({ ...fields, about_message_id: aboutMessageId, conflicts_with: conflictsWith }) + "\n"
           const prior = writes.get(line)
@@ -163,7 +165,7 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
           const context = { ops, policy, evidence, picture: input.capacity?.picture }
           let decision = admitAgreement(candidate, context)
           // Only an unresolved id needs a fallback. A provisional retirement may fail its check.
-          if (decision.outcome === "unknown_rule" && candidate.id) {
+          if (decision.outcome === "unknown_rule" && candidate.id && candidate.action !== "extend") {
             const end = beforeRetirement.get(candidate.id)
             if (end !== undefined) decision = admitAgreement(candidate, { ...context, ops: ops.slice(0, end) })
           }
@@ -184,6 +186,7 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
             for (const op of decision.ops) {
               if (op.op === "retire" && !beforeRetirement.has(op.id)) beforeRetirement.set(op.id, ops.length)
             }
+            extensions.record(candidate, decision)
             ops.push(...decision.ops)
           }
           const reply = answer(decision, policy.maxItems, candidate.text, candidate.id, input.payload)
