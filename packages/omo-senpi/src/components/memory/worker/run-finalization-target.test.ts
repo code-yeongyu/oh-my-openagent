@@ -41,10 +41,11 @@ async function finalize(dream: TargetedDreamSetup, leave?: (worktreeDir: string,
   return { item, result }
 }
 
-test("#given a dream that condenses a long note to a summary #when its recorded outcome finalizes #then the summary lands (#16207)", async () => {
+test("#given a dream that condenses a long note to a summary #when its recorded outcome finalizes #then the note stays as it was", async () => {
   // when
+  const long = note("Target", Array.from({ length: 300 }, (_, index) => `- fact ${index}\n`).join(""))
   const { item, result } = await finalize({
-    seedFiles: { [TARGET]: note("Target", Array.from({ length: 300 }, (_, index) => `- fact ${index}\n`).join("")) },
+    seedFiles: { [TARGET]: long },
     targetDoc: TARGET,
     commit: async (dir) => {
       await writeFile(join(dir, TARGET), note("Target", "- summary\n"))
@@ -54,16 +55,16 @@ test("#given a dream that condenses a long note to a summary #when its recorded 
   })
 
   // then
-  expect(result?.outcome).toBe("merged")
-  expect(await readFile(join(item.identity.paths.repo, TARGET), "utf8")).toBe(note("Target", "- summary\n"))
+  expect(result?.outcome).toBe("no_changes")
+  expect(await readFile(join(item.identity.paths.repo, TARGET), "utf8")).toBe(long)
 })
 
 describe("targeted dream finalization scope (#12642)", () => {
-  test("#given a targeted dream that removes its linked target #when its recorded outcome finalizes #then it merges with the gate's link repair", async () => {
+  test("#given a targeted dream that removes its linked target, a note without text #when its recorded outcome finalizes #then it merges with the gate's link repair", async () => {
     // when
     const { item, result } = await finalize({
       seedFiles: {
-        [TARGET]: note("Target", "t\n"),
+        [TARGET]: note("Target", ""),
         "reference/user.md": note("User", "[[reference/target.md|the target]]\n"),
       },
       targetDoc: TARGET,
@@ -84,10 +85,10 @@ describe("targeted dream finalization scope (#12642)", () => {
       seedFiles: { [TARGET]: note("Target", "t\n"), "reference/other.md": note("Other", "o\n") },
       targetDoc: TARGET,
       commit: async (dir) => {
-        await writeFile(join(dir, TARGET), note("Target", "t2\n"))
+        await writeFile(join(dir, TARGET), note("Target", "t\nt2\n"))
         await git(dir, "add", "-A")
         await commit(dir, "chore(dream): maintain the target")
-        await writeFile(join(dir, "reference/other.md"), note("Other", "rewritten\n"))
+        await writeFile(join(dir, "reference/other.md"), note("Other", "o\nrewritten\n"))
         await git(dir, "add", "-A")
         await commit(dir, "chore(memory): repoint links to removed notes\n\nOmo-Link-Repair: 1")
       },
@@ -111,7 +112,7 @@ describe("a commit message file next to a targeted dream's edit", () => {
         seedFiles: { [TARGET]: note("Target", "t\n"), ...committed },
         targetDoc: TARGET,
         commit: async (dir) => {
-          await writeFile(join(dir, TARGET), note("Target", "t2\n"))
+          await writeFile(join(dir, TARGET), note("Target", "t\nt2\n"))
           await commit(dir, "fixture", "-a")
         },
       },

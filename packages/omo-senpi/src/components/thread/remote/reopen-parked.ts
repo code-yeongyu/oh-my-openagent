@@ -4,7 +4,7 @@ import { resolveTypedDevice } from "../address/device"
 import type { ThreadToolResult } from "../contracts"
 import { createRelaySessionHost } from "../control/relay-session-host"
 import { threadToolFailure } from "../errors"
-import { holderLookup, sessionFileOf, type HolderView } from "./find-session"
+import { holderLookup, sessionFileOf } from "./find-session"
 import { BUSY_DEVICE, notSignedInFailure, outcomeFailure } from "./outcome"
 import { retiredFailure } from "../retired-failure"
 import type { RemoteSessionRow, RemoteThreadSurface } from "./ports"
@@ -23,13 +23,13 @@ const failure = (
  * reopened on that device before a read or a send, never answered `not_resumable` while its holder keeps the file. The
  * holder is asked (`find_session`): one an engine runs is addressed by the key it runs under now; one on disk is opened
  * from its file through the same `open_session` thread_create reopens with, and the holder restores the launch choices
- * its park record kept (senpi#7380); a holder with no file is `not_found`. `known` skips the holder's lookup when the
- * caller just made it.
+ * its park record kept (senpi#7380); a holder with no file is `not_found`. `known` skips the holder's lookup for a
+ * caller who just learned that it runs.
  */
 export async function reopenParkedRow(
   remote: RemoteThreadSurface,
   listed: RemoteSessionRow,
-  known?: HolderView,
+  known?: "running",
 ): Promise<ReopenedRow> {
   const thread = rowKey(listed)
   const details = { device: listed.device, thread }
@@ -41,7 +41,8 @@ export async function reopenParkedRow(
       "Open it again on that device.",
       details,
     )
-  const looked = known === undefined ? await holderLookup(remote, listed) : { view: known }
+  // Engines of one agent dir read the same files: one that holds only the file cannot say that no other runs the session.
+  const looked = known === undefined ? await holderLookup(remote, listed, true) : { view: known }
   if (!("view" in looked)) return { result: looked }
   const view = looked.view
   // omo#15268: a session its holder's engine retired is never reopened for a read or a send.
