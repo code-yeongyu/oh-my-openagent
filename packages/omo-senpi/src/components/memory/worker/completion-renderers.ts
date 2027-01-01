@@ -1,6 +1,7 @@
+import { agreementDrop } from "@oh-my-opencode/memory-core"
 import type { EntryRenderer } from "@code-yeongyu/senpi"
 import { buildNoticeBox, type NoticeSpec } from "@oh-my-opencode/senpi-task/notice-box"
-import { normalizeRendererText } from "@oh-my-opencode/senpi-task/renderer-text"
+import { normalizeRendererText, stripTerminalControls } from "@oh-my-opencode/senpi-task/renderer-text"
 
 import { rememberedTitle, shortSha } from "../memory-notice-spec"
 import {
@@ -22,25 +23,65 @@ type ReflectionCompletionEntry = ReflectionCompletionRecord & { readonly recap?:
 export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletionEntry> = (entry, options, theme) => {
   const record = entry.data
   if (record === undefined) return undefined
+  const retained = record.retainedFolder
+    ? "Earlier versions and any later saves to them are in " + stripTerminalControls(record.retainedFolder)
+    : undefined
+  const notice = (spec: NoticeSpec) =>
+    buildNoticeBox(
+      retained ? { ...spec, extra: [...(spec.extra ?? []), { text: retained, tone: "dim" }] } : spec,
+      options,
+      theme,
+    )
+  if (record.notifyDirtyParent)
+    return notice({
+      title: "Reflection is waiting for your edits.",
+      why: "Commit or move your changes in the memory folder so reflection can finish.",
+      tone: "accent",
+    })
+  if (record.reason === "stale_dream" && record.staleDreamCount === 3)
+    return notice({
+      title: "Your notes changed during tidying. I’ll try again later.",
+      why: record.droppedPaths?.includes(agreementDrop.path) ? agreementDrop.reason : "",
+      tone: "accent",
+    })
   const droppedCount = record.droppedCount ?? 0
+  const agreementsOnly = droppedCount === 1 && record.droppedPaths?.includes(agreementDrop.path)
+  if (agreementsOnly) {
+    if (record.outcome !== "merged") return notice({ title: agreementDrop.reason, why: "", tone: "warning" })
+    const spec = reflectionNoticeSpec(record)
+    return notice({ ...spec, extra: [...(spec.extra ?? []), { text: agreementDrop.reason, tone: "warning" }] })
+  }
   const drop =
     droppedCount > 0
       ? {
           title: `Reflection dropped ${droppedCount} memory ${droppedCount === 1 ? "entry" : "entries"}`,
-          why: dropWhy(record.dropReason),
+          why: keptNotes(record) ?? dropWhy(record.dropReason),
         }
       : undefined
   if (record.outcome !== "merged") {
-    return drop === undefined ? undefined : buildNoticeBox({ ...drop, tone: "warning" }, options, theme)
+    if (drop) return notice({ ...drop, tone: "warning" })
+    return retained
+      ? notice({ title: "Your notes changed while memory was being updated.", why: "", tone: "accent" })
+      : undefined
   }
   const spec = reflectionNoticeSpec(record)
-  return buildNoticeBox(
+  return notice(
     drop === undefined
       ? spec
       : { ...spec, extra: [...(spec.extra ?? []), { text: `${drop.title}: ${drop.why}`, tone: "warning" }] },
-    options,
-    theme,
   )
+}
+
+function keptNotes(record: ReflectionCompletionEntry): string | undefined {
+  if (record.droppedPaths?.includes(agreementDrop.path)) {
+    const other = record.droppedPaths.filter((path) => path !== agreementDrop.path)
+    const rest = keptNotes({ ...record, droppedPaths: other, droppedCount: (record.droppedCount ?? 1) - 1 })
+    return agreementDrop.reason + " " + (rest ?? dropWhy(record.dropReason))
+  }
+  if (record.trigger !== "dream" || !record.droppedPaths?.length) return undefined
+  const paths = record.droppedPaths.slice(0, 3).map((path) => normalizeRendererText(path))
+  const other = (record.droppedCount ?? 0) - paths.length
+  return `Kept ${paths.join(", ")}${other > 0 ? ` and ${other} more` : ""} unchanged. To remove text, delete it yourself or ask the agent outside a dream.`
 }
 
 function dropWhy(reason: string | undefined): string {

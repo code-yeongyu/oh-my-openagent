@@ -1,3 +1,4 @@
+import { integrateValidatedReflection } from "./worktree-integration"
 import { afterEach, describe, expect, it, setDefaultTimeout } from "bun:test"
 import { mkdir } from "node:fs/promises"
 import { join } from "node:path"
@@ -52,7 +53,18 @@ describe("link repair keeps each link's original target (#12642)", () => {
 
     // then
     expect(result.status).toBe("valid")
-    expect(await read(worktree.dir, "notes/user.md")).toContain("[[ARCHIVE.md|notes/facts/2026-01.md (archived)]]")
+    if (result.status !== "valid") throw new Error("expected a calculated tip")
+    const landed = await integrateValidatedReflection(worktree, {
+      mode: "auto",
+      runId: "run-1",
+      summary: "archive",
+      validated: result,
+      withWriterLock: (op) => op(),
+    })
+    expect(landed.outcome).toBe("merged")
+    expect(await read(worktree.parent.dir, "notes/user.md")).toContain(
+      "[[ARCHIVE.md|notes/facts/2026-01.md (archived)]]",
+    )
   })
 
   it("#given an archive entry naming a different extension of a deleted note #when validated #then the link becomes plain text", async () => {

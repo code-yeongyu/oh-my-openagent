@@ -1,16 +1,18 @@
 import { join } from "node:path"
 import { readFile, rm, writeFile } from "../fs/resilient"
-import { NO_AUTO_MAINTENANCE } from "../git/no-auto-maintenance"
+import { mergeValidatedTip } from "./worktree-integration-merge"
 import type { ReflectionWorktree } from "./worktree"
-import { isAncestor, optionalRevision, retryOnIndexLock, runGit, type IndexLockRetry } from "./worktree-integration-git"
+import { isAncestor, optionalRevision, runGit, type IndexLockRetry } from "./worktree-integration-git"
 
 // A reflection merge whose index could not be put back (index.lock held through every retry) leaves
 // the validated tip staged in the parent (omo #11993). It records that tip here, inside .git, and
-// the next integration finishes it by fast-forwarding, but only while nothing else touched the tree.
+// we finish legacy residue only when it is intact. New attempts interrupted by an index lock
+// leave the real index alone and retry publication only against the recorded HEAD.
 
 const STRANDED_MERGE = "omo-stranded-reflection-merge.json"
 
 interface StrandedReflectionMerge {
+  readonly pending?: boolean
   readonly head: string
   readonly tipSha: string
   readonly runId: string
@@ -33,13 +35,13 @@ function parseStranded(raw: string): StrandedReflectionMerge | null {
     if (typeof value !== "object" || value === null) return null
     const { head, tipSha, runId } = value as Record<string, unknown>
     if (typeof head !== "string" || typeof tipSha !== "string" || typeof runId !== "string") return null
-    return { head, tipSha, runId }
+    return { head, tipSha, runId, pending: "pending" in value && value.pending === true }
   } catch {
     return null
   }
 }
 
-async function holdsExactlyTip(worktree: ReflectionWorktree, tipSha: string): Promise<boolean> {
+export async function holdsExactlyTip(worktree: ReflectionWorktree, tipSha: string): Promise<boolean> {
   const { exec } = worktree
   const dir = worktree.parent.dir
   const indexIsTip = await runGit(exec, dir, ["diff", "--cached", "--quiet", tipSha, "--"])
@@ -64,15 +66,30 @@ export async function healStrandedMerge(worktree: ReflectionWorktree, retry: Ind
   }
   const mergeHead = await optionalRevision(exec, dir, "MERGE_HEAD")
   if (mergeHead !== null && mergeHead !== stranded.tipSha) return
-  if (mergeHead === null && (await worktree.parent.status()).trim() === "") {
-    await rm(path, { force: true })
-    return
+  if (stranded.pending) {
+    if (mergeHead !== null || (await worktree.parent.status()).trim()) return
+  } else {
+    if (!(await isAncestor(exec, dir, stranded.head, stranded.tipSha))) return
+    if (!(await holdsExactlyTip(worktree, stranded.tipSha))) return
   }
-  if (!(await isAncestor(exec, dir, stranded.head, stranded.tipSha))) return
-  if (!(await holdsExactlyTip(worktree, stranded.tipSha))) return
-  if (mergeHead !== null && (await runGit(exec, dir, ["merge", "--quit"])).code !== 0) return
-  const forwarded = await retryOnIndexLock(retry, () =>
-    runGit(exec, dir, [...NO_AUTO_MAINTENANCE, "merge", "--ff-only", stranded.tipSha]),
+  const outcome = await mergeValidatedTip(
+    { ...worktree, baseSha: stranded.head },
+    {
+      mode: "auto",
+      runId: stranded.runId,
+      summary: "recover reflection",
+      validated: { tipSha: stranded.tipSha, changedPaths: [] },
+      retry,
+      owned: !stranded.pending,
+      withWriterLock: (op) => op(),
+    },
   )
-  if (forwarded.code === 0) await rm(path, { force: true })
+  if (outcome.outcome === "merged") await rm(path, { force: true })
+}
+
+export async function clearOwnedMerge(tree: ReflectionWorktree, tip: string) {
+  if ((await optionalRevision(tree.exec, tree.parent.dir, "MERGE_HEAD")) !== tip) return
+  for (const name of ["MERGE_MSG", "MERGE_MODE", "AUTO_MERGE", "MERGE_HEAD"]) {
+    await rm(join(tree.parent.dir, ".git", name), { force: true })
+  }
 }

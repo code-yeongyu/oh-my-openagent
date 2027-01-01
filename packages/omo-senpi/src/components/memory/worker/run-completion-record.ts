@@ -3,6 +3,7 @@ import { join } from "node:path"
 import type { ReservedRun } from "@oh-my-opencode/memory-core"
 
 import type { ReflectionCompletionRecord } from "./completion"
+import { retainedNotesFolder } from "./retained-notice"
 import { readRunJson } from "./run-artifacts"
 import type { DurableFinalizationDecision, RunFinalizationContext } from "./run-finalization-types"
 import type { ReservationRunLedger } from "./reservation-run-ledger"
@@ -37,10 +38,15 @@ export function ledgerCompletionRecord(input: {
   readonly identity: CompletionIdentity
   readonly finishedAt: string
   readonly consecutiveFailures: number
+  readonly staleDreamCount?: number
+  readonly notifyDirtyParent?: boolean
 }): ReflectionCompletionRecord {
   const { current, decision, finishedAt } = input
+  const retainedFolder = retainedNotesFolder(input.context.identity.paths.repo, current.runId)
   return {
     schemaVersion: 1,
+    ...(input.notifyDirtyParent ? { notifyDirtyParent: true } : {}),
+    ...(retainedFolder ? { retainedFolder } : {}),
     runId: current.runId,
     identity: input.context.identity.id,
     category: input.identity.category,
@@ -60,8 +66,10 @@ export function ledgerCompletionRecord(input: {
       : {}),
     ...(current.validatedChangedPaths === undefined ? {} : { filesChanged: current.validatedChangedPaths.length }),
     ...(decision.droppedCount === undefined ? {} : { droppedCount: decision.droppedCount }),
+    ...(decision.droppedPaths === undefined ? {} : { droppedPaths: decision.droppedPaths }),
     ...(decision.dropReason === undefined ? {} : { dropReason: decision.dropReason }),
     consecutiveFailures: input.consecutiveFailures,
+    ...(input.staleDreamCount ? { staleDreamCount: input.staleDreamCount } : {}),
     ...(current.launcher === undefined ? {} : { launcher: current.launcher }),
     delivery: { status: "pending" },
   }

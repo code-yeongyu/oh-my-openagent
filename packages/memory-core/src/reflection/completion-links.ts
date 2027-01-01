@@ -1,4 +1,5 @@
 import { join, posix } from "node:path"
+import { isAgreementFile } from "../memfs/agreement-paths"
 import { writeFile } from "../fs/resilient"
 import type { GitExec } from "../git"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
@@ -9,12 +10,36 @@ import { scanSecretLikeMaterial } from "../sync/redact"
 import { restampContent } from "../tools/claim-frontmatter"
 import { literalPathspecRunner, readDroppedTrailers, type Run } from "./completion-repair"
 import { listTree, must, removedPaths } from "./link-removals"
+import { isStaleDream as checkDream } from "./completion-dream-stale"
+import type { ReflectionWorktree } from "./worktree"
+import type { ValidatedReflectionTip } from "./worktree-integration"
 import { repointLinks } from "./link-rewrite"
+
+export { publicationMarker, resumePublication, installed } from "./worktree-publication"
+export { healStrandedMerge } from "./worktree-integration-heal"
+export { mergeValidatedTip } from "./worktree-integration-merge"
+export { screenEntries } from "./completion-reflection-tree"
+export { calculatePrivateProposal } from "./completion-dream-tree"
 
 // Loaded with the link repair, only when a run is finalized.
 export { findSecretLikeFailures } from "./completion-secret-scan"
 export { findProtectedNotes } from "./completion-protected"
-export { findShrunkNotes } from "./completion-shrink"
+export { findShrunkReflectionNotes as findShrunkNotes } from "./completion-shrink"
+export { findLostLines } from "./completion-lost-lines"
+
+export async function isStaleDream(
+  tree: ReflectionWorktree,
+  tip: string,
+  dream: ValidatedReflectionTip["dream"],
+  head: string,
+  merged: string,
+): Promise<boolean> {
+  return checkDream(tree, tip, dream, head, merged, async (head, merged, writerPaths) => {
+    const run = literalPathspecRunner(tree.exec, tree.parent.dir)
+    const repairs = await planLinkRepair(run, head, merged, new Set(dream?.restoredPaths))
+    return [...repairs.keys()].some((path) => writerPaths.has(path))
+  })
+}
 
 /** The gate's link-repair commit sitting on a run tip, recognised by recomputing it (#12642). */
 export interface RecognizedLinkRepair {
@@ -109,13 +134,13 @@ export async function applyLinkRepair(
   return { tipSha, linkRepairs: [...writes.keys()].filter((path) => !byRun.has(path)).sort() }
 }
 
-async function planLinkRepair(
+export async function planLinkRepair(
   run: Run,
   baseSha: string,
   runTip: string,
   skip: ReadonlySet<string>,
 ): Promise<Map<string, string>> {
-  const tree = await listTree(run, runTip)
+  const tree = (await listTree(run, runTip)).filter(({ path }) => !isAgreementFile(path))
   const live = new Set(tree.map((entry) => entry.path))
   const { removed, movedFrom } = await removedPaths(run, baseSha, runTip, live)
   const writes = new Map<string, string>()

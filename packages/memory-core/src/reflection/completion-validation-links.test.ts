@@ -1,3 +1,4 @@
+import { integrateValidatedReflection } from "./worktree-integration"
 import { afterEach, describe, expect, it, setDefaultTimeout } from "bun:test"
 import { mkdir } from "node:fs/promises"
 import { join } from "node:path"
@@ -39,13 +40,23 @@ describe("reflection completion repoints links to the notes a run removed (#1264
 
     // then
     expect(result.status).toBe("valid")
-    if (result.status !== "valid") return
+    if (result.status !== "valid") throw new Error("expected a calculated tip")
+    const landed = await integrateValidatedReflection(worktree, {
+      mode: "auto",
+      runId: "run-1",
+      summary: "archive",
+      validated: result,
+      withWriterLock: (op) => op(),
+    })
+    expect(landed.outcome).toBe("merged")
+
     expect(result.changedPaths).toContain("notes/facts/2026-10-topic.md")
-    expect((await auditMemoryRepo(worktree.dir)).counts.link_dangling).toBe(0)
-    const topic = await read(worktree.dir, "notes/facts/2026-10-topic.md")
+    expect((await auditMemoryRepo(worktree.parent.dir)).counts.link_dangling).toBe(0)
+    const topic = await read(worktree.parent.dir, "notes/facts/2026-10-topic.md")
     expect(topic).toContain("[[ARCHIVE.md|notes/facts/2026-10.md (archived)]]")
     expect(topic).toContain("[the ledger](../../ARCHIVE.md)")
     expect(await git(worktree.dir, "status", "--porcelain")).toBe("")
+    expect(await git(worktree.parent.dir, "status", "--porcelain")).toBe("")
   })
 
   it("#given a dream that moves a note #when validated #then wiki and markdown links follow it, keeping their anchors and aliases", async () => {
@@ -172,7 +183,16 @@ describe("reflection completion repoints links to the notes a run removed (#1264
 
     // then
     expect(result.status).toBe("valid")
-    expect(await read(worktree.dir, "notes/user.md")).toContain(
+    if (result.status !== "valid") throw new Error("expected a calculated tip")
+    const landed = await integrateValidatedReflection(worktree, {
+      mode: "auto",
+      runId: "run-1",
+      summary: "archive",
+      validated: result,
+      withWriterLock: (op) => op(),
+    })
+    expect(landed.outcome).toBe("merged")
+    expect(await read(worktree.parent.dir, "notes/user.md")).toContain(
       "[[ARCHIVE.md|notes/facts/2026-01.md (archived)]] and that project.\n",
     )
   })

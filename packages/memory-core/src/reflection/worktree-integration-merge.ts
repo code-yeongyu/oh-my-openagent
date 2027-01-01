@@ -1,83 +1,116 @@
+import { randomUUID } from "node:crypto"
+import { dirname, join } from "node:path"
+import { existsSync, rm, writeFile } from "../fs/resilient"
 import { NO_AUTO_MAINTENANCE } from "../git/no-auto-maintenance"
+import { describeDirtyParent } from "../git/porcelain"
+import { commitTree } from "../git/private-index"
+import { containsParentOperation } from "./completion-agreements"
+import { agreementDrop } from "./completion-repair"
 import type { ReflectionWorktree } from "./worktree"
-import { recordStrandedMerge } from "./worktree-integration-heal"
+import { clearOwnedMerge, holdsExactlyTip, recordStrandedMerge } from "./worktree-integration-heal"
 import {
   gitOrThrow,
-  isAncestor,
   isIndexLockFailure,
-  optionalRevision,
   retryOnIndexLock,
   runGit,
   type IndexLockRetry,
 } from "./worktree-integration-git"
+import type { IntegrateValidatedReflectionInput, ReflectionIntegrationResult } from "./worktree-integration"
+import { publish } from "./worktree-publication"
 
-interface MergeOutcome {
-  readonly outcome: "merged" | "merge_conflict" | "failed"
-  readonly integrationSha?: string
-  readonly detail?: string
-}
+type MergeRequest = IntegrateValidatedReflectionInput & { retry: IndexLockRetry; owned: boolean }
 
-interface MergeRequest {
-  readonly runId: string
-  readonly summary: string
-  readonly tipSha: string
-  readonly retry: IndexLockRetry
-}
-
-type Restore = { readonly ok: true } | { readonly ok: false; readonly detail: string }
-
-async function head(worktree: ReflectionWorktree): Promise<string> {
-  return (await gitOrThrow(worktree.exec, worktree.parent.dir, ["rev-parse", "--verify", "HEAD"])).stdout.trim()
-}
-
-// A merge that stopped after writing the shared index (refused hook, conflict, killed git) is put
-// back to the HEAD it started from; anything less strands the run's tree for every later writer.
-async function restoreParent(worktree: ReflectionWorktree, startHead: string, retry: IndexLockRetry): Promise<Restore> {
-  const { exec } = worktree
-  const dir = worktree.parent.dir
-  if ((await head(worktree)) !== startHead) return { ok: false, detail: "parent HEAD moved during the merge" }
-  const dirty = async () =>
-    (await optionalRevision(exec, dir, "MERGE_HEAD")) !== null || (await worktree.parent.status()).trim() !== ""
-  if (!(await dirty())) return { ok: true }
-  const reset = await retryOnIndexLock(retry, () => runGit(exec, dir, ["reset", "--merge", startHead]))
-  if (reset.code !== 0) return { ok: false, detail: reset.stderr.trim() || "git reset --merge failed" }
-  return (await dirty()) ? { ok: false, detail: "parent still differs from HEAD after reset" } : { ok: true }
-}
-
-export async function mergeValidatedTip(worktree: ReflectionWorktree, request: MergeRequest): Promise<MergeOutcome> {
-  const { exec } = worktree
-  const dir = worktree.parent.dir
-  const startHead = await head(worktree)
-  for (let attempt = 1; ; attempt += 1) {
-    const merge = await runGit(exec, dir, [
-      ...NO_AUTO_MAINTENANCE,
-      "merge",
-      "--no-ff",
-      request.tipSha,
-      "-m",
-      `merge(reflection): ${request.summary}`,
-      "-m",
-      `Omo-Run: ${request.runId}`,
-    ])
-    if (merge.code === 0 || (await isAncestor(exec, dir, request.tipSha, "HEAD"))) {
-      return { outcome: "merged", integrationSha: await head(worktree) }
-    }
-    const detail = merge.stderr.trim() || "Reflection merge failed"
-    const landedMergeHead = await optionalRevision(exec, dir, "MERGE_HEAD")
-    const unmerged = await runGit(exec, dir, ["diff", "--name-only", "--diff-filter=U"])
-    const restored = await restoreParent(worktree, startHead, request.retry)
-    if (!restored.ok) {
-      await recordStrandedMerge(worktree, { head: startHead, tipSha: request.tipSha, runId: request.runId })
-      return {
-        outcome: "failed",
-        detail: `${detail}; the parent could not be restored (${restored.detail}), so the next integration repairs it`,
-      }
-    }
-    if (isIndexLockFailure(merge.stderr) && attempt < request.retry.attempts) {
-      await request.retry.sleep(request.retry.delayMs * attempt)
-      continue
-    }
-    if (landedMergeHead === request.tipSha || unmerged.stdout.trim()) return { outcome: "merge_conflict", detail }
-    return { outcome: "failed", detail }
+// commit-tree does not invoke the parent's commit-msg hook. Keep its veto before publication.
+async function checkHook(tree: ReflectionWorktree, message: string, retry: IndexLockRetry) {
+  const dir = dirname(tree.commonConfigPath)
+  const path = join(dir, "omo-message-" + randomUUID())
+  try {
+    await writeFile(path, message, { flag: "wx" })
+    tree.afterPublicationWrite?.()
+    return await retryOnIndexLock(retry, async () => {
+      const hook = await runGit(tree.exec, tree.parent.dir, [
+        "hook",
+        "run",
+        "--ignore-missing",
+        "commit-msg",
+        "--",
+        path,
+      ])
+      if (hook.code === 0 && existsSync(join(dir, "index.lock")))
+        return { ...hook, code: 1, stderr: "index.lock: File exists" }
+      return hook
+    })
+  } finally {
+    await rm(path, { force: true })
+    tree.afterPublicationWrite?.()
   }
+}
+
+export async function mergeValidatedTip(
+  tree: ReflectionWorktree,
+  request: MergeRequest,
+): Promise<ReflectionIntegrationResult> {
+  const {
+    exec,
+    parent: { dir },
+  } = tree
+  const {
+    validated: { tipSha, dream },
+    owned,
+    retry,
+    runId,
+  } = request
+  const message = "merge(reflection): " + request.summary + "\n\nOmo-Run: " + runId + "\n"
+  const stale = (
+    detail: string,
+    outcome: "parent_dirty" | "merge_conflict" = "parent_dirty",
+  ): ReflectionIntegrationResult => (dream ? { outcome: "no_changes", reason: "stale_dream" } : { outcome, detail })
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const head = (await gitOrThrow(exec, dir, ["rev-parse", "--verify", "HEAD"])).stdout.trim()
+    const preview = await runGit(exec, dir, ["merge-tree", "--write-tree", head, tipSha])
+    if (preview.code === 1) return stale("Concurrent edits conflict with reflection", "merge_conflict")
+    if (preview.code !== 0) return { outcome: "failed", detail: preview.stderr.trim() }
+    const merged = preview.stdout.trim()
+    if (head !== tree.baseSha) {
+      if (await containsParentOperation(tree, head, tipSha, merged, request.validated.messageTip))
+        return { outcome: "failed", reason: "agreement_log_changed", detail: agreementDrop.reason }
+      const { isStaleDream } = await import("#memory-completion-links")
+      if (await isStaleDream(tree, tipSha, dream, head, merged))
+        return stale("Memory changed during reflection", "merge_conflict")
+    }
+    const commit = await commitTree(
+      async (argv, options) => {
+        const result = await exec.run([...NO_AUTO_MAINTENANCE, ...argv], {
+          cwd: dir,
+          timeoutMs: 30_000,
+          stdin: options?.stdin,
+        })
+        if (result.code !== 0) throw new Error(result.stderr.trim())
+        return result.stdout.trim()
+      },
+      merged,
+      [head, tipSha],
+      message,
+    )
+    const hook = await checkHook(tree, message, retry)
+    if (hook.code !== 0) {
+      if (!dream && isIndexLockFailure(hook.stderr))
+        await recordStrandedMerge(tree, { head, tipSha, runId, pending: true })
+      return { outcome: "failed", detail: hook.stderr.trim() }
+    }
+    if (owned) {
+      if (!(await holdsExactlyTip(tree, merged))) return stale("Interrupted merge was edited")
+    } else {
+      const status = (
+        await gitOrThrow(exec, dir, ["--no-optional-locks", "status", "--porcelain", "--untracked-files=all"])
+      ).stdout
+      if (status) return stale(describeDirtyParent(status))
+    }
+    const result = await publish(tree, { head, commit }, retry, owned, runId)
+    if (result === "retry") continue
+    if (result === "dirty") return stale("Memory changed during publication")
+    if (owned) await clearOwnedMerge(tree, tipSha)
+    return { outcome: "merged", integrationSha: commit }
+  }
+  return stale("Memory changed repeatedly during publication")
 }

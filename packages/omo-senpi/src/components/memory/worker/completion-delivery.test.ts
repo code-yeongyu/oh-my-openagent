@@ -1,3 +1,4 @@
+import { createRetainedSession } from "./retained-session"
 import { afterEach, describe, expect, test } from "bun:test"
 import { realpathSync } from "node:fs"
 import { mkdtemp, readFile } from "node:fs/promises"
@@ -171,4 +172,76 @@ describe("deliverReflectionCompletion", () => {
       expect(entries).toEqual([{ customType: REFLECTION_COMPLETION_ENTRY_TYPE, data: delivered }])
     },
   )
+})
+
+test("#given an offline third stale dream #when newer attempts fill the summary #then the person gets one notice", async () => {
+  const root = await mkdtemp(join(tmpdir(), "stale-delivery-"))
+  roots.push(root)
+  for (let i = 1; i <= 12; i++) {
+    await recordReflectionCompletion(
+      root,
+      failedRecord({
+        runId: "stale-" + i,
+        reason: "stale_dream",
+        outcome: "no_changes",
+        staleDreamCount: i,
+        finishedAt: new Date(1000 * i).toISOString(),
+      }),
+    )
+  }
+  const seen: string[] = []
+  const live = {
+    sessionId: "new",
+    api: {
+      appendEntry(type: string, data: unknown) {
+        if (type !== REFLECTION_COMPLETION_ENTRY_TYPE) return
+        const record = data as ReflectionCompletionRecord
+        const theme = { fg: (_: string, text: string) => text, bg: (_: string, text: string) => text }
+        if (renderReflectionCompletionEntry({ data: record } as never, { expanded: false }, theme as never))
+          seen.push(record.runId)
+      },
+      registerEntryRenderer() {},
+    },
+  }
+  for (let i = 0; i < 2; i++) await consumePendingReflectionCompletions(root, "agent-test", live, 13000)
+  expect(seen).toEqual(["stale-3"])
+})
+
+test("names a retained editor copy even after an extended absence", async () => {
+  const root = await mkdtemp(join(tmpdir(), "reflection-copy-delivery-"))
+  roots.push(root)
+  const retainedFolder = ".git/omo-kept/reflection-run-7"
+  const record = failedRecord({ retainedFolder })
+  await recordReflectionCompletion(root, record)
+  const entries: unknown[] = []
+  const live = {
+    sessionId: "next-session",
+    retainedSession: createRetainedSession(
+      {
+        sessionManager: {
+          getLeafEntry: async () => ({
+            type: "custom",
+            customType: REFLECTION_COMPLETION_ENTRY_TYPE,
+            data: entries.at(-1),
+          }),
+        },
+      },
+      () => true,
+    ),
+    api: {
+      appendEntry(_type: string, data: unknown) {
+        entries.push(data)
+      },
+      registerEntryRenderer() {},
+    },
+  }
+  for (let i = 0; i < 2; i++)
+    await consumePendingReflectionCompletions(
+      root,
+      record.identity,
+      live,
+      Date.parse(record.finishedAt) + 10 * 86400000,
+    )
+  expect(entries).toHaveLength(1)
+  expect(entries[0]).toMatchObject({ retainedFolder })
 })

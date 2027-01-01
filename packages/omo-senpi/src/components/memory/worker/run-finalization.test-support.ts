@@ -24,15 +24,21 @@ export async function cleanupFinalizationFixtures(): Promise<void> {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
 }
 
-/** A targeted dream run instead of the default reflection: extra seed notes, the model's own commits, its target. */
-export interface TargetedDreamSetup {
+interface RunSetup {
   readonly seedFiles: Readonly<Record<string, string>>
-  readonly targetDoc: string
   readonly commit: (worktreeDir: string) => Promise<void>
 }
 
-/** A settled reflection run: committed worktree, published outcome, and (by default) a landed merge. */
-export async function finalizationFixture(integrate = true, dream?: TargetedDreamSetup) {
+export interface TargetedDreamSetup extends RunSetup {
+  readonly targetDoc: string
+}
+
+export async function pendingFinalizationFixture(
+  setup?:
+    | TargetedDreamSetup
+    | (RunSetup & { readonly kind: "reflection" })
+    | { kind: "dream" | "reflection"; seedFiles: RunSetup["seedFiles"] },
+) {
   const root = await mkdtemp(join(tmpdir(), "run-finalization-"))
   roots.push(root)
   const identity: MemoryIdentity = {
@@ -44,7 +50,7 @@ export async function finalizationFixture(integrate = true, dream?: TargetedDrea
   await repo.init({
     seedFiles: [
       { relativePath: "system/base.md", content: "---\ndescription: Base\n---\nbase\n" },
-      ...Object.entries(dream?.seedFiles ?? {}).map(([relativePath, content]) => ({ relativePath, content })),
+      ...Object.entries(setup?.seedFiles ?? {}).map(([relativePath, content]) => ({ relativePath, content })),
     ],
   })
   const journal = new TranscriptJournal({ journalDir: join(identity.paths.transcripts, "conversation-a") })
@@ -64,7 +70,7 @@ export async function finalizationFixture(integrate = true, dream?: TargetedDrea
   })
   if (reserved.status === "parked") throw new Error("fixture reservation was parked")
   const worktree = await createReflectionWorktree(repo, reserved.run.runId, identity.paths.worktrees)
-  if (dream === undefined) {
+  if (setup === undefined) {
     await mkdir(join(worktree.dir, "system"), { recursive: true })
     await writeFile(join(worktree.dir, "system", "learned.md"), "---\ndescription: Learned\n---\nlearned\n")
     const childRepo = new GitMemoryRepo({ dir: worktree.dir, agentId: identity.id })
@@ -72,8 +78,8 @@ export async function finalizationFixture(integrate = true, dream?: TargetedDrea
       agentId: identity.id,
       authorName: "Reflection Agent",
     })
-  } else {
-    await dream.commit(worktree.dir)
+  } else if ("commit" in setup) {
+    await setup.commit(worktree.dir)
   }
   const runDir = join(identity.paths.reflection, "runs", reserved.run.runId)
   await mkdir(runDir, { recursive: true })
@@ -85,9 +91,14 @@ export async function finalizationFixture(integrate = true, dream?: TargetedDrea
     category: "quick",
     conversationIds: ["conversation-a"],
     model: "fixture/model",
-    ...(dream === undefined
+    ...(setup === undefined || ("kind" in setup && setup.kind === "reflection")
       ? { kind: "reflection" as const, trigger: "step-count" as const }
-      : { kind: "dream" as const, trigger: "dream" as const, origin: "manual" as const, targetDoc: dream.targetDoc }),
+      : {
+          kind: "dream" as const,
+          trigger: "dream" as const,
+          origin: "manual" as const,
+          ...("targetDoc" in setup ? { targetDoc: setup.targetDoc } : {}),
+        }),
     startedAt: "2026-08-11T10:00:00.000Z",
     hardDeadlineAt: 1,
     terminationGraceMs: 1,
@@ -110,21 +121,31 @@ export async function finalizationFixture(integrate = true, dream?: TargetedDrea
     childExit: { code: 0, signal: null },
     timedOut: false,
   })
+  return { root, identity, repo, journal, store, worktree, runDir, ledger }
+}
+
+/** A settled reflection run: committed worktree, published outcome, and (by default) a landed merge. */
+export async function finalizationFixture(
+  integrate = true,
+  setup?: TargetedDreamSetup | (RunSetup & { readonly kind: "reflection" }),
+) {
+  const item = await pendingFinalizationFixture(setup)
+  const { worktree, ledger } = item
   const validation = await validateCompletion(worktree, worktree.baseSha, worktree.exec, {
-    kind: dream === undefined ? "reflection" : "dream",
+    kind: ledger.kind,
   })
   if (validation.status !== "valid") throw new Error(`expected valid worktree: ${validation.status}`)
   if (integrate) {
     const integrated = await integrateValidatedReflection(worktree, {
       mode: "auto",
-      runId: reserved.run.runId,
+      runId: ledger.runId,
       summary: "step-count run-1",
       validated: { tipSha: validation.tipSha, changedPaths: validation.changedPaths },
       withWriterLock: async (operation) => operation(),
     })
     if (integrated.outcome !== "merged") throw new Error(`expected a landed merge: ${integrated.outcome}`)
   }
-  return { root, identity, repo, journal, store, worktree, runDir, ledger, validation }
+  return { ...item, validation }
 }
 
 /** A real run starts after its reservation; reconciliation skips an older ledger as a retired generation. */

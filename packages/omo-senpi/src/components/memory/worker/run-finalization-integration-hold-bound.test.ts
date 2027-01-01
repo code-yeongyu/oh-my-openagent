@@ -85,3 +85,33 @@ describe("held reflection integration ends through the normal failure path (#154
     expect(await item.repo.status()).toBe("")
   })
 })
+
+test("#given a persistent dirty parent #when a hold expires and delivery replays #then notify once", async () => {
+  const { consumePendingReflectionCompletions, renderReflectionCompletionEntry, REFLECTION_COMPLETION_ENTRY_TYPE } =
+    await import("./completion")
+  const item = await startLedgerAfterReservation(await fixture(false))
+  await holdOnDirtyParent(item)
+  const now = BASE + REFLECTION_ORPHAN_GRACE_MS
+  await reconcileAt(item, now)
+  const seen: string[] = []
+  const theme = { fg: (_: string, s: string) => s, bg: (_: string, s: string) => s }
+  const live = {
+    sessionId: "next",
+    api: {
+      appendEntry(type: string, data: unknown) {
+        if (type !== REFLECTION_COMPLETION_ENTRY_TYPE) return
+        const rendered = renderReflectionCompletionEntry({ data } as never, { expanded: false }, theme as never)
+        if (rendered) seen.push(rendered.render(120).join(""))
+      },
+      registerEntryRenderer() {},
+    },
+  }
+  for (let i = 0; i < 2; i++)
+    await consumePendingReflectionCompletions(
+      join(item.identity.paths.reflection, "completions"),
+      item.identity.id,
+      live,
+      now,
+    )
+  expect(seen).toHaveLength(1)
+})

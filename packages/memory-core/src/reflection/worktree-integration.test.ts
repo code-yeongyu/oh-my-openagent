@@ -69,7 +69,8 @@ describe("reflection worktree integration", () => {
     )
 
     expect(result.outcome).toBe("merged")
-    const merges = seen.filter((argv) => argv.includes("merge"))
+    expect(seen.some((argv) => argv.includes("merge") || argv.includes("--merge"))).toBe(false)
+    const merges = seen.filter((argv) => argv.includes("commit-tree") || argv.includes("update-ref"))
     expect(merges).not.toHaveLength(0)
     for (const argv of merges) {
       for (let flag = 0; flag < NO_AUTO_MAINTENANCE.length; flag += 1) {

@@ -1,0 +1,67 @@
+import { expect } from "bun:test"
+import { existsSync, readFileSync, readdirSync } from "node:fs"
+import { unlink } from "node:fs/promises"
+import { join } from "node:path"
+import { createGitSyncRepo } from "../sync/engine/adapters/git-sync-repo"
+import { note } from "./completion-dream.test-support"
+import { commitAll, git, linkFixture, put } from "./completion-links.test-support"
+import { validateCompletion } from "./completion-validation"
+import { integrateValidatedReflection } from "./worktree-integration"
+import type { ReflectionWorktree } from "./worktree"
+
+export const a = "reference/a.md",
+  b = "reference/b.md",
+  z = "reference/z.md"
+export const before = note("Friday handoff.\nKeep.")
+export const after = note("Keep.")
+export async function setup(
+  op: "rename" | "cut" | "delete" | "append" | "append-three" = "cut",
+  kind: "dream" | "reflection" = "dream",
+  crlf = false,
+) {
+  const tree = await linkFixture({
+    [a]: before,
+    [b]: before,
+    ...(op === "append-three" ? { [z]: before } : {}),
+    ...(crlf ? { ".gitattributes": "*.md text eol=crlf\n" } : {}),
+  })
+  const root = tree.parent.dir
+  if (crlf) {
+    await git(root, "checkout", "--", ".gitattributes")
+    await unlink(join(root, a))
+    await git(root, "checkout-index", "-u", "--force", "--all")
+    expect(readFileSync(join(root, a), "utf8")).toContain("\r\n")
+    expect(await git(root, "status", "--porcelain")).toBe("")
+  }
+  if (op === "rename") await git(tree.dir, "mv", a, z)
+  else if (op === "delete") await git(tree.dir, "rm", "-q", a)
+  else if (op === "append-three") {
+    for (const path of [a, b, z]) await put(tree.dir, path, before + "Extra.\n")
+  } else await put(tree.dir, a, op === "cut" ? after : before + "Extra.\n")
+  await commitAll(tree.dir, "Tidy")
+  const validated = await validateCompletion(tree, tree.baseSha, tree.exec, { kind })
+  if (validated.status !== "valid") throw new Error(JSON.stringify(validated))
+  const run = (overrides: Partial<ReflectionWorktree> = {}, runId = "run-1") =>
+    integrateValidatedReflection(
+      { ...tree, ...overrides },
+      { mode: "auto", validated, summary: "Tidy", runId, withWriterLock: (op) => op() },
+    )
+  const sync = async () => {
+    const adapter = createGitSyncRepo({ root })
+    const other = "reference/synced.md"
+    await put(root, other, note("Unrelated sync."))
+    await adapter.commit([other], "Sync other note")
+    await adapter.syncIndex([other])
+  }
+  return { root, tree, run, sync, validated }
+}
+
+export function saved(root: string, text: string, runId = "run-1") {
+  const dir = join(root, ".git", "omo-kept", runId)
+  const paths = existsSync(dir)
+    ? readdirSync(dir, { recursive: true, encoding: "utf8" })
+        .filter((p) => p.endsWith(".md"))
+        .map((p) => join(dir, p))
+    : []
+  return [join(root, a), ...paths].some((p) => existsSync(p) && readFileSync(p, "utf8").includes(text))
+}

@@ -1,3 +1,4 @@
+import { isAgreementFile } from "../memfs/agreement-paths"
 import { join } from "node:path"
 import { lstat, readFile, writeFile } from "../fs/resilient"
 import { GitMemoryRepo, type GitExec } from "../git"
@@ -90,7 +91,7 @@ async function trimDescriptions(
 
   const trimmed: TrimmedDescription[] = []
   for (const path of await listReflectionChangedPaths(exec, worktree.dir, recordedBase, tipSha)) {
-    if (!isMemoryContentPath(path)) continue
+    if (isAgreementFile(path) || !isMemoryContentPath(path)) continue
     const blob = await exec.run(["cat-file", "blob", `${tipSha}:${path}`], { cwd: worktree.dir, timeoutMs: 30_000 })
     if (blob.code !== 0) continue // Deleted paths have no description to repair.
     const content = blob.stdout
@@ -103,27 +104,11 @@ async function trimDescriptions(
       timeoutMs: 30_000,
     })
     if (base.code === 0 && frontmatterBlock(base.stdout) === frontmatterBlock(content)) continue
-    const parsed = parseMemoryFile(content)
-    const original = parsed.frontmatter.description
-    if (violation !== `'description' exceeds ${MAX_DESCRIPTION_LENGTH} characters (${original.length})`) continue
+    const repair = trimDescription(content, violation)
+    if (!repair) continue
+    const { rendered, original } = repair
     const absolute = join(worktree.dir, path)
     if (!(await lstat(absolute)).isFile()) continue
-    let prefix = ""
-    for (const codePoint of original) {
-      if (prefix.length + codePoint.length > MAX_DESCRIPTION_LENGTH - 1) break
-      prefix += codePoint
-    }
-    const boundary = original.lastIndexOf(" ", prefix.length)
-    const description = `${(boundary > 0 ? original.slice(0, boundary) : prefix).trimEnd()}…`
-    const header = FRONTMATTER_RE.exec(content)?.[1] ?? ""
-    const headerStart = content.indexOf("\n") + 1
-    const rendered =
-      content.slice(0, headerStart) +
-      header.replace(
-        /^(description:[ \t]+)[^\r\n]*/m,
-        (_line, spacing: string) => `${spacing}${renderStringScalar(description)}`,
-      ) +
-      content.slice(headerStart + header.length)
     rewritten.push(path)
     await writeFile(absolute, rendered, "utf8")
     trimmed.push({
@@ -149,4 +134,28 @@ async function trimDescriptions(
     { agentId: worktree.parent.agentId, authorName, authorEmail },
   )
   return trimmed
+}
+
+export function trimDescription(content: string, violation = describeFrontmatterViolation(content)) {
+  if (!violation?.startsWith(`'description' exceeds ${MAX_DESCRIPTION_LENGTH} characters (`)) return undefined
+  const parsed = parseMemoryFile(content)
+  const original = parsed.frontmatter.description
+  if (violation !== `'description' exceeds ${MAX_DESCRIPTION_LENGTH} characters (${original.length})`) return undefined
+  let prefix = ""
+  for (const codePoint of original) {
+    if (prefix.length + codePoint.length > MAX_DESCRIPTION_LENGTH - 1) break
+    prefix += codePoint
+  }
+  const boundary = original.lastIndexOf(" ", prefix.length)
+  const description = `${(boundary > 0 ? original.slice(0, boundary) : prefix).trimEnd()}…`
+  const header = FRONTMATTER_RE.exec(content)?.[1] ?? ""
+  const headerStart = content.indexOf("\n") + 1
+  const rendered =
+    content.slice(0, headerStart) +
+    header.replace(
+      /^(description:[ \t]+)[^\r\n]*/m,
+      (_line, spacing: string) => `${spacing}${renderStringScalar(description)}`,
+    ) +
+    content.slice(headerStart + header.length)
+  return { original, rendered }
 }

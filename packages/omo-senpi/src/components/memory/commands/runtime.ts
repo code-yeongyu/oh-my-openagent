@@ -32,10 +32,19 @@ export { formatStaleLockFixLines, reclaimDeadOwnerLocks, runStaleLockReaper } fr
 // and dream budget history. Both stay out of the startup bundle.
 export {
   applyLinkRepair,
+  calculatePrivateProposal,
+  screenEntries,
+  installed,
+  publicationMarker,
+  resumePublication,
+  healStrandedMerge,
+  mergeValidatedTip,
   dreamBudget,
   findProtectedNotes,
   findSecretLikeFailures,
   findShrunkNotes,
+  findLostLines,
+  isStaleDream,
   recognizeLinkRepair,
 } from "@oh-my-opencode/memory-core/completion-links"
 export { measureSystemProjection, readLedger, ended, agreementModelText } from "@oh-my-opencode/memory-core"
