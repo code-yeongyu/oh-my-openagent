@@ -62,12 +62,12 @@ test("old proposals remain readable but cannot edit the ledger even with an old 
 
 import { checkAgreements } from "./facts-agreement-check"
 import { factsRecordsHash, parseLog } from "@oh-my-opencode/memory-core"
-async function checked(before: Op[], after: Op[], calls: object[], limits = "yes", input = payload) {
+async function checked(before: Op[], after: Op[], calls: object[], limits = "yes", input = payload, differs = "yes") {
   const raw = calls
     .map((c) => JSON.stringify({ source, date, quote, action: "new", applies: "project", ...c }))
     .join("\n")
   const { checks } = await checkAgreements(raw, input, { ops: before, policy, picture: undefined }, async () =>
-    JSON.stringify({ holds_again: "yes", words: quote, matter: "drafts", limits_complete: limits }),
+    JSON.stringify({ differs, holds_again: "yes", words: quote, matter: "drafts", limits_complete: limits }),
   )
   const wishes = new Set<string>()
   const refused: number[] = []
@@ -146,4 +146,21 @@ test("only the speaker's own wish reaches a notice, including across a change of
             expect(result.wishes).toEqual(origin === "person" && !sender ? [id] : [])
             expect(result.added).toEqual([])
           }
+})
+
+test("repeating an instruction for future tasks does not request a change", async () => {
+  // given
+  const current = { ...rule, text: 'Label [about "drafts"]' }
+  // when
+  const result = await checked(
+    [current],
+    [current],
+    [{ action: "change", id, applies: undefined }],
+    "yes",
+    payload,
+    "no",
+  )
+  // then
+  expect(result.wishes).toEqual([])
+  expect(result.added).toEqual([])
 })

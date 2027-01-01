@@ -125,7 +125,13 @@ export function scriptedConfirmation(spec: ChildSpec) {
   if (spec.toolAllowlist?.length) return ""
   const { cited, notes } = JSON.parse(spec.prompt)
   if (notes) return JSON.stringify({ keep: notes.map((n: { index: number }) => n.index) })
-  return JSON.stringify({ limits_complete: "yes", holds_again: "yes", words: cited.text, matter: cited.text })
+  return JSON.stringify({
+    differs: "yes",
+    limits_complete: "yes",
+    holds_again: "yes",
+    words: cited.text,
+    matter: cited.text,
+  })
 }
 
 export function runnerOptions(

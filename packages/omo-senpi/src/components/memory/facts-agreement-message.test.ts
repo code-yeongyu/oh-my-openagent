@@ -618,6 +618,7 @@ function prepare(
             const once = calls.some((c) => c.once && c.quote === p.quote && c.text === p.text)
             return JSON.stringify({
               limits_complete: "yes",
+              differs: "yes",
               holds_again: once
                 ? "no"
                 : (p.quotes ?? [p.quote]).some((quote: string) => message.startsWith(quote))

@@ -64,7 +64,7 @@ export async function checkAgreements(
         JSON.stringify({ previous, cited, proposal, existing }, null, 2),
         confirmationPrompt(!!decision.touched),
       )
-      const check = confirmation(response, cited.text, previous)
+      const check = confirmation(response, cited.text, previous, !!decision.touched)
       if (!check) unanswered = true
       if (!check || check === "no") continue
       answer = decision.touched ? { verdict: "wish", target: decision.touched } : check.verdict
@@ -74,7 +74,7 @@ export async function checkAgreements(
   return { checks, unanswered }
 }
 
-function confirmation(answer: string | undefined, text: string, previous: TranscriptEntry | null) {
+function confirmation(answer: string | undefined, text: string, previous: TranscriptEntry | null, wish: boolean) {
   if (!answer) return
   try {
     const result: unknown = JSON.parse(answer)
@@ -83,6 +83,10 @@ function confirmation(answer: string | undefined, text: string, previous: Transc
     if (result.holds_again !== "yes" || !("words" in result) || typeof result.words !== "string") return
     const question = previous?.kind === "assistant" && /[?？]/u.test(previous.text) ? previous.text : undefined
     if (!agreementQuote(result.words, text) && !agreementQuote(result.words, question)) return
+    if (wish) {
+      if (!("differs" in result)) return
+      return result.differs === "yes" ? ({ verdict: "yes" } as const) : "no"
+    }
     if (!("limits_complete" in result) || result.limits_complete !== "yes") return { verdict: "incomplete" } as const
     const matter = "matter" in result && typeof result.matter === "string" ? result.matter : undefined
     if (!matter) return { verdict: "no_target" } as const
