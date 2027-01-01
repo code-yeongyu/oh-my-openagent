@@ -39,10 +39,11 @@ function outcome(verified: boolean): NativeInstallOutcome {
   return {
     ok: true,
     verified,
+    setupCommand: "omo setup",
     ...(verified ? { omoBinPath: VERIFIED_BIN } : {}),
-    plan: { packageManager: "bun", command: "bun", args: ["add", "-g", "omo-ai@beta"] },
+    plan: { command: "bash", args: [], manualCommand: "curl x | bash" },
     notes: [],
-    warnings: verified ? [] : ['Put omo-ai first: export PATH="/sandbox/.bun/bin:$PATH"'],
+    warnings: verified ? [] : ["/sandbox/omo --version did not answer"],
   }
 }
 
@@ -176,6 +177,6 @@ describe("runCliInstaller keeps the printed next step", () => {
     expect(result).toBe(0)
     expect(spawnSpy).not.toHaveBeenCalled()
     const printed = mockConsoleLog.mock.calls.map((call: unknown[]) => call.join(" ")).join("\n")
-    expect(printed).toContain(installNative.nativeInstallSuccessLine(true))
+    expect(printed).toContain(installNative.nativeInstallSuccessLine(outcome(true)))
   })
 })

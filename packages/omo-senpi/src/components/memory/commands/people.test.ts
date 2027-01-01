@@ -4,6 +4,7 @@ import { GitMemoryRepo } from "@oh-my-opencode/memory-core"
 
 import { MemoryFakeExtensionAPI } from "../memory.test-support"
 import { fakeCommandContext, fakeDeps, invoke, seededRepo, tempIdentity } from "./commands.test-support"
+import { renderPersonCard, renderRoster } from "./people-render"
 import { registerPeopleCommand } from "./people"
 import { derivePeopleGraph, resolvePersonQuery } from "./people-runtime"
 import { LIMITS, peopleFixture, tempDirs } from "./people.test-support"
@@ -137,4 +138,27 @@ describe("/people command", () => {
     expect(text).toContain("***")
     expect(ctx.ui.notifications.at(-1)).toEqual({ message: text, level: "info" })
   }, 30_000)
+})
+
+test("the roster and card keep a person's name on one line in plain text", () => {
+  // given
+  const node = {
+    slug: "example",
+    displayName: "예시\n\u001b[32m이름\u001b[0m\u202e",
+    aliases: ["별\u0007명"],
+    path: "people/example/card.md",
+    kind: "person",
+    state: "committed" as const,
+  }
+
+  // when
+  const roster = renderRoster({ nodes: [node], edges: [], diagnostics: [] })
+  const card = renderPersonCard(node, [], [], [])
+
+  // then
+  for (const text of [roster, card]) {
+    expect(text).toContain("예시 이름")
+    expect(text).toContain("별명")
+    expect(text).not.toMatch(/[\u001b\u0007\u202e]|\[0m/)
+  }
 })

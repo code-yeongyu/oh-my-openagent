@@ -103,14 +103,19 @@ jobs:
           grep -F "is already installed" second.log
           test "$(grep -c 'omo installer >>>' "$HOME/.bashrc" "$HOME/.bash_profile" 2>/dev/null | awk -F: '{s+=$2} END {print s}')" = 1
           grep -F '"method": "standalone"' "$HOME/.omo/install.json"
-      - name: Unreachable mirror falls back to npm + GitHub
+      - name: Unreachable mirror stops the channel lookup, an exact version comes from GitHub
         if: matrix.name == 'linux-glibc'
         shell: bash
         run: |
           set -euo pipefail
           HOME="$(mktemp -d)"
           export HOME
-          OMO_INSTALL_BASE_URL=https://get.omo.invalid bash packages/get-worker/scripts/install.sh 2>&1 | tee fallback.log
+          export OMO_INSTALL_BASE_URL=https://get.omo.invalid
+          if bash packages/get-worker/scripts/install.sh > stopped.log 2>&1; then cat stopped.log; exit 1; fi
+          grep -F "Try again later" stopped.log
+          test ! -e "$HOME/.local/bin/omo"
+          version="$(curl -fsSL https://get.omo.dev/channels/latest | tr -d '[:space:]')"
+          bash packages/get-worker/scripts/install.sh "$version" 2>&1 | tee fallback.log
           grep -F "falling back to GitHub releases" fallback.log
           "$HOME/.local/bin/omo" --version
       - name: Write job summary
@@ -123,7 +128,7 @@ jobs:
           JOB_SUMMARY_DETAILS: |
             - Runs install.sh from this checkout against the live get.omo.dev, twice, in an isolated HOME.
             - Checks the channel version, idempotence, one PATH block and the receipt.
-            - On linux-glibc also forces the unreachable-mirror fallback to npm and GitHub.
+            - On linux-glibc also makes the mirror unreachable: the channel lookup stops, an exact version comes from GitHub.
           JOB_SUMMARY_NEXT: Compare the install log with get.omo.dev/channels/latest; a 302 to GitHub means the version is not mirrored yet.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
@@ -183,7 +188,7 @@ jobs:
         run: |
           bun install --frozen-lockfile
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          bun test test/install-ps1-version-check.test.ts test/install-ps1-downloader-pwsh.test.ts
+          bun test test/install-ps1-version-check.test.ts test/install-ps1-downloader-pwsh.test.ts test/install-ps1-channel.test.ts
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Install into an isolated profile, twice
         run: |

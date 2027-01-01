@@ -10,6 +10,8 @@ import { createRunCompletionTracker, type PlanSnapshot } from "./run-completion"
 import { extractSessionId, resolveUlwLoopSessionScope, ulwLoopScopedGoalsPath } from "./session-scope"
 
 const CONTINUATION_LIMIT = 8
+const STALE_STOP_NOTICE =
+  "ulw-loop stopped with work left in the plan: the last turn did no work and left the plan's status as it was. Send a message to continue."
 const STEERING_REMINDER = [
   "<omo-senpi-ulw-loop>",
   "An active ulw-loop run is present in this working directory.",
@@ -80,6 +82,10 @@ export function createUlwLoopComponent(options: UlwLoopComponentOptions = {}): O
       const state = {
         consecutiveContinuations: 0,
         previousStatusRaw: undefined as string | undefined,
+        // Whether a tool did work since the last decision.
+        worked: false,
+        // The stop was told: later wake-ups that do nothing stay silent until the person writes or a turn works.
+        stopTold: false,
         // This run's agent_end payload plus the status snapshot taken for it. The continuation
         // decision runs on agent_settled, so nothing is recorded across a user turn.
         pendingRun: undefined as { payload: unknown; status: ActiveStatus; epoch: number } | undefined,
@@ -104,6 +110,8 @@ export function createUlwLoopComponent(options: UlwLoopComponentOptions = {}): O
         state.epoch += 1
         state.consecutiveContinuations = 0
         state.previousStatusRaw = undefined
+        state.worked = false
+        state.stopTold = false
         state.pendingRun = undefined
         if (payload.streamingBehavior === undefined) return { action: "continue" }
         const status = await readSessionStatus(eventCtx)
@@ -158,7 +166,7 @@ export function createUlwLoopComponent(options: UlwLoopComponentOptions = {}): O
       // recorded agent_end event until this boundary closes. Deciding here is what makes a mid-probe
       // abort and a compaction-owned turn observable, and no continuation budget or dedupe signature
       // is consumed before the decision is made.
-      pi.on("agent_settled", () => {
+      pi.on("agent_settled", (_payload, eventCtx) => {
         const run = state.pendingRun
         state.pendingRun = undefined
         if (run === undefined) return
@@ -187,17 +195,22 @@ export function createUlwLoopComponent(options: UlwLoopComponentOptions = {}): O
           ctx.logger.info("omo-senpi ulw-loop continuation skipped", { reason: "inactive" })
           return
         }
-        if (state.previousStatusRaw === run.status.raw) {
+        if (state.previousStatusRaw === run.status.raw && !state.worked) {
           ctx.logger.info("omo-senpi ulw-loop continuation skipped", { reason: "stale-status" })
+          if (!state.stopTold) notify(eventCtx, STALE_STOP_NOTICE)
+          state.stopTold = true
           return
         }
 
+        state.worked = false
+        state.stopTold = false
         state.previousStatusRaw = run.status.raw
         state.consecutiveContinuations += 1
         deliverContinuation(pi, ctx)
       })
 
       pi.on("tool_result", async (payload, eventCtx) => {
+        if (didWork(payload)) state.worked = true
         if (!shouldRefreshFooterAfterToolResult(payload)) return
         const status = await readSessionStatus(eventCtx)
         footerStatus.sync(eventCtx, status?.active ?? false)
@@ -245,6 +258,24 @@ function deliverContinuation(pi: SenpiExtensionAPI, ctx: ComponentContext): void
     },
     { triggerTurn: true, deliverAs: "followUp" },
   )
+}
+
+// The continuation prompt asks for the plan's status, so an eval cell that only talks to the plan is no work of the turn.
+// A plan call that changes something shows in the status itself.
+function didWork(value: unknown): boolean {
+  if (!isRecord(value) || value["isError"] === true) return false
+  if (value["toolName"] !== "eval") return true
+  const code = isRecord(value["input"]) ? value["input"]["code"] : undefined
+  if (typeof code !== "string" || !code.includes("agentToolkit")) return true
+  const calls = isRecord(value["details"]) ? value["details"]["toolCalls"] : undefined
+  return Array.isArray(calls) && calls.some((call) => isRecord(call) && call["ok"] !== false)
+}
+
+/** For the person at the session; a one-shot run has no one to continue it. */
+function notify(eventCtx: unknown, message: string): void {
+  const ui = isRecord(eventCtx) && eventCtx["hasUI"] === true ? eventCtx["ui"] : undefined
+  if (!isRecord(ui) || typeof ui["notify"] !== "function") return
+  Reflect.apply(ui["notify"], ui, [message, "warning"])
 }
 
 function ulwLoopPlanExists(cwd: string, sessionId: string): boolean {

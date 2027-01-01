@@ -6,12 +6,15 @@ import type { ThreadHost } from "../thread/tools/ports"
 import { probing, wireFailure, type WireProbe } from "./local-wire"
 import type { RemoteFailure } from "./types"
 
-/** This device's operator endpoint, reached as the `omo thread` SDK reaches it: no extension context needed. */
+/**
+ * This device's operator endpoint, reached as the `omo thread` SDK reaches it: no extension context needed. Each surface
+ * reads the registry itself, since a lookup proves an absence by a second reading (local-owner.ts).
+ */
 export const defaultLocalThreadHost = async (connect: ThreadSocketConnect): Promise<ThreadHost> =>
-  (await import("#omo-thread-client-runtime")).createLiveThreadSurface(undefined, { connect })
+  (await import("#omo-thread-client-runtime")).createLiveThreadSurface(undefined, { connect, enumerations: new Map() })
 
 export type LocalOpen =
-  | { readonly kind: "ok"; readonly key: string }
+  | { readonly kind: "ok"; readonly key: string; readonly cwd?: string }
   | { readonly kind: "error"; readonly error: ThreadToolFailure }
   | RemoteFailure
 
@@ -47,5 +50,5 @@ export async function openOnThisDevice(
   if (opened.kind === "error") return opened
   // The session's durable id is its handle: this device's own endpoint serves every member on it by that id, while the
   // service's listing (which may not carry this device's sessions at all) and its relay never reach it.
-  return { kind: "ok", key: opened.thread.thread_id }
+  return { kind: "ok", key: opened.thread.thread_id, cwd: opened.thread.cwd }
 }

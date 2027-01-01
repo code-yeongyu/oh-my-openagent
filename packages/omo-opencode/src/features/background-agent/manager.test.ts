@@ -1,5 +1,5 @@
 import { tmpdir } from "node:os"
-import { describe, test, expect, beforeEach, afterEach, afterAll, spyOn, mock } from "bun:test"
+import { describe, test, expect, beforeEach, afterEach, afterAll, spyOn, mock, setSystemTime } from "bun:test"
 import type { PluginInput } from "@opencode-ai/plugin"
 import * as sharedModule from "../../shared"
 import {
@@ -17,11 +17,13 @@ import {
 } from "../claude-code-session-state"
 import { _resetTaskToastManagerForTesting, initTaskToastManager } from "../task-toast-manager/manager"
 import type { ConcurrencyManager } from "./concurrency"
+import { MIN_ERRORED_IDLE_POLLS } from "./session-stopped-on-error"
+import { MIN_SESSION_GONE_POLLS } from "./session-existence"
 import { MIN_IDLE_TIME_MS } from "./constants"
 import { BackgroundManager } from "./manager"
 import { _resetForTesting as resetProcessCleanupState } from "./process-cleanup"
 import { clearBackgroundTaskRegistryForTesting } from "./task-registry"
-import type { BackgroundTask, ResumeInput } from "./types"
+import type { BackgroundTask, LaunchInput, ResumeInput } from "./types"
 
 afterAll(() => {
   mock.restore()
@@ -298,14 +300,6 @@ function getPendingParentWakeTimers(manager: BackgroundManager): Map<string, Ret
 
 function getCompletionTimers(manager: BackgroundManager): Map<string, ReturnType<typeof setTimeout>> {
   return cast<{ completionTimers: Map<string, ReturnType<typeof setTimeout>> }>(manager).completionTimers
-}
-
-function getRootDescendantCounts(manager: BackgroundManager): Map<string, number> {
-  return cast<{ rootDescendantCounts: Map<string, number> }>(manager).rootDescendantCounts
-}
-
-function getPreStartDescendantReservations(manager: BackgroundManager): Set<string> {
-  return cast<{ preStartDescendantReservations: Set<string> }>(manager).preStartDescendantReservations
 }
 
 function getQueuesByKey(
@@ -689,6 +683,91 @@ describe("BackgroundManager prompt rejection fallback routing", () => {
     expect(storedTask?.status).toBe("pending")
   })
 
+  test("does not restart a cancelled task when its open launch prompt is rejected with 429", async () => {
+    //#given
+    let rejectLaunchPrompt: ((error: unknown) => void) | undefined
+    let resolveLaunchPromptStarted: (() => void) | undefined
+    const launchPromptStarted = new Promise<void>((resolve) => {
+      resolveLaunchPromptStarted = resolve
+    })
+    const createdSessionIDs: string[] = []
+    const promptSessionIDs: string[] = []
+    const client = {
+      session: {
+        get: async () => ({ data: { directory: tmpdir() } }),
+        create: async () => {
+          const id = `ses_cancelled_launch_${createdSessionIDs.length}`
+          createdSessionIDs.push(id)
+          return { data: { id } }
+        },
+        promptAsync: async (args: { path: { id: string } }) => {
+          promptSessionIDs.push(args.path.id)
+          if (promptSessionIDs.length === 1) {
+            resolveLaunchPromptStarted?.()
+            return await new Promise<never>((_, reject) => {
+              rejectLaunchPrompt = reject
+            })
+          }
+          return {}
+        },
+        abort: async () => ({}),
+      },
+    }
+    const manager = new BackgroundManager({
+      pluginContext: createPluginInput(client),
+      config: { defaultConcurrency: 1 },
+      enableParentSessionNotifications: false,
+    })
+    stubNotifyParentSession(manager)
+    cast<{
+      reserveSubagentSpawn: () => Promise<{
+        spawnContext: { rootSessionID: string; parentDepth: number; childDepth: number }
+        descendantCount: number
+        commit: () => number
+        rollback: () => void
+      }>
+    }>(manager).reserveSubagentSpawn = async () => ({
+      spawnContext: { rootSessionID: "parent-session", parentDepth: 0, childDepth: 1 },
+      descendantCount: 1,
+      commit: () => 1,
+      rollback: () => {},
+    })
+
+    try {
+      //#when
+      const task = await manager.launch({
+        description: "cancelled launch",
+        prompt: "say hi",
+        agent: "sisyphus-junior",
+        parentSessionId: "parent-session",
+        parentMessageId: "parent-message",
+        model: { providerID: "test", modelID: "first" },
+        fallbackChain: [{ model: "backup", providers: ["test"] }],
+      })
+      const liveTask = manager.getTask(task.id)
+      if (!liveTask) throw new Error("Missing launched task")
+      await launchPromptStarted
+      expect(await manager.cancelTask(task.id, { source: "test", skipNotification: true })).toBe(true)
+      rejectLaunchPrompt?.({
+        name: "APIError",
+        message: "rate limit",
+        statusCode: 429,
+      })
+      for (let turn = 0; turn < 100; turn++) {
+        await Promise.resolve()
+      }
+
+      //#then
+      expect(liveTask.status).toBe("cancelled")
+      expect(createdSessionIDs).toHaveLength(1)
+      expect(promptSessionIDs).toHaveLength(1)
+      expect(liveTask.attempts).toHaveLength(1)
+      expect(getQueuesByKey(manager).get("test/first") ?? []).toHaveLength(0)
+    } finally {
+      await manager.shutdown()
+    }
+  })
+
   test("keeps launch running when promptAsync returns ambiguous EOF after dispatch", async () => {
     //#given
     let abortCalls = 0
@@ -873,6 +952,328 @@ describe("BackgroundManager prompt rejection fallback routing", () => {
     expect(abortCalls).toBe(0)
     expect(task.status).toBe("running")
     expect(task.completedAt).toBeUndefined()
+  })
+
+  test("does not retry a cancelled task with the fallback agent when its open launch prompt rejects as agent-not-found", async () => {
+    //#given
+    let rejectLaunchPrompt: ((error: unknown) => void) | undefined
+    let signalLaunchPromptStarted: (() => void) | undefined
+    const launchPromptStarted = new Promise<void>((resolve) => {
+      signalLaunchPromptStarted = resolve
+    })
+    const promptSessionIDs: string[] = []
+    const client = {
+      session: {
+        get: async () => ({ data: { directory: tmpdir() } }),
+        create: async () => ({ data: { id: "ses_cancelled_agent_not_found" } }),
+        promptAsync: async (args: { path: { id: string } }) => {
+          promptSessionIDs.push(args.path.id)
+          if (promptSessionIDs.length === 1) {
+            signalLaunchPromptStarted?.()
+            return await new Promise<never>((_, reject) => {
+              rejectLaunchPrompt = reject
+            })
+          }
+          return {}
+        },
+        abort: async () => ({}),
+      },
+    }
+    const manager = new BackgroundManager({
+      pluginContext: createPluginInput(client),
+      config: { defaultConcurrency: 1 },
+      enableParentSessionNotifications: false,
+    })
+    stubNotifyParentSession(manager)
+    cast<{
+      reserveSubagentSpawn: () => Promise<{
+        spawnContext: { rootSessionID: string; parentDepth: number; childDepth: number }
+        descendantCount: number
+        commit: () => number
+        rollback: () => void
+      }>
+    }>(manager).reserveSubagentSpawn = async () => ({
+      spawnContext: { rootSessionID: "parent-session", parentDepth: 0, childDepth: 1 },
+      descendantCount: 1,
+      commit: () => 1,
+      rollback: () => {},
+    })
+
+    try {
+      //#when
+      const task = await manager.launch({
+        description: "cancelled agent-not-found launch",
+        prompt: "say hi",
+        agent: "sisyphus-junior",
+        parentSessionId: "parent-session",
+        parentMessageId: "parent-message",
+      })
+      const liveTask = manager.getTask(task.id)
+      if (!liveTask) throw new Error("Missing launched task")
+      await launchPromptStarted
+      expect(await manager.cancelTask(task.id, { source: "test", skipNotification: true })).toBe(true)
+      rejectLaunchPrompt?.({ name: "APIError", message: "Agent not found: sisyphus-junior" })
+      for (let turn = 0; turn < 100; turn++) {
+        await Promise.resolve()
+      }
+
+      //#then
+      expect(promptSessionIDs).toEqual(["ses_cancelled_agent_not_found"])
+      expect(liveTask.agent).toBe("sisyphus-junior")
+      expect(liveTask.status).toBe("cancelled")
+    } finally {
+      await manager.shutdown()
+    }
+  })
+
+  test("does not retry a cancelled task when its open resume prompt is later rejected with 429", async () => {
+    //#given
+    let rejectResumePrompt: ((error: unknown) => void) | undefined
+    let signalResumePromptStarted: (() => void) | undefined
+    const resumePromptStarted = new Promise<void>((resolve) => {
+      signalResumePromptStarted = resolve
+    })
+    const promptSessionIDs: string[] = []
+    const createdSessionIDs: string[] = []
+    const abortSessionIDs: string[] = []
+    const client = {
+      session: {
+        get: async () => ({ data: { directory: tmpdir() } }),
+        create: async () => {
+          const id = `ses_resume_prompt_${createdSessionIDs.length}`
+          createdSessionIDs.push(id)
+          return { data: { id } }
+        },
+        promptAsync: async (args: { path: { id: string } }) => {
+          promptSessionIDs.push(args.path.id)
+          if (promptSessionIDs.length === 1) {
+            signalResumePromptStarted?.()
+            return await new Promise<never>((_, reject) => {
+              rejectResumePrompt = reject
+            })
+          }
+          return {}
+        },
+        abort: async (args: { path: { id: string } }) => {
+          abortSessionIDs.push(args.path.id)
+          return {}
+        },
+      },
+    }
+    const manager = new BackgroundManager({
+      pluginContext: createPluginInput(client),
+      config: { defaultConcurrency: 1 },
+      enableParentSessionNotifications: false,
+    })
+    stubNotifyParentSession(manager)
+    const concurrencyManager = getConcurrencyManager(manager)
+    const concurrencyKey = "explore"
+    const task = createMockTask({
+      id: "task-resume-prompt-cancelled",
+      sessionId: "ses-resume-prompt-cancelled",
+      parentSessionId: "parent-resume-prompt-cancelled",
+      parentMessageId: "msg-1",
+      agent: "explore",
+      description: "task with cancelled resume prompt",
+      status: "completed",
+      startedAt: new Date(Date.now() - 1000),
+      completedAt: new Date(),
+      model: { providerID: "test", modelID: "first" },
+      fallbackChain: [{ model: "backup", providers: ["test"] }],
+      concurrencyGroup: concurrencyKey,
+    })
+    const rootSessionId = "root-resume-prompt-cancelled"
+    task.rootSessionId = rootSessionId
+    getTaskMap(manager).set(task.id, task)
+
+    try {
+      //#when
+      await manager.resume({
+        sessionId: "ses-resume-prompt-cancelled",
+        prompt: "continue",
+        parentSessionId: task.parentSessionId,
+        parentMessageId: "msg-2",
+      })
+      await resumePromptStarted
+      expect(task.status).toBe("running")
+      expect(concurrencyManager.getCount(concurrencyKey)).toBe(1)
+      expect(await manager.cancelTask(task.id, { source: "test", skipNotification: true })).toBe(true)
+      rejectResumePrompt?.({ name: "APIError", message: "rate limit", statusCode: 429 })
+      for (let turn = 0; turn < 100; turn++) {
+        await Promise.resolve()
+      }
+
+      //#then
+      expect(task.status).toBe("cancelled")
+      expect(task.error).toBeUndefined()
+      expect(task.attempts ?? []).toHaveLength(0)
+      expect(concurrencyManager.getCount(concurrencyKey)).toBe(0)
+      expect(manager["liveDescendantsByRoot"].has(rootSessionId)).toBe(false)
+      expect(createdSessionIDs).toHaveLength(0)
+      expect(promptSessionIDs).toEqual(["ses-resume-prompt-cancelled"])
+      expect(abortSessionIDs).toEqual(["ses-resume-prompt-cancelled"])
+    } finally {
+      await manager.shutdown()
+    }
+  })
+
+  test("a skipped resume result that arrives after cancellation does not restore the cancelled snapshot", async () => {
+    //#given
+    let resolveSessionStatus: ((value: unknown) => void) | undefined
+    let signalStatusStarted: (() => void) | undefined
+    const statusStarted = new Promise<void>((resolve) => {
+      signalStatusStarted = resolve
+    })
+    const abortSessionIDs: string[] = []
+    const client = {
+      session: {
+        status: async () => {
+          signalStatusStarted?.()
+          return await new Promise<unknown>((resolve) => {
+            resolveSessionStatus = resolve
+          })
+        },
+        promptAsync: async () => ({}),
+        abort: async (args: { path: { id: string } }) => {
+          abortSessionIDs.push(args.path.id)
+          return {}
+        },
+      },
+    }
+    const manager = new BackgroundManager({
+      pluginContext: createPluginInput(client),
+      config: { defaultConcurrency: 1 },
+      enableParentSessionNotifications: false,
+    })
+    stubNotifyParentSession(manager)
+    const task = createMockTask({
+      id: "task-resume-skipped-late",
+      sessionId: "ses-resume-skipped-late",
+      parentSessionId: "parent-resume-skipped-late",
+      parentMessageId: "msg-1",
+      agent: "explore",
+      description: "task with late skipped resume",
+      status: "completed",
+      startedAt: new Date(Date.now() - 1000),
+      completedAt: new Date(),
+      concurrencyGroup: "explore",
+    })
+    task.rootSessionId = "root-resume-skipped-late"
+    getTaskMap(manager).set(task.id, task)
+
+    try {
+      //#when
+      await manager.resume({
+        sessionId: "ses-resume-skipped-late",
+        prompt: "continue",
+        parentSessionId: task.parentSessionId,
+        parentMessageId: "msg-2",
+      })
+      await statusStarted
+      expect(task.status).toBe("running")
+      expect(await manager.cancelTask(task.id, { source: "test", skipNotification: true })).toBe(true)
+      resolveSessionStatus?.({ data: { "ses-resume-skipped-late": { type: "busy" } } })
+      for (let turn = 0; turn < 100; turn++) {
+        await Promise.resolve()
+      }
+
+      //#then
+      expect(task.status).toBe("cancelled")
+      expect(task.error).toBeUndefined()
+      expect(manager["liveDescendantsByRoot"].has("root-resume-skipped-late")).toBe(false)
+      expect(getConcurrencyManager(manager).getCount("explore")).toBe(0)
+      expect(abortSessionIDs).toEqual(["ses-resume-skipped-late"])
+    } finally {
+      await manager.shutdown()
+    }
+  })
+
+  test("does not launch a retry prompt when the task is cancelled while its retry wake context is loading", async () => {
+    //#given
+    let resolveMessages: ((value: unknown) => void) | undefined
+    let signalMessagesStarted: (() => void) | undefined
+    const messagesStarted = new Promise<void>((resolve) => {
+      signalMessagesStarted = resolve
+    })
+    const promptSessionIDs: string[] = []
+    const abortSessionIDs: string[] = []
+    const client = {
+      session: {
+        get: async () => ({ data: { directory: tmpdir() } }),
+        create: async () => ({ data: { id: "ses_retry_context" } }),
+        messages: async () => {
+          signalMessagesStarted?.()
+          return await new Promise<unknown>((resolve) => {
+            resolveMessages = resolve
+          })
+        },
+        promptAsync: async (args: { path: { id: string } }) => {
+          promptSessionIDs.push(args.path.id)
+          return {}
+        },
+        abort: async (args: { path: { id: string } }) => {
+          abortSessionIDs.push(args.path.id)
+          return {}
+        },
+      },
+    }
+    const manager = new BackgroundManager({
+      pluginContext: createPluginInput(client),
+      config: { defaultConcurrency: 1 },
+      enableParentSessionNotifications: false,
+    })
+    stubNotifyParentSession(manager)
+    const task = createMockTask({
+      id: "task-retry-wake-context",
+      parentSessionId: "parent-retry-wake-context",
+      parentMessageId: "msg-1",
+      description: "retrying task",
+      prompt: "work",
+      agent: "explore",
+      status: "pending",
+      model: { providerID: "test", modelID: "backup" },
+    })
+    task.rootSessionId = "root-retry-wake-context"
+    task.attempts = [{ attemptId: "att_retry_wake", attemptNumber: 1, status: "pending" }]
+    task.currentAttemptID = "att_retry_wake"
+    task.retryNotification = { nextModel: "test/backup", failedModel: "test/first" }
+    getTaskMap(manager).set(task.id, task)
+    manager["liveDescendantsByRoot"].set("root-retry-wake-context", new Set([task.id]))
+    await getConcurrencyManager(manager).acquire("test/backup")
+    const input: LaunchInput = {
+      description: task.description,
+      prompt: task.prompt,
+      agent: task.agent,
+      parentSessionId: task.parentSessionId,
+      parentMessageId: task.parentMessageId,
+      model: task.model,
+    }
+
+    try {
+      //#when
+      const startPromise = cast<{
+        startTask: (item: { task: BackgroundTask; input: LaunchInput; attemptID: string }) => Promise<void>
+      }>(manager).startTask({ task, input, attemptID: "att_retry_wake" })
+      await messagesStarted
+      expect(task.status).toBe("running")
+      expect(await manager.cancelTask(task.id, { source: "test", skipNotification: true })).toBe(true)
+      resolveMessages?.({ data: [] })
+      await startPromise
+      for (let turn = 0; turn < 100; turn++) {
+        await Promise.resolve()
+      }
+
+      //#then
+      expect(task.status).toBe("cancelled")
+      expect(promptSessionIDs).toEqual([])
+      expect(abortSessionIDs).toEqual(["ses_retry_context"])
+      expect(manager.taskHistory.getByParentSession(task.parentSessionId).map((entry) => entry.status)).toEqual([
+        "cancelled",
+      ])
+      expect(manager["liveDescendantsByRoot"].has("root-retry-wake-context")).toBe(false)
+    } finally {
+      await manager.shutdown()
+    }
   })
 })
 
@@ -3519,6 +3920,361 @@ describe("BackgroundManager - Non-blocking Queue Integration", () => {
     manager.shutdown()
   })
 
+  describe("live descendants per root", () => {
+    const input = {
+      agent: "explore",
+      description: "counted child",
+      prompt: "work",
+      parentSessionId: "root",
+      parentMessageId: "message",
+    }
+    const full =
+      "Subagent spawn blocked: root session root already has 2 live descendants, reaching background_task.maxLiveDescendantsPerRoot=2. Parent session: root."
+    const settle = () => new Promise<void>((resolve) => setImmediate(resolve))
+
+    async function configure(cap = 2, concurrency = 2, taskTtlMs?: number) {
+      await manager.shutdown()
+      manager = createBackgroundManagerWithOptions({
+        pluginContext: createPluginInput(mockClient),
+        config: { maxLiveDescendantsPerRoot: cap, defaultConcurrency: concurrency, staleTimeoutMs: 20_000, taskTtlMs },
+        enableParentSessionNotifications: false,
+      })
+      stubNotifyParentSession(manager)
+    }
+
+    async function launch(overrides: Partial<LaunchInput> = {}) {
+      const { id } = await manager.launch({ ...input, ...overrides })
+      await settle()
+      const task = manager.getTask(id)
+      if (!task) throw new Error("Missing launched task")
+      return task
+    }
+
+    async function expectOneFreeSlot() {
+      expect((await launch()).status).toBe("running")
+      await expect(manager.launch(input)).rejects.toThrow(full)
+    }
+
+    beforeEach(async () => {
+      setSystemTime(new Date())
+      await configure()
+    })
+    afterEach(() => setSystemTime())
+
+    test("resume and launch refuse the same full root, and repeated completions preserve the sibling", async () => {
+      // given
+      const child = await launch()
+      if (!child.sessionId) throw new Error("Missing child session")
+      const continuation = { ...input, sessionId: child.sessionId }
+      expect(await tryCompleteTaskForTest(manager, child)).toBe(true)
+      const sibling = await launch()
+      const other = await launch()
+
+      // when
+      await expect(manager.resume(continuation)).rejects.toThrow(full)
+      expect(child.status).toBe("completed")
+      await expect(manager.launch(input)).rejects.toThrow(full)
+      await manager.cancelTask(other.id)
+      for (let run = 0; run < 2; run++) {
+        setSystemTime(Date.now() + 60_000)
+        await manager.resume(continuation)
+        await settle()
+        expect(child.status).toBe("running")
+        await expect(manager.launch(input)).rejects.toThrow(full)
+        expect(await tryCompleteTaskForTest(manager, child)).toBe(true)
+      }
+
+      // then
+      expect(sibling.status).toBe("running")
+      await expectOneFreeSlot()
+    })
+
+    test("two stale timeouts free both slots", async () => {
+      // given
+      const first = await launch()
+      const second = await launch()
+      if (!first.sessionId || !second.sessionId) throw new Error("Missing child session")
+      const statuses = { [first.sessionId]: { type: "idle" }, [second.sessionId]: { type: "idle" } }
+      mockClient.session.status = async () => ({ data: statuses })
+      // when
+      setSystemTime(Date.now() + 31_000)
+      await manager["pollRunningTasks"]()
+      // then
+      expect([first.status, second.status]).toEqual(["cancelled", "cancelled"])
+      expect((await launch()).status).toBe("running")
+      await expectOneFreeSlot()
+    })
+
+    test("TTL pruning a running task and three queued tasks restores all four slots", async () => {
+      // given
+      await configure(4, 1, 4_000)
+      const tasks = [await launch(), await launch(), await launch(), await launch()]
+      expect(tasks.map((task) => task.status)).toEqual(["running", "pending", "pending", "pending"])
+      // when
+      setSystemTime(Date.now() + 4_001)
+      pruneStaleTasksAndNotificationsForTest(manager)
+      await settle()
+      // then
+      expect(tasks.map((task) => task.status)).toEqual(["error", "error", "error", "error"])
+      for (let i = 0; i < 4; i++) await launch()
+      await expect(manager.launch(input)).rejects.toThrow("already has 4 live descendants")
+    })
+
+    test("a 429 fallback holds one slot until cancelled in the retry queue", async () => {
+      // given
+      await configure(2, 1)
+      const sibling = await launch({ model: { providerID: "test", modelID: "backup" } })
+      const child = await launch({
+        model: { providerID: "test", modelID: "first" },
+        fallbackChain: [{ providers: ["test"], model: "backup" }],
+      })
+      // when
+      expect(
+        await manager["tryFallbackRetry"](child, { statusCode: 429, message: "rate limit" }, "session.error"),
+      ).toBe(true)
+      expect(child.status).toBe("pending")
+      await expect(manager.launch(input)).rejects.toThrow(full)
+      expect(await manager.cancelTask(child.id)).toBe(true)
+      // then
+      expect(sibling.status).toBe("running")
+      await expectOneFreeSlot()
+    })
+
+    test("a fallback that cannot start without its team callback releases its slot", async () => {
+      // given
+      await launch()
+      const child = await launch({
+        teamRunId: "team",
+        model: { providerID: "test", modelID: "first" },
+        fallbackChain: [{ providers: ["test"], model: "backup" }],
+      })
+      // when
+      manager.handleEvent({
+        type: "session.error",
+        properties: { sessionID: child.sessionId, error: { name: "APIError", message: "429 rate limit" } },
+      })
+      await settle()
+      // then
+      expect(child.status).toBe("error")
+      expect(child.error).toContain("team-mode fallback denied")
+      await expectOneFreeSlot()
+    })
+
+    test.each(["pending", "running"])("cancelling a %s child twice leaves its sibling counted", async (state) => {
+      // given
+      await configure(2, state === "pending" ? 1 : 2)
+      await launch({ agent: state === "pending" ? input.agent : "other" })
+      const child = await launch()
+      expect(child.status).toBe(state)
+      // when
+      expect(await manager.cancelTask(child.id)).toBe(true)
+      expect(await manager.cancelTask(child.id)).toBe(false)
+      // then
+      await launch()
+      await expect(manager.launch(input)).rejects.toThrow(full)
+    })
+
+    test.each([
+      ["ProviderUnavailableError", "no provider available", "error"],
+      ["AgentNotFoundError", "Agent not found: explore", "interrupt"],
+    ])("returns the slot on %s", async (name, message, status) => {
+      // given
+      await launch()
+      const child = await launch()
+      // when
+      manager.handleEvent({
+        type: "session.error",
+        properties: { sessionID: child.sessionId, error: { name, message } },
+      })
+      await settle()
+      // then
+      expect(child.status).toBe(status)
+      await expectOneFreeSlot()
+    })
+
+    test("a missing session releases its slot when polling declares the child crashed", async () => {
+      // given
+      const child = await launch()
+      await launch()
+      const get = mockClient.session.get
+      Object.assign(mockClient.session, {
+        get: async ({ path }: { path: { id: string } }) =>
+          path.id === child.sessionId ? { error: { status: 404 } } : get(),
+      })
+      // when
+      for (let i = 0; i < MIN_SESSION_GONE_POLLS; i++) await manager["pollRunningTasks"]()
+      // then
+      expect(child.status).toBe("error")
+      await expectOneFreeSlot()
+    })
+
+    test("an idle session that stops on an error frees its slot", async () => {
+      // given
+      const child = await launch()
+      const sibling = await launch()
+      if (!child.sessionId || !sibling.sessionId) throw new Error("Missing child session")
+      const statuses = { [child.sessionId]: { type: "idle" }, [sibling.sessionId]: { type: "busy" } }
+      mockClient.session.status = async () => ({ data: statuses })
+      Object.assign(mockClient.session, {
+        messages: async ({ path }: { path: { id: string } }) => ({
+          data:
+            path.id === child.sessionId
+              ? [{ info: { role: "assistant", error: { message: "failed" } }, parts: [] }]
+              : [],
+        }),
+      })
+      // when
+      for (let i = 0; i < MIN_ERRORED_IDLE_POLLS; i++) await manager["pollRunningTasks"]()
+      // then
+      expect(child.status).toBe("error")
+      expect(sibling.status).toBe("running")
+      await expectOneFreeSlot()
+    })
+
+    test("a failed launch prompt interrupts only its child", async () => {
+      // given
+      await launch()
+      const prompt = mockClient.session.promptAsync
+      mockClient.session.promptAsync = async () => {
+        throw new Error("model unavailable")
+      }
+      // when
+      const child = await launch()
+      mockClient.session.promptAsync = prompt
+      // then
+      expect(child.status).toBe("interrupt")
+      await expectOneFreeSlot()
+    })
+
+    test("a rejected concurrency waiter gives back its reservation", async () => {
+      // given
+      await configure(2, 1)
+      await launch()
+      const waiting = await launch()
+      expect(waiting.status).toBe("pending")
+      // when
+      getConcurrencyManager(manager).cancelWaiters(input.agent)
+      await settle()
+      // then
+      expect(waiting.status).toBe("error")
+      expect((await launch({ agent: "other" })).status).toBe("running")
+      await expect(manager.launch(input)).rejects.toThrow(full)
+    })
+
+    test("a spawn that throws during setup returns its reservation", async () => {
+      // given
+      await launch()
+      // when
+      const task = await launch({
+        onSessionCreated: async () => {
+          throw new Error("setup failed")
+        },
+      })
+      // then
+      expect(task.status).toBe("error")
+      await expectOneFreeSlot()
+    })
+
+    test("a launch rejected during registration cannot start later or hold a slot", async () => {
+      // given
+      await launch()
+      const marker = spyOn(
+        cast<{ updateBackgroundTaskMarker: (parent: string) => void }>(manager),
+        "updateBackgroundTaskMarker",
+      )
+      marker.mockImplementationOnce(() => {
+        throw new Error("marker failed")
+      })
+      // when
+      try {
+        await expect(manager.launch(input)).rejects.toThrow("marker failed")
+      } finally {
+        marker.mockRestore()
+      }
+      // then
+      await expectOneFreeSlot()
+      expect(manager.getTasksByParentSession("root").filter((task) => task.status === "running")).toHaveLength(2)
+    })
+
+    test("two simultaneous cancellations return only the cancelled child's slot", async () => {
+      // given
+      await launch()
+      const child = await launch()
+      // when
+      await Promise.all([manager.cancelTask(child.id), manager.cancelTask(child.id)])
+      // then
+      await expectOneFreeSlot()
+    })
+
+    test("an unadmitted resume releases its slot on cancellation", async () => {
+      // given
+      await configure(2, 1)
+      const child = await launch()
+      if (!child.sessionId) throw new Error("Missing child session")
+      await tryCompleteTaskForTest(manager, child)
+      await launch()
+      // when
+      const queued = await manager.resume({ ...input, sessionId: child.sessionId })
+      expect(queued.status).toBe("pending")
+      await expect(manager.launch(input)).rejects.toThrow(full)
+      expect(await manager.cancelTask(child.id)).toBe(true)
+      // then
+      expect((await launch({ agent: "other" })).status).toBe("running")
+      await expect(manager.launch(input)).rejects.toThrow(full)
+    })
+
+    test("reserving the same ID twice at capacity and releasing twice leaves the other ID alone", async () => {
+      // given
+      await launch()
+      const first = await manager.reserveSubagentSpawn("root", "same-task")
+      // when
+      const second = await manager.reserveSubagentSpawn("root", "same-task")
+      expect(second.descendantCount).toBe(2)
+      await expect(manager.launch(input)).rejects.toThrow(full)
+      first.rollback()
+      second.release()
+      // then
+      await expectOneFreeSlot()
+    })
+
+    test("shutdown during lineage lookup cannot leave a late reservation", async () => {
+      // given
+      const pending = manager.launch(input)
+      // when
+      await manager.shutdown()
+      // then
+      await expect(pending).rejects.toThrow("shutdown")
+      expect(manager["liveDescendantsByRoot"].size).toBe(0)
+    })
+
+    test("shutdown clears running, waiting and blocking reservations across roots", async () => {
+      // given
+      await configure(2, 1)
+      const first = await launch()
+      const queued = await launch()
+      await manager.reserveSubagentSpawn("other-root")
+      expect(manager["liveDescendantsByRoot"].get("root")).toEqual(new Set([first.id, queued.id]))
+      expect(manager["liveDescendantsByRoot"].size).toBe(2)
+      // when
+      await manager.shutdown()
+      // then
+      expect(manager["liveDescendantsByRoot"].size).toBe(0)
+    })
+
+    test("deleting a parent keeps a running child counted if its abort fails", async () => {
+      // given
+      await launch()
+      const child = await launch()
+      mockClient.session.abort = async () => ({ error: "abort failed" })
+      // when
+      manager.handleEvent({ type: "session.deleted", properties: { info: { id: "root" } } })
+      await settle()
+      // then
+      expect(child.status).toBe("running")
+      await expect(manager.launch(input)).rejects.toThrow(full)
+    })
+  })
+
   describe("launch() returns immediately with pending status", () => {
     test("should return task with pending status immediately", async () => {
       // given
@@ -4124,8 +4880,7 @@ describe("BackgroundManager - Non-blocking Queue Integration", () => {
 
       getTaskMap(manager).set(task.id, task)
       getQueuesByKey(manager).set(concurrencyKey, [{ task, input }])
-      getRootDescendantCounts(manager).set("session-root", 2)
-      getPreStartDescendantReservations(manager).add(task.id)
+      manager["liveDescendantsByRoot"].set("session-root", new Set([task.id, "sibling"]))
       stubNotifyParentSession(manager)
 
       cast<{
@@ -4138,7 +4893,7 @@ describe("BackgroundManager - Non-blocking Queue Integration", () => {
       await processKeyForTest(manager, concurrencyKey)
 
       // then
-      expect(getRootDescendantCounts(manager).get("session-root")).toBe(1)
+      expect(manager["liveDescendantsByRoot"].get("session-root")).toEqual(new Set(["sibling"]))
     })
 
     test("should keep the next queued task when the first task is cancelled during session creation", async () => {
@@ -4384,6 +5139,7 @@ describe("BackgroundManager - Non-blocking Queue Integration", () => {
       expect(updatedTask?.sessionId).toBeUndefined()
       expect(promptAsyncSessionIDs).not.toContain(createdSessionID)
       expect(abortCalls).toEqual([createdSessionID])
+      expect(manager["liveDescendantsByRoot"].has("parent-session")).toBe(false)
       expect(getConcurrencyManager(manager).getCount("test-agent")).toBe(0)
     })
 
@@ -4477,7 +5233,7 @@ describe("BackgroundManager - Non-blocking Queue Integration", () => {
         expect(promptAsyncSessionIDs).toContain(createdSessionID)
         expect(abortCalls).toEqual([])
         expect(getConcurrencyManager(manager).getCount("test-agent")).toBe(0)
-        expect(getRootDescendantCounts(manager).has("parent-session")).toBe(false)
+        expect(manager["liveDescendantsByRoot"].has("parent-session")).toBe(false)
         expect(subagentSessions.has(createdSessionID)).toBe(true)
       } finally {
         resetClaudeCodeSessionState()
@@ -4701,6 +5457,145 @@ describe("BackgroundManager - Non-blocking Queue Integration", () => {
       const task3BeforeRelease = manager.getTask(task3.id)
       expect(task3BeforeRelease?.status).toBe("pending")
     })
+
+    test("cancelling the last waiting task while the key is being processed does not strand the next task", async () => {
+      // given
+      let resolveFirstCreate: ((value: { data: { id: string } }) => void) | undefined
+      let signalFirstCreateStarted: (() => void) | undefined
+      const firstCreateStarted = new Promise<void>((resolve) => {
+        signalFirstCreateStarted = resolve
+      })
+      let signalNextPrompt: (() => void) | undefined
+      const nextPromptStarted = new Promise<void>((resolve) => {
+        signalNextPrompt = resolve
+      })
+      const sessionIDsByCreate: string[] = []
+      let promptCalls = 0
+      const client = {
+        session: {
+          create: async () => {
+            const sessionID = `ses_queue_${sessionIDsByCreate.length}`
+            sessionIDsByCreate.push(sessionID)
+            if (sessionIDsByCreate.length === 1) {
+              signalFirstCreateStarted?.()
+              return await new Promise<{ data: { id: string } }>((resolve) => {
+                resolveFirstCreate = resolve
+              })
+            }
+            return { data: { id: sessionID } }
+          },
+          get: async () => ({ data: { directory: "/test/dir" } }),
+          prompt: async () => ({}),
+          promptAsync: async () => {
+            promptCalls += 1
+            if (promptCalls === 2) {
+              signalNextPrompt?.()
+            }
+            return {}
+          },
+          messages: async () => ({ data: [] }),
+          todo: async () => ({ data: [] }),
+          status: async () => ({ data: {} }),
+          abort: async () => ({}),
+        },
+      }
+      manager.shutdown()
+      manager = new BackgroundManager({
+        pluginContext: createPluginInput(client),
+        config: { defaultConcurrency: 2 },
+        enableParentSessionNotifications: false,
+      })
+      stubNotifyParentSession(manager)
+      const input = {
+        description: "queued task",
+        prompt: "work",
+        agent: "explore",
+        parentSessionId: "root-queue",
+        parentMessageId: "message",
+      }
+
+      try {
+        // when
+        const first = await manager.launch(input)
+        await firstCreateStarted
+        const cancelledWaiting = await manager.launch(input)
+        expect(cancelledWaiting.status).toBe("pending")
+        expect(await manager.cancelTask(cancelledWaiting.id, { source: "test", skipNotification: true })).toBe(true)
+        expect(getQueuesByKey(manager).has("explore")).toBe(true)
+        const next = await manager.launch(input)
+        expect(next.status).toBe("pending")
+        resolveFirstCreate?.({ data: { id: "ses_queue_0" } })
+        await nextPromptStarted
+
+        // then
+        expect(manager.getTask(next.id)?.status).toBe("running")
+        expect(manager.getTask(first.id)?.status).toBe("running")
+        expect(manager.getTask(cancelledWaiting.id)?.status).toBe("cancelled")
+      } finally {
+        await manager.shutdown()
+      }
+    })
+
+    test("keeps a cancelled task cancelled when session creation rejects after the cancellation", async () => {
+      // given
+      let rejectFirstCreate: ((error: Error) => void) | undefined
+      let signalFirstCreateStarted: (() => void) | undefined
+      const firstCreateStarted = new Promise<void>((resolve) => {
+        signalFirstCreateStarted = resolve
+      })
+      const client = {
+        session: {
+          create: async () => {
+            signalFirstCreateStarted?.()
+            return await new Promise<{ data: { id: string } }>((_, reject) => {
+              rejectFirstCreate = reject
+            })
+          },
+          get: async () => ({ data: { directory: "/test/dir" } }),
+          prompt: async () => ({}),
+          promptAsync: async () => ({}),
+          messages: async () => ({ data: [] }),
+          todo: async () => ({ data: [] }),
+          status: async () => ({ data: {} }),
+          abort: async () => ({}),
+        },
+      }
+      manager.shutdown()
+      manager = new BackgroundManager({
+        pluginContext: createPluginInput(client),
+        config: { defaultConcurrency: 1 },
+        enableParentSessionNotifications: false,
+      })
+      stubNotifyParentSession(manager)
+      const input = {
+        description: "cancelled before create failed",
+        prompt: "work",
+        agent: "explore",
+        parentSessionId: "root-create-failure",
+        parentMessageId: "message",
+      }
+
+      try {
+        // when
+        const task = await manager.launch(input)
+        const liveTask = manager.getTask(task.id)
+        if (!liveTask) throw new Error("Missing launched task")
+        await firstCreateStarted
+        expect(await manager.cancelTask(task.id, { source: "test", skipNotification: true })).toBe(true)
+        rejectFirstCreate?.(new Error("session create failed"))
+        for (let turn = 0; turn < 100; turn++) {
+          await Promise.resolve()
+        }
+
+        // then
+        expect(liveTask.status).toBe("cancelled")
+        expect(liveTask.error).toBeUndefined()
+        expect(getConcurrencyManager(manager).getCount("explore")).toBe(0)
+        expect(manager.getPendingNotifications(liveTask.parentSessionId)).toEqual([])
+      } finally {
+        await manager.shutdown()
+      }
+    })
   })
 
   describe("cancelTask", () => {
@@ -4763,6 +5658,1843 @@ describe("BackgroundManager - Non-blocking Queue Integration", () => {
 
       manager.shutdown()
       resetToastManager()
+    })
+
+    test("a cancellation answer that arrives after completion and resume leaves the resumed run alone", async () => {
+      // given
+      let resolveCancelAbort: ((value: unknown) => void) | undefined
+      let abortCalls = 0
+      let signalAbortCalled: (() => void) | undefined
+      const abortCalled = new Promise<void>((resolve) => {
+        signalAbortCalled = resolve
+      })
+      let signalResumePromptStarted: (() => void) | undefined
+      const resumePromptStarted = new Promise<void>((resolve) => {
+        signalResumePromptStarted = resolve
+      })
+      const promptSessionIDs: string[] = []
+      const client = {
+        session: {
+          get: async () => ({ data: { directory: tmpdir() } }),
+          promptAsync: async (args: { path: { id: string } }) => {
+            promptSessionIDs.push(args.path.id)
+            signalResumePromptStarted?.()
+            return {}
+          },
+          abort: async () => {
+            abortCalls += 1
+            if (abortCalls === 1) {
+              signalAbortCalled?.()
+              return await new Promise<unknown>((resolve) => {
+                resolveCancelAbort = resolve
+              })
+            }
+            return {}
+          },
+        },
+      }
+      const manager = new BackgroundManager({
+        pluginContext: createPluginInput(client),
+        config: { defaultConcurrency: 1 },
+        enableParentSessionNotifications: false,
+      })
+      stubNotifyParentSession(manager)
+      const concurrencyManager = getConcurrencyManager(manager)
+      const concurrencyKey = "explore"
+      await concurrencyManager.acquire(concurrencyKey)
+      const task = createMockTask({
+        id: "task-late-cancel-resumed",
+        sessionId: "ses-late-cancel-resumed",
+        parentSessionId: "parent-late-cancel",
+        parentMessageId: "msg-late-cancel",
+        agent: "explore",
+        status: "running",
+        startedAt: new Date(),
+        concurrencyKey,
+        concurrencyGroup: concurrencyKey,
+      })
+      getTaskMap(manager).set(task.id, task)
+      getPendingByParent(manager).set(task.parentSessionId, new Set([task.id]))
+
+      try {
+        // when
+        const cancelPromise = manager.cancelTask(task.id, { source: "test", skipNotification: true })
+        await abortCalled
+        expect(await tryCompleteTaskForTest(manager, task)).toBe(true)
+        await manager.resume({
+          sessionId: "ses-late-cancel-resumed",
+          prompt: "continue",
+          parentSessionId: task.parentSessionId,
+          parentMessageId: "msg-resume",
+        })
+        await resumePromptStarted
+        const resumedRunStartedAt = task.startedAt
+        expect(task.status).toBe("running")
+        expect(concurrencyManager.getCount(concurrencyKey)).toBe(1)
+        expect(manager["liveDescendantsByRoot"].get("parent-late-cancel")).toEqual(new Set([task.id]))
+
+        resolveCancelAbort?.({})
+        await cancelPromise
+
+        // then
+        expect(task.status).toBe("running")
+        expect(task.startedAt).toBe(resumedRunStartedAt)
+        expect(concurrencyManager.getCount(concurrencyKey)).toBe(1)
+        expect(manager["liveDescendantsByRoot"].get("parent-late-cancel")).toEqual(new Set([task.id]))
+        expect(promptSessionIDs).toEqual(["ses-late-cancel-resumed"])
+      } finally {
+        await manager.shutdown()
+      }
+    })
+
+    async function createAbortEventFixture() {
+      const concurrencyKey = "explore"
+      const rootSessionId = "root-abort-event"
+      const sessionId = "ses-abort-event"
+      const notified: Array<{ id: string; status: BackgroundTask["status"] }> = []
+      let resolveAbort: ((value: unknown) => void) | undefined
+      let signalAbortStarted: (() => void) | undefined
+      const abortStarted = new Promise<void>((resolve) => {
+        signalAbortStarted = resolve
+      })
+      let abortCalls = 0
+      const client = {
+        session: {
+          get: async () => ({ error: { status: 404, message: "Session not found" }, data: undefined }),
+          promptAsync: async () => ({}),
+          abort: async () => {
+            abortCalls += 1
+            if (abortCalls === 1) {
+              signalAbortStarted?.()
+              return await new Promise<unknown>((resolve) => {
+                resolveAbort = resolve
+              })
+            }
+            return {}
+          },
+          messages: async () => ({
+            data: [{ info: { role: "assistant" }, parts: [{ type: "text", text: "done" }] }],
+          }),
+          todo: async () => ({ data: [] }),
+        },
+      }
+      const manager = new BackgroundManager({
+        pluginContext: createPluginInput(client),
+        config: { defaultConcurrency: 1 },
+        enableParentSessionNotifications: false,
+      })
+      cast<{ notifyParentSession: (task: BackgroundTask) => Promise<void> }>(manager).notifyParentSession = async (
+        task,
+      ) => {
+        notified.push({ id: task.id, status: task.status })
+      }
+      const concurrencyManager = getConcurrencyManager(manager)
+      const releaseSpy = spyOn(concurrencyManager, "release")
+      const startedAt = new Date(Date.now() - MIN_IDLE_TIME_MS - 1000)
+      const task = createMockTask({
+        id: "task-abort-event",
+        sessionId,
+        parentSessionId: "parent-abort-event",
+        parentMessageId: "msg-abort-event",
+        description: "task with abort event",
+        prompt: "work",
+        agent: "explore",
+        status: "running",
+        startedAt,
+        concurrencyKey,
+        concurrencyGroup: concurrencyKey,
+      })
+      task.rootSessionId = rootSessionId
+      task.attempts = [{ attemptId: "att_abort_event", attemptNumber: 1, sessionId, status: "running", startedAt }]
+      task.currentAttemptID = "att_abort_event"
+      getTaskMap(manager).set(task.id, task)
+      await concurrencyManager.acquire(concurrencyKey)
+      manager["liveDescendantsByRoot"].set(rootSessionId, new Set([task.id]))
+      return {
+        manager,
+        task,
+        concurrencyManager,
+        concurrencyKey,
+        rootSessionId,
+        sessionId,
+        releaseSpy,
+        notified,
+        abortStarted,
+        resolveAbort: () => resolveAbort?.({}),
+      }
+    }
+
+    test("a cancellation that ends the run after its own session.error while abort is pending reports one cancellation notification", async () => {
+      const fixture = await createAbortEventFixture()
+      try {
+        const cancelPromise = fixture.manager.cancelTask(fixture.task.id, { source: "test" })
+        await fixture.abortStarted
+        fixture.manager.handleEvent({
+          type: "session.error",
+          properties: {
+            sessionID: fixture.sessionId,
+            error: { name: "MessageAbortedError", message: "The user aborted this request." },
+          },
+        })
+        for (let turn = 0; turn < 100; turn++) {
+          await Promise.resolve()
+        }
+        fixture.resolveAbort()
+        expect(await cancelPromise).toBe(true)
+        for (let turn = 0; turn < 50; turn++) {
+          await Promise.resolve()
+        }
+
+        expect(fixture.task.status).toBe("cancelled")
+        expect(fixture.notified).toEqual([{ id: fixture.task.id, status: "cancelled" }])
+        expect(fixture.concurrencyManager.getCount(fixture.concurrencyKey)).toBe(0)
+        expect(fixture.manager["liveDescendantsByRoot"].has(fixture.rootSessionId)).toBe(false)
+        expect(fixture.releaseSpy.mock.calls.filter(([key]) => key === fixture.concurrencyKey)).toHaveLength(1)
+      } finally {
+        fixture.releaseSpy.mockRestore()
+        await fixture.manager.shutdown()
+      }
+    })
+
+    test("a cancellation that ends the run after its own session.idle while abort is pending reports one cancellation notification", async () => {
+      const fixture = await createAbortEventFixture()
+      try {
+        const cancelPromise = fixture.manager.cancelTask(fixture.task.id, { source: "test" })
+        await fixture.abortStarted
+        fixture.manager.handleEvent({ type: "session.idle", properties: { sessionID: fixture.sessionId } })
+        for (let turn = 0; turn < 100; turn++) {
+          await Promise.resolve()
+        }
+        fixture.resolveAbort()
+        expect(await cancelPromise).toBe(true)
+        for (let turn = 0; turn < 50; turn++) {
+          await Promise.resolve()
+        }
+
+        expect(fixture.task.status).toBe("cancelled")
+        expect(fixture.notified).toEqual([{ id: fixture.task.id, status: "cancelled" }])
+        expect(fixture.concurrencyManager.getCount(fixture.concurrencyKey)).toBe(0)
+        expect(fixture.manager["liveDescendantsByRoot"].has(fixture.rootSessionId)).toBe(false)
+        expect(fixture.releaseSpy.mock.calls.filter(([key]) => key === fixture.concurrencyKey)).toHaveLength(1)
+      } finally {
+        fixture.releaseSpy.mockRestore()
+        await fixture.manager.shutdown()
+      }
+    })
+
+    test("a cancellation answer that arrives after the run was replaced leaves the replacement alone", async () => {
+      let resolveCancelAbort: ((value: unknown) => void) | undefined
+      let signalAbortStarted: (() => void) | undefined
+      const abortStarted = new Promise<void>((resolve) => {
+        signalAbortStarted = resolve
+      })
+      let signalReplacementPrompt: (() => void) | undefined
+      const replacementPromptStarted = new Promise<void>((resolve) => {
+        signalReplacementPrompt = resolve
+      })
+      const promptSessionIDs: string[] = []
+      let abortCalls = 0
+      const client = {
+        session: {
+          get: async () => ({ data: { directory: tmpdir() } }),
+          create: async () => ({ data: { id: "ses-replacement" } }),
+          messages: async () => ({ data: [] }),
+          promptAsync: async (args: { path: { id: string } }) => {
+            promptSessionIDs.push(args.path.id)
+            if (args.path.id === "ses-replacement") signalReplacementPrompt?.()
+            return {}
+          },
+          abort: async () => {
+            abortCalls += 1
+            if (abortCalls === 1) {
+              signalAbortStarted?.()
+              return await new Promise<unknown>((resolve) => {
+                resolveCancelAbort = resolve
+              })
+            }
+            return {}
+          },
+        },
+      }
+      const manager = new BackgroundManager({
+        pluginContext: createPluginInput(client),
+        config: { defaultConcurrency: 1 },
+        enableParentSessionNotifications: false,
+      })
+      stubNotifyParentSession(manager)
+      const concurrencyManager = getConcurrencyManager(manager)
+      const startedAt = new Date()
+      const task = createMockTask({
+        id: "task-replaced-during-cancel",
+        sessionId: "ses-original",
+        parentSessionId: "parent-replaced",
+        parentMessageId: "msg-replaced",
+        description: "task replaced during cancel",
+        prompt: "work",
+        agent: "explore",
+        status: "running",
+        startedAt,
+        model: { providerID: "test", modelID: "first" },
+        fallbackChain: [{ model: "backup", providers: ["test"] }],
+        concurrencyKey: "test/first",
+        concurrencyGroup: "test/first",
+      })
+      task.rootSessionId = "root-replaced"
+      task.attempts = [
+        { attemptId: "att_original", attemptNumber: 1, sessionId: "ses-original", status: "running", startedAt },
+      ]
+      task.currentAttemptID = "att_original"
+      getTaskMap(manager).set(task.id, task)
+      await concurrencyManager.acquire("test/first")
+      manager["liveDescendantsByRoot"].set("root-replaced", new Set([task.id]))
+
+      try {
+        const cancelPromise = manager.cancelTask(task.id, { source: "test", skipNotification: true })
+        await abortStarted
+        expect(
+          await manager["tryFallbackRetry"](task, { statusCode: 429, message: "rate limit" }, "session.error"),
+        ).toBe(true)
+        await replacementPromptStarted
+        const replacementStartedAt = task.startedAt
+        const replacementAttemptID = task.currentAttemptID
+        expect(task.status).toBe("running")
+        expect(replacementAttemptID).not.toBe("att_original")
+
+        resolveCancelAbort?.({})
+        expect(await cancelPromise).toBe(false)
+        expect(task.status).toBe("running")
+        expect(task.startedAt).toBe(replacementStartedAt)
+        expect(task.currentAttemptID).toBe(replacementAttemptID)
+        expect(concurrencyManager.getCount("test/backup")).toBe(1)
+        expect(manager["liveDescendantsByRoot"].get("root-replaced")).toEqual(new Set([task.id]))
+        expect(promptSessionIDs).toEqual(["ses-replacement"])
+      } finally {
+        await manager.shutdown()
+      }
+    })
+
+    async function createKeptCancellationFixture(options: {
+      abort: () => Promise<unknown>
+      task?: Partial<BackgroundTask>
+      sessionOverrides?: Record<string, unknown>
+      concurrencyKey?: string
+      rootSessionId?: string
+      status?: () => Promise<unknown>
+      messagesData?: unknown[]
+    }) {
+      const sessionId = options.task?.sessionId ?? "ses-kept-cancel"
+      const parentSessionId = options.task?.parentSessionId ?? "parent-kept-cancel"
+      const rootSessionId = options.task?.rootSessionId ?? options.rootSessionId ?? "root-kept-cancel"
+      const concurrencyKey = options.concurrencyKey ?? "explore"
+      const notified: Array<{ id: string; status: BackgroundTask["status"]; error?: string }> = []
+      const client = {
+        session: {
+          get: async () => ({ data: { id: sessionId, directory: tmpdir() } }),
+          create: async () => ({ data: { id: "ses-kept-retry" } }),
+          promptAsync: async () => ({}),
+          abort: options.abort,
+          status: options.status ?? (async () => ({ data: { [sessionId]: { type: "idle" } } })),
+          messages: async () => ({
+            data:
+              options.messagesData !== undefined
+                ? options.messagesData
+                : [{ info: { role: "assistant" }, parts: [{ type: "text", text: "done" }] }],
+          }),
+          todo: async () => ({ data: [] }),
+        },
+      }
+      if (options.sessionOverrides) Object.assign(client.session, options.sessionOverrides)
+      const manager = new BackgroundManager({
+        pluginContext: createPluginInput(client),
+        config: { defaultConcurrency: 1 },
+        enableParentSessionNotifications: false,
+      })
+      cast<{ notifyParentSession: (task: BackgroundTask) => Promise<void> }>(manager).notifyParentSession = async (
+        task,
+      ) => {
+        notified.push({ id: task.id, status: task.status, ...(task.error ? { error: task.error } : {}) })
+      }
+      const concurrencyManager = getConcurrencyManager(manager)
+      const releaseSpy = spyOn(concurrencyManager, "release")
+      const startedAt = options.task?.startedAt ?? new Date(Date.now() - MIN_IDLE_TIME_MS - 1000)
+      const task = createMockTask({
+        id: "task-kept-cancel",
+        sessionId,
+        parentSessionId,
+        parentMessageId: "msg-kept-cancel",
+        description: "task with kept cancellation event",
+        prompt: "work",
+        agent: "explore",
+        status: "running",
+        startedAt,
+        concurrencyKey,
+        concurrencyGroup: concurrencyKey,
+        ...options.task,
+      })
+      task.rootSessionId = rootSessionId
+      if (!task.attempts) {
+        task.attempts = [
+          {
+            attemptId: "att_kept_cancel",
+            attemptNumber: 1,
+            sessionId,
+            status: "running",
+            startedAt: task.startedAt ?? startedAt,
+          },
+        ]
+        task.currentAttemptID = "att_kept_cancel"
+      }
+      getTaskMap(manager).set(task.id, task)
+      await concurrencyManager.acquire(concurrencyKey)
+      manager["liveDescendantsByRoot"].set(rootSessionId, new Set([task.id]))
+      return {
+        manager,
+        task,
+        client,
+        concurrencyManager,
+        concurrencyKey,
+        sessionId,
+        parentSessionId,
+        rootSessionId,
+        releaseSpy,
+        notified,
+      }
+    }
+
+    async function flushCancellationMicrotasks(turns = 150) {
+      for (let turn = 0; turn < turns; turn++) {
+        await Promise.resolve()
+      }
+    }
+
+    function createAbortFailureController() {
+      let resolveAbort: ((value: unknown) => void) | undefined
+      let signalAbortStarted: (() => void) | undefined
+      const abortStarted = new Promise<void>((resolve) => {
+        signalAbortStarted = resolve
+      })
+      let abortCalls = 0
+      return {
+        abort: async () => {
+          abortCalls += 1
+          if (abortCalls === 1) {
+            signalAbortStarted?.()
+            return await new Promise<unknown>((resolve) => {
+              resolveAbort = resolve
+            })
+          }
+          return {}
+        },
+        abortStarted,
+        fail: () => resolveAbort?.({ error: { message: "abort failed" } }),
+        succeed: () => resolveAbort?.({}),
+      }
+    }
+
+    function terminalSessionErrorEvent(sessionID: string) {
+      return {
+        type: "session.error" as const,
+        properties: {
+          sessionID,
+          error: { name: "ProviderUnavailableError", message: "no provider available" },
+        },
+      }
+    }
+
+    test("asks the session and ends with the remembered terminal error after a failed cancellation", async () => {
+      // given
+      const abort = createAbortFailureController()
+      const fixture = await createKeptCancellationFixture({ abort: abort.abort, messagesData: [] })
+      const statusSpy = spyOn(fixture.client.session, "status")
+      try {
+        // when
+        const cancelPromise = fixture.manager.cancelTask(fixture.task.id, { source: "test" })
+        await abort.abortStarted
+        fixture.manager.handleEvent(terminalSessionErrorEvent(fixture.sessionId))
+        await flushCancellationMicrotasks(50)
+        expect(fixture.task.status).toBe("running")
+        expect(fixture.notified).toEqual([])
+        abort.fail()
+        expect(await cancelPromise).toBe(false)
+        await flushCancellationMicrotasks()
+
+        // then
+        expect(statusSpy).toHaveBeenCalledTimes(1)
+        expect(fixture.task.status).toBe("error")
+        expect(fixture.task.error).toContain("no provider available")
+        expect(fixture.notified).toHaveLength(1)
+        expect(fixture.notified[0]?.status).toBe("error")
+        expect(fixture.concurrencyManager.getCount(fixture.concurrencyKey)).toBe(0)
+        expect(fixture.manager["liveDescendantsByRoot"].has(fixture.rootSessionId)).toBe(false)
+        expect(fixture.releaseSpy.mock.calls.filter(([key]) => key === fixture.concurrencyKey)).toHaveLength(1)
+      } finally {
+        statusSpy.mockRestore()
+        fixture.releaseSpy.mockRestore()
+        await fixture.manager.shutdown()
+      }
+    })
+
+    test("asks the session and completes normally when idle with valid output after a failed cancellation", async () => {
+      // given
+      const abort = createAbortFailureController()
+      const fixture = await createKeptCancellationFixture({ abort: abort.abort })
+      const statusSpy = spyOn(fixture.client.session, "status")
+      try {
+        // when
+        const cancelPromise = fixture.manager.cancelTask(fixture.task.id, { source: "test" })
+        await abort.abortStarted
+        fixture.manager.handleEvent({ type: "session.idle", properties: { sessionID: fixture.sessionId } })
+        await flushCancellationMicrotasks(50)
+        expect(fixture.task.status).toBe("running")
+        expect(fixture.notified).toEqual([])
+        abort.fail()
+        expect(await cancelPromise).toBe(false)
+        await flushCancellationMicrotasks()
+
+        // then
+        expect(statusSpy).toHaveBeenCalledTimes(1)
+        expect(fixture.task.status).toBe("completed")
+        expect(fixture.notified).toEqual([{ id: fixture.task.id, status: "completed" }])
+        expect(fixture.concurrencyManager.getCount(fixture.concurrencyKey)).toBe(0)
+        expect(fixture.manager["liveDescendantsByRoot"].has(fixture.rootSessionId)).toBe(false)
+        expect(fixture.releaseSpy.mock.calls.filter(([key]) => key === fixture.concurrencyKey)).toHaveLength(1)
+      } finally {
+        statusSpy.mockRestore()
+        fixture.releaseSpy.mockRestore()
+        await fixture.manager.shutdown()
+      }
+    })
+
+    test("keeps a remembered terminal error over partial output after a failed cancellation", async () => {
+      // given
+      const abort = createAbortFailureController()
+      const fixture = await createKeptCancellationFixture({ abort: abort.abort })
+      const statusSpy = spyOn(fixture.client.session, "status")
+      try {
+        // when
+        const cancelPromise = fixture.manager.cancelTask(fixture.task.id, { source: "test" })
+        await abort.abortStarted
+        fixture.manager.handleEvent(terminalSessionErrorEvent(fixture.sessionId))
+        fixture.manager.handleEvent({ type: "session.idle", properties: { sessionID: fixture.sessionId } })
+        await flushCancellationMicrotasks(50)
+        expect(fixture.task.status).toBe("running")
+        abort.fail()
+        expect(await cancelPromise).toBe(false)
+        await flushCancellationMicrotasks()
+
+        // then
+        expect(statusSpy).toHaveBeenCalledTimes(1)
+        expect(fixture.task.status).toBe("error")
+        expect(fixture.task.error).toContain("no provider available")
+        expect(fixture.notified).toHaveLength(1)
+        expect(fixture.notified[0]?.status).toBe("error")
+        expect(fixture.concurrencyManager.getCount(fixture.concurrencyKey)).toBe(0)
+        expect(fixture.manager["liveDescendantsByRoot"].has(fixture.rootSessionId)).toBe(false)
+      } finally {
+        statusSpy.mockRestore()
+        fixture.releaseSpy.mockRestore()
+        await fixture.manager.shutdown()
+      }
+    })
+
+    test("ends through the kept terminal error when the cancellation abort times out", async () => {
+      // given
+      let signalAbortStarted: (() => void) | undefined
+      const abortStarted = new Promise<void>((resolve) => {
+        signalAbortStarted = resolve
+      })
+      let fireTimeout: (() => void) | undefined
+      const timer = spyOn(globalThis, "setTimeout").mockImplementation(((
+        callback: Parameters<typeof setTimeout>[0],
+      ) => {
+        fireTimeout = callback as () => void
+        return 1 as unknown as ReturnType<typeof setTimeout>
+      }) as typeof setTimeout)
+      let abortCalls = 0
+      const fixture = await createKeptCancellationFixture({
+        abort: () => {
+          abortCalls += 1
+          if (abortCalls === 1) {
+            signalAbortStarted?.()
+            return new Promise<never>(() => {})
+          }
+          return Promise.resolve({})
+        },
+        messagesData: [],
+      })
+      const statusSpy = spyOn(fixture.client.session, "status")
+      try {
+        // when
+        const cancelPromise = fixture.manager.cancelTask(fixture.task.id, { source: "test" })
+        await abortStarted
+        fixture.manager.handleEvent(terminalSessionErrorEvent(fixture.sessionId))
+        await flushCancellationMicrotasks(50)
+        expect(fireTimeout).toBeDefined()
+        fireTimeout?.()
+        expect(await cancelPromise).toBe(false)
+        await flushCancellationMicrotasks()
+
+        // then
+        expect(statusSpy).toHaveBeenCalledTimes(1)
+        expect(fixture.task.status).toBe("error")
+        expect(fixture.task.error).toContain("no provider available")
+        expect(fixture.notified).toHaveLength(1)
+        expect(fixture.notified[0]?.status).toBe("error")
+        expect(fixture.concurrencyManager.getCount(fixture.concurrencyKey)).toBe(0)
+        expect(fixture.manager["liveDescendantsByRoot"].has(fixture.rootSessionId)).toBe(false)
+      } finally {
+        statusSpy.mockRestore()
+        timer.mockRestore()
+        fixture.releaseSpy.mockRestore()
+        await fixture.manager.shutdown()
+      }
+    })
+
+    test("returns the slot of a team task when the session ends with a remembered terminal error after abort failure", async () => {
+      // given
+      const abort = createAbortFailureController()
+      const fixture = await createKeptCancellationFixture({
+        abort: abort.abort,
+        task: { teamRunId: "team-kept-cancel" },
+        messagesData: [],
+      })
+      const statusSpy = spyOn(fixture.client.session, "status")
+      try {
+        // when
+        const cancelPromise = fixture.manager.cancelTask(fixture.task.id, { source: "test" })
+        await abort.abortStarted
+        fixture.manager.handleEvent(terminalSessionErrorEvent(fixture.sessionId))
+        await flushCancellationMicrotasks(50)
+        abort.fail()
+        expect(await cancelPromise).toBe(false)
+        await flushCancellationMicrotasks()
+
+        // then
+        expect(statusSpy).toHaveBeenCalledTimes(1)
+        expect(fixture.task.status).toBe("error")
+        expect(fixture.task.error).toContain("no provider available")
+        expect(fixture.concurrencyManager.getCount(fixture.concurrencyKey)).toBe(0)
+        expect(fixture.manager["liveDescendantsByRoot"].has(fixture.rootSessionId)).toBe(false)
+        expect(fixture.releaseSpy.mock.calls.filter(([key]) => key === fixture.concurrencyKey)).toHaveLength(1)
+      } finally {
+        statusSpy.mockRestore()
+        fixture.releaseSpy.mockRestore()
+        await fixture.manager.shutdown()
+      }
+    })
+
+    test("drops the memory and does not ask the session after shutdown during cancellation", async () => {
+      // given
+      const abort = createAbortFailureController()
+      const fixture = await createKeptCancellationFixture({ abort: abort.abort })
+      const statusSpy = spyOn(fixture.client.session, "status")
+      try {
+        // when
+        const cancelPromise = fixture.manager.cancelTask(fixture.task.id, { source: "test" })
+        await abort.abortStarted
+        fixture.manager.handleEvent(terminalSessionErrorEvent(fixture.sessionId))
+        await flushCancellationMicrotasks(50)
+        await fixture.manager.shutdown()
+        abort.fail()
+        expect(await cancelPromise).toBe(false)
+        await flushCancellationMicrotasks()
+
+        // then
+        expect(statusSpy).not.toHaveBeenCalled()
+        expect(fixture.task.status).toBe("running")
+        expect(fixture.notified).toEqual([])
+        expect(fixture.manager.getTask(fixture.task.id)).toBeUndefined()
+      } finally {
+        statusSpy.mockRestore()
+        fixture.releaseSpy.mockRestore()
+        await fixture.manager.shutdown()
+      }
+    })
+
+    test("keeps the cancellation memory without asking when one of two concurrent cancellations fails", async () => {
+      // given
+      const resolvers: Array<(value: unknown) => void> = []
+      const startedSignals: Array<() => void> = []
+      const started = [
+        new Promise<void>((resolve) => {
+          startedSignals[0] = resolve
+        }),
+        new Promise<void>((resolve) => {
+          startedSignals[1] = resolve
+        }),
+      ]
+      let abortCalls = 0
+      const fixture = await createKeptCancellationFixture({
+        abort: () => {
+          const index = abortCalls
+          abortCalls += 1
+          startedSignals[index]?.()
+          if (index >= 2) return Promise.resolve({})
+          return new Promise<unknown>((resolve) => {
+            resolvers[index] = resolve
+          })
+        },
+      })
+      const statusSpy = spyOn(fixture.client.session, "status")
+      try {
+        // when
+        const firstCancel = fixture.manager.cancelTask(fixture.task.id, { source: "test" })
+        await started[0]
+        const secondCancel = fixture.manager.cancelTask(fixture.task.id, { source: "test" })
+        await started[1]
+        fixture.manager.handleEvent(terminalSessionErrorEvent(fixture.sessionId))
+        await flushCancellationMicrotasks(50)
+        resolvers[0]?.({ error: { message: "abort failed" } })
+        expect(await firstCancel).toBe(false)
+        expect(fixture.task.status).toBe("running")
+        expect(fixture.notified).toEqual([])
+        resolvers[1]?.({})
+        expect(await secondCancel).toBe(true)
+        await flushCancellationMicrotasks()
+
+        // then
+        expect(statusSpy).not.toHaveBeenCalled()
+        expect(fixture.task.status).toBe("cancelled")
+        expect(fixture.notified).toEqual([{ id: fixture.task.id, status: "cancelled" }])
+        expect(fixture.concurrencyManager.getCount(fixture.concurrencyKey)).toBe(0)
+        expect(fixture.manager["liveDescendantsByRoot"].has(fixture.rootSessionId)).toBe(false)
+      } finally {
+        statusSpy.mockRestore()
+        fixture.releaseSpy.mockRestore()
+        await fixture.manager.shutdown()
+      }
+    })
+
+    test("cancels without asking the session when cancellation succeeds after a remembered terminal error", async () => {
+      // given
+      const abort = createAbortFailureController()
+      const fixture = await createKeptCancellationFixture({ abort: abort.abort })
+      const statusSpy = spyOn(fixture.client.session, "status")
+      try {
+        // when
+        const cancelPromise = fixture.manager.cancelTask(fixture.task.id, { source: "test" })
+        await abort.abortStarted
+        fixture.manager.handleEvent(terminalSessionErrorEvent(fixture.sessionId))
+        await flushCancellationMicrotasks(50)
+        expect(fixture.task.status).toBe("running")
+        expect(fixture.notified).toEqual([])
+        abort.succeed()
+        expect(await cancelPromise).toBe(true)
+        await flushCancellationMicrotasks()
+
+        // then
+        expect(statusSpy).not.toHaveBeenCalled()
+        expect(fixture.task.status).toBe("cancelled")
+        expect(fixture.notified).toEqual([{ id: fixture.task.id, status: "cancelled" }])
+        expect(fixture.concurrencyManager.getCount(fixture.concurrencyKey)).toBe(0)
+        expect(fixture.manager["liveDescendantsByRoot"].has(fixture.rootSessionId)).toBe(false)
+      } finally {
+        statusSpy.mockRestore()
+        fixture.releaseSpy.mockRestore()
+        await fixture.manager.shutdown()
+      }
+    })
+
+    test("asks the session instead of replaying a message.updated assistant error when the abort fails", async () => {
+      // given
+      const abort = createAbortFailureController()
+      const sessionId = "ses-kept-message-error"
+      const status = mock(async () => ({ data: { [sessionId]: { type: "busy" } } }))
+      const fixture = await createKeptCancellationFixture({
+        abort: abort.abort,
+        status,
+        task: {
+          id: "task-kept-message-error",
+          sessionId,
+          model: { providerID: "test", modelID: "first" },
+          fallbackChain: [{ model: "backup", providers: ["test"] }],
+        },
+        messagesData: [],
+      })
+      try {
+        // when
+        const cancelPromise = fixture.manager.cancelTask(fixture.task.id, { source: "test" })
+        await abort.abortStarted
+        fixture.manager.handleEvent({
+          type: "message.updated",
+          properties: {
+            info: {
+              id: "msg-kept-error",
+              sessionID: fixture.sessionId,
+              role: "assistant",
+              error: { name: "APIError", message: "rate limit", statusCode: 429 },
+            },
+          },
+        })
+        await flushCancellationMicrotasks(50)
+        expect(fixture.task.attempts).toHaveLength(1)
+        abort.fail()
+        expect(await cancelPromise).toBe(false)
+        await flushCancellationMicrotasks()
+
+        // then
+        expect(status).toHaveBeenCalledTimes(1)
+        expect(fixture.task.status).toBe("running")
+        expect(fixture.task.attempts).toHaveLength(1)
+        expect(fixture.task.currentAttemptID).toBe("att_kept_cancel")
+        expect(fixture.notified).toEqual([])
+      } finally {
+        fixture.releaseSpy.mockRestore()
+        await fixture.manager.shutdown()
+      }
+    })
+
+    test("drops the memory when the run is resumed before the failed abort answers", async () => {
+      // given
+      const abort = createAbortFailureController()
+      const fixture = await createKeptCancellationFixture({
+        abort: abort.abort,
+        messagesData: [],
+      })
+      const statusSpy = spyOn(fixture.client.session, "status")
+      try {
+        // when
+        const cancelPromise = fixture.manager.cancelTask(fixture.task.id, { source: "test", skipNotification: true })
+        await abort.abortStarted
+        fixture.manager.handleEvent(terminalSessionErrorEvent(fixture.sessionId))
+        await flushCancellationMicrotasks(50)
+        expect(await tryCompleteTaskForTest(fixture.manager, fixture.task)).toBe(true)
+        await fixture.manager.resume({
+          sessionId: fixture.sessionId,
+          prompt: "continue",
+          parentSessionId: fixture.parentSessionId,
+          parentMessageId: "msg-resume-kept",
+        })
+        const resumedStartedAt = fixture.task.startedAt
+        expect(fixture.task.status).toBe("running")
+        const statusCallsBeforeAbortFailure = statusSpy.mock.calls.length
+        abort.fail()
+        expect(await cancelPromise).toBe(false)
+        await flushCancellationMicrotasks()
+
+        // then
+        expect(statusSpy).toHaveBeenCalledTimes(statusCallsBeforeAbortFailure)
+        expect(fixture.task.status).toBe("running")
+        expect(fixture.task.startedAt).toBe(resumedStartedAt)
+        expect(fixture.task.error).toBeUndefined()
+      } finally {
+        statusSpy.mockRestore()
+        fixture.releaseSpy.mockRestore()
+        await fixture.manager.shutdown()
+      }
+    })
+
+    test("drops the memory when the run is replaced before the failed abort answers", async () => {
+      // given
+      const abort = createAbortFailureController()
+      let signalRetryPrompt: (() => void) | undefined
+      const retryPromptStarted = new Promise<void>((resolve) => {
+        signalRetryPrompt = resolve
+      })
+      const fixture = await createKeptCancellationFixture({
+        abort: abort.abort,
+        task: {
+          id: "task-kept-replaced",
+          model: { providerID: "test", modelID: "first" },
+          fallbackChain: [{ model: "backup", providers: ["test"] }],
+        },
+        messagesData: [],
+        sessionOverrides: {
+          promptAsync: async (args: { path: { id: string } }) => {
+            if (args.path.id === "ses-kept-retry") signalRetryPrompt?.()
+            return {}
+          },
+        },
+      })
+      const statusSpy = spyOn(fixture.client.session, "status")
+      try {
+        // when
+        const cancelPromise = fixture.manager.cancelTask(fixture.task.id, { source: "test", skipNotification: true })
+        await abort.abortStarted
+        fixture.manager.handleEvent(terminalSessionErrorEvent(fixture.sessionId))
+        await flushCancellationMicrotasks(50)
+        expect(
+          await fixture.manager["tryFallbackRetry"](
+            fixture.task,
+            { statusCode: 429, message: "rate limit" },
+            "session.error",
+          ),
+        ).toBe(true)
+        await retryPromptStarted
+        expect(fixture.task.currentAttemptID).not.toBe("att_kept_cancel")
+        const statusCallsBeforeAbortFailure = statusSpy.mock.calls.length
+        abort.fail()
+        expect(await cancelPromise).toBe(false)
+        await flushCancellationMicrotasks()
+
+        // then
+        expect(statusSpy).toHaveBeenCalledTimes(statusCallsBeforeAbortFailure)
+        expect(fixture.task.status).toBe("running")
+        expect(fixture.task.error).toBeUndefined()
+      } finally {
+        statusSpy.mockRestore()
+        fixture.releaseSpy.mockRestore()
+        await fixture.manager.shutdown()
+      }
+    })
+
+    test("keeps an active run running when cancellation fails and later completes it normally", async () => {
+      // given
+      const abort = createAbortFailureController()
+      const sessionId = "ses-kept-active"
+      const status = mock(async () => ({ data: { [sessionId]: { type: "busy" } } }))
+      const fixture = await createKeptCancellationFixture({
+        abort: abort.abort,
+        status,
+        task: {
+          id: "task-kept-active",
+          sessionId,
+          parentSessionId: "parent-kept-active",
+          rootSessionId: "root-kept-active",
+        },
+      })
+      try {
+        // when
+        const cancelPromise = fixture.manager.cancelTask(fixture.task.id, { source: "test" })
+        await abort.abortStarted
+        fixture.manager.handleEvent({ type: "session.idle", properties: { sessionID: fixture.sessionId } })
+        await flushCancellationMicrotasks(50)
+        expect(fixture.task.status).toBe("running")
+        expect(fixture.notified).toEqual([])
+        abort.fail()
+        expect(await cancelPromise).toBe(false)
+        await flushCancellationMicrotasks()
+
+        // then
+        expect(status).toHaveBeenCalledTimes(1)
+        expect(fixture.task.status).toBe("running")
+        expect(fixture.notified).toEqual([])
+        expect(fixture.concurrencyManager.getCount(fixture.concurrencyKey)).toBe(1)
+
+        fixture.manager.handleEvent({ type: "session.idle", properties: { sessionID: fixture.sessionId } })
+        await flushCancellationMicrotasks()
+        expect(fixture.task.status).toBe("completed")
+        expect(fixture.notified).toEqual([{ id: fixture.task.id, status: "completed" }])
+        expect(fixture.concurrencyManager.getCount(fixture.concurrencyKey)).toBe(0)
+      } finally {
+        fixture.releaseSpy.mockRestore()
+        await fixture.manager.shutdown()
+      }
+    })
+
+    test("does not let polling complete partial output while a failed cancellation's terminal error is being resolved", async () => {
+      // given
+      const abort = createAbortFailureController()
+      const sessionId = "ses-kept-poll-partial"
+      let statusCalls = 0
+      let resolveStatus: ((value: unknown) => void) | undefined
+      let resolveGet: ((value: unknown) => void) | undefined
+      const fixture = await createKeptCancellationFixture({
+        abort: abort.abort,
+        task: {
+          id: "task-kept-poll-partial",
+          sessionId,
+          parentSessionId: "parent-kept-poll-partial",
+          rootSessionId: "root-kept-poll-partial",
+        },
+        messagesData: [
+          {
+            info: { role: "assistant", time: { created: Date.now() } },
+            parts: [{ type: "text", text: "partial output" }],
+          },
+        ],
+        sessionOverrides: {
+          status: async () => {
+            statusCalls += 1
+            if (statusCalls === 1) {
+              return await new Promise<unknown>((resolve) => {
+                resolveStatus = resolve
+              })
+            }
+            return { data: { [sessionId]: { type: "idle" } } }
+          },
+          get: async () =>
+            await new Promise<unknown>((resolve) => {
+              resolveGet = resolve
+            }),
+        },
+      })
+      try {
+        // when
+        const cancelPromise = fixture.manager.cancelTask(fixture.task.id, { source: "test" })
+        await abort.abortStarted
+        fixture.manager.handleEvent(terminalSessionErrorEvent(fixture.sessionId))
+        await flushCancellationMicrotasks(50)
+        abort.fail()
+        await flushCancellationMicrotasks(50)
+        expect(fixture.task.status).toBe("running")
+        const pollPromise = fixture.manager["pollRunningTasks"]()
+        await flushCancellationMicrotasks(30)
+        resolveStatus?.({ data: { [sessionId]: { type: "idle" } } })
+        await pollPromise
+        await flushCancellationMicrotasks(50)
+        expect(await cancelPromise).toBe(false)
+        await flushCancellationMicrotasks(50)
+
+        // then
+        expect(fixture.task.status).toBe("error")
+        expect(fixture.task.error).toContain("no provider available")
+        expect(fixture.notified).toHaveLength(1)
+        expect(fixture.notified[0]?.status).toBe("error")
+        expect(fixture.concurrencyManager.getCount(fixture.concurrencyKey)).toBe(0)
+      } finally {
+        resolveGet?.({ data: { id: sessionId, directory: tmpdir() } })
+        fixture.releaseSpy.mockRestore()
+        await fixture.manager.shutdown()
+      }
+    })
+
+    test("lets the poller take over after the session question fails without success on a remembered terminal error", async () => {
+      // given
+      const abort = createAbortFailureController()
+      const sessionId = "ses-question-fail"
+      let statusCalls = 0
+      const fixture = await createKeptCancellationFixture({
+        abort: abort.abort,
+        task: {
+          id: "task-question-fail",
+          sessionId,
+          parentSessionId: "parent-question-fail",
+          rootSessionId: "root-question-fail",
+        },
+        status: async () => {
+          statusCalls += 1
+          if (statusCalls === 1) throw new Error("status unavailable")
+          return { data: { [sessionId]: { type: "idle" } } }
+        },
+        messagesData: [
+          {
+            info: { role: "assistant", time: { created: Date.now() } },
+            parts: [{ type: "text", text: "partial output" }],
+          },
+        ],
+      })
+      try {
+        // when
+        const cancelPromise = fixture.manager.cancelTask(fixture.task.id, { source: "test" })
+        await abort.abortStarted
+        fixture.manager.handleEvent(terminalSessionErrorEvent(fixture.sessionId))
+        await flushCancellationMicrotasks(50)
+        abort.fail()
+        expect(await cancelPromise).toBe(false)
+        await flushCancellationMicrotasks(50)
+        expect(fixture.task.status).toBe("running")
+        expect(fixture.notified).toEqual([])
+        expect(fixture.concurrencyManager.getCount(fixture.concurrencyKey)).toBe(1)
+
+        await fixture.manager["pollRunningTasks"]()
+        await flushCancellationMicrotasks()
+
+        // then
+        expect(statusCalls).toBe(2)
+        expect(fixture.task.status).toBe("error")
+        expect(fixture.task.error).toContain("no provider available")
+        expect(fixture.notified).toHaveLength(1)
+        expect(fixture.notified[0]?.status).toBe("error")
+        expect(fixture.concurrencyManager.getCount(fixture.concurrencyKey)).toBe(0)
+      } finally {
+        fixture.releaseSpy.mockRestore()
+        await fixture.manager.shutdown()
+      }
+    })
+
+    test("clears a team task's slot when its open launch prompt rejects during a failed cancellation", async () => {
+      // given
+      let rejectLaunchPrompt: ((error: unknown) => void) | undefined
+      let signalPromptStarted: (() => void) | undefined
+      const promptStarted = new Promise<void>((resolve) => {
+        signalPromptStarted = resolve
+      })
+      const abort = createAbortFailureController()
+      const sessionId = "ses-team-prompt-reject"
+      const client = {
+        session: {
+          get: async () => ({ data: { directory: tmpdir() } }),
+          create: async () => ({ data: { id: sessionId } }),
+          promptAsync: async () => {
+            signalPromptStarted?.()
+            return await new Promise<never>((_, reject) => {
+              rejectLaunchPrompt = reject
+            })
+          },
+          abort: abort.abort,
+          status: async () => ({ data: { [sessionId]: { type: "idle" } } }),
+          messages: async () => ({ data: [] }),
+          todo: async () => ({ data: [] }),
+        },
+      }
+      const managerForTest = new BackgroundManager({
+        pluginContext: createPluginInput(client),
+        config: { defaultConcurrency: 1 },
+        enableParentSessionNotifications: false,
+      })
+      const notified: Array<{ id: string; status: BackgroundTask["status"] }> = []
+      cast<{ notifyParentSession: (task: BackgroundTask) => Promise<void> }>(managerForTest).notifyParentSession =
+        async (task) => {
+          notified.push({ id: task.id, status: task.status })
+        }
+      cast<{
+        reserveSubagentSpawn: () => Promise<{
+          spawnContext: { rootSessionID: string; parentDepth: number; childDepth: number }
+          descendantCount: number
+          commit: () => number
+          rollback: () => void
+        }>
+      }>(managerForTest).reserveSubagentSpawn = async () => ({
+        spawnContext: { rootSessionID: "parent-team-prompt", parentDepth: 0, childDepth: 1 },
+        descendantCount: 1,
+        commit: () => 1,
+        rollback: () => {},
+      })
+
+      try {
+        // when
+        const task = await managerForTest.launch({
+          description: "team launch prompt rejection",
+          prompt: "work",
+          agent: "sisyphus-junior",
+          parentSessionId: "parent-team-prompt",
+          parentMessageId: "msg-team-prompt",
+          model: { providerID: "test", modelID: "first" },
+          teamRunId: "team-prompt-reject",
+        })
+        const liveTask = managerForTest.getTask(task.id)
+        if (!liveTask) throw new Error("Missing launched task")
+        await promptStarted
+        const cancelPromise = managerForTest.cancelTask(task.id, { source: "test" })
+        await abort.abortStarted
+        rejectLaunchPrompt?.({ name: "APIError", message: "connection refused" })
+        await flushCancellationMicrotasks(100)
+        expect(liveTask.status).toBe("running")
+        expect(notified).toEqual([])
+        abort.fail()
+        expect(await cancelPromise).toBe(false)
+        await flushCancellationMicrotasks(100)
+
+        // then
+        expect(liveTask.status).toBe("interrupt")
+        expect(liveTask.error).toContain("connection refused")
+        expect(getConcurrencyManager(managerForTest).getCount("test/first")).toBe(0)
+        expect(notified).toEqual([{ id: task.id, status: "interrupt" }])
+        await managerForTest["pollRunningTasks"]()
+        expect(liveTask.status).toBe("interrupt")
+      } finally {
+        await managerForTest.shutdown()
+      }
+    })
+
+    test("clears a resumed task's slot when its open resume prompt rejects during a failed cancellation", async () => {
+      // given
+      let rejectResumePrompt: ((error: unknown) => void) | undefined
+      let signalPromptStarted: (() => void) | undefined
+      const promptStarted = new Promise<void>((resolve) => {
+        signalPromptStarted = resolve
+      })
+      const abort = createAbortFailureController()
+      const sessionId = "ses-resume-prompt-reject"
+      const client = {
+        session: {
+          promptAsync: async () => {
+            signalPromptStarted?.()
+            return await new Promise<never>((_, reject) => {
+              rejectResumePrompt = reject
+            })
+          },
+          abort: abort.abort,
+          status: async () => ({ data: { [sessionId]: { type: "idle" } } }),
+          messages: async () => ({ data: [] }),
+          todo: async () => ({ data: [] }),
+        },
+      }
+      const managerForTest = new BackgroundManager({
+        pluginContext: createPluginInput(client),
+        config: { defaultConcurrency: 1 },
+        enableParentSessionNotifications: false,
+      })
+      const notified: Array<{ id: string; status: BackgroundTask["status"] }> = []
+      cast<{ notifyParentSession: (task: BackgroundTask) => Promise<void> }>(managerForTest).notifyParentSession =
+        async (task) => {
+          notified.push({ id: task.id, status: task.status })
+        }
+      const task = createMockTask({
+        id: "task-resume-prompt-reject",
+        sessionId,
+        parentSessionId: "parent-resume-reject",
+        parentMessageId: "msg-resume-reject",
+        agent: "explore",
+        description: "task with rejected resume prompt",
+        status: "completed",
+        startedAt: new Date(Date.now() - MIN_IDLE_TIME_MS - 1000),
+        completedAt: new Date(),
+        concurrencyGroup: "explore",
+      })
+      task.rootSessionId = "root-resume-reject"
+      getTaskMap(managerForTest).set(task.id, task)
+
+      try {
+        // when
+        await managerForTest.resume({
+          sessionId,
+          prompt: "continue",
+          parentSessionId: task.parentSessionId,
+          parentMessageId: "msg-resume-reject-2",
+        })
+        await promptStarted
+        const cancelPromise = managerForTest.cancelTask(task.id, { source: "test" })
+        await abort.abortStarted
+        rejectResumePrompt?.({ name: "APIError", message: "connection refused" })
+        await flushCancellationMicrotasks(100)
+        expect(task.status).toBe("running")
+        expect(notified).toEqual([])
+        abort.fail()
+        expect(await cancelPromise).toBe(false)
+        await flushCancellationMicrotasks(100)
+
+        // then
+        expect(task.status).toBe("interrupt")
+        expect(task.error).toContain("connection refused")
+        expect(getConcurrencyManager(managerForTest).getCount("explore")).toBe(0)
+        expect(notified).toEqual([{ id: task.id, status: "interrupt" }])
+      } finally {
+        await managerForTest.shutdown()
+      }
+    })
+
+    test("times out the session question after a failed abort and lets the poller decide with the record", async () => {
+      // given
+      const sessionId = "ses-question-timeout"
+      let statusCalls = 0
+      let resolveStatus: ((value: unknown) => void) | undefined
+      let signalStatusStarted: (() => void) | undefined
+      const statusStarted = new Promise<void>((resolve) => {
+        signalStatusStarted = resolve
+      })
+      const fixture = await createKeptCancellationFixture({
+        abort: async () => ({ error: { message: "abort failed" } }),
+        task: {
+          id: "task-question-timeout",
+          sessionId,
+          parentSessionId: "parent-question-timeout",
+          rootSessionId: "root-question-timeout",
+          teamRunId: "team-question-timeout",
+        },
+        status: async () => {
+          statusCalls += 1
+          if (statusCalls === 1) {
+            signalStatusStarted?.()
+            return await new Promise<unknown>((resolve) => {
+              resolveStatus = resolve
+            })
+          }
+          return { data: { [sessionId]: { type: "idle" } } }
+        },
+        messagesData: [],
+      })
+      const timeoutCallbacks: Array<() => void> = []
+      const timer = spyOn(globalThis, "setTimeout").mockImplementation(((
+        callback: Parameters<typeof setTimeout>[0],
+      ) => {
+        timeoutCallbacks.push(callback as () => void)
+        return 1 as unknown as ReturnType<typeof setTimeout>
+      }) as typeof setTimeout)
+      let cancelPromise: Promise<boolean> | undefined
+
+      try {
+        // when
+        cancelPromise = fixture.manager.cancelTask(fixture.task.id, { source: "test" })
+        await statusStarted
+        fixture.manager.handleEvent({ type: "session.idle", properties: { sessionID: sessionId } })
+        fixture.manager.handleEvent(terminalSessionErrorEvent(sessionId))
+        await flushCancellationMicrotasks(50)
+        expect(fixture.task.status).toBe("running")
+        expect(fixture.notified).toEqual([])
+        expect(await fixture.manager.cancelTask(fixture.task.id, { source: "test-2" })).toBe(false)
+        expect(statusCalls).toBe(1)
+        let settled = false
+        void cancelPromise.then(() => {
+          settled = true
+        })
+        for (const fire of [...timeoutCallbacks]) fire()
+        await flushCancellationMicrotasks(50)
+        expect(settled).toBe(true)
+        expect(await cancelPromise).toBe(false)
+        expect(fixture.task.status).toBe("running")
+        expect(fixture.notified).toEqual([])
+
+        await fixture.manager["pollRunningTasks"]()
+        await flushCancellationMicrotasks()
+
+        // then
+        expect(statusCalls).toBe(2)
+        expect(fixture.task.status).toBe("error")
+        expect(fixture.task.error).toContain("no provider available")
+        expect(fixture.notified).toEqual([{ id: fixture.task.id, status: "error", error: fixture.task.error }])
+        expect(fixture.concurrencyManager.getCount(fixture.concurrencyKey)).toBe(0)
+      } finally {
+        resolveStatus?.({ data: { [sessionId]: { type: "idle" } } })
+        if (cancelPromise) await cancelPromise
+        timer.mockRestore()
+        fixture.releaseSpy.mockRestore()
+        await fixture.manager.shutdown()
+      }
+    })
+
+    test("keeps a terminal error that arrives during the question when the answer is busy", async () => {
+      // given
+      const abort = createAbortFailureController()
+      const sessionId = "ses-question-busy-terminal"
+      let statusCalls = 0
+      let resolveStatus: ((value: unknown) => void) | undefined
+      let signalStatusStarted: (() => void) | undefined
+      const statusStarted = new Promise<void>((resolve) => {
+        signalStatusStarted = resolve
+      })
+      const fixture = await createKeptCancellationFixture({
+        abort: abort.abort,
+        task: {
+          id: "task-question-busy-terminal",
+          sessionId,
+          parentSessionId: "parent-question-busy-terminal",
+          rootSessionId: "root-question-busy-terminal",
+        },
+        status: async () => {
+          statusCalls += 1
+          if (statusCalls === 1) {
+            signalStatusStarted?.()
+            return await new Promise<unknown>((resolve) => {
+              resolveStatus = resolve
+            })
+          }
+          return { data: { [sessionId]: { type: "idle" } } }
+        },
+        messagesData: [
+          {
+            info: { role: "assistant", time: { created: Date.now() } },
+            parts: [{ type: "text", text: "partial output" }],
+          },
+        ],
+      })
+
+      try {
+        // when
+        const cancelPromise = fixture.manager.cancelTask(fixture.task.id, { source: "test" })
+        await abort.abortStarted
+        abort.fail()
+        await statusStarted
+        fixture.manager.handleEvent(terminalSessionErrorEvent(sessionId))
+        await flushCancellationMicrotasks(50)
+        resolveStatus?.({ data: { [sessionId]: { type: "busy" } } })
+        expect(await cancelPromise).toBe(false)
+        await flushCancellationMicrotasks(50)
+        await fixture.manager["pollRunningTasks"]()
+        await flushCancellationMicrotasks()
+
+        // then
+        expect(fixture.task.status).toBe("error")
+        expect(fixture.task.error).toContain("no provider available")
+        expect(fixture.notified).toHaveLength(1)
+        expect(fixture.notified[0]?.status).toBe("error")
+        expect(fixture.concurrencyManager.getCount(fixture.concurrencyKey)).toBe(0)
+      } finally {
+        resolveStatus?.({ data: { [sessionId]: { type: "busy" } } })
+        fixture.releaseSpy.mockRestore()
+        await fixture.manager.shutdown()
+      }
+    })
+
+    test("clears a remembered error when new activity arrives before the next poll and idle", async () => {
+      // given
+      const abort = createAbortFailureController()
+      const sessionId = "ses-question-throws-new-work"
+      let statusCalls = 0
+      const fixture = await createKeptCancellationFixture({
+        abort: abort.abort,
+        task: {
+          id: "task-question-throws-new-work",
+          sessionId,
+          parentSessionId: "parent-question-throws-new-work",
+          rootSessionId: "root-question-throws-new-work",
+        },
+        status: async () => {
+          statusCalls += 1
+          if (statusCalls === 1) throw new Error("status unavailable")
+          return { data: { [sessionId]: { type: "idle" } } }
+        },
+      })
+
+      try {
+        // when
+        const cancelPromise = fixture.manager.cancelTask(fixture.task.id, { source: "test" })
+        await abort.abortStarted
+        fixture.manager.handleEvent(terminalSessionErrorEvent(sessionId))
+        await flushCancellationMicrotasks(50)
+        abort.fail()
+        expect(await cancelPromise).toBe(false)
+        await flushCancellationMicrotasks(50)
+        expect(fixture.task.status).toBe("running")
+        expect(fixture.notified).toEqual([])
+
+        fixture.manager.handleEvent({
+          type: "message.part.updated",
+          properties: {
+            sessionID: sessionId,
+            part: { id: "part-new-work", sessionID: sessionId, type: "text", text: "new work" },
+          },
+        })
+        fixture.manager.handleEvent({ type: "session.idle", properties: { sessionID: sessionId } })
+        await flushCancellationMicrotasks(100)
+
+        // then
+        expect(statusCalls).toBe(1)
+        expect(fixture.task.status).toBe("completed")
+        expect(fixture.notified).toEqual([{ id: fixture.task.id, status: "completed" }])
+        expect(fixture.concurrencyManager.getCount(fixture.concurrencyKey)).toBe(0)
+      } finally {
+        fixture.releaseSpy.mockRestore()
+        await fixture.manager.shutdown()
+      }
+    })
+    test("ends a terminal session.error as error with one notice when idle races an open existence check", async () => {
+      // given
+      const sessionId = "ses-terminal-error-idle-open-get"
+      let resolveGet: ((value: unknown) => void) | undefined
+      let signalGetStarted: (() => void) | undefined
+      const getStarted = new Promise<void>((resolve) => {
+        signalGetStarted = resolve
+      })
+      const client = {
+        session: {
+          get: async () => {
+            signalGetStarted?.()
+            return await new Promise<unknown>((resolve) => {
+              resolveGet = resolve
+            })
+          },
+          messages: async () => ({
+            data: [
+              {
+                info: { role: "assistant", time: { created: Date.now() } },
+                parts: [{ type: "text", text: "partial output" }],
+              },
+            ],
+          }),
+          todo: async () => ({ data: [] }),
+          prompt: async () => ({}),
+          promptAsync: async () => ({}),
+          abort: async () => ({}),
+        },
+      }
+      const managerForTest = new BackgroundManager({
+        pluginContext: createPluginInput(client),
+        config: { defaultConcurrency: 1 },
+        enableParentSessionNotifications: false,
+      })
+      const notified: Array<{ id: string; status: BackgroundTask["status"] }> = []
+      cast<{ notifyParentSession: (task: BackgroundTask) => Promise<void> }>(managerForTest).notifyParentSession =
+        async (task) => {
+          notified.push({ id: task.id, status: task.status })
+        }
+      const task = createMockTask({
+        id: "task-terminal-error-idle-open-get",
+        sessionId,
+        parentSessionId: "parent-terminal-error-idle-open-get",
+        parentMessageId: "msg",
+        description: "terminal error racing idle",
+        agent: "explore",
+        status: "running",
+        startedAt: new Date(Date.now() - MIN_IDLE_TIME_MS - 1000),
+      })
+      task.rootSessionId = "root-terminal-error-idle-open-get"
+      getTaskMap(managerForTest).set(task.id, task)
+
+      try {
+        // when
+        managerForTest.handleEvent({
+          type: "message.updated",
+          properties: {
+            info: {
+              id: "msg-terminal-error",
+              sessionID: sessionId,
+              role: "assistant",
+              error: { name: "ProviderUnavailableError", message: "no provider available" },
+            },
+          },
+        })
+        await flushCancellationMicrotasks(50)
+        managerForTest.handleEvent({
+          type: "session.error",
+          properties: {
+            sessionID: sessionId,
+            error: { name: "ProviderUnavailableError", message: "no provider available" },
+          },
+        })
+        await getStarted
+        managerForTest.handleEvent({ type: "session.idle", properties: { sessionID: sessionId } })
+        await flushCancellationMicrotasks(100)
+
+        // then
+        expect(task.status).toBe("error")
+        expect(task.error).toContain("no provider available")
+        expect(notified).toEqual([{ id: task.id, status: "error" }])
+        resolveGet?.({ data: { id: sessionId } })
+        await flushCancellationMicrotasks(50)
+        expect(task.status).toBe("error")
+        expect(notified).toEqual([{ id: task.id, status: "error" }])
+      } finally {
+        resolveGet?.({ data: { id: sessionId } })
+        await managerForTest.shutdown()
+      }
+    })
+
+    test("ends a terminal session.error as error with one notice when idle arrives with it", async () => {
+      // given
+      const sessionId = "ses-terminal-error-idle-together"
+      let resolveGet: ((value: unknown) => void) | undefined
+      const client = {
+        session: {
+          get: async () =>
+            await new Promise<unknown>((resolve) => {
+              resolveGet = resolve
+            }),
+          messages: async () => ({
+            data: [
+              {
+                info: { role: "assistant", time: { created: Date.now() } },
+                parts: [{ type: "text", text: "partial output" }],
+              },
+            ],
+          }),
+          todo: async () => ({ data: [] }),
+          prompt: async () => ({}),
+          promptAsync: async () => ({}),
+          abort: async () => ({}),
+        },
+      }
+      const managerForTest = new BackgroundManager({
+        pluginContext: createPluginInput(client),
+        config: { defaultConcurrency: 1 },
+        enableParentSessionNotifications: false,
+      })
+      const notified: Array<{ id: string; status: BackgroundTask["status"] }> = []
+      cast<{ notifyParentSession: (task: BackgroundTask) => Promise<void> }>(managerForTest).notifyParentSession =
+        async (task) => {
+          notified.push({ id: task.id, status: task.status })
+        }
+      const task = createMockTask({
+        id: "task-terminal-error-idle-together",
+        sessionId,
+        parentSessionId: "parent-terminal-error-idle-together",
+        parentMessageId: "msg",
+        description: "terminal error with idle together",
+        agent: "explore",
+        status: "running",
+        startedAt: new Date(Date.now() - MIN_IDLE_TIME_MS - 1000),
+      })
+      task.rootSessionId = "root-terminal-error-idle-together"
+      getTaskMap(managerForTest).set(task.id, task)
+
+      try {
+        // when
+        managerForTest.handleEvent({
+          type: "session.error",
+          properties: {
+            sessionID: sessionId,
+            error: { name: "ProviderUnavailableError", message: "no provider available" },
+          },
+        })
+        managerForTest.handleEvent({ type: "session.idle", properties: { sessionID: sessionId } })
+        await flushCancellationMicrotasks(100)
+
+        // then
+        expect(task.status).toBe("error")
+        expect(task.error).toContain("no provider available")
+        expect(notified).toEqual([{ id: task.id, status: "error" }])
+        resolveGet?.({ data: { id: sessionId } })
+        await flushCancellationMicrotasks(50)
+        expect(notified).toEqual([{ id: task.id, status: "error" }])
+      } finally {
+        resolveGet?.({ data: { id: sessionId } })
+        await managerForTest.shutdown()
+      }
+    })
+
+    test("restores a resume skipped during a pending cancellation when the abort fails", async () => {
+      // given
+      const sessionId = "ses-resume-skipped-pending-cancel"
+      let resolveGateStatus: ((value: unknown) => void) | undefined
+      let signalStatusStarted: (() => void) | undefined
+      const statusStarted = new Promise<void>((resolve) => {
+        signalStatusStarted = resolve
+      })
+      const abort = createAbortFailureController()
+      let statusCalls = 0
+      const client = {
+        session: {
+          status: async () => {
+            statusCalls += 1
+            if (statusCalls === 1) {
+              signalStatusStarted?.()
+              return await new Promise<unknown>((resolve) => {
+                resolveGateStatus = resolve
+              })
+            }
+            return { data: { [sessionId]: { type: "idle" } } }
+          },
+          promptAsync: async () => ({}),
+          abort: abort.abort,
+          messages: async () => ({ data: [] }),
+          todo: async () => ({ data: [] }),
+          get: async () => ({ data: { id: sessionId, directory: tmpdir() } }),
+        },
+      }
+      const managerForTest = new BackgroundManager({
+        pluginContext: createPluginInput(client),
+        config: { defaultConcurrency: 1 },
+        enableParentSessionNotifications: false,
+      })
+      const notified: Array<{ id: string; status: BackgroundTask["status"] }> = []
+      cast<{ notifyParentSession: (task: BackgroundTask) => Promise<void> }>(managerForTest).notifyParentSession =
+        async (task) => {
+          notified.push({ id: task.id, status: task.status })
+        }
+      const task = createMockTask({
+        id: "task-resume-skipped-pending-cancel",
+        sessionId,
+        parentSessionId: "parent-resume-skipped-pending-cancel",
+        parentMessageId: "msg-1",
+        agent: "explore",
+        description: "skipped resume pending cancel",
+        status: "completed",
+        startedAt: new Date(Date.now() - MIN_IDLE_TIME_MS - 1000),
+        completedAt: new Date(),
+        concurrencyGroup: "explore",
+      })
+      task.rootSessionId = "root-resume-skipped-pending-cancel"
+      getTaskMap(managerForTest).set(task.id, task)
+
+      try {
+        // when
+        await managerForTest.resume({
+          sessionId,
+          prompt: "continue",
+          parentSessionId: task.parentSessionId,
+          parentMessageId: "msg-2",
+        })
+        await statusStarted
+        expect(task.status).toBe("running")
+        expect(getConcurrencyManager(managerForTest).getCount("explore")).toBe(1)
+        const cancelPromise = managerForTest.cancelTask(task.id, { source: "test" })
+        await abort.abortStarted
+        resolveGateStatus?.({ data: { [sessionId]: { type: "busy" } } })
+        await flushCancellationMicrotasks(100)
+
+        expect(task.status).toBe("completed")
+        expect(getConcurrencyManager(managerForTest).getCount("explore")).toBe(0)
+        expect(notified).toEqual([])
+        abort.fail()
+        expect(await cancelPromise).toBe(false)
+        await flushCancellationMicrotasks(50)
+
+        // then
+        expect(task.status).toBe("completed")
+        expect(getConcurrencyManager(managerForTest).getCount("explore")).toBe(0)
+      } finally {
+        resolveGateStatus?.({ data: { [sessionId]: { type: "busy" } } })
+        await managerForTest.shutdown()
+      }
+    })
+
+    test("sends the retry prompt when cancellation starts while parent context loads and the abort fails", async () => {
+      // given
+      const sessionId = "ses-retry-parent-context-pending-cancel"
+      let resolveMessages: ((value: { data: unknown[] }) => void) | undefined
+      let signalMessagesStarted: (() => void) | undefined
+      const messagesStarted = new Promise<void>((resolve) => {
+        signalMessagesStarted = resolve
+      })
+      const promptSessionIDs: string[] = []
+      const abort = createAbortFailureController()
+      let messagesCalls = 0
+      const client = {
+        session: {
+          get: async () => ({ data: { directory: tmpdir() } }),
+          create: async () => ({ data: { id: sessionId } }),
+          messages: async () => {
+            messagesCalls += 1
+            if (messagesCalls === 1) {
+              signalMessagesStarted?.()
+              return await new Promise<{ data: unknown[] }>((resolve) => {
+                resolveMessages = resolve
+              })
+            }
+            return { data: [] }
+          },
+          promptAsync: async (args: { path: { id: string } }) => {
+            promptSessionIDs.push(args.path.id)
+            return {}
+          },
+          abort: abort.abort,
+          status: async () => ({ data: { [sessionId]: { type: "idle" } } }),
+          todo: async () => ({ data: [] }),
+        },
+      }
+      const managerForTest = new BackgroundManager({
+        pluginContext: createPluginInput(client),
+        config: { defaultConcurrency: 1 },
+        enableParentSessionNotifications: false,
+      })
+      const notified: Array<{ id: string; status: BackgroundTask["status"] }> = []
+      cast<{ notifyParentSession: (task: BackgroundTask) => Promise<void> }>(managerForTest).notifyParentSession =
+        async (task) => {
+          notified.push({ id: task.id, status: task.status })
+        }
+      const task = createMockTask({
+        id: "task-retry-context-pending-cancel",
+        parentSessionId: "parent-retry-context-pending-cancel",
+        parentMessageId: "msg-1",
+        description: "retrying task during cancellation",
+        prompt: "work",
+        agent: "explore",
+        status: "pending",
+        model: { providerID: "test", modelID: "backup" },
+      })
+      task.rootSessionId = "root-retry-context-pending-cancel"
+      task.teamRunId = "team-retry-context-pending-cancel"
+      task.attempts = [{ attemptId: "att_retry_ctx", attemptNumber: 1, status: "pending" }]
+      task.currentAttemptID = "att_retry_ctx"
+      task.retryNotification = { nextModel: "test/backup", failedModel: "test/first" }
+      getTaskMap(managerForTest).set(task.id, task)
+      managerForTest["liveDescendantsByRoot"].set(task.rootSessionId, new Set([task.id]))
+      await getConcurrencyManager(managerForTest).acquire("test/backup")
+      const input: LaunchInput = {
+        description: task.description,
+        prompt: task.prompt,
+        agent: task.agent,
+        parentSessionId: task.parentSessionId,
+        parentMessageId: task.parentMessageId,
+        model: task.model,
+      }
+
+      try {
+        // when
+        const startPromise = cast<{
+          startTask: (item: { task: BackgroundTask; input: LaunchInput; attemptID: string }) => Promise<void>
+        }>(managerForTest).startTask({ task, input, attemptID: "att_retry_ctx" })
+        await messagesStarted
+        expect(task.status).toBe("running")
+        const cancelPromise = managerForTest.cancelTask(task.id, { source: "test" })
+        await abort.abortStarted
+        resolveMessages?.({ data: [] })
+        await startPromise
+        await flushCancellationMicrotasks(100)
+        expect(promptSessionIDs).toEqual([sessionId])
+        abort.fail()
+        expect(await cancelPromise).toBe(false)
+        await flushCancellationMicrotasks(50)
+
+        // then
+        expect(promptSessionIDs).toEqual([sessionId])
+        expect(notified).toEqual([])
+      } finally {
+        resolveMessages?.({ data: [] })
+        abort.fail()
+        await managerForTest.shutdown()
+      }
+    })
+
+    test("does not clear a remembered terminal error on a user message.updated without an error", async () => {
+      // given
+      const abort = createAbortFailureController()
+      const sessionId = "ses-user-message-keeps-error"
+      const fixture = await createKeptCancellationFixture({
+        abort: abort.abort,
+        task: {
+          id: "task-user-message-keeps-error",
+          sessionId,
+          parentSessionId: "parent-user-message-keeps-error",
+          rootSessionId: "root-user-message-keeps-error",
+        },
+        status: async () => {
+          throw new Error("status unavailable")
+        },
+        messagesData: [
+          {
+            info: { role: "assistant", time: { created: Date.now() } },
+            parts: [{ type: "text", text: "partial output" }],
+          },
+        ],
+      })
+
+      try {
+        // when
+        const cancelPromise = fixture.manager.cancelTask(fixture.task.id, { source: "test" })
+        await abort.abortStarted
+        fixture.manager.handleEvent(terminalSessionErrorEvent(sessionId))
+        await flushCancellationMicrotasks(50)
+        abort.fail()
+        expect(await cancelPromise).toBe(false)
+        await flushCancellationMicrotasks(50)
+        expect(fixture.task.status).toBe("running")
+        expect(fixture.notified).toEqual([])
+        fixture.manager.handleEvent({
+          type: "message.updated",
+          properties: {
+            info: {
+              id: "msg-user-after-error",
+              sessionID: sessionId,
+              role: "user",
+              time: { created: Date.now() },
+            },
+          },
+        })
+        fixture.manager.handleEvent({ type: "session.idle", properties: { sessionID: sessionId } })
+        await flushCancellationMicrotasks(100)
+
+        // then
+        expect(fixture.task.status).toBe("error")
+        expect(fixture.task.error).toContain("no provider available")
+        expect(fixture.notified).toHaveLength(1)
+        expect(fixture.notified[0]?.status).toBe("error")
+        expect(fixture.concurrencyManager.getCount(fixture.concurrencyKey)).toBe(0)
+      } finally {
+        fixture.releaseSpy.mockRestore()
+        await fixture.manager.shutdown()
+      }
+    })
+
+    test("returns true for both of two successful concurrent cancellations", async () => {
+      // given
+      const resolvers: Array<(value: unknown) => void> = []
+      const fixture = await createKeptCancellationFixture({
+        abort: async () =>
+          await new Promise<unknown>((resolve) => {
+            resolvers.push(resolve)
+          }),
+      })
+
+      try {
+        // when
+        const first = fixture.manager.cancelTask(fixture.task.id, { source: "test-1" })
+        const second = fixture.manager.cancelTask(fixture.task.id, { source: "test-2" })
+        await flushCancellationMicrotasks(20)
+        expect(resolvers).toHaveLength(2)
+        resolvers[0]?.({})
+        resolvers[1]?.({})
+        const results = await Promise.all([first, second])
+
+        // then
+        expect(results).toEqual([true, true])
+        expect(fixture.task.status).toBe("cancelled")
+        expect(fixture.concurrencyManager.getCount(fixture.concurrencyKey)).toBe(0)
+      } finally {
+        fixture.releaseSpy.mockRestore()
+        await fixture.manager.shutdown()
+      }
     })
   })
 
@@ -6249,6 +8981,96 @@ describe("BackgroundManager.handleEvent - session.error", () => {
     expect(logCalls.some((call) => call.message.includes("session.error received but session still alive"))).toBe(true)
 
     manager.shutdown()
+  })
+
+  test("a late session-existence answer does not end a resumed run", async () => {
+    //#given
+    let resolveVerify: ((exists: boolean) => void) | undefined
+    let signalVerifyStarted: (() => void) | undefined
+    const verifyStarted = new Promise<void>((resolve) => {
+      signalVerifyStarted = resolve
+    })
+    let signalResumePromptStarted: (() => void) | undefined
+    const resumePromptStarted = new Promise<void>((resolve) => {
+      signalResumePromptStarted = resolve
+    })
+    const client = {
+      session: {
+        promptAsync: async () => {
+          signalResumePromptStarted?.()
+          return {}
+        },
+        abort: async () => ({}),
+      },
+    }
+    const manager = new BackgroundManager({
+      pluginContext: createPluginInput(client),
+      config: { defaultConcurrency: 1 },
+      enableParentSessionNotifications: false,
+    })
+    stubNotifyParentSession(manager)
+    verifySessionExistsSpy = spyOn(
+      cast<{ verifySessionExists: (sessionID: string) => Promise<boolean> }>(manager),
+      "verifySessionExists",
+    ).mockImplementation(async () => {
+      signalVerifyStarted?.()
+      return await new Promise<boolean>((resolve) => {
+        resolveVerify = resolve
+      })
+    })
+    const concurrencyManager = getConcurrencyManager(manager)
+    const concurrencyKey = "explore"
+    await concurrencyManager.acquire(concurrencyKey)
+    const task = createMockTask({
+      id: "task-error-lookup-late",
+      sessionId: "ses-error-lookup-late",
+      parentSessionId: "parent-error-lookup-late",
+      parentMessageId: "msg-error-lookup-late",
+      description: "task with late error lookup",
+      agent: "explore",
+      status: "running",
+      concurrencyKey,
+      concurrencyGroup: concurrencyKey,
+    })
+    task.rootSessionId = "root-error-lookup-late"
+    getTaskMap(manager).set(task.id, task)
+    getPendingByParent(manager).set(task.parentSessionId, new Set([task.id]))
+    manager["liveDescendantsByRoot"].set("root-error-lookup-late", new Set([task.id]))
+
+    try {
+      // when
+      manager.handleEvent({
+        type: "session.error",
+        properties: {
+          sessionID: task.sessionId,
+          error: { name: "UnknownError", message: "boom" },
+        },
+      })
+      await verifyStarted
+      expect(await tryCompleteTaskForTest(manager, task)).toBe(true)
+      await manager.resume({
+        sessionId: "ses-error-lookup-late",
+        prompt: "continue",
+        parentSessionId: task.parentSessionId,
+        parentMessageId: "msg-resume",
+      })
+      await resumePromptStarted
+      expect(task.status).toBe("running")
+      expect(concurrencyManager.getCount(concurrencyKey)).toBe(1)
+      expect(manager["liveDescendantsByRoot"].get("root-error-lookup-late")).toEqual(new Set([task.id]))
+
+      resolveVerify?.(false)
+      await flushBackgroundNotifications()
+
+      // then
+      expect(task.status).toBe("running")
+      expect(task.error).toBeUndefined()
+      expect(task.completedAt).toBeUndefined()
+      expect(concurrencyManager.getCount(concurrencyKey)).toBe(1)
+      expect(manager["liveDescendantsByRoot"].get("root-error-lookup-late")).toEqual(new Set([task.id]))
+    } finally {
+      await manager.shutdown()
+    }
   })
 
   test("terminates task and notifies parent on terminal session.error (e.g. no provider available) even when session is still alive", async () => {

@@ -1,14 +1,23 @@
 import { createConnection, type Socket } from "node:net"
 import { LocalApiError } from "@oh-my-opencode/device-service-core/device-service"
-import { createLiveThreadSurface, type LiveThreadSurfaceOptions } from "../thread/live-surface"
+import type { createLiveThreadSurface, LiveThreadSurfaceOptions } from "../thread/live-surface"
 import type { ThreadSocketConnect } from "../thread/live-surface-wire"
-import { engineErrorCode } from "./codes"
+import { engineErrorCode, NOT_LISTED } from "./codes"
 import { createLocalAttach, type LocalAttachTarget } from "./local-attach"
 import { localOwner } from "./local-owner"
 import { createLocalSessions } from "./local-sessions"
+import type { FindTranscript } from "./local-transcript"
 
-/** The public client's private engine leg, loaded from the thread client sidecar. */
-export function createOwnDevice(
+/**
+ * The public client's private engine leg, loaded from the thread client sidecar. It gets the live surface passed in: the
+ * launcher loads admin.ts at its start, and importing the surface here would install the refusal texts there and hide a
+ * sidecar that cannot be loaded.
+ */
+export function ownDeviceOn(
+  {
+    liveSurface,
+    transcripts,
+  }: { readonly liveSurface: typeof createLiveThreadSurface; readonly transcripts: FindTranscript },
   engine: { readonly agentDir: string; readonly socket?: string } | undefined,
   ApiError: typeof LocalApiError,
 ) {
@@ -33,8 +42,8 @@ export function createOwnDevice(
   // Each lookup reads the registry itself: an answer from the process cache may predate the endpoint that holds the
   // session, and a miss would then be a false not_found.
   const surface = (connect: ThreadSocketConnect) =>
-    createLiveThreadSurface(undefined, { ...options, enumerations: new Map(), connect })
-  const sessions = createLocalSessions(async (connect) => surface(connect), { ownDevice: true })
+    liveSurface(undefined, { ...options, enumerations: new Map(), connect })
+  const sessions = createLocalSessions(async (connect) => surface(connect), { ownDevice: true, transcripts })
   const attach = async (target: LocalAttachTarget, signal?: AbortSignal) => {
     const sockets = new Set<Socket>()
     const cancel = () => {
@@ -49,16 +58,19 @@ export function createOwnDevice(
     }
     signal?.addEventListener("abort", cancel, { once: true })
     try {
-      const owner = await localOwner(surface(connect), target.durableId, { requireOperator: true, signal })
+      const { owner } = await localOwner(async () => surface(connect), target.durableId, {
+        requireOperator: true,
+        signal,
+      })
       if (owner === "listing_incomplete") throw new ApiError("closed", "listing_incomplete")
-      if (owner === "not_found") throw new LocalApiError("session_not_found", "No endpoint holds this session.")
+      if (owner === "not_found") throw new LocalApiError("session_not_found", NOT_LISTED)
       if (owner.endpoint_kind === "tui") throw new LocalApiError("unsupported", "A terminal cannot be attached.")
       if (!owner.socket) throw new ApiError("closed", "listing_incomplete")
       const attached = await createLocalAttach({ socket: owner.socket, keyRoot: engine?.agentDir, connect })(target)
       return {
         ...attached,
         read: (page: Parameters<typeof attached.read>[0]) => attached.read(page).catch(translate),
-        command: (rpc: Parameters<typeof attached.command>[0]) => attached.command(rpc).catch(translate),
+        command: (...asked: Parameters<typeof attached.command>) => attached.command(...asked).catch(translate),
       }
     } catch (error) {
       return translate(error)
