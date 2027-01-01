@@ -65,7 +65,8 @@ export async function reopenParkedRow(
       ...(file.cwd === undefined ? {} : { cwd: file.cwd }),
     })
     if (opened.kind === "error") return { result: opened }
-    if (typeof opened.thread.sessionId === "string" && opened.thread.sessionId !== "")
+    // The key belongs to what the file held as it opened. Only the session asked for is addressed by it.
+    if (opened.thread.thread_id === listed.durable_id && opened.thread.sessionId !== "")
       knownKey = opened.thread.sessionId
   }
   const located = await remote.sessions.locate(listed.device, listed.durable_id ?? "", knownKey)

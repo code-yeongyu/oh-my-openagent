@@ -51,11 +51,12 @@ export function createDeviceSessionResolver(options: {
   readonly fetch?: typeof fetch
   readonly joinedRepo?: JoinedRepoCreation
   /** Watches for the repository's first commit; the default watches the filesystem (#13702). */
-  readonly watchFirstCommit?: (repo: string, onCommitted: () => void) => () => void
+  readonly watchFirstCommit?: (repo: string, onCommitted: () => void, ready: () => boolean) => () => void
 }): (request: SyncSessionRequest) => Promise<SyncSessionResolution> {
   const watchFirstCommit =
     options.watchFirstCommit ??
-    ((repo: string, onCommitted: () => void) => watchPathCreated(join(repo, ".git", "logs", "HEAD"), onCommitted))
+    ((repo: string, onCommitted: () => void, ready: () => boolean) =>
+      watchPathCreated(join(repo, ".git", "logs", "HEAD"), onCommitted, undefined, undefined, { ready }))
   // Repos whose last pass deferred because the memory repository had no first commit yet: the wake signal (the lifetime
   // of the account that pass resolved, or the repository's first commit, #13702), that account's id, and the stop of
   // the commit watch.
@@ -102,7 +103,14 @@ export function createDeviceSessionResolver(options: {
       // The first memory write creates the repository: wake the deferred start at once instead of at the next backoff
       // step, which can be minutes away (#13702). The backoff timer stays the fallback.
       const committed = new AbortController()
-      const stopWatch = watchFirstCommit(paths.repo, () => committed.abort())
+      const ready = (): boolean => runtime.repoHasCommit(paths.repo)
+      const stopWatch = watchFirstCommit(paths.repo, () => committed.abort(), ready)
+      // The commit can land between the check above and the watch arming; ask once more after arming and wake only
+      // if the commit is really there, so a reflog without a commit waits for the retry timer instead of looping.
+      if (ready()) {
+        committed.abort()
+        stopWatch()
+      }
       const signal = AbortSignal.any([account.signal, committed.signal])
       signal.addEventListener("abort", stopWatch, { once: true })
       awaitingRepo.set(paths.repo, { signal, account: accountId, stopWatch })
