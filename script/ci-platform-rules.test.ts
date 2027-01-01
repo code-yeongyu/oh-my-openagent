@@ -267,6 +267,8 @@ describe("R5/R6: platform paths, tokens and branches", () => {
     [".github/scripts/ci-codex-platform-node.sh", every],
     [".github/scripts/ci-root-shard-2.sh", mac],
     [".github/scripts/windows-ci-telemetry.ps1", win],
+    ["bunfig.root-shard-1b.windows.toml", win],
+    ["bunfig.root-shard-1b.toml", mac],
     ["crates/senpi-desktop-engine/src/main.rs", every],
   ] as const)("#given a neutral edit to %s #then select the owning platforms", (platformPath, expected) => {
     expect(legs([platformPath], { [platformPath]: "plain" })).toEqual(expected)
