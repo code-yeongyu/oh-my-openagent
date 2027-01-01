@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -28,6 +28,7 @@ export async function cleanupFinalizationFixtures(): Promise<void> {
 /** A targeted dream run instead of the default reflection: extra seed notes, the model's own commits, its target. */
 export interface TargetedDreamSetup {
   readonly seedFiles: Readonly<Record<string, string>>
+  readonly preparedRepo?: string
   /** Absent for a dream over the whole memory. */
   readonly targetDoc?: string
   readonly commit: (worktreeDir: string) => Promise<void>
@@ -47,12 +48,15 @@ export async function recordedRun(dream?: TargetedDreamSetup, origin?: DreamOrig
     paths: buildIdentityPaths(root, "agent-test"),
   }
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
-  await repo.init({
-    seedFiles: [
-      { relativePath: "system/base.md", content: "---\ndescription: Base\n---\nbase\n" },
-      ...Object.entries(dream?.seedFiles ?? {}).map(([relativePath, content]) => ({ relativePath, content })),
-    ],
-  })
+  if (dream?.preparedRepo !== undefined) await cp(dream.preparedRepo, repo.dir, { recursive: true })
+  else {
+    await repo.init({
+      seedFiles: [
+        { relativePath: "system/base.md", content: "---\ndescription: Base\n---\nbase\n" },
+        ...Object.entries(dream?.seedFiles ?? {}).map(([relativePath, content]) => ({ relativePath, content })),
+      ],
+    })
+  }
   const journal = new TranscriptJournal({ journalDir: join(identity.paths.transcripts, "conversation-a") })
   await journal.reconcile([{ kind: "assistant", messageId: "assistant-1", textBlocks: ["remember"] }])
   const store = new ReflectionReservationStore({

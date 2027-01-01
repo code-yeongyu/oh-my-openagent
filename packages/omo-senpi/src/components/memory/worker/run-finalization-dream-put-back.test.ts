@@ -1,9 +1,15 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 import { existsSync } from "node:fs"
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
-import { createNodeGitExec, readReflectionParkFile, ReflectionReservationStore } from "@oh-my-opencode/memory-core"
+import {
+  GitMemoryRepo,
+  createNodeGitExec,
+  readReflectionParkFile,
+  ReflectionReservationStore,
+} from "@oh-my-opencode/memory-core"
 
 import { notesUnchangedSincePutBack } from "../dream-put-back-hold"
 import {
@@ -343,6 +349,21 @@ describe("a dream that an earlier version checked without the rule", () => {
   const card = note("ATTRIBUTE: works late.")
   const rejected = `---\ndescription: Card\ndescription: Again\n---\n\nATTRIBUTE: works late.\n${moved}\n`
 
+  let preparedRoot: string
+  beforeAll(async () => {
+    preparedRoot = await mkdtemp(join(tmpdir(), "recovery-seeds-"))
+    const repo = new GitMemoryRepo({ dir: join(preparedRoot, "repo"), agentId: "agent-test" })
+    await repo.init({
+      seedFiles: Object.entries({
+        "system/base.md": "---\ndescription: Base\n---\nbase\n",
+        [GUIDE]: guide,
+        [CARD]: card,
+        [OTHER]: other,
+      }).map(([relativePath, content]) => ({ relativePath, content })),
+    })
+  })
+  afterAll(() => rm(preparedRoot, { recursive: true, force: true }))
+
   for (const checkpoint of [false, true]) {
     describe(checkpoint ? "with the old checkpoint written" : "without the old checkpoint", () => {
       // The old version's check is preparation, done before the test: the test is the recovery.
@@ -350,6 +371,7 @@ describe("a dream that an earlier version checked without the rule", () => {
       beforeAll(async () => {
         checked = await finalizationFixture(false, {
           seedFiles: { [GUIDE]: guide, [CARD]: card, [OTHER]: other },
+          preparedRepo: join(preparedRoot, "repo"),
           checkedBy: "reflection",
           commit: edits({
             [GUIDE]: note("Build first."),
