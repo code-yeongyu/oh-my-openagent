@@ -1,4 +1,4 @@
-import { citations } from "../agreements/questions"
+import { splitHeldExtensions } from "../agreements/disputes"
 import { locateQuote } from "../agreements/admission-match"
 import { admitAgreement, proposedId } from "../agreements/admission"
 import {
@@ -41,10 +41,11 @@ export function renderAgreementsTarget(
   const events: AgreementEvent[] = []
   const extensions = new BatchExtensions()
   const aliases = new Map<string, { id: string; scope: AgreementScope }>()
-  for (const record of records) {
+  const pending = [...records]
+  for (let record = pending.shift(); record; record = pending.shift()) {
     if ("candidate" in record) {
       const { candidate: proposal, evidence } = record
-      const group = typeof record.check === "object" && record.check.group
+      const group = typeof record.check === "object" ? record.check.group : undefined
       if (group && "kind" in group) {
         events.push(group)
         continue
@@ -70,6 +71,11 @@ export function renderAgreementsTarget(
         picture: before.picture,
         missingMatter: verdict === "no_target",
       })
+      const separate = splitHeldExtensions(record, group, decision)
+      if (separate) {
+        pending.unshift(...separate)
+        continue
+      }
       // A question or repetition at extraction can become a change against a different ledger.
       if (verdict === "bypass" && needsAgreementCheck(decision)) continue
       if (candidate.action === "new" && candidate.applies && decision.id) {
@@ -96,8 +102,7 @@ export function renderAgreementsTarget(
         }
       }
       extensions.record(candidate, decision)
-      for (const op of decision.ops)
-        ops.push(group && op.op === "refuse" && op.quote ? { ...op, quote: citations(group.quotes) } : op)
+      ops.push(...decision.ops)
       const source = group && decision.ops.find((o) => o.op === "source")
       if (group && source) {
         const text = evidence(proposal.source.sessionId, proposal.source.messageId)?.text

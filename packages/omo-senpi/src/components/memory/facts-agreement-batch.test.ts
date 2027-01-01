@@ -147,7 +147,10 @@ function batch(
     const { checks, unanswered } = await checkAgreements(raw, payload, capacity, async (prompt) => {
       const { proposal: call } = JSON.parse(prompt)
       const i = proposals.findIndex(
-        (p) => p.call.quote === call.quote && (shared || p.call.source.messageId === call.source.messageId),
+        (p) =>
+          p.call.quote === call.quote &&
+          p.call.action === call.action &&
+          (shared || p.call.source.messageId === call.source.messageId),
       )
       const item = proposals[i]
       if (!item) throw Error("Unknown source")
@@ -360,8 +363,219 @@ test.each([2, 3])(
     }),
 )
 
+test.each([
+  {
+    name: "R10",
+    old: "In November, pin personal sessions to Provider X.",
+    subject: "personal sessions",
+    quote: "In December, never restore Provider X.",
+    text: "In December, never restore Provider X.",
+    about: "Provider X",
+  },
+  {
+    name: "H11",
+    old: "Put a date beside every chore",
+    subject: "cleaning rota",
+    except: ["laundry"],
+    quote: "Put a date beside every chore, laundry too.",
+    text: "Put a date beside every chore",
+    about: "cleaning rota chores",
+  },
+  {
+    name: "H15",
+    old: "Leave phone numbers off the ticket",
+    subject: "raffle tickets",
+    quote: "I also need the buyer’s phone number on every ticket.",
+    text: "Include the buyer’s phone number on every raffle ticket",
+    about: "raffle tickets",
+  },
+  {
+    name: "R14",
+    old: "Do not merge the login change until I say so.",
+    subject: "login merge",
+    quote: "Do not merge the login change until I say so.",
+    text: "Do not merge the login change until I say so.",
+    about: "login merge",
+  },
+  {
+    name: "H304",
+    old: "알레르기 성분 표시해줘",
+    subject: "시식표",
+    quote: "시식표는 알레르기 성분 표시해줘. 근데 미니컵은 제외",
+    text: "시식표에 알레르기 성분을 표시하되 미니컵은 제외하기",
+    about: "시식표",
+  },
+])(
+  "#given several statements reported for one quote ($name) #when the calls are reversed #then one reading survives without a notice",
+  ({ name, old, subject, except, quote, text, about }) =>
+    withFile(async (file) => {
+      // given
+      const { initial, rule } = standingRule(old, subject, except)
+      const before = initial.map(line).join("\n") + "\n"
+      const first = proposal(0, rule, name === "H304" ? "extend" : "hold", "미니컵", name === "H304" ? "unsure" : "yes")
+      const second = proposal(1, rule, name === "R14" ? "repeat" : "replace", "", "yes")
+      first.call.quote = second.call.quote = quote
+      if (first.call.action === "new") Object.assign(first.call, { text, about })
+      if (second.call.action === "new")
+        Object.assign(second.call, { text, about, ...(name === "H304" && { except: ["미니컵"] }) })
+      for (const order of permutations([first, second])) {
+        // when
+        const result = await batch(file, order, true, before, initial, name, false, [quote])()
+        // then
+        expect(result.events).toEqual([])
+        const saved = parseLog(result.log.slice(before.length)).ops
+        if (name === "H304") {
+          expect(result.asked).toHaveLength(1)
+          expect(saved).toEqual([])
+        } else expect(saved[0]?.op).toBe(name === "R14" ? "again" : "refuse")
+      }
+    }),
+)
+
+function standingRule(text: string, about: string, except?: readonly string[], messageId = "old") {
+  const quote = text + " " + about
+  const { ops: initial, id } = admitAgreement(
+    { action: "new", text, about, except, applies: "project", quote, source: { sessionId: "s", messageId }, date },
+    { ops: [], policy, evidence: () => ({ origin: "person", text: quote, sentAt: date + "T00:00:00Z" }) },
+  )
+  if (!id) throw Error("Missing rule")
+  return { initial: [...initial], rule: { id, text, about, scope: "project" as const } }
+}
+
+test("#given several statements sharing only one word #when they name the same rule #then the question wins over a change", () =>
+  withFile(async (file) => {
+    // given
+    const change = proposal(0, rules[0], "replace", "", "yes")
+    const conflict = proposal(1, rules[0], "hold", "", "yes")
+    change.call.quote = "Always sort reports"
+    conflict.call.quote = "reports except on Fridays."
+    for (const order of permutations([change, conflict])) {
+      // when
+      const result = await batch(file, order, true, log, ops, "overlap", false, [
+        "Always sort reports except on Fridays.",
+      ])()
+      // then
+      expect(result.events).toEqual([])
+      expect(parseLog(result.log.slice(log.length)).ops).toMatchObject([{ op: "refuse", quote: conflict.call.quote }])
+    }
+  }))
+
+test.each(["whole", "partial"])(
+  "#given several statements with overlapping evidence (%s) #when two extension areas differ #then each rule keeps its own exception",
+  (kind) =>
+    withFile(async (file) => {
+      // given
+      const a = standingRule("Label", "reports", ["charts"], "charts")
+      const b = standingRule("Label", "reports", ["maps"], "maps")
+      const initial = [...a.initial, ...b.initial]
+      const before = initial.map(line).join("\n") + "\n"
+      const tail = "Always extend the maps exception rule to drafts."
+      const message = "Always extend the charts exception rule to archives. " + tail
+      const first = proposal(0, a.rule, "extend", "archives", "yes")
+      const second = proposal(1, b.rule, "extend", "drafts", "yes")
+      first.call.quote = message
+      second.call.quote = kind === "whole" ? message : tail
+      for (const order of permutations([first, second])) {
+        // when
+        const result = await batch(file, order, true, before, initial, "areas", false, [message])()
+        // then
+        expect(result.events).toEqual([])
+        expect(result.asked).toHaveLength(2)
+        const view = projectAgreements(parseLog(result.log).ops, { threshold: 3 })
+        expect(
+          view.rows.map((r) => decode(r.text)).sort((a, b) => String(a.about).localeCompare(String(b.about))),
+        ).toEqual([
+          { text: "Label", about: "reports, archives", except: ["charts"] },
+          { text: "Label", about: "reports, drafts", except: ["maps"] },
+        ])
+      }
+    }),
+)
+
+test("#given several statements extending a manual rule #when the last addition is declined #then only the independent middle rule survives alongside the original", () =>
+  withFile(async (file) => {
+    // given
+    const initial = [
+      ...decideCommand(
+        [],
+        { op: "add", scope: "project", text: encode({ text: "Label", about: "reports" }) },
+        Date.parse(date),
+      ).ops,
+    ]
+    const row = projectAgreements(initial, { threshold: 3 }).rows[0]
+    if (!row) throw Error("Missing manual rule")
+    const rule = { ...rules[0], id: row.id, scope: row.scope }
+    const first = proposal(0, rule, "extend", "archives", "yes")
+    const last = proposal(2, rule, "extend", "drafts", "yes")
+    const other = proposal(1, rule, "replace", "", "yes")
+    const copy = proposal(3, rule, "replace", "", "yes")
+    delete other.call.replaces
+    delete copy.call.replaces
+    first.call.quote = "Always label archives too."
+    last.call.quote = "Always label drafts too."
+    Object.assign(other.call, { quote: "Always review patches.", text: "Review", about: "patches" })
+    Object.assign(copy.call, { quote: last.call.quote, text: "Tag", about: "drafts" })
+    const before = initial.map(line).join("\n") + "\n"
+    const message = [first, other, last].map((p) => p.call.quote).join(" ")
+    for (const order of permutations([first, last, copy])) {
+      // when
+      const result = await batch(file, [...order, other], true, before, initial, "decline", false, [message])()
+      const saved = parseLog(result.log).ops
+      const now = Date.parse(date + "T10:00:00Z")
+      const picked = pickAgreementQuestions(saved, 3, now)
+      const question = picked?.questions.find((q) => q.quote === last.call.quote)
+      if (!question || !picked) throw Error("Missing separate drafts question")
+      saved.push(picked.line)
+      const answer = admitAgreement(
+        {
+          action: "new",
+          question: question.id,
+          decline: true,
+          date,
+          source: { sessionId: "s", messageId: "no" },
+          quote: "No.",
+        },
+        {
+          ops: saved,
+          policy,
+          now: now + 1,
+          evidence: () => ({ origin: "person", text: "No.", sentAt: new Date(now + 1).toISOString() }),
+        },
+      )
+      // then
+      expect(answer.outcome).toBe("declined")
+      const reloaded = parseLog([...saved, ...answer.ops].map(line).join("\n") + "\n").ops
+      expect(
+        projectAgreements(reloaded, { threshold: 3 })
+          .rows.map((r) => decode(r.text).text)
+          .sort(),
+      ).toEqual(["Label", "Review"])
+    }
+  }))
+
+test("#given several statements adding areas #when the person takes over the rule before writing #then both questions keep their own positions", () =>
+  withFile(async (file) => {
+    // given
+    const rule = rules[0]
+    const initial = ops.filter((o) => "id" in o && o.id === rule.id)
+    const takeover = decideCommand(
+      initial,
+      { op: "add", scope: rule.scope, text: encode({ text: rule.text, about: rule.about }) },
+      Date.parse(date + "T01:00:00Z"),
+    )
+    const before = [...initial, ...takeover.ops].map(line).join("\n") + "\n"
+    const calls = ["archives", "drafts"].map((area, i) => proposal(i, rule, "extend", area, "yes"))
+    // when
+    const result = await batch(file, calls, true, before, initial)()
+    // then
+    expect(result.asked).toHaveLength(1)
+    expect(parseLog(result.log.slice(before.length)).ops.flatMap((o) => (o.op === "refuse" ? [o.quote] : []))).toEqual(
+      calls.map((c) => c.call.quote),
+    )
+  }))
+
 test.each(["manual", "overflow"] as const)(
-  "#given several statements extending a rule (%s) #when held #then one question cites both additions",
+  "#given several statements extending a rule (%s) #when held #then each question cites only its own addition",
   (kind) =>
     withFile(async (file) => {
       // given
@@ -383,13 +597,15 @@ test.each(["manual", "overflow"] as const)(
         const result = await batch(file, order, true, before, initial)()
         const saved = parseLog(result.log.slice(before.length)).ops
         // then
-        expect(saved.map((o) => o.op)).toEqual(["refuse"])
+        expect(saved.filter((o) => o.op === "refuse")).toHaveLength(kind === "manual" ? 2 : 1)
         const questions = pickAgreementQuestions(
           parseLog(result.log).ops,
           3,
           Date.parse(date + "T10:00:00Z"),
         )?.questions
-        expect(questions?.map((q) => q.quote)).toEqual([calls.map((p) => p.call.quote).join(" ")])
+        expect(questions?.map((q) => q.quote).sort()).toEqual(
+          (kind === "manual" ? calls : order.slice(1)).map((p) => p.call.quote).sort(),
+        )
       }
     }),
 )
@@ -468,7 +684,7 @@ for (const rule of [rules[0], rules[2]])
             const alone = await run(new Set(order.flatMap((p, i) => (p === extra ? [] : [i]))))
             // then
             expect(result.log).toBe(alone.log)
-            expect(result.events.map((e) => e.kind)).toEqual(["contradiction"])
+            expect(result.events.map((e) => e.kind)).toEqual(kind === "expired" ? [] : ["contradiction"])
             expect(result.asked).toEqual(alone.asked)
           }
         }
@@ -966,15 +1182,39 @@ function history(seed: number) {
     if (kind >= 6 && pick([true, false])) grow(pick(devices), text, pick([first, combined, other]), scope())
   }
   if (shared) for (const [i, p] of proposals.entries()) p.call.quote = i + 1 + ". " + p.call.quote
+  let readings: number[] | undefined
+  if (kind === 11 || kind === 12) {
+    const row = projectAgreements(initial, { threshold: 3 }).rows.find(
+      (r) => !decode(r.text).from && decode(r.text).about === first,
+    )
+    if (row) {
+      shared = true
+      const rule = target(row.id, first, row.scope)
+      const best = proposal(0, rule, kind === 11 ? "repeat" : "hold", "", "yes")
+      const less = proposal(1, rule, "replace", "", vote())
+      less.call.quote = best.call.quote.slice(best.call.quote.indexOf(" ") + 1)
+      proposals = pick([
+        [best, less],
+        [less, best],
+      ])
+      readings = [proposals.indexOf(less)]
+    }
+  }
   const atCommit = joinDevices().map(line).join("\n") + "\n"
-  return { initial, atCommit, proposals, shared }
+  return { initial, atCommit, proposals, shared, readings }
 }
 
 async function compare(file: string, seed: number) {
-  const { initial, atCommit, proposals, shared } = history(seed)
+  const { initial, atCommit, proposals, shared, readings } = history(seed)
   const where = "seed " + seed + " " + JSON.stringify(proposals)
   const run = batch(file, proposals, shared, atCommit, initial, where)
   const all = await run()
+  if (readings) {
+    const alone = await run(new Set(readings))
+    expect(all.log, where).toBe(alone.log)
+    expect(all.asked, where).toEqual(alone.asked)
+    expect(all.events, where).toEqual([])
+  }
   const edit = proposals.find((p) => p.call.replaces)
   if (
     shared &&

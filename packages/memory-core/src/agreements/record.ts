@@ -105,7 +105,9 @@ export function parseAgreementRecordsJsonl(
 }
 
 type Verdict = "yes" | "no_target" | "bypass"
-export type ProposalGroup = { about?: string; quotes: string[] } | Extract<AgreementEvent, { kind: "contradiction" }>
+export type ProposalGroup =
+  | { about?: string; quotes: string[]; additions?: AgreementCandidate[] }
+  | Extract<AgreementEvent, { kind: "contradiction" }>
 export type AgreementCheck = Verdict | { verdict: Verdict; scope?: AgreementScope; group?: ProposalGroup }
 
 // Scope is absent from rule ids. A concurrent report can change it before the writer starts.

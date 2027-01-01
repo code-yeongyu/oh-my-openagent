@@ -1,7 +1,7 @@
 import { plainText } from "../display-text"
 import { areas, coversArea } from "./admission-area"
 import { fieldsOf, locateQuote, repeated, ruleFields, sameSpeaker } from "./admission-match"
-import type { AdmissionContext } from "./admission"
+import { admitAgreement, type AdmissionContext, type AdmissionResult } from "./admission"
 import { citations } from "./questions"
 import { messageKey } from "./ops"
 import { project } from "./project"
@@ -9,6 +9,34 @@ import { instruction, overlaps, sameInstruction } from "./proposal"
 import type { AgreementProposal, ProposalGroup } from "./record"
 import { agreementDisplayText } from "./render"
 import { encode, speakerName } from "./row-fields"
+
+// At most 32 proposals. Include every link, even when a later clause connects two earlier ones.
+function components<T>(items: T[], linked: (a: T, b: T) => boolean) {
+  const pending = new Set(items)
+  const groups: T[][] = []
+  for (const first of pending) {
+    const group = new Set([first])
+    pending.delete(first)
+    for (const a of group)
+      for (const b of pending)
+        if (linked(a, b)) {
+          group.add(b)
+          pending.delete(b)
+        }
+    groups.push(items.filter((item) => group.has(item)))
+  }
+  return groups
+}
+
+function byText(a: string, b: string) {
+  return a === b ? 0 : a < b ? -1 : 1
+}
+
+function areaKey(subject = "") {
+  return JSON.stringify(
+    [...new Set(areas(subject).map((area) => area.trim().toLowerCase().replace(/\s+/gu, " ")))].sort(),
+  )
+}
 
 // Resolve the finished extraction against one ledger, before any provisional edit can move an id.
 export function agreementDisputes(
@@ -32,35 +60,45 @@ export function agreementDisputes(
     const text = fields ? encode(fields) : row?.text
     if (!text) return []
     const key = messageKey(source.messageId, Date.parse(said.sentAt))
-    return [{ record, c: candidate, key, row, target, quote, name: instruction(text) }]
+    const priority = action === "restate" || (row && !target) ? 0 : conflictsWith ? 1 : target ? 2 : 3
+    return [{ record, c: candidate, key, row, target, quote, name: instruction(text), priority }]
   })
-  members.sort((a, b) => a.quote.span[0] - b.quote.span[0] || JSON.stringify(a.c).localeCompare(JSON.stringify(b.c)))
-  // At most 32 proposals. Grow each component until no further clause links to any member.
-  const pending = new Set(members)
-  for (const first of pending) {
-    const group = new Set([first])
-    pending.delete(first)
-    for (const a of group) {
-      for (const b of pending) {
-        if (a.key !== b.key) continue
-        const copy =
-          (a.row || b.row) &&
-          a.target !== b.target &&
-          a.c.action === b.c.action &&
-          a.c.applies === b.c.applies &&
-          a.c.until === b.c.until &&
-          JSON.stringify(a.c.except) === JSON.stringify(b.c.except) &&
-          sameInstruction(a.name, b.name) &&
-          overlaps(a.quote.span, b.quote.span)
-        if (!(a.row && a.row === b.row) && !copy) continue
-        group.add(b)
-        pending.delete(b)
-      }
-    }
-    if (group.size === 1) continue
-    const parts = members.filter((m) => group.has(m))
+  type Member = (typeof members)[number]
+  const overlap = (a: Member, b: Member) => overlaps(a.quote.span, b.quote.span)
+  const careful = (a: Member, b: Member) =>
+    a.priority - b.priority ||
+    b.quote.quote.length - a.quote.quote.length ||
+    byText(a.c.text ?? "", b.c.text ?? "") ||
+    byText(JSON.stringify(a.c), JSON.stringify(b.c))
+  members.sort((a, b) => a.quote.span[0] - b.quote.span[0] || careful(a, b))
+  const groups = components(members, (a, b) => {
+    if (a.key !== b.key) return false
+    if (a.row && a.row === b.row) return true
+    return (
+      !!(a.row || b.row) &&
+      a.target !== b.target &&
+      a.c.action === b.c.action &&
+      a.c.applies === b.c.applies &&
+      a.c.until === b.c.until &&
+      JSON.stringify(a.c.except) === JSON.stringify(b.c.except) &&
+      (a.c.action !== "extend" || areaKey(a.c.about) === areaKey(b.c.about)) &&
+      sameInstruction(a.name, b.name) &&
+      overlap(a, b)
+    )
+  })
+  for (const group of groups) {
+    if (group.length === 1) continue
     for (const m of group) result.set(m.record, null)
-    const quotes = [...new Set(parts.map((m) => m.quote.quote))]
+    const parts = components(group, overlap)
+      .map((readings) => readings.reduce((best, next) => (careful(best, next) <= 0 ? best : next)))
+      .sort((a, b) => a.quote.span[0] - b.quote.span[0])
+    const first = parts[0]
+    if (!first) continue
+    if (parts.length === 1) {
+      result.delete(first.record)
+      continue
+    }
+    const quotes = parts.map((m) => m.quote.quote)
     if (first.row && parts.every((m) => m.row === first.row && m.c.action === "extend")) {
       const before = fieldsOf(first.row)
       const subjects = parts
@@ -73,9 +111,12 @@ export function agreementDisputes(
           added.push(area)
       }
       const about = added.find((a) => a.toLowerCase() === "everywhere") ?? (added.join(", ") || subjects[0])
-      result.set(first.record, { about, quotes })
+      const decision = admitAgreement({ ...first.c, about }, { ...capacity, evidence: first.record.evidence })
+      if (decision.outcome.startsWith("held_")) {
+        for (const part of parts) result.delete(part.record)
+      } else result.set(first.record, { about, quotes, additions: parts.map((p) => p.c) })
     } else {
-      const rules = parts.flatMap((m) => (m.row ? [agreementDisplayText(m.row)] : []))
+      const rules = group.flatMap((m) => (m.row ? [agreementDisplayText(m.row)] : []))
       result.set(first.record, {
         kind: "contradiction",
         date: first.c.date,
@@ -86,4 +127,16 @@ export function agreementDisputes(
     }
   }
   return result
+}
+
+// Admission can change between confirmation and the locked write. Each held addition needs its own evidence.
+export function splitHeldExtensions(
+  record: AgreementProposal,
+  group: ProposalGroup | undefined,
+  decision: AdmissionResult,
+) {
+  if (!group || "kind" in group || !decision.outcome.startsWith("held_")) return
+  const check =
+    typeof record.check === "object" ? { verdict: record.check.verdict, scope: record.check.scope } : record.check
+  return group.additions?.map((candidate) => ({ ...record, candidate, check }))
 }
