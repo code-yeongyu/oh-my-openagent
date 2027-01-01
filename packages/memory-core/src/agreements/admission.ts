@@ -122,8 +122,9 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   const { action, replaces, applies, id, conflictsWith } = candidate
   if (context.dispute) {
     const target = replaces ?? conflictsWith ?? id
-    const rule = view.rows.find((row) => target && row.ids.includes(target))
-    if (!rule || !sameSpeaker(rule, from)) return none("unknown_rule")
+    // A prior message may already have extended this rule. The dispute still names its original id.
+    const rule = target && view.rules.get(target)
+    if (!rule || rule.state === "gone" || !sameSpeaker(rule, from)) return none("unknown_rule")
     const quotes = context.dispute.map((q) => locateQuote(q, said.text)?.quote)
     if (!quotes.every((q) => q !== undefined)) return none("held_not_said")
     const fields = supplied ?? fieldsOf(rule)

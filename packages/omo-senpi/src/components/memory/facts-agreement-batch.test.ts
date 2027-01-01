@@ -83,12 +83,13 @@ function batch(
   initial = ops,
   where = "batch",
   earlier = false,
+  messages?: string[],
 ) {
   const capacity = { ops: initial, policy, picture: undefined }
   const words = proposals
     .toSorted((a, b) => Number(a.call.source.messageId) - Number(b.call.source.messageId))
     .map((p) => p.call.quote)
-  const turns = shared ? [words.join(" ")] : words
+  const turns = messages ?? (shared ? [words.join(" ")] : words)
 
   const payload: FactsPayload = {
     version: 1,
@@ -311,7 +312,17 @@ function statements(rule: Rule, other = rule, opposite = false): Proposal[] {
 }
 
 for (const rule of [rules[0], rules[2]]) {
-  test.each(["same", "separate", "opposite", "another rule", "three", "equal", "extend"] as const)(
+  test.each([
+    "same",
+    "separate",
+    "opposite",
+    "another rule",
+    "three",
+    "equal",
+    "extend",
+    "copy",
+    "prior extension",
+  ] as const)(
     "#given several statements about a " +
       rule.scope +
       " rule (%s) #when reported in either order #then each rule gets one decision",
@@ -319,7 +330,7 @@ for (const rule of [rules[0], rules[2]]) {
       withFile(async (file) => {
         // given
         const other = kind === "another rule" ? (rule === rules[0] ? rules[2] : rules[0]) : rule
-        const calls = statements(rule, other, kind === "opposite")
+        const calls = statements(rule, other, ["opposite", "copy", "prior extension"].includes(kind))
         const first = calls[0],
           second = calls[1]
         if (!first || !second) throw Error("Expected a pair")
@@ -332,15 +343,38 @@ for (const rule of [rules[0], rules[2]]) {
         }
         const hold = !["another rule", "separate", "equal"].includes(kind)
         const quotes = calls.map((p) => p.call.quote)
+        let messages: string[] | undefined
+        if (kind === "copy") {
+          const { conflicts_with: _target, ...copy } = second.call
+          calls.push({ ...second, call: copy })
+          messages = [quotes.join(" ")]
+        }
+        if (kind === "prior extension") {
+          const earlier = proposal(0, rule, "extend", "archives", "yes")
+          first.call.source = second.call.source
+          calls.unshift(earlier)
+          messages = [earlier.call.quote, quotes.join(" ")]
+        }
         // when
         for (const ordered of [calls, calls.toReversed()]) {
-          const result = await batch(file, ordered, kind !== "separate")()
+          const result = await batch(
+            file,
+            ordered,
+            kind !== "separate" && kind !== "prior extension",
+            log,
+            ops,
+            kind,
+            false,
+            messages,
+          )()
           const stored = parseLog(result.log).ops
           const view = projectAgreements(stored, { threshold: 3 })
           // then
-          expect(result.asked).toHaveLength(hold ? 0 : 1)
+          expect(result.asked).toHaveLength(hold && kind !== "prior extension" ? 0 : 1)
+          if (kind === "prior extension")
+            expect(view.rows.map((row) => decode(row.text).about)).toContain(rule.about + ", archives")
           expect(view.rules.get(rule.id)?.scope).toBe(hold ? rule.scope : first.scope)
-          if (hold) expect(stored.slice(ops.length).map((o) => o.op)).toEqual(["refuse"])
+          if (hold && kind !== "prior extension") expect(stored.slice(ops.length).map((o) => o.op)).toEqual(["refuse"])
           const questions = pickAgreementQuestions(stored, 3, Date.parse(date + "T10:00:00Z"))?.questions ?? []
           expect(questions).toHaveLength(kind === "equal" ? 0 : 1)
           if (kind === "equal") continue
@@ -352,6 +386,43 @@ for (const rule of [rules[0], rules[2]]) {
       }),
   )
 }
+
+test.each(["hold", "replace", "decline"] as const)(
+  "#given several statements using File for different rules #when the first is a %s #then mail and reports each keep their decision",
+  (action) =>
+    withFile(async (file) => {
+      // given
+      const reports = proposal(
+        0,
+        rules[0],
+        action === "hold" ? action : "replace",
+        "",
+        action === "decline" ? "no" : "yes",
+      )
+      const mail = proposal(1, rules[3], "hold", "", "yes")
+      Object.assign(reports.call, { text: "File", quote: "From now on file reports instead." })
+      Object.assign(mail.call, { text: "File", quote: "File mail except on Fridays.", except: ["Fridays"] })
+      for (const calls of [
+        [reports, mail],
+        [mail, reports],
+      ]) {
+        // when
+        const run = batch(file, calls, true)
+        const result = await run()
+        if (action === "decline") expect(result.log).toBe((await run(new Set([calls.indexOf(reports)]))).log)
+        const stored = parseLog(result.log).ops
+        const view = projectAgreements(stored, { threshold: 3 })
+        // then
+        const held = action === "hold" ? [reports, mail] : [mail]
+        expect(view.refused.map((q) => q.target).sort()).toEqual(held.map((p) => String(p.call.conflicts_with)).sort())
+        const questions = pickAgreementQuestions(stored, 3, Date.parse(date + "T10:00:00Z"))
+        expect(questions?.questions.map((q) => q.quote).sort()).toEqual(held.map((p) => p.call.quote).sort())
+        expect(view.rows.find((row) => decode(row.text).about === "reports")?.text).toBe(
+          encode({ text: action === "replace" ? "File" : "Label", about: "reports" }),
+        )
+      }
+    }),
+)
 
 test("#given several statements in successive messages #when the first edit is disputed #then the second gets its own decision", () =>
   withFile(async (file) => {

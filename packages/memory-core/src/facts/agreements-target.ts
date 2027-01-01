@@ -50,7 +50,10 @@ export function renderAgreementsTarget(
       }
       const target = proposal.replaces ?? proposal.conflictsWith ?? proposal.id
       const scope = typeof record.check === "object" ? record.check.scope : target && aliases.get(target)?.scope
-      const candidate = resolveAgreementTargets(extensions.resolve(mapped), { ops, policy })
+      const candidate = resolveAgreementTargets(verdict === "conflict" ? mapped : extensions.resolve(mapped), {
+        ops,
+        policy,
+      })
       const current = scope && typeof candidate !== "string" && targetScope(candidate, { ops, policy })
       if (typeof candidate === "string" || (current && current !== scope)) {
         record.onRefused()
