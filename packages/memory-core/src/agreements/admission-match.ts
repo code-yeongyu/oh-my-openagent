@@ -1,7 +1,7 @@
 import type { AgreementCandidate } from "./admission"
 import { normalizeAgreementText } from "./format"
 import { messageRuleId, type AgreementSpeaker, type Op } from "./ops"
-import type { Row } from "./project"
+import type { Projection, Row } from "./project"
 import { canonicalInput, decode, encode, speakerId, type RowFields } from "./row-fields"
 import { redactSecretLikeMaterial } from "../sync/redact"
 
@@ -106,4 +106,41 @@ export function reportedRule(
     if (prior === undefined || op.id < prior) prior = op.id
   }
   return prior
+}
+
+/** A fork or retry can change the words and still try to replace the same rule. */
+export function conflictHeld(
+  ops: readonly Op[],
+  view: Projection,
+  t: number,
+  fields: RowFields,
+  target?: Row,
+): boolean {
+  const subjects = new Set([plain(fields.about)])
+  if (target) subjects.add(plain(fieldsOf(target).about))
+  subjects.delete("")
+  return ops.some((op) => {
+    if (op.op !== "refuse" || op.why !== "conflict" || op.t < t || !sameSpeaker(op, fields.from)) return false
+    if (op.target) {
+      if (target?.ids.includes(op.target)) return true
+      const rule = view.rules.get(op.target)
+      if (rule && subjects.has(plain(fieldsOf(rule).about))) return true
+    }
+    const held = decode(op.text)
+    if (!held.about) return plain(held.text) === plain(fields.text)
+    return subjects.has(plain(held.about))
+  })
+}
+
+/** Changing only the reach of an instruction needs a replacement id, not a conflict question. */
+export function onlyReachChanged(row: Row, next: RowFields): boolean {
+  const before = fieldsOf(row)
+  return (
+    row.by === "agent" &&
+    sameSpeaker(row, next.from) &&
+    plain(before.text) === plain(next.text) &&
+    plain(before.about) !== plain(next.about) &&
+    before.until === next.until &&
+    JSON.stringify(before.except) === JSON.stringify(next.except)
+  )
 }

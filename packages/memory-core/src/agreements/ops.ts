@@ -32,7 +32,7 @@ export type RuleOp =
   | (Message & { readonly op: "breach"; readonly base: number; readonly text?: string })
   | (Message & { readonly op: "propose"; readonly reason: string })
   | (Target & { readonly op: "evict"; readonly keys: readonly string[] })
-  | (Message & { readonly op: "refuse"; readonly text: string; readonly why?: HoldReason })
+  | (Message & { readonly op: "refuse"; readonly text: string; readonly why?: HoldReason; readonly target?: string })
   | (Target &
       Words & {
         readonly op: "seen"
@@ -91,7 +91,7 @@ function encode(value: Op): string {
     case "breach":
       return JSON.stringify({ op, t, key: value.key, id, text: value.text, base: value.base })
     case "refuse":
-      return JSON.stringify({ op, t, key: value.key, id, text: value.text, why: value.why })
+      return JSON.stringify({ op, t, key: value.key, id, text: value.text, why: value.why, target: value.target })
     case "propose":
       return JSON.stringify({ op, t, key: value.key, id, reason: value.reason })
     case "evict":
@@ -139,7 +139,8 @@ function known(input: unknown): input is Op {
   const v = input as Record<string, unknown>
   const digest = (key: unknown) => typeof key === "string" && /^[a-f0-9]{64}$/.test(key)
   if (v.op === "used") return digest(v.ev)
-  if (!validTime(v.t) || typeof v.id !== "string" || !/^[0-9a-f]{10}$/.test(v.id)) return false
+  const ruleId = (id: unknown) => typeof id === "string" && /^[0-9a-f]{10}$/.test(id)
+  if (!validTime(v.t) || !ruleId(v.id)) return false
   const words = () => wording(v.text) && (v.scope === "global" || v.scope === "project")
   const author = () => v.by === "agent" || v.by === "human"
   switch (v.op) {
@@ -154,7 +155,7 @@ function known(input: unknown): input is Op {
     case "restore":
       return words()
     case "retire":
-      return author() && words() && (v.to === undefined || (typeof v.to === "string" && /^[0-9a-f]{10}$/.test(v.to)))
+      return author() && words() && (v.to === undefined || ruleId(v.to))
     case "seen":
       return (
         author() &&
@@ -173,7 +174,12 @@ function known(input: unknown): input is Op {
     case "breach":
       return count(v.base) && nonempty(v.key) && (v.text === undefined || wording(v.text))
     case "refuse":
-      return nonempty(v.key) && wording(v.text) && (v.why === undefined || HOLD_REASONS.some((why) => why === v.why))
+      return (
+        nonempty(v.key) &&
+        wording(v.text) &&
+        (v.why === undefined || HOLD_REASONS.some((why) => why === v.why)) &&
+        (v.target === undefined || (v.why === "conflict" && ruleId(v.target)))
+      )
     case "propose":
       return nonempty(v.key) && nonempty(v.reason)
     default:

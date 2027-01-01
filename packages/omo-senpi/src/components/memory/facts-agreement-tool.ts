@@ -232,6 +232,7 @@ function answer(
       )
     }
     case "unclear_action": {
+      if (!named) return result("For a change of area alone, use replaces instead of conflicts_with.", true)
       const known = payload.agreements?.find((item) => item.id === named)
       return result(
         `For ${named}${known ? " (" + JSON.stringify(known.text) + ")" : ""} use restate or broken, or omit id for a new rule.`,
@@ -245,10 +246,7 @@ function answer(
     case "held_no_target":
       return result("Asked the person about the subject, so cite the message that identifies it if available.", false)
     case "held_conflict":
-      return result(
-        "Asked the person about a conflict, so use replaces only for a clear change that preserves the limits.",
-        false,
-      )
+      return result("Asked the person about a conflict, so skip this rule for this turn.", false)
     case "held_unknown_speaker":
       return result(
         id

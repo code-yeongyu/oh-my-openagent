@@ -449,7 +449,7 @@ test("#given missing information #when the person is asked #then the answer expl
   ])
   // then
   expect(JSON.stringify(replies[0]?.content)).toMatch(/subject.*cite/i)
-  expect(JSON.stringify(replies[1]?.content)).toMatch(/conflict.*replaces/i)
+  expect(JSON.stringify(replies[1]?.content)).toMatch(/conflict.*skip/i)
   expect(JSON.stringify(replies[2]?.content)).toMatch(/speaker.*skip/i)
 })
 

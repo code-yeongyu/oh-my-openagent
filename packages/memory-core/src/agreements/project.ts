@@ -174,7 +174,9 @@ export function project(ops: readonly Op[], { threshold }: { threshold: number }
     if (op.op === "used" || op.op === "source") continue
     if (op.op === "refuse") {
       const prior = refused.get(op.id)
-      if (!prior || compareOps(op, prior) > 0) refused.set(op.id, op)
+      // Supplying the missing subject can reveal a conflict on the very same proposal.
+      const priority = Number(op.why === "conflict") - Number(prior?.why === "conflict")
+      if (!prior || (priority || compareOps(op, prior)) > 0) refused.set(op.id, op)
     }
     if (op.op === "new") admitted.add(op.id)
     if (op.op === "again") repeated.add(JSON.stringify([op.key, normalizeAgreementText(op.text)]))

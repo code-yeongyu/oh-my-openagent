@@ -1,5 +1,15 @@
 import { decideMessage, type AgreementAct, type Decision } from "./decide"
-import { locateQuote, fieldsOf, plain, repeated, reportedRule, ruleFields, sameSpeaker } from "./admission-match"
+import {
+  conflictHeld,
+  onlyReachChanged,
+  locateQuote,
+  fieldsOf,
+  plain,
+  repeated,
+  reportedRule,
+  ruleFields,
+  sameSpeaker,
+} from "./admission-match"
 import { messageKey, messageRuleId, type AgreementSpeaker, type HoldReason, type Op } from "./ops"
 import { project, type Projection, type Row } from "./project"
 import { encode, ended, speakerId, speakerName, type RowFields } from "./row-fields"
@@ -78,8 +88,8 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   const from = said.sender && speakerName(said.sender)
   const fields = ruleFields(candidate, from)
   const t = Date.parse(said.sentAt ?? "")
-  const ask = (why: HoldReason, text = fields && encode(fields)): AdmissionResult =>
-    text === undefined ? none(`held_${why}`) : question(why, text, messageId, Number.isFinite(t) ? t : now, ops)
+  const ask = (why: HoldReason, text = fields && encode(fields), target?: string): AdmissionResult =>
+    text === undefined ? none(`held_${why}`) : question(why, text, messageId, Number.isFinite(t) ? t : now, ops, target)
   if (said.origin !== "person" || !Number.isFinite(t)) return ask("unknown_speaker")
 
   const speaker: AgreementSpeaker = from === undefined ? "person" : `person:${speakerId(from)}`
@@ -115,7 +125,9 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
     // Both would apply again, the old rule and the one that replaced it.
     if (replaced(same, ops, view)) return ask("conflict", text)
     const scope = old ? (candidate.applies ?? same.scope) : same.scope
-    if (scope !== same.scope && same.by === "human") return ask("conflict")
+    if ((scope !== same.scope || !view.rows.includes(same)) && conflictHeld(ops, view, t, fieldsOf(same), same))
+      return none("held_conflict")
+    if (scope !== same.scope && same.by === "human") return ask("conflict", text, same.id)
     if (scope !== same.scope && t <= lastWord(same, ops)) return none("held_outdated")
     return landed(scope === same.scope ? "restated" : "superseded", decide({ op: "instruction", text, scope }), id)
   }
@@ -124,6 +136,10 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   const { aboutMessageId } = candidate
   if (!fields.about || (aboutMessageId !== undefined && !context.evidence(sessionId, aboutMessageId)))
     return ask("no_target")
+
+  const conflict = named(candidate.conflictsWith)
+  if (conflictHeld(ops, view, t, fields, old ?? conflict)) return none("held_conflict")
+  if (!old && conflict && onlyReachChanged(conflict, fields)) return none("unclear_action")
 
   const scope = candidate.applies ?? "project"
   const instruction = { op: "instruction", text: encode(fields), scope } as const
@@ -142,7 +158,7 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   }
   const { replaces, conflictsWith } = candidate
   if (replaces !== undefined || conflictsWith !== undefined || active.some((row) => clashes(row, fields)))
-    return ask("conflict")
+    return ask("conflict", instruction.text, conflict?.id ?? old?.id)
   return landed("admitted", decide(instruction))
 }
 
@@ -170,13 +186,22 @@ function landed(outcome: AdmissionOutcome, decision: Decision, id = firstId(deci
   return { outcome, ops, ...(id && { id }) }
 }
 
-function question(why: HoldReason, text: string, messageId: string, t: number, ops: readonly Op[]): AdmissionResult {
+function question(
+  why: HoldReason,
+  text: string,
+  messageId: string,
+  t: number,
+  ops: readonly Op[],
+  target?: string,
+): AdmissionResult {
   const key = messageKey(messageId, t)
   // Without a recorded time the key differs on every attempt, so the message itself decides.
-  const asked = ops.find((op) => op.op === "refuse" && op.text === text && JSON.parse(op.key)[0] === messageId)
+  const asked = ops.find(
+    (op) => op.op === "refuse" && op.why === why && op.text === text && JSON.parse(op.key)[0] === messageId,
+  )
   if (asked?.op === "refuse") return { ...none(`held_${why}`), id: asked.id }
   const id = messageRuleId(text, key)
-  return { outcome: `held_${why}`, id, ops: [{ op: "refuse", t, key, id, text, why }] }
+  return { outcome: `held_${why}`, id, ops: [{ op: "refuse", t, key, id, text, why, ...(target && { target }) }] }
 }
 
 function replaceable(old: Row, next: RowFields, scope: AgreementScope, from: string | undefined): boolean {

@@ -270,9 +270,10 @@ test("#given an older or unfitting message #when it asks to replace a rule #then
   expect(admit("now", { text: words, about: "C#", id: old?.id }).outcome).toBe("unclear_action")
   expect(admit("now", { text: words, about: "C#" }).outcome).toBe("held_conflict")
   expect(view().rows).toMatchObject([{ id: old?.id, text }])
-  expect(
-    admit("now", { text: words, about: "C#", except: ["docs"], replaces: old?.id, applies: "global" }).outcome,
-  ).toBe("superseded")
+  const global = { text: words, about: "C#", except: ["docs"], replaces: old?.id, applies: "global" } as const
+  expect(admit("now", global).outcome).toBe("held_conflict")
+  say("later", owner(words, 6))
+  expect(admit("later", global).outcome).toBe("superseded")
   expect(view().rows).toMatchObject([{ id: old?.id, scope: "global" }])
 })
 
@@ -301,8 +302,10 @@ test("#given a rule with an exception and an end #when a replacement leaves one 
   expect(admit("m", { ...next, until: "2027-03-01" }).outcome).toBe("held_conflict")
   expect(admit("m", { ...next, except: ["payments"] }).outcome).toBe("held_conflict")
   expect(view().rows).toMatchObject([{ id: old?.id, text }])
-  const all = admit("m", { ...next, except: ["Payments", "keys"], until: "2027-02-01" })
-  expect(all.outcome).toBe("superseded")
+  const all = { ...next, except: ["Payments", "keys"], until: "2027-02-01" }
+  expect(admit("m", all).outcome).toBe("held_conflict")
+  say("later", owner("Merge after a review with those limits", 6))
+  expect(admit("later", all).outcome).toBe("superseded")
   expect(view().rows).toHaveLength(1)
 })
 
@@ -330,7 +333,10 @@ test("#given a replaced rule #when a conversation repeats the old one #then the 
   expect(admit("again", { text: words, about: "code" }).ops).toEqual([])
   expect(view().refused).toMatchObject([{ text, why: "conflict" }])
   expect(view().rows).toMatchObject([{ id: next.id }])
-  expect(admit("again", { text: words, about: "code", replaces: next.id }).outcome).toBe("superseded")
+  const restore = { text: words, about: "code", replaces: next.id }
+  expect(admit("again", restore).outcome).toBe("held_conflict")
+  say("later", owner(words, 7))
+  expect(admit("later", restore).outcome).toBe("superseded")
   expect(view().rows).toMatchObject([{ id: old?.id }])
 })
 
@@ -421,4 +427,51 @@ test.each(["before", "inside"])("masking %s a clipped quote preserves both ends 
     expect(other.outcome).toBe("admitted")
     expect(copy.view().rows).toHaveLength(2)
   }
+})
+
+test("#given a conflict #when a fork names the same rule differently #then only a later message can settle it", () => {
+  // given
+  const first = ledger(rule(encode({ text: words, about: "code" })))
+  const [old] = first.view().rows
+  if (!old) throw Error("missing rule")
+  const message = "Write tests last for all changes. Keep notes short."
+  first.say("m", owner(message, 5))
+  first.admit("m", { text: "Write tests last", about: "changes", conflictsWith: old.id })
+
+  // when
+  const { say, admit, view } = ledger(...parseLog(first.ops.map(line).join("\n")).ops)
+  const change = { text: "Start with implementation", about: "code", replaces: old.id }
+  say("m", owner(message, 5))
+  say("early", owner(message, 4))
+  say("later", owner(message, 6))
+
+  // then
+  expect(admit("m", { ...change, source: { sessionId: "fork", messageId: "m" } }).outcome).toBe("held_conflict")
+  expect(admit("early", change).outcome).toBe("held_conflict")
+  expect(admit("m", { text: "Code first", about: "Changes!" }).outcome).toBe("held_conflict")
+  expect(admit("m", { text: "Implement first", about: "code" }).outcome).toBe("held_conflict")
+  expect(admit("m", { text: "Keep notes short", about: "notes" }).outcome).toBe("admitted")
+  expect(view().refused).toHaveLength(1)
+  expect(admit("later", change).outcome).toBe("superseded")
+})
+
+test("#given two speakers #when the same subject is in doubt for one #then the other can still make their own rule", () => {
+  // given
+  const { admit, say, view } = ledger(rule(encode({ text: words, about: "code" })))
+  const [old] = view().rows
+  const change = { text: "Write tests last", about: "code" }
+  say("mine", owner(change.text, 5))
+  say("theirs", { ...owner(change.text, 4), sender: partner })
+
+  // when
+  const missing = admit("mine", { ...change, aboutMessageId: "absent", conflictsWith: old?.id })
+  const held = admit("mine", { ...change, conflictsWith: old?.id })
+
+  // then
+  expect(missing.outcome).toBe("held_no_target")
+  expect(held.outcome).toBe("held_conflict")
+  expect(admit("mine", change).outcome).toBe("held_conflict")
+  expect(view().refused).toMatchObject([{ why: "conflict" }])
+  expect(admit("theirs", change).outcome).toBe("admitted")
+  expect(view().rows).toHaveLength(2)
 })
