@@ -1,9 +1,13 @@
 import {
   getPidLiveness as readPidLiveness,
   getProcessStartIdentity as readProcessStartIdentity,
+  launcherHostOwnership,
+  type ReservedRun,
   startIdentitiesProveReuse,
   type ProcessLiveness,
 } from "@oh-my-opencode/memory-core"
+
+import type { ReconcileContext } from "./run-reconciliation"
 
 export type RunProcessVerdict = "alive" | "dead" | "unknown" | "absent"
 
@@ -70,4 +74,11 @@ export async function waitUntil(deadlineAt: number, now: () => number, signal?: 
     }, delay)
     signal?.addEventListener("abort", onAbort, { once: true })
   })
+}
+
+/** The shared rule (memory-core reflection/launcher-host.ts): only a launcher on this machine may be released here. */
+export async function launcherIsLocal(context: ReconcileContext, active: ReservedRun): Promise<boolean> {
+  if (active.launcherHostname === undefined) return false
+  const record = { hostname: active.launcherHostname, machineId: active.launcherMachineId }
+  return (await launcherHostOwnership(record, context)) === "local"
 }

@@ -16,6 +16,9 @@ const write = (name: string, text: string) => {
   writeFileSync(path, text)
 }
 const extension = "packages/omo-senpi/plugin/extensions/demo.js"
+// build-extension.mjs copies what build-remote-sdk.ts makes, and the proof deletes both first: the order counts.
+const remoteSdk = "packages/omo-native/bin/lib/remote-sdk.generated.js"
+const remoteSdkCopy = "packages/omo-senpi/plugin/runtime/remote-sdk/sdk.js"
 // The release-written config schema (#13256): the fixture generator writes it from schema-source.txt, which the pin
 // already changed after its last release, so the pin's committed copy is stale and the stamp must refresh it.
 const schema = "assets/omo.schema.json"
@@ -63,6 +66,8 @@ beforeAll(() => {
   )
   write(extension, "1.0.0")
   write(chunk("1.0.0"), "1.0.0")
+  write(remoteSdk, "1.0.0")
+  write(remoteSdkCopy, "1.0.0")
   write(bundleInputs, bundleInputsMap("1.0.0"))
   write(
     "packages/omo-senpi/plugin/scripts/bundle-inputs.mjs",
@@ -85,6 +90,7 @@ beforeAll(() => {
       fs.writeFileSync('${extension}',v);
       for(const old of chunks()) fs.rmSync(old);
       fs.writeFileSync(chunk(v),v);
+      fs.copyFileSync('${remoteSdk}','${remoteSdkCopy}');
     }`,
   )
   write("schema-source.txt", "since the last release\n")
@@ -96,7 +102,11 @@ beforeAll(() => {
     fs.writeFileSync(dir+'/omo.schema.json',fs.readFileSync('schema-source.txt'));`,
   )
   write("script/build-service-auth.ts", "export {}")
-  write("script/build-remote-sdk.ts", "export {}")
+  write(
+    "script/build-remote-sdk.ts",
+    `import fs from 'node:fs';
+    fs.writeFileSync('${remoteSdk}',JSON.parse(fs.readFileSync('package.json','utf8')).version);`,
+  )
   write("script/build-codex-install.ts", "export {}")
   write("packages/omo-senpi/plugin/scripts/build-install.mjs", "export {}")
   write(
@@ -136,6 +146,8 @@ test.each([
       if (variant !== "unchanged-platform" || !path.includes("oh-my-opencode-linux")) write(path, '{"version":"1.0.1"}')
     }
     write(extension, variant === "forged-runtime" ? "stale" : "1.0.1")
+    write(remoteSdk, "1.0.1")
+    write(remoteSdkCopy, "1.0.1")
     if (variant !== "kept-old-chunk") rmSync(join(repo, chunk("1.0.0")))
     if (variant !== "dropped-new-chunk") write(chunk("1.0.1"), "1.0.1")
     if (variant !== "stale-bundle-inputs") write(bundleInputs, bundleInputsMap("1.0.1"))

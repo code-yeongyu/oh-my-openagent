@@ -11,6 +11,7 @@ import {
   readSetupSuggestionCache,
   setupDetectInputStats,
 } from "../bin/lib/setup-detect-cache.js"
+import { FAKE_ENGINE_MODULE } from "./fake-engine.fixture"
 
 // The launcher answers the interactive banner's sibling-credential hint from a small cache instead
 // of blocking on live detection. These tests pin that contract through the real surfaces: the
@@ -66,7 +67,7 @@ function createFixture(): Fixture {
       exports: { ".": "./dist/index.js", "./runtime-manifest.json": "./dist/bundle/runtime-manifest.json" },
     }),
   )
-  write(join(senpiRoot, "dist", "index.js"), "export const fixture = true\n")
+  write(join(senpiRoot, "dist", "index.js"), FAKE_ENGINE_MODULE)
   // The fake engine records its spawn, so a launch that never blocked on detection can still prove
   // the engine ran.
   write(

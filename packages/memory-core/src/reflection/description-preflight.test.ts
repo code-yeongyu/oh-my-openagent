@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it } from "bun:test"
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test"
 import { realpathSync } from "node:fs"
-import { mkdtemp, readFile, writeFile } from "node:fs/promises"
+import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { removeTree } from "../../../../test-support/remove-tree"
@@ -22,6 +22,33 @@ const body = "\n# Durable note\r\n\r\nBody stays byte-identical.  \r\n"
 const oversized = `${"summary ".repeat(139)}ending`
 const author = { agentId: "agent-one", authorName: "Reflection Agent", authorEmail: "reflection@omo.local" }
 
+const preparedRepos = new Map<string, string>()
+let preparedRoot: string
+beforeAll(async () => {
+  preparedRoot = await mkdtemp(join(tmpdir(), "description-seeds-"))
+  for (const [existing, baseContent] of [
+    [true, renderMemoryFile({ description: "a".repeat(937) }, body)],
+    [false, renderMemoryFile({ description: "a".repeat(937) }, body)],
+    [true, renderMemoryFile({ description: oversized }, body)],
+  ] as const) {
+    const parent = new GitMemoryRepo({
+      dir: join(preparedRoot, String(preparedRepos.size)),
+      agentId: author.agentId,
+    })
+    await parent.init({
+      seedFiles: [
+        {
+          relativePath: "reference/base.md",
+          content: renderMemoryFile({ description: "Base" }, "base\n"),
+        },
+        ...(existing ? [{ relativePath: path, content: baseContent }] : []),
+      ],
+    })
+    preparedRepos.set(JSON.stringify([existing, baseContent]), parent.dir)
+  }
+})
+afterAll(() => removeTree(preparedRoot, { maxRetries: 10, retryDelay: 200 }))
+
 async function fixture(
   content: string,
   existing = true,
@@ -30,12 +57,9 @@ async function fixture(
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "description-preflight-")))
   roots.push(root)
   const parent = new GitMemoryRepo({ dir: join(root, "memory"), agentId: author.agentId })
-  await parent.init({
-    seedFiles: [
-      { relativePath: "reference/base.md", content: renderMemoryFile({ description: "Base" }, "base\n") },
-      ...(existing ? [{ relativePath: path, content: baseContent }] : []),
-    ],
-  })
+  const prepared = preparedRepos.get(JSON.stringify([existing, baseContent]))
+  if (prepared === undefined) throw new Error("missing prepared description repository")
+  await cp(prepared, parent.dir, { recursive: true })
   const worktree = await createReflectionWorktree(parent, "description", join(root, "worktrees"))
   const child = new GitMemoryRepo({ dir: worktree.dir, agentId: author.agentId })
   await writeFile(join(worktree.dir, path), content)

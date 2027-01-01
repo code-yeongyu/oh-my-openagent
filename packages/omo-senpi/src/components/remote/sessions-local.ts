@@ -14,7 +14,7 @@ export const defaultLocalThreadHost = async (connect: ThreadSocketConnect): Prom
   (await import("#omo-thread-client-runtime")).createLiveThreadSurface(undefined, { connect, enumerations: new Map() })
 
 export type LocalOpen =
-  | { readonly kind: "ok"; readonly key: string }
+  | { readonly kind: "ok"; readonly key: string; readonly cwd?: string }
   | { readonly kind: "error"; readonly error: ThreadToolFailure }
   | RemoteFailure
 
@@ -50,5 +50,5 @@ export async function openOnThisDevice(
   if (opened.kind === "error") return opened
   // The session's durable id is its handle: this device's own endpoint serves every member on it by that id, while the
   // service's listing (which may not carry this device's sessions at all) and its relay never reach it.
-  return { kind: "ok", key: opened.thread.thread_id }
+  return { kind: "ok", key: opened.thread.thread_id, cwd: opened.thread.cwd }
 }
