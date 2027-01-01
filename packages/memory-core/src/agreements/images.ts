@@ -1,7 +1,7 @@
 import { appendLog, parseLog, type Op } from "./ops"
 import { parseAgreementEventLine } from "./events"
 import type { Sighting } from "./sightings"
-import { draw, takeOver, unionPictures, waitingRows } from "./picture"
+import { draw, settlePicture, takeOver, unionPictures, waitingRows } from "./picture"
 import { project } from "./project"
 import { DEFAULT_AGREEMENTS_POLICY } from "./types"
 
@@ -28,17 +28,14 @@ export function renderChange(
   }
 }
 
-// Settlement has no policy of its own. Compare both inputs under the same
-// policy and keep the committed bytes when the union contributes nothing.
 export function settleImages(head: Images, before: Images): RequiredImages {
-  const merged = renderChange(before, { ops: [] })
-  if (
-    head.log === merged.log &&
-    head.picture !== undefined &&
-    merged.picture === renderChange(head, { ops: [] }).picture
-  )
-    return { log: head.log, picture: head.picture }
-  return merged
+  const { ops, migration } = ledgerInput(before)
+  const log = appendLog(before.log ?? "", migration)
+  const picture =
+    log === head.log && head.picture !== undefined
+      ? settlePicture(head.picture, before.picture, ops)
+      : draw(before.picture, ops)
+  return { log, picture }
 }
 
 export type RequiredImages = { log: string; picture: string }

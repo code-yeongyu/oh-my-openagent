@@ -158,62 +158,81 @@ test("S3 restores a missing receipt but leaves row-only edits for the next write
 })
 
 for (const boundary of ["index", AGREEMENTS_PATH]) {
-  test.each(["line", "description"])(
-    `#given checkout stopped after ${boundary} #when a personal %s is staged only #then recovery preserves it`,
+  test.each(["line", "description", "rule edit"])(
+    `#given checkout stopped after ${boundary} #when only the index holds a %s #then recovery preserves it`,
     async (edit) => {
       // given
-      const { a } = await devices()
+      const { a, sync } = await devices()
       const stopped = interrupt(a, boundary)
       await command(a, { op: "add", scope: "global", text: "Review" })
       stopped()
       const head = await a.head()
       const file = join(a.dir, AGREEMENTS_PATH)
-      const old = await readFile(file, "utf8")
+      const old = await a.show("HEAD", AGREEMENTS_PATH)
       const updated =
         edit === "line"
           ? old + "Draft from the review\n"
-          : old.replace("description: Agreements", "description: Draft for review")
+          : edit === "rule edit"
+            ? old.replace("Build", "Personal edit")
+            : old.replace("description: Agreements", "description: Draft for review")
       expect(updated).not.toBe(old)
       await writeFile(file, updated)
       await a.git.run(["add", "--", AGREEMENTS_PATH])
       await a.git.run(["restore", "--source=HEAD", "--worktree", "--", AGREEMENTS_PATH])
       const staged = await a.pathState.capture(AGREEMENTS_PATH)
       // when
-      await expect(command(a, { op: "add", scope: "global", text: "Other" })).rejects.toThrow(/staged.*agreements/i)
+      if (edit === "rule edit") await expect(sync()).rejects.toThrow(/staged.*agreements/i)
+      else
+        await expect(command(a, { op: "add", scope: "global", text: "Other" })).rejects.toThrow(/staged.*agreements/i)
       // then
       expect(await a.head()).toBe(head)
       expect(await a.pathState.capture(AGREEMENTS_PATH)).toEqual(staged)
     },
   )
 
-  test(`#given checkout stopped after ${boundary} #when recovery runs without settings #then the committed threshold stands`, async () => {
-    // given
-    const { a } = await devices()
-    await command(a, { op: "ack", id })
-    const stopped = interrupt(a, boundary)
-    const source = { sessionId: "review", messageId: "first" }
-    await changeLedger(
-      a,
-      author,
-      (ops) =>
-        decideMessage(
-          ops,
-          { op: "breach", id, source, sentAt: Date.parse("2026-12-02") },
-          { threshold: 1, limit: 128 },
-        ),
-      { threshold: 1 },
-    )
-    stopped()
-    const head = await a.head()
-    const picture = await a.show("HEAD", AGREEMENTS_PATH)
-    expect(picture).toContain("status: needs-human")
-    // when
-    await settleLedger(a.dir)
-    // then
-    expect(await a.head()).toBe(head)
-    expect(await readFile(join(a.dir, AGREEMENTS_PATH), "utf8")).toBe(picture)
-    expect(await a.status()).toBe("")
-  })
+  test.each(["settlement", "sync with a comment"])(
+    `#given checkout stopped after ${boundary} #when %s runs without settings #then the committed threshold stands`,
+    async (mode) => {
+      // given
+      const { a, sync } = await devices()
+      await command(a, { op: "ack", id })
+      const stopped = interrupt(a, boundary)
+      const source = { sessionId: "review", messageId: "first" }
+      await changeLedger(
+        a,
+        author,
+        (ops) =>
+          decideMessage(
+            ops,
+            { op: "breach", id, source, sentAt: Date.parse("2026-12-02") },
+            { threshold: 1, limit: 128 },
+          ),
+        { threshold: 1 },
+      )
+      stopped()
+      const head = await a.head()
+      const picture = await a.show("HEAD", AGREEMENTS_PATH)
+      expect(picture).toContain("status: needs-human")
+      // when
+      const log = await a.show("HEAD", AGREEMENTS_LOG_PATH)
+      if (mode === "settlement") await settleLedger(a.dir)
+      else {
+        await appendFile(join(a.dir, AGREEMENTS_PATH), "Keep this comment\n")
+        await sync()
+      }
+      // then
+      if (mode === "settlement") {
+        expect(await a.head()).toBe(head)
+        expect(await readFile(join(a.dir, AGREEMENTS_PATH), "utf8")).toBe(picture)
+      } else {
+        const saved = await a.show("HEAD", AGREEMENTS_PATH)
+        expect(saved).toContain("Keep this comment")
+        expect(saved).toContain("status: needs-human")
+        expect(await a.show("HEAD", AGREEMENTS_LOG_PATH)).toBe(log)
+      }
+      expect(await a.status()).toBe("")
+    },
+  )
 }
 
 test("#given committed opaque lines #when checkout stops at HEAD #then recovery recognizes the old index", async () => {

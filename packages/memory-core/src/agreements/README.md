@@ -140,7 +140,11 @@ update fails. Readers use the requested commit and never repair files.
 Before a ledger write, ordinary facts planning or sync capture, the writer
 checks the checkout under the memory writer lock using a fresh repository.
 If a log line or EVENT from HEAD is missing from the index or
-working files, it restores both files from their union. A difference in
+working files, it restores both files from their union. When the log is
+unchanged, recovery keeps the committed rule rows and their flags even if
+someone added a comment. The index may still hold the exact previous
+commit's list after an interruption. A new staged edit to a generated rule
+stops recovery so the person can commit or unstage it. A difference in
 derived rows alone waits for the next drawing.
 
 There is a window after HEAD moves and before the index catches up. A plain

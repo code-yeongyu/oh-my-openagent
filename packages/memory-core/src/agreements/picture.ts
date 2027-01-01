@@ -52,20 +52,25 @@ export function pictureDiagnostics(content: string) {
   return inspect(content).bad
 }
 
-// The union takes annotations and the header from the working file. A
-// description edited only in the index is valid frontmatter but would vanish.
+// A marked row is derived and cannot be imported as a new operation. Do
+// not discard a person's staged wording just because it parses as a row.
 export function stagedPictureEdit(index: string, head?: string, work?: string) {
-  const { bad, file } = inspect(index)
+  const { bad, file, rows } = inspect(index)
+  const committed = new Set(inspect(head).rows.map((row) => row.raw))
+  if (rows.some(({ item, raw }) => item.log && !committed.has(raw))) return true
   if (bad.length) return true
   if (!file || index === work) return false
   const header = index.slice(0, index.length - file.body.length)
   return !head?.startsWith(header) && !work?.startsWith(header)
 }
 
-export function waitingRows(picture: string | undefined, ops: readonly Op[]): AgreementItem[] {
-  const { rows } = inspect(picture)
+function pendingRows(rows: ReturnType<typeof inspect>["rows"], ops: readonly Op[]) {
   const known = new Set(currentHistory(ops).flatMap((op) => ("id" in op && creation(op) ? [op.id] : [])))
-  return rows.flatMap(({ item }) => (item.log && !known.has(item.id) ? [item] : []))
+  return rows.filter(({ item }) => item.log && !known.has(item.id))
+}
+
+export function waitingRows(picture: string | undefined, ops: readonly Op[]): AgreementItem[] {
+  return pendingRows(inspect(picture).rows, ops).map(({ item }) => item)
 }
 
 export function corrections(pre?: string, post?: string): Sighting[] {
@@ -114,8 +119,33 @@ export function draw(
       live.map((row) => ({ ...row, log: row.literal ? "l" : "s" })),
       [...pending.map((row) => row.raw), ...other, ...serializeAgreementEvents(events)],
     ) + "\n"
+  return renderPicture(file, body)
+}
+
+function renderPicture(file: ReturnType<typeof pictureFile> | undefined, body: string) {
   const header = file ? stampReceipt(file, file.frontmatter, body, undefined) : { description: AGREEMENTS_DESCRIPTION }
   return renderMemoryFile(header, body)
+}
+
+// With no new operations the committed rows are authoritative, including
+// flags calculated with a threshold that background sync does not know.
+export function settlePicture(committed: string, incoming: string | undefined, ops: readonly Op[]) {
+  const prior = inspect(committed)
+  const { file, rows, other } = inspect(incoming)
+  const saved = new Set(prior.rows.map((row) => row.raw))
+  const extra = pendingRows(rows, ops).filter(({ raw }) => !saved.has(raw))
+  const events = new Set(prior.receipts)
+  for (const op of ops) if (op.op === "used") events.add(op.ev)
+  if (
+    !extra.length &&
+    events.size === prior.receipts.size &&
+    JSON.stringify(other) === JSON.stringify(prior.other) &&
+    JSON.stringify(file?.frontmatter) === JSON.stringify(prior.file?.frontmatter)
+  )
+    return committed
+  const lines = [...prior.rows, ...extra].map((row) => row.raw)
+  const body = [...lines, ...other, ...serializeAgreementEvents([...events])]
+  return renderPicture(file, body.join("\n") + "\n")
 }
 
 // Keep the current header and annotations.

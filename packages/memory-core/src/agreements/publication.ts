@@ -61,6 +61,13 @@ async function checkout(repo: GitMemoryRepo, paths: Awaited<ReturnType<typeof ta
 
 type Change<T> = (before: Images) => Promise<{ value: T; images?: RequiredImages; message: string; receipt?: boolean }>
 
+// Before the first index setter the staged picture is still the previous
+// commit's exact blob. Distinguish that interrupted checkout from an edit.
+async function previousPicture(repo: GitMemoryRepo, parent: string, oid?: string) {
+  const result = await repo.git.result(["rev-parse", "--verify", "-q", parent + "^:" + AGREEMENTS_PATH])
+  return result.code === 0 && result.stdout.trim() === oid
+}
+
 // Caller holds memory-write for the whole operation, including ordinary facts planning or sync capture.
 export async function settleLedger(dir: string) {
   const repo = new GitMemoryRepo({ dir, agentId: "agreements" })
@@ -88,8 +95,8 @@ export async function publish<T>(repo: GitMemoryRepo, author: GitCommitAuthor, c
       index.picture !== head.picture &&
       index.picture !== released &&
       index.picture &&
-      (change || index.picture !== work.picture) &&
-      stagedPictureEdit(index.picture, head.picture, work.picture)
+      stagedPictureEdit(index.picture, head.picture, work.picture) &&
+      (change || !(await previousPicture(repo, parent, states.get(AGREEMENTS_PATH)?.index?.oid)))
     if (foreignLog || foreignPicture) {
       if ((await repo.head()) !== parent) continue
       throw new Error("Keep staged changes to agreements. Commit or unstage them before retrying.")
