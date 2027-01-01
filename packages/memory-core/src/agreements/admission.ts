@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util"
 import { coversArea, replacementArea } from "./admission-area"
 import { cause, effectiveLog } from "./effective-log"
-import { question, answerQuestion, citations } from "./questions"
+import { question, answerQuestion } from "./questions"
 import { decideMessage, type AgreementAct, type Decision } from "./decide"
 import {
   fieldsOf,
@@ -59,7 +59,6 @@ export interface AdmissionContext {
   readonly now?: number
   /** The independent check found no subject in the conversation. */
   readonly missingMatter?: boolean
-  readonly dispute?: readonly string[]
   evidence(sessionId: string, messageId: string): AdmissionEvidence | undefined
 }
 
@@ -120,21 +119,6 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   const options = { threshold: policy.needsHumanThreshold, limit: policy.maxItems, now }
   const view = project(log, options)
   const { action, replaces, applies, id, conflictsWith } = candidate
-  if (context.dispute) {
-    const target = replaces ?? conflictsWith ?? id
-    // A prior message may already have extended this rule. The dispute still names its original id.
-    const rule = target && view.rules.get(target)
-    if (!rule || rule.state === "gone" || !sameSpeaker(rule, from)) return none("unknown_rule")
-    const quotes = context.dispute.map((q) => locateQuote(q, said.text)?.quote)
-    if (!quotes.every((q) => q !== undefined)) return none("held_not_said")
-    return question(
-      "conflict",
-      encode(supplied ?? fieldsOf(rule)),
-      { ...evidence, quote: citations(quotes) },
-      ops,
-      target,
-    )
-  }
   const result = answering ? answerQuestion(candidate, view, ops, now, from, t, quote, admit) : admit()
   if (!result.ops.length || result.ops.every((op) => op.op === "refuse")) return result
   const after = project([...context.ops, ...result.ops], options)
@@ -196,6 +180,10 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
       if (!about) return none("held_no_target")
       const before = fieldsOf(rule)
       const { date, source } = candidate
+      if (before.about && Array.from(about).length > 120) {
+        const summary = Array.from(about).slice(0, 119).join("") + "…"
+        return ask("conflict", encode({ ...before, about: summary }), rule.id)
+      }
       if (coversArea(before, about)) {
         candidate = { action: "restate", date, source, quote, id: rule.id }
       } else {

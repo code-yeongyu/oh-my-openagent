@@ -1,62 +1,81 @@
-import { admitAgreement, type AdmissionContext } from "./admission"
-import { locateQuote, ruleFields } from "./admission-match"
-import { messageKey, messageRuleId } from "./ops"
+import { plainText } from "../display-text"
+import { coversArea } from "./admission-area"
+import { fieldsOf, locateQuote, ruleFields, sameSpeaker } from "./admission-match"
+import type { AdmissionContext } from "./admission"
+import { citations } from "./questions"
+import { messageKey } from "./ops"
 import { project } from "./project"
-import { instruction, sameProposal } from "./proposal"
-import type { AgreementProposal } from "./record"
+import { instruction, overlaps, sameInstruction } from "./proposal"
+import type { AgreementProposal, ProposalGroup } from "./record"
+import { agreementDisplayText } from "./render"
 import { encode, speakerName } from "./row-fields"
 
 // Resolve the finished extraction against one ledger, before any provisional edit can move an id.
 export function agreementDisputes(
   records: AgreementProposal[],
   capacity: Omit<AdmissionContext, "evidence"> | undefined,
-  now: number,
 ) {
-  const result = new Map<AgreementProposal, string[] | null>()
+  const result = new Map<AgreementProposal, ProposalGroup | null>()
   if (!capacity) return result
   const rows = project(capacity.ops, { threshold: capacity.policy.needsHumanThreshold }).rows
   const members = records.flatMap((record) => {
     const { candidate, evidence } = record
     const { action, replaces, conflictsWith, id, source } = candidate
-    if (action !== "new" && action !== "extend" && action !== "restate") return []
     const target = action === "new" ? (replaces ?? conflictsWith) : id
     const row = rows.find((r) => target && r.ids.includes(target))
     const said = evidence(source.sessionId, source.messageId)
     const quote = locateQuote(candidate.quote, said?.text)
     if (!quote || said?.origin !== "person" || !said.sentAt) return []
-    const fields = action === "new" && ruleFields(candidate, said.sender && speakerName(said.sender))
+    const from = said.sender && speakerName(said.sender)
+    if (row && !sameSpeaker(row, from)) return []
+    const fields = action === "new" && ruleFields(candidate, from)
     const text = fields ? encode(fields) : row?.text
     if (!text) return []
-    const t = Date.parse(said.sentAt)
-    const key = messageKey(source.messageId, t)
-    const claim = { key, t, text, id: messageRuleId(text, key), span: quote.span }
-    const { outcome, checkReplacement, ops } = admitAgreement(candidate, { ...capacity, now, evidence })
-    const conflict = outcome === "held_conflict"
-    const change = conflict || outcome === "superseded"
-    if (row && !change && outcome !== "restated" && outcome !== "repeated" && outcome !== "held_no_target") return []
-    return [
-      { row, record, claim, name: instruction(text), change, held: conflict && !checkReplacement && ops.length > 0 },
-    ]
+    const key = messageKey(source.messageId, Date.parse(said.sentAt))
+    return [{ record, c: candidate, key, row, target, quote, name: instruction(text) }]
   })
-  for (const group of Map.groupBy(members, (m) => JSON.stringify([m.claim.key, m.row?.id])).values()) {
-    group.sort(
-      (a, b) =>
-        a.claim.span[0] - b.claim.span[0] ||
-        JSON.stringify(a.record.candidate).localeCompare(JSON.stringify(b.record.candidate)),
-    )
-    const first = group.find((m) => m.held) ?? group[0]
-    if (!first?.row || (group.length === 1 ? !first.held : !group.some((m) => m.change))) continue
-    // A copy of any held clause stays held, even when it drops or changes the target.
-    for (const m of members) {
-      if (m.row === first.row || result.has(m.record)) continue
-      const name = m.row ? m.name : { ...m.name, about: undefined }
-      if (group.some((held) => sameProposal(held.claim, m.claim, held.name, name))) result.set(m.record, null)
+  members.sort((a, b) => a.quote.span[0] - b.quote.span[0] || JSON.stringify(a.c).localeCompare(JSON.stringify(b.c)))
+  // At most 32 proposals. Grow each component until no further clause links to any member.
+  const pending = new Set(members)
+  for (const first of pending) {
+    const group = new Set([first])
+    pending.delete(first)
+    for (const a of group) {
+      for (const b of pending) {
+        if (a.key !== b.key) continue
+        const copy =
+          (a.row || b.row) &&
+          a.target !== b.target &&
+          a.c.action === b.c.action &&
+          a.c.applies === b.c.applies &&
+          a.c.until === b.c.until &&
+          JSON.stringify(a.c.except) === JSON.stringify(b.c.except) &&
+          sameInstruction(a.name, b.name) &&
+          overlaps(a.quote.span, b.quote.span)
+        if (!(a.row && a.row === b.row) && !copy) continue
+        group.add(b)
+        pending.delete(b)
+      }
     }
-    for (const { record } of group) result.set(record, null)
-    result.set(
-      first.record,
-      group.map((m) => m.record.candidate.quote),
-    )
+    if (group.size === 1) continue
+    const parts = members.filter((m) => group.has(m))
+    for (const m of group) result.set(m.record, null)
+    const quotes = [...new Set(parts.map((m) => m.quote.quote))]
+    if (first.row && parts.every((m) => m.row === first.row && m.c.action === "extend")) {
+      const before = fieldsOf(first.row)
+      const areas = [...new Set(parts.map((m) => m.c.about ?? ""))].filter((area) => !coversArea(before, area))
+      const about = areas.find((a) => a.toLowerCase() === "everywhere") ?? (areas.join(", ") || first.c.about)
+      result.set(first.record, { about, quotes })
+    } else {
+      const rules = parts.flatMap((m) => (m.row ? [agreementDisplayText(m.row)] : []))
+      result.set(first.record, {
+        kind: "contradiction",
+        date: first.c.date,
+        sessionId: first.c.source.sessionId,
+        rules: citations(rules),
+        quotes: citations(quotes.map(plainText)),
+      })
+    }
   }
   return result
 }

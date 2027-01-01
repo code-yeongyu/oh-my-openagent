@@ -149,6 +149,7 @@ type ClaimedApplyOptions = Extraction & {
   readonly repo: GitMemoryRepo
   readonly recheck?: () => Promise<Extraction>
   readonly agreementsPolicy?: AgreementsPolicy
+  readonly notifyAgreement?: (sessionId: string, message: string) => void
   readonly people: FactsPeopleRouting
   readonly identity: MemoryIdentity
   readonly logger?: ComponentLogger
@@ -213,7 +214,7 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
           slugs: tie.slugs.join(","),
           chosen: tie.chosen,
         }),
-      onAgreementEvent: (event) => logAgreementEvent(logger, ledger.batchId, event),
+      onAgreementEvent: (event) => logAgreementEvent(logger, ledger.batchId, event, options.notifyAgreement),
       publishRecovery: async (applyRecovery) => {
         await updateRunLedger(`${options.runDir}/ledger.json`, {
           headBeforeApply: applyRecovery.headBeforeApply,
@@ -228,8 +229,20 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
   return result.outcome === "no_facts" ? { outcome: "unchanged" } : result
 }
 
-function logAgreementEvent(logger: ComponentLogger | undefined, batchId: string, event: AgreementEvent): void {
+function logAgreementEvent(
+  logger: ComponentLogger | undefined,
+  batchId: string,
+  event: AgreementEvent,
+  notify?: ClaimedApplyOptions["notifyAgreement"],
+): void {
   switch (event.kind) {
+    case "contradiction":
+      logger?.warn("Contradictory agreement proposals left the rule unchanged", { batchId })
+      notify?.(
+        event.sessionId,
+        `You said two different things about this rule: ${event.rules}. “${event.quotes}” It stays as it is. Tell me which one applies.`,
+      )
+      return
     case "evicted":
       logger?.warn("agreement ledger full: evicted the oldest unreaffirmed agreement", {
         batchId,

@@ -1,3 +1,4 @@
+import { locateQuote } from "../agreements/admission-match"
 import { admitAgreement, proposedId } from "../agreements/admission"
 import {
   BatchExtensions,
@@ -42,7 +43,12 @@ export function renderAgreementsTarget(
   for (const record of records) {
     if ("candidate" in record) {
       const { candidate: proposal, evidence } = record
-      const mapped = { ...proposal }
+      const group = typeof record.check === "object" && record.check.group
+      if (group && "kind" in group) {
+        events.push(group)
+        continue
+      }
+      const mapped = group ? { ...proposal, about: group.about } : { ...proposal }
       const verdict = typeof record.check === "object" ? record.check.verdict : record.check
       for (const field of ["id", "replaces", "conflictsWith"] as const) {
         const id = proposal[field]
@@ -50,10 +56,7 @@ export function renderAgreementsTarget(
       }
       const target = proposal.replaces ?? proposal.conflictsWith ?? proposal.id
       const scope = typeof record.check === "object" ? record.check.scope : target && aliases.get(target)?.scope
-      const candidate = resolveAgreementTargets(verdict === "conflict" ? mapped : extensions.resolve(mapped), {
-        ops,
-        policy,
-      })
+      const candidate = resolveAgreementTargets(extensions.resolve(mapped), { ops, policy })
       const current = scope && typeof candidate !== "string" && targetScope(candidate, { ops, policy })
       if (typeof candidate === "string" || (current && current !== scope)) {
         record.onRefused()
@@ -65,8 +68,6 @@ export function renderAgreementsTarget(
         evidence,
         picture: before.picture,
         missingMatter: verdict === "no_target",
-        dispute:
-          typeof record.check === "object" && record.check.verdict === "conflict" ? record.check.quotes : undefined,
       })
       // A question or repetition at extraction can become a change against a different ledger.
       if (verdict === "bypass" && needsAgreementCheck(decision)) continue
@@ -95,6 +96,14 @@ export function renderAgreementsTarget(
       }
       extensions.record(candidate, decision)
       ops.push(...decision.ops)
+      const source = group && decision.ops.find((o) => o.op === "source")
+      if (group && source) {
+        const text = evidence(proposal.source.sessionId, proposal.source.messageId)?.text
+        for (const q of group.quotes.slice(1)) {
+          const found = locateQuote(q, text)
+          if (found) ops.push({ ...source, span: found.span, quote: Array.from(found.quote).slice(0, 240).join("") })
+        }
+      }
       continue
     }
     const message = agreementMessageOf(record)

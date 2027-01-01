@@ -29,6 +29,7 @@ export interface FactsExtractorRunnerOptions {
   readonly resolveModelRegistry: () => SenpiModelRegistryPort<SenpiModelPort> | undefined
   readonly resolveSessionModel?: () => ReflectionSessionModel | undefined
   readonly logger?: ComponentLogger
+  readonly notifyAgreement?: (sessionId: string, message: string) => void
   readonly env?: NodeJS.ProcessEnv
   readonly deadlineMs?: number
   readonly terminationGraceMs?: number

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url"
 import {
   AGREEMENTS_PATH,
   GitMemoryRepo,
+  line,
   type FactsQueue,
   agreementId,
   parseAgreementsLedger,
@@ -654,4 +655,55 @@ test("the facts payload omits an ended rule while the ledger keeps its count", a
   // then
   expect(payload.agreements).toEqual([])
   expect((await readLedger(repo)).rows[0]?.n).toBe(2)
+})
+
+test("#given one contradiction #when the run ends #then the person sees it once and the ledger stays unchanged", async () => {
+  // given
+  const { root, identity, queue } = await fixture()
+  const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
+  const content =
+    line({ op: "new", t: 1, id: MONITOR_ID, text: 'Label [about "reports"]', scope: "project", key: "old" }) + "\n"
+  await repo.init({ seedFiles: [{ relativePath: "agreements.ops", content }] })
+  const before = await repo.head()
+  const quotes = ["Always label reports everywhere.", "Never label reports."]
+  await enqueueRule(queue, identity.id, "m2", quotes.join(" "))
+  const notices: string[][] = []
+  expect((await readLedger(repo)).rows.map((r) => r.id)).toEqual([MONITOR_ID])
+  const createRunner = (): InProcessRunnerLike => ({
+    start: async (spec: ChildSpec) => {
+      if (spec.toolAllowlist?.includes(FACTS_AGREEMENT_TOOL_NAME)) {
+        const tool = (spec.memberScopedTools as readonly AgreementToolLike[] | undefined)?.find(
+          (t) => t.name === FACTS_AGREEMENT_TOOL_NAME,
+        )
+        if (!tool) throw Error("Missing tool")
+        for (const [i, quote] of quotes.entries())
+          await tool.execute(String(i), {
+            source: { sessionId: "session-1", messageId: "m2" },
+            date: "2026-08-10",
+            action: "new",
+            text: i ? "Never label" : "Label",
+            applies: "global",
+            about: "reports",
+            quote,
+            ...(i ? { conflicts_with: MONITOR_ID } : { replaces: MONITOR_ID }),
+          })
+      }
+      return handle(spec)
+    },
+  })
+  const runner = new FactsExtractorRunner(
+    runnerOptions(root, identity, queue, "empty", {
+      createRunner,
+      notifyAgreement: (session, message) => notices.push([session, message]),
+    }),
+  )
+  // when
+  const result = await runner.launchPending()
+  await runner.launchPending()
+  // then
+  expect(notices).toHaveLength(1)
+  expect(notices[0]?.[0]).toBe("session-1")
+  for (const text of ["Label", ...quotes]) expect(notices[0]?.[1]).toContain(text)
+  expect(result.status).toBe("no_facts")
+  expect(await repo.head()).toBe(before)
 })

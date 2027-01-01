@@ -32,27 +32,27 @@ export async function checkAgreements(
   const extensions = new BatchExtensions()
   const ops = [...(capacity?.ops ?? [])]
   const policy = capacity?.policy ?? DEFAULT_AGREEMENTS_POLICY
-  const parsed = parseAgreementProposalsJsonl(raw, payload, () => {})
-  const records = [...new Map(parsed.map((record) => [factsRecordsHash([], [record]), record])).values()]
-  const grouped = agreementDisputes(records, capacity, Date.now())
+  const records = parseAgreementProposalsJsonl(raw, payload, () => {})
+  const grouped = agreementDisputes(records, capacity)
   for (const record of records) {
-    const dispute = grouped.get(record)
-    if (dispute === null) continue
-    const candidate = resolveAgreementTargets(dispute ? record.candidate : extensions.resolve(record.candidate), {
-      ops,
-      policy,
-    })
+    const group = grouped.get(record)
+    if (group === null) continue
+    const key = factsRecordsHash([], [record])
+    if (group && "kind" in group) {
+      checks[key] = { verdict: "bypass", group }
+      continue
+    }
+    const original = group ? { ...record.candidate, about: group.about } : record.candidate
+    const candidate = resolveAgreementTargets(extensions.resolve(original), { ops, policy })
     if (typeof candidate === "string") continue
-    const context = { ops, policy, picture: capacity?.picture, evidence: record.evidence, dispute }
+    const context = { ops, policy, picture: capacity?.picture, evidence: record.evidence }
     let decision = admitAgreement(candidate, context)
     if (candidate.action === "extend" && decision.outcome === "unknown_rule") {
       unanswered = true
       continue
     }
-    const key = factsRecordsHash([], [record])
     const scope = agreementTargetScope(candidate, context)
-    if (dispute) checks[key] = { verdict: "conflict", quotes: dispute }
-    else if (needsAgreementCheck(decision)) {
+    if (needsAgreementCheck(decision)) {
       const { sessionId, messageId } = candidate.source
       const entry = payload.entries.find(
         (e) =>
@@ -74,13 +74,14 @@ export async function checkAgreements(
       const proposal = JSON.parse(
         canonicalCall({ ...fields, about_message_id: aboutMessageId, conflicts_with: conflictsWith }),
       )
+      if (group) proposal.quotes = group.quotes
       const answer = await ask(JSON.stringify({ previous, cited, proposal }, null, 2))
       const check = confirmation(answer, cited.text, previous)
       if (!check) unanswered = true
       if (!check || check === "no") continue
-      checks[key] = scope ? { verdict: check, scope } : check
+      checks[key] = scope || group ? { verdict: check, scope, group } : check
       if (check === "no_target") decision = admitAgreement(candidate, { ...context, missingMatter: true })
-    } else if (!checks[key]) checks[key] = scope ? { verdict: "bypass", scope } : "bypass"
+    } else if (!checks[key]) checks[key] = scope || group ? { verdict: "bypass", scope, group } : "bypass"
     extensions.record(candidate, decision)
     ops.push(...decision.ops)
   }

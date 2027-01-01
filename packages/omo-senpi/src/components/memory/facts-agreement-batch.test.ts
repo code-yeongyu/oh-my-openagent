@@ -8,6 +8,7 @@ import {
   decode,
   encode,
   type AgreementScope,
+  type AgreementEvent,
   type AgreementCandidate,
   factsRecordsHash,
   line,
@@ -150,7 +151,10 @@ function batch(
       if (!item) throw Error("Unknown source")
       asked.push(i)
       targets.set(i, call.id ?? call.replaces ?? call.conflicts_with)
-      if (item.vote !== "yes") refused.add(i)
+      if (item.vote !== "yes") {
+        refused.add(i)
+        for (const [j, p] of proposals.entries()) if (call.quotes?.includes(p.call.quote)) refused.add(j)
+      }
       return JSON.stringify({ holds_again: item.vote, words: call.quote, matter: call.quote })
     })
     const records = parseAgreementProposalsJsonl(raw, payload, () => {
@@ -159,6 +163,7 @@ function batch(
       const check = checks[factsRecordsHash([], [record])]
       return check ? [{ ...record, check, onRefused() {} }] : []
     })
+    let events: AgreementEvent[] = []
     const steps = new Map<number, string>()
     let previous = atCommit
     let count = 0
@@ -174,6 +179,7 @@ function batch(
         (shared || record.candidate.source.messageId === item.call.source.messageId)
       ) {
         const result = previewAgreementRecords({ picture: "", log: atCommit }, records.slice(0, ++count), policy)
+        events = result.events
         next = result.images?.log ?? atCommit
       }
       expect(next.startsWith(previous), where).toBe(true)
@@ -184,7 +190,7 @@ function batch(
       previous = next
     }
     expect(count, where).toBe(records.length)
-    return { log: previous, asked, refused, unanswered, targets, steps }
+    return { log: previous, events, asked, refused, unanswered, targets, steps }
   }
 }
 
@@ -312,6 +318,79 @@ function statements(rule: Rule, other = rule, opposite = false): Proposal[] {
   return [first, hold].map((call) => ({ call, vote: "yes", scope: applies }))
 }
 
+function permutations<T>(items: T[]): T[][] {
+  return items.length < 2
+    ? [items]
+    : items.flatMap((p, i) => permutations(items.filter((_, j) => j !== i)).map((rest) => [p, ...rest]))
+}
+
+test.each([2, 3])(
+  "#given several statements adding %i areas #when extracted in any order #then one extension carries every quote",
+  (count) =>
+    withFile(async (file) => {
+      // given
+      const areas = ["archives", "proofs", "labels"].slice(0, count)
+      const calls = areas.map((area, i) => proposal(i, rules[0], "extend", area, "yes"))
+      for (const order of permutations(calls)) {
+        // when
+        const result = await batch(file, order, true, log, ops, "joined", false, [
+          calls.map((p) => p.call.quote).join(" Meanwhile sort mail. "),
+        ])()
+        const saved = parseLog(result.log.slice(log.length)).ops
+        // then
+        expect(result.asked).toHaveLength(1)
+        expect(saved.filter((o) => o.op === "retire").map((o) => o.id)).toEqual([rules[0].id])
+        expect(saved.flatMap((o) => (o.op === "new" ? [decode(o.text).about] : []))).toEqual([
+          ["reports", ...areas].join(", "),
+        ])
+        expect(
+          saved
+            .filter((o) => o.op === "source")
+            .map((o) => o.quote)
+            .sort(),
+        ).toEqual(calls.map((p) => p.call.quote).sort())
+        expect(result.events).toEqual([])
+      }
+    }),
+)
+
+test("#given several statements exceeding the area limit together #when joined #then the person decides", () =>
+  withFile(async (file) => {
+    // given
+    const calls = ["a", "b"].map((letter, i) => proposal(i, rules[0], "extend", letter.repeat(72), "yes"))
+    for (const order of permutations(calls)) {
+      // when
+      const result = await batch(file, order, true)()
+      const saved = parseLog(result.log.slice(log.length)).ops
+      // then
+      expect(saved.map((o) => o.op)).toEqual(["refuse"])
+      expect(
+        pickAgreementQuestions(parseLog(result.log).ops, 3, Date.parse(date + "T10:00:00Z"))?.questions,
+      ).toHaveLength(1)
+    }
+  }))
+
+test("#given several statements with a shared quote #when each changes a different instruction #then both scopes change", () =>
+  withFile(async (file) => {
+    // given
+    const quote = "Label reports and sort mail in this project only."
+    const calls = [rules[0], rules[3]].map((rule) => {
+      const change = statements(rule)[0]
+      if (!change) throw Error("Missing edit")
+      change.call.quote = quote
+      return change
+    })
+    for (const order of permutations(calls)) {
+      // when
+      const result = await batch(file, order, true, log, ops, "one sentence", false, [quote])()
+      const view = projectAgreements(parseLog(result.log).ops, { threshold: 3 })
+      // then
+      expect(result.asked).toHaveLength(2)
+      for (const rule of [rules[0], rules[3]]) expect(view.rules.get(rule.id)?.scope).toBe("project")
+      expect(result.events).toEqual([])
+    }
+  }))
+
 for (const rule of [rules[0], rules[2]]) {
   test.each([
     "same",
@@ -323,6 +402,8 @@ for (const rule of [rules[0], rules[2]]) {
     "extend",
     "copy",
     "retargeted copy",
+    "copied conflict",
+    "extension and conflict",
     "omitted subject",
     "prior extension",
   ] as const)(
@@ -336,7 +417,9 @@ for (const rule of [rules[0], rules[2]]) {
         const calls = statements(
           rule,
           other,
-          ["opposite", "copy", "retargeted copy", "omitted subject", "prior extension"].includes(kind),
+          ["opposite", "copied conflict", "copy", "retargeted copy", "omitted subject", "prior extension"].includes(
+            kind,
+          ),
         )
         const first = calls[0],
           second = calls[1]
@@ -344,6 +427,7 @@ for (const rule of [rules[0], rules[2]]) {
         if (kind === "equal") calls[1] = first
         if (kind === "extend")
           calls.splice(0, 2, proposal(0, rule, "extend", "art", "yes"), proposal(1, rule, "repeat", "", "yes"))
+        if (kind === "extension and conflict") calls[0] = proposal(0, rule, "extend", "archives", "yes")
         if (kind === "three") {
           first.call.quote += " A".repeat(150)
           calls.push(proposal(2, rule, "repeat", "", "yes"))
@@ -352,9 +436,11 @@ for (const rule of [rules[0], rules[2]]) {
         const quotes = calls.map((p) => p.call.quote)
         let messages: string[] | undefined
         if (kind === "omitted subject") delete second.call.about
-        if (kind === "copy" || kind === "retargeted copy") {
+        if (kind === "copy" || kind === "retargeted copy" || kind === "copied conflict") {
           const { conflicts_with: _target, ...copy } = second.call
           if (kind === "retargeted copy") copy.replaces = rule === rules[0] ? rules[5].id : rules[3].id
+          if (kind === "copied conflict")
+            Object.assign(copy, { conflicts_with: rule === rules[0] ? rules[5].id : rules[3].id })
           calls.push({ ...second, call: copy })
           messages = [quotes.join(" ")]
         }
@@ -365,7 +451,7 @@ for (const rule of [rules[0], rules[2]]) {
           messages = [earlier.call.quote, quotes.join(" ")]
         }
         // when
-        for (const ordered of [calls, calls.toReversed()]) {
+        for (const ordered of permutations(calls)) {
           const result = await batch(
             file,
             ordered,
@@ -383,14 +469,30 @@ for (const rule of [rules[0], rules[2]]) {
           if (kind === "prior extension")
             expect(view.rows.map((row) => decode(row.text).about)).toContain(rule.about + ", archives")
           expect(view.rules.get(rule.id)?.scope).toBe(hold ? rule.scope : first.scope)
-          if (hold && kind !== "prior extension") expect(stored.slice(ops.length).map((o) => o.op)).toEqual(["refuse"])
+          if (hold) {
+            if (kind === "prior extension") {
+              const alone = await batch(
+                file,
+                ordered,
+                false,
+                log,
+                ops,
+                kind,
+                false,
+                messages,
+              )(new Set(ordered.flatMap((p, i) => (p === first || p === second ? [i] : []))))
+              expect(result.log).toBe(alone.log)
+            } else expect(result.log).toBe(log)
+            expect(result.events).toHaveLength(1)
+            const event = result.events[0]
+            if (event?.kind !== "contradiction") throw Error("Expected a contradiction notice")
+            expect(event.rules).toContain(rule.text)
+            if (kind === "copied conflict") expect(event.rules).toContain("Sort")
+            expect(Array.from(event.quotes).length).toBeLessThanOrEqual(240)
+            for (const quote of quotes) expect(event.quotes).toContain(quote.slice(0, 18))
+          }
           const questions = pickAgreementQuestions(stored, 3, Date.parse(date + "T10:00:00Z"))?.questions ?? []
-          expect(questions).toHaveLength(kind === "equal" ? 0 : 1)
-          if (kind === "equal") continue
-          const citation = questions[0]?.quote ?? ""
-          expect(Array.from(citation).length).toBeLessThanOrEqual(240)
-          if (kind === "three") for (const q of quotes) expect(citation).toContain(q.slice(0, 18))
-          else expect(citation).toBe(hold ? quotes.join(" ") : second.call.quote)
+          expect(questions.map((q) => q.quote)).toEqual(hold || kind === "equal" ? [] : [second.call.quote])
         }
       }),
   )
@@ -493,13 +595,12 @@ test("#given several statements in successive messages #when the first edit is d
       const prior = await batch(file, first, true, log, ops, "Sunday", true)()
       const result = await batch(file, second, true, prior.log, parseLog(prior.log).ops)()
       // then
+      expect(prior.log).toBe(log)
+      expect(prior.events).toHaveLength(1)
       const stored = parseLog(result.log).ops
       expect(projectAgreements(stored, { threshold: 3 }).rules.get(rules[0].id)?.scope).toBe("project")
       expect(pickAgreementQuestions(stored, 3, Date.parse(date + "T10:00:00Z"))?.questions.map((q) => q.quote)).toEqual(
-        [
-          "Label mail except on Fridays.",
-          "Always Label reports in this project only. Label reports except on Sundays.",
-        ],
+        ["Label mail except on Fridays."],
       )
     }
   }))
@@ -658,10 +759,12 @@ function history(seed: number) {
     const base = scope()
     const rule = target(grow(a, text, first, base), first, base)
     grow(b, text, other, scope(), {}, "Pat")
+    const independent = target(grow(b, "Review", "patches", base), "patches", base)
     initial = joinDevices()
     shared = true
     proposals = statements(rule, rule, kind === 10)
     if (pick([true, false])) proposals.push(proposal(2, rule, "repeat", "", "yes"))
+    if (pick([true, false])) proposals.push(proposal(3, { ...independent, text: "Review" }, "extend", "fixes", vote()))
     if (pick([true, false])) proposals.reverse()
   } else {
     const base = scope()
@@ -737,14 +840,19 @@ async function compare(file: string, seed: number) {
         (p.call.except || p.call.text === "Never " + edit.call.text) && p.call.conflicts_with === edit.call.replaces,
     )
   ) {
-    const changes = parseLog(all.log.slice(atCommit.length)).ops
+    // Each generated clause has its own numbered quote. These clauses link by the starting id alone.
+    const sameRule = proposals.flatMap(({ call }, i) =>
+      (call.replaces ?? call.conflicts_with ?? call.id) === edit.call.replaces ? [i] : [],
+    )
+    const without = await run(new Set(sameRule))
+    expect(all.log, where).toBe(without.log)
     expect(
-      changes.map((o) => o.op),
+      all.events.map((e) => e.kind),
       where,
-    ).toEqual(["refuse"])
-    expect(all.asked, where).toEqual([])
+    ).toEqual(["contradiction"])
+    expect(all.asked, where).toEqual(without.asked)
     const separate = await run(new Set(proposals.map((_, i) => i).filter((i) => proposals[i] !== edit)))
-    const held = await run(new Set([proposals.indexOf(edit)]))
+    const held = await run(new Set(proposals.flatMap((p, i) => (p.call.conflicts_with ? [] : [i]))))
     // Two batches of this message still use the ordinary log. It can suppress the earlier edit.
     const joined = projectAgreements(parseLog(separate.log + held.log).ops, { threshold: 3 })
     const target = String(edit.call.replaces)

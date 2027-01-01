@@ -17,7 +17,7 @@ export function locate(message: string, quote: string): Span | undefined {
   return span
 }
 
-function overlaps([left, end, ...more]: Span, [right, stop, ...others]: Span) {
+export function overlaps([left, end, ...more]: Span, [right, stop, ...others]: Span) {
   const width = end - left
   const length = stop - right
   let i = 0

@@ -90,8 +90,9 @@ An `extend` keeps every earlier area, even when the quote names it. Only an
 explicit replacement can drop a named area. The extractor checks proposed
 rules before writing a question about their subject or a full list.
 Before confirmation, the extractor compares statements from one message that
-name the same active rule. If they differ and any would change or contradict
-the rule, it asks one question with the cited words and applies none of them.
+name the same active rule. It joins extensions into one proposal. For
+contradictory statements it sends one notice with the cited words and
+leaves the log untouched. The person's reply is a new message.
 Separate extractions of the same message cannot be grouped. The log then
 applies its usual conflict rules and can undo an earlier edit from that message.
 A conflict leaves a question for the person. Its optional `target` identifies

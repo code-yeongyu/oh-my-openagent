@@ -6,6 +6,7 @@ import { isTranscriptTimestamp, transcriptOriginOf, transcriptSenderOf } from ".
 import {
   AGREEMENT_TEXT_MAX_CHARS,
   type AgreementExtractionRecord,
+  type AgreementEvent,
   type AgreementSourceEvent,
   type AgreementScope,
 } from "./types"
@@ -104,8 +105,8 @@ export function parseAgreementRecordsJsonl(
 }
 
 type Verdict = "yes" | "no_target" | "bypass"
-export type AgreementCheck =
-  Verdict | { verdict: Verdict; scope: AgreementScope } | { verdict: "conflict"; quotes: string[]; scope?: never }
+export type ProposalGroup = { about?: string; quotes: string[] } | Extract<AgreementEvent, { kind: "contradiction" }>
+export type AgreementCheck = Verdict | { verdict: Verdict; scope?: AgreementScope; group?: ProposalGroup }
 
 // Scope is absent from rule ids. A concurrent report can change it before the writer starts.
 export function targetScope(
@@ -146,7 +147,7 @@ export function parseAgreementProposalsJsonl(
   const evidence = agreementEvidence(payload)
   const sent = ({ candidate: { source } }: AgreementProposal) =>
     Date.parse(evidence(source.sessionId, source.messageId)?.sentAt ?? "") || 0
-  return parseRecords(
+  const records = parseRecords(
     raw,
     (value, index) => ({
       candidate: parseAgreementProposal(value, index),
@@ -154,7 +155,8 @@ export function parseAgreementProposalsJsonl(
       onRefused: () => onRefused(index),
     }),
     onRefused,
-  ).sort((a, b) => sent(a) - sent(b))
+  )
+  return [...new Map(records.map((r) => [JSON.stringify(r.candidate), r])).values()].sort((a, b) => sent(a) - sent(b))
 }
 
 function parseRecords<T>(
