@@ -64,6 +64,8 @@ async function setup() {
       foreign = false,
       attended = true,
       aborted = false,
+      stopReason = "stop",
+      content: answer = [{ type: "text", text: "Done" }],
       fail = false,
       facts = true,
       agreements = true,
@@ -139,7 +141,7 @@ async function setup() {
       }
     await pi.dispatch(
       "agent_end",
-      { type: "agent_end", aborted, messages: [{ role: "assistant", stopReason: "stop" }] },
+      { type: "agent_end", aborted, messages: [{ role: "assistant", stopReason, content: answer }] },
       ctx,
     )
     const atEnd = lines()
@@ -189,6 +191,13 @@ test("only a person at the bound interactive parent can consume today's batch", 
     { source: "rpc", attribution: "agent" },
     { attended: false },
     { aborted: true },
+    { content: [] },
+    { content: [{ type: "text", text: " \n\u200b" }] },
+    { content: [{ type: "thinking", text: "private" }] },
+    { stopReason: "length" },
+    { stopReason: "error" },
+    { stopReason: "aborted" },
+    { stopReason: "toolUse" },
     { agreements: false },
     { facts: false },
     { fail: true },

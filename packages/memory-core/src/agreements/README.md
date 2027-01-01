@@ -208,7 +208,8 @@ flag episode even if the count never falls below threshold on this device.
 
 A refusal about a missing subject, a missing limit or a conflict stores a
 masked excerpt of up to 240 characters. Unquoted refusals remain in the list.
-After the first eligible reply, the program shows the speaker up to three
+Only a normal completion with visible answer text qualifies. After the first
+eligible reply, the program shows the speaker up to three
 questions, newest first. It writes one `asked` line under the memory lock
 after display. The reply finishes independently. If the writer is busy, the
 next eligible reply tries again. After a failed save the process keeps the

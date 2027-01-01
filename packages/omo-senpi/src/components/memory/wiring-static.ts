@@ -268,9 +268,15 @@ export function registerMemoryStatic(input: {
       payload.aborted ||
       !isRecord(last) ||
       last.role !== "assistant" ||
-      last.stopReason === "toolUse" ||
-      last.stopReason === "error" ||
-      last.stopReason === "aborted"
+      last.stopReason !== "stop" ||
+      !Array.isArray(last.content) ||
+      !last.content.some(
+        (part: unknown) =>
+          isRecord(part) &&
+          part.type === "text" &&
+          typeof part.text === "string" &&
+          /[^\s\p{Default_Ignorable_Code_Point}\p{Cc}]/u.test(part.text),
+      )
     )
       return
     void input.work.track(ask).catch((error) => {
