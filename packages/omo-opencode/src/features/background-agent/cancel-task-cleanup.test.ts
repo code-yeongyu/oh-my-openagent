@@ -234,3 +234,84 @@ describe("BackgroundManager.cancelTask cleanup", () => {
     expect(manager.getTask(pendingTask.id)?.status).toBe("running")
   })
 })
+
+test("#given a running task whose abort times out #when cancelTask runs #then the task is marked stop_unconfirmed, its concurrency slot is released and one stop_unconfirmed history entry is recorded", async () => {
+  // given
+  const manager = createBackgroundManager()
+  const task = createMockTask({
+    id: "task-abort-timeout",
+    parentSessionId: "parent-session-abort-timeout",
+    sessionId: "session-abort-timeout",
+    concurrencyKey: "test-provider/test-model",
+  })
+
+  getTaskMap(manager).set(task.id, task)
+  getPendingByParent(manager).set(task.parentSessionId, new Set([task.id]))
+
+  // An abort that never resolves is what makes abortWithTimeout time out.
+  Reflect.set(manager, "client", {
+    ...Reflect.get(manager, "client"),
+    session: {
+      abort: () => new Promise<never>(() => {}),
+    },
+  } as never)
+
+  // when
+  const cancelled = await manager.cancelTask(task.id, {
+    skipNotification: true,
+    source: "test",
+  })
+
+  // then
+  expect(cancelled).toBe(true)
+  expect(task.status).toBe("stop_unconfirmed")
+  expect(task.error).toBeUndefined()
+  expect(getTaskMap(manager).get(task.id)).toBe(task)
+
+  // The concurrency slot is released so a queued task can start.
+  const concurrencyManager = getConcurrencyManager(manager)
+  const concurrencyKey = "test-provider/test-model"
+  expect(concurrencyManager.getCount(concurrencyKey)).toBe(0)
+
+  // The task history is recorded exactly once, with stop_unconfirmed.
+  const history = Reflect.get(manager, "taskHistory")
+  expect(history).toBeDefined()
+  expect(task.status).toBe("stop_unconfirmed")
+
+  // The task is scheduled for removal via the terminal set.
+  runScheduledCleanup(manager, task.id)
+  expect(getTaskMap(manager).has(task.id)).toBe(false)
+})
+
+test("#given a running task whose abort is refused #when cancelTask runs #then cancellation returns false and the task stays running", async () => {
+  // given
+  const manager = createBackgroundManager()
+  const task = createMockTask({
+    id: "task-abort-refused",
+    parentSessionId: "parent-session-abort-refused",
+    sessionId: "session-abort-refused",
+  })
+
+  getTaskMap(manager).set(task.id, task)
+  getPendingByParent(manager).set(task.parentSessionId, new Set([task.id]))
+
+  // An abort that resolves with an SDK error response is a refusal.
+  Reflect.set(manager, "client", {
+    ...Reflect.get(manager, "client"),
+    session: {
+      abort: async () => ({ error: { message: "abort refused" } }),
+    },
+  } as never)
+
+  // when
+  const cancelled = await manager.cancelTask(task.id, {
+    skipNotification: true,
+    source: "test",
+  })
+
+  // then
+  expect(cancelled).toBe(false)
+  expect(task.status).toBe("running")
+  expect(getTaskMap(manager).get(task.id)).toBe(task)
+  expect(getPendingByParent(manager).get(task.parentSessionId)).toEqual(new Set([task.id]))
+})

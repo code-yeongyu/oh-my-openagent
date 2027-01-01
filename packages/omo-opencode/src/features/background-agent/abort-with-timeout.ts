@@ -10,51 +10,56 @@ function getAbortResponseError(response: unknown): unknown | undefined {
 
 export const ABORT_TIMEOUT_MS = 10_000
 
+export type AbortWithTimeoutResult =
+  | { status: "aborted" }
+  | { status: "timed_out" }
+  | { status: "failed"; error: unknown }
+
 export async function abortWithTimeout(
   client: OpencodeClient,
   sessionID: string,
   timeoutMs = ABORT_TIMEOUT_MS,
-): Promise<boolean> {
+): Promise<AbortWithTimeoutResult> {
   let timeoutHandle: ReturnType<typeof setTimeout> | undefined
 
   try {
-    const result = await Promise.race([
+    const result = await Promise.race<AbortWithTimeoutResult>([
       client.session.abort({ path: { id: sessionID } }).then(
-        (response) => {
+        (response): AbortWithTimeoutResult => {
           const error = getAbortResponseError(response)
           if (error !== undefined) {
             log("[background-agent] Session abort returned an error response:", {
               sessionID,
               error,
             })
-            return "failed" as const
+            return { status: "failed", error }
           }
-          return "aborted" as const
+          return { status: "aborted" }
         },
-        (error) => {
+        (error): AbortWithTimeoutResult => {
           log("[background-agent] Session abort failed:", {
             sessionID,
             error,
           })
-          return "failed" as const
+          return { status: "failed", error }
         },
       ),
-      new Promise<"timed_out">((resolve) => {
+      new Promise<{ status: "timed_out" }>((resolve) => {
         timeoutHandle = setTimeout(() => {
-          resolve("timed_out")
+          resolve({ status: "timed_out" })
         }, timeoutMs)
       }),
     ])
 
-    if (result === "timed_out") {
+    if (result.status === "timed_out") {
       log("[background-agent] Session abort timed out; continuing cleanup:", {
         sessionID,
         timeoutMs,
       })
-      return false
+      return { status: "timed_out" }
     }
 
-    return result === "aborted"
+    return result
   } finally {
     if (timeoutHandle) {
       clearTimeout(timeoutHandle)

@@ -131,8 +131,8 @@ async function interruptStaleTask(args: {
   const { task, client, directory, sessionID, reason, staleMinutes, timeoutConfigKey, errorSuffix, logReason } = args
 
   const run = captureTaskRun(task)
-  const aborted = await abortWithTimeout(client, sessionID)
-  if (!aborted) {
+  const abortResult = await abortWithTimeout(client, sessionID)
+  if (abortResult.status === "failed") {
     const existence = await checkSessionExistence(client, sessionID, directory)
     if (existence !== "missing") {
       log("[background-agent] Task stale interruption skipped because session abort failed:", {

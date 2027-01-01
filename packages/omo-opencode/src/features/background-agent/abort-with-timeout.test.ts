@@ -31,7 +31,7 @@ describe("abortWithTimeout", () => {
     mock.restore()
   })
 
-  test("#given abort resolves before timeout #when abortWithTimeout runs #then it returns true", async () => {
+  test("#given abort resolves before timeout #when abortWithTimeout runs #then it returns an aborted result", async () => {
     // given
     const abort = mock(async () => ({}))
 
@@ -39,7 +39,7 @@ describe("abortWithTimeout", () => {
     const result = await abortWithTimeout(createClient(abort), "session-1", 10)
 
     // then
-    expect(result).toBe(true)
+    expect(result).toEqual({ status: "aborted" })
     expect(abort).toHaveBeenCalledWith({ path: { id: "session-1" } })
     expect(logCallsForSession("session-1")).toHaveLength(0)
   })
@@ -53,7 +53,7 @@ describe("abortWithTimeout", () => {
     const result = await abortWithTimeout(createClient(abort), "session-error-response", 10)
 
     // then
-    expect(result).toBe(false)
+    expect(result).toEqual({ status: "failed", error })
     expect(logMock).toHaveBeenCalledWith("[background-agent] Session abort returned an error response:", {
       sessionID: "session-error-response",
       error,
@@ -73,7 +73,7 @@ describe("abortWithTimeout", () => {
     ])
 
     // then
-    expect(result).toBe(false)
+    expect(result).toEqual({ status: "timed_out" })
     expect(logMock).toHaveBeenCalledWith("[background-agent] Session abort timed out; continuing cleanup:", {
       sessionID: "session-2",
       timeoutMs: 1,

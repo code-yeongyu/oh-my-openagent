@@ -185,6 +185,7 @@ const TERMINAL_BACKGROUND_TASK_STATUSES = new Set<BackgroundTask["status"]>([
   "error",
   "cancelled",
   "interrupt",
+  "stop_unconfirmed",
 ])
 
 const PENDING_PARENT_WAKE_RETRY_MS = 1_000
@@ -367,13 +368,22 @@ export class BackgroundManager {
 
   private async abortSessionWithLogging(sessionID: string, reason: string): Promise<boolean> {
     try {
-      const aborted = await abortWithTimeout(this.client, sessionID)
-      if (!aborted) {
-        log(`[background-agent] Session abort did not complete during ${reason}:`, {
+      const result = await abortWithTimeout(this.client, sessionID)
+      if (result.status === "aborted") {
+        return true
+      }
+      if (result.status === "timed_out") {
+        log(`[background-agent] Session abort timed out during ${reason}:`, {
           sessionID,
         })
+        return true
       }
-      return aborted
+      // result.status === "failed"
+      log(`[background-agent] Session abort failed during ${reason}:`, {
+        sessionID,
+        error: result.error,
+      })
+      return false
     } catch (error) {
       log(`[background-agent] Failed to abort session during ${reason}:`, {
         sessionID,
@@ -646,7 +656,7 @@ export class BackgroundManager {
 
   private async finishRun(
     task: BackgroundTask,
-    status: "completed" | "error" | "interrupt" | "cancelled",
+    status: "completed" | "error" | "interrupt" | "cancelled" | "stop_unconfirmed",
     message: string | undefined,
     options: FailureOptions = {},
   ): Promise<boolean> {
@@ -3015,14 +3025,52 @@ The task was re-queued on a fallback model after a retryable failure.
     if (wasRunning && abortSession && task.sessionId) {
       const run = captureTaskRun(task)
       await this.settleRun(run, { type: "cancel-start" })
-      const aborted = await this.abortSessionWithLogging(task.sessionId, `task cancellation (${source})`)
-      return await this.settleRun(run, {
-        type: "abort",
-        aborted,
-        source,
-        ...(reason !== undefined ? { reason } : {}),
-        ...(options?.skipNotification !== undefined ? { skipNotification: options.skipNotification } : {}),
-      })
+      // Directly call abortWithTimeout to distinguish the three outcomes instead of
+      // collapsing them through abortSessionWithLogging's boolean: only a clean abort
+      // may settle the task as cancelled, while a timeout must mark it stop_unconfirmed
+      // (release the concurrency slot and still record history) and a refusal must
+      // return false so the task keeps running.
+      const abortResult = await abortWithTimeout(this.client, task.sessionId, ABORT_TIMEOUT_MS)
+      if (abortResult.status === "timed_out") {
+        log("[background-agent] Session abort timed out during task cancellation; marking task stop_unconfirmed and releasing concurrency slot:", {
+          sessionID: task.sessionId,
+        })
+        if (task.currentAttemptID) {
+          finalizeAttempt(task, task.currentAttemptID, "stop_unconfirmed", reason)
+        } else {
+          task.status = "stop_unconfirmed"
+          task.completedAt = new Date()
+          if (reason) {
+            task.error = reason
+          }
+        }
+        if (task.concurrencyKey) {
+          this.concurrencyManager.release(task.concurrencyKey)
+          task.concurrencyKey = undefined
+        }
+        clearDelegatedChildSessionBootstrap(task.sessionId)
+        SessionCategoryRegistry.remove(task.sessionId)
+        this.taskHistory.record(task.parentSessionId, {
+          id: task.id,
+          sessionID: task.sessionId,
+          agent: task.agent,
+          description: task.description,
+          status: "stop_unconfirmed",
+          category: task.category,
+          startedAt: task.startedAt,
+          completedAt: task.completedAt,
+        })
+        this.scheduleTaskRemoval(task.id)
+        return true
+      }
+      if (abortResult.status === "failed") {
+        log("[background-agent] Session abort failed during task cancellation; leaving task running:", {
+          sessionID: task.sessionId,
+          error: abortResult.error,
+        })
+        return false
+      }
+      // abortResult.status === "aborted" -> settle the cancellation below
     }
     return await this.settleRun(captureTaskRun(task), {
       type: "abort",
@@ -3186,7 +3234,7 @@ The task was re-queued on a fallback model after a retryable failure.
         resolvedModel: parentPromptContext.model,
       })
 
-      const isTaskFailure = task.status === "error" || task.status === "cancelled" || task.status === "interrupt"
+      const isTaskFailure = task.status === "error" || task.status === "cancelled" || task.status === "interrupt" || task.status === "stop_unconfirmed"
       const shouldReply = allComplete || isTaskFailure
 
       const shouldDeferNotification = await this.isSessionActive(task.parentSessionId)
