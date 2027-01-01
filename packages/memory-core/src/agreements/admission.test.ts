@@ -897,6 +897,35 @@ test("an ended rule cannot be reaffirmed by id", () => {
   expect(admit("m", { action: "restate", id: view().rows[0]?.id }).ops).toEqual([])
 })
 
+test.each(["person", "unknown", "undated"] as const)(
+  "questions from %s messages with the same raw id keep distinct instructions",
+  (origin) => {
+    const x = rule(encode({ text: "Label", about: "reports" })),
+      y = rule(encode({ text: "Label", about: "mail" }))
+    if (!("id" in x && "id" in y)) throw Error("Missing ids")
+    for (const reverse of [false, true]) {
+      const { say, admit, ops } = ledger(x, y)
+      const turns = [
+        { text: "Sort", about: "reports", conflictsWith: x.id },
+        { text: "File", about: "mail", conflictsWith: y.id },
+      ]
+      for (const i of reverse ? [1, 0] : [0, 1]) {
+        const item = turns[i]
+        if (!item) throw Error("Missing turn")
+        const quote = item.text + " " + item.about + "."
+        say("m", {
+          origin: origin === "unknown" ? "unknown" : "person",
+          text: quote,
+          sentAt: origin === "undated" ? undefined : new Date(day(2) + 5000 * i).toISOString(),
+        })
+        admit("m", item)
+        expect(admit("m", item).ops).toEqual([])
+      }
+      expect(ops.filter((o) => o.op === "refuse")).toHaveLength(2)
+    }
+  },
+)
+
 test("an agreement retired on another device stays retired after a one-time request", () => {
   // given
   const seed = rule(encode({ text: "Sign", about: "releases" }))

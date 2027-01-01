@@ -1,4 +1,4 @@
-import { instruction, sameProposal, type Span } from "./proposal"
+import { instruction, sameInstruction, sameProposal, type Span } from "./proposal"
 import { cause, effectiveLog } from "./effective-log"
 import { sameSpeaker } from "./admission-match"
 import { episodes } from "./episodes"
@@ -67,19 +67,26 @@ export function citations(quotes: readonly string[]) {
 export function question(
   why: HoldReason,
   text: string,
-  { messageId, t, quote, span }: { messageId: string; t: number; quote: string; span: Span },
+  {
+    messageId,
+    t,
+    quote,
+    span,
+    undated,
+  }: { messageId: string; t: number; quote: string; span: Span; undated?: boolean },
   ops: readonly Op[],
   target?: string,
 ): AdmissionResult {
   const key = messageKey(messageId, t)
-  // Without a recorded time the key differs on every attempt, so the message itself decides.
+  // Undated reports have no stable clock or saved span. Match the instruction on retry.
   const id = messageRuleId(text, key)
   const asked = ops.find(
     (op) =>
       op.op === "refuse" &&
       op.why === why &&
-      JSON.parse(op.key)[0] === messageId &&
-      sameProposal(op, { id, key: op.key, t, text, span }, instruction(op.text), instruction(text)),
+      (undated
+        ? JSON.parse(op.key)[0] === messageId && sameInstruction(instruction(op.text), instruction(text))
+        : sameProposal(op, { id, key, t, text, span }, instruction(op.text), instruction(text))),
   )
   if (asked?.op === "refuse") return { outcome: `held_${why}`, ops: [], id: asked.id }
   const conflict = why === "conflict" && target && /^[a-f0-9]{10}$/.test(target)

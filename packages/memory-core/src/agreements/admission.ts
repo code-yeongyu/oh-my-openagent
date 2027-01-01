@@ -112,7 +112,7 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
     candidate = { action, id, source, date, question, decline, quote }
   }
   const t = Date.parse(said.sentAt ?? "")
-  const evidence = { messageId, t: Number.isFinite(t) ? t : now, quote, span }
+  const evidence = { messageId, t: Number.isFinite(t) ? t : now, undated: !Number.isFinite(t), quote, span }
   const ask = (
     why: HoldReason,
     text = supplied && encode(supplied),
