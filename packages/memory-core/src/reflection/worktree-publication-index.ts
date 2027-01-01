@@ -1,4 +1,4 @@
-import { linkOrCopy } from "../fs/exclusive-copy"
+import { linkOrCopy } from "../locks/publish"
 import { acquire } from "./worktree-publication-acquire"
 import { randomUUID } from "node:crypto"
 import { dirname, join } from "node:path"

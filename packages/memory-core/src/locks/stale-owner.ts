@@ -1,4 +1,3 @@
-import { linkOrCopy } from "../fs/exclusive-copy"
 import { randomUUID } from "node:crypto"
 import { rename, unlink } from "../fs/resilient"
 import { hostname } from "node:os"
@@ -7,7 +6,7 @@ import type { LockRecord } from "./lock-record"
 import { isSameOwner, readOwner, releaseLock, type OwnerSnapshot } from "./lock-owner"
 import { getPidLiveness, getProcessStartIdentity, startIdentitiesConflict } from "./process-identity"
 import { recordProvenDeadTakeover } from "./proven-dead-takeovers"
-import { currentCandidateFs, isUnlinkSharingError, publishExclusive } from "./publish"
+import { currentCandidateFs, isUnlinkSharingError, linkOrCopy, publishExclusive } from "./publish"
 
 function errorCode(error: unknown): string | undefined {
   if (!(error instanceof Error) || !("code" in error)) return undefined

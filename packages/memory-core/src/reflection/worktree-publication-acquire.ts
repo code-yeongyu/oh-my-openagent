@@ -1,5 +1,5 @@
 import { dirname, join } from "node:path"
-import { cannotLink } from "../fs/exclusive-copy"
+import { cannotLink } from "../locks/publish"
 import { link, open, rm, writeHandleAll } from "../fs/resilient"
 import { fileIdentity } from "../git/git-dir"
 import { errorCode, syncDirectory } from "../git/path-state-files"

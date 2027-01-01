@@ -1,4 +1,4 @@
-import { cannotLink } from "../fs/exclusive-copy"
+import { cannotLink } from "../locks/publish"
 import { dirname, join } from "node:path"
 import { randomUUID } from "node:crypto"
 import { existsSync, link, open, rename, stat, unlink, writeFile } from "../fs/resilient"

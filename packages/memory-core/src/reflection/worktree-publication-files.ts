@@ -1,4 +1,4 @@
-import { linkOrCopy } from "../fs/exclusive-copy"
+import { linkOrCopy } from "../locks/publish"
 import { createHash } from "node:crypto"
 import { dirname, join } from "node:path"
 import { lstat, mkdir, readFile, readFileSync, rename } from "../fs/resilient"
