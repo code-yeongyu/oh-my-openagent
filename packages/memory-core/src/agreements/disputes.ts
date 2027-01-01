@@ -1,7 +1,13 @@
 import { plainText } from "../display-text"
 import { areas, coversArea } from "./admission-area"
-import { fieldsOf, locateQuote, repeated, ruleFields, sameSpeaker } from "./admission-match"
-import { admitAgreement, type AdmissionContext, type AdmissionResult, type AgreementCandidate } from "./admission"
+import { fieldsOf, locateQuote, sameSpeaker } from "./admission-match"
+import {
+  admitAgreement,
+  agreementMeaning,
+  type AdmissionContext,
+  type AdmissionResult,
+  type AgreementCandidate,
+} from "./admission"
 import { citations } from "./questions"
 import { messageKey } from "./ops"
 import { project } from "./project"
@@ -48,25 +54,17 @@ export function agreementDisputes(
   const rows = project(capacity.ops, { threshold: capacity.policy.needsHumanThreshold }).rows
   const members = records.flatMap((record) => {
     const { candidate, evidence } = record
-    const { action, replaces, conflictsWith, id, source } = candidate
-    const target = action === "new" ? (replaces ?? conflictsWith) : id
+    const { source } = candidate
     const said = evidence(source.sessionId, source.messageId)
     const quote = locateQuote(candidate.quote, said?.text)
     if (!quote || said?.origin !== "person" || !said.sentAt) return []
     const from = said.sender && speakerName(said.sender)
-    const fields = action === "new" ? ruleFields(candidate, from) : undefined
-    const same = repeated(candidate, rows, from, fields)
-    const row = target ? rows.find((r) => r.ids.includes(target)) : same
+    const { row, target, supplied, kind } = agreementMeaning(candidate, rows, from, quote.quote)
     if (row && !sameSpeaker(row, from)) return []
-    const text = fields ? encode(fields) : row?.text
+    const text = candidate.action === "new" && supplied ? encode(supplied) : row?.text
     if (!text) return []
     const key = messageKey(source.messageId, Date.parse(said.sentAt))
-    // A repetition can itself be held when the row includes ids of different scopes.
-    const repeats =
-      row &&
-      ((same === row && (!replaces || !candidate.applies || candidate.applies === row.scope)) ||
-        (action === "extend" && areas(candidate.about ?? "").every((area) => coversArea(fieldsOf(row), area))))
-    const priority = repeats ? 0 : conflictsWith ? 1 : target ? 2 : 3
+    const priority = { repeat: 0, question: 1, change: 2, new: 3 }[kind]
     return [{ record, c: candidate, key, row, target, quote, name: instruction(text), priority }]
   })
   type Member = (typeof members)[number]

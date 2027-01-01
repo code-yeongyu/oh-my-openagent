@@ -493,22 +493,27 @@ test.each(["whole", "partial"])(
 )
 
 for (const scope of ["global", "project"] as const) {
-  test.each(["extend", "replace"] as const)(
+  test.each(["extend", "replace", "restore reports"] as const)(
     `#given several statements repeating a ${scope} rule by %s #when a longer reading changes its scope #then the repetition wins`,
     (action) =>
       withFile(async (file) => {
         // given
-        const rule = { ...rules[0], scope }
+        const restore = action === "restore reports"
+        const rule = { ...(restore ? rules[1] : rules[0]), scope }
         const initial = ops
           .filter((op) => "id" in op && op.id === rule.id)
           .map((op) => (op.op === "new" ? { ...op, scope } : op))
         const before = initial.map(line).join("\n") + "\n"
-        const repeat = proposal(0, rule, action, rule.about, "yes")
-        if (action === "replace") repeat.call.text = rule.text
-        repeat.call.quote = "Always label reports"
+        const repeat = proposal(0, rule, action === "extend" ? action : "replace", rule.about, "yes")
+        if (action !== "extend") repeat.call.text = rule.text
+        if (restore) repeat.call.about = "drafts"
+        repeat.call.quote = restore ? "Always label drafts" : "Always label reports"
         const change = statements(rule)[0]
         if (!change) throw Error("Missing change")
-        change.call.quote = repeat.call.quote + (scope === "project" ? " in this project only." : " in every project.")
+        change.call.quote =
+          repeat.call.quote +
+          (restore ? " and reports" : "") +
+          (scope === "project" ? " in this project only." : " in every project.")
         for (const order of permutations([repeat, change])) {
           // when
           const result = await batch(file, order, true, before, initial, "scope", false, [change.call.quote])()
