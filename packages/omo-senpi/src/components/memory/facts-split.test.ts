@@ -132,6 +132,14 @@ test.each([
   ["make it a standing rule to leave those out every time please", "those", ""],
   ["앞으로는 그거 꼭 접어서 보내. 매번", "그거", ""],
   ["Always fold it", "receipts", "receipts"],
+  ["Leave those out every time", "shipping", "those"],
+  ["앞으로는 그거 꼭 접어서 보내. 매번", "발송", "그거"],
+  ["Fold it every time", "receipts", "it"],
+  ["Always fold these and those", "receipts", "these and those"],
+  ["그것도 늘 접어 줘", "영수증", "그것도"],
+  ["Leave the spare copy with me", "mail", "with the courier"],
+  ["Always hide the badge", "bag", "badminton"],
+  ["교대표는 두 장씩", "교실", "교실"],
   ["Always fold it", "receipts", undefined],
   ["Always use tabs in scripts.", undefined, "scripts"],
 ])(
@@ -155,4 +163,57 @@ test("#given a matter in the previous turn #when the checker quotes it #then the
   const { ledger } = await split("none", answer, "expense receipts", "Yes", previous)
   // then
   expect(ledger.rows).toMatchObject([{ text: 'Yes [about "expense receipts"]' }])
+})
+
+test.each([
+  {
+    name: "R7",
+    quote: "I approve all of that. Stop asking.",
+    words: "May I review and merge without asking, except for payments, keys and deletions?",
+    matter: "reviewing and merging",
+    previous: "May I review and merge without asking, except for payments, keys and deletions?",
+  },
+  {
+    name: "H306",
+    quote: "앞으로 수강생 작품은 이름 가리고 올려줘. 졸업전이랑 본인 요청은 빼고",
+    words: "앞으로 수강생 작품은 이름 가리고 올려줘. 졸업전이랑 본인 요청은 빼고",
+    matter: "수강생 작품을 올리는 일",
+  },
+  {
+    name: "H308",
+    quote: "extend the crate rule pls. log the empty weight for fruit crates AND fish crates from now on",
+    words: "log the empty weight for fruit crates AND fish crates from now on",
+    matter: "fruit crates and fish crates",
+  },
+  {
+    name: "H314",
+    quote: "from now on put a lot no. on every glaze test card through 2028-06-30. incl the little ones",
+    words: "from now on put a lot no. on every glaze test card through 2028-06-30. incl the little ones",
+    matter: "glaze test cards",
+  },
+  {
+    name: "H323",
+    quote: "앞으로 보관함 열쇠뿐 아니라 창고 열쇠도 반납 시간 적어줘. 기존 기준에 추가하는 거",
+    words: "앞으로 보관함 열쇠뿐 아니라 창고 열쇠도 반납 시간 적어줘. 기존 기준에 추가하는 거",
+    matter: "보관함 열쇠와 창고 열쇠",
+  },
+])(
+  "#given $name #when the checker names the same matter with another ending #then the proposed subject stays",
+  async ({ quote, words, matter, previous }) => {
+    // given
+    const answer = JSON.stringify({ holds_again: "yes", words, matter })
+    // when
+    const { ledger } = await split("none", answer, "original subject", quote, previous)
+    // then
+    expect(ledger.rows).toMatchObject([{ text: quote + ' [about "original subject"]' }])
+  },
+)
+
+test("#given a named matter #when the words proving duration only have a common beginning #then no rule or question is recorded", async () => {
+  // given
+  const answer = JSON.stringify({ holds_again: "yes", words: "Always use tabulation", matter: "scripts" })
+  // when
+  const { ledger } = await split("none", answer, "scripts")
+  // then
+  expect(ledger.ops).toEqual([])
 })

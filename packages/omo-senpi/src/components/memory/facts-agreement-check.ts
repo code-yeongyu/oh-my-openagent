@@ -83,11 +83,36 @@ function confirmation(answer: string | undefined, text: string, previous: Transc
     const question = previous?.kind === "assistant" && /[?？]/u.test(previous.text) ? previous.text : undefined
     if (!agreementQuote(result.words, text) && !agreementQuote(result.words, question)) return
     const matter = "matter" in result && typeof result.matter === "string" ? result.matter : undefined
-    return agreementQuote(matter, text) ||
-      agreementQuote(matter, previous && "text" in previous ? previous.text : undefined)
-      ? "yes"
-      : "no_target"
+    if (!matter) return "no_target"
+    const named = new Set(matterWords(matter))
+    const mentions = (turn: string) => matterWords(turn).some((word) => named.has(word))
+    return mentions(text) || (previous && "text" in previous && mentions(previous.text)) ? "yes" : "no_target"
   } catch {
     return
   }
+}
+
+// Only the matter tolerates inflection. Shorter names must match as whole words.
+const functionWords = new Set(
+  (
+    "a an the and or but nor so if as of to from for on in into at with without by about between through " +
+    "this that these those it its them they their theirs there here such same one ones something anything itself themselves " +
+    "is am are was were be been being do does did have has had i me my we us our you your he she his her " +
+    "이 그 저 것 거 및 또 그리고 또는 혹은 이나 와 과 하고 에 에서 하지만 그러나 그래서"
+  ).split(" "),
+)
+
+// Korean particles can attach directly to a demonstrative.
+const pointingWord =
+  /^(?:[이그저](?:것|거|건|걸|게|런|쪽)|여기|거기|저기)(?:들)?(?:이|가|은|는|을|를|도|만|에|에서|의|와|과|으로|로|까지|부터|처럼)?$/u
+
+function matterWords(text: string): string[] {
+  const words =
+    text
+      .normalize("NFKC")
+      .toLowerCase()
+      .match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
+  return words
+    .filter((word) => !functionWords.has(word) && !pointingWord.test(word))
+    .map((word) => word.match(/^[가-힣]{2}|^\p{L}{4}/u)?.[0] ?? word)
 }
