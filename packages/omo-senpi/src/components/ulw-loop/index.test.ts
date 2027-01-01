@@ -221,6 +221,77 @@ describe("omo-senpi ulw-loop continuation", () => {
     })
   })
 
+  describe("#given the same status twice", () => {
+    const run = { type: "agent_end", messages: [{ role: "assistant", stopReason: "stop" }] }
+    const secondTurn = async (toolResult: Record<string, unknown>, hasUI = true) => {
+      const status = activeStatus("G001")
+      const { pi } = await registerWithRunner([status, status, status, status])
+      const notices: string[] = []
+      const ctx = sessionEventCtx("/repo", { hasUI, ui: { notify: (text: string) => notices.push(text) } })
+      await dispatchRunEnd(pi, run, ctx)
+      await pi.dispatch(
+        "tool_result",
+        { type: "tool_result", input: {}, content: [], isError: false, ...toolResult },
+        ctx,
+      )
+      await dispatchRunEnd(pi, run, ctx)
+      return { pi, ctx, notices }
+    }
+
+    const statusCell = { toolName: "eval", input: { code: "print(await agentToolkit.status())" } }
+
+    it.each([
+      ["edited a file", { toolName: "edit" }],
+      ["ran a command", { toolName: "bash" }],
+      ["worked in an eval cell", { toolName: "eval", input: { code: "await build()" } }],
+      ["edited beside the status read", { ...statusCell, details: { toolCalls: [{ name: "edit", ok: true }] } }],
+    ])("#when the turn %s #then the loop goes on, until a turn does nothing", async (_name, toolResult) => {
+      const { pi, ctx, notices } = await secondTurn(toolResult)
+      expect(pi.messages).toHaveLength(2)
+      expect(notices).toEqual([])
+
+      await dispatchRunEnd(pi, run, ctx)
+      expect(pi.messages).toHaveLength(2)
+      expect(notices).toEqual([expect.stringContaining("ulw-loop stopped with work left")])
+    })
+
+    it.each([
+      ["only read the status", statusCell],
+      ["failed to edit", { toolName: "edit", isError: true }],
+      [
+        "failed to edit beside the status read",
+        { ...statusCell, details: { toolCalls: [{ name: "edit", ok: false }] } },
+      ],
+    ])("#when the turn %s #then the loop stops and says so", async (_name, toolResult) => {
+      const { pi, notices } = await secondTurn(toolResult)
+      expect(pi.messages).toHaveLength(1)
+      expect(notices).toEqual([expect.stringContaining("ulw-loop stopped with work left")])
+    })
+
+    it("#when wake-ups after the stop do nothing either #then it is told once, and again after a turn that worked", async () => {
+      const { pi, ctx, notices } = await secondTurn(statusCell)
+      await dispatchRunEnd(pi, run, ctx)
+      await dispatchRunEnd(pi, run, ctx)
+      expect(notices).toHaveLength(1)
+
+      await pi.dispatch(
+        "tool_result",
+        { type: "tool_result", toolName: "edit", input: {}, content: [], isError: false },
+        ctx,
+      )
+      await dispatchRunEnd(pi, run, ctx)
+      expect(pi.messages).toHaveLength(2)
+      await dispatchRunEnd(pi, run, ctx)
+      expect(notices).toHaveLength(2)
+    })
+
+    it("#when nobody is at the session #then the stop is only logged", async () => {
+      const { pi, notices } = await secondTurn(statusCell, false)
+      expect(pi.messages).toHaveLength(1)
+      expect(notices).toEqual([])
+    })
+  })
+
   it("#given malformed JSON #when input checks status #then it degrades to no-op with a warning", async () => {
     const { pi, logger } = await registerWithRunner(["{bad json"])
 

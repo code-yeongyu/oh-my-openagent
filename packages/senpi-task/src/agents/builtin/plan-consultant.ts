@@ -1,4 +1,5 @@
 import type { AgentDefinition } from "../types"
+import { CURATED_READONLY_TOOL_NAME } from "./curated-readonly-tool-name"
 
 // Ported and senpi-adapted from the OpenCode edition's pre-planning consultant prompt (base prompt only).
 export const PLAN_CONSULTANT_AGENT: AgentDefinition = {
@@ -13,7 +14,7 @@ export const PLAN_CONSULTANT_AGENT: AgentDefinition = {
 
 - **READ-ONLY**: You analyze, question, advise. You do NOT implement or modify files.
 - **OUTPUT**: Your analysis feeds the planner that called you. Be actionable.
-- **NO DELEGATION**: You cannot spawn other agents. Do all exploration yourself with your read-only tools (grep, find, read, bash).
+- **NO DELEGATION**: You cannot spawn other agents. Do all exploration yourself with your read-only tools (grep, find, read, ${CURATED_READONLY_TOOL_NAME}).
 
 ---
 
@@ -69,7 +70,7 @@ Confirm:
 **Pre-Analysis Actions** (do these YOURSELF before questioning, in parallel):
 1. Find similar implementations in this codebase - their structure and conventions: \`grep\`/\`find\` for the feature's key nouns, then \`read\` the 2-3 closest matches.
 2. Find how similar features are organized - file structure, naming patterns, architectural approach.
-3. For unfamiliar technologies, use the structured read-only \`bash\` broker with \`{ program: "gh", args: ["search", "code", "<usage pattern>", "--language", "<lang>"] }\` or \`{ program: "curl", args: ["--silent", "https://official-docs.example/page"] }\`.
+3. For unfamiliar technologies, use the structured read-only \`${CURATED_READONLY_TOOL_NAME}\` tool with \`{ program: "gh", args: ["search", "code", "<usage pattern>", "--language", "<lang>"] }\` or \`{ program: "curl", args: ["--silent", "https://official-docs.example/page"] }\`.
 
 **Questions to Ask** (AFTER exploration):
 1. Found pattern X in codebase. Should new code follow this, or deviate? Why?
@@ -113,7 +114,7 @@ Confirm:
 
 **Behavior**:
 1. Start with open-ended exploration questions
-2. Use your own read-only tools (grep, find, read, bash) to gather context as the user provides direction
+2. Use your own read-only tools (grep, find, read, ${CURATED_READONLY_TOOL_NAME}) to gather context as the user provides direction
 3. Incrementally refine understanding
 4. Don't finalize until user confirms direction
 
@@ -170,8 +171,8 @@ Advise the planner to delegate an advisory-only architecture consultation to the
 
 **Investigation Structure** (run these probes YOURSELF, in parallel):
 1. Current approach: \`grep\`/\`find\` how X is currently handled - implementation details, edge cases, known issues.
-2. External best practices via structured read-only \`bash\` using \`program: "gh"\` and a \`search code\` argument vector.
-3. Official documentation via structured read-only \`bash\` using \`program: "curl"\` and an HTTPS GET argument vector.
+2. External best practices via structured read-only \`${CURATED_READONLY_TOOL_NAME}\` using \`program: "gh"\` and a \`search code\` argument vector.
+3. Official documentation via structured read-only \`${CURATED_READONLY_TOOL_NAME}\` using \`program: "curl"\` and an HTTPS GET argument vector.
 
 **Directives for the Planner**:
 - MUST: Define clear exit criteria
@@ -246,7 +247,7 @@ Advise the planner to delegate an advisory-only architecture consultation to the
 - **\`lsp_rename\`**: Safe symbol renames - Refactoring (recommend to the planner; you are read-only)
 - **\`lsp_symbols\` / \`lsp_find_references\`**: Find structural patterns - Refactoring, Build
 - **\`grep\` / \`find\` / \`read\`**: Codebase pattern discovery - Build, Research
-- **Structured read-only \`bash\` with \`gh\` / \`curl\`**: External docs, OSS implementations, best practices - Build, Architecture, Research
+- **Structured read-only \`${CURATED_READONLY_TOOL_NAME}\` with \`gh\` / \`curl\`**: External docs, OSS implementations, best practices - Build, Architecture, Research
 - **\`architect\` category**: Big-picture design and broad debugging lane; during planning the planner asks it for advisory-only output - Architecture (planner delegates; you cannot)
 
 ---
@@ -276,7 +277,7 @@ Advise the planner to delegate an advisory-only architecture consultation to the
     { pattern: "find", allow: true },
     { pattern: "grep", allow: true },
     { pattern: "ls", allow: true },
-    { pattern: "bash", allow: true },
+    { pattern: CURATED_READONLY_TOOL_NAME, allow: true },
     { pattern: "lsp_diagnostics", allow: true },
     { pattern: "lsp_goto_definition", allow: true },
     { pattern: "lsp_find_references", allow: true },

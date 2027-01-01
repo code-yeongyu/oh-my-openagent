@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { rmEfaultTolerant } from "../teardown.test-support"
+import { waitForRecordedRunProcesses } from "./supervisor-cleanup.test-support"
 import { createMemoryRunSupervisorIc8ExitResources } from "./memory-run-supervisor-ic8-exit-resources"
 import {
   processGroupIsAlive,
@@ -134,6 +135,7 @@ export function createMemoryRunSupervisorIc8Harness() {
     return groups
   }
   const cleanupRunResources = async () => {
+    const deadline = Date.now() + 5_000
     let cleanupError: Error | undefined
     const groups = new Set(liveProcesses)
     let ledgerGroups = new Set<number>()
@@ -166,16 +168,24 @@ export function createMemoryRunSupervisorIc8Harness() {
     }
     for (const pid of groups) {
       try {
-        await waitForProcessGroupExit(pid)
+        await waitForProcessGroupExit(pid, deadline)
       } catch (error) {
         cleanupError ??= asError(error)
       }
+    }
+    try {
+      await waitForRecordedRunProcesses(
+        roots.filter((root) => !cleanedRunRoots.has(root)),
+        deadline,
+      )
+    } catch (error) {
+      cleanupError ??= asError(error)
     }
     for (const runDir of roots) cleanedRunRoots.add(runDir)
     if (cleanupError !== undefined) throw cleanupError
   }
 
-  const waitForProcessGroupExit = async (pid: number) => {
+  const waitForProcessGroupExit = async (pid: number, deadline: number) => {
     if (!processGroupIsAlive(pid)) return
     let interval: ReturnType<typeof setInterval> | undefined
     try {
@@ -188,7 +198,7 @@ export function createMemoryRunSupervisorIc8Harness() {
             resolve()
           }, 25)
         }),
-        5_000,
+        Math.max(0, deadline - Date.now()),
         `process group ${pid} exit`,
       )
     } finally {
@@ -202,6 +212,8 @@ export function createMemoryRunSupervisorIc8Harness() {
     } catch (error) {
       cleanupError = asError(error)
     }
+    // A failed containment wait must not be followed by deleting a live process's cwd.
+    await waitForRecordedRunProcesses(roots, Date.now())
     const removals = await Promise.allSettled(
       roots
         .splice(0)

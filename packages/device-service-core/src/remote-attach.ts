@@ -54,8 +54,15 @@ export type RemoteAttach = {
   readonly detached: Promise<AttachEnd>
   /** Every event of this attach in order, replayed from the latest snapshot for a listener added later. */
   readonly onEvent: (listener: (event: RemoteAttachEvent) => void) => () => void
-  /** One page of older history; entries too large to fetch are marked `too_large`. */
-  readonly read: (options?: { readonly before?: string; readonly tail?: number }) => Promise<ReadPage>
+  /**
+   * One page of older history; entries too large to fetch are marked `too_large`. `waitMs` is for a session on this
+   * device's own engine. The relay ends a read after 30 s itself, so it is not looked at here.
+   */
+  readonly read: (options?: {
+    readonly before?: string
+    readonly tail?: number
+    readonly waitMs?: number | undefined
+  }) => Promise<ReadPage>
   /**
    * Sends one engine RPC record, unchanged, to the attached session's host on this connection's delegated channel
    * (`session.command {attach, rpc, delegated: true}`) and settles with the first command state that is not a progress

@@ -328,8 +328,8 @@ export class InProcessRunner {
   // Rebuild a persisted child from its session transcript WITHOUT replaying its prompt. The tool
   // surface is reconstructed through the SAME option builder as start: member-scoped tool names
   // are re-resolved against the live shared parent tools (any executable memberScopedTools on the
-  // spec are discarded - persisted/executable tools are untrusted), the curated read-only bash
-  // override is reinstalled, and the denylist is re-applied via excludeTools, so a resumed child
+  // spec are discarded - persisted/executable tools are untrusted), the curated agents' restricted
+  // tool is reinstalled, and the denylist is re-applied via excludeTools, so a resumed child
   // never comes back with a WIDER tool surface than it had. The restored handle is IDLE; any
   // continuation nudge is manager-owned (todo 12), never sent here.
   async resume(spec: ChildSpec, sessionPath: string): Promise<ChildHandle> {

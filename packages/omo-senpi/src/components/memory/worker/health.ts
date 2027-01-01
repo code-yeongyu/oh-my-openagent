@@ -107,7 +107,7 @@ export async function readReflectionHealth(
     readonly includeStreakRunIds?: boolean
   } = {},
 ): Promise<ReflectionHealth> {
-  const records = await readHealthRecords(completionsDir)
+  const records = (await readHealthRecords(completionsDir)).filter((record) => record.reason !== "stale_dream")
   records.sort((left, right) => Date.parse(right.finishedAt) - Date.parse(left.finishedAt))
   const bounded = records.slice(0, Math.max(0, options.limit ?? 100))
   const counts = { merged: 0, no_changes: 0, failed: 0, timed_out: 0 }
