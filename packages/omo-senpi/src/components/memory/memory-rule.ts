@@ -32,6 +32,7 @@ export async function rememberRule(
   ctx: unknown,
   sessionId: string | undefined,
   settings: FactsAgreementsSettings | undefined,
+  now: () => number,
   prepare: () => Promise<MemoryEngineSession & { userTurns: number | undefined }>,
 ): Promise<RuleWriteResult> {
   if (settings?.enabled === false) return { isError: true, message: "Working agreements are disabled." }
@@ -47,23 +48,24 @@ export async function rememberRule(
     return { isError: true, message: "To decline, give only the question ID and the person's quote." }
   let candidate: AgreementCandidate
   try {
-    candidate = decline
-      ? { action: "new", quote, source: { sessionId, messageId }, date: (sent_at ?? "").slice(0, 10) }
-      : parseAgreementProposal(
-          {
-            action: "new",
-            applies: "project",
-            text,
-            about,
-            except,
-            until,
-            replaces,
-            quote,
-            source: { sessionId, messageId },
-            date: (sent_at ?? new Date().toISOString()).slice(0, 10),
-          },
-          0,
-        )
+    candidate =
+      decline || (question && until === "task")
+        ? { action: "new", quote, until, source: { sessionId, messageId }, date: (sent_at ?? "").slice(0, 10) }
+        : parseAgreementProposal(
+            {
+              action: "new",
+              applies: "project",
+              text,
+              about,
+              except,
+              until,
+              replaces,
+              quote,
+              source: { sessionId, messageId },
+              date: (sent_at ?? new Date().toISOString()).slice(0, 10),
+            },
+            0,
+          )
   } catch {
     return { isError: true, message: "Supply one rule with text, a subject, and valid exceptions and end if needed." }
   }
@@ -82,6 +84,7 @@ export async function rememberRule(
           ops,
           policy,
           picture,
+          now: now(),
           evidence: (session, id) =>
             session === sessionId && id === messageId
               ? { origin: "person", text: said.text, ...(sender && { sender }), ...(sent_at && { sentAt: sent_at }) }

@@ -3,7 +3,7 @@ import type { Op } from "./ops"
 export function encode(value: Op): string {
   const { op } = value
   if (op === "used") return JSON.stringify({ op, ev: value.ev })
-  if (op === "asked") return JSON.stringify({ op, day: value.day, ids: [...new Set(value.ids)].sort() })
+  if (op === "asked") return JSON.stringify({ op, at: value.at, day: value.day, ids: [...new Set(value.ids)].sort() })
   const { t, id } = value
   switch (op) {
     case "source":

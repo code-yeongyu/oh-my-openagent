@@ -53,6 +53,7 @@ async function setup() {
       source = "interactive",
       trigger = "prompt",
       prompt = "hello",
+      systemPrompt = "base",
       budget = 30000,
       preview = false,
       foreign = false,
@@ -74,13 +75,13 @@ async function setup() {
     await pi.dispatch("input", { type: "input", inputId: id, text: prompt, source, attribution }, ctx)
     const [result] = await pi.dispatch(
       "before_agent_start",
-      { type: "before_agent_start", systemPrompt: "base", prompt, trigger, preview },
+      { type: "before_agent_start", systemPrompt, prompt, trigger, preview },
       ctx,
     )
     await wiring.onSessionShutdown({ sessionId: id, reason: "quit", deadlineAt: Date.now() + 5000, eventCtx: ctx })
     const projection = result as { message?: { content: string }; systemPrompt: string }
     const content = projection.message?.content ?? ""
-    const fields = content.split("\n").find((line) => line.startsWith("[{"))
+    const fields = (content + "\n" + projection.systemPrompt).split("\n").find((line) => line.startsWith("[{"))
     return { questions: fields ? JSON.parse(fields) : [], content, prompt: projection.systemPrompt }
   }
   return { turn, repo }
@@ -114,8 +115,8 @@ test("only a person at the bound interactive parent can consume today's batch", 
     { prompt: "<hc from=other>hello" },
   ]) {
     const result = await turn("blocked", options)
-    expect(result.content).not.toContain(quote)
-    expect(result.content).not.toContain("Private message from another person")
+    expect(result.content + result.prompt).not.toContain(quote)
+    expect(result.content + result.prompt).not.toContain("Private message from another person")
   }
   // then
   expect((await readLedger(repo)).ops.some((o) => o.op === "asked")).toBe(false)
@@ -132,4 +133,16 @@ test("a full memory block keeps the rule and leaves the batch for a later turn",
   expect(result.questions).toEqual([])
   expect((await readLedger(repo)).ops.some((o) => o.op === "asked")).toBe(false)
   expect((await turn("room")).questions).toMatchObject([{ quote }])
+})
+
+test("the question lasts one turn and never enters persisted messages", async () => {
+  // given
+  const { turn } = await setup()
+  // when
+  const first = await turn("parent")
+  const later = await turn("parent", { attribution: "agent", systemPrompt: first.prompt })
+  // then
+  expect(first.content).not.toContain(quote)
+  expect(first.prompt).toContain(quote)
+  expect(later.prompt + later.content).not.toContain(quote)
 })

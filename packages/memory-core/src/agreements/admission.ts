@@ -1,3 +1,4 @@
+import { declinedMessages, speakerOf } from "./open-questions"
 import { question, answerQuestion } from "./questions"
 import { decideMessage, type AgreementAct, type Decision } from "./decide"
 import {
@@ -92,7 +93,7 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   const from = said.sender && speakerName(said.sender)
   const fields = ruleFields(candidate, from)
   const t = Date.parse(said.sentAt ?? "")
-  const ask = (why: HoldReason, text = fields && encode(fields)): AdmissionResult =>
+  const ask = (why: HoldReason, text = fields && encode(fields), target?: string): AdmissionResult =>
     text === undefined
       ? none(`held_${why}`)
       : question(
@@ -102,15 +103,16 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
           Number.isFinite(t) ? t : now,
           ops,
           quote,
-          candidate.replaces ?? candidate.conflictsWith,
+          target ?? candidate.replaces ?? candidate.conflictsWith,
         )
   const answering = candidate.question !== undefined || candidate.decline
   if (said.origin !== "person" || !Number.isFinite(t)) return answering ? none("held_not_said") : ask("unknown_speaker")
 
+  if (declinedMessages(ops).has(speakerOf(messageKey(messageId, t), from))) return none("held_outdated")
   const options = { threshold: policy.needsHumanThreshold, limit: policy.maxItems, now }
   const view = project(ops, options)
   const admit = () => admitRule(candidate, context, { from, t, quote, span, message, ask, options, view, fields })
-  if (answering) return answerQuestion(candidate, view.refused, from, t, quote, admit)
+  if (answering) return answerQuestion(candidate, view, ops, now, from, t, quote, admit)
   return admit()
 }
 
@@ -124,7 +126,7 @@ function admitRule(
     quote: string
     span: readonly [number, number]
     message: string
-    ask: (why: HoldReason, text?: string) => AdmissionResult
+    ask: (why: HoldReason, text?: string, target?: string) => AdmissionResult
     options: { threshold: number; limit: number; now: number }
     view: Projection
   },
@@ -164,7 +166,7 @@ function admitRule(
   if (same && (!old || same === old)) {
     const { id, text } = same
     // Both would apply again, the old rule and the one that replaced it.
-    if (replaced(same, ops, view)) return ask("conflict", text)
+    if (replaced(same, ops, view)) return ask("conflict", text, same.id)
     const scope = old ? (candidate.applies ?? same.scope) : same.scope
     if (scope !== same.scope && same.by === "human") return ask("conflict")
     if (scope !== same.scope && t <= lastWord(same, ops)) return none("held_outdated")
@@ -192,8 +194,8 @@ function admitRule(
     return landed("superseded", { ...decision, ops: changes }, to)
   }
   const { replaces, conflictsWith } = candidate
-  if (replaces !== undefined || conflictsWith !== undefined || active.some((row) => clashes(row, fields)))
-    return ask("conflict")
+  const target = replaces ?? conflictsWith ?? active.find((row) => clashes(row, fields))?.id
+  if (target !== undefined) return ask("conflict", undefined, target)
   return landed("admitted", decide(instruction))
 }
 

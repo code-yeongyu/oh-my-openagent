@@ -256,6 +256,7 @@ export function registerMemoryStatic(input: {
   }
   registerMemoryToolSurface(pi, (id = activeSession.current) => (id === undefined ? undefined : resolveContext(id)), {
     userTurns: (sessionId) => nudgeWiring.provenance(sessionId)?.userTurns,
+    now: options.now,
     resolveAgreements: (identity) => resolveFactsAgreements({ memory: loadCommandSettings().settings }, identity),
     onCommit: (commit) => {
       const context = activeSession.current === undefined ? undefined : resolveContext(activeSession.current)

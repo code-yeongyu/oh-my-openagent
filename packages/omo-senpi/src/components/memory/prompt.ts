@@ -227,7 +227,7 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
           nowMs: turn.nowMs,
         })
     if (expired.length > 0) pins.noticeExpiries({ sessionId: session.id, throughMs: turn.nowMs, record: recordPin })
-    let notice = renderMemoryNotice({
+    const notice = renderMemoryNotice({
       compactedMessageCount: session.compactedMessageCount,
       nudgeTurns,
       soulNotice,
@@ -236,12 +236,13 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
       agreementNotices: agreementNotices ?? [],
     })
     const block = markMemoryBlock(context.identity, pressureBlock)
-    const nextPrompt = replaceMemoryBlock(systemPrompt, block)
+    let nextPrompt = replaceMemoryBlock(systemPrompt, block)
     const person = preview ? undefined : options.questionTurn?.(payload, eventCtx, session.id)
     if (person && !context.oneShot && context.binding.identity === context.identity && turn.revision !== null) {
       const used = Buffer.byteLength(block) + Buffer.byteLength(notice ?? "")
       const note = await noticeInput("agreements", session.id, () => options.reserveQuestions?.(context, person, used))
-      if (note) notice = notice ? notice + "\n" + note : note
+      if (note)
+        nextPrompt = replaceMemoryBlock(systemPrompt, markMemoryBlock(context.identity, pressureBlock + "\n" + note))
     }
     if (notice === undefined) return { systemPrompt: nextPrompt }
     return {

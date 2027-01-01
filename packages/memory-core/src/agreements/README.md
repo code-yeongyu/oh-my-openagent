@@ -180,7 +180,14 @@ The local calendar day covers the whole memory. Each question gets at most
 two distinct days. Offline devices can repeat a question until they sync.
 After sync each counts the union of days for each ID.
 
-A later quoted answer from the same person records an `answer` line with
-result `no` or `rule`. Only successful admission changes a rule. The answer
-and its rule share a commit. Matching rules and retirements also close
-questions. Released readers edit the picture and leave the log alone.
+The note lives in the system memory block for one turn. The reservation
+records the instant in `at`. A day alone still counts against delivery limits
+but cannot prove that a reply came later. Only the same speaker can answer
+an open, unexpired question after a recorded reservation.
+
+An explicit no or task-only answer writes `answer` with result `no`.
+The original message cannot become a rule through another reporter or a
+later join. A successful rule answer records result `rule` in the same
+commit, including when another reporter already saved that reply. A
+retirement or replacement closes a conflict by target ID. Released
+readers edit the picture and leave the log alone.

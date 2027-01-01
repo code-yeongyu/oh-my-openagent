@@ -2,7 +2,7 @@ import { sameSpeaker } from "./admission-match"
 import { episodes } from "./episodes"
 import type { AgreementCandidate, AdmissionResult } from "./admission"
 import { compareOps, messageKey, messageRuleId, type HoldReason, type Op } from "./ops"
-import { project, type Refusal } from "./project"
+import { project, type Projection } from "./project"
 import { speakerId, speakerName } from "./row-fields"
 
 export function pickAgreementQuestions(ops: readonly Op[], threshold: number, now: number, sender?: { id: string }) {
@@ -43,7 +43,8 @@ export function pickAgreementQuestions(ops: readonly Op[], threshold: number, no
       ]
     })
     .slice(0, 3)
-  if (questions.length) return { questions, line: { op: "asked", day, ids: questions.map((q) => q.id) } as const }
+  if (questions.length)
+    return { questions, line: { op: "asked", at: now, day, ids: questions.map((q) => q.id) } as const }
 }
 
 function localDay(t: number) {
@@ -93,18 +94,29 @@ export function question(
 
 export function answerQuestion(
   candidate: AgreementCandidate,
-  refused: readonly Refusal[],
+  view: Projection,
+  ops: readonly Op[],
+  now: number,
   from: string | undefined,
   t: number,
   quote: string,
   admit: () => AdmissionResult,
 ): AdmissionResult {
-  const held = refused.find((q) => q.id === candidate.question)
+  const episode = episodes(view, now).find((item) => item.kind === "refusal" && item.key === candidate.question)
+  const held = episode?.kind === "refusal" ? episode.rule : undefined
   if (!held || (held.why !== "no_target" && held.why !== "conflict")) return { outcome: "unknown_rule", ops: [] }
-  if (t <= held.t) return { outcome: "held_outdated", ops: [] }
+  const asked = ops.some(
+    (o) => o.op === "asked" && o.at !== undefined && o.at >= held.t && o.at < t && o.ids.includes(held.id),
+  )
+  if (!asked) return { outcome: "held_outdated", ops: [] }
   if (!sameSpeaker(held, from)) return { outcome: "held_other_speaker", ops: [] }
-  const result: AdmissionResult = candidate.decline ? { outcome: "declined", ops: [] } : admit()
-  if (!["declined", "admitted", "restated", "superseded"].includes(result.outcome)) return result
+  const decline = candidate.decline || candidate.until === "task"
+  const result: AdmissionResult = decline ? { outcome: "declined", ops: [] } : admit()
+  const key = messageKey(candidate.source.messageId, t)
+  const saved =
+    result.outcome === "repeated" &&
+    ops.some((o) => (o.op === "new" || o.op === "again") && o.key === key && o.id === result.id)
+  if (!saved && !["declined", "admitted", "restated", "superseded"].includes(result.outcome)) return result
   return {
     ...result,
     ops: [
@@ -113,10 +125,10 @@ export function answerQuestion(
         op: "answer",
         t,
         id: held.id,
-        key: messageKey(candidate.source.messageId, t),
+        key,
         speaker: from ? `person:${speakerId(from)}` : "person",
         quote: boundedQuote(quote),
-        result: candidate.decline ? "no" : "rule",
+        result: decline ? "no" : "rule",
       },
     ],
   }

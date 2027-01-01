@@ -57,7 +57,7 @@ export type RuleOp =
 
 export type Op =
   | RuleOp
-  | { readonly op: "asked"; readonly day: string; readonly ids: readonly string[] }
+  | { readonly op: "asked"; readonly at?: number; readonly day: string; readonly ids: readonly string[] }
   | { readonly op: "used"; readonly ev: string }
 
 export function recordedMessage(op: Op): op is Extract<RuleOp, { op: "new" | "again" | "breach" | "propose" }> {
@@ -116,6 +116,7 @@ function known(input: unknown): input is Op {
   if (v.op === "used") return digest(v.ev)
   if (v.op === "asked")
     return (
+      (v.at === undefined || validTime(v.at)) &&
       typeof v.day === "string" &&
       validDay(v.day) &&
       Array.isArray(v.ids) &&

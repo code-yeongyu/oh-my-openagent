@@ -1,4 +1,4 @@
-import { openQuestions } from "./open-questions"
+import { openQuestions, withoutDeclined } from "./open-questions"
 import { currentHistory, estimateCount, latestSighting } from "./sightings"
 import { normalizeAgreementText } from "./format"
 import { withCreationFields } from "./row-fields"
@@ -161,6 +161,7 @@ function show(rules: Rule[]): Row[] {
 }
 
 export function project(ops: readonly Op[], { threshold }: { threshold: number }): Projection {
+  ops = withoutDeclined(ops)
   const histories = new Map<string, RuleOp[]>()
   for (const op of currentHistory(ops)) {
     if (op.op === "answer" || op.op === "asked" || op.op === "source" || op.op === "used") continue
