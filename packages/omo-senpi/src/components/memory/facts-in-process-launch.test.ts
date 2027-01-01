@@ -107,7 +107,7 @@ async function launchFactsChild(
   }
   const registry = registrySnapshot([{ id: "mock-1" }, { id: "mock-2" }, { id: "mock-3" }])
   const options = runnerOptions(root, identity, queue, "empty", { createRunner: undefined, createSession })
-  const cancelled = await launchFactsInProcess({
+  const outcome = await launchFactsInProcess({
     runId,
     runDir,
     childWorkDir: identity.paths.childWork,
@@ -129,7 +129,7 @@ async function launchFactsChild(
     launchedAt: options.now?.().getTime() ?? 0,
     deadlineMs: 10_000,
   })
-  expect(cancelled).toBe(false)
+  expect(outcome).toBe("settled")
   return { captured, runDir, childWork: identity.paths.childWork, agentDir }
 }
 

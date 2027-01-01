@@ -16,6 +16,25 @@ export type FactsLaunchResult =
   | { readonly status: "committed"; readonly runId: string; readonly sha: string }
   | { readonly status: "no_facts" | "failed" | "parent_dirty"; readonly runId: string }
 
+/**
+ * One launch attempt as the drain sees it. `localRejectionConversationIds` is set ONLY when the
+ * failure is positively classified as local to those conversations' batch (a deterministic
+ * rejection such as secret-like content, a deterministically invalid extraction, or the
+ * oversized-input guard), its failure record is already persisted, and the claim is released
+ * before the drain reads it (#18239). Generic child exits, I/O failures, shared infrastructure
+ * failures, corrupt ledgers, cancellation
+ * and ownership conflicts never carry it, so they still stop the drain.
+ */
+export interface FactsLaunchAttempt {
+  readonly result: FactsLaunchResult
+  readonly localRejectionConversationIds?: readonly string[]
+}
+
+/** The one extra selection after a local rejection: independent work only. */
+export interface FactsDrainConstraint {
+  readonly excludeConversationIds: readonly string[]
+}
+
 export interface FactsModelSelection {
   readonly registry: SenpiModelRegistryPort<SenpiModelPort> | undefined
   readonly sessionModel: ReflectionSessionModel | undefined

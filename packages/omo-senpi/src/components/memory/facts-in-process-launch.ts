@@ -51,7 +51,13 @@ type FactsInProcessLaunchInput = {
   readonly onState?: (state: InProcessMemoryChildState) => void
 }
 
-export async function launchFactsInProcess(input: FactsInProcessLaunchInput): Promise<boolean> {
+/**
+ * `local_rejection` (#18239): the oversized-input guard refused this entry for a reason local to
+ * it, so the failure finalize records from the outcome may earn one extra selection elsewhere.
+ */
+export type FactsInProcessOutcome = "settled" | "cancelled" | "local_rejection"
+
+export async function launchFactsInProcess(input: FactsInProcessLaunchInput): Promise<FactsInProcessOutcome> {
   const candidates: readonly [ReflectionModelCandidate, ...ReflectionModelCandidate[]] = [
     {
       model: input.resolution.model,
@@ -77,9 +83,9 @@ export async function launchFactsInProcess(input: FactsInProcessLaunchInput): Pr
       continue
     }
     const result = await launchCandidate(input, candidate, model, attempt, candidates.slice(index + 1))
-    if (result.status === "completed") return false
-    if (result.cause === "cancelled") return true
-    if (result.cause !== "session_create_failed") return false
+    if (result.status === "completed") return "settled"
+    if (result.cause === "cancelled") return "cancelled"
+    if (result.cause !== "session_create_failed") return result.localRejection === true ? "local_rejection" : "settled"
   }
   throw new Error(
     `No facts model candidate launched; tried: ${tried.length === 0 ? candidates.map((candidate) => candidate.model).join(", ") : tried.join(", ")}`,
@@ -92,7 +98,7 @@ async function launchCandidate(
   model: ResolvedChildModel,
   attempt: number,
   fallbacks: readonly ReflectionModelCandidate[],
-): Promise<MemoryChildResult> {
+): Promise<MemoryChildResult & { readonly localRejection?: boolean }> {
   const payload =
     typeof input.payload === "string" ? input.payload : { ...input.payload, agreementEventVersion: 1 as const }
   const payloadText = typeof payload === "string" ? payload : serializeFactsPayload(payload)
@@ -196,7 +202,7 @@ async function launchCandidate(
   await writeRunJsonAtomic(join(input.runDir, "outcome.json"), outcome)
   tool.deactivate()
   agreementTool?.deactivate()
-  return result
+  return guard?.failureKind() === "local" ? { ...result, localRejection: true } : result
 }
 
 function buildStart(
