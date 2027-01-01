@@ -10,7 +10,7 @@ import { realpathSync } from "node:fs"
 const gitPath = (path: string) => (process.platform === "win32" ? realpathSync.native(path).replace(/\\/g, "/") : path)
 import { git, repo } from "../backends/git-fixture"
 import { detachGitDir, scanNestedGitDirs } from "./detach-git-dir"
-import { IsolationUnavailableError } from "../backend"
+import { IsolationUnavailableError, type IsolationBackend } from "../backend"
 import { ensureIsolation, cleanupIsolation } from "../ensure"
 import { RcopyBackend } from "../backends/rcopy"
 
@@ -83,6 +83,40 @@ test("nested relative submodule metadata remains functional; external metadata r
   await writeFile(join(foreign, "libs/sub/.git"), `gitdir: ${absolute}\n`)
   await expect(scanNestedGitDirs(foreign)).rejects.toBeInstanceOf(IsolationUnavailableError)
   await expect(scanNestedGitDirs(foreign)).rejects.toThrow("libs/sub")
+})
+
+test("a tree clone of a linked worktree with a submodule falls back to rcopy", async () => {
+  // given a submodule whose Git directory lives in the main repository, outside the linked worktree
+  const { repoRoot: source, root, homeDir } = await repo()
+  const { repoRoot: sub } = await repo()
+  await git(source, "-c", "protocol.file.allow=always", "submodule", "add", sub, "libs/sub")
+  await git(source, "commit", "-am", "submodule")
+  const linked = join(root, "linked")
+  await git(source, "worktree", "add", "--detach", linked, "HEAD")
+  await git(linked, "-c", "protocol.file.allow=always", "submodule", "update", "--init")
+  const cloning: IsolationBackend = {
+    kind: "reflink",
+    clonesTree: true,
+    probe: async () => ({ available: true }),
+    start: async (lower, merged) => cp(lower, merged, { recursive: true, verbatimSymlinks: true }),
+    stop: async (merged) => rm(merged, { recursive: true, force: true }),
+  }
+  // when
+  const h = await ensureIsolation({
+    repoRoot: linked,
+    homeDir,
+    id: "linked-submodule",
+    platform: "linux",
+    preferred: "reflink",
+    backends: [cloning, new RcopyBackend()],
+  })
+  // then
+  expect(h.backend).toBe("rcopy")
+  expect(h.fallbackReason).toContain("libs/sub")
+  expect(await git(h.mergedDir, "status", "--porcelain")).toBe("")
+  await cleanupIsolation(h)
+  expect(await git(linked, "status", "--porcelain")).toBe("")
+  expect(await git(join(linked, "libs/sub"), "status", "--porcelain")).toBe("")
 })
 
 test("ensure retries one inconsistent clone, detaches before publication, then refuses repeated corruption", async () => {
