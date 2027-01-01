@@ -1,5 +1,5 @@
 import { admitAgreement, proposedId } from "../agreements/admission"
-import { resolveAgreementTargets, type AgreementProposal } from "../agreements/record"
+import { needsAgreementCheck, resolveAgreementTargets, type AgreementProposal } from "../agreements/record"
 import { decideMessage, type AgreementMessage } from "../agreements/decide"
 import { agreementEventKey } from "../agreements/events"
 import { agreementId } from "../agreements/format"
@@ -49,9 +49,10 @@ export function renderAgreementsTarget(
         policy,
         evidence,
         picture: before.picture,
+        missingMatter: record.check === "no_target",
       })
       // A question or repetition at extraction can become a change against a different ledger.
-      if (record.confirmed === false && (decision.outcome === "admitted" || decision.outcome === "superseded")) continue
+      if (record.check === "bypass" && needsAgreementCheck(decision.outcome)) continue
       if (candidate.action === "new" && decision.id) {
         const provisional = proposedId(candidate, evidence)
         if (provisional) aliases.set(provisional, decision.id)

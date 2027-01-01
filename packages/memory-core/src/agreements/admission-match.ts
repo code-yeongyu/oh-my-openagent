@@ -64,12 +64,8 @@ export function repeated(
   fields: RowFields | undefined,
 ): Row | undefined {
   const own = rows.filter((row) => sameSpeaker(row, from))
-  // Naming a rule to repeat and another to replace contradicts itself. The one to replace counts.
-  const named =
-    action === "restate" && replaces === undefined
-      ? own.find((row) => id !== undefined && row.ids.includes(id))
-      : undefined
-  if (named || !fields) return named
+  if (action === "restate") return own.find((row) => id !== undefined && row.ids.includes(id))
+  if (!fields) return
   const wanted = normalizeAgreementText(encode(fields))
   const same = own.find((row) => normalizeAgreementText(row.text, row.literal) === wanted)
   if (same || replaces !== undefined) return same

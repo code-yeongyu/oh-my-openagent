@@ -64,7 +64,7 @@ export async function prepareFactsExtraction(
         : parsed?.flatMap((proposal) => {
             const check = checks[factsRecordsHash([], [proposal])]
             if (!check) return []
-            return [{ ...proposal, confirmed: check === "yes" }]
+            return [{ ...proposal, check }]
           })
     let agreements =
       proposals ??

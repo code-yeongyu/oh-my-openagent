@@ -50,6 +50,8 @@ export interface AdmissionContext {
   readonly picture?: string
   readonly policy: AgreementsPolicy
   readonly now?: number
+  /** The independent check found no subject in the conversation. */
+  readonly missingMatter?: boolean
   evidence(sessionId: string, messageId: string): AdmissionEvidence | undefined
 }
 
@@ -87,7 +89,11 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
   const { quote, message, span } = located
 
   const from = said.sender && speakerName(said.sender)
-  let supplied = candidate.action === "extend" ? undefined : ruleFields(candidate, from)
+  let supplied = candidate.action === "new" ? ruleFields(candidate, from) : undefined
+  if (candidate.action === "restate") {
+    const { action, id, source, date } = candidate
+    candidate = { action, id, source, date, quote }
+  }
   const t = Date.parse(said.sentAt ?? "")
   const ask = (why: HoldReason, text = supplied && encode(supplied), target?: string): AdmissionResult =>
     text === undefined ? none(`held_${why}`) : question(why, text, messageId, Number.isFinite(t) ? t : now, ops, target)
@@ -126,6 +132,11 @@ export function admitAgreement(candidate: AgreementCandidate, context: Admission
     // Reuse replacement checks with the ledger's words, including the original speaker label.
     const { date, source } = candidate
     candidate = { action: "new", date, source, quote, replaces: rule.id, applies: rule.scope }
+  }
+
+  if (context.missingMatter && supplied) {
+    const { about: _area, ...withoutSubject } = supplied
+    return ask("no_target", encode(withoutSubject))
   }
 
   // "new" together with the id of a rule can mean three things. The model has to say which.
@@ -218,9 +229,7 @@ function question(
 ): AdmissionResult {
   const key = messageKey(messageId, t)
   // Without a recorded time the key differs on every attempt, so the message itself decides.
-  const asked = ops.find(
-    (op) => op.op === "refuse" && op.why === why && op.text === text && JSON.parse(op.key)[0] === messageId,
-  )
+  const asked = ops.find((op) => op.op === "refuse" && op.why === why && JSON.parse(op.key)[0] === messageId)
   if (asked?.op === "refuse") return { ...none(`held_${why}`), id: asked.id }
   const id = messageRuleId(text, key)
   return { outcome: `held_${why}`, id, ops: [{ op: "refuse", t, key, id, text, why, ...(target && { target }) }] }

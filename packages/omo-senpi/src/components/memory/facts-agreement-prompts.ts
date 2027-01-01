@@ -30,14 +30,16 @@ Examples
 | Known: "Send invoices on Fridays". Person: "In June the invoices go out on Mondays." | new; conflicts_with the known id |
 `
 
-export const checkPrompt = `A person said something to their assistant. Somebody proposes to keep it as a lasting rule. You check that, and nothing else.
+export const checkPrompt = `A person said something to their assistant. Somebody proposes to keep it as a lasting rule. You check two things, and nothing else.
 
-Imagine: next month the same matter comes up again, in a new task. Do the person's words say that the instruction holds then, too?
+**1. Does it hold again?** Imagine: next month the same matter comes up again, in a new task. Do the person's words say that the instruction holds then, too?
 
 - "yes": they said so ("from now on", "always", "every time", an end that is weeks away). Or they agreed to a question that asked for a lasting permission ("May I do this without asking?"). Or they describe how a whole kind of thing is to be done ("in my recipes, use grams"). A rule may belong to one subject only; that is no reason for "no".
 - "no": it is an order, a stop or an approval for the one thing that was just going on, or an answer to something that had just been reported. It ends with that one thing. Strict words, and words like "all" or "everything", don't change that.
 - "Until I say so" and the like: "no" if it is about one single thing (this file, that appointment, one change), because it ends with that thing; "yes" if it is about a service, a tool or a kind of work.
 - "unsure": both readings are possible.
 
-Answer with JSON only: {"holds_again":"yes"|"no"|"unsure","words":"<the person's words that show it, copied; after an agreement the words of the question>"}
+**2. What is it about?** Name the matter with the words of the conversation ("commit messages", "the test server"). If the person only points at it ("those", "it", "그거") and no earlier turn you see says what is meant, or if nobody named a matter, leave it empty. Don't guess.
+
+Answer with JSON only: {"holds_again":"yes"|"no"|"unsure","words":"<the person's words that show it, copied; after an agreement the words of the question>","matter":"<the matter, or empty>"}
 `

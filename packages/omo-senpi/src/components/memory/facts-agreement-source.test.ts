@@ -162,7 +162,7 @@ test("#given a new rule with a stray id #when resent concurrently without it #th
   ).toEqual([rule])
 })
 
-test("#given a breach #when a resend changes only applies #then it records one event and keeps stronger text", async () => {
+test("#given a breach #when a resend changes only applies #then it records one event with the id alone", async () => {
   const { tool, extractionPath } = await fixture([known])
   const { date, source } = params("u1")
   const breach = {
@@ -175,7 +175,13 @@ test("#given a breach #when a resend changes only applies #then it records one e
   } as const
   expect((await tool.execute("first", { ...breach, applies: "project" })).isError).not.toBe(true)
   expect((await tool.execute("retry", { ...breach, applies: "global" })).isError).not.toBe(true)
-  expect(JSON.parse(await readFile(extractionPath, "utf8"))).toEqual(breach)
+  expect(JSON.parse(await readFile(extractionPath, "utf8"))).toEqual({
+    action: "broken",
+    quote,
+    id: known.id,
+    date,
+    source,
+  })
 })
 
 for (const action of ["new", "broken"] as const) {
@@ -335,7 +341,7 @@ test.each([
     })
     const picture = `---\ndescription: Rules\n---\n- [global] ${original} <!-- id: ${rule.id}; by: agent; n: 0; log: s -->\n`
     const log = line(creation) + "\n"
-    if (repeated) expect(records[0]?.candidate).toMatchObject({ text: original })
+    expect(records[0]?.candidate.text).toBeUndefined()
     const result = previewAgreementRecords({ picture, log }, records, { maxItems: 128, needsHumanThreshold: 3 })
     const { ops } = parseLog(result.images?.log ?? "")
     expect(ops.map((o) => o.op)).toEqual(["new", "breach", "source", "used", "used"])
@@ -621,4 +627,60 @@ test("#given a rule removed after extraction #when the parent reads an extension
   })
   expect(result.images).toBeUndefined()
   expect(refused).toEqual([0])
+})
+
+test.each(["restate", "broken", "propose-retire"] as const)(
+  "#given a known rule #when %s includes until I say so #then the tool and writer use only the action fields",
+  async (action) => {
+    // given
+    const { tool, extractionPath } = await fixture([known])
+    const { source, date } = params("u1")
+    const required = {
+      action,
+      id: known.id,
+      quote,
+      source,
+      date,
+      ...(action === "propose-retire" && { reason: "No longer needed" }),
+    }
+    const call = {
+      ...required,
+      text: "Wait until I say so",
+      until: "until I say so",
+      replaces: "wrong",
+      about: "wrong",
+    }
+    // when
+    const reply = await tool.execute("action", call)
+    const parsed = parseAgreementProposalsJsonl(JSON.stringify(call), payload, () => {})
+    // then
+    expect(reply.isError).not.toBe(true)
+    expect(JSON.parse(await readFile(extractionPath, "utf8"))).toEqual(required)
+    expect(parsed.map((p) => p.candidate)).toEqual([required])
+    expect(Value.Check(tool.parameters, tool.prepareArguments({ ...call, applies: "wrong", except: "wrong" }))).toBe(
+      true,
+    )
+    if (action === "restate") expect(JSON.stringify(reply.content)).toContain("Repeated")
+  },
+)
+
+test("#given an extension #when a second answer finds no matter #then the writer keeps the original area and asks", async () => {
+  // given
+  const text = 'Wait for approval [about "code"]'
+  const creation = { op: "new", t: 0, key: "first", id: known.id, text, scope: "global" } as const
+  const { tool, extractionPath } = await fixture([{ ...known, text }], undefined, [creation])
+  const call = { ...params("u1"), action: "extend", id: known.id, replaces: "wrong", until: "until I say so" } as const
+  // when
+  const answer = await tool.execute("extend", call)
+  expect(answer.isError).not.toBe(true)
+  const raw = await readFile(extractionPath, "utf8")
+  const records = parseAgreementProposalsJsonl(raw, payload, () => {})
+  const result = previewAgreementRecords(
+    { picture: "", log: line(creation) + "\n" },
+    records.map((record) => ({ ...record, check: "no_target" as const })),
+    { maxItems: 128, needsHumanThreshold: 3 },
+  )
+  // then
+  const { ops } = parseLog(result.images?.log ?? "")
+  expect(ops).toMatchObject([creation, { op: "refuse", why: "no_target", text: "Wait for approval" }])
 })

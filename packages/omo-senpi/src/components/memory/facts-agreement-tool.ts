@@ -1,6 +1,7 @@
 import { appendFile } from "@oh-my-opencode/memory-core/fs"
 import {
   admitAgreement,
+  agreementActionFields,
   agreementEvidence,
   cleanAgreementText,
   decode,
@@ -119,7 +120,7 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
     label: "Record agreement",
     // Senpi validates required fields before execute. An omitted quote uses the same correction as a blank one.
     prepareArguments: (args) =>
-      args && typeof args === "object" && !Array.isArray(args) ? { quote: "", ...args } : args,
+      args && typeof args === "object" && !Array.isArray(args) ? agreementActionFields({ quote: "", ...args }) : args,
     deactivate: () => {
       active = false
     },
@@ -127,7 +128,6 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
       if (!active || input.state?.cancelled === true)
         return result("Agreement rejected: the facts run is no longer active", true)
       const args = { ...params }
-      if (args.action === "broken") delete args.applies
       const extension = args.action === "extend" ? canonicalCall([args.source, args.about]) : undefined
       const closedExtension = () => ({
         ...result("Skip this extension after two failed attempts.", true),

@@ -1,7 +1,7 @@
 import { canonicalInput as cleanAgreementText, decode, encode } from "./row-fields"
 import type { FactsPayload } from "../facts/extraction"
 import { project } from "./project"
-import type { AdmissionContext, AdmissionEvidence, AgreementCandidate } from "./admission"
+import type { AdmissionContext, AdmissionEvidence, AdmissionOutcome, AgreementCandidate } from "./admission"
 import { isTranscriptTimestamp, transcriptOriginOf, transcriptSenderOf } from "../journal/entries"
 import { AGREEMENT_TEXT_MAX_CHARS, type AgreementExtractionRecord, type AgreementSourceEvent } from "./types"
 
@@ -98,9 +98,21 @@ export function parseAgreementRecordsJsonl(
   )
 }
 
+export type AgreementCheck = "yes" | "no_target" | "bypass"
+
+// Recheck this at commit as the ledger may have changed since extraction.
+export function needsAgreementCheck(outcome: AdmissionOutcome): boolean {
+  return (
+    outcome === "admitted" ||
+    outcome === "superseded" ||
+    outcome === "held_no_target" ||
+    outcome === "held_unknown_speaker"
+  )
+}
+
 /** Only the candidate is saved. The parent binds its evidence when opening the extraction. */
 export interface AgreementProposal {
-  readonly confirmed?: boolean
+  readonly check?: AgreementCheck
   readonly candidate: AgreementCandidate
   readonly evidence: AdmissionContext["evidence"]
   onRefused(): void
@@ -207,9 +219,21 @@ export function agreementEvidence(payload: FactsPayload): AdmissionContext["evid
   return (session, message) => rows.get(key(session, message))
 }
 
+// The session validates arguments before calling the tool. The writer reads the same fields on replay.
+export function agreementActionFields(input: Record<string, unknown>): Record<string, unknown> {
+  const { action, id, quote, source, date, reason, about } = input
+  if (action === "extend") return { action, id, quote, source, date, about }
+  if (action === "new") {
+    const { reason: _ignored, ...fields } = input
+    return fields
+  }
+  if (action !== "restate" && action !== "broken" && action !== "propose-retire") return input
+  return { action, id, quote, source, date, ...(action === "propose-retire" && { reason }) }
+}
+
 export function parseAgreementProposal(value: unknown, index: number): AgreementCandidate {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid(index, "expected a proposal")
-  const r: Record<string, unknown> = { ...value }
+  const r = agreementActionFields({ ...value })
   const fields = [
     "id",
     "applies",
@@ -259,7 +283,6 @@ export function parseAgreementProposal(value: unknown, index: number): Agreement
     const about = optional("about")?.trim()
     if (!about || Array.from(about).length > 120)
       throw invalid(index, "supply the new area in about (up to 120 characters)")
-    if (replaces || conflictsWith) throw invalid(index, "use only id and about to extend a rule")
     return { action, date, source, quote, id, about }
   }
   const text = boundedText(r.text, index)

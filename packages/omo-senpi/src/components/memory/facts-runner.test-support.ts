@@ -124,7 +124,7 @@ export async function enqueue(
 export function scriptedConfirmation(spec: ChildSpec) {
   if (spec.toolAllowlist?.length) return ""
   const { cited } = JSON.parse(spec.prompt)
-  return JSON.stringify({ holds_again: "yes", words: cited.text })
+  return JSON.stringify({ holds_again: "yes", words: cited.text, matter: cited.text })
 }
 
 export function runnerOptions(

@@ -309,17 +309,15 @@ test("#given a rule with an exception and an end #when a replacement leaves one 
   expect(view().rows).toHaveLength(1)
 })
 
-test("#given a proposal that repeats one rule and replaces another #when both ids are its own #then the replacement counts", () => {
+test("#given a repetition #when extra fields name another rule #then only the named rule is repeated", () => {
   const text = encode({ text: words, about: "code" })
   const old: Op = { op: "seen", t: day(1), id: "1234567890", by: "agent", text: "Use images", scope: "project", n: 0 }
   const { admit, say, view } = ledger(rule(text), old)
   const id = view().rows.find((row) => row.text === text)?.id
   say("m", owner(words, 5))
-  say("late", owner(words, 1))
   const change = { action: "restate", id: old.id, replaces: id, text: words, about: "code", applies: "global" } as const
-  expect(admit("late", change).outcome).toBe("held_outdated")
-  expect(admit("m", change)).toMatchObject({ outcome: "superseded", id })
-  expect(view().rules.get(id ?? "")).toMatchObject({ state: "live", scope: "global" })
+  expect(admit("m", change)).toMatchObject({ outcome: "restated", id: old.id })
+  expect(view().rules.get(id ?? "")).toMatchObject({ state: "live", scope: "project" })
 })
 
 test("#given a replaced rule #when a conversation repeats the old one #then the person decides and one rule applies", () => {
@@ -611,3 +609,17 @@ test.each(["reports", "reports, messaging", undefined])(
     expect(view().rows).toHaveLength(1)
   },
 )
+
+test("#given two phrasings of one message #when both lack a subject #then the same question is asked once even after reopening", () => {
+  // given
+  const first = ledger()
+  const message = owner("앞으로는 그거 꼭 접어서 보내. 매번")
+  first.say("m", message)
+  first.admit("m", { text: "꼭 접어서 보내" })
+  // when
+  const second = ledger(...first.ops)
+  second.say("m", message)
+  second.admit("m", { text: "접어서 보내" })
+  // then
+  expect(second.ops).toMatchObject([{ op: "refuse", why: "no_target" }])
+})
