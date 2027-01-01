@@ -2,6 +2,7 @@ import { existsSync } from "../fs/resilient"
 import { rm } from "../fs/resilient"
 import { resolve } from "node:path"
 import type { GitExec } from "../git"
+import { listedWorktreePaths } from "../git/git-dir"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import { type ReflectionCleanupReceipt, type ReflectionWorktree } from "./worktree"
 import {
@@ -146,8 +147,7 @@ export async function cleanupReflectionWorktree(worktree: ReflectionWorktree): P
     `refs/heads/${worktree.branch}`,
   ])
   return {
-    worktreeRemoved:
-      !existsSync(worktree.dir) && !listed.stdout.split(/\r?\n/).includes(`worktree ${resolve(worktree.dir)}`),
+    worktreeRemoved: !existsSync(worktree.dir) && !listedWorktreePaths(listed.stdout).has(resolve(worktree.dir)),
     branchRemoved: branchRef.code !== 0,
   }
 }

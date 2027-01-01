@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from "node:fs/promises"
-import { dirname, join } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { commitAll, git, linkFixture, put } from "./completion-links.test-support"
 import { createReflectionWorktree, type ReflectionWorktree } from "./worktree"
 import { integrateValidatedReflection } from "./worktree-integration"
@@ -47,7 +47,10 @@ export async function legacy(separate: boolean, kind = "dream", marked = true) {
   if (separate) {
     await git(root, "init", "-q", "--separate-git-dir", join(dirname(root), "git data"))
     await git(root, "worktree", "repair", tree.dir)
-    tree = { ...tree, commonConfigPath: await git(root, "rev-parse", "--path-format=absolute", "--git-path", "config") }
+    tree = {
+      ...tree,
+      commonConfigPath: resolve(await git(root, "rev-parse", "--path-format=absolute", "--git-path", "config")),
+    }
   }
   const runId = "run-1"
   await put(tree.dir, "rule.md", "changed\n")
@@ -66,7 +69,8 @@ export async function legacy(separate: boolean, kind = "dream", marked = true) {
     "-m",
     "Omo-Run: " + runId,
   )
-  const path = (name: string) => git(root, "rev-parse", "--path-format=absolute", "--git-path", name)
+  const path = async (name: string) =>
+    resolve(await git(root, "rev-parse", "--path-format=absolute", "--git-path", name))
   const marker = await path("omo-stranded-reflection-merge.json")
   const mergeHead = await path("MERGE_HEAD")
   if (marked) await writeFile(marker, JSON.stringify({ head: tree.baseSha, tipSha, runId }))

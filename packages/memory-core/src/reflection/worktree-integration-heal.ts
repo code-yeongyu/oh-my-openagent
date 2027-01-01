@@ -1,4 +1,4 @@
-import { dirname, join, resolve } from "node:path"
+import { dirname, join } from "node:path"
 import { existsSync, readFile, rm, writeFile } from "../fs/resilient"
 import { gitArgs } from "../git/repo-arguments"
 import { readEntries } from "./completion-dream-index"
@@ -7,7 +7,14 @@ import { inspect, matches } from "./worktree-publication-files"
 import { mergeValidatedTip } from "./worktree-integration-merge"
 import type { ReflectionWorktree } from "./worktree"
 import type { ValidatedReflectionTip, WriterLock } from "./worktree-integration"
-import { gitOrThrow, isAncestor, optionalRevision, runGit, type IndexLockRetry } from "./worktree-integration-git"
+import {
+  gitOrThrow,
+  gitPath,
+  isAncestor,
+  optionalRevision,
+  runGit,
+  type IndexLockRetry,
+} from "./worktree-integration-git"
 
 // Legacy merges staged the tip. New pending merges leave the index alone (#11993).
 const STRANDED_MERGE = "omo-stranded-reflection-merge.json"
@@ -17,12 +24,6 @@ interface StrandedReflectionMerge {
   readonly head: string
   readonly tipSha: string
   readonly runId: string
-}
-
-export async function gitPath(tree: ReflectionWorktree, name: string) {
-  const dir = tree.parent.dir
-  const result = await gitOrThrow(tree.exec, dir, ["rev-parse", "--git-path", name])
-  return resolve(dir, result.stdout.replace(/\r?\n$/, ""))
 }
 
 export async function singleMergeHead(path: string) {

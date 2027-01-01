@@ -2,6 +2,7 @@ import { existsSync } from "../fs/resilient"
 import { mkdir, readFile, rm } from "../fs/resilient"
 import { basename, isAbsolute, join, resolve } from "node:path"
 import { GitMemoryRepo, createNodeGitExec, type GitExec } from "../git"
+import { listedWorktreePaths, resolveGitPath } from "../git/git-dir"
 import { describeDroppedEntries, pathsOutsideTarget, validateCompletion } from "./completion-validation"
 import { preflightReflectionDescriptions, type DescriptionPreflightWarn } from "./description-preflight"
 import { cleanupReflectionWorktree, integrateValidatedReflection } from "./worktree-integration"
@@ -76,8 +77,7 @@ export async function createReflectionWorktree(
     const gitFilePath = join(dir, ".git")
     const gitFileSnapshot = await readFile(gitFilePath, "utf8")
     const commonDirResult = await git(exec, repo.dir, ["rev-parse", "--git-common-dir"])
-    const rawCommonDir = commonDirResult.stdout.trim()
-    const commonDir = isAbsolute(rawCommonDir) ? rawCommonDir : resolve(repo.dir, rawCommonDir)
+    const commonDir = resolveGitPath(repo.dir, commonDirResult.stdout)
     const commonConfigPath = join(commonDir, "config")
     const commonConfigSnapshot = await readOptional(commonConfigPath)
     return {
@@ -170,7 +170,7 @@ async function removeWorktreeAndBranch(
   const listed = await run(exec, repo.dir, ["worktree", "list", "--porcelain"])
   const branchRef = await run(exec, repo.dir, ["show-ref", "--verify", `refs/heads/${branch}`])
   return {
-    worktreeRemoved: !existsSync(dir) && !listed.stdout.split(/\r?\n/).includes(`worktree ${resolve(dir)}`),
+    worktreeRemoved: !existsSync(dir) && !listedWorktreePaths(listed.stdout).has(resolve(dir)),
     branchRemoved: branchRef.code !== 0,
   }
 }

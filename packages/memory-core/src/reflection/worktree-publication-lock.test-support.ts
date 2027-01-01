@@ -1,4 +1,4 @@
-import { dirname, join } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { existsSync, readFileSync } from "node:fs"
 import { git, commitAll, linkFixture, put } from "./completion-links.test-support"
 import { note } from "./completion-dream.test-support"
@@ -37,7 +37,8 @@ export async function setupLock(separate: boolean, scenario: Scenario) {
     await git(root, "init", "-q", "--separate-git-dir", join(dirname(root), "git data"))
     await git(root, "worktree", "repair", fixture.dir)
   }
-  const path = (name: string) => git(root, "rev-parse", "--path-format=absolute", "--git-path", name)
+  const path = async (name: string) =>
+    resolve(await git(root, "rev-parse", "--path-format=absolute", "--git-path", name))
   const tree = { ...fixture, commonConfigPath: await path("config") }
   const index = await path("index")
   const lock = index + ".lock"

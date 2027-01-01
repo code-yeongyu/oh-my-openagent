@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { dirname, join, resolve } from "node:path"
+import { dirname, join } from "node:path"
 import { existsSync, link, lstat, readFile, rename, rm, unlink, writeFile } from "../fs/resilient"
 import { errorCode, syncDirectory } from "../git/path-state-files"
 import { compareAndSwapHead } from "../git/private-tree"
@@ -7,7 +7,7 @@ import { NO_AUTO_MAINTENANCE } from "../git/no-auto-maintenance"
 import { isPreparedIndex } from "../git/git-dir"
 import { withStrandedGitLockRecovery } from "../git/repo-lock-sweep"
 import type { PublicationVeto } from "./worktree-integration"
-import { gitOrThrow, type IndexLockRetry } from "./worktree-integration-git"
+import { gitOrThrow, gitPath, type IndexLockRetry } from "./worktree-integration-git"
 import { removeAbandonedFiles } from "./worktree-publication-prepare"
 import { keepFiles, saveRecord, sync } from "./worktree-publication-held"
 import type { Kept } from "./worktree-publication-rescue"
@@ -30,12 +30,6 @@ export interface RecordOnDisk extends Publication {
 
 export const publicationMarker = (tree: PublicationTarget) =>
   join(dirname(tree.commonConfigPath), "omo-reflection-publication")
-
-export async function indexPath(tree: PublicationTarget) {
-  const dir = tree.parent.dir
-  const result = await gitOrThrow(tree.exec, dir, ["rev-parse", "--git-path", "index"])
-  return resolve(dir, result.stdout.trimEnd())
-}
 
 export async function lockState(index: string, record: RecordOnDisk) {
   const lock = index + ".lock"
@@ -136,7 +130,7 @@ export async function publishWithIndexLock(
   const { exec, parent } = tree
   const { dir } = parent
   const { head, commit } = plan
-  const index = await indexPath(tree)
+  const index = await gitPath(tree, "index")
   if (!existsSync(publicationMarker(tree))) await removeAbandonedFiles(dirname(index), "index")
   const original = await readFile(index)
   const prepared = "omo-index-" + randomUUID()

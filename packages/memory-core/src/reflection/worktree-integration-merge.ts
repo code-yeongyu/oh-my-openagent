@@ -5,15 +5,10 @@ import { NO_AUTO_MAINTENANCE } from "../git/no-auto-maintenance"
 import { describeDirtyParent } from "../git/porcelain"
 import { commitTree } from "../git/private-tree"
 import type { ReflectionWorktree } from "./worktree"
-import {
-  clearOwnedMerge,
-  gitPath,
-  holdsExactlyTip,
-  recordStrandedMerge,
-  singleMergeHead,
-} from "./worktree-integration-heal"
+import { clearOwnedMerge, holdsExactlyTip, recordStrandedMerge, singleMergeHead } from "./worktree-integration-heal"
 import {
   gitOrThrow,
+  gitPath,
   isIndexLockFailure,
   retryOnIndexLock,
   runGit,

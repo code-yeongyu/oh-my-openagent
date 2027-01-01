@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, readFileSync, statSync } from "../fs/resilient"
-import { dirname, isAbsolute, join, resolve } from "node:path"
+import path, { dirname, join } from "node:path"
 
 /**
  * Resolve the common git directory for a repository or linked worktree.
@@ -20,10 +20,10 @@ export function resolveCommonGitDir(repoPath: string): string {
   const match = /^gitdir:\s*(.+)$/.exec(pointer)
   if (!match?.[1]) return dotGit
 
-  const gitDir = absolutize(match[1].trim(), repoPath)
+  const gitDir = resolveGitPath(repoPath, match[1])
   const commonDirFile = join(gitDir, "commondir")
   if (!existsSync(commonDirFile)) return gitDir
-  return absolutize(readFileSync(commonDirFile, "utf8").trim(), gitDir)
+  return resolveGitPath(gitDir, readFileSync(commonDirFile, "utf8"))
 }
 
 /** Resolve the hooks directory for a repository or linked worktree. */
@@ -31,8 +31,27 @@ export function resolveHooksDir(repoPath: string): string {
   return join(resolveCommonGitDir(repoPath), "hooks")
 }
 
-function absolutize(path: string, base: string): string {
-  return isAbsolute(path) ? path : resolve(base, path)
+/** Git returns forward slashes even for absolute Windows paths. Keep repository-relative note names untouched. */
+export function resolveGitPath(base: string, output: string, paths = path) {
+  const value = output.replace(/\r?\n$/, "")
+  return paths.resolve(base, value)
+}
+
+export function listedWorktreePath(line: string, paths = path) {
+  return line.startsWith("worktree ") ? paths.resolve(line.slice("worktree ".length)) : undefined
+}
+
+export function listedWorktreePaths(output: string, paths = path) {
+  const dirs = new Set<string>()
+  for (const line of output.split(/\r?\n/)) {
+    const dir = listedWorktreePath(line, paths)
+    if (dir !== undefined) dirs.add(dir)
+  }
+  return dirs
+}
+
+export function isIndexLockPath(common: string, lock: string, paths = path) {
+  return paths.resolve(lock) === paths.resolve(common, "index.lock")
 }
 
 const publicationMarkerPath = (dir: string) => join(resolveCommonGitDir(dir), "omo-reflection-publication")
@@ -59,7 +78,7 @@ export function isPreparedIndex(index: string, prepared: string) {
 
 /** Only the save's own lock waits for its recovery. Another program's lock would keep that recovery waiting. */
 export function isPublicationLock(dir: string, lock: string) {
-  if (resolve(lock) !== resolve(resolveCommonGitDir(dir), "index.lock") || !publicationPending(dir)) return false
+  if (!isIndexLockPath(resolveCommonGitDir(dir), lock) || !publicationPending(dir)) return false
   try {
     const marker = readFileSync(publicationMarkerPath(dir), "utf8")
     return marker.startsWith("{") && isPreparedIndex(lock.slice(0, -".lock".length), JSON.parse(marker).prepared)

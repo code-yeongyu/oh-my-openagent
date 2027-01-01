@@ -1,6 +1,13 @@
 import type { GitExec, GitExecResult } from "../git"
+import { resolveGitPath } from "../git/git-dir"
 
 const GIT_TIMEOUT_MS = 30_000
+
+export async function gitPath(tree: { exec: GitExec; parent: { dir: string } }, name: string) {
+  const dir = tree.parent.dir
+  const result = await gitOrThrow(tree.exec, dir, ["rev-parse", "--git-path", name])
+  return resolveGitPath(dir, result.stdout)
+}
 
 export function runGit(exec: GitExec, cwd: string, argv: readonly string[]): Promise<GitExecResult> {
   return exec.run(argv, {

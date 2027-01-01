@@ -6,14 +6,13 @@ import { existsSync, readFile, unlink, writeFile } from "../fs/resilient"
 import { assertSafeParents } from "../git/path-state-files"
 import { keptNotesFolder } from "./worktree"
 import type { PublicationVeto } from "./worktree-integration"
-import { gitOrThrow, type IndexLockRetry } from "./worktree-integration-git"
+import { gitOrThrow, gitPath, type IndexLockRetry } from "./worktree-integration-git"
 import { changes, offer, sameBytes, type PublicationTarget } from "./worktree-publication-files"
 import { installed } from "./worktree-publication-checks"
 import { withPreparedFiles } from "./worktree-publication-prepare"
 import { installFiles, restoreVacancies } from "./worktree-publication-install"
 import {
   closePublication,
-  indexPath,
   lockState,
   publicationMarker,
   publishWithIndexLock,
@@ -33,6 +32,8 @@ export async function resumeRepository(dir: string) {
 const sha = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
 function parse(raw: string): RecordOnDisk {
   const value: RecordOnDisk = JSON.parse(raw)
+  // Keep the record portable. Validate the segments before joining them to the Git directory.
+  if (typeof value.folder === "string") value.folder = value.folder.replaceAll("\\", "/")
   if (
     (value.child !== undefined &&
       (!sha.test(value.child) || !value.file || !/^omo-index-[a-f0-9-]{36}$/.test(value.file))) ||
@@ -81,7 +82,7 @@ export async function resumePublication(tree: PublicationTarget) {
   await assertSafeParents(common, folder + "/note")
   const kept = join(common, folder)
   const plan = await changes(tree, head, commit)
-  const index = await indexPath(tree)
+  const index = await gitPath(tree, "index")
   const state = await lockState(index, record)
   await restoreVacancies(tree, kept, plan)
   if (state === "foreign") return

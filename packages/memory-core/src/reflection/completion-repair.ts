@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { rm } from "../fs/resilient"
 import type { GitExec } from "../git"
+import { resolveGitPath } from "../git/git-dir"
 import { gitArgs } from "../git/repo-arguments"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import { redactSecretLikeMaterial } from "../sync/redact"
@@ -163,7 +164,10 @@ export async function squashWithoutPaths(
     inBase.set(record.slice(record.indexOf("\t") + 1), record)
   }
   const entries = [...restore].map((path) => inBase.get(path) ?? `0 ${"0".repeat(baseSha.length)}\t${path}`)
-  const indexFile = join((await must(run, ["rev-parse", "--absolute-git-dir"])).trim(), `omo-squash-${randomUUID()}`)
+  const indexFile = join(
+    resolveGitPath(dir, await must(run, ["rev-parse", "--absolute-git-dir"])),
+    `omo-squash-${randomUUID()}`,
+  )
   const staged = literalPathspecRunner(exec, dir, indexFile)
   let tree: string
   try {
