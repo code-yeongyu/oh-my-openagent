@@ -188,6 +188,6 @@ describe("omo-ai keychain helper in publish-main (#11262)", () => {
       `gh release download "v\${VERSION}" --pattern ${KEYCHAIN_HELPER_RELEASE_ASSET} --dir .omo/release-binaries`,
     )
     expect(upload).toContain("(cd .omo/release-binaries && shasum -a 256 omo-* > SHA256SUMS)")
-    expect(upload).toContain('gh release upload "v${VERSION}" .omo/release-binaries/omo-*')
+    expect(upload).toContain('upload-release-files.mjs "v${VERSION}" .omo/release-binaries/omo-*')
   })
 })

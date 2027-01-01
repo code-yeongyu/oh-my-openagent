@@ -105,6 +105,7 @@ const PUBLISH_FORMS: readonly RegExp[] = [
   /\brelease_npm_publish\b/,
   /\bnpm\s+dist-tag\s+(?:add|rm)\b/,
   /\.github\/scripts\/npm-dist-tag-move\.sh\b/,
+  /\.github\/scripts\/upload-release-files\.mjs\b/,
   /\bgh\s+release\s+(?:create|upload|edit|delete)\b/,
   /\bgit\s+push\b/,
   /\bgh\s+pr\s+(?:create|merge|edit|close)\b/,
