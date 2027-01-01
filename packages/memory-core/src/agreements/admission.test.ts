@@ -529,3 +529,15 @@ test("#given a long subject #when both areas do not fit #then the person decides
   expect(view().refused).toHaveLength(1)
   expect(decode(view().rows[0]?.text ?? "").about).toBe(about)
 })
+
+test("#given a Korean subject #when the person names it with a particle #then the replacement subject stands", () => {
+  // given
+  const text = "재료 무게를 g으로 적어 줘"
+  const { say, admit, view } = ledger(rule(encode({ text, about: "빵 레시피" })))
+  say("m", owner("빵 레시피에만 재료 무게를 g으로 적던 거, 내 레시피 전체로 바꿔 줘."))
+  // when
+  const result = admit("m", { text, about: "내 레시피 전체", replaces: view().rows[0]?.id })
+  // then
+  expect(result.outcome).toBe("superseded")
+  expect(decode(view().rows[0]?.text ?? "").about).toBe("내 레시피 전체")
+})

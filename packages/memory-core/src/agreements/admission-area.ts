@@ -8,7 +8,9 @@ function fold(text: string) {
 
 function mentions(text: string, area: string) {
   const escaped = fold(area).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-  return new RegExp(`(?<![\\p{L}\\p{N}+#])${escaped}(?![\\p{L}\\p{N}+#])`, "u").test(fold(text))
+  // Korean particles attach directly to the subject.
+  const particle = /\p{Script=Hangul}$/u.test(area) ? "(?:에(?:서)?|와|과|은|는|을|를|이|가|으?로)?(?:만|도)?" : ""
+  return new RegExp(`(?<![\\p{L}\\p{N}+#])${escaped}${particle}(?![\\p{L}\\p{N}+#])`, "u").test(fold(text))
 }
 
 /** A further area extends the instruction unless the person spoke about the old area too. */
