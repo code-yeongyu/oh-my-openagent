@@ -108,23 +108,44 @@ describe("codex PostToolUse hook", () => {
 		const paths = extractMutatedFilePaths({
 			tool_name: "apply_patch",
 			tool_input: {
-				files: [{ path: "src/old.ts", movePath: "src/new.ts" }],
+				files: [
+					{ path: "src/old.ts", movePath: "src/new.ts" },
+					{ paths: ["src/array-old.ts"], movePath: "src/array-new.ts" },
+				],
 				changes: [{ file_path: "src/legacy.ts", move_path: "src/migrated.ts" }],
 			},
 			tool_response: { ok: true },
 		});
 
-		expect(paths).toEqual(["src/new.ts", "src/migrated.ts"]);
+		expect(paths).toEqual(["src/new.ts", "src/array-new.ts", "src/migrated.ts"]);
 	});
 
-	it("#given a top-level move record #when extracting #then only the destination is returned", () => {
-		const paths = extractMutatedFilePaths({
-			tool_name: "apply_patch",
-			tool_input: { path: "src/old.ts", movePath: "src/new.ts", paths: ["src/old.ts"] },
-			tool_response: { ok: true },
-		});
+	it("#given top-level move records #when extracting #then move sources are removed and destinations are retained", () => {
+		const cases: ReadonlyArray<readonly [string, Record<string, unknown>, string[]]> = [
+			[
+				"singular path and paths array",
+				{ path: "src/old.ts", movePath: "src/new.ts", paths: ["src/old.ts"] },
+				["src/new.ts"],
+			],
+			["paths array only", { paths: ["src/old.ts"], movePath: "src/new.ts" }, ["src/new.ts"]],
+			["filePaths array only", { filePaths: ["src/old.ts"], move_path: "src/new.ts" }, ["src/new.ts"]],
+			["file_paths array only", { file_paths: ["src/old.ts"], movePath: "src/new.ts" }, ["src/new.ts"]],
+			[
+				"singular source with another paths entry",
+				{ path: "src/old.ts", movePath: "src/new.ts", paths: ["src/old.ts", "src/other.ts"] },
+				["src/other.ts", "src/new.ts"],
+			],
+		];
 
-		expect(paths).toEqual(["src/new.ts"]);
+		for (const [label, toolInput, expected] of cases) {
+			const paths = extractMutatedFilePaths({
+				tool_name: "apply_patch",
+				tool_input: toolInput,
+				tool_response: { ok: true },
+			});
+
+			expect(paths, label).toEqual(expected);
+		}
 	});
 
 	it("extracts files from edit-style tool input aliases", () => {

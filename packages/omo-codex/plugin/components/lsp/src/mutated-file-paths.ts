@@ -1,5 +1,6 @@
 const MUTATION_TOOL_NAMES = new Set(["apply_patch", "write", "edit", "multiedit", "multi_edit"]);
 const SOURCE_PATH_FIELDS = ["path", "filePath", "file_path"] as const;
+const SOURCE_PATH_ARRAY_FIELDS = ["paths", "filePaths", "file_paths"] as const;
 const MOVE_PATH_FIELDS = ["movePath", "move_path"] as const;
 const ADD_FILE_PREFIX = "*** Add File: ";
 const UPDATE_FILE_PREFIX = "*** Update File: ";
@@ -52,6 +53,15 @@ function addStringArray(paths: Set<string>, value: unknown): void {
 	}
 }
 
+function deleteStringValue(paths: Set<string>, value: unknown): void {
+	if (typeof value === "string" && value.length > 0) paths.delete(value);
+}
+
+function deleteStringArray(paths: Set<string>, value: unknown): void {
+	if (!Array.isArray(value)) return;
+	for (const item of value) deleteStringValue(paths, item);
+}
+
 function addPatchPayloads(paths: Set<string>, input: Record<string, unknown>): void {
 	addPatchInput(paths, input["input"]);
 	addPatchInput(paths, input["patch"]);
@@ -98,9 +108,14 @@ function addPatchFiles(paths: Set<string>, value: unknown): void {
 function addPathRecord(paths: Set<string>, record: Record<string, unknown>): void {
 	const movePath = firstStringValue(record, MOVE_PATH_FIELDS);
 	if (movePath !== undefined) {
-		for (const field of SOURCE_PATH_FIELDS) {
+		const hasSingularSource = SOURCE_PATH_FIELDS.some((field) => {
 			const source = record[field];
-			if (typeof source === "string" && source.length > 0) paths.delete(source);
+			return typeof source === "string" && source.length > 0;
+		});
+		if (hasSingularSource) {
+			for (const field of SOURCE_PATH_FIELDS) deleteStringValue(paths, record[field]);
+		} else {
+			for (const field of SOURCE_PATH_ARRAY_FIELDS) deleteStringArray(paths, record[field]);
 		}
 		paths.add(movePath);
 		return;
