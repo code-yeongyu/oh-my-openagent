@@ -3868,6 +3868,8 @@ jobs:
             SMOKE_READINESS_ATTEMPTS=60
           fi
 
+          # npx's answers are compared word for word; npm would add its own update notice to the first one.
+          export NPM_CONFIG_UPDATE_NOTIFIER=false
           smoke_lazycodex_package() {
             package_spec="$1"
             for attempt in $(seq 1 "$SMOKE_READINESS_ATTEMPTS"); do
@@ -3881,10 +3883,12 @@ jobs:
               expected_doctor_output_prefix="codex exec "
               expected_doctor_hint="Use \$omo:lcx-doctor"
 
-              # npm can show a version before it serves the package file (v5.1.208, v5.1.209). npm names the file once the
-              # version is visible; wait until it is served too. What npx says after that is about the package.
-              registry_version=$(npm view --prefer-online "$package_spec" version 2>/dev/null || true)
-              tarball_url=$(npm view --prefer-online "$package_spec" dist.tarball 2>/dev/null || true)
+              # npm can show a version before npx finds it (v5.1.192) and before the package file is served (v5.1.208, v5.1.209).
+              # So read the document npx reads, not npm view's, and wait until it names the version and the file is there.
+              document=$(curl --fail --silent --location --connect-timeout 10 --max-time 30 \
+                --header 'Accept: application/vnd.npm.install-v1+json' "https://registry.npmjs.org/${package_spec%@*}" || true)
+              read -r registry_version tarball_url < <(jq -r --arg want "${package_spec##*@}" \
+                '.versions[."dist-tags"[$want] // $want] // empty | "\(.version) \(.dist.tarball)"' <<<"$document" 2>/dev/null) || true
               if [ -z "$tarball_url" ] ||
                  ! curl --fail --silent --location --connect-timeout 10 --max-time 15 --head --output /dev/null "$tarball_url"; then
                 echo "Waiting for ${package_spec} registry propagation (attempt ${attempt}/${SMOKE_READINESS_ATTEMPTS}, ${SMOKE_READINESS_INTERVAL_SECONDS}s; visible=${registry_version:-none}, file=${tarball_url:-none})"
