@@ -78,9 +78,10 @@ function confirmation(answer: string | undefined, text: string, previous: Transc
   if (!answer) return
   try {
     const result: unknown = JSON.parse(answer)
-    if (!result || typeof result !== "object" || !("holds_again" in result)) return
-    if (result.holds_again === "no" || result.holds_again === "unsure") return "no"
-    if (result.holds_again !== "yes" || !("words" in result) || typeof result.words !== "string") return
+    if (!result || typeof result !== "object") return
+    const duration = wish ? "after_end" in result && result.after_end : "holds_again" in result && result.holds_again
+    if (duration === "no" || duration === "unsure") return "no"
+    if (duration !== "yes" || !("words" in result) || typeof result.words !== "string") return
     const question = previous?.kind === "assistant" && /[?？]/u.test(previous.text) ? previous.text : undefined
     if (!agreementQuote(result.words, text) && !agreementQuote(result.words, question)) return
     if (wish) {

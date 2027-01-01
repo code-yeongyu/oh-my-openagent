@@ -62,12 +62,27 @@ test("old proposals remain readable but cannot edit the ledger even with an old 
 
 import { checkAgreements } from "./facts-agreement-check"
 import { factsRecordsHash, parseLog } from "@oh-my-opencode/memory-core"
-async function checked(before: Op[], after: Op[], calls: object[], limits = "yes", input = payload, differs = "yes") {
+async function checked(
+  before: Op[],
+  after: Op[],
+  calls: object[],
+  limits = "yes",
+  input = payload,
+  differs = "yes",
+  afterEnd = "yes",
+) {
   const raw = calls
     .map((c) => JSON.stringify({ source, date, quote, action: "new", applies: "project", ...c }))
     .join("\n")
   const { checks } = await checkAgreements(raw, input, { ops: before, policy, picture: undefined }, async () =>
-    JSON.stringify({ differs, holds_again: "yes", words: quote, matter: "drafts", limits_complete: limits }),
+    JSON.stringify({
+      after_end: afterEnd,
+      differs,
+      holds_again: "yes",
+      words: quote,
+      matter: "drafts",
+      limits_complete: limits,
+    }),
   )
   const wishes = new Set<string>()
   const refused: number[] = []
@@ -165,4 +180,16 @@ test("repeating an instruction for future tasks does not request a change", asyn
   // then
   expect(result.wishes).toEqual([])
   expect(result.added).toEqual([])
+})
+
+test("a different practice for a bounded task cannot trigger a standing change", async () => {
+  // given
+  const call = { action: "change", id, applies: undefined }
+  for (const afterEnd of ["no", "unsure", ""]) {
+    // when
+    const result = await checked([rule], [rule], [call], "yes", payload, "yes", afterEnd)
+    // then
+    expect(result.wishes).toEqual([])
+    expect(result.added).toEqual([])
+  }
 })

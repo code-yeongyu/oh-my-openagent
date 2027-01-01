@@ -126,6 +126,7 @@ export function scriptedConfirmation(spec: ChildSpec) {
   const { cited, notes } = JSON.parse(spec.prompt)
   if (notes) return JSON.stringify({ keep: notes.map((n: { index: number }) => n.index) })
   return JSON.stringify({
+    after_end: "yes",
     differs: "yes",
     limits_complete: "yes",
     holds_again: "yes",

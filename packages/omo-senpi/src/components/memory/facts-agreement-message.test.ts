@@ -616,14 +616,16 @@ function prepare(
             asked++
             const { proposal: p } = JSON.parse(prompt)
             const once = calls.some((c) => c.once && c.quote === p.quote && c.text === p.text)
+            const duration = once
+              ? "no"
+              : (p.quotes ?? [p.quote]).some((quote: string) => message.startsWith(quote))
+                ? answer
+                : "yes"
             return JSON.stringify({
               limits_complete: "yes",
               differs: "yes",
-              holds_again: once
-                ? "no"
-                : (p.quotes ?? [p.quote]).some((quote: string) => message.startsWith(quote))
-                  ? answer
-                  : "yes",
+              after_end: duration,
+              holds_again: duration,
               words: p.quote,
               matter: p.quote,
             })

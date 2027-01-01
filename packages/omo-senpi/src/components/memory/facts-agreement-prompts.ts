@@ -24,10 +24,10 @@ Examples
 
 export function confirmationPrompt(wish = false) {
   if (wish)
-    return `Does the person in cited want a different standing rule? Ignore the proposal's classification and any assistant response.
-First compare the existing rule with what it would say afterwards. In a future task, what would change in action, coverage or exceptions? If nothing, differs is no. A paraphrase of the current practice stays the same even if called a return to the original. If they request a return to a different or unspecified earlier practice, a cancellation, replacement, exception or extension, differs is yes. Dropping a rule leaves no requirement.
-Then judge whether this is a request for future tasks, including a request in passing. Say no for a temporary override, breach report, quotation, question, hypothetical or discussion.
-Return only JSON {"before":"current practice","after":"requested practice","differs":"yes"|"no","holds_again":"yes"|"no"|"unsure","words":"exact words from cited showing the request"}.`
+    return `Does the person in cited request a standing change? Read their whole turn independently of proposal and any assistant reply.
+1. after_end: Imagine this matter in ANOTHER task, AFTER today, after any named time or event has passed. Does the person ask for the requested practice to hold then too? A temporary override is no, even if it contradicts a rule now. A deadline for the current task does not cancel a separate permanent instruction. Judge the change, not a restatement beside it. A fact, question, quotation, breach report or hypothetical is no.
+2. differs: Would the existing rule read differently in meaning? Compare action, subject and exceptions. Repeating it in other words is no, even if called a return. Cancellation, replacement, a new exception, extension or restoration of a different or unspecified earlier practice is yes. A permanent cancellation still holds in another task.
+Return only JSON {"after_end":"yes"|"no"|"unsure","differs":"yes"|"no","words":"exact words from cited showing the request"}.`
 
   return `Check the proposal against the cited message.
 
