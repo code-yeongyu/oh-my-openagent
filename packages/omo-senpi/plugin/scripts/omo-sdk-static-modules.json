@@ -535,6 +535,7 @@
     "packages/memory-core/src/git/pending-rollback.ts",
     "packages/memory-core/src/git/porcelain.ts",
     "packages/memory-core/src/git/proc-view.ts",
+    "packages/memory-core/src/git/remembered-reads.ts",
     "packages/memory-core/src/git/repo-commit-times.ts",
     "packages/memory-core/src/git/repo-config-defaults.ts",
     "packages/memory-core/src/git/repo-head.ts",

@@ -347,7 +347,10 @@ export type OpenRequest = {
     readonly device: string;
     /** The durable id of an existing session to open again. It keeps its own settings; only `workspace` and `first` may go with it. */
     readonly session?: string;
-    /** The folder. For an existing session on this device: where it goes on, by default the folder in its transcript. */
+    /**
+     * The folder. For an existing session on this device: where it goes on, by default the folder in its transcript. One that
+     * runs already stays in its folder: naming another is refused (`session_running_elsewhere`, with its `cwd`).
+     */
     readonly workspace?: string;
     readonly name?: string;
     readonly worktree?: {

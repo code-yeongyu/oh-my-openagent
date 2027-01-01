@@ -674,6 +674,7 @@
     "packages/memory-core/src/fs/rename-contention.ts",
     "packages/memory-core/src/fs/resilient.ts",
     "packages/memory-core/src/fs/retry.ts",
+    "packages/memory-core/src/git/remembered-reads.ts",
     "packages/memory-core/src/git/repo-lock-sweep.ts",
     "packages/memory-core/src/git/win32-executable.ts",
     "packages/memory-core/src/git/worktree-swap-debris.ts",

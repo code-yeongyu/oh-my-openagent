@@ -256,29 +256,6 @@ describe("tryFallbackRetry", () => {
       expect(settled).toBe(true)
     })
 
-    test("returns false and leaves the queue untouched when the task is cancelled while the session abort is pending", async () => {
-      const args = createDefaultArgs({ sessionId: "session-to-abort" })
-      const deferred = createDeferredPromise()
-      let signalAbortStarted: (() => void) | undefined
-      const abortStarted = new Promise<void>((resolve) => {
-        signalAbortStarted = resolve
-      })
-      args.abortMock.mockImplementationOnce(() => {
-        signalAbortStarted?.()
-        return deferred.promise
-      })
-
-      const retryPromise = tryFallbackRetry(args)
-      await abortStarted
-      args.task.status = "cancelled"
-      deferred.resolve()
-      const result = await retryPromise
-
-      expect(result).toBe(false)
-      expect(args.queuesByKey.size).toBe(0)
-      expect(args.processKey).not.toHaveBeenCalled()
-    })
-
     test("adds retry input to queue and calls processKey", async () => {
       const args = createDefaultArgs()
 

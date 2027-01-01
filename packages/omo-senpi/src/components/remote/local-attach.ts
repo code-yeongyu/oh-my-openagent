@@ -174,13 +174,6 @@ export function createLocalAttach(
     const onLine = (line: JsonObject): void => {
       if (end !== undefined || routing === undefined || line["sessionId"] !== routing) return
       const type = line["type"]
-      // The engine takes its snapshot, then writes this marker, then the answer (get-snapshot.js): the records held
-      // before it are already in the snapshot, so only the ones after it stream as new. A later marker belongs to a
-      // snapshot the client asked for itself (`command`) and tells it the same, so it goes on as a record.
-      if (type === "snapshot_marker" && !snapshotted) {
-        early.length = 0
-        return
-      }
       if (type === "session_closed") return finish("session_closed")
       if (type === "session_released") return finish("peer_detached")
       if (type === "extension_ui_request") {
@@ -229,7 +222,13 @@ export function createLocalAttach(
     // The records written after the snapshot's marker (all of them on an engine without get_snapshot) follow it, in order.
     deliver({ kind: "snapshot", snapshot })
     snapshotted = true
-    records(early.splice(0))
+    // The engine writes a snapshot's marker, by the id its answer carries, before what the snapshot does not hold yet
+    // (get-snapshot.js); it writes none to a connection that did not subscribe. Any other marker belongs to a snapshot
+    // the client asked for itself (`command`) and goes on as a record.
+    const own = early.findIndex(
+      (line) => line["type"] === "snapshot_marker" && line["markerId"] === snapshot.cursor.marker_id,
+    )
+    records(early.splice(0).slice(own + 1))
     const session = (): string => routing ?? target.session
     // Once the attach ended its socket is ended or gone, and close already failed what was pending: a request written
     // now would wait out REQUEST_TIMEOUT_MS. read and command refuse it alike. A session the engine ended (closed, or

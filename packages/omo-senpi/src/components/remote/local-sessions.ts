@@ -5,6 +5,7 @@ import { incompleteEngineListing, remoteFailure } from "./codes"
 import { localOwner } from "./local-owner"
 import { type FindTranscript, parked, refusedAfterListing, transcriptOf } from "./local-transcript"
 import { probing, wireFailure, type WireProbe } from "./local-wire"
+import { runsElsewhere } from "./running-folder"
 import { defaultLocalThreadHost, type LocalOpen, openOnThisDevice } from "./sessions-local"
 import { localSessionRows } from "./sessions-local-list"
 import { localSessionMembers } from "./sessions-local-members"
@@ -29,7 +30,7 @@ export const createLocalSessions = (
     const transcript = transcriptOf(transcripts, self, session)
     return transcript.kind === "found" ? parked(self, session) : transcript
   },
-  /** Opens the session a durable id names again; a session that runs already is answered as it is. */
+  /** Opens the session a durable id names again; one that runs already is answered as it is, but not for another folder. */
   reopen: async (self: string, session: string, workspace?: string): Promise<LocalOpen> => {
     const probe: WireProbe = { sent: false }
     try {
@@ -37,7 +38,13 @@ export const createLocalSessions = (
         requireOperator: ownDevice,
       })
       if (owner === "listing_incomplete") return incompleteEngineListing(self)
-      if (owner !== "not_found") return { kind: "ok", key: session }
+      if (owner !== "not_found")
+        return (
+          (workspace === undefined ? undefined : await runsElsewhere(session, owner.cwd, workspace)) ?? {
+            kind: "ok",
+            key: session,
+          }
+        )
     } catch (error) {
       return wireFailure(probe, self, "opened a session", error)
     }
@@ -55,6 +62,9 @@ export const createLocalSessions = (
         "Retry the request.",
         { details: { device: self, reason: "transcript_changed" } },
       )
+    // Someone else may have opened it since it was looked for, in another folder. The engine answers with that one.
+    if (opened.kind === "ok" && workspace !== undefined && opened.cwd !== undefined)
+      return (await runsElsewhere(session, opened.cwd, workspace)) ?? opened
     return opened
   },
   members: localSessionMembers(hostOn, ownDevice, transcripts),
