@@ -1,19 +1,29 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdtempSync } from "node:fs"
+import { mkdir, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { rmSyncEfaultTolerant } from "./teardown.test-support"
 
 import {
   buildIdentityPaths,
+  FactsQueue,
+  serializeFactsPayload,
+  resolveClaimReceipt,
+  type FactsPayload,
   JournalLockTimeoutError,
   REDACTED_REASONING_TEXT,
   TranscriptJournal,
   type MemoryIdentityPaths,
+  type TranscriptEntry,
 } from "@oh-my-opencode/memory-core"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
-import { createMemoryJournalWiring } from "./journal-wiring"
+import { stageDreamTranscript } from "./commands/dream-staging"
+import { pendingConsentExchange } from "./consent-exchange"
+import { computeUnreflectedVolume, computeUnreflectedVolumeFast, selectDreamConversations } from "./dream-selector"
+import { payloadExchanges } from "./facts-record-tool"
+import { createMemoryJournalWiring, projectSessionEntries } from "./journal-wiring"
 
 const roots: string[] = []
 afterEach(() => {
@@ -21,10 +31,10 @@ afterEach(() => {
     rmSyncEfaultTolerant(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 })
 
-function fixture(): { readonly paths: MemoryIdentityPaths } {
+function fixture(): { readonly paths: MemoryIdentityPaths; readonly root: string } {
   const root = mkdtempSync(join(tmpdir(), "omo-memory-journal-wiring-"))
   roots.push(root)
-  return { paths: buildIdentityPaths(root, "agent-test") }
+  return { root, paths: buildIdentityPaths(root, "agent-test") }
 }
 
 type ToolCallSpec = {
@@ -40,13 +50,17 @@ type AssistantSpec = {
   readonly errorMessage?: string
 }
 
-function userEntry(id: string, content: string | readonly Record<string, unknown>[]): Record<string, unknown> {
+function userEntry(
+  id: string,
+  content: string | readonly Record<string, unknown>[],
+  timestamp: unknown = 1,
+): Record<string, unknown> {
   return {
     type: "message",
     id,
     parentId: null,
     timestamp: "2026-08-09T00:00:00.000Z",
-    message: { role: "user", content, timestamp: 1 },
+    message: { role: "user", content, timestamp },
   }
 }
 
@@ -117,6 +131,357 @@ function sessionCtx(entries: readonly Record<string, unknown>[], sessionId = "se
 }
 
 describe("memory journal wiring", () => {
+  const ok = { ...userEntry("u", [{ type: "text", text: "ok" }]), parentId: "a" }
+  const typed = { ...ok, inputSource: "interactive", inputAttribution: "user", inputUnchanged: true }
+  const custom = (customType: string, display = false) => ({
+    type: "custom_message",
+    id: "u",
+    parentId: "a",
+    timestamp: "2026-08-09T00:00:00.000Z",
+    customType,
+    content: "ok",
+    display,
+  })
+  const rpc = { inputSource: "rpc", inputAttribution: "agent" }
+  const delivery = {
+    ...custom("session_control_delivery", true),
+    inputAttribution: "agent",
+    details: { delivery_id: "d1", source: "session_control", deliverAs: "followUp" },
+  }
+  const sender = { id: "external-1" }
+
+  async function queuedExchanges(paths: MemoryIdentityPaths, conversationId: string, rows: readonly TranscriptEntry[]) {
+    const queue = new FactsQueue({ identityPaths: paths })
+    await queue.enqueue({ identity: "agent-test", sessionId: conversationId, conversationId, entries: rows })
+    return payloadExchanges({
+      version: 1,
+      identity: "agent-test",
+      today: "2026-01-01",
+      knownPeople: [],
+      primaryHuman: { slug: "human", aliases: [] },
+      entries: await queue.listPending(),
+    })
+  }
+
+  test.each([
+    ["outside delivery", { ...delivery, inputSender: sender }, false],
+    ["thread delivery", delivery, false],
+    [
+      "bash execution",
+      { type: "message", message: { role: "bashExecution", command: "echo test", output: "test" } },
+      false,
+    ],
+    ["tool result", toolResultEntry("middle", "c1", "test"), false],
+    ["image only", userEntry("middle", [{ type: "image", data: "", mimeType: "image/png" }]), false],
+    ["held input", custom("held-input", true), false],
+    ["resumed input", custom("session-resumed"), false],
+    [
+      "legacy delivery",
+      { type: "message", message: { role: "custom", customType: "session_control_delivery" } },
+      false,
+    ],
+    ["hidden recall", custom("omo-kibitzer:recall"), true],
+    ["legacy hidden recall", { type: "message", message: { role: "custom", customType: "omo-kibitzer:recall" } }, true],
+    ["custom bookkeeping", { type: "custom", customType: "state", data: {} }, true],
+    ["model change", { type: "model_change", provider: "test", modelId: "model" }, true],
+  ] as const)("%s between proposal and reply checks adjacency on both paths", async (_, middle, adjacent) => {
+    // given
+    const { paths } = fixture()
+    const branch = [
+      assistantEntry("a", { texts: ["Save?"] }),
+      { ...middle, id: "middle", parentId: "a" },
+      { ...typed, parentId: "middle" },
+    ]
+
+    // when
+    const wiring = createMemoryJournalWiring({ identityPaths: paths })
+    await wiring.reconcileSession(sessionCtx(branch))
+    const live = pendingConsentExchange(branch, "call")
+    const facts = await queuedExchanges(paths, "session-alpha", await wiring.journalFor("session-alpha").readEntries())
+
+    // then
+    const expected = adjacent ? [{ proposal: "Save?", reply: "ok" }] : []
+    expect({ live, facts }).toEqual({ live: expected, facts: expected })
+  })
+
+  test.each([
+    ["typed", typed, "person", "ok", true],
+    [
+      "changed by extension",
+      { ...ok, inputSource: "interactive", inputAttribution: "user", inputText: "no" },
+      "person",
+      "no",
+      false,
+    ],
+    ["plain RPC", { ...ok, ...rpc }, "agent", "ok", false],
+    ["held parent input without metadata", custom("held-input", true), null, null, false],
+    ["resumed parent input without metadata", custom("session-resumed"), null, null, false],
+    ["held parent input", { ...custom("held-input", true), ...rpc, inputUnchanged: true }, null, null, false],
+    ["resumed parent input", { ...custom("session-resumed"), ...rpc, inputText: "ok" }, null, null, false],
+    ["extension send", { ...ok, inputSource: "extension", inputAttribution: "agent" }, "agent", "ok", false],
+    ["thread delivery", delivery, null, null, false],
+    [
+      "outside delivery",
+      {
+        ...delivery,
+        inputSender: sender,
+        details: { ...delivery.details, sender: { ...sender, kind: "external", platform: "test" } },
+      },
+      null,
+      null,
+      false,
+    ],
+    [
+      "schedule",
+      { ...userEntry("u", "[Scheduled prompt 1] ok"), parentId: "a", ...rpc },
+      "agent",
+      "[Scheduled prompt 1] ok",
+      false,
+    ],
+    ["monitor", custom("senpi-monitor:notification"), null, null, false],
+    ["goal", custom("goal-continuation"), null, null, false],
+    ["old session", ok, "unknown", "ok", false],
+    ["import", typed, "unknown", "ok", false],
+  ] as const)(
+    "%s records only proven input and checks both consent paths",
+    async (route, entry, origin, text, approved) => {
+      // given
+      const { root, paths } = fixture()
+      const wiring = createMemoryJournalWiring({ identityPaths: paths })
+      const branch = [assistantEntry("a", { texts: ["Save?"] }), entry]
+      // Dream staging writes a separate journal and never adds the imported reply to the live branch.
+      const live = route === "import" ? branch.slice(0, 1) : branch
+      let conversationId = "session-alpha"
+
+      // when
+      if (route === "import") {
+        const file = join(root, "import.jsonl")
+        await writeFile(file, [{ type: "session", id: "s" }, ...branch].map((row) => JSON.stringify(row)).join("\n"))
+        conversationId = (await stageDreamTranscript(file, paths.transcripts, paths.repo)).conversationId
+      } else await wiring.reconcileSession(sessionCtx(live))
+      const rows = await wiring.journalFor(conversationId).readEntries()
+      const facts = await queuedExchanges(paths, conversationId, rows)
+
+      // then
+      expect(rows.filter((row) => row.kind === "user").map((row) => [row.origin, row.text])).toEqual(
+        origin === null || text === null ? [] : [[origin, text]],
+      )
+      for (const exchanges of [pendingConsentExchange(live, "call"), facts]) {
+        const receipt = resolveClaimReceipt({ source: "user", userQuote: "ok" }, exchanges)
+        expect(receipt.source).toBe(approved ? "user" : "agent")
+      }
+    },
+  )
+
+  test("only an attributed original can replace generated text or identify a person", () => {
+    // given
+    const typed = { ...userEntry("u1", "generated"), inputAttribution: "user" }
+
+    // when
+    const rows = projectSessionEntries([
+      typed,
+      { ...typed, inputText: 1 },
+      { ...typed, inputUnchanged: true },
+      { ...typed, inputUnchanged: false },
+      { ...typed, inputUnchanged: "true" },
+      { ...typed, inputUnchanged: true, inputText: "ambiguous" },
+      { ...typed, inputUnchanged: true, inputText: null },
+      { ...typed, inputUnchanged: false, inputText: "ambiguous" },
+      { ...typed, inputText: "original" },
+      { ...typed, inputText: "" },
+      { ...typed, inputAttribution: "agent", inputText: "ok" },
+      { ...typed, inputAttribution: undefined, inputText: "ok" },
+      { ...typed, inputText: "<hc>ok" },
+      { ...userEntry("u2", "[Scheduled prompt 1] ok"), inputAttribution: "user", inputText: "ok" },
+    ])
+
+    // then
+    expect(rows.map((row) => row.kind === "user" && [row.text, row.origin])).toEqual([
+      ["generated", "unknown"],
+      ["generated", "unknown"],
+      ["generated", "person"],
+      ["generated", "unknown"],
+      ["generated", "unknown"],
+      ["generated", "unknown"],
+      ["generated", "unknown"],
+      ["generated", "unknown"],
+      ["original", "person"],
+      ["", "person"],
+      ["generated", "agent"],
+      ["generated", "unknown"],
+      ["<hc>ok", "agent"],
+      ["ok", "agent"],
+    ])
+  })
+
+  test("a malformed session sender lowers a person and keeps an agent", () => {
+    // given
+    const entry = { ...userEntry("u", "ok"), inputUnchanged: true, inputSender: { id: "external", label: false } }
+
+    // when
+    const rows = projectSessionEntries([
+      { ...entry, inputAttribution: "user" },
+      { ...entry, inputAttribution: "agent" },
+    ])
+
+    // then
+    expect(rows.map((row) => row.kind === "user" && row.origin)).toEqual(["unknown", "agent"])
+    for (const row of rows) expect(row).not.toHaveProperty("sender")
+  })
+
+  test("a reply after branch navigation takes its lead from the active branch", async () => {
+    // given
+    const { paths } = fixture()
+    const wiring = createMemoryJournalWiring({ identityPaths: paths })
+    const queue = new FactsQueue({ identityPaths: paths })
+    const settle = async (branch: Record<string, unknown>[]) => {
+      await wiring.reconcileSession(sessionCtx(branch))
+      const entries = await wiring.journalFor("session-alpha").readEntries()
+      return queue.enqueue({
+        identity: "agent-test",
+        sessionId: "session-alpha",
+        conversationId: "session-alpha",
+        entries,
+      })
+    }
+    const active = assistantEntry("a1", { texts: ["Save A?"] })
+    await settle([active, userEntry("u1", "no"), assistantEntry("a2", { texts: ["Save B?"] })])
+
+    // when
+    const result = await settle([active, { ...userEntry("u2", "ok"), inputAttribution: "user", inputUnchanged: true }])
+
+    // then
+    expect(result.enqueued && result.entry.lead).toMatchObject({ source_message_id: "a1", text: "Save A?" })
+    expect(result.enqueued && result.entry.entries[0]).toMatchObject({ previous_message_id: "a1", origin: "person" })
+  })
+
+  test("600 reflected legacy relay rows leave the next genuine message visible to dream selection", async () => {
+    // given
+    const { paths } = fixture()
+    const wiring = createMemoryJournalWiring({ identityPaths: paths })
+    const journal = wiring.journalFor("session-alpha")
+    await mkdir(journal.options.journalDir, { recursive: true })
+    const legacy =
+      Array.from({ length: 600 }, (_, i) =>
+        JSON.stringify({
+          kind: "user",
+          text: "<hc>ok",
+          captured_at: "2026-08-09T00:00:00Z",
+          source_message_id: String(i),
+          source_line_id: i + ":user",
+        }),
+      ).join("\n") + "\n"
+    await writeFile(journal.transcriptPath, legacy)
+    const snapshot = await journal.captureReflectionSnapshot()
+    if (!snapshot) throw new Error("missing relay snapshot")
+    expect(snapshot.entries).toHaveLength(600)
+    expect(snapshot.entries[0]).toMatchObject({ origin: "agent" })
+    await journal.finalizeReflection(snapshot, true)
+
+    // when
+    await wiring.reconcileSession(sessionCtx([typed]))
+    journal.releaseCache()
+    const options = {
+      transcriptsDir: paths.transcripts,
+      autoSelectMax: 1,
+      autoSelectMaxBytes: 10000,
+      now: () => new Date(),
+    }
+    const fast = await computeUnreflectedVolumeFast(options)
+    const full = (await journal.getState()).unreflected_bytes
+    const selected = await selectDreamConversations(options)
+
+    // then
+    expect(full).toBe(fast)
+    expect(fast).toBeGreaterThan(0)
+    expect(await computeUnreflectedVolume(options)).toBe(2)
+    expect(selected.conversationIds).toEqual(["session-alpha"])
+  })
+
+  test("branch attribution survives journal snapshots, queue recovery and the extraction payload", async () => {
+    // given
+    const { paths } = fixture()
+    const wiring = createMemoryJournalWiring({
+      identityPaths: paths,
+      createJournal: (journalDir) => new TranscriptJournal({ journalDir, now: () => new Date("2026-12-01T12:00:00Z") }),
+    })
+    const sender = { id: "external-1", label: "Reviewer" }
+    const branch = [
+      {
+        ...userEntry("u1", "generated", Date.parse("2026-08-08T23:59:00Z")),
+        inputAttribution: "user",
+        inputText: "typed",
+        inputSender: sender,
+      },
+      { ...userEntry("u2", "rpc", 1e20), inputAttribution: "agent", inputSender: { id: "external-2" } },
+      { ...userEntry("u3", "legacy", null), timestamp: undefined },
+      {
+        ...userEntry("u4", "<hc from=worker>ok", NaN),
+        inputAttribution: "user",
+        inputText: "ok",
+        timestamp: "2026-02-30T00:00:00Z",
+      },
+      { ...userEntry("u5", [{ type: "text", text: "<hc>ok" }]), inputAttribution: "user" },
+      userEntry("u6", "[Scheduled prompt 1] ok"),
+      { ...userEntry("u7", "unrecognized"), inputAttribution: "person", inputSender: { id: "" } },
+      { ...assistantEntry("a1", { texts: ["done"] }), inputAttribution: "user", inputSender: sender },
+    ]
+
+    // when
+    await wiring.reconcileSession(sessionCtx(branch))
+    const journal = wiring.journalFor("session-alpha")
+    journal.releaseCache()
+    const queue = new FactsQueue({ identityPaths: paths })
+    await queue.enqueue({
+      identity: "agent-test",
+      sessionId: "session-alpha",
+      conversationId: "session-alpha",
+      entries: await journal.readEntries(),
+    })
+    const pending = await queue.listPending()
+    const payload: FactsPayload = JSON.parse(
+      serializeFactsPayload({
+        version: 1,
+        identity: "agent-test",
+        today: "2026-01-01",
+        knownPeople: [],
+        primaryHuman: { slug: "human", aliases: [] },
+        entries: pending,
+      }),
+    )
+
+    // then
+    const reflection = await journal.captureReflectionSnapshot()
+    for (const rows of [
+      reflection?.entries,
+      await journal.readEntriesSnapshot(),
+      pending[0]?.entries,
+      payload.entries[0]?.entries,
+    ]) {
+      expect(rows?.map((row) => (row.kind === "user" ? row.origin : row.kind))).toEqual([
+        "person",
+        "agent",
+        "unknown",
+        "agent",
+        "agent",
+        "agent",
+        "unknown",
+        "assistant",
+      ])
+      expect(rows?.[0]).toMatchObject({
+        sender: { id: "external-1", label: "Reviewer" },
+        sent_at: "2026-08-08T23:59:00.000Z",
+        text: "typed",
+        captured_at: "2026-12-01T12:00:00.000Z",
+      })
+      for (const index of [2, 3, 7]) expect(rows?.[index]).not.toHaveProperty("sent_at")
+      expect(rows?.[1]).toMatchObject({ sender: { id: "external-2" }, sent_at: "2026-08-09T00:00:00.000Z" })
+      expect(rows?.[6]).not.toHaveProperty("sender")
+      expect(rows?.[7]).not.toHaveProperty("origin")
+      expect(rows?.[7]).not.toHaveProperty("sender")
+    }
+  })
+
   test("#given a 3-turn session with a tool call #when agent_settled fires #then rows are projected and steps equal 3", async () => {
     const { paths } = fixture()
     const pi = new FakeExtensionAPI()

@@ -1,9 +1,14 @@
 import type { AgentToolResult, ToolDefinition } from "@code-yeongyu/senpi"
+import { join } from "node:path"
 import { appendFile } from "@oh-my-opencode/memory-core/fs"
 import {
   FactsExtractionValidationError,
+  TranscriptJournal,
   parseFactsExtractionRecord,
+  redactSecretLikeMaterial,
   resolveClaimReceipt,
+  transcriptOriginOf,
+  transcriptSenderOf,
   USER_QUOTE_RULE,
   type ConsentExchange,
   type FactsPayload,
@@ -134,26 +139,63 @@ export function createFactsRecordTool(input: FactsRecordToolInput): FactsRecordT
   }
 }
 
-// A user entry counts as a reply only when the entry right before it (reasoning aside) is a non-empty assistant message:
-// that text is the proposal it answered. For the first user entry of a queue entry, the one before it is the queue
-// entry's lead (the previous delta's last entry), so the usual "proposal, then ok in the next turn" still pairs after
-// the previous queue entry was consumed. An image-only (empty) user message, a tool step or an error breaks adjacency.
-export function payloadExchanges(payload: FactsPayload): ConsentExchange[] {
-  return payload.entries.flatMap((entry) => {
-    const exchanges: ConsentExchange[] = []
-    let proposal = proposalText(entry.lead)
-    for (const item of entry.entries) {
-      if (item.kind === "reasoning") continue
-      if (item.kind === "user" && proposal !== undefined && item.text.trim().length > 0)
-        exchanges.push({ proposal, reply: item.text })
-      proposal = proposalText(item)
-    }
-    return exchanges
-  })
+type Answers = Map<string, string | null>
+
+function collectAnswers(rows: readonly TranscriptEntry[], answers: Answers) {
+  for (const row of rows) {
+    if (row.kind !== "user" || !row.previous_message_id) continue
+    const prior = answers.get(row.previous_message_id)
+    if (prior === undefined) answers.set(row.previous_message_id, row.source_message_id)
+    else if (prior !== row.source_message_id) answers.set(row.previous_message_id, null)
+  }
 }
 
-function proposalText(item: TranscriptEntry | undefined): string | undefined {
-  return item?.kind === "assistant" && item.text.trim().length > 0 ? item.text : undefined
+export async function journalExchanges(payload: FactsPayload, transcripts: string): Promise<ConsentExchange[]> {
+  const snapshots = new Map<string, Answers>()
+  for (const id of new Set(payload.entries.map((entry) => entry.conversationId))) {
+    const journal = new TranscriptJournal({ journalDir: join(transcripts, id) })
+    const rows = await journal.readEntriesSnapshot().catch(() => [])
+    if (!rows.length) continue
+    const answers: Answers = new Map()
+    collectAnswers(rows, answers)
+    snapshots.set(id, answers)
+  }
+  return payloadExchanges(payload, snapshots)
+}
+
+// - A predecessor lost to consumption or compaction leaves consent unproven unless the run has a lead.
+// - Approval just before a fork counts there too because the same person answered the same proposal.
+// - Two answers, even two approvals, require another question. Legacy rows without a predecessor withdraw nothing.
+// - A shorter rebuilt journal can still cause re-extraction, as it could before attribution.
+// - Once a write is planned its receipts are fixed.
+export function payloadExchanges(payload: FactsPayload, snapshots?: ReadonlyMap<string, Answers>): ConsentExchange[] {
+  const exchanges: ConsentExchange[] = []
+  for (const [id, batches] of Map.groupBy(payload.entries, (entry) => entry.conversationId)) {
+    if (snapshots && !snapshots.has(id)) continue
+    const answers: Answers = snapshots?.get(id) ?? new Map()
+    const messages = new Map<string, TranscriptEntry>()
+    for (const { entries } of batches) {
+      collectAnswers(entries, answers)
+      for (const row of entries) if (row.kind !== "reasoning") messages.set(row.source_message_id, row)
+    }
+    for (const { entries, lead } of batches) {
+      for (const [index, item] of entries.entries()) {
+        if (item.kind !== "user" || !item.previous_message_id || !item.text.trim()) continue
+        if (answers.get(item.previous_message_id) !== item.source_message_id) continue
+        const previous = messages.get(item.previous_message_id) ?? (index === 0 ? lead : undefined)
+        if (
+          previous?.kind === "assistant" &&
+          entries.indexOf(previous) < index &&
+          previous.source_message_id === item.previous_message_id &&
+          previous.text.trim() &&
+          transcriptOriginOf(item) === "person" &&
+          transcriptSenderOf(item) === undefined
+        )
+          exchanges.push({ proposal: redactSecretLikeMaterial(previous.text), reply: item.text })
+      }
+    }
+  }
+  return exchanges
 }
 
 function errorResult(reason: string): FactsRecordToolResult {
