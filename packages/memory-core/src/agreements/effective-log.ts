@@ -1,5 +1,5 @@
 import { compareOps, line, type Op, type RuleOp } from "./ops"
-import { sameInstruction, sameProposal, speaker, type Proposal } from "./proposal"
+import { indexRefusals } from "./refusal-index"
 import { currentHistory } from "./sightings"
 
 export const cause = (id: string, key: string) => id + ":" + key
@@ -13,28 +13,10 @@ export function effectiveLog(raw: readonly Op[]) {
   const entries = (...kinds: Op["op"][]) => kinds.flatMap((kind) => groups.get(kind) ?? [])
   const refusals = entries("refuse").filter((o) => o.op === "refuse")
   const answers = entries("answer").filter((o) => o.op === "answer")
-  const barriers = refusals
-    .flatMap((h) => {
-      if (h.why !== "conflict" && h.why !== "no_target") return []
-      const no = answers.filter((a) => a.result === "no" && a.id === h.id && a.speaker === speaker(h.text))
-      const until = no.reduce((t, a) => Math.max(t, a.t), h.t)
-      return until > h.t || h.why === "conflict" ? [{ ...h, until }] : []
-    })
-    .sort((a, b) => b.until - a.until || compareOps(b, a))
-  const held = (p: Proposal) =>
-    barriers.find(
-      (h) =>
-        speaker(h.text) === speaker(p.text) &&
-        ((h.until > h.t && p.t < h.until && sameInstruction(h.text, p.text)) || sameProposal(h, p)),
-    )
-  const closed = new Set(
-    refusals
-      .filter((r) => barriers.some((h) => h.until > h.t && speaker(h.text) === speaker(r.text) && sameProposal(h, r)))
-      .map((r) => r.id),
-  )
+  const { held, closed, active } = indexRefusals(refusals, answers)
   const hidden = new Set<string>()
   const roots = new Map<string, RuleOp>()
-  if (!barriers.length) return { ops: history, held, closed, hidden, roots }
+  if (!active) return { ops: history, held, closed, hidden, roots }
 
   const sources = entries("source").filter((o) => o.op === "source")
   const reports = Map.groupBy(

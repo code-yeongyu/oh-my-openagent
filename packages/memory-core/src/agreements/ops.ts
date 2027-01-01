@@ -2,7 +2,8 @@ import type { Span } from "./proposal"
 import { encode } from "./encode-operation"
 import { agreementCount } from "./types"
 import { createHash } from "node:crypto"
-import { normalizeAgreementText, validDay } from "./format"
+import type { RowFields } from "./row-fields"
+import { normalizeAgreementRow, validDay } from "./format"
 import type { AgreementAuthor, AgreementScope } from "./types"
 
 export { AGREEMENTS_LOG_PATH } from "./types"
@@ -74,9 +75,9 @@ export function messageKey(messageId: string, sent: number): string {
   return JSON.stringify([messageId, sent])
 }
 
-export function messageRuleId(text: string, key: string): string {
+export function messageRuleId(text: string, key: string, row?: RowFields): string {
   return createHash("sha256")
-    .update(JSON.stringify([normalizeAgreementText(text), key]))
+    .update(JSON.stringify([normalizeAgreementRow(text, row), key]))
     .digest("hex")
     .slice(0, 10)
 }

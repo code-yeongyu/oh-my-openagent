@@ -18,7 +18,10 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const ID_RE = /^[0-9a-f]{10}$/
 export function normalizeAgreementText(text: string, literal = false): string {
   if (literal) return normalizeObservationText(text)
-  const row = decode(text)
+  return normalizeAgreementRow(text)
+}
+
+export function normalizeAgreementRow(text: string, row = decode(text)) {
   if (row.text === text) return normalizeObservationText(text)
   // A released normalizer strips punctuation even inside the last quoted field.
   const fold = (s: string) => s.toLowerCase().trim().replace(/\s+/gu, " ")

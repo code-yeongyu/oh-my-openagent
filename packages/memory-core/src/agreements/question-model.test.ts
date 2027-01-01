@@ -148,3 +148,39 @@ for (let part = 0; part < 200; part++) {
     expect(Object.fromEntries(failures)).toEqual({})
   })
 }
+
+test("the model counts a later occurrence of a quote and leaves the gap independent", () => {
+  // given
+  const message = "Check first. Lint C. Check first for C."
+  const history: Step[] = [
+    { at: 1, kind: "hold", rule: "Check", quote: "Check first for C" },
+    { at: 1, kind: "save", rule: "Verify", quote: "Check first" },
+    { at: 1, kind: "save", rule: "Lint", quote: "Lint C" },
+  ]
+  // when
+  const rules = expectedRules(history, message)
+  // then
+  expect(rules).toBe("Lint")
+  const repeated: Step = { at: 1, kind: "hold", rule: "Check", quote: "Check first" }
+  expect(expectedRules([repeated, ...history.slice(1)], message)).toBe("Lint")
+})
+
+test("the model applies the latest decline even to a replacement sent before either question", () => {
+  // given
+  const history: Step[] = [
+    { at: 1, kind: "save", rule: "Wait" },
+    { at: 2, kind: "save", rule: "Check", replace: true },
+    { at: 3, kind: "hold", rule: "Check" },
+    { at: 4, kind: "ask", rule: "Check" },
+    { at: 5, kind: "no", rule: "Check" },
+    { at: 6, kind: "save", rule: "Check", replace: true },
+    { at: 7, kind: "hold", rule: "Check" },
+    { at: 8, kind: "ask", rule: "Check" },
+    { at: 9, kind: "no", rule: "Check" },
+  ]
+  // when
+  const rules = expectedRules(history, "Check")
+  // then
+  expect(rules).toBe("Wait")
+  expect(expectedRules([...history, { at: 10, kind: "save", rule: "Check", replace: true }], "Check")).toBe("Check")
+})

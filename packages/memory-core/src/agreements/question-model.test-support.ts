@@ -7,30 +7,53 @@ export type Step = {
   replace?: boolean
 }
 
-function overlaps(message: string, a: string, b: string) {
-  const left = message.indexOf(a)
-  const right = message.indexOf(b)
-  return Math.max(left, right) < Math.min(left + a.length, right + b.length)
+// Mark each character that could have been quoted, including overlapping occurrences.
+function positions(message: string, quote: string) {
+  const chars = new Set<number>()
+  for (let i = 0; i < message.length; i++) {
+    if (!message.startsWith(quote, i)) continue
+    for (let j = i; j < i + quote.length; j++) chars.add(j)
+  }
+  return chars
 }
+
+function overlaps(message: string, a: string, b: string) {
+  const left = positions(message, a)
+  const right = positions(message, b)
+  return [...left].some((i) => right.has(i))
+}
+
+// This vocabulary uses distinct rule names for different subjects (Check and Check#).
+const name = (event: Step) => event.rule.trim().toLowerCase().split(/\s+/u).join(" ")
 
 export function expectedRules(history: readonly Step[], message: string) {
   const events = history.toSorted((a, b) => a.at - b.at)
-  const hold = events.find((e) => e.kind === "hold")
-  const asked = events.find((e) => e.kind === "ask" && hold && e.at >= hold.at)
-  const reply = events.find((e) => (e.kind === "yes" || e.kind === "no") && asked && e.at > asked.at)
-  const cutoff = reply?.kind === "no" ? reply.at : hold?.at
+  const holds = events.filter((e) => e.kind === "hold")
+  const replies = events.filter(
+    (reply) =>
+      (reply.kind === "yes" || reply.kind === "no") &&
+      events.some(
+        (ask) =>
+          ask.kind === "ask" &&
+          ask.at < reply.at &&
+          name(ask) === name(reply) &&
+          holds.some((hold) => hold.at <= ask.at && name(hold) === name(ask)),
+      ),
+  )
   const live = new Set<string>()
   for (const event of events) {
     if (event.kind === "retire") live.delete(event.rule)
-    if (event.kind !== "save" && !(event === reply && event.kind === "yes")) continue
-    if (hold && event.at === hold.at) {
-      if (
-        event.rule.toLowerCase() === hold.rule.toLowerCase() ||
-        overlaps(message, hold.quote ?? message, event.quote ?? message)
+    if (event.kind !== "save" && !(event.kind === "yes" && replies.includes(event))) continue
+    const latestNo = replies.findLast((reply) => reply.kind === "no" && name(reply) === name(event))
+    if (latestNo && event.at < latestNo.at) continue
+    if (
+      holds.some(
+        (hold) =>
+          event.at === hold.at &&
+          (name(hold) === name(event) || overlaps(message, hold.quote ?? message, event.quote ?? message)),
       )
-        continue
-    }
-    if (cutoff && event.rule === hold?.rule && event.at > (hold?.at ?? 0) && event.at <= cutoff) continue
+    )
+      continue
     if (event.replace) live.delete("Wait")
     live.add(event.rule)
   }
