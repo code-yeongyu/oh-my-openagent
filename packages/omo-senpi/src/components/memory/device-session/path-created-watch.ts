@@ -4,6 +4,9 @@
 
 import { existsSync, watch } from "@oh-my-opencode/memory-core/fs"
 import { dirname } from "node:path"
+import { spawnGitSync } from "@oh-my-opencode/memory-core/git/git-sync-spawn"
+import { memoryGitEnvironment } from "@oh-my-opencode/memory-core/git/exc-environment"
+import { repoHasCommit } from "@oh-my-opencode/memory-core/sync-engine/space"
 
 type FSWatcher = ReturnType<typeof watch>
 export type WatchDirectory = (
@@ -38,8 +41,24 @@ export function watchPathCreated(
   const arm = (): void => {
     if (stopped) return
     if (existsSync(target)) {
-      stop()
-      onCreated()
+      // Target appeared - check if the commit exists yet
+      if (repoHasCommit(target)) {
+        stop()
+        onCreated()
+        return
+      }
+      // Commit doesn't exist yet - set up a bounded re-check
+      const checkCommit = (): void => {
+        if (stopped) return
+        if (repoHasCommit(target)) {
+          stop()
+          onCreated()
+          return
+        }
+        // Schedule another check after a short delay
+        setTimeout(checkCommit, 1000)
+      }
+      checkCommit()
       return
     }
     const dir = nearestExisting(target)
