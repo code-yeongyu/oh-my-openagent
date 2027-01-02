@@ -77,6 +77,8 @@ export async function hiddenSpaceControl(
 ): Promise<HiddenDisplaySpaceControl | undefined> {
   const { planter } = session
   if (planter === undefined) return undefined
+  // This image locks its screen with the display, and nothing may be posted to a locked screen.
+  if (process.env.QA_SCREEN_LOCKS) return undefined
   const run = await withSentinel("selftest-hidden-display-space", () => switchUnseen(planter, display), {
     session,
     windowMs,

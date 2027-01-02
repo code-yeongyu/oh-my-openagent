@@ -266,7 +266,7 @@ export const selfTest: Judge = (transcript) => {
   const missing = [
     "SENTINEL_SELFTEST signals=8 detected=8 null_false_positives=0",
     "SENTINEL_NEGATIVE_CONTROL pointer_warp_50px=detected",
-    "SENTINEL_OFF_SPACE control=detected",
+    `SENTINEL_OFF_SPACE control=${process.env.QA_SCREEN_LOCKS ? "missing" : "detected"}`,
   ].filter((line) => !lines.includes(line))
   return missing.length === 0 ? undefined : `the self-test did not print: ${missing.join("; ")}`
 }

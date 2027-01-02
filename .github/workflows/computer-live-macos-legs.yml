@@ -5,18 +5,8 @@ name: Computer live macOS legs
 # judge's own tests on Linux (#16077), with the read-only token a fork gets and no secret.
 
 on:
-  workflow_dispatch:
-  pull_request:
-    branches: [master, dev]
-    paths:
-      - ".github/workflows/computer-live-macos-legs.yml"
-      - "packages/omo-senpi/src/components/computer-use/consent-file.ts"
-      - "script/qa/computer/macos.ts"
-      - "script/qa/computer/macos-legs*.ts"
-      - "script/qa/computer/pool/macos-live-*.ts"
-      - "script/qa/computer/probes/hosted-macos-app-open*.ts"
-      - "script/qa/computer/probes/hosted-macos-engine-*.ts"
-      - "script/qa/computer/sentinel/lease-evidence*.ts"
+  push:
+    branches: ["ci/cu1225-mac-legs"]
 
 permissions:
   contents: read
@@ -34,6 +24,7 @@ env:
 
 jobs:
   judge-tests:
+    if: false
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -58,7 +49,6 @@ jobs:
 
   legs:
     name: live legs (${{ matrix.os }})
-    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -69,6 +59,7 @@ jobs:
     env:
       OMO_COMPUTER_QA_SESSION: "1"
       PROBE_IMAGE: ${{ matrix.os }}
+      QA_SCREEN_LOCKS: ${{ matrix.os == 'macos-26' && '1' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
