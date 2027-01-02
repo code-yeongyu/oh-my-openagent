@@ -1,149 +1,80 @@
-import { afterEach, describe, expect, it, setDefaultTimeout, spyOn } from "bun:test"
-import { realpathSync } from "node:fs"
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
+import { expect, onTestFinished, test } from "bun:test"
+import { calculate } from "./images"
+import { episodes } from "./episodes"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-
-import { GitMemoryRepo } from "../git"
-import { removeTree } from "../../../../test-support/remove-tree"
-import { consumeAgreementsNoticeDelta } from "./notice-watermark"
-import { AGREEMENTS_PATH } from "./types"
-import { observeWatermarkPublication, withWatermarkReadFault } from "../concurrency/watermark-publication.test-support"
-import { createLockRecord, noticeLockPath, withLock } from "../locks"
-import * as locks from "../locks"
-import * as ledger from "./ledger-file"
-
-const AUTHOR = { agentId: "agent-one", authorName: "Facts Extractor" }
-const line = (n: number, status: string) =>
-  `- [global] Never filter the monitor <!-- id: 3f9a1c0b2e; by: agent; n: ${n}; status: ${status} -->`
-const roots: string[] = []
-
-setDefaultTimeout(20_000)
-
-afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => removeTree(root, { maxRetries: 10, retryDelay: 200 })))
-})
+import { observeWatermarkPublication } from "../concurrency/watermark-publication.test-support"
+import { mkdtemp, readdir, readFile, rm, writeFile } from "../fs/resilient"
+import { EPISODES_FILENAME, publishEpisodes, readEpisodes } from "./notice-watermark"
 
 async function fixture() {
-  const root = realpathSync.native(await mkdtemp(join(tmpdir(), "agreements-notice-")))
-  roots.push(root)
-  const repo = new GitMemoryRepo({ dir: join(root, "memory"), agentId: AUTHOR.agentId })
-  await repo.init()
-  await mkdir(join(repo.dir, "system"), { recursive: true })
-  const options = { noticesDir: join(root, "notices"), locksDir: join(root, "locks") }
-  const commitLedger = async (body: string) => {
-    await writeFile(join(repo.dir, AGREEMENTS_PATH), `---\ndescription: Agreements\n---\n\n${body}\n`)
-    await repo.commitWrite([AGREEMENTS_PATH], "ledger", AUTHOR)
-  }
-  return { repo, options, commitLedger }
+  const noticesDir = await mkdtemp(join(tmpdir(), "agreement-episodes-"))
+  onTestFinished(() => rm(noticesDir, { recursive: true, force: true }))
+  return { noticesDir, target: join(noticesDir, EPISODES_FILENAME) }
 }
 
-describe("needs-human notice watermark (exactly-once contract)", () => {
-  it("#given duplicate flagged ids already announced #when the notice lock is held #then the warm path avoids reacquisition", async () => {
-    // given
-    const { repo, options, commitLedger } = await fixture()
-    await commitLedger(line(3, "needs-human"))
-    await consumeAgreementsNoticeDelta(repo, options)
-    const record = await createLockRecord("duplicate notice test")
-    // when
-    await withLock(noticeLockPath(options.locksDir), record, async () => {
-      const acquisition = spyOn(locks, "createLockRecord")
-      // The parser currently dedupes; exercise the watermark's own set contract independently.
-      const itemsOf = ledger.agreementItemsOf
-      const duplicated = spyOn(ledger, "agreementItemsOf").mockImplementation((content) =>
-        itemsOf(content).flatMap((item) => [item, item]),
-      )
-      try {
-        const result = await consumeAgreementsNoticeDelta(repo, { ...options, waitTimeoutMs: 0 })
-        // then
-        expect(result).toEqual([])
-        expect(acquisition).not.toHaveBeenCalled()
-      } finally {
-        acquisition.mockRestore()
-        duplicated.mockRestore()
-      }
-    })
-  })
-
-  it.each([undefined, "{", '{"version":2}'])(
-    "#given no flagged items and watermark %j #when consumed #then the locked path establishes valid empty state",
-    async (initial) => {
-      const { repo, options, commitLedger } = await fixture()
-      await commitLedger(line(0, "active"))
-      const target = join(options.noticesDir, "agreements-flagged.json")
-      if (initial !== undefined) {
-        await mkdir(options.noticesDir, { recursive: true })
-        await writeFile(target, initial, "utf8")
-      }
-      expect(await consumeAgreementsNoticeDelta(repo, options)).toEqual([])
-      expect(JSON.parse(await readFile(target, "utf8"))).toEqual({ version: 1, announced: [] })
-    },
-  )
-
-  it("#given staged publication #when the writer pauses after truncation and partial writes #then readers see old or new state and each writer owns a unique temporary", async () => {
-    const { repo, options, commitLedger } = await fixture()
-    await commitLedger(line(3, "needs-human"))
-    await consumeAgreementsNoticeDelta(repo, options)
-    const target = join(options.noticesDir, "agreements-flagged.json")
-    const temporaries: string[] = []
-    for (const status of ["active", "needs-human"]) {
-      await commitLedger(line(3, status))
-      temporaries.push(await observeWatermarkPublication(target, () => consumeAgreementsNoticeDelta(repo, options)))
-      expect(JSON.parse(await readFile(target, "utf8"))).toEqual({
-        version: 1,
-        announced: status === "active" ? [] : ["3f9a1c0b2e"],
-      })
-    }
-    expect(new Set(temporaries).size).toBe(2)
-  })
-
-  it.each(["malformed", "invalid-shape", "missing", "unreadable"] as const)(
-    "#given a %s unlocked read #when acknowledged #then the locked reread clears the watermark and permits a later reflag",
-    async (fault) => {
-      const { repo, options, commitLedger } = await fixture()
-      await commitLedger(line(3, "needs-human"))
-      await consumeAgreementsNoticeDelta(repo, options)
-      await commitLedger(line(0, "active"))
-      const target = join(options.noticesDir, "agreements-flagged.json")
-      await withWatermarkReadFault(target, fault, async () => {
-        expect(await consumeAgreementsNoticeDelta(repo, options)).toEqual([])
-      })
-      expect(JSON.parse(await readFile(target, "utf8"))).toEqual({ version: 1, announced: [] })
-      await commitLedger(line(3, "needs-human"))
-      expect((await consumeAgreementsNoticeDelta(repo, options)).map((item) => item.id)).toEqual(["3f9a1c0b2e"])
-    },
-  )
-
-  it("#given an item that just crossed the threshold #when consumed concurrently and again #then it is announced once", async () => {
-    // given
-    const { repo, options, commitLedger } = await fixture()
-    await commitLedger(line(3, "needs-human"))
-
-    // when
-    const concurrent = await Promise.all([
-      consumeAgreementsNoticeDelta(repo, options),
-      consumeAgreementsNoticeDelta(repo, options),
-    ])
-    const second = await consumeAgreementsNoticeDelta(repo, options)
-
+test("3.12 each publication shows the complete previous or next set, including released flags", async () => {
+  // given
+  const options = await fixture()
+  const legacy = join(options.noticesDir, "agreements-flagged.json")
+  await writeFile(legacy, JSON.stringify({ version: 1, announced: ["3f9a1c0b2e", "3f9a1c0b2e"] }))
+  const { sent } = await readEpisodes(options)
+  expect([...sent]).toEqual([JSON.stringify(["3f9a1c0b2e", []])])
+  await publishEpisodes(options, sent)
+  await rm(legacy)
+  // when
+  const temporaries = []
+  for (const key of ["one", "two"]) {
+    sent.add(key)
+    temporaries.push(await observeWatermarkPublication(options.target, () => publishEpisodes(options, sent)))
     // then
-    expect(concurrent.flat().map((item) => item.id)).toEqual(["3f9a1c0b2e"])
-    expect(second).toEqual([])
-  })
+    expect(JSON.parse(await readFile(options.target, "utf8"))).toEqual([...sent])
+    expect(await readEpisodes(options)).toEqual({ sent, changed: false })
+  }
+  expect(new Set(temporaries).size).toBe(2)
+})
 
-  it("#given an announced item the person acknowledged #when it is flagged again #then it is announced again", async () => {
+test.each(["{", '{"version":2}', "[false]"])(
+  "3.12 a damaged episode record %s is preserved and delivery resumes",
+  async (bad) => {
     // given
-    const { repo, options, commitLedger } = await fixture()
-    await commitLedger(line(3, "needs-human"))
-    await consumeAgreementsNoticeDelta(repo, options)
-    await commitLedger(line(0, "active"))
-    await consumeAgreementsNoticeDelta(repo, options)
-
+    const options = await fixture()
+    await writeFile(options.target, bad)
     // when
-    await commitLedger(line(3, "needs-human"))
-    const again = await consumeAgreementsNoticeDelta(repo, options)
-
+    const { sent } = await readEpisodes(options)
+    sent.add("proposal")
+    await publishEpisodes(options, sent)
     // then
-    expect(again.map((item) => item.n)).toEqual([3])
-  })
+    const saved = (await readdir(options.noticesDir)).find((name) => name.startsWith(EPISODES_FILENAME + ".damaged-"))
+    if (!saved) throw Error("missing damaged file")
+    expect(await readFile(join(options.noticesDir, saved), "utf8")).toBe(bad)
+    expect([...(await readEpisodes(options)).sent]).toEqual(["proposal"])
+  },
+)
+
+test("a released announcement covers the literal id and leaves a current flag pending", async () => {
+  // given
+  const options = await fixture()
+  const id = "1c520b6155"
+  await writeFile(join(options.noticesDir, "agreements-flagged.json"), JSON.stringify({ version: 1, announced: [id] }))
+  const text = 'Stop [about "docs"]'
+  const picture = `---\ndescription: Rules\n---\n- [global] ${text} <!-- id: ${id}; n: 1 -->\n`
+  const current = "1234567890"
+  const log =
+    [
+      { op: "add", t: 1, id: current, text, scope: "global" },
+      { op: "breach", t: 2, key: "m", id: current, base: 0 },
+    ]
+      .map((o) => JSON.stringify(o))
+      .join("\n") + "\n"
+  // when
+  const view = calculate({ picture, log }, 1)
+  const { sent } = await readEpisodes(options)
+  // then
+  expect(episodes(view)).toHaveLength(2)
+  expect(
+    episodes(view)
+      .filter((e) => !sent.has(e.key))
+      .map((e) => e.rule.id),
+  ).toEqual([current])
 })

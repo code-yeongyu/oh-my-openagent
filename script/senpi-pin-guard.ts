@@ -2,7 +2,7 @@
 // #16932: an empty or no-op "pin Senpi" PR (#16931, 0 changed files) merged and dev kept shipping the old pin.
 // `pr` mode rejects empty PRs except a proved mirror ancestry repair. A pin PR must move package.json and
 // bun.lock to the version it names. `release` mode logs the pin a release ships and refuses one older than the
-// version the last merged pin PR named.
+// version named by the newest pin PR in the source history.
 import { releaseStateTag, type ReleasePrFacts } from "./release-pr-marker.ts"
 import { git, inspectStamp, resolve, verifyLanding } from "./release-state-generation.ts"
 
@@ -75,6 +75,19 @@ export function checkPublishPin(pin: { readonly shipping: string; readonly lastP
   return `this release would ship ${SENPI} ${pin.shipping}, older than ${pin.lastPinned} named by the last merged pin PR`
 }
 
+// git log -z --format=%B separates complete commit messages with NUL, not a character found in titles.
+export function newestContainedPin(log: string): string | null {
+  for (const message of log.split("\0")) {
+    const [subject = "", ...body] = message.split("\n")
+    const merge = /^Merge pull request #\d+ from [^/]+\/.+$/.test(subject)
+    const title = merge ? (body.find((line) => line.trim() !== "") ?? "") : /\(#\d+\)$/.test(subject) ? subject : ""
+    if (/^revert\b|^(?:docs|test|tests|ci|style)(?:\([^)]*\))?!?:/i.test(title)) continue
+    const version = TITLE_PIN.exec(title)?.[1] ?? null
+    if (version !== null) return version
+  }
+  return null
+}
+
 function requireEnv(name: string): string {
   const value = process.env[name]
   if (value === undefined || value === "") throw new Error(`${name} is required`)
@@ -96,7 +109,24 @@ function provesMirrorRepair(pr: ReleasePrFacts, head: string): boolean {
   return true
 }
 
-function main(mode: string | undefined): number {
+async function fetchHistory(source: string): Promise<string | null> {
+  const executable = Bun.which("git")
+  if (!executable) return "git command not found"
+  const args = ["fetch", "--no-tags", "--no-recurse-submodules", "--filter=tree:0"]
+  if (git("rev-parse", "--is-shallow-repository").trim() === "true") args.push("--unshallow")
+  const signal = AbortSignal.timeout(120_000)
+  const child = Bun.spawn([executable, ...args, "origin", source], {
+    signal,
+    killSignal: "SIGKILL",
+    stdout: "inherit",
+    stderr: "inherit",
+  })
+  const status = await child.exited
+  if (signal.aborted) return "source history fetch exceeded 120 seconds"
+  return status === 0 ? null : "source history fetch failed"
+}
+
+async function main(mode: string | undefined): Promise<number> {
   if (mode === "pr") {
     const head = requireEnv("PIN_GUARD_HEAD_SHA")
     const changedFiles = Number(requireEnv("PIN_GUARD_CHANGED_FILES"))
@@ -122,19 +152,28 @@ function main(mode: string | undefined): number {
   }
   if (mode === "release") {
     const source = requireEnv("PIN_GUARD_SOURCE_SHA")
+    if (process.argv[3] === "--fetch") {
+      const failure = await fetchHistory(source)
+      if (failure) {
+        console.error(`::error::pin guard: ${failure}; release refused`)
+        return 1
+      }
+    }
+    if (git("rev-parse", "--is-shallow-repository").trim() !== "false")
+      throw new Error("pin guard: source history is incomplete; fetch full history before publishing")
     const shipping = pinnedSenpi(git("show", `${source}:package.json`))
     if (shipping === null) throw new Error(`package.json at ${source} pins no ${SENPI}`)
-    const lastTitle = process.env.PIN_GUARD_LAST_PIN_TITLE ?? ""
-    const lastPinned = pinVersionNamedBy({ title: lastTitle, branch: process.env.PIN_GUARD_LAST_PIN_BRANCH ?? "" })
+    // For incomparable pins, Git's topological order decides; their joining merge already chose the manifest.
+    const lastPinned = newestContainedPin(git("log", "--topo-order", "-z", "--format=%B", source, "--"))
     console.log(
-      `::notice::this release ships ${SENPI} ${shipping} (source ${source}); last merged pin PR: ${lastTitle || "none"}`,
+      `::notice::this release ships ${SENPI} ${shipping} (source ${source}); newest contained pin: ${lastPinned ?? "none"}`,
     )
     const error = checkPublishPin({ shipping, lastPinned })
     if (error === null) return 0
     console.error(`::error::${error}`)
     return 1
   }
-  throw new Error("usage: senpi-pin-guard.ts pr|release")
+  throw new Error("usage: senpi-pin-guard.ts pr|release [--fetch]")
 }
 
-if (import.meta.main) process.exit(main(process.argv[2]))
+if (import.meta.main) process.exit(await main(process.argv[2]))

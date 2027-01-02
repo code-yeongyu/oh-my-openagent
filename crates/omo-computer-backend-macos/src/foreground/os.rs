@@ -12,29 +12,13 @@ use crate::capture::os::{ax, listing, spaces, symbols, Os};
 use crate::capture::placement::{ManagedDisplay, SpaceReader};
 use crate::capture::types::CgWindow;
 use crate::guard::{GuardView, RETURN_WITHIN};
+use crate::keys::os::process::{Activator, NO_WINDOWS};
+use crate::keys::os::user_click_age;
 
 const REREAD: Duration = Duration::from_millis(20);
-/// `kCGEventSourceStateHIDSystemState`: hardware input only.
-const HID_SYSTEM_STATE: i32 = 1;
-/// `kCGEventLeftMouseDown`, `kCGEventRightMouseDown` and `kCGEventOtherMouseDown`.
-const CLICKS: [u32; 3] = [1, 3, 25];
 /// `kCPSUserGenerated`: the activation counts as the user's own, so macOS follows the window.
 const USER_GENERATED: u32 = 0x200;
-/// `kCPSNoWindows`: the application comes forward and its windows stay where they are.
-const NO_WINDOWS: u32 = 0x400;
 
-/// A `ProcessSerialNumber`.
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-struct Serial {
-    high: u32,
-    low: u32,
-}
-
-type FrontProcess = unsafe extern "C" fn(*mut Serial) -> i32;
-type SetFrontProcess = unsafe extern "C" fn(*const Serial, u32, u32) -> i32;
-type SerialOfPid = unsafe extern "C" fn(i32, *mut Serial) -> i32;
-type PidOfSerial = unsafe extern "C" fn(*const Serial, *mut i32) -> i32;
 type IsAnimating = unsafe extern "C" fn(i32, CfRef) -> bool;
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -43,7 +27,6 @@ unsafe extern "C" {
     fn CGEventGetLocation(event: CfRef) -> CgPoint;
     fn CGWarpMouseCursorPosition(to: CgPoint) -> i32;
     fn CGAssociateMouseAndMouseCursorPosition(connected: bool) -> i32;
-    fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
 }
 
 /// The live desktop.
@@ -51,10 +34,7 @@ pub struct MacDesk {
     guard: GuardView,
     start: Instant,
     os: Os,
-    front: FrontProcess,
-    set_front: SetFrontProcess,
-    serial_of: SerialOfPid,
-    pid_of: PidOfSerial,
+    processes: Activator,
     is_animating: IsAnimating,
 }
 
@@ -66,23 +46,10 @@ impl MacDesk {
             guard,
             start: Instant::now(),
             os: Os::default(),
-            front: symbols::lookup(c"_SLPSGetFrontProcess")?,
-            set_front: symbols::lookup(c"_SLPSSetFrontProcessWithOptions")?,
-            serial_of: symbols::lookup(c"GetProcessForPID")?,
-            pid_of: symbols::lookup(c"GetProcessPID")?,
+            processes: Activator::probe()?,
             is_animating: symbols::lookup(c"SLSManagedDisplayIsAnimating")?,
         })
     }
-}
-
-/// How long ago a hardware button was last pressed. An answer that is no duration names no click.
-fn user_click_age() -> Option<Duration> {
-    let ages = CLICKS.into_iter().filter_map(|event_type| {
-        // SAFETY: a plain read of the hardware event state.
-        let age = unsafe { CGEventSourceSecondsSinceLastEventType(HID_SYSTEM_STATE, event_type) };
-        Duration::try_from_secs_f64(age).ok()
-    });
-    ages.min()
 }
 
 impl Desk for MacDesk {
@@ -116,14 +83,7 @@ impl Desk for MacDesk {
     }
 
     fn front_pid(&mut self) -> Option<u32> {
-        let mut serial = Serial::default();
-        let mut pid = 0i32;
-        // SAFETY: the resolved symbols have these signatures; both outputs are writable.
-        let read = unsafe {
-            (self.front)(&raw mut serial) == 0
-                && (self.pid_of)(&raw const serial, &raw mut pid) == 0
-        };
-        u32::try_from(pid).ok().filter(|pid| read && *pid > 0)
+        self.processes.front()
     }
 
     fn pointer(&mut self) -> Option<Point> {
@@ -159,21 +119,12 @@ impl Desk for MacDesk {
     /// Names no window: with a window number macOS 27 brings neither the application forward nor its
     /// Space in for an application that is not in front yet, with none it does both.
     fn activate(&mut self, pid: u32, with_windows: bool) -> bool {
-        let Ok(pid) = i32::try_from(pid) else {
-            return false;
-        };
         let options = if with_windows {
             USER_GENERATED
         } else {
             NO_WINDOWS
         };
-        let mut serial = Serial::default();
-        // SAFETY: the resolved symbols have these signatures; the serial is written before it is
-        // read and outlives both synchronous calls.
-        unsafe {
-            (self.serial_of)(pid, &raw mut serial) == 0
-                && (self.set_front)(&raw const serial, 0, options) == 0
-        }
+        self.processes.bring_forward(pid, options)
     }
 
     fn make_key(&mut self, window: &CgWindow) -> bool {

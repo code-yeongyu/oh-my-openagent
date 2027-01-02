@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 
 import { mkdir, readFile, stat } from "../fs/resilient"
+import { createNodeGitExec } from "../git/exec"
 import type { MemoryIdentity } from "../identity"
 import type { TranscriptJournal } from "../journal"
 import { createLockRecord, reflectionSchedulerLockPath, withLock } from "../locks"
@@ -26,6 +27,7 @@ import {
   type ReflectionFailureSignal,
   type ReflectionParkState,
 } from "./park"
+import { createDreamBudgetLoader } from "./dream-budget-loader"
 import { PARK_FILENAME, ReflectionParkFile, type ReflectionParkTransition } from "./park-file"
 import {
   currentLauncherIdentity,
@@ -39,6 +41,19 @@ import {
 
 import { recordReflectionRunIdMark, reflectionRunNumber } from "./run-id-high-water"
 
+// Keep Git and lock initialization out of the loader when the SDK imports the memory barrel.
+function budget() {
+  return createDreamBudgetLoader({ createNodeGitExec, createLockRecord, reflectionSchedulerLockPath, withLock })
+}
+
+type Budget = ReturnType<typeof budget>
+export const loadDreamBudget = () => budget().loadDreamBudget()
+export const recordDreamBudgetMiss = (...args: Parameters<Budget["recordDreamBudgetMiss"]>) =>
+  budget().recordDreamBudgetMiss(...args)
+export const deliverDreamBudgetMiss = (...args: Parameters<Budget["deliverDreamBudgetMiss"]>) =>
+  budget().deliverDreamBudgetMiss(...args)
+export { hasDreamBudgetHistory } from "./dream-budget-loader"
+export { isDreamBudgetMiss, type DreamBudgetMiss } from "./dream-budget-record"
 export type { ReflectionLauncherIdentity } from "./reservation-files"
 
 export interface ReflectionReservationStoreOptions {
@@ -50,9 +65,12 @@ export interface ReflectionReservationStoreOptions {
   readonly launcherIdentity?: () => Promise<ReflectionLauncherIdentity>
 }
 
-export type ReservationResult =
+type OrdinaryReservation =
   | { readonly status: "active" | "pending"; readonly run: ReservedRun }
   | { readonly status: "parked"; readonly park: ReflectionParkState; readonly nextProbeAt: string }
+
+export type ReservationResult =
+  OrdinaryReservation | { readonly status: "unchanged_system" } | { readonly status: "busy" }
 
 export interface ReflectionReservationLockOptions {
   readonly waitTimeoutMs?: number
@@ -61,8 +79,12 @@ export interface ReflectionReservationLockOptions {
 export interface ReflectionCompletionOptions extends ReflectionReservationLockOptions {
   readonly failure?: ReflectionFailureSignal
   readonly allEntriesDropped?: boolean
+  /** A dream left notes as they were because it would have lost text: the commit the notes stand at afterwards. */
+  readonly notesPutBackAt?: string
   /** A declined launch clears its active reservation, leaving pending work for a healthy launcher. */
   readonly deferPending?: true
+  /** Release without consuming transcripts or changing health, then promote the queue. */
+  readonly discarded?: true
 }
 
 export interface CompletionResult {
@@ -92,7 +114,7 @@ export class ReflectionReservationStore {
     this.launcherIdentity = options.launcherIdentity ?? currentLauncherIdentity
   }
 
-  async evaluate(conversationId: string, event: ReflectionEvent): Promise<ReservationResult | null> {
+  async evaluate(conversationId: string, event: ReflectionEvent): Promise<OrdinaryReservation | null> {
     const journal = await this.options.getJournal(conversationId)
     if (event.kind === "compaction_accepted") {
       await journal.setPendingCompaction(true)
@@ -120,23 +142,33 @@ export class ReflectionReservationStore {
       const captured = await (await this.options.getJournal(id)).captureReflectionSnapshot()
       if (captured) snapshots.push({ conversationId: id, snapshot: captured })
     }
-    return this.tryReserve({ ...evaluated.action.request, snapshots })
+    const result = await this.tryReserve({ ...evaluated.action.request, snapshots })
+    return result.status === "unchanged_system" || result.status === "busy" ? null : result
   }
 
+  async tryReserve<Origin extends ReflectionRequest["origin"] = undefined>(
+    request: ReflectionRequest & { origin?: Origin },
+    signal?: AbortSignal,
+  ): Promise<"pressure" extends Origin ? ReservationResult : OrdinaryReservation>
   async tryReserve(request: ReflectionRequest, signal?: AbortSignal): Promise<ReservationResult> {
+    const pressure = request.trigger === "dream" && request.origin === "pressure"
+    const budget = pressure ? await loadDreamBudget() : undefined
     // Minting happens INSIDE the scheduler lock: a disk-scoped factory derives the next id from
     // persisted state, so two processes reserving concurrently must not observe the same state.
     return this.locked(
       undefined,
       async () => {
         signal?.throwIfAborted()
+        const current = await this.readStateUnlocked()
+        signal?.throwIfAborted()
+        // Pressure retries on the next settle. It must never join or displace queued work.
+        if (pressure && (current.active || current.pending)) return { status: "busy" }
         const now = this.now().toISOString()
         const park = await this.parkFile.read()
         const gate = gateReflectionRequest(park, request, now)
         if (gate.kind === "parked") return { status: "parked", park, nextProbeAt: gate.nextProbeAt }
+        if (budget && (await budget.pressureMissed(this.options.identity.paths))) return { status: "unchanged_system" }
         const runId = await this.createRunId()
-        signal?.throwIfAborted()
-        const current = await this.readStateUnlocked()
         signal?.throwIfAborted()
         const transition = reserveTransition(current, request, runId)
         const state =
@@ -155,9 +187,9 @@ export class ReflectionReservationStore {
     )
   }
 
-  /** No worker took ownership. Leave the journal and pending request for a healthy launcher. */
-  async releaseFailedLaunch(run: ReservedRun): Promise<void> {
-    await this.locked(run.runId, async () => {
+  /** No worker took ownership. By default leave the queue for a healthy launcher. */
+  async releaseFailedLaunch(run: ReservedRun, action?: "requeue" | "promote"): Promise<ReservedRun | void> {
+    return this.locked(run.runId, async () => {
       const active = await readRun(this.activePath)
       // A late rejection may refer to a prior generation of the same legacy run ID.
       if (
@@ -168,6 +200,12 @@ export class ReflectionReservationStore {
         active.launcherMachineId === run.launcherMachineId &&
         active.launcherProcessStart === run.launcherProcessStart
       ) {
+        const pending = action && ((await readRun(this.pendingPath)) ?? undefined)
+        if (action === "promote" && pending) return this.promoteUnlocked(pending)
+        if (action === "requeue") {
+          const queued = reserveTransition({ active, pending }, run.request, run.runId)
+          await writeOptionalRun(this.pendingPath, queued.state.pending)
+        }
         await writeOptionalRun(this.activePath, undefined)
       }
     })
@@ -182,11 +220,17 @@ export class ReflectionReservationStore {
       runId,
       async () => {
         const current = await this.readStateUnlocked()
-        if (options?.deferPending === true) {
+        if (options?.deferPending || options?.discarded) {
           if (current.active?.runId !== runId) throw new Error(`Reflection run is not active: ${runId}`)
           const state = await this.parkFile.read()
-          await writeOptionalRun(this.activePath, undefined)
-          return { outcome, park: { state, parked: state.parkedAt !== undefined, justParked: false } }
+          let launch
+          if (!options.deferPending && current.pending) launch = await this.promoteUnlocked(current.pending)
+          else await writeOptionalRun(this.activePath, undefined)
+          return {
+            outcome,
+            ...(launch ? { launch } : {}),
+            park: { state, parked: state.parkedAt !== undefined, justParked: false },
+          }
         }
         const conversationIds = new Set([
           ...(current.active?.request.conversationIds ?? []),
@@ -208,7 +252,7 @@ export class ReflectionReservationStore {
         const succeeded = outcome === "merged" || outcome === "no_changes"
         if (!succeeded && current.active?.request.trigger !== "manual" && current.active?.request.trigger !== "dream") {
           for (const id of current.active?.request.conversationIds ?? [])
-            await journals.get(id)?.recordReflectionFailure()
+            await journals.get(id)?.recordReflectionFailure(outcome !== "parent_dirty")
         }
         for (const captured of transition.finalize) {
           const journal = journals.get(captured.conversationId)
@@ -222,6 +266,7 @@ export class ReflectionReservationStore {
           await writeJsonAtomic(join(this.options.identity.paths.runtime, "dream", "state.json"), {
             last_dream_at: this.now().toISOString(),
             lastRunId: runId,
+            ...(options?.notesPutBackAt === undefined ? {} : { put_back_at: options.notesPutBackAt }),
           })
         }
         const park = await this.parkFile.transition(current.active, runId, outcome, options)
@@ -256,31 +301,33 @@ export class ReflectionReservationStore {
       async () => {
         const current = await this.readStateUnlocked()
         if (current.active !== undefined || current.pending === undefined) return undefined
-        const snapshots = new Map<string, JournalSnapshot>()
-        for (const conversationId of current.pending.request.conversationIds) {
-          const journal = await this.options.getJournal(conversationId)
-          snapshots.set(conversationId, { conversationId, state: await journal.getState(), snapshot: null })
-        }
-        const transition = promoteTransition(current, snapshots, this.options.config)
-        // The same park gate tryReserve applies (DESIGN.r3 c.17): a parked identity drops an automatic run.
-        const now = this.now().toISOString()
-        const park = await this.parkFile.read()
-        const gate =
-          transition.launch === undefined ? undefined : gateReflectionRequest(park, transition.launch.request, now)
-        if (gate?.kind === "parked") {
-          await this.writeStateUnlocked({})
-          return undefined
-        }
-        if (gate?.kind === "probe") await this.parkFile.write(markReflectionProbe(park, now))
-        const promoted = await this.withLaunchOwner(transition.launch)
-        await this.writeStateUnlocked(
-          promoted === undefined ? transition.state : { ...transition.state, active: promoted },
-        )
-        return promoted
+        return this.promoteUnlocked(current.pending)
       },
       undefined,
       lockOptions,
     )
+  }
+
+  private async promoteUnlocked(pending: ReservedRun): Promise<ReservedRun | undefined> {
+    const snapshots = new Map<string, JournalSnapshot>()
+    for (const conversationId of pending.request.conversationIds) {
+      const journal = await this.options.getJournal(conversationId)
+      snapshots.set(conversationId, { conversationId, state: await journal.getState(), snapshot: null })
+    }
+    const transition = promoteTransition({ pending }, snapshots, this.options.config)
+    // The same park gate tryReserve applies (DESIGN.r3 c.17): a parked identity drops an automatic run.
+    const now = this.now().toISOString()
+    const park = await this.parkFile.read()
+    const gate =
+      transition.launch === undefined ? undefined : gateReflectionRequest(park, transition.launch.request, now)
+    if (gate?.kind === "parked") {
+      await this.writeStateUnlocked({})
+      return undefined
+    }
+    if (gate?.kind === "probe") await this.parkFile.write(markReflectionProbe(park, now))
+    const promoted = await this.withLaunchOwner(transition.launch)
+    await this.writeStateUnlocked(promoted === undefined ? transition.state : { ...transition.state, active: promoted })
+    return promoted
   }
 
   /**

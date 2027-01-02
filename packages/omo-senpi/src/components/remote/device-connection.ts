@@ -53,7 +53,7 @@ const hostSlug = (): string =>
     .replace(/^-+|-+$/g, "") || "this-device"
 
 /** This device with no device service (B1): attachable locally, no machine operations, no host attach setting. */
-const localSelfRow = (): DeviceRow => ({
+export const localSelfRow = (): DeviceRow => ({
   id: "local",
   name: hostSlug(),
   kind: "local",

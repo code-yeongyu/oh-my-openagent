@@ -33,6 +33,7 @@
         "**/*.test-d.ts",
         "scripts/qa/computer-eval-e2e.mjs",
         "scripts/qa/computer-eval-extension.ts",
+        "scripts/qa/facts-agreements.ts",
         "scripts/qa/fused-equivalence-e2e.mjs",
         // run by path as live QA drivers whose scenario modules are unit-tested by team-e2e-isolation.test.ts
         "scripts/qa/isolation-e2e.mjs",
@@ -650,8 +651,6 @@
     "packages/omo-senpi/src/components/memory/commands/types.ts": ["identityFor"],
     // pre-existing at origin dev 4686e425b5: unused export(s) FakeScheduler
     "packages/omo-senpi/src/components/memory/dream-trigger.test-support.ts": ["FakeScheduler"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) factsAgreementContract
-    "packages/omo-senpi/src/components/memory/facts-agreement-tool.ts": ["factsAgreementContract"],
     // pre-existing at origin dev 4686e425b5: unused export(s) conversationFrontiers
     "packages/omo-senpi/src/components/memory/facts-oversize.ts": ["conversationFrontiers"],
     // pre-existing at origin dev 4686e425b5: unused export(s) removeRunArtifact, isTerminalRunDir

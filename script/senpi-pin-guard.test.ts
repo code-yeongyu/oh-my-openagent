@@ -4,6 +4,7 @@ import {
   checkPublishPin,
   compareSenpiVersions,
   pinnedSenpi,
+  newestContainedPin,
   pinVersionNamedBy,
 } from "./senpi-pin-guard.ts"
 
@@ -113,5 +114,47 @@ describe("checkPublishPin", () => {
     expect(checkPublishPin({ shipping: "2026.12.15-5", lastPinned: "2026.12.15-5" })).toBeNull()
     expect(checkPublishPin({ shipping: "2026.12.16", lastPinned: "2026.12.15-5" })).toBeNull()
     expect(checkPublishPin({ shipping: "2026.12.15-3", lastPinned: null })).toBeNull()
+  })
+})
+
+describe("newestContainedPin", () => {
+  test("#given a newer deliberate step back #then the first pin lowers the release bar", () => {
+    const log = [
+      "Merge pull request #2 from owner/deps\n\nfix(deps): pin Senpi 2026.12.30-2 deliberately",
+      "Merge pull request #1 from owner/deps\n\nchore(deps): pin Senpi 2026.12.30-10",
+    ].join("\0")
+    const lastPinned = newestContainedPin(log)
+    expect(lastPinned).toBe("2026.12.30-2")
+    expect(checkPublishPin({ shipping: "2026.12.30-2", lastPinned })).toBeNull()
+  })
+
+  test.each([
+    'Revert "chore(deps): pin Senpi 2099.1.1"',
+    "docs: how to pin senpi 2099.1.1",
+    "test: pin senpi 2099.1.1 is refused",
+    "tests(deps): pin senpi 2099.1.1",
+    "ci(deps)!: pin senpi 2099.1.1",
+    "style: pin senpi 2099.1.1",
+    "revert(deps): pin senpi 2099.1.1",
+  ])("#given a title about pins: %s #then neither merge nor squash counts it", (title) => {
+    expect(
+      newestContainedPin(`Merge pull request #2 from owner/pin-senpi-2099.1.1\n\n${title}\0${title} (#3)`),
+    ).toBeNull()
+    // PR validation retains its broader claim detection.
+    expect(pinVersionNamedBy({ title, branch: "topic" })).toBe("2099.1.1")
+  })
+
+  test.each([
+    ["chore(deps): reland pin Senpi 2026.12.17-7", "2026.12.17-7"],
+    ["chore(deps): own the OmO Native badge and pin senpi 2026.8.11", "2026.8.11"],
+  ])("#given the genuine historical pin %s #then it is retained", (title, version) => {
+    expect(newestContainedPin(`Merge pull request #1 from owner/deps\n\n${title}`)).toBe(version)
+  })
+
+  test("#given a squash pin before an older merge #then the squash decides without reading later body mentions", () => {
+    const log =
+      "pin Senpi 2026.12.30-2 (#2)\n\nnotes: \x1e pin senpi 2099.1.1\0Merge pull request #1 from owner/deps\n\npin Senpi 2026.12.30-10"
+    expect(newestContainedPin(log)).toBe("2026.12.30-2")
+    expect(newestContainedPin("docs: investigate\n\npin senpi 2099.1.1")).toBeNull()
   })
 })

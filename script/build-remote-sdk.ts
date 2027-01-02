@@ -23,6 +23,7 @@ export const OUTPUTS: readonly SdkOutput[] = [
   {
     name: "remote-sdk",
     entry: "remote-sdk.ts",
+    external: ["#omo-thread-client-runtime"],
     api: "remote-sdk-api.ts",
     // 590,254 at train 20, measured = ruled: 589,987 + A1b +65 + (C) +65 + A1d +65 + #15805 +72 (import-map lines; LEAD-approved)
     // 390,008 with identifiers minified (dev 1c2d66af34, bun 1.4.4), measured: -200,246 B, the same inputs
@@ -39,7 +40,11 @@ export const OUTPUTS: readonly SdkOutput[] = [
     // 274,131 with the local-API client re-vendored at omo-relay-daemon dbc3ff78 (the desktop's pin), measured: dev
     // 44cc283ba7 at 269,799 -> 272,083 (+2,284; hosted.sessions, the hand_link approval families and the session filter
     // the vendored client now carries) + 2 KB margin; bun 1.4.4
-    ceiling: 274_131,
+    // #14931: 273,124 -> 275,467 B for local routing and the lazy engine leg, plus 2 KiB version margin (Bun 1.5.0).
+    // #18325: 275,904 -> 277,851 B to open a parked session by its id and to say why one is not reached, same margin.
+    // #18348, #18353, #18354: 277,851 -> 280,713 B to keep the engine's words, to mark a command that may have run and to
+    // clean up after an abort, same margin.
+    ceiling: 282_761,
   } /* train 19: 586,705 + #15519 +940 + #14490 +2,210 + #15735 +54 + 78 B from #15794/#15725/dev (LEAD tolerance <100 B) */,
   // 1,256,607 at train 18 (#15762 f40497b4b6), measured: +8,261 B all train-brought, mostly #15762 enrollment grant and
   // device invite (enrollment-grant.ts +1,682, invite-sign-in.ts +1,324, codes.ts +1,041); #15737 adds 0 B to it.
@@ -290,10 +295,15 @@ export async function indexedFiles(repo: string, dir: string): Promise<Map<strin
 /** Builds every SDK subpath, or with `check` throws naming each artifact git's index holds stale. */
 export async function buildSdkBundles(check = false): Promise<void> {
   const indexed = check ? await indexedFiles(root, lib) : new Map<string, string>()
+  const pluginRemote = join(packages, "omo-senpi/plugin/runtime/remote-sdk")
+  if (check) for (const [path, text] of await indexedFiles(root, pluginRemote)) indexed.set(path, text)
   const stale: string[] = []
   for (const output of OUTPUTS) {
     const artifacts = await declarations(output)
-    artifacts.set(join(lib, `${output.name}.generated.js`), await bundle(packages, output))
+    const built = await bundle(packages, output)
+    artifacts.set(join(lib, `${output.name}.generated.js`), built)
+    // Release stamping rebuilds this entry after the plugin. Keep both package layouts on the same bytes.
+    if (output.name === "remote-sdk") artifacts.set(join(pluginRemote, "sdk.js"), built)
     if (check) {
       stale.push(...staleArtifacts(artifacts, join(lib, typesDir(output)), indexed))
       continue

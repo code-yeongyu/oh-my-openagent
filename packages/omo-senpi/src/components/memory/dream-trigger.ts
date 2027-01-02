@@ -56,7 +56,7 @@ const defaultScheduler: DreamTriggerScheduler = {
 }
 
 export type DreamFireRejection =
-  DreamGateRejection | "no_unreflected_content" | "no_session" | "aborted" | "parked" | "run_in_flight"
+  DreamGateRejection | "no_unreflected_content" | "no_session" | "aborted" | "parked" | "busy"
 
 export type DreamFireOutcome =
   | { readonly fired: true; readonly runId: string; readonly status: "active" | "pending" }
@@ -194,7 +194,11 @@ export function createDreamTriggerWiring(options: DreamTriggerWiringOptions): Dr
       )
       pi.on("input", (_payload, eventCtx) => resetFor(eventCtx))
       pi.on("agent_start", (_payload, eventCtx) => resetFor(eventCtx))
-      pi.on("session_compact", (_payload, eventCtx) => resetFor(eventCtx))
+      // No turn settles after a compaction of an idle conversation, so the time it has to stay idle starts over here.
+      pi.on("session_compact", (_payload, eventCtx) => {
+        const session = options.resolveSession(eventCtx)
+        if (session !== undefined && timers.has(session.conversationId)) arm(session, eventCtx)
+      })
       pi.on("session_shutdown", (_payload, eventCtx) => resetFor(eventCtx))
       pi.on("session_abort", (_payload, eventCtx) => resetFor(eventCtx))
     },

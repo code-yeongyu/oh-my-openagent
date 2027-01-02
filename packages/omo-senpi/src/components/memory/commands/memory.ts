@@ -6,6 +6,7 @@
 
 import {
   adoptExternalEdits,
+  isAgreementLog,
   createLockRecord,
   memoryWriterLockPath,
   parseMemoryFile,
@@ -17,6 +18,7 @@ import { parseCommandArgs } from "./args"
 import { runMemoryUnlock } from "./memory-unlock"
 import { hasGitRepo, openRepo, shortSha } from "./repo"
 import {
+  displayLine,
   requireIdentity,
   respond,
   sessionIdOf,
@@ -24,6 +26,7 @@ import {
   type MemoryCommandDeps,
   type MemoryCommandIdentity,
 } from "./types"
+import { visibleStatus } from "./memfs-shared"
 import { LAZY_MEMORY_COMMANDS, type MemoryCommandPort } from "./metadata"
 
 function isSystemMarkdown(path: string): boolean {
@@ -50,7 +53,7 @@ async function renderSystemSection(repo: GitMemoryRepo, head: string, paths: rea
     } catch {
       heading = `### ${path} - (invalid frontmatter)`
     }
-    lines.push("", heading, "", body.trimEnd())
+    lines.push("", displayLine(heading), "", body.trimEnd())
   }
   return lines
 }
@@ -58,7 +61,7 @@ async function renderSystemSection(repo: GitMemoryRepo, head: string, paths: rea
 function renderNameSection(title: string, paths: readonly string[]): string[] {
   if (paths.length === 0) return []
   const sorted = [...paths].sort((left, right) => left.localeCompare(right))
-  return ["", `## ${title}`, ...sorted.map((path) => `- ${path}`)]
+  return ["", `## ${title}`, ...sorted.map((path) => `- ${displayLine(path)}`)]
 }
 
 export function registerMemoryCommand(pi: MemoryCommandPort, deps: MemoryCommandDeps): void {
@@ -108,7 +111,9 @@ export function registerMemoryCommand(pi: MemoryCommandPort, deps: MemoryCommand
 
       const porcelain = (await repo.status()).split(/\r?\n/).filter((line) => line.trim().length > 0)
       const paths = await repo.lsTree(head)
-      const externalPaths = paths.filter((path) => !isSystemMarkdown(path) && !isSkillPath(path))
+      const externalPaths = paths.filter(
+        (path) => !isAgreementLog(path) && !isSystemMarkdown(path) && !isSkillPath(path),
+      )
 
       const lines = [
         `# Memory: ${identity.identity}`,
@@ -121,7 +126,7 @@ export function registerMemoryCommand(pi: MemoryCommandPort, deps: MemoryCommand
       ]
 
       if (porcelain.length > 0) {
-        lines.push("", "## Uncommitted changes", ...porcelain)
+        lines.push("", "## Uncommitted changes", ...porcelain.filter(visibleStatus))
       }
 
       return respond(ctx, lines.join("\n"))
@@ -152,7 +157,10 @@ async function runMemoryAdopt(
     if (result.status === "clean") return respond(ctx, "memory repository is clean; nothing to adopt")
     return respond(
       ctx,
-      [`adopted the external edit as ${shortSha(result.sha)}:`, ...result.paths.map((path) => `- ${path}`)].join("\n"),
+      [
+        `adopted the external edit as ${shortSha(result.sha)}:`,
+        ...result.paths.map((path) => `- ${displayLine(path)}`),
+      ].join("\n"),
     )
   } catch (error) {
     return respond(ctx, error instanceof Error ? error.message : String(error), "error")

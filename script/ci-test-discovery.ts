@@ -39,7 +39,7 @@ export function rootShard2Invocations(mode: string): Invocation[] {
 // windows-ci-telemetry.ps1 -TimingRecord, and the Linux status job checks the records against the unsplit suite, the
 // union of the files its invocations select.
 export const WINDOWS_SPLITS = {
-  "windows-root": { suite: [ROOT_SHARD_1], records: ["shard-1a", "shard-1b"] },
+  "windows-root": { suite: [ROOT_SHARD_1], records: ["shard-1a", "shard-1b", "shard-1c"] },
   "windows-root-2": {
     suite: rootShard2Invocations("all"),
     records: ["shard-2-quarantine", "shard-2-rpc-host", "shard-2a", "shard-2b"],

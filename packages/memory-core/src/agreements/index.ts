@@ -17,19 +17,12 @@ export {
   normalizeAgreementText,
   parseAgreementsLedger,
   serializeAgreementsLedger,
-  sortAgreements,
   type AgreementsLedgerParse,
 } from "./format"
-export {
-  ackAgreement,
-  addHumanAgreement,
-  applyAgreementRecords,
-  dropAgreement,
-  type AgreementEvent,
-  type AgreementsMutation,
-} from "./mutate"
-export { describeAgreementsToolViolation } from "./guard"
-export { renderAgreementsSection } from "./render"
+export { encode, decode, ended, type RowFields } from "./row-fields"
+export { explainAgreement, type AgreementExplanation } from "./explain"
+export type { AgreementEvent } from "./types"
+export { agreementDisplayText, agreementModelText, renderAgreementRefusal, type AgreementRefusal } from "./render"
 export {
   AgreementRecordValidationError,
   agreementTextProblem,
@@ -38,15 +31,19 @@ export {
   parseAgreementRecordsJsonl,
   validateAgreementSource,
 } from "./record"
+export { sourceEventKey } from "./events"
+export { EPISODES_FILENAME, readEpisodes, publishEpisodes } from "./notice-watermark"
+export { AGREEMENTS_LOG_PATH, line, parseLog, type Op, type RuleOp } from "./ops"
+export { project as projectAgreements, episodes, type Episode, type Projection as AgreementProjection } from "./project"
+export { groupNotices } from "./episodes"
 export {
-  agreementItemsOf,
-  knownAgreementsOf,
-  readAgreementsAt,
-  readAgreementsWorktree,
-  renderAgreementsFile,
-} from "./ledger-file"
-export {
-  AGREEMENTS_NOTICE_WATERMARK_FILENAME,
-  consumeAgreementsNoticeDelta,
-  type ConsumeAgreementsNoticeOptions,
-} from "./notice-watermark"
+  decideCommand,
+  decideMessage,
+  type AgreementCommand,
+  type AgreementMessage,
+  type Decision as AgreementDecision,
+} from "./decide"
+export { decodeLedgerBytes } from "./bytes"
+export { draw, takeOver, pictureDiagnostics } from "./picture"
+export { readLedger, changeLedger, type Ledger } from "./ledger"
+export { agreementMessageOf, renderAgreementsTarget as previewAgreementRecords } from "../facts/agreements-target"

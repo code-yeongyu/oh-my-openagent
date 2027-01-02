@@ -1,112 +1,72 @@
-// Identity-scoped needs-human watermark, modeled on soul/watermark.ts. The file records which
-// agreements were already announced as needs-human; each newly flagged item is returned exactly once,
-// and an item the person acknowledged (status back to active) leaves the watermark so a later
-// re-flag is announced again. Read, decision, and replacement run under the identity's notice lock.
-
 import { randomUUID } from "node:crypto"
 import { join } from "node:path"
-
-import { mkdir, readFileSync, rename, rm, writeFile } from "../fs/resilient"
-import type { GitMemoryRepo } from "../git"
+import { mkdir, readFile, rename, rm, writeFile } from "../fs/resilient"
 import { syncJournalDirectory } from "../journal/fsync"
-import { LockContentionError, createLockRecord, noticeLockPath, withLock } from "../locks"
-import { agreementItemsOf, readAgreementsAt } from "./ledger-file"
-import type { AgreementItem } from "./types"
 
-type WarnSink = NonNullable<ConsumeAgreementsNoticeOptions["onWarn"]>
-
-export const AGREEMENTS_NOTICE_WATERMARK_FILENAME = "agreements-flagged.json"
-
-export interface ConsumeAgreementsNoticeOptions {
+type WarnSink = (message: string, detail?: unknown) => void
+interface Store {
   readonly noticesDir: string
-  readonly locksDir: string
-  readonly waitTimeoutMs?: number
-  /** Receives non-fatal warnings; defaults to a no-op so a host TUI is never written to. */
-  readonly onWarn?: (message: string, detail?: unknown) => void
+  readonly onWarn?: WarnSink
 }
+export const EPISODES_FILENAME = "agreement-episodes.json"
 
-interface FlaggedWatermark {
-  readonly version: 1
-  readonly announced: readonly string[]
-}
-
-export async function consumeAgreementsNoticeDelta(
-  repo: GitMemoryRepo,
-  options: ConsumeAgreementsNoticeOptions,
-): Promise<readonly AgreementItem[]> {
-  const head = await repo.head()
-  if (head !== null) {
-    const flagged = agreementItemsOf(await readAgreementsAt(repo, head)).filter((item) => item.status === "needs-human")
-    let announced: ReadonlySet<string> | undefined
-    try {
-      announced = readWatermark(options.noticesDir)
-    } catch {
-      // Retry an anomalous optimistic read under the lock, preserving locked-path errors.
-      announced = undefined
-    }
-    // No mutation or notice is needed. A differing set, including an acknowledgement,
-    // must still be read again under the lock before consuming or replacing the watermark.
-    const flaggedIds = new Set(flagged.map((item) => item.id))
-    if (
-      announced !== undefined &&
-      flaggedIds.size === announced.size &&
-      [...flaggedIds].every((id) => announced.has(id))
-    )
-      return []
-  }
-  const record = await createLockRecord("agreements notice watermark")
+async function readOptional(path: string): Promise<unknown> {
   try {
-    return await withLock(
-      noticeLockPath(options.locksDir),
-      record,
-      () => consumeUnderLock(repo, options.noticesDir, options.onWarn),
-      { waitTimeoutMs: options.waitTimeoutMs ?? 2_000 },
-    )
+    return JSON.parse(await readFile(path, "utf8"))
   } catch (error) {
-    if (error instanceof LockContentionError) return []
-    throw error
-  }
-}
-
-async function consumeUnderLock(
-  repo: GitMemoryRepo,
-  noticesDir: string,
-  onWarn?: WarnSink,
-): Promise<readonly AgreementItem[]> {
-  const head = await repo.head()
-  if (head === null) return []
-  const flagged = agreementItemsOf(await readAgreementsAt(repo, head)).filter((item) => item.status === "needs-human")
-  const announced = readWatermark(noticesDir)
-  const fresh = flagged.filter((item) => !announced?.has(item.id))
-  const next = [...new Set(flagged.map((item) => item.id))].sort()
-  if (fresh.length > 0 || next.length !== announced?.size) await writeWatermark(noticesDir, next, onWarn)
-  return fresh
-}
-
-function readWatermark(noticesDir: string): ReadonlySet<string> | undefined {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(readFileSync(join(noticesDir, AGREEMENTS_NOTICE_WATERMARK_FILENAME), "utf8"))
-  } catch (error) {
-    if (error instanceof SyntaxError) return undefined
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined
     throw error
   }
-  if (!isWatermark(parsed)) return undefined
-  return new Set(parsed.announced)
 }
 
-function isWatermark(value: unknown): value is FlaggedWatermark {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return false
-  if (!("version" in value) || value.version !== 1 || !("announced" in value)) return false
-  return Array.isArray(value.announced) && value.announced.every((id) => typeof id === "string")
+function strings(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((key) => typeof key === "string")
 }
 
-async function writeWatermark(noticesDir: string, announced: readonly string[], onWarn?: WarnSink): Promise<void> {
+async function importReleased(options: Store, sent: Set<string>) {
+  // Both releases announced IDs only. They identify the episode before the first clear.
+  const prior = await readOptional(join(options.noticesDir, "agreements-flagged.json"))
+  if (prior === undefined) return
+  if (
+    !prior ||
+    typeof prior !== "object" ||
+    !("version" in prior) ||
+    prior.version !== 1 ||
+    !("announced" in prior) ||
+    !strings(prior.announced)
+  )
+    throw new Error("Invalid released agreement watermark")
+  for (const id of prior.announced) sent.add(JSON.stringify([id, []]))
+}
+
+/** Read and publish under the device notice lock. Keep all previously delivered episode keys. */
+export async function readEpisodes(options: Store) {
+  const path = join(options.noticesDir, EPISODES_FILENAME)
+  let prior: string[] | undefined
+  try {
+    const data = await readOptional(path)
+    if (data !== undefined && !strings(data)) throw new SyntaxError("Invalid agreement episodes")
+    prior = data
+  } catch (error) {
+    if (!(error instanceof Error && error.name === "SyntaxError")) throw error
+    const damaged = path + ".damaged-" + randomUUID()
+    await rename(path, damaged)
+    await syncJournalDirectory(options.noticesDir)
+    options.onWarn?.("Damaged agreement episode record saved", damaged)
+  }
+  const sent = new Set(prior)
+  const oldSize = sent.size
+  await importReleased(options, sent).catch((error) =>
+    options.onWarn?.("[memory] Cannot read released agreements watermark", error),
+  )
+  return { sent, changed: prior === undefined || oldSize !== sent.size }
+}
+
+export async function publishEpisodes({ noticesDir, onWarn }: Store, sent: ReadonlySet<string>): Promise<void> {
+  const watermark = [...sent]
   await mkdir(noticesDir, { recursive: true, mode: 0o700 })
-  const target = join(noticesDir, AGREEMENTS_NOTICE_WATERMARK_FILENAME)
+  const target = join(noticesDir, EPISODES_FILENAME)
   const temporary = `${target}.tmp-${process.pid}-${randomUUID()}`
-  const watermark: FlaggedWatermark = { version: 1, announced }
   try {
     await writeFile(temporary, `${JSON.stringify(watermark)}\n`, {
       encoding: "utf8",

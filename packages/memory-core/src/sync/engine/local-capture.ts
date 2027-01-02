@@ -15,6 +15,7 @@ import type { CycleRecord, SyncJournal } from "./journal"
 import { fsRefusal, readWorking, throughSymlink } from "./landing"
 import type { PendingItem } from "./outbox"
 import { diskLister, type ItemPaths, itemPaths, landingPath, scanWorkingTree } from "./working-tree"
+import { yieldToEventLoop } from "./yield"
 
 const keyLength = (key: string): number => Buffer.byteLength(key, "utf8")
 
@@ -160,7 +161,10 @@ export async function capture(
   deps: EngineDeps,
   journal: SyncJournal,
   resuming: CycleRecord | null = null,
+  onProgress?: (completed: number, total: number) => void,
 ): Promise<CaptureHolds> {
+  const { settleLedger } = await import("../../agreements/publication")
+  await settleLedger(deps.repo.root)
   await rewindQueued(deps, journal)
   const withheld = await adoptJournaled(deps, journal)
   const files = await workingFiles(deps, journal)
@@ -181,7 +185,12 @@ export async function capture(
   const texts = new Map<string, string | null>()
   const segment = journal.outbox.segment()
   try {
+    let processed = 0
+    onProgress?.(0, keys.length)
     for (const key of keys) {
+      if (processed > 0) await yieldToEventLoop()
+      processed += 1
+      onProgress?.(processed, keys.length)
       const path = landingPath(files, key)
       if (path === null) continue
       const text = await readCaptured(deps, journal, key, path, files.byKey.has(key))
@@ -211,7 +220,8 @@ export async function capture(
   const fresh = captured.filter((c) => !queued.has(c.digest))
   await journal.setPending({ ...pending, items: [...pending.items, ...fresh] })
   deps.fault?.("captured")
-  for (const item of captured) {
+  for (const [idx, item] of captured.entries()) {
+    if (idx > 0) await yieldToEventLoop()
     await deps.store.apply(item.key, await journal.outbox.readOps(item))
     // The captured text is now what the item's doc holds; without this the next capture sees the
     // same edit again and pushes it again (and a restarted device would not reload the item).

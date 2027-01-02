@@ -37,7 +37,8 @@ import {
   registerReflectionParkedRenderer,
   type ReflectionCompletionApi,
 } from "./worker"
-import { branchEntryCount, sessionIdFrom } from "./wiring-context"
+import { checkMemoryLoss } from "./size-loss-notice"
+import { branchEntryCount, isRecord, readUi, sessionIdFrom } from "./wiring-context"
 import { registerMemoryWriteListener } from "./wiring-memory-write"
 import type { MemoryWiringOptions } from "./wiring-types"
 import type { MemoryIdentityContext } from "./context"
@@ -123,7 +124,10 @@ export function registerMemoryStatic(input: {
     options.deviceName === undefined ? {} : { deviceName: options.deviceName },
   )
   const entryApi = hasMemoryCapabilities(pi) ? pi : undefined
+  // A host may reopen a parked session without a client, even in a UI-capable mode.
+  const unattended = new Set<string>()
   const noticeInputs = createMemoryNoticeInputs({
+    canDeliverAgreements: (id) => entryApi !== undefined && (!unattended.has(id) || input.hasUserActivity(id)),
     resolveContext,
     loadSettings: () => loadCommandSettings().settings,
     ...(entryApi === undefined ? {} : { appendEntry: (customType, data) => entryApi.appendEntry(customType, data) }),
@@ -138,6 +142,10 @@ export function registerMemoryStatic(input: {
       : { recordPin: (record) => entryApi.appendEntry(PROJECTION_PIN_ENTRY_TYPE, record) }),
     onRepin: (sessionId, reason) => options.logger?.info("omo-senpi memory projection repinned", { sessionId, reason }),
     resolveCompileWarnTokens: () => loadCommandSettings().settings.compile_warn_tokens,
+    resolveAgreementThreshold: (identity) => {
+      const settings = loadCommandSettings().settings
+      return settings.agents[identity]?.agreements?.needs_human_threshold ?? settings.agreements.needs_human_threshold
+    },
     resolveProjectionLimits: (identity) => projectionLimits(loadCommandSettings().settings, identity),
     resolveNudgeTurns: (repo, sessionId, identity) => nudgeWiring.nudgeTurns(repo, sessionId, identity),
     onNoticeInputFailed: (notice, sessionId, error) => {
@@ -152,8 +160,17 @@ export function registerMemoryStatic(input: {
   promptPrebuild.current = (context) => promptHandler.prebuild(context)
   pi.on(
     "before_agent_start",
-    (payload, eventCtx) => {
-      if (!isPreview(payload)) lastEventCtx.current = eventCtx
+    async (payload, eventCtx) => {
+      if (!isPreview(payload)) {
+        lastEventCtx.current = eventCtx
+        const id = sessionIdFrom(eventCtx)
+        const context = id && (!unattended.has(id) || input.hasUserActivity(id)) && resolveContext(id)
+        const ui = isRecord(eventCtx) && eventCtx.hasUI === true && readUi(eventCtx)
+        if (ui && context && !context.oneShot)
+          await checkMemoryLoss(context, (message) => ui.notify(message, "warning")).catch((error) =>
+            ctx.logger.warn("Memory size check failed", { error }),
+          )
+      }
       return promptHandler(payload, eventCtx)
     },
     { previewSafe: true },
@@ -167,8 +184,16 @@ export function registerMemoryStatic(input: {
   // handler keeps handler results ordered projection-first, the same invariant the recall
   // registration above documents. Its agent_settled handler is bookkeeping, never a wake.
   if (hasMemoryCapabilities(pi)) input.kibitzer.registerHooks(pi)
-  pi.on("session_start", (_payload, eventCtx) => {
+  pi.on("session_start", (payload, eventCtx) => {
     if (eventCtx !== undefined) lastEventCtx.current = eventCtx
+    const id = sessionIdFrom(eventCtx)
+    if (id === undefined) return
+    if (isRecord(payload) && payload.attended === false) unattended.add(id)
+    else unattended.delete(id)
+  })
+  pi.on("session_shutdown", (_payload, eventCtx) => {
+    const id = sessionIdFrom(eventCtx)
+    if (id !== undefined) unattended.delete(id)
   })
   registerJournalSettleDelivery(pi, {
     resolveContext,
@@ -268,6 +293,7 @@ export function registerMemoryStatic(input: {
     resolvePalacePeople,
   )
   registerMemoryCommands(pi, {
+    logger: ctx.logger,
     contextForSession: (sessionId) => asCommandIdentity(resolveContext(sessionId)),
     resolveIdentity: () =>
       activeSession.current === undefined ? undefined : asCommandIdentity(resolveContext(activeSession.current)),

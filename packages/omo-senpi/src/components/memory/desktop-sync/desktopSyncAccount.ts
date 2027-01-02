@@ -13,6 +13,7 @@ import { SYNC_CAPABILITIES } from "@oh-my-opencode/memory-core/sync-capabilities
 import { desktopSyncAccountPorts } from "./desktopSyncAccountPorts"
 import { desktopSyncBoundary } from "./desktopSyncBoundary"
 import { desktopRecoveryBridge, desktopRecoveryGuarded } from "./desktopRecoveryBridge"
+import { desktopListKeysGuarded, desktopSyncKeys } from "./desktopSyncKeys"
 import { openDesktopSyncOperation } from "./desktopSyncOperation"
 import { DesktopSyncServiceError, SyncDescriptor } from "./desktopSyncPortSchema"
 import { DesktopSyncRefused, type DesktopSyncEvent, type DesktopSyncWire } from "./desktopSyncProtocol"
@@ -183,6 +184,9 @@ async function openAccount(
       pairing: operation.pairing,
       devices: operation.devices,
       close: operation.close,
+      ...(desktopListKeysGuarded(descriptor) && {
+        keys: desktopSyncKeys(operation, operation.call, operation.keyring, descriptor),
+      }),
     }
     const phrase = descriptor.phraseGenesis === "supported"
     const recover = desktopRecoveryGuarded(descriptor)

@@ -1,4 +1,5 @@
 // @oh-my-opencode/memory-core - harness-neutral agent memory engine. Barrel exports only.
+export { plainText, stripDisplayControls } from "./display-text"
 export * from "./git"
 export * from "./identity"
 export * from "./locks"

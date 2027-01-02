@@ -9,7 +9,9 @@
 import { join } from "node:path"
 
 import {
+  isTranscriptTimestamp,
   JournalLockTimeoutError,
+  transcriptAttribution,
   TranscriptJournal,
   type AppendResult,
   type MemoryIdentityPaths,
@@ -19,9 +21,9 @@ import {
 } from "@oh-my-opencode/memory-core"
 
 import type { ComponentLogger, SenpiExtensionAPI } from "../../extension/types"
+import { isMemoryOffEntry, isMemorySessionBinding, MEMORY_BINDING_CUSTOM_TYPE } from "./binding"
 import { createJournalResidency } from "./journal-residency"
-import { MEMORY_NOTICE_CUSTOM_TYPE } from "./prompt"
-import { RECALL_CUSTOM_TYPE } from "./recall-wiring"
+import { EXCLUDED_CUSTOM_TYPES } from "./recall-session-read"
 
 export interface MemoryJournalWiringOptions {
   readonly identityPaths: MemoryIdentityPaths
@@ -39,14 +41,6 @@ export interface MemoryJournalWiring {
 }
 
 const NOOP_APPEND: AppendResult = { appended: 0, skipped: 0 }
-
-// Memory-owned hidden custom-message channels (kibitzer recall hints, memory notices). Any other
-// custom message belongs to a foreign extension and is admitted like any other entry.
-const EXCLUDED_CUSTOM_TYPES: ReadonlySet<string> = new Set([
-  RECALL_CUSTOM_TYPE,
-  "omo-memorian:recall",
-  MEMORY_NOTICE_CUSTOM_TYPE,
-])
 
 function isJournalLockFailure(error: unknown): boolean {
   if (error instanceof JournalLockTimeoutError) return true
@@ -72,7 +66,7 @@ export function createMemoryJournalWiring(options: MemoryJournalWiringOptions): 
     const surface = await readBranchSurface(eventCtx)
     if (surface === undefined) return NOOP_APPEND
     try {
-      return await journalFor(surface.sessionId).reconcile(projectSessionEntries(surface.entries), signal)
+      return await journalFor(surface.sessionId).reconcile(surface.projections, signal)
     } catch (error: unknown) {
       // A contended journal lock is best-effort bookkeeping: the next settle or session_start
       // reconcile is idempotent (keyed by source_line_id), so degrade instead of surfacing an
@@ -101,7 +95,7 @@ export function createMemoryJournalWiring(options: MemoryJournalWiringOptions): 
 
 interface BranchSurface {
   readonly sessionId: string
-  readonly entries: readonly unknown[]
+  readonly projections: readonly TranscriptProjection[]
 }
 
 export async function readBranchSurface(eventCtx: unknown): Promise<BranchSurface | undefined> {
@@ -112,24 +106,82 @@ export async function readBranchSurface(eventCtx: unknown): Promise<BranchSurfac
   const getSessionId = manager.getSessionId
   if (typeof getBranch !== "function" || typeof getSessionId !== "function") return undefined
   const sessionId: unknown = Reflect.apply(getSessionId, manager, [])
-  const entries: unknown = await Reflect.apply(getBranch, manager, [])
+  const entries: unknown = await Reflect.apply(getBranch, manager, [undefined, { withoutImages: true }])
   if (!Array.isArray(entries) || typeof sessionId !== "string" || sessionId.length === 0) {
     return undefined
   }
-  return { sessionId, entries }
+  return { sessionId, projections: projectSessionEntries(entries, true) }
 }
 
 interface SessionMessage {
-  readonly id: string
+  readonly previous: string | undefined
+  readonly id: string | undefined
   readonly role: string
   readonly body: Record<string, unknown>
+  readonly entry: Record<string, unknown>
 }
 
-export function projectSessionEntries(entries: readonly unknown[]): TranscriptProjection[] {
-  const toolResults = new Map<string, { readonly resultText: string; readonly resultOk: boolean }>()
+export function sessionUserInput(entry: Record<string, unknown>, content: unknown) {
+  const body = typeof content === "string" ? content : textBlocksOf(content).join("\n")
+  const { inputAttribution, inputText, inputSender } = entry
+  let original: string | undefined
+  if (inputAttribution === "user") {
+    if (typeof inputText === "string" && !("inputUnchanged" in entry)) original = inputText
+    if (entry.inputUnchanged === true && !("inputText" in entry))
+      original = typeof content === "string" ? content : textBlocksOf(content, true).join("\n")
+  }
+  const source = inputAttribution === "agent" ? "agent" : original === undefined ? "unknown" : "person"
+  const { origin, sender } = transcriptAttribution(source, inputSender, body, stringOf(inputText))
+  return {
+    text: original ?? body,
+    origin,
+    ...(sender === undefined
+      ? {}
+      : { sender: { id: sender.id, ...(sender.label === undefined ? {} : { label: sender.label }) } }),
+  }
+}
+
+function sentAt(messageTime: unknown, entryTime: unknown): string | undefined {
+  const timestamp = typeof messageTime === "number" ? new Date(messageTime).toJSON() : messageTime
+  if (isTranscriptTimestamp(timestamp)) return timestamp
+  return isTranscriptTimestamp(entryTime) ? entryTime : undefined
+}
+
+// Every delivered message occupies a turn, including image-only input, bash output and tool results.
+export function sessionMessages(entries: readonly unknown[], journal = false): SessionMessage[] {
+  const messages: SessionMessage[] = []
+  let enabled: boolean | undefined
+  let last: SessionMessage | undefined
   for (const entry of entries) {
-    const message = sessionMessageOf(entry)
-    if (message === undefined || message.role !== "toolResult") continue
+    if (!isRecord(entry)) continue
+    if (journal && entry.type === "custom" && entry.customType === MEMORY_BINDING_CUSTOM_TYPE) {
+      const on = isMemorySessionBinding(entry.data)
+      if (!on && !isMemoryOffEntry(entry)) continue
+      // Retain the recovery scan only if the branch has no record at all. An edit can precede its record.
+      const edited = last?.id !== undefined && Reflect.get(Object(entry.data), "message") === last.id ? last : undefined
+      if (enabled === undefined) messages.length = 0
+      if (edited !== undefined) {
+        if (messages.at(-1) === edited) messages.pop()
+        if (on) messages.push(edited)
+      }
+      enabled = on
+      continue
+    }
+    if (entry.type !== "message" && entry.type !== "custom_message") continue
+    const body = entry.type === "custom_message" ? entry : isRecord(entry.message) ? entry.message : {}
+    if (EXCLUDED_CUSTOM_TYPES.has(stringOf(body.customType) ?? "")) continue
+    const role = entry.type === "custom_message" ? "custom" : (stringOf(body.role) ?? "unknown")
+    last = { id: stringOf(entry.id), previous: last?.id, role, body, entry }
+    if (enabled !== false) messages.push(last)
+  }
+  return messages
+}
+
+export function projectSessionEntries(entries: readonly unknown[], journal = false): TranscriptProjection[] {
+  const toolResults = new Map<string, { readonly resultText: string; readonly resultOk: boolean }>()
+  const messages = sessionMessages(entries, journal)
+  for (const message of messages) {
+    if (message.role !== "toolResult" || message.id === undefined) continue
     const toolCallId = stringOf(message.body.toolCallId)
     if (toolCallId === undefined) continue
     toolResults.set(toolCallId, {
@@ -139,11 +191,18 @@ export function projectSessionEntries(entries: readonly unknown[]): TranscriptPr
   }
 
   const projections: TranscriptProjection[] = []
-  for (const entry of entries) {
-    const message = sessionMessageOf(entry)
-    if (message === undefined) continue
+  for (const message of messages) {
+    if (message.id === undefined) continue
+    const previous = message.previous
     if (message.role === "user") {
-      projections.push({ kind: "user", messageId: message.id, text: userTextOf(message.body.content) })
+      const timestamp = sentAt(message.body.timestamp, message.entry.timestamp)
+      projections.push({
+        kind: "user",
+        messageId: message.id,
+        ...(previous ? { previous_message_id: previous } : {}),
+        ...sessionUserInput(message.entry, message.body.content),
+        ...(timestamp === undefined ? {} : { sent_at: timestamp }),
+      })
       continue
     }
     if (message.role !== "assistant") continue
@@ -154,24 +213,6 @@ export function projectSessionEntries(entries: readonly unknown[]): TranscriptPr
     }
   }
   return projections
-}
-
-function sessionMessageOf(entry: unknown): SessionMessage | undefined {
-  if (!isRecord(entry) || entry.type !== "message") return undefined
-  const id = stringOf(entry.id)
-  if (id === undefined) return undefined
-  const body = entry.message
-  if (!isRecord(body)) return undefined
-  const role = stringOf(body.role)
-  if (role === undefined) return undefined
-  // Memory-owned hidden channels, never conversation. The journal feeds BOTH the facts queue
-  // payload and the reflection/dream snapshot, so a role-custom kibitzer recall hint must never
-  // be extracted back into memory as if the session had said it. Senpi writes these as
-  // `custom_message` entries (already dropped by the type gate); this covers the role-custom
-  // `message` shape forks and older writers can leave behind. Foreign custom messages are not
-  // dropped here — projections only ever emit user and assistant rows, as before the feature.
-  if (role === "custom" && EXCLUDED_CUSTOM_TYPES.has(stringOf(body.customType) ?? "")) return undefined
-  return { id, role, body }
 }
 
 function assistantProjection(
@@ -213,18 +254,13 @@ function assistantProjection(
   return { kind: "assistant", messageId, textBlocks, reasoningBlocks, toolCalls }
 }
 
-function userTextOf(content: unknown): string {
-  if (typeof content === "string") return content
-  return textBlocksOf(content).join("\n")
-}
-
-function textBlocksOf(content: unknown): string[] {
+function textBlocksOf(content: unknown, keepBlank = false): string[] {
   if (!Array.isArray(content)) return []
   const texts: string[] = []
   for (const block of content) {
     if (!isRecord(block) || block.type !== "text") continue
     const text = stringOf(block.text)
-    if (text !== undefined && text.trim().length > 0) texts.push(text)
+    if (text !== undefined && (keepBlank || text.trim().length > 0)) texts.push(text)
   }
   return texts
 }

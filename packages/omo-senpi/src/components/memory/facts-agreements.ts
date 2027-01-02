@@ -1,13 +1,14 @@
+import type { AgreementBatch } from "./facts-agreement-budget"
 import {
-  agreementItemsOf,
   DEFAULT_AGREEMENTS_POLICY,
-  knownAgreementsOf,
-  readAgreementsWorktree,
+  type GitMemoryRepo,
+  type Op,
   type AgreementsPolicy,
-  type FactsKnownAgreement,
+  type FactsPayload,
 } from "@oh-my-opencode/memory-core"
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
 
+export const FACTS_AGREEMENT_TOOL_NAME = "record_agreement"
 export const FACTS_AGREEMENTS_FILENAME = "agreements.jsonl"
 
 export interface FactsAgreementsSettings {
@@ -29,10 +30,19 @@ export function resolveFactsAgreements(config: OmoConfig, identity: string): Fac
   }
 }
 
+export interface AgreementCapacity {
+  readonly ops: readonly Op[]
+  readonly picture: string | undefined
+  readonly policy: AgreementsPolicy
+}
+
 export async function readFactsAgreementsPayload(
-  repoDir: string,
+  repo: GitMemoryRepo,
   settings: FactsAgreementsSettings,
-): Promise<{ readonly agreements?: readonly FactsKnownAgreement[] }> {
-  if (!settings.enabled) return {}
-  return { agreements: knownAgreementsOf(agreementItemsOf(await readAgreementsWorktree(repoDir))) }
+  batch?: AgreementBatch,
+): Promise<{ payload: Pick<FactsPayload, "agreements" | "agreements_omitted">; capacity?: AgreementCapacity }> {
+  if (!settings.enabled) return { payload: {} }
+  const { readLedger, factsRun } = await import("#omo-memory-commands-runtime")
+  const { rows, ops, picture } = await readLedger(repo, "HEAD", { threshold: settings.policy.needsHumanThreshold })
+  return { payload: factsRun.budgetAgreements(rows, batch), capacity: { ops, picture, policy: settings.policy } }
 }

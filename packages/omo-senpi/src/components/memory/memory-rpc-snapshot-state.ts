@@ -1,6 +1,6 @@
 import { join } from "node:path"
 
-import { GitMemoryRepo, createNodeGitExec, type GitTreeSizedEntry } from "@oh-my-opencode/memory-core"
+import { isAgreementLog, GitMemoryRepo, createNodeGitExec, type GitTreeSizedEntry } from "@oh-my-opencode/memory-core"
 
 import type { MemoryIdentityContext } from "./context"
 import type { MemoryRpcActiveRun, MemoryRpcGitRepo, MemoryRpcLastOutcome, MemoryRpcSnapshot } from "./memory-rpc-bridge"
@@ -185,6 +185,7 @@ export function memoryTreeStats(entries: readonly GitTreeSizedEntry[]): MemoryTr
   let systemBytes = 0
   for (const entry of entries) {
     totalBytes += entry.bytes
+    if (isAgreementLog(entry.path)) continue
     if (entry.path.startsWith("system/")) systemBytes += entry.bytes
     const slash = entry.path.indexOf("/")
     const topLevel = slash === -1 ? entry.path : entry.path.slice(0, slash)

@@ -5,7 +5,7 @@ import { createHash } from "node:crypto"
 import { existsSync } from "@oh-my-opencode/memory-core/fs"
 import { readdir, readFile } from "@oh-my-opencode/memory-core/fs"
 import { hostname } from "node:os"
-import { join } from "node:path"
+import { join, resolve, sep } from "node:path"
 
 import {
   GitTimeoutError,
@@ -15,6 +15,7 @@ import {
   describeRuntimeCapExcess,
   formatRuntimeBytes,
   isMemoryContentPath,
+  listedWorktreePaths,
   measureRuntimeCapEvictableBytes,
   measureRuntimeSizeWithinBudget,
   measureUnreflectedJournalBytes,
@@ -233,12 +234,8 @@ export async function checkWorktrees(deps: MemoryCommandDeps, identity: MemoryCo
     }
   }
 
-  const registered = new Set(
-    result.stdout
-      .split(/\r?\n/)
-      .filter((line) => line.startsWith("worktree "))
-      .map((line) => line.slice("worktree ".length).trim()),
-  )
+  const registered = listedWorktreePaths(result.stdout)
+  const root = resolve(worktrees)
 
   let entries: string[]
   try {
@@ -247,8 +244,8 @@ export async function checkWorktrees(deps: MemoryCommandDeps, identity: MemoryCo
     return { name: "worktrees", level: "ok", detail: "no reflection worktrees" }
   }
 
-  const orphans = entries.map((entry) => join(worktrees, entry)).filter((path) => !registered.has(path))
-  const missing = [...registered].filter((path) => path.startsWith(`${worktrees}/`) && !existsSync(path))
+  const orphans = entries.map((entry) => join(root, entry)).filter((path) => !registered.has(path))
+  const missing = [...registered].filter((path) => path.startsWith(`${root}${sep}`) && !existsSync(path))
 
   const problems = [
     ...orphans.map((path) => `${path} (not registered with git)`),

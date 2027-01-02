@@ -79,6 +79,8 @@ export function withinDeadline<T>(
       remoteFailure("cancelled", "The call was cancelled before it started.", nextActionFor("cancelled")),
     )
   const deadlineMs = opts?.deadlineMs ?? defaultMs
+  if (!(deadlineMs > 0))
+    return Promise.resolve(remoteFailure("timeout", "The deadline has already elapsed.", nextActionFor("timeout")))
   return new Promise<Outcome<T>>((resolve) => {
     let settled = false
     const settle = (outcome: Outcome<T>): void => {

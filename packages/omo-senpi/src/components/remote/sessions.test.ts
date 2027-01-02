@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { connectDeviceService } from "@oh-my-opencode/device-service-core/device-service"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdtempSync, rmSync, writeFileSync, realpathSync } from "node:fs"
 import { Socket } from "node:net"
 import { tmpdir, userInfo } from "node:os"
 import { join } from "node:path"
@@ -12,11 +12,16 @@ import {
   SESSION_ID,
   type World,
 } from "../../../../device-service-core/test/local-api/conformance/world.ts"
+import { resolveRpcSocketTransport } from "../../../../senpi-task/src/runners/rpc-host/socket-transport"
 import { type ContractHost, withContractHost } from "../../../../senpi-task/src/runners/rpc-host/testing/contract-host"
 import { createLiveThreadSurface } from "../thread/live-surface"
 import { DEADLINES } from "./deadlines"
+import { wireFailure } from "./local-wire"
 import { createLocalSessions } from "./local-sessions"
+import type { FindTranscript } from "./local-transcript"
+import { sameFolder } from "./running-folder"
 import { canonicalizeThreadHandle, handleOf } from "./seams"
+import { threadToolFailure } from "../thread/errors"
 import { clientMessageIdOf } from "../thread/remote/client-message-id"
 import { personIdentity } from "./sessions"
 import {
@@ -816,6 +821,51 @@ describe("#13756 review", () => {
   })
 })
 
+test("#given a session another device parked #when opened by its durable id #then its holder reopens it and the key it runs under is the handle", async () => {
+  const owner = await startOwner(world())
+  const asked: { readonly device: string; readonly durable: string | undefined }[] = []
+  const client = clientOn(owner.stateDir, fakeClock(), undefined, {
+    reopenParked: async (_remote, device, durable) => {
+      asked.push({ device, durable })
+      return {
+        row: {
+          ...openedRow(world().listing.revisions.flatMap((revision) => revision.rows)),
+          device,
+          session_id: NEW_KEY,
+        },
+      }
+    },
+  })
+  const opened = await client.sessions.open({ device: PEER, session: ENGINE_ID })
+  expect(opened).toMatchObject({ kind: "ok", value: { thread: handleOf(PEER, NEW_KEY) } })
+  expect(asked).toEqual([{ device: PEER, durable: ENGINE_ID }])
+})
+
+test("#given an open of a parked session whose answer got lost #when it is repeated under the same key #then its device is asked again", async () => {
+  const owner = await startOwner(world())
+  let asked = 0
+  const client = clientOn(owner.stateDir, fakeClock(), undefined, {
+    reopenParked: async (_remote, device) =>
+      ++asked === 1
+        ? { result: { kind: "error", error: threadToolFailure("idempotency_uncertain", "lost", "look again") } }
+        : {
+            row: {
+              ...openedRow(world().listing.revisions.flatMap((revision) => revision.rows)),
+              device,
+              session_id: NEW_KEY,
+            },
+          },
+  })
+  const request = { device: PEER, session: ENGINE_ID, idempotency_key: "reopen-1" }
+  expect(failureOf(await client.sessions.open(request))).toMatchObject({ uncertain: true })
+  for (let repeat = 0; repeat < 2; repeat++)
+    expect(await client.sessions.open(request)).toMatchObject({
+      kind: "ok",
+      value: { thread: handleOf(PEER, NEW_KEY) },
+    })
+  expect(asked).toBe(2)
+})
+
 describe("an open on this device", () => {
   // The two-device proofs' field failures: the account listing (devices()) leaves out this device, which only
   // thisDevice() names, and the relay cannot route to the device that asks. A session here is served by this device's
@@ -994,6 +1044,16 @@ describe("an open on this device", () => {
       expect(failure).toMatchObject({ code: "unconfirmed", uncertain: true })
       git("worktree", "unlock", worktree)
       git("worktree", "remove", "--force", worktree)
+      expect(failure.details?.["left"]).toEqual({
+        code: "partial_commit",
+        details: {
+          reason: "worktree_left_behind",
+          path: worktree,
+          branch: "rs-l5",
+          repository: expect.toSatisfy((path) => realpathSync.native(path) === realpathSync.native(repo)),
+          left: { folder: true, branch: true },
+        },
+      })
     })
   })
 
@@ -1004,12 +1064,167 @@ describe("an open on this device", () => {
       const { client } = await localClient(host, selfWorld(), undefined, () => socket)
       const request = { device: SELF, workspace: host.root, idempotency_key: "local-2" }
       const failure = failureOf(await client.sessions.open(request))
-      expect(failure).toMatchObject({ code: "device_unavailable", details: { device: SELF } })
+      expect(failure).toMatchObject({ code: "device_unavailable", details: { device: SELF, reason: "not_running" } })
       expect(failure.uncertain).toBeUndefined()
       expect(opensOn(host)).toEqual([])
       socket = host.socket
       expect((await valueOf(client.sessions.open(request))).thread).toBe(SELF_SESSION)
       expect(opensOn(host)).toHaveLength(1)
+    })
+  })
+
+  test.each([
+    ["ECONNREFUSED", "not_running"],
+    ["ENOENT", "not_running"],
+    ["EACCES", "permission_denied"],
+    ["EPERM", "permission_denied"],
+    ["ETIMEDOUT", "timeout"],
+    ["bad_proof", "identity_unproven"],
+    ["other", "unreachable"],
+  ])("#given a local dial failure %s #then the wire reports %s without diagnostics", (code, reason) => {
+    const error = Object.assign(new Error("/private/rpc.sock"), {
+      code,
+      ...(code === "bad_proof" ? { sessionText: "private key path" } : {}),
+    })
+    const failure = wireFailure({ sent: false }, SELF, "opened a session", error)
+    expect(failure.details?.["reason"]).toBe(reason)
+    expect(JSON.stringify(failure)).not.toContain("private")
+  })
+
+  test("#given an open the engine refuses with a reason and an action #then the details carry both codes, and no text of its own", () => {
+    const refusal = { success: false, error: "session_path_in_use" }
+    const details = (data: unknown) =>
+      wireFailure({ sent: true, answer: { ...refusal, data } }, SELF, "opened a session").details
+    expect(details({ reason: "persona_mismatch", action: "open_a_new_session" })).toMatchObject({
+      engine_code: "session_path_in_use",
+      engine_reason: "persona_mismatch",
+      engine_action: "open_a_new_session",
+    })
+    expect(JSON.stringify(details({ reason: "held by /private/x", action: 3 }))).not.toMatch(
+      /private|engine_reason|engine_action/,
+    )
+    expect(details({ reason: "a".repeat(65), action: "b".repeat(64) })).not.toHaveProperty("engine_reason")
+    expect(details({ reason: "a".repeat(65), action: "b".repeat(64) })).toHaveProperty("engine_action")
+    expect(details(undefined)).toMatchObject({ engine_code: "session_path_in_use" })
+  })
+
+  test.each([
+    ["numbers and the same one", 5n, 5n, true],
+    ["numbers and another one", 5n, 6n, false],
+    ["no numbers, but one resolved path", 0n, 0n, true],
+    ["no numbers and another resolved path", 0n, 0n, false],
+    ["a number on one side only", 5n, 0n, false],
+  ])(
+    "#given two paths on a file system with %s #then the folders are the same only when they are",
+    async (_, one, two, same) => {
+      const resolved = async (path: string) => (same ? "/real" : path)
+      expect(await sameFolder({ path: "/a", dev: 1n, ino: one }, { path: "/b", dev: 1n, ino: two }, resolved)).toBe(
+        same,
+      )
+    },
+  )
+
+  test("#given a parked session that someone opens in its own folder meanwhile #when it is opened with another one #then the caller is refused, not answered with it", async () => {
+    const [own, other] = [mkdtempSync(join(tmpdir(), "own-")), mkdtempSync(join(tmpdir(), "other-"))]
+    try {
+      const row: ThreadHostSession = { sessionId: "rpc-1", durableSessionId: "dur-1", cwd: own }
+      const local = createLocalSessions(
+        async () =>
+          ({
+            socket: "fake.sock",
+            listSessions: async () => [],
+            openSession: async () => row,
+          }) as unknown as ThreadHost,
+        {
+          transcripts: () =>
+            ({
+              kind: "found",
+              session_path: join(own, "s.jsonl"),
+              session_kind: "interactive",
+              cwd: own,
+            }) as ReturnType<FindTranscript>,
+        },
+      )
+      expect(await local.reopen("local", "dur-1", other)).toMatchObject({
+        details: { reason: "session_running_elsewhere", cwd: own },
+      })
+      expect(await local.reopen("local", "dur-1", own)).toMatchObject({ kind: "ok", key: "dur-1" })
+    } finally {
+      for (const dir of [own, other]) rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "#given a session whose own folder cannot be read #when it is opened with a folder #then the caller hears that, not that it runs elsewhere",
+    async () => {
+      const [locked, other] = [mkdtempSync(join(tmpdir(), "locked-")), mkdtempSync(join(tmpdir(), "other-"))]
+      emptyDirs.push(locked, other)
+      const cwd = join(locked, "own")
+      const local = createLocalSessions(
+        async () =>
+          ({
+            listSessions: async () => [{ sessionId: "rpc-1", durableSessionId: "dur-1", cwd }],
+          }) as unknown as ThreadHost,
+      )
+      chmodSync(locked, 0)
+      try {
+        expect(await local.reopen("local", "dur-1", other)).toMatchObject({
+          details: { reason: "permission_denied", path: cwd, errno: "EACCES" },
+        })
+      } finally {
+        chmodSync(locked, 0o700)
+      }
+    },
+  )
+
+  test("#given a session that closes and is opened in another folder after the reopen #when it is opened with a folder and a first message #then the message is refused, not sent there", async () => {
+    const [own, other] = [mkdtempSync(join(tmpdir(), "own-")), mkdtempSync(join(tmpdir(), "other-"))]
+    emptyDirs.push(own, other)
+    for (const [second, sent] of [
+      [{ sessionId: "rpc-2", cwd: other }, 0],
+      [{ sessionId: "rpc-2", cwd: own }, 1],
+    ] as const) {
+      const prompts: string[] = []
+      const listings: Partial<ThreadHostSession>[] = [{ sessionId: "rpc-1", cwd: own }, second]
+      const host = {
+        listSessions: async () => [
+          { durableSessionId: "dur-1", ...(listings.length > 1 ? listings.shift() : listings[0]) },
+        ],
+        getState: async () => ({ isStreaming: false }),
+        prompt: async (_routing: string, text: string) => {
+          prompts.push(text)
+          return { disposition: "started", turnId: "1" }
+        },
+      } as unknown as ThreadHost
+      const owner = await startOwner(selfWorld())
+      const client = clientOn(owner.stateDir, fakeClock(), undefined, {
+        localSessions: async () => createLocalSessions(async () => host),
+      })
+      const opened = await client.sessions.open({
+        device: SELF,
+        session: "dur-1",
+        workspace: own,
+        first: { text: "go" },
+      })
+      expect(prompts).toHaveLength(sent)
+      if (sent === 0)
+        expect(failureOf(opened)).toMatchObject({
+          details: { reason: "session_running_elsewhere", cwd: other },
+          partial: { thread: `${SELF}/dur-1` },
+        })
+      else expect(opened).toMatchObject({ kind: "ok", value: { receipt: { lane: "started" } } })
+    }
+  })
+
+  test("#given an unfamiliar engine refusal #then get keeps the code and drops the diagnostic", async () => {
+    await withContractHost({ silent: ["get_state"] }, async (host) => {
+      const { client } = await localClient(host, selfWorld(), (frame, socket) => {
+        if (frame["type"] === "get_state")
+          fakeReply(socket, frame, { success: false, errorCode: "future_refusal", error: "private /keys/path" })
+      })
+      const failure = failureOf(await client.sessions.get(SELF_SESSION))
+      expect(failure).toMatchObject({ code: "unsupported", details: { engine_code: "future_refusal" } })
+      expect(JSON.stringify(failure)).not.toContain("private")
     })
   })
 
@@ -1465,3 +1680,195 @@ describe("an open on this device", () => {
     })
   })
 })
+
+test("#given only a desktop host responds #then the CLI can still confirm absence", async () => {
+  await withContractHost({}, async (host) => {
+    const local = createLocalSessions(async (connect) =>
+      createLiveThreadSurface(undefined, {
+        connect,
+        socket: join(host.root, "missing.sock"),
+        keyRoot: host.root,
+        env: { OMO_CODING_AGENT_DIR: host.root },
+        registry: async () => [
+          {
+            dir: host.root,
+            socket: host.socket,
+            identity: "endpoint",
+            endpoint_kind: "rpc_host",
+            registry_version: null,
+          },
+        ],
+      }),
+    )
+    expect(await local.members.read({ device: "local", session: "other" })).toMatchObject({ code: "not_found" })
+  })
+})
+
+test.each([
+  [1, "a still registry"],
+  [2, "a still registry"],
+  [2, "an earlier change"],
+  [3, "an earlier change"],
+])(
+  "#given an engine that registers as the operator is asked the %i. time, with %s #when its session is addressed #then no answer after that calls it absent",
+  async (time, before) => {
+    await withContractHost({ durableId: "operator" }, async (operator) => {
+      await withContractHost({ keyRoot: operator.root }, async (late) => {
+        const entry = (socket: string) => ({
+          dir: operator.root,
+          socket,
+          identity: "endpoint" as const,
+          endpoint_kind: "rpc_host" as const,
+          registry_version: null,
+        })
+        const asked = () => operator.frames.filter(({ frame }) => frame["type"] === "list_sessions").length
+        const local = createLocalSessions(
+          async (connect) =>
+            createLiveThreadSurface(undefined, {
+              connect,
+              socket: operator.socket,
+              keyRoot: operator.root,
+              env: { OMO_CODING_AGENT_DIR: operator.root },
+              enumerations: new Map(),
+              registry: async () => [
+                entry(operator.socket),
+                ...(before === "an earlier change" && asked() > 0 ? [entry(join(operator.root, "gone.sock"))] : []),
+                ...(asked() >= time ? [entry(late.socket)] : []),
+              ],
+            }),
+          { ownDevice: true },
+        )
+        const answer = await local.members.read({ device: "local", session: "dur-selected" })
+        // A lookup that ended before the engine registered was right. One that ended after it must have found it.
+        expect(answer).toMatchObject(asked() >= time ? { kind: "ok" } : { code: "not_found" })
+        expect(await local.members.read({ device: "local", session: "nowhere" })).toMatchObject({ code: "not_found" })
+      })
+    })
+  },
+)
+
+test.each([
+  [1, "a still registry"],
+  [2, "a still registry"],
+  [2, "an earlier change"],
+])(
+  "#given a dead engine that is back on its socket as the operator is asked the %i. time, with %s #when its session is addressed #then no answer after that calls it absent",
+  async (time, before) => {
+    await withContractHost({ durableId: "operator" }, async (operator) => {
+      await withContractHost({ keyRoot: operator.root }, async (shard) => {
+        const entry = (socket: string) => ({
+          dir: operator.root,
+          socket,
+          identity: "endpoint" as const,
+          endpoint_kind: "rpc_host" as const,
+          registry_version: null,
+        })
+        const asked = () => operator.frames.filter(({ frame }) => frame["type"] === "list_sessions").length
+        const back = (await resolveRpcSocketTransport(shard.socket))?.address
+        const nobody = join(operator.root, "nobody.sock")
+        const local = createLocalSessions(
+          async (probe) =>
+            createLiveThreadSurface(undefined, {
+              connect: (address) => probe(address === back && asked() < time ? nobody : address),
+              socket: operator.socket,
+              keyRoot: operator.root,
+              env: { OMO_CODING_AGENT_DIR: operator.root },
+              enumerations: new Map(),
+              registry: async () => [
+                entry(operator.socket),
+                entry(shard.socket),
+                ...(before === "an earlier change" && asked() > 0 ? [entry(join(operator.root, "gone.sock"))] : []),
+              ],
+            }),
+          { ownDevice: true },
+        )
+        const answer = await local.members.read({ device: "local", session: "dur-selected" })
+        expect(answer).toMatchObject(asked() >= time ? { kind: "ok" } : { code: "not_found" })
+        expect(await local.members.read({ device: "local", session: "nowhere" })).toMatchObject({ code: "not_found" })
+      })
+    })
+  },
+)
+
+test("#given a registry that never holds still #when a session is not found #then the listing is incomplete, not the session absent", async () => {
+  await withContractHost({ durableId: "operator" }, async (operator) => {
+    let reads = 0
+    const local = createLocalSessions(
+      async (connect) =>
+        createLiveThreadSurface(undefined, {
+          connect,
+          socket: operator.socket,
+          keyRoot: operator.root,
+          env: { OMO_CODING_AGENT_DIR: operator.root },
+          enumerations: new Map(),
+          registry: async () => [
+            {
+              dir: operator.root,
+              socket: join(operator.root, `gone-${reads++}.sock`),
+              identity: "endpoint",
+              endpoint_kind: "rpc_host",
+              registry_version: null,
+            },
+          ],
+        }),
+      { ownDevice: true },
+    )
+    expect(await local.members.read({ device: "local", session: "nowhere" })).toMatchObject({
+      code: "device_unavailable",
+      details: { reason: "listing_incomplete" },
+    })
+  })
+})
+
+async function openRefusals(error: string) {
+  const { owner } = await onWorld()
+  const client = clientOn(owner.stateDir, fakeClock(), undefined, {
+    connect: async (options) => {
+      const svc = await connectDeviceService(options)
+      return {
+        ...svc,
+        endpointCommand: async (device, rpc, opts) => ({
+          ...(await svc.endpointCommand(device, rpc, opts)),
+          response: { type: "response", command: "open_session", success: false, error },
+        }),
+      }
+    },
+  })
+  const local = wireFailure({ sent: true, answer: { success: false, error } }, "local", "opened a session")
+  const relay = failureOf(await client.sessions.open({ device: PEER }))
+  return [local, relay]
+}
+
+test("#given empty engine refusal text #when opening locally and over the relay #then both keep its reason with an empty diagnostic", async () => {
+  for (const failure of await openRefusals("")) {
+    expect(failure).toMatchObject({ code: "internal_error", details: { reason: "open_failed", engine_error: "" } })
+    expect(failure.next_action).not.toMatch(/update/i)
+  }
+})
+
+test.each([
+  ["open_failed: EPERM: operation not permitted, rename 'a' -> 'b'", "internal_error"],
+  ["open_failed: EBUSY: resource busy or locked", "internal_error"],
+  ["open_failed: Failed to load model registry", "internal_error"],
+  ["open_failed: \n\u001b" + "x".repeat(1024), "internal_error"],
+  ["unknown_type", "unsupported"],
+  ["method_unclassified", "unsupported"],
+  ["unsupported", "unsupported"],
+  ["open_failed: model_unavailable: missing", "model_not_found"],
+  ["host_stopping", "device_unavailable"],
+  ["unknown_session", "not_found"],
+])(
+  "#given engine refusal %# #when opening locally and via relay #then both preserve its cause",
+  async (error, code) => {
+    for (const failure of await openRefusals(error)) {
+      expect(failure).toMatchObject({ code })
+      expect(/update/i.test(failure.next_action)).toBe(code === "unsupported")
+      if (code === "internal_error") {
+        expect(failure.details?.["reason"]).toBe("open_failed")
+        expect(failure.details?.["engine_error"]).toBe(
+          error.replace("\n", "\\u000a").replace("\u001b", "\\u001b").slice(0, 512),
+        )
+      }
+    }
+  },
+)

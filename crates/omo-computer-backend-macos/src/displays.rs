@@ -54,7 +54,7 @@ pub fn display_of<'a>(displays: &'a [DisplayRecord], rect: &Rect) -> Option<&'a 
         })
 }
 
-fn contains(bounds: &Rect, x: f64, y: f64) -> bool {
+pub(crate) fn contains(bounds: &Rect, x: f64, y: f64) -> bool {
     x >= bounds.x && x < bounds.x + bounds.width && y >= bounds.y && y < bounds.y + bounds.height
 }
 

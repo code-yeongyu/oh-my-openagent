@@ -63,7 +63,7 @@ function windowsRecord(cwd: string, artifact: string, name: string, files: reado
   )
 }
 
-function run(cwd: string, mode: "root" | "senpi" | "windows-senpi" | "merge", output?: string) {
+function run(cwd: string, mode: "root" | "senpi" | "windows-root" | "windows-senpi" | "merge", output?: string) {
   return spawnSync(process.execPath, [cli, mode, ".", ...(output ? [output] : [])], { cwd, encoding: "utf8" })
 }
 
@@ -105,6 +105,29 @@ test("#given overlapping and incomplete records #when coverage is checked #then 
     // then
     expect(result.status).toBe(1)
     expect(result.stderr).toContain("duplicate: .dot.test.ts\nmissing: d.test.mjs\nunexpected: ghost.test.ts")
+  })
+})
+
+test("#given Windows shard 1 #when coverage is checked #then reflection needs its own timing record", () => {
+  withFixture((cwd) => {
+    const sync = "packages/memory-core/src/sync/a.test.ts"
+    const opencode = "packages/omo-opencode/b.test.ts"
+    const reflection = "packages/memory-core/src/reflection/c.test.ts"
+    for (const file of [sync, opencode, reflection]) {
+      mkdirSync(dirname(join(cwd, file)), { recursive: true })
+      writeFileSync(join(cwd, file), "")
+    }
+    windowsRecord(cwd, "windows-shard-record-root-1a", "shard-1a", [sync])
+    windowsRecord(cwd, "windows-shard-record-root-1b", "shard-1b", [opencode])
+
+    const missing = run(cwd, "windows-root")
+    expect(missing.status).toBe(1)
+    expect(missing.stderr).toContain("expected one shard-1c.timings.json")
+
+    windowsRecord(cwd, "windows-shard-record-root-1c", "shard-1c", [reflection])
+    const complete = run(cwd, "windows-root")
+    expect(complete.status, complete.stderr).toBe(0)
+    expect(complete.stdout).toContain("windows-root: 3 files match discovery exactly (1 + 1 + 1; no overlap)")
   })
 })
 

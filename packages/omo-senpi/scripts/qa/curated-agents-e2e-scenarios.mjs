@@ -22,12 +22,12 @@ export const CURATED_AGENT_SCRIPT = {
     },
     {
       type: "tool_call",
-      name: "bash",
+      name: "gh_curl",
       arguments: { program: "curl", args: ["--version"] },
     },
     {
       type: "tool_call",
-      name: "bash",
+      name: "gh_curl",
       arguments: {
         program: "curl",
         args: ["--output", "forbidden-via-bash.txt", "https://example.invalid"],

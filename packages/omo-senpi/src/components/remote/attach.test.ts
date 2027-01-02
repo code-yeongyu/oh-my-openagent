@@ -10,7 +10,7 @@ import { pushDetached, pushFrame, pushRecords, pushSnapshot, reader, THREAD, wor
 import { shortTempDir } from "../../../test-support/short-tmp"
 import { pipeAddress, serveRemoteAttach } from "../../../../omo-native/remote-attach"
 import type { RemoteClientDeps } from "./client"
-import { attachMember } from "./attach"
+import { attachMember } from "./attach-open"
 import { nextActionFor, remoteFailure } from "./codes"
 import { DEADLINES } from "./deadlines"
 import { canonicalizeThreadHandle, handleOf } from "./seams"
@@ -169,7 +169,7 @@ describe("attach rows: open", () => {
     }
     const attach = attachMember({
       sender: { kind: "person", uid: "user-1" },
-      onClose: () => undefined,
+      closed: new AbortController().signal,
       timers: clock,
       deps: { version: "5.1.70" },
       dial: unreached,
@@ -300,6 +300,40 @@ describe("attach rows: pending UI requests (#12750)", () => {
     await handle.detach()
   })
 
+  test("#given a sign-in's questions #when they arrive #then a choice carries its ids in the order of its labels and an input its placeholder; ids that repeat or do not match are left out", async () => {
+    const { owner, handle } = await attached({ sessionId: "engine-1", isStreaming: false, pendingDialogs: [] })
+    const events = reader(handle.events)
+    const choice = { ...SELECT, title: "How to sign in?", options: ["Browser", "Copy a code"] }
+    pushFrame(owner, { ...choice, id: "ui-7", optionIds: ["browser", "copy_code"] })
+    pushFrame(owner, { ...choice, id: "ui-8", optionIds: ["browser"] })
+    pushFrame(owner, { ...choice, id: "ui-10", optionIds: ["same", "same"] })
+    pushFrame(owner, {
+      type: "extension_ui_request",
+      id: "ui-9",
+      method: "input",
+      title: "Code",
+      placeholder: "http://localhost:1/cb",
+    })
+    const request = { kind: "select" as const, title: "How to sign in?", options: ["Browser", "Copy a code"] }
+    expect(await events.next("the choice")).toEqual({
+      kind: "frame",
+      request: { ...request, request_id: "ui-7", option_ids: ["browser", "copy_code"] },
+    })
+    expect(await events.next("the choice with too few ids")).toEqual({
+      kind: "frame",
+      request: { ...request, request_id: "ui-8" },
+    })
+    expect(await events.next("the choice whose ids repeat")).toEqual({
+      kind: "frame",
+      request: { ...request, request_id: "ui-10" },
+    })
+    expect(await events.next("the input")).toEqual({
+      kind: "frame",
+      request: { request_id: "ui-9", kind: "input", title: "Code", placeholder: "http://localhost:1/cb" },
+    })
+    await handle.detach()
+  })
+
   test("#given a secret dialog raised on this connection's own channel #when it is answered #then one frame_settled and pending is empty", async () => {
     const { owner, handle } = await attached({ sessionId: "engine-1", isStreaming: true, pendingDialogs: [] })
     const events = reader(handle.events)
@@ -315,6 +349,25 @@ describe("attach rows: pending UI requests (#12750)", () => {
     expect(await events.next("the mirror record")).toEqual({ kind: "record", record: mirror })
     expect(await events.next("the settle")).toEqual({ kind: "frame_settled", request_id: "ui-6", how: "answered" })
     expect(handle.pending()).toEqual([])
+    await handle.detach()
+  })
+
+  test("#given another device #when an attach sends engine records #then the relay receives them unchanged", async () => {
+    const { owner, handle } = await attached()
+    const records: JsonObject[] = [
+      {
+        type: "prompt",
+        message: "hi",
+        images: [{ type: "image", data: "AQ==", mimeType: "image/png" }],
+        clientMessageId: "m1",
+        streamingBehavior: "steer",
+      },
+      { type: "get_effect_status", clientMessageId: "m1" },
+      { type: "get_state" },
+      { type: "interrupt" },
+    ]
+    for (const record of records) expect((await handle.command(record)).kind).toBe("ok")
+    expect(owner.state.commands).toEqual(records)
     await handle.detach()
   })
 
@@ -548,3 +601,56 @@ describe("attach rows: end", () => {
     expect(existsSync(directory)).toBe(false)
   })
 })
+
+test.each([0, -1, NaN])(
+  "#given deadline %p #when commanding #then nothing is sent or uncertain",
+  async (deadlineMs) => {
+    const { owner, handle } = await attached()
+    const failure = failureOf(await handle.command({ type: "prompt", message: "never" }, { deadlineMs }))
+    expect(failure.code).toBe("timeout")
+    expect(failure.uncertain).toBeUndefined()
+    await handle.detach()
+    expect(owner.state.commands).toHaveLength(0)
+  },
+)
+
+test.each(["timeout", "abort", "detach", "closed"])(
+  "#given a written relay command #when %s ends its wait #then its receipt and timers reflect delivery",
+  async (end) => {
+    const clock = fakeClock()
+    const { owner, withheld } = await startModeOwner("ack-no-final", worldWith(STATE))
+    const client = clientOn(owner.stateDir, clock)
+    const opened = await client.attach(THREAD)
+    if (opened.kind !== "ok") throw Error(JSON.stringify(opened))
+    const stop = new AbortController()
+    const pending = opened.value.command(
+      { type: "prompt", message: "once" },
+      {
+        deadlineMs: end === "timeout" ? 100 : Infinity,
+        signal: stop.signal,
+      },
+    )
+    await withheld("final_state")
+    await client.devices.list()
+    if (end === "timeout") clock.advance(100)
+    if (end === "abort") stop.abort()
+    if (end === "closed") {
+      const read = opened.value.read({ tail: 1 })
+      for (const conn of owner.state.conns) conn.close()
+      expect(failureOf(await read).uncertain).toBeUndefined()
+    }
+    if (end === "detach") {
+      await opened.value.detach()
+      clock.advance(30_000)
+    }
+    const failure = failureOf(await pending)
+    expect(failure.uncertain).toBe(true)
+    if (end === "timeout") expect(failure).toMatchObject({ code: "timeout", command_id: expect.any(String) })
+    if (end === "abort") expect(failure.code).toBe("cancelled")
+    expect(clock.armed()).toBe(0)
+    if (end === "detach" || end === "closed") {
+      expect(failureOf(await opened.value.command({ type: "prompt", message: "never" })).uncertain).toBeUndefined()
+      expect(owner.state.commands).toHaveLength(1)
+    }
+  },
+)

@@ -106,6 +106,15 @@ describe("evaluateDreamGates", () => {
     expect(calls).toEqual({ lastDreamAt: 1, unreflectedBytes: 0 })
   })
 
+  test("#given a future last_dream_at #when pressure evaluates #then the timestamp is ignored", async () => {
+    // given
+    const { probe } = gateProbe({ lastDreamAtMs: NOW_MS + 1 })
+    // when
+    const decision = await evaluateDreamGates("pressure", triggerSettings(), probe)
+    // then
+    expect(decision).toEqual({ allowed: true })
+  })
+
   test("#given no recorded dream #when an idle origin evaluates #then the spacing gate passes", async () => {
     const { probe } = gateProbe({ lastDreamAtMs: null })
     const decision = await evaluateDreamGates("idle", triggerSettings(), probe)

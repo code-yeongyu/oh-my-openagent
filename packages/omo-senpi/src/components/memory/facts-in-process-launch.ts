@@ -2,7 +2,9 @@ import { chmod, mkdir, writeFile } from "@oh-my-opencode/memory-core/fs"
 import {
   getProcessStartIdentity,
   loadFactsPersona,
+  redactSecretLikeMaterial,
   serializeFactsPayload,
+  type ConsentExchange,
   type FactsPayload,
 } from "@oh-my-opencode/memory-core"
 import { join } from "node:path"
@@ -14,9 +16,9 @@ import {
   type MemoryChildResult,
   type StartChildInput,
 } from "./in-process-memory-child"
-import { createFactsRecordTool, FACTS_RECORD_TOOL_NAME, payloadExchanges } from "./facts-record-tool"
-import { createFactsAgreementTool, FACTS_AGREEMENT_TOOL_NAME, type FactsAgreementTool } from "./facts-agreement-tool"
-import { FACTS_AGREEMENTS_FILENAME } from "./facts-agreements"
+import { createFactsRecordTool, FACTS_RECORD_TOOL_NAME, journalExchanges } from "./facts-record-tool"
+import { createFactsAgreementTool, type FactsAgreementTool } from "./facts-agreement-tool"
+import { FACTS_AGREEMENT_TOOL_NAME, FACTS_AGREEMENTS_FILENAME, type AgreementCapacity } from "./facts-agreements"
 import type { FactsQueuedKey } from "./facts-failure-recording"
 import { type ReflectionModelCandidate, type ReflectionModelResolution } from "./worker/resolve-model"
 import type { ChildModelRegistry } from "@oh-my-opencode/senpi-task"
@@ -33,8 +35,10 @@ type FactsInProcessLaunchInput = {
   readonly runDir: string
   /** The identity's stable child work dir (`MemoryIdentityPaths.childWork`), used as the child's cwd. */
   readonly childWorkDir: string
+  readonly transcripts?: string
   /** A conversation batch, or text that is already the extractor's input (onboarding's session digests). */
   readonly payload: FactsPayload | string
+  readonly agreementCapacity?: AgreementCapacity | undefined
   readonly oversized?: boolean
   /** Caps on this run's `record_fact` tool calls; `onCall` sees every call. */
   readonly recordLimits?: { readonly maxCalls: number; readonly onCall: () => void }
@@ -60,6 +64,11 @@ export async function launchFactsInProcess(input: FactsInProcessLaunchInput): Pr
   ]
   const registry = input.modelRegistry
   const taskRuntime = await import("#omo-task-runtime")
+  // Onboarding digests have no proposal and reply turns.
+  const exchanges =
+    typeof input.payload === "string" || !input.transcripts
+      ? []
+      : await journalExchanges(input.payload, input.transcripts)
   const tried: string[] = []
   for (const [index, candidate] of candidates.entries()) {
     const attempt = index + 1
@@ -75,7 +84,7 @@ export async function launchFactsInProcess(input: FactsInProcessLaunchInput): Pr
       })
       continue
     }
-    const result = await launchCandidate(input, candidate, model, attempt, candidates.slice(index + 1))
+    const result = await launchCandidate(input, candidate, model, attempt, candidates.slice(index + 1), exchanges)
     if (result.status === "completed") return false
     if (result.cause === "cancelled") return true
     if (result.cause !== "session_create_failed") return false
@@ -91,6 +100,7 @@ async function launchCandidate(
   model: ResolvedChildModel,
   attempt: number,
   fallbacks: readonly ReflectionModelCandidate[],
+  exchanges: readonly ConsentExchange[],
 ): Promise<MemoryChildResult> {
   const payload =
     typeof input.payload === "string" ? input.payload : { ...input.payload, agreementEventVersion: 1 as const }
@@ -116,8 +126,7 @@ async function launchCandidate(
   const tool = createFactsRecordTool({
     extractionPath,
     state,
-    // A text payload (onboarding session digests) has no proposal and reply turns, so it can never carry consent.
-    exchanges: typeof input.payload === "string" ? [] : payloadExchanges(input.payload),
+    exchanges,
     ...(guard === undefined
       ? {}
       : { maxBytes: FACTS_RECORD_BYTES, maxRecords: FACTS_RECORD_LIMIT, onFailure: guard.fail }),
@@ -129,6 +138,7 @@ async function launchCandidate(
       ? undefined
       : createFactsAgreementTool({
           extractionPath: agreementsPath,
+          capacity: input.agreementCapacity,
           state,
           knownIds: new Set(known.map((item) => item.id)),
           payload,
@@ -150,6 +160,21 @@ async function launchCandidate(
       })
       await writeFile(payloadPath, payloadText, { encoding: "utf8", mode: 0o600 })
       await chmod(payloadPath, 0o400)
+      if (typeof payload !== "string") {
+        // Already consumed proposals are private to receipt verification, including after restart.
+        const leads = payload.entries.flatMap(({ sessionId, conversationId, entries, lead }) => {
+          const reply = entries[0]
+          if (
+            lead?.kind !== "assistant" ||
+            reply?.kind !== "user" ||
+            reply.previous_message_id !== lead.source_message_id
+          )
+            return []
+          const proposal = { ...lead, text: redactSecretLikeMaterial(lead.text) }
+          return [{ sessionId, conversationId, replyId: reply.source_message_id, lead: proposal }]
+        })
+        if (leads.length) await writeRunJsonAtomic(join(input.runDir, "facts-leads.json"), leads)
+      }
       await writeFile(extractionPath, "", { encoding: "utf8", mode: 0o600 })
       if (agreementTool !== undefined) await writeFile(agreementsPath, "", { encoding: "utf8", mode: 0o600 })
       await updateRunLedger(join(input.runDir, "ledger.json"), {

@@ -7,6 +7,161 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.213] - 2027-01-02
+
+### Fixed
+
+- From this version on, the memory switch also holds for a conversation you continue later. To check what omo remembers, ask it, or open `~/.omo/memory`. Use `/agreements` for rules. ([#18466](https://github.com/code-yeongyu/oh-my-openagent/pull/18466))
+- After a full stop (`/stop all`), stopped work no longer starts again by itself: open tasks on the to-do list are closed and named, and your next message counts as a new request. A plain stop still only pauses. Background tasks and long work plans can still go on after a full stop; that is fixed in a later version. ([#18453](https://github.com/code-yeongyu/oh-my-openagent/pull/18453))
+- If omo is stopped while it saves a dream (a background run that tidies your notes), the next start finishes the save. No note stays half saved. ([#18282](https://github.com/code-yeongyu/oh-my-openagent/pull/18282))
+- Notes you save, stage or commit while a dream or a reflection is being saved keep your version. If an editor wrote into the old file at that very moment, those words are in a kept copy, and the next start names the note and the copy. ([#18309](https://github.com/code-yeongyu/oh-my-openagent/issues/18309)) ([#18282](https://github.com/code-yeongyu/oh-my-openagent/pull/18282))
+- When a commit makes your notes much shorter, whoever made it, omo tells you once how much was lost, which commit it was, and how to look at it and restore the notes. ([#18282](https://github.com/code-yeongyu/oh-my-openagent/pull/18282))
+- After a dream, a link to an archived note no longer leads to a similar new one. If a dream moves a passage to one note and changes the links to it, both go through together or neither does. ([#18372](https://github.com/code-yeongyu/oh-my-openagent/issues/18372)) ([#18282](https://github.com/code-yeongyu/oh-my-openagent/pull/18282))
+- If another program's git lock keeps omo from finishing a save, the notice names the file and the `/memory unlock` command for it. ([#18282](https://github.com/code-yeongyu/oh-my-openagent/pull/18282))
+
+### Changed
+
+- omo now runs on senpi 2027.1.2. ([#18453](https://github.com/code-yeongyu/oh-my-openagent/pull/18453))
+- Working rules can now name what they apply to, exceptions and an end date. `/agreements` shows which rules apply, and you can retire a rule and bring it back. If you use omo on more than one computer, update all of them. Until then, a rule you drop on the older one can come back, and the same rule can show up twice there. ([#18337](https://github.com/code-yeongyu/oh-my-openagent/pull/18337))
+- New rules start at zero and only reported breaches raise their count. `/agreements explain` shows recorded sources and marks uncertain matches. ([#18337](https://github.com/code-yeongyu/oh-my-openagent/pull/18337))
+- Dreams and reflections leave your rules alone. If one tries to change them, omo tells you and keeps the other safe edits. ([#18337](https://github.com/code-yeongyu/oh-my-openagent/pull/18337))
+
+### Added
+
+- **Memory sync can use a signed device list with OmO Desktop.** A desktop that offers it carries out turning it on, pairing, adding and removing a device, each after you confirm it in the app. Accounts that sync on the keyring chain are unchanged. ([#18343](https://github.com/code-yeongyu/oh-my-openagent/pull/18343))
+
+## [5.1.212] - 2027-01-02
+
+### Changed
+
+- Memory sync waits longer after each refusal of its live updates and follows the time the service names. It keeps checking for your changes meanwhile. ([#18409](https://github.com/code-yeongyu/oh-my-openagent/pull/18409))
+
+## [5.1.211] - 2027-01-01
+
+### Changed
+
+- omo now runs on senpi 2027.1.1-4. What you may notice:
+  - If a page refuses `webfetch`, the agent tries a browser before it calls the page unreadable. It uses a browser that is signed in as you only for a page you asked for, or if you agree.
+  - New and off by default: after a model declines a request, omo can take what came in since its last accepted reply out of the conversation, so that you can go on. Nothing is sent again by itself. To switch it on, put `{ "retry": { "policyRefusalRecovery": true } }` into `~/.omo/agent/settings.json`, or add it to the `retry` settings you already have there. ([#18444](https://github.com/code-yeongyu/oh-my-openagent/pull/18444))
+- If the model declines during a dream or another automatic memory run, omo now counts that run as failed and tries it again later. Until now it skipped those conversations for good. A conversation that fails six times in a row waits six hours before the next try. If six runs in a row fail across all conversations, omo pauses automatic memory and checks every six hours whether it works again. ([#18444](https://github.com/code-yeongyu/oh-my-openagent/pull/18444))
+
+### Fixed
+
+- A command that starts a server with `&` comes back within about a second, also when the server keeps printing. The server runs on, and the result says that its output stops there. ([#18444](https://github.com/code-yeongyu/oh-my-openagent/pull/18444))
+- `omo -p` ends with exit code 1 and names the reason when the model declines the request. ([#18444](https://github.com/code-yeongyu/oh-my-openagent/pull/18444))
+- A message you send while omo is working no longer stays in the queue after it was delivered. ([#18444](https://github.com/code-yeongyu/oh-my-openagent/pull/18444))
+
+## [5.1.210] - 2027-01-01
+
+### Fixed
+
+- `explore`, `plan-consultant` and `plan-reviewer` can now run their read-only `gh` and `curl` requests on a Claude subscription model, where every request used to be refused. Their restricted tool is named `gh_curl` instead of `bash`; a `bash` entry in these agents' `tools` or `disallowed_tools`, and your `bash` permission rules, still apply to it. ([#18371](https://github.com/code-yeongyu/oh-my-openagent/pull/18371))
+- A hook of your own whose matcher says `Bash` no longer matches this tool; it is now named `gh_curl`. ([#18371](https://github.com/code-yeongyu/oh-my-openagent/pull/18371))
+
+### Changed
+
+- Memory now keeps who sent each message it reads: a person, another agent, or unknown. An approval typed by another agent no longer counts as the person's own when a memory is saved. Older records stay readable and count as unknown. ([#18328](https://github.com/code-yeongyu/oh-my-openagent/pull/18328))
+
+## [5.1.209] - 2027-01-01
+
+### Fixed
+
+- omo now runs on senpi 2027.1.1-3. What you may notice:
+  - Signing in to Claude works again after omo's memory helper has run.
+  - A message that reaches a session while it holds back is delivered once, in order, when you go on. ([#18395](https://github.com/code-yeongyu/oh-my-openagent/pull/18395))
+
+### Changed
+
+- The model list no longer offers Kimi K2.6 through OpenGateway. If a session used it, omo picks another model when you open the session again. ([#18395](https://github.com/code-yeongyu/oh-my-openagent/pull/18395))
+
+## [5.1.208] - 2027-01-01
+
+The computer engine's macOS backend gains a background pointer route that clicks one window of an app on the current Space without bringing it to the front. A window on another Space is refused. It is not registered yet, so nothing uses it. ([#17656](https://github.com/code-yeongyu/oh-my-openagent/pull/17656))
+
+### Fixed
+
+- Memory: when a dream moves the same line out of two people's cards, each of them keeps it. Before, one shared copy could count for both. ([#18388](https://github.com/code-yeongyu/oh-my-openagent/pull/18388))
+- Memory: if you switch dreams off while a finished dream is being checked, that dream is left out. Its conversations stay available for later. ([#18388](https://github.com/code-yeongyu/oh-my-openagent/pull/18388))
+- **`omo-ai/remote`, `sessions.open({ session, workspace, first })`:** the first message is no longer sent when the session closed meanwhile and runs in another folder ([#18384](https://github.com/code-yeongyu/oh-my-openagent/pull/18384)).
+- Opening a parked session on a device with several engines finds the one that runs it, instead of answering `unsupported` ([#18384](https://github.com/code-yeongyu/oh-my-openagent/pull/18384)).
+- Background tasks start again when a model fills in every optional field of the task tool. Isolation options that change nothing are ignored now; before, every such call was refused. An option that would need isolation is still refused, and the message names it. ([#18381](https://github.com/code-yeongyu/oh-my-openagent/pull/18381))
+- omo now runs on senpi 2027.1.1. What you may notice:
+  - A reply that gets stuck repeating itself is ended. The answer before the repetition is kept, and what you had queued goes on.
+  - Messages you had sent before pressing Stop go out once each when you go on.
+  - A message from another session rarely fails with "Provider scope is closed" now.
+  - A goal no longer stops after its first turn that used tools.
+  - Two sessions that use an MCP server of the same name with different settings or sign-ins each have a connection of their own.
+  - Sessions with many screenshots open much faster.
+  - On Windows, commands longer than about 32 KB start in the shell that comes with omo. ([#18379](https://github.com/code-yeongyu/oh-my-openagent/pull/18379))
+- **`omo-ai/remote`, `attach()` on this device:** the marker of a snapshot you ask for yourself arrives again (#18373). ([#18374](https://github.com/code-yeongyu/oh-my-openagent/pull/18374))
+- **`omo-ai/remote`, `sessions.open({ session, workspace })`:** a session that runs already in another folder is refused, with the folder it runs in, instead of taking your first message there (#18368). ([#18369](https://github.com/code-yeongyu/oh-my-openagent/pull/18369))
+- A memory tidy-up (a dream) no longer takes over a note if one of its lines would stand less often in your notes afterwards. Such a note stays as it was and the rest is tidied, and omo tells you once how many notes were left as they were. Lines are compared as written, so a line that was only reworded counts as gone and its note stays as it was; lines that repeat stay as well. Links to a note that was merged into another or archived are still rewritten. A new note the tidy-up wrote without any line of your old notes is then left out. A change you save while the tidy-up runs is not protected yet ([#18282](https://github.com/code-yeongyu/oh-my-openagent/pull/18282)). If the tidy-up moved a passage and a note with a link to it was left as it was, that link can still lead to the old place; the text itself is there ([#18372](https://github.com/code-yeongyu/oh-my-openagent/issues/18372)). ([#18362](https://github.com/code-yeongyu/oh-my-openagent/pull/18362))
+- A tidy-up now moves fact notes older than six months into `ARCHIVE.md` word for word instead of summarizing them, and marks an outdated skill as deprecated instead of deleting its files. ([#18362](https://github.com/code-yeongyu/oh-my-openagent/pull/18362))
+- After a tidy-up that left notes as they were, the next automatic one waits for its usual interval and for a change in your notes, instead of trying the same again. ([#18362](https://github.com/code-yeongyu/oh-my-openagent/pull/18362))
+- The check of a tidy-up starts the same few git processes however many notes it changed (36 changed notes: 34 processes instead of 185), which shortens it most on Windows. ([#18362](https://github.com/code-yeongyu/oh-my-openagent/pull/18362))
+- A tidy-up aimed at one note can no longer remove another note by moving it, and the automatic link repair no longer rewrites read-only notes or the agreements list: a note they still link to stays where it was. ([#18362](https://github.com/code-yeongyu/oh-my-openagent/pull/18362))
+- Turning off automatic dreams now discards queued and unfinished automatic runs, even after a restart. Dreams started with `/dream` and changes already saved to memory are kept. ([#18359](https://github.com/code-yeongyu/oh-my-openagent/pull/18359))
+- A command sent through `attach()` of `omo-ai/remote` to a session on this device waits up to 125 s for the engine instead of giving up after 30 s, and `command` and `read` take `{ signal, deadlineMs }` ([#18352](https://github.com/code-yeongyu/oh-my-openagent/pull/18352)).
+- When an interrupted memory write still had to be cleaned up, a facts run could end as failed instead of waiting. omo now recognizes this case again. ([#18339](https://github.com/code-yeongyu/oh-my-openagent/pull/18339))
+- A dream that can't bring the always-loaded memory below its target no longer cuts notes to get there. It keeps the text, and omo tells you once how large the memory was and which three notes were the largest. It tries again only after something in the always-loaded notes changes. ([#18336](https://github.com/code-yeongyu/oh-my-openagent/pull/18336))
+- `openRemote()` from `omo-ai/remote` no longer answers that a session does not exist when its engine started during the lookup ([#18334](https://github.com/code-yeongyu/oh-my-openagent/pull/18334)).
+- Memory commands show rules and names as plain text while keeping the original records intact. If a command fails to load, the terminal shows recovery steps and the log keeps the diagnostic details. ([#18327](https://github.com/code-yeongyu/oh-my-openagent/pull/18327))
+- An attach to an engine that is shutting down answers that the device is unavailable for now, not that attach is unsupported ([#18326](https://github.com/code-yeongyu/oh-my-openagent/pull/18326)).
+- In OpenCode, resumed subagents count toward the same per-root limit as new ones. A timeout or cancellation now frees the child’s slot even while it waits for a fallback model. Long sessions can keep launching tasks as slots open up. ([#18213](https://github.com/code-yeongyu/oh-my-openagent/issues/18213)) ([#18317](https://github.com/code-yeongyu/oh-my-openagent/pull/18317))
+- A ulw-loop run no longer ends after a turn that did work but left the plan's status as it was. It ends when a turn does nothing, and says so ([#18316](https://github.com/code-yeongyu/oh-my-openagent/pull/18316)).
+- Memory asks whether a work rule will still apply to another task next week and keeps general ways of working global. Project scope requires a specific project or something unique to it. A new agreement starts at zero violations. At the ledger limit, memory can replace only an active rule it learned with a count of zero. Older counts and flags are preserved (#18041, #18088). ([#18312](https://github.com/code-yeongyu/oh-my-openagent/pull/18312))
+- Memory can still mistake a neutral reference to an earlier conversation for a broken rule. This happened in 11 of 12 trials. At three reports by default, you get a warning and the agent is told to ask first. `/agreements ack <id>` clears the entire count and the warning. It keeps the current wording, even if an earlier report changed it. ([#18312](https://github.com/code-yeongyu/oh-my-openagent/pull/18312))
+- `omo remote` names why this device's engine could not be reached (not running, permission denied, identity not proven or timed out) and no longer prints raw engine text ([#18310](https://github.com/code-yeongyu/oh-my-openagent/pull/18310)).
+- In a memory that omo creates during a session, commits could stay unsynced without a warning until you restarted omo. omo now looks again after it starts watching for commits, and tells you when it can't watch. In rare cases the first commit still syncs only after a delay of up to five minutes ([#18306](https://github.com/code-yeongyu/oh-my-openagent/issues/18306)). ([#18306](https://github.com/code-yeongyu/oh-my-openagent/pull/18306))
+- "OmO Native" in the `oh-my-openagent` installer installs the current OmO. Before, it took the npm package `omo-ai`, which is still at 5.1.164 ([#18168](https://github.com/code-yeongyu/oh-my-openagent/pull/18168)).
+- When get.omo.dev names no version, the install scripts and `omo update` stop and ask you to try again later. Before, they could install the older release from npm ([#18168](https://github.com/code-yeongyu/oh-my-openagent/pull/18168)).
+- A session with many screenshots no longer loads every image each time the plugin scans its history: the memory, thread, task, feedback and claim-receipt readers ask the engine for the history without image payloads, and the memory watcher's 200-entry window keeps no image data (#18113). ([#18113](https://github.com/code-yeongyu/oh-my-openagent/pull/18113))
+- Agreement lists, prompts and notices show the recorded count. Older counts can include first observations and repeats, so the count alone cannot establish how often a rule was broken. ([#17113](https://github.com/code-yeongyu/oh-my-openagent/pull/17113))
+
+### Changed
+
+- omo now checks that a project's `AGENTS.md`, `CLAUDE.md` and rules-folder files lie inside the project, and leaves out files that fail the check. The session you are working in shows a note when that happens. If a file inside your project is left out all the same, put a copy in place of the link and start a new session. In a project that isn't a Git repository, each of these files has to lie in the folder it is for; to share one file between folders, run `git init` in the project's root folder. ([#18379](https://github.com/code-yeongyu/oh-my-openagent/pull/18379))
+- omo loads the code that finishes a facts run only when a run is being finished. This leaves room in the part that loads at every start. ([#18339](https://github.com/code-yeongyu/oh-my-openagent/pull/18339))
+- Senpi moves to 2026.12.31-3 ([#18321](https://github.com/code-yeongyu/oh-my-openagent/pull/18321)):
+  - `gpt-6.3-astra` starts with 600,000 tokens of context on every route. If a route refuses that and names a lower limit, omo learns it for 24 hours, tells you, and compacts in time ([senpi#10143](https://github.com/code-yeongyu/senpi/issues/10143)).
+  - On Windows, omo runs commands in Git Bash again when it is installed, so a server started with `&` stays alive after its command. Without Git Bash it ends with the command: start it in a background session ([senpi#10133](https://github.com/code-yeongyu/senpi/issues/10133)).
+  - Commands in Git Bash no longer wait about 0.3 s after their end ([senpi#10129](https://github.com/code-yeongyu/senpi/issues/10129)).
+  - Another senpi or omo that has a session open keeps it: switching to that session is refused with a message, so two programs no longer write into it ([senpi#10053](https://github.com/code-yeongyu/senpi/issues/10053)).
+  - `/reload` right after a compaction waits for the interrupted answer instead of ending it ([senpi#9998](https://github.com/code-yeongyu/senpi/issues/9998)).
+  - A picture that a tool returns appears with its card instead of staying at `[Image Loading...]` ([senpi#10140](https://github.com/code-yeongyu/senpi/pull/10140), by @stevenahhh).
+  - In multiplexer panes with pictures, a resize or a change of focus no longer writes the conversation into the scrollback again ([senpi#10141](https://github.com/code-yeongyu/senpi/pull/10141)).
+  - `codemode.json` is also read from omo's own agent folder. If you have one there and one in `~/.senpi/agent`, omo's now counts ([senpi#9778](https://github.com/code-yeongyu/senpi/issues/9778)).
+
+### Known issues
+
+- A change you save to a note while a dream (omo's automatic tidying of its own notes) is running isn't protected yet and can be lost; that follows with #18282. To rule it out, switch automatic dreams off. Put this into `~/.omo/omo.jsonc`, or add it to the `memory` settings you already have there: `{ "memory": { "dream": { "enabled": false } } }`. You don't need to restart omo. `/dream` still starts one. ([#18379](https://github.com/code-yeongyu/oh-my-openagent/pull/18379))
+- A reply of more than 20,000 characters that repeats the same lines outside a code block can be ended early ([senpi#10195](https://github.com/code-yeongyu/senpi/issues/10195)). ([#18379](https://github.com/code-yeongyu/oh-my-openagent/pull/18379))
+
+### Added
+
+- **`omo-ai/remote`, `attach()`:** a sign-in's question names its choices by stable ids (`option_ids`) and an input its `placeholder`, a refused `sessions.open` on this device says why and what to do (`engine_reason`, `engine_action`), and a snapshot you ask for yourself comes with its marker. `sessions.open({ session, workspace })` opens a session of this device again in a folder you name, for one whose own folder is gone. A chat window can run on it (#18364). ([#18365](https://github.com/code-yeongyu/oh-my-openagent/pull/18365))
+- `openRemote()` from `omo-ai/remote` opens a parked session again: `sessions.open({ device, session: "<durable id>" })` keeps its history and its protection against a repeated message, on this device and on another one. A parked session on this device now says that it is parked, instead of answering that it does not exist ([#18326](https://github.com/code-yeongyu/oh-my-openagent/pull/18326)).
+- `openRemote()` from `omo-ai/remote` opens, attaches to and follows sessions on its own device. `local/<durable id>` works without a device service, signed out and offline. `openRemote({ engine: { agentDir, socket } })` picks another engine on the device. The compiled binary ships the module at `plugin/runtime/remote-sdk/sdk.js` ([#18310](https://github.com/code-yeongyu/oh-my-openagent/pull/18310)).
+- The macOS computer backend has a background key route: it makes the exact target window its application's key window without raising it, sends each key only after confirming that window has the focus, and hands the focus back afterwards. No tool uses it yet ([#17653](https://github.com/code-yeongyu/oh-my-openagent/pull/17653)).
+- `/agreements explain <id>` shows who recorded a working agreement, its scope and what its count means. Supply a session ID and message ID to check for a matching local receipt. A match does not establish consent. ([#17113](https://github.com/code-yeongyu/oh-my-openagent/pull/17113))
+
+## [5.1.207] - 2026-12-31
+
+### Changed
+
+- Senpi moves to 2026.12.30-9 ([#18280](https://github.com/code-yeongyu/oh-my-openagent/pull/18280)):
+  - When a login reaches its usage limit in the middle of an answer, the same model goes on with your next login for that provider. Before, a child task ended with an error.
+  - A spent Anthropic API limit now counts as used up: the fallback model takes over and stays.
+  - An extension named `herdr-*` no longer silences OmO's herdr status, unless it reports the status itself ([#18274](https://github.com/code-yeongyu/oh-my-openagent/issues/18274)).
+  - A goal you paused stays paused until you resume it yourself.
+  - An entry that another program writes to the same session is no longer lost while the session file is being repaired.
+  - `"shellPath": "system"` in `settings.json` puts your machine's own shell before the bundled one.
+  - Requests to model providers now carry `omo (...)` as User-Agent instead of `pi (...)`; child tasks in a process of their own carry `senpi (...)`. This matters if a gateway of yours filters by that name.
+
+### Fixed
+
+- Deleting a team no longer removes the directory of another team next to it. If omo made a member's directory together with its parents, it removes only the empty ones, and `team_delete` names a member directory that stays because files are in it. After an interruption, omo removes only empty member directories; before, it could also remove one that was there before the team. Members still need separate directories. ([#18269](https://github.com/code-yeongyu/oh-my-openagent/pull/18269), reported by @liuyi-academic)
+
 ## [5.1.206] - 2026-12-31
 
 **The next computer-use engine ends a cancelled call at once and gives the desktop back.** It says how far the input got, lets go of held keys and buttons, and asks for a new approval after the user stepped in. No desktop is registered yet, so no command uses this. ([#18149](https://github.com/code-yeongyu/oh-my-openagent/pull/18149))

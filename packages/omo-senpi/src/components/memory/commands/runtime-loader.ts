@@ -10,7 +10,7 @@ export type MemoryCommandsRuntimeLoader = () => Promise<MemoryCommandsRuntimeMod
 /** The dream selection a fired dream loads from the same sidecar (`dream-trigger-fire.ts`). */
 export type DreamSelectionRuntimeModule = Pick<
   typeof CommandsRuntime,
-  "computeUnreflectedVolumeFast" | "loadConversations" | "selectLoadedConversations"
+  "computeUnreflectedVolumeFast" | "loadConversations" | "notesUnchangedSincePutBack" | "selectLoadedConversations"
 >
 
 /** The runtime retention pass and host sweep the maintenance pass loads from the same sidecar (`memory-maintenance.ts`). */
@@ -18,8 +18,6 @@ export type MemoryRetentionRuntimeModule = Pick<
   typeof CommandsRuntime,
   "retentionResumePending" | "runMaintenanceHostSweep" | "runMaintenanceRetention"
 >
-
-export const MEMORY_COMMANDS_RUNTIME_ARTIFACT = "extensions/omo-memory-commands.js"
 
 /** One shared import per process; a failed import is not cached, so the next invocation retries. */
 export function createMemoryCommandsRuntimeLoader<Module>(importRuntime: () => Promise<Module>): () => Promise<Module> {
@@ -40,10 +38,16 @@ export type ReflectionLockRuntimeModule = Pick<
 >
 
 export const loadMemoryCommandsRuntime: () => Promise<
-  MemoryCommandsRuntimeModule & DreamSelectionRuntimeModule & MemoryRetentionRuntimeModule & ReflectionLockRuntimeModule
+  MemoryCommandsRuntimeModule &
+    DreamSelectionRuntimeModule &
+    MemoryRetentionRuntimeModule &
+    ReflectionLockRuntimeModule &
+    Pick<
+      typeof CommandsRuntime,
+      "checkpointNoChanges" | "resolveFinalizationDecision" | "setAsideStaleQueue" | "validateChildEdits"
+    >
 > = createMemoryCommandsRuntimeLoader(() => import("#omo-memory-commands-runtime"))
 
-export function memoryCommandsRuntimeLoadFailure(command: string, error: unknown): string {
-  const cause = error instanceof Error ? error.message : String(error)
-  return `/${command} is unavailable: the memory commands runtime (${MEMORY_COMMANDS_RUNTIME_ARTIFACT}) failed to load: ${cause}. Part of this omo installation is missing; ${reinstallStep()}, then start a new session.`
+export function memoryCommandsRuntimeLoadFailure(command: string): string {
+  return `/${command} is unavailable because the memory commands runtime failed to load. Please ${reinstallStep()}, then start a new session.`
 }

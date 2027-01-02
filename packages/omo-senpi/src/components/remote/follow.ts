@@ -1,8 +1,8 @@
 import { outcomeOf } from "../thread/remote/outcome"
-import { eventStream, openAttachment, pendingRequestOf, raiserOnly } from "./attach"
+import { type Attachment, eventStream, pendingRequestOf, raiserOnly } from "./attach"
 import { type ClientCore, ok, type Outcome, type RemoteClient } from "./client"
 import { engineCode, nextActionFor, remoteFailure } from "./codes"
-import { DEADLINES } from "./deadlines"
+import { BOUNDS, DEADLINES } from "./deadlines"
 import { canonicalizeThreadHandle } from "./seams"
 import { answerEvents, expectSend, fallbackFor, SEND_TAIL, type TranscriptFallback } from "./send-transcript"
 import type {
@@ -12,6 +12,7 @@ import type {
   FollowOpts,
   FollowOutcome,
   JsonObject,
+  Opts,
   PendingRequest,
   R,
   RemoteFailure,
@@ -22,6 +23,8 @@ import type {
 } from "./types"
 
 type StreamMembers = Pick<RemoteClient["sessions"], "follow" | "wait">
+/** Opens the session's attach: through the device service, or through this device's own engine (#14931). */
+type OpenAttachment = (thread: ThreadHandle, opts?: Opts) => R<Attachment>
 
 type WatchHandlers = {
   readonly event: (event: AttachEvent) => void
@@ -57,12 +60,12 @@ const nonEmpty = (value: unknown): string | undefined =>
  * re-attach and resync across restarts with the same baseline read; switching to it replaces only this function.
  */
 async function watchSession(
-  core: ClientCore,
+  open: OpenAttachment,
   thread: ThreadHandle,
   signal: AbortSignal | undefined,
   handlers: WatchHandlers,
 ): R<SessionWatch> {
-  const opened = await openAttachment(core, thread, signal === undefined ? undefined : { signal })
+  const opened = await open(thread, signal === undefined ? undefined : { signal })
   if (opened.kind === "error") return opened
   const { handle, onSnapshot } = opened.value
   const parsed = canonicalizeThreadHandle(thread, {})
@@ -73,7 +76,7 @@ async function watchSession(
   // A read that fails, or that the host answers without the engine's reply, delivers nothing and says why; the records
   // still flow either way.
   const readFresh = async (): Promise<RemoteFailure | undefined> => {
-    const sent = await handle.command(record)
+    const sent = await handle.command(record, { deadlineMs: BOUNDS.request, signal })
     if (sent.kind === "error") return sent
     const outcome = outcomeOf(sent.value)
     if (outcome.kind === "uncertain")
@@ -656,11 +659,14 @@ const attachEnded = (): RemoteFailure =>
  * The stream members of part 4a-2 (unit U2 of #13414): follow (the turn's stream, its states and its end) and wait,
  * both on the attach's events (`watchSession`), never a poll of read.
  */
-export function streamMembers(core: ClientCore): StreamMembers {
+export function streamMembers(core: ClientCore, open: OpenAttachment): StreamMembers {
   const person = core.sender.kind === "person"
 
   const follow = (thread: ThreadHandle, opts?: FollowOpts) => {
     let watch: SessionWatch | undefined
+    const opening = new AbortController()
+    let resyncEnd: (() => void) | undefined
+    let releaseSend: (() => void) | undefined
     // An engine that stamps no id: the transcript at a run's settle decides the send's turn (send-transcript.ts).
     let fallback: TranscriptFallback | undefined
     let finished = false
@@ -675,6 +681,8 @@ export function streamMembers(core: ClientCore): StreamMembers {
       resyncEnd?.()
       fallback?.stop()
       opts?.signal?.removeEventListener("abort", onAbort)
+      opening.abort()
+      releaseSend?.()
       watch?.stop()
     }
     const fail = (failure: RemoteFailure): void => finish({ kind: "failed", failure })
@@ -687,7 +695,10 @@ export function streamMembers(core: ClientCore): StreamMembers {
         }),
       ),
     )
-    if (opts?.signal?.aborted === true) onAbort()
+    if (opts?.signal?.aborted === true) {
+      onAbort()
+      return output.stream
+    }
     opts?.signal?.addEventListener("abort", onAbort, { once: true })
 
     let turn: SessionTurn | undefined
@@ -727,15 +738,14 @@ export function streamMembers(core: ClientCore): StreamMembers {
     // Its receipt may still be pending (F1): the attach opens at once and holds every record until the receipt is known.
     let from: SendReceipt | undefined
     let send: SendTurn | undefined
-    const awaitedSend = opts?.from === undefined ? undefined : expectSend(core, thread)
+    releaseSend = opts?.from === undefined ? undefined : expectSend(core, thread)
     const receipt = settledReceipt(opts?.from)
     void receipt.then((settled) => {
-      awaitedSend?.()
+      releaseSend?.()
       if (settled.kind === "error") fail(settled)
     })
     // A re-attach's get_state that says the run is over ends the turn only if no record of the send follows it within
     // RESYNC_GRACE_MS: the turn's own end, with its last text and its aborted flag, wins when it still streams.
-    let resyncEnd: (() => void) | undefined
     const ofSend = (event: AttachEvent): void => {
       if (turn === undefined || from === undefined || send === undefined) return
       if (event.kind !== "record") return deliver(turn.apply(event))
@@ -760,7 +770,7 @@ export function streamMembers(core: ClientCore): StreamMembers {
     const release = (events: readonly AttachEvent[]): void => {
       for (const event of events) if (turn !== undefined) deliver(turn.apply(event))
     }
-    void watchSession(core, thread, opts?.signal, {
+    void watchSession(open, thread, opening.signal, {
       event: (event) => (send === undefined ? release(anchor?.accept(event) ?? []) : ofSend(event)),
       snapshot: (snapshot) => {
         if (send === undefined) deliver(turn?.resync(snapshot) ?? [])
@@ -828,6 +838,9 @@ export function streamMembers(core: ClientCore): StreamMembers {
     const start = core.timers.now()
     return new Promise((resolve) => {
       let watch: SessionWatch | undefined
+      const opening = new AbortController()
+      let resyncEnd: (() => void) | undefined
+      let releaseSend: (() => void) | undefined
       let turn: SessionTurn | undefined
       // "No run" is believed only once the fresh read came back: the snapshot's idle can be stale (#13753).
       let confirmed = false
@@ -841,6 +854,8 @@ export function streamMembers(core: ClientCore): StreamMembers {
         resyncEnd?.()
         fallback?.stop()
         opts?.signal?.removeEventListener("abort", onAbort)
+        opening.abort()
+        releaseSend?.()
         watch?.stop()
         resolve(outcome)
       }
@@ -867,13 +882,12 @@ export function streamMembers(core: ClientCore): StreamMembers {
       // From one send: settled on its turn's end (idle) or on the next input taking over (running), nothing else. Its
       // receipt may still be pending (F1), as for follow.
       let send: SendTurn | undefined
-      const awaitedSend = opts?.from === undefined ? undefined : expectSend(core, thread)
+      releaseSend = opts?.from === undefined ? undefined : expectSend(core, thread)
       const receipt = settledReceipt(opts?.from)
       void receipt.then((known) => {
-        awaitedSend?.()
+        releaseSend?.()
         if (known.kind === "error") done(known)
       })
-      let resyncEnd: (() => void) | undefined
       const ofSend = (event: AttachEvent): void => {
         if (turn === undefined || send === undefined) return
         if (event.kind !== "record") return check(turn.apply(event))
@@ -890,7 +904,7 @@ export function streamMembers(core: ClientCore): StreamMembers {
         if (verdict === "over") return result("settled", "running")
         if (verdict === "ours") turn.markRunning()
       }
-      void watchSession(core, thread, opts?.signal, {
+      void watchSession(open, thread, opening.signal, {
         event: (event) => (send === undefined ? release(anchor?.accept(event) ?? []) : ofSend(event)),
         snapshot: (snapshot) => {
           if (send === undefined) check(turn?.resync(snapshot) ?? [])

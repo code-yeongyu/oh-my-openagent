@@ -2,14 +2,8 @@ import { createHash } from "node:crypto"
 import { existsSync, readFile } from "../fs/resilient"
 import { join } from "node:path"
 
-import { renderAgreementsTarget } from "./agreements-target"
-import type { AgreementEvent } from "../agreements/mutate"
-import {
-  AGREEMENTS_PATH,
-  DEFAULT_AGREEMENTS_POLICY,
-  type AgreementExtractionRecord,
-  type AgreementsPolicy,
-} from "../agreements/types"
+import { settleLedger } from "../agreements/publication"
+import type { AgreementExtractionRecord } from "../agreements/types"
 import type { GitIndexIdentity, GitMemoryRepo, GitPathState, GitWorktreeFileIdentity } from "../git"
 import { describeDirtyParent } from "../git/porcelain"
 import { StrandedWorktreeSwapError } from "../git/worktree-swap-debris"
@@ -35,7 +29,7 @@ export interface FactsRecoveryPath {
   }
 }
 
-export class FactsPlanParentDirtyError extends Error {
+class FactsPlanParentDirtyError extends Error {
   override readonly name = "FactsPlanParentDirtyError"
 }
 
@@ -54,23 +48,18 @@ export async function planFactsMutation(
   batch: FactsBatch,
   people: FactsPeopleRouting | undefined,
   onAliasTie?: (tie: FactsAliasTie) => void,
-  agreements: AgreementsPolicy = DEFAULT_AGREEMENTS_POLICY,
-  onAgreementEvent?: (event: AgreementEvent) => void,
 ): Promise<FactsApplyRecovery> {
+  await settleLedger(repo.dir)
   const headBeforeApply = await repo.head()
   if (headBeforeApply === null) throw new Error("facts repository has no HEAD")
   // Swap debris is settled before the pre-state is captured, so a restored target is captured as restored; the
   // dirty check stays after the capture, where it also catches an edit that lands while the capture runs.
   await repo.statusAfterSwapRecovery().catch((error: unknown) => {
-    if (error instanceof StrandedWorktreeSwapError) throw new FactsPlanParentDirtyError(error.message)
+    if (StrandedWorktreeSwapError.is(error)) throw new FactsPlanParentDirtyError(error.message)
     throw error
   })
   const routing = await withLiveLedgers(repo, await planFactsRouting(repo.dir, batch.records, people, onAliasTie))
-  const agreementRecords = batch.agreements ?? []
-  const ledger =
-    agreementRecords.length === 0 ? undefined : await renderAgreementsTarget(repo.dir, agreementRecords, agreements)
-  for (const event of ledger?.events ?? []) onAgreementEvent?.(event)
-  const paths = [...factsRoutingPaths(routing), ...(ledger?.content === undefined ? [] : [AGREEMENTS_PATH])].sort()
+  const paths = factsRoutingPaths(routing).slice().sort()
   const pre = await repo.pathState.captureAll(paths)
   const parentStatus = (await repo.status()).trim()
   if (parentStatus.length > 0) throw new FactsPlanParentDirtyError(describeDirtyParent(parentStatus))
@@ -82,7 +71,6 @@ export async function planFactsMutation(
     const rendered = await renderPersonTargets(repo.dir, routing, people)
     for (const [path, value] of rendered) content.set(path, value)
   }
-  if (ledger?.content !== undefined) content.set(AGREEMENTS_PATH, ledger.content)
   const planned: FactsRecoveryPath[] = []
   for (const path of paths) {
     const before = pre.get(path)
@@ -104,7 +92,6 @@ export async function planFactsMutation(
   }
   return {
     version: 1,
-    ...(agreementRecords.length === 0 ? {} : { agreementEventVersion: 1 as const }),
     batchId: batch.batchId,
     headBeforeApply,
     recordsHash: factsRecordsHash(batch.records, batch.agreements),

@@ -1,4 +1,5 @@
 import type { FactsExtractionRecord, FactsPeopleRouting } from "@oh-my-opencode/memory-core"
+import { isPlainRecord } from "@oh-my-opencode/utils/record-type-guard"
 
 import type { ComponentLogger } from "../../extension/types"
 import { loadOnboardingScanRuntime, onboardingRuntimeUnavailable } from "../onboarding/scan-runtime-loader"
@@ -59,6 +60,15 @@ export function createSessionFactsApplier(deps: {
       // no-excuse-ok: catch - the RPC boundary: any load failure answers unavailable. The reason reaches the desktop
       // and, through onboarding_memory_apply, the model, so it is the fixed sentence (#15352).
       return { kind: "unavailable", reason: onboardingRuntimeUnavailable() }
+    }
+    // A previous installation's onboarding runtime may still trust the caller's receipt.
+    if (isPlainRecord(request) && Array.isArray(request["records"])) {
+      const records = request["records"].map((item: unknown) =>
+        isPlainRecord(item) && isPlainRecord(item["receipt"]) && item["receipt"]["source"] === "user"
+          ? { ...item, receipt: { source: "agent", downgraded: true } }
+          : item,
+      )
+      request = { ...request, records }
     }
     return applyMemoryFacts({
       context,
