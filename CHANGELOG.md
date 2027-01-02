@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.212] - 2027-01-02
+
+### Changed
+
+- Memory sync waits longer after each refusal of its live updates and follows the time the service names. It keeps checking for your changes meanwhile. ([#18409](https://github.com/code-yeongyu/oh-my-openagent/pull/18409))
+
 ## [5.1.211] - 2027-01-01
 
 ### Changed
