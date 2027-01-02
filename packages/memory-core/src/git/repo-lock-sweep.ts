@@ -48,7 +48,17 @@ const KEPT_REASON_TEXT: Record<KeptGitLockReason, string> = {
 
 // A stranded git-internal lock is reported, never removed, unless every gate proves it is debris:
 // the file may belong to a LIVE writer whose fd is already closed (omo #10199 review HIGH 1).
+const STRANDED_GIT_LOCK = Symbol.for("omo.memory.stranded-git-lock")
+
 export class StrandedGitLockError extends GitError {
+  readonly [STRANDED_GIT_LOCK] = true
+
+  /** The bundles each carry their own copy of this class, and a build shortens its name. */
+  static is(error: unknown): error is StrandedGitLockError {
+    return error instanceof Error && STRANDED_GIT_LOCK in error
+  }
+
+  readonly waiting = true
   readonly paths: readonly string[]
 
   constructor(readonly kept: readonly KeptGitLock[]) {

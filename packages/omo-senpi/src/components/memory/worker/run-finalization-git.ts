@@ -27,7 +27,7 @@ import { healStrandedMerge, resumeRepository } from "@oh-my-opencode/memory-core
 import { validateSystemBudget } from "./system-budget"
 import { cleanupAndRecord } from "./run-finalization-settlement"
 import { commitReflectionChildEdits, proposalChildInput } from "./child-edits-commit"
-import { checkDisabledDream } from "./run-disabled-dream"
+import { checkDisabledRun, disabledReason } from "./run-disabled"
 import { childFailureCause } from "./failure-detail"
 import { readRunJson, readRunTextTail, updateRunLedger, type RunOutcome } from "./run-artifacts"
 import { holdIntegration, type IntegrationHold } from "./run-integration-hold"
@@ -128,10 +128,10 @@ export async function resolveFinalizationDecision(
   const worktree = { ...recorded, exec: rememberObjectReads(recorded.exec) }
   const previous = ledger
   let validated = validatedFromLedger(ledger)
-  const finishProbe = async (published: Awaited<ReturnType<typeof checkDisabledDream>>) => {
+  const finishProbe = async (published: Awaited<ReturnType<typeof checkDisabledRun>>) => {
     if (published.status !== "integrated") {
-      const stale = await finish({ outcome: "no_changes", reason: "stale_dream" })
-      context.automaticDream?.logDisabled(ledger.runId)
+      const stale = await finish({ outcome: "no_changes", reason: disabledReason(ledger.trigger) })
+      context.automaticRun?.logDisabled(ledger.runId, ledger.trigger)
       return stale
     }
     const budget = validated
@@ -158,20 +158,20 @@ export async function resolveFinalizationDecision(
     return decision
   }
   const publicationVeto: PublicationVeto = () => {
-    const stopped = context.automaticDream?.disabled(ledger)
+    const stopped = context.automaticRun?.disabled(ledger)
     if (stopped === "hold") return "publication_held"
     if (stopped) return "publication_cancelled"
   }
   const probeDisabled = async () => {
     // Revalidation may have replaced a tip that another writer just landed.
-    const probe = await checkDisabledDream(worktree, ledger)
+    const probe = await checkDisabledRun(worktree, ledger)
     if (
       probe.status === "integrated" ||
       !previous.validatedTipSha ||
       previous.validatedTipSha === ledger.validatedTipSha
     )
       return probe
-    return checkDisabledDream(worktree, previous)
+    return checkDisabledRun(worktree, previous)
   }
   const finishStopped = async (stop: ReturnType<PublicationVeto>) => {
     if (stop === "publication_cancelled") return finishProbe(await context.withWriterLock(probeDisabled))

@@ -31,7 +31,7 @@ async function switchAt(stop: number, crash: boolean) {
     identity,
     reservation: store,
     now: Date.now,
-    automaticDream: runtime.runner.automaticDream,
+    automaticRun: runtime.runner.automaticRun,
     launch: (run: { runId: string }) => launched.push(run.runId),
     withWriterLock: async <T>(operation: () => Promise<T>) => {
       saving = true
@@ -98,7 +98,8 @@ beforeAll(async () => {
   writes = trace
 })
 
-const groups = 6
+// Each step saves and recovers once. On a slow Windows machine that takes about six seconds.
+const groups = 12
 for (const crash of [false, true]) {
   for (let group = 0; group < groups; group++) {
     test(`#given a switch off after each write (group ${group + 1}) #when ${crash ? "recovery resumes" : "the writer continues"} #then HEAD decides and the queue starts once`, async () => {

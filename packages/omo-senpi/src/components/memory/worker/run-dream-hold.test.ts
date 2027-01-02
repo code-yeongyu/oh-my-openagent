@@ -166,7 +166,7 @@ for (const change of ["disabled", "broken", "landed"] as const) {
     await reconcileReflectionRuns({
       identity: item.identity,
       reservation: item.store,
-      automaticDream: item.runtime.runner.automaticDream,
+      automaticRun: item.runtime.runner.automaticRun,
       withWriterLock: async (operation) => {
         if (change === "landed")
           expect(
@@ -193,8 +193,8 @@ test("#given a damaged setting just before HEAD moves #when repaired #then the h
   const item = await pending("idle")
   const { repo, runtime, ledger } = item
   const lock = join(repo.dir, ".git/index.lock")
-  const read = runtime.runner.automaticDream.disabled
-  const setting = spyOn(runtime.runner.automaticDream, "disabled").mockImplementation((request) => {
+  const read = runtime.runner.automaticRun.disabled
+  const setting = spyOn(runtime.runner.automaticRun, "disabled").mockImplementation((request) => {
     if (existsSync(lock)) item.file("{")
     return read(request)
   })

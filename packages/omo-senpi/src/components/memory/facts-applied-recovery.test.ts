@@ -17,6 +17,7 @@ import {
 
 import { createMemoryIdentityContext } from "./context"
 import { applyMemoryFacts } from "./facts-apply-runtime"
+import { reconcileAppliedFactsBatches } from "./facts-applied-reconcile"
 import { applyFactsWithRetriesUnderLock, withFactsWriterLock } from "./facts-batch-apply"
 import { remainingTestTime, useTestTimeout } from "../../../../../test-support/test-deadline"
 
@@ -43,6 +44,30 @@ async function memory(): Promise<{
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
   await repo.init({ seedFiles: buildDefaultSeedFiles() })
   return { root, identity, repo }
+}
+
+// The startup bundle and the onboarding sidecar each carry their own copy of memory-core (#18340).
+async function separateMemoryCore(root: string): Promise<typeof import("@oh-my-opencode/memory-core")> {
+  const built = await Bun.build({
+    entrypoints: [Bun.resolveSync("@oh-my-opencode/memory-core", import.meta.dir)],
+    target: "bun",
+    outdir: join(root, "startup-copy"),
+  })
+  const entry = built.outputs[0]
+  if (!built.success || entry === undefined) throw new AggregateError(built.logs, "memory-core copy did not build")
+  const copy: typeof import("@oh-my-opencode/memory-core") = await import(entry.path)
+  expect(copy.GitMemoryRepo).not.toBe(GitMemoryRepo)
+  return copy
+}
+
+async function halfWrittenBatch(identity: MemoryIdentity, repo: GitMemoryRepo): Promise<string> {
+  const preCommit = await installRejectingHook(repo.dir)
+  const batchId = randomUUID()
+  await expect(
+    applyFactsWithRetriesUnderLock({ identity, batchId, records: [PROJECT], people: PEOPLE }),
+  ).rejects.toThrow()
+  await rm(preCommit)
+  return batchId
 }
 
 async function batchCommits(repo: GitMemoryRepo, batchId: string): Promise<number> {
@@ -120,6 +145,297 @@ describe("facts/applied recovery envelopes", () => {
     expect(existsSync(envelope)).toBe(false)
     expect(await readdir(join(identity.paths.facts, "applied"))).toEqual([])
   }, 60_000)
+
+  test("#given a kept Git lock #when maintenance runs #then it warns and waits for a later pass to commit once", async () => {
+    const { root, identity, repo } = await memory()
+    const batchId = await halfWrittenBatch(identity, repo)
+    const envelope = join(identity.paths.facts, "applied", batchId)
+    const ledger = join(envelope, "ledger.json")
+    const lock = join(repo.dir, ".git", "HEAD.lock")
+    await writeFile(lock, "")
+
+    for (const pass of [1, 2]) {
+      const result = await runChild(root)
+      expect(result.code, `maintenance pass ${pass}: ${result.output}`).toBe(3)
+      expect(result.output).toContain(`/memory unlock ${lock}`)
+      expect(existsSync(lock)).toBe(true)
+      expect(JSON.parse(await readFile(ledger, "utf8")).applyRecovery).toBeDefined()
+      expect(await batchCommits(repo, batchId)).toBe(0)
+    }
+
+    await rm(lock)
+    expect(await runChild(root)).toEqual({ code: 0, output: "" })
+    expect(existsSync(envelope)).toBe(false)
+    expect(await runChild(root)).toEqual({ code: 0, output: "" })
+    expect(await batchCommits(repo, batchId)).toBe(1)
+    expect(await repo.status()).toBe("")
+  })
+
+  test("#given a half-written batch #when a maintenance pass fails for another reason #then the plan stays, new facts are not held up, and a later pass commits once", async () => {
+    // given
+    const { root, identity, repo } = await memory()
+    const batchId = await halfWrittenBatch(identity, repo)
+    const envelope = join(identity.paths.facts, "applied", batchId)
+    const preCommit = await installRejectingHook(repo.dir)
+    // when
+    const failed = await runChild(root)
+    // then
+    expect(failed.code, failed.output).toBe(0)
+    expect(failed.output).toContain(batchId)
+    expect(JSON.parse(await readFile(join(envelope, "ledger.json"), "utf8")).applyRecovery).toBeDefined()
+    expect(await batchCommits(repo, batchId)).toBe(0)
+    await rm(preCommit)
+    expect(await runChild(root)).toEqual({ code: 0, output: "" })
+    expect(await batchCommits(repo, batchId)).toBe(1)
+    expect(existsSync(envelope)).toBe(false)
+  })
+
+  test("#given two half-written batches for the same month #when maintenance runs after another note was committed there #then all three notes stand once", async () => {
+    // given
+    const { root, identity, repo } = await memory()
+    const month = { ...PROJECT, text: "The kiln opens at nine." }
+    await applyFactsWithRetriesUnderLock({ identity, batchId: randomUUID(), records: [month], people: PEOPLE })
+    const preCommit = await installRejectingHook(repo.dir)
+    const texts = ["The press moved to hall two.", "The glaze room closes on Mondays."]
+    const batches = texts.map((text) => ({ batchId: randomUUID(), records: [{ ...PROJECT, text }] }))
+    for (const batch of batches)
+      await expect(applyFactsWithRetriesUnderLock({ identity, ...batch, people: PEOPLE })).rejects.toThrow()
+    await rm(preCommit)
+    await applyFactsWithRetriesUnderLock({
+      identity,
+      batchId: randomUUID(),
+      records: [{ ...PROJECT, text: "The van is blue." }],
+      people: PEOPLE,
+    })
+    // when
+    const run = await runChild(root)
+    // then
+    expect(run).toEqual({ code: 0, output: "" })
+    for (const { batchId } of batches) expect(await batchCommits(repo, batchId)).toBe(1)
+    const note = await readFile(join(repo.dir, "notes", "facts", "2026-10.md"), "utf8")
+    for (const text of [month.text, ...texts, "The van is blue."]) expect(note.split(text)).toHaveLength(2)
+    expect(await repo.status()).toBe("")
+  })
+
+  test.each(["another line", "another note", "its removal"])(
+    "#given a write stopped in the middle and adopted by hand with %s #when maintenance runs #then it is not written again",
+    async (next) => {
+      // given
+      const { root, identity, repo } = await memory()
+      await applyFactsWithRetriesUnderLock({ identity, batchId: randomUUID(), records: [PROJECT], people: PEOPLE })
+      const preCommit = await installRejectingHook(repo.dir)
+      const batchId = randomUUID()
+      const text = "The press moved to hall two."
+      const records = [{ ...PROJECT, text }]
+      await expect(applyFactsWithRetriesUnderLock({ identity, batchId, records, people: PEOPLE })).rejects.toThrow()
+      await rm(preCommit)
+      const relative = "notes/facts/2026-10.md"
+      const path = join(repo.dir, relative)
+      const author = { agentId: identity.id, authorName: "Owner" }
+      const before = await readFile(path, "utf8")
+      const planned = JSON.parse(
+        await readFile(join(identity.paths.facts, "applied", batchId, "ledger.json"), "utf8"),
+      ).applyRecovery.paths.find((entry: { path: string }) => entry.path === relative)
+      const written = await repo.pathState.readBlob(planned.post.index.oid)
+      expect(written).toContain(text)
+      await writeFile(path, written + (next === "another line" ? "- typed by hand\n" : ""))
+      await repo.commitWrite([relative], "adopt", author)
+      if (next === "another note")
+        await applyFactsWithRetriesUnderLock({
+          identity,
+          batchId: randomUUID(),
+          records: [{ ...PROJECT, text: "The van is blue." }],
+          people: PEOPLE,
+        })
+      if (next === "its removal") {
+        await writeFile(path, before + "- typed by hand\n")
+        await repo.commitWrite([relative], "remove the note", author)
+      }
+      // when
+      await runChild(root)
+      // then
+      expect((await readFile(path, "utf8")).split(text)).toHaveLength(next === "its removal" ? 1 : 2)
+      expect(await batchCommits(repo, batchId)).toBe(0)
+      expect(await repo.status()).toBe("")
+    },
+  )
+
+  test.each(["one of its notes", "a longer note that begins the same", "words the file already held"])(
+    "#given a write stopped in the middle #when another commit holds %s #then the note that is missing is still written",
+    async (held) => {
+      // given
+      const { root, identity, repo } = await memory()
+      const apply = (texts: readonly string[], batchId = randomUUID()) =>
+        applyFactsWithRetriesUnderLock({
+          identity,
+          batchId,
+          records: texts.map((text) => ({ ...PROJECT, text })),
+          people: PEOPLE,
+        })
+      const first = held === "words the file already held" ? "Uses bun" : "The press moved"
+      const missing = held === "one of its notes" ? "Deploys on Friday" : first
+      await apply([held === "words the file already held" ? "Uses bun for tests" : "The kiln opens at nine"])
+      const preCommit = await installRejectingHook(repo.dir)
+      const batchId = randomUUID()
+      await expect(apply([first, "Deploys on Friday"], batchId)).rejects.toThrow()
+      await rm(preCommit)
+      await apply([
+        held === "one of its notes"
+          ? first
+          : held.startsWith("a longer")
+            ? "The press moved to hall two"
+            : "The van is blue",
+      ])
+      // when
+      await runChild(root)
+      // then
+      expect(await batchCommits(repo, batchId)).toBe(1)
+      const lines = (await readFile(join(repo.dir, "notes/facts/2026-10.md"), "utf8")).split("\n")
+      const withText = (text: string) => lines.filter((line) => new RegExp(`${text}(?! (to|for))`).test(line))
+      expect(withText(missing)).toHaveLength(1)
+      expect(withText("Deploys on Friday")).toHaveLength(1)
+    },
+  )
+
+  test.each(["project", "person"])(
+    "#given a write over two files stopped in the middle #when only the %s note was adopted #then the other one is still written",
+    async (landed) => {
+      // given
+      const { root, identity, repo } = await memory()
+      const preCommit = await installRejectingHook(repo.dir)
+      const batchId = randomUUID()
+      const person = {
+        scope: "person" as const,
+        text: "Mina reviews the glaze orders.",
+        date: PROJECT.date,
+        person: { name: "Mina", aliases: [] },
+      }
+      await expect(
+        applyFactsWithRetriesUnderLock({ identity, batchId, records: [PROJECT, person], people: PEOPLE }),
+      ).rejects.toThrow()
+      await rm(preCommit)
+      const ledger = JSON.parse(await readFile(join(identity.paths.facts, "applied", batchId, "ledger.json"), "utf8"))
+      const planned: { path: string; text: string }[] = await Promise.all(
+        ledger.applyRecovery.paths.map(async (entry: { path: string; post: { index: { oid: string } } }) => ({
+          path: entry.path,
+          text: await repo.pathState.readBlob(entry.post.index.oid),
+        })),
+      )
+      const holding = (text: string) => planned.find((file) => file.text.includes(text))
+      const adopted = holding(landed === "project" ? PROJECT.text : person.text)
+      const other = landed === "project" ? person.text : PROJECT.text
+      if (adopted === undefined || adopted === holding(other)) throw new Error("the batch must span two files")
+      await mkdir(join(repo.dir, adopted.path, ".."), { recursive: true })
+      await writeFile(join(repo.dir, adopted.path), adopted.text)
+      await repo.commitWrite([adopted.path], "adopt", { agentId: identity.id, authorName: "Owner" })
+      // when
+      await runChild(root)
+      // then
+      const path = holding(other)?.path ?? ""
+      expect((await readFile(join(repo.dir, path), "utf8")).split(other)).toHaveLength(2)
+      expect(await repo.status()).toBe("")
+    },
+  )
+
+  test.each(["untouched", "changed by another commit"])(
+    "#given a kept plan whose files are %s #when a running process still owns a leftover of another write #then the plan waits and is written once afterwards",
+    async (files) => {
+      // given
+      const { root, identity, repo } = await memory()
+      const note = (text: string) => [{ ...PROJECT, text }]
+      const write = (batchId: string, records: ReturnType<typeof note>) =>
+        applyFactsWithRetriesUnderLock({ identity, batchId, records, people: PEOPLE })
+      await write(randomUUID(), note("The kiln opens at nine."))
+      const preCommit = await installRejectingHook(repo.dir)
+      const batchId = randomUUID()
+      await expect(write(batchId, note("The press moved to hall two."))).rejects.toThrow()
+      await rm(preCommit)
+      if (files === "untouched") {
+        await writeFile(join(repo.dir, "notes", "unrelated.md"), "---\ndescription: Unrelated\n---\n\nbody\n")
+        await repo.commitWrite(["notes/unrelated.md"], "unrelated write", { agentId: identity.id, authorName: "Other" })
+      } else await write(randomUUID(), note("The van is blue."))
+      const owner = Bun.spawn([process.execPath, "-e", "process.stdin.resume()"], { stdin: "pipe" })
+      const leftover = join(repo.dir, "notes", `.unrelated.md.omo-moved-${owner.pid}-${randomUUID()}`)
+      await writeFile(leftover, "---\ndescription: Unrelated\n---\n\nolder body\n")
+      try {
+        // when
+        const waiting = await runChild(root)
+        // then
+        expect(waiting.code, waiting.output).toBe(3)
+        expect(existsSync(join(identity.paths.facts, "applied", batchId, "ledger.json"))).toBe(true)
+        expect(await batchCommits(repo, batchId)).toBe(0)
+      } finally {
+        owner.kill()
+        await owner.exited
+      }
+      await rm(leftover)
+      expect(await runChild(root)).toEqual({ code: 0, output: "" })
+      expect(await batchCommits(repo, batchId)).toBe(1)
+    },
+  )
+
+  test("#given a half-written batch whose lazy part lacks a function #when maintenance runs #then the plan stays", async () => {
+    // given
+    const { root, identity, repo } = await memory()
+    const batchId = await halfWrittenBatch(identity, repo)
+    const failure = new TypeError("e is not a function")
+    // when
+    const pending = await reconcileAppliedFactsBatches({ identity, withWriterLock: () => Promise.reject(failure) })
+    // then
+    expect(pending).toBe(false)
+    expect(existsSync(join(identity.paths.facts, "applied", batchId, "ledger.json"))).toBe(true)
+    expect(await runChild(root)).toEqual({ code: 0, output: "" })
+    expect(await batchCommits(repo, batchId)).toBe(1)
+  })
+
+  test("#given a half-written batch #when its month file has an edit nobody committed #then the edit stays as it is", async () => {
+    // given
+    const { root, identity, repo } = await memory()
+    await applyFactsWithRetriesUnderLock({ identity, batchId: randomUUID(), records: [PROJECT], people: PEOPLE })
+    const preCommit = await installRejectingHook(repo.dir)
+    const batchId = randomUUID()
+    const records = [{ ...PROJECT, text: "The press moved to hall two." }]
+    await expect(applyFactsWithRetriesUnderLock({ identity, batchId, records, people: PEOPLE })).rejects.toThrow()
+    await rm(preCommit)
+    await writeFile(join(repo.dir, "notes", "unrelated.md"), "---\ndescription: Unrelated\n---\n\nbody\n")
+    await repo.commitWrite(["notes/unrelated.md"], "unrelated write", { agentId: identity.id, authorName: "Other" })
+    const path = join(repo.dir, "notes", "facts", "2026-10.md")
+    const edited = (await readFile(path, "utf8")) + "- typed by hand\n"
+    await writeFile(path, edited)
+    // when
+    await runChild(root)
+    // then
+    expect(await readFile(path, "utf8")).toBe(edited)
+    expect(await batchCommits(repo, batchId)).toBe(0)
+  })
+
+  test("#given a batch refused as a secret #when maintenance runs #then its text does not stay on disk", async () => {
+    // given
+    const { root, identity } = await memory()
+    const batchId = randomUUID()
+    const key = ["AKIA", "ABCDEFGHIJKLMNOP"].join("")
+    const records = [{ ...PROJECT, text: `The access key is ${key}.` }]
+    await expect(applyFactsWithRetriesUnderLock({ identity, batchId, records, people: PEOPLE })).rejects.toThrow()
+    // when
+    await runChild(root)
+    // then
+    expect(existsSync(join(identity.paths.facts, "applied", batchId))).toBe(false)
+  })
+
+  test("#given a half-written batch whose plan is damaged #when maintenance runs #then it is removed with a warning", async () => {
+    // given
+    const { root, identity, repo } = await memory()
+    const batchId = await halfWrittenBatch(identity, repo)
+    const envelope = join(identity.paths.facts, "applied", batchId)
+    const path = join(envelope, "ledger.json")
+    const ledger = JSON.parse(await readFile(path, "utf8"))
+    await writeFile(path, JSON.stringify({ ...ledger, applyRecovery: { ...ledger.applyRecovery, recordsHash: "0" } }))
+    // when
+    const run = await runChild(root)
+    // then
+    expect(run.output).toContain("ended without a commit")
+    expect(existsSync(envelope)).toBe(false)
+  })
 
   test.each(["missing", "outdated"])(
     "#given a half-written batch and a %s lazy runtime #when memory is reconciled #then it waits, and a working runtime finishes it",
@@ -239,4 +555,74 @@ describe("facts/applied recovery envelopes", () => {
     expect(await repo.head()).toBe(head)
     expect(existsSync(join(identity.paths.facts, "applied"))).toBe(false)
   }, 60_000)
+})
+
+// Lock state that crosses from the startup copy of memory-core to the onboarding copy (#18340).
+describe("facts/applied recovery across two bundled copies of memory-core", () => {
+  test("#given the memory-write lock is held through the startup copy #when the onboarding copy reconciles #then it tries three times and keeps the batch for a later run", async () => {
+    // given
+    const { root, identity, repo } = await memory()
+    const startup = await separateMemoryCore(root)
+    const batchId = await halfWrittenBatch(identity, repo)
+    const envelope = join(identity.paths.facts, "applied", batchId)
+    const writer = startup.memoryWriterLockPath(identity.paths.locks)
+    const attempts: number[] = []
+    const reconcile = () =>
+      reconcileAppliedFactsBatches({
+        identity,
+        async withWriterLock(operation, attempt) {
+          attempts.push(attempt)
+          return startup.withLock(writer, await startup.createLockRecord("memory-write"), operation)
+        },
+      })
+
+    // when
+    const pending = await startup.withLock(writer, await startup.createLockRecord("memory-write"), reconcile)
+
+    // then
+    expect(attempts).toEqual([1, 2, 3])
+    expect(pending).toBe(true)
+    expect(existsSync(join(envelope, "ledger.json"))).toBe(true)
+    expect(await batchCommits(repo, batchId)).toBe(0)
+    expect(await reconcile()).toBe(false)
+    expect(await batchCommits(repo, batchId)).toBe(1)
+    expect(existsSync(envelope)).toBe(false)
+  })
+
+  // Windows cannot tell whether anything still uses the lock, so there it stays and the batch waits.
+  const recovers = process.platform !== "win32"
+  test(`#given a dead writer and a stranded git lock #when the startup copy takes the writer lock over and the onboarding copy reconciles #then ${recovers ? "the git lock is removed and the batch commits" : "the git lock stays and the batch waits"}`, async () => {
+    // given
+    const { root, identity, repo } = await memory()
+    const startup = await separateMemoryCore(root)
+    const batchId = await halfWrittenBatch(identity, repo)
+    const envelope = join(identity.paths.facts, "applied", batchId)
+    const writer = startup.memoryWriterLockPath(identity.paths.locks)
+    const exited = Bun.spawn([process.execPath, "-e", ""])
+    expect(await exited.exited).toBe(0)
+    const dead = { ...(await startup.createLockRecord("memory-write")), pid: exited.pid, process_start: "unavailable" }
+    await writeFile(writer, JSON.stringify(dead))
+    const headLock = join(repo.dir, ".git", "HEAD.lock")
+    await writeFile(headLock, "")
+
+    // when
+    const pending = await reconcileAppliedFactsBatches({
+      identity,
+      async withWriterLock(operation) {
+        return startup.withLock(writer, await startup.createLockRecord("memory-write"), operation)
+      },
+    })
+
+    // then
+    expect(pending).toBe(!recovers)
+    expect(existsSync(headLock)).toBe(!recovers)
+    if (!recovers) {
+      expect(existsSync(join(envelope, "ledger.json"))).toBe(true)
+      expect(await batchCommits(repo, batchId)).toBe(0)
+      return
+    }
+    expect(await batchCommits(repo, batchId)).toBe(1)
+    expect(existsSync(envelope)).toBe(false)
+    expect(await repo.status()).toBe("")
+  })
 })

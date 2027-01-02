@@ -73,7 +73,8 @@ export function runOutcomeReceipt(
 ): MemoryReceiptInput {
   if (outcome === "merged") return runReceipt(ledger, "merged", { sha: extra.integrationSha, detail: extra.detail })
   if (outcome === "no_changes") {
-    const reason = extra.reason === "stale_dream" || extra.reason === "outdated_dream" ? extra.reason : undefined
+    const named = ["stale_dream", "outdated_dream", "reflection_off"]
+    const reason = extra.reason !== undefined && named.includes(extra.reason) ? extra.reason : undefined
     return runReceipt(ledger, "no_changes", { reason, detail: extra.detail })
   }
   return runReceipt(ledger, "failed", { reason: extra.reason ?? outcome, detail: extra.detail })
