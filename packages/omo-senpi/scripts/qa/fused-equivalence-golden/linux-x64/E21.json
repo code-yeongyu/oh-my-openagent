@@ -6936,7 +6936,7 @@
     {
      "type": "session",
      "version": 3,
-     "engineVersion": "2027.1.1",
+     "engineVersion": "2027.1.1-4",
      "id": "<uuid:1>",
      "timestamp": "<ts:entries.timestamp:1>",
      "cwd": "<sandbox>/work"

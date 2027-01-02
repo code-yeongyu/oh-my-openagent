@@ -1,6 +1,7 @@
 import type { CreateAgentSessionOptions, SessionManager, ToolDefinition } from "@code-yeongyu/senpi"
 
 import { BUILTIN_AGENTS, CURATED_READONLY_AGENT_NAMES } from "../../agents/builtin"
+import { CURATED_READONLY_TOOL_NAME } from "../../agents/builtin/curated-readonly-tool-name"
 import { childModelScope } from "../../child-model-scope"
 import type { KernelToolBindingRegistry } from "../../kernel-tools/bindings"
 import { senpiBarrel } from "../../lazy/senpi-barrel"
@@ -14,6 +15,9 @@ import { RunnerError } from "./runner-error"
 import { createRuntimeFallbackSettings } from "./runtime-fallback-settings"
 import { childStructuralToolNames } from "./host-tools"
 import { mergeChildCustomTools } from "./shared-tool-filter"
+
+// Older settings and task records call the curated tool `bash`, which is now reserved for the engine's shell.
+const ENGINE_SHELL_TOOL_NAME = "bash"
 
 export type BuildChildSessionOptionsInput = {
   readonly spec: ChildSpec
@@ -114,9 +118,10 @@ function liveBindingGuard(
 
 /**
  * Assemble the full CreateAgentSessionOptions for an in-process child: shared parent tools minus
- * the task/team family, member-scoped tools (the sanctioned bypass), the curated read-only bash
- * override, the allowlist on `tools`, the denylist on senpi's real deny field `excludeTools`
- * (`tools:` alone does NOT deny), runtime fallback settings, and model/auth/runtime passthroughs.
+ * the task/team family, member-scoped tools (the sanctioned bypass), the curated agents' restricted
+ * gh/curl tool in place of the shell, the allowlist on `tools`, the denylist on senpi's real deny
+ * field `excludeTools` (`tools:` alone does NOT deny), runtime fallback settings, and
+ * model/auth/runtime passthroughs.
  */
 export function buildChildSessionOptions(input: BuildChildSessionOptionsInput): CreateAgentSessionOptions {
   const { spec, sessionManager, uiOnlyToolNames } = input
@@ -132,7 +137,8 @@ export function buildChildSessionOptions(input: BuildChildSessionOptionsInput): 
   const toolAllowlist =
     floor === undefined
       ? spec.toolAllowlist
-      : floor.filter((name) => spec.toolAllowlist === undefined || spec.toolAllowlist.includes(name))
+      : floor.filter((name) => spec.toolAllowlist === undefined || namesCuratedTool(spec.toolAllowlist, name))
+  const toolDenylist = curated ? curatedToolDenylist(spec.toolDenylist) : spec.toolDenylist
   const kernelTools =
     input.revivedSessionPath === undefined
       ? buildChildKernelTools(spec, existingToolNames, liveBindingGuard(spec, input.kernelToolBindings))
@@ -145,7 +151,9 @@ export function buildChildSessionOptions(input: BuildChildSessionOptionsInput): 
   const customTools = curated
     ? [
         ...mergedCustomTools.filter(
-          (tool) => tool.name !== "bash" && (toolAllowlist?.includes(tool.name) || isWorkpoolYieldTool(tool)),
+          (tool) =>
+            tool.name !== CURATED_READONLY_TOOL_NAME &&
+            (toolAllowlist?.includes(tool.name) || isWorkpoolYieldTool(tool)),
         ),
         createCuratedReadonlyBashTool(spec.cwd),
       ]
@@ -193,6 +201,17 @@ export function buildChildSessionOptions(input: BuildChildSessionOptionsInput): 
         ...kernelTools.map((tool) => tool.name),
       ],
     }),
-    ...(spec.toolDenylist !== undefined && { excludeTools: [...spec.toolDenylist] }),
+    ...(toolDenylist !== undefined && { excludeTools: [...toolDenylist] }),
   }
+}
+
+/** Whether a curated agent's allowlist names `tool`, by its own name or by the restricted tool's old one. */
+function namesCuratedTool(list: readonly string[], tool: string): boolean {
+  return list.includes(tool) || (tool === CURATED_READONLY_TOOL_NAME && list.includes(ENGINE_SHELL_TOOL_NAME))
+}
+
+/** A curated child never gets the engine's shell, and a list that removed `bash` still removes the restricted tool. */
+function curatedToolDenylist(denylist: readonly string[] = []): readonly string[] {
+  const restricted = denylist.includes(ENGINE_SHELL_TOOL_NAME) ? [CURATED_READONLY_TOOL_NAME] : []
+  return [...new Set([...denylist, ENGINE_SHELL_TOOL_NAME, ...restricted])]
 }

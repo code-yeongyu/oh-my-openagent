@@ -7,7 +7,7 @@ import { loadPersonaAsset } from "./load"
 import { PERSONA_ASSET_FILENAMES } from "./manifest"
 
 describe("loadPersonaAsset", () => {
-  it("#given a persona already read #when its file leaves the tree #then the process keeps serving the same content", () => {
+  it("#given a persona already read #when its file leaves the tree #then a lazy copy serves the pinned content", async () => {
     // given
     const assetsDir = mkdtempSync(join(tmpdir(), "persona-cache-"))
     try {
@@ -17,8 +17,10 @@ describe("loadPersonaAsset", () => {
 
       // when
       rmSync(assetPath)
+      const lazy: typeof import("./load") = await import(join(import.meta.dir, "load.ts?extractor"))
 
       // then
+      expect(lazy.loadPersonaAsset(assetsDir, "kibitzer")).toBe("# kibitzer persona\n")
       expect(loadPersonaAsset(assetsDir, "kibitzer")).toBe("# kibitzer persona\n")
     } finally {
       rmSync(assetsDir, { recursive: true, force: true })
