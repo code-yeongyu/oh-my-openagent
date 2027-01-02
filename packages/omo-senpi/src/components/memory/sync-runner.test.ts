@@ -321,11 +321,12 @@ test("watchHeadLog warns instead of staying silent when arming keeps failing for
   const gitDir = join(root, ".git")
   await mkdir(join(gitDir, "logs"), { recursive: true })
   await writeFile(join(gitDir, "logs", "HEAD"), "0000 1111 commit 1\n")
+  let wakes = 0
   const warnings: string[] = []
   let attempts = 0
   const stop = watchHeadLog(
     gitDir,
-    () => undefined,
+    () => wakes++,
     (message) => warnings.push(message),
     () => {
       attempts += 1
@@ -333,8 +334,35 @@ test("watchHeadLog warns instead of staying silent when arming keeps failing for
     },
   )
   stop()
+  expect(wakes).toBe(0)
   expect(attempts).toBe(2)
   expect(warnings).toHaveLength(1)
+})
+
+test("watchHeadLog #18345 counts the rename only once when both replacement watches fail", async () => {
+  // given
+  const paths = await identity()
+  let rename: (() => void) | undefined
+  let wakes = 0
+  const warnings: string[] = []
+  let attempts = 0
+  const stop = watchHeadLog(
+    join(paths.repo, ".git"),
+    () => wakes++,
+    (warning) => warnings.push(warning),
+    (_path, _options, event) => {
+      if (++attempts > 1) throw new Error("cannot watch")
+      rename = () => event("rename")
+      return trackedWatcher() as unknown as FSWatcher
+    },
+  )
+  // when
+  rename?.()
+  stop()
+  // then
+  expect(attempts).toBe(3)
+  expect(warnings).toHaveLength(1)
+  expect(wakes).toBe(1)
 })
 
 test("watchHeadLog #18345 warns and wakes once when a new reflog cannot be watched", async () => {

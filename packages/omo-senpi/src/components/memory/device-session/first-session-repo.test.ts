@@ -527,6 +527,205 @@ describe("an account change while sync waits for the memory repository (#13624)"
 })
 
 describe("first commit boundary (#18345)", () => {
+  function offlineSession(subscribe: () => () => void): SyncSession {
+    const offline = async (): Promise<never> => {
+      throw new Error("offline")
+    }
+    const session: SyncSession = {
+      space: "01".repeat(16),
+      verifier: { verifyEntry: offline, verifySnapshot: offline },
+      sealer: { seal: offline, limitBytes: 1024, recordBytes: () => 0 },
+      transport: {
+        pull: offline,
+        download: offline,
+        reserve: offline,
+        upload: offline,
+        append: offline,
+        subscribe,
+      },
+    }
+    return session
+  }
+
+  for (const stage of [
+    "account",
+    "runtime",
+    "desktop",
+    "file wake",
+    "first load",
+    "first join",
+    "first create",
+    "retry load",
+    "retry join",
+    "retry create",
+  ]) {
+    test(`#given release during ${stage} #when the commit is readable #then the engine starts and flushes once`, async () => {
+      const { paths, projectDir } = await freshDevice()
+      git(projectDir, "init", "-q", "-b", "main", paths.repo)
+      const committed = ["account", "runtime", "desktop"].includes(stage)
+      if (committed) firstCommit(paths.repo)
+      const paused = Promise.withResolvers<void>()
+      const resume = Promise.withResolvers<void>()
+      const pause = async (at: string) => {
+        if (stage !== at) return
+        paused.resolve()
+        await resume.promise
+      }
+      const pending = new Set<() => void>()
+      let wake: (() => void) | undefined
+      let reads = 0,
+        loads = 0,
+        checks = 0,
+        opened = 0,
+        starts = 0,
+        subscriptions = 0,
+        flushes = 0,
+        idle = 0
+      let signedOut = false
+      let pass = "first"
+      const cli = signedInCli()
+      const session = offlineSession(() => {
+        starts++
+        subscriptions++
+        return () => subscriptions--
+      })
+      const runner = createSyncRunner({
+        logger: {
+          info: (line) => {
+            if (line === SYNC_IDLE_NO_DEVICE_SESSION) idle++
+          },
+          warn: () => undefined,
+          error: () => undefined,
+        },
+        timers: {
+          setTimeout: (run) => {
+            pending.add(run)
+            return run as unknown as ReturnType<typeof setTimeout>
+          },
+          clearTimeout: (handle) => pending.delete(handle as unknown as () => void),
+        },
+        resolveSession: createDeviceSessionResolver({
+          pinDir: join(projectDir, "pins"),
+          source: async () => {
+            if (signedOut) return null
+            await pause(++reads === 1 ? "account" : "file wake")
+            if (stage !== "desktop") return cli
+            return {
+              kind: "desktop",
+              signal: cli.signal,
+              descriptor: { accountId: "account" },
+              isCurrent: async () => {
+                await pause("desktop")
+                return true
+              },
+            } as unknown as DeviceAccount
+          },
+          loadRuntime: async () => {
+            loads++
+            await pause(committed ? "runtime" : pass + " load")
+            return {
+              ...realSpaceRuntime([]),
+              repoHasCommit: (repo) => {
+                checks++
+                return repoHasCommit(repo)
+              },
+              openAccountSession: async () => {
+                opened++
+                return { ok: true, session }
+              },
+            }
+          },
+          joinedRepo: {
+            joined: async () => {
+              await pause(pass + " join")
+              return true
+            },
+            create: async () => pause(pass + " create"),
+          },
+          watchFirstCommit: (_repo, notify, ready) => {
+            wake = () => {
+              if (ready()) notify()
+            }
+            return () => {
+              wake = undefined
+            }
+          },
+        }),
+        open: async (options) => {
+          const device = await openDeviceSync({ ...options, clock: { now: () => 0, after: () => () => undefined } })
+          if (!device) throw new Error("lease unavailable")
+          return {
+            ...device,
+            close: async (options) => {
+              if (options?.flushLocal) flushes++
+              await device.close(options)
+            },
+          }
+        },
+        watchHead: () => () => undefined,
+      })
+      const acquire = () => runner.acquire("agent", paths, { enabled: true })
+      const acquiring = acquire()
+      if (stage.startsWith("retry") || stage === "file wake") {
+        await acquiring
+        pass = "retry"
+        if (stage === "file wake") {
+          firstCommit(paths.repo)
+          wake?.()
+        } else pending.values().next().value?.()
+      }
+      await paused.promise
+      if (!committed && stage !== "file wake") firstCommit(paths.repo)
+      const releasing = runner.release(paths.repo)
+      resume.resolve()
+      await Promise.all([acquiring, releasing])
+      const idleBefore = idle
+      signedOut = true
+      await acquire()
+      await runner.release(paths.repo)
+      expect({
+        opened,
+        starts,
+        flushes,
+        subscriptions,
+        idleBefore,
+        idle,
+        timers: pending.size,
+        watching: !!wake,
+      }).toEqual({
+        opened: 1,
+        starts: 1,
+        flushes: 1,
+        subscriptions: 0,
+        idleBefore: 0,
+        idle: 1,
+        timers: 0,
+        watching: false,
+      })
+      if (stage === "file wake") expect({ reads, loads, checks }).toEqual({ reads: 2, loads: 2, checks: 6 })
+      else if (stage.startsWith("retry")) expect({ reads, loads, checks }).toEqual({ reads: 2, loads: 3, checks: 7 })
+      else expect({ reads, loads, checks }).toEqual({ reads: 1, loads: 1, checks: 2 })
+    })
+  }
+
+  test("#given a disappearing commit #when the second Git check fails #then binding waits", async () => {
+    const { paths, projectDir } = await freshDevice()
+    git(projectDir, "init", "-q", paths.repo)
+    let checks = 0
+    const opened: string[] = []
+    const resolve = createDeviceSessionResolver({
+      pinDir: join(projectDir, "pins"),
+      source: countingSource().source,
+      loadRuntime: async () => ({ ...realSpaceRuntime(opened), repoHasCommit: () => ++checks === 1 }),
+      watchFirstCommit: () => () => undefined,
+    })
+    const result = await resolve({ identity: "agent", paths, space: { profile: null, projectDir } }).catch(
+      (error) => error,
+    )
+    expect(isSyncSessionDeferred(result)).toBe(true)
+    expect(opened).toEqual([])
+  })
+
   for (const timing of ["queued", "synchronous"]) {
     test(`#given a committed repository #when account abort is ${timing} in subscribe #then release frees the lease`, async () => {
       const { paths, projectDir } = await freshDevice()
@@ -535,27 +734,12 @@ describe("first commit boundary (#18345)", () => {
       const account = new AbortController()
       let subscriptions = 0
       let watches = 0
-      const offline = async (): Promise<never> => {
-        throw new Error("offline")
-      }
-      const session: SyncSession = {
-        space: "01".repeat(16),
-        verifier: { verifyEntry: offline, verifySnapshot: offline },
-        sealer: { seal: offline, limitBytes: 1024, recordBytes: () => 0 },
-        transport: {
-          pull: offline,
-          download: offline,
-          reserve: offline,
-          upload: offline,
-          append: offline,
-          subscribe: () => {
-            subscriptions++
-            if (timing === "queued") queueMicrotask(() => account.abort())
-            else account.abort()
-            return () => subscriptions--
-          },
-        },
-      }
+      const session = offlineSession(() => {
+        subscriptions++
+        if (timing === "queued") queueMicrotask(() => account.abort())
+        else account.abort()
+        return () => subscriptions--
+      })
       const devices: DeviceSync[] = []
       const runner = createSyncRunner({
         logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
@@ -616,6 +800,7 @@ describe("last release while waiting for the first commit (#18345)", () => {
     let watches = 0
     let checks = 0
     let reads = 0
+    let passes = 0
     const opened: string[] = []
     const account = signedInCli()
     const retryWork = {
@@ -671,6 +856,7 @@ describe("last release while waiting for the first commit (#18345)", () => {
         clearTimeout: (handle) => timers.delete(handle as unknown as number),
       },
       resolveSession: (request) => {
+        passes++
         const pending = done[reads]
         const result = resolve(request)
         return pending ? result.finally(pending.resolve) : result
@@ -680,6 +866,16 @@ describe("last release while waiting for the first commit (#18345)", () => {
       retryWork,
       acquire: () => runner.acquire("agent", paths, { enabled: true }),
       release: () => runner.release(repo),
+      drainRetry: () => {
+        expect(watches).toBe(0)
+        expect(lateChecks.size).toBe(0)
+        expect(timers.size).toBe(1)
+        const before = { passes, reads, checks }
+        for (const run of [...timers.values()]) run()
+        expect({ passes, reads, checks }).toEqual(before)
+        expect(timers.size).toBe(0)
+      },
+      arms: () => events.length,
       state: () => ({ watches, timers: timers.size, reads }),
       done: (index: number) => done[index]?.promise,
       resume: () => runner.resumeIdle(),
@@ -734,6 +930,7 @@ describe("last release while waiting for the first commit (#18345)", () => {
       await sync.done(1)
       const state = sync.state()
       await sync.release()
+      sync.drainRetry()
       expect(sync.afterWrite()).toEqual({ watches: 0, timers: 0, laterChecks: 0, signedOut: false })
       expect(state).toEqual({ watches: 1, timers: 1, reads: 1 })
     })
@@ -748,10 +945,12 @@ describe("last release while waiting for the first commit (#18345)", () => {
       await sync.release()
       expect(sync.state()).toEqual({ watches: 1, timers: 1, reads: 1 })
       await sync.release()
+      sync.drainRetry()
       expect(sync.afterWrite()).toEqual({ watches: 0, timers: 0, laterChecks: 0, signedOut: false })
       await sync.acquire()
       expect(sync.state().reads).toBe(2)
       await sync.release()
+      sync.drainRetry()
     })
   }
 
@@ -762,12 +961,16 @@ describe("last release while waiting for the first commit (#18345)", () => {
     const releasing = sync.release()
     await sync.fireTimer()
     await Promise.all([acquiring, releasing])
+    sync.drainRetry()
     await sync.acquire()
+    const arms = sync.arms()
     read.resolve()
     await sync.done(0)
+    expect(sync.arms()).toBe(arms)
     expect(sync.state()).toEqual({ watches: 1, timers: 1, reads: 2 })
     expect(sync.afterWrite().laterChecks).toBe(1)
     await sync.release()
+    sync.drainRetry()
     expect(sync.afterWrite()).toEqual({ watches: 0, timers: 0, laterChecks: 0, signedOut: false })
   })
 
@@ -782,8 +985,10 @@ describe("last release while waiting for the first commit (#18345)", () => {
       await sync.fireTimer()
       expect(sync.state()).toEqual({ watches: 0, timers: 0, reads: 2 })
       const finish = async () => {
+        const arms = sync.arms()
         read.resolve()
         await sync.done(0)
+        expect(sync.arms()).toBe(arms)
       }
       if (order === "before resume") {
         await finish()
@@ -798,6 +1003,7 @@ describe("last release while waiting for the first commit (#18345)", () => {
       if (order === "after resume" || twice) await finish()
       await sync.release()
       if (order === "after release") await finish()
+      sync.drainRetry()
       expect(sync.afterWrite()).toEqual({ watches: 0, timers: 0, laterChecks: 0, signedOut: false })
     })
   }
@@ -810,8 +1016,10 @@ describe("last release while waiting for the first commit (#18345)", () => {
     await acquiring
     await sync.fireTimer()
     expect(sync.state()).toEqual({ watches: 1, timers: 1, reads: 2 })
+    const arms = sync.arms()
     read.resolve()
     await sync.done(0)
+    expect(sync.arms()).toBe(arms)
     await sync.commit()
     await sync.release()
     expect(sync.afterWrite()).toEqual({ watches: 0, timers: 0, laterChecks: 0, signedOut: false })
@@ -831,6 +1039,7 @@ describe("last release while waiting for the first commit (#18345)", () => {
     await sync.done(1)
     first.resolve()
     await sync.done(0)
+    expect(sync.arms()).toBe(0)
     expect(sync.state()).toEqual({ watches: 0, timers: 1, reads: 2 })
     await sync.fireTimer()
     await sync.done(2)

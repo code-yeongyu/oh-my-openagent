@@ -98,7 +98,6 @@ export function launchStart<T>(
   let failures = state.failures
   let stage = "account read"
   const wait = new AbortController()
-  let cancelRetry: (() => void) | undefined
   let replaced = false
   let wake: AbortSignal | undefined
   // A new backoff step says why sync waits; at the cap every pass is silent but one reminder per 15 minutes.
@@ -177,11 +176,7 @@ export function launchStart<T>(
       })
     return null
   })
-  const cancelWait = (): void => {
-    cancelRetry?.()
-    wait.abort()
-  }
-  const held: HeldStart<T> = { users, ready, retryPending: () => retrying, cancelWait }
+  const held: HeldStart<T> = { users, ready, retryPending: () => retrying, cancelWait: () => wait.abort() }
   const relaunch = (): void => {
     if (!launch.current(held)) return
     // A start that never settles must not pile up passes: past the limit the next one waits for a replaced one to end.
@@ -205,14 +200,11 @@ export function launchStart<T>(
   }
   // The next pass starts after the backoff, or as soon as a deferral's wake signal aborts.
   void ready.then(() => {
-    if (!retrying || !launch.current(held)) return
-    cancelRetry = (): void => {
+    if (!retrying) return
+    const retry = (): void => {
       launch.timers.clearTimeout(timer)
       wake?.removeEventListener("abort", retry)
-      cancelRetry = undefined
-    }
-    const retry = (): void => {
-      cancelWait()
+      wait.abort()
       relaunch()
     }
     const timer = launch.timers.setTimeout(retry, state.retryMs)

@@ -451,7 +451,6 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
     const pending = closing.get(repo)
     if (pending !== undefined) await awaitPreviousClose(pending, held.identity)
     if (repos.get(repo) !== held) return
-    held.cancelWait()
     const resumed = launch(held.identity, held.paths, held.space, held.users)
     repos.set(repo, resumed)
     if ((await resumed.ready) !== null) options.onStatusChange?.(repo)
