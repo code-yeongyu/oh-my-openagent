@@ -93,7 +93,10 @@ idle retained session is 30 minutes, but OmO's launch path sets
 `SENPI_RPC_SESSION_IDLE_EVICTION_MS` to the idle-exit window, so both are 15 minutes by
 default. `omo daemon run --pinned` starts the operator host with no idle exit at all
 (`SENPI_RPC_HOST_COLD_START=persistent` on that ensure only); the always-on session host unit runs it
-([remote sessions](remote-sessions.md#session-host-unit-and-cold-wake)). A task host started from one of its
+([remote sessions](remote-sessions.md#session-host-unit-and-cold-wake)). On Linux, systemd can still end that host when
+the user's last login closes; `run --pinned` says so on stderr when the user does not linger. Lingering
+(`loginctl enable-linger`) counts for a host started after it: stop the running one with `omo daemon stop --drain` and run
+`omo daemon run --pinned` again. A task host started from one of its
 sessions drops that variable and idles out as usual. A longer inherited eviction window is kept. The trade-off, measured in the cost
 section below: a departed parent's own host idles out even when other clients stay
 connected elsewhere, while the previous release's single host, kept alive by any other

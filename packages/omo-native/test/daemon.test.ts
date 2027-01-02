@@ -379,6 +379,30 @@ describe("omo daemon", () => {
       expect(stdout.text()).toContain(part)
   })
 
+  test.each([
+    ["linux", false, true],
+    ["linux", true, false],
+    ["darwin", false, false],
+  ] as const)("a pinned run on %s, user lingers: %s, warns: %s", async (platform, lingers, warns) => {
+    const { pluginRoot, agentDir } = workspace()
+    const stderr = capture()
+
+    const exitCode = await runDaemonCommand(["run", "--pinned"], {
+      engine: fakeEngine({ exitCode: 0, stdout: JSON.stringify({ action: "start", pid: 9 }) }),
+      pluginRoot,
+      agentDir,
+      env: {},
+      stdout: capture(),
+      stderr,
+      platform,
+      lingers: () => lingers,
+      threadSdk: warmingSdk().threadSdk,
+    })
+
+    expect(exitCode).toBe(0)
+    expect(stderr.text().includes("loginctl enable-linger")).toBe(warns)
+  })
+
   test("--foreground fails clearly because the adopted engine always detaches", () => {
     const { pluginRoot, agentDir } = workspace()
     const engine = fakeEngine({ exitCode: 0, stdout: JSON.stringify({ action: "start", pid: 9 }) })
