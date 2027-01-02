@@ -52,6 +52,37 @@ describe("createHashlineEditTool", () => {
     expect(result).toBe(`Updated ${filePath}`)
   })
 
+  it("reports the lines the diff shows when an edit swaps two lines", async () => {
+    //#given
+    const filePath = path.join(tempDir, "test.txt")
+    fs.writeFileSync(filePath, "alpha\nbeta\ngamma\n")
+    const metadata = mock((_value: unknown) => {})
+
+    //#when
+    await tool.execute(
+      {
+        filePath,
+        edits: [
+          {
+            op: "replace",
+            pos: `1#${computeLineHash(1, "alpha")}`,
+            end: `2#${computeLineHash(2, "beta")}`,
+            lines: ["beta", "alpha"],
+          },
+        ],
+      },
+      { ...createMockContext(), metadata },
+    )
+
+    //#then
+    expect(fs.readFileSync(filePath, "utf-8")).toBe("beta\nalpha\ngamma\n")
+    expect(metadata).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({ filediff: expect.objectContaining({ additions: 1, deletions: 1 }) }),
+      }),
+    )
+  })
+
   it("applies ranged replace and anchored append", async () => {
     //#given
     const filePath = path.join(tempDir, "test.txt")

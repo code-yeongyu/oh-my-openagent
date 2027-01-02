@@ -1,11 +1,31 @@
 /// <reference types="bun-types" />
 import { describe, expect, it } from "bun:test"
 import { parsePatch } from "diff"
-import { generateUnifiedDiff } from "./diff-utils"
+import { countLineDiffs, generateUnifiedDiff } from "./diff-utils"
 
 function createNumberedLines(totalLineCount: number): string {
   return Array.from({ length: totalLineCount }, (_, index) => `line ${index + 1}`).join("\n")
 }
+
+describe("countLineDiffs", () => {
+  it.each([
+    { name: "two lines swapped", before: "a\nb\n", after: "b\na\n", additions: 1, deletions: 1 },
+    {
+      name: "a block of three lines moved",
+      before: "a\nb\nc\n1\n2\n3\n4\n",
+      after: "1\n2\n3\n4\na\nb\nc\n",
+      additions: 3,
+      deletions: 3,
+    },
+    { name: "one of several equal lines moved", before: "x\nx\ny\n", after: "x\ny\nx\n", additions: 1, deletions: 1 },
+    { name: "a line inserted", before: "a\nc\n", after: "a\nb\nc\n", additions: 1, deletions: 0 },
+    { name: "a line deleted", before: "a\nb\nc\n", after: "a\nc\n", additions: 0, deletions: 1 },
+    { name: "lines that look like file headers", before: "-- a\n", after: "++ b\n", additions: 1, deletions: 1 },
+    { name: "no change", before: "a\n", after: "a\n", additions: 0, deletions: 0 },
+  ])("#given $name #then the counts match the diff", ({ before, after, additions, deletions }) => {
+    expect(countLineDiffs(generateUnifiedDiff(before, after, "test.ts"))).toEqual({ additions, deletions })
+  })
+})
 
 describe("generateUnifiedDiff", () => {
   describe("#given OpenCode compatibility format", () => {

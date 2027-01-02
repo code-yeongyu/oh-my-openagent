@@ -40,7 +40,7 @@ function buildSuccessMeta(
   deduplicatedEdits: number,
 ) {
   const unifiedDiff = generateUnifiedDiff(beforeContent, afterContent, effectivePath)
-  const { additions, deletions } = countLineDiffs(beforeContent, afterContent)
+  const { additions, deletions } = countLineDiffs(unifiedDiff)
   const beforeLines = beforeContent.split("\n")
   const afterLines = afterContent.split("\n")
   const maxLength = Math.max(beforeLines.length, afterLines.length)
