@@ -36,7 +36,7 @@ export async function sweepReflectionRunOrphans(context: ReflectionOrphanSweepCo
   try {
     liveRunIds = await collectLiveRunIds(context)
   } catch (error) {
-    if (context.deferOnSchedulerContention && error instanceof LockContentionError) return
+    if (context.deferOnSchedulerContention && LockContentionError.is(error)) return
     throw error
   }
   context.signal?.throwIfAborted()

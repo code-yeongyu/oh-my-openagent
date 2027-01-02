@@ -42,7 +42,7 @@ export async function withRunFinalizationClaim<T>(
       { waitTimeoutMs: 5_000 },
     )
   } catch (error) {
-    if (!(error instanceof LockContentionError)) throw error
+    if (!LockContentionError.is(error)) throw error
     const terminal = await readTerminalRun(runDir, runId)
     return terminal === undefined ? { status: "busy" } : { status: "terminal", value: terminal }
   }

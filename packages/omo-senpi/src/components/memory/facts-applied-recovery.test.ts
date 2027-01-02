@@ -171,6 +171,40 @@ describe("facts/applied recovery envelopes", () => {
     expect(await repo.status()).toBe("")
   })
 
+  test("#given a half-written batch #when a maintenance pass fails for another reason #then the plan stays, new facts are not held up, and a later pass commits once", async () => {
+    // given
+    const { root, identity, repo } = await memory()
+    const batchId = await halfWrittenBatch(identity, repo)
+    const envelope = join(identity.paths.facts, "applied", batchId)
+    const preCommit = await installRejectingHook(repo.dir)
+    // when
+    const failed = await runChild(root)
+    // then
+    expect(failed.code, failed.output).toBe(0)
+    expect(failed.output).toContain(batchId)
+    expect(JSON.parse(await readFile(join(envelope, "ledger.json"), "utf8")).applyRecovery).toBeDefined()
+    expect(await batchCommits(repo, batchId)).toBe(0)
+    await rm(preCommit)
+    expect(await runChild(root)).toEqual({ code: 0, output: "" })
+    expect(await batchCommits(repo, batchId)).toBe(1)
+    expect(existsSync(envelope)).toBe(false)
+  })
+
+  test("#given a half-written batch whose plan is damaged #when maintenance runs #then it is removed with a warning", async () => {
+    // given
+    const { root, identity, repo } = await memory()
+    const batchId = await halfWrittenBatch(identity, repo)
+    const envelope = join(identity.paths.facts, "applied", batchId)
+    const path = join(envelope, "ledger.json")
+    const ledger = JSON.parse(await readFile(path, "utf8"))
+    await writeFile(path, JSON.stringify({ ...ledger, applyRecovery: { ...ledger.applyRecovery, recordsHash: "0" } }))
+    // when
+    const run = await runChild(root)
+    // then
+    expect(run.output).toContain("ended without a commit")
+    expect(existsSync(envelope)).toBe(false)
+  })
+
   test.each(["missing", "outdated"])(
     "#given a half-written batch and a %s lazy runtime #when memory is reconciled #then it waits, and a working runtime finishes it",
     async (runtime) => {

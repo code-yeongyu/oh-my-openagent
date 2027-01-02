@@ -23,7 +23,8 @@ export class LockContentionError extends Error {
   readonly retriable = true
 
   static is(error: unknown): error is LockContentionError {
-    return error instanceof Error && LOCK_CONTENTION in error
+    // Copies up to 5.1.213 carry only the name. An update can leave one running beside this one.
+    return error instanceof Error && (LOCK_CONTENTION in error || error.name === "LockContentionError")
   }
 
   constructor(
