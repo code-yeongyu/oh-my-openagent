@@ -21,6 +21,8 @@ const SESSION_IDS = [
   "ses_cleanup_default",
   "ses_cleanup_resume",
   "ses_cleanup_prompt_fail",
+  "ses_cleanup_retain_task",
+  "ses_cleanup_retain_continuation",
 ] as const
 const parentContext = { sessionID: "parent-session", messageID: "parent-message" }
 const toolContext: ToolContextWithMetadata = {
@@ -44,7 +46,11 @@ function createClient(promptAsync = mock(async () => ({}))) {
   return { client, deleteSession }
 }
 
-function createExecutorContext(client: OpencodeClient, taskCleanupDelayMs?: number): ExecutorContext {
+function createExecutorContext(
+  client: OpencodeClient,
+  taskCleanupDelayMs?: number,
+  retainFinishedSessions?: boolean,
+): ExecutorContext {
   return unsafeTestValue<ExecutorContext>({
     client,
     directory: "/tmp",
@@ -52,6 +58,7 @@ function createExecutorContext(client: OpencodeClient, taskCleanupDelayMs?: numb
       assertCanSpawn: async () => ({ rootSessionID: "parent-session", parentDepth: 0, childDepth: 1 }),
     },
     taskCleanupDelayMs,
+    retainFinishedSessions,
   })
 }
 
@@ -192,5 +199,48 @@ describe("sync cleanup delay threading", () => {
     )
 
     expect(pendingTimers().slice(-1)[0]?.delay).toBe(120000)
+  })
+
+  test("#when a sync task completes with retention enabled #then no deletion is scheduled", async () => {
+    const sessionID = SESSION_IDS[4]
+    const { client, deleteSession } = createClient()
+
+    await executeSyncTask(
+      { description: "test task", prompt: "test prompt", run_in_background: false, load_skills: [] },
+      toolContext,
+      createExecutorContext(client, 120000, true),
+      parentContext,
+      "test-agent",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      createSyncTaskDeps(sessionID),
+    )
+
+    expect(pendingTimers()).toHaveLength(0)
+    expect(deleteSession).not.toHaveBeenCalled()
+  })
+
+  test("#when a continuation completes with retention enabled #then no deletion is scheduled", async () => {
+    const sessionID = SESSION_IDS[5]
+    const { client, deleteSession } = createClient()
+
+    await executeSyncContinuation(
+      {
+        task_id: sessionID,
+        description: "test continuation",
+        prompt: "continue",
+        run_in_background: false,
+        load_skills: [],
+      },
+      toolContext,
+      createExecutorContext(client, 120000, true),
+      parentContext,
+      continuationDeps,
+    )
+
+    expect(pendingTimers()).toHaveLength(0)
+    expect(deleteSession).not.toHaveBeenCalled()
   })
 })
