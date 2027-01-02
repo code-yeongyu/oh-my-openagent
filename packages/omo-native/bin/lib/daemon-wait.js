@@ -48,7 +48,7 @@ export async function finalInventory(host, endpoints) {
     if (ownership === "terminal" || ownership === "stale") continue
     const index = result.findIndex((entry) => entry.socket === row.socket && entry.outcome !== "terminal")
     const pid = row.generations.find((g) => g.alive)?.pid ?? row.pid
-    const reason = `live at final inventory${pid ? ` (pid ${pid})` : ""}`
+    const reason = `live at final inventory${pid ? ` (pid ${pid})` : ""}; run the stop again`
     if (index < 0) result.push({ socket: row.socket, outcome: "refused", reason })
     else result[index] = unconfirmed(result[index], "refused", reason)
   }

@@ -78,7 +78,7 @@ export function hostHelp(args) {
             `usage: omo daemon stop ${daemon.stop[0]}`,
             "Windows, macOS and Linux: omo daemon stop --all --force [--wait] [--json] confirms a hard stop across this agent directory.",
             "First list all hosts with omo daemon status --include-workers.",
-            "With --wait, a live host in the final inventory, even a new one, means exit 3.",
+            "With --wait, a live host in the final inventory, even a new one, means exit 3: run the command again.",
             "Without --wait, signalled does not mean exited. Terminal endpoints are never targeted.",
             "On POSIX, --drain lets work finish and cannot be combined with --force.",
           ]

@@ -86,9 +86,10 @@ After the individual exit checks, `--wait` reads the whole inventory again.
 If a host answers, has live generations or holds live claims, the command
 names it and exits 3. This includes a replacement at the same socket and a
 new host that appeared during the wait. The final check sends no more stops:
-those hosts may belong to work that started after the request. A refusal,
-partial stop or unconfirmed exit also returns a nonzero code. Add `--json`
-for per-endpoint results.
+those hosts may belong to work that started after the request. A script that
+needs every host gone should close what starts them and run the same command
+again until it exits 0. A refusal, partial stop or unconfirmed exit also
+returns a nonzero code. Add `--json` for per-endpoint results.
 Check inventory again for unproven or denied processes. Do not kill by PID alone.
 Stopping a host does not delete retained sessions or prevent another client from
 starting a host and resuming work.
@@ -408,7 +409,8 @@ may keep working for minutes. Follow these steps in order:
    600`, and require exit 0. It waits until every generation of every endpoint is
    `alive: false` and every endpoint's `claims_live` is 0. A draining host can
    refuse connections while it still owns work. The final inventory also
-   checks for hosts that still answer or have come back.
+   checks for hosts that still answer or have come back. If it names one, close
+   what started it and repeat this step.
    Before sending any stop, the command checks the host inventory. If it is
    incomplete or a live host has no usable socket, the command exits 3 without
    stopping any hosts. Inspect `omo daemon status --json` before retrying.
