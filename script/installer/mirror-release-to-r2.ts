@@ -112,7 +112,7 @@ async function main(): Promise<void> {
       log(`checking ${key}`)
       if (await store.exists(key)) {
         log(`comparing existing ${key} (${asset.size} B)`)
-        const stored = await sha256Object(store, key)
+        const stored = await sha256Object(store, key, asset.size)
         if (stored.sha256 !== asset.sha256)
           throw new MirrorPlanError(
             `${key} already holds different bytes (${stored.sha256}); refusing to overwrite an immutable object`,
@@ -134,7 +134,7 @@ async function main(): Promise<void> {
     await inBatches(plan, UPLOAD_CONCURRENCY, async (asset) => {
       const key = `releases/v${version}/${asset.name}`
       log(`reading back ${key}`)
-      const stored = await sha256Object(store, key)
+      const stored = await sha256Object(store, key, asset.size)
       if (stored.sha256 !== asset.sha256 || stored.size !== asset.size) {
         throw new MirrorPlanError(`read-back mismatch for ${asset.name}: ${stored.sha256}/${stored.size}`)
       }
