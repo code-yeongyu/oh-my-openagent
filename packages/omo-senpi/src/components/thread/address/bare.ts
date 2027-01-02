@@ -215,13 +215,21 @@ function fileHere(
   const elsewhere = book.entries.filter((entry) => entry.thread_id === thread)
   if (elsewhere.length === 0) {
     const silent = silentDevices(account, text)
-    if (silent.length > 0)
+    if (silent.length > 0) {
+      // When this device is approved to use the local session file, check if this device was the last holder.
+      // If so, allow it; otherwise refuse listing_incomplete (defect b from #17692).
+      if (opts.file_here === "local") {
+        const lastHere = account.lastHolder(thread)
+        if (lastHere === undefined || lastHere.device === account.here)
+          return found(here, opts.all_scope)
+      }
       return toolRefusal(
         devicesSilent(
           "listing_incomplete",
           silent.map((id) => ({ id, name: deviceNameOf(account)(id) ?? id })),
         ),
       )
+    }
     // #15277: the listing names no holder, but a device that did not list in full this round held the id before (its
     // rows left the listing cache, or it left the roster). The copy here may be stale: name both, pick neither.
     const gone = account.lastHolder(thread)
