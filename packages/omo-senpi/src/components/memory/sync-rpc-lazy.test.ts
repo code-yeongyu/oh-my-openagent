@@ -53,6 +53,7 @@ test("#given the shipped extension #when the first sync verb is called #then eag
       "disable",
       "enable",
       "features",
+      "keys",
       "pending",
       "recover",
       "status",

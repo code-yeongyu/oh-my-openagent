@@ -1,3 +1,4 @@
+import { isAgreementFile } from "../memfs/agreement-paths"
 import { posix } from "node:path"
 import { FRONTMATTER_RE } from "../memfs/frontmatter-scalar"
 
@@ -18,6 +19,7 @@ export interface LinkTargets {
  * the old folder so they keep their targets. Fenced and inline code is quoted example text and stays as written.
  */
 export function repointLinks(path: string, content: string, targets: LinkTargets, movedFrom?: string): string {
+  if (isAgreementFile(path) || (movedFrom && isAgreementFile(movedFrom))) return content
   const match = FRONTMATTER_RE.exec(content)
   const bodyStart = match === null ? 0 : content.length - (match[2] ?? "").length
   let fence: { readonly char: string; readonly length: number } | undefined
@@ -55,7 +57,13 @@ function repointSegment(path: string, text: string, targets: LinkTargets, movedF
     const anchor = anchorParts.length > 0 ? `#${anchorParts.join("#")}` : ""
     if (!isRepoRelative(target)) return whole
     const resolved = posix.normalize(target)
-    if (escapes(resolved) || resolves(resolved, targets.live, true)) return whole
+    if (
+      isAgreementFile(resolved) ||
+      isAgreementFile(resolved + ".md") ||
+      escapes(resolved) ||
+      resolves(resolved, targets.live, true)
+    )
+      return whole
     const exact = targets.removed.get(resolved)
     const successor = exact ?? targets.removed.get(`${resolved}.md`)
     if (successor === undefined) return whole
@@ -76,7 +84,7 @@ function repointSegment(path: string, text: string, targets: LinkTargets, movedF
     const anchor = anchorParts.length > 0 ? `#${anchorParts.join("#")}` : ""
     // The link's own target is where it resolved when written: from the note's old folder when the note moved.
     const original = posix.normalize(posix.join(posix.dirname(movedFrom ?? path), destinationPath))
-    if (escapes(original)) return whole
+    if (isAgreementFile(original) || escapes(original)) return whole
     const successor = targets.removed.get(original)
     if (successor?.kind === "removed") return label
     const nextTarget =

@@ -1,5 +1,12 @@
-import { AGREEMENTS_PATH } from "../agreements/types"
-import { renderAgreementsSection } from "../agreements/render"
+import { isAgreementLog } from "../memfs/agreement-paths"
+import {
+  AGREEMENT_RULES_VERSION,
+  AGREEMENTS_PATH,
+  AGREEMENTS_LOG_PATH,
+  DEFAULT_AGREEMENTS_POLICY,
+} from "../agreements/types"
+import { calculate } from "../agreements/images"
+import { agreementSection } from "./agreement-section"
 import type { GitMemoryRepo } from "../git"
 import { isMemoryExpired, memoryExpiresAtMs } from "../memfs/expiry"
 import { parseMemoryFile } from "../memfs/frontmatter"
@@ -18,6 +25,7 @@ const REMINDER =
 
 export interface CompileMemoryBlockOptions {
   agentId: string
+  agreementThreshold?: number | undefined
   /** Bounds `<external_projection>`; omitted means `DEFAULT_EXTERNAL_PROJECTION_LIMITS`. */
   projection?: ExternalProjectionLimits
 }
@@ -60,6 +68,7 @@ export async function compileMemoryBlockWithReads(
   options: CompileMemoryBlockOptions,
   asOfMs: number = Date.now(),
   loadRenderer = loadExternalProjectionRenderer,
+  agreementNow = asOfMs,
 ): Promise<{
   readonly block: string
   readonly degraded: readonly string[]
@@ -72,13 +81,35 @@ export async function compileMemoryBlockWithReads(
   const identity =
     revision && paths.includes(IDENTITY_PATH) ? await readSystemFile(repo, revision, IDENTITY_PATH, reads) : undefined
   const agreements =
-    revision && paths.includes(AGREEMENTS_PATH)
-      ? await readSystemFile(repo, revision, AGREEMENTS_PATH, reads)
+    revision && (paths.includes(AGREEMENTS_PATH) || paths.some(isAgreementLog))
+      ? await import("#memory-external-projection")
+          .then(async (runtime) => {
+            const result = await runtime.readAgreementProjection(
+              repo,
+              revision,
+              options.agreementThreshold,
+              agreementNow,
+            )
+            if (result.rulesVersion !== AGREEMENT_RULES_VERSION || !Array.isArray(result.ends))
+              throw new TypeError("Outdated agreement projection")
+            return result
+          })
+          .catch(() => {
+            reads.degraded.push("Agreement projection unavailable")
+            return {
+              relativePath: AGREEMENTS_PATH,
+              description: "",
+              body: "Working agreements could not be read this turn.",
+              ends: [],
+              expiresAtMs: undefined,
+            }
+          })
       : undefined
   const systemFiles = revision ? await readSystemFiles(repo, revision, paths.filter(isOtherSystemMarkdown), reads) : []
   const expiries = [persona, identity, agreements, ...systemFiles].flatMap((file) =>
     file?.expiresAtMs === undefined ? [] : [{ path: file.relativePath, expiresAtMs: file.expiresAtMs }],
   )
+  if (agreements) expiries.push(...agreements.ends)
   const externalPaths = paths.filter(isExternalPath)
   const external = await projectionInput(repo, revision, externalPaths, options.projection)
   if (external.recencyUnavailable === true)
@@ -176,14 +207,28 @@ function parseSystemFile(relativePath: string, content: string): SystemFileRead 
 }
 
 /** Only the sections contributed by system/, without the shared reminder, external listing or agent metadata. */
-export function measureSystemProjection(sources: readonly { path: string; content: string }[], asOfMs = Date.now()) {
-  const files = sources.map(({ path, content }) => parseSystemFile(path, content))
+export function measureSystemProjection(
+  sources: readonly { path: string; content: string }[],
+  asOfMs = Date.now(),
+  agreementNow = asOfMs,
+) {
+  const picture = sources.find((file) => file.path === AGREEMENTS_PATH)?.content
+  const log = sources.find((file) => file.path === AGREEMENTS_LOG_PATH)?.content
+  const files = sources
+    .filter(({ path }) => path !== AGREEMENTS_PATH && path !== AGREEMENTS_LOG_PATH)
+    .map(({ path, content }) => ({ path, file: parseSystemFile(path, content) }))
+  if (picture !== undefined || log !== undefined) {
+    const view = calculate({ picture, log }, DEFAULT_AGREEMENTS_POLICY.needsHumanThreshold)
+    const section = agreementSection(view, agreementNow)
+    files.push({ path: AGREEMENTS_PATH, file: { ...section, hasEnd: section.ends.length > 0 } })
+  }
+  const sections = files.map(({ file }) => file)
   return {
-    totalBytes: Buffer.byteLength(renderProjection(files, asOfMs, "")),
-    hasPendingExpiry: files.some((file) => file?.expiresAtMs !== undefined && file.expiresAtMs > asOfMs),
+    totalBytes: Buffer.byteLength(renderProjection(sections, asOfMs, "")),
+    hasExpiry: sections.some((file) => file?.hasEnd || file?.expiresAtMs !== undefined),
     // Standalone sizes include each file's wrappers. The combined projection shares them.
     fileSizes: () =>
-      sources.map(({ path }, i) => ({ path, bytes: Buffer.byteLength(renderProjection([files[i]], asOfMs, "")) })),
+      files.map(({ path, file }) => ({ path, bytes: Buffer.byteLength(renderProjection([file], asOfMs, "")) })),
   }
 }
 
@@ -199,7 +244,7 @@ function renderProjection(
   const identity = live.find((file) => file.relativePath === IDENTITY_PATH)
   const agreements = live.find((file) => file.relativePath === AGREEMENTS_PATH)
   const systemFiles = live.filter((file) => isOtherSystemMarkdown(file.relativePath))
-  const agreementsSection = agreements === undefined ? "" : renderAgreementsSection(agreements.body)
+  const agreementsSection = agreements?.body ?? ""
   const sections: string[] = []
   if (persona || identity) {
     const lines = ["<self>"]
@@ -224,6 +269,7 @@ function renderProjection(
 }
 
 interface SystemFileRead extends CompiledSystemFile {
+  readonly hasEnd?: boolean
   readonly expiresAtMs?: number
 }
 
@@ -238,7 +284,7 @@ function isOtherSystemMarkdown(path: string): boolean {
 }
 
 function isExternalPath(path: string): boolean {
-  return !path.startsWith("system/") && !path.startsWith("skills/")
+  return !isAgreementLog(path) && !path.startsWith("system/") && !path.startsWith("skills/")
 }
 
 /** Without a commit there is no note to open, and a one-shot run's directory is a throwaway: `memoryDir` is absent. */

@@ -1,13 +1,47 @@
 import { randomUUID } from "node:crypto"
-import { EINTR_RETRY_CAP, link, mkdir, open, unlink, writeHandleAll } from "../fs/resilient"
-import type { FileHandle } from "../fs/resilient"
+import {
+  constants,
+  copyFile,
+  EINTR_RETRY_CAP,
+  link,
+  mkdir,
+  open,
+  readFile,
+  unlink,
+  writeHandleAll,
+} from "../fs/resilient"
+import type { BigIntStats, FileHandle } from "../fs/resilient"
 import path from "node:path"
 
 import { CANDIDATE_UNLINK_ATTEMPTS, forgetLeakedCandidate, trackLeakedCandidate } from "./candidate-sweep"
 import type { LockRecord } from "./lock-record"
 import { rearmCandidateSweep } from "./sweep-memo"
 
-const LINK_FALLBACK_ERRORS = new Set(["EACCES", "EPERM", "ENOTSUP"])
+const unsupportedLinks = new Set(["EACCES", "EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EXDEV", "EMLINK"])
+
+export function cannotLink(error: unknown) {
+  return error instanceof Error && "code" in error && unsupportedLinks.has(String(error.code))
+}
+
+export async function linkOrCopy(source: string, target: string, remember?: (info: BigIntStats) => Promise<void>) {
+  try {
+    await link(source, target)
+    return "linked"
+  } catch (error) {
+    if (!cannotLink(error)) throw error
+    if (remember) {
+      const handle = await open(target, "wx", 0o600)
+      try {
+        await remember(await handle.stat({ bigint: true }))
+        await writeHandleAll(handle, await readFile(source))
+        await handle.sync()
+      } finally {
+        await handle.close()
+      }
+    } else await copyFile(source, target, constants.COPYFILE_EXCL)
+    return "copied"
+  }
+}
 
 function errorCode(error: unknown): string | undefined {
   if (!(error instanceof Error) || !("code" in error)) return undefined
@@ -124,7 +158,7 @@ export async function publishExclusive(lockPath: string, record: LockRecord): Pr
       if (isCandidatePublishRace(error)) return false
       // Awaited so the finally below removes the candidate only after the fallback settles; a bare
       // return would leave a fallback rejection unhandled while the candidate unlink is pending.
-      if (LINK_FALLBACK_ERRORS.has(errorCode(error) ?? "")) return await publishFallback(lockPath, record)
+      if (cannotLink(error)) return await publishFallback(lockPath, record)
       throw error
     }
   } finally {

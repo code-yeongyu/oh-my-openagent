@@ -2,6 +2,11 @@ import { GitCommandError, InvalidGitPathError } from "./errors"
 import type { GitExecResult } from "./exec"
 import type { GitCommitAuthor } from "./repo-types"
 
+/** Keep options for the Git subprocess distinct from the native launcher's own options. */
+export function gitArgs(...values: string[]): readonly string[] {
+  return values
+}
+
 export function authorFlags(author: GitCommitAuthor): string[] {
   const name = author.authorName.trim() || author.agentId
   const email = author.authorEmail ?? `${author.agentId}@omo.local`

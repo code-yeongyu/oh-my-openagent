@@ -29,6 +29,7 @@ describe("memoryTreeStats", () => {
       { path: "system/nested/guide.md", bytes: 8 },
       { path: "notes.md", bytes: 20 },
       { path: "journal/day.md", bytes: 12 },
+      { path: "agreements.ops", bytes: 12 },
     ]
 
     // when
@@ -36,8 +37,8 @@ describe("memoryTreeStats", () => {
 
     // then
     expect(stats).toEqual({
-      totalBytes: 80,
-      fileCount: 4,
+      totalBytes: 92,
+      fileCount: 5,
       systemBytes: 48,
       byTopLevel: { system: 48, "notes.md": 20, journal: 12 },
     })
@@ -337,7 +338,7 @@ describe("buildMemorySnapshot previousEntryAtISO", () => {
 
     // then
     expect(log).toHaveLength(2)
-    expect(snapshot.repo.previousEntryAtISO).toBe(log[1]!.committedAt)
+    expect(snapshot.repo.previousEntryAtISO).toBe(log[1]?.committedAt)
   })
 
   test("#given a repo with a single commit #when a snapshot is built #then previousEntryAtISO is omitted", async () => {

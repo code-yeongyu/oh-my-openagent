@@ -128,7 +128,7 @@ describe("cross-process lock protocol", () => {
     expect(JSON.parse(await readFile(lockPath, "utf8"))).toMatchObject({ purpose: "facts-queue" })
   })
 
-  for (const code of ["EPERM", "ENOTSUP"]) {
+  for (const code of ["EPERM", "ENOTSUP", "EXDEV", "EOPNOTSUPP", "ENOSYS"]) {
     test(`#given link ${code} #when a lock is published #then the exclusive-create fallback succeeds`, async () => {
       const lockPath = await createLockPath()
       restoreLockFs.push(

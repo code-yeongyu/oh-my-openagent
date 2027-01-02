@@ -65,6 +65,21 @@ describe("platform reds in the release push proof", () => {
     }
   })
 
+  test("#given every Windows test job #when the release checks the run #then only its active test step is advisory", () => {
+    const pages = JSON.parse(ciJobs("allowed-skip")) as Array<{ jobs: Job[] }>
+    const windows = pages
+      .flatMap((page) => page.jobs)
+      .filter(({ name }) => /^(test-windows-|senpi-tests-windows )/.test(name))
+    expect(windows.length).toBeGreaterThan(0)
+    for (const { name, steps } of windows) {
+      const active = steps.filter(
+        (step) => step.name.endsWith("with Windows telemetry") && step.conclusion !== "skipped",
+      )
+      expect(active, name).toHaveLength(1)
+      expect(ADVISORY_JOBS[name], name).toEqual(active.map((step) => step.name))
+    }
+  })
+
   test("#given a platform job red only in a test step #then the run is accepted and the job reported advisory", () => {
     const pages = passedRun()
     fail(jobOf(pages, PLATFORM_JOB), testStepOf(PLATFORM_JOB))

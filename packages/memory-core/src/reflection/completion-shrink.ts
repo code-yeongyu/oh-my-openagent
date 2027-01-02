@@ -1,3 +1,4 @@
+import { isAgreementFile } from "../memfs/agreement-paths"
 /** A run loses most of a note when it drops at least this many of its lines and more than half of them. */
 const MIN_LOST_LINES = 50
 /** Regular files and symlinks. A submodule link names a commit, so it has no text to compare. */
@@ -31,7 +32,7 @@ export async function findShrunkNotes(git: Git, baseSha: string, tipSha: string)
   for (let index = 0; index + 1 < fields.length; index += 2) {
     const [entry = "", path = ""] = fields.slice(index, index + 2)
     const [oldMode = "", newMode = ""] = entry.slice(1).split(" ")
-    if (!BLOB_MODE.test(newMode) || !path.endsWith(".md")) continue
+    if (isAgreementFile(path) || !BLOB_MODE.test(newMode) || !path.endsWith(".md")) continue
     const before = await linesAt(oldMode, baseSha, path)
     notes.push({ path, before, after: await linesAt(newMode, tipSha, path) })
   }

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 
-import type { AgreementExtractionRecord, AgreementItem, AgreementSourceEvent } from "./types"
+import type { AgreementExtractionRecord, AgreementSourceEvent } from "./types"
 
 const PREFIX = "<!-- agreement-event:"
 const LINE = /^<!-- agreement-event: ([0-9a-f]{64}) -->$/
@@ -24,10 +24,6 @@ export function sourceEventKey(id: string, source: AgreementSourceEvent): string
 
 export function legacyAgreementEventKey(id: string, date: string): string {
   return digest(["legacy-v1", id, date])
-}
-
-export function legacyAgreementEvents(items: readonly AgreementItem[]): string[] {
-  return items.flatMap((item) => (item.last === undefined ? [] : [legacyAgreementEventKey(item.id, item.last)]))
 }
 
 function digest(parts: readonly string[]): string {
