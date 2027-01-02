@@ -100,7 +100,10 @@ export class StoreExtensions {
         persistDescriptor(this.ctx, descriptor, now, restoredAt),
       )
       if (raced !== undefined) return refusal("invalid_arguments", `Extension ${descriptor.name}: ${raced}.`)
-      this.registered.set(descriptor.name, { descriptor, module })
+      // A replay whose write the newerOnly guard skipped left the persisted row on the newer module;
+      // caching the older one would make holds() report it as the live registration it is not.
+      const superseded = restoredAt !== undefined && readDescriptor(this.ctx, descriptor.name)?.moduleUrl !== descriptor.moduleUrl
+      if (!superseded) this.registered.set(descriptor.name, { descriptor, module })
       return { kind: "ok", value: { version } }
     } catch (error) {
       // Migration failures remain retryable on call; a downgrade must preserve the prior registration.
@@ -171,7 +174,13 @@ export class StoreExtensions {
         `${name}.${op} is session-callable: only the session's own tool reaches it, with the caller the engine resolved.`,
       )
     }
-    const entry = own ?? (await this.load(name, persisted))
+    // The cached module stays the one calls use while the persisted row is absent (a fresh registration
+    // whose migration failed is retryable on call) or still names the same module; another process's
+    // newer registration superseded it, and the call loads the current one.
+    const entry =
+      own !== undefined && (persisted === undefined || own.descriptor.moduleUrl === persisted.moduleUrl)
+        ? own
+        : await this.load(name, persisted)
     if ("kind" in entry) return entry
     return await this.run({ name, descriptor: entry.descriptor, module: entry.module, op, args: () => args }, now)
   }
