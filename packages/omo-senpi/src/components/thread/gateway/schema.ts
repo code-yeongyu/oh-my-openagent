@@ -491,6 +491,11 @@ export const GATEWAY_MIGRATIONS: readonly (readonly string[])[] = [
     "CREATE INDEX IF NOT EXISTS rate_buckets_updated ON rate_buckets (updated_at)",
     "CREATE INDEX IF NOT EXISTS session_meta_idle ON session_meta (durable_id) WHERE incarnation IS NULL",
   ],
+
+  // v23: list every session with open work in target order without reading terminal deliveries.
+  [
+    "CREATE INDEX IF NOT EXISTS deliveries_open_sessions ON deliveries (target_durable_id, state) WHERE state IN ('queued', 'admitting', 'admitted')",
+  ],
 ]
 
 /**
@@ -514,7 +519,7 @@ export const GATEWAY_TABLE_REBUILDS: ReadonlyMap<number, string> = new Map([
  * refuse every store newer than their own schema whatever floor it carries.
  */
 const GATEWAY_READER_FLOORS: readonly number[] = [
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14, 14, 14, 14, 14,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14,
 ]
 
 export const GATEWAY_READER_FLOOR_KEY = "reader_floor"
