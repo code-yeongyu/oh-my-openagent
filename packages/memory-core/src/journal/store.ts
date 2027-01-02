@@ -101,6 +101,26 @@ export class TranscriptJournal {
   /** state.json as last read or written by this store; a settle whose derived state equals it writes nothing. */
   private persistedStateJson?: string
 
+  /**
+   * Ensures the transcript file ends with a newline, truncating any torn last line.
+   * This prevents the "missing final line break" bug (B) where new appends merge into the previous line.
+   * Also handles the "torn final line" case (A) where incomplete records are ignored during reads.
+   */
+  private async ensureEndsWithNewline(): Promise<void> {
+    try {
+      const stats = await stat(this.transcriptPath)
+      const raw = await readFile(this.transcriptPath, "utf8")
+      if (!raw.endsWith("\n")) {
+        // Truncate to the last complete line and add proper newline
+        const lastNewlineIdx = raw.lastIndexOf("\n")
+        const truncated = lastNewlineIdx >= 0 ? raw.slice(0, lastNewlineIdx + 1) : ""
+        await writeFile(this.transcriptPath, truncated, "utf8")
+      }
+    } catch (error) {
+      if (errorCode(error) !== "ENOENT") throw error
+    }
+  }
+
   constructor(readonly options: TranscriptJournalOptions) {
     this.snapshotMaxBytes = options.snapshotMaxBytes ?? REFLECTION_SNAPSHOT_MAX_BYTES
     this.transcriptPath = join(options.journalDir, "transcript.jsonl")
@@ -202,6 +222,7 @@ export class TranscriptJournal {
   async readEntriesSnapshot(): Promise<TranscriptEntry[]> {
     let raw: string
     try {
+      await this.ensureEndsWithNewline()
       raw = await readFile(this.transcriptPath, "utf8")
     } catch (error) {
       if (errorCode(error) !== "ENOENT") throw error
@@ -304,6 +325,7 @@ export class TranscriptJournal {
     }
     let allEntries: readonly TranscriptEntry[]
     if (fresh.length > 0) {
+      await this.ensureEndsWithNewline()
       await appendFile(this.transcriptPath, `${fresh.map((entry) => JSON.stringify(entry)).join("\n")}\n`, "utf8")
       const grown = [...existing, ...fresh]
       await this.transcript.record(grown)

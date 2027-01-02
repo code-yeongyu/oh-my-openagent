@@ -342,3 +342,67 @@ describe("transcript journal with nothing to record (#9737)", () => {
     expect(existsSync(join(dir, "state.json"))).toBe(true)
   })
 })
+
+describe("torn last line scenarios", () => {
+  async function createTestJournal(): Promise<{ dir: string; journal: TranscriptJournal }> {
+    const dir = realpathSync.native(await mkdtemp(join(tmpdir(), "memory-journal-torn-")));
+    tempDirs.push(dir);
+    return {
+      dir,
+      journal: new TranscriptJournal({
+        journalDir: dir,
+        now: () => new Date("2026-08-09T12:00:00.000Z"),
+      }),
+    };
+  }
+
+  it("#given a torn last line (last 9 bytes removed) #when readEntriesSnapshot #then the torn line is truncated and only complete entries are read", async () => {
+    // given
+    const { dir, journal } = await createTestJournal();
+    const entry1 = '{"source_line_id":"entry1","source_message_id":"msg1","type":"assistant","content":"Hello"}';
+    const fullEntry2 = '{"source_line_id":"entry2","source_message_id":"msg2","type":"assistant","content":"World"}';
+    const tornEntry2 = fullEntry2.slice(0, -9); // Remove last 9 bytes
+    await writeFile(join(dir, "transcript.jsonl"), entry1 + "\n" + tornEntry2, "utf8");
+
+    // when
+    const entries = await journal.readEntriesSnapshot();
+
+    // then
+    expect(entries).toHaveLength(1);
+    expect(entries[0].content).toBe("Hello");
+  });
+
+  it("#given a missing final line break #when append then re-read #then new entry is on its own line", async () => {
+    // given
+    const { dir, journal } = await createTestJournal();
+    const entry1 = '{"source_line_id":"entry1","source_message_id":"msg1","type":"assistant","content":"Hello"}';
+    await writeFile(join(dir, "transcript.jsonl"), entry1, "utf8"); // No trailing newline
+
+    // when
+    await journal.append([
+      { source_line_id: "entry2", source_message_id: "msg2", type: "assistant", content: "World" }
+    ]);
+
+    // then
+    const entries = await journal.readEntriesSnapshot();
+    expect(entries).toHaveLength(2);
+    expect(entries[1].content).toBe("World");
+  });
+
+  it("#given a missing final line break #when reconcile then read #then entries are parsed correctly", async () => {
+    // given
+    const { dir, journal } = await createTestJournal();
+    const entry1 = '{"source_line_id":"entry1","source_message_id":"msg1","type":"assistant","content":"Hello"}';
+    const entry2 = '{"source_line_id":"entry2","source_message_id":"msg2","type":"assistant","content":"World"}';
+    await writeFile(join(dir, "transcript.jsonl"), entry1 + "\n" + entry2, "utf8"); // No trailing newline
+
+    // when
+    await journal.reconcile([{ kind: "assistant", messageId: "msg3", textBlocks: ["New"] }]);
+    const entries = await journal.readEntriesSnapshot();
+
+    // then
+    expect(entries).toHaveLength(2);
+    expect(entries[0].content).toBe("Hello");
+    expect(entries[1].content).toBe("World");
+  });
+});
