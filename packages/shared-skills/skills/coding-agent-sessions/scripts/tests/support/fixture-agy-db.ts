@@ -1,7 +1,10 @@
-import { join } from "node:path"
+import { Database } from "bun:sqlite"
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
 import { writeDb } from "./fixture-core.ts"
 
-export function varint(value: number): Uint8Array {
+function varint(value: number): Uint8Array {
   const bytes: number[] = []
   let remaining = BigInt(value)
   do {
@@ -54,5 +57,24 @@ export function writeAgyDb(root: string, id: string, steps: readonly Step[]): st
       params: [item.index, item.type, item.payload],
     })),
   ])
+  return path
+}
+
+/** A DB whose only step is in its WAL, without a -shm: what an agent leaves behind when it is killed. */
+export function writeColdWalDb(root: string, id: string, item: Step): string {
+  const path = join(root, "conversations", `${id}.db`)
+  mkdirSync(dirname(path), { recursive: true })
+  // Built elsewhere and copied: Windows keeps a -shm in place while any connection is open.
+  const build = mkdtempSync(join(tmpdir(), "cas-cold-wal-"))
+  const origin = writeAgyDb(build, id, [])
+  const db = new Database(origin)
+  try {
+    db.run("PRAGMA journal_mode = WAL")
+    db.run("INSERT INTO steps VALUES (?, ?, ?)", [item.index, item.type, item.payload])
+    for (const suffix of ["", "-wal"]) copyFileSync(origin + suffix, path + suffix)
+  } finally {
+    db.close()
+    rmSync(build, { recursive: true, force: true })
+  }
   return path
 }

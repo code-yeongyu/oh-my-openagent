@@ -7,7 +7,7 @@ import { connect } from "../sdk.ts"
 import { MAX_PLATFORM_FILES } from "../src/fsx.ts"
 import { scanAgy } from "../src/sources/agy.ts"
 import { withReadDb } from "../src/sqlite.ts"
-import { field, message, step, writeAgyDb } from "./support/fixture-agy-db.ts"
+import { field, message, step, writeAgyDb, writeColdWalDb } from "./support/fixture-agy-db.ts"
 import { writeAgyTranscript } from "./support/fixture-harness.ts"
 
 let home = ""
@@ -88,24 +88,16 @@ test("a symlinked SQLite store reads its target WAL without creating sidecars be
 
 test.each(["existing", "created"])("a private snapshot refuses a source with %s WAL changed during reading", (wal) => {
   // given
-  const path = writeAgyDb(store(), "changing", [])
-  const setup = new Database(path)
-  setup.run("PRAGMA journal_mode = WAL")
-  setup.close()
-  const writer = wal === "existing" ? new Database(path) : undefined
-  writer?.run("INSERT INTO steps VALUES (0, 14, ?)", [step(0, 14, field(2, "before copy")).payload])
-  if (existsSync(`${path}-shm`)) rmSync(`${path}-shm`)
-  try {
-    // when: a source sidecar changes while the helper's private read is in progress.
-    const result = withReadDb(path, (reader) => {
-      const rows = reader.all("SELECT idx FROM steps")
-      writeFileSync(`${path}-wal`, new Uint8Array(64))
-      return rows
-    })
+  const path = writeColdWalDb(store(), "changing", step(0, 14, field(2, "before copy")))
+  if (wal === "created") rmSync(`${path}-wal`)
 
-    // then
-    expect(result).toBeUndefined()
-  } finally {
-    writer?.close()
-  }
+  // when: a source sidecar changes while the helper's private read is in progress.
+  const result = withReadDb(path, (reader) => {
+    const rows = reader.all("SELECT idx FROM steps")
+    writeFileSync(`${path}-wal`, new Uint8Array(64))
+    return rows
+  })
+
+  // then
+  expect(result).toBeUndefined()
 })

@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { connect } from "../sdk.ts"
-import { field, message, step, writeAgyDb } from "./support/fixture-agy-db.ts"
+import { field, message, step, writeAgyDb, writeColdWalDb } from "./support/fixture-agy-db.ts"
 import { writeDb } from "./support/fixture-core.ts"
 import { writeAgyStore, writeAgyTranscript } from "./support/fixture-harness.ts"
 
@@ -191,27 +191,19 @@ test("a catalog ID cannot redirect DB fallback outside the conversation director
 
 test("reading a cold WAL DB preserves every source file and creates no source shm", async () => {
   // given: the main DB alone has no step; the uncheckpointed WAL holds it.
-  const path = writeAgyDb(store(), "cold-wal", [])
-  const db = new Database(path)
-  db.run("PRAGMA journal_mode = WAL")
-  const payload = step(0, 14, field(2, "WAL-only prompt")).payload
-  db.run("INSERT INTO steps VALUES (0, 14, ?)", [payload])
-  rmSync(`${path}-shm`)
+  const path = writeColdWalDb(store(), "cold-wal", step(0, 14, field(2, "WAL-only prompt")))
   const beforeNames = readdirSync(store(), { recursive: true }).map(String).sort()
   const beforeBytes = [readFileSync(path), readFileSync(`${path}-wal`)]
-  try {
-    // when
-    const result = await cas().transcript.read({ path })
 
-    // then
-    expect(result.kind === "ok" ? result.events.map((event) => event.record) : result).toMatchObject([
-      { content: "WAL-only prompt" },
-    ])
-    expect(readdirSync(store(), { recursive: true }).map(String).sort()).toEqual(beforeNames)
-    expect([readFileSync(path), readFileSync(`${path}-wal`)]).toEqual(beforeBytes)
-  } finally {
-    db.close()
-  }
+  // when
+  const result = await cas().transcript.read({ path })
+
+  // then
+  expect(result.kind === "ok" ? result.events.map((event) => event.record) : result).toMatchObject([
+    { content: "WAL-only prompt" },
+  ])
+  expect(readdirSync(store(), { recursive: true }).map(String).sort()).toEqual(beforeNames)
+  expect([readFileSync(path), readFileSync(`${path}-wal`)]).toEqual(beforeBytes)
 })
 
 test.each(["removed", "empty"])("a checkpointed WAL-mode DB is readable with %s sidecars", async (sidecars) => {
