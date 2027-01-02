@@ -540,6 +540,7 @@
     "packages/memory-core/src/reflection/terminal-claim.ts",
     "packages/memory-core/src/reflection/worktree-integration-git.ts",
     "packages/memory-core/src/reflection/worktree-integration-heal.ts",
+    "packages/memory-core/src/reflection/worktree-integration-insertions.ts",
     "packages/memory-core/src/reflection/worktree-integration-merge.ts",
     "packages/memory-core/src/reflection/worktree-integration-preview.ts",
     "packages/memory-core/src/reflection/worktree-integration.ts",

@@ -16,6 +16,7 @@ import {
   type IndexLockRetry,
 } from "./worktree-integration-git"
 import type { IntegrateValidatedReflectionInput, ReflectionIntegrationResult } from "./worktree-integration"
+import { mergeAroundInsertions } from "./worktree-integration-insertions"
 import { previewMerge, runCommitMessageHook } from "./worktree-integration-preview"
 import { publish } from "./worktree-publication"
 
@@ -38,6 +39,14 @@ async function checkHook(tree: ReflectionWorktree, message: string, retry: Index
     await rm(path, { force: true })
     tree.afterPublicationWrite?.()
   }
+}
+
+const MAX_LISTED_PATHS = 10
+
+function describeConflict(paths: readonly string[]): string {
+  if (paths.length === 0) return "Concurrent edits conflict with reflection"
+  const more = paths.length > MAX_LISTED_PATHS ? ` (+${paths.length - MAX_LISTED_PATHS} more)` : ""
+  return `Merge conflict in ${paths.slice(0, MAX_LISTED_PATHS).join(", ")}${more}`
 }
 
 export async function mergeValidatedTip(
@@ -72,9 +81,14 @@ export async function mergeValidatedTip(
   for (let attempt = 0; attempt < 3; attempt++) {
     const head = (await gitOrThrow(exec, dir, ["rev-parse", "--verify", "HEAD"])).stdout.trim()
     const preview = await previewMerge(tree, head, tipSha)
-    if (preview.code === 1) return conflict("Concurrent edits conflict with reflection")
-    if (preview.code !== 0) return { outcome: "failed", detail: preview.stderr.trim() }
-    const merged = preview.stdout.trim()
+    if (preview.code !== 0 && preview.code !== 1) return { outcome: "failed", detail: preview.stderr.trim() }
+    let merged = preview.stdout.trim()
+    if (preview.code === 1) {
+      // A dream judged the notes as they were: a later one starts over instead of being merged around new lines.
+      const around = dream ? { conflicts: [] } : await mergeAroundInsertions(tree, head, tipSha)
+      if (!("merged" in around)) return conflict(describeConflict(around.conflicts))
+      merged = around.merged
+    }
     if (head !== tree.baseSha) {
       if (await containsParentOperation(tree, head, tipSha, merged, request.validated.messageTip))
         return { outcome: "failed", reason: "agreement_log_changed", detail: agreementDrop.reason }
