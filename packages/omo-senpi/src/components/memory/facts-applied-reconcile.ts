@@ -25,7 +25,7 @@ import { readRunJson } from "./worker/run-artifacts"
  * envelope that never planned wrote nothing and is pruned, and a planned one is finished through
  * `applyFactsWithRetries` (the batch receipt makes it idempotent) and then removed once it has an outcome.
  * An error is not an outcome: the plan is the only copy of these notes, so it stays for the next maintenance pass.
- * Only a damaged plan, which no later pass can apply, is removed.
+ * Only a damaged plan, which no later pass can apply, and a text refused as a secret are removed.
  * Returns true while any envelope is still owned or waits for another process.
  */
 export async function reconcileAppliedFactsBatches(options: {
@@ -68,7 +68,7 @@ export async function reconcileAppliedFactsBatches(options: {
       }
       outcome = applied.outcome
     } catch (error) {
-      if (!(error instanceof TypeError)) {
+      if (!isFinal(error)) {
         options.logger?.warn(describe(error), { batchId: name })
         // Other errors must not hold up new facts: this batch is tried again with the next pass.
         if (error instanceof Error && "waiting" in error && error.waiting === true) active = true
@@ -81,6 +81,11 @@ export async function reconcileAppliedFactsBatches(options: {
     await rm(runDir, { recursive: true, force: true })
   }
   return active
+}
+
+/** Recognised by mark and name: the error can come from another bundled copy of memory-core. */
+function isFinal(error: unknown): boolean {
+  return error instanceof Error && ("damagedPlan" in error || error.name === "MemorySecretError")
 }
 
 async function ownerAlive(runDir: string, ledger: FactsRunLedger): Promise<boolean> {

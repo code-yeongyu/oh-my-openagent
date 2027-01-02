@@ -1,6 +1,7 @@
 import { AGREEMENTS_PATH } from "../agreements/types"
 import type { GitMemoryRepo, GitPathState } from "../git"
 import { parsePorcelainPath } from "../git"
+import { StrandedWorktreeSwapError } from "../git/worktree-swap-debris"
 import type { FactsApplyRecovery } from "./mutation-plan"
 
 export type FactsOwnedState = ReadonlyMap<string, GitPathState>
@@ -33,9 +34,10 @@ export async function captureOwnedFactsState(
 }
 
 /**
- * A stored recovery planned on an older HEAD that has written nothing yet: every path still holds its pre-state.
- * Its plan is stale (routing and content were read at the old HEAD) but discarding it loses no write, so the caller
- * re-plans instead of failing closed for good (#15417). A path at its post-state or anywhere else keeps the recovery.
+ * A stored recovery planned on an older HEAD that has nothing unfinished in the files: every path still holds its
+ * pre-state, or another commit has changed it since and it is clean. Its plan is stale (routing and content were read
+ * at the old HEAD) but discarding it loses no write, so the caller re-plans instead of failing closed for good
+ * (#15417). A path at its post-state, or one with uncommitted content, keeps the recovery.
  */
 export async function isUnappliedStaleFactsRecovery(
   repo: GitMemoryRepo,
@@ -44,14 +46,23 @@ export async function isUnappliedStaleFactsRecovery(
   if (recovery.paths.some((entry) => entry.path === AGREEMENTS_PATH)) return false
   if ((await repo.head()) === recovery.headBeforeApply) return false
   const current = await repo.pathState.captureAll(recovery.paths.map((entry) => entry.path))
-  return recovery.paths.every((entry) => {
+  const moved = recovery.paths.filter((entry) => {
     const state = current.get(entry.path)
-    return (
+    return !(
       state !== undefined &&
       sameIdentity(state.index, entry.pre.index) &&
       sameIdentity(state.worktree, entry.pre.worktree)
     )
   })
+  if (moved.length === 0) return true
+  if (moved.some((entry) => sameIdentity(current.get(entry.path)?.index, entry.post.index))) return false
+  const status = await repo.statusAfterSwapRecovery().catch((error: unknown) => {
+    if (StrandedWorktreeSwapError.is(error)) return undefined
+    throw error
+  })
+  if (status === undefined) return false
+  const dirty = new Set(status.split(/\r?\n/).filter(Boolean).map(parsePorcelainPath))
+  return !dirty.has(null) && moved.every((entry) => !dirty.has(entry.path))
 }
 
 export function sameFactsOwnedState(left: FactsOwnedState, right: FactsOwnedState): boolean {

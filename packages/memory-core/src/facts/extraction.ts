@@ -143,7 +143,8 @@ function validateFactsRecovery(recovery: FactsApplyRecovery, batch: FactsBatch):
     recovery.recordsHash !== factsRecordsHash(batch.records, batch.agreements) ||
     recovery.paths.some((entry, index) => index > 0 && (recovery.paths[index - 1]?.path ?? "") >= entry.path)
   ) {
-    throw new TypeError("Invalid facts applyRecovery envelope")
+    // No later pass can apply it. Maintenance removes a plan only on this mark, whichever copy threw it.
+    throw Object.assign(new TypeError("Invalid facts applyRecovery envelope"), { damagedPlan: true })
   }
 }
 
