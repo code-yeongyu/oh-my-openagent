@@ -119,6 +119,7 @@ export function createMemoryComponent(options: MemoryComponentOptions = {}): Omo
           onStatusChange: (repo) => syncStatusChanged.current?.(repo),
           resolveSession: createDeviceSessionResolver({
             source: deviceAccount,
+            warn: (message) => ctx.logger.warn(message),
             pinDir,
             loadRuntime: () => import("#omo-memory-sync-runtime"),
             joinedRepo: {

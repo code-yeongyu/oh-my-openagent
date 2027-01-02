@@ -80,7 +80,7 @@ export function watchHeadLog(
         created = true
         if (stopped) return
         stopCreatedWatch = null
-        armDirect(true)
+        armDirect("created")
       },
       (error) => {
         if (stopped) return
@@ -92,13 +92,13 @@ export function watchHeadLog(
       // After arming the creation watch, look at the state again and act on what we find.
       if (existsSync(headLogPath)) {
         closeCreated()
-        armDirect(true)
+        armDirect("created")
       }
     }
     return true
   }
 
-  const armDirect = (appeared: boolean): void => {
+  const armDirect = (reason: "initial" | "created" | "rearm"): void => {
     if (stopped) return
     if (!tryRearm()) return
     closeDirect()
@@ -125,11 +125,12 @@ export function watchHeadLog(
       }
       if (!recovering) {
         recovering = true
-        armDirect(true)
+        armDirect(reason === "created" ? "created" : "rearm")
         return
       }
       recovering = false
       cannotWatch(error)
+      if (!stopped && reason === "created") onChange()
       return
     }
     if (stopped) {
@@ -144,7 +145,7 @@ export function watchHeadLog(
       if (existsSync(headLogPath)) {
         if (!recovering) {
           recovering = true
-          armDirect(true)
+          armDirect("rearm")
           return
         }
         recovering = false
@@ -163,13 +164,13 @@ export function watchHeadLog(
         cannotWatch(new Error("the HEAD reflog disappeared while its watch was armed"))
       return
     }
-    if (appeared) onChange()
+    if (reason !== "initial") onChange()
   }
 
   const arm = (appeared = false): void => {
     if (stopped) return
     if (!existsSync(headLogPath) && armWaitingForCreation()) return
-    armDirect(appeared)
+    armDirect(appeared ? "rearm" : "initial")
   }
 
   arm()

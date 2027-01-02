@@ -90,6 +90,8 @@ export interface SyncSpaceInputs {
 }
 
 export interface SyncSessionRequest {
+  readonly waitSignal?: AbortSignal
+  readonly retryGroup?: object
   readonly identity: string
   readonly paths: MemoryIdentityPaths
   readonly space: SyncSpaceInputs
@@ -306,11 +308,12 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
     paths: MemoryIdentityPaths,
     space: SyncSpaceInputs,
     hooks: StartPassHooks,
+    retryGroup: object,
   ): Promise<Running | SyncUnavailableStatus | SyncConfigInvalidStatus | null> => {
     let resolved: SyncSessionResolution
     hooks.stage("account read")
     try {
-      resolved = await resolveSession({ identity, paths, space })
+      resolved = await resolveSession({ identity, paths, space, waitSignal: hooks.waitSignal, retryGroup })
     } catch (error) {
       if (isSyncSessionDeferred(error)) {
         hooks.deferred(error.message, error.wake)
@@ -414,6 +417,7 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
   }
 
   const launch = (identity: string, paths: MemoryIdentityPaths, space: SyncSpaceInputs, users: number): Held => {
+    const retryGroup = {}
     // Every pass launchStart puts in the registry carries its start, so resumeIdle can relaunch it (#14093).
     const withStart = (held: HeldStart<HeldOutcome>): Held => Object.assign(held, { identity, paths, space })
     return withStart(
@@ -421,7 +425,7 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
         {
           logger,
           identity,
-          start: (hooks) => start(identity, paths, space, hooks),
+          start: (hooks) => start(identity, paths, space, hooks, retryGroup),
           running: (outcome) => "device" in outcome,
           discard: async (outcome) => {
             if (!("device" in outcome)) return
@@ -473,6 +477,7 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
       held.users -= 1
       if (held.users > 0) return
       repos.delete(repo)
+      held.cancelWait()
       idleSaid.delete(repo)
       const done = trackClose(
         repo,

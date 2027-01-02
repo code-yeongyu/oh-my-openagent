@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 import { EventEmitter } from "node:events"
-import { type FSWatcher, mkdirSync, writeFileSync } from "node:fs"
+import { type FSWatcher, mkdirSync, renameSync, rmdirSync, writeFileSync } from "node:fs"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -482,6 +482,105 @@ test("watchPathCreated moves down when a level appears while its directory watch
       ).closed(),
     ).toBe(0)
     expect(timers.pending().size).toBe(1)
+  } finally {
+    stop()
+  }
+})
+
+test.each(["original", "renamed"])(
+  "#18345 waits for the %s branch when the reflog arrives before the commit",
+  async (name) => {
+    // given
+    const { root, target } = await missingTarget("omo-created-branch-")
+    let branch = join(root, "repo", ".git", "refs", "heads", "topic", "first")
+    mkdirSync(dirname(target), { recursive: true })
+    mkdirSync(dirname(branch), { recursive: true })
+    const timers = manualTimers()
+    const listeners = new Map<string, () => void>()
+    let committed = false
+    let wakes = 0
+    const stop = watchPathCreated(
+      target,
+      () => wakes++,
+      (dir, _options, listener) => {
+        listeners.set(dir, listener)
+        return trackedWatcher() as unknown as FSWatcher
+      },
+      undefined,
+      { ...timers.options, ready: () => committed, nextTarget: () => branch },
+    )
+    try {
+      // when the log appears and even the late check runs before the branch moves
+      writeFileSync(target, "first entry")
+      listeners.get(dirname(target))?.()
+      for (const id of [...timers.pending().keys()]) timers.run(id)
+      expect(wakes).toBe(0)
+      expect(timers.pending().size).toBe(0)
+      if (name === "renamed") branch = join(dirname(branch), "renamed")
+      writeFileSync(branch, "first commit")
+      committed = true
+      listeners.get(dirname(branch))?.()
+      listeners.get(dirname(branch))?.()
+      // then
+      expect(wakes).toBe(1)
+    } finally {
+      stop()
+    }
+  },
+)
+
+test("#18345 bounds a folder that vanishes on every other arm", async () => {
+  // given
+  const { target } = await missingTarget("omo-created-flap-")
+  const logs = dirname(target)
+  mkdirSync(logs, { recursive: true })
+  const errors: unknown[] = []
+  let attempts = 0
+  let wakes = 0
+  // when
+  const stop = watchPathCreated(
+    target,
+    () => wakes++,
+    (dir) => {
+      if (++attempts <= 20) {
+        if (dir === logs) rmdirSync(logs)
+        else mkdirSync(logs)
+      }
+      return trackedWatcher() as unknown as FSWatcher
+    },
+    (error) => errors.push(error),
+  )
+  stop()
+  // then
+  expect(attempts).toBe(6)
+  expect(errors).toHaveLength(1)
+  expect(wakes).toBe(0)
+})
+
+test("#18345 follows a replacement folder at the same path", async () => {
+  // given
+  const { target } = await missingTarget("omo-created-replace-")
+  const logs = dirname(target)
+  mkdirSync(logs, { recursive: true })
+  const listeners: Array<() => void> = []
+  let wakes = 0
+  const stop = watchPathCreated(
+    target,
+    () => wakes++,
+    (_dir, _options, listener) => {
+      listeners.push(listener)
+      return trackedWatcher() as unknown as FSWatcher
+    },
+  )
+  try {
+    // when only the old directory reports its removal
+    renameSync(logs, logs + ".old")
+    mkdirSync(logs)
+    listeners[0]?.()
+    writeFileSync(target, "first entry")
+    listeners[1]?.()
+    // then
+    expect(wakes).toBe(1)
   } finally {
     stop()
   }

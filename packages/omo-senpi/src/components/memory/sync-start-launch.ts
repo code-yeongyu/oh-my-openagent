@@ -22,6 +22,7 @@ const SYNC_START_FAILED = "sync-start-failed"
 
 /** What a start pass reports while it runs: why it defers, and the stage a stuck pass is named by. */
 export interface StartPassHooks {
+  readonly waitSignal: AbortSignal
   /** `wake` aborts when what the pass waits for is gone (the waiting account signed out, #13624): retry at once. */
   deferred(message: string, wake?: AbortSignal): void
   stage(name: string): void
@@ -49,6 +50,7 @@ export function abandonedStartsOf(registry: Map<string, AbandonedStarts>, repo: 
 
 export interface HeldStart<T> {
   users: number
+  cancelWait(): void
   readonly ready: Promise<T | null>
   /** True when this pass ended waiting for its own retry (a deferral, a failure, a stuck start): that retry relaunches it. */
   readonly retryPending: () => boolean
@@ -95,6 +97,7 @@ export function launchStart<T>(
   let nextQuietMs = 0
   let failures = state.failures
   let stage = "account read"
+  const wait = new AbortController()
   let replaced = false
   let wake: AbortSignal | undefined
   // A new backoff step says why sync waits; at the cap every pass is silent but one reminder per 15 minutes.
@@ -113,6 +116,7 @@ export function launchStart<T>(
   }
   const pass = launch
     .start({
+      waitSignal: wait.signal,
       deferred: (message, signal) => {
         wake = signal
         waiting(
@@ -155,6 +159,7 @@ export function launchStart<T>(
       SYNC_START_FAILED,
     )
     replaced = true
+    wait.abort()
     const atOpen = stage === "engine open"
     abandoned.inFlight += 1
     if (atOpen) abandoned.atOpen += 1
@@ -171,7 +176,7 @@ export function launchStart<T>(
       })
     return null
   })
-  const held: HeldStart<T> = { users, ready, retryPending: () => retrying }
+  const held: HeldStart<T> = { users, ready, retryPending: () => retrying, cancelWait: () => wait.abort() }
   const relaunch = (): void => {
     if (!launch.current(held)) return
     // A start that never settles must not pile up passes: past the limit the next one waits for a replaced one to end.
@@ -199,6 +204,7 @@ export function launchStart<T>(
     const retry = (): void => {
       launch.timers.clearTimeout(timer)
       wake?.removeEventListener("abort", retry)
+      wait.abort()
       relaunch()
     }
     const timer = launch.timers.setTimeout(retry, state.retryMs)

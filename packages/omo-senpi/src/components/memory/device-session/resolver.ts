@@ -13,6 +13,7 @@ import type {
   resolveSpace,
 } from "@oh-my-opencode/memory-core/sync-engine"
 import type { DeviceKeyMaterial, DeviceKeyring } from "@oh-my-opencode/memory-core/keyring"
+import { readFileSync } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
 import type { SyncSessionRequest, SyncSessionResolution } from "../sync-runner"
@@ -43,6 +44,19 @@ export interface JoinedRepoCreation {
   readonly create: (request: SyncSessionRequest) => Promise<void>
 }
 
+// Git writes logs/HEAD before publishing the loose ref, even for the first commit.
+function branchPath(repo: string): string | undefined {
+  const git = join(repo, ".git")
+  try {
+    const head = readFileSync(join(git, "HEAD"), "utf8").trim()
+    const ref = head.match(/^ref: (refs\/heads\/[^\\:\s]+)$/)?.[1]
+    if (ref && ref.split("/").every((part) => part && !part.startsWith("."))) return join(git, ref)
+  } catch {
+    // An incomplete repository can still finish on a later log event or retry.
+    return undefined
+  }
+}
+
 export function createDeviceSessionResolver(options: {
   readonly source: DeviceAccountSource
   /** Where this device keeps its per-account trust pins, outside every memory repository. */
@@ -50,72 +64,87 @@ export function createDeviceSessionResolver(options: {
   readonly loadRuntime: () => Promise<DeviceSessionRuntime>
   readonly fetch?: typeof fetch
   readonly joinedRepo?: JoinedRepoCreation
+  readonly warn?: (message: string) => void
   /** Watches for the repository's first commit; the default watches the filesystem (#13702). */
   readonly watchFirstCommit?: (repo: string, onCommitted: () => void, ready: () => boolean) => () => void
 }): (request: SyncSessionRequest) => Promise<SyncSessionResolution> {
   const watchFirstCommit =
     options.watchFirstCommit ??
     ((repo: string, onCommitted: () => void, ready: () => boolean) =>
-      watchPathCreated(join(repo, ".git", "logs", "HEAD"), onCommitted, undefined, undefined, { ready }))
-  // Repos whose last pass deferred because the memory repository had no first commit yet: the wake signal (the lifetime
-  // of the account that pass resolved, or the repository's first commit, #13702), that account's id, and the stop of
-  // the commit watch.
-  const awaitingRepo = new Map<
-    string,
-    { readonly signal: AbortSignal; readonly account: string; readonly stopWatch: () => void }
+      watchPathCreated(
+        join(repo, ".git", "logs", "HEAD"),
+        onCommitted,
+        undefined,
+        (error) =>
+          options.warn?.(`memory sync: cannot watch for the first commit (${String(error)}), waiting for retry`),
+        { fireIfPresent: true, ready, nextTarget: () => branchPath(repo) },
+      ))
+  const awaitingRepo = new WeakMap<
+    object,
+    {
+      account: string
+      lifetime: AbortSignal
+      signal: AbortSignal
+      stopWatch?: () => void
+    }
   >()
-  const endWait = (repo: string): void => {
-    awaitingRepo.get(repo)?.stopWatch()
-    awaitingRepo.delete(repo)
-  }
-  // A joined device creates its repository; a failed creation (another writer holds the lock) is left to the retry.
+  // Another writer may hold the creation lock. Leave a failed creation to the next retry.
   const createIfJoined = async (request: SyncSessionRequest, account: string): Promise<void> => {
     const joinedRepo = options.joinedRepo
     if (joinedRepo === undefined || !(await joinedRepo.joined(account))) return
     await joinedRepo.create(request).catch(() => undefined)
   }
   return async (request) => {
-    const { paths, space } = request
+    const { paths, space, waitSignal } = request
+    const group = request.retryGroup ?? paths
+    const waiting = awaitingRepo.get(group)
+    const retry = waiting && !waiting.signal.aborted ? waiting : undefined
+    const defer = (runtime: DeviceSessionRuntime, account: string, lifetime: AbortSignal): never => {
+      // Only the watch belongs to this pass. A released start can still open and flush a readable repository.
+      if (waitSignal?.aborted) throw new SyncSessionDeferredError(REPO_NOT_CREATED, undefined, lifetime)
+      retry?.stopWatch?.()
+      const committed = new AbortController()
+      const signal = AbortSignal.any([lifetime, committed.signal])
+      // Setup already checked Git. Events and the one late check can ask again once the watch is armed.
+      let armed = false
+      const ready = (): boolean => armed && runtime.repoHasCommit(paths.repo)
+      const stopWatch = watchFirstCommit(paths.repo, () => committed.abort(), ready)
+      armed = true
+      const stopped = waitSignal ? AbortSignal.any([waitSignal, signal]) : signal
+      if (stopped.aborted) stopWatch()
+      else stopped.addEventListener("abort", stopWatch, { once: true })
+      // Direct resolver callers have no pass signal and stop their own previous watch on the next call.
+      awaitingRepo.set(group, { account, lifetime, signal, stopWatch: waitSignal ? undefined : stopWatch })
+      // Git can publish during any watch attempt, including a retry that fails to arm.
+      // Require a readable commit so an early log cannot cause a retry loop.
+      // The backoff timer remains the fallback (#13702).
+      if (ready()) committed.abort()
+      throw new SyncSessionDeferredError(REPO_NOT_CREATED, undefined, signal)
+    }
     // The account was resolved on the pass that deferred; while the repository is still missing and that account is
     // still live, a retry asks no credential and makes no request (a keychain "Allow", not "Always Allow", would
     // otherwise prompt every time). Its signal aborting (signed out, channel closed, #13624) ends the wait: the account
     // is read again, so a signed-out device goes idle and an unavailable one reports why. A device that joined during
     // the wait creates its repository here (#14094), and the pass goes on to read the account and open the session.
-    const waiting = awaitingRepo.get(paths.repo)
-    if (waiting !== undefined && !waiting.signal.aborted) {
+    if (retry) {
       const runtime = await options.loadRuntime()
-      if (!runtime.repoHasCommit(paths.repo)) await createIfJoined(request, waiting.account)
-      if (!runtime.repoHasCommit(paths.repo))
-        throw new SyncSessionDeferredError(REPO_NOT_CREATED, undefined, waiting.signal)
+      if (!runtime.repoHasCommit(paths.repo)) await createIfJoined(request, retry.account)
+      if (!runtime.repoHasCommit(paths.repo)) defer(runtime, retry.account, retry.lifetime)
     }
-    endWait(paths.repo)
+    if (waiting && awaitingRepo.get(group) === waiting) {
+      retry?.stopWatch?.()
+      awaitingRepo.delete(group)
+    }
     const account = await options.source()
     if (account === null) return null
     if (account.kind === "unavailable") return { idle: account.reason }
     const runtime = await options.loadRuntime()
     if (account.kind === "desktop" && (account.signal.aborted || !(await account.isCurrent()))) return null
-    // The space binding lives in the repository's git config, and the repository is created at the first memory write,
-    // never by a read or a session start (#13486). Until its first commit lands, the creation may still be writing that
-    // config, so the session is deferred and the runner retries it.
+    // The space binding lives in Git config. A first write or joined device (#14094) may still be creating it
+    // until the first commit. A repository directory or reflog alone cannot tell us it is safe to bind (#13486).
     const accountId = account.kind === "desktop" ? account.descriptor.accountId : account.accountId
     if (!runtime.repoHasCommit(paths.repo)) await createIfJoined(request, accountId)
-    if (!runtime.repoHasCommit(paths.repo)) {
-      // The first memory write creates the repository: wake the deferred start at once instead of at the next backoff
-      // step, which can be minutes away (#13702). The backoff timer stays the fallback.
-      const committed = new AbortController()
-      const ready = (): boolean => runtime.repoHasCommit(paths.repo)
-      const stopWatch = watchFirstCommit(paths.repo, () => committed.abort(), ready)
-      // The commit can land between the check above and the watch arming; ask once more after arming and wake only
-      // if the commit is really there, so a reflog without a commit waits for the retry timer instead of looping.
-      if (ready()) {
-        committed.abort()
-        stopWatch()
-      }
-      const signal = AbortSignal.any([account.signal, committed.signal])
-      signal.addEventListener("abort", stopWatch, { once: true })
-      awaitingRepo.set(paths.repo, { signal, account: accountId, stopWatch })
-      throw new SyncSessionDeferredError(REPO_NOT_CREATED, undefined, signal)
-    }
+    if (!runtime.repoHasCommit(paths.repo)) defer(runtime, accountId, account.signal)
     const resolved = runtime.resolveSpace(new runtime.GitSpaceConfig(paths.repo), {
       profile: space.profile,
       remotes: runtime.listRemotes(space.projectDir),
