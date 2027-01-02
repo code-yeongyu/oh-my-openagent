@@ -12,15 +12,15 @@ import {
 } from "node:fs";
 import { dirname } from "node:path";
 
+import { identityField, isRecordedProcessAlive, type RecordedProcess } from "./process-identity.js";
+
 const STALE_LOCK_GRACE_MS = 5_000;
 interface FileIdentity {
 	dev: number;
 	ino: number;
 }
-interface LockRecord {
-	pid: number;
+interface LockRecord extends RecordedProcess {
 	nonce: string;
-	createdAt: number;
 }
 interface LockSnapshot {
 	identity: FileIdentity;
@@ -40,17 +40,6 @@ export interface LockDependencies {
 	beforeWrite?: (lockPath: string) => void;
 	afterReapRename?: (lockPath: string) => void;
 	now?: () => number;
-}
-
-export function isProcessAlive(pid: number): boolean {
-	if (!Number.isInteger(pid) || pid <= 0) return false;
-	try {
-		process.kill(pid, 0);
-		return true;
-	} catch (error) {
-		if (error instanceof Error) return errorCode(error) === "EPERM";
-		throw error;
-	}
 }
 
 function readLockRecord(lockPath: string): LockRecord | null {
@@ -95,7 +84,12 @@ export function tryAcquireLock(
 function acquireMutationGuard(lockPath: string, dependencies: LockDependencies): MutationGuard | null {
 	const guardPath = lockPath + ".mutation";
 	for (let attempt = 0; attempt < 2; attempt += 1) {
-		const record: LockRecord = { pid: process.pid, nonce: randomUUID(), createdAt: (dependencies.now ?? Date.now)() };
+		const record: LockRecord = {
+			pid: process.pid,
+			nonce: randomUUID(),
+			createdAt: (dependencies.now ?? Date.now)(),
+			...identityField(process.pid),
+		};
 		try {
 			const fd = openSync(guardPath, "wx", 0o600);
 			try {
@@ -110,7 +104,7 @@ function acquireMutationGuard(lockPath: string, dependencies: LockDependencies):
 			if (!snapshot) return null;
 			if (snapshot.pid === null && (dependencies.now ?? Date.now)() - snapshot.mtimeMs < STALE_LOCK_GRACE_MS)
 				return null;
-			if (snapshot.pid !== null && isProcessAlive(snapshot.pid)) return null;
+			if (isOwnerAlive(snapshot)) return null;
 			if (!removePathMatching(guardPath, snapshot, undefined)) return null;
 		}
 	}
@@ -120,7 +114,12 @@ function acquireMutationGuard(lockPath: string, dependencies: LockDependencies):
 function writeLockFile(lockPath: string, ownerPid: number, dependencies: LockDependencies): LockHandle | null {
 	const nonce = randomUUID();
 	const temporaryPath = lockPath + "." + process.pid + "." + nonce + ".tmp";
-	const record: LockRecord = { pid: ownerPid, nonce, createdAt: (dependencies.now ?? Date.now)() };
+	const record: LockRecord = {
+		pid: ownerPid,
+		nonce,
+		createdAt: (dependencies.now ?? Date.now)(),
+		...identityField(ownerPid),
+	};
 	try {
 		const fd = openSync(temporaryPath, "wx", 0o600);
 		try {
@@ -149,8 +148,14 @@ function reapStaleLock(lockPath: string, dependencies: LockDependencies): boolea
 	const snapshot = readLockSnapshot(lockPath);
 	if (!snapshot) return true;
 	if (snapshot.pid === null && (dependencies.now ?? Date.now)() - snapshot.mtimeMs < STALE_LOCK_GRACE_MS) return false;
-	if (snapshot.pid !== null && isProcessAlive(snapshot.pid)) return false;
+	if (isOwnerAlive(snapshot)) return false;
 	return removePathMatching(lockPath, snapshot, undefined, dependencies.afterReapRename);
+}
+
+/** A bare-pid lock of an old release has only its file time to judge the writer by. */
+function isOwnerAlive(snapshot: LockSnapshot): boolean {
+	if (snapshot.record) return isRecordedProcessAlive(snapshot.record);
+	return snapshot.pid !== null && isRecordedProcessAlive({ pid: snapshot.pid, createdAt: snapshot.mtimeMs });
 }
 
 function releaseLock(lockPath: string, identity: FileIdentity, nonce: string, dependencies: LockDependencies): void {
@@ -237,7 +242,12 @@ function parseLockRecord(content: string): LockRecord | null {
 			typeof value["createdAt"] !== "number"
 		)
 			return null;
-		return { pid: value["pid"], nonce: value["nonce"], createdAt: value["createdAt"] };
+		return {
+			pid: value["pid"],
+			nonce: value["nonce"],
+			createdAt: value["createdAt"],
+			...(typeof value["identity"] === "string" ? { identity: value["identity"] } : {}),
+		};
 	} catch {
 		return null;
 	}

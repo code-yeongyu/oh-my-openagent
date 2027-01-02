@@ -2,9 +2,10 @@ import { execFile } from "node:child_process";
 import { readdir, readFile, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
-import { isProcessAlive, readLockPid } from "./lock.js";
+import { readLockPid } from "./lock.js";
 import { type DaemonOwner, readDaemonOwner } from "./ownership.js";
 import { type DaemonPaths, daemonPaths, OMO_LSP_DAEMON_DIR } from "./paths.js";
+import { isProcessAlive } from "./process-identity.js";
 
 const TERM_GRACE_MS = 5_000;
 const KILL_GRACE_MS = 1_000;

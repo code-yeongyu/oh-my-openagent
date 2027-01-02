@@ -3,7 +3,8 @@ import { spawnSync } from "node:child_process"
 import { existsSync, realpathSync, watch, type FSWatcher } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
-import { isProcessAlive, readLockPid, tryAcquireLock } from "../packages/lsp-daemon/src/lock"
+import { readLockPid, tryAcquireLock } from "../packages/lsp-daemon/src/lock"
+import { isProcessAlive } from "../packages/lsp-daemon/src/process-identity"
 
 export type RunVendoredLspCommand = (
   command: string,

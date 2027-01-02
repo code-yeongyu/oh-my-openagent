@@ -13,7 +13,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { connect } from "node:net";
-import { tmpdir } from "node:os";
+import { tmpdir, uptime } from "node:os";
 import * as path from "node:path";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -24,6 +24,7 @@ import { probeDaemon } from "../src/ensure-daemon.js";
 import { ensurePrivateDirectory } from "../src/ipc-protocol.js";
 import { acquireStartupLease, readDaemonOwner, removeDaemonMetadataForOwner } from "../src/ownership.js";
 import { type DaemonPaths, daemonPaths, OMO_LSP_DAEMON_DIR } from "../src/paths.js";
+import { readProcessIdentity } from "../src/process-identity.js";
 import { createLineDecoder, encodeJsonLine } from "../src/socket-jsonrpc.js";
 import { daemonTestPaths } from "./daemon-path-fixture.js";
 
@@ -286,6 +287,41 @@ describe("daemon IPC authentication and ownership", () => {
 			DaemonAlreadyRunningError,
 		);
 		expect(readDaemonOwner(paths)).toEqual(owner);
+	});
+
+	describe("given an owner record whose pid belongs to a live process that does not answer", () => {
+		const record = (startedAt: string, identity?: string | null): DaemonPaths => {
+			const paths = tempPaths();
+			mkdirSync(paths.dir, { recursive: true });
+			writeFileSync(paths.auth, "old-token", { mode: 0o600 });
+			const owner = { pid: process.pid, nonce: "gone", startedAt, endpoint: { path: paths.socket } };
+			writeFileSync(paths.owner, JSON.stringify(identity ? { ...owner, identity } : owner), { mode: 0o600 });
+			return paths;
+		};
+		const now = () => new Date().toISOString();
+		// Where the platform names no start identity, the pid alone decides.
+		const named = it.skipIf(process.platform !== "linux" && process.platform !== "darwin");
+
+		named("when the record names another process start then the candidate takes ownership", async () => {
+			const paths = record(now(), "linux:another-boot:1");
+			openServers.push(await startDaemonServer(paths, { onIdleShutdown: () => {} }));
+			expect(readFileSync(paths.auth, "utf8")).not.toBe("old-token");
+			expect(readDaemonOwner(paths)?.identity).toBe(readProcessIdentity(process.pid));
+		});
+
+		named("when an older release wrote it before this boot then the candidate takes ownership", async () => {
+			const paths = record(new Date(Date.now() - uptime() * 1_000 - 7 * 86_400_000).toISOString());
+			openServers.push(await startDaemonServer(paths, { onIdleShutdown: () => {} }));
+			expect(readFileSync(paths.auth, "utf8")).not.toBe("old-token");
+		});
+
+		it("when it is the process that wrote the record then the candidate defers", async () => {
+			const paths = record(now(), readProcessIdentity(process.pid));
+			await expect(startDaemonServer(paths, { onIdleShutdown: () => {} })).rejects.toBeInstanceOf(
+				DaemonStartupDeferredError,
+			);
+			expect(readFileSync(paths.auth, "utf8")).toBe("old-token");
+		});
 	});
 
 	it("given live unreachable owner metadata when candidate starts then it defers without unlinking endpoint", async () => {
