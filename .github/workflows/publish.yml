@@ -2382,7 +2382,7 @@ jobs:
   # Registry propagation and hosted package preparation can overlap.
   platform-ready:
     runs-on: ${{ needs.release-pool.outputs.small }}
-    timeout-minutes: 40
+    timeout-minutes: 150
     permissions: {}
     needs: [release-pool, gate-reuse, preflight-trust, release-metadata, tag-prepared-source, publish-platform]
     if: >-
@@ -2405,11 +2405,9 @@ jobs:
           set -uo pipefail
 
           PLATFORMS=(darwin-arm64 darwin-x64 darwin-x64-baseline linux-x64 linux-x64-baseline linux-arm64 linux-x64-musl linux-x64-musl-baseline linux-arm64-musl windows-x64 windows-x64-baseline windows-arm64)
-          # npm reads have lagged successful publishes by 10-25 minutes in this release lane
-          # (#8691: 12-16 min on beta.84; 5.1.1: linux-arm64-musl still 404 when the old
-          # 5-minute window closed). 120 x 15s = 30 minutes covers that with margin, so the
-          # wrapper publish does not strand an otherwise successful platform release.
-          ATTEMPTS="${PROPAGATION_ATTEMPTS:-120}"
+          # npm serves a published package late: 12-16 minutes on beta.84 (#8691), and v5.1.214 still missed one of twelve
+          # after 30 minutes. 360 pauses of 15 s are 90 minutes; the questions come on top, and the job's limit holds both.
+          ATTEMPTS="${PROPAGATION_ATTEMPTS:-360}"
           DELAY="${PROPAGATION_DELAY:-15}"
 
           PENDING=()

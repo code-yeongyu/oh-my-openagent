@@ -196,3 +196,14 @@ describe("oh-my-openagent wrapper publish order", () => {
     expect(upstreamOf(workflow, "registry-wait").has("publish-wrapper")).toBe(true)
   })
 })
+
+// v5.1.214: npm still missed one of the twelve packages when a limit of 30 minutes ended both the wait and its job.
+test("the wait for the platform packages covers 90 minutes and ends before its job does", () => {
+  const job = workflow.jobs["platform-ready"] as { "timeout-minutes"?: number; steps?: { run?: string }[] }
+  const run = job.steps?.find((step) => step.run?.includes("PROPAGATION_ATTEMPTS"))?.run ?? ""
+  const attempts = Number(/PROPAGATION_ATTEMPTS:-(\d+)/.exec(run)?.[1])
+  const pause = Number(/PROPAGATION_DELAY:-(\d+)/.exec(run)?.[1])
+  expect((attempts * pause) / 60).toBeGreaterThanOrEqual(90)
+  // A question that fails takes up to 15 s on top of the pause; one package may be late all the time.
+  expect(job["timeout-minutes"]).toBeGreaterThan((attempts * (pause + 2)) / 60 + 15)
+})
