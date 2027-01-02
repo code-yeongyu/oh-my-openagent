@@ -1,10 +1,11 @@
-import { expect, onTestFinished, test } from "bun:test"
+import { expect, onTestFinished, spyOn, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { GitMemoryRepo } from "../git"
 import { createNodeGitExec } from "../git/exec"
+import { PRODUCTION_LOCK_SCANS } from "../git/lock-scans"
 import { buildIdentityPaths } from "../identity"
 import { createLockRecord, memoryWriterLockPath } from "../locks"
 import { decideCommand, decideMessage, type AgreementCommand } from "./decide"
@@ -28,26 +29,56 @@ async function fixture(content = header + row) {
   return { repo, paths, run, exec, lock: join(repo.dir, ".git", "index.lock") }
 }
 
-test("3.10 a proven dead writer's stranded index lock is recovered during publication", async () => {
-  // given
-  const { paths, run, lock, repo } = await fixture()
+async function strandedByDeadWriter(record: { git_activity_lock?: true }) {
+  const item = await fixture()
   const dead = spawnSync(process.execPath, ["-e", ""])
-  await mkdir(paths.locks, { recursive: true })
+  await mkdir(item.paths.locks, { recursive: true })
   await writeFile(
-    memoryWriterLockPath(paths.locks),
+    memoryWriterLockPath(item.paths.locks),
     JSON.stringify({
       ...(await createLockRecord("memory-write")),
+      git_activity_lock: undefined,
       pid: dead.pid,
       process_start: "unavailable",
-      git_activity_lock: true,
+      ...record,
     }),
   )
-  await writeFile(lock, "")
+  await writeFile(item.lock, "")
+  return item
+}
+
+// Windows cannot tell whether anything still uses the lock, so there it stays and is named.
+const recovers = process.platform !== "win32"
+test(`3.10 a proven dead writer's stranded index lock is ${recovers ? "recovered" : "kept and named"} during publication`, async () => {
+  // given
+  const { run, lock, repo } = await strandedByDeadWriter({ git_activity_lock: true })
   // when
-  await run(add)
+  const change = run(add)
   // then
+  if (!recovers) {
+    await expect(change).rejects.toThrow(/\/memory unlock .*index\.lock/)
+    expect(await readFile(lock, "utf8")).toBe("")
+    return
+  }
+  await change
   expect((await readLedger(repo)).rows).toHaveLength(2)
   expect((await repo.status()).trim()).toBe("")
+})
+
+test("3.10 a dead writer's index lock is kept and named when nobody can tell who uses the repository", async () => {
+  // given
+  const { run, lock } = await strandedByDeadWriter({})
+  const users = spyOn(PRODUCTION_LOCK_SCANS, "findRepoUsers").mockResolvedValue(null)
+  const holders = spyOn(PRODUCTION_LOCK_SCANS, "findHolders").mockResolvedValue([])
+  onTestFinished(() => {
+    users.mockRestore()
+    holders.mockRestore()
+  })
+  // when
+  await expect(run(add)).rejects.toThrow(/\/memory unlock .*index\.lock/)
+  // then
+  expect(users).toHaveBeenCalled()
+  expect(await readFile(lock, "utf8")).toBe("")
 })
 
 test("3.10 a foreign index lock stays and the error names it", async () => {
