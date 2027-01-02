@@ -53,6 +53,22 @@ describe("createGoalController", () => {
     expect(resumed?.status).toBe("active")
   })
 
+  test("setGoalStatus toggles status with optional reason", () => {
+    const { controller } = makeController()
+    controller.setGoal("s1", "Work")
+
+    const paused = controller.setGoalStatus("s1", "paused", "usage limit reached")
+    expect(paused?.status).toBe("paused")
+
+    const active = controller.setGoalStatus("s1", "active", "reset window reached")
+    expect(active?.status).toBe("active")
+  })
+
+  test("setGoalStatus returns null when goal is absent", () => {
+    const { controller } = makeController()
+    expect(controller.setGoalStatus("missing", "paused")).toBeNull()
+  })
+
   test("markComplete sets complete and timestamp", () => {
     const { controller } = makeController()
     controller.setGoal("s1", "Work")

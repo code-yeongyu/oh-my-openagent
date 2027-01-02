@@ -63,6 +63,16 @@ export function createGoalController(options: GoalControllerOptions) {
       return readGoal(storeRef(sessionID))
     },
 
+    setGoalStatus(sessionID: string, status: "active" | "paused", reason?: string): Goal | null {
+      const ref = storeRef(sessionID)
+      const goal = updateGoal(ref, { status })
+      if (goal !== null && reason) {
+        console.log(`[GoalController] Reason: ${reason}`)
+      }
+      if (goal !== null) writeTuiMirror(sessionID, goal)
+      return goal
+    },
+
     pauseGoal(sessionID: string): Goal | null {
       const goal = updateGoal(storeRef(sessionID), { status: "paused" })
       if (goal !== null) writeTuiMirror(sessionID, goal)

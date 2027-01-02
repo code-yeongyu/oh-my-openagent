@@ -80,4 +80,28 @@ describe("createGoalHook", () => {
 
     expect(hook.getGoal("s1")?.status).toBe("active")
   })
+
+  test("setGoalStatus toggles status with reason", async () => {
+    const ctx = makePluginInput()
+    const hook = createGoalHook(ctx, { projectDir: ctx.directory })
+    hook.setGoal("s1", "Work")
+
+    const paused = hook.setGoalStatus("s1", "paused", "usage limit")
+    expect(paused?.status).toBe("paused")
+
+    const active = hook.setGoalStatus("s1", "active", "reset window")
+    expect(active?.status).toBe("active")
+  })
+
+  test("setGoalStatus with no reason works", async () => {
+    const ctx = makePluginInput()
+    const hook = createGoalHook(ctx, { projectDir: ctx.directory })
+    hook.setGoal("s1", "Work")
+
+    const paused = hook.setGoalStatus("s1", "paused")
+    expect(paused?.status).toBe("paused")
+
+    const active = hook.setGoalStatus("s1", "active")
+    expect(active?.status).toBe("active")
+  })
 })
