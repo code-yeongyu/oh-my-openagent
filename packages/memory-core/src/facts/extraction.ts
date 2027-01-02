@@ -62,6 +62,8 @@ export interface ApplyFactsBatchOptions {
   readonly agreements?: AgreementsPolicy
   readonly onAliasTie?: (tie: FactsAliasTie) => void
   readonly publishRecovery?: (recovery: FactsApplyRecovery) => Promise<void>
+  /** For a batch nobody will queue again: plan it anew when other commits changed its files in between. */
+  readonly replanAfterOtherCommits?: boolean
 }
 
 export class FactsExtractionValidationError extends Error {
@@ -118,7 +120,7 @@ export async function applyFactsUnderLock(
       return sha
         ? { outcome: "committed", sha, affectedPaths: ledgerPaths }
         : { outcome: "no_facts", affectedPaths: [] }
-    if (!recovery || (await isUnappliedStaleFactsRecovery(repo, recovery))) {
+    if (!recovery || (await isUnappliedStaleFactsRecovery(repo, recovery, options.replanAfterOtherCommits))) {
       recovery = await planFactsMutation(repo, batch, options.people, options.onAliasTie)
       if (!recovery.paths.length) return { outcome: "no_facts", affectedPaths: [] }
       await options.publishRecovery?.(recovery)

@@ -114,6 +114,7 @@ export async function applyFactsWithRetriesUnderLock(options: {
       repo,
       records: [...options.records],
       people: options.people,
+      replanAfterOtherCommits: true,
       identity: options.identity,
       ...(options.logger === undefined ? {} : { logger: options.logger }),
       withWriterLock: (operation, attempt) =>
@@ -149,6 +150,7 @@ type ClaimedApplyOptions = Extraction & {
   readonly ledger: FactsRunLedger
   readonly repo: GitMemoryRepo
   readonly recheck?: () => Promise<Extraction>
+  readonly replanAfterOtherCommits?: boolean
   readonly agreementsPolicy?: AgreementsPolicy
   readonly people: FactsPeopleRouting
   readonly identity: MemoryIdentity
@@ -206,6 +208,7 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
     { agentId: identity.id, authorName: "Facts Extractor" },
     {
       people,
+      ...(options.replanAfterOtherCommits && { replanAfterOtherCommits: true }),
       ...(ledger.applyRecovery && { recovery: ledger.applyRecovery }),
       ...(options.agreementsPolicy && { agreements: options.agreementsPolicy }),
       onAliasTie: (tie) =>

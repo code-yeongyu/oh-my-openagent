@@ -58,6 +58,7 @@ export async function reconcileAppliedFactsBatches(options: {
         repo: new GitMemoryRepo({ dir: options.identity.paths.repo, agentId: options.identity.id }),
         records: [...request.records],
         people: request.people,
+        replanAfterOtherCommits: true,
         identity: options.identity,
         withWriterLock: options.withWriterLock,
         ...(options.logger === undefined ? {} : { logger: options.logger }),

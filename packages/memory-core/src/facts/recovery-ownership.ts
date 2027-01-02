@@ -34,14 +34,16 @@ export async function captureOwnedFactsState(
 }
 
 /**
- * A stored recovery planned on an older HEAD that has nothing unfinished in the files: every path still holds its
- * pre-state, or another commit has changed it since and it is clean. Its plan is stale (routing and content were read
- * at the old HEAD) but discarding it loses no write, so the caller re-plans instead of failing closed for good
- * (#15417). A path at its post-state, or one with uncommitted content, keeps the recovery.
+ * A stored recovery planned on an older HEAD that has written nothing yet: every path still holds its pre-state.
+ * Its plan is stale (routing and content were read at the old HEAD) but discarding it loses no write, so the caller
+ * re-plans instead of failing closed for good (#15417). A path at its post-state or anywhere else keeps the recovery.
+ * With `afterOtherCommits`, a path that another commit has changed since and that is clean counts as well: a batch
+ * without a queue has no other way to be planned again.
  */
 export async function isUnappliedStaleFactsRecovery(
   repo: GitMemoryRepo,
   recovery: FactsApplyRecovery,
+  afterOtherCommits = false,
 ): Promise<boolean> {
   if (recovery.paths.some((entry) => entry.path === AGREEMENTS_PATH)) return false
   if ((await repo.head()) === recovery.headBeforeApply) return false
@@ -55,6 +57,7 @@ export async function isUnappliedStaleFactsRecovery(
     )
   })
   if (moved.length === 0) return true
+  if (!afterOtherCommits) return false
   if (moved.some((entry) => sameIdentity(current.get(entry.path)?.index, entry.post.index))) return false
   const status = await repo.statusAfterSwapRecovery().catch((error: unknown) => {
     if (StrandedWorktreeSwapError.is(error)) return undefined
