@@ -1,0 +1,46 @@
+# Regenerates the bundles of a merge with dev. Test branch only, never for dev. Linux only.
+name: CU regenerate
+on:
+  push:
+    branches: ["ci/cu1225-gen"]
+permissions:
+  contents: read
+jobs:
+  gen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5.0"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "26"
+      - name: Generate
+        run: |
+          set -euo pipefail
+          git checkout -q --detach HEAD^; base=$(git rev-parse HEAD)
+          bun install --frozen-lockfile
+          bun run --cwd packages/omo-computer-protocol generate
+          bun run build:codex-install
+          node packages/omo-senpi/plugin/scripts/build-extension.mjs
+          git add -A .
+          bun run bundle-inputs:check || { bun run bundle-inputs; git add -A .; bun run bundle-inputs:check; }
+          git add -A .
+          git diff --cached --quiet || git -c user.name=Dori -c user.email=369282262+doribot-ai@users.noreply.github.com commit -q -m "build: regenerate every generated file on the newest dev" -m "Co-authored-by: YeonGyu-Kim <code.yeon.gyu@gmail.com>"
+          test -z "$(git status --short)"
+          mkdir -p out; git update-ref refs/kp/nb HEAD; git rev-parse HEAD > "$RUNNER_TEMP/HEAD"
+          git bundle create "$RUNNER_TEMP/gen.bundle" refs/kp/nb --not "$base"
+          echo "GEN $(git rev-parse HEAD) on $base, outside the generated ones: $(git diff --name-only "$base" HEAD | grep -vE 'omo-senpi/plugin/(extensions|runtime)/|install-dist|bundle-inputs' | tr '\n' ' ')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cu-gen
+          path: |
+            ${{ runner.temp }}/gen.bundle
+            ${{ runner.temp }}/HEAD
+          retention-days: 3
+          if-no-files-found: error
