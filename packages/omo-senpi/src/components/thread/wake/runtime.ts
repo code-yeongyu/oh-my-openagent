@@ -31,6 +31,7 @@ import { readHostMemoryHeadroom, readWakeMemoryFloor } from "./memory-headroom"
 /** How long a dead delivery consumer waits before it is started again (#13457's MEDIUM: never restarting left remote
  * wake off for the engine's life whenever the service was late or restarted). */
 const CONSUMER_RETRY_MS = 20_000
+const MAX_CONSUMER_RETRY_MS = 300_000
 
 type Env = Readonly<Record<string, string | undefined>>
 
@@ -338,15 +339,20 @@ function startRunning(agentDir: string, env: Env, input: ThreadWakeStart, scope:
     input.warn(line)
   }
   let starting: Promise<void> = Promise.resolve()
+  let retryMs = CONSUMER_RETRY_MS
+  let servingSince: number | undefined
   const armConsumerRetry = (): void => {
-    if (consumerStopped) return
-    cancelConsumerRetry?.()
+    // A sweep failure can report the same death twice. Count only one failure per attempt.
+    if (consumerStopped || cancelConsumerRetry !== undefined) return
+    if (servingSince !== undefined && store.now() - servingSince >= MAX_CONSUMER_RETRY_MS) retryMs = CONSUMER_RETRY_MS
+    servingSince = undefined
     cancelConsumerRetry = (options.schedule ?? unrefSchedule)(() => {
       cancelConsumerRetry = undefined
       starting = startConsumer().catch((error: unknown) => {
         reportConsumerFailure(`thread wake: the delivery consumer did not start: ${String(error)}`)
       })
-    }, CONSUMER_RETRY_MS)
+    }, retryMs)
+    retryMs = Math.min(MAX_CONSUMER_RETRY_MS, retryMs * 2)
   }
   const startConsumer = async (): Promise<void> => {
     const attempt = await startDeliveryConsumer({
@@ -395,7 +401,10 @@ function startRunning(agentDir: string, env: Env, input: ThreadWakeStart, scope:
     })
     serving = attempt
     consumer = attempt?.consumer
-    if (attempt !== undefined) consumerFailure = undefined
+    if (attempt !== undefined) {
+      consumerFailure = undefined
+      servingSince = store.now()
+    }
   }
   starting = startConsumer()
   const ready = starting.then(
