@@ -64,8 +64,17 @@ function buildRgArgs(options: GrepOptions): string[] {
   return args
 }
 
+// grep matches --include and --exclude with fnmatch, which has no {a,b} alternation.
+function expandBraces(glob: string): string[] {
+  const group = glob.match(/^(.*?)\{([^{}]*)\}(.*)$/)
+  if (!group) return [glob]
+  const [, prefix, alternatives, suffix] = group
+  return alternatives.split(",").flatMap((alternative) => expandBraces(`${prefix}${alternative}${suffix}`))
+}
+
 function buildGrepArgs(options: GrepOptions): string[] {
-  const args: string[] = [...GREP_SAFETY_FLAGS, "-r"]
+  // -I skips binary files, as rg does.
+  const args: string[] = [...GREP_SAFETY_FLAGS, "-r", "-I", options.fixedStrings ? "-F" : "-E"]
 
   if (options.context !== undefined && options.context > 0) {
     args.push(`-C${Math.min(options.context, 10)}`)
@@ -73,16 +82,16 @@ function buildGrepArgs(options: GrepOptions): string[] {
 
   if (!options.caseSensitive) args.push("-i")
   if (options.wholeWord) args.push("-w")
-  if (options.fixedStrings) args.push("-F")
+  if (options.outputMode === "files_with_matches") args.push("-l")
 
   if (options.globs?.length) {
-    for (const glob of options.globs) {
+    for (const glob of options.globs.flatMap(expandBraces)) {
       args.push(`--include=${glob}`)
     }
   }
 
   if (options.excludeGlobs?.length) {
-    for (const glob of options.excludeGlobs) {
+    for (const glob of options.excludeGlobs.flatMap(expandBraces)) {
       args.push(`--exclude=${glob}`)
     }
   }
@@ -141,7 +150,8 @@ function parseCountOutput(output: string): CountResult[] {
     if (!line.trim()) continue
 
     const match = line.match(/^([A-Za-z]:[\\\/].*?|.+?):(\d+)$/)
-    if (match) {
+    // Unlike rg, grep -c also lists the files without a match.
+    if (match && match[2] !== "0") {
       results.push({
         file: match[1],
         count: parseInt(match[2], 10),
