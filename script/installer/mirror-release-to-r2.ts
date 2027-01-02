@@ -9,7 +9,7 @@ import { appendFile, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseArgs } from "node:util"
-import { sha256Object } from "./mirror-object"
+import { syncReleaseAsset, verifyReadBackAsset } from "./mirror-object"
 import { mirrorChannel } from "./mirror-channel"
 import { betasToPrune, MirrorPlanError, parseSha256Sums, planMirrorAssets, VERSION_PATTERN } from "./mirror-plan"
 import { withRetry } from "./mirror-retry"
@@ -109,36 +109,25 @@ async function main(): Promise<void> {
 
     await inBatches(plan, UPLOAD_CONCURRENCY, async (asset) => {
       const key = `releases/v${version}/${asset.name}`
-      log(`checking ${key}`)
-      if (await store.exists(key)) {
-        log(`comparing existing ${key} (${asset.size} B)`)
-        const stored = await sha256Object(store, key)
-        if (stored.sha256 !== asset.sha256)
-          throw new MirrorPlanError(
-            `${key} already holds different bytes (${stored.sha256}); refusing to overwrite an immutable object`,
-          )
-        log(`kept ${asset.name} (already mirrored, sha256 matches)`)
-        return
-      }
-      log(`uploading ${key}`)
-      await withRetry(`upload ${asset.name}`, () =>
-        putVerified(credentials, `${prefix}${key}`, Bun.file(join(work, asset.name)), asset.sha256, {
-          "cache-control": "public, max-age=31536000, immutable",
-          "content-type": "application/octet-stream",
-          "x-amz-meta-sha256": asset.sha256,
-        }),
+      await syncReleaseAsset(
+        store,
+        key,
+        asset,
+        () =>
+          withRetry(`upload ${asset.name}`, () =>
+            putVerified(credentials, `${prefix}${key}`, Bun.file(join(work, asset.name)), asset.sha256, {
+              "cache-control": "public, max-age=31536000, immutable",
+              "content-type": "application/octet-stream",
+              "x-amz-meta-sha256": asset.sha256,
+            }),
+          ),
+        { log },
       )
-      log(`uploaded ${asset.name} (${asset.size} B)`)
     })
 
     await inBatches(plan, UPLOAD_CONCURRENCY, async (asset) => {
       const key = `releases/v${version}/${asset.name}`
-      log(`reading back ${key}`)
-      const stored = await sha256Object(store, key)
-      if (stored.sha256 !== asset.sha256 || stored.size !== asset.size) {
-        throw new MirrorPlanError(`read-back mismatch for ${asset.name}: ${stored.sha256}/${stored.size}`)
-      }
-      log(`verified ${key} (${stored.size} B)`)
+      await verifyReadBackAsset(store, key, asset, { log })
     })
     log(`read back and re-hashed all ${plan.length} objects from R2`)
 
