@@ -9,6 +9,7 @@ import {
   offer,
   PublicationConflict,
   sameBytes,
+  sameFile,
   takeOriginal,
   type Change,
   type PreparedChange,
@@ -41,7 +42,7 @@ export async function restoreVacancies(tree: PublicationTarget, kept: string, pl
       if (!staged) continue
       const source = join(moving, path)
       const dest = await inspect(tree.parent.dir, path)
-      const placed = !!staged.ino && dest?.ino === staged.ino && dest.dev === staged.dev
+      const placed = !!staged.ino && !!dest && sameFile(dest, staged)
       // A copied placement has its own inode. A new path already carrying all
       // the lines needs no more additions. The cut still requires exact bytes.
       const live = dest && !placed ? await readFile(join(tree.parent.dir, path)) : undefined

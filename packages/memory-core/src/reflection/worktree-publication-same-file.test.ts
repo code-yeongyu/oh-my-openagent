@@ -13,6 +13,7 @@ import { join } from "node:path"
 import * as fs from "../fs/resilient"
 import { cleanupLinkFixtures } from "./completion-links.test-support"
 import { b, lockFixtures, second } from "./worktree-publication-lock.test-support"
+import { sameFile } from "./worktree-publication-files"
 import { a, saved, saveFixtures } from "./worktree-save.test-support"
 
 afterEach(cleanupLinkFixtures)
@@ -41,6 +42,14 @@ function largeFileNumbers() {
     expect(new Set(numbers.slice(0, 8).map(Number)).size).toBe(1)
   }
 }
+
+test("#given two file numbers from Windows that are equal as a Number #when they are compared #then they are two files", () => {
+  const [first, second] = [105553116267959418n, 105553116267959431n]
+  expect(Number(first)).toBe(Number(second))
+  expect(sameFile({ dev: 1n, ino: first }, { dev: 1n, ino: second })).toBe(false)
+  expect(sameFile({ dev: 1n, ino: first }, { dev: 2n, ino: first })).toBe(false)
+  expect(sameFile({ dev: 1n, ino: first }, { dev: 1n, ino: first })).toBe(true)
+})
 
 const moving = (root: string, runId: string) => {
   const kept = join(root, ".git/omo-kept", runId)
