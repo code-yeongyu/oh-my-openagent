@@ -5,6 +5,7 @@ import { ConsoleLostError, OffConsoleError } from "../console.ts"
 import { admitWindow, type LatencyRecord, p99, unmeasured } from "../latency.ts"
 import { observeCell } from "../observe-cell.ts"
 import {
+  isVoid,
   judgeAxSheetTrial,
   judgeSelfTest,
   observerFailureLines,
@@ -101,6 +102,17 @@ async function axOnlyDialogTrial(session: MacSession, options: SelfTestOptions):
   return { plant: "dialog", summary: run.summary }
 }
 
+const TAKES = 3
+
+/** The first trial that measured something, or the last void one. Every void one is reported. */
+async function measured(take: () => Promise<Trial>): Promise<Trial> {
+  for (let left = TAKES - 1; ; left--) {
+    const result = await take()
+    if (left === 0 || !isVoid(result)) return result
+    console.log(`SENTINEL_VOID ${result.plant ?? "null"} is taken again`)
+  }
+}
+
 async function judge(session: MacSession, options: SelfTestOptions): Promise<number> {
   const recorded = recordedLatency(options.latencyFile)
   const nouns = Object.values(PLANT_NOUN)
@@ -112,9 +124,9 @@ async function judge(session: MacSession, options: SelfTestOptions): Promise<num
     console.log(`sentinel: refusing to judge negatives: ${admission.reason}`)
     return 2
   }
-  const trials: Trial[] = [await trial(session, null, options)]
-  for (const signal of SIGNALS) trials.push(await trial(session, signal, options))
-  trials.push(await axOnlyDialogTrial(session, options))
+  const trials: Trial[] = [await measured(() => trial(session, null, options))]
+  for (const signal of SIGNALS) trials.push(await measured(() => trial(session, signal, options)))
+  trials.push(await measured(() => axOnlyDialogTrial(session, options)))
   const control = await observeCell(session, () => plant(session, options.helpers, "warp"), options.windowMs)
   const status = "failed" in control.status ? `failed: ${control.status.failed}` : "planted"
   console.log(`SENTINEL_OBSERVER negative_control=${status} pointer_moved=${control.observed.pointerMoved}`)

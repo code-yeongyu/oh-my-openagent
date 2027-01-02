@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test"
 
 import { admitWindow, p99, unmeasured } from "./latency.ts"
+import { samplerGapFault } from "./sampler-gap.ts"
 import {
+  isVoid,
   judgeAxSheetTrial,
   judgeSelfTest,
   observerFailureLines,
@@ -46,6 +48,22 @@ const hidden: HiddenDisplaySpaceControl = {
   finalSpace: "2",
   reportedPass: false,
 }
+
+describe("a trial that may be taken again", () => {
+  const gap = samplerGapFault([], 0, 1_000) ?? ""
+  const cases: readonly (readonly [string, Trial, boolean])[] = [
+    ["a slow machine during the null run", { plant: null, summary: summaryWith([], [gap]) }, true],
+    ["a slow machine, the plant seen", { plant: "typing", summary: summaryWith(["typing"], [gap]) }, true],
+    ["a slow machine, the plant not seen", { plant: "typing", summary: summaryWith([], [gap]) }, true],
+    ["a false alarm on a slow machine", { plant: null, summary: summaryWith(["pointer"], [gap]) }, false],
+    ["another signal on a slow machine", { plant: "typing", summary: summaryWith(["typing", "space"], [gap]) }, false],
+    ["another fault beside it", { plant: null, summary: summaryWith([], [gap, "typist: its window is gone"]) }, false],
+    ["a miss with nothing wrong", { plant: "typing", summary: summaryWith([]) }, false],
+    ["a clean null run", { plant: null, summary: summaryWith([]) }, false],
+    ["a plant that failed", { plant: "typing", failed: "no window" }, false],
+  ]
+  test.each(cases)("%s", (_, trial, isAgain) => expect(isVoid(trial)).toBe(isAgain))
+})
 
 describe("sentinel self-test judge", () => {
   test("every planted disturbance detected alone and a clean null run pass", () => {

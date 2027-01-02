@@ -19,6 +19,10 @@ function heldBy(ordered: readonly SentinelEvent[], from: number, to: number): st
     : `slowest sampler read in it: ${slowest.read} ${slowest.readMs} ms`
 }
 
+const SAMPLER_GAP = "sampler: no tick for"
+
+export const isSamplerGap = (fault: string): boolean => fault.startsWith(SAMPLER_GAP)
+
 export function samplerGapFault(ordered: readonly SentinelEvent[], start: number, stop: number): string | undefined {
   const ticks = ordered.flatMap((event) =>
     event.kind === "tick" && event.t >= start && event.t <= stop ? [event.t] : [],
@@ -30,5 +34,5 @@ export function samplerGapFault(ordered: readonly SentinelEvent[], start: number
     if (t - before > gap.ms) gap = { ms: t - before, from: before, to: t }
   })
   if (gap.ms <= MAX_TICK_GAP_MS) return undefined
-  return `sampler: no tick for ${gap.ms} ms (20 Hz expected; ${heldBy(ordered, gap.from, gap.to)})`
+  return `${SAMPLER_GAP} ${gap.ms} ms (20 Hz expected; ${heldBy(ordered, gap.from, gap.to)})`
 }

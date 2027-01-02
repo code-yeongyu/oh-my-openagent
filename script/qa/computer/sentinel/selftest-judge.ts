@@ -1,3 +1,4 @@
+import { isSamplerGap } from "./sampler-gap.ts"
 import { type DialogHit, type SentinelEvent, type SentinelSummary, SIGNALS, type Signal, verdict } from "./summary.ts"
 
 // The self-test is the proof that every detector can fail: each planted disturbance must read `happened` on exactly
@@ -32,6 +33,18 @@ export type HiddenDisplaySpaceControl = {
 
 const happenedOn = (summary: SentinelSummary): Signal[] =>
   SIGNALS.filter((signal) => summary.signals[signal].signal === "happened")
+
+/**
+ * Measured nothing, and not wrong either: the machine was too slow for the sampler, and no detector read what was not
+ * planted. Only such a trial may be taken again. A false alarm stands, and so does any other fault.
+ */
+export function isVoid(trial: Trial): boolean {
+  if ("failed" in trial) return false
+  const { faults } = trial.summary
+  return (
+    faults.length > 0 && faults.every(isSamplerGap) && happenedOn(trial.summary).every((hit) => hit === trial.plant)
+  )
+}
 
 function plantProblem(trial: Trial & { readonly plant: Signal }): string | undefined {
   const noun = PLANT_NOUN[trial.plant]
