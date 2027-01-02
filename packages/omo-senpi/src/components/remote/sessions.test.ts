@@ -21,6 +21,7 @@ import { createLocalSessions } from "./local-sessions"
 import type { FindTranscript } from "./local-transcript"
 import { sameFolder } from "./running-folder"
 import { canonicalizeThreadHandle, handleOf } from "./seams"
+import { threadToolFailure } from "../thread/errors"
 import { clientMessageIdOf } from "../thread/remote/client-message-id"
 import { personIdentity } from "./sessions"
 import {
@@ -838,6 +839,28 @@ test("#given a session another device parked #when opened by its durable id #the
   const opened = await client.sessions.open({ device: PEER, session: ENGINE_ID })
   expect(opened).toMatchObject({ kind: "ok", value: { thread: handleOf(PEER, NEW_KEY) } })
   expect(asked).toEqual([{ device: PEER, durable: ENGINE_ID }])
+})
+
+test("#given an open of a parked session whose answer got lost #when it is repeated under the same key #then its device is asked again", async () => {
+  const owner = await startOwner(world())
+  let asked = 0
+  const client = clientOn(owner.stateDir, fakeClock(), undefined, {
+    reopenParked: async (_remote, device) =>
+      ++asked === 1
+        ? { result: { kind: "error", error: threadToolFailure("idempotency_uncertain", "lost", "look again") } }
+        : {
+            row: {
+              ...openedRow(world().listing.revisions.flatMap((revision) => revision.rows)),
+              device,
+              session_id: NEW_KEY,
+            },
+          },
+  })
+  const request = { device: PEER, session: ENGINE_ID, idempotency_key: "reopen-1" }
+  expect(failureOf(await client.sessions.open(request))).toMatchObject({ uncertain: true })
+  for (let repeat = 0; repeat < 2; repeat++)
+    expect(await client.sessions.open(request)).toMatchObject({ kind: "ok", value: { thread: handleOf(PEER, NEW_KEY) } })
+  expect(asked).toBe(2)
 })
 
 describe("an open on this device", () => {

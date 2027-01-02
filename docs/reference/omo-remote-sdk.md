@@ -37,6 +37,11 @@ handle, the history and the protection against a repeated `clientMessageId` stay
 and takes no settings of a new session. There a parked session answers `not_found` to an attach, so only the `not_found`
 of `sessions.open` means that the session does not exist.
 
+`sessions.close` retires a session for good: afterwards it answers `target_retired`, to `sessions.open` too. A client that
+acts for an agent's session or for a connector may not open an existing session again. Repeating `sessions.open({ session })`
+under the same `idempotency_key` after an `uncertain` answer looks again; for a new session the key keeps that answer, so
+that no second one is made.
+
 A refused open on this device carries the engine's code in `details.engine_code`, and in `engine_reason` and `engine_action`
 why and what to do, when the engine says so. These are the engine's own names, lower case with underscores, at most 64
 characters. A newer engine can send ones this page does not list. Anything else it says stays out of the answer.
@@ -48,7 +53,8 @@ the id, whatever the file is called. If one that may be the session's cannot be 
 they are read, the answer is `device_unavailable` with `details.reason === "transcripts_unreadable"`. The lookup trusts
 that a transcript moves by a rename and that its header is never rewritten for another session; the engine does neither
 otherwise. If you link transcripts from another place, do not swap folders above theirs during a lookup. While something keeps changing such a folder, its permissions too, a miss
-stays `transcripts_unreadable`: each lookup reads three times and then answers, so ask again once the folder is quiet. On another device every engine the device lists has to say that it does not know the session.
+stays `transcripts_unreadable`: each lookup reads three times and then answers, so ask again once the folder is quiet. On another device every engine the device lists has to say that it does not know the session. Beside an engine too old
+for that lookup an unknown id stays `device_unavailable`, so a retry helps only after that engine is updated.
 
 ## Results and errors
 
