@@ -48,6 +48,13 @@ export async function isUnappliedStaleFactsRecovery(
 ): Promise<boolean> {
   if (recovery.paths.some((entry) => entry.path === AGREEMENTS_PATH)) return false
   if ((await repo.head()) === recovery.headBeforeApply) return false
+  // A leftover of another write that a process may still own can go by itself: then this plan waits for it, too.
+  const status = afterOtherCommits
+    ? await repo.statusAfterSwapRecovery().catch((error: unknown) => {
+        if (StrandedWorktreeSwapError.is(error) && !error.waiting) return undefined
+        throw error
+      })
+    : undefined
   const current = await repo.pathState.captureAll(recovery.paths.map((entry) => entry.path))
   const moved = recovery.paths.filter((entry) => {
     const state = current.get(entry.path)
@@ -58,11 +65,6 @@ export async function isUnappliedStaleFactsRecovery(
     )
   })
   if (moved.length === 0) return true
-  if (!afterOtherCommits) return false
-  const status = await repo.statusAfterSwapRecovery().catch((error: unknown) => {
-    if (StrandedWorktreeSwapError.is(error)) return undefined
-    throw error
-  })
   if (status === undefined) return false
   const dirty = new Set(status.split(/\r?\n/).filter(Boolean).map(parsePorcelainPath))
   if (dirty.has(null) || moved.some((entry) => dirty.has(entry.path))) return false
@@ -73,11 +75,12 @@ async function planHasLanded(repo: GitMemoryRepo, recovery: FactsApplyRecovery):
   for (const { path, pre, post } of recovery.paths) {
     const planned = await repo.git.result(["cat-file", "blob", post.index.oid])
     const old = pre.index === null ? undefined : await repo.git.result(["cat-file", "blob", pre.index.oid])
-    // Git prunes the objects of an old plan. Without them nobody can tell, and a note twice is better than none.
+    // Git prunes old objects and rewritten commits. Without them nobody can tell, and a note twice is better than none.
     if (planned.code !== 0 || (old !== undefined && old.code !== 0)) return false
     const before = new Set(old?.stdout.split("\n"))
     const missing = new Set(planned.stdout.split("\n").filter((line) => !before.has(line)))
-    const since = await repo.git.run(["log", "--format=%H", `${recovery.headBeforeApply}..HEAD`, "--", path])
+    const since = await repo.git.result(["log", "--format=%H", `${recovery.headBeforeApply}..HEAD`, "--", path])
+    if (since.code !== 0) return false
     for (const sha of since.stdout.split("\n").filter(Boolean)) {
       const held = await repo.git.result(["show", `${sha}:${path}`])
       if (held.code === 0) for (const line of held.stdout.split("\n")) missing.delete(line)

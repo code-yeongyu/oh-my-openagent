@@ -143,6 +143,7 @@ function validateFactsRecovery(recovery: FactsApplyRecovery, batch: FactsBatch):
     (recovery.agreementEventVersion !== undefined && recovery.agreementEventVersion !== 1) ||
     recovery.batchId !== batch.batchId ||
     recovery.recordsHash !== factsRecordsHash(batch.records, batch.agreements) ||
+    !Array.isArray(recovery.paths) ||
     recovery.paths.some((entry, index) => index > 0 && (recovery.paths[index - 1]?.path ?? "") >= entry.path)
   ) {
     // No later pass can apply it. Maintenance removes a plan only on this mark, whichever copy threw it.

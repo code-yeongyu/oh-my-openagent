@@ -337,6 +337,43 @@ describe("facts/applied recovery envelopes", () => {
     },
   )
 
+  test.each(["untouched", "changed by another commit"])(
+    "#given a kept plan whose files are %s #when a running process still owns a leftover of another write #then the plan waits and is written once afterwards",
+    async (files) => {
+      // given
+      const { root, identity, repo } = await memory()
+      const note = (text: string) => [{ ...PROJECT, text }]
+      const write = (batchId: string, records: ReturnType<typeof note>) =>
+        applyFactsWithRetriesUnderLock({ identity, batchId, records, people: PEOPLE })
+      await write(randomUUID(), note("The kiln opens at nine."))
+      const preCommit = await installRejectingHook(repo.dir)
+      const batchId = randomUUID()
+      await expect(write(batchId, note("The press moved to hall two."))).rejects.toThrow()
+      await rm(preCommit)
+      if (files === "untouched") {
+        await writeFile(join(repo.dir, "notes", "unrelated.md"), "---\ndescription: Unrelated\n---\n\nbody\n")
+        await repo.commitWrite(["notes/unrelated.md"], "unrelated write", { agentId: identity.id, authorName: "Other" })
+      } else await write(randomUUID(), note("The van is blue."))
+      const owner = Bun.spawn([process.execPath, "-e", "process.stdin.resume()"], { stdin: "pipe" })
+      const leftover = join(repo.dir, "notes", `.unrelated.md.omo-moved-${owner.pid}-${randomUUID()}`)
+      await writeFile(leftover, "---\ndescription: Unrelated\n---\n\nolder body\n")
+      try {
+        // when
+        const waiting = await runChild(root)
+        // then
+        expect(waiting.code, waiting.output).toBe(3)
+        expect(existsSync(join(identity.paths.facts, "applied", batchId, "ledger.json"))).toBe(true)
+        expect(await batchCommits(repo, batchId)).toBe(0)
+      } finally {
+        owner.kill()
+        await owner.exited
+      }
+      await rm(leftover)
+      expect(await runChild(root)).toEqual({ code: 0, output: "" })
+      expect(await batchCommits(repo, batchId)).toBe(1)
+    },
+  )
+
   test("#given a half-written batch whose lazy part lacks a function #when maintenance runs #then the plan stays", async () => {
     // given
     const { root, identity, repo } = await memory()
