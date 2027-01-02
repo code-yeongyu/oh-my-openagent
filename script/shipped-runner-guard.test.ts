@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { spawnSync } from "node:child_process"
 import { join } from "node:path"
 import { z } from "zod"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 const hosted = {
   run_id: 123,
@@ -183,58 +184,25 @@ test("#given an empty or cut-off job list on a repeated run #then the older resu
   }
 })
 
-test("#given a changing GitHub jobs response #then the reader retries the complete list", () => {
-  const root = mkdtempSync(join(tmpdir(), "release-jobs-reader-"))
-  try {
-    const bin = join(root, "bin")
-    mkdirSync(bin)
-    const first = JSON.stringify([{ total_count: 3, jobs: [{ id: 1 }, { id: 2 }] }])
-    const second = JSON.stringify([{ total_count: 2, jobs: [{ id: 1 }, { id: 2, name: "latest" }] }])
-    writeFileSync(join(root, "responses"), `${first}\n${second}\n`)
-    writeFileSync(
-      join(bin, "gh"),
-      `#!/bin/bash
+test.skipIf(POSIX_WORKFLOW_ONLY)(
+  "#given a changing GitHub jobs response #then the reader retries the complete list",
+  () => {
+    const root = mkdtempSync(join(tmpdir(), "release-jobs-reader-"))
+    try {
+      const bin = join(root, "bin")
+      mkdirSync(bin)
+      const first = JSON.stringify([{ total_count: 3, jobs: [{ id: 1 }, { id: 2 }] }])
+      const second = JSON.stringify([{ total_count: 2, jobs: [{ id: 1 }, { id: 2, name: "latest" }] }])
+      writeFileSync(join(root, "responses"), `${first}\n${second}\n`)
+      writeFileSync(
+        join(bin, "gh"),
+        `#!/bin/bash
 count_file="${root}/count"
 count=0
 [ -f "$count_file" ] && count=$(cat "$count_file")
 count=$((count + 1))
 echo "$count" > "$count_file"
 sed -n "${"${count}"}p" "${root}/responses"
-`,
-    )
-    chmodSync(join(bin, "gh"), 0o755)
-    const result = spawnSync(
-      "node",
-      [join(import.meta.dir, "../.github/scripts/read-release-jobs.mjs"), "runs/1/jobs"],
-      {
-        encoding: "utf8",
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, RELEASE_JOBS_RETRY_PAUSE_SECONDS: "0" },
-      },
-    )
-    expect(result.status, result.stderr).toBe(0)
-    expect(JSON.parse(result.stdout)[0].jobs).toHaveLength(2)
-    expect(JSON.parse(result.stdout)[0].jobs.find((job: { id: number }) => job.id === 2).name).toBe("latest")
-    expect(readFileSync(join(root, "count"), "utf8").trim()).toBe("2")
-  } finally {
-    rmSync(root, { recursive: true, force: true })
-  }
-})
-
-test("#given incomplete, empty, failed and changing GitHub responses #then the reader uses exactly three whole-list questions", () => {
-  const root = mkdtempSync(join(tmpdir(), "release-jobs-reader-cases-"))
-  try {
-    const bin = join(root, "bin")
-    mkdirSync(bin)
-    const runReader = (responses: string[]) => {
-      writeFileSync(join(root, "responses"), `${responses.join("\n")}\n`)
-      writeFileSync(join(root, "count"), "0\n")
-      writeFileSync(
-        join(bin, "gh"),
-        `#!/bin/bash
-count=$(($(cat "${root}/count") + 1)); echo "$count" > "${root}/count"
-answer=$(sed -n "${"${count}"}p" "${root}/responses")
-[ "$answer" = hangs ] && exec sleep 30
-echo "$answer"
 `,
       )
       chmodSync(join(bin, "gh"), 0o755)
@@ -243,96 +211,135 @@ echo "$answer"
         [join(import.meta.dir, "../.github/scripts/read-release-jobs.mjs"), "runs/1/jobs"],
         {
           encoding: "utf8",
-          env: {
-            ...process.env,
-            PATH: `${bin}:${process.env.PATH ?? ""}`,
-            RELEASE_JOBS_RETRY_PAUSE_SECONDS: "0",
-            GITHUB_ANSWER_TIMEOUT_SECONDS: "2",
-          },
+          env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, RELEASE_JOBS_RETRY_PAUSE_SECONDS: "0" },
         },
       )
-      return { result, questions: Number(readFileSync(join(root, "count"), "utf8")) }
+      expect(result.status, result.stderr).toBe(0)
+      expect(JSON.parse(result.stdout)[0].jobs).toHaveLength(2)
+      expect(JSON.parse(result.stdout)[0].jobs.find((job: { id: number }) => job.id === 2).name).toBe("latest")
+      expect(readFileSync(join(root, "count"), "utf8").trim()).toBe("2")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
     }
-    const incomplete = JSON.stringify([{ total_count: 2, jobs: [{ id: 1 }] }])
-    const empty = JSON.stringify([{ total_count: 1, jobs: [] }])
-    const missingId = JSON.stringify([{ total_count: 1, jobs: [{ name: "missing-id" }] }])
-    expect(runReader([incomplete, incomplete, incomplete]).result.status).toBe(1)
-    expect(runReader([incomplete, incomplete, incomplete]).questions).toBe(3)
-    expect(runReader([empty, empty, empty]).result.status).toBe(1)
-    expect(runReader([empty, empty, empty]).questions).toBe(3)
-    expect(runReader([missingId, missingId, missingId]).result.status).toBe(1)
-    expect(runReader([missingId, missingId, missingId]).questions).toBe(3)
-    const good = JSON.stringify([{ total_count: 1, jobs: [{ id: 1, name: "one" }] }])
-    expect(runReader(["not-json", good]).result.status).toBe(0)
-    expect(runReader(["not-json", good]).questions).toBe(2)
-    expect(runReader(["hangs", good])).toMatchObject({ result: { status: 0 }, questions: 2 })
-    const pageMismatch = JSON.stringify([
-      { total_count: 2, jobs: [{ id: 1 }] },
-      { total_count: 3, jobs: [{ id: 2 }] },
-    ])
-    const complete = JSON.stringify([{ total_count: 2, jobs: [{ id: 1 }, { id: 2 }] }])
-    expect(runReader([pageMismatch, complete]).result.status).toBe(0)
-    expect(runReader([pageMismatch, complete]).questions).toBe(2)
+  },
+)
 
-    const malformedPage = JSON.stringify([{ total_count: 2, jobs: [{ id: 1 }, { id: 2 }] }, { total_count: 2 }])
-    const emptyPage = JSON.stringify([
-      { total_count: 2, jobs: [{ id: 1 }, { id: 2 }] },
-      { total_count: 2, jobs: [] },
-    ])
-    const nullPage = JSON.stringify([{ total_count: 1, jobs: [{ id: 1 }] }, null])
-    const conflicting = JSON.stringify([
-      {
-        total_count: 2,
-        jobs: [
-          { id: 1, name: "hosted" },
-          { id: 1, name: "other" },
-          { id: 2, name: "two" },
-        ],
-      },
-    ])
-    for (const bad of [malformedPage, emptyPage, nullPage, conflicting]) {
-      expect(runReader([bad, bad, bad]).result.status).toBe(1)
-      expect(runReader([bad, bad, bad]).questions).toBe(3)
-    }
-    const identical = JSON.stringify([
-      {
-        total_count: 2,
-        jobs: [
-          { id: 1, name: "one" },
-          { id: 1, name: "one" },
-          { id: 2, name: "two" },
-        ],
-      },
-    ])
-    expect(runReader([identical]).result.status).toBe(0)
-    expect(runReader([identical]).questions).toBe(1)
+test.skipIf(POSIX_WORKFLOW_ONLY)(
+  "#given incomplete, empty, failed and changing GitHub responses #then the reader uses exactly three whole-list questions",
+  () => {
+    const root = mkdtempSync(join(tmpdir(), "release-jobs-reader-cases-"))
+    try {
+      const bin = join(root, "bin")
+      mkdirSync(bin)
+      const runReader = (responses: string[]) => {
+        writeFileSync(join(root, "responses"), `${responses.join("\n")}\n`)
+        writeFileSync(join(root, "count"), "0\n")
+        writeFileSync(
+          join(bin, "gh"),
+          `#!/bin/bash
+count=$(($(cat "${root}/count") + 1)); echo "$count" > "${root}/count"
+answer=$(sed -n "${"${count}"}p" "${root}/responses")
+[ "$answer" = hangs ] && exec sleep 30
+echo "$answer"
+`,
+        )
+        chmodSync(join(bin, "gh"), 0o755)
+        const result = spawnSync(
+          "node",
+          [join(import.meta.dir, "../.github/scripts/read-release-jobs.mjs"), "runs/1/jobs"],
+          {
+            encoding: "utf8",
+            env: {
+              ...process.env,
+              PATH: `${bin}:${process.env.PATH ?? ""}`,
+              RELEASE_JOBS_RETRY_PAUSE_SECONDS: "0",
+              GITHUB_ANSWER_TIMEOUT_SECONDS: "2",
+            },
+          },
+        )
+        return { result, questions: Number(readFileSync(join(root, "count"), "utf8")) }
+      }
+      const incomplete = JSON.stringify([{ total_count: 2, jobs: [{ id: 1 }] }])
+      const empty = JSON.stringify([{ total_count: 1, jobs: [] }])
+      const missingId = JSON.stringify([{ total_count: 1, jobs: [{ name: "missing-id" }] }])
+      expect(runReader([incomplete, incomplete, incomplete]).result.status).toBe(1)
+      expect(runReader([incomplete, incomplete, incomplete]).questions).toBe(3)
+      expect(runReader([empty, empty, empty]).result.status).toBe(1)
+      expect(runReader([empty, empty, empty]).questions).toBe(3)
+      expect(runReader([missingId, missingId, missingId]).result.status).toBe(1)
+      expect(runReader([missingId, missingId, missingId]).questions).toBe(3)
+      const good = JSON.stringify([{ total_count: 1, jobs: [{ id: 1, name: "one" }] }])
+      expect(runReader(["not-json", good]).result.status).toBe(0)
+      expect(runReader(["not-json", good]).questions).toBe(2)
+      expect(runReader(["hangs", good])).toMatchObject({ result: { status: 0 }, questions: 2 })
+      const pageMismatch = JSON.stringify([
+        { total_count: 2, jobs: [{ id: 1 }] },
+        { total_count: 3, jobs: [{ id: 2 }] },
+      ])
+      const complete = JSON.stringify([{ total_count: 2, jobs: [{ id: 1 }, { id: 2 }] }])
+      expect(runReader([pageMismatch, complete]).result.status).toBe(0)
+      expect(runReader([pageMismatch, complete]).questions).toBe(2)
 
-    const valid = JSON.stringify([{ total_count: 1, jobs: [{ id: 1, name: "one" }] }])
-    writeFileSync(join(root, "responses"), `${valid}\n${valid}\n${valid}\n`)
-    writeFileSync(join(root, "count"), "0\n")
-    writeFileSync(
-      join(bin, "gh"),
-      `#!/bin/bash
+      const malformedPage = JSON.stringify([{ total_count: 2, jobs: [{ id: 1 }, { id: 2 }] }, { total_count: 2 }])
+      const emptyPage = JSON.stringify([
+        { total_count: 2, jobs: [{ id: 1 }, { id: 2 }] },
+        { total_count: 2, jobs: [] },
+      ])
+      const nullPage = JSON.stringify([{ total_count: 1, jobs: [{ id: 1 }] }, null])
+      const conflicting = JSON.stringify([
+        {
+          total_count: 2,
+          jobs: [
+            { id: 1, name: "hosted" },
+            { id: 1, name: "other" },
+            { id: 2, name: "two" },
+          ],
+        },
+      ])
+      for (const bad of [malformedPage, emptyPage, nullPage, conflicting]) {
+        expect(runReader([bad, bad, bad]).result.status).toBe(1)
+        expect(runReader([bad, bad, bad]).questions).toBe(3)
+      }
+      const identical = JSON.stringify([
+        {
+          total_count: 2,
+          jobs: [
+            { id: 1, name: "one" },
+            { id: 1, name: "one" },
+            { id: 2, name: "two" },
+          ],
+        },
+      ])
+      expect(runReader([identical]).result.status).toBe(0)
+      expect(runReader([identical]).questions).toBe(1)
+
+      const valid = JSON.stringify([{ total_count: 1, jobs: [{ id: 1, name: "one" }] }])
+      writeFileSync(join(root, "responses"), `${valid}\n${valid}\n${valid}\n`)
+      writeFileSync(join(root, "count"), "0\n")
+      writeFileSync(
+        join(bin, "gh"),
+        `#!/bin/bash
 count=$(($(cat "${root}/count") + 1)); echo "$count" > "${root}/count"
 cat "${root}/responses" | sed -n "${"${count}"}p"
 exit 1
 `,
-    )
-    chmodSync(join(bin, "gh"), 0o755)
-    const ghFails = spawnSync(
-      "node",
-      [join(import.meta.dir, "../.github/scripts/read-release-jobs.mjs"), "runs/1/jobs"],
-      {
-        encoding: "utf8",
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, RELEASE_JOBS_RETRY_PAUSE_SECONDS: "0" },
-      },
-    )
-    expect(ghFails.status).toBe(1)
-    expect(Number(readFileSync(join(root, "count"), "utf8"))).toBe(3)
-  } finally {
-    rmSync(root, { recursive: true, force: true })
-  }
-})
+      )
+      chmodSync(join(bin, "gh"), 0o755)
+      const ghFails = spawnSync(
+        "node",
+        [join(import.meta.dir, "../.github/scripts/read-release-jobs.mjs"), "runs/1/jobs"],
+        {
+          encoding: "utf8",
+          env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, RELEASE_JOBS_RETRY_PAUSE_SECONDS: "0" },
+        },
+      )
+      expect(ghFails.status).toBe(1)
+      expect(Number(readFileSync(join(root, "count"), "utf8"))).toBe(3)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  },
+)
 
 test("#given duplicate history rows from earlier attempts #then the newest earlier attempt decides regardless of input order", () => {
   const root = mkdtempSync(join(tmpdir(), "shipped-runners-history-order-"))
@@ -408,7 +415,7 @@ test("#given a rerun #then the current attempt must carry its own runner guard",
   }
 })
 
-test.skipIf(process.platform === "win32")(
+test.skipIf(POSIX_WORKFLOW_ONLY)(
   "#given a list larger than a pipe or Node's default buffer #then the guard receives all of it",
   () => {
     const root = mkdtempSync(join(tmpdir(), "release-jobs-large-"))

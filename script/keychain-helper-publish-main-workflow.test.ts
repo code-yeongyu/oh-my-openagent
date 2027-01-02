@@ -196,7 +196,7 @@ describe("omo-ai keychain helper in pack-main (#11262)", () => {
     expect(stage.value.env?.RECORDS).toBe(`\${{ needs.publish-platform.outputs.asset_records }}`)
     expect(stage.value.run).toContain("release-artifacts.mjs stage .omo/release-downloads .omo/release-binaries")
     const upload = stepAt(steps, "Upload release assets").value.run ?? ""
-    expect(upload).toContain("allowed=([" + KEYCHAIN_HELPER_RELEASE_ASSET + "]=1")
+    expect(upload).toContain('allowed="' + KEYCHAIN_HELPER_RELEASE_ASSET + " ")
     expect(upload).toContain("(cd .omo/release-binaries && shasum -a 256 omo-* > SHA256SUMS)")
     expect(upload).toContain('upload-release-files.mjs "v${VERSION}" .omo/release-binaries/omo-*')
   })

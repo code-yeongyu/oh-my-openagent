@@ -604,7 +604,7 @@ jobs:
           if [ "${RELEASE_POOL:-}" = hosted ] && jq -e '.workflow_dispatch.inputs.hosted_linux' <<< "$workflow_on" > /dev/null; then
             pool_args=(-f 'inputs[hosted_linux]=true')
           fi
-          run_id="$(gh api --method POST "repos/${GH_REPO}/actions/workflows/ci.yml/dispatches" -f ref="$ref" -F return_run_details=true "${pool_args[@]}" --jq '.workflow_run_id // empty')"
+          run_id="$(gh api --method POST "repos/${GH_REPO}/actions/workflows/ci.yml/dispatches" -f ref="$ref" -F return_run_details=true ${pool_args[@]+"${pool_args[@]}"} --jq '.workflow_run_id // empty')"
           if ! [[ "$run_id" =~ ^[0-9]+$ ]]; then
             echo "::error::Dispatching ci.yml on ${ref} returned no run id ('${run_id}')."
             exit 1
@@ -3541,11 +3541,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          declare -A allowed=([omo-keychain-darwin-universal]=1 [omo-runtime-capabilities.json]=1)
+          allowed="omo-keychain-darwin-universal omo-runtime-capabilities.json"
           for TARGET in darwin-arm64 darwin-x64 darwin-x64-baseline linux-x64 linux-x64-baseline linux-arm64 linux-x64-musl linux-x64-musl-baseline linux-arm64-musl windows-x64 windows-x64-baseline windows-arm64; do
             NAME="omo-${TARGET}"
             if [[ "$TARGET" == windows-* ]]; then NAME="${NAME}.exe"; fi
-            allowed[$NAME]=1
+            allowed="$allowed $NAME"
           done
           # A file this run did not build comes from the release only with the checksum an earlier run published for it
           # (RULING-77). The list is read first: a failed read stops here and never counts as "no checksums yet".
@@ -3555,14 +3555,14 @@ jobs:
           if grep -qxF SHA256SUMS <<<"$PUBLIC"; then
             gh release download "v${VERSION}" --pattern SHA256SUMS --dir "$PRIOR"
             while read -r SUM NAME; do
-              [[ "$SUM" =~ ^[0-9a-f]{64}$ && "$NAME" =~ ^omo-[a-zA-Z0-9.-]+$ ]] && [[ -v "allowed[$NAME]" ]] || exit 1
+              [[ "$SUM" =~ ^[0-9a-f]{64}$ && "$NAME" =~ ^omo-[a-zA-Z0-9.-]+$ ]] && [[ " $allowed " == *" $NAME "* ]] || exit 1
               if [ ! -f ".omo/release-binaries/$NAME" ]; then
                 gh release download "v${VERSION}" --pattern "$NAME" --dir .omo/release-binaries
                 echo "$SUM  .omo/release-binaries/$NAME" | shasum -a 256 -c -
               fi
             done < "$PRIOR/SHA256SUMS"
           fi
-          for NAME in "${!allowed[@]}"; do
+          for NAME in $allowed; do
             [ -f ".omo/release-binaries/$NAME" ] || { echo "::error::This run did not build $NAME and v${VERSION} has no checksum for it. Use 'Re-run failed jobs' of the run that built it; if that run's files are gone, a new version."; exit 1; }
           done
           ls -la .omo/release-binaries/
