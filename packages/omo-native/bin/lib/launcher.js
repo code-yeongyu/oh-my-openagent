@@ -22,6 +22,7 @@ import { packageRoot, releaseBanner, updateTarget } from "./package-paths.js"
 import { isSelfUpdate } from "./update-args.js"
 import { readSetupSuggestionCache, spawnSetupSuggestionRefresh } from "./setup-detect-cache.js"
 import { refuseRetiredCommand } from "./retired-command.js"
+import { refuseSignInPrompt } from "./sign-in-hint.js"
 import { useShippedShell } from "./windows-shell.js"
 
 // A memory-sync launch reaches the engine through this entry, which claims before senpi's CLI loads (#11997).
@@ -228,7 +229,7 @@ export async function runLauncher(args = process.argv.slice(2)) {
     process.exitCode = await runSelfUpdate(args)
     return
   }
-  if (refuseRetiredCommand(args)) return
+  if (refuseRetiredCommand(args) || refuseSignInPrompt(args)) return
   // `host status --all` stays the engine's answer; omo only adds each terminal row's last activity.
   if (isHostStatusAll(args, process.env)) {
     const [{ runHostStatusAll, sessionActivityReader }, { engineHostCall }] = await Promise.all([
