@@ -8,6 +8,7 @@ import { disableFixtureAutoMaintenance } from "../git/test-repo-config.test-supp
 import { validateCompletion } from "./completion-validation"
 import { createReflectionWorktree } from "./worktree"
 import { integrateValidatedReflection } from "./worktree-integration"
+import { seededRepository } from "./completion-links.test-support"
 import { removeTree } from "../../../../test-support/remove-tree"
 
 const roots: string[] = []
@@ -27,13 +28,7 @@ async function fixture(ledger: string, others: Readonly<Record<string, string>> 
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "reflection-shrink-")))
   roots.push(root)
   const parentDir = join(root, "memory")
-  const repo = new GitMemoryRepo({ dir: parentDir, agentId: "agent-one" })
-  await repo.init({
-    seedFiles: Object.entries({ [LEDGER]: ledger, ...others }).map(([relativePath, content]) => ({
-      relativePath,
-      content,
-    })),
-  })
+  const repo = await seededRepository(parentDir, { [LEDGER]: ledger, ...others })
   disableFixtureAutoMaintenance(parentDir)
   return { parentDir, worktree: await createReflectionWorktree(repo, "run-1", join(root, "worktrees")) }
 }
@@ -153,15 +148,21 @@ describe("reflection completion refuses a rewrite that loses most of a note (#16
     expect(result).toMatchObject({ status: "failed", detail: "fatal: unable to read blob" })
   })
 
-  it("#given a dream run #when it condenses a long ledger #then the ledger is put back like in any other run", async () => {
-    const ledger = note(facts(0, 300))
-    const { worktree } = await fixture(ledger)
+  it("#given a dream run #when its summary loses all 300 reference lines #then the entire ledger returns", async () => {
+    const { worktree } = await fixture(note(facts(0, 300)))
     await commit(worktree.dir, { [LEDGER]: note(["- 2026-12: summary"]) })
 
     const result = await validateCompletion(worktree, worktree.baseSha, worktree.exec, { kind: "dream" })
 
-    expect(result).toMatchObject({ status: "no_changes", changedPaths: [], dropped: [{ path: LEDGER }] })
-    expect(await readFile(join(worktree.dir, LEDGER), "utf8")).toBe(ledger)
+    expect(result).toMatchObject({
+      status: "no_changes",
+      changedPaths: [],
+      dropped: [{ path: LEDGER, reason: expect.stringContaining("300 lines") }],
+    })
+    if (result.status !== "no_changes") throw new Error("expected the base tree")
+    expect(result.tipSha).toBe(worktree.baseSha)
+    expect(await readFile(join(worktree.parent.dir, LEDGER), "utf8")).toBe(note(facts(0, 300)))
+    expect(await readFile(join(worktree.dir, LEDGER), "utf8")).toBe(note(["- 2026-12: summary"]))
   })
 
   for (const { name, before, after } of [

@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.213] - 2027-01-02
+
+### Fixed
+
+- From this version on, the memory switch also holds for a conversation you continue later. To check what omo remembers, ask it, or open `~/.omo/memory`. Use `/agreements` for rules. ([#18466](https://github.com/code-yeongyu/oh-my-openagent/pull/18466))
+- After a full stop (`/stop all`), stopped work no longer starts again by itself: open tasks on the to-do list are closed and named, and your next message counts as a new request. A plain stop still only pauses. Background tasks and long work plans can still go on after a full stop; that is fixed in a later version. ([#18453](https://github.com/code-yeongyu/oh-my-openagent/pull/18453))
+- If omo is stopped while it saves a dream (a background run that tidies your notes), the next start finishes the save. No note stays half saved. ([#18282](https://github.com/code-yeongyu/oh-my-openagent/pull/18282))
+- Notes you save, stage or commit while a dream or a reflection is being saved keep your version. If an editor wrote into the old file at that very moment, those words are in a kept copy, and the next start names the note and the copy. ([#18309](https://github.com/code-yeongyu/oh-my-openagent/issues/18309)) ([#18282](https://github.com/code-yeongyu/oh-my-openagent/pull/18282))
+- When a commit makes your notes much shorter, whoever made it, omo tells you once how much was lost, which commit it was, and how to look at it and restore the notes. ([#18282](https://github.com/code-yeongyu/oh-my-openagent/pull/18282))
+- After a dream, a link to an archived note no longer leads to a similar new one. If a dream moves a passage to one note and changes the links to it, both go through together or neither does. ([#18372](https://github.com/code-yeongyu/oh-my-openagent/issues/18372)) ([#18282](https://github.com/code-yeongyu/oh-my-openagent/pull/18282))
+- If another program's git lock keeps omo from finishing a save, the notice names the file and the `/memory unlock` command for it. ([#18282](https://github.com/code-yeongyu/oh-my-openagent/pull/18282))
+
+### Changed
+
+- omo now runs on senpi 2027.1.2. ([#18453](https://github.com/code-yeongyu/oh-my-openagent/pull/18453))
+- Working rules can now name what they apply to, exceptions and an end date. `/agreements` shows which rules apply, and you can retire a rule and bring it back. If you use omo on more than one computer, update all of them. Until then, a rule you drop on the older one can come back, and the same rule can show up twice there. ([#18337](https://github.com/code-yeongyu/oh-my-openagent/pull/18337))
+- New rules start at zero and only reported breaches raise their count. `/agreements explain` shows recorded sources and marks uncertain matches. ([#18337](https://github.com/code-yeongyu/oh-my-openagent/pull/18337))
+- Dreams and reflections leave your rules alone. If one tries to change them, omo tells you and keeps the other safe edits. ([#18337](https://github.com/code-yeongyu/oh-my-openagent/pull/18337))
+
+### Added
+
+- **Memory sync can use a signed device list with OmO Desktop.** A desktop that offers it carries out turning it on, pairing, adding and removing a device, each after you confirm it in the app. Accounts that sync on the keyring chain are unchanged. ([#18343](https://github.com/code-yeongyu/oh-my-openagent/pull/18343))
+
+## [5.1.212] - 2027-01-02
+
+### Changed
+
+- Memory sync waits longer after each refusal of its live updates and follows the time the service names. It keeps checking for your changes meanwhile. ([#18409](https://github.com/code-yeongyu/oh-my-openagent/pull/18409))
+
 ## [5.1.211] - 2027-01-01
 
 ### Changed

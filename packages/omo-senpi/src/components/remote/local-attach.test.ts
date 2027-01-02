@@ -7,6 +7,7 @@ import { createServer, Socket } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { LocalApiError } from "@oh-my-opencode/device-service-core/device-service"
+import { AttachClosedError } from "../../../../device-service-core/src/wire"
 import { withContractHost } from "../../../../senpi-task/src/runners/rpc-host/testing/contract-host"
 import { defaultWorld, type World } from "../../../../device-service-core/test/local-api/conformance/world.ts"
 import { reader } from "./attach.test-support"
@@ -250,10 +251,10 @@ describe("a session on this device (local watch)", () => {
     })
   })
 
-  // The engine marks a snapshot only for a connection that subscribed, so the attach's own comes without a marker.
+  // An engine that refuses the subscription writes no marker for the attach's own snapshot.
   test.each([
     ["marked", {}],
-    ["came without a marker", { unmarkedSnapshot: true }],
+    ["came without a marker", { subscribeRefusal: "unsupported" }],
   ])(
     "#given an attach whose own snapshot %s #when its client asks for one of its own #then that snapshot's marker is a record, in order",
     async (_, options) => {
@@ -576,7 +577,10 @@ test("#given a command with its own wait #when the engine does not answer #then 
 
 test("#given openRemote's own engine leg #when a command names its wait #then it reaches the connection", () =>
   withContractHost({ silent: ["prompt"] }, async (host) => {
-    const { attach } = createOwnDevice({ agentDir: host.root, socket: host.socket }, LocalApiError)
+    const { attach } = createOwnDevice(
+      { agentDir: host.root, socket: host.socket },
+      { LocalApiError, AttachClosedError },
+    )
     const attached = await attach({ device: "local", session: "dur-selected", durableId: "dur-selected" })
     await expect(attached.command({ type: "prompt", message: "late" }, { waitMs: 20 })).rejects.toMatchObject({
       code: "request_timeout",
@@ -607,6 +611,12 @@ test("#given a command that names a deadline #when it is sent #then the connecti
     })
     const opened = await client.attach(handleOf("local", "dur-selected"))
     if (opened.kind !== "ok") throw Error(JSON.stringify(opened))
+    for (const deadlineMs of [0, -1, NaN]) {
+      const failed = failureOf(await opened.value.command({ type: "prompt", message: "never" }, { deadlineMs }))
+      expect(failed.code).toBe("timeout")
+      expect(failed.uncertain).toBeUndefined()
+      expect(failureOf(await opened.value.read({ tail: 1 }, { deadlineMs })).code).toBe("timeout")
+    }
     await opened.value.command({ type: "get_state" }, { deadlineMs: 600_000 })
     await opened.value.command({ type: "get_state" })
     await opened.value.read({ tail: 1 }, { deadlineMs: 600_000 })
@@ -644,3 +654,26 @@ test("#given a command without an end to its wait #when the engine answers after
     await attached.detach()
     expect(await endless).toContain("closed")
   }))
+
+test("#given a local command and read in flight #when the socket closes #then only the written command is uncertain", async () => {
+  const owner = await startOwner()
+  await withContractHost({ silent: ["prompt", "get_entries"] }, async (host) => {
+    const socket = new Socket()
+    const client = clientOn(owner.stateDir, fakeClock(), undefined, {
+      localAttach: createLocalAttach({
+        socket: host.socket,
+        keyRoot: host.root,
+        connect: (address) => socket.connect(address),
+      }),
+    })
+    const opened = await client.attach(handleOf("local", "dur-selected"))
+    if (opened.kind !== "ok") throw Error(JSON.stringify(opened))
+    const command = opened.value.command({ type: "prompt", message: "once" })
+    const read = opened.value.read({ tail: 1 })
+    socket.end()
+    expect(failureOf(await command)).toMatchObject({ code: "device_unavailable", uncertain: true })
+    expect(failureOf(await read).uncertain).toBeUndefined()
+    expect(failureOf(await opened.value.command({ type: "prompt", message: "never" })).uncertain).toBeUndefined()
+    expect(host.frames.filter(({ frame }) => frame.type === "prompt")).toHaveLength(1)
+  })
+})

@@ -1,10 +1,56 @@
 import { expect } from "bun:test"
+import { renderMemoryFile } from "../memfs/frontmatter"
 import { createNodeGitExec } from "../git"
 import { parseCatFileBatch } from "../git/repo-tree"
-import { commitAll, git, linkFixture, note as describedNote, put, read } from "./completion-links.test-support"
+import { commitAll, git, linkFixture, put, read } from "./completion-links.test-support"
 import { validateCompletion } from "./completion-validation"
+import { integrateValidatedReflection } from "./worktree-integration"
 
-export const note = (body: string): string => describedNote("Test note", `${body}\n`)
+export const note = (body: string) => renderMemoryFile({ description: "Project note" }, body + "\n")
+
+export async function land(
+  before: Record<string, string>,
+  edits: Record<string, string | null> | ((dir: string) => Promise<void>),
+  concurrent?: Record<string, string>,
+) {
+  const independent = "notes/independent.md"
+  const tree = await linkFixture({ ...before, [independent]: note("Existing entry.") })
+  const parent = tree.parent.dir
+  if (typeof edits === "function") await edits(tree.dir)
+  else {
+    for (const [path, text] of Object.entries(edits)) {
+      if (text === null) await git(tree.dir, "rm", "-q", "--", path)
+      else await put(tree.dir, path, text)
+    }
+  }
+  await put(tree.dir, independent, note("Existing entry.\nA separate update."))
+  await commitAll(tree.dir, "consolidate notes")
+  if (concurrent) {
+    for (const [path, text] of Object.entries(concurrent)) await put(parent, path, text)
+    await commitAll(parent, "record a newer observation")
+  }
+  const validated = await validateCompletion(tree, tree.baseSha, tree.exec, { kind: "dream" })
+  if (validated.status !== "valid") throw new Error(JSON.stringify(validated))
+  const result = await integrateValidatedReflection(tree, {
+    mode: "auto",
+    runId: "run-1",
+    summary: "consolidate notes",
+    validated,
+    withWriterLock: (operation) => operation(),
+  })
+  if (concurrent) {
+    expect(result).toEqual({ outcome: "no_changes", reason: "outdated_dream" })
+    expect(await read(parent, independent)).toBe(note("Existing entry."))
+  } else {
+    expect(result.outcome).toBe("merged")
+    expect(await read(parent, independent)).toBe(note("Existing entry.\nA separate update."))
+  }
+  return {
+    text: (path: string) => read(parent, path),
+    dropped: (validated.dropped ?? []).map(({ path }) => path).sort(),
+  }
+}
+
 export const records = (name: string, count: number): string[] =>
   Array.from({ length: count }, (_, index) => `Keep ${name} record number ${index}.`)
 
@@ -49,12 +95,21 @@ export async function screen(before: Readonly<Record<string, string>>, ...commit
   for (const edits of commits) await applyEdits(tree.dir, edits)
   const result = await validateCompletion(tree, tree.baseSha, tree.exec, { kind: "dream" })
   if (result.status !== "valid" && result.status !== "no_changes") throw new Error(JSON.stringify(result))
+  const saved = async (path: string) => {
+    const blob = await tree.exec.run(["cat-file", "blob", result.tipSha + ":" + path], {
+      cwd: tree.dir,
+      timeoutMs: 30000,
+    })
+    if (blob.code !== 0) throw new Error(blob.stderr)
+    return blob.stdout
+  }
   for (const { path } of result.dropped ?? []) {
-    if (path in before) expect(await read(tree.dir, path)).toBe(before[path] ?? "")
+    if (path in before) expect(await saved(path)).toBe(before[path] ?? "")
     else expect(await git(tree.dir, "ls-tree", result.tipSha, "--", path)).toBe("")
   }
   return {
     tree,
+    saved,
     result,
     putBack: (result.dropped ?? []).map((entry) => entry.path).sort(),
     changed: [...result.changedPaths].sort(),

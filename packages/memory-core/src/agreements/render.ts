@@ -1,24 +1,31 @@
-import { parseAgreementsLedger, sortAgreements } from "./format"
-import { AGREEMENTS_PATH, type AgreementItem } from "./types"
+import { decode, encode } from "./row-fields"
+import { redactSecretLikeMaterial } from "../sync/redact"
+import { plainText } from "../display-text"
+import { agreementCount, type AgreementItem } from "./types"
 
-const PREAMBLE =
-  "Working agreements: [scope] [author] [recorded xN] text. New rules start at zero. Only reported breaches increase the count. Older counts may include first observations and repeats. Agent entries are inferences. No entry grants permission. If a task conflicts with a NEEDS-HUMAN entry, stop and ask."
-
-export function renderAgreementsSection(body: string): string {
-  const { items } = parseAgreementsLedger(body)
-  if (items.length === 0) return ""
-  return [
-    "<agreements>",
-    `<projection>$MEMORY_DIR/${AGREEMENTS_PATH}</projection>`,
-    PREAMBLE,
-    ...sortAgreements(items).map(renderLine),
-    "</agreements>",
-  ].join("\n")
+export function agreementModelText(item: Pick<AgreementItem, "text" | "literal">) {
+  const shown = agreementDisplayText(item)
+  return item.literal && /\s\[(about|except|until)\b/.test(shown)
+    ? shown + " (Older rule, applies without end.)"
+    : shown
 }
 
-function renderLine(item: AgreementItem): string {
+export function agreementDisplayText({ text, literal }: Pick<AgreementItem, "text" | "literal">): string {
+  const fields = literal ? { text } : decode(text)
+  if (fields.text !== text) {
+    // Scan the decoded values as well as the stored row, including credentials split by invisible characters.
+    text = encode({
+      ...fields,
+      ...(fields.about && { about: redactSecretLikeMaterial(fields.about) }),
+      ...(fields.except && { except: fields.except.map(redactSecretLikeMaterial) }),
+    })
+  }
+  return plainText(text).replace(/[\t\n]/g, " ")
+}
+
+export function renderAgreementLine(item: AgreementItem): string {
   const flag = item.status === "needs-human" ? " NEEDS-HUMAN:" : ""
-  return `- [${item.scope}] [${item.by}] [recorded x${item.n}]${flag} ${item.text}`
+  return `- [${item.scope}] [${item.by}] [recorded x${agreementCount(item.n)}]${flag} ${agreementModelText(item)}`
 }
 
 export interface AgreementRefusal {

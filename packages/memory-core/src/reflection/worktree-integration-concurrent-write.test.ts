@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, setDefaultTimeout } from "bun:test"
 import { realpathSync } from "node:fs"
-import { mkdtemp, readFile, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { GitMemoryRepo, createNodeGitExec } from "../git"
@@ -71,6 +71,37 @@ async function integrateAfterParentMoved(input: {
   }
 }
 
+/** Several notes: `run` and `parent` commit their own changes to the same start. */
+async function integrateNotes(
+  seed: Readonly<Record<string, string>>,
+  run: (dir: string) => Promise<void>,
+  parent: (dir: string) => Promise<void>,
+) {
+  const root = realpathSync.native(await mkdtemp(join(tmpdir(), "reflection-concurrent-write-")))
+  roots.push(root)
+  const parentDir = join(root, "memory")
+  const repo = new GitMemoryRepo({ dir: parentDir, agentId: "agent-one" })
+  await repo.init({ seedFiles: Object.entries(seed).map(([relativePath, content]) => ({ relativePath, content })) })
+  disableFixtureAutoMaintenance(parentDir)
+  const worktree = await createReflectionWorktree(repo, "run-1", join(root, "worktrees"))
+  await run(worktree.dir)
+  const validated = await validateCompletion(worktree, worktree.baseSha, worktree.exec, { kind: "reflection" })
+  if (validated.status !== "valid") throw new Error(`expected a valid reflection, got ${validated.status}`)
+  await parent(parentDir)
+  const head = async () => (await git(parentDir, ["rev-parse", "HEAD"])).stdout.trim()
+  const parentHead = await head()
+  const result = await integrateValidatedReflection(worktree, {
+    mode: "auto",
+    runId: "run-1",
+    summary: "reflect run-1",
+    validated,
+    withWriterLock: (operation) => operation(),
+  })
+  const leftovers = async () =>
+    (await readdir(join(parentDir, ".git"))).filter((name) => name.startsWith("omo-reflection-merge-"))
+  return { result, parentHead, head, leftovers }
+}
+
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => removeTree(root, { maxRetries: 10, retryDelay: 200 })))
 })
@@ -111,7 +142,7 @@ describe("reflection integration after a concurrent write to the same note (#120
     expect(merged.status).toBe("")
   })
 
-  it("#given a dream added a line to a facts note #when a facts extraction appended to it meanwhile #then both lines land", async () => {
+  it("#given a dream added a line to a facts note #when a facts extraction appended to it meanwhile #then the dream is left for a later one, not merged around the new line", async () => {
     const base = `${HEADER}- base fact\n`
 
     const merged = await integrateAfterParentMoved({
@@ -122,8 +153,53 @@ describe("reflection integration after a concurrent write to the same note (#120
       parent: `${base}- parent fact\n`,
     })
 
-    expect(merged.result.outcome).toBe("merged")
-    expect(merged.note).toBe(`${base}- parent fact\n- dream fact\n`)
+    expect(merged.result).toEqual({ outcome: "no_changes", reason: "outdated_dream" })
+    expect(merged.note).toBe(`${base}- parent fact\n`)
+  })
+
+  it("#given one note that resolves and one that both sides rewrote #when integrating #then nothing lands and both are named", async () => {
+    const both = await integrateNotes(
+      { "a.md": `${HEADER}- base\n`, "b.md": `${HEADER}- base\n` },
+      async (dir) => {
+        await commitIn(dir, "a.md", `${HEADER}- base\n- run\n`)
+        await commitIn(dir, "b.md", `${HEADER}- rewritten by the run\n`)
+      },
+      async (dir) => {
+        await commitIn(dir, "a.md", `${HEADER}- base\n- parent\n`)
+        await commitIn(dir, "b.md", `${HEADER}- rewritten by the parent\n`)
+      },
+    )
+
+    expect(both.result).toEqual({ outcome: "merge_conflict", detail: "Merge conflict in a.md, b.md" })
+    expect(await both.head()).toBe(both.parentHead)
+    expect(await both.leftovers()).toEqual([])
+  })
+
+  it("#given a note that resolves beside a folder the parent split in two #when the run added a note to that folder #then it stays a conflict", async () => {
+    const old = (name: string) => `${HEADER}- a line of ${name} that stays the same\n- and another one\n`
+    const split = await integrateNotes(
+      { "a.md": `${HEADER}- base\n`, "notes/old/one.md": old("one"), "notes/old/two.md": old("two") },
+      async (dir) => {
+        await commitIn(dir, "a.md", `${HEADER}- base\n- run\n`)
+        await mkdir(join(dir, "notes/old"), { recursive: true })
+        await commitIn(dir, "notes/old/three.md", old("three"))
+      },
+      async (dir) => {
+        await commitIn(dir, "a.md", `${HEADER}- base\n- parent\n`)
+        // Git reports this as a conflict about the folder, without an unmerged entry.
+        for (const [name, folder] of [
+          ["one.md", "notes/x"],
+          ["two.md", "notes/y"],
+        ] as const) {
+          await mkdir(join(dir, folder), { recursive: true })
+          await git(dir, ["mv", `notes/old/${name}`, `${folder}/${name}`])
+        }
+        await git(dir, ["commit", "-m", "split"])
+      },
+    )
+
+    expect(split.result).toEqual({ outcome: "merge_conflict", detail: "Merge conflict in a.md" })
+    expect(await split.head()).toBe(split.parentHead)
   })
 
   it.each([

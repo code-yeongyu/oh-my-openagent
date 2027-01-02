@@ -12,6 +12,7 @@ export class RpcStreamError extends Error {
   constructor(
     readonly code: "not_running" | "closed" | "request_timeout",
     detail: string,
+    readonly written = false,
   ) {
     super(`${code}: ${detail}`)
   }
@@ -38,7 +39,7 @@ export type RpcSocketStreamOptions = {
 /** One authenticated, long-lived JSONL connection to a host endpoint. */
 export type RpcSocketStream = {
   /** Sends `command` under an id of this stream's own and settles with the host's `response` carrying that id. */
-  readonly request: (command: RpcObject, timeoutMs?: number) => Promise<RpcObject>
+  readonly request: (command: RpcObject, timeoutMs?: number, signal?: AbortSignal) => Promise<RpcObject>
   /** Writes one frame as is; whatever answers it arrives through `onFrame`. */
   readonly send: (frame: RpcObject) => void
   readonly close: () => void
@@ -104,7 +105,6 @@ export async function openRpcSocketStream(
         onFrame(frame)
         continue
       }
-      pending.delete(id)
       waiting.disarm()
       waiting.resolve(frame)
     }
@@ -114,21 +114,37 @@ export async function openRpcSocketStream(
     closed = true
     for (const waiting of pending.values()) {
       waiting.disarm()
-      waiting.reject(new RpcStreamError("closed", "the host connection closed"))
+      waiting.reject(new RpcStreamError("closed", "the host connection closed", true))
     }
     pending.clear()
     if (opened) onClose()
   })
-  const request = (command: RpcObject, timeoutMs = requestTimeoutMs): Promise<RpcObject> => {
-    if (closed) return Promise.reject(new RpcStreamError("closed", "the host connection closed"))
+  const request = (command: RpcObject, timeoutMs = requestTimeoutMs, signal?: AbortSignal): Promise<RpcObject> => {
+    if (signal?.aborted) return Promise.reject(signal.reason)
+    if (closed || !socket.writable) return Promise.reject(new RpcStreamError("closed", "the host connection closed"))
     return new Promise<RpcObject>((resolve, reject) => {
       const id = randomUUID()
-      const disarm = schedule(() => {
+      const disarm = () => {
         pending.delete(id)
+        cancel()
+        signal?.removeEventListener("abort", abort)
+      }
+      const abort = () => {
+        disarm()
+        reject(signal?.reason)
+      }
+      const cancel = schedule(() => {
+        disarm()
         reject(new RpcStreamError("request_timeout", `${String(command.type)} got no answer within ${timeoutMs} ms`))
       }, timeoutMs)
       pending.set(id, { resolve, reject, disarm })
-      socket.write(`${JSON.stringify({ ...command, id })}\n`)
+      signal?.addEventListener("abort", abort, { once: true })
+      try {
+        socket.write(`${JSON.stringify({ ...command, id })}\n`)
+      } catch (error) {
+        disarm()
+        reject(error)
+      }
     })
   }
   if (process.platform !== "win32") {

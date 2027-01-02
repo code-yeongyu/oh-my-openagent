@@ -172,11 +172,11 @@ export function createIdentityRuntime(
   const launchInScope = (run: ReservedRun): Promise<void> => {
     const tracked: Promise<void> = ensureRuntimeDirsOnce()
       .then(async () => {
-        // A live settlement can promote a waiting dream without a reconciliation pass.
-        const disabled = runner.automaticDream.disabled(run.request)
+        // A live settlement can promote a waiting run without a reconciliation pass.
+        const disabled = runner.automaticRun.disabled(run.request)
         if (disabled) {
           const next = await store.releaseFailedLaunch(run, disabled === "hold" ? "requeue" : "promote")
-          if (disabled === true) runner.automaticDream.logDisabled(run.runId)
+          if (disabled === true) runner.automaticRun.logDisabled(run.runId, run.request.trigger)
           if (next) void launch(next)
           return
         }
@@ -210,7 +210,7 @@ export function createIdentityRuntime(
     return runsStamp().then(async (stamp) => {
       settledRunsStamp = undefined
       await reconcileReflectionRuns({
-        automaticDream: runner.automaticDream,
+        automaticRun: runner.automaticRun,
         identity: asMemoryIdentity(identity),
         reservation: store,
         launch,
@@ -239,7 +239,7 @@ export function createIdentityRuntime(
       // The per-turn pass never waits on a run's deadline, so it does not join or start the shared flight.
       if (options.waitPolicy === "none") {
         await reconcileReflectionRuns({
-          automaticDream: runner.automaticDream,
+          automaticRun: runner.automaticRun,
           identity: asMemoryIdentity(identity),
           reservation: store,
           launch,

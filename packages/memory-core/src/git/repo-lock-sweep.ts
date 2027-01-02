@@ -1,11 +1,13 @@
+import { isPublicationLock } from "./git-dir"
 import { hostname } from "node:os"
 import { join } from "node:path"
 
-import { lstat, readFile, readdir, unlink } from "../fs/resilient"
+import { existsSync, lstat, readFile, readdir, unlink } from "../fs/resilient"
 import { memoryWriterLockPath, parseLockRecord, type LockRecord } from "../locks"
 import { isLockOwnerProvenDead } from "../locks/acquire"
 import { provenDeadTakeoverFor } from "../locks/proven-dead-takeovers"
 import { isGitLockError, withGitLockRetry } from "./config-lock"
+import { gitPath } from "./git-dir"
 import { GitError } from "./errors"
 import { identityLocksDirForRepo, probeGitActivityIdle } from "./git-activity-lock"
 import { PRODUCTION_LOCK_SCANS, type GitLockScans } from "./lock-scans"
@@ -46,7 +48,17 @@ const KEPT_REASON_TEXT: Record<KeptGitLockReason, string> = {
 
 // A stranded git-internal lock is reported, never removed, unless every gate proves it is debris:
 // the file may belong to a LIVE writer whose fd is already closed (omo #10199 review HIGH 1).
+const STRANDED_GIT_LOCK = Symbol.for("omo.memory.stranded-git-lock")
+
 export class StrandedGitLockError extends GitError {
+  readonly [STRANDED_GIT_LOCK] = true
+
+  /** The bundles each carry their own copy of this class, and a build shortens its name. */
+  static is(error: unknown): error is StrandedGitLockError {
+    return error instanceof Error && STRANDED_GIT_LOCK in error
+  }
+
+  readonly waiting = true
   readonly paths: readonly string[]
 
   constructor(readonly kept: readonly KeptGitLock[]) {
@@ -152,8 +164,14 @@ export async function sweepStrandedGitLockFiles(
   settleMs = GIT_LOCK_SETTLE_MS,
   scans: GitLockScans = PRODUCTION_LOCK_SCANS,
 ): Promise<GitLockSweepReport> {
-  const present = await presentLockFiles(join(dir, ".git"))
+  const present = await presentLockFiles(gitPath(dir, "."))
   if (present.size === 0) return { removed: [], kept: [] }
+  const ours = [...present.keys()].find(
+    (path) =>
+      isPublicationLock(dir, path, true) ||
+      (path === join(dir, ".git/index.lock") && existsSync(join(dir, ".git/omo-unverified-index"))),
+  )
+  if (ours && present.size === 1) return keepAll(present, "repo-in-use")
   const previous = await authorizedPreviousOwner(dir)
   if (previous === null) return keepAll(present, "owner-not-proven-dead")
 
@@ -178,7 +196,10 @@ export async function sweepStrandedGitLockFiles(
     const removed: string[] = []
     const kept: KeptGitLock[] = []
     for (const [candidate, before] of present) {
-      const verdict = await settledVerdict(candidate, before, holders.get(candidate) ?? null, kernelVouches)
+      const verdict =
+        candidate === ours
+          ? "repo-in-use"
+          : await settledVerdict(candidate, before, holders.get(candidate) ?? null, kernelVouches)
       if (verdict !== "removable") {
         kept.push({ path: candidate, reason: verdict })
         continue
@@ -209,7 +230,8 @@ export async function withStrandedGitLockRecovery<T>(
     if (!isGitLockError(error)) throw error
     const report = await sweepStrandedGitLockFiles(dir, GIT_LOCK_SETTLE_MS, scans)
     if (report.removed.length === 0) {
-      if (report.kept.length > 0) throw new StrandedGitLockError(report.kept)
+      const foreign = report.kept.filter(({ path }) => !isPublicationLock(dir, path))
+      if (foreign.length > 0) throw new StrandedGitLockError(foreign)
       throw error
     }
     // Keep the transient-contention budget on the retry that follows the sweep.

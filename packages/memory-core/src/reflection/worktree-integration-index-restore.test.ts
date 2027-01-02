@@ -7,6 +7,7 @@ import { GitMemoryRepo, createNodeGitExec } from "../git"
 import { disableFixtureAutoMaintenance } from "../git/test-repo-config.test-support"
 import { validateCompletion } from "./completion-validation"
 import { integrateValidatedReflection } from "./worktree-integration"
+import { writeLedger } from "./worktree-integration-heal.test-support"
 import { createReflectionWorktree, type ReflectionWorktree } from "./worktree"
 import { removeTree } from "../../../../test-support/remove-tree"
 
@@ -37,47 +38,32 @@ async function validatedRun(parent: Parent, runId: string, path: string) {
   await child.commitWrite([path], "reflect", { agentId: "agent-one", authorName: "Reflection Agent" })
   const validated = await validateCompletion(worktree, worktree.baseSha, worktree.exec)
   if (validated.status !== "valid") throw new Error(`expected a valid reflection, got ${validated.status}`)
+  await writeLedger(worktree, runId, "reflection", validated.tipSha)
   return { worktree, validated }
 }
 
 // The parent's commit-msg hook stands in for a concurrent writer: on its first run it takes
 // index.lock and refuses with git's own lock error, exactly where a merge has already staged.
 async function lockOnceInCommitMsg(parent: Parent): Promise<void> {
-  const sentinel = join(parent.root, "commit-msg-locked-once")
-  await installCommitMsgHook(parent, [
-    `if [ -f '${sentinel}' ]; then exit 0; fi`,
-    `touch '${sentinel}' '${parent.lockPath}'`,
-    `echo "fatal: Unable to create '${parent.lockPath}': File exists." >&2`,
-    "exit 1",
-  ])
-}
-
-async function installCommitMsgHook(parent: Parent, lines: readonly string[]): Promise<void> {
   const hooksDir = resolve(
     parent.parentDir,
     (await git(parent.parentDir, ["rev-parse", "--git-path", "hooks"])).stdout.trim(),
   )
   await mkdir(hooksDir, { recursive: true })
   const hook = join(hooksDir, "commit-msg")
-  await writeFile(hook, ["#!/bin/sh", ...lines, ""].join("\n"))
+  const sentinel = join(parent.root, "commit-msg-locked-once")
+  await writeFile(
+    hook,
+    [
+      "#!/bin/sh",
+      `if [ -f '${sentinel}' ]; then exit 0; fi`,
+      `touch '${sentinel}' '${parent.lockPath}'`,
+      `echo "fatal: Unable to create '${parent.lockPath}': File exists." >&2`,
+      "exit 1",
+      "",
+    ].join("\n"),
+  )
   chmodSync(hook, 0o755)
-}
-
-/** The worktree with `act` run right before its first `git add`, which is where a resolved note is staged. */
-function beforeFirstAdd(worktree: ReflectionWorktree, act: () => Promise<void>): ReflectionWorktree {
-  let added = false
-  return {
-    ...worktree,
-    exec: {
-      run: async (argv, options) => {
-        if (argv[0] === "add" && !added) {
-          added = true
-          await act()
-        }
-        return worktree.exec.run(argv, options)
-      },
-    },
-  }
 }
 
 async function git(cwd: string, argv: readonly string[]) {
@@ -129,84 +115,6 @@ describe("reflection integration under a held index.lock (#11993)", () => {
     expect(waits).toBeGreaterThan(0)
     expect(await parentState(parent.parentDir)).toEqual({ status: "", mergeHead: false })
     expect((await git(parent.parentDir, ["show", "-s", "--format=%B", "HEAD"])).stdout).toContain("Omo-Run: run-1")
-  })
-
-  it("#given the parent added lines to the run's note and the commit meets a held lock #when integrating #then the retry lands both changes", async () => {
-    const parent = await parentFixture()
-    const { worktree, validated } = await validatedRun(parent, "run-1", "memory.md")
-    await writeFile(join(parent.parentDir, "memory.md"), "base\nparent\n")
-    await parent.repo.commitWrite(["memory.md"], "save", { agentId: "agent-one", authorName: "Writer" })
-    await lockOnceInCommitMsg(parent)
-    let waits = 0
-
-    const result = await integrate(worktree, "run-1", validated, async () => {
-      waits += 1
-      await rm(parent.lockPath, { force: true })
-    })
-
-    expect(result).toMatchObject({ outcome: "merged" })
-    expect(waits).toBeGreaterThan(0)
-    expect(await parentState(parent.parentDir)).toEqual({ status: "", mergeHead: false })
-    expect(await Bun.file(join(parent.parentDir, "memory.md")).text()).toBe(
-      "---\ndescription: learned\n---\nlearned\nparent\n",
-    )
-  })
-
-  it("#given the parent added lines to the run's note and staging the resolved note meets a lock held past its own retries #when integrating #then the run is tried again and lands both changes", async () => {
-    const parent = await parentFixture()
-    const { worktree, validated } = await validatedRun(parent, "run-1", "memory.md")
-    await writeFile(join(parent.parentDir, "memory.md"), "base\nparent\n")
-    await parent.repo.commitWrite(["memory.md"], "save", { agentId: "agent-one", authorName: "Writer" })
-    let waits = 0
-    const locked = beforeFirstAdd(worktree, () => writeFile(parent.lockPath, ""))
-
-    const result = await integrate(locked, "run-1", validated, async () => {
-      waits += 1
-      // Two waits belong to staging, so the lock outlives it and only the restore sees it released.
-      if (waits === 3) await rm(parent.lockPath, { force: true })
-    })
-
-    expect(result).toMatchObject({ outcome: "merged" })
-    expect(await parentState(parent.parentDir)).toEqual({ status: "", mergeHead: false })
-    expect(await Bun.file(join(parent.parentDir, "memory.md")).text()).toBe(
-      "---\ndescription: learned\n---\nlearned\nparent\n",
-    )
-  })
-
-  it("#given staging the resolved note dies and a held lock keeps the parent from being restored #when the same run integrates again #then it lands both changes", async () => {
-    const parent = await parentFixture()
-    const { worktree, validated } = await validatedRun(parent, "run-1", "memory.md")
-    await writeFile(join(parent.parentDir, "memory.md"), "base\nparent\n")
-    await parent.repo.commitWrite(["memory.md"], "save", { agentId: "agent-one", authorName: "Writer" })
-    const dying = beforeFirstAdd(worktree, async () => {
-      await writeFile(parent.lockPath, "")
-      throw new Error("git was killed")
-    })
-
-    await expect(integrate(dying, "run-1", validated, async () => undefined)).rejects.toThrow("git was killed")
-    expect((await parentState(parent.parentDir)).mergeHead).toBe(true)
-    await rm(parent.lockPath, { force: true })
-    const result = await integrate(worktree, "run-1", validated, async () => undefined)
-
-    expect(result).toMatchObject({ outcome: "merged" })
-    expect(await parentState(parent.parentDir)).toEqual({ status: "", mergeHead: false })
-    expect(await Bun.file(join(parent.parentDir, "memory.md")).text()).toBe(
-      "---\ndescription: learned\n---\nlearned\nparent\n",
-    )
-  })
-
-  it("#given the parent added lines to the run's note and a hook refuses the resolved merge #when integrating #then the detail is the hook's reason, not a conflict", async () => {
-    const parent = await parentFixture()
-    const { worktree, validated } = await validatedRun(parent, "run-1", "memory.md")
-    await writeFile(join(parent.parentDir, "memory.md"), "base\nparent\n")
-    await parent.repo.commitWrite(["memory.md"], "save", { agentId: "agent-one", authorName: "Writer" })
-    await installCommitMsgHook(parent, ['echo "refused by a hook" >&2', "exit 1"])
-
-    const result = await integrate(worktree, "run-1", validated, async () => undefined)
-
-    expect(result).toMatchObject({ outcome: "merge_conflict", detail: "refused by a hook" })
-    expect(await parentState(parent.parentDir)).toEqual({ status: "", mergeHead: false })
-    expect(await Bun.file(join(parent.parentDir, "memory.md")).text()).toBe("base\nparent\n")
   })
 
   it("#given the lock is never released #when integrating and then running the next integration #then the next run fast-forwards to the stranded tip and merges itself", async () => {

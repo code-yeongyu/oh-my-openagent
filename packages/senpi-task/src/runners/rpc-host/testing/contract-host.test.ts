@@ -154,12 +154,14 @@ describe("contract fake parity with the real multi-session host", () => {
   })
 
   // senpi modes/rpc/get-snapshot.js: the newest `tail` entries (100 by default), history_truncated when older ones
-  // remain and next_before naming the oldest one sent; connection-handler.js writes the marker on every routed connection.
-  test("#given a history longer than the snapshot's tail #when a routed connection takes get_snapshot #then it pages as the engine does and the marker precedes the answer", async () => {
+  // remain and next_before naming the oldest one sent; session-event-writer.ts writes the marker only to a
+  // connection that subscribed.
+  test("#given a history longer than the snapshot's tail #when a routed connection takes get_snapshot #then it pages as the engine does and the marker precedes the answer once it subscribed", async () => {
     await withContractHost({ history: historyOf(120) }, async (host) => {
       const lines = await linesFor(host, [
         ATTACH,
         { type: "get_snapshot", sessionId: "rpc-1" },
+        { type: "subscribe_sessions", sessions: { ids: ["rpc-1"] }, mirror: ["snapshot_marker"] },
         { type: "get_snapshot", sessionId: "rpc-1", tail: 5 },
         { type: "get_snapshot", sessionId: "rpc-1", tail: 500 },
         { type: "get_snapshot", sessionId: "rpc-1", tail: -1 },
@@ -170,10 +172,11 @@ describe("contract fake parity with the real multi-session host", () => {
         return [entries.length, entries[0]?.["id"], data["history_truncated"], data["next_before"]]
       }
       expect(page("r2")).toEqual([100, "e21", true, "e21"])
-      expect(page("r3")).toEqual([5, "e116", true, "e116"])
-      expect(page("r4")).toEqual([120, "e1", false, null])
-      expect(answerTo(lines, "r5")).toMatchObject({ success: false, errorCode: "invalid_argument" })
-      for (const id of ["r2", "r3", "r4"]) {
+      expect(page("r4")).toEqual([5, "e116", true, "e116"])
+      expect(page("r5")).toEqual([120, "e1", false, null])
+      expect(answerTo(lines, "r6")).toMatchObject({ success: false, errorCode: "invalid_argument" })
+      expect(lines.filter((line) => line["type"] === "snapshot_marker")).toHaveLength(2)
+      for (const id of ["r4", "r5"]) {
         const answer = answerTo(lines, id)
         const markerId = (answer["data"] as Line)["markerId"]
         expect(lines[lines.indexOf(answer) - 1]).toEqual({ type: "snapshot_marker", markerId, sessionId: "rpc-1" })

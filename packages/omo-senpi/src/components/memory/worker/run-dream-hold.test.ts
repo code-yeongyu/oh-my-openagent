@@ -166,7 +166,7 @@ for (const change of ["disabled", "broken", "landed"] as const) {
     await reconcileReflectionRuns({
       identity: item.identity,
       reservation: item.store,
-      automaticDream: item.runtime.runner.automaticDream,
+      automaticRun: item.runtime.runner.automaticRun,
       withWriterLock: async (operation) => {
         if (change === "landed")
           expect(
@@ -188,3 +188,27 @@ for (const change of ["disabled", "broken", "landed"] as const) {
     }
   })
 }
+
+test("#given a damaged setting just before HEAD moves #when repaired #then the held save can finish once", async () => {
+  const item = await pending("idle")
+  const { repo, runtime, ledger } = item
+  const lock = join(repo.dir, ".git/index.lock")
+  const read = runtime.runner.automaticRun.disabled
+  const setting = spyOn(runtime.runner.automaticRun, "disabled").mockImplementation((request) => {
+    if (existsSync(lock)) item.file("{")
+    return read(request)
+  })
+  try {
+    await runtime.reconcile()
+    await held(item)
+    expect(existsSync(lock)).toBe(false)
+    expect(existsSync(join(repo.dir, ".git/omo-reflection-publication"))).toBe(false)
+    expect(item.warnings).toEqual(["warning"])
+  } finally {
+    setting.mockRestore()
+  }
+  item.file("{}")
+  await runtime.reconcile()
+  expect((await item.final()).outcome).toBe("merged")
+  expect(await repo.head()).not.toBe(ledger.baseSha)
+})

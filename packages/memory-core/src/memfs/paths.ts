@@ -1,3 +1,4 @@
+import { AGREEMENT_WRITE_REFUSAL, isAgreementFile, isAgreementLog } from "./agreement-paths"
 import { lstatSync, realpathSync } from "../fs/resilient"
 import { dirname, extname, isAbsolute, relative, resolve } from "node:path"
 
@@ -63,6 +64,7 @@ export function validateMemoryPath(
     throw invalid("resolved path escapes memory directory")
   }
 
+  if (isAgreementFile(relToRoot)) throw invalid(AGREEMENT_WRITE_REFUSAL)
   assertRealParentConfined(root, target)
   return target
 }
@@ -85,6 +87,7 @@ function normalizeRelativePath(inputPath: string, fieldName: string, toolPath: b
     throw invalid(`'${fieldName}' resolves to an empty memory label`)
   }
 
+  if (isAgreementLog(path)) throw invalid(AGREEMENT_WRITE_REFUSAL)
   if (toolPath) {
     const extension = extname(path)
     if (extension && extension !== ".md") {
@@ -145,7 +148,8 @@ function assertRealParentConfined(root: string, target: string): void {
       throw invalid(`path contains an unresolved symlink: ${errorMessage(error)}`)
     }
 
-    const relToRealRoot = relative(rootReal, candidateReal)
+    const relToRealRoot = relative(rootReal, resolve(candidateReal, relative(candidate, target)))
+    if (isAgreementFile(relToRealRoot)) throw invalid(AGREEMENT_WRITE_REFUSAL)
     if (!isConfinedRelative(relToRealRoot)) {
       throw invalid("path escapes memory root through a symlink")
     }

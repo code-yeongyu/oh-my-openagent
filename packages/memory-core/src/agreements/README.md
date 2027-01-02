@@ -1,156 +1,179 @@
-# Agreement source events
+# Working agreements
 
-`record_agreement` requires `source: { sessionId, messageId }`. Both values
-come from the actual extraction payload: the queue entry's `sessionId` and a
-user entry's `source_message_id`. Assistant messages and `lead` context cannot
-supply an event. The adapter validates this before writing JSONL and again at
-finalization. New payloads carry `agreementEventVersion: 1`; a record without
-source in such a payload is invalid.
+The memory repository stores decisions in `agreements.ops` and a readable
+picture in `system/agreements.md`. Both belong to the same Git write. The log
+can contain old wording, including dropped rules. Keep its contents out of
+prompts, file listings, change summaries and remote projections.
+Versions 5.1.206 and 5.1.207 may list the filename `agreements.ops` in a
+prompt without including the log contents.
 
-Membership validation does not prove semantic attribution. The extractor can
-cite a different user turn that is present in the payload. The journal prevents
-that pair from counting twice, but cannot establish which turn actually supplied
-a correction; that remaining attribution decision belongs to the extractor.
+## Storage and calculation
 
-A `new` record creates an active rule at `n: 0`. If it matches an existing
-rule, the journal keeps the receipt and the rule stays unchanged. The extractor
-should emit nothing for a reminder or an automated repeat. It emits `reaffirm`
-only when the person says the agent broke a known rule. Only that action
-increments `n` and can trigger `needs-human`.
+Each log line is a complete JSON operation followed by LF. `line` fixes field
+order and sorts and deduplicates key arrays. Writers append. Sync can shuffle
+or duplicate lines. `parseLog` keeps one copy of each valid operation in memory
+and reports the one-based line numbers of unknown records in `bad`. Unknown
+lines keep their original bytes on disk. A complete operation without a final LF still counts.
+The next append first terminates that line, even if it was incomplete.
+CRLF is accepted on read. Times after the year 9999 are unknown.
+There is no pruning.
 
-Each agreement accepts a session/message pair once across calls, runs and
-batches. Distinct reports on the same date count separately. Source IDs come
-from the payload, independently of the wording or tool call.
+Each rule has a ten-digit hexadecimal ID. A human add chooses a random ID.
+An extracted instruction uses the first ten hexadecimal digits of SHA-256 of
+the JSON array of normalized wording and the message key. The key encodes
+the message ID and sent milliseconds as a JSON array. A fork carrying the same
+message has the same key. A missing send time prevents admission. Wording
+includes the complete suffix. Targets and exceptions keep their punctuation during comparison.
+A released row keeps its original ID and literal wording, even if it ends
+in `[about "docs"]` or `[until 2020-01-01]`. The list identifies these as
+older rules without an end. Pasting those words into `/agreements add` creates
+a separate structured rule. Retire the older ID to stop applying it.
+New input loses display controls in its base text. Sentence punctuation after a complete
+suffix is removed before checking body length. Spaces stay as typed. Tabs and line breaks
+become spaces. Only comparisons fold repeated spaces. Invisible characters inside fields
+use JSON Unicode escapes so copying a new rule keeps its fields.
+Older writers can combine distinct targets such as `docs` and `docs!`.
+Ship #17790 and C4 together before enabling writes with suffixes.
 
-Old counts and flags stay in place. Receipts cannot tell which earlier turns
-reported a breach. A person can reset the count and flag while keeping the
-rule and receipts with `/agreements ack <id>`.
+`project(ops, { threshold })` orders a rule's operations by time and then by
+canonical line in code units. The last human decision wins. Retire keeps the
+author and wording. A later instruction can reactivate it. Drop clears observed
+counts and removes the rule from view. A later restatement of a dropped ID
+can bring it back as an agent rule. A breach can reword an agent rule and
+keeps its target, exceptions, end and scope. A proposal to retire is informational.
 
-## Durable journal
+Each breach records the highest imported count it has seen, and each clear records
+the greater of the displayed and highest imported counts, plus the keys it clears.
+The clear takes effect no earlier than the latest observation day it saw.
+For each imported total, subtract the largest clear on or after its last day,
+down to zero, then add distinct uncleared breaches that knew at least that
+total. Use the maximum of these estimates and the number of distinct
+uncleared breaches.
+The count is exact if every device starts with all released counts and only
+current versions write afterwards. While older versions still write, the
+estimate covers the highest released total until an acknowledgement, but it
+can include our breaches twice after a rewrite or miss a concurrent breach
+that did not see that total.
 
-The ledger holds an independent receipt journal in HTML comments of the form
-`<!-- agreement-event: <sha256> -->`. A modern digest covers the version,
-agreement ID, session ID and message ID, with JSON array encoding to avoid
-separator ambiguity. The journal and the item mutation are one file, one
-ownership-checked facts transaction and one Git commit. Receipts do not appear
-in the compiled agreement prompt or the known-agreements extraction payload.
+Counts saturate at 1,000,000 on input, calculation and output. An eviction that
+missed a breach key is permanently void. A live rule at or above the configured
+threshold is flagged. The projection exposes `rules` by ID and separate
+`rows`, `retired`, `evicted` and `refused` lists. Rows group normalized wording
+for display. The human rule with the smallest ID comes first, or the smallest
+agent ID if no human contributed. The row shows the highest count.
+`explainAgreement(ledger, id)` returns the member IDs and individual counts.
 
-Acknowledgement resets the visible count but retains the journal. Drop and cap
-eviction also retain it: an already-counted event cannot resurrect an item.
-A distinct future turn can create that agreement again. Memory tools cannot
-edit or remove the journal.
+## Readers and writers
 
-Malformed receipt lines are preserved as unparsed lines with diagnostics, like
-other malformed ledger lines. They are not trusted as receipts and do not prevent
-reading or compiling the remaining valid agreements.
+`readLedger(repo, revision, { threshold })` reads both blobs at one revision.
+The cache uses calculation version, repository, both blob IDs and threshold. Each caller receives
+a private copy. Reads calculate legacy
+intake in memory without touching the repository. `waiting` contains marked
+picture rows whose creations have yet to arrive. These cannot be targeted.
 
-### Retention limit and migration window
+`changeLedger(repo, author, decide)` takes the memory writer lock. Its callback
+receives the operations including intake and the original picture. Return
+the operations from `decideCommand` or `decideMessage`.
+All IDs behind a targeted row are selected before the write. A concurrent
+change to either file requires a fresh decision, with at most three attempts.
 
-There is no safe hard lifetime receipt bound under the current contract:
-arbitrarily old events remain replayable, including after acknowledgement, drop
-or eviction, while legitimate new corrections must still be accepted. Keeping
-only active-item receipts would resurrect dropped agreements. Oldest-first or
-age-based pruning would count a pruned source pair again. A count alone cannot
-distinguish that replay from a previously unseen source pair. A probabilistic
-filter could instead suppress a legitimate correction. None is safe compaction.
+The facts preview and plan use `previewAgreementRecords` (the exported name
+of `renderAgreementsTarget`). Pass both original files, records containing
+`source.sessionId`, `source.messageId` and `source.sentAt` from the transcript,
+and the policy. The extraction date cannot stand in for a send time.
+`new` means an instruction, `reaffirm` reports a breach and `propose-retire`
+carries a reason. Instruction replay checks every prior new or again with
+matching key and wording. Breach and proposal replay check all members of
+the targeted row. A drop blocks older instructions for every wording in
+that ID's operations, including wording a merge hides from view.
 
-Repeated extraction adds no entries once all target aliases are known. A receipt
-line occupies 91 bytes including its newline. Modern events write only source
-keys; they no longer create legacy-date keys. Normal steady-state growth is one
-line (91 bytes) per accepted event, instead of two lines (182 bytes) for a new
-target/date. Same-day events already shared the old date key. A `new` record
-matching reworded text needs two source keys to survive a later drop: two lines
-(182 bytes), down from four (364 bytes) for a new target/date and alias.
-No source text or raw source IDs are copied into the journal.
+The default limit is 128 shown live rows. Only an instruction increasing
+that number beyond the limit can evict. The oldest untouched agent-only row
+with zero count and no proposal makes room. If none qualifies, the log records
+a refusal. The same message may succeed later. Commands, breaches and sync
+can exceed the limit.
 
-Existing legacy receipts are retained. The first receipt-bearing write snapshots
-all existing `last` dates, one seed per item. Once a journal exists, later applies
-and human ack/drop preserve it without converting modern `last` dates into legacy
-keys. Accepted identityless records still write their own agreement/date keys.
+## Released pictures and recovery
 
-There is no durable migration-complete marker or artifact-retirement protocol.
-An identityless record arriving after a modern event on the same date is therefore
-a separate identity unless its legacy-date key was already seeded or recorded.
-A legacy `reaffirm` can increment once independently of the modern event.
-Replaying it cannot increment again. Without a source identity the system cannot prove whether those
-two records describe the same correction. It does not infer that from the date.
-This is an explicit boundary of the source-only modern policy.
+Each live row carries `log: s` for a structured rule or `log: l` for a
+literal rule. Such rows wait for a missing creation and never become sightings.
+A released rewrite strips those keys. Every distinct unmarked row becomes a
+sighting unless superseded. A drop applies only to its ID. An independent
+released rule with the same words survives. A correction excludes its
+superseded sighting from the count, the rule and all clock calculations.
+A missing creation date means the Unix epoch. The earliest creation day wins.
+For released wording, compare the last day, count and text in that order.
+If a person wrote any copy, only their copies compete for wording and scope.
+An agent copy can still contribute to the count.
 
-Stopping redundant date keys reduces growth but does not make source receipts
-safely discardable. A fixed lifetime cap would require a separately defined
-replay horizon with explicit rejection of older input, or a durable external
-history index that retains the full membership set. Neither is introduced here.
-Total journal size and parse work still grow with distinct accepted events, not
-extraction attempts. This remains a storage/latency trade-off, not a bounded total.
-Only active agreement count is bounded by the existing `maxItems` policy.
+The first logged `add` or `new` fixes the target, exceptions and end for that
+ID. Later operations can change the words before those fields. This holds
+even if the writer saw only a released copy while the log was missing.
+Restoring a released rule without an `add` or `new` leaves its text literal.
 
-## Pre-upgrade artifacts
+Each message decision includes `used` operations for its rule ID and the released
+ID of its wording. The picture draws EVENT receipts from the log. Intake adds
+any missing receipts from older writers. Rules created here deduplicate by
+operation, ID and message key alone. In the same conversation a structured
+rule recorded first blocks its literal twin unless this version already
+recorded that message on the twin. In reverse order or across conversations
+both rules can count it.
 
-The ledger accepts identityless records only as legacy input and deduplicates
-them by agreement and date. Before the first journal exists, existing `last` dates seed
-legacy receipts, including when that first write is an acknowledgement. Unknown historical dates cannot be recovered
-from an old ledger. Distinct old corrections on one date cannot be distinguished
-and collapse; distinct modern source turns never collapse.
+Each direct `used` receipt binds the digest of rule ID, session ID and message ID to
+the send time in `sent`. Compatibility receipts for another ID have no time.
+An older message operation without this binding stays uncertain, even if
+another session recorded the same message ID at the requested time.
+A released session and message receipt can still identify a released rule
+when no competing operation exists. A date alone cannot identify a session.
+A released receipt remains uncertain if another rule could own it through
+an earlier wording or a picture still waiting for its log.
+Source lines identify speakers for explanation only and do not establish a rule.
 
-Legacy JSONL keeps its old shape and hash. New recovery plans carry
-`agreementEventVersion: 1`. When an old plan contains the agreement path, recovery
-requires the original extraction records and an atomic envelope publisher.
-It first verifies the original hash and pre/post ownership, renders a deduplicated
-post-image from the original pre-image, restores owned old residue, publishes the
-upgraded envelope, and only then applies the new post-image. A restart before
-publication recognizes the old pre-state; after publication it recognizes the
-new pre/post-state. Other paths in the batch retain their recorded post-images.
-Already-committed old batches keep their batch receipt and are not applied again.
+Writers read HEAD, the index and the working tree. They collect log lines
+and EVENT receipts before taking over eligible rows. They finish a
+cut line before deciding, including a CR missing its LF. A private Git index
+holds the two verified blobs. A change to either input or HEAD requires a
+fresh decision. A command that fails before advancing HEAD leaves no request
+to replay. Once HEAD moves, the command has succeeded, even if the checkout
+update fails. Readers use the requested commit and never repair files.
 
-## RFC: Explain a local agreement (implemented)
+Before a ledger write, ordinary facts planning or sync capture, the writer
+checks the checkout under the memory writer lock using a fresh repository.
+Before moving HEAD it syncs a marker in this worktree's Git directory.
+The marker records both commits and the index and file identities for both
+paths. Recovery checks the checksum and the current commit. It finishes
+only the recorded checkout and removes the marker last. If a comment was
+appended to the list, settlement carries it forward with the committed
+rows and flags. Replacing the marker keeps the original inputs and covers
+both outcomes of the next HEAD update.
 
-What evidence supports a standing rule? How can you correct it?
-The public *6-Pack of Care* by Audrey Tang and Caroline Emmer De Albuquerque Green
-at [civic.ai](https://civic.ai/) asks whether people affected can check, correct
-and switch off a system. We apply that test locally: you can inspect a record
-and remove it from the ledger. This design reference implies no affiliation.
+A missing, damaged or stale marker cannot authorize an index change.
+The writer names staged changes so the person can commit or unstage them.
+Even a released facts plan supplies only input for a new save. It cannot
+claim a staged entry. Missing EVENT receipts can be copied back to the
+working list without staging it. Removing a line does not retire a rule.
 
-### Usage and evidence
+There is a window after HEAD moves and before the index catches up. A plain
+`git commit` can include the staged reversal. After a crash, `git commit -a`
+before settlement can also commit older files. Those operations remain in
+history. Devices that have them can bring them back by sync.
 
-```text
-/agreements explain <id> [<session-id> <message-id>]
-```
+A mixed facts batch commits its messages first. The ordinary facts transaction
+then carries the batch receipt and saves only ordinary paths in its plan.
+Without ordinary facts the ledger commit carries the receipt. A retry between
+the two commits decides the messages again under the repetition rules.
+For a released plan, the saved picture supplies the decided rows and EVENT
+receipts even without a send time. A saved rewording names the digest of the
+sighting it supersedes on every device, even when its message date is earlier.
+The ordinary transaction retains its ownership checks and may report a dirty
+parent if a note has moved.
 
-Copy the ten lowercase hexadecimal digits from `/agreements list`. Supply both
-source IDs or neither. Without them you get `source: not checked`. With them,
-`explain` checks for a receipt for that exact agreement, session and message.
-It reads only the local memory repository's committed `HEAD` and changes nothing.
-For a current item it reports scope, status, origin, count, `since`, `last`
-and lifetime. It omits agreement text, IDs and receipt hashes.
+Damaged rows and headers remain available for repair in the picture.
+Doctor reports their physical line numbers without quoting the contents.
 
-**Synthetic example.** You asked for bullets in one draft. The ledger now lists
-a project preference for bullets. Try `/agreements explain a1b2c3d4e5 demo-s demo-m`.
-Suppose the reply includes `recorded by: agent`, `recorded x2` and
-`source: matching receipt`. The agent inferred a rule. New rules start at zero.
-Only reported breaches increase the count. Older counts may include the first
-observation and repeats, so a count of two alone cannot establish two breaches.
-A reminder can have a receipt without increasing the count. A match only
-shows that the ledger has a receipt for this rule and source pair. It cannot
-establish who spoke, what they meant, the exact wording or a violation.
-Even the `human` label cannot verify who spoke. No entry grants permission or
-supplies fresh consent.
-
-### Correct the record
-
-- `/agreements ack <id>` keeps the item, resets the count to zero and clears
-  the `needs-human` flag. It does not confirm the wording.
-- `/agreements drop <id>` removes the item. Both commands retain receipts.
-  Repeat the example after dropping it: the reply reports no current agreement
-  but still shows the match.
-- Keep task or session instructions local to that work. For a lasting
-  replacement, drop the old item and use `/agreements add [--project] <text>`.
-  The default scope is `global`. Use `--project` for `project` scope.
-
-**Known limits.** `list` reads the worktree. A session's prompt may use an older
-revision. Items have no expiry. File-level `expires` controls whether the whole
-ledger enters the prompt when the session pins a revision. `source: no matching
-receipt` cannot rule out a conversation: legacy date-only receipts cannot
-identify turns.
-
-**Future direction.** A revision comparison could show how wording changed
-between the session's pinned copy and `HEAD`.
+`episodes` identifies current flags, proposals, evictions and refusals.
+The adapter groups pending episodes by wording and records only the keys
+actually delivered on that device. A crash between delivery and recording can
+repeat a notice. A damaged record is renamed and reported by doctor.
+An acknowledgement or drop starts a new
+flag episode even if the count never falls below threshold on this device.

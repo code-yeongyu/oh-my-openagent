@@ -123,18 +123,23 @@ async function findSession(
   const asked = new Set(unlisted || absent || listed.primary === undefined ? [] : [listed.primary])
   let keys: readonly string[] | undefined = listed.keys
   while (keys !== undefined) {
-    for (const endpoint of keys) {
-      if (asked.has(endpoint)) continue
-      asked.add(endpoint)
-      const remaining = commandWaitMs(deadline - Date.now())
-      if (remaining <= 0) return { outcome: disk ?? primary, listed: true, uncertain: true }
-      const outcome = await remote.sessions.endpointCommand(device, rpc, { endpoint, waitMs: remaining })
-      if (terminalRefusal(outcome)) return { outcome, listed: true, uncertain: false }
-      if (isFound(outcome)) {
+    const fresh = keys.filter((endpoint) => !asked.has(endpoint))
+    for (const endpoint of fresh) asked.add(endpoint)
+    const waitMs = commandWaitMs(deadline - Date.now())
+    if (fresh.length > 0 && waitMs <= 0) return { outcome: disk ?? primary, listed: true, uncertain: true }
+    // Side by side, so that a device with many engines answers as fast as its slowest, and the owner at once.
+    const asking = fresh.map((endpoint) => remote.sessions.endpointCommand(device, rpc, { endpoint, waitMs }))
+    const last = await Promise.any(
+      asking.map(async (answer) => {
+        const outcome = await answer
         // Engines sharing an agent dir see the same file. Only its owner sees it open.
-        if (seekOwner && diskOnly(outcome)) disk ??= outcome
-        else return { outcome, listed: true, uncertain: false }
-      }
+        if (terminalRefusal(outcome) || (isFound(outcome) && !(seekOwner && diskOnly(outcome)))) return outcome
+        throw outcome
+      }),
+    ).catch(() => undefined)
+    if (last !== undefined) return { outcome: last, listed: true, uncertain: false }
+    for (const outcome of await Promise.all(asking)) {
+      if (diskOnly(outcome)) disk ??= outcome
       // An absence needs every engine to say that it does not know the session. An answer that says nothing is none.
       if (absent ? !isFound(outcome) && !saysUnknown(outcome) : isNonAnswer(outcome)) uncertain = true
     }

@@ -31,7 +31,7 @@ const { jobs } = z
 const splits = {
   "windows-root": {
     job: "test-windows-1",
-    steps: ["root-tests-windows-1a", "root-tests-windows-1b"],
+    steps: ["root-tests-windows-1a", "root-tests-windows-1b", "root-tests-windows-1c"],
     status: "windows-test-1-status",
     upload: "windows-shard-record-root-1${{ matrix.part }}",
     download: "windows-shard-record-root-1*",
@@ -107,6 +107,15 @@ describe("split Windows suites run every file of the unsplit suite exactly once 
       expect(timed.map(({ record }) => record).sort()).toEqual([...WINDOWS_SPLITS[split].records].sort())
     },
   )
+
+  test("#given Windows root shard 1 #when its parts run #then part c runs exactly the reflection tree", () => {
+    const files = [...recordsByFile("windows-root")].filter(([, records]) => records.includes("shard-1c"))
+    const reflection = [...discoverSuite(WINDOWS_SPLITS["windows-root"].suite)].filter((file) =>
+      file.startsWith("packages/memory-core/src/reflection/"),
+    )
+    expect(reflection.length).toBeGreaterThan(0)
+    expect(files.map(([file]) => file).sort()).toEqual(reflection.sort())
+  })
 
   test("#given global zauc mocks #when root shard 1 is split #then every omo-opencode file runs in one bun process", () => {
     const records = new Set(

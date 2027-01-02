@@ -24,6 +24,7 @@ export async function runsElsewhere(
   cwd: string,
   workspace: string,
 ): Promise<RemoteFailure | undefined> {
+  const errnoOf = (error: unknown) => (error instanceof Error && "code" in error ? String(error.code) : "unknown")
   const unusable = (reason: string, details = {}) =>
     remoteFailure(
       "invalid_arguments",
@@ -44,10 +45,19 @@ export async function runsElsewhere(
     const named = await look(workspace)
     if (!named.isDirectory()) return unusable("not_a_directory")
     // Its own folder can be gone while it runs. The one named exists, so it is another.
-    const own = await look(cwd).catch(() => undefined)
-    return own !== undefined && (await sameFolder(named, own)) ? undefined : elsewhere
+    const own = await look(cwd).catch((error: unknown) => {
+      const reason = errnoReason(error) ?? "folder_unreadable"
+      if (reason === "folder_missing" || reason === "not_a_directory") return elsewhere
+      return remoteFailure(
+        "invalid_arguments",
+        `Session ${session} runs in ${cwd}, which cannot be read (${reason}), so nothing tells whether you named that folder.`,
+        "Call this again without workspace to use it where it runs.",
+        { details: { reason, path: cwd, errno: errnoOf(error) } },
+      )
+    })
+    if ("kind" in own) return own
+    return (await sameFolder(named, own)) ? undefined : elsewhere
   } catch (error) {
-    const errno = error instanceof Error && "code" in error ? String(error.code) : "unknown"
-    return unusable(errnoReason(error) ?? "folder_unreadable", { errno })
+    return unusable(errnoReason(error) ?? "folder_unreadable", { errno: errnoOf(error) })
   }
 }

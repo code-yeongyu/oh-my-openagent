@@ -1,13 +1,12 @@
+import { withLedgerLock } from "../agreements/ledger"
+import { writeAgreements } from "./agreement-recovery"
+import { isUnappliedStaleFactsRecovery } from "./recovery-ownership"
+import { ledgerPaths, type AgreementEvent } from "../agreements/types"
 import type { AgreementExtractionRecord, AgreementsPolicy, FactsKnownAgreement } from "../agreements/types"
 import type { GitCommitAuthor, GitMemoryRepo } from "../git"
 import { parseClaimReceipt, type ClaimReceipt } from "../provenance"
-import { applyFactsRecovery } from "./recovery"
-import {
-  FactsPlanParentDirtyError,
-  factsRecordsHash,
-  planFactsMutation,
-  type FactsApplyRecovery,
-} from "./mutation-plan"
+import { applyFactsRecovery, findFactsBatchReceipt } from "./recovery"
+import { factsRecordsHash, planFactsMutation, type FactsApplyRecovery } from "./mutation-plan"
 import type { FactsAliasTie, FactsPeopleRouting } from "./person-routing"
 import type { FactsQueueEntry } from "./schema"
 
@@ -48,6 +47,7 @@ export interface FactsPayload {
   readonly knownPeople: readonly FactsKnownPerson[]
   readonly primaryHuman: { readonly slug: "human"; readonly aliases: readonly string[] }
   readonly agreements?: readonly FactsKnownAgreement[]
+  readonly agreements_omitted?: number
 }
 
 export type ApplyFactsBatchResult =
@@ -56,10 +56,14 @@ export type ApplyFactsBatchResult =
   | { readonly outcome: "parent_dirty"; readonly detail?: string }
 
 export interface ApplyFactsBatchOptions {
+  readonly recovery?: FactsApplyRecovery
+  readonly onAgreementEvent?: (event: AgreementEvent) => void
   readonly people?: FactsPeopleRouting
   readonly agreements?: AgreementsPolicy
   readonly onAliasTie?: (tie: FactsAliasTie) => void
   readonly publishRecovery?: (recovery: FactsApplyRecovery) => Promise<void>
+  /** For a batch nobody will queue again: plan it anew when other commits changed its files in between. */
+  readonly replanAfterOtherCommits?: boolean
 }
 
 export class FactsExtractionValidationError extends Error {
@@ -87,34 +91,63 @@ export async function applyFactsBatch(
   author: GitCommitAuthor,
   options: ApplyFactsBatchOptions = {},
 ): Promise<ApplyFactsBatchResult> {
+  return withLedgerLock(repo, undefined, () => applyFactsUnderLock(repo, batch, author, options))
+}
+
+export async function applyFactsUnderLock(
+  repo: GitMemoryRepo,
+  batch: FactsBatch,
+  author: GitCommitAuthor,
+  options: ApplyFactsBatchOptions,
+): Promise<ApplyFactsBatchResult> {
   validateFactsBatchId(batch.batchId)
   const count = factsBatchSize(batch)
+  let recovery = options.recovery
+  if (recovery) validateFactsRecovery(recovery, batch)
   if (count === 0) return { outcome: "no_facts", affectedPaths: [] }
+  const prior = await findFactsBatchReceipt(repo, batch.batchId)
+  if (prior) {
+    const commits = await repo.log({ includePaths: true, grep: [batch.batchId] })
+    return {
+      outcome: "committed",
+      sha: prior.sha,
+      affectedPaths: commits.find((c) => c.sha === prior.sha)?.paths ?? [],
+    }
+  }
   try {
-    const recovery = await planFactsMutation(repo, batch, options.people, options.onAliasTie, options.agreements)
-    if (recovery.paths.length === 0) return { outcome: "no_facts", affectedPaths: [] }
-    await options.publishRecovery?.(recovery)
-    return applyFactsRecovery(repo, recovery, count, author, {
-      batch,
-      agreementsPolicy: options.agreements,
-      publishRecovery: options.publishRecovery,
-    })
+    const sha = !recovery ? await writeAgreements(repo, batch, author, options) : undefined
+    if (!recovery && !batch.records.length)
+      return sha
+        ? { outcome: "committed", sha, affectedPaths: ledgerPaths }
+        : { outcome: "no_facts", affectedPaths: [] }
+    if (!recovery || (await isUnappliedStaleFactsRecovery(repo, recovery, options.replanAfterOtherCommits))) {
+      recovery = await planFactsMutation(repo, batch, options.people, options.onAliasTie)
+      if (!recovery.paths.length) return { outcome: "no_facts", affectedPaths: [] }
+      await options.publishRecovery?.(recovery)
+    }
+    const result = await applyFactsRecovery(repo, recovery, count, author)
+    return sha && result.outcome === "committed"
+      ? { ...result, affectedPaths: [...ledgerPaths, ...result.affectedPaths] }
+      : result
   } catch (error) {
-    if (error instanceof FactsPlanParentDirtyError) return { outcome: "parent_dirty", detail: error.message }
+    if (error instanceof Error && error.name === "FactsPlanParentDirtyError")
+      return { outcome: "parent_dirty", detail: error.message }
     throw error
   }
 }
 
-export function validateFactsRecovery(recovery: FactsApplyRecovery, batch: FactsBatch): void {
+function validateFactsRecovery(recovery: FactsApplyRecovery, batch: FactsBatch): void {
   validateFactsBatchId(batch.batchId)
   if (
     recovery.version !== 1 ||
     (recovery.agreementEventVersion !== undefined && recovery.agreementEventVersion !== 1) ||
     recovery.batchId !== batch.batchId ||
     recovery.recordsHash !== factsRecordsHash(batch.records, batch.agreements) ||
-    recovery.paths.some((entry, index) => index > 0 && recovery.paths[index - 1]!.path >= entry.path)
+    !Array.isArray(recovery.paths) ||
+    recovery.paths.some((entry, index) => index > 0 && (recovery.paths[index - 1]?.path ?? "") >= entry.path)
   ) {
-    throw new TypeError("Invalid facts applyRecovery envelope")
+    // No later pass can apply it. Maintenance removes a plan only on this mark, whichever copy threw it.
+    throw Object.assign(new TypeError("Invalid facts applyRecovery envelope"), { damagedPlan: true })
   }
 }
 
@@ -148,9 +181,11 @@ export function parseFactsExtractionRecord(value: unknown, index: number): Facts
   const name = nonEmpty(value.person.name)
   if (name === undefined || !Array.isArray(value.person.aliases))
     throw invalid(index, "person requires name and aliases")
-  const aliases = value.person.aliases.map(nonEmpty)
-  if (aliases.some((alias) => alias === undefined)) throw invalid(index, "person aliases must be non-empty strings")
-  return { scope: "person", person: { name, aliases: aliases as string[] }, text, date, ...withReceipt }
+  const given: readonly unknown[] = value.person.aliases
+  if (!given.every((alias) => typeof alias === "string")) throw invalid(index, "person aliases must be strings")
+  // A model without an alias to give may send a blank one.
+  const aliases = given.flatMap((alias) => nonEmpty(alias) ?? [])
+  return { scope: "person", person: { name, aliases }, text, date, ...withReceipt }
 }
 
 // Only null-like tokens that cannot be a name. A short word such as "Na" is a real surname, so a
