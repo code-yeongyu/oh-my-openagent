@@ -236,7 +236,13 @@ describe("memory journal wiring", () => {
     const copy = edit
       ? manager.appendMessage({ role: "user", content: "Glaze twice.", timestamp: Date.now() })
       : undefined
-    await pi.dispatch("session_tree", { newLeafId: copy ?? null }, { sessionManager: manager })
+    // As in the program: another handler of the event has already added an entry of its own.
+    manager.appendCustomEntry("omo-memory:projection-pin", { invalidated: true })
+    await pi.dispatch(
+      "session_tree",
+      { newLeafId: copy ?? (to === "root" ? null : target) },
+      { sessionManager: manager },
+    )
     if (reset) manager.branch(target)
     if (restart) pi = await connect()
     await pi.dispatch("before_agent_start", {}, { sessionManager: manager })
