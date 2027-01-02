@@ -478,7 +478,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
     expect(await run("thread_create", { thread: "dur-on-b" })).toMatchObject({ kind: "ok", thread: "dur-on-b" })
     const finds = a.sent.filter((entry) => entry.rpc?.["type"] === "find_session").map((entry) => entry.endpoint)
     // The primary is last, so skipping keys[0] would skip the serving shard; the primary is skipped by its key instead.
-    expect(finds).toEqual([undefined, "shard"])
+    expect(finds).toEqual([undefined, "shard", "other"])
     const opens = a.sent.filter((entry) => entry.rpc?.["type"] === "open_session")
     expect(opens.map((entry) => [entry.endpoint, entry.rpc?.["sessionPath"]])).toEqual([[undefined, B_FILE]])
   })
