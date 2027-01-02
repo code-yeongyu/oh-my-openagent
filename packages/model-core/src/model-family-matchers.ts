@@ -1,5 +1,8 @@
 import { fuzzyMatchModel } from "./model-availability"
-import { LATEST_MODEL_BY_FAMILY, type ModelFamily } from "./latest-models"
+import { normalizeModelID } from "./model-normalization"
+import { parseVariantFromModelID } from "./model-string-parser"
+import { isReasoningLevelOrAuto } from "./reasoning-level"
+import { RULE_LEARNERS, LATEST_MODEL_BY_FAMILY, type ModelFamily } from "./latest-models"
 
 /**
  * Runtime family matchers (#16240). A fallback rung that names the latest member of a family
@@ -92,4 +95,21 @@ export function matchFallbackRungOnProvider(
     if (match !== null) return match
   }
   return null
+}
+
+export function ruleLearnerId(raw: string, serviceTier?: string): string {
+  const { modelID, variant } = parseVariantFromModelID(bareModelId(raw), { allowMaxSuffix: true })
+  if (variant && !isReasoningLevelOrAuto(variant)) return ""
+  const base = modelID.replace(/-(\d{4})(-?)(\d{2})\2(\d{2})$/, (suffix, y, _sep, m, d) => {
+    const iso = y + "-" + m + "-" + d
+    const stamp = Date.parse(iso)
+    return Number.isFinite(stamp) && new Date(stamp).toISOString().startsWith(iso) ? "" : suffix
+  })
+  // Senpi can report the upstream id and the priority tier separately.
+  return normalizeModelID(serviceTier === "priority" && !base.endsWith("-fast") ? base + "-fast" : base)
+}
+
+const approved = new Set(RULE_LEARNERS.map((id) => ruleLearnerId(id)))
+export function canLearnRules(model: string, serviceTier?: string): boolean {
+  return approved.has(ruleLearnerId(model, serviceTier))
 }

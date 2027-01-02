@@ -1,4 +1,4 @@
-import type { FactsApplyRecovery, FactsQueue, MemoryIdentity } from "@oh-my-opencode/memory-core"
+import type { AgreementCheck, FactsApplyRecovery, FactsQueue, MemoryIdentity } from "@oh-my-opencode/memory-core"
 import type {
   CreateChildSession,
   InProcessRunnerLike,
@@ -63,6 +63,9 @@ export interface FactsRunLedger {
   readonly queued: readonly FactsQueuedKey[]
   readonly headBeforeApply?: string
   readonly applyRecovery?: FactsApplyRecovery
+  readonly retryIfUnchanged?: boolean
+  readonly agreementLearners?: readonly { id: string; serviceTier?: string }[]
+  readonly agreementChecks?: Readonly<Record<string, AgreementCheck>>
   readonly downgradedReceipts?: readonly number[]
   readonly pid?: number
   readonly processStart?: string | null

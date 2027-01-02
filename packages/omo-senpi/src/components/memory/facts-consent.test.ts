@@ -110,24 +110,31 @@ function recordingSession(quote: string, afterRecord?: () => Promise<void>): Cre
   return async (options: CreateAgentSessionOptions) => {
     const listeners = new Set<ChildSessionListener>()
     const recordFact = (options.customTools ?? []).find((tool) => tool.name === FACTS_RECORD_TOOL_NAME)
-    if (recordFact === undefined) throw new Error("record_fact was not handed to the facts child")
+    if (options.customTools?.some((t) => t.name === "record_agreement"))
+      throw Error("No agreement extractor in this fixture")
+    const answer = recordFact ? undefined : '{"keep":[0]}'
     return {
       sessionId: "facts-child",
       prompt: async (text: string) => {
         prompts.push(text)
-        await Reflect.apply(recordFact.execute, recordFact, [
-          "fact-1",
-          {
-            scope: "project",
-            text: "The user approved deleting plugin X.",
-            date: "2026-10-19",
-            source: "user",
-            user_quote: quote,
-          },
-        ])
-        await afterRecord?.()
+        if (recordFact) {
+          await Reflect.apply(recordFact.execute, recordFact, [
+            "fact-1",
+            {
+              scope: "project",
+              text: "The user approved deleting plugin X.",
+              date: "2026-10-19",
+              source: "user",
+              user_quote: quote,
+            },
+          ])
+          await afterRecord?.()
+        } else if (!JSON.parse(text).notes) throw Error("Expected note check")
         for (const listener of listeners)
-          listener({ type: "message_end", message: { role: "assistant", content: [], stopReason: "stop" } })
+          listener({
+            type: "message_end",
+            message: { role: "assistant", content: answer ? [{ type: "text", text: answer }] : [], stopReason: "stop" },
+          })
       },
       steer: async () => "handled",
       followUp: async () => "handled",
@@ -138,7 +145,7 @@ function recordingSession(quote: string, afterRecord?: () => Promise<void>): Cre
           listeners.delete(listener)
         }
       },
-      getLastAssistantText: () => undefined,
+      getLastAssistantText: () => answer,
       dispose: () => undefined,
     }
   }
@@ -244,7 +251,12 @@ describe("facts consent end to end", () => {
       await queue.markConsumed(await queue.listPending())
       await settle([...history, text("user", "Review"), text("assistant", PROPOSAL), first, text("assistant", "Done")])
       const path = journal.journalFor(conversation).transcriptPath
-      const error = { role: "assistant", content: [], stopReason: "error", errorMessage: "unavailable" } as const
+      const error = {
+        role: "assistant",
+        content: [],
+        stopReason: "error",
+        errorMessage: "unavailable",
+      } as const
       const withdraw = async () => {
         branch.splice(2)
         await settle([imageOnly, error])
@@ -341,9 +353,9 @@ describe("facts consent end to end", () => {
 
       // then
       expect(await Bun.file(join(await onlyRunDir(identity), "facts-leads.json")).exists()).toBe(false)
-      expect(prompts).toHaveLength(1)
-      expect(prompts[0]).not.toContain(PROPOSAL)
-      expect(prompts[0]).not.toContain(MASKED_INPUT)
+      expect(prompts).toHaveLength(2)
+      expect(prompts.join(" ")).not.toContain(PROPOSAL)
+      expect(prompts.join(" ")).not.toContain(MASKED_INPUT)
       expect(await queue.listPending()).toHaveLength(0)
       const note = await readFile(join(identity.paths.repo, "notes/facts/2026-10.md"), "utf8")
       const approved = mode === "direct" || mode === "restart" || mode === "masked"

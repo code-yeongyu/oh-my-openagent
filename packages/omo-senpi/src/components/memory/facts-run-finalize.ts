@@ -7,12 +7,10 @@ import { join } from "node:path"
 
 import {
   findFactsBatchReceipt,
-  MemorySecretError,
   type FactsFailureReason,
   type FactsPayload,
   type GitMemoryRepo,
   type MemoryIdentity,
-  type StrandedWorktreeSwapError,
 } from "@oh-my-opencode/memory-core"
 
 import type { ComponentLogger } from "../../extension/types"
@@ -52,9 +50,20 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
       ...(outcome === undefined ? {} : { outcome }),
     })
 
+  if (
+    payload.agreementEventVersion === 2 &&
+    Object.values(ledger.agreementChecks ?? {}).some((check) => typeof check === "object" && check.verdict === "wish")
+  ) {
+    const { factsRun } = await loadFactsRuntime(ledger.applyRecovery)
+    await factsRun.recoverWishes(runDir, ledger, payload, input.identity.paths.notices)
+  }
   if (receipt !== undefined) {
     await terminal.succeed(runDir, runId, "committed", batch, receipt.sha)
     return { status: "committed", runId, sha: receipt.sha }
+  }
+  if (!ledger.applyRecovery && payload.agreementEventVersion !== 2) {
+    await terminal.abandon(runDir, ledger, "released_extraction")
+    return { status: "skipped" }
   }
   const outcome = await readRunJson<RunOutcome>(join(runDir, "outcome.json"))
   if (outcome.timedOut || outcome.childExit.code !== 0) {
@@ -77,10 +86,15 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
     await fail("invalid_extraction", describe(error))
     return { status: "failed", runId }
   }
-  if (!extraction) {
+  async function unchanged(): Promise<FactsLaunchResult> {
+    if (ledger.retryIfUnchanged) {
+      await fail("child_exit", "incomplete extraction saved no facts or agreements")
+      return { status: "failed", runId }
+    }
     await terminal.succeed(runDir, runId, "no_facts", batch)
     return { status: "no_facts", runId }
   }
+  if (!extraction) return unchanged()
 
   let applied
   try {
@@ -101,8 +115,8 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
   } catch (error) {
     // Another process still works in the repository. A final record would drop the stored recovery, the only thing
     // that can finish or undo this run's staged write; without one, reconciliation tries the run again.
-    if ((error as Partial<StrandedWorktreeSwapError>).waiting) throw error
-    if (error instanceof MemorySecretError) {
+    if (error instanceof Error && "waiting" in error && error.waiting) throw error
+    if (error instanceof Error && error.name === "MemorySecretError") {
       await fail("secret_like_content", error.message)
       return { status: "failed", runId }
     }
@@ -117,10 +131,7 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
     await fail("parent_dirty", applied.detail ?? "memory repository contains foreign state", "parent_dirty")
     return { status: "parent_dirty", runId }
   }
-  if (applied.outcome === "unchanged") {
-    await terminal.succeed(runDir, runId, "no_facts", batch)
-    return { status: "no_facts", runId }
-  }
+  if (applied.outcome === "unchanged") return unchanged()
   await terminal.succeed(runDir, runId, "committed", batch, applied.sha)
   return { status: "committed", runId, sha: applied.sha }
 }

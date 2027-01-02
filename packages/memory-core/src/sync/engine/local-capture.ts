@@ -163,6 +163,8 @@ export async function capture(
   resuming: CycleRecord | null = null,
   onProgress?: (completed: number, total: number) => void,
 ): Promise<CaptureHolds> {
+  const { settleLedger } = await import("../../agreements/publication")
+  await settleLedger(deps.repo.root)
   await rewindQueued(deps, journal)
   const withheld = await adoptJournaled(deps, journal)
   const files = await workingFiles(deps, journal)

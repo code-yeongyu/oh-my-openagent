@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import { AGENT_MODEL_REQUIREMENTS } from "./agent-model-requirements"
 import { LATEST_MODEL_BY_FAMILY } from "./latest-models"
-import { newestFamilyModelOnProvider } from "./model-family-matchers"
+import { ruleLearnerId, canLearnRules, newestFamilyModelOnProvider } from "./model-family-matchers"
 import { resolveModelPipeline } from "./model-resolution-pipeline"
 
 const sisyphusChain = AGENT_MODEL_REQUIREMENTS.sisyphus.fallbackChain
@@ -72,4 +72,30 @@ describe("runtime family matchers", () => {
 
     expect(result?.model).toBe("openai/gpt-5.6-sol")
   })
+})
+
+test("#given provider copies #when checking rule learning #then only the tested model and its snapshots qualify", () => {
+  // given
+  const id = "gpt-6.3-astra"
+  // when
+  const copies = ["vendor/" + id, "relay/vendor/" + id + "-20261231:high", id + "-2026-12-31 (low)"]
+  // then
+  for (const model of copies) expect(canLearnRules(model)).toBe(true)
+  expect(ruleLearnerId("opengateway/anthropic/claude-opus-5-6")).toBe(ruleLearnerId("anthropic/claude-opus-5-6"))
+  expect(ruleLearnerId("claude-opus-5-5")).not.toBe(ruleLearnerId("claude-opus-5-6"))
+  for (const base of ["gpt-6.2-astra", "gpt-6.3-astra"]) {
+    expect(ruleLearnerId(base + "-fast")).not.toBe(ruleLearnerId(base))
+    expect(ruleLearnerId(base, "priority")).toBe(ruleLearnerId(base + "-fast"))
+  }
+  for (const model of [
+    "unknown",
+    id + "-mini",
+    id + "(fast)",
+    id + "-20260230",
+    "gpt-6.2-astra-fast",
+    "gpt-6-luna",
+    "gpt-6-luna-fast",
+    "claude-haiku-5-5",
+  ])
+    expect(canLearnRules(model)).toBe(false)
 })

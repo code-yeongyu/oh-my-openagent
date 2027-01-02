@@ -10,14 +10,9 @@ import {
 import { join } from "node:path"
 
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
-import {
-  runInProcessMemoryChild,
-  type InProcessMemoryChildState,
-  type MemoryChildResult,
-  type StartChildInput,
-} from "./in-process-memory-child"
+import { type InProcessMemoryChildState, type MemoryChildResult, type StartChildInput } from "./in-process-memory-child"
 import { createFactsRecordTool, FACTS_RECORD_TOOL_NAME, journalExchanges } from "./facts-record-tool"
-import { createFactsAgreementTool, FACTS_AGREEMENT_TOOL_NAME, type FactsAgreementTool } from "./facts-agreement-tool"
+import { runExtractions } from "./facts-extraction-requests"
 import { FACTS_AGREEMENTS_FILENAME, type AgreementCapacity } from "./facts-agreements"
 import type { FactsQueuedKey } from "./facts-failure-recording"
 import { type ReflectionModelCandidate, type ReflectionModelResolution } from "./worker/resolve-model"
@@ -25,7 +20,13 @@ import type { ChildModelRegistry } from "@oh-my-opencode/senpi-task"
 import { childModelChainSpec } from "./memory-child-model-chain"
 import { updateRunLedger, writeRunJsonAtomic, type RunOutcome } from "./worker/run-artifacts"
 import type { FactsExtractorRunnerOptions } from "./facts-runner-types"
-import { admitOversizedFacts, FACTS_RECORD_BYTES, FACTS_RECORD_LIMIT, factsPrompt } from "./facts-oversized-budget"
+import {
+  admitOversizedFacts,
+  childRequestFits,
+  FACTS_RECORD_BYTES,
+  FACTS_RECORD_LIMIT,
+  factsPrompt,
+} from "./facts-oversized-budget"
 import { createOversizedFactsGuard } from "./facts-oversized-child"
 
 type ResolvedChildModel = NonNullable<StartChildInput["model"]>
@@ -36,6 +37,7 @@ type FactsInProcessLaunchInput = {
   /** The identity's stable child work dir (`MemoryIdentityPaths.childWork`), used as the child's cwd. */
   readonly childWorkDir: string
   readonly transcripts?: string
+  readonly notices?: string
   /** A conversation batch, or text that is already the extractor's input (onboarding's session digests). */
   readonly payload: FactsPayload | string
   readonly agreementCapacity?: AgreementCapacity | undefined
@@ -55,15 +57,19 @@ type FactsInProcessLaunchInput = {
 }
 
 export async function launchFactsInProcess(input: FactsInProcessLaunchInput): Promise<boolean> {
-  const candidates: readonly [ReflectionModelCandidate, ...ReflectionModelCandidate[]] = [
+  const registry = input.modelRegistry
+  const taskRuntime = await import("#omo-task-runtime")
+  const candidates = [
     {
       model: input.resolution.model,
       ...(input.resolution.thinking === undefined ? {} : { thinking: input.resolution.thinking }),
     },
     ...(input.oversized === true ? [] : input.resolution.fallbacks),
-  ]
-  const registry = input.modelRegistry
-  const taskRuntime = await import("#omo-task-runtime")
+  ].filter((candidate) => {
+    if (typeof input.payload === "string" || !isModelFinder(registry)) return true
+    const model = taskRuntime.findModelReference<ResolvedChildModel>(registry, candidate.model)
+    return childRequestFits(input.payload, model) !== false
+  })
   // Onboarding digests have no proposal and reply turns.
   const exchanges =
     typeof input.payload === "string" || !input.transcripts
@@ -103,7 +109,7 @@ async function launchCandidate(
   exchanges: readonly ConsentExchange[],
 ): Promise<MemoryChildResult> {
   const payload =
-    typeof input.payload === "string" ? input.payload : { ...input.payload, agreementEventVersion: 1 as const }
+    typeof input.payload === "string" ? input.payload : { ...input.payload, agreementEventVersion: 2 as const }
   const payloadText = typeof payload === "string" ? payload : serializeFactsPayload(payload)
   const payloadPath = join(input.runDir, "facts-payload.json")
   const extractionPath = join(input.runDir, "extraction.jsonl")
@@ -133,71 +139,85 @@ async function launchCandidate(
     ...(input.recordLimits === undefined ? {} : input.recordLimits),
   })
   const known = typeof input.payload === "string" ? undefined : input.payload.agreements
-  const agreementTool =
-    known === undefined || typeof payload === "string"
-      ? undefined
-      : createFactsAgreementTool({
-          extractionPath: agreementsPath,
-          capacity: input.agreementCapacity,
-          state,
-          knownIds: new Set(known.map((item) => item.id)),
-          payload,
-          ...(guard === undefined ? {} : { onFailure: guard.fail }),
+  const agreementGuard =
+    input.oversized && known
+      ? createOversizedFactsGuard({
+          model,
+          budget: guard?.budget,
+          createSession: input.options.createSession,
+          onFailure: (reason) => {
+            agreementTool?.deactivate()
+            input.options.logger?.warn("oversized agreement run refused", { runId: input.runId, reason })
+          },
         })
-  const createSession = guard?.createSession ?? input.options.createSession
-  input.onState?.(state)
-  let result = await runInProcessMemoryChild({
-    runId: input.runId,
-    deadlineMs: input.deadlineMs,
-    state,
-    logger: input.options.logger,
-    ...(input.options.createRunner === undefined ? {} : { createRunner: input.options.createRunner }),
-    ...(createSession === undefined ? {} : { createSession }),
-    setup: async () => {
-      await mkdir(input.childWorkDir, { recursive: true })
-      await chmod(payloadPath, 0o600).catch((error: unknown) => {
-        if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error
+      : undefined
+  const visible: FactsPayload | undefined = typeof payload === "string" ? undefined : JSON.parse(payloadText)
+  const agreementPayload =
+    known && visible && typeof payload !== "string" ? payloadForAgreements(visible, payload) : undefined
+  const agreementTool = !agreementPayload
+    ? undefined
+    : (await import("#omo-memory-commands-runtime")).createFactsAgreementTool({
+        extractionPath: agreementsPath,
+        capacity: input.agreementCapacity,
+        state,
+        payload: agreementPayload,
+        ...(agreementGuard === undefined ? {} : { onFailure: agreementGuard.fail }),
       })
-      await writeFile(payloadPath, payloadText, { encoding: "utf8", mode: 0o600 })
-      await chmod(payloadPath, 0o400)
-      if (typeof payload !== "string") {
-        // Already consumed proposals are private to receipt verification, including after restart.
-        const leads = payload.entries.flatMap(({ sessionId, conversationId, entries, lead }) => {
-          const reply = entries[0]
-          if (
-            lead?.kind !== "assistant" ||
-            reply?.kind !== "user" ||
-            reply.previous_message_id !== lead.source_message_id
-          )
-            return []
-          const proposal = { ...lead, text: redactSecretLikeMaterial(lead.text) }
-          return [{ sessionId, conversationId, replyId: reply.source_message_id, lead: proposal }]
-        })
-        if (leads.length) await writeRunJsonAtomic(join(input.runDir, "facts-leads.json"), leads)
-      }
-      await writeFile(extractionPath, "", { encoding: "utf8", mode: 0o600 })
-      if (agreementTool !== undefined) await writeFile(agreementsPath, "", { encoding: "utf8", mode: 0o600 })
-      await updateRunLedger(join(input.runDir, "ledger.json"), {
-        attempt,
-        model: candidate.model,
-        ...(candidate.thinking === undefined ? {} : { thinking: candidate.thinking }),
-        pid: process.pid,
-        processStart: await getProcessStartIdentity(process.pid),
-        // childPid is intentionally absent: this run is owned by the parent process. Reconciliation
-        // therefore treats a missing child identity as unknown liveness and abandons, not fails.
-      })
-    },
-    buildStart: () => buildStart(input, candidate, model, fallbacks, payloadText, tool, agreementTool),
-    onHandle: () => undefined,
-    ...(input.onState === undefined ? {} : { onState: input.onState }),
+  const started = performance.now()
+  await mkdir(input.childWorkDir, { recursive: true })
+  await chmod(payloadPath, 0o600).catch((error: unknown) => {
+    if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error
   })
-  if (result.status === "failed" && result.cause === "cancelled") {
-    tool.deactivate()
-    agreementTool?.deactivate()
-    return result
+  await writeFile(payloadPath, payloadText, { encoding: "utf8", mode: 0o600 })
+  await chmod(payloadPath, 0o400)
+  if (typeof payload !== "string") {
+    // Keep the preceding id for subjects and the assistant’s words for consent verification.
+    const leads = payload.entries.flatMap(({ sessionId, conversationId, entries, lead }) => {
+      const reply = entries[0]
+      if (!lead || reply?.kind !== "user" || reply.previous_message_id !== lead.source_message_id) return []
+      const { kind, source_message_id, source_line_id, captured_at } = lead
+      const proposal =
+        kind === "assistant"
+          ? { ...lead, text: redactSecretLikeMaterial(lead.text) }
+          : { kind, source_message_id, source_line_id, captured_at, text: "" }
+      return [{ sessionId, conversationId, replyId: reply.source_message_id, lead: proposal }]
+    })
+    if (leads.length) await writeRunJsonAtomic(join(input.runDir, "facts-leads.json"), leads)
   }
-  if (result.status === "completed" && guard !== undefined && !guard.succeeded())
-    result = { status: "failed", cause: "child_failed" }
+  await writeFile(extractionPath, "", { encoding: "utf8", mode: 0o600 })
+  if (agreementTool !== undefined) await writeFile(agreementsPath, "", { encoding: "utf8", mode: 0o600 })
+  await updateRunLedger(join(input.runDir, "ledger.json"), {
+    attempt,
+    agreementChecks: {},
+    agreementLearners: [],
+    retryIfUnchanged: false,
+    model: candidate.model,
+    ...(candidate.thinking === undefined ? {} : { thinking: candidate.thinking }),
+    pid: process.pid,
+    processStart: await getProcessStartIdentity(process.pid),
+    // childPid is intentionally absent: this run is owned by the parent process. Reconciliation
+    // therefore treats a missing child identity as unknown liveness and abandons, not fails.
+  })
+  const result = await runExtractions(
+    { ...input, deadlineMs: input.deadlineMs - (performance.now() - started) },
+    buildStart(input, candidate, model, fallbacks, payloadText, tool),
+    state,
+    guard,
+    extractionPath,
+    visible,
+    agreementTool && agreementPayload
+      ? {
+          tool: agreementTool,
+          path: agreementsPath,
+          payload: agreementPayload,
+          text: payloadText,
+          guard: agreementGuard,
+        }
+      : undefined,
+  )
+  tool.deactivate()
+  agreementTool?.deactivate()
+  if (result.status === "failed" && result.cause === "cancelled") return result
   const timedOut = result.status === "failed" && result.cause === "deadline"
   const outcome: RunOutcome = timedOut
     ? {
@@ -217,8 +237,6 @@ async function launchCandidate(
         timedOut: false,
       }
   await writeRunJsonAtomic(join(input.runDir, "outcome.json"), outcome)
-  tool.deactivate()
-  agreementTool?.deactivate()
   return result
 }
 
@@ -229,11 +247,9 @@ function buildStart(
   fallbacks: readonly ReflectionModelCandidate[],
   payloadText: string,
   tool: ReturnType<typeof createFactsRecordTool>,
-  agreementTool: FactsAgreementTool | undefined,
 ): StartChildInput {
   const childRegistry = isChildModelRegistry(input.modelRegistry) ? input.modelRegistry : undefined
-  const ownTools =
-    agreementTool === undefined ? [FACTS_RECORD_TOOL_NAME] : [FACTS_RECORD_TOOL_NAME, FACTS_AGREEMENT_TOOL_NAME]
+  const ownTools = [FACTS_RECORD_TOOL_NAME]
   return {
     taskId: `facts-${input.runId}`,
     // One stable, pre-created cwd and no persisted session: a background run leaves no session record or new
@@ -248,7 +264,7 @@ function buildStart(
     ...(input.oversized === true ? { retry: { maxRetries: 0 } } : {}),
     ...(candidate.thinking === undefined ? {} : { thinkingLevel: candidate.thinking }),
     toolAllowlist: ownTools,
-    memberScopedTools: agreementTool === undefined ? [tool] : [tool, agreementTool],
+    memberScopedTools: [tool],
     depth: 1,
     parentSessionId: `facts-${input.runId}`,
     rootSessionId: `facts-${input.runId}`,
@@ -273,4 +289,16 @@ function isChildModelRegistry(value: unknown): value is ChildModelRegistry {
     "getProviderAuth" in value &&
     typeof value.getProviderAuth === "function"
   )
+}
+
+// Check the same masked words the parent will read. A private lead can only supply a subject.
+function payloadForAgreements(payload: FactsPayload, original: FactsPayload): FactsPayload {
+  const entries = payload.entries.map((entry, index) => {
+    const lead = original.entries[index]?.lead
+    const reply = entry.entries[0]
+    return lead && reply?.kind === "user" && reply.previous_message_id === lead.source_message_id
+      ? { ...entry, lead }
+      : entry
+  })
+  return { ...payload, entries }
 }

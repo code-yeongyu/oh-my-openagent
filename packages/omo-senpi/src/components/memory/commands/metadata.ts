@@ -13,7 +13,7 @@ export const LAZY_MEMORY_COMMANDS = {
   memory: {
     description:
       "View committed memory: HEAD, system bodies, external names, and uncommitted changes; adopt commits edits another writer left behind as an external edit; doctor checks repository integrity; unlock re-checks and removes a stranded git lock.",
-    argumentHint: "[adopt | doctor [--json] | unlock <lock path> [--force]]",
+    argumentHint: "[status | adopt | doctor [--json] | unlock <lock path> [--force]]",
   },
   remember: {
     description: "Persist text to long-term memory via a memory-tool turn.",
@@ -52,8 +52,9 @@ export const LAZY_MEMORY_COMMANDS = {
     argumentHint: "[retry [--conversation <id>]]",
   },
   agreements: {
-    description: "List, explain, add, acknowledge or drop local working agreements.",
-    argumentHint: "[list] | explain <id> [<session-id> <message-id>] | add [--project] <text> | ack <id> | drop <id>",
+    description: "List, explain, add, retire, restore, acknowledge or drop local working agreements.",
+    argumentHint:
+      "[list] | explain <id> [<session-id> <message-id>] | add [--project] <text> | retire <id> | restore <id> | ack <id> | drop <id> | drop question <id> | answer <id> <new project rule>",
   },
 } as const satisfies Record<string, { readonly description: string; readonly argumentHint: string }>
 

@@ -89,8 +89,8 @@ export function registrySnapshot(
       reasoning: false,
       input: ["text"],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      contextWindow: model.contextWindow ?? 1,
-      maxTokens: model.maxTokens ?? 1,
+      contextWindow: model.contextWindow ?? 128_000,
+      maxTokens: model.maxTokens ?? 8192,
     })),
   })
   return registry
@@ -108,6 +108,7 @@ export async function enqueue(
       kind: "user",
       text,
       captured_at: "2026-08-10T00:00:00.000Z",
+      sent_at: "2026-08-10T00:00:00.000Z",
       source_line_id: `${messageId}:user`,
       source_message_id: messageId,
     },
@@ -117,6 +118,21 @@ export async function enqueue(
     sessionId: conversationId,
     conversationId,
     entries,
+  })
+}
+
+export function scriptedConfirmation(spec: ChildSpec) {
+  if (spec.toolAllowlist?.length) return ""
+  const { cited, notes } = JSON.parse(spec.prompt)
+  if (notes) return JSON.stringify({ keep: notes.map((n: { index: number }) => n.index) })
+  return JSON.stringify({
+    after_end: "yes",
+    differs: "yes",
+    work_instruction: "yes",
+    limits_complete: "yes",
+    holds_again: "yes",
+    words: cited.text,
+    matter: cited.text,
   })
 }
 
@@ -167,36 +183,39 @@ export function runnerOptions(
         if (mode === "fail") throw new Error("facts child failed")
         if (mode === "timeout") return await new Promise<ChildHandle>(() => undefined)
         const tool = createFactsRecordTool({ exchanges: [], extractionPath: join(spec.sessionDir, "extraction.jsonl") })
-        const payloadStart = spec.prompt.indexOf("\n\n")
-        const payload = JSON.parse(spec.prompt.slice(payloadStart + 2)) as { readonly entries: readonly unknown[] }
-        if (mode === "fact" || mode === "model-fallback") {
-          await tool.execute("fact-1", {
-            scope: "project",
-            text: `fixture consumed ${payload.entries.length} queue entries`,
-            date: "2026-08-10",
-          })
-        } else if (mode === "person") {
-          await tool.execute("fact-1", {
-            scope: "person",
-            person: { name: "Mina", aliases: ["Min"] },
-            text: "Mina prefers concise reviews.",
-            date: "2026-08-10",
-          })
-        } else if (mode === "malformed") {
-          await appendFile(
-            join(spec.sessionDir, "extraction.jsonl"),
-            '{"scope":"project","person":{"name":"Mina","aliases":[]},"text":"bad","date":"2026-08-10"}\n',
-          )
+        const payload = JSON.parse(spec.prompt.slice(spec.prompt.indexOf("{"))) as {
+          readonly entries: readonly unknown[]
+        }
+        if (spec.toolAllowlist?.includes("record_fact")) {
+          if (mode === "fact" || mode === "model-fallback") {
+            await tool.execute("fact-1", {
+              scope: "project",
+              text: `fixture consumed ${payload.entries.length} queue entries`,
+              date: "2026-08-10",
+            })
+          } else if (mode === "person") {
+            await tool.execute("fact-1", {
+              scope: "person",
+              person: { name: "Mina", aliases: ["Min"] },
+              text: "Mina prefers concise reviews.",
+              date: "2026-08-10",
+            })
+          } else if (mode === "malformed") {
+            await appendFile(
+              join(spec.sessionDir, "extraction.jsonl"),
+              '{"scope":"project","person":{"name":"Mina","aliases":[]},"text":"bad","date":"2026-08-10"}\n',
+            )
+          }
         }
         return {
           task_id: spec.taskId,
           sessionId: `session-${spec.taskId}`,
-          effectiveModel: () => undefined,
+          effectiveModel: () => ({ provider: "qa", id: "gpt-6.3-astra" }),
           steer: async () => undefined,
           followUp: async () => undefined,
           abort: async () => undefined,
           subscribe: () => () => undefined,
-          waitForIdle: async () => ({ status: "completed", finalResponse: "" }),
+          waitForIdle: async () => ({ status: "completed", finalResponse: scriptedConfirmation(spec) }),
           lastAssistantText: () => undefined,
           dispose: async () => undefined,
         }

@@ -6,10 +6,11 @@
 // `syncIndex` once the journal records the commit. A person's uncaptured edits elsewhere stay dirty
 // and unstaged.
 
-import { privateTree, commitTree, compareAndSwapHead, type TreeOptions } from "../../../git/private-tree"
+import { privateTree, commitTree, compareAndSwapHead, type TreeOptions } from "../../../git/private-index"
 import { join } from "node:path"
 
 import { existsSync } from "../../../fs/resilient"
+import { gitPath } from "../../../git/git-dir"
 import { createNodeGitExec, type GitExec } from "../../../git/exec"
 import { withGitLockRetry } from "../../../git/config-lock"
 import { withStrandedGitLockRecovery } from "../../../git/repo-lock-sweep"
@@ -36,7 +37,7 @@ export interface GitSyncRepoOptions {
 export function createGitSyncRepo(options: GitSyncRepoOptions): SyncRepo {
   const { root } = options
   const exec = options.exec ?? createNodeGitExec()
-  const gitDir = join(root, ".git")
+  const gitDir = gitPath(root, ".")
   const run = async (argv: readonly string[], { env, stdin, indexFile }: TreeOptions = {}): Promise<string> => {
     const result = await exec.run(argv, {
       cwd: root,

@@ -160,7 +160,7 @@ export class FactsExtractorRunner {
     runtime: typeof import("./facts-run-runtime"),
     isAborted: () => boolean,
   ): Promise<FactsLaunchResult> {
-    const { selectCappedFactsBatch, admitOversizedFacts, classifyOversizePayload, launchFactsInProcess } = runtime
+    const { selectFactsRequest, admitOversizedFacts, classifyOversizePayload, launchFactsInProcess } = runtime
     const loaded = this.options.loadConfig()
     const deadlineMs = this.options.deadlineMs ?? FACTS_DEADLINE_MS
     const modelRegistry = modelSelection.registry
@@ -185,26 +185,27 @@ export class FactsExtractorRunner {
     const repo = new GitMemoryRepo({ dir: this.options.identity.paths.repo, agentId: this.options.identity.id })
     if (!existsSync(join(repo.dir, ".git"))) await repo.init({ seedFiles: buildDefaultSeedFiles() })
     const people = await readFactsPeoplePayload(repo.dir)
-    const agreements = await readFactsAgreementsPayload(
-      this.options.identity.paths,
-      resolveFactsAgreements(loaded.config, this.options.identity.id),
-    )
-    const envelope = {
+    const base = {
       version: 1,
-      agreementEventVersion: 1,
+      agreementEventVersion: 2,
       identity: this.options.identity.id,
       today: this.now().toISOString().slice(0, 10),
       ...people,
-      ...agreements.payload,
     } as const
-    const capped = selectCappedFactsBatch({ entries, envelope, now: this.now() })
-    // A missing child runtime must leave the queue retryable before a run is reserved.
+    const now = this.now()
     const { findModelReference } = await import("#omo-task-runtime")
-    const oversizedModel =
-      capped.oversized.length === 0 ? undefined : findModelReference(childModelRegistry, resolution.model)
+    const model = () => findModelReference(childModelRegistry, resolution.model)
+    const agreements = await readFactsAgreementsPayload(
+      repo,
+      resolveFactsAgreements(loaded.config, this.options.identity.id),
+      { envelope: base, entries, model, now },
+    )
+    const envelope = { ...base, ...agreements.payload }
+    const capacity = model()
+    const capped = selectFactsRequest({ entries, envelope, now }, capacity)
     const admitted = capped.envelopeOversized
       ? []
-      : capped.oversized.filter((entry) => admitOversizedFacts({ ...envelope, entries: [entry] }, oversizedModel))
+      : capped.oversized.filter((entry) => admitOversizedFacts({ ...envelope, entries: [entry] }, capacity))
     const envelopeRefused = await classifyOversizePayload({
       terminal: this.terminal,
       envelope,
@@ -251,6 +252,7 @@ export class FactsExtractorRunner {
         runDir,
         childWorkDir: this.options.identity.paths.childWork,
         transcripts: this.options.identity.paths.transcripts,
+        notices: this.options.identity.paths.notices,
         agreementCapacity: agreements.capacity,
         payload,
         oversized: capped.selected.length === 0,

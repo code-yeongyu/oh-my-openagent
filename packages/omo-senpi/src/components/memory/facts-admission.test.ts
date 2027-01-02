@@ -1,0 +1,495 @@
+import { expect, test } from "bun:test"
+import { appendFile, readFile } from "node:fs/promises"
+import { join } from "node:path"
+import {
+  AGREEMENTS_LOG_PATH,
+  GitMemoryRepo,
+  changeLedger,
+  decideCommand,
+  decode,
+  line,
+  projectTranscriptEntries,
+  readLedger,
+  type FactsPayload,
+  type TranscriptEntry,
+} from "@oh-my-opencode/memory-core"
+import {
+  candidates,
+  caseId,
+  evidenceFor,
+  expandMessages,
+  initialOps,
+} from "../../../../memory-core/src/agreements/__fixtures__/rule-case-candidates"
+import cases from "../../../../memory-core/src/agreements/__fixtures__/rule-cases.json"
+import { FACTS_AGREEMENTS_FILENAME, FACTS_AGREEMENT_TOOL_NAME } from "./facts-agreements"
+import type { FactsAgreementTool } from "./facts-agreement-tool"
+import { FactsExtractorRunner, fixture, onlyRunDir, runnerOptions } from "./facts-runner.test-support"
+
+type Script = (tool: FactsAgreementTool, payload: FactsPayload) => Promise<void>
+
+async function extractor(
+  script: Script,
+  rules: (typeof cases)[number]["existingRules"] = [],
+  confirm?: (quote: string, quotes?: string[]) => string | Promise<string>,
+) {
+  const { root, identity, queue } = await fixture()
+  const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
+  const { ops, ids } = initialOps(rules)
+  await repo.init({ seedFiles: [{ relativePath: AGREEMENTS_LOG_PATH, content: ops.map(line).join("\n") + "\n" }] })
+  const options = runnerOptions(root, identity, queue, "empty")
+  const createRunner = () => {
+    const runner = options.createRunner?.({})
+    if (!runner) throw Error("Missing scripted runner")
+    return {
+      ...runner,
+      start: async (spec: Parameters<typeof runner.start>[0]) => {
+        const tool = (spec.memberScopedTools as readonly FactsAgreementTool[]).find(
+          (t) => t.name === FACTS_AGREEMENT_TOOL_NAME,
+        )
+        if (tool) await script(tool, JSON.parse(spec.prompt))
+        const handle = await runner.start(spec)
+        if (!confirm || spec.toolAllowlist?.length) return handle
+        const { quote, quotes } = JSON.parse(spec.prompt).proposal
+        const finalResponse = await confirm(quote, quotes)
+        return { ...handle, waitForIdle: async () => ({ status: "completed" as const, finalResponse }) }
+      },
+    }
+  }
+  const enqueue = (sessionId: string, entries: TranscriptEntry[]) =>
+    queue.enqueue({ identity: identity.id, sessionId, conversationId: sessionId, entries })
+  return { repo, ids, identity, enqueue, options: { ...options, createRunner } }
+}
+
+for (const scenario of cases) {
+  test(`#given ${scenario.id} #when the extractor calls the tool #then the parent commits only the supported rules`, async () => {
+    // given
+    const messages = expandMessages(scenario.messages)
+    let requiresQuote = false
+    const answers = new Map<string, string>()
+    const { options, ids, enqueue, repo } = await extractor(async (tool, payload) => {
+      requiresQuote = tool.parameters.required?.includes("quote") === true
+      for (const entry of payload.entries)
+        for (const row of entry.entries) {
+          const message = messages.find((m) => m.messageId === row.source_message_id)
+          const proposal = message && candidates[message.id]
+          if (!message || !proposal) continue
+          const { id, replaces, conflictsWith, aboutMessageId, except, ...fields } = proposal
+          if (fields.action !== "new" && fields.action !== "broken") continue
+          const reply = await tool.execute(message.messageId, {
+            ...fields,
+            action: fields.action,
+            ...(id && { id: ids.get(id) }),
+            ...(replaces && { replaces: ids.get(replaces) ?? replaces }),
+            ...(conflictsWith && { conflicts_with: ids.get(conflictsWith) }),
+            ...(aboutMessageId && { about_message_id: aboutMessageId }),
+            ...(except && { except: [...except] }),
+            date: payload.today,
+            source: { sessionId: entry.sessionId, messageId: message.messageId },
+            quote: message.text,
+          })
+          const answer = reply.content[0]
+          if (answer?.type !== "text") throw Error("No answer")
+          answers.set(message.messageId, answer.text)
+          const assigned = answer.text.match(/\b[0-9a-f]{10}\b/)?.[0]
+          if (assigned && proposal.text) ids.set(caseId(proposal.text, proposal.about), assigned)
+        }
+    }, scenario.existingRules)
+    await enqueue(
+      scenario.id,
+      messages.flatMap((message) => {
+        const { origin, sender } = evidenceFor(message)
+        const { messageId, sentAt, text } = message
+        return projectTranscriptEntries(
+          message.origin === "assistant"
+            ? { kind: "assistant", messageId, textBlocks: [text] }
+            : { kind: "user", origin, ...(sender && { sender }), messageId, text, sent_at: sentAt },
+          sentAt,
+        )
+      }),
+    )
+
+    // when
+    const result = await new FactsExtractorRunner(options).launchPending()
+
+    // then
+    expect(["committed", "no_facts"]).toContain(result.status)
+    const { ops, rows } = await readLedger(repo)
+    for (const message of messages) {
+      const expected: ((typeof scenario.expected)[number] & { exceptions?: string[]; speaker?: string }) | undefined =
+        scenario.expected.find((e) => e.messageId === message.id)
+      if (!expected) continue
+      const answer = answers.get(message.messageId)
+      const events = ops.filter((op) => "key" in op && op.key.includes('"' + message.messageId + '"'))
+      if (
+        ["restated", "superseded", "held_conflict"].includes(expected.outcome) ||
+        candidates[message.id]?.action === "restate"
+      ) {
+        expect(events).toEqual([])
+        continue
+      }
+      if (expected.outcome === "no_candidate") expect(answer).toBeUndefined()
+      else if (expected.outcome === "held_task_only" || expected.outcome === "held_not_person") {
+        expect(answer).toMatch(expected.outcome === "held_task_only" ? /task/i : /program|agent/i)
+        expect(events).toEqual([])
+      } else if (expected.outcome.startsWith("held_")) {
+        expect(answer).toMatch(/ask/i)
+        expect(events).toMatchObject([{ op: "refuse", why: expected.outcome.slice(5) }])
+      } else {
+        expect(answer).toMatch(/kept/i)
+        const rule = events.find((op) => op.op === "new")
+        if (rule?.op !== "new") throw Error("Missing rule")
+        const fields = decode(rule.text)
+        for (const word of expected.aboutIncludes) expect(fields.about).toContain(word)
+        if ("exceptions" in expected) expect(fields.except).toEqual(expected.exceptions)
+        if ("speaker" in expected) expect(fields.from).toBe(expected.speaker)
+        expect(events).toContainEqual(expect.objectContaining({ op: "source", quote: message.text }))
+      }
+    }
+    expect(requiresQuote).toBe(true)
+    expect(rows).toHaveLength(
+      scenario.activeCount ??
+        scenario.existingRules.length + scenario.expected.filter((e) => e.outcome === "admitted").length,
+    )
+    if (scenario.brokenCount !== undefined) expect(rows.reduce((n, row) => n + row.n, 0)).toBe(scenario.brokenCount)
+  })
+}
+
+const day = "2026-12-01"
+const sent_at = day + "T12:30:00Z"
+const quote = "You skipped the review again."
+const source = { sessionId: "first", messageId: "report" }
+const report = projectTranscriptEntries(
+  { kind: "user", messageId: "report", origin: "person", text: quote, sent_at },
+  sent_at,
+)
+
+test("#given a wrong quote #when corrected once #then only the exact quote counts and a fork cannot count it again", async () => {
+  // given
+  const answers: string[] = []
+  const { repo, enqueue, options, identity, ids } = await extractor(
+    async (tool, payload) => {
+      const row = payload.entries.find((e) => e.entries.some((m) => m.source_message_id === "report"))
+      if (!row) throw Error("No report")
+      const call = {
+        action: "broken",
+        date: day,
+        source: { ...source, sessionId: row.sessionId },
+        id: [...ids.values()][0],
+      } as const
+      for (const text of ["No review needed", quote]) {
+        const answer = await tool.execute(text, { ...call, quote: text })
+        answers.push(JSON.stringify(answer.content))
+      }
+    },
+    [{ id: "seed", text: "Review first", about: "code", speaker: "Owner" }],
+  )
+  await enqueue("first", report)
+  // when
+  const interrupted = new FactsExtractorRunner({
+    ...options,
+    withWriterLock: async () => {
+      throw Object.assign(Error("stopped before the commit"), { waiting: true })
+    },
+  })
+  await expect(interrupted.launchPending()).rejects.toThrow("stopped before the commit")
+  const file = join(await onlyRunDir(identity), FACTS_AGREEMENTS_FILENAME)
+  const proposal = JSON.parse(await readFile(file, "utf8"))
+  expect(proposal).toEqual({ action: "broken", id: [...ids.values()][0], source, date: day, quote })
+  expect(answers[0]).toMatch(/quote/i)
+  expect(answers[1]).toMatch(/breach|broken/i)
+  await new FactsExtractorRunner(options).reconcilePending()
+  expect((await readLedger(repo)).rows[0]?.n).toBe(1)
+  await enqueue("fork", report)
+  const result = await new FactsExtractorRunner(options).launchPending()
+  // then
+  expect(result.status).toBe("no_facts")
+  const { rows, ops } = await readLedger(repo)
+  expect(rows[0]?.n).toBe(1)
+  expect(ops.filter((op) => op.op === "source")).toMatchObject([{ quote, t: Date.parse(sent_at) }])
+})
+
+test("#given a completed extraction #when a restart finds extra proposals #then only the parent's evidence counts", async () => {
+  // given
+  const rule = {
+    action: "new",
+    applies: "global",
+    text: "Review first",
+    about: "code",
+    quote,
+    source,
+    date: day,
+  } as const
+  const { options, repo, identity, enqueue } = await extractor(async (tool) => {
+    await tool.execute("review", rule)
+  })
+  const entries = projectTranscriptEntries(
+    { kind: "user", origin: "agent", messageId: "bot", text: quote, sent_at },
+    sent_at,
+  )
+  await enqueue("first", [...report, ...entries])
+  const interrupted = new FactsExtractorRunner({
+    ...options,
+    withWriterLock: async () => {
+      throw Object.assign(Error("stopped"), { waiting: true })
+    },
+  })
+  await expect(interrupted.launchPending()).rejects.toThrow("stopped")
+  const file = join(await onlyRunDir(identity), FACTS_AGREEMENTS_FILENAME)
+  for (const extra of [
+    { text: "Unchecked", about: "another subject" },
+    { text: "From a program", source: { ...source, messageId: "bot" } },
+    { text: "Forged", source: { ...source, messageId: "bot", origin: "person", sentAt: sent_at } },
+    { text: "Wrong quote", quote: "Skip this" },
+    { text: "Old shape", quote: undefined, about: undefined },
+  ])
+    await appendFile(file, JSON.stringify({ ...rule, ...extra }) + "\n")
+  // when
+  await new FactsExtractorRunner(options).reconcilePending()
+  // then
+  expect((await readLedger(repo)).rows.map((row) => row.text)).toEqual(['Review first [about "code"]'])
+})
+
+test("#given a previous question #when the answer names it #then the question supplies the subject only", async () => {
+  // given
+  const question = "Review every patch?"
+  const answers: string[] = []
+  const { options, repo, enqueue } = await extractor(async (tool, payload) => {
+    if (!payload.entries.some((e) => e.entries.some((row) => row.source_message_id === "yes"))) return
+    const params = {
+      action: "new",
+      date: day,
+      applies: "global",
+      text: "Review every patch",
+      about: "patches",
+    } as const
+    for (const call of [
+      { source: { ...source, messageId: "ask" }, quote: question },
+      { source: { ...source, messageId: "yes" }, quote: "Yes", about_message_id: "not-in-this-run" },
+      { source: { ...source, messageId: "yes" }, quote: "Yes", about_message_id: "ask" },
+    ]) {
+      const reply = await tool.execute(call.quote, { ...params, ...call })
+      answers.push(JSON.stringify(reply.content))
+    }
+  })
+  const lead = projectTranscriptEntries({ kind: "assistant", messageId: "ask", textBlocks: [question] }, sent_at)
+  await enqueue("first", lead)
+  await new FactsExtractorRunner(options).launchPending()
+  await enqueue("first", [
+    ...lead,
+    ...projectTranscriptEntries(
+      {
+        kind: "user",
+        messageId: "yes",
+        previous_message_id: "ask",
+        origin: "person",
+        text: "Yes",
+        sent_at,
+      },
+      sent_at,
+    ),
+  ])
+  // when
+  const result = await new FactsExtractorRunner(options).launchPending()
+  // then
+  expect(result.status).toBe("committed")
+  expect(answers[0]).toMatch(/quote|not said|source/i)
+  expect(answers[1]).toMatch(/subject.*cite/i)
+  expect(answers[2]).toMatch(/kept/i)
+  const { ops } = await readLedger(repo)
+  expect(ops.filter((op) => op.op === "refuse")).toEqual([])
+  expect(ops.filter((op) => op.op === "source")).toMatchObject([{ quote: "Yes" }])
+})
+
+test("#given a rule with an exception and an end #when it changes #then it cannot be widened or revived", async () => {
+  // given
+  const replies: string[] = []
+  const limits = { except: ["payments"], until: "2099-01-02" }
+  const words = [
+    "Review once except payments until 2099-01-02",
+    "Review twice",
+    "Review twice with the same limits",
+    "Review once",
+  ]
+  const { options, repo, enqueue } = await extractor(async (tool) => {
+    const fields = { date: day, action: "new", applies: "global", about: "code" } as const
+    const cite = (index: number) => {
+      const quote = words[index]
+      if (!quote) throw Error("Missing quote")
+      return { quote, source: { ...source, messageId: String(index) } }
+    }
+    const call = async (args: Parameters<FactsAgreementTool["execute"]>[1]) => {
+      const reply = await tool.execute(args.source.messageId, args)
+      const answer = JSON.stringify(reply.content)
+      replies.push(answer)
+      return answer.match(/\b[0-9a-f]{10}\b/)?.[0]
+    }
+    const id = await call({ ...fields, ...cite(0), ...limits, text: "Review once" })
+    if (!id) throw Error("Missing id")
+    const change = { ...fields, replaces: id, text: "Review twice" }
+    await call({ ...change, ...cite(1) })
+    await call({ ...change, ...cite(2), ...limits })
+  })
+  await enqueue(
+    "first",
+    words.flatMap((text, i) =>
+      projectTranscriptEntries(
+        {
+          kind: "user",
+          messageId: String(i),
+          origin: "person",
+          text,
+          sent_at: new Date(Date.parse(sent_at) + i * 1000).toISOString(),
+        },
+        sent_at,
+      ),
+    ),
+  )
+  // when
+  const result = await new FactsExtractorRunner(options).launchPending()
+  // then
+  expect(result.status).toBe("committed")
+  expect(replies.slice(1)).toEqual([expect.stringMatching(/replaces/), expect.stringMatching(/replaces/)])
+  const { rows, ops } = await readLedger(repo)
+  expect(rows.map((row) => decode(row.text))).toEqual([{ ...limits, about: "code", text: "Review once" }])
+  expect(ops.filter((op) => op.op === "retire" || op.op === "again")).toEqual([])
+})
+
+test("#given a rule and a breach #when the person adds the rule before restart #then the breach follows their rule", async () => {
+  // given
+  const text = "Review first"
+  let provisional: string | undefined
+  const { options, identity, enqueue, repo } = await extractor(async (tool) => {
+    const reply = await tool.execute("first", {
+      action: "new",
+      applies: "global",
+      date: day,
+      text,
+      about: "reviews",
+      quote: text,
+      source: { ...source, messageId: "rule" },
+    })
+    provisional = JSON.stringify(reply.content).match(/[0-9a-f]{10}/)?.[0]
+    await tool.execute("second", {
+      action: "broken",
+      id: provisional,
+      date: day,
+      source,
+      quote: "You forgot the review",
+    })
+  })
+  await enqueue(
+    "first",
+    [text, "You forgot the review"].flatMap((words, i) =>
+      projectTranscriptEntries(
+        {
+          kind: "user",
+          origin: "person",
+          text: words,
+          messageId: i ? "report" : "rule",
+          sent_at: new Date(Date.parse(sent_at) + i * 2000).toISOString(),
+        },
+        sent_at,
+      ),
+    ),
+  )
+  const stopped = new FactsExtractorRunner({
+    ...options,
+    withWriterLock: async () => {
+      throw Object.assign(Error("stopped before the commit"), { waiting: true })
+    },
+  })
+  await expect(stopped.launchPending()).rejects.toThrow("stopped before the commit")
+  // when
+  await changeLedger(repo, { authorName: "test", agentId: identity.id }, (ops) =>
+    decideCommand(
+      ops,
+      { op: "add", scope: "global", text: 'Review first [about "reviews"]' },
+      Date.parse(sent_at) + 1000,
+    ),
+  )
+  await new FactsExtractorRunner(options).reconcilePending()
+  // then
+  const { rows, ops } = await readLedger(repo)
+  expect(provisional).toBeDefined()
+  expect(rows[0]?.id).not.toBe(provisional)
+  expect(rows).toMatchObject([{ by: "human", n: 1 }])
+  expect(ops.filter((op) => op.op === "breach")).toMatchObject([{ id: rows[0]?.id }])
+})
+
+test.each([32, 33, 16384, 16385])(
+  "#given a proposal file of size %i #when reopened #then the writer enforces the tool limits",
+  async (size) => {
+    // given
+    const { options, repo, identity, enqueue } = await extractor(async (tool) => {
+      await tool.execute("review", {
+        action: "new",
+        applies: "global",
+        date: day,
+        text: "Review first",
+        about: "code",
+        quote,
+        source,
+      })
+    })
+    await enqueue("first", report)
+    const stopped = new FactsExtractorRunner({
+      ...options,
+      withWriterLock: async () => {
+        throw Object.assign(Error("interrupted"), { waiting: true })
+      },
+    })
+    await expect(stopped.launchPending()).rejects.toThrow("interrupted")
+    const file = join(await onlyRunDir(identity), FACTS_AGREEMENTS_FILENAME)
+    const first = await readFile(file, "utf8")
+    await appendFile(file, size < 100 ? first.repeat(size - 1) : " ".repeat(size - Buffer.byteLength(first)))
+    // when
+    await new FactsExtractorRunner(options).reconcilePending()
+    // then
+    expect((await readLedger(repo)).rows).toHaveLength(size === 32 || size === 16384 ? 1 : 0)
+  },
+)
+
+test("two places for one new rule in a message are checked separately and never renew it", async () => {
+  // given
+  const quotes = ["Use tabs in scripts today.", "Always use tabs in scripts."]
+  const checks: string[][] = []
+  const { options, enqueue, repo } = await extractor(
+    async (tool) => {
+      for (const quote of quotes)
+        await tool.execute(quote, {
+          action: "new",
+          date: day,
+          source: { sessionId: "s", messageId: "one" },
+          quote,
+          applies: "project",
+          text: "Use tabs",
+          about: "scripts",
+        })
+    },
+    [],
+    (quote, places) => {
+      checks.push(places ?? [quote])
+      return JSON.stringify({
+        work_instruction: "yes",
+        limits_complete: "yes",
+        holds_again: "yes",
+        words: quotes[1],
+        matter: "scripts",
+      })
+    },
+  )
+  await enqueue(
+    "s",
+    projectTranscriptEntries(
+      { kind: "user", origin: "person", messageId: "one", text: quotes.join(" "), sent_at },
+      sent_at,
+    ),
+  )
+  // when
+  await new FactsExtractorRunner(options).launchPending()
+  const { rows, ops } = await readLedger(repo)
+  // then
+  expect(checks).toEqual(quotes.map((q) => [q]))
+  expect(rows.map((row) => decode(row.text))).toEqual([{ text: "Use tabs", about: "scripts" }])
+  expect(ops.flatMap((op) => (op.op === "source" ? [op.quote] : []))).toEqual([quotes[0]])
+})

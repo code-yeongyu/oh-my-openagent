@@ -73,7 +73,7 @@ export async function classifyOversizePayload(input: OversizeClassificationInput
 
   for (const entry of input.oversized) {
     const entryBytes = measureFactsPayloadBytes({ ...input.envelope, entries: [entry] })
-    input.warn?.("facts queue entry exceeds the payload byte cap; parking it", {
+    input.warn?.("facts queue entry exceeds the extraction budget; parking it", {
       conversationId: entry.conversationId,
       endMessageId: entry.range.end_message_id,
       entryBytes,
@@ -83,7 +83,9 @@ export async function classifyOversizePayload(input: OversizeClassificationInput
       queueEntryTargets([entry]),
       preflightFailureId(input.createFailureId),
       "payload_entry_oversize",
-      `facts entry payload is ${entryBytes} bytes, above the ${maxBytes}-byte cap`,
+      entryBytes > maxBytes
+        ? `facts entry payload is ${entryBytes} bytes, above the ${maxBytes}-byte cap`
+        : "facts request exceeds the model context budget",
     )
   }
   return false

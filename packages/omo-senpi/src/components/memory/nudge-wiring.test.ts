@@ -119,7 +119,7 @@ describe("createMemoryNudgeWiring", () => {
 
     // then
     expect(await wiring.nudgeTurns(repo, "resumed", context.identity)).toBe(2)
-    expect(wiring.provenance("resumed")).toEqual({ sessionId: "resumed", userTurns: 8 })
+    expect(await observedTurns(pi, entries, "resumed")).toMatchObject({ sessionId: "resumed", userTurns: 8 })
   }, 30_000)
 
   test("#given one durable accepted turn and a second admitted input awaiting its started disposition #when the prompt compiles #then the projected accepted turn reaches the threshold", async () => {
@@ -422,16 +422,26 @@ describe("createMemoryNudgeWiring", () => {
     await pi.dispatch("input", input("accepted"), ctx)
     await pi.dispatch("input_disposition", disposition("accepted", "started"), ctx)
     await pi.dispatch("input", input("in-flight"), ctx)
-    expect(wiring.provenance("session-closing")).toEqual({ sessionId: "session-closing", userTurns: 1 })
+    expect(await observedTurns(pi, [], "session-closing")).toMatchObject({ sessionId: "session-closing", userTurns: 1 })
 
     // when
     await pi.dispatch("session_shutdown", { type: "session_shutdown" }, ctx)
     await pi.dispatch("input_disposition", disposition("in-flight", "started"), ctx)
 
     // then
-    expect(wiring.provenance("session-closing")).toBeUndefined()
+    expect(await observedTurns(pi, [], "session-closing")).toBeUndefined()
   })
 })
+
+async function observedTurns(pi: MemoryFakeExtensionAPI, entries: SessionEntryFixture[], sessionId: string) {
+  const input: Record<string, unknown> = {}
+  await pi.dispatch(
+    "tool_call",
+    { type: "tool_call", toolCallId: "read-turns", toolName: "memory", input },
+    eventContext(sessionId, entries),
+  )
+  return input.provenance
+}
 
 const BOLD = "\u001b[1m"
 const BOLD_OFF = "\u001b[22m"

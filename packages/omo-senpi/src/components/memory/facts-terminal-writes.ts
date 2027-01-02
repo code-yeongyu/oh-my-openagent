@@ -67,11 +67,11 @@ export class FactsTerminalWrites {
     if (parked) await this.receipt(write.batchId, "parked", { reason: write.reason })
   }
 
-  /** Reconciliation could not prove the run dead; the endpoints still took a failure. */
+  /** Leave the inputs queued. Only unknown liveness counts as a failure. */
   async abandon(
     runDir: string,
     ledger: FactsRunLedger,
-    reason: "unknown_liveness" | "session_shutdown",
+    reason: "unknown_liveness" | "session_shutdown" | "released_extraction",
   ): Promise<void> {
     if (reason === "unknown_liveness") {
       await this.record(ledgerTargets(ledger.queued), ledger.batchId, reason, "facts run liveness is unknown")

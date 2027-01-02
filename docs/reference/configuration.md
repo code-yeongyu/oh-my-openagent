@@ -955,9 +955,9 @@ Manage the list with `/agreements` (`list`, `explain <id> [<session-id> <message
 
 | Option                             | Default | Description                                                    |
 | ---------------------------------- | ------- | -------------------------------------------------------------- |
-| `agreements.enabled`               | `true`  | Count reported breaches and announce flagged agreements |
+| `agreements.enabled`               | `true`  | Learn working rules in the background, ask about unclear ones, count reported breaches and announce flagged rules. When false, existing rules and `/agreements` stay, and facts are still kept. |
 | `agreements.needs_human_threshold` | `3`     | Count at which an agreement is flagged for review (min 1) |
-| `agreements.max_items`             | `64`    | Ledger limit (8-256). Only active agent rules with a zero count can make room, oldest first. |
+| `agreements.max_items`             | `128`   | Ledger limit (8-256). Only active agent rules with a zero count can make room, oldest first. |
 
 #### Soul
 

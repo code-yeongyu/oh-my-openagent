@@ -68,8 +68,8 @@ describe("facts runner shutdown abort boundary", () => {
 
     // then
     expect(result.status).toBe("failed")
-    expect(aborted).toBe(1)
-    expect(disposed).toBe(1)
+    expect(aborted).toBe(2)
+    expect(disposed).toBe(2)
     expect(existsSync(join(runDir, "abandoned.json"))).toBe(true)
     expect(existsSync(join(runDir, "outcome.json"))).toBe(false)
     expect(existsSync(join(runDir, "final.json"))).toBe(false)

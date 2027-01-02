@@ -4,6 +4,7 @@ import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import {
   InFlightReads,
   publicationNotice,
+  questionReceiptPending,
   publicationPending,
   createLockRecord,
   memoryWriterLockPath,
@@ -363,6 +364,7 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
       kibitzerRef.current = kibitzer
       deliveryRef.current = kibitzer.delivery
       registerMemoryStatic({
+        work,
         pi,
         ctx,
         options,
@@ -432,6 +434,13 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
         })
         reportPublication(identity, eventCtx)
       }
+      if (questionReceiptPending(repo))
+        void work
+          .track(async () => {
+            const { retryQuestionReceipt } = await import("#omo-memory-commands-runtime")
+            await retryQuestionReceipt(identity)
+          })
+          .catch((error) => options.logger?.warn("Question receipt still pending", { error }))
       // Off the prompt path: a NEW session's first prompt shares this compile of HEAD, or reads what it persisted.
       // A resumed session is pinned to its recorded revision, which may not be HEAD; it gets no prebuild.
       if (branchEntryCount(eventCtx) === 0)

@@ -15,6 +15,7 @@ export interface GitExecOptions {
   env?: NodeJS.ProcessEnv
   /** The index this one command uses (GIT_INDEX_FILE). Set here, never through env: an index in env is dropped (#12368). */
   indexFile?: string
+  beforeSpawn?: () => Promise<void>
   stdin?: string | Buffer
   /** Stops the git process (SIGTERM, so git removes its own lock and temp files) and rejects. */
   signal?: AbortSignal
@@ -76,6 +77,7 @@ async function runGitCommand(
 ): Promise<GitExecResult> {
   const activity = await holdGitActivityShared(options.cwd)
   try {
+    await options.beforeSpawn?.()
     return await spawnGitCommand(executable, argv, options, environment, activity?.fd, platform !== "win32", launch)
   } finally {
     await activity?.release()

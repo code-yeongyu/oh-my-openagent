@@ -1,9 +1,11 @@
+import { AGREEMENT_FLAGGED_ENTRY_TYPE } from "./agreement-notice"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 
 import {
   resolveMemoryRoot,
   type MemoryBlockCache,
+  type InFlightReads,
   type ReservedRun,
   type TranscriptProjection,
 } from "@oh-my-opencode/memory-core"
@@ -14,6 +16,7 @@ import { registerMemoryCommands } from "./commands/register"
 import { loadMemoryCommandsRuntime } from "./commands/runtime-loader"
 import type { MemoryCommandIdentity, MemoryCommandSettings } from "./commands/types"
 import type { DreamTriggerWiring } from "./dream-trigger"
+import { resolveFactsAgreements } from "./facts-agreements"
 import type { MemoryFactsWiring } from "./facts-wiring"
 import { registerMemoryGuard } from "./guard"
 import { registerMemoryFilesystemPolicy } from "./policy-guard"
@@ -45,6 +48,8 @@ import type { MemoryIdentityContext } from "./context"
 import { createMemoryPromptHandler as createPromptHandler } from "./prompt"
 import { createMemoryNoticeInputs } from "./wiring-notice-inputs"
 import { createProjectionPins, PROJECTION_PIN_ENTRY_TYPE } from "./projection-pin"
+import { isOneShotSurface } from "./transient-identity"
+import { registerQuestionTurns } from "./question-turns"
 import { projectionLimits } from "./projection-limits"
 import { resolveMemoryModelRegistry } from "./model-registry-resolver"
 import { resolveMemorySessionModel } from "./session-model-resolver"
@@ -53,6 +58,7 @@ export function registerMemoryStatic(input: {
   readonly pi: SenpiExtensionAPI
   readonly ctx: ComponentContext
   readonly options: MemoryWiringOptions
+  readonly work: InFlightReads
   readonly promptCache: MemoryBlockCache
   /** Set to the prompt handler's prebuild once registered; session bind calls it. */
   readonly promptPrebuild: { current?: (context: MemoryIdentityContext) => Promise<void> }
@@ -133,6 +139,18 @@ export function registerMemoryStatic(input: {
     ...(entryApi === undefined ? {} : { appendEntry: (customType, data) => entryApi.appendEntry(customType, data) }),
     onWarn: (message, detail) => options.logger?.warn(message, detail),
   })
+  const wishTurns = registerQuestionTurns(pi, options.env)
+  type Window = {
+    interrupted?: boolean
+    dir: string
+    person?: { sender?: { id: string } }
+    questions?: () => Promise<void>
+  }
+  const attending = new Map<string, Window>()
+  pi.on("input", (_, eventCtx) => {
+    const owner = attending.get(sessionIdFrom(eventCtx) ?? "")
+    if (owner) owner.interrupted = true
+  })
   const promptHandler = createPromptHandler({
     resolveContext,
     cache: promptCache,
@@ -142,6 +160,10 @@ export function registerMemoryStatic(input: {
       : { recordPin: (record) => entryApi.appendEntry(PROJECTION_PIN_ENTRY_TYPE, record) }),
     onRepin: (sessionId, reason) => options.logger?.info("omo-senpi memory projection repinned", { sessionId, reason }),
     resolveCompileWarnTokens: () => loadCommandSettings().settings.compile_warn_tokens,
+    resolveAgreementThreshold: (identity) => {
+      const settings = loadCommandSettings().settings
+      return settings.agents[identity]?.agreements?.needs_human_threshold ?? settings.agreements.needs_human_threshold
+    },
     resolveProjectionLimits: (identity) => projectionLimits(loadCommandSettings().settings, identity),
     resolveNudgeTurns: (repo, sessionId, identity) => nudgeWiring.nudgeTurns(repo, sessionId, identity),
     onNoticeInputFailed: (notice, sessionId, error) => {
@@ -161,6 +183,71 @@ export function registerMemoryStatic(input: {
         lastEventCtx.current = eventCtx
         const id = sessionIdFrom(eventCtx)
         const context = id && (!unattended.has(id) || input.hasUserActivity(id)) && resolveContext(id)
+        if (id) {
+          const prior = attending.get(id)
+          if (prior) attending.set(id, { dir: prior.dir })
+        }
+        const turn = id && wishTurns(payload, eventCtx, id)
+        if (
+          id &&
+          turn &&
+          context &&
+          !context.oneShot &&
+          !unattended.has(id) &&
+          context.binding.identity === context.identity &&
+          entryApi &&
+          resolveFactsAgreements({ memory: loadCommandSettings().settings }, context.identity).enabled &&
+          isRecord(eventCtx)
+        ) {
+          const dir = context.identityPaths.notices
+          const ui = readUi(eventCtx)
+          const owner: Window = { dir, person: { sender: turn.sender } }
+          attending.set(id, owner)
+          const { factsRun, reserveQuestions } = await import("#omo-memory-commands-runtime")
+          const surface = {
+            window: attending,
+            sender: turn.sender?.id,
+            show(line: string) {
+              if (
+                attending.get(id) !== owner ||
+                unattended.has(id) ||
+                resolveContext(id)?.identityPaths.notices !== dir ||
+                (activeSession.current && activeSession.current !== id)
+              )
+                return false
+              if (eventCtx.mode === "rpc") {
+                if (!ui) return false
+                ui.notify(line, "warning")
+              } else entryApi.appendEntry(AGREEMENT_FLAGGED_ENTRY_TYPE, { wish: line })
+              return true
+            },
+          }
+          owner.questions = async () => {
+            const memory = loadCommandSettings().settings
+            const { enabled, policy } = resolveFactsAgreements({ memory }, context.identity)
+            if (!enabled || !(memory.agents[context.identity]?.facts?.enabled ?? memory.facts.enabled)) return
+            await reserveQuestions(
+              context,
+              policy.needsHumanThreshold,
+              turn,
+              (line) => {
+                const editor = eventCtx.ui
+                if (
+                  owner.interrupted ||
+                  (typeof eventCtx.isIdle === "function" && !eventCtx.isIdle()) ||
+                  (typeof eventCtx.hasPendingMessages === "function" && eventCtx.hasPendingMessages()) ||
+                  (isRecord(editor) && typeof editor.getEditorText === "function" && editor.getEditorText())
+                )
+                  return false
+                return surface.show(line)
+              },
+              options.now ?? Date.now,
+            )
+          }
+          await factsRun
+            .attendWishes(dir, id, surface)
+            .catch((error) => ctx.logger.warn("Agreement notice unavailable", { error }))
+        }
         const ui = isRecord(eventCtx) && eventCtx.hasUI === true && readUi(eventCtx)
         if (ui && context && !context.oneShot)
           await checkMemoryLoss(context, (message) => ui.notify(message, "warning")).catch((error) =>
@@ -171,6 +258,32 @@ export function registerMemoryStatic(input: {
     },
     { previewSafe: true },
   )
+  pi.on("agent_end", (payload, eventCtx) => {
+    const owner = attending.get(sessionIdFrom(eventCtx) ?? "")
+    if (!owner?.questions || !isRecord(payload) || payload.willRetry) return
+    const ask = owner.questions
+    delete owner.questions
+    const last = Array.isArray(payload.messages) ? payload.messages.at(-1) : undefined
+    if (
+      payload.aborted ||
+      !isRecord(last) ||
+      last.role !== "assistant" ||
+      last.stopReason !== "stop" ||
+      !Array.isArray(last.content) ||
+      !last.content.some(
+        (part: unknown) =>
+          isRecord(part) &&
+          part.type === "text" &&
+          typeof part.text === "string" &&
+          /[^\s\p{Default_Ignorable_Code_Point}\p{Cc}]/u.test(part.text),
+      )
+    )
+      return
+    void input.work.track(ask).catch((error) => {
+      if (!(error instanceof Error && error.name === "LockContentionError"))
+        ctx.logger.warn("Agreement questions unavailable", { error })
+    })
+  })
   // Recall owns a SEPARATE before_agent_start handler registered AFTER the projection handler:
   // senpi merges one message per handler in registration order, so the hint lands last and the
   // prompt handler stays the only writer of systemPrompt.
@@ -187,9 +300,14 @@ export function registerMemoryStatic(input: {
     if (isRecord(payload) && payload.attended === false) unattended.add(id)
     else unattended.delete(id)
   })
-  pi.on("session_shutdown", (_payload, eventCtx) => {
+  pi.on("session_shutdown", async (_payload, eventCtx) => {
     const id = sessionIdFrom(eventCtx)
-    if (id !== undefined) unattended.delete(id)
+    if (id !== undefined) {
+      unattended.delete(id)
+      const owner = attending.get(id)
+      attending.delete(id)
+      if (owner) await (await import("#omo-memory-commands-runtime")).factsRun.leaveWishes(owner.dir, id, attending)
+    }
   })
   registerJournalSettleDelivery(pi, {
     resolveContext,
@@ -237,6 +355,10 @@ export function registerMemoryStatic(input: {
     { hookLabel: "onSettled" },
   )
   registerMemoryWriteListener(pi, options, onMemoryWrite)
+  const bustPromptCache = () => {
+    promptCache.clear()
+    projectionPins.requestRefresh()
+  }
   registerMemoryToolSurface(pi, (id = activeSession.current) => (id === undefined ? undefined : resolveContext(id)), {
     onCommit: (commit) => {
       const context = activeSession.current === undefined ? undefined : resolveContext(activeSession.current)
@@ -290,14 +412,24 @@ export function registerMemoryStatic(input: {
   )
   registerMemoryCommands(pi, {
     logger: ctx.logger,
+    now: options.now,
+    canAnswerQuestions(id, sender, mode) {
+      const context = resolveContext(id)
+      const window = attending.get(id)
+      return (
+        !!context &&
+        !context.oneShot &&
+        context.binding.identity === context.identity &&
+        !unattended.has(id) &&
+        !isOneShotSurface({ pi, env: options.env }) &&
+        (window ? !!window.person && window.person.sender?.id === sender : mode !== "rpc")
+      )
+    },
     contextForSession: (sessionId) => asCommandIdentity(resolveContext(sessionId)),
     resolveIdentity: () =>
       activeSession.current === undefined ? undefined : asCommandIdentity(resolveContext(activeSession.current)),
     loadSettings: loadCommandSettings,
-    bustPromptCache: () => {
-      promptCache.clear()
-      projectionPins.requestRefresh()
-    },
+    bustPromptCache,
     reflectionLockFix: async (sessionId, { dryRun }) => {
       const identity = resolveContext(sessionId)
       if (identity === undefined) return []
@@ -348,6 +480,10 @@ export function registerMemoryStatic(input: {
     },
     dreamSink: { request: (request) => dreamTriggerWiring.requestManualDream(request) },
     factsSink: {
+      learner: () => {
+        const identity = activeSession.current === undefined ? undefined : resolveContext(activeSession.current)
+        return identity && factsWiringFor(identity).learner?.()
+      },
       // An explicit unpark is a user action, not boot reconciliation.
       reconcile: async () => {
         const identity = activeSession.current === undefined ? undefined : resolveContext(activeSession.current)

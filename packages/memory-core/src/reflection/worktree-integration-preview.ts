@@ -1,3 +1,4 @@
+import { runCommitHook } from "../git/commit-hook"
 import { randomUUID } from "node:crypto"
 import { dirname, join } from "node:path"
 import { NO_AUTO_MAINTENANCE } from "../git/no-auto-maintenance"
@@ -39,13 +40,5 @@ export async function previewMerge(tree: ReflectionWorktree, head: string, tip: 
 
 export async function runCommitMessageHook(tree: ReflectionWorktree, path: string) {
   const run = (args: string[]) => runGit(tree.exec, tree.parent.dir, args)
-  const result = await run(["hook", "run", "--ignore-missing", "commit-msg", "--", path])
-  if (result.code === 0) return result
-  const commands = await run(["--list-cmds=builtins"])
-  if (commands.code !== 0 || commands.stdout.split(/\s+/).includes("hook")) return result
-
-  // Git supplies its own shell, repository root and effective hooksPath. Pass the filename as data.
-  const alias =
-    'alias.omo-commit-msg=!f() { set -e; hook=$(git rev-parse --git-path hooks/commit-msg); if test -x "$hook"; then "$hook" "$1"; fi; }; f'
-  return run(["-c", alias, "omo-commit-msg", path])
+  return runCommitHook(run, "commit-msg", path)
 }

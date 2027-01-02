@@ -67,6 +67,7 @@ function registerLazyMemoryCommand(
   pi.registerCommand(name, {
     ...LAZY_MEMORY_COMMANDS[name],
     handler: async (args: string, ctx: MemoryCommandContext): Promise<string> => {
+      const started = name === "agreements" ? (deps.now?.() ?? Date.now()) : undefined
       const runtime = await loadRuntime().catch((error: unknown) =>
         error instanceof Error ? error : new Error(String(error)),
       )
@@ -77,7 +78,18 @@ function registerLazyMemoryCommand(
         })
         return respond(ctx, memoryCommandsRuntimeLoadFailure(name), "error")
       }
-      return runtime.runMemoryCommand(name, pi, deps, args, ctx)
+      const context =
+        started === undefined
+          ? ctx
+          : {
+              commandStartedAt: started,
+              sessionManager: ctx.sessionManager,
+              ui: ctx.ui,
+              hasUI: ctx.hasUI,
+              mode: ctx.mode,
+              inputSender: ctx.inputSender,
+            }
+      return runtime.runMemoryCommand(name, pi, deps, args, context)
     },
   })
 }

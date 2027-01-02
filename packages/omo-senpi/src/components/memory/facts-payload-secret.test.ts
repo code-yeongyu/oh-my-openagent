@@ -55,10 +55,10 @@ describe("facts payload secret-like spans (#10116)", () => {
     const result = await runner.launchPending()
 
     // then
-    expect(filePayloads).toHaveLength(1)
+    expect(filePayloads).toHaveLength(2)
     expect(filePayloads[0]).toContain("please remember")
     expect(containsSecretLikeMaterial(filePayloads[0] ?? "")).toBe(false)
-    expect(containsSecretLikeMaterial(prompts[0] ?? "")).toBe(false)
+    for (const prompt of prompts) expect(containsSecretLikeMaterial(prompt)).toBe(false)
     expect(result.status).toBe("committed")
   })
 })

@@ -105,7 +105,7 @@ export async function prepareMemoryEngineSession(
   }
 }
 
-function createMemoryWriterLock(
+export function createMemoryWriterLock(
   identity: string,
   identityPaths: MemoryIdentityPaths,
   options: MemoryEngineSessionOptions,

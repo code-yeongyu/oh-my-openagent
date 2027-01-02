@@ -1,4 +1,6 @@
+import { AGREEMENTS_PATH } from "../agreements/types"
 import { join, posix } from "node:path"
+import { isAgreementFile } from "../memfs/agreement-paths"
 import { writeFile } from "../fs/resilient"
 import type { GitExec } from "../git"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
@@ -20,7 +22,8 @@ import { repointLinks } from "./link-rewrite"
 export { publicationMarker, resumePublication, resumeRepository, installed } from "./worktree-publication"
 export { healStrandedMerge } from "./worktree-integration-heal"
 export { mergeValidatedTip } from "./worktree-integration-merge"
-export { calculateDream } from "./completion-dream-tree"
+export { screenEntries } from "./completion-reflection-tree"
+export { calculatePrivateProposal } from "./completion-dream-tree"
 
 // Loaded with the link repair, only when a run is finalized.
 export { findSecretLikeFailures } from "./completion-secret-scan"
@@ -143,7 +146,7 @@ export async function planLinkRepair(
   skip: ReadonlySet<string>,
   changes?: NoteChanges,
 ): Promise<Map<string, string>> {
-  const tree = await listTree(run, runTip)
+  const tree = (await listTree(run, runTip)).filter(({ path }) => !isAgreementFile(path))
   const live = new Set(tree.map((entry) => entry.path))
   const { removed, movedFrom } = await removedPaths(run, baseSha, runTip, live, changes)
   const writes = new Map<string, string>()
@@ -203,7 +206,8 @@ export async function findLinkedRemovals(
     const next: typeof wave = []
     for (const [path, id, old] of wave) {
       const text = id === undefined ? undefined : texts.get(id)
-      if (text === undefined || !(old || isReadOnlyNote(text))) continue
+      // The agreements picture cannot be rewritten, so a link in it still needs its original destination.
+      if (text === undefined || !(old || path === AGREEMENTS_PATH || isReadOnlyNote(text))) continue
       noteLines(path, FRONTMATTER_RE.exec(text)?.[2] ?? text, (target, wiki) => {
         const gone = wiki && !removed.has(target) ? `${target}.md` : target
         if (removed.has(gone) && !needed.has(gone)) {

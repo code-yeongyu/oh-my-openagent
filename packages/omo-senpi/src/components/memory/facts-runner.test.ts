@@ -66,7 +66,7 @@ describe("facts launch ownership", () => {
     const results = await Promise.all([firstLaunch, secondLaunch])
 
     // then
-    expect(starts).toBe(1)
+    expect(starts).toBe(2)
     expect(results.filter((result) => result.status === "committed")).toHaveLength(1)
     expect(await queue.listPending()).toHaveLength(0)
   }, 30_000)

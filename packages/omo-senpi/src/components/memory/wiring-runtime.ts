@@ -1,3 +1,5 @@
+import { resolveFactsModel } from "./facts-model"
+import { resolveFactsAgreements } from "./facts-agreements"
 import { join } from "node:path"
 
 import { TranscriptJournal, sanitizeToSlug, type ReservedRun } from "@oh-my-opencode/memory-core"
@@ -164,11 +166,24 @@ export function createMemoryRuntimeWiring(
     const wiring = createMemoryFactsWiring({
       identity: identity.identity,
       identityPaths: identity.identityPaths,
+      learner: () => {
+        const { config } = options.loadConfig({ cwd: options.cwd() })
+        const current = resolveMemorySettings(config.memory)
+        if (
+          !(current.agents[identity.identity]?.facts?.enabled ?? current.facts.enabled) ||
+          !resolveFactsAgreements(config, identity.identity).enabled
+        )
+          return
+        const model = resolveFactsModel(config, resolveModelRegistry(), ownSessionModel(identity), identity.identity)
+        return model.kind === "resolved" ? model.model : undefined
+      },
       factsEnabled: () => {
         const settings = resolveMemorySettings(options.loadConfig({ cwd: options.cwd() }).config.memory)
         const override = settings.agents[identity.identity]?.facts
         return override?.enabled ?? settings.facts.enabled
       },
+      agreementsEnabled: () =>
+        resolveFactsAgreements(options.loadConfig({ cwd: options.cwd() }).config, identity.identity).enabled,
       debounceSettles: () => {
         const settings = resolveMemorySettings(options.loadConfig({ cwd: options.cwd() }).config.memory)
         const override = settings.agents[identity.identity]?.facts

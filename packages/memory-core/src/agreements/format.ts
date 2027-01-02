@@ -1,8 +1,11 @@
+import { meaning } from "./meaning"
+import { decode, speakerId } from "./row-fields"
+import { agreementCount } from "./types"
 import { createHash } from "node:crypto"
 
 import { normalizeObservationText } from "../facts/person-routing"
 import { parseAgreementEventLine } from "./events"
-import type { AgreementAuthor, AgreementItem, AgreementScope, AgreementStatus } from "./types"
+import type { AgreementAuthor, AgreementItem, AgreementScope } from "./types"
 
 export interface AgreementsLedgerParse {
   readonly items: readonly AgreementItem[]
@@ -14,13 +17,31 @@ export interface AgreementsLedgerParse {
 const LINE_RE = /^-\s+\[(global|project)\]\s+(.+?)\s*(?:<!--\s*(.*?)\s*-->)?\s*$/
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const ID_RE = /^[0-9a-f]{10}$/
+export function normalizeAgreementText(text: string, literal = false): string {
+  return JSON.stringify(meaning(literal ? { text } : decode(text)))
+}
 
-export function normalizeAgreementText(text: string): string {
-  return normalizeObservationText(text)
+// Historical digest input. Changing this would change ids when replaying a saved log.
+export function normalizeAgreementRow(text: string, row = decode(text)) {
+  if (row.text === text) return normalizeObservationText(text)
+  // A released normalizer strips punctuation even inside the last quoted field.
+  const fold = (s: string) => s.toLowerCase().trim().replace(/\s+/gu, " ")
+  return JSON.stringify([
+    fold(row.text.normalize("NFKC")),
+    row.about && fold(row.about),
+    row.except?.map(fold),
+    row.until,
+    ...(row.from === undefined ? [] : [speakerId(row.from)]),
+  ])
 }
 
 export function agreementId(text: string): string {
-  return createHash("sha256").update(normalizeAgreementText(text)).digest("hex").slice(0, 10)
+  return createHash("sha256").update(normalizeAgreementRow(text)).digest("hex").slice(0, 10)
+}
+
+// Released readers derive their EVENT key from the original whole-string normalization.
+export function releasedAgreementId(text: string): string {
+  return createHash("sha256").update(normalizeObservationText(text)).digest("hex").slice(0, 10)
 }
 
 export function parseAgreementsLedger(body: string): AgreementsLedgerParse {
@@ -51,12 +72,13 @@ export function parseAgreementsLedger(body: string): AgreementsLedgerParse {
       unparsed.push(line)
       continue
     }
-    if (seen.has(parsed.id)) {
-      diagnostics.push(`line ${index + 1}: duplicate agreement id ${parsed.id}`)
+    const { id } = parsed
+    if (seen.has(id)) {
+      diagnostics.push(`line ${index + 1}: duplicate agreement id ${id}`)
       unparsed.push(line)
       continue
     }
-    seen.add(parsed.id)
+    seen.add(id)
     items.push(parsed)
   }
   return { items, diagnostics, unparsed, receipts: [...receipts] }
@@ -77,10 +99,11 @@ function serializeItem(item: AgreementItem): string {
   const meta = [
     `id: ${item.id}`,
     `by: ${item.by}`,
-    `n: ${item.n}`,
+    `n: ${agreementCount(item.n)}`,
     ...(item.since === undefined ? [] : [`since: ${item.since}`]),
     ...(item.last === undefined ? [] : [`last: ${item.last}`]),
     `status: ${item.status}`,
+    ...(item.log ? [`log: ${item.log}`] : []),
   ]
   return `- [${item.scope}] ${item.text} <!-- ${meta.join("; ")} -->`
 }
@@ -89,7 +112,14 @@ function authorRank(by: AgreementAuthor): number {
   return by === "human" ? 0 : 1
 }
 
+export function validDay(value: string): boolean {
+  if (!DATE_RE.test(value)) return false
+  const t = Date.parse(value)
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === value
+}
+
 function parseMeta(raw: string, text: string, scope: AgreementScope): AgreementItem | string {
+  if (/<!--|-->|[\r\n]/.test(text) || /<!--|-->/.test(raw)) return "unexpected comment in agreement"
   const fields = new Map<string, string>()
   for (const segment of raw.split(";")) {
     const at = segment.indexOf(":")
@@ -97,27 +127,29 @@ function parseMeta(raw: string, text: string, scope: AgreementScope): AgreementI
     if (at <= 0) return `metadata segment "${segment.trim()}" is not key: value`
     fields.set(segment.slice(0, at).trim(), segment.slice(at + 1).trim())
   }
-  const id = fields.get("id") ?? agreementId(text)
+  const id = fields.get("id") ?? releasedAgreementId(text)
   if (!ID_RE.test(id)) return `id must be 10 lowercase hex characters`
   const by = fields.get("by") ?? "agent"
   if (by !== "human" && by !== "agent") return `by must be human or agent`
-  const n = Number(fields.get("n") ?? "0")
+  const n = agreementCount(Number(fields.get("n") ?? "0"))
   if (!Number.isSafeInteger(n) || n < 0) return `n must be a non-negative integer`
   const status = fields.get("status") ?? "active"
   if (status !== "active" && status !== "needs-human") return `status must be active or needs-human`
   const since = fields.get("since")
   const last = fields.get("last")
-  if (since !== undefined && !DATE_RE.test(since)) return `since must be YYYY-MM-DD`
-  if (last !== undefined && !DATE_RE.test(last)) return `last must be YYYY-MM-DD`
-  const statusValue: AgreementStatus = status
+  if (since !== undefined && !validDay(since)) return `since must be YYYY-MM-DD`
+  if (last !== undefined && !validDay(last)) return `last must be YYYY-MM-DD`
+  const log = fields.get("log")
   return {
     id,
     scope,
     by,
     text,
     n,
-    status: statusValue,
-    ...(since === undefined ? {} : { since }),
-    ...(last === undefined ? {} : { last }),
+    status,
+    ...(log === "l" || log === "s" ? { log } : {}),
+    ...(log === "l" && { literal: true }),
+    ...(since && { since }),
+    ...(last && { last }),
   }
 }

@@ -28,6 +28,8 @@ export { MEMORY_TOOL_NAME }
 const UNBOUND_IDENTITY_MESSAGE =
   "no memory identity bound to this session yet; the binding is re-established on the next user turn, or start a new session if this persists"
 
+const optionalText = (description: string) => Type.Optional(Type.String({ description }))
+
 export const MemoryToolParams = Type.Object({
   command: Type.Union(
     [
@@ -41,35 +43,28 @@ export const MemoryToolParams = Type.Object({
     ],
     { description: "The memory operation to perform." },
   ),
-  reason: Type.String({ description: "Git commit message recorded for this memory change." }),
-  file_path: Type.Optional(
-    Type.String({
-      description:
-        "Target memory file: relative to the memory repo, or absolute inside it. Required by create, str_replace, insert, delete, and update_description.",
-    }),
+  reason: optionalText("Commit message required for file edits."),
+  file_path: optionalText(
+    "Target memory file: relative to the memory repo, or absolute inside it. Required by create, str_replace, insert, delete, and update_description.",
   ),
-  old_path: Type.Optional(Type.String({ description: "Current path of the memory file. Required by rename." })),
-  new_path: Type.Optional(Type.String({ description: "Destination path of the memory file. Required by rename." })),
-  old_string: Type.Optional(Type.String({ description: "Exact text to replace. Required by str_replace." })),
-  new_string: Type.Optional(Type.String({ description: "Replacement text. Required by str_replace." })),
+  old_path: optionalText("Current path of the memory file. Required by rename."),
+  new_path: optionalText("Destination path of the memory file. Required by rename."),
+  old_string: optionalText("Exact text to replace. Required by str_replace."),
+  new_string: optionalText("Replacement text. Required by str_replace."),
   insert_line: Type.Optional(
     Type.Number({ description: "1-based line number at which to insert text. Required by insert." }),
   ),
-  insert_text: Type.Optional(Type.String({ description: "Text to insert. Required by insert." })),
-  description: Type.Optional(
-    Type.String({
-      description: "Frontmatter description of the memory block. Required by create and update_description.",
-    }),
-  ),
-  file_text: Type.Optional(Type.String({ description: "Initial body text for create." })),
-  input: Type.Optional(Type.String({ description: "Codex-style patch text for apply_patch." })),
+  insert_text: optionalText("Text to insert. Required by insert."),
+  description: optionalText("Frontmatter description of the memory block. Required by create and update_description."),
+  file_text: optionalText("Initial body text for create."),
+  input: optionalText("Codex-style patch text for apply_patch."),
   source: Type.Optional(
     Type.Union([Type.Literal("user"), Type.Literal("agent"), Type.Literal("inferred")], {
       description:
-        "Who the saved content came from: user (the user said it), agent (your own suggestion or statement), inferred (your conclusion). Omitted means inferred. Saved as the note's provenance receipt.",
+        "File provenance only. Use user for their words, agent for your statements, or inferred for your conclusions (default).",
     }),
   ),
-  user_quote: Type.Optional(Type.String({ description: USER_QUOTE_RULE })),
+  user_quote: optionalText(USER_QUOTE_RULE),
 })
 
 /** One path touched by the commit, with the line counts `git show --numstat` reported for it. */
@@ -182,35 +177,46 @@ function createMemoryTool(
     name: MEMORY_TOOL_NAME,
     label: "Memory",
     description: MEMORY_TOOL_DESCRIPTION,
-    promptSnippet:
-      "memory - edit omo memory blocks (create/str_replace/insert/delete/rename/update_description/apply_patch); auto-commits each change",
+    promptSnippet: "memory - save facts with file edits",
     promptGuidelines: [
-      "memory tool: record durable facts/preferences/decisions as learned. source on every write: user decision -> source user + whole user message verbatim in user_quote; own recommendation -> source agent, never 'the user agreed'.",
+      "For file edits supply source: user decision -> source user + whole user message verbatim in user_quote; own recommendation -> source agent, never 'the user agreed'.",
       "Keep each block's description accurate (the memory index shows it). Create/rename/delete -> update [[path]] refs in other memory files.",
     ],
     parameters: MemoryToolParams,
     executionMode: "sequential",
     renderShell: "self",
     execute: async (_toolCallId, params, signal, _onUpdate, ctx) => {
-      const context = resolveContext(sessionIdFrom(ctx))
+      if (!MemoryToolParams.properties.command.anyOf.some((item) => item.const === params.command))
+        return errorResult("Unknown memory operation.")
+      const sessionId = sessionIdFrom(ctx)
+      const context = resolveContext(sessionId)
       if (context === undefined) return errorResult(`${MEMORY_TOOL_NAME}: ${UNBOUND_IDENTITY_MESSAGE}`)
       // The versions this session read, snapshotted at call time: a write against a block that changed since is refused (#13278).
       const expectedVersions = context.observedVersions && new Map(context.observedVersions)
       const observedAliases = context.observedAliases?.size ? new Map(context.observedAliases) : undefined
       let stage: MemoryCallStage = "prepare"
-      const runWrite = async (call: MemoryCallState): Promise<MemoryToolExecutionResult> => {
+      const write = async () => {
         const { repo, lock, author } = await prepareEngine(context, options)
         const provenance = readToolProvenance(params)
-        const result = await runMemoryTool({
+        return runMemoryTool({
           repo,
           lock,
           ...(expectedVersions === undefined ? {} : { expectedVersions }),
           ...(observedAliases === undefined ? {} : { observedAliases }),
-          params: { ...params, author, ...(provenance === undefined ? {} : { provenance }) },
+          params: {
+            ...params,
+            command: params.command,
+            reason: params.reason ?? "",
+            author,
+            ...(provenance === undefined ? {} : { provenance }),
+          },
           onStage: (next) => {
             stage = next
           },
         })
+      }
+      const runWrite = async (call: MemoryCallState): Promise<MemoryToolExecutionResult> => {
+        const result = await write()
         stage = "report"
         // A write that lands after its call was answered as cancelled or timed out must not announce itself as an edit.
         if (call.stopped) return okResult(result.message)
@@ -228,6 +234,8 @@ function createMemoryTool(
       if (outcome.kind === "failed") {
         if (outcome.error instanceof MemoryStaleReadError) return errorResult(outcome.error.message, "stale_read")
         if (outcome.error instanceof MemoryToolError) return errorResult(outcome.error.message)
+        if (outcome.error instanceof Error && outcome.error.name === "LockContentionError")
+          return errorResult(outcome.error.message)
         throw outcome.error
       }
       return outcome.value

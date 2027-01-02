@@ -4,12 +4,7 @@
 // the suite reads) and return the rendered text; every user-visible line is ALSO
 // pushed through ctx.ui.notify so read-only output never enters model context.
 
-import {
-  redactSecretLikeMaterial,
-  stripDisplayControls,
-  type GitExec,
-  type MemoryIdentityPaths,
-} from "@oh-my-opencode/memory-core"
+import { plainText, type GitExec, type MemoryIdentityPaths } from "@oh-my-opencode/memory-core"
 import type { OmoConfig, OmoMemorySettings } from "@oh-my-opencode/omo-config-core"
 
 import type { ComponentLogger } from "../../../extension/types"
@@ -25,6 +20,8 @@ export interface MemoryCommandUi {
 
 /** Structural slice of senpi's ExtensionCommandContext the memory commands read. */
 export interface MemoryCommandContext {
+  readonly commandStartedAt?: number
+  readonly inputSender?: unknown
   readonly mode?: string
   readonly hasUI?: boolean
   readonly cwd?: string
@@ -79,6 +76,7 @@ export interface DreamRequestSink {
 
 /** `/facts retry` seam: triggers exactly ONE reconcile/launch attempt after an unpark. */
 export interface FactsRetrySink {
+  learner?(): string | undefined
   reconcile(): Promise<void>
 }
 
@@ -93,6 +91,7 @@ export interface MemoryCommandSettings {
 export interface MemoryCommandDeps {
   readonly logger?: Pick<ComponentLogger, "error">
   /** Bound identity for a session; undefined when the session has no memory binding. */
+  canAnswerQuestions?(sessionId: string, sender?: string, mode?: string): boolean
   contextForSession(sessionId: string): MemoryCommandIdentity | undefined
   /** Config-resolved identity for `/memfs init`, which may run before any binding exists. */
   resolveIdentity?(): MemoryCommandIdentity | undefined
@@ -115,30 +114,6 @@ export interface MemoryCommandDeps {
   reflectionLockFix?(sessionId: string, options: { readonly dryRun: boolean }): Promise<readonly string[]>
   /** Doctor stale-lock liveness probe; defaults to signal-0. */
   isProcessAlive?(pid: number): boolean
-}
-
-// Both are format characters, which the secret scanner reads as a boundary and as nothing at all.
-const DROPPED = "\u200b"
-const BLANK = "\u2060"
-
-/**
- * Mask secrets while every character the display drops, and the odd blanks \v, \f and \r, still stand as a format
- * character: it can be the only boundary the scanner sees, or split a secret in two. Tabs and line breaks stay white
- * space, so the scanner never joins the words around them. Only a complete colour code goes as a whole. Any other
- * escape sequence keeps its text, so none can hide the condition of a rule.
- */
-function plainText(text: string): string {
-  const marked = text
-    .split(/([\t\n\v\f\r])/)
-    .map((part) => {
-      if (part === "\t" || part === "\n") return part
-      if (part === "\v" || part === "\f" || part === "\r") return BLANK
-      const [start = "", ...rest] = part.split("\u001b")
-      const pieces = [start, ...rest.map((piece) => piece.replace(/^\[[0-9;]+m/, ""))]
-      return stripDisplayControls(pieces.join(DROPPED), DROPPED)
-    })
-    .join("")
-  return redactSecretLikeMaterial(marked).replaceAll(DROPPED, "").replaceAll(BLANK, " ")
 }
 
 /** A stored field as plain text on one line. */

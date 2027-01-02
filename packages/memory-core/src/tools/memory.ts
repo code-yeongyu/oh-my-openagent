@@ -9,6 +9,7 @@ import {
   renderMemoryFile,
   type ParsedMemoryFile,
 } from "../memfs/frontmatter"
+import { AGREEMENT_WRITE_REFUSAL, isAgreementFile } from "../memfs/agreement-paths"
 import { describeDescriptionViolation } from "../memfs/frontmatter-validation"
 import { MemoryPathError, validateMemoryPath, validateRepositoryPath } from "../memfs/paths"
 import { MemoryPatchHunkError, MemoryPatchParseError, applyMemoryPatch } from "./patch-apply"
@@ -213,6 +214,8 @@ async function remove(
   const repositoryPath = validateRepositoryPath(root, source, "file_path")
   if (existsSync(repositoryPath) && (await stat(repositoryPath)).isDirectory()) {
     const entries = await collectDeleteEntries(repositoryPath)
+    const affectedPaths = entries.map(({ path }) => relativePath(root, path))
+    if (affectedPaths.some(isAgreementFile)) throw new MemoryToolError(AGREEMENT_WRITE_REFUSAL)
     if (versions?.size) {
       const scopes = new Set([repositoryPath, await realpath(repositoryPath)])
       const regularFiles = new Set(entries.filter((entry) => entry.isFile).map((entry) => entry.path))
@@ -239,7 +242,7 @@ async function remove(
       if (isFile && path.endsWith(".md")) await loadEditable(path, relativePath(root, path))
     }
     await rm(repositoryPath, { recursive: true, force: false })
-    return { affectedPaths: entries.map(({ path }) => relativePath(root, path)) }
+    return { affectedPaths }
   }
   const path = validateMemoryPath(root, source, { fieldName: "file_path" })
   await loadEditable(path, source, versions)

@@ -1,38 +1,52 @@
 import { appendFile } from "@oh-my-opencode/memory-core/fs"
 import {
-  AgreementRecordValidationError,
-  applyAgreementRecords,
+  extractAgreement,
+  resolveAgreementTargets,
+  agreementActionFields,
+  agreementEvidence,
+  cleanAgreementText,
+  decode,
+  needsAgreementCheck,
+  normalizeAgreementText,
+  normalizeAgreementSubject,
+  parseAgreementProposal,
   DEFAULT_AGREEMENTS_POLICY,
-  renderAgreementRefusal,
-  type AgreementExtractionRecord,
-  parseAgreementRecord,
-  validateAgreementSource,
+  type AdmissionResult,
   type FactsPayload,
 } from "@oh-my-opencode/memory-core"
 import { Type, type Static } from "typebox"
 
-import type { AgreementCapacity } from "./facts-agreements"
+import {
+  AGREEMENT_RECORD_BYTES,
+  AGREEMENT_RECORD_LIMIT,
+  FACTS_AGREEMENT_TOOL_NAME,
+  type AgreementCapacity,
+} from "./facts-agreements"
 import { canonicalCall, type FactsRecordTool, type FactsRecordToolResult } from "./facts-record-tool"
 
-export const FACTS_AGREEMENT_TOOL_NAME = "record_agreement"
-const AGREEMENT_RECORD_LIMIT = 32
-const AGREEMENT_RECORD_BYTES = 16 * 1024
+export { FACTS_AGREEMENT_TOOL_NAME }
+
+const emptyList = Type.Array(Type.String(), { maxItems: 0 })
+const blank = Type.String({ pattern: "^\\s*$" })
+const optionalText = (description?: string) =>
+  Type.Optional(Type.Union([Type.String(), Type.Null(), emptyList], { description }))
 
 const FactsAgreementParams = Type.Object(
   {
-    action: Type.Union([Type.Literal("new"), Type.Literal("reaffirm")]),
-    id: Type.Optional(Type.String()),
+    action: Type.Union([Type.Literal("new"), Type.Literal("change"), Type.Literal("broken")]),
+    id: optionalText(),
     applies: Type.Optional(
-      Type.Union([Type.Literal("global"), Type.Literal("project")], {
+      Type.Union([Type.Literal("global"), Type.Literal("project"), blank, Type.Null(), emptyList], {
         description:
           "Use project only for a specific project, repository or something unique to it. General ways of working are global wherever discussed.",
       }),
     ),
-    text: Type.Optional(
-      Type.String({
-        description: "One reusable imperative in the person's language. Exclude single-task or PR orders.",
-      }),
-    ),
+    text: optionalText("One reusable imperative in the person's language. Exclude single-task or PR orders."),
+    quote: Type.String({ description: "A word-for-word excerpt of the cited message." }),
+    about: optionalText("What this rule applies to."),
+    about_message_id: optionalText("Message identifying the subject, including a previous question."),
+    except: Type.Optional(Type.Union([Type.Array(Type.String(), { maxItems: 3 }), blank, Type.Null()])),
+    until: optionalText("ISO end date only if the person gave an end."),
     date: Type.String(),
     source: Type.Object(
       {
@@ -54,18 +68,18 @@ type FactsAgreementParams = Static<typeof FactsAgreementParams>
 export const factsAgreementContract = {
   name: FACTS_AGREEMENT_TOOL_NAME,
   description:
-    "Would this hold for another task next week? Use new for a distinct standing rule. Use reaffirm for a reported breach of a known rule, including a reproach that leaves the act unstated. Skip reminders for next time and automation.",
+    "Report a new rule, a wish to change a shown rule (change with id), or a breach. Cite the person’s words.",
   parameters: FactsAgreementParams,
 }
 
-export type FactsAgreementTool = Omit<FactsRecordTool, "parameters" | "execute"> & {
+export type FactsAgreementTool = Omit<FactsRecordTool, "parameters" | "execute" | "prepareArguments"> & {
   readonly parameters: typeof FactsAgreementParams
+  readonly prepareArguments: (args: unknown) => unknown
   readonly execute: (toolCallId: string, params: FactsAgreementParams) => Promise<FactsRecordToolResult>
 }
 
 type FactsAgreementToolInput = {
   readonly extractionPath: string
-  readonly knownIds: ReadonlySet<string>
   readonly payload: FactsPayload
   readonly capacity?: AgreementCapacity | undefined
   readonly onFailure?: (reason: string) => void
@@ -74,24 +88,20 @@ type FactsAgreementToolInput = {
 
 export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsAgreementTool {
   const policy = input.capacity?.policy ?? DEFAULT_AGREEMENTS_POLICY
-  const items =
-    input.capacity?.items ?? (input.payload.agreements ?? []).map((item) => ({ ...item, status: "active" as const }))
-  const staged: AgreementExtractionRecord[] = []
+  const base = input.capacity?.ops ?? []
+  const provisional = new Set<string>()
+  const evidence = agreementEvidence(input.payload)
+  let tail = Promise.resolve()
   let active = true
   let count = 0
   let bytes = 0
-  const writes = new Map<string, Promise<FactsRecordToolResult>>()
+  const writes = new Map<string, FactsRecordToolResult>()
+  const wrongQuotes = new Map<string, number>()
   const refused = new Set<string>()
-  const refuse = (
-    args: FactsAgreementParams,
-    reason: string,
-    mode: "fatal" | "clarify" | "record" = "fatal",
-  ): FactsRecordToolResult => {
-    const key = canonicalCall(args)
+  const refuse = (key: string, reply: FactsRecordToolResult): FactsRecordToolResult => {
     const repeated = refused.has(key)
     refused.add(key)
-    if (mode === "fatal" || (mode === "clarify" && repeated)) input.onFailure?.(reason)
-    return { ...result(`Agreement rejected: ${reason}`, true), ...(repeated ? { terminate: true } : {}) }
+    return repeated ? { ...reply, terminate: true } : reply
   }
   const reject = (reason: string): FactsRecordToolResult => {
     input.onFailure?.(reason)
@@ -100,81 +110,138 @@ export function createFactsAgreementTool(input: FactsAgreementToolInput): FactsA
   return {
     ...factsAgreementContract,
     label: "Record agreement",
+    // Senpi validates required fields before execute. An omitted quote uses the same correction as a blank one.
+    prepareArguments: (args) =>
+      args && typeof args === "object" && !Array.isArray(args) ? agreementActionFields({ quote: "", ...args }) : args,
     deactivate: () => {
       active = false
     },
     execute: async (_toolCallId, params) => {
       if (!active || input.state?.cancelled === true)
         return result("Agreement rejected: the facts run is no longer active", true)
-      // An existing id makes the intended action unclear. Allow a corrected call even in a guarded run.
       const args = { ...params }
-      if (args.action === "new") {
-        if (args.id !== undefined && input.knownIds.has(args.id)) {
-          const known = input.payload.agreements?.find((item) => item.id === args.id)
-          return refuse(
-            args,
-            `Existing agreement ${args.id} is ${JSON.stringify(known?.text)}. ` +
-              `If the person says you broke it, use reaffirm with that id. For a distinct rule, use new without an id. Skip a reminder.`,
-            "clarify",
-          )
-        }
-        delete args.id
-      } else if (args.action === "reaffirm") {
-        delete args.applies
-      }
-      try {
-        const record = parseAgreementRecord(args, count)
-        validateAgreementSource(record, input.payload)
-        if (record.action === "reaffirm" && !input.knownIds.has(record.id)) {
-          return refuse(
-            args,
-            `no agreement has id ${record.id}; use one of the ids in the payload's agreements, or action "new"`,
-          )
-        }
-        const line = `${JSON.stringify(record)}\n`
-        // The parser constructs the record and source in fixed key order. Share even an in-flight append.
-        const prior = writes.get(line)
-        if (prior) return prior
-        if (count >= AGREEMENT_RECORD_LIMIT)
-          return reject(`the agreement limit (${AGREEMENT_RECORD_LIMIT}) has been reached`)
-        const lineBytes = Buffer.byteLength(line, "utf8")
-        if (bytes + lineBytes > AGREEMENT_RECORD_BYTES)
-          return reject(`the agreement byte limit (${AGREEMENT_RECORD_BYTES}) has been reached`)
-        // A slot can be taken by an earlier call in this batch. Use the same committed
-        // candidates and source receipts as the parent, including any earlier reaffirmations.
-        if (record.action === "new" && items.length + staged.length >= policy.maxItems) {
-          const preview = applyAgreementRecords(items, [...staged, record], policy, input.capacity?.receipts)
-          const refusal = preview.events.find((event) => event.kind === "refused")
-          if (refusal) {
-            const notice = { text: record.text, maxItems: policy.maxItems, eventKey: refusal.eventKey }
-            const repeated = refused.has(line)
-            refused.add(line)
-            if (!repeated) await input.capacity?.onRefusal(notice)
-            return { ...result(renderAgreementRefusal(notice), true), ...(repeated ? { terminate: true } : {}) }
+      const invalidFields = (message: string) => refuse(canonicalCall(args), result(message, true))
+      const write = tail
+        .then(async () => {
+          const claim = quoteClaim(args)
+          const mistakes = wrongQuotes.get(claim) ?? 0
+          if (mistakes >= 2) return closedClaim()
+          const wrongQuote = () => {
+            wrongQuotes.set(claim, mistakes + 1)
+            return mistakes ? closedClaim() : checkQuote()
           }
-        }
-        staged.push(record)
-        count += 1
-        bytes += lineBytes
-        const recordNumber = count
-        const write = appendFile(input.extractionPath, line, "utf8").then(
-          () => result(`Agreement queued for the parent to apply (${recordNumber}).`, false),
-          (error: unknown) => {
-            staged.splice(staged.indexOf(record), 1)
-            writes.delete(line)
-            return reject(error instanceof Error ? error.message : String(error))
-          },
-        )
-        writes.set(line, write)
-        return write
-      } catch (error) {
-        if (error instanceof AgreementRecordValidationError) return refuse(args, error.message, "record")
-        return reject(error instanceof Error ? error.message : String(error))
-      }
+          if (typeof args.quote !== "string" || !args.quote.trim()) return wrongQuote()
+          if (args.action !== "new" && args.action !== "change" && args.action !== "broken")
+            return invalidFields("Unknown action.")
+          const candidate = resolveAgreementTargets(parseAgreementProposal(args, count), { ops: base, policy })
+          if (typeof candidate === "string") return invalidFields(candidate)
+          if (candidate.replaces || candidate.conflictsWith) return invalidFields("Cannot edit an existing rule.")
+          const { aboutMessageId, ...fields } = candidate
+          const line = canonicalCall({ ...fields, about_message_id: aboutMessageId }) + "\n"
+          const prior = writes.get(line)
+          if (prior) return prior.isError ? { ...prior, terminate: true } : prior
+          const ops = base
+          const context = { ops, policy, evidence, picture: input.capacity?.picture }
+          const decision = extractAgreement(candidate, context)
+          if (candidate.aboutMessageId && !evidence(candidate.source.sessionId, candidate.aboutMessageId))
+            return invalidFields("Check the subject and cite a message in the payload.")
+          if (decision.outcome === "held_not_said") return wrongQuote()
+          if (decision.outcome === "admitted" && decision.id) provisional.add(decision.id)
+          if (
+            decision.touched ||
+            decision.ops.length ||
+            needsAgreementCheck(decision) ||
+            (candidate.action === "broken" && candidate.id && provisional.has(candidate.id))
+          ) {
+            if (count >= AGREEMENT_RECORD_LIMIT)
+              return reject(`the agreement limit (${AGREEMENT_RECORD_LIMIT}) has been reached`)
+            const lineBytes = Buffer.byteLength(line, "utf8")
+            if (bytes + lineBytes > AGREEMENT_RECORD_BYTES)
+              return reject(`the agreement byte limit (${AGREEMENT_RECORD_BYTES}) has been reached`)
+            await appendFile(input.extractionPath, line, "utf8")
+            count++
+            bytes += lineBytes
+          }
+          const reply = decision.touched
+            ? result("Noted the request. The rule is unchanged.", false)
+            : answer(decision, policy.maxItems, candidate.text)
+          writes.set(line, reply)
+          return reply
+        })
+        .catch((error: unknown) => {
+          if (error instanceof Error && error.name === "AgreementRecordValidationError")
+            return invalidFields(error.message)
+          return reject(error instanceof Error ? error.message : String(error))
+        })
+      tail = write.then(() => undefined)
+      return write
     },
   }
 }
 
+function quoteClaim(args: FactsAgreementParams): string {
+  const { action, source, text, about } = args
+  if (action !== "new") return canonicalCall([action, source, args.id])
+  const fields = decode(typeof text === "string" ? cleanAgreementText(text) : "")
+  const subject = (typeof about === "string" && about.trim()) || fields.about
+  return canonicalCall([action, source, normalizeAgreementText(fields.text), normalizeAgreementSubject(subject)])
+}
+
 function result(text: string, isError: boolean): FactsRecordToolResult {
   return { content: [{ type: "text", text }], details: undefined, ...(isError ? { isError: true } : {}) }
+}
+
+function checkQuote(): FactsRecordToolResult {
+  return result("Check the quote once because the cited message does not say that.", true)
+}
+
+function closedClaim(): FactsRecordToolResult {
+  return { ...result("The quote failed twice, so skip this claim.", true), terminate: true }
+}
+
+function answer({ outcome, id, ops }: AdmissionResult, limit: number, text: string | undefined): FactsRecordToolResult {
+  switch (outcome) {
+    case "admitted":
+      return result(`Kept the rule as ${id}.`, false)
+    case "repeated":
+      return result(id ? `Repeated rule ${id}.` : "This message makes no change.", false)
+    case "broken":
+      return result(`Recorded a breach of rule ${id}.`, false)
+    case "proposed":
+      return result("Cannot edit an existing rule.", true)
+    case "held_other_speaker":
+      return result("That rule belongs to another speaker.", true)
+    case "held_not_person":
+      return result("Skipped a message from a program.", true)
+    case "held_task_only":
+      return result("Skipped a task-only or expired rule.", false)
+    case "held_outdated":
+      return result("A newer instruction already applies.", false)
+    case "held_ledger_full": {
+      const refusal = ops.find((op) => op.op === "refuse")
+      return result(
+        `The agreement list is full (${limit}), so “${refusal?.text ?? text ?? id ?? "this rule"}” was not kept.`,
+        true,
+      )
+    }
+    case "unclear_action": {
+      return result("Supply a known rule id for a breach.", true)
+    }
+    case "unknown_rule":
+      return result("Use an existing rule id.", true)
+    case "held_not_said":
+      return checkQuote()
+    case "held_missing_limit":
+    case "held_no_target":
+      return result("Asked the person about the subject, so cite the message that identifies it if available.", false)
+    case "held_conflict":
+      return result("Asked the person about a conflict, so skip this rule for this turn.", false)
+    case "held_unknown_speaker":
+      return result(
+        id
+          ? "Asked the person to confirm the speaker or time, so skip this proposal."
+          : "The speaker or time is unknown, so skip this proposal.",
+        false,
+      )
+  }
 }

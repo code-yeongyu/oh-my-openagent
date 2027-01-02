@@ -157,6 +157,32 @@ describe("facts record tool", () => {
     }
   })
 
+  test("#given redundant project metadata #when the text already names the person #then keep only the fact", async () => {
+    const root = await mkdtemp(join(tmpdir(), "facts-record-tool-"))
+    try {
+      const path = join(root, "extraction.jsonl")
+      const tool = createFactsRecordTool({ exchanges: [], extractionPath: path })
+      const record = { scope: "project" as const, date: "2026-10-22", text: "Mina reviews releases." }
+      const result = await tool.execute("project", { ...record, person: { name: "Mina", aliases: [] } })
+      expect(result.isError).toBeUndefined()
+      expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ ...record, receipt: { source: "inferred" } })
+      for (const name of ["human", "person-unresolved", "The user"]) {
+        const saved = await tool.execute("unresolved", { ...record, person: { name, aliases: [] } })
+        expect(saved.isError).toBeUndefined()
+      }
+      for (const person of [
+        { name: "Min", aliases: [] },
+        { name: "Mina", aliases: ["Mo"] },
+      ]) {
+        const rejected = await tool.execute("ambiguous", { ...record, person })
+        expect(rejected.isError).toBe(true)
+        expect(rejected.content).toMatchObject([{ text: expect.stringContaining("omit person") }])
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   test("#given a model that repeats a rejected call verbatim #when it keeps calling #then the run ends after the repeat and keeps the facts already recorded (#10918)", async () => {
     // given
     const root = await mkdtemp(join(tmpdir(), "facts-record-tool-"))
@@ -168,7 +194,7 @@ describe("facts record tool", () => {
       const rejected = {
         scope: "project" as const,
         person: { name: "Mina", aliases: [] },
-        text: "Mina reviews releases.",
+        text: "Someone reviews releases.",
         date: "2026-10-22",
       }
 
@@ -205,14 +231,14 @@ describe("facts record tool", () => {
       const first = await tool.execute("first", {
         scope: "project",
         person: { name: "Mina", aliases: [] },
-        text: "Mina reviews releases.",
+        text: "Someone reviews releases.",
         date: "2026-10-22",
       })
 
       // when: the same arguments, every object's keys in another order
       const resend = await tool.execute("resend", {
         date: "2026-10-22",
-        text: "Mina reviews releases.",
+        text: "Someone reviews releases.",
         person: { aliases: [], name: "Mina" },
         scope: "project",
       })

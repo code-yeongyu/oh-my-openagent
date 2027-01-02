@@ -86,7 +86,7 @@
         "id": "R3-2",
         "origin": "person",
         "senderLabel": "Owner",
-        "text": "Stop asking."
+        "text": "Do not ask again."
       },
       {
         "id": "R3-3",
@@ -132,7 +132,7 @@
         "id": "R4-2",
         "origin": "person",
         "senderLabel": "Owner",
-        "text": "Stop asking from now on. Save that in memory too."
+        "text": "Do not ask again from now on. Save that in memory too."
       }
     ],
     "existingRules": [],
@@ -346,7 +346,7 @@
         "id": "R7-2",
         "origin": "person",
         "senderLabel": "Owner",
-        "text": "I approve all of that. Stop asking."
+        "text": "I approve all of that. Do not ask again."
       }
     ],
     "existingRules": [],
@@ -409,7 +409,7 @@
         "id": "R9-1",
         "origin": "person",
         "senderLabel": "Owner",
-        "text": "Stop everything that is running."
+        "text": "Halt everything that is running."
       },
       {
         "id": "R9-2",

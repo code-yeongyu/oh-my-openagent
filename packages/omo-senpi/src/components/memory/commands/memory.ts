@@ -6,6 +6,7 @@
 
 import {
   adoptExternalEdits,
+  isAgreementLog,
   createLockRecord,
   memoryWriterLockPath,
   parseMemoryFile,
@@ -13,6 +14,8 @@ import {
   type GitMemoryRepo,
 } from "@oh-my-opencode/memory-core"
 
+import { canLearnRules } from "@oh-my-opencode/model-core"
+import { learningNotice } from "../wish-notice"
 import { parseCommandArgs } from "./args"
 import { runMemoryUnlock } from "./memory-unlock"
 import { hasGitRepo, openRepo, shortSha } from "./repo"
@@ -25,6 +28,7 @@ import {
   type MemoryCommandDeps,
   type MemoryCommandIdentity,
 } from "./types"
+import { visibleStatus } from "./memfs-shared"
 import { LAZY_MEMORY_COMMANDS, type MemoryCommandPort } from "./metadata"
 
 function isSystemMarkdown(path: string): boolean {
@@ -75,6 +79,14 @@ export function registerMemoryCommand(pi: MemoryCommandPort, deps: MemoryCommand
       if (typeof identity === "string") return respond(ctx, identity, "error")
 
       const parsed = parseCommandArgs(args, { booleans: ["force"] })
+      if (parsed.positionals.length === 1 && parsed.positionals[0] === "status") {
+        const model = deps.factsSink?.learner?.()
+        if (!model) return respond(ctx, "Rule learning is off or unavailable. You can add a rule with /agreements add.")
+        const detail = canLearnRules(model)
+          ? "This model can learn new rules. A fallback model must also qualify."
+          : learningNotice(false) + "\n" + learningNotice(true)
+        return respond(ctx, displayLine(model) + "\n" + detail)
+      }
       if (parsed.positionals[0] === "unlock") {
         return runMemoryUnlock(ctx, identity, parsed.positionals.slice(1).join(" "), parsed.flags.get("force") === true)
       }
@@ -84,7 +96,7 @@ export function registerMemoryCommand(pi: MemoryCommandPort, deps: MemoryCommand
       if (parsed.positionals.length > 0) {
         return respond(
           ctx,
-          `unknown /memory subcommand "${parsed.positionals[0]}"; use /memory, /memory adopt, /memory doctor, or /memory unlock <lock path>`,
+          `unknown /memory subcommand "${parsed.positionals[0]}"; use /memory, /memory status, /memory adopt, /memory doctor, or /memory unlock <lock path>`,
           "error",
         )
       }
@@ -109,7 +121,9 @@ export function registerMemoryCommand(pi: MemoryCommandPort, deps: MemoryCommand
 
       const porcelain = (await repo.status()).split(/\r?\n/).filter((line) => line.trim().length > 0)
       const paths = await repo.lsTree(head)
-      const externalPaths = paths.filter((path) => !isSystemMarkdown(path) && !isSkillPath(path))
+      const externalPaths = paths.filter(
+        (path) => !isAgreementLog(path) && !isSystemMarkdown(path) && !isSkillPath(path),
+      )
 
       const lines = [
         `# Memory: ${identity.identity}`,
@@ -122,7 +136,7 @@ export function registerMemoryCommand(pi: MemoryCommandPort, deps: MemoryCommand
       ]
 
       if (porcelain.length > 0) {
-        lines.push("", "## Uncommitted changes", ...porcelain)
+        lines.push("", "## Uncommitted changes", ...porcelain.filter(visibleStatus))
       }
 
       return respond(ctx, lines.join("\n"))

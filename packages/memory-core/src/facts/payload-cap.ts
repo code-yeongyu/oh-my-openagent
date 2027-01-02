@@ -28,6 +28,7 @@ export interface CappedFactsBatchInput {
   readonly now: Date
   readonly maxBytes?: number
   readonly starvationMs?: number
+  readonly requestFits?: (payload: FactsPayload) => boolean
 }
 
 export interface CappedFactsBatch {
@@ -128,17 +129,19 @@ export function selectCappedFactsBatch(input: CappedFactsBatchInput): CappedFact
   const envelopeBytes = measureFactsPayloadBytes({ ...input.envelope, entries: [] })
   if (envelopeBytes > maxBytes) return { selected: [], oversized: [], envelopeOversized: true }
 
+  const fits = (entries: readonly FactsQueueEntry[]) => {
+    const payload = { ...input.envelope, entries }
+    return measureFactsPayloadBytes(payload) <= maxBytes && input.requestFits?.(payload) !== false
+  }
   const groups = groupByConversation(input.entries)
   const oversized: FactsQueueEntry[] = []
   const selected: FactsQueueEntry[] = []
   for (const bucket of orderConversations(groups, input.now, starvationMs)) {
     for (const candidate of bucket) {
-      if (measureFactsPayloadBytes({ ...input.envelope, entries: [candidate] }) > maxBytes) {
-        oversized.push(candidate)
+      if (!fits([...selected, candidate])) {
+        if (!selected.length || !fits([candidate])) oversized.push(candidate)
         break
       }
-      const next = [...selected, candidate]
-      if (measureFactsPayloadBytes({ ...input.envelope, entries: next }) > maxBytes) break
       selected.push(candidate)
     }
   }

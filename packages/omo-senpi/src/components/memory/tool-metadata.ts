@@ -1,12 +1,8 @@
 export const MEMORY_TOOL_NAME = "memory"
 
 export const MEMORY_TOOL_DESCRIPTION = [
-  "A convenience tool for memories stored in the omo memory repo that automatically commits changes.",
-  "",
-  "Supported operations: create, str_replace, insert, delete, rename, update_description, and apply_patch.",
-  "apply_patch accepts Codex-style multi-file or multi-hunk patches through the input field.",
-  "",
-  "Memory files are markdown documents with YAML frontmatter. Paths must remain inside the memory repo.",
-  "Time-boxed content: its own system/ file with frontmatter expires: <UTC date or ISO instant with Z/offset>, written via apply_patch; it stops being projected then.",
-  "read_only blocks cannot be modified. Commits are authored with the bound omo memory identity; the harness will sync after the turn.",
+  "Save facts with create, str_replace, insert, delete, rename, update_description or apply_patch. Put Codex-style patches in input.",
+  "Keep Markdown files with YAML frontmatter inside the memory repo. Leave read_only blocks alone.",
+  "For temporary content use apply_patch to add a system/ file with expires in frontmatter (UTC date or ISO instant with Z or offset). It leaves context at expiry.",
+  "Edits commit under the bound memory identity and sync after the turn.",
 ].join("\n")

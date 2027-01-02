@@ -20,12 +20,7 @@ import type { MemoryCommandContext, MemoryCommandDeps, MemoryCommandHandler } fr
 // Load the extractor, its tools and receipt verification together only for a launch or finalization.
 export * as factsRun from "../facts-run-runtime"
 // Applying and finishing a facts batch happens only after an extraction, so the entry bundle loads it from here.
-export {
-  auditMemoryRepo,
-  applyFactsRecovery,
-  planFactsMutation,
-  FactsPlanParentDirtyError,
-} from "@oh-my-opencode/memory-core"
+export { auditMemoryRepo, applyFactsUnderLock } from "@oh-my-opencode/memory-core"
 // Dream conversation loading and selection run only when a dream fires, so the entry bundle loads them from here.
 export { computeUnreflectedVolumeFast, loadConversations, selectLoadedConversations } from "../dream-selector"
 export { notesUnchangedSincePutBack } from "../dream-put-back-hold"
@@ -38,7 +33,8 @@ export { formatStaleLockFixLines, reclaimDeadOwnerLocks, runStaleLockReaper } fr
 // and dream budget history. Both stay out of the startup bundle.
 export {
   applyLinkRepair,
-  calculateDream,
+  calculatePrivateProposal,
+  screenEntries,
   installed,
   publicationMarker,
   resumePublication,
@@ -54,7 +50,12 @@ export {
   recognizeLinkRepair,
   squashWithoutPaths,
 } from "@oh-my-opencode/memory-core/completion-links"
-export { estimateSystemTokens } from "./tokens"
+export { readLedger, ended, agreementModelText } from "@oh-my-opencode/memory-core"
+export { displayLine } from "./types"
+export { deliverNotices } from "../agreement-delivery"
+export { reserveQuestions, retryQuestionReceipt } from "../reserve-questions"
+export { createFactsAgreementTool } from "../facts-agreement-tool"
+export { committedSystemProjection, estimateSystemTokens } from "./tokens"
 export { checkpointNoChanges, resolveFinalizationDecision, validateChildEdits } from "../worker/run-finalization-git"
 export { setAsideStaleQueue } from "../worker/run-reconciliation-stale-queue"
 export { validateSystemBudget, writeSystemTokenEstimate } from "../worker/system-budget"
