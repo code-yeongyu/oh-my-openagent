@@ -1,0 +1,63 @@
+# Does live_session crash after its work, with and without the tap cure, and where? Test branch only, never for dev.
+name: CU crash hunt
+on:
+  push:
+    branches: ["ci/cu1225-churn"]
+permissions:
+  contents: read
+jobs:
+  hunt:
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      OMO_COMPUTER_QA_SESSION: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5.0"
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Build
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal; rustup default "$toolchain"
+          if [ "${{ matrix.side }}" = before ]; then
+            cp tap.before.rs crates/omo-computer-backend-macos/src/guard/os/tap.rs
+            git -c user.name=ci -c user.email=ci@example.invalid commit -q -am before
+          fi
+          export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
+          zsh macqa-kit/build.sh "$PWD" "$RUNNER_TEMP/bin"
+      - name: Hunt
+        run: |
+          # A row that is NOT RUN ends the kit with 3; the hunt goes on.
+          set +e; set -uo pipefail
+          cd macqa-kit; H=$(hostname); S=$SECONDS
+          for n in $(seq 1 12); do
+            [ $((SECONDS - S)) -lt 1500 ] || break
+            caffeinate -dis bun kit.mjs run 14 --host "$H" --bin "$RUNNER_TEMP/bin" --out "$RUNNER_TEMP/r$n" --no-person > /dev/null 2>&1
+            python3 - "$RUNNER_TEMP/r$n" <<'E'
+          import json,glob,sys
+          for p in glob.glob(sys.argv[1]+"/rows/14*.json"):
+              raw=[x for x in json.load(open(p))["raw"] if "live_session" in str(x.get("command"))]
+              print("HUNT ${{ matrix.side }} runs", len(raw), "signals", [x["signal"] for x in raw if x.get("signal")])
+          E
+          # One stack is what is missing: the first crash ends the hunt.
+          ls ~/Library/Logs/DiagnosticReports/live_session*.ips > /dev/null 2>&1 && break
+          done
+          sleep 30
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/live_session*.ips 2>/dev/null | head -2); do tail -n +2 "$f" > r.json; python3 - <<'E'
+          import json
+          d=json.load(open("r.json")); print("IPS", d.get("procName"), d.get("exception"), d.get("asi"))
+          im=d.get("usedImages",[])
+          for i,t in enumerate(d.get("threads",[])):
+              print("IPS thread", i, t.get("name"), "TRIGGERED" if t.get("triggered") else "")
+              for fr in t["frames"][:16]: print("IPS    ", im[fr["imageIndex"]].get("name"), fr.get("symbol"), fr.get("symbolLocation"), fr.get("sourceFile"), fr.get("sourceLine"))
+          E
+          done
+          echo done
