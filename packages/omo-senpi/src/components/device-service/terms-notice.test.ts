@@ -399,6 +399,8 @@ test.each<[string, number, readonly string[], Keys, number]>([
     0,
   ],
   ["Down, a pause of more than 0.4 s, Down again, then Enter accepts", 150, [], ["\x1b[B", 450, "\x1b[B", "\r"], 1],
+  ["an Enter 3 ms after Down does not accept, and the question stays open", 3, [], [450, "\x1b[B", "\r", "\x1b"], 0],
+  ["a deliberate Enter still accepts after one that came too fast", 3, [], [450, "\x1b[B", "\r", 200, "\r"], 1],
 ])("%s", async (_name, gap, early, keys, puts) => {
   // given keys that arrive `gap` ms apart, some of them before the question is painted
   const h = await harness((req) => Response.json(req.method === "GET" ? terms : accepted), { gap, early })

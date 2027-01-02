@@ -39,6 +39,8 @@ export interface TermsDialog {
 
 /** A move counts only after this much quiet since the first paint and since the key before it. */
 const QUIET_MS = 400
+/** An Enter on Accept counts only this long after the key before it. */
+const CONFIRM_MS = 150
 
 function editorInput(data: string, decodeKittyPrintable: (key: string) => string | undefined): string | undefined {
   if (data.startsWith("\x1b[200~") && data.endsWith("\x1b[201~")) return data.slice(6, -6)
@@ -158,6 +160,8 @@ export async function askTerms(dialog: TermsDialog, question: string, timing: Te
             return
           }
           if (enter) {
+            // No person moves and confirms this fast. The choice stays on screen, so a deliberate Enter still works.
+            if (highlighted && since < CONFIRM_MS) return
             accepted = highlighted && !isKeyRepeat(data)
             close()
             return
