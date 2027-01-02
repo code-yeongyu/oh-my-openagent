@@ -782,3 +782,124 @@ describe("an admission b's engine refuses for a reason that is not a version gap
     },
   )
 })
+
+// #14051, senpi#7592: the engine's receipt now names the delivery's own one-based position among the receiver's pending
+// peer deliveries (held first, in admission order, then queued; `null` once a replayed id is no longer pending). The
+// sender's get_state probe counts the receiver's user messages, not peer admissions, so a position read from it is
+// wrong both ways: high behind the user's own follow-ups, low behind another peer's earlier admission. The receipt is
+// the receiver's word; a null position or an engine without the field leaves it unknown, where the probe's pending
+// count is the best the sender has (1 where the probe counts none: the receipt proves the delivery is held there).
+describe("a receipt that names the delivery's own position answers it, not the probe's pending count (#14051)", () => {
+  const admission = (
+    data: Record<string, unknown>,
+    engine: { pending?: number; streaming?: boolean; currentTurnId?: string },
+  ) =>
+    account({
+      engine: { ...ENGINE, ...engine },
+      admitOutcome: {
+        kind: "ok" as const,
+        response: {
+          type: "response",
+          command: "admit_external_message",
+          success: true,
+          data,
+        },
+      },
+    })
+
+  test("#given b's receipt names the delivery second in line behind b's own one pending user message #when a follow-up message is sent #then the send answers the receipt's position 2, not the probe's 1", async () => {
+    const a = admission(
+      { kind: "queued", turnId: "4", queuePosition: 2 },
+      { streaming: true, currentTurnId: "4", pending: 1 },
+    )
+    const { relay } = transport(a.remote)
+    expect(await relay.deliver({ ...delivery("second in line", "qp-behind-user"), mode: "follow_up" })).toMatchObject({
+      kind: "ok",
+      device: "b",
+      delivery: { kind: "follow_up", queue_position: 2 },
+    })
+    expect(admits(a.sent)).toHaveLength(1)
+    relay.dispose()
+  })
+
+  test("#given b's receipt names the delivery second in line behind another peer's admission (b's get_state counts no user messages) #when a follow-up message is sent #then the send answers the receipt's position 2, not the probe's 1", async () => {
+    const a = admission(
+      { kind: "queued", turnId: "4", queuePosition: 2 },
+      { streaming: true, currentTurnId: "4", pending: 0 },
+    )
+    const { relay } = transport(a.remote)
+    expect(await relay.deliver({ ...delivery("second in line", "qp-behind-peer"), mode: "follow_up" })).toMatchObject({
+      kind: "ok",
+      device: "b",
+      delivery: { kind: "follow_up", queue_position: 2 },
+    })
+    expect(admits(a.sent)).toHaveLength(1)
+    relay.dispose()
+  })
+
+  test("#given b's receipt answers held behind its session hold at the delivery's own position 2 #when a message is sent #then the send is queued at position 2 waiting on that hold, not the probe's 1", async () => {
+    const a = admission({ kind: "held", holds: ["session_hold"], turnId: "4", queuePosition: 2 }, { pending: 0 })
+    const { relay } = transport(a.remote)
+    expect(await relay.deliver(delivery("to a held b, in line", "qp-held"))).toMatchObject({
+      kind: "ok",
+      device: "b",
+      delivery: { kind: "follow_up", queue_position: 2, waiting_on: { kind: "hold", device: "b" } },
+    })
+    relay.dispose()
+  })
+
+  test("#given b's open draft holds the delivery, its receipt at position 2 #when the send settles #then it answers a follow-up at position 2, not the probe's 1, and is re-sent under the same delivery id", async () => {
+    const a = admission({ kind: "held_draft", turnId: "4", queuePosition: 2 }, { pending: 0 })
+    const { relay, released } = transport(a.remote)
+    released.value = false
+    expect(await relay.deliver(delivery("draft holds two", "qp-draft"))).toMatchObject({
+      kind: "ok",
+      device: "b",
+      effective_mode: "follow_up",
+      delivery: { kind: "follow_up", queue_position: 2 },
+    })
+    expect(admits(a.sent)).toHaveLength(1)
+    relay.dispose()
+  })
+
+  test("#given b's receipt answers held behind its engine-turn cap at the delivery's own position 2 #when a message is sent #then the send is queued at position 2 naming the cap, not the probe's 1", async () => {
+    const a = admission(
+      { kind: "held", turnId: "8", engineTurnCap: { reason: "cap-per-resume-window", count: 8 }, queuePosition: 2 },
+      { pending: 0 },
+    )
+    const { relay } = transport(a.remote)
+    expect(await relay.deliver(delivery("to a capped b, in line", "qp-cap"))).toMatchObject({
+      kind: "ok",
+      device: "b",
+      delivery: {
+        kind: "follow_up",
+        queue_position: 2,
+        waiting_on: { kind: "engine_turn_cap", reason: "cap-per-resume-window", count: 8, device: "b" },
+      },
+    })
+    relay.dispose()
+  })
+
+  test("#given b's receipt answers already_admitted for a replayed id with a null position (the delivery is no longer pending) #when the retry settles #then the send falls back to the probe's position 1, never an invented 2", async () => {
+    const a = admission({ kind: "already_admitted", turnId: "4", queuePosition: null }, { pending: 0 })
+    const { relay } = transport(a.remote)
+    expect(await relay.deliver(delivery("the delivered one, again", "qp-null"))).toMatchObject({
+      kind: "ok",
+      device: "b",
+      deduplicated: true,
+      delivery: { kind: "follow_up", queue_position: 1 },
+    })
+    relay.dispose()
+  })
+
+  test("#given an older b whose receipt names no position #when a queued admission settles behind b's one pending user message #then the send still answers the probe's position, as before", async () => {
+    const a = admission({ kind: "queued", turnId: "4" }, { streaming: true, currentTurnId: "4", pending: 1 })
+    const { relay } = transport(a.remote)
+    expect(await relay.deliver({ ...delivery("no position yet", "qp-absent"), mode: "follow_up" })).toMatchObject({
+      kind: "ok",
+      device: "b",
+      delivery: { kind: "follow_up", queue_position: 1 },
+    })
+    relay.dispose()
+  })
+})
