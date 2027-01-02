@@ -151,24 +151,28 @@ function sentAt(messageTime: unknown, entryTime: unknown): string | undefined {
 export function sessionMessages(entries: readonly unknown[], journal = false): SessionMessage[] {
   const messages: SessionMessage[] = []
   let enabled: boolean | undefined
-  let previous: string | undefined
+  let last: SessionMessage | undefined
   for (const entry of entries) {
     if (!isRecord(entry)) continue
     if (journal && entry.type === "custom" && entry.customType === MEMORY_BINDING_CUSTOM_TYPE) {
-      if (isMemorySessionBinding(entry.data)) {
-        // Retain the recovery scan only if the branch has no valid binding.
-        if (enabled === undefined) messages.length = 0
-        enabled = true
-      } else if (enabled !== undefined && isMemoryOffEntry(entry)) enabled = false
+      const on = isMemorySessionBinding(entry.data)
+      if (!on && !isMemoryOffEntry(entry)) continue
+      // Retain the recovery scan only if the branch has no record at all. An edit can precede its record.
+      const edited = last?.id !== undefined && Reflect.get(Object(entry.data), "message") === last.id ? last : undefined
+      if (enabled === undefined) messages.length = 0
+      if (edited !== undefined) {
+        if (messages.at(-1) === edited) messages.pop()
+        if (on) messages.push(edited)
+      }
+      enabled = on
       continue
     }
     if (entry.type !== "message" && entry.type !== "custom_message") continue
     const body = entry.type === "custom_message" ? entry : isRecord(entry.message) ? entry.message : {}
     if (EXCLUDED_CUSTOM_TYPES.has(stringOf(body.customType) ?? "")) continue
     const role = entry.type === "custom_message" ? "custom" : (stringOf(body.role) ?? "unknown")
-    const id = stringOf(entry.id)
-    if (enabled !== false) messages.push({ id, previous, role, body, entry })
-    previous = id
+    last = { id: stringOf(entry.id), previous: last?.id, role, body, entry }
+    if (enabled !== false) messages.push(last)
   }
   return messages
 }

@@ -14,6 +14,7 @@ import { resolveMemorySettings } from "./identity-runtime"
 import { registerMemoryReadClassifier } from "./read-classifier-wiring"
 import {
   createSessionBinder,
+  followMemorySwitch,
   markMemoryOff,
   readSessionSurface,
   releaseSession,
@@ -85,6 +86,7 @@ export function createMemoryComponent(options: MemoryComponentOptions = {}): Omo
           hostPi.on("session_start", async (_payload, eventCtx) =>
             markMemoryOff(hostPi, readSessionSurface(eventCtx), now),
           )
+          followMemorySwitch(hostPi, now, () => ({ enabled: false }))
         }
         return
       }
@@ -206,6 +208,7 @@ export function createMemoryComponent(options: MemoryComponentOptions = {}): Omo
           })
       }
       wiring.registerStatic(pi, ctx)
+      followMemorySwitch(pi, now, (id) => sessions.get(id))
       // The read classifier and the config-reload listener belong to this host generation, which
       // serves every session bound through it. Detach them only when no session remains, and attach
       // them again when the next session binds.
