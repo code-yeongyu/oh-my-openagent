@@ -83,7 +83,7 @@ BAD - lines extend past end (DUPLICATES line 13):
 
 <auto>
 Built-in autocorrect (you do NOT need to handle these):
-  Merged lines are auto-expanded back to original line count.
+  Semicolon-terminated statement merges and wrapped logical-operator (&&/||/??) edits are auto-expanded; intentional single-line joins are written as sent.
   Indentation is auto-restored from original lines.
   BOM and CRLF line endings are preserved automatically.
   Hashline prefixes and diff markers in text are auto-stripped.

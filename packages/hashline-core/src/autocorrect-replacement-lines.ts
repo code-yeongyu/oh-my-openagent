@@ -64,8 +64,9 @@ export function restoreOldWrappedLines(originalLines: string[], replacementLines
   return correctedLines
 }
 
-// What may stand between two old lines that were joined: blanks and one operator, never a comment start.
-const LINE_JOINT = /^\s*(?:&&|\|\||\?\?|[?:=,+\-*/.(])?\s*$/
+// Logical continuation operators that may bridge wrapped lines when an edit changes the operator.
+const CONTINUATION_OPERATOR = /(?:&&|\|\||\?\?)$/
+const LINE_JOINT = /^\s*(?:&&|\|\||\?\?)?\s*$/
 
 function isWholeStatement(text: string): boolean {
   const code = text.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, "")
@@ -84,8 +85,8 @@ export function maybeExpandSingleLineMerge(originalLines: string[], replacementL
 
   const indices: number[] = []
   let offset = 0
-  let orderedMatch = true
-  for (const part of parts) {
+  let orderedMatch = parts.slice(0, -1).every((part) => CONTINUATION_OPERATOR.test(part))
+  for (const part of orderedMatch ? parts : []) {
     let idx = merged.indexOf(part, offset)
     let matchedLen = part.length
     if (idx === -1) {
@@ -138,7 +139,10 @@ export function maybeExpandSingleLineMerge(originalLines: string[], replacementL
   }
 
   if (orderedMatch && expanded.length === originalLines.length) {
-    return expanded.map(indented)
+    const restored = expanded.map(indented)
+    if (restored.some((line, i) => line !== originalLines[i])) {
+      return restored
+    }
   }
 
   if (!parts.every((part) => part.endsWith(";"))) return replacementLines
