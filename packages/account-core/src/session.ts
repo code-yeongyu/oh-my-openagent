@@ -525,53 +525,150 @@ export function createSession(options: {
     // #13265: the signed-in account's email. accessTokenImpl, not the sibling property, so the same session reads it.
     accountEmail: async (): Promise<string | undefined> => emailOf(await accessTokenImpl()),
     async logout(): Promise<boolean> {
-      // Every path (revoked, uncertain, offline, nothing stored) ends the sign-in locally, so every path forgets.
+      // Phase 1: under lock, read authoritative credential and capture it, set flags
+      let current: Credentials | null = null
+      let account: string | undefined
+      let readSettled = false
+      let storeUnavailable = false
+      let revoked = false
+      let phaseError: unknown = null
+      try {
+        current = await store.readAuthoritative()
+        readSettled = true
+      } catch (error) {
+        if (error instanceof CredentialStoreError) {
+          storeUnavailable = true
+          throw error
+        }
+        // Corrupt/unreadable credential: remember it, skip network, still tear down below
+        phaseError = error
+        current = null
+      }
+
+      // Phase 2: outside lock - do network calls (refreshed, unstampedAccount, DELETE revoke)
+      if (phaseError === null && current !== null) {
+        if (current.refreshState === "uncertain") {
+          return false
+        }
+        let access: string
+        try {
+          if (Date.parse(current.accessTokenExpiresAt) <= now()) {
+            const refreshedResult = await refreshed(current)
+            access = refreshedResult.accessToken
+          } else {
+            access = current.accessToken
+          }
+          // Before the revoke, while `access` still works.
+          account = await unstampedAccount(current, access)
+          // Outside lock: perform the revoke DELETE
+          try {
+            await request(`/v1/devices/${encodeURIComponent(current.device.id)}`, {
+              method: "DELETE",
+              headers: syncRequestHeaders(access),
+            })
+          } catch (revokeError) {
+            // Revoke failure does not prevent local sign-out
+          }
+          revoked = true
+        } catch (error) {
+          if (error instanceof SessionEnded) {
+            revoked = error.deviceRevoked
+            // fall through to Phase 3 teardown
+          } else if (error instanceof SignInError) {
+            return false
+          } else {
+            throw error
+          }
+        }
+      }
+
+      // Phase 3: re-acquire lock - re-read stored credential, verify identity,
+      // then write marker, oweRevoke, beforeKeysDiscarded, clear
       try {
         return await locked(async () => {
-          let current: Credentials | null = null
-          let account: string | undefined
-          // #11065: the teardown below must never run after the store itself failed the read - a stalled keyring
-          // has been waited on once already, and its clear()/read() would only wait on it a second time. A read
-          // that answered with an unusable item (InvalidCredentialState) still gets the teardown, so it is cleared.
-          let readSettled = false
-          let storeUnavailable = false
-          let revoked = false
+          // Re-read the stored credential after network calls complete
+          let stored: Credentials | null = null
           try {
-            current = await store.readAuthoritative()
-            readSettled = true
-            if (current !== null) {
-              if (current.refreshState === "uncertain") return false
-              const access =
-                Date.parse(current.accessTokenExpiresAt) <= now()
-                  ? (await refreshed(current)).accessToken
-                  : current.accessToken
-              // Before the revoke, while `access` still works.
-              account = await unstampedAccount(current, access)
-              await request(`/v1/devices/${encodeURIComponent(current.device.id)}`, {
-                method: "DELETE",
-                headers: syncRequestHeaders(access),
-              })
+            stored = await store.read().catch(() => null)
+          } catch {
+            // store read error - continue with whatever we have
+          }
+
+          // Identity check: preserve credential written by a concurrent sign-in
+          if (current !== null && stored !== null) {
+            const sameIdentity =
+              stored.device?.id === current.device.id &&
+              stored.credentialGeneration === current.credentialGeneration
+            if (!sameIdentity) {
+              // Concurrent sign-in captured a different identity - preserve it
+              // Don't write signed-out marker, don't owe revoke, don't clear store
+              return false
             }
-            revoked = true
-            return revoked
-          } catch (error) {
-            if (error instanceof SessionEnded) {
-              revoked = error.deviceRevoked
-              return revoked
+          }
+
+          // Marker first: it only counts once the store is empty, so an unlocked reader never sees an empty store
+          // without it, and a failed marker write leaves the credentials in place instead of half-signing-out.
+          if (!storeUnavailable) {
+            if (current !== null) await writeSignedOutMarker(markerPath, current.device.id)
+            // #12281: an unconfirmed revoke is owed to the next sign-in here, before the keys go, so the device's
+            // sync principal still leaves the account keyring through the service's rotation on revoke.
+            // The owe is advice for the next sign-in: failing to record it never stops the keys from being discarded.
+            if (current !== null && !revoked) {
+              const device = current.device.id
+              await oweRevoke(owedPath, device, accountOfCredentials(current) ?? account).then(
+                (dropped) => {
+                  if (dropped > 0)
+                    log(
+                      `${dropped} older sign-out(s) this computer could not confirm will no longer be retried. Remove those devices from the Devices page of your OmO account.`,
+                    )
+                },
+                (error: unknown) =>
+                  log(
+                    `This sign-out could not be recorded for retry (${error instanceof Error ? error.message : String(error)}). Remove device ${device} from the Devices page of your OmO account.`,
+                  ),
+              )
             }
-            // A store failure of the initial read is the one storage error logout reports as
-            // store-unavailable (exit 9); store errors after a settled read keep the sign-out's own outcome.
-            if (!readSettled && error instanceof CredentialStoreError) {
-              storeUnavailable = true
-              throw error
+            // A refresh refusal inside this logout already cleared the store (and retired the pin).
+            if (stored !== null)
+              await beforeKeysDiscarded(
+                discardedOf(
+                  stored.accountId === undefined && current?.accountId !== undefined
+                    ? { ...stored, accountId: current.accountId }
+                    : stored,
+                  "logout",
+                ),
+              )
+            await store.clear()
+          }
+          return phaseError === null
+        })
+      } catch (error) {
+        if (error instanceof SessionEnded) {
+          // Phase 3: re-acquire lock - re-read stored credential, verify identity,
+          // then write marker, oweRevoke, beforeKeysDiscarded, clear
+          try {
+            let stored: Credentials | null = null
+            try {
+              stored = await store.read().catch(() => null)
+            } catch {
+              // store read error
             }
-            if (error instanceof SignInError) return false
-            throw error
-          } finally {
+
+            // Identity check: preserve credential written by a concurrent sign-in
+            if (current !== null && stored !== null) {
+              const sameIdentity =
+                stored.device?.id === current.device.id &&
+                stored.credentialGeneration === current.credentialGeneration
+              if (!sameIdentity) {
+                // Concurrent sign-in captured a different identity - preserve it
+                return false
+              }
+            }
+
             // Marker first: it only counts once the store is empty, so an unlocked reader never sees an empty store
             // without it, and a failed marker write leaves the credentials in place instead of half-signing-out.
             if (!storeUnavailable) {
-              await writeSignedOutMarker(markerPath, current?.device.id ?? null)
+              if (current !== null) await writeSignedOutMarker(markerPath, current.device.id)
               // #12281: an unconfirmed revoke is owed to the next sign-in here, before the keys go, so the device's
               // sync principal still leaves the account keyring through the service's rotation on revoke.
               // The owe is advice for the next sign-in: failing to record it never stops the keys from being discarded.
@@ -590,21 +687,27 @@ export function createSession(options: {
                     ),
                 )
               }
-              // A refresh refusal inside this logout already cleared the store (and retired the pin).
-              const stored = current === null ? null : await store.read().catch(() => current)
               if (stored !== null)
                 await beforeKeysDiscarded(
                   discardedOf(
-                    stored.accountId === undefined && account !== undefined
-                      ? { ...stored, accountId: account }
+                    stored.accountId === undefined && current?.accountId !== undefined
+                      ? { ...stored, accountId: current.accountId }
                       : stored,
                     "logout",
                   ),
                 )
               await store.clear()
             }
+          } catch {
+            // ignore
           }
-        })
+        }
+        if (phaseError !== null) {
+          if (phaseError instanceof SignInError) return false
+          throw phaseError
+        }
+        if (error instanceof SignInError) return false
+        throw error
       } finally {
         await deviceService?.forget()
       }
