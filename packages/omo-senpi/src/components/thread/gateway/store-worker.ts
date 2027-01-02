@@ -14,6 +14,7 @@ import { OPEN_STATES, WAKE_LEASE_MS } from "./constants"
 import { lockWaitExceeded } from "./lock-wait"
 import { gatewayDatabasePath, gatewayRootDirectory, gatewayWakeMarkerPath } from "./paths"
 import { isClaimantDead, processStartTime } from "./process-identity"
+import { createTranscriptScanCache } from "./transcript-scan"
 import { GatewaySchemaVersionError } from "./schema"
 import { isBusyError, Sql, type SqliteConnection, type SqlRow } from "./sql"
 import { readTargetBacklogs } from "./backlog"
@@ -1106,6 +1107,7 @@ async function open(request: { readonly config: GatewayStoreConfig; readonly now
     config,
     databasePath,
     self,
+    transcriptScans: createTranscriptScanCache(),
     stats: { writes: 0, marker_unlinks: 0, transactions: 0 },
     emit,
     hook: runHook,

@@ -281,6 +281,19 @@ const faults = {
     ["gen !== seen || !expires", "gen !== seen", "neverTakeLive", "commit"],
     ["if (holder !== 0) return endForHolder()", "if (false) return endForHolder()", "noSelfTakeOver", "commit"],
   ],
+  "claim-transcript-scan": [
+    [
+      "cacheInode !== fileInode || fileSize < cacheOffset || (fileSize === cacheOffset && cacheMtime !== fileMtime)",
+      "cacheInode !== fileInode",
+      "neverMissesRelease",
+      "sweep",
+    ],
+    ["if (unchanged) {", "if (false) {", "noRedundantRead", "sweep"],
+  ],
+  "claim-settlement": [
+    ["if (ttlExpired && !held)", "if (ttlExpired)", "heldNeverExpires", "carrierSweep"],
+    ["if (inTranscript) {", "if (false) {", "atMostOnceDelivery", "deliverQueued"],
+  ],
   "omo-native-rollback": [
     ["!present && !storeFlag && !allowMissing", "!present && !storeFlag", "coverageGate", "discover"],
     ["!present && !storeFlag && !allowMissing", "false", "coverageGate", "discover"],
