@@ -253,6 +253,45 @@ describe("a deferred start woken by the repository's first commit (#13702)", () 
     }
   })
 
+  test("#given logs/HEAD is written before the branch moves #when the first commit lands #then sync starts without the retry timer", async () => {
+    const { paths, projectDir } = await freshDevice()
+    git(projectDir, "init", "-q", paths.repo)
+    const opened: string[] = []
+    const sessionOpened = Promise.withResolvers<void>()
+    const runtime = realSpaceRuntime(opened)
+    const runner = createSyncRunner({
+      logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+      deferredRetryMs: 300_000,
+      // No runner timer ever fires: only the commit wake can start sync.
+      timers: { setTimeout: () => 0 as unknown as ReturnType<typeof setTimeout>, clearTimeout: () => undefined },
+      resolveSession: createDeviceSessionResolver({
+        source: countingSource().source,
+        pinDir: join(projectDir, "pins"),
+        loadRuntime: async () => ({
+          ...runtime,
+          openAccountSession: async (options) => {
+            const outcome = await runtime.openAccountSession(options)
+            sessionOpened.resolve()
+            return outcome
+          },
+        }),
+      }),
+    })
+    try {
+      // Force the race: the reflog is already on disk, and the branch has not moved yet.
+      mkdirSync(join(paths.repo, ".git", "logs"), { recursive: true })
+      writeFileSync(join(paths.repo, ".git", "logs", "HEAD"), "0000 1111 pending\n")
+      expect(repoHasCommit(paths.repo)).toBe(false)
+      await runner.acquire("agent", paths, { enabled: true }, { profile: null, projectDir })
+      expect(opened).toEqual([])
+      firstCommit(paths.repo)
+      await within(sessionOpened.promise, "first commit after logs/HEAD did not wake sync")
+      expect(opened).toHaveLength(1)
+    } finally {
+      await runner.release(paths.repo)
+    }
+  })
+
   test("#given logs/HEAD appears between the commit check and the watch #when the resolver arms its watch #then the deferral is already woken for an immediate retry", async () => {
     const { paths, projectDir } = await freshDevice()
     const opened: string[] = []

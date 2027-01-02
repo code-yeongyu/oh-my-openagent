@@ -383,6 +383,45 @@ test("watchPathCreated stop cancels the late re-check and ignores a stale callba
   expect(created).toBe(0)
 })
 
+test("watchPathCreated keeps watching when the target exists before the caller is ready", async () => {
+  const { target } = await missingTarget("omo-created-present-not-ready-")
+  mkdirSync(dirname(target), { recursive: true })
+  writeFileSync(target, "0000 1111 pending\n")
+  const timers = manualTimers()
+  let ready = false
+  let created = 0
+  let onDirectoryEvent: (() => void) | undefined
+  const directoryWatchers: ReturnType<typeof trackedWatcher>[] = []
+  const watchedDirs: string[] = []
+  const stop = watchPathCreated(
+    target,
+    () => {
+      created += 1
+    },
+    (dir, _options, listener) => {
+      watchedDirs.push(dir)
+      onDirectoryEvent = listener
+      const watcher = trackedWatcher()
+      directoryWatchers.push(watcher)
+      return watcher as unknown as FSWatcher
+    },
+    undefined,
+    { ...timers.options, ready: () => ready },
+  )
+  try {
+    expect(created).toBe(0)
+    expect(directoryWatchers.length).toBeGreaterThan(0)
+    expect(watchedDirs).toEqual([dirname(dirname(target))])
+    expect(onDirectoryEvent).toBeDefined()
+    ready = true
+    onDirectoryEvent?.()
+    expect(created).toBe(1)
+    expect(watcherAt(directoryWatchers, directoryWatchers.length - 1).closed()).toBe(1)
+  } finally {
+    stop()
+  }
+})
+
 test("watchPathCreated checks the caller's condition before waking on a state check", async () => {
   const { target } = await missingTarget("omo-created-ready-")
   const directoryWatchers: ReturnType<typeof trackedWatcher>[] = []

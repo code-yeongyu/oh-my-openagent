@@ -40,6 +40,16 @@ function nearestExisting(path: string): string {
   return dir
 }
 
+// Git writes logs/HEAD before the branch ref moves. A logs/ watch does not see that later ref update, so once the
+// reflog exists without a commit the watch moves up to `.git`.
+function directoryToWatch(target: string, ready: () => boolean): string {
+  if (existsSync(target) && !ready()) {
+    const gitDir = dirname(dirname(target))
+    if (existsSync(gitDir)) return gitDir
+  }
+  return nearestExisting(target)
+}
+
 /**
  * Calls `onCreated` once when `target` comes into existence while watched, and answers the stop. A target that already
  * exists when the watch is armed only fires when the caller asks for it (`fireIfPresent`); otherwise the caller's retry
@@ -86,6 +96,7 @@ export function watchPathCreated(
       if (stopped) return
       if (existsSync(target)) {
         if (ready()) created()
+        else arm()
         return
       }
       if (nearestExisting(target) !== dir) arm()
@@ -99,20 +110,22 @@ export function watchPathCreated(
   const handleEvent = (): void => {
     if (stopped) return
     cancelRecheck()
-    // A delivered event is a real change: wake even if the caller's condition cannot be read yet.
+    // A delivered event is a real change: wake once the caller is ready. If the reflog appeared
+    // before the branch moved, keep watching until that commit lands.
     if (existsSync(target)) {
-      created()
+      if (ready()) created()
+      else arm()
       return
     }
     arm()
   }
   const arm = (): void => {
     if (stopped) return
-    if (existsSync(target)) {
-      if (ready()) created()
+    if (existsSync(target) && ready()) {
+      created()
       return
     }
-    const dir = nearestExisting(target)
+    const dir = directoryToWatch(target, ready)
     if (watcher !== null && watchedDir === dir) return
     cancelRecheck()
     const previous = watcher
@@ -155,8 +168,11 @@ export function watchPathCreated(
   }
 
   if (existsSync(target)) {
-    if (options.fireIfPresent === true && ready()) created()
-    return stop
+    if (ready()) {
+      if (options.fireIfPresent === true) created()
+      return stop
+    }
+    // The reflog is already there and the branch has not moved: keep watching until the commit lands.
   }
   arm()
   return stop
