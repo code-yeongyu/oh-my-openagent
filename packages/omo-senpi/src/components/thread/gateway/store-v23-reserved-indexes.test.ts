@@ -100,14 +100,16 @@ test("#given a v22 store with 200 and 20,000 historical deliveries #when this bu
       expect(floorPlan).toContain("SEARCH deliveries USING COVERING INDEX deliveries_open_reserved_turn")
       expect(floorPlan).not.toContain("SCAN")
 
-      // The reconcile pass's open rows, in seq order: the state index plus a sort of the open rows,
+      // The reconcile pass's open rows, in seq order: the state index or v24's partial open-session index,
       // never the UNIQUE (target_durable_id, seq) walk over the whole history.
       const openPlan = explain(
         check,
         "SELECT * FROM deliveries WHERE target_durable_id = ? AND state IN ('queued', 'admitting', 'admitted') ORDER BY +seq",
         [target],
       )
-      expect(openPlan).toContain("deliveries_target_state_seq")
+      expect(openPlan).toMatch(
+        /SEARCH deliveries USING (?:COVERING )?INDEX deliveries_(?:target_state_seq|open_sessions)\b/,
+      )
       expect(openPlan).not.toContain("sqlite_autoindex")
       expect(openPlan).not.toContain("SCAN deliveries")
 

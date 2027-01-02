@@ -260,6 +260,12 @@
       "description": "Reject stale writes across wake releases, retry exhaustion and row recreation"
     },
     {
+      "id": "drain-wake-coalescing",
+      "spec": "specs/tla/drain-wake-coalescing.tla.ts",
+      "watch": ["packages/omo-senpi/src/components/thread/gateway/drain.ts"],
+      "description": "Share wakes before a drain starts and keep the next pass for messages arriving during it"
+    },
+    {
       "id": "wake-probe",
       "spec": "specs/tla/wake-probe.tla.ts",
       "watch": [
