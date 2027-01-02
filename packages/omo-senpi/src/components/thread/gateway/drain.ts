@@ -228,9 +228,19 @@ export function createInboxDrain(options: InboxDrainOptions): InboxDrain {
   // until a pass gets through. Nothing holds the store worker between attempts.
   let retry: ReturnType<typeof setTimeout> | undefined
   let stopped = false
+  // The pass that has not begun yet, if any. Wakes arrive two to six at a time when an answer starts
+  // and when messages land (#18164), and a pass reads the store only once it begins, so every wake
+  // that arrives before then is served by that one pass and shares its result. A wake that arrives
+  // while a pass is running queues the next one, which later wakes share the same way.
+  let pending: Promise<InboxDrainResult> | undefined
 
   function run(): Promise<InboxDrainResult> {
-    const next = chain.then(pass)
+    if (pending !== undefined) return pending
+    const next = chain.then(() => {
+      pending = undefined
+      return pass()
+    })
+    pending = next
     chain = next.catch(() => undefined)
     next.then(
       () => {

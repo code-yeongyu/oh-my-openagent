@@ -17,3 +17,11 @@ Makes sure this device's OmO device service is installed and connected when an i
 - The operator daemon registers at extension load, before any session exists, so a daemon the service cold-starts has an endpoint (#13037). It takes the agent directory from `SENPI_RPC_HOST_DAEMON_DIR` when that names a registry.
 - Run it inside `processScope`, the `AsyncResource` captured at the top level of `index.ts`. Senpi's per-session handle ledger would otherwise own its socket, watcher and timers and close them with the session. Do not move that capture into the sidecar, which inherits the ledger context of the session that imports it.
 - Connection, retry and re-registration logic lives in `startAgentDirRegistrant` in `packages/device-service-core`.
+
+## Terms question (`terms-notice.ts`, `terms-dialog.ts`)
+
+- Asked only in an attended interactive terminal, once per process, after the first paint. The service decides with `mustAsk`; a failed or slow check is silent.
+- The summary is the service's text, cleaned by `terminalText` and bounded. Never put Terms wording in the code.
+- It opens only when the composer holds the keyboard and the editor is empty and idle, so it never replaces a selector.
+- A move counts only after `QUIET_MS` since the first paint and since the key before it. Enter confirms only a choice already painted. Every other key keeps Later.
+- Only Accept sends a PUT, with the version shown. The PUT has its own timeout and is not cut off by a session switch.
