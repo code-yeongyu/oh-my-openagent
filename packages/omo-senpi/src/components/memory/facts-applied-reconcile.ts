@@ -6,7 +6,6 @@ import {
   getPidLiveness,
   getProcessStartIdentity,
   type MemoryIdentity,
-  type StrandedWorktreeSwapError,
 } from "@oh-my-opencode/memory-core"
 
 import type { ComponentLogger } from "../../extension/types"
@@ -69,7 +68,8 @@ export async function reconcileAppliedFactsBatches(options: {
       }
       outcome = applied.outcome
     } catch (error) {
-      if ((error as Partial<StrandedWorktreeSwapError>).waiting) {
+      if (error instanceof Error && "waiting" in error && error.waiting === true) {
+        options.logger?.warn(error.message, { batchId: name })
         active = true
         continue
       }

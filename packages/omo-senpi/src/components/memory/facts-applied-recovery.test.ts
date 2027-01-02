@@ -146,6 +146,31 @@ describe("facts/applied recovery envelopes", () => {
     expect(await readdir(join(identity.paths.facts, "applied"))).toEqual([])
   }, 60_000)
 
+  test("#given a kept Git lock #when maintenance runs #then it warns and waits for a later pass to commit once", async () => {
+    const { root, identity, repo } = await memory()
+    const batchId = await halfWrittenBatch(identity, repo)
+    const envelope = join(identity.paths.facts, "applied", batchId)
+    const ledger = join(envelope, "ledger.json")
+    const lock = join(repo.dir, ".git", "HEAD.lock")
+    await writeFile(lock, "")
+
+    for (const pass of [1, 2]) {
+      const result = await runChild(root)
+      expect(result.code, `maintenance pass ${pass}: ${result.output}`).toBe(3)
+      expect(result.output).toContain(`/memory unlock ${lock}`)
+      expect(existsSync(lock)).toBe(true)
+      expect(JSON.parse(await readFile(ledger, "utf8")).applyRecovery).toBeDefined()
+      expect(await batchCommits(repo, batchId)).toBe(0)
+    }
+
+    await rm(lock)
+    expect(await runChild(root)).toEqual({ code: 0, output: "" })
+    expect(existsSync(envelope)).toBe(false)
+    expect(await runChild(root)).toEqual({ code: 0, output: "" })
+    expect(await batchCommits(repo, batchId)).toBe(1)
+    expect(await repo.status()).toBe("")
+  })
+
   test.each(["missing", "outdated"])(
     "#given a half-written batch and a %s lazy runtime #when memory is reconciled #then it waits, and a working runtime finishes it",
     async (runtime) => {

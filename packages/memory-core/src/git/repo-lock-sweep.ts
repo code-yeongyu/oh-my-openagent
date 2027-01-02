@@ -47,6 +47,7 @@ const KEPT_REASON_TEXT: Record<KeptGitLockReason, string> = {
 // A stranded git-internal lock is reported, never removed, unless every gate proves it is debris:
 // the file may belong to a LIVE writer whose fd is already closed (omo #10199 review HIGH 1).
 export class StrandedGitLockError extends GitError {
+  readonly waiting = true
   readonly paths: readonly string[]
 
   constructor(readonly kept: readonly KeptGitLock[]) {
