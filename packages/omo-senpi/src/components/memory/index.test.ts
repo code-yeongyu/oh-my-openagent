@@ -87,7 +87,7 @@ describe("createMemoryComponent", () => {
     expect(fallbackResolved).toEqual(memorySettings())
   })
 
-  test("#given disabled config or a global/component disable flag #when registered #then the host registration surface is byte-identical", () => {
+  test("#given disabled config or a global/component disable flag #when registered #then only the memory switch keeps the session start handler", () => {
     for (const scenario of [
       { memory: memorySettings({ enabled: false }), flags: {} },
       { memory: memorySettings(), flags: { "omo-senpi-disabled": true } },
@@ -98,8 +98,13 @@ describe("createMemoryComponent", () => {
 
       createMemoryComponent({ loadConfig: () => loadedMemoryConfig(scenario.memory) }).register(pi, ctx)
 
-      expect({ handlers: pi.handlers, tools: pi.tools, commands: pi.commands, renderers: pi.entryRenderers }).toEqual({
-        handlers: [],
+      expect({
+        handlers: pi.handlers.map((h) => h.event),
+        tools: pi.tools,
+        commands: pi.commands,
+        renderers: pi.entryRenderers,
+      }).toEqual({
+        handlers: scenario.flags["omo-senpi-disabled"] ? [] : ["session_start"],
         tools: [],
         commands: [],
         renderers: [],

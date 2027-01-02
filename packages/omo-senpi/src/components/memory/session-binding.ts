@@ -18,6 +18,7 @@ import {
   createMemoryBinding,
   isMemorySessionBinding,
   latestMemoryBinding,
+  activeMemoryBinding,
   type MemorySessionBinding,
 } from "./binding"
 import { logBindReconcileFailure } from "./bind-reconcile-log"
@@ -37,7 +38,7 @@ export type SessionSurface = {
    * closed retries on every `before_agent_start`, and a full-history read there re-parsed the whole
    * transcript each turn (senpi#3110, #15434).
    */
-  readonly readLatestBinding: () => Promise<MemorySessionBinding | undefined>
+  readonly readLatestBinding: (activeOnly?: boolean) => Promise<MemorySessionBinding | undefined>
   readonly id: string
   readonly ui?: SessionUi
   readonly hasUI?: boolean
@@ -79,6 +80,12 @@ export type SessionBinder = (
   options: { readonly existing: SessionState | undefined; readonly verifyRepository: boolean },
 ) => Promise<void>
 
+export async function markMemoryOff(pi: MemoryExtensionAPI, surface: SessionSurface, now: () => number): Promise<void> {
+  if (await surface.readLatestBinding(true)) {
+    pi.appendEntry(MEMORY_BINDING_CUSTOM_TYPE, { enabled: false, at: now() }, { startupBookkeeping: true })
+  }
+}
+
 export function createSessionBinder(deps: SessionBinderDeps): SessionBinder {
   const { pi, ctx, env, now, cwd, loadConfig, sessions, wiring, syncRunner } = deps
   return async (
@@ -95,7 +102,7 @@ export function createSessionBinder(deps: SessionBinderDeps): SessionBinder {
       ...(surface.ui === undefined ? {} : { ui: surface.ui }),
     }
     sessions.set(surface.id, state)
-    if (!state.enabled) return
+    if (!state.enabled) return markMemoryOff(pi, surface, now)
 
     // The identity belongs to the SESSION's workspace, not to whatever directory the host
     // process happens to sit in: one shared host serves sessions from many workspaces (#8556).
@@ -189,9 +196,11 @@ export function readSessionSurface(value: unknown): SessionSurface {
   const getSessionId = manager?.getSessionId
   const reduceHistory = manager?.reduceHistory
   const id = typeof getSessionId === "function" ? Reflect.apply(getSessionId, manager, []) : "unknown-session"
-  const readLatestBinding = async (): Promise<MemorySessionBinding | undefined> => {
+  const readLatestBinding = async (activeOnly = false): Promise<MemorySessionBinding | undefined> => {
     if (typeof reduceHistory !== "function") return undefined
-    const latest: unknown = await Reflect.apply(reduceHistory, manager, [latestMemoryBinding])
+    const latest: unknown = await Reflect.apply(reduceHistory, manager, [
+      activeOnly ? activeMemoryBinding : latestMemoryBinding,
+    ])
     return isMemorySessionBinding(latest) ? latest : undefined
   }
   const ui = isSessionUi(value.ui) ? value.ui : undefined
