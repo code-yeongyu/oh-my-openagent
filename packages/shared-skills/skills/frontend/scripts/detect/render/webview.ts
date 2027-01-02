@@ -9,6 +9,20 @@ import { insertAfterProlog } from "./probe-placement"
 import { CONTENT_STRESS_SCRIPT, RenderError, type RenderRequest, type RenderTarget, type Renderer } from "./renderer"
 
 const MAX_ELEMENTS = 20_000
+const KERNEL_BUN = Symbol.for("senpi.kernel.bun")
+
+function isWebViewConstructor(value: unknown): value is typeof Bun.WebView {
+  return typeof value === "function"
+}
+
+function resolveWebView(): typeof Bun.WebView {
+  const kernelBun: unknown = Reflect.get(globalThis, KERNEL_BUN)
+  if (typeof kernelBun === "object" && kernelBun !== null) {
+    const candidate: unknown = Reflect.get(kernelBun, "WebView")
+    if (isWebViewConstructor(candidate)) return candidate
+  }
+  return Bun.WebView
+}
 const SETTLE_FRAMES =
   "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))"
 
@@ -46,7 +60,8 @@ export function createWebViewRenderer(options: { readonly backend?: "webkit" | "
   return {
     async render(request: RenderRequest): Promise<PageSnapshot> {
       const label = request.target.kind === "url" ? request.target.url : "inline html"
-      const view = new Bun.WebView({
+      const WebView = resolveWebView()
+      const view = new WebView({
         width: request.viewport.width,
         height: request.viewport.height,
         ...(options.backend ? { backend: options.backend } : {}),
