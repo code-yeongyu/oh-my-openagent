@@ -2628,6 +2628,14 @@ jobs:
           else
             release_verify
           fi
+      - name: List the verified files (rehearsal branch only)
+        if: inputs.dry_run
+        run: cd upload && sha256sum SHA256SUMS *.tgz release-npm-publish.sh | sort -k2
+      - name: Fail the first attempt on purpose (rehearsal branch only)
+        if: inputs.dry_run && github.run_attempt == 1
+        run: |
+          echo "::error::Deliberate failure after a good verification, to prove the rerun"
+          exit 1
       - name: Check standalone npm integrity
         if: inputs.dry_run != true
         env:
