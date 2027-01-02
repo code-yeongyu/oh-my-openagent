@@ -1226,12 +1226,11 @@ jobs:
           RUNTIME_TOUCHING: ${{ needs.ci-mode.outputs.runtime_touching }}
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/ci-macos-status.sh
 
-  # Windows root shard 1 as two parallel jobs (#14942). One job ran omo-opencode + memory-core in one process for
-  # 37-48 min (runs 45475381113, 45484013255, 45487529817), ~42 of them in memory-core. The cut is the macOS 1a/1b cut,
-  # measured on those Windows runs: part a runs memory-core's sync and memfs trees (19-25 min of file time), part b runs
-  # omo-opencode, still in one process (global zauc mocks), plus the rest of memory-core through bunfig.root-shard-1b.toml
-  # (18-22 min). Each part writes a Bun timing record; windows-test-1-status checks that a + b ran every shard-1 file
-  # exactly once. The DACL user and the LSP daemon tests stay in shard 2, whose tests use them.
+  # Windows root shard 1 (#14942, #18282). Part a runs sync and memfs. Part b keeps omo-opencode in one process
+  # for its global zauc mocks and runs the remaining memory-core files. Part c runs reflection on its own.
+  # Before the split, job 164275412957 spent 38 of 57 minutes in reflection. With fewer Git launches we estimate
+  # 18 minutes for b and 31 minutes for c at that runner's speed, including about 3 minutes of setup per job.
+  # windows-test-1-status checks all three timing records against the unsplit suite.
   test-windows-1:
     name: test-windows-1 (${{ matrix.part }})
     needs: [ci-mode]
@@ -1241,7 +1240,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [a, b]
+        part: [a, b, c]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -1262,7 +1261,7 @@ jobs:
         run: bun run script/remove-stale-self-package-tests.ts
 
       # Git Bash sets SHELL/MSYSTEM on Windows, which makes process-platform tests observe sh instead of the native
-      # PowerShell/cmd execution path, so both parts run under pwsh.
+      # PowerShell/cmd execution path, so all three parts run under pwsh.
       - name: Run root test shard 1a with Windows telemetry
         id: root-tests-windows-1a
         if: matrix.part == 'a'
@@ -1297,7 +1296,24 @@ jobs:
             -ArtifactDirectory $telemetryDirectory `
             -Invocation "shard-1b" `
             -TimingRecord `
-            -TestArguments @("--config=bunfig.root-shard-1b.toml", "test", "packages/omo-opencode", "packages/memory-core")
+            -TestArguments @("--config=bunfig.root-shard-1b.windows.toml", "test", "packages/omo-opencode", "packages/memory-core")
+
+      - name: Run root test shard 1c with Windows telemetry
+        id: root-tests-windows-1c
+        if: matrix.part == 'c'
+        shell: pwsh
+        env:
+          WINDOWS_TEST_SHARD: 1/2
+          OMO_GIT_TIMEOUT_DIAGNOSTICS_DIR: ${{ runner.temp }}/git-timeout-diagnostics
+          GIT_TRACE2_PERF: ${{ runner.temp }}/git-trace2
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:GIT_TRACE2_PERF | Out-Null
+          $telemetryDirectory = Join-Path $env:RUNNER_TEMP "windows-root-test-telemetry"
+          & .github/scripts/windows-ci-telemetry.ps1 `
+            -ArtifactDirectory $telemetryDirectory `
+            -Invocation "shard-1c" `
+            -TimingRecord `
+            -TestArguments @("test", "./packages/memory-core/src/reflection")
 
       - name: Upload Windows post-test telemetry
         if: always()
@@ -1362,7 +1378,7 @@ jobs:
         shell: bash
         env:
           LEG_JOB_STATUS: ${{ job.status }}
-          TEST_OUTCOMES: ${{ steps.root-tests-windows-1a.outcome }} ${{ steps.root-tests-windows-1b.outcome }}
+          TEST_OUTCOMES: ${{ steps.root-tests-windows-1a.outcome }} ${{ steps.root-tests-windows-1b.outcome }} ${{ steps.root-tests-windows-1c.outcome }}
           RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
           FULL_MATRIX: ${{ needs.ci-mode.outputs.windows_matrix }}
         run: node script/ci-leg-tests-guard.mjs --os windows-latest --job-status "$LEG_JOB_STATUS" --outcomes "$TEST_OUTCOMES" --run-heavy "$RUN_HEAVY" --full-matrix "$FULL_MATRIX"
@@ -1374,12 +1390,12 @@ jobs:
           JOB_SUMMARY_TITLE: Root test shard 1${{ matrix.part }} (windows-latest)
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Part a runs memory-core's sync and memfs trees; part b runs omo-opencode in one process plus the rest of memory-core.
+            - Part a runs sync and memfs. Part b runs omo-opencode in one process and the remaining memory-core files. Part c runs reflection.
             - Uploads the JUnit report, telemetry and the Bun timing record that `test (windows-latest, 1/2)` checks for coverage.
-          JOB_SUMMARY_NEXT: Open the first failing test; `test (windows-latest, 1/2)` reports both parts.
+          JOB_SUMMARY_NEXT: Open the first failing test; `test (windows-latest, 1/2)` reports all three parts.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
-  # The required test (windows-latest, 1/2) context, reported from Linux like the macOS ones: passes only when both
+  # The required test (windows-latest, 1/2) context, reported from Linux like the macOS ones: passes only when all three
   # test-windows-1 parts passed and their timing records run every shard-1 file exactly once, and fails closed when the
   # parts did not run although the classifier asked for the full matrix.
   windows-test-1-status:

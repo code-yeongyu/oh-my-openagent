@@ -4,26 +4,18 @@ import { existsSync, mkdir, rm } from "@oh-my-opencode/memory-core/fs"
 
 import {
   GitMemoryRepo,
-  LockContentionError,
-  DEFAULT_AGREEMENTS_POLICY,
-  queueAgreementRefusals,
-  type AgreementRefusal,
   buildDefaultSeedFiles,
   createLockRecord,
-  findFactsBatchReceipt,
   getProcessStartIdentity,
-  isUnappliedStaleFactsRecovery,
   memoryWriterLockPath,
-  validateFactsRecovery,
   withLock,
   type AgreementEvent,
-  type AgreementExtractionRecord,
+  type FactsBatch,
   type AgreementsPolicy,
   type FactsApplyRecovery,
   type FactsExtractionRecord,
   type FactsPeopleRouting,
   type MemoryIdentity,
-  type parseFactsExtractionJsonl,
 } from "@oh-my-opencode/memory-core"
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
 
@@ -149,12 +141,13 @@ export function resolveFactsPeopleRouting(config: OmoConfig, identity: string): 
   }
 }
 
-type ClaimedApplyOptions = {
+type Extraction = Pick<FactsBatch, "records" | "agreements">
+
+type ClaimedApplyOptions = Extraction & {
   readonly runDir: string
   readonly ledger: FactsRunLedger
   readonly repo: GitMemoryRepo
-  readonly records: ReturnType<typeof parseFactsExtractionJsonl>
-  readonly agreements?: readonly AgreementExtractionRecord[]
+  readonly recheck?: () => Promise<Extraction>
   readonly agreementsPolicy?: AgreementsPolicy
   readonly people: FactsPeopleRouting
   readonly identity: MemoryIdentity
@@ -172,7 +165,7 @@ export async function applyFactsWithRetries(
     try {
       return await options.withWriterLock(async () => applyClaimed(options), attempt)
     } catch (error) {
-      if (!(error instanceof LockContentionError)) throw error
+      if (!(error instanceof Error) || error.name !== "LockContentionError") throw error
       if (attempt === WRITER_ATTEMPTS) {
         options.logger?.warn("facts extractor memory-write lock exhausted", { runId: options.ledger.runId })
         return undefined
@@ -185,10 +178,14 @@ export async function applyFactsWithRetries(
 }
 
 /** Without its lazy part, for example during an update, a write already planned waits and keeps its recovery. */
-async function loadFactsRuntime(planned: FactsApplyRecovery | undefined) {
+export async function loadFactsRuntime(planned?: FactsApplyRecovery) {
   try {
     const runtime = await import("#omo-memory-commands-runtime")
-    if (typeof runtime.applyFactsRecovery !== "function") throw new TypeError("The memory runtime is outdated")
+    if (
+      typeof runtime.applyFactsUnderLock !== "function" ||
+      typeof runtime.factsRun?.prepareFactsExtraction !== "function"
+    )
+      throw new TypeError("The memory runtime is outdated")
     return runtime
   } catch (error) {
     if (planned === undefined) throw error
@@ -199,78 +196,36 @@ async function loadFactsRuntime(planned: FactsApplyRecovery | undefined) {
 }
 
 async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
-  const receipt = await findFactsBatchReceipt(options.repo, options.ledger.batchId)
-  if (receipt !== undefined)
-    return {
-      outcome: "committed",
-      sha: receipt.sha,
-      affectedPaths: await receiptPaths(options.repo, receipt.sha, options.ledger.batchId),
-    }
-  const agreements = options.agreements ?? []
-  const batch = {
-    batchId: options.ledger.batchId,
-    records: options.records,
-    ...(agreements.length === 0 ? {} : { agreements }),
-  }
-  let recovery: FactsApplyRecovery | undefined = options.ledger.applyRecovery
-  if (recovery !== undefined) validateFactsRecovery(recovery, batch)
-  const { planFactsMutation, FactsPlanParentDirtyError, applyFactsRecovery } = await loadFactsRuntime(recovery)
-  // A stored plan from an older HEAD that wrote nothing is re-planned, never left to fail for good (#15417).
-  if (recovery === undefined || (await isUnappliedStaleFactsRecovery(options.repo, recovery))) {
-    // Capacity may have changed after extraction, or this may be a recovered run.
-    const refusals: AgreementRefusal[] = []
-    const policy = options.agreementsPolicy ?? DEFAULT_AGREEMENTS_POLICY
-    try {
-      recovery = await planFactsMutation(
-        options.repo,
-        batch,
-        options.people,
-        (tie) =>
-          options.logger?.warn("facts person alias tie resolved by slug order", {
-            alias: tie.alias,
-            slugs: tie.slugs.join(","),
-            chosen: tie.chosen,
-          }),
-        policy,
-        (event) => {
-          logAgreementEvent(options.logger, options.ledger.batchId, event)
-          if (event.kind === "refused")
-            refusals.push({ text: event.text, maxItems: policy.maxItems, eventKey: event.eventKey })
-        },
-      )
-    } catch (error) {
-      if (error instanceof FactsPlanParentDirtyError) return { outcome: "parent_dirty", detail: error.message }
-      throw error
-    }
-    await queueAgreementRefusals(
-      { noticesDir: options.identity.paths.notices, locksDir: options.identity.paths.locks },
-      refusals,
-    )
-    if (recovery.paths.length === 0) return { outcome: "unchanged" }
-    await updateRunLedger(`${options.runDir}/ledger.json`, {
-      headBeforeApply: recovery.headBeforeApply,
-      applyRecovery: recovery,
-    })
-  }
-  const result = await applyFactsRecovery(
-    options.repo,
-    recovery,
-    options.records.length + agreements.length,
+  const { repo, ledger, identity, people, logger } = options
+  const { applyFactsUnderLock } = await loadFactsRuntime(ledger.applyRecovery)
+  const { records, agreements } = !ledger.applyRecovery && options.recheck ? await options.recheck() : options
+  const result = await applyFactsUnderLock(
+    repo,
+    { batchId: ledger.batchId, records, ...(agreements && { agreements }) },
+    { agentId: identity.id, authorName: "Facts Extractor" },
     {
-      agentId: options.identity.id,
-      authorName: "Facts Extractor",
-    },
-    {
-      batch,
-      agreementsPolicy: options.agreementsPolicy,
-      publishRecovery: async (next) => {
-        await updateRunLedger(`${options.runDir}/ledger.json`, { applyRecovery: next })
+      people,
+      ...(ledger.applyRecovery && { recovery: ledger.applyRecovery }),
+      ...(options.agreementsPolicy && { agreements: options.agreementsPolicy }),
+      onAliasTie: (tie) =>
+        logger?.warn("facts person alias tie resolved by slug order", {
+          alias: tie.alias,
+          slugs: tie.slugs.join(","),
+          chosen: tie.chosen,
+        }),
+      onAgreementEvent: (event) => logAgreementEvent(logger, ledger.batchId, event),
+      publishRecovery: async (applyRecovery) => {
+        await updateRunLedger(`${options.runDir}/ledger.json`, {
+          headBeforeApply: applyRecovery.headBeforeApply,
+          downgradedReceipts: records.flatMap(({ receipt }, i) =>
+            receipt?.source === "agent" && receipt.downgraded ? [i] : [],
+          ),
+          applyRecovery,
+        })
       },
     },
   )
-  return result.outcome === "parent_dirty"
-    ? result
-    : { outcome: "committed", sha: result.sha, affectedPaths: result.affectedPaths }
+  return result.outcome === "no_facts" ? { outcome: "unchanged" } : result
 }
 
 function logAgreementEvent(logger: ComponentLogger | undefined, batchId: string, event: AgreementEvent): void {
@@ -291,12 +246,6 @@ function logAgreementEvent(logger: ComponentLogger | undefined, batchId: string,
       logger?.warn("agreement reaffirm ignored: the agreement is no longer in the ledger", { batchId, id: event.id })
       return
   }
-}
-
-// A batch answered from its receipt (a retried client batchId) reports the paths that commit wrote.
-async function receiptPaths(repo: GitMemoryRepo, sha: string, batchId: string): Promise<readonly string[]> {
-  const commits = await repo.log({ includePaths: true, grep: [`Omo-Facts-Batch: ${batchId}`] })
-  return commits.find((commit) => commit.sha === sha)?.paths ?? []
 }
 
 function delay(_attempt: number, milliseconds: number): Promise<void> {

@@ -114,6 +114,44 @@ test("#given a parked session whose folder is gone #when opened with a workspace
     expect(host.frames.find(({ frame }) => frame.type === "open_session")?.frame).toMatchObject({ cwd: host.root })
   }))
 
+test("#given a session that runs #when opened with the folder it runs in, by any path to it #then its handle is answered", () =>
+  withContractHost({}, async (host) => {
+    const link = join(host.root, "link")
+    symlinkSync(host.root, link, "junction")
+    for (const workspace of [host.root, join(host.root, "sessions", ".."), link]) {
+      mkdirSync(join(host.root, "sessions"), { recursive: true })
+      expect((await valueOf(clientOn(host).sessions.open({ device: "local", session: ID, workspace }))).thread).toBe(
+        local,
+      )
+    }
+    expect(host.frames.map(({ frame }) => frame.type)).not.toContain("open_session")
+  }))
+
+test("#given a session that runs #when opened with another folder and a first message #then it is refused with the folder it runs in, and nothing is sent", () =>
+  withContractHost({}, async (host) => {
+    const other = join(host.root, "other")
+    mkdirSync(other)
+    writeFileSync(join(host.root, "file"), "")
+    const open = (workspace: string) =>
+      clientOn(host).sessions.open({ device: "local", session: ID, workspace, first: { text: "private" } })
+    expect(await open(other)).toMatchObject({
+      code: "invalid_arguments",
+      details: { reason: "session_running_elsewhere", cwd: host.root },
+    })
+    expect(await open(join(host.root, "gone"))).toMatchObject({ details: { reason: "folder_missing" } })
+    expect(await open(join(host.root, "file"))).toMatchObject({ details: { reason: "not_a_directory" } })
+    // A link in the middle: the way back up starts where it leads, not where it lies.
+    mkdirSync(join(other, "child"))
+    symlinkSync(join(other, "child"), join(host.root, "into-other"), "junction")
+    if (process.platform !== "win32")
+      expect(await open(`${host.root}/into-other/..`)).toMatchObject({
+        details: { reason: "session_running_elsewhere" },
+      })
+    const sent = host.frames.map(({ frame }) => frame.type)
+    expect(sent).not.toContain("open_session")
+    expect(sent).not.toContain("prompt")
+  }))
+
 test("#given an open that names a session #when it also carries a new session's settings #then it is refused by field", () =>
   withContractHost({}, async (host) => {
     expect(

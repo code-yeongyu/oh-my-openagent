@@ -1,7 +1,7 @@
 import { lstat, readFile, unlink, writeFile } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
-import { quoteUnsafeDescription, type ReflectionWorktree } from "@oh-my-opencode/memory-core"
+import { isAgreementFile, quoteUnsafeDescription, type ReflectionWorktree } from "@oh-my-opencode/memory-core"
 
 import { CHILD_CONFINEMENT_LOADED_FILENAME } from "./child-write-confinement"
 
@@ -28,6 +28,7 @@ export async function commitReflectionChildEdits(
   worktree: ReflectionWorktree,
   input: {
     readonly runDir: string
+    readonly onEmptiedNotes?: (paths: readonly string[]) => Promise<void>
     readonly agentId: string
     readonly kind: "reflection" | "dream"
     /** The one document the run may change: a message file an earlier run committed is not its to remove. */
@@ -38,15 +39,19 @@ export async function commitReflectionChildEdits(
   if ((await readOptional(join(input.runDir, CHILD_CONFINEMENT_LOADED_FILENAME))) === null) {
     return failed("the child's guard", "it was not in force, so none of this run's edits are kept")
   }
-  const status = await git(worktree, ["status", "--porcelain=v1", "-z", "--untracked-files=all"])
+  const status = await git(worktree, ["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"])
   if (status.code !== 0) return failed("git status", status.stderr)
   const paths = porcelainPaths(status.stdout)
+  if (paths.some(({ path }) => isAgreementFile(path)))
+    return failed("ledger screening", "child changed after screening")
   if (paths.length === 0) return { status: "untouched" }
   const misplaced = await takeMisplacedMessage(worktree.dir, paths, input.targetDoc !== undefined)
   const restore = [...misplaced.restore]
   for (const { path, isNew } of paths) {
     if ((await settleEdit(join(worktree.dir, path), path, isNew)) === "emptied") restore.push(path)
   }
+  const emptied = restore.filter((path) => path.endsWith(".md"))
+  if (emptied.length > 0) await input.onEmptiedNotes?.(emptied)
   if (restore.length > 0) {
     const restored = await git(worktree, ["--literal-pathspecs", "checkout", "-q", "HEAD", "--", ...restore])
     if (restored.code !== 0) return failed("git checkout", restored.stderr)
@@ -55,7 +60,7 @@ export async function commitReflectionChildEdits(
   if (added.code !== 0) return failed("git add", added.stderr)
   const staged = await git(worktree, ["diff", "--cached", "--quiet"])
   if (staged.code === 0) return { status: "untouched" }
-  const message = await childMessage(input.runDir, input.kind, misplaced.message)
+  const message = (await childMessage(input.runDir, misplaced.message)) || `chore(${input.kind}): update memory\n`
   const committed = await git(worktree, ["commit", "-q", "-F", "-", "--trailer", `Agent-ID: ${input.agentId}`], message)
   if (committed.code !== 0) return failed("git commit", committed.stderr || committed.stdout)
   return { status: "committed" }
@@ -135,7 +140,7 @@ async function takeMisplacedMessage(
   return { message, restore }
 }
 
-async function childMessage(runDir: string, kind: "reflection" | "dream", misplaced: string): Promise<string> {
+async function childMessage(runDir: string, misplaced: string): Promise<string> {
   const written = (await readOptional(join(runDir, CHILD_COMMIT_MESSAGE_FILENAME))) || misplaced
   const lines = written
     .slice(0, MAX_MESSAGE_CHARS)
@@ -143,7 +148,7 @@ async function childMessage(runDir: string, kind: "reflection" | "dream", mispla
     .split("\n")
     .filter((line) => !/^agent-id:/i.test(line.trim()))
   const message = lines.join("\n").trim()
-  return `${message || `chore(${kind}): update memory`}\n`
+  return message ? message + "\n" : ""
 }
 
 function git(worktree: ReflectionWorktree, argv: readonly string[], stdin?: string) {
@@ -162,4 +167,31 @@ function failed(step: string, stderr: string): ChildEditsCommit {
 function errorCode(error: unknown): string | undefined {
   if (!(error instanceof Error) || !("code" in error)) return undefined
   return typeof error.code === "string" ? error.code : undefined
+}
+
+// Snapshot the child's files intact, including an accidentally misplaced message.
+// Its text is read only to label the snapshot. The private index excludes these paths.
+export async function proposalChildInput(tree: ReflectionWorktree, runDir: string, agentId: string, saved: boolean) {
+  const input = { agentId, message: "", messagePaths: MISPLACED_MESSAGE_FILENAMES }
+  if (await gitAdministrationChanged(tree)) return input
+  if ((await readOptional(join(runDir, CHILD_CONFINEMENT_LOADED_FILENAME))) === null && !saved)
+    return {
+      status: "failed" as const,
+      detail: "The child's guard was not in force, so none of this run's edits are kept",
+    }
+  if (saved) return input
+  const status = await git(tree, ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all"])
+  if (status.code !== 0) return { status: "failed" as const, detail: status.stderr }
+  const edits = porcelainPaths(status.stdout)
+  for (const path of MISPLACED_MESSAGE_FILENAMES) {
+    if (!edits.some((edit) => edit.path === path)) continue
+    const file = join(tree.dir, path)
+    try {
+      if ((await lstat(file)).isFile()) input.message ||= await readFile(file, "utf8")
+    } catch (error) {
+      if (errorCode(error) !== "ENOENT") throw error
+    }
+  }
+  input.message = await childMessage(runDir, input.message)
+  return input
 }

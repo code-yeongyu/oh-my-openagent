@@ -41,13 +41,24 @@ export async function consumePendingReflectionCompletions(
   pending.sort((left, right) => Date.parse(right.finishedAt) - Date.parse(left.finishedAt))
 
   const cutoff = nowMs - COMPLETION_MAX_AGE_MS
-  const fresh = pending.filter((record) => Date.parse(record.finishedAt) >= cutoff)
-  const stale = pending.filter((record) => Date.parse(record.finishedAt) < cutoff)
+  const expired = (record: ReflectionCompletionRecord) =>
+    !record.notifyDirtyParent && Date.parse(record.finishedAt) < cutoff
+  const fresh = pending.filter((record) => !expired(record))
+  const stale = pending.filter(expired)
   const consumed: ReflectionCompletionRecord[] = []
   const collapsed: ReflectionCompletionRecord[] = []
   for (const [index, record] of fresh.entries()) {
-    if (index < DETAILED_DRAIN_LIMIT || (record.droppedCount ?? 0) > 0) {
-      consumed.push(await deliverReflectionCompletion(completionsDir, record, live))
+    if (
+      index < DETAILED_DRAIN_LIMIT ||
+      (record.droppedCount ?? 0) > 0 ||
+      (record.reason === "outdated_dream" && record.staleDreamCount === 3) ||
+      record.notifyDirtyParent
+    ) {
+      try {
+        consumed.push(await deliverReflectionCompletion(completionsDir, record, live))
+      } catch (error) {
+        live.logger?.warn("Could not deliver reflection completion", { runId: record.runId, error: describe(error) })
+      }
     } else {
       collapsed.push(record)
     }
@@ -55,9 +66,14 @@ export async function consumePendingReflectionCompletions(
 
   if (collapsed.length > 0) {
     live.api.appendEntry(REFLECTION_SUMMARY_ENTRY_TYPE, summarize(collapsed))
-    for (const record of collapsed) consumed.push(await markDelivered(completionsDir, record, live.sessionId))
   }
-  for (const record of stale) consumed.push(await markDelivered(completionsDir, record, live.sessionId))
+  for (const record of [...collapsed, ...stale]) {
+    try {
+      consumed.push(await markDelivered(completionsDir, record, live.sessionId))
+    } catch (error) {
+      live.logger?.warn("Could not deliver reflection completion", { runId: record.runId, error: describe(error) })
+    }
+  }
   return consumed
 }
 
@@ -66,11 +82,16 @@ export async function deliverReflectionCompletion(
   record: ReflectionCompletionRecord,
   live: ReflectionLiveSession,
 ): Promise<ReflectionCompletionRecord> {
-  const delivered = await markDelivered(completionsDir, record, live.sessionId)
+  const delivered = { ...record, delivery: deliveryFor(live.sessionId) }
   const recap =
     live.identityContext === undefined ? undefined : await readReflectionRecap(live.identityContext, delivered)
   live.api.appendEntry(REFLECTION_COMPLETION_ENTRY_TYPE, recap === undefined ? delivered : { ...delivered, recap })
+  await writeCompletionRecord(completionsDir, delivered)
   return delivered
+}
+
+function deliveryFor(sessionId: string): ReflectionCompletionRecord["delivery"] {
+  return { status: "consumed", sessionId, consumedAt: new Date().toISOString() }
 }
 
 async function markDelivered(
@@ -78,14 +99,7 @@ async function markDelivered(
   record: ReflectionCompletionRecord,
   sessionId: string,
 ): Promise<ReflectionCompletionRecord> {
-  const delivered: ReflectionCompletionRecord = {
-    ...record,
-    delivery: {
-      status: "consumed",
-      sessionId,
-      consumedAt: new Date().toISOString(),
-    },
-  }
+  const delivered = { ...record, delivery: deliveryFor(sessionId) }
   await writeCompletionRecord(completionsDir, delivered)
   return delivered
 }

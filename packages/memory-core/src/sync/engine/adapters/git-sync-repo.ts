@@ -6,10 +6,11 @@
 // `syncIndex` once the journal records the commit. A person's uncaptured edits elsewhere stay dirty
 // and unstaged.
 
-import { randomBytes } from "node:crypto"
+import { privateTree, commitTree, compareAndSwapHead, type TreeOptions } from "../../../git/private-index"
 import { join } from "node:path"
 
-import { existsSync, mkdir, rm } from "../../../fs/resilient"
+import { existsSync } from "../../../fs/resilient"
+import { gitPath } from "../../../git/git-dir"
 import { createNodeGitExec, type GitExec } from "../../../git/exec"
 import { withGitLockRetry } from "../../../git/config-lock"
 import { withStrandedGitLockRecovery } from "../../../git/repo-lock-sweep"
@@ -21,8 +22,6 @@ const TIMEOUT_MS = 60_000
 const CAS_ATTEMPTS = 5
 /** Reconciliation looks for its trailer among recent history only. */
 const TRAILER_SCAN = 1_000
-/** git could not create a lock file because one exists; a compare-and-swap miss is a different failure. */
-const LOCK_FILE_EXISTS = /unable to create '[^']*\.lock'/i
 /** Sync paths are item keys, never patterns: `:/`, `*`, `?` and `[` must name files, not match them. */
 const LITERAL = "--literal-pathspecs"
 
@@ -38,9 +37,8 @@ export interface GitSyncRepoOptions {
 export function createGitSyncRepo(options: GitSyncRepoOptions): SyncRepo {
   const { root } = options
   const exec = options.exec ?? createNodeGitExec()
-  const gitDir = join(root, ".git")
-  type RunExtras = { readonly env?: NodeJS.ProcessEnv; readonly stdin?: string; readonly indexFile?: string }
-  const run = async (argv: readonly string[], { env, stdin, indexFile }: RunExtras = {}): Promise<string> => {
+  const gitDir = gitPath(root, ".")
+  const run = async (argv: readonly string[], { env, stdin, indexFile }: TreeOptions = {}): Promise<string> => {
     const result = await exec.run(argv, {
       cwd: root,
       timeoutMs: TIMEOUT_MS,
@@ -59,35 +57,17 @@ export function createGitSyncRepo(options: GitSyncRepoOptions): SyncRepo {
     return result.code === 0 ? result.stdout.trim() : null
   }
   const treeOnto = async (parent: string | null, paths: readonly string[]): Promise<string> => {
-    const dir = join(gitDir, "omo-sync")
-    const index = join(dir, `index.${randomBytes(6).toString("hex")}`)
-    const inIndex = { indexFile: index }
-    await mkdir(dir, { recursive: true })
-    try {
-      await run(parent === null ? ["read-tree", "--empty"] : ["read-tree", parent], inIndex)
+    return privateTree(gitDir, run, parent, async (git, writeTree) => {
       // A path on disk is staged as is; a missing one is removed from the index if tracked and is a
       // no-op otherwise. `git add` on a path in neither HEAD nor the working tree exits 128, which
       // once wedged a device that received a create and a delete of a file it never had.
       const present: string[] = []
       const missing: string[] = []
       for (const path of paths) (existsSync(join(root, path)) ? present : missing).push(path)
-      if (present.length > 0) await withGitLockRetry(() => run([LITERAL, "add", "-A", "--", ...present], inIndex))
-      if (missing.length > 0)
-        await run([LITERAL, "rm", "--cached", "-q", "--ignore-unmatch", "--", ...missing], inIndex)
-      return await withGitLockRetry(() => run(["write-tree"], inIndex))
-    } finally {
-      await rm(index, { force: true })
-    }
-  }
-  const moveHead = async (commit: string, parent: string | null): Promise<boolean> => {
-    const moved = await exec.run(["update-ref", "-m", "omo-sync", "HEAD", commit, parent ?? "0".repeat(40)], {
-      cwd: root,
-      timeoutMs: TIMEOUT_MS,
+      if (present.length > 0) await withGitLockRetry(() => git([LITERAL, "add", "-A", "--", ...present]))
+      if (missing.length > 0) await git([LITERAL, "rm", "--cached", "-q", "--ignore-unmatch", "--", ...missing])
+      return writeTree()
     })
-    if (moved.code === 0) return true
-    if (LOCK_FILE_EXISTS.test(moved.stderr))
-      throw new SyncCommitError(`git update-ref failed (${moved.code}): ${moved.stderr.trim()}`)
-    return false
   }
   return {
     root,
@@ -105,15 +85,12 @@ export function createGitSyncRepo(options: GitSyncRepoOptions): SyncRepo {
       for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt += 1) {
         const parent = await head()
         const tree = await treeOnto(parent, paths)
-        const commit = await withGitLockRetry(() =>
-          run(["commit-tree", tree, ...(parent === null ? [] : ["-p", parent]), "-F", "-"], {
-            env: author,
-            stdin: message,
-          }),
-        )
+        const commit = await commitTree(run, tree, parent === null ? [] : [parent], message, author)
         // A lock file a crashed writer left behind goes through the same recovery as a memory write:
         // reclaimed when its owner is proven dead, otherwise surfaced as StrandedGitLockError.
-        const moved = await withStrandedGitLockRecovery(root, () => moveHead(commit, parent))
+        const moved = await withStrandedGitLockRecovery(root, () =>
+          compareAndSwapHead(exec, root, TIMEOUT_MS, "omo-sync", commit, parent),
+        )
         if (!moved) continue
         return commit
       }

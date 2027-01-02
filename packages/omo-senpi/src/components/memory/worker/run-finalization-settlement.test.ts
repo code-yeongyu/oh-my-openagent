@@ -1,14 +1,23 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { buildIdentityPaths, type MemoryIdentity, type ReservedRun } from "@oh-my-opencode/memory-core"
 
-import { writeRunJsonAtomic } from "./run-artifacts"
+import { finalizeRecordedOutcome } from "./run-finalization"
+import {
+  cleanupFinalizationFixtures,
+  finalizationFixture,
+  runReceiptCount,
+  startLedgerAfterReservation,
+} from "./run-finalization.test-support"
+import { reconcileReflectionRuns } from "./run-reconciliation"
+import { readRunJson, writeRunJsonAtomic } from "./run-artifacts"
 import { settleReservationRun } from "./run-finalization-settlement"
 import type { ReservationRunLedger } from "./reservation-run-ledger"
 
+afterEach(cleanupFinalizationFixtures)
 const roots: string[] = []
 afterEach(async () => Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))))
 
@@ -218,3 +227,33 @@ describe("run finalization settlement", () => {
     expect(Bun.file(join(runDir, "final.json")).size).toBe(0)
   })
 })
+
+test.each(["incomplete", "a directory"])(
+  "#given the notice file is %s #when a dream merges and two sessions reconcile #then the merge stands and the slot is free",
+  async (damage) => {
+    // given
+    const item = await startLedgerAfterReservation(await finalizationFixture(false))
+    const { identity, runDir, repo, store } = item
+    const ledger = { ...item.ledger, kind: "dream", trigger: "dream", origin: "manual" } as const
+    await writeRunJsonAtomic(join(runDir, "ledger.json"), ledger)
+    const notice = join(identity.paths.reflection, "dirty-parent.json")
+    if (damage === "incomplete") await writeFile(notice, "{")
+    else await mkdir(notice)
+    const context = { identity, reservation: store, now: Date.now }
+
+    // when
+    const result = await finalizeRecordedOutcome(context, runDir, ledger)
+    await reconcileReflectionRuns(context)
+    await reconcileReflectionRuns(context)
+
+    // then
+    expect(await readFile(join(repo.dir, "system/learned.md"), "utf8")).toContain("learned")
+    const sha = await repo.head()
+    expect(result?.completion).toMatchObject({ outcome: "merged", mergedCommitSha: sha })
+    expect(await readRunJson(join(runDir, "final.json"))).toMatchObject({ outcome: "merged", integrationSha: sha })
+    expect(await readRunJson(join(runDir, "ledger.json"))).toMatchObject({ finalizePhase: "settled" })
+    expect(await runReceiptCount(repo.dir)).toBe(1)
+    expect((await store.readState()).active).toBeUndefined()
+    if (damage === "incomplete") expect(await Bun.file(notice).exists()).toBe(false)
+  },
+)

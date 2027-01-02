@@ -63,6 +63,7 @@ export interface FactsRunLedger {
   readonly queued: readonly FactsQueuedKey[]
   readonly headBeforeApply?: string
   readonly applyRecovery?: FactsApplyRecovery
+  readonly downgradedReceipts?: readonly number[]
   readonly pid?: number
   readonly processStart?: string | null
   readonly childPid?: number

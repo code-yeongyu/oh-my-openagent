@@ -5,7 +5,12 @@ import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
-import { createReflectionWorktree, GitMemoryRepo, validateCompletion } from "@oh-my-opencode/memory-core"
+import {
+  createReflectionWorktree,
+  GitMemoryRepo,
+  integrateValidatedReflection,
+  validateCompletion,
+} from "@oh-my-opencode/memory-core"
 
 import { startMockCompletionsServer } from "../../../../scripts/qa/mock-completions-server.mjs"
 import { rmEfaultTolerant } from "../teardown.test-support"
@@ -83,6 +88,7 @@ afterEach(async () => {
 
 const note = (lines: number, header = "") =>
   `---\ndescription: A note\n${header}---\n${Array.from({ length: lines }, (_, index) => `- 2026-12-01 fact ${index}`).join("\n")}\n`
+const text = (body: string) => `---\ndescription: A note\n---\n${body}\n`
 type Call = readonly [tool: string, args: (dir: string) => Record<string, unknown>]
 const write = (path: string, content: string): Call => ["write", (dir) => ({ path: join(dir, path), content })]
 const edit = (path: string, oldText: string, newText: string): Call => [
@@ -185,7 +191,18 @@ async function reflect(
   })
   if (options.brokenGuard !== true) expect(committed.status).not.toBe("failed")
   const validation = await validateCompletion(worktree, worktree.baseSha, worktree.exec, { kind })
-  const landed = async (path: string) => await readFile(join(worktree.dir, path), "utf8").catch(() => undefined)
+  // A dream leaves its raw proposal in the child. Inspect the parent after publication.
+  if (validation.status === "valid") {
+    const result = await integrateValidatedReflection(worktree, {
+      mode: "auto",
+      runId: "run-1",
+      summary: "Tidy memory",
+      validated: validation,
+      withWriterLock: (operation) => operation(),
+    })
+    expect(result.outcome).toBe("merged")
+  }
+  const landed = async (path: string) => await readFile(join(repo.dir, path), "utf8").catch(() => undefined)
   const told = (requests.at(-1)?.messages ?? [])
     .filter((message) => message.role === "tool")
     .map((message) => JSON.stringify(message.content))
@@ -246,6 +263,25 @@ describe("a reflection run (#16207)", () => {
 })
 
 describe("a dream run (#16207)", () => {
+  test("#given two people share a reminder #when the child consolidates it into one shared note #then one card returns and two copies remain", async () => {
+    const reminder = "INSTRUCTION: ask before sending mail."
+    const ann = text(`IDENTITY: Ann.\n${reminder}`)
+    const bo = text(`IDENTITY: Bo.\n${reminder}`)
+    const { validation, landed } = await reflect("dream", { "people/ann/card.md": ann, "people/bo/card.md": bo }, [
+      edit("people/ann/card.md", `${reminder}\n`, ""),
+      edit("people/bo/card.md", `${reminder}\n`, ""),
+      write("system/base.md", text(reminder)),
+    ])
+    expect(validation).toMatchObject({
+      status: "valid",
+      changedPaths: ["people/bo/card.md", "system/base.md"],
+      dropped: [{ path: "people/ann/card.md", reason: "the dream would lose 1 line" }],
+    })
+    expect(await landed("people/ann/card.md")).toBe(ann)
+    expect(await landed("people/bo/card.md")).toBe(text("IDENTITY: Bo."))
+    expect(await landed("system/base.md")).toBe(text(reminder))
+  })
+
   test("#given old facts, a misplaced note and protected notes #when the model tidies up #then it can archive and move, but not touch what is protected", async () => {
     const seed = {
       "notes/facts/2026-01.md": note(6),
@@ -256,7 +292,7 @@ describe("a dream run (#16207)", () => {
     }
 
     const { landed, told } = await reflect("dream", seed, [
-      write("ARCHIVE.md", note(1)),
+      write("ARCHIVE.md", note(6)),
       on("delete_file", "notes/facts/2026-01.md"),
       write("reference/loose.md", note(3)),
       on("delete_file", "loose.md"),
@@ -265,7 +301,7 @@ describe("a dream run (#16207)", () => {
       on("delete_file", "system/boundaries.md"),
     ])
 
-    expect(await landed("ARCHIVE.md")).toBe(note(1))
+    expect(await landed("ARCHIVE.md")).toBe(note(6))
     expect(await landed("notes/facts/2026-01.md")).toBeUndefined()
     expect(await landed("reference/loose.md")).toBe(note(3))
     expect(await landed("loose.md")).toBeUndefined()
@@ -274,6 +310,147 @@ describe("a dream run (#16207)", () => {
     }
     for (const index of [4, 5]) expect(told[index]).toContain("read_only")
     expect(told[6]).toContain("boundaries.md")
+  })
+
+  test("#given two notes with a sample line #when the model adds its entry below one and writes it over the other #then the first lands and the second stays as it was", async () => {
+    const sample = '- [YYYY-MM-DD] cond: <when> | reaction: "<their words>" | next: <what you will check>'
+    const entry = '- [2026-12-30] cond: a late change | reaction: "ask first" | next: ask before the next one'
+    const body = (lines: string) => `---\ndescription: A note\n---\nHow you look from outside.\n\n${lines}\n`
+    const seed = { "system/self-aware.md": body(sample), "reference/self/observations.md": body(sample) }
+
+    const { validation, landed } = await reflect("dream", seed, [
+      edit("system/self-aware.md", sample, `${sample}\n${entry}`),
+      edit("reference/self/observations.md", sample, entry),
+    ])
+
+    expect(validation).toMatchObject({
+      status: "valid",
+      changedPaths: ["system/self-aware.md"],
+      dropped: [{ path: "reference/self/observations.md" }],
+    })
+    expect(await landed("system/self-aware.md")).toBe(body(`${sample}\n${entry}`))
+    expect(await landed("reference/self/observations.md")).toBe(seed["reference/self/observations.md"])
+  })
+
+  test.each(["existing", "new"] as const)(
+    "#given 36 old fact notes and a link that is %s #when the model archives every line #then only a pre-existing link keeps its original target",
+    async (link) => {
+      const month = (index: number) =>
+        `notes/facts/${2023 + Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}.md`
+      const facts = (index: number) => [
+        `- Day 9: the return to the harbour shop cost ${index + 7}.00.`,
+        `- Paid by card ${index}.`,
+      ]
+      const fact = (index: number) => `---\ndescription: Facts of a month\n---\n${facts(index).join("\n")}\n`
+      const months = Array.from({ length: 36 }, (_, index) => month(index))
+      const archive = `---\ndescription: Archived facts\n---\n${months.map((path, index) => `## ${path}\n\n${facts(index).join("\n")}\n`).join("\n")}`
+      const costs = `---\ndescription: Costs\n---\nThe first fee is in [[${month(0)}]].\n`
+      const seed = Object.fromEntries(months.map((path, index) => [path, fact(index)]))
+      const calls = [write("ARCHIVE.md", archive), ...months.map((path) => on("delete_file", path))]
+      if (link === "existing") seed["reference/costs.md"] = costs
+      else calls.push(write("reference/costs.md", costs))
+
+      const { validation, landed } = await reflect("dream", seed, calls)
+      const changed = link === "existing" ? months.slice(1) : [...months, "reference/costs.md"]
+      expect(validation).toMatchObject({ status: "valid", changedPaths: ["ARCHIVE.md", ...changed] })
+      expect(await landed("ARCHIVE.md")).toBe(archive)
+      for (const path of months.slice(1)) expect(await landed(path)).toBeUndefined()
+      if (link === "existing") {
+        expect(validation).toMatchObject({ dropped: [{ path: "reference/costs.md" }, { path: month(0) }] })
+        expect(await landed(month(0))).toBe(fact(0))
+        expect(await landed("reference/costs.md")).toBe(costs)
+      } else {
+        expect(validation).not.toHaveProperty("dropped")
+        expect(await landed(month(0))).toBeUndefined()
+        expect(await landed("reference/costs.md")).toContain(`[[ARCHIVE.md|${month(0)} (archived)]]`)
+      }
+    },
+  )
+
+  test("#given a whole note and a passage to move #when the model leaves every link as written #then both land once and the links to the moved note follow it", async () => {
+    const rules = text("Rule one: ask first.\nRule two: test before the push.\nRule three: no force.")
+    const terms = [
+      "Rent is due on the first.",
+      "Notice is three months.",
+      "In 2019 the deposit was 500.",
+      "In 2019 Kim let it.",
+    ]
+    const pointer = "The terms of 2019 are in [[reference/terms-2019]]."
+    const index = (folder: string) =>
+      text(
+        `The rules are in [[${folder}/rules]], also as a [file](../${folder}/rules.md).\nThe terms are in [[system/terms]].`,
+      )
+    const seed = {
+      "system/rules.md": rules,
+      "system/terms.md": text(terms.join("\n")),
+      "notes/index.md": index("system"),
+    }
+
+    const { validation, landed } = await reflect("dream", seed, [
+      write("reference/rules.md", rules),
+      on("delete_file", "system/rules.md"),
+      write("reference/terms-2019.md", text(terms.slice(2).join("\n"))),
+      edit("system/terms.md", terms.slice(2).join("\n"), pointer),
+    ])
+
+    expect(validation).toMatchObject({ status: "valid" })
+    expect(validation).not.toHaveProperty("dropped")
+    expect(await landed("system/rules.md")).toBeUndefined()
+    expect(await landed("reference/rules.md")).toBe(rules)
+    expect(await landed("system/terms.md")).toBe(text([...terms.slice(0, 2), pointer].join("\n")))
+    expect(await landed("reference/terms-2019.md")).toBe(text(terms.slice(2).join("\n")))
+    expect(await landed("notes/index.md")).toBe(index("reference"))
+  })
+
+  test.each(["existing", "new"] as const)(
+    "#given an old month and a guide that is %s #when the scan link is rebased into the archive #then the scan still resolves and only an existing guide keeps the month",
+    async (link) => {
+      const facts = (link: string) => `- Rent is paid on the first.\n- Contract: [scan](${link}) signed.`
+      const archive = text("## notes/facts/2022-12.md\n\n- An older fact.")
+      const month = "notes/facts/2023-01.md"
+      const original = text(facts("../z.md"))
+      const guide = text("The rent rule is in [[notes/facts/2023-01]].")
+      const seed: Record<string, string> = {
+        "ARCHIVE.md": archive,
+        [month]: original,
+        "notes/z.md": text("The scan of the contract."),
+      }
+      const calls = [
+        edit("ARCHIVE.md", "- An older fact.", `- An older fact.\n\n## ${month}\n\n${facts("notes/z.md")}`),
+        on("delete_file", month),
+      ]
+      if (link === "existing") seed["notes/index.md"] = guide
+      else calls.push(write("notes/index.md", guide))
+      const { validation, landed } = await reflect("dream", seed, calls)
+      expect(validation).toMatchObject({ status: "valid" })
+      expect(await landed("ARCHIVE.md")).toBe(`${archive}\n## ${month}\n\n${facts("notes/z.md")}\n`)
+      if (link === "existing") {
+        expect(validation).toMatchObject({ dropped: [{ path: "notes/index.md" }, { path: month }] })
+        expect(await landed(month)).toBe(original)
+        expect(await landed("notes/index.md")).toBe(guide)
+      } else {
+        expect(validation).not.toHaveProperty("dropped")
+        expect(await landed(month)).toBeUndefined()
+        expect(await landed("notes/index.md")).toBe(
+          text("The rent rule is in [[ARCHIVE.md|notes/facts/2023-01 (archived)]]."),
+        )
+      }
+    },
+  )
+
+  test("#given a root note with a relative link #when the model moves it deeper with the link as written #then it lands once and the link is adjusted for it", async () => {
+    const guide = (link: string) => text(`Start with the [scan](${link}).\n- Step one.\n- Step two.\n- Step three.`)
+    const seed = { "guide.md": guide("notes/z.md"), "notes/z.md": text("The scan of the contract.") }
+
+    const { validation, landed } = await reflect("dream", seed, [
+      write("reference/deep/guide.md", guide("notes/z.md")),
+      on("delete_file", "guide.md"),
+    ])
+
+    expect(validation).toMatchObject({ status: "valid" })
+    expect(validation).not.toHaveProperty("dropped")
+    expect(await landed("guide.md")).toBeUndefined()
+    expect(await landed("reference/deep/guide.md")).toBe(guide("../../notes/z.md"))
   })
 })
 

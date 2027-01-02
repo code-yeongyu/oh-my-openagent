@@ -68,13 +68,19 @@ export const probing =
 // The engine's words for a session it does not hold.
 const NO_SESSION: ReadonlySet<string> = new Set(["unknown_session", "session_not_found", "session_not_attached"])
 
+/** No code of the engine comes near it. */
+const CODE_LENGTH = 64
+
 /**
  * The engine's refusal of a frame, mapped as on the relay leg: its code comes first or after `open_failed:`
  * (`open_failed: model_unavailable: ...`), and the first part the shared engine mapping knows decides it. Its
- * `errorData` tells what to do about it; only codes go on, never its words.
+ * `errorData` tells what to do about it. Its reason and action go on as the engine names them when they have the form of a
+ * code; a newer engine may send ones this client does not know. Anything with spaces, paths or capitals stays here.
  */
 function engineRefusal(text: string, self: string, data?: unknown): RemoteFailure {
-  const [why, act] = [engineErrorCode(field(data, "reason")), engineErrorCode(field(data, "action"))]
+  const [why, act] = [field(data, "reason"), field(data, "action")].map((value) =>
+    typeof value === "string" && value.length <= CODE_LENGTH ? engineErrorCode(value) : undefined,
+  )
   const told = {
     ...(why === undefined ? {} : { engine_reason: why }),
     ...(act === undefined ? {} : { engine_action: act }),

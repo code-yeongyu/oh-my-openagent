@@ -1,3 +1,4 @@
+import { mkdir } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
 import { cleanupReflectionWorktree, maybeKillAt } from "@oh-my-opencode/memory-core"
@@ -8,7 +9,7 @@ import { classifyReflectionFailure } from "./failure-policy"
 import { readReflectionHealth } from "./health"
 import { REFLECTION_HOST_STOPPING } from "./launcher-identity"
 import { ledgerCompletionRecord, resolveCompletionIdentity } from "./run-completion-record"
-import { readRunJson, updateRunLedger, writeRunJsonAtomic } from "./run-artifacts"
+import { readRunJson, unlinkRunArtifact, updateRunLedger, writeRunJsonAtomic } from "./run-artifacts"
 import type {
   DurableFinalizationDecision,
   ReservationRunResult,
@@ -27,6 +28,7 @@ export async function settleReservationRun(
   if (current.runId !== inputLedger.runId) throw new Error("Finalization ledger run id changed")
   const finalizedAt = current.finalizedAt ?? new Date(context.now()).toISOString()
   const discarded = decision.reason === "stale_dream"
+  const outdated = decision.reason === "outdated_dream"
   const allEntriesDropped = decision.outcome === "no_changes" && (decision.droppedCount ?? 0) > 0
   await updateRunLedger(ledgerPath, {
     finalizeOutcome: decision.outcome,
@@ -40,22 +42,30 @@ export async function settleReservationRun(
   const completionsDir = join(context.identity.paths.reflection, "completions")
   const existing = await readReflectionCompletion(completionsDir, current.runId)
   const identity = await resolveCompletionIdentity(runDir, current, active, existing)
+  const staleDreamCount =
+    existing === null && current.kind === "dream" && !discarded
+      ? await recordDreamAttempt(context.identity.paths.runtime, current.runId, finalizedAt, outdated)
+      : undefined
+  const notifyDirtyParent = existing === null && (await recordHold(context, current, decision))
   let launch
   let park
   if (active?.runId === current.runId) {
     const deferred = decision.reason === REFLECTION_HOST_STOPPING
-    const failure = deferred || discarded ? undefined : classifyReflectionFailure(decision)
+    const failure = deferred || discarded || outdated ? undefined : classifyReflectionFailure(decision)
+    // The commit the notes stand at after a dream that left some as they were: the next automatic one waits for a change.
+    const held =
+      decision.dropReason === "lost_text" ? { notesPutBackAt: decision.integrationSha ?? current.baseSha } : undefined
     const transition = await context.reservation.complete(
       current.runId,
       decision.outcome,
       deferred
         ? { deferPending: true }
-        : discarded
-          ? { discarded }
+        : discarded || outdated
+          ? { discarded: true }
           : allEntriesDropped
-            ? { allEntriesDropped }
+            ? { allEntriesDropped, ...held }
             : failure === undefined
-              ? undefined
+              ? held
               : { failure },
     )
     if (transition.launch !== undefined) context.launch?.(transition.launch)
@@ -79,6 +89,8 @@ export async function settleReservationRun(
         decision,
         identity,
         finishedAt: finalizedAt,
+        staleDreamCount,
+        notifyDirtyParent,
         consecutiveFailures:
           allEntriesDropped || discarded
             ? (healthBefore?.streak ?? 0)
@@ -114,6 +126,51 @@ export async function settleReservationRun(
     ...(launch === undefined ? {} : { launch }),
     ...(park === undefined ? {} : { park }),
   }
+}
+
+// Record the cooldown while the active reservation still serializes attempts.
+async function recordDreamAttempt(runtime: string, runId: string, finishedAt: string, stale: boolean) {
+  const dir = join(runtime, "dream")
+  const path = join(dir, "state.json")
+  const prior = await readRunJson<{ lastRunId: string; staleCount?: number; last_dream_at?: string }>(path).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error
+    },
+  )
+  if (prior?.lastRunId === runId) return prior.staleCount
+  if (!stale && !prior?.staleCount) return
+  if (prior?.last_dream_at && Date.parse(prior.last_dream_at) > Date.parse(finishedAt)) return
+  const count = stale ? (prior?.staleCount ?? 0) + 1 : 0
+  await mkdir(dir, { recursive: true })
+  await writeRunJsonAtomic(path, {
+    lastRunId: runId,
+    last_dream_at: stale ? finishedAt : prior?.last_dream_at,
+    staleCount: count,
+  })
+  return count
+}
+
+// Only a settled, expired hold is visible. Remember the first run until the
+// repository is writable again, including when settlement itself is retried.
+async function recordHold(
+  context: RunFinalizationContext,
+  ledger: ReservationRunLedger,
+  decision: DurableFinalizationDecision,
+) {
+  const held = decision.outcome === "parent_dirty" && ledger.integrationDeferredAt !== undefined
+  const path = join(context.identity.paths.reflection, "dirty-parent.json")
+  try {
+    if (decision.outcome === "merged") await unlinkRunArtifact(path)
+    if (!held) return false
+    const prior = await readRunJson<{ first?: unknown }>(path).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error
+    })
+    if (typeof prior?.first === "string" && prior.first) return prior.first === ledger.runId
+    await writeRunJsonAtomic(path, { first: ledger.runId })
+  } catch (error) {
+    context.warn?.("Could not update the dirty parent notice", { runId: ledger.runId, error: String(error) })
+  }
+  return held
 }
 
 /**

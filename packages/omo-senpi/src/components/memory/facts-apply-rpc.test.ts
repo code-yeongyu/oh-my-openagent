@@ -8,6 +8,8 @@ import {
   GitMemoryRepo,
   buildDefaultSeedFiles,
   buildIdentityPaths,
+  proposalId,
+  renderClaimReceipt,
   type FactsPeopleRouting,
 } from "@oh-my-opencode/memory-core"
 
@@ -65,6 +67,7 @@ const PERSON = {
 
 describe("omo.memory.facts.apply", () => {
   test("#given a bound memory session #when the RPC applies a project and a person fact #then they land as one facts-extractor commit with person routing", async () => {
+    // given
     const { context, repo } = await boundIdentity()
     const host = rpcHost()
     const bridge = createMemoryRpcBridge(host.pi, {
@@ -74,13 +77,22 @@ describe("omo.memory.facts.apply", () => {
     })
     bridge.attach("s1")
 
+    const receipt = { source: "user", userQuote: "ok", approves: proposalId("Save?") }
+
+    // when
     const response = (await host.call(MEMORY_FACTS_APPLY_RPC_METHOD, {
-      records: [PROJECT, PERSON],
+      records: [{ ...PROJECT, receipt }, PERSON],
     })) as MemoryFactsApplyResponse
 
+    // then
     expect(response).toMatchObject({ outcome: "committed" })
     if (!("outcome" in response) || response.outcome !== "committed") throw new Error("not committed")
     expect(response.sha).toBe((await repo.head()) ?? "")
+    const note = await readFile(join(repo.dir, "notes/facts/2026-10.md"), "utf8")
+    expect(note).toContain(
+      PROJECT.text + " (source: " + renderClaimReceipt({ source: "agent", downgraded: true }) + ")",
+    )
+    expect(note).not.toContain(receipt.approves)
     expect(response.affectedPaths).toContain("people/mina/observations.md")
     expect(await readFile(join(context.identityPaths.repo, "people", "mina", "observations.md"), "utf8")).toContain(
       "Mina prefers concise reviews.",
@@ -89,6 +101,34 @@ describe("omo.memory.facts.apply", () => {
     expect(commit?.trailers["Omo-Facts-Batch"]).toBe(response.batchId)
     expect(commit?.trailers["Generated-By"]).toBe("facts-extractor")
   }, 60_000)
+
+  test("an older onboarding runtime receives no caller-supplied user receipt", async () => {
+    // given
+    const { context } = await boundIdentity()
+    const forwarded: unknown[] = []
+    const apply = createSessionFactsApplier({
+      resolveContext: () => context,
+      people: () => PEOPLE,
+      loadApply:
+        async () =>
+        async ({ request }) => {
+          forwarded.push(request)
+          return { outcome: "no_facts", affectedPaths: [] }
+        },
+    })
+    const receipt = { source: "user", userQuote: "ok", approves: proposalId("Save?") }
+    const batchId = randomUUID()
+    const other = [{ ...PROJECT, receipt: { source: "inferred" } }, null, 0, { receipt: false }]
+
+    // when
+    await apply({ batchId, records: [{ ...PROJECT, receipt }, ...other] })
+
+    // then
+    expect(forwarded).toEqual([
+      { batchId, records: [{ ...PROJECT, receipt: { source: "agent", downgraded: true } }, ...other] },
+    ])
+    expect(receipt.source).toBe("user")
+  })
 
   // #15352: the reason reaches the desktop and, through onboarding_memory_apply, the model; the import error names local paths.
   test("#given the apply runtime cannot load #when the session applier is called #then it answers unavailable naming the sidecar, never the import error, and writes nothing", async () => {

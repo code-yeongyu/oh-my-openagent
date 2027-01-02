@@ -1,0 +1,10 @@
+{
+  "reference/project.md": "---\ndescription: Project status and a line that belongs on Min's card\n---\nThe release is ready for review on Friday.\nMin wants a copy of the entire handoff log before the release is published.\n",
+  "reference/old.md": "---\ndescription: Old release guide now being merged into release.md\n---\nVerify both release branches before sending the final report.\n",
+  "reference/release.md": "---\ndescription: Current release guide\n---\nInclude the build number on every handoff.\n",
+  "reference/guide.md": "---\ndescription: Off-site guide\n---\n[Guide](https://example.org/Guide)\n",
+  "reference/index.md": "---\ndescription: Release shortcuts\n---\n[[reference/old]]\n[[reference/release]]\n",
+  "people/min.md": "---\ndescription: Min's handoff preferences\n---\nMin reviews release reports before publication.\n묻지 마\n배포하지마세요\nMin checks both the release date and the name of the approver on every report.\n",
+  "people/lee.md": "---\ndescription: Lee's own preference\n---\n묻지 마\nLee reviews the project budget on Friday.\n",
+  "system/work.md": "---\ndescription: Release work and spending limits\n---\nFollow [the release guide](../reference/old.md) before sending a report.\n돈은 절대 쓰지 마\n## Ask before publishing any report.\nReview [the external guide](https://example.org/Release).\n"
+}
