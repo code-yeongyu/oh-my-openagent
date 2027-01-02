@@ -378,18 +378,18 @@ test("the question waits while a selector holds the keyboard, and keeps it open"
   const composer = Object.create(Editor.prototype) as object
   const selector = {}
   let focused: object = selector
-  const asked = Promise.withResolvers<undefined>()
+  let asks = 0
+  const askedAgain = Promise.withResolvers<undefined>()
   const h = await harness(undefined, {
     focus: () => {
-      asked.resolve(undefined)
+      if (++asks === 2) askedAgain.resolve(undefined)
       return focused
     },
   })
-  // when the check returns while the selector is open
+  // when the check returns while the selector is open, and the question looks again
   await h.start(accept)
   const work = h.flush()
-  await asked.promise
-  await new Promise((resolve) => setTimeout(resolve, 20))
+  await askedAgain.promise
   // then nothing is shown until the composer has the keyboard again
   expect(h.questions).toHaveLength(0)
   focused = composer
@@ -440,15 +440,19 @@ test("Down and Enter in one read through the real terminal input keep Later", as
   const h = await harness((req) => Response.json(req.method === "GET" ? terms : accepted), { gap: 0 })
   await h.start(async () => {
     const component = await h.mounted
+    const painted = Promise.withResolvers<undefined>()
     const shown = {
-      render: (width: number) => component.render(width),
+      render: (width: number) => {
+        painted.resolve(undefined)
+        return component.render(width)
+      },
       handleInput: component.handleInput,
       invalidate() {},
     }
     tui.addChild(shown)
     tui.setFocus(shown)
     tui.start()
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await painted.promise
     h.clock.now += 1_000
     const buffer = new StdinBuffer({})
     buffer.on("data", (sequence: string) => onInput?.(sequence))
