@@ -18,6 +18,7 @@ These checks show which faults the finite graphs detect. They do not prove sourc
 
 | Model | Scope | Fault |
 | --- | --- | --- |
+| `consumer-start-scan` | Three starts and two arriving sessions. | List again while settling, or notice arrivals only after the sweep. |
 | `native-entry` | One command per start, a valid or refused home, imports that settle or fail. | Clean up for a refused home or skip the cleanup, load the runtime for help, load a command before the runtime is chosen, load the wrong or no module for setup, attach or launch, dispatch after a failed import, or never finish loading for attach (liveness). |
 | `omo-native-bun-runtime` | Fixed launcher inputs and fair child entry; stay or refuse after at most one handoff. | Ignore the child pin, stay instead of launching compatible Bun, or block Node child entry indefinitely (liveness). |
 | `omo-native-child` | Async spawn, two notifications and eventual finish or drain. | Repeat an interrupt, reset grace, retain listeners, finish twice, lose an exit during drain, listen on Windows, drop a relay, report the wrong signal or stall Windows completion. |
