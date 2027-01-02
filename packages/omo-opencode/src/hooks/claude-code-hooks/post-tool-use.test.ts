@@ -60,4 +60,66 @@ describe("executePostToolUseHooks", () => {
     // then
     expect(result.message).toBe("First line\nSecond line\nThird line")
   })
+
+  it.each([
+    { suppressOutput: true },
+    { continue: true },
+    { systemMessage: "note" },
+    { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: "first context" } },
+  ])(
+    "#given a hook that prints non-blocking JSON %p #when PostToolUse runs #then the next hook still runs",
+    async (firstOutput) => {
+      // given
+      const commands: string[] = []
+      spyOn(dispatchHookModule, "dispatchHook").mockImplementation(async (hook) => {
+        const command = "command" in hook ? hook.command : ""
+        commands.push(command)
+        const output =
+          command === "first"
+            ? firstOutput
+            : { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: "second context" } }
+        return { exitCode: 0, stdout: JSON.stringify(output), stderr: "" }
+      })
+      const config = createConfig([
+        {
+          matcher: "Write",
+          hooks: [
+            { type: "command", command: "first" },
+            { type: "command", command: "second" },
+          ],
+        },
+      ])
+
+      // when
+      const result = await executePostToolUseHooks(createContext(), config)
+
+      // then
+      expect(commands).toEqual(["first", "second"])
+      expect(result.block).toBe(false)
+      expect(result.additionalContext).toBe(
+        "hookSpecificOutput" in firstOutput ? "first context\n\nsecond context" : "second context",
+      )
+    },
+  )
+
+  it("#given context from one hook #when a later hook blocks #then the context is kept", async () => {
+    // given
+    spyOn(dispatchHookModule, "dispatchHook").mockImplementation(async (hook) => {
+      const output =
+        "command" in hook && hook.command === "first"
+          ? { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: "first context" } }
+          : { decision: "block", reason: "not allowed" }
+      return { exitCode: 0, stdout: JSON.stringify(output), stderr: "" }
+    })
+    const config = createConfig([
+      { matcher: "Write", hooks: [{ type: "command", command: "first" }] },
+      { matcher: "Write", hooks: [{ type: "command", command: "second" }] },
+    ])
+
+    // when
+    const result = await executePostToolUseHooks(createContext(), config)
+
+    // then
+    expect(result).toMatchObject({ block: true, reason: "not allowed", additionalContext: "first context" })
+  })
 })
