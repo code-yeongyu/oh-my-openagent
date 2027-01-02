@@ -95,7 +95,11 @@ fn an_escape_after_another_key_is_answered_once() {
 type Shared = std::sync::Arc<Report>;
 
 fn judge(report: &Shared, hold: bool) -> Watch {
-    Watch::new(policy(hold), Shared::clone(report))
+    Watch::new(
+        policy(hold),
+        Shared::clone(report),
+        std::sync::Arc::default(),
+    )
 }
 
 /// The end of a lease as the session makes it; answers its signal and whether it found a key held.

@@ -17,9 +17,11 @@ use crate::ax::seam::{
 use crate::ax::table::ElementTable;
 use crate::capture::os::cf::{self, cf_string, CfRef, Owned};
 use crate::capture::os::{listing, process};
+use crate::guard::GuardView;
 
 /// The live AX server of one session.
 pub struct Server {
+    guard: GuardView,
     start: Instant,
     elements: ElementTable<Owned>,
     observer: Option<ObserverThread>,
@@ -37,14 +39,16 @@ pub(super) const fn status(code: i32) -> AxStatus {
         ffi::AX_SUCCESS => AxStatus::Done,
         ffi::AX_ACTION_UNSUPPORTED | ffi::AX_ATTRIBUTE_UNSUPPORTED => AxStatus::Unsupported,
         ffi::AX_INVALID_ELEMENT => AxStatus::Gone,
+        ffi::AX_CANNOT_COMPLETE => AxStatus::Unanswered,
         _ => AxStatus::Failed,
     }
 }
 
 impl Server {
     #[must_use]
-    pub fn open() -> Self {
+    pub fn open(guard: GuardView) -> Self {
         Self {
+            guard,
             start: Instant::now(),
             elements: ElementTable::default(),
             observer: ObserverThread::start(),
@@ -67,7 +71,7 @@ impl Server {
         self.elements.get(element).map(Owned::get)
     }
 
-    fn copy(&self, element: CfRef, name: &CStr) -> Option<Owned> {
+    pub(super) fn copy(&self, element: CfRef, name: &CStr) -> Option<Owned> {
         let key = cf_string(name)?;
         let mut out: CfRef = std::ptr::null();
         // SAFETY: valid element and key; a success returns a +1 value.
@@ -79,9 +83,19 @@ impl Server {
         }
     }
 
-    fn app_element(pid: u32) -> Option<Owned> {
+    pub(super) fn app_element(pid: u32) -> Option<Owned> {
         // SAFETY: plain call; +1 element.
         Owned::new(unsafe { ffi::AXUIElementCreateApplication(i32::try_from(pid).ok()?) })
+    }
+
+    fn is_application(&self, element: Element, slice_ms: u64) -> bool {
+        let Some(raw) = self.get(element) else {
+            return false;
+        };
+        // SAFETY: a live AXUIElement; bounds the read made on it.
+        unsafe { ffi::AXUIElementSetMessagingTimeout(raw, seconds(slice_ms)) };
+        let role = self.copy(raw, c"AXRole");
+        role.and_then(|role| cf::string(role.get())).as_deref() == Some("AXApplication")
     }
 
     fn elements_of(&mut self, array: &Owned) -> Vec<Element> {
@@ -100,6 +114,10 @@ pub(super) fn seconds(ms: u64) -> f32 {
 impl AxServer for Server {
     fn now_ms(&self) -> u64 {
         u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
+    fn is_interrupted(&self) -> bool {
+        self.guard.has_ended()
     }
 
     fn window_owner(&mut self, number: u32) -> Option<WindowOwner> {
@@ -125,11 +143,20 @@ impl AxServer for Server {
             ffi::AXUIElementCopyAttributeValue(app.get(), key.get(), &raw mut windows)
         };
         match (code, Owned::new(windows)) {
-            (ffi::AX_SUCCESS, Some(windows)) => self
-                .elements_of(&windows)
-                .into_iter()
-                .find(|e| self.get(*e).and_then(window_of) == Some(number))
-                .map_or(Listed::Absent, Listed::Found),
+            (ffi::AX_SUCCESS, Some(windows)) => {
+                let elements = self.elements_of(&windows);
+                let has_number = |e: &Element| self.get(*e).and_then(window_of) == Some(number);
+                if let Some(window) = elements.iter().copied().find(has_number) {
+                    Listed::Found(window)
+                } else if elements
+                    .first()
+                    .is_some_and(|e| self.is_application(*e, slice_ms))
+                {
+                    Listed::Application
+                } else {
+                    Listed::Absent
+                }
+            }
             (ffi::AX_NO_VALUE, _) => Listed::Absent,
             (ffi::AX_CANNOT_COMPLETE, _) => Listed::Hung,
             _ => Listed::Unsupported,

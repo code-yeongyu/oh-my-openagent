@@ -159,7 +159,7 @@ fn a_lease_visits_another_space_and_returns() {
     let binary = PathBuf::from(std::env::var_os("OMO_SPACES_FIXTURE").expect("OMO_SPACES_FIXTURE"));
     let scratch =
         PathBuf::from(std::env::var_os("OMO_SPACES_SCRATCH").expect("OMO_SPACES_SCRATCH"));
-    let mut capturer = Capturer::<Os>::open();
+    let mut capturer = Capturer::<Os>::open(GuardView::default());
     let target = Fixture::start(&binary, "target", &scratch);
     let user = Fixture::start(&binary, "fullscreen", &scratch);
     let behind = "target-behind-full-screen";

@@ -62,6 +62,8 @@ pub enum Listed {
     Found(Element),
     /// The list was read and does not hold the window.
     Absent,
+    /// The app answers itself in place of its windows, as it does for every app of such a login session.
+    Application,
     /// The app or the grant offers no window list.
     Unsupported,
     /// The app did not answer inside the slice.
@@ -94,6 +96,8 @@ pub enum AxStatus {
     Unsupported,
     /// `kAXErrorInvalidUIElement`: the element is gone.
     Gone,
+    /// `kAXErrorCannotComplete`: it went out, and the app did not answer in time. It may have acted.
+    Unanswered,
     Failed,
 }
 
@@ -101,6 +105,9 @@ pub enum AxStatus {
 pub trait AxServer: Send {
     /// Monotonic milliseconds.
     fn now_ms(&self) -> u64;
+    /// The user ended the lease this read runs under. The read ends with what it has: the lease
+    /// can only be given back once it returns.
+    fn is_interrupted(&self) -> bool;
     fn window_owner(&mut self, number: u32) -> Option<WindowOwner>;
     /// Window `number` in `pid`'s `AXWindows`.
     fn window(&mut self, pid: u32, number: u32, slice_ms: u64) -> Listed;

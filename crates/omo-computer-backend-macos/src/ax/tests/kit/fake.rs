@@ -4,7 +4,8 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use super::popup::FakePopup;
-use crate::ax::seam::{Attributes, AxValue, Element, Listed, Notified, WindowOwner};
+use crate::apps::tests::kit::Mac;
+use crate::ax::seam::{Attributes, AxStatus, AxValue, Element, Listed, Notified, WindowOwner};
 
 /// The private token route: `calls` counts every use of it.
 #[derive(Default)]
@@ -28,11 +29,15 @@ pub struct OnPoke {
 #[derive(Default)]
 pub struct FakeAx {
     pub now: u64,
+    /// When the user ends the lease the reads run under.
+    pub ended_at: Option<u64>,
     pub read_cost_ms: u64,
     pub nodes: BTreeMap<Element, (Attributes, Vec<Element>)>,
     pub windows: BTreeMap<u32, (WindowOwner, Element)>,
     pub apps: BTreeMap<u32, Element>,
     pub menu_bars: BTreeMap<u32, Element>,
+    /// Command characters of menu items.
+    pub commands: BTreeMap<Element, char>,
     pub bundles: BTreeMap<String, u32>,
     pub electron: Vec<u32>,
     pub gone: Vec<Element>,
@@ -64,6 +69,10 @@ pub struct FakeAx {
     pub failing: Vec<Element>,
     /// A web page: a value lands in the field that has the focus, whichever field it was sent to.
     pub page_focus: Option<Element>,
+    /// Elements whose app takes an action or a write and never answers it.
+    pub unanswered: Vec<Element>,
+    /// The same desktop as opening an application sees it.
+    pub launching: Option<Box<Mac>>,
     /// The way up from an element to its window cannot be read in time.
     pub is_chain_unread: bool,
     /// The field the page's focus moves to just before the next write lands.
@@ -126,6 +135,14 @@ impl FakeAx {
                 next += 1;
                 made += 1;
             }
+        }
+    }
+
+    pub(super) fn answer(&self, element: Element) -> AxStatus {
+        if self.unanswered.contains(&element) {
+            AxStatus::Unanswered
+        } else {
+            AxStatus::Done
         }
     }
 

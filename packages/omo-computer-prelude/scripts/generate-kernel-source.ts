@@ -27,7 +27,10 @@ function python(): string {
 
     module = types.ModuleType("computer")
     exec(compile(${JSON.stringify(source)}, "<computer>", "exec"), module.__dict__)
-    return module.Computer(lambda input: tool["__eval_binding__"](name="computer", input=input))
+    return module.Computer(
+        lambda input: tool["__eval_binding__"](name="computer", input=input),
+        lambda image: display(image),
+    )
 
 
 computer = computer()

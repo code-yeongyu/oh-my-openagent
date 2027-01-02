@@ -1,5 +1,7 @@
 import { type ControlConfirmRequest, DEFAULT_TIMEOUT_SECONDS } from "@oh-my-opencode/senpi-desktop-tool"
 
+import { askUser, type ControlTimeoutScheduler } from "./confirm-question"
+
 /**
  * Bounds the `control.acquire` human confirm; an RPC/desktop client that never answers stays ungranted.
  * It ends 15 s before the default run budget, and a run with less time left caps it further (the request's
@@ -14,9 +16,6 @@ export const CONTROL_CONFIRM_TITLE = "Allow foreground computer control?"
 export function controlConfirmBody(reason: string): string {
   return `${reason}\n\nFor this task only. Interrupt the task or press the computer stop chord to stop and revoke control. This does not authorize external side effects.`
 }
-
-/** Fires `onTimeout` after `timeoutMs`; the return cancels it. Injected so tests never wait on a clock. */
-export type ControlTimeoutScheduler = (onTimeout: () => void, timeoutMs: number) => () => void
 
 /** The device's own remote-exec setting (C3(b)): off until the user enables it on that device. */
 export interface DeviceExecPolicy {
@@ -37,11 +36,6 @@ export interface ControlConfirmOptions {
 /** The in-session note shown when full access grants foreground control without asking. */
 export function fullAccessControlNote(reason: string): string {
   return `Computer use is taking foreground control (full access, no confirm needed): ${reason}`
-}
-
-const realScheduler: ControlTimeoutScheduler = (onTimeout, timeoutMs) => {
-  const timer = setTimeout(onTimeout, timeoutMs)
-  return () => clearTimeout(timer)
 }
 
 /**
@@ -70,29 +64,9 @@ export async function confirmComputerControl(
     options.timeoutMs ?? CONTROL_CONFIRM_TIMEOUT_MS,
     request.budgetMs ?? Number.POSITIVE_INFINITY,
   )
-  const scheduleTimeout = options.scheduleTimeout ?? realScheduler
-  return await new Promise<boolean>((resolve) => {
-    let settled = false
-    const settle = (approved: boolean): void => {
-      if (settled) return
-      settled = true
-      cancelTimeout()
-      request.signal.removeEventListener("abort", onAbort)
-      resolve(approved)
-    }
-    const onAbort = (): void => settle(false)
-    const cancelTimeout = scheduleTimeout(() => settle(false), timeoutMs)
-    request.signal.addEventListener("abort", onAbort, { once: true })
-    // The host's own timeout is passed through too, so an RPC client's pending dialog is cleared and
-    // a desktop client can show the deadline; the local timer still bounds a host that ignores it.
-    Promise.resolve(
-      confirm(CONTROL_CONFIRM_TITLE, controlConfirmBody(request.reason), {
-        signal: request.signal,
-        timeout: timeoutMs,
-      }),
-    ).then(
-      (approved) => settle(approved === true),
-      () => settle(false),
-    )
-  })
+  return await askUser(
+    confirm,
+    { title: CONTROL_CONFIRM_TITLE, body: controlConfirmBody(request.reason) },
+    { signal: request.signal, timeoutMs, scheduleTimeout: options.scheduleTimeout },
+  )
 }

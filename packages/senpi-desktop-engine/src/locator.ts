@@ -211,7 +211,7 @@ export function isQuarantinedFile(enginePath: string, platform: string = process
   return probe.error === undefined && probe.status === 0
 }
 
-function isExecutable(enginePath: string): boolean {
+export function isExecutable(enginePath: string): boolean {
   try {
     accessSync(enginePath, constants.X_OK)
     return true

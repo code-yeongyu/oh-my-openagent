@@ -8,9 +8,11 @@
 //
 // It exits 1 unless every row reads CONFIRMS; the ledger is written either way.
 
+import type { Subprocess } from "bun"
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import look from "../../../../crates/omo-computer-session/src/presence/cursor-look.json"
+import { clangArgs, MACOS_BACKEND_CRATE, MACOS_HELPERS } from "../../../computer-engine-build.ts"
 import { run } from "../probes/hosted-macos-live-host.ts"
 import { formatRow, LEDGER_HEADER, unsupportedHostReason } from "../probes/hosted-macos-live-ledger.ts"
 import {
@@ -24,40 +26,48 @@ import {
 } from "./cursor-glide-judge.ts"
 
 const ROOT = join(import.meta.dir, "../../../..")
-const CRATE = join(ROOT, "crates/omo-computer-backend-macos")
+const CRATE = join(ROOT, MACOS_BACKEND_CRATE)
 // The renderer and the capturer look for their helpers beside the engine, here the example binary.
 const BIN = join(ROOT, "target/debug/examples")
 // Preferred first: the palette ends with the colours a desktop is least likely to show.
 const COLOURS = look.sessionColours.toReversed()
 const SELF = "bun script/qa/computer/presence/macos-cursor-glide.ts"
 
-const CAPTURE = ["Foundation", "CoreGraphics", "CoreMedia", "CoreVideo", "ScreenCaptureKit"]
-const NATIVE = [
-  { source: "native/omo-computer-presence-helper.m", frameworks: ["AppKit", "QuartzCore"] },
-  {
-    source: "native/omo-computer-capture-helper.m",
-    frameworks: [...CAPTURE, "CoreImage", "ImageIO", "UniformTypeIdentifiers", "AVFoundation"],
-  },
-  { source: "probes/presence-observer.m", frameworks: ["AppKit", ...CAPTURE] },
-]
+const OBSERVER = {
+  source: "probes/presence-observer.m",
+  frameworks: ["AppKit", "Foundation", "CoreGraphics", "CoreMedia", "CoreVideo", "ScreenCaptureKit"],
+}
 
 function must(command: string, args: readonly string[]): void {
   const ran = run(command, args, 1_200_000)
   if (ran.code !== 0) throw new Error(`${command} ${args.join(" ")} exited ${ran.code}\n${ran.stderr}`)
 }
 
-function binary(source: string): string {
-  return join(BIN, source.replace(/^.*\/|\.m$/g, ""))
+function binary(source: string, dir = BIN): string {
+  return join(dir, source.replace(/^.*\/|\.m$/g, ""))
+}
+
+/** Compiles the engine's two helpers and this leg's observer into `dir`: an engine looks for its helpers beside itself. */
+export function buildNative(dir: string): void {
+  for (const { source, frameworks } of [...MACOS_HELPERS, OBSERVER]) {
+    must("/usr/bin/xcrun", ["clang", ...clangArgs(join(CRATE, source), frameworks, binary(source, dir))])
+  }
+}
+
+/** Every session colour's pixels on the unfiltered display now. */
+export async function displayPalette(dir: string): Promise<Palette> {
+  const observer = new Observer(dir)
+  try {
+    return (await observer.baseline).palette
+  } finally {
+    await observer.stop()
+  }
 }
 
 function build(): void {
   const manifest = ["--manifest-path", join(ROOT, "Cargo.toml"), "--target-dir", join(ROOT, "target")]
   must("cargo", ["build", "--locked", ...manifest, "-p", "omo-computer-backend-macos", "--example", "presence_glide"])
-  for (const { source, frameworks } of NATIVE) {
-    const link = frameworks.flatMap((name) => ["-framework", name])
-    const flags = ["-fobjc-arc", "-O2", "-Wall", "-mmacosx-version-min=14.0"]
-    must("/usr/bin/xcrun", ["clang", ...flags, ...link, join(CRATE, source), "-o", binary(source)])
-  }
+  buildNative(BIN)
 }
 
 /** The helper's own reply to a start, read without the renderer that would refuse a bad one. */
@@ -69,8 +79,15 @@ async function readPanels(colour: string): Promise<Glide["panels"]> {
     timeout: 60_000,
   })
   helper.stdin.write(`${JSON.stringify({ seq: 1, op: "start", colour, stop: "esc", look })}\n`)
-  await helper.stdin.end()
-  const reply: { panels: Glide["panels"] } = JSON.parse(await new Response(helper.stdout).text())
+  await helper.stdin.flush()
+  const decoder = new TextDecoder()
+  let said = ""
+  for await (const chunk of helper.stdout) {
+    said += decoder.decode(chunk, { stream: true })
+    // The helper does not wait long for an answer once its input has ended.
+    if (said.includes("\n")) await helper.stdin.end()
+  }
+  const reply: { panels: Glide["panels"] } = JSON.parse(said)
   return reply.panels
 }
 
@@ -85,14 +102,15 @@ class Observer {
   readonly samples: Sample[] = []
   readonly #first = Promise.withResolvers<Baseline>()
   readonly #ended: Promise<void>
-  readonly #process = Bun.spawn([binary("presence-observer.m"), ...COLOURS], {
-    stdin: "pipe",
-    stdout: "pipe",
-    stderr: "inherit",
-    timeout: 300_000,
-  })
+  readonly #process: Subprocess<"pipe", "pipe", "inherit">
 
-  constructor() {
+  constructor(dir = BIN) {
+    this.#process = Bun.spawn([binary("presence-observer.m", dir), ...COLOURS], {
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "inherit",
+      timeout: 300_000,
+    })
     this.#ended = this.#read()
   }
 
@@ -210,4 +228,4 @@ async function main(args: readonly string[]): Promise<number> {
   return rows.every((row) => row.verdict === "CONFIRMS") ? 0 : 1
 }
 
-process.exitCode = await main(process.argv.slice(2))
+if (import.meta.main) process.exitCode = await main(process.argv.slice(2))

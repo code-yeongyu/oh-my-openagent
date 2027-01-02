@@ -32,6 +32,7 @@ describe("computer settings schema", () => {
       intervention: "continue",
       macos_key_priming: "on",
       trace: true,
+      previous_tool: true,
     } as const
 
     // when

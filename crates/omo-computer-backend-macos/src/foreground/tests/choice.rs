@@ -1,5 +1,5 @@
 //! The user clicks during an entry, and the click reaches the desktop: nothing withholds it, or the
-//! guard was lost. A click the guard withholds changes nothing and is no choice.
+//! guard was lost. A click the guard withholds changes nothing and is no choice; `ended` has that end.
 
 use omo_computer_core::backend::foreground::Foreground;
 use omo_computer_core::error::EngineCode;
@@ -16,10 +16,14 @@ type Row = (&'static str, u64, fn(&mut FakeDesk));
 
 #[test]
 fn a_click_on_a_sibling_ends_the_entry_and_is_not_undone() {
-    let rows: [Row; 5] = [
+    let rows: [Row; 6] = [
         ("before the Space arrives", 300, |_| {}),
         ("during the wait for the window", 1_500, |d| {
             d.ax_lists_from_ms = u64::MAX;
+        }),
+        ("with the guard lost", 1_500, |d| {
+            d.ax_lists_from_ms = u64::MAX;
+            d.ends_at = Some(1_500);
         }),
         ("with the Space unread", 1_500, |d| {
             d.unread = Some(super::kit::Unread::Displays);
@@ -49,6 +53,18 @@ fn a_click_on_a_sibling_ends_the_entry_and_is_not_undone() {
         let late = lease.desk.now - at;
         assert!(late <= LOOK_MS, "{case}: {late} ms");
     }
+}
+
+/// The reads of the entry take a while, and the user may click during the first of them.
+#[test]
+fn a_click_while_the_entry_looks_for_its_window_is_a_choice() {
+    let mut desk = FakeDesk::new();
+    desk.at_moment = Some((Moment::Listing, User::Clicks(SIBLING)));
+    let mut lease = lease(desk);
+    let refused = lease.enter("10").err().expect("the user chose");
+    assert_eq!(refused.code, EngineCode::UserIntervened);
+    assert_eq!(lease.desk.key[&TARGET_PID], SIBLING);
+    assert_eq!(lease.desk.activations, [], "nothing moved");
 }
 
 #[test]

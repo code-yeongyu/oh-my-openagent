@@ -1,8 +1,10 @@
 mod choice;
 mod components;
+mod ended;
 mod enter;
 mod guarded;
-mod kit;
+pub(crate) mod kit;
 mod origin;
+mod replay;
 mod restore;
 mod stage;

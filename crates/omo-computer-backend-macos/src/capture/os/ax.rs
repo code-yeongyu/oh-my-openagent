@@ -3,16 +3,17 @@
 //! `_AXUIElementGetWindow` when it resolves, else by frame.
 
 use std::ffi::{c_void, CStr};
+use std::time::Duration;
 
 use super::cf::{self, cf_string, CfRef, CgPoint, CgSize, Owned};
 use super::symbols;
-use crate::capture::types::{AxWindowFacts, CgWindow};
+use crate::capture::types::{AxWindow, AxWindowFacts, CgWindow};
 
 const AX_SUCCESS: i32 = 0;
 const VALUE_CGPOINT: u32 = 1;
 const VALUE_CGSIZE: u32 = 2;
-/// How long one call of a foreground entry waits for the application.
-const ENTRY_TIMEOUT_S: f32 = 0.25;
+/// How long one question of the window listing waits for an application.
+const LISTING_LIMIT: Duration = Duration::from_millis(250);
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
@@ -84,53 +85,79 @@ pub fn frontmost_pid() -> Option<u32> {
         .and_then(|p| u32::try_from(p).ok())
 }
 
-/// The facts of `window`; `None` without the Accessibility grant or without a match.
-pub fn facts(window: &CgWindow) -> Option<AxWindowFacts> {
-    let pid = i32::try_from(window.pid).ok()?;
-    // SAFETY: plain call; the result is a +1 AXUIElement.
-    let app = Owned::new(unsafe { AXUIElementCreateApplication(pid) })?;
-    let windows = attribute(app.get(), c"AXWindows")?;
+/// What accessibility says of `window`.
+pub fn facts(window: &CgWindow) -> AxWindow {
+    let Some(app) = application(window.pid, LISTING_LIMIT) else {
+        return AxWindow::Unanswered;
+    };
+    let Some(windows) = attribute(app.get(), c"AXWindows") else {
+        return AxWindow::Unanswered;
+    };
     let focused = attribute(app.get(), c"AXFocusedWindow");
+    let mut are_all_named = true;
     // SAFETY: `windows` is a CFArray of AXUIElements.
     let count = unsafe { cf::CFArrayGetCount(windows.get()) };
-    (0..count).find_map(|index| {
+    for index in 0..count {
         // SAFETY: `index` is in bounds; the element is owned by the array.
         let element = unsafe { cf::CFArrayGetValueAtIndex(windows.get(), index) };
-        same_window(element, window).then(|| AxWindowFacts {
-            minimized: attribute(element, c"AXMinimized").is_some_and(|v| cf::boolean(v.get())),
-            // SAFETY: both are AXUIElements; AX hands out distinct references to one window.
-            focused_in_app: focused
-                .as_ref()
-                .is_some_and(|f| unsafe { cf::CFEqual(f.get(), element) }),
-            title: attribute(element, c"AXTitle").and_then(|v| cf::string(v.get())),
-        })
-    })
+        if same_window(bounded(element, LISTING_LIMIT), window) {
+            return AxWindow::Known(AxWindowFacts {
+                minimized: attribute(element, c"AXMinimized").is_some_and(|v| cf::boolean(v.get())),
+                // SAFETY: both are AXUIElements; AX hands out distinct references to one window.
+                focused_in_app: focused
+                    .as_ref()
+                    .is_some_and(|f| unsafe { cf::CFEqual(f.get(), element) }),
+                title: attribute(element, c"AXTitle").and_then(|v| cf::string(v.get())),
+            });
+        }
+        are_all_named = are_all_named && window_number(element).is_some();
+    }
+    if are_all_named {
+        AxWindow::NotListed
+    } else {
+        AxWindow::Unanswered
+    }
 }
 
 /// The element with a short timeout of its own: a child does not inherit its application's.
-fn bounded(element: CfRef) -> CfRef {
+fn bounded(element: CfRef, limit: Duration) -> CfRef {
     // SAFETY: a live AXUIElement.
-    unsafe { AXUIElementSetMessagingTimeout(element, ENTRY_TIMEOUT_S) };
+    unsafe { AXUIElementSetMessagingTimeout(element, limit.as_secs_f32()) };
     element
 }
 
-fn application(pid: u32) -> Option<Owned> {
+fn application(pid: u32, limit: Duration) -> Option<Owned> {
     let pid = i32::try_from(pid).ok()?;
     // SAFETY: plain call; the result is a +1 AXUIElement.
     let app = Owned::new(unsafe { AXUIElementCreateApplication(pid) })?;
-    bounded(app.get());
+    bounded(app.get(), limit);
     Some(app)
 }
 
 /// The number of `pid`'s focused window; `None` when it has none or does not say.
-pub fn key_window(pid: u32) -> Option<u32> {
-    window_number(attribute(application(pid)?.get(), c"AXFocusedWindow")?.get())
+pub fn key_window(pid: u32, limit: Duration) -> Option<u32> {
+    window_number(attribute(application(pid, limit)?.get(), c"AXFocusedWindow")?.get())
+}
+
+/// Whether accessibility answers `pid` itself in place of its windows.
+pub fn answers_itself(pid: u32, limit: Duration) -> bool {
+    let listed = application(pid, limit).and_then(|app| attribute(app.get(), c"AXWindows"));
+    // SAFETY: `AXWindows` is a CFArray of AXUIElements.
+    let Some(windows) = listed.filter(|all| unsafe { cf::CFArrayGetCount(all.get()) } > 0) else {
+        return false;
+    };
+    // SAFETY: the array is not empty, and owns the element.
+    let first = unsafe { cf::CFArrayGetValueAtIndex(windows.get(), 0) };
+    attribute(bounded(first, limit), c"AXRole")
+        .and_then(|role| cf::string(role.get()))
+        .is_some_and(|role| role == "AXApplication")
 }
 
 /// Raises `window` and makes it its application's main window; `false` when it is not listed or
 /// refuses.
-pub fn make_key(window: &CgWindow) -> bool {
-    let Some(windows) = application(window.pid).and_then(|app| attribute(app.get(), c"AXWindows"))
+pub fn make_key(window: &CgWindow, limit: Duration) -> bool {
+    let Some(windows) =
+        application(window.pid, limit).and_then(|app| attribute(app.get(), c"AXWindows"))
     else {
         return false;
     };
@@ -141,7 +168,12 @@ pub fn make_key(window: &CgWindow) -> bool {
     let count = unsafe { cf::CFArrayGetCount(windows.get()) };
     (0..count)
         // SAFETY: `index` is in bounds; the element is owned by the array.
-        .map(|index| bounded(unsafe { cf::CFArrayGetValueAtIndex(windows.get(), index) }))
+        .map(|index| {
+            bounded(
+                unsafe { cf::CFArrayGetValueAtIndex(windows.get(), index) },
+                limit,
+            )
+        })
         .find(|element| same_window(*element, window))
         // SAFETY: a live element, attribute and action name; the CFBoolean lives for the process.
         .is_some_and(|element| unsafe {

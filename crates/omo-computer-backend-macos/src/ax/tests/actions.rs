@@ -1,6 +1,6 @@
 //! AX actions, the value-verb ladder, menus without focus moves, and the source guards.
 
-use omo_computer_core::ax::{walk, AxHandle, AxReader, Limits};
+use omo_computer_core::ax::{walk, AxHandle, AxReader, Limits, Slice, SLICE_MS};
 use omo_computer_core::backend::{Delivered, Refusal, Semantic};
 use omo_computer_core::error::{EngineCode, Reason};
 
@@ -40,9 +40,15 @@ fn press_falls_back_through_the_ax_ladder() {
 }
 
 #[test]
-fn set_value_and_select_text_write_the_attribute_and_read_back() {
+fn set_value_and_select_text_write_the_attribute() {
     let (mut ax, handle) = field();
+    let reads = ax.server().reads[&101];
     assert_eq!(ax.set_value(handle, "hello"), Ok(ONE));
+    assert_eq!(
+        ax.server().reads[&101],
+        reads + 1,
+        "its role; the session reads the value"
+    );
     assert_eq!(ax.select_text(handle, 1, 3), Ok(ONE));
     let writes: Vec<_> = ax
         .server()
@@ -64,6 +70,62 @@ fn set_value_and_select_text_write_the_attribute_and_read_back() {
             ),
         ]
     );
+}
+
+/// The skill sends the model to an element's `actions` for the names.
+#[test]
+fn an_action_answers_to_the_name_the_element_gives_it() {
+    let (mut ax, handle) = field();
+    let press = "AXPress".to_owned();
+    let names = vec![press.clone()];
+    ax.server_mut().action_names.insert(101, names);
+    let Slice::Read(Some(read)) = ax.node(handle, SLICE_MS) else {
+        panic!("the element answers");
+    };
+    assert_eq!(read.actions, std::slice::from_ref(&press));
+    assert_eq!(ax.perform(handle, &Semantic(press.clone())), Ok(ONE));
+    assert_eq!(ax.server().performed, vec![(101, press)]);
+    let raise = ax.perform(handle, &Semantic("AXRaise".into()));
+    assert!(raise.is_err(), "it would change the order of the windows");
+}
+
+/// Safari puts a value into the field that has the focus and answers that all went well. Giving the other one the
+/// focus through accessibility brought Safari to the front.
+#[test]
+fn a_value_for_a_web_field_never_lands_in_the_one_that_has_the_focus() {
+    let (mut ax, handle) = field();
+    let server = ax.server_mut();
+    server.nodes.get_mut(&101).expect("quantity").0 = node("AXTextField");
+    server.add(300, node("AXTextField"), Vec::new());
+    server.page_focus = Some(300);
+    let refused = ax.set_value(handle, "3");
+    assert_eq!(
+        refused,
+        Err(Refusal::new(
+            EngineCode::AxUnsupported,
+            Reason::PerformUnsupported
+        ))
+    );
+    assert_eq!(ax.server().writes, [], "neither a value nor a focus");
+
+    // The user of the engine clicked it.
+    let server = ax.server_mut();
+    server.page_focus = Some(101);
+    server.nodes.get_mut(&101).expect("quantity").0.focused = Some(true);
+    assert_eq!(ax.set_value(handle, "3"), Ok(ONE));
+    assert_eq!(ax.server().nodes[&101].0.value.as_deref(), Some("3"));
+}
+
+/// The app may have acted, so neither the same rung nor the next one is tried.
+#[test]
+fn an_act_the_app_did_not_answer_is_unconfirmed_and_sent_once() {
+    let unconfirmed = Err(Refusal::bare(EngineCode::AxUnconfirmed));
+    let (mut ax, handle) = field();
+    ax.server_mut().unanswered.push(101);
+    assert_eq!(ax.perform(handle, &Semantic("press".into())), unconfirmed);
+    assert_eq!(ax.server().performed, vec![(101, "AXPress".to_owned())]);
+    assert_eq!(ax.set_value(handle, "hello"), unconfirmed);
+    assert_eq!(ax.server().writes.len(), 1);
 }
 
 #[test]

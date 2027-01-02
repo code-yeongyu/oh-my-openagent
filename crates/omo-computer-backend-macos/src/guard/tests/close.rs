@@ -37,35 +37,37 @@ fn an_escape_before_the_close_survives_a_lost_tap_and_later_input_passes() {
 
 #[test]
 fn record_and_close_are_linearised_by_one_word() {
+    let at = Instant::now();
     let report = Report::default();
-    assert!(report.record(GuardSignal::Escape, Instant::now()));
-    assert!(report.record(GuardSignal::Human, Instant::now()));
+    assert!(report.record(GuardSignal::Escape, at));
+    assert!(report.record(GuardSignal::Human, at));
     assert_eq!(report.close(), Some(GuardSignal::Escape));
     assert_eq!(report.close(), None, "read once");
     assert!(
-        !report.record(GuardSignal::Human, Instant::now()),
+        !report.record(GuardSignal::Human, at),
         "a closed guard records nothing"
     );
 
     let report = Report::default();
     assert_eq!(report.close(), None);
-    assert!(!report.record(GuardSignal::Escape, Instant::now()));
+    assert!(!report.record(GuardSignal::Escape, at));
     assert_eq!(report.close(), None, "the failed record left no signal");
 }
 
 #[test]
 fn another_closer_keeps_the_unread_signal_for_poll_or_disarm() {
+    let at = Instant::now();
     let report = Report::default();
-    assert!(report.record(GuardSignal::Human, Instant::now()));
-    assert!(report.record(GuardSignal::Escape, Instant::now()));
-    report.lose(Instant::now());
+    assert!(report.record(GuardSignal::Human, at));
+    assert!(report.record(GuardSignal::Escape, at));
+    report.lose(at);
     assert_eq!(report.take(), Some(GuardSignal::Escape));
     assert_eq!(report.take(), Some(GuardSignal::Human));
     assert_eq!(report.close(), None, "poll took both");
 
     let report = Report::default();
-    assert!(report.record(GuardSignal::Escape, Instant::now()));
-    report.lose(Instant::now());
+    assert!(report.record(GuardSignal::Escape, at));
+    report.lose(at);
     assert_eq!(report.close(), Some(GuardSignal::Escape));
 }
 

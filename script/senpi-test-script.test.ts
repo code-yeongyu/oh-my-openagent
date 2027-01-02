@@ -161,6 +161,8 @@ describe("Senpi compatibility test script", () => {
       await writeFile(join(pluginRoot, "extensions", "omo-claim-receipt.js"), "export {}\n")
       await writeFile(join(pluginRoot, "extensions", "omo-builtin-mcps.js"), "export {}\n")
       await writeFile(join(pluginRoot, "extensions", "assets.generated.json"), "{}\n")
+      await mkdir(join(pluginRoot, "extensions", "computer-use"), { recursive: true })
+      await writeFile(join(pluginRoot, "extensions", "computer-use", "SKILL.md"), "# computer-use\n")
       await writeFile(join(pluginRoot, "extensions", "mcp-seed-catalogs.json"), "{}\n")
       await mkdir(join(pluginRoot, "runtime", "agent-toolkit-sdk"), { recursive: true })
       await writeFile(join(pluginRoot, "runtime", "agent-toolkit-sdk", "sdk.js"), "export {}\n")

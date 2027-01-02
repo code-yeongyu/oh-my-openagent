@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 use omo_computer_core::backend::input_guard::{GuardSignal, InputGuard};
 
 use super::kit::{key, policy, repeat, Desk, A, KEY_DOWN, KEY_UP};
+use crate::guard::chord::StopLatch;
+use crate::guard::duty::Duty;
 use crate::guard::held::DRAIN_WITHIN;
 use crate::guard::report::Report;
 use crate::guard::seam::TapServer;
@@ -140,7 +142,11 @@ fn a_taken_over_drain_gives_input_back_past_its_old_limit() {
 fn a_press_recorded_just_before_disarm_is_in_the_drain() {
     let at = Instant::now();
     let report = Arc::new(Report::default());
-    let mut watch = Watch::new(policy(false), Arc::clone(&report));
+    let mut watch = Watch::new(
+        policy(false),
+        Arc::clone(&report),
+        Arc::new(StopLatch::default()),
+    );
     let closed = Arc::new(Mutex::new(None));
     let hook_report = Arc::clone(&report);
     let hook_closed = Arc::clone(&closed);
@@ -175,7 +181,7 @@ fn a_press_the_policy_drops_is_in_the_drain_or_passes_at_the_end_of_its_lease() 
         (Step::AfterRecord, Fate::Withhold),
     ] {
         let report = Arc::new(Report::default());
-        let mut watch = Watch::new(policy(true), Arc::clone(&report));
+        let mut watch = Watch::new(policy(true), Arc::clone(&report), Arc::default());
         let ends = Arc::clone(&report);
         watch.hook = Some(Box::new(move |step, _| {
             if step == moment {
@@ -192,7 +198,11 @@ fn a_press_the_policy_drops_is_in_the_drain_or_passes_at_the_end_of_its_lease() 
 fn a_press_whose_record_fails_passes_and_is_not_held() {
     let at = Instant::now();
     let report = Arc::new(Report::default());
-    let mut watch = Watch::new(policy(false), Arc::clone(&report));
+    let mut watch = Watch::new(
+        policy(false),
+        Arc::clone(&report),
+        Arc::new(StopLatch::default()),
+    );
     let hook_report = Arc::clone(&report);
     watch.hook = Some(Box::new(move |step, _report| {
         if step == Step::AfterInsert {
@@ -214,7 +224,11 @@ fn a_press_whose_record_fails_passes_and_is_not_held() {
 fn a_repeat_at_the_end_of_the_lease_stays_withheld_and_its_key_held() {
     let at = Instant::now();
     let report = Arc::new(Report::default());
-    let mut watch = Watch::new(policy(false), Arc::clone(&report));
+    let mut watch = Watch::new(
+        policy(false),
+        Arc::clone(&report),
+        Arc::new(StopLatch::default()),
+    );
     assert_eq!(
         watch.on_event(key(KEY_DOWN, A), at),
         Fate::Withhold,
@@ -259,12 +273,12 @@ impl TapServer for Handover {
         self.desk.now()
     }
 
-    fn install(&mut self, watch: Watch) -> Option<Self::Tap> {
+    fn install(&mut self, duty: Duty) -> Option<Self::Tap> {
         if self.during.swap(false, Ordering::SeqCst) {
             let sent = self.desk.send(50, key(KEY_UP, A));
             *self.sent.lock().expect("sent") = Some(sent);
         }
-        self.desk.install(watch)
+        self.desk.install(duty)
     }
 }
 

@@ -1,10 +1,12 @@
 //! A scripted macOS capture seam: windows, process starts, AX facts, displays, the SkyLight
 //! route and the helper, each recording what it was asked.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex};
 
 use image::{ImageBuffer, ImageFormat, Rgba};
 use omo_computer_core::backend::Refusal;
+use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::listing::Rect;
 
 use crate::capture::helper::{
@@ -12,7 +14,9 @@ use crate::capture::helper::{
 };
 use crate::capture::placement::{ManagedDisplay, SpaceFault, SpaceReader};
 use crate::capture::seam::{CaptureHelper, CaptureOs, SkylightCapture};
-use crate::capture::types::{AxWindowFacts, CaptureFault, CgWindow, DisplayRecord, RawFrame};
+use crate::capture::types::{
+    AxWindow, AxWindowFacts, CaptureFault, CgWindow, DisplayRecord, RawFrame,
+};
 
 pub const OWN_PID: u32 = 4242;
 
@@ -155,10 +159,18 @@ impl SkylightCapture for FakeSkylight {
 /// The OS fake.
 #[derive(Default)]
 pub struct FakeOs {
+    /// The window server answers no list.
+    pub is_unlisted: bool,
+    pub list_reads: usize,
     pub windows: Vec<CgWindow>,
+    /// Windows that another part of the desktop opens meanwhile.
+    pub opened: Arc<Mutex<Vec<CgWindow>>>,
     pub starts: BTreeMap<u32, u64>,
     pub start_reads: BTreeMap<u32, u32>,
     pub ax: BTreeMap<u32, AxWindowFacts>,
+    /// Applications that do not answer accessibility.
+    pub hung: BTreeSet<u32>,
+    pub ax_asked: BTreeMap<u32, u32>,
     pub frontmost: Option<u32>,
     /// Unscripted windows and displays read as a missing SkyLight symbol.
     pub spaces: BTreeMap<u32, Vec<u64>>,
@@ -209,7 +221,15 @@ impl SpaceReader for FakeOs {
 
 impl CaptureOs for FakeOs {
     fn window_list(&mut self) -> Result<Vec<CgWindow>, Refusal> {
-        Ok(self.windows.clone())
+        if self.is_unlisted {
+            return Err(Refusal::new(
+                EngineCode::Internal,
+                Reason::WindowsUnsupported,
+            ));
+        }
+        self.list_reads += 1;
+        let opened = self.opened.lock().expect("opened");
+        Ok(self.windows.iter().chain(opened.iter()).cloned().collect())
     }
 
     fn process_start(&mut self, pid: u32) -> Option<u64> {
@@ -225,8 +245,13 @@ impl CaptureOs for FakeOs {
         self.frontmost
     }
 
-    fn ax_window(&mut self, window: &CgWindow) -> Option<AxWindowFacts> {
-        self.ax.get(&window.number).cloned()
+    fn ax_window(&mut self, window: &CgWindow) -> AxWindow {
+        *self.ax_asked.entry(window.pid).or_default() += 1;
+        if self.hung.contains(&window.pid) {
+            return AxWindow::Unanswered;
+        }
+        let facts = self.ax.get(&window.number).cloned();
+        facts.map_or(AxWindow::NotListed, AxWindow::Known)
     }
 
     fn displays(&mut self) -> Result<Vec<DisplayRecord>, Refusal> {

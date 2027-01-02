@@ -1,7 +1,7 @@
 import { EngineRefusal, type FakeEngine } from "@oh-my-opencode/omo-computer-sdk"
 import { expect, test } from "vitest"
 
-import { createComputerTools } from "../src/index.ts"
+import { callNeeds, createComputerTools, isDiagnosis } from "../src/index.ts"
 
 function fixture() {
   const sent: string[] = []
@@ -15,6 +15,7 @@ function fixture() {
       else if (step.method === "ax.setValue") sent.push(`${step.params.ref}=${step.params.value}`)
       else if (step.method === "typeText") sent.push(`${step.params.target}:${step.params.text}`)
       else if (step.method === "click") sent.push(`${step.params.target}:${step.params.count}`)
+      else if (step.method === "scroll" || step.method === "drag") sent.push(JSON.stringify(step.params))
       else throw new TypeError(step.method)
       return {
         auditIds: [`a${sent.length}`],
@@ -30,6 +31,51 @@ function fixture() {
 }
 
 const input = { method: "typeText", args: ["101", "first"] }
+
+test.each([
+  ["a picture", { action: "picture", frameId: "f" }, "read"],
+  ["capabilities", { action: "capabilities" }, "read"],
+  ["a look", { action: "call", chain: [{ method: "observe", args: ["101"] }] }, "read"],
+  ["an app that may have to open", { action: "call", chain: [{ method: "getApp", args: ["Notes"] }] }, "exec"],
+  ["input behind a look", { action: "call", chain: [{ method: "displays" }, input] }, "exec"],
+  ["a batch that looks", { action: "batch", target: "101", actions: [{ action: "screenshot" }] }, "read"],
+  ["a batch that types", { action: "batch", target: "101", actions: [{ action: "type", text: "a" }] }, "exec"],
+])("the permission of %s", (_name, call, tier) => {
+  expect(callNeeds(call)).toEqual({ tier, foreground: false })
+})
+
+test.each([
+  ["input to the desktop", { action: "call", chain: [{ method: "type", args: ["Desktop", "a"] }] }, true],
+  ["input to a display", { action: "call", chain: [{ method: "click", args: ["display:1", 1, 1] }] }, true],
+  ["a batch without a target", { action: "batch", actions: [{ action: "press_key", chord: "a" }] }, true],
+  ["a look at the desktop", { action: "call", chain: [{ method: "screenshot" }] }, false],
+  ["input through an element", { action: "call", chain: [{ method: "ax.perform", args: ["s1:e1", "press"] }] }, false],
+])("whether %s takes the user's screen", (_name, call, foreground) => {
+  expect(callNeeds(call).foreground).toBe(foreground)
+})
+
+test.each([
+  [{ action: "diagnose" }, true],
+  [{ action: "picture", frameId: "f" }, false],
+  [{ action: "call", chain: [{ method: "displays" }] }, false],
+  [null, false],
+])("whether %j asks what is missing", (input, isAsked) => {
+  expect(isDiagnosis(input)).toBe(isAsked)
+})
+
+test("a diagnosis takes no other field", () => {
+  expect(() => isDiagnosis({ action: "diagnose", grant: true })).toThrow("Unexpected field")
+})
+
+test("a malformed call has no permission to ask for", () => {
+  for (const call of [
+    { action: "call", chain: [] },
+    { action: "batch", actions: [] },
+    { action: "run", code: "1" },
+  ]) {
+    expect(() => callNeeds(call)).toThrow(TypeError)
+  }
+})
 const text = `literal \${x} ' \` ; return 7`
 
 test("a window chain sends text as data and retains the action report", async () => {
@@ -89,6 +135,24 @@ test("keys go to the batch's window, element actions to their own ref", async ()
   expect(sent).toEqual(["101:cmd+l", "s1:e1:press", "s1:e1="])
 })
 
+test("a scroll and a drag reach the engine with every number they were given", async () => {
+  const { dispatch, sent } = fixture()
+  const from = { x: 1, y: 2 }
+  const to = { x: 3, y: 4 }
+  const actions = [
+    { action: "scroll", x: 5, y: 6, dx: 0, dy: -40 },
+    { action: "drag", from, to, button: "middle" },
+  ]
+  expect(await dispatch("k", { action: "batch", target: "101", actions })).toMatchObject({ stop: null })
+  const chain = [{ method: "drag", args: ["101", from, to] }]
+  expect(await dispatch("k", { action: "call", chain })).toMatchObject({ stop: null })
+  expect(sent.map((params) => JSON.parse(params))).toEqual([
+    { target: "101", x: 5, y: 6, dx: 0, dy: -40 },
+    { target: "101", from, to, button: "middle" },
+    { target: "101", from, to, button: "left" },
+  ])
+})
+
 test.each([
   { action: "run", code: "return 1" },
   { action: "call", chain: [input], code: "return 1" },
@@ -97,6 +161,13 @@ test.each([
   { action: "call", chain: [input, { method: "control.grant" }] },
   { action: "call", chain: [input, { method: "$/test.advanceClock" }] },
   { action: "call", chain: [input, { method: "click", args: ["101", 3] }] },
+  { action: "call", chain: [input, { method: "scroll", args: ["101", 1, 2, 3] }] },
+  { action: "call", chain: [input, { method: "scroll", args: ["101", 1, 2, 0, 0] }] },
+  { action: "call", chain: [input, { method: "scroll", args: ["101", 1, 2, 0, "40"] }] },
+  { action: "call", chain: [input, { method: "drag", args: ["101", { x: 1, y: 2 }] }] },
+  { action: "call", chain: [input, { method: "drag", args: ["101", { x: 1, y: 2 }, { x: 1, y: Infinity }] }] },
+  { action: "call", chain: [input, { method: "drag", args: ["101", { x: 1, y: 2 }, { x: 1, y: 2, z: 3 }] }] },
+  { action: "call", chain: [input, { method: "drag", args: ["101", { x: 1, y: 2 }, { x: 1, y: 2 }, "back"] }] },
   { action: "call", chain: [input, { method: "typeText", args: ["101", {}] }] },
   { action: "call", chain: [input, { method: "pressKey", args: ["101"] }] },
   { action: "call", chain: [input, { method: "ax.setValue", args: ["s1:e1", 3] }] },

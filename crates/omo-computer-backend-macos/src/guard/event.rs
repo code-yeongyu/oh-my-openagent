@@ -9,7 +9,7 @@ const RIGHT_UP: u32 = 4;
 const MOVED: u32 = 5;
 const LEFT_DRAGGED: u32 = 6;
 const RIGHT_DRAGGED: u32 = 7;
-const KEY_DOWN: u32 = 10;
+pub(super) const KEY_DOWN: u32 = 10;
 const KEY_UP: u32 = 11;
 const FLAGS_CHANGED: u32 = 12;
 const SCROLL: u32 = 22;
@@ -55,6 +55,10 @@ pub struct RawEvent {
     pub repeats: bool,
     /// `kCGEventSourceUserData`: 0 on hardware input.
     pub user_data: i64,
+    /// This process posted it.
+    pub is_own: bool,
+    /// When it was posted: every tap that sees one event reads the same. 0 when it is not known.
+    pub at: u64,
 }
 
 /// A key or button that can be held.

@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use super::watch::Watch;
+use super::duty::Duty;
 
 pub trait TapServer: Send {
     type Tap: Tap;
@@ -12,9 +12,9 @@ pub trait TapServer: Send {
     fn is_trusted(&self) -> bool;
     /// Secure Event Input is on somewhere: macOS shows key events to no tap, and says nothing.
     fn hides_keys(&self) -> bool;
-    /// A tap in front of the ones there are, which asks `watch` about its events before any app sees
+    /// A tap in front of the ones there are, which shows its events to `duty` before any app sees
     /// them; `None` when macOS refuses it.
-    fn install(&mut self, watch: Watch) -> Option<Self::Tap>;
+    fn install(&mut self, duty: Duty) -> Option<Self::Tap>;
     /// The host's clock, for the drain limit. Tests inject it.
     fn now(&self) -> Instant {
         Instant::now()

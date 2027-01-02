@@ -42,18 +42,28 @@ export type ComputerEvalAdmissionProvider = (
 
 export interface ComputerEvalLoader {
   load(): Promise<{
-    /** A result counts as delivered once `accept` returned. When it throws, the call gives back what it took. */
-    dispatch(toolCallId: string, input: unknown, signal: AbortSignal, accept: () => Promise<void>): Promise<unknown>
+    /**
+     * `lifetimes` outlive the call: what it took for its cell, kernel or turn is given back when they end. A result counts
+     * as delivered once `accept` returned. When it throws, the call gives back what it took.
+     */
+    dispatch(
+      toolCallId: string,
+      input: unknown,
+      signal: AbortSignal,
+      lifetimes: ComputerEvalBindingScope["lifecycle"],
+      accept: () => Promise<void>,
+    ): Promise<unknown>
   }>
 }
 
 const DOCUMENTATION = `computer: use apps on this desktop. Each call passes the user's consent and safety checks. Read the computer-use skill before the first cell that uses it: this is the short list, and the skill says what each result allows.
 - await computer.getApp(name, { window }?) finds an app by exact name or app key, opens it in the background when it has no window, and returns { id, window, observation, tips } with the helpers below. It lasts for this turn. When several windows fit, the error's candidates list them; pass one id as window. When several apps have the name, pass one candidate's appKey as name.
-- computer.window(id) and an app have observe({ since, query, settle }?), screenshot(), click(x, y), doubleClick(x, y), type(text), pressKey(chord), batch(actions).
+- computer.window(id) and an app have observe({ since, query, settle }?), screenshot(), click(x, y), doubleClick(x, y), scroll(x, y, dx, dy), drag({ x, y }, { x, y }), type(text), pressKey(chord), batch(actions).
 - computer.ax.node(ref), computer.ax.children(ref), computer.ax.drill(ref), computer.ax.performAction(ref, name), computer.ax.setValue(ref, value); computer.displays(); computer.capabilities()
-Every call returns a receipt whose value is the result. A failed call throws computer.ComputerError or computer.ComputerCellStopped with code, reason, step, report and auditIds; nothing after it is sent. Observe before you send more input, and never repeat an input whose result is unknown without looking.
+- await computer.diagnose() when a call cannot start or is refused: value.problems says what is missing on this computer, each with the action the user has to take. Tell the user; it asks for nothing and changes nothing.
+screenshot() shows you the window. Every call returns a receipt whose value is the result. A failed call throws computer.ComputerError or computer.ComputerCellStopped with code, reason, step, report and auditIds; nothing after it is sent. Observe before you send more input, and never repeat an input whose result is unknown without looking.
 - setValue confirms only the value the element shows. pressKey("Return") in an address field reports what the page did. A report whose effect is unverifiable was sent, not proven.
-- batch takes { action: "click" | "double_click", x, y }, { action: "type", text }, { action: "press_key", chord }, { action: "perform_action", ref, name }, { action: "set_value", ref, value }, { action: "screenshot" }.
+- batch takes { action: "click" | "double_click", x, y }, { action: "scroll", x, y, dx, dy }, { action: "drag", from, to }, { action: "type", text }, { action: "press_key", chord }, { action: "perform_action", ref, name }, { action: "set_value", ref, value }, { action: "screenshot" }.
 Python: the same without await, with keyword arguments (getApp(name, window=...), observe(since=..., query=..., settle=...)), double_click, press_key, ax.perform_action and ax.set_value.`
 
 /** A step is data. The nested VM behind `run` must not be reachable from a kernel that already runs code. */
@@ -65,11 +75,17 @@ function assertStepData(input: unknown): void {
   })
 }
 
+/**
+ * Whether computer use is on. While it is, the answer changes with every stop of the user, so a call that began before
+ * one stays refused after they let computer use go on.
+ */
+export type ComputerSwitch = () => boolean | string
+
 export function registerComputerEvalBinding(
   host: ComputerEvalBindingHost,
   runtime: ComputerEvalLoader,
   context: () => ComputerHostContext | undefined,
-  enabled: () => boolean,
+  enabled: ComputerSwitch,
   admissionProvider: ComputerEvalAdmissionProvider | undefined,
 ): void {
   const assertLiveScope = (scope: ComputerEvalBindingScope): void => {
@@ -93,7 +109,8 @@ export function registerComputerEvalBinding(
     documentation: DOCUMENTATION,
     ...KERNEL_SOURCE,
     dispatch: async (input, scope) => {
-      if (!enabled()) throw new Error("Computer use is off")
+      const since = enabled()
+      if (!since) throw new Error("Computer use is off")
       if (!validScope(scope)) throw new Error("Computer binding scope is stale")
       assertLiveScope(scope)
       const currentContext = assertHostContext(scope, undefined)
@@ -147,10 +164,10 @@ export function registerComputerEvalBinding(
         throw new Error("Computer binding host admission is malformed")
       }
       try {
-        if (!enabled()) throw new Error("Computer use is off")
+        if (enabled() !== since) throw new Error("Computer use is off")
         assertLiveScope(scope)
         const loaded = await runtime.load()
-        if (!enabled()) throw new Error("Computer use is off")
+        if (enabled() !== since) throw new Error("Computer use is off")
         assertLiveScope(scope)
         const freshContext = assertHostContext(scope, currentContext)
         const execution = composedSignal(scope, admission as ComputerEvalAdmission)
@@ -159,12 +176,12 @@ export function registerComputerEvalBinding(
             throw execution.signal.reason ?? new Error("Computer binding scope revoked")
           }
           const assertWanted = () => {
-            if (!enabled()) throw new Error("Computer use is off")
+            if (enabled() !== since) throw new Error("Computer use is off")
             assertLiveScope(scope)
             assertHostContext(scope, freshContext)
           }
           let accepted = false
-          const result = await loaded.dispatch(scope.cellId, input, execution.signal, async () => {
+          const result = await loaded.dispatch(scope.cellId, input, execution.signal, scope.lifecycle, async () => {
             assertWanted()
             // A host may end the admission's signal with its release. That is no cancel of a call that is done.
             execution.dropAdmission()

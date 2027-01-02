@@ -8,5 +8,8 @@ declare const tool: {
 }
 
 Object.assign(globalThis, {
-  computer: createComputerPrelude((input) => tool.__eval_binding__({ name: "computer", input })),
+  computer: createComputerPrelude(
+    (input) => tool.__eval_binding__({ name: "computer", input }),
+    (image) => Reflect.get(globalThis, "display")(image),
+  ),
 })

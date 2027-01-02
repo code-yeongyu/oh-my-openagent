@@ -33,6 +33,7 @@ if ($FormHost) {
 }
 
 $hangGuardMs = 30000
+$clearFront = Join-Path $PSScriptRoot '..\..\computer\pool\clear-first-sign-in.ps1'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type -TypeDefinition @'
 using System;
@@ -82,6 +83,12 @@ public sealed class SmokeInput {
 	void RequireReady(string phase) {
 		string detail;
 		if (!Ready(out detail)) throw new InvalidOperationException(phase + ": " + detail);
+	}
+
+	// Windows lets only the process of the last input change the front. A move by nothing is that input.
+	public static uint TakeInputTurn() {
+		INPUT[] still = { new INPUT { mi = new MOUSEINPUT { dwFlags = 0x0001 } } };
+		return SendInput(1, still, Marshal.SizeOf(typeof(INPUT)));
 	}
 
 	public uint ClickButton() {
@@ -134,11 +141,17 @@ try {
 	$before = Read-LabelText $labelHwnd
 	if ($before -ne 'waiting') { throw "interactive-desktop: label before click is '$before', expected 'waiting'" }
 
+	& $clearFront -Window $hwnd.ToInt64() | Out-Host
+	if ([SmokeInput]::TakeInputTurn() -ne 1) { throw 'interactive-desktop: no input may be posted' }
 	$raised = [SmokeInput]::SetForegroundWindow($hwnd)
 	$foreground = [SmokeInput]::GetForegroundWindow() -eq $hwnd
 	Write-Host "interactive-desktop: setForegroundWindow=$raised foreground=$foreground"
 	$fixture = [SmokeInput]::new($hwnd, [IntPtr][long]$ready[5], $child.Id, $x, $y)
-	$sent = $fixture.ClickButton()
+	try {
+		$sent = $fixture.ClickButton()
+	} catch {
+		throw "interactive-desktop: $($_.Exception.Message); $((& $clearFront -Window $hwnd.ToInt64()) -join '; ')"
+	}
 	if ($sent -ne 2) { throw "interactive-desktop: SendInput injected $sent of 2 events" }
 
 	$clicked = Read-ChildLine $child 'clicked'

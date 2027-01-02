@@ -14,6 +14,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { executableHeader } from "../packages/omo-computer-engine/test/executable-header"
 import { desktopEngineCargoArgs, ensureDesktopEngine } from "./omob-desktop-engine"
 
 const RUST_TARGET = "x86_64-unknown-linux-gnu"
@@ -110,6 +111,33 @@ describe.skipIf(process.platform === "win32")("ensureDesktopEngine", () => {
     writeFileSync(join(repo, ENGINE), "a hand-copied binary of another build")
     expect(ensureDesktopEngine(repo, "linux-x64", env, quiet)).toBe("built")
     expect(cargoCalls()).toHaveLength(3)
+  })
+
+  test("#given a checkout that ships the computer engine #when omob builds for darwin #then the engine and both helpers are built, and built again when one is gone", () => {
+    commitFile(join("script", "computer-engine-build.ts"), "")
+    writeFileSync(join(root, "header"), executableHeader("darwin-arm64"))
+    const release = join(repo, "target", "aarch64-apple-darwin", "release")
+    const bin = installFakeCargo(
+      `#!/bin/sh\necho "$*" >> "${cargoLog}"\nmkdir -p "${release}"\nfor exe in senpi-desktop-engine omo-computer-engine; do cp "${root}/header" "${release}/$exe"; chmod 755 "${release}/$exe"; done\n`,
+    )
+    writeFileSync(
+      join(bin, "xcrun"),
+      `#!/bin/sh\nfor out; do :; done\ncp "${root}/header" "$out"; chmod 755 "$out"\n`,
+      { mode: 0o755 },
+    )
+    const darwin = { ...env, PATH: `${bin}:${process.env.PATH ?? ""}` }
+
+    expect(ensureDesktopEngine(repo, "darwin-arm64", darwin, quiet)).toBe("built")
+    expect(cargoCalls()).toEqual([
+      "build --release -p senpi-desktop-engine --locked --target aarch64-apple-darwin",
+      "build --release -p omo-computer-engine --locked --target aarch64-apple-darwin",
+    ])
+    const helper = join(release, "omo-computer-presence-helper")
+    expect(existsSync(helper)).toBe(true)
+    expect(ensureDesktopEngine(repo, "darwin-arm64", darwin, quiet)).toBe("reused")
+    rmSync(helper)
+    expect(ensureDesktopEngine(repo, "darwin-arm64", darwin, quiet)).toBe("built")
+    expect(existsSync(helper)).toBe(true)
   })
 
   test("#given a Darwin target and the trust helper crate #when the build runs #then a separate cargo call builds the helper build-omo-binary stages, as the release workflows do", () => {

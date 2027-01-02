@@ -35,6 +35,10 @@ export function loroWasmSourcePath() {
     `loro-crdt/bundler/${MEMORY_SYNC_WASM_NAME}`,
   )
 }
+// The skill of the computer eval binding. It ships beside omo.js and not under plugin/skills, which every session loads:
+// the component contributes it only together with the binding.
+export const COMPUTER_SKILL_ASSET_NAME = join("computer-use", "SKILL.md")
+export const computerSkillAssetSource = join(repoRoot, "packages", "omo-senpi", "skills", COMPUTER_SKILL_ASSET_NAME)
 // The computer-use prelude JSON: bundled modules read it from beside the bundle (extensions/), the
 // same contract as the staged personas, so omo.js carries none of the ~29 KB of prelude text (#9113).
 export const COMPUTER_PRELUDE_ASSET_NAME = "assets.generated.json"

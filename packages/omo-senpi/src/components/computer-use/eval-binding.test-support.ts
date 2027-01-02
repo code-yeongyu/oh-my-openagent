@@ -1,18 +1,9 @@
 import type { ChildEngine } from "@oh-my-opencode/omo-computer-sdk"
 import type { ComputerHostContext } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
+import type { handOverConsent } from "./consent-file"
 import type { ComputerEvalBindingHost, ComputerEvalBindingScope, ComputerEvalLoader } from "./eval-binding"
-
-/** What the binding does not ask of an engine yet. */
-export const UNASKED = {
-  appInFront: async () => undefined,
-  isStopped: async () => false,
-  diagnose: () => Promise.reject(new Error("this fake has no diagnosis")),
-  liftStop: async () => "none",
-  grantForeground: async () => {},
-  userMessage: async () => {},
-  releaseDesktop: async () => {},
-} satisfies Partial<ChildEngine>
+import type { EvalHost } from "./eval-engine"
 
 export type ListenerCounts = { added: number; removed: number; active: number }
 
@@ -129,6 +120,29 @@ export function runtime(sink: (signal: AbortSignal) => Promise<unknown>): Comput
       dispatch: (_toolCallId: string, _input: unknown, signal: AbortSignal) => sink(signal),
     }),
   }
+}
+
+/** For fake engines nobody asks about their computer. */
+export const notDiagnosed: ChildEngine["diagnose"] = () => Promise.reject(new Error("this fake has no diagnosis"))
+
+/** For fake engines whose user never presses the stop key. */
+export const neverStopped: ChildEngine["liftStop"] = async () => "none"
+
+/** For engines that are fakes: they read no consent, and nothing is written into the user's runtime directory. */
+export const noConsentFile: typeof handOverConsent = async () => ({
+  env: {},
+  update: async () => {},
+  remove: async () => {},
+})
+
+/** A user whose rules allow everything and who is never asked. */
+export const ALLOWING_HOST: EvalHost = {
+  model: () => undefined,
+  warnUser: () => {},
+  log: { warn: () => {} },
+  permissions: { getFlag: () => "computer=allow" },
+  context: () => undefined,
+  telemetry: () => false,
 }
 
 export const HOST_CONTEXT: ComputerHostContext = {

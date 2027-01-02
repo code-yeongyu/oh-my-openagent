@@ -1,19 +1,5 @@
-import { createHash, randomUUID } from "node:crypto"
-import {
-  accessSync,
-  chmodSync,
-  constants,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
-import { homedir } from "node:os"
-import { join, resolve } from "node:path"
+import { accessSync, chmodSync, constants, existsSync, readFileSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
 import {
   type DesktopEngineLocateDiagnostic,
   type DesktopEngineLocatorOptions,
@@ -23,9 +9,18 @@ import {
 } from "./locator"
 import { parseDesktopEngineChecksums } from "./checksums"
 import { DESKTOP_ENGINE_CHECKSUMS_ASSET, desktopEngineReleaseAssetName } from "./release-assets"
+import {
+  cachedGenerations,
+  checkSha256,
+  fetchReleaseAsset,
+  isReleaseVersion,
+  omoHome,
+  placeGeneration,
+  releaseCacheDir,
+  sha256,
+} from "./release-download"
 import { isDesktopEngineRelease } from "./release-signature"
 
-const RELEASE_BASE = "https://github.com/code-yeongyu/oh-my-openagent/releases/download"
 const MUSL_SUFFIX = "-musl"
 
 export interface AcquireDesktopEngineOptions {
@@ -47,12 +42,6 @@ export type AcquiredDesktopEngine =
   | { readonly path: string; readonly sha256?: string }
   | { readonly path: null; readonly diagnostic: DesktopEngineLocateDiagnostic }
 
-// The omo home (OMO_HOME, else ~/.omo; omo#17049), read here because the desktop package boundary admits no omo import.
-function omoHome(): string {
-  const configured = process.env["OMO_HOME"]?.trim()
-  return configured ? resolve(configured) : join(homedir(), ".omo")
-}
-
 /** Finds a verified, executable release-cache generation without acquiring or starting an engine. */
 export function findCachedDesktopEngine(
   options: Pick<AcquireDesktopEngineOptions, "version" | "host" | "cacheDir">,
@@ -65,26 +54,20 @@ export function findCachedDesktopEngine(
   let attemptedPaths: readonly string[] = []
   if (asset === null) return { path: null, attemptedPaths }
   const platform = host.slice(0, host.indexOf("-"))
-  const cacheRoot = options.cacheDir ?? join(omoHome(), "cache", "senpi-desktop-engine")
-  const hostDir = join(cacheRoot, version, host)
-  if (existsSync(hostDir)) {
-    for (const entry of readdirSync(hostDir)) {
-      const match = /^([0-9a-f]{64})-[0-9a-f-]{36}$/.exec(entry)
-      if (match === null) continue
-      const cached = join(hostDir, entry, asset)
-      attemptedPaths = [...attemptedPaths, cached]
-      onAttempt?.(cached)
-      if (
-        existsSync(cached) &&
-        createHash("sha256").update(readFileSync(cached)).digest("hex") === match[1] &&
-        !isQuarantinedFile(cached, platform)
-      ) {
-        try {
-          accessSync(cached, constants.X_OK)
-          return { path: cached, sha256: match[1] }
-        } catch (error) {
-          if (!(error instanceof Error && "code" in error)) throw error
-        }
+  for (const generation of cachedGenerations(releaseCacheDir(version, host, options.cacheDir))) {
+    const cached = join(generation.dir, asset)
+    attemptedPaths = [...attemptedPaths, cached]
+    onAttempt?.(cached)
+    if (
+      existsSync(cached) &&
+      sha256(readFileSync(cached)) === generation.sha256 &&
+      !isQuarantinedFile(cached, platform)
+    ) {
+      try {
+        accessSync(cached, constants.X_OK)
+        return { path: cached, sha256: generation.sha256 }
+      } catch (error) {
+        if (!(error instanceof Error && "code" in error)) throw error
       }
     }
   }
@@ -132,7 +115,7 @@ export async function acquireDesktopEngine(options: AcquireDesktopEngineOptions)
           Reflect.get(manifest, "name") === "omo" &&
           Reflect.get(manifest, "version") === version
         ) {
-          return { path: located.path, sha256: createHash("sha256").update(readFileSync(located.path)).digest("hex") }
+          return { path: located.path, sha256: sha256(readFileSync(located.path)) }
         }
         return unavailable("Extracted desktop engine does not belong to the requested omo release")
       }
@@ -150,46 +133,34 @@ export async function acquireDesktopEngine(options: AcquireDesktopEngineOptions)
           message: `No senpi-desktop-engine is built for ${host}; computer use is unavailable on this host.`,
         },
       }
-    if (!/^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)) {
+    if (!isReleaseVersion(version)) {
       return unavailable(`Invalid omo release version: ${version}`)
     }
-    const cacheRoot = options.cacheDir ?? join(omoHome(), "cache", "senpi-desktop-engine")
-    const hostDir = join(cacheRoot, version, host)
+    const hostDir = releaseCacheDir(version, host, options.cacheDir)
     const cached = findCachedDesktopEngine(options, (path) => {
       attemptedPaths = [...attemptedPaths, path]
     })
     if (cached.path !== null) return cached
 
     if (options.allowDownload === false) return unavailable("No installed release engine")
-    const fetchRelease = options.fetch ?? globalThis.fetch
-    const base = `${RELEASE_BASE}/v${version}`
     attemptedPaths = [...attemptedPaths, join(hostDir, asset)]
-    const [binaryResponse, checksumsResponse] = await Promise.all([
-      fetchRelease(`${base}/${asset}`, { signal: AbortSignal.timeout(30_000) }),
-      fetchRelease(`${base}/${DESKTOP_ENGINE_CHECKSUMS_ASSET}`, { signal: AbortSignal.timeout(30_000) }),
+    const { fetch } = options
+    const [binary, manifest] = await Promise.all([
+      fetchReleaseAsset({ version, asset, fetch }),
+      fetchReleaseAsset({ version, asset: DESKTOP_ENGINE_CHECKSUMS_ASSET, fetch }),
     ])
-    if (!binaryResponse.ok) return unavailable(`${asset}: HTTP ${binaryResponse.status}`)
-    if (!checksumsResponse.ok) return unavailable(`${DESKTOP_ENGINE_CHECKSUMS_ASSET}: HTTP ${checksumsResponse.status}`)
-
-    const parsed = parseDesktopEngineChecksums(await checksumsResponse.text())
+    const parsed = parseDesktopEngineChecksums(manifest.toString("utf8"))
     if (parsed.error !== null) return unavailable(parsed.error)
     const expected = parsed.checksums.get(asset)
     if (expected === undefined) return unavailable(`No SHA-256 checksum for ${asset}`)
-    const binary = Buffer.from(await binaryResponse.arrayBuffer())
-    const actual = createHash("sha256").update(binary).digest("hex")
-    if (actual.toLowerCase() !== expected.toLowerCase()) return unavailable(`SHA-256 mismatch for ${asset}`)
+    checkSha256(asset, binary, expected)
 
-    mkdirSync(hostDir, { recursive: true })
-    const stagingDir = mkdtempSync(join(hostDir, ".download-"))
-    const generation = join(hostDir, `${actual}-${randomUUID()}`)
-    try {
+    const actual = expected.toLowerCase()
+    const generation = placeGeneration(hostDir, actual, (stagingDir) => {
       const staged = join(stagingDir, asset)
       writeFileSync(staged, binary)
       chmodSync(staged, 0o755)
-      renameSync(stagingDir, generation)
-    } finally {
-      rmSync(stagingDir, { recursive: true, force: true })
-    }
+    })
     return { path: join(generation, asset), sha256: actual }
   } catch (error) {
     return unavailable(error instanceof Error ? error.message : String(error))

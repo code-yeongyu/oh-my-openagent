@@ -13,7 +13,8 @@ param(
 	[string]$Marker = '',
 	[int]$HoldMs = 8000,
 	[string]$VddZip = '',
-	[string]$VddSha256 = '',
+	# VirtualDrivers/Virtual-Display-Driver 24.10.27, VirtualDisplayDriver-x64.zip (MIT); the leg refuses any other bytes.
+	[string]$VddSha256 = 'b7a36f341f2a0ce43cc2afe7894d30dd8fef7b6f60ef9491aab2ef77663a42fd',
 	[string]$Runner = ''
 )
 
@@ -22,6 +23,7 @@ Set-StrictMode -Version Latest
 # Inside a function of a dot-sourced file $PSCommandPath names that file, so children are started from $Entry.
 $Entry = $PSCommandPath
 $Here = Join-Path $PSScriptRoot 'hosted-windows-live'
+$ClearFront = Join-Path $PSScriptRoot '..\pool\clear-first-sign-in.ps1'
 $NativeSources = @((Join-Path $Here 'native-session.cs'), (Join-Path $Here 'native-display.cs'), (Join-Path $Here 'native-lease.cs'))
 # A Medium child cannot compile (Add-Type fails with 'a required privilege is not held'), so a parent leg compiles the
 # natives once into its run directory and its children load that library instead.

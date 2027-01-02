@@ -4,7 +4,7 @@
 use crate::capture::os::process;
 
 /// Every pid of the machine (`proc_listallpids`).
-fn all_pids() -> Vec<u32> {
+pub fn all_pids() -> Vec<u32> {
     // SAFETY: a null buffer asks for the count.
     let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
     let mut pids = vec![0i32; usize::try_from(count).unwrap_or(0) + 64];

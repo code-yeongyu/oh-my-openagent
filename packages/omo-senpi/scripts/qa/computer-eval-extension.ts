@@ -38,6 +38,8 @@ function nextStep(messages: readonly Message[]) {
 }
 
 export default function register(pi: Api & { registerProvider(id: string, provider: object): void }): void {
+  // Its place in --help shows whether this extension loaded before or after Senpi's permission system.
+  pi.registerFlag("qa-load-order", { type: "boolean" })
   pi.registerProvider("cell-mock", {
     name: "cell mock",
     baseUrl: "file://cell-mock",

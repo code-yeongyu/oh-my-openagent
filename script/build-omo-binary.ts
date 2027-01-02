@@ -46,6 +46,7 @@ import {
   readSenpiPackageJson,
   releaseEngineBuildStamp,
 } from "./engine-build-defines"
+import { computerEnginePayload, stageCompiledComputerEngine } from "./computer-engine-release"
 import type { EmbeddedManifestEntry } from "../packages/omo-native/compile-runtime"
 import { keychainHelperPayload, stageKeychainHelper } from "./release-keychain-helper-target"
 import {
@@ -480,6 +481,7 @@ export function resolveExpectedSidecarRelPaths(target: ReleaseBinaryTarget, shel
   if (trustHelper !== null) relPaths.add(trustHelper)
   const gitJobHelper = gitJobHelperTarget(target.target).payload
   if (gitJobHelper !== null) relPaths.add(gitJobHelper)
+  for (const file of computerEnginePayload(target.target)) relPaths.add(file)
   const memoryFileHelper = memoryFileHelperTarget(target.target).payload
   if (memoryFileHelper !== null) relPaths.add(memoryFileHelper)
   for (const relPath of bundledShellRelPaths(target.target, shell)) relPaths.add(relPath)
@@ -634,6 +636,7 @@ export function stageSidecarPayload(
   if (trustHelper !== null) staged.add(trustHelper)
   const gitJobHelper = stageCompiledGitJobHelper(target.target, stageDir, desktopEngineSourceRoot)
   if (gitJobHelper !== null) staged.add(gitJobHelper)
+  for (const file of stageCompiledComputerEngine(target.target, stageDir, desktopEngineSourceRoot)) staged.add(file)
   const memoryFileHelper = stageCompiledMemoryFileHelper(target.target, stageDir, desktopEngineSourceRoot)
   if (memoryFileHelper !== null) staged.add(memoryFileHelper)
   for (const relPath of stageBundledShell(target.target, stageDir)) staged.add(relPath)

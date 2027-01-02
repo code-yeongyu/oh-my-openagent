@@ -12,6 +12,10 @@ impl AxServer for FakeAx {
         self.now
     }
 
+    fn is_interrupted(&self) -> bool {
+        self.ended_at.is_some_and(|at| at <= self.now)
+    }
+
     fn window_owner(&mut self, number: u32) -> Option<WindowOwner> {
         self.windows.get(&number).map(|(o, _)| o.clone())
     }
@@ -128,7 +132,7 @@ impl AxServer for FakeAx {
         if self.failing.contains(&element) {
             return AxStatus::Failed;
         }
-        AxStatus::Done
+        self.answer(element)
     }
 
     fn set(&mut self, element: Element, attribute: &str, value: AxValue) -> AxStatus {
@@ -147,10 +151,7 @@ impl AxServer for FakeAx {
             }
         }
         self.writes.push((element, attribute.to_owned(), value));
-        if self.failing.contains(&element) {
-            return AxStatus::Failed;
-        }
-        AxStatus::Done
+        self.answer(element)
     }
 
     fn is_in_page(&mut self, _element: Element, _slice_ms: u64) -> Option<bool> {

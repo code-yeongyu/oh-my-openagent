@@ -4,10 +4,12 @@
 #![deny(clippy::print_stderr)]
 
 mod cli;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 mod desktop;
 mod hello;
 mod launch;
+#[cfg(target_os = "macos")]
+mod macos;
 mod route;
 mod rpc;
 mod running;
@@ -17,9 +19,11 @@ mod stdio;
 #[cfg(any(windows, test))]
 mod win32;
 
+#[cfg(not(target_os = "macos"))]
 use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
 
+#[cfg(not(target_os = "macos"))]
 use omo_computer_backend_macos::permissions::MacosPermissions;
 
 use cli::Mode;
@@ -42,7 +46,12 @@ fn main() -> ExitCode {
         }
         Mode::Schema => schema::run(),
         Mode::Selftest { json } => selftest::run(json),
-        Mode::Stdio if launch.get(route::BACKEND_SEAM).as_deref() == Some("macos") => {
+        // Another host has no Mac to drive, and still answers what a Mac would need.
+        #[cfg(not(target_os = "macos"))]
+        Mode::Stdio
+            if launch.get(route::BACKEND_SEAM).as_deref()
+                == Some(omo_computer_backend_macos::backend::MACOS_BACKEND) =>
+        {
             if let Err(error) = route::validate(launch.vars()) {
                 omo_computer_core::log::line(format_args!("omo-computer-engine: {error}"));
                 return ExitCode::from(2);
@@ -62,6 +71,7 @@ fn main() -> ExitCode {
 }
 
 // No desktop session or control surface exists on this permission-only route.
+#[cfg(not(target_os = "macos"))]
 fn serve_diagnosis(permissions: MacosPermissions) -> io::Result<()> {
     let mut output = io::stdout().lock();
     for line in io::stdin().lock().split(b'\n') {

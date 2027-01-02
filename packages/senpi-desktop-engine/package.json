@@ -9,6 +9,14 @@
 			"types": "./src/index.ts",
 			"import": "./src/index.ts"
 		},
+		"./locator": {
+			"types": "./src/locator.ts",
+			"import": "./src/locator.ts"
+		},
+		"./stable-launch": {
+			"types": "./src/stable-launch.ts",
+			"import": "./src/stable-launch.ts"
+		},
 		"./package.json": "./package.json"
 	},
 	"types": "./src/index.ts",

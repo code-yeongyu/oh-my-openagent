@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use omo_computer_core::params::Point;
 
@@ -47,9 +48,11 @@ pub struct Slide {
     space: u64,
 }
 
-/// A moment inside one look at the desktop, once the target is in reach.
+/// A moment inside one look at the desktop; the last two come once the target is in reach.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Moment {
+    /// The entry looks for its window and has read nothing else.
+    Listing,
     /// The entry read who is in front and has not changed anything.
     Origin,
     /// The Space is read, the key window is not.
@@ -82,13 +85,20 @@ pub struct FakeDesk {
     /// Accessibility does not list a window of the shown Space before this time.
     pub ax_lists_from_ms: u64,
     pub never_settles: bool,
+    /// When the user ends the lease.
+    pub ends_at: Option<u64>,
+    /// The application that answers no accessibility question.
+    pub hung: Option<u32>,
+    /// The applications accessibility answers in place of their windows.
+    pub answers_itself: Vec<u32>,
     pub unread: Option<Unread>,
     pub script: Vec<(u64, User)>,
     pub at_moment: Option<(Moment, User)>,
     /// When the user last pressed a mouse button, withheld or not.
     pub clicked_at: Option<u64>,
     pub guarded: Option<Guarded>,
-    /// How long an application takes to name its key window.
+    /// How long an application takes to name its key window, also past the limit it has: the whole
+    /// machine is slow.
     pub answers_in_ms: u64,
     pub activations: Vec<(u32, bool)>,
     /// Every Space display 1 showed, in order.
@@ -231,10 +241,13 @@ impl Desk for FakeDesk {
     }
 
     fn over_by(&self) -> Option<u64> {
-        let guarded = self.guarded.as_ref()?;
-        let over = guarded.guard.view().ended_at()? + RETURN_WITHIN;
-        let since_start = over.duration_since(guarded.screen.at(0));
-        Some(u64::try_from(since_start.as_millis()).expect("ms"))
+        let ends_at = self.ends_at.filter(|at| *at <= self.now);
+        let by_guard = self.guarded.as_ref().and_then(|g| {
+            let ended = g.guard.view().ended_at()?.duration_since(g.screen.at(0));
+            Some(u64::try_from(ended.as_millis()).expect("ms"))
+        });
+        let ended = ends_at.into_iter().chain(by_guard).min()?;
+        Some(ended + u64::try_from(RETURN_WITHIN.as_millis()).expect("ms"))
     }
 
     fn user_clicked_since(&self, since_ms: u64) -> bool {
@@ -248,6 +261,12 @@ impl Desk for FakeDesk {
     }
 
     fn windows(&mut self) -> Option<Vec<CgWindow>> {
+        if matches!(self.at_moment, Some((Moment::Listing, _))) {
+            if let Some((_, user)) = self.at_moment.take() {
+                self.now += 1;
+                self.act(user);
+            }
+        }
         let mut windows = self.windows.clone();
         for window in &mut windows {
             window.on_screen = self.visible(window.number);
@@ -288,12 +307,27 @@ impl Desk for FakeDesk {
         self.slide.as_ref().is_some_and(|s| s.display == display)
     }
 
-    fn key_window(&mut self, pid: u32) -> Option<u32> {
+    fn key_window(&mut self, pid: u32, limit: Duration) -> Option<u32> {
+        if self.hung == Some(pid) {
+            self.now += u64::try_from(limit.as_millis()).expect("ms");
+            return None;
+        }
+        if self.answers_itself.contains(&pid) {
+            return None;
+        }
         if self.answers_in_ms > 0 {
             self.pass(self.now + self.answers_in_ms);
         }
         self.reach(Moment::Proof, pid);
         self.key.get(&pid).copied()
+    }
+
+    fn answers_itself(&mut self, pid: u32, limit: Duration) -> bool {
+        if self.hung == Some(pid) {
+            self.now += u64::try_from(limit.as_millis()).expect("ms");
+            return false;
+        }
+        self.answers_itself.contains(&pid)
     }
 
     fn activate(&mut self, pid: u32, with_windows: bool) -> bool {
@@ -314,7 +348,11 @@ impl Desk for FakeDesk {
         true
     }
 
-    fn make_key(&mut self, window: &CgWindow) -> bool {
+    fn make_key(&mut self, window: &CgWindow, limit: Duration) -> bool {
+        if self.hung == Some(window.pid) {
+            self.now += u64::try_from(limit.as_millis()).expect("ms");
+            return false;
+        }
         if !self.visible(window.number) || self.now < self.ax_lists_from_ms {
             return false;
         }

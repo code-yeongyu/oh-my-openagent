@@ -42,6 +42,9 @@
         "script/ci-web-doc-tests.ts",
         // imported by path from the github-script steps of cla.yml and pr-automation.yml (#16404)
         "script/cla-signatures.mjs",
+        // run by path by publish-platform.yml and darwin-operator-build.sh; ci.yml runs the build as well
+        "script/computer-engine-build.ts",
+        "script/computer-engine-release.ts",
         "script/desktop-engine-ci-proof.ts",
         "script/desktop-engine-release.ts",
         "script/emergency.ts",
@@ -74,11 +77,19 @@
         "script/qa/computer/conformance/run.ts",
         // run by path as the computer-use v3 Linux QA driver (row 47)
         "script/qa/computer/linux.ts",
+        // run and count the hosted macOS live legs (computer-live-macos-legs.yml)
+        "script/qa/computer/macos-legs.ts",
+        "script/qa/computer/macos.ts",
         "script/qa/computer/pool/macos-vm.ts",
         "script/qa/computer/pool/windows-full.ts",
         "script/qa/computer/pool/xorg-uinput-probe.ts",
         "script/qa/computer/presence/macos-cursor-glide.ts",
+        "script/qa/computer/probes/hosted-macos-app-open.ts",
         "script/qa/computer/probes/hosted-macos-ax-press.ts",
+        // run by path from computer-p2-pid-route.yml after the P2 row it is gated on
+        "script/qa/computer/probes/hosted-macos-bg-click.ts",
+        // started by path from macos-legs.ts, one leg per process
+        "script/qa/computer/probes/hosted-macos-engine-legs.ts",
         "script/qa/computer/probes/hosted-macos-live-ledger.ts",
         "script/qa/computer/probes/hosted-macos-live.ts",
         "script/qa/computer/probes/hosted-macos-p2-baseline.ts",
@@ -92,6 +103,7 @@
         "script/qa/computer/telemetry/engine-rpc.ts",
         "script/qa/computer/telemetry/schema.ts",
         "script/qa/computer/telemetry/t3-telemetry.ts",
+        "script/qa/computer/windows.ts",
         // run by path as the dependency-audit CLIs (script/qa/dependency-audit/README.md)
         "script/qa/dependency-audit-capture.ts",
         "script/qa/dependency-audit-compare.ts",

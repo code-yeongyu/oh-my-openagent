@@ -3,13 +3,13 @@
 import { describe, expect, test } from "bun:test"
 import type { ComputerHostContext } from "@oh-my-opencode/senpi-desktop-tool"
 
+import type { ControlTimeoutScheduler } from "./confirm-question"
 import {
   CONTROL_CONFIRM_TIMEOUT_MS,
   fullAccessControlNote,
   CONTROL_CONFIRM_TITLE,
   confirmComputerControl,
   controlConfirmBody,
-  type ControlTimeoutScheduler,
 } from "./control-confirm"
 
 function hostContext(options: {

@@ -4,8 +4,9 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use omo_computer_core::backend::input_guard::{GuardPolicy, GuardVerdict};
+use omo_computer_core::backend::input_guard::{GuardPolicy, GuardVerdict, InputKind};
 
+use super::chord::StopLatch;
 use super::event::{read, Act, Held, RawEvent, Tapped};
 use super::held::{HeldSet, Source};
 use super::report::Report;
@@ -32,22 +33,24 @@ pub(crate) type Hook = Box<dyn FnMut(Step, &Report) + Send>;
 pub struct Watch {
     policy: GuardPolicy,
     report: Arc<Report>,
+    stop: Arc<StopLatch>,
     #[cfg(test)]
     pub(crate) hook: Option<Hook>,
 }
 
 impl Watch {
-    pub const fn new(policy: GuardPolicy, report: Arc<Report>) -> Self {
+    pub const fn new(policy: GuardPolicy, report: Arc<Report>, stop: Arc<StopLatch>) -> Self {
         Self {
             policy,
             report,
+            stop,
             #[cfg(test)]
             hook: None,
         }
     }
 
     pub fn on_event(&mut self, raw: RawEvent, now: Instant) -> Fate {
-        let (act, input) = match read(raw) {
+        let (act, mut input) = match read(raw) {
             Tapped::Input { act, input } => (act, input),
             Tapped::Disabled => {
                 self.report.lose(now);
@@ -57,6 +60,11 @@ impl Watch {
         // A lost tap withholds nothing: the user's input is back at once.
         if self.report.is_lost() {
             return Fate::Pass;
+        }
+        // The stop chord ends the lease as Escape does, also one that holds the input.
+        let is_chord = self.stop.is_chord(&raw);
+        if is_chord {
+            input.kind = InputKind::Escape;
         }
         let verdict = self.policy.judge(input);
         let source = match verdict {
@@ -106,6 +114,9 @@ impl Watch {
         #[cfg(test)]
         if open {
             self.interleave(Step::AfterRecord);
+        }
+        if open && is_chord && matches!(verdict, GuardVerdict::End(_)) {
+            self.stop.press(raw.at);
         }
         // (c) the verdict. An event whose record failed came after the lease and passes.
         let fate = match source {

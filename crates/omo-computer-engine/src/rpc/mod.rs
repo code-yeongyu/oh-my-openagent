@@ -40,6 +40,7 @@ pub fn handle_line(session: &mut Session, line: &[u8]) -> Option<String> {
     handle_request(line, |method, params| dispatch(session, method, params))
 }
 
+#[cfg(not(target_os = "macos"))]
 pub fn handle_diagnosis(
     permissions: &omo_computer_backend_macos::permissions::MacosPermissions,
     line: &[u8],

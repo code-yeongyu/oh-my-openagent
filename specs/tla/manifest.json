@@ -816,6 +816,58 @@
       "description": "A session that opens while sync is on gets a running engine, also after another process turned sync off and on, and a repository never has two engines"
     },
     {
+      "id": "computer-cancel-restore",
+      "spec": "specs/tla/computer-cancel-restore.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/native/omo-computer-presence-helper.m",
+        "crates/omo-computer-backend-macos/src/presence/client.rs",
+        "crates/omo-computer-engine/src/running.rs",
+        "crates/omo-computer-engine/src/stdio.rs",
+        "crates/omo-computer-session/src/lease.rs",
+        "packages/omo-computer-sdk/src/child-process.ts",
+        "packages/omo-computer-sdk/src/desktop-hold.ts",
+        "packages/omo-computer-sdk/src/engine.ts"
+      ],
+      "description": "One foreground input across host, engine and overlay helper: a cancel, crash, hang or kill of each at any step, and what then becomes of the desktop, the engine and the helper"
+    },
+    {
+      "id": "computer-run-approval",
+      "spec": "specs/tla/computer-run-approval.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/computer-use/eval-engine.ts",
+        "packages/omo-senpi/src/components/computer-use/foreground-approval.ts",
+        "packages/omo-senpi/src/components/computer-use/run-approvals.ts",
+        "packages/omo-senpi/src/components/computer-use/run-question.ts",
+        "packages/omo-senpi/src/components/computer-use/stop-watch.ts",
+        "packages/omo-senpi/src/components/computer-use/user-requests.ts",
+        "packages/omo-senpi/src/components/computer-use/user-stop.ts",
+        "packages/omo-computer-sdk/src/stop-path.ts"
+      ],
+      "description": "One question to the user per run: shared by the calls that wait for it, taken back by every end, and never asked again after a stop"
+    },
+    {
+      "id": "computer-macos-app-open",
+      "spec": "specs/tla/computer-macos-app-open.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/apps/open.rs",
+        "crates/omo-computer-backend-macos/src/apps/watch.rs",
+        "crates/omo-computer-backend-macos/src/backend/launcher.rs",
+        "crates/omo-computer-backend-macos/src/apps/tests/front.rs",
+        "crates/omo-computer-backend-macos/src/apps/tests/window.rs"
+      ],
+      "description": "Opening a macOS application in the background: success needs a window that stayed while the application stayed behind, and a taken front goes back once, never away from an application the user chose"
+    },
+    {
+      "id": "computer-macos-background-pointer",
+      "spec": "specs/tla/computer-macos-background-pointer.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/pointer/route.rs",
+        "crates/omo-computer-backend-macos/src/pointer/tests/admission.rs",
+        "crates/omo-computer-backend-macos/src/pointer/tests/holds.rs"
+      ],
+      "description": "macOS background pointer: a press needs a live aim on an unchanged window on the current Space and owes exactly one release, which a stop pays"
+    },
+    {
       "id": "computer-macos-key-stroke",
       "spec": "specs/tla/computer-macos-key-stroke.tla.ts",
       "watch": [
@@ -827,14 +879,51 @@
       "description": "Background key stroke priming, per-key focus proof, user takeover and one hand-back of the borrowed focus"
     },
     {
-      "id": "computer-macos-background-pointer",
-      "spec": "specs/tla/computer-macos-background-pointer.tla.ts",
+      "id": "computer-macos-lease-waits",
+      "spec": "specs/tla/computer-macos-lease-waits.tla.ts",
       "watch": [
-        "crates/omo-computer-backend-macos/src/pointer/route.rs",
-        "crates/omo-computer-backend-macos/src/pointer/tests/admission.rs",
-        "crates/omo-computer-backend-macos/src/pointer/tests/holds.rs"
+        "crates/omo-computer-backend-macos/src/backend/inputs.rs",
+        "crates/omo-computer-backend-macos/src/backend/lease.rs",
+        "crates/omo-computer-backend-macos/src/backend/mod.rs",
+        "crates/omo-computer-backend-macos/src/foreground/enter.rs",
+        "crates/omo-computer-backend-macos/src/foreground/restore.rs",
+        "crates/omo-computer-backend-macos/src/guard/view.rs",
+        "crates/omo-computer-backend-macos/src/presence/overlay.rs",
+        "crates/omo-computer-backend-macos/src/wait.rs",
+        "crates/omo-computer-session/src/grant/input_guard.rs",
+        "crates/omo-computer-session/src/grant/origin.rs",
+        "crates/omo-computer-session/src/intervention/down.rs",
+        "crates/omo-computer-safety/src/supervisor/mod.rs"
       ],
-      "description": "macOS background pointer: a press needs a live aim on an unchanged window on the current Space and owes exactly one release, which a stop pays"
+      "description": "Registered macOS lease: overlay, entry and return waits that end with the lease, an end that belongs to one lease, a remembered Escape, released input and a stop press kept when the listener is replaced"
+    },
+    {
+      "id": "computer-macos-stop-listener",
+      "spec": "specs/tla/computer-macos-stop-listener.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/guard/chord.rs",
+        "crates/omo-computer-backend-macos/src/guard/duty.rs",
+        "crates/omo-computer-backend-macos/src/guard/listener.rs",
+        "crates/omo-computer-backend-macos/src/guard/watch.rs",
+        "crates/omo-computer-backend-macos/src/guard/os/tap.rs",
+        "crates/omo-computer-safety/src/guard/stages.rs",
+        "crates/omo-computer-safety/src/supervisor/listener.rs",
+        "crates/omo-computer-safety/src/supervisor/mod.rs",
+        "crates/omo-computer-session/src/intervention/send.rs"
+      ],
+      "description": "macOS stop chord: a press heard by the listening tap or by a lease's guard is latched until read, also over a re-arm, and nothing is sent while the listener cannot hear, also in the middle of a call"
+    },
+    {
+      "id": "computer-macos-cursor-path",
+      "spec": "specs/tla/computer-macos-cursor-path.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/presence/exchange.rs",
+        "crates/omo-computer-backend-macos/src/presence/overlay.rs",
+        "crates/omo-computer-backend-macos/src/presence/sample_tests.rs",
+        "crates/omo-computer-session/src/mutate/funnel/landing.rs",
+        "crates/omo-computer-session/src/presence/glide.rs"
+      ],
+      "description": "macOS agent cursor: the input goes out when its path ends whatever the overlay does, and a path never hides that a lease lost its border"
     },
     {
       "id": "computer-lease-end",

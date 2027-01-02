@@ -20,6 +20,7 @@ export const SENPI_SEAMS = {
   getCommands: "function",
   getPermissionPreset: "function",
   getSessionName: "function",
+  getSettings: "function",
   hostVersion: "string",
   lifecycle: "object",
   "lifecycle.markRunCompleted": "function",

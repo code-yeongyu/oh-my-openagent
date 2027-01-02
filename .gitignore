@@ -23,6 +23,8 @@ packages/*/bin/*.map
 # The keychain helper is built and signed by the release lane (#11262), never committed.
 packages/*/bin/omo-keychain
 packages/omo-native/bin/darwin/
+# Written by the release lane from the signed archives.
+packages/omo-native/bin/computer-engine.json
 
 # IDE
 .idea/

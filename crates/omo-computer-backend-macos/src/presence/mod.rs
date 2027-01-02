@@ -6,27 +6,39 @@
 //! excludes every window of the engine's direct children and proves it
 //! ([`crate::capture::exclusion`]).
 //!
-//! The caller samples the motion plan on its own clock and calls [`Renderer::draw`] once per
-//! sample. Only an acknowledged sample is a trace frame. After any fault the helper is killed and
-//! reaped, and the renderer refuses until a new one is opened: a half-trusted overlay is none.
+//! The session samples its motion plan and offers each sample ([`Surface::offer`]). That never waits:
+//! a sample the helper has no time for gives way to the next one, and a lease's border waits for the
+//! sample before it. Only an acknowledged sample is a trace frame. After any fault the helper is killed
+//! and reaped, and the renderer refuses until a new one is started: a half-trusted overlay is none.
 
 mod client;
+mod exchange;
 mod fault;
+mod overlay;
+#[cfg(all(test, unix))]
+mod sample_tests;
 #[cfg(all(test, unix))]
 mod tests;
 mod wire;
 
 pub use fault::PresenceFault;
+pub use overlay::{Helper, Look, Overlay, OverlaySource, Surface};
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
 
+use omo_computer_core::backend::cursor::CursorSample;
 use omo_computer_core::backend::{BackendResult, Presence};
+use omo_computer_core::env::PRESENCE_HELPER_SEAM;
 use omo_computer_core::results::{CursorTraceAction, CursorTraceFrame};
 
+use crate::guard::GuardView;
+use crate::helper_path::helper_path;
 use client::Client;
-use wire::{Panel, Reply, Request, Update};
+use exchange::Owed;
+use wire::{Panel, Update};
 
 pub const HELPER_NAME: &str = "omo-computer-presence-helper";
 
@@ -38,11 +50,14 @@ const LOOK: &str = include_str!("../../../omo-computer-session/src/presence/curs
 struct Limits {
     start: Duration,
     update: Duration,
+    /// The end of a lease waits for nobody: a helper this late is killed, and its border with it.
+    hide: Duration,
 }
 
 const LIMITS: Limits = Limits {
     start: Duration::from_secs(10),
     update: Duration::from_secs(2),
+    hide: Duration::from_millis(100),
 };
 
 /// The mark's hotspot in backing pixels of its display.
@@ -55,6 +70,7 @@ struct Mark {
 
 pub struct Renderer {
     client: Option<Client>,
+    guard: GuardView,
     limits: Limits,
     colour: String,
     panels: BTreeMap<u32, Panel>,
@@ -62,6 +78,16 @@ pub struct Renderer {
     time_ms: u64,
     leased: bool,
     mark: Option<Mark>,
+    owed: Option<Owed>,
+    /// The newest sample the helper had no time for yet.
+    waiting: Option<CursorSample>,
+    /// The sample acknowledged last, until somebody takes it.
+    frame: Option<CursorTraceFrame>,
+}
+
+/// Where this engine starts its helper from. `None` when this process cannot say where it runs from.
+pub(crate) fn path() -> Option<PathBuf> {
+    helper_path(HELPER_NAME, PRESENCE_HELPER_SEAM)
 }
 
 impl Renderer {
@@ -70,17 +96,26 @@ impl Renderer {
     ///
     /// # Errors
     /// A [`PresenceFault`] when the helper does not start or a panel is not a passive overlay.
-    pub fn open(colour: &str, stop_chord: &str) -> Result<Self, PresenceFault> {
-        let engine = std::env::current_exe().map_err(|_| PresenceFault::NotStarted)?;
-        let mut command = Command::new(engine.with_file_name(HELPER_NAME));
-        Self::start(&mut command, colour, stop_chord, LIMITS)
+    pub fn open(colour: &str, stop_chord: &str, guard: GuardView) -> Result<Self, PresenceFault> {
+        Self::launch(colour, stop_chord, guard)?.started()
     }
 
-    fn start(
+    /// As [`Self::open`], without waiting for the panels: the first update that waits also waits for
+    /// them, and a sample offered before they are there is drawn once they are.
+    ///
+    /// # Errors
+    /// A [`PresenceFault`] when the helper does not start.
+    pub fn launch(colour: &str, stop_chord: &str, guard: GuardView) -> Result<Self, PresenceFault> {
+        let mut command = Command::new(path().ok_or(PresenceFault::NotStarted)?);
+        Self::begin(&mut command, colour, stop_chord, LIMITS, guard)
+    }
+
+    fn begin(
         command: &mut Command,
         colour: &str,
         stop_chord: &str,
         limits: Limits,
+        guard: GuardView,
     ) -> Result<Self, PresenceFault> {
         let look: serde_json::Value =
             serde_json::from_str(LOOK).map_err(|_| PresenceFault::Protocol)?;
@@ -90,6 +125,7 @@ impl Renderer {
         }
         let mut renderer = Self {
             client: Some(Client::spawn(command)?),
+            guard,
             limits,
             colour: colour.to_owned(),
             panels: BTreeMap::new(),
@@ -97,13 +133,21 @@ impl Renderer {
             time_ms: 0,
             leased: false,
             mark: None,
+            owed: None,
+            waiting: None,
+            frame: None,
         };
-        renderer.send(Update::Start {
+        renderer.post(Update::Start {
             colour,
             stop: stop_chord,
             look,
         })?;
         Ok(renderer)
+    }
+
+    fn started(mut self) -> Result<Self, PresenceFault> {
+        self.answer()?;
+        Ok(self)
     }
 
     /// The running helper; `None` once a fault retired it.
@@ -136,92 +180,54 @@ impl Renderer {
         if self.client.is_none() {
             return Err(PresenceFault::HelperGone);
         }
-        let panel = self.panels.get(&display);
-        if !panel.is_some_and(|panel| panel.contains(x, y)) {
+        if !self.covers(display, x, y) {
             return Err(PresenceFault::OffDisplay);
         }
-        self.mark = Some(Mark { display, x, y });
         self.send(Update::Draw {
             display,
             x,
             y,
             action,
         })?;
-        Ok(CursorTraceFrame {
-            t_ms: self.time_ms,
-            x,
-            y,
-            display: display.to_string(),
-            action,
-        })
+        self.frame.take().ok_or(PresenceFault::Mark)
+    }
+
+    fn covers(&self, display: u32, x: f64, y: f64) -> bool {
+        let panel = self.panels.get(&display);
+        panel.is_some_and(|panel| panel.contains(x, y))
     }
 
     fn lease(&mut self, active: bool) -> Result<(), PresenceFault> {
-        self.leased = active;
         self.send(Update::Lease { active })
-    }
-
-    fn send(&mut self, update: Update<'_>) -> Result<(), PresenceFault> {
-        let accepted = self.exchange(update);
-        if accepted.is_err() {
-            self.client = None;
-            self.panels.clear();
-        }
-        accepted
-    }
-
-    fn exchange(&mut self, update: Update<'_>) -> Result<(), PresenceFault> {
-        let client = self.client.as_ref().ok_or(PresenceFault::HelperGone)?;
-        let starting = matches!(update, Update::Start { .. });
-        let limit = if starting {
-            self.limits.start
-        } else {
-            self.limits.update
-        };
-        let seq = self.seq + 1;
-        let reply = client.call(&Request { seq, update }, limit)?;
-        if reply.pid != client.pid()
-            || reply.seq != seq
-            || reply.time_ms < self.time_ms
-            || reply.lease != self.leased
-        {
-            return Err(PresenceFault::Protocol);
-        }
-        let panels = wire::panels(&reply.panels)?;
-        if !starting && panels != self.panels {
-            return Err(PresenceFault::Surface);
-        }
-        if !self.shows(&reply) {
-            return Err(PresenceFault::Mark);
-        }
-        self.panels = panels;
-        self.seq = seq;
-        self.time_ms = reply.time_ms;
-        Ok(())
-    }
-
-    /// Whether the helper drew the current mark, and only that.
-    fn shows(&self, reply: &Reply) -> bool {
-        match (self.mark, &reply.mark) {
-            (None, None) => true,
-            (Some(sent), Some(drawn)) => {
-                drawn.display == sent.display
-                    && drawn.colour == self.colour
-                    && (drawn.x - sent.x).abs() <= 0.5
-                    && (drawn.y - sent.y).abs() <= 0.5
-            }
-            (Some(_), None) | (None, Some(_)) => false,
-        }
     }
 }
 
 /// The lease shows and hides its border and stop hint. The mark stays until the renderer drops.
 impl Presence for Renderer {
+    fn is_up(&mut self) -> bool {
+        self.client.as_mut().is_some_and(Client::is_running)
+    }
+
     fn show(&mut self) -> BackendResult<()> {
         Ok(self.lease(true)?)
     }
 
     fn hide(&mut self) -> BackendResult<()> {
         Ok(self.lease(false)?)
+    }
+}
+
+impl Surface for Renderer {
+    fn offer(&mut self, sample: &CursorSample) {
+        if self.client.is_some() {
+            self.waiting = Some(sample.clone());
+        }
+    }
+
+    fn drawn(&mut self) -> Option<CursorTraceFrame> {
+        if self.advance().is_err() {
+            self.retire();
+        }
+        self.frame.take()
     }
 }

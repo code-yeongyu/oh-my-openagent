@@ -6,8 +6,9 @@ use omo_computer_core::error::EngineCode;
 
 use super::origin::{self, Location};
 use super::restore::restore;
-use super::seam::Desk;
+use super::seam::{patience, Desk};
 use super::{SpaceVisits, ACTIVATION_DEADLINE_MS, UNSUPPORTED};
+use crate::ax::windows::ANSWERS_APPLICATION;
 use crate::capture::types::CgWindow;
 
 const USER_CHOSE: Refusal = Refusal::bare(EngineCode::UserIntervened);
@@ -30,13 +31,16 @@ pub struct Place {
 ///
 /// # Errors
 /// `UserIntervened` when the user's click ended the entry, with the desktop left as it is;
-/// `WindowNotFound`; `SpaceUnsupported` when the window's Space is unknown, may not be
+/// `WindowNotFound`; `AxFailed{ax_answers_application}` when no arrival could be proven, before
+/// anything moves; `SpaceUnsupported` when the window's Space is unknown, may not be
 /// visited, or did not come up before the user ended the lease.
 pub fn enter<D: Desk + ?Sized>(
     desk: &mut D,
     visits: SpaceVisits,
     window: &str,
 ) -> BackendResult<Visit> {
+    // Before the first read: the reads take a while, and a click during them is the user's choice as well.
+    let since = desk.now_ms();
     let number: Option<u32> = window.parse().ok();
     let window = desk
         .windows()
@@ -45,7 +49,6 @@ pub fn enter<D: Desk + ?Sized>(
         .find(|w| Some(w.number) == number)
         .ok_or(Refusal::bare(EngineCode::WindowNotFound))?;
     let at = origin::locate(desk, window.number).ok_or(UNSUPPORTED)?;
-    let since = desk.now_ms();
     let before = origin::read(desk)?;
     let hidden = before.spaces.get(&at.0) != Some(&at.1);
     match visits {
@@ -53,10 +56,19 @@ pub fn enter<D: Desk + ?Sized>(
         SpaceVisits::Refused | SpaceVisits::Allowed => {}
     }
     let place = Place { window, at };
-    let hopeless = |desk: &D| desk.over_by().is_some() || desk.user_clicked_since(since);
-    if !proven(desk, &place) && !bring_forward(desk, &place, hopeless) {
-        take_back(desk, &place, &before, since)?;
-        return Err(UNSUPPORTED);
+    let hopeless = |desk: &mut D| {
+        desk.over_by().is_some()
+            || desk.user_clicked_since(since)
+            || is_astray(desk, &place, &before)
+    };
+    if !proven(desk, &place) {
+        if names_no_window(desk, &place, &before) {
+            return Err(ANSWERS_APPLICATION);
+        }
+        if !bring_forward(desk, &place, hopeless) {
+            take_back(desk, &place, &before, since)?;
+            return Err(UNSUPPORTED);
+        }
     }
     Ok(Visit {
         pid: place.window.pid,
@@ -64,12 +76,24 @@ pub fn enter<D: Desk + ?Sized>(
     })
 }
 
-/// Activates the window and waits until it is proven to have arrived. `false` after the deadline and
-/// as soon as the wait is `hopeless`.
+/// Accessibility names no window in this login session. The target may list none while its Space is
+/// hidden, so the user's own application is asked as well.
+fn names_no_window<D: Desk + ?Sized>(desk: &mut D, place: &Place, before: &Origin) -> bool {
+    [Some(place.window.pid), before.key_pid]
+        .into_iter()
+        .flatten()
+        .any(|pid| {
+            let limit = patience(desk);
+            desk.answers_itself(pid, limit)
+        })
+}
+
+/// Activates the window and waits until it is proven to have arrived. `false` after the deadline
+/// and as soon as the wait is `hopeless`.
 pub fn bring_forward<D: Desk + ?Sized>(
     desk: &mut D,
     place: &Place,
-    hopeless: impl Fn(&D) -> bool,
+    hopeless: impl Fn(&mut D) -> bool,
 ) -> bool {
     if hopeless(desk) || !desk.activate(place.window.pid, true) {
         return false;
@@ -85,7 +109,7 @@ pub fn bring_forward<D: Desk + ?Sized>(
             return Look::Hopeless;
         }
         if !keyed && in_reach(desk, place) {
-            keyed = desk.make_key(&place.window);
+            keyed = desk.make_key(&place.window, patience(desk));
             // What came in between may have been a click this just overtook.
             if hopeless(desk) {
                 return Look::Hopeless;
@@ -127,7 +151,8 @@ fn in_reach<D: Desk + ?Sized>(desk: &mut D, place: &Place) -> bool {
 
 /// The window in reach also has the keyboard of its application.
 fn proven<D: Desk + ?Sized>(desk: &mut D, place: &Place) -> bool {
-    in_reach(desk, place) && desk.key_window(place.window.pid) == Some(place.window.number)
+    let limit = patience(desk);
+    in_reach(desk, place) && desk.key_window(place.window.pid, limit) == Some(place.window.number)
 }
 
 /// The display shows the Space and is not still sliding to it.
@@ -138,6 +163,19 @@ fn shows<D: Desk + ?Sized>(desk: &mut D, (display, space): &Location) -> bool {
                 .iter()
                 .any(|(id, d)| id == display && d.current.is_some_and(|c| c.to_string() == *space))
         })
+}
+
+/// A display came to rest on a Space that is neither the target's nor the one it showed before: macOS
+/// followed another window of the application, and waiting on only keeps the user there.
+fn is_astray<D: Desk + ?Sized>(desk: &mut D, place: &Place, before: &Origin) -> bool {
+    let shown = desk.displays().unwrap_or_default();
+    shown.into_iter().any(|(id, display)| {
+        let Some(space) = display.current.map(|space| space.to_string()) else {
+            return false;
+        };
+        let is_expected = before.spaces.get(&id) == Some(&space) || place.at == (id.clone(), space);
+        !is_expected && !desk.sliding(&id)
+    })
 }
 
 /// Undoes what a failed entry changed: the target's application in front and a Space of its windows
@@ -154,7 +192,15 @@ fn take_back<D: Desk + ?Sized>(
     if desk.user_clicked_since(since) {
         return Err(USER_CHOSE);
     }
-    let now = now?;
+    let Ok(now) = now else {
+        // No Space can be compared, but the focus this entry took is still owed. Activating the
+        // user's application brings its Space along.
+        let home = before.key_pid.filter(|pid| *pid != place.window.pid);
+        if let Some(pid) = home.filter(|_| desk.front_pid() == Some(place.window.pid)) {
+            desk.activate(pid, before.front_window.is_some());
+        }
+        return Err(UNSUPPORTED);
+    };
     if now.key_pid != Some(place.window.pid) {
         return Ok(());
     }

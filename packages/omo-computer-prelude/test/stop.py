@@ -26,7 +26,11 @@ def send(data):
     return {"stop": {"step": 1, "effect": "partial"}}
 
 
-computer = Computer(send)
+def no_picture(image):
+    raise AssertionError(f"shown: {image}")
+
+
+computer = Computer(send, no_picture)
 try:
     computer.batch([{"action": "type", "text": "hi"}] * 4)
 except ComputerCellStopped as error:
@@ -50,6 +54,13 @@ except ComputerCellStopped as error:
 else:
     raise AssertionError("stopped call returned a value")
 assert calls == [4, "type", "observe", "click"]
+for window in (7, None, "", " "):
+    try:
+        computer.window(window)
+    except TypeError as error:
+        assert str(error) == "Expected window ID"
+    else:
+        raise AssertionError(f"accepted as a window: {window!r}")
 
 for generation, expected in [(7, {"generation": 7}), (True, None), (-1, None), (2**53, None)]:
     stopped["observation"] = {"generation": generation, "selectedText": "private selection"}
@@ -67,7 +78,7 @@ def answering(receipt):
 
 failed = {"failure": {"code": "InvalidTarget"}, "unreleased": stopped["unreleased"]}
 try:
-    Computer(answering(failed)).type("next")
+    Computer(answering(failed), no_picture).type("next")
 except Computer.ComputerError as error:
     assert error.code == "InvalidTarget" and error.unreleased == stopped["unreleased"]
 else:
@@ -82,5 +93,5 @@ ordinary = {
     "observation": {"generation": 7},
     "value": [{"generation": 4, "readAfterStep": 2}],
 }
-assert Computer(answering(ordinary)).type("ok") == ordinary
-assert Computer(answering(ordinary)).batch([{"action": "screenshot"}]) == ordinary
+assert Computer(answering(ordinary), no_picture).type("ok") == ordinary
+assert Computer(answering(ordinary), no_picture).batch([{"action": "screenshot"}]) == ordinary

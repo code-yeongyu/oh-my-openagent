@@ -69,6 +69,7 @@ export async function createPluginFixture(
   await writeFixtureFile(join(pluginPath, "extensions", "omo-onboarding-scan.js"), "export {}\n")
   await writeFixtureFile(join(pluginPath, "extensions", "omo-side-panel.js"), "export {}\n")
   await writeFixtureFile(join(pluginPath, "extensions", "assets.generated.json"), "{}\n")
+  await writeFixtureFile(join(pluginPath, "extensions", "computer-use", "SKILL.md"), "# computer-use\n")
   await writeFixtureFile(join(pluginPath, "extensions", "mcp-seed-catalogs.json"), "{}\n")
   await writeFixtureFile(join(pluginPath, "runtime", "agent-toolkit-sdk", "sdk.js"), "export {}\n")
   await writeFixtureFile(join(pluginPath, "runtime", "bunshin-ts", "sdk.js"), "export {}\n")

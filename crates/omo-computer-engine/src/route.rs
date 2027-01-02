@@ -101,6 +101,14 @@ pub fn backend(vars: &[(String, String)]) -> Result<Registered, RouteError> {
                 lookup("DBUS_SESSION_BUS_ADDRESS").as_deref(),
             ),
         )),
+        #[cfg(target_os = "macos")]
+        Some(value) if value == omo_computer_backend_macos::backend::MACOS_BACKEND => {
+            let (backend, guard) = omo_computer_backend_macos::backend::open();
+            Ok(Registered {
+                backend: Box::new(backend),
+                guard: Some(Box::new(guard)),
+            })
+        }
         // The Wayland backend, over the compositor and the session bus of the same desktop session.
         #[cfg(target_os = "linux")]
         Some(value) if value == omo_computer_backend_wayland::WAYLAND_BACKEND => Ok(
@@ -155,6 +163,19 @@ mod tests {
     }
 
     /// Only a Mac offers it, and there its session always gets the guard.
+    #[test]
+    fn macos_is_registered_with_its_guard_on_a_mac_and_nowhere_else() {
+        let macos = omo_computer_backend_macos::backend::MACOS_BACKEND;
+        let route = backend(&vars(&[(BACKEND_SEAM, macos)]));
+        if cfg!(target_os = "macos") {
+            let route = route.expect("registered");
+            assert!(route.guard.is_some());
+            assert_eq!(route.backend.capabilities().backend, macos);
+        } else {
+            assert!(matches!(route, Err(RouteError::NoBackend(Some(value))) if value == macos));
+        }
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn wayland_is_selected_on_linux() {

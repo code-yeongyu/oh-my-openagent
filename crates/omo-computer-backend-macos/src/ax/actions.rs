@@ -1,6 +1,6 @@
 //! AX actions on refs and the value-verb ladder: `press` falls back AXPress -> AXConfirm ->
-//! AXPick; `setValue` writes `AXValue` and reads it back; `selectText` writes the selected
-//! range. Every act first re-checks the ref's window identity, so a ref from before a relaunch
+//! AXPick; `setValue` writes `AXValue`, which the session reads back; `selectText` writes the
+//! selected range. An act the app did not answer may have happened and is never sent again. Every act first re-checks the ref's window identity, so a ref from before a relaunch
 //! answers `StaleRef{identity_changed}` with nothing sent.
 
 use omo_computer_core::ax::{AxHandle, Slice, SLICE_MS};
@@ -29,6 +29,15 @@ fn ladder(semantic: &str) -> Option<&'static [&'static str]> {
         "showMenu" => &["AXShowMenu"],
         "increment" => &["AXIncrement"],
         "decrement" => &["AXDecrement"],
+        "pick" => &["AXPick"],
+        // The names an element's own `actions` give, each for that action alone.
+        "AXPress" => &["AXPress"],
+        "AXConfirm" => &["AXConfirm"],
+        "AXCancel" => &["AXCancel"],
+        "AXShowMenu" => &["AXShowMenu"],
+        "AXIncrement" => &["AXIncrement"],
+        "AXDecrement" => &["AXDecrement"],
+        "AXPick" => &["AXPick"],
         _ => return None,
     })
 }
@@ -42,6 +51,7 @@ fn status(status: AxStatus) -> BackendResult<Delivered> {
         AxStatus::Done => Ok(ONE),
         AxStatus::Unsupported => Err(unsupported()),
         AxStatus::Gone => Err(Refusal::bare(EngineCode::StaleRef)),
+        AxStatus::Unanswered => Err(Refusal::bare(EngineCode::AxUnconfirmed)),
         AxStatus::Failed => Err(Refusal::bare(EngineCode::AxFailed)),
     }
 }
@@ -68,7 +78,8 @@ impl<S: AxServer> MacAx<S> {
     ///
     /// # Errors
     /// `StaleRef` for a dead or re-identified ref, `AxUnsupported{perform_unsupported}` when no
-    /// rung of the ladder is supported, `AxFailed` when the app refused.
+    /// rung of the ladder is supported, `AxFailed` when the app refused, `AxUnconfirmed` when it did
+    /// not answer.
     pub fn perform(&mut self, handle: AxHandle, action: &Semantic) -> BackendResult<Delivered> {
         let element = self.acting(handle)?.element;
         if action.0 == "focus" {
@@ -98,7 +109,7 @@ impl<S: AxServer> MacAx<S> {
     }
 
     /// `setValue`: chooses a popup button's option by title; on any other control writes
-    /// `AXValue` and confirms it by reading it back.
+    /// `AXValue`. What the control shows afterwards is the session's to read.
     ///
     /// A web page puts a value into the field that has the focus, whichever field it was sent to,
     /// and answers that all went well. So a control of a page, whatever its role, is written only
@@ -115,11 +126,11 @@ impl<S: AxServer> MacAx<S> {
     /// the focus.
     ///
     /// # Errors
-    /// As [`Self::perform`]; `AxUnconfirmed` when the write is not confirmed; `AmbiguousTarget` or
-    /// `InvalidTarget` when the text does not name one enabled option of a popup button. For a
-    /// control of a web page `AxUnsupported`, with nothing written, while it has no focus; for a text
-    /// field without the focus `AxFailed`, with nothing written, when it cannot be read whether it
-    /// lies in a page.
+    /// As [`Self::perform`]; for a popup button `AxUnconfirmed` when it does not report the option,
+    /// `AmbiguousTarget` or `InvalidTarget` when the text does not name one enabled option. For a
+    /// control of a web page `AxUnsupported`, with nothing written, while it has no focus, and
+    /// `AxUnconfirmed` when the write is not confirmed there; for a text field without the focus
+    /// `AxFailed`, with nothing written, when it cannot be read whether it lies in a page.
     pub fn set_value(&mut self, handle: AxHandle, text: &str) -> BackendResult<Delivered> {
         let Retained { element, pid, .. } = self.acting(handle)?;
         let read = match self.server.read(element, SLICE_MS) {
@@ -142,18 +153,13 @@ impl<S: AxServer> MacAx<S> {
             .set(element, "AXValue", AxValue::Text(text.to_owned()));
         // A focused control that may lie in a page is held to the page's rule.
         if in_page != Some(false) {
-            // A failed write includes one the app took and did not answer in time.
-            if answer != AxStatus::Failed {
+            // The app may have taken a write it did not answer in time.
+            if answer != AxStatus::Unanswered {
                 status(answer)?;
             }
             return self.landed(element, pid, text);
         }
-        status(answer)?;
-        if self.shows(element, text) {
-            Ok(ONE)
-        } else {
-            Err(Refusal::bare(EngineCode::AxUnconfirmed))
-        }
+        status(answer)
     }
 
     /// Whether the `text` written to the web control `element` landed there: it shows it, and it is

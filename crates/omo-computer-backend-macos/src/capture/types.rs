@@ -33,6 +33,16 @@ pub struct AxWindowFacts {
     pub title: Option<String>,
 }
 
+/// What accessibility says of one window of the window server's list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AxWindow {
+    Known(AxWindowFacts),
+    /// Its application answered with all its windows, and this is none of them.
+    NotListed,
+    /// No grant, no answer in time, or one that does not name every window.
+    Unanswered,
+}
+
 /// One active display: `CGDisplayBounds` in points and its backing pixel size.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DisplayRecord {

@@ -44,6 +44,8 @@ fn chromium(bundle: Option<&str>) -> bool {
     })
 }
 
+const LOOK_EVERY_MS: u64 = 100;
+
 /// Wakes an empty window tree; `Some` with the window's fresh attributes once it has children.
 pub fn wake(
     server: &mut dyn AxServer,
@@ -61,7 +63,7 @@ pub fn wake(
     if let Some(woken) = wait_for_children(server, window, until) {
         return Some(woken);
     }
-    if electron {
+    if electron && !server.is_interrupted() {
         server.set(app, "AXManualAccessibility", AxValue::Bool(true));
         let until = step_until(server, deadline_ms);
         return wait_for_children(server, window, until);
@@ -75,13 +77,15 @@ fn wait_for_children(
     deadline_ms: u64,
 ) -> Option<Attributes> {
     loop {
-        let event = server.wait_notification(deadline_ms);
+        // In steps, to notice the end of a lease.
+        let step = deadline_ms.min(server.now_ms().saturating_add(LOOK_EVERY_MS));
+        server.wait_notification(step);
         if let Slice::Read(Some(attributes)) = server.read(window, SLICE_MS) {
             if attributes.child_count > 0 {
                 return Some(attributes);
             }
         }
-        if event.is_none() || server.now_ms() >= deadline_ms {
+        if server.is_interrupted() || server.now_ms() >= deadline_ms {
             return None;
         }
     }

@@ -54,8 +54,8 @@ impl<S: AxServer> MacAx<S> {
             return Err(Refusal::bare(EngineCode::InvalidTarget));
         }
         match self.climb(option.element, PRESS) {
-            // A failed press includes one the app took and did not answer in time.
-            AxStatus::Done | AxStatus::Failed => self.reported(popup, title),
+            // An app may also have taken a press it answered with an error or not at all.
+            AxStatus::Done | AxStatus::Unanswered | AxStatus::Failed => self.reported(popup, title),
             AxStatus::Unsupported => Err(unsupported()),
             AxStatus::Gone => Err(Refusal::bare(EngineCode::StaleRef)),
         }

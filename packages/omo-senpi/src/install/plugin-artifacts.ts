@@ -45,6 +45,8 @@ export const REQUIRED_PLUGIN_ARTIFACTS: readonly string[] = [
   join("extensions", "omo-onboarding-scan.js"),
   join("extensions", "omo-side-panel.js"),
   join("extensions", "assets.generated.json"),
+  // The skill of the computer eval binding, which the component contributes from here.
+  join("extensions", "computer-use", "SKILL.md"),
   // The built-in MCP seed lists the extension reads beside omo.js.
   join("extensions", "mcp-seed-catalogs.json"),
   join("extensions", "omo-member.js"),

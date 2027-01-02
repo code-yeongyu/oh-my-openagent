@@ -1,4 +1,6 @@
-# Live QA pool: macOS
+# Live QA pool
+
+The Windows set runs on hosted runners, see [Windows](#windows). Everything before it is about macOS.
 
 The per-PR live macOS tier cannot run on GitHub-hosted runners: the hosted-runner probe
 (`crates/omo-computer-backend-macos/probes/hosted-macos-live.tsv`) measured that a pid-routed click does
@@ -87,3 +89,41 @@ pid-routed click does not reach its target on hosted macOS 15 or 26 (`HOSTED_MAC
 owned Mac or macOS guest exists to run the tier on. Those jobs, and the live scenario set they run, land in
 part 2 once a machine exists and the cu-v3 driver rows land. The row stays open until every acceptance
 line passes.
+
+## Hosted macOS live legs
+
+`gh workflow run computer-live-macos-legs.yml --ref <branch>` runs every macOS leg on `macos-15` and `macos-26`.
+`macos-legs.ts` builds the engine and fixtures, then runs the commands of `macos-live-set.ts` one at a time. The
+sentinel's self-test is first. The run stops at a failed self-test, at the first moment the login session does not hold
+the console, and at a command that is still running at its limit. Only that command is cut, not what it started. Its record holds
+the command line, the `SET` line ends in `cut=<command>`, and every leg after it says that the cut kept it from running. The `live-set` job counts the records with
+`script/qa/computer/macos.ts --legs <records> --sha <commit>` and prints one `SET` line per image.
+
+- **Owed legs.** A leg this commit or the runner cannot carry is `OWED` with its reason. Where the engine must refuse it,
+  the leg fails unless exactly that refusal was seen and nothing reached the fixture. Counting it as a pass refuses the
+  set. When a leg becomes possible its refusal is no longer seen, so the leg fails until it gets a real judge.
+- **One engine.** Every engine leg drives one debug build of this checkout, laid out as it ships with its helpers. The
+  legs `background-open` and `input-guard` run example programs of the macOS crate instead, and nothing here is signed. A
+  leg that sends input launches the engine with a consent file, written
+  by the host's own writer (`packages/omo-senpi/src/components/computer-use/consent-file.ts`). `shipped-engine-input` also
+  clicks without a file and after a withdrawal, and both have to be refused.
+- **Leases** end at the user's first key, so their legs are recorded with an idle user. The front application, the times
+  and the lease evidence come from the sentinel's recorder, not from the engine.
+
+## Windows
+
+`gh workflow run computer-live-windows-lease.yml -f run_live_set=true` runs every Windows leg on `windows-latest` and
+`windows-11-arm`. Each leg goes through `windows-live-leg.sh`, which keeps its transcript, duration, runner image,
+commit and load. The `live-set` job counts them with `script/qa/computer/windows.ts --legs <records> --sha <commit>`
+and prints one line per leg and one `SET windows/<x64|arm64> pass= fail= blocked= degraded= owed= ...` line per runner.
+
+- `WINDOWS_LEGS` in `windows-live-set.ts` names the legs, the job that records each and its test.
+- `lock`, `disconnect` and `secure-desktop` are `OWED` with a reason on both runners, and `mixed-dpi` is on ARM64.
+  Counting one of them as anything else, or a carried leg as owed or blocked, prints `REFUSED` and no SET line.
+- A carried leg fails when it left no record, ran on another commit or processor, or printed an `UNMEASURED` row.
+- The ARM64 image starts under a first sign-in screen, and Start can open after it. `clear-first-sign-in.ps1` is the one
+  way past them: a row calls it when something is in the way of its window. It closes only the sign-in, search and start
+  hosts and prints a `LEG front` row for each; a row still behind any other window is `UNMEASURED` with its name.
+- `lease-cells` prints one `CELL` row per conformance cell with its lease evidence, and the conformance report judges
+  it. No recorder watches Windows yet, so the disturbance signals during a lease read `not_observed`.
+- Windows has no load average. The load is the busy cores plus the threads waiting for one, averaged over the leg.

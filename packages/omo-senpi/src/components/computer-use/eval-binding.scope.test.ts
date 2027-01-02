@@ -108,6 +108,30 @@ describe("computer eval binding scope", () => {
     ).rejects.toThrow("scope is stale")
   })
 
+  test.each(["cell", "turn", "kernel", "session"] as const)(
+    "a request that arrives after its %s ended asks for nothing and sends nothing",
+    async (ended) => {
+      const h = host()
+      const asked: string[] = []
+      registerComputerEvalBinding(
+        h,
+        runtime(async () => asked.push("engine")),
+        () => HOST_CONTEXT,
+        () => true,
+        async () => {
+          asked.push("admission")
+          return { release() {} }
+        },
+      )
+      const stale = scope()
+      stale[ended].controller.abort(new Error(`${ended} ended`))
+      await expect(bindingOf(h).dispatch({}, stale.scope)).rejects.toThrow(`${ended} ended`)
+      expect(asked).toEqual([])
+      await bindingOf(h).dispatch({}, scope().scope)
+      expect(asked).toEqual(["admission", "engine"])
+    },
+  )
+
   test("a rejected late-grant release is handled without an unhandled rejection", async () => {
     const h = host()
     const current = scope()

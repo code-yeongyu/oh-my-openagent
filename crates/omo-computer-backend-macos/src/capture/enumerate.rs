@@ -11,7 +11,7 @@ use omo_computer_core::untrusted::UntrustedText;
 
 use super::placement::{self, WindowSpace};
 use super::seam::CaptureOs;
-use super::types::{AxWindowFacts, CgWindow, DisplayRecord};
+use super::types::{AxWindow, AxWindowFacts, CgWindow, DisplayRecord};
 use crate::displays::display_of;
 
 /// The most records one `windows()` reply carries; more set `truncated`.
@@ -38,6 +38,7 @@ pub fn listing(os: &mut dyn CaptureOs, own_pids: &BTreeSet<u32>) -> BackendResul
         frontmost: os.frontmost_pid(),
     };
     let mut starts: BTreeMap<u32, Option<u64>> = BTreeMap::new();
+    let mut silent = BTreeSet::new();
     let mut listed = Vec::new();
     for window in &windows {
         let start = *starts
@@ -47,11 +48,28 @@ pub fn listing(os: &mut dyn CaptureOs, own_pids: &BTreeSet<u32>) -> BackendResul
         let Some(process_start) = start.filter(|s| *s > 0) else {
             continue;
         };
-        let ax = os.ax_window(window).unwrap_or_default();
+        // An application that does not answer costs its limit once, not once per window.
+        let ax = if silent.contains(&window.pid) {
+            AxWindow::Unanswered
+        } else {
+            os.ax_window(window)
+        };
+        if ax == AxWindow::Unanswered {
+            silent.insert(window.pid);
+        }
         let app_key = os
             .bundle_id(window.pid)
             .unwrap_or_else(|| window.owner.clone());
         let space = spaces.get(&window.number).copied().unwrap_or_default();
+        // Every application keeps such windows, for its menu bar among others, and never shows them.
+        // A real one is on a Space also while its application is hidden or it is on another desktop.
+        if !window.on_screen && space.nowhere && ax == AxWindow::NotListed {
+            continue;
+        }
+        let ax = match ax {
+            AxWindow::Known(facts) => facts,
+            AxWindow::NotListed | AxWindow::Unanswered => AxWindowFacts::default(),
+        };
         let z = u32::try_from(listed.len()).unwrap_or(u32::MAX);
         let info = record(window, process_start, &ax, app_key, space, &scene, z);
         listed.push(Listed {

@@ -7,6 +7,7 @@ import { PERSONA_ASSET_FILES } from "@oh-my-opencode/memory-core/personas"
 import {
   COMPUTER_PRELUDE_ASSET_NAME,
   COMPUTER_RUN_WASM_NAME,
+  COMPUTER_SKILL_ASSET_NAME,
   extensionBuildPaths,
   MEMORY_SYNC_ASSET_NAMES,
 } from "./build-extension-core.mjs"
@@ -96,9 +97,13 @@ function generatedOutputsInRepo() {
     if (/outputPath$/i.test(key)) outputs.add(relative(repoRoot, value).split(sep).join("/"))
   }
   const extensionsDir = relative(repoRoot, join(extensionBuildPaths.pluginRoot, "extensions")).split(sep).join("/")
-  for (const asset of [...MEMORY_SYNC_ASSET_NAMES, COMPUTER_PRELUDE_ASSET_NAME, COMPUTER_RUN_WASM_NAME]) {
-    outputs.add(`${extensionsDir}/${asset}`)
-  }
+  const assets = [
+    ...MEMORY_SYNC_ASSET_NAMES,
+    COMPUTER_PRELUDE_ASSET_NAME,
+    COMPUTER_SKILL_ASSET_NAME,
+    COMPUTER_RUN_WASM_NAME,
+  ]
+  for (const asset of assets) outputs.add(`${extensionsDir}/${asset.split(sep).join("/")}`)
   for (const persona of PERSONA_ASSET_FILES) outputs.add(`${extensionsDir}/${persona}`)
   return [...outputs].filter((path) => !path.startsWith("..")).sort()
 }

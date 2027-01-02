@@ -3,12 +3,14 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use super::wire::{Reply, Request};
 use super::PresenceFault;
+use crate::guard::GuardView;
+use crate::wait::{self, NoReply};
 
 const MAX_REPLY_BYTES: u64 = 16 * 1024;
 
@@ -60,15 +62,34 @@ impl Client {
         self.child.id()
     }
 
-    pub fn call(&self, request: &Request<'_>, limit: Duration) -> Result<Reply, PresenceFault> {
+    /// Whether the helper still runs. Its panels go with it.
+    pub fn is_running(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
+    /// Never waits: the pipe has a thread of its own.
+    pub fn send(&self, request: &Request<'_>) -> Result<(), PresenceFault> {
         let mut line = serde_json::to_vec(request).map_err(|_| PresenceFault::Protocol)?;
         line.push(b'\n');
         let requests = self.requests.as_ref().ok_or(PresenceFault::HelperGone)?;
-        requests.send(line).map_err(|_| PresenceFault::HelperGone)?;
-        match self.replies.recv_timeout(limit) {
-            Ok(reply) => reply,
-            Err(RecvTimeoutError::Timeout) => Err(PresenceFault::Timeout),
-            Err(RecvTimeoutError::Disconnected) => Err(PresenceFault::HelperGone),
+        requests.send(line).map_err(|_| PresenceFault::HelperGone)
+    }
+
+    /// The next reply, waited for.
+    pub fn reply(&self, limit: Duration, guard: &GuardView) -> Result<Reply, PresenceFault> {
+        wait::reply(&self.replies, limit, guard).map_err(|none| match none {
+            NoReply::Timeout => PresenceFault::Timeout,
+            NoReply::Interrupted => PresenceFault::Interrupted,
+            NoReply::Gone => PresenceFault::HelperGone,
+        })?
+    }
+
+    /// The next reply when it is there.
+    pub fn try_reply(&self) -> Option<Result<Reply, PresenceFault>> {
+        match self.replies.try_recv() {
+            Ok(reply) => Some(reply),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(Err(PresenceFault::HelperGone)),
         }
     }
 }

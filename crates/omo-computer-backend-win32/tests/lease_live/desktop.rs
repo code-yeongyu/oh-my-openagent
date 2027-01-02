@@ -79,12 +79,20 @@ impl Drop for Fixture {
 }
 
 /// Reads until the desktop is as asked.
-pub fn until(what: &str, mut done: impl FnMut() -> bool) {
-    let deadline = Instant::now() + PATIENCE;
+pub fn until(what: &str, done: impl FnMut() -> bool) {
+    assert!(within(PATIENCE, done), "UNMEASURED: {what}");
+}
+
+/// Reads until the desktop is as asked; `false` when that did not come within `limit`.
+pub fn within(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + limit;
     while !done() {
-        assert!(Instant::now() < deadline, "UNMEASURED: {what}");
+        if Instant::now() >= deadline {
+            return false;
+        }
         std::thread::yield_now();
     }
+    true
 }
 
 pub fn front() -> u32 {

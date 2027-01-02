@@ -144,6 +144,25 @@ fn a_stop_releases_a_held_button_once() {
 }
 
 #[test]
+fn another_process_with_the_same_id_gets_no_release() {
+    let mut pointer = pressed();
+    pointer.os_mut().start += 1;
+    let refused = pointer.post(&at(Placement::Current), &button(false));
+    assert_eq!(
+        refused.map_err(|r| r.reason),
+        Err(Some(Reason::IdentityChanged))
+    );
+    assert_eq!(releases(&pointer), 0);
+
+    let mut pointer = pressed();
+    pointer.os_mut().start += 1;
+    let (done, released) = mpsc::channel();
+    pointer.release(done);
+    assert_eq!(released.try_recv(), Ok(()), "nothing is owed any more");
+    assert_eq!(releases(&pointer), 0);
+}
+
+#[test]
 fn a_stop_that_cannot_release_does_not_report_done_and_keeps_the_hold() {
     let mut pointer = pressed();
     pointer.os_mut().refuse = Some(Refusal::bare(EngineCode::InputFailed));

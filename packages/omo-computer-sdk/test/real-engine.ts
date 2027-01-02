@@ -99,7 +99,7 @@ export async function realEngine(
     effects,
     /** Resolves once the desktop saw this line. */
     async seen(line: string): Promise<void> {
-      // The file itself: on macOS the watch of a directory begins later than it returns and misses what comes between.
+      // The file itself: macOS starts to watch a directory a moment late, and a line written until then is missed.
       const changes = watch(join(root, sinkName))
       try {
         const written = () => once(changes, "change")

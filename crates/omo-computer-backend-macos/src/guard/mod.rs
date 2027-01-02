@@ -3,15 +3,21 @@
 //! it gives the input back: a dead process, a stalled thread and a tap macOS turned off withhold
 //! nothing. The guard never turns such a tap on again; the next poll ends the lease.
 //!
+//! The user's stop chord is heard the same way: by a tap that only listens, for as long as the stop
+//! path is armed, and by the guard while it withholds input.
+//!
 //! Not guarded: trackpad gestures and the media keys, which are no public event tap types.
 
+mod chord;
 mod click;
+mod duty;
 mod event;
 mod held;
+mod listener;
 #[cfg(any(target_os = "macos", test))]
 mod pulse;
 mod report;
-mod seam;
+pub(crate) mod seam;
 mod view;
 mod watch;
 
@@ -26,6 +32,10 @@ use omo_computer_core::backend::input_guard::{GuardPolicy, GuardSignal, InputGua
 use omo_computer_core::backend::{BackendResult, Refusal};
 use omo_computer_core::error::{EngineCode, Reason};
 
+use chord::StopLatch;
+pub use chord::STOP_CHORD;
+use duty::Duty;
+pub use listener::{MacStopListener, StopPath};
 use report::Report;
 use seam::{Tap, TapServer};
 pub use view::{GuardView, RETURN_WITHIN};
@@ -43,36 +53,55 @@ pub struct MacInputGuard<S: TapServer> {
     /// The last lease's tap while it drains keys it already withheld.
     drain: Option<(Arc<S::Tap>, Arc<Report>)>,
     view: GuardView,
+    stop: Arc<StopLatch>,
 }
 
 impl<S: TapServer> MacInputGuard<S> {
     pub fn new(server: S) -> Self {
+        let stop = Arc::default();
         Self {
             server,
             armed: None,
             drain: None,
-            view: GuardView::default(),
+            view: GuardView::of(Arc::clone(&stop)),
+            stop,
         }
     }
 
-    /// What a wait may ask while the session cannot poll.
+    /// What the waits of a lease look at while the session cannot poll.
     #[must_use]
     pub fn view(&self) -> GuardView {
         self.view.clone()
+    }
+
+    /// The stop chord this guard hears under a lease, for the listener that hears it otherwise.
+    #[must_use]
+    pub fn stop_path(&self) -> StopPath<S>
+    where
+        S: Clone,
+    {
+        StopPath::new(self.server.clone(), Arc::clone(&self.stop))
+    }
+
+    /// Gives every input back now: the armed tap and any drain go, and waits see no lease.
+    fn release(&mut self) {
+        self.armed = None;
+        self.drain = None;
+        self.view.show(None);
     }
 }
 
 impl<S: TapServer> Drop for MacInputGuard<S> {
     fn drop(&mut self) {
-        self.view.show(None);
+        self.release();
     }
 }
 
 impl<S: TapServer> InputGuard for MacInputGuard<S> {
     fn arm(&mut self, policy: GuardPolicy) -> BackendResult<()> {
+        self.view.show(None);
         // A lease that was still armed ends without a drain: the new lease starts from its own tap.
         self.armed = None;
-        self.view.show(None);
         // What the last lease's tap still withholds the new guard goes on with: the same sets, each
         // with its own limit. The old tap stays installed until the new one is in, so a key-up during
         // the handover is not missed.
@@ -86,14 +115,15 @@ impl<S: TapServer> InputGuard for MacInputGuard<S> {
             drop(old);
             return Err(DEAF);
         }
+        self.stop.set_engine_tag(policy.engine_tag);
         let report = Arc::new(match &old {
             Some((tap, last)) if tap.is_live() && !last.is_lost() => {
                 Report::taking_over(last, self.server.now())
             }
             _ => Report::default(),
         });
-        let watch = Watch::new(policy, Arc::clone(&report));
-        let Some(tap) = self.server.install(watch) else {
+        let watch = Watch::new(policy, Arc::clone(&report), Arc::clone(&self.stop));
+        let Some(tap) = self.server.install(Duty::Guard(watch)) else {
             drop(old);
             return Err(NO_TAP);
         };

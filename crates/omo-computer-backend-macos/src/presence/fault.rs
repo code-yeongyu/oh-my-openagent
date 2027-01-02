@@ -13,6 +13,8 @@ pub enum PresenceFault {
     HelperGone,
     /// No acknowledgement arrived within the limit.
     Timeout,
+    /// The user ended the lease before the helper answered.
+    Interrupted,
     /// The acknowledgement was malformed or answered another process, request or lease.
     Protocol,
     /// A panel lost a required window property, or the set of panels changed.

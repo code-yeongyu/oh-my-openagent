@@ -46,6 +46,13 @@ type Artifact = {
   readonly keychain?: { readonly requirementsSha256: string; readonly architectures: readonly Architecture[] }
 }
 
+const COMPUTER_ENGINE: Artifact = { identifier: "ai.sisyphuslabs.omo-computer-engine", notarized: true }
+/** The engine of the eval binding and the two helpers it starts from its own directory. */
+const computerEngineAssets = (host: string): string[] =>
+  ["omo-computer-engine", "omo-computer-capture-helper", "omo-computer-presence-helper"].map(
+    (file) => `${file}-${host}`,
+  )
+
 // The hosted darwin legs this replaces: desktop-engine (engine + trust helper per host), keychain-helper, and the
 // darwin build legs. The omo binaries embed their host's engine and trust helper, which binds them to the engine's
 // signed source stamp.
@@ -64,6 +71,9 @@ export const ARTIFACTS: Readonly<Record<string, Artifact>> = {
   "omo-engine-trust-helper-darwin-x64": { identifier: "ai.sisyphuslabs.omo-engine-trust-helper", notarized: false },
   "omo-memory-file-helper-darwin-arm64": { identifier: "ai.sisyphuslabs.omo-memory-file-helper", notarized: false },
   "omo-memory-file-helper-darwin-x64": { identifier: "ai.sisyphuslabs.omo-memory-file-helper", notarized: false },
+  ...Object.fromEntries(
+    ["darwin-arm64", "darwin-x64"].flatMap(computerEngineAssets).map((name) => [name, COMPUTER_ENGINE]),
+  ),
   "omo-keychain-darwin-universal": {
     identifier: "com.mengmota.omo-keychain-helper",
     notarized: true,
@@ -76,6 +86,7 @@ export const ARTIFACTS: Readonly<Record<string, Artifact>> = {
       "senpi-desktop-engine-darwin-arm64",
       "omo-engine-trust-helper-darwin-arm64",
       "omo-memory-file-helper-darwin-arm64",
+      ...computerEngineAssets("darwin-arm64"),
       "omo-keychain-darwin-universal",
     ],
   },
@@ -86,6 +97,7 @@ export const ARTIFACTS: Readonly<Record<string, Artifact>> = {
       "senpi-desktop-engine-darwin-x64",
       "omo-engine-trust-helper-darwin-x64",
       "omo-memory-file-helper-darwin-x64",
+      ...computerEngineAssets("darwin-x64"),
       "omo-keychain-darwin-universal",
     ],
   },
@@ -96,6 +108,7 @@ export const ARTIFACTS: Readonly<Record<string, Artifact>> = {
       "senpi-desktop-engine-darwin-x64",
       "omo-engine-trust-helper-darwin-x64",
       "omo-memory-file-helper-darwin-x64",
+      ...computerEngineAssets("darwin-x64"),
       "omo-keychain-darwin-universal",
     ],
   },

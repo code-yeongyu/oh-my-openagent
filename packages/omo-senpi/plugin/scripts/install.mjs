@@ -509,6 +509,7 @@ var REQUIRED_PLUGIN_ARTIFACTS = [
   join5("extensions", "omo-onboarding-scan.js"),
   join5("extensions", "omo-side-panel.js"),
   join5("extensions", "assets.generated.json"),
+  join5("extensions", "computer-use", "SKILL.md"),
   join5("extensions", "mcp-seed-catalogs.json"),
   join5("extensions", "omo-member.js"),
   join5("extensions", "memory-run-supervisor.mjs"),

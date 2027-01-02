@@ -149,3 +149,11 @@ fn a_space_change_during_the_read_places_nothing() {
     os.switch = Some(vec![display(2, &[1, 2])]);
     assert_eq!(placed(os), vec![(Unknown, Some("2".to_owned()))]);
 }
+
+#[test]
+fn an_empty_membership_read_while_the_displays_change_hides_no_window() {
+    let mut os = desktop(&[Some(&[])], Some(vec![display(1, &[1, 2])]));
+    os.windows[0].on_screen = false;
+    os.switch = Some(vec![display(3, &[3])]);
+    assert_eq!(placed(os), vec![(Unknown, None)]);
+}

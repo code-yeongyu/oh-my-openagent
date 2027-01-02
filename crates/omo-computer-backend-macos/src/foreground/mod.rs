@@ -1,7 +1,7 @@
 //! The foreground lease on macOS: the origin it notes, the entry that brings a window and its Space
 //! to the user, and the return. macOS offers a client no way to change the shown Space other than
 //! activating a window, so both ways go through an activation that is proven by reading back.
-//! Nothing here moves a window to another Space or posts input. Not registered with the engine yet.
+//! Nothing here moves a window to another Space or posts input.
 
 mod enter;
 mod origin;
@@ -10,7 +10,7 @@ pub mod os;
 mod restore;
 pub mod seam;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use omo_computer_core::backend::foreground::{Foreground, Origin, Visit};
 use omo_computer_core::backend::{BackendResult, Refusal};
@@ -23,13 +23,26 @@ pub const ACTIVATION_DEADLINE_MS: u64 = 3_000;
 
 const UNSUPPORTED: Refusal = Refusal::bare(EngineCode::SpaceUnsupported);
 
-/// Whether a lease may ask macOS to show another Space. `Allowed` belongs only to systems where the
-/// hosted `lease-space-visit` leg measured a visit and its return.
+/// The first macOS on which a visit to another Space and its return were measured.
+const VISITS_MEASURED_FROM: u32 = 27;
+
+/// Whether a lease may ask macOS to show another Space.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpaceVisits {
     Allowed,
     /// A window on another Space is refused before anything moves.
     Refused,
+}
+
+impl SpaceVisits {
+    /// What this major version of macOS may do. An older or an unread one was not measured.
+    #[must_use]
+    pub const fn on(major: Option<u32>) -> Self {
+        match major {
+            Some(major) if major >= VISITS_MEASURED_FROM => Self::Allowed,
+            Some(_) | None => Self::Refused,
+        }
+    }
 }
 
 /// [`Foreground`] over one desk.

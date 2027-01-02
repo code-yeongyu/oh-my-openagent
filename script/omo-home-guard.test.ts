@@ -24,7 +24,7 @@ const ALLOWED: readonly { readonly prefix: string; readonly reason: string }[] =
   },
   { prefix: "packages/omo-config-core/src/loader/telemetry-switch.ts", reason: INLINE },
   { prefix: "packages/lsp-daemon/src/paths.ts", reason: `vendored npm package; ${INLINE}` },
-  { prefix: "packages/senpi-desktop-engine/src/acquire.ts", reason: `desktop package boundary; ${INLINE}` },
+  { prefix: "packages/senpi-desktop-engine/src/release-download.ts", reason: `desktop package boundary; ${INLINE}` },
   { prefix: "packages/omo-codex/plugin/shared/src/config-migration.ts", reason: `Codex plugin source; ${INLINE}` },
   {
     prefix: "packages/memory-core/src/remote-projection/layout.ts",

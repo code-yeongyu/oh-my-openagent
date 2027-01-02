@@ -23,6 +23,6 @@ pub mod windows;
 #[cfg(target_os = "macos")]
 pub mod os;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use reader::MacAx;

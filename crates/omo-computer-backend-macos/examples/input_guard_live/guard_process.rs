@@ -7,9 +7,13 @@ use std::time::{Duration, Instant};
 
 use omo_computer_backend_macos::guard::MacInputGuard;
 use omo_computer_core::backend::input_guard::{GuardPolicy, InputGuard};
+use omo_computer_core::backend::BackendResult;
 
 /// The tag this guard takes for its engine's.
 pub const TAG: i64 = 0x5EED_0006;
+
+/// What a process of this program says for a poll that was refused. The refusal itself is on stderr.
+pub const REFUSED: &str = "refused";
 
 const SEES_INPUT: Duration = Duration::from_secs(5);
 
@@ -18,8 +22,8 @@ unsafe extern "C" {
     static mach_task_self_: libc::mach_port_t;
 }
 
-/// Suspends the guard's thread, as a debugger would.
-fn freeze() -> Result<(), String> {
+/// Suspends the tap thread of that name, as a debugger would.
+pub fn freeze(tap: &CStr) -> Result<(), String> {
     let mut threads = std::ptr::null_mut();
     let mut count = 0;
     // SAFETY: valid out-pointers; the array it returns is read within `count` and leaked, once.
@@ -33,13 +37,13 @@ fn freeze() -> Result<(), String> {
         let mut name = [0; 64];
         // SAFETY: a live thread of this process and a buffer of the stated size; the name is
         // NUL-terminated on success.
-        let is_guard = unsafe {
+        let is_tap = unsafe {
             let pthread = libc::pthread_from_mach_thread_np(*thread);
             pthread != 0
                 && libc::pthread_getname_np(pthread, name.as_mut_ptr(), name.len()) == 0
-                && CStr::from_ptr(name.as_ptr()) == c"omo-computer-guard"
+                && CStr::from_ptr(name.as_ptr()) == tap
         };
-        if is_guard {
+        if is_tap {
             // SAFETY: a live thread of this process that waits for events and holds no lock.
             return match unsafe { thread_suspend(*thread) } {
                 0 => Ok(()),
@@ -47,7 +51,18 @@ fn freeze() -> Result<(), String> {
             };
         }
     }
-    Err("no guard thread".into())
+    Err("no such tap thread".into())
+}
+
+/// The answer to a poll, one of a few fixed words.
+pub fn said<T: std::fmt::Debug>(poll: BackendResult<T>) -> String {
+    match poll {
+        Ok(seen) => format!("Ok({seen:?})"),
+        Err(refusal) => {
+            eprintln!("poll: {refusal:?}");
+            REFUSED.into()
+        }
+    }
 }
 
 /// Arms a guard and answers one line per command until its input closes.
@@ -63,8 +78,8 @@ pub fn serve(hold: bool) -> Result<(), String> {
     println!("armed");
     for line in std::io::stdin().lines() {
         match line.map_err(|error| error.to_string())?.as_str() {
-            "poll" => println!("{:?}", guard.poll()),
-            "freeze" => println!("{:?}", freeze()),
+            "poll" => println!("{}", said(guard.poll())),
+            "freeze" => println!("{:?}", freeze(c"omo-computer-guard")),
             "disarm" => {
                 let _signal = guard.disarm();
                 println!("disarmed");
@@ -83,9 +98,14 @@ pub struct GuardProcess {
 
 impl GuardProcess {
     pub fn arm(policy: &str) -> Result<Self, String> {
+        Self::start(&["guard", policy])
+    }
+
+    /// This program in the role `args` name, once it says that it is armed.
+    pub fn start(args: &[&str]) -> Result<Self, String> {
         let me = std::env::current_exe().map_err(|error| error.to_string())?;
         let mut child = Command::new(me)
-            .args(["guard", policy])
+            .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -109,7 +129,9 @@ impl GuardProcess {
         self.answers
             .read_line(&mut line)
             .map_err(|error| error.to_string())?;
-        Ok(line.trim_end().to_owned())
+        line.strip_suffix('\n')
+            .map(str::to_owned)
+            .ok_or_else(|| format!("the process ended within an answer: {line:?}"))
     }
 
     pub fn ask(&mut self, command: &str) -> Result<String, String> {
@@ -117,13 +139,16 @@ impl GuardProcess {
         self.answer()
     }
 
-    /// Waits for the guard to see the input that ends the lease.
+    /// Waits for the guard to see the input that ends the lease, or for the listener to hear the chord
+    /// or go deaf.
     pub fn ended_by(&mut self) -> Result<String, String> {
         let give_up = Instant::now() + SEES_INPUT;
         loop {
             let poll = self.ask("poll")?;
-            if poll != "Ok(None)" {
-                return Ok(poll);
+            match poll.as_str() {
+                "Ok(None)" | "Ok(false)" => {}
+                "Ok(true)" | "Ok(Some(Escape))" | "Ok(Some(Human))" | REFUSED => return Ok(poll),
+                other => return Err(format!("no answer to a poll: {other}")),
             }
             if Instant::now() >= give_up {
                 return Err("the guard saw nothing".into());

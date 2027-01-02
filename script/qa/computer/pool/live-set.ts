@@ -1,4 +1,4 @@
-// The receipt shape of the per-PR live macOS tier: one line per scenario, then one SET line, then the teardown receipts.
+// The receipt shape of the live macOS and Windows tiers: one line per scenario, then one SET line, then the teardown receipts.
 // A scenario passes only on its own independent oracle and must carry a refusal leg; a scenario that cannot run on the
 // host is BLOCKED with its reason, never PASS and never skipped. Each leg carries the pool host's 1-minute load sampled
 // while it ran (R-S4-1): a pass under a load above the core count, or under a load that could not be read, is DEGRADED,
@@ -23,6 +23,8 @@ export type ScenarioOutcome =
   | { readonly kind: "pass"; readonly oracle: string; readonly refusalLeg: string }
   | { readonly kind: "fail"; readonly detail: string }
   | { readonly kind: "blocked"; readonly reason: string }
+  /** No host of this pool can carry the scenario; it is recorded with its reason and keeps no other row back. */
+  | { readonly kind: "owed"; readonly reason: string }
 
 export type ScenarioReceipt = {
   readonly scenario: string
@@ -53,16 +55,18 @@ export function receiptLine(receipt: ScenarioReceipt, cores: number): string {
       return `${head} FAIL ${oneLine(outcome.detail)}${tail}`
     case "blocked":
       return `${head} BLOCKED reason=${oneLine(outcome.reason)}${tail}`
+    case "owed":
+      return `${head} OWED reason=${oneLine(outcome.reason)}${tail}`
   }
 }
 
 const NOTHING_RAN_EXIT = 3
 
-// Nearest-rank p99 over the durations of the legs that ran (blocked legs are left out); with today's 12-scenario set
+// Nearest-rank p99 over the durations of the legs that ran (blocked and owed legs are left out); with today's 12-scenario set
 // that is the slowest scenario.
 function p99Ms(receipts: readonly ScenarioReceipt[]): number {
   const sorted = receipts
-    .filter((receipt) => receipt.outcome.kind !== "blocked")
+    .filter(({ outcome }) => outcome.kind === "pass" || outcome.kind === "fail")
     .map((receipt) => receipt.durationMs)
     .sort((a, b) => a - b)
   return sorted[Math.ceil(0.99 * sorted.length) - 1] ?? 0
@@ -90,7 +94,8 @@ export function summarizeSet(os: string, receipts: readonly ScenarioReceipt[], c
     ),
   ]
   const blockedPart = reasons.length === 0 ? "" : ` reason=${reasons.join(",")}`
-  const line = `SET ${os} pass=${passes} fail=${count("fail")} blocked=${count("blocked")} degraded=${degraded}${blockedPart} hostLoad=${formatLoad(hostLoad)} cores=${cores} p99Ms=${p99Ms(receipts)}`
+  const owedPart = count("owed") === 0 ? "" : ` owed=${count("owed")}`
+  const line = `SET ${os} pass=${passes} fail=${count("fail")} blocked=${count("blocked")} degraded=${degraded}${owedPart}${blockedPart} hostLoad=${formatLoad(hostLoad)} cores=${cores} p99Ms=${p99Ms(receipts)}`
   // R-S4-1: a set whose passes are all degraded is as red as one where nothing passed.
   const exitCode = count("fail") > 0 || receipts.length === 0 ? 1 : passes === 0 ? NOTHING_RAN_EXIT : 0
   return { line, exitCode }

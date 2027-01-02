@@ -96,7 +96,9 @@ fn interaction_lock() -> Result<String, String> {
 fn machine_checks() -> Vec<(String, bool)> {
     #[cfg(windows)]
     let checks = crate::win32::checks();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let checks = crate::macos::checks();
+    #[cfg(not(any(windows, target_os = "macos")))]
     let checks = Vec::new();
     checks
 }

@@ -32,6 +32,7 @@ pub struct FakeServer {
     pub refuse: Option<Refusal>,
     /// What happens on the desktop during the next pause of the recipe.
     pub during_wait: Option<fn(&mut Self)>,
+    pub is_over: bool,
     paused: Duration,
     /// Releases posted, primer taps included; it outlives the server.
     pub ups: Arc<AtomicUsize>,
@@ -70,6 +71,7 @@ impl Default for FakeServer {
             waited: Vec::new(),
             refuse: None,
             during_wait: None,
+            is_over: false,
             paused: Duration::ZERO,
             ups: Arc::default(),
         }
@@ -95,6 +97,10 @@ impl PointerOs for FakeServer {
 
     fn gesture(&mut self) -> i64 {
         77
+    }
+
+    fn is_interrupted(&self) -> bool {
+        self.is_over
     }
 
     fn wait(&mut self, pause: Duration) {

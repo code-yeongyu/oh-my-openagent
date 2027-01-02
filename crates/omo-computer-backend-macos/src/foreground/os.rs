@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use omo_computer_core::params::Point;
 
 use super::seam::Desk;
-use crate::capture::os::cf::{cf_string, CfRef, CgPoint, Owned};
+use crate::capture::os::cf::{cf_string, CfRef, CgPoint};
 use crate::capture::os::{ax, listing, spaces, symbols, Os};
 use crate::capture::placement::{ManagedDisplay, SpaceReader};
 use crate::capture::types::CgWindow;
@@ -23,8 +23,6 @@ type IsAnimating = unsafe extern "C" fn(i32, CfRef) -> bool;
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
-    fn CGEventCreate(source: CfRef) -> CfRef;
-    fn CGEventGetLocation(event: CfRef) -> CgPoint;
     fn CGWarpMouseCursorPosition(to: CgPoint) -> i32;
     fn CGAssociateMouseAndMouseCursorPosition(connected: bool) -> i32;
 }
@@ -87,11 +85,7 @@ impl Desk for MacDesk {
     }
 
     fn pointer(&mut self) -> Option<Point> {
-        // SAFETY: plain call; +1 event or null.
-        let event = Owned::new(unsafe { CGEventCreate(std::ptr::null()) })?;
-        // SAFETY: `event` is a live CGEvent.
-        let at = unsafe { CGEventGetLocation(event.get()) };
-        Some(Point { x: at.x, y: at.y })
+        crate::hid::os::pointer()
     }
 
     fn displays(&mut self) -> Option<Vec<(String, ManagedDisplay)>> {
@@ -112,8 +106,12 @@ impl Desk for MacDesk {
         unsafe { (self.is_animating)(connection, id.get()) }
     }
 
-    fn key_window(&mut self, pid: u32) -> Option<u32> {
-        ax::key_window(pid)
+    fn key_window(&mut self, pid: u32, limit: Duration) -> Option<u32> {
+        ax::key_window(pid, limit)
+    }
+
+    fn answers_itself(&mut self, pid: u32, limit: Duration) -> bool {
+        ax::answers_itself(pid, limit)
     }
 
     /// Names no window: with a window number macOS 27 brings neither the application forward nor its
@@ -127,8 +125,8 @@ impl Desk for MacDesk {
         self.processes.bring_forward(pid, options)
     }
 
-    fn make_key(&mut self, window: &CgWindow) -> bool {
-        ax::make_key(window)
+    fn make_key(&mut self, window: &CgWindow, limit: Duration) -> bool {
+        ax::make_key(window, limit)
     }
 
     fn move_pointer(&mut self, to: Point) {

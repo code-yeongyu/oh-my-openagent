@@ -59,6 +59,16 @@ impl<D: KeyDesk> KeyRoute<D> {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) const fn desk(&self) -> &D {
+        &self.desk
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn desk_mut(&mut self) -> &mut D {
+        &mut self.desk
+    }
+
     /// Where the last stroke left the focus.
     pub const fn restoration(&self) -> FocusRestoration {
         self.restoration

@@ -34,7 +34,7 @@ fn requests(backend: &str, lines: &str) -> Vec<Value> {
 }
 
 #[test]
-fn a_macos_launch_answers_diagnosis_everywhere_and_opens_no_session() {
+fn a_macos_launch_answers_diagnosis_everywhere_and_opens_a_session_only_on_a_mac() {
     let replies = requests(
         "macos",
         r#"{"jsonrpc":"2.0","id":1,"method":"diagnose"}
@@ -63,9 +63,11 @@ fn a_macos_launch_answers_diagnosis_everywhere_and_opens_no_session() {
         assert!(capture.relaunch_required.is_some());
     }
     assert_eq!(replies[1]["error"]["code"], -32602);
-    // No macOS desktop is registered yet, so the launch knows no other method, also on a Mac.
+    // Without a Mac behind it the launch knows no other method.
+    let is_mac = cfg!(target_os = "macos");
+    assert_eq!(replies[2]["result"].is_object(), is_mac, "{}", replies[2]);
     for reply in &replies[2..4] {
-        assert_eq!(reply["error"]["code"], -32601, "{reply}");
+        assert_eq!(reply["error"]["code"] != -32601, is_mac, "{reply}");
     }
 }
 

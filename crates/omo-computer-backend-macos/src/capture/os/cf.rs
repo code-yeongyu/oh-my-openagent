@@ -56,7 +56,21 @@ unsafe extern "C" {
         directory: bool,
     ) -> CfRef;
     pub fn CFBundleCreate(allocator: CfRef, url: CfRef) -> CfRef;
+    pub fn CFURLGetFileSystemRepresentation(
+        url: CfRef,
+        resolve: bool,
+        buffer: *mut u8,
+        size: isize,
+    ) -> bool;
+    pub static kCFURLLocalizedNameKey: CfRef;
+    pub fn CFURLCopyResourcePropertyForKey(
+        url: CfRef,
+        key: CfRef,
+        value: *mut CfRef,
+        error: *mut CfRef,
+    ) -> bool;
     pub fn CFBundleGetIdentifier(bundle: CfRef) -> CfRef;
+    pub fn CFBundleCopyExecutableURL(bundle: CfRef) -> CfRef;
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]
