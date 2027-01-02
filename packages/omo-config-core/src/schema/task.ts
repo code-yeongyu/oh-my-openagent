@@ -2,16 +2,17 @@ import { availableParallelism } from "node:os"
 
 import * as z from "zod"
 
-// Task children have no residency cap by default (#8999): a parent may keep every child it
-// started. A bound held at the cap refused the next spawn while every resident still ran, and
-// limited how many suspended children a resumed parent revived. Residents cost memory in the
-// process that hosts them; a user who needs a bound sets a number, and concurrency lanes still
-// queue starts - they never refuse one.
-const DEFAULT_RESIDENCY_MAX_CHILDREN = "unlimited" as const
+// "auto" bounds what finished children cost without ever refusing a start: a numeric default refused the
+// next spawn while every resident still ran (#8999), and no bound kept every finished child loaded (#10072).
+const DEFAULT_RESIDENCY_MAX_CHILDREN = "auto" as const
 
 // 0 is the numeric spelling of "unlimited" for every cap below: the senpi-task engine maps a 0
 // concurrency limit to Infinity and treats a 0 residency cap exactly like the "unlimited" literal.
-const ResidencyMaxChildrenInputSchema = z.union([z.number().int().nonnegative(), z.literal("unlimited")])
+const ResidencyMaxChildrenInputSchema = z.union([
+  z.number().int().nonnegative(),
+  z.literal("unlimited"),
+  z.literal("auto"),
+])
 
 export const OmoTaskWaitSchema = z
   .object({

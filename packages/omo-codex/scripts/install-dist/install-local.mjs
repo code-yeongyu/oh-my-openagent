@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:ddf59e2e222fa5bf2d11812470f58330f1edcc5344284a211f79cf3e796ef248:1ef98ce217148e881538b6157c189aeee32d5a5575d04903f94553ed5c11d2b4
+// omo-codex-install:1f808ec1c52c29477a42f34ff4534213c4f6962b523acc5dd9cfdd9442aeba5e:f1d9145a4159bdc95181cc7812d5e30283df71868bef44057fa36a96afc86737
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -7045,10 +7045,14 @@ function resolveOmoTaskSettings(input, resolveParallelism = availableParallelism
     global_concurrency: record2["global_concurrency"] ?? Math.max(8, resolveParallelism() * 2)
   });
 }
-var DEFAULT_RESIDENCY_MAX_CHILDREN = "unlimited", ResidencyMaxChildrenInputSchema, OmoTaskWaitSchema, OmoTaskTeamSettingsSchema, OmoTaskWarningsSchema, IsolationBackendKindSchema, OmoTaskIsolationSchema, isolationDefaults, OmoTaskIsolationLayerSchema, OmoTaskDagSettingsSchema, OmoTaskSettingsSchema, OmoTaskDagSettingsLayerSchema, OmoTaskWaitLayerSchema, OmoTaskTeamSettingsLayerSchema, OmoTaskWarningsLayerSchema, OmoTaskSettingsLayerSchema;
+var DEFAULT_RESIDENCY_MAX_CHILDREN = "auto", ResidencyMaxChildrenInputSchema, OmoTaskWaitSchema, OmoTaskTeamSettingsSchema, OmoTaskWarningsSchema, IsolationBackendKindSchema, OmoTaskIsolationSchema, isolationDefaults, OmoTaskIsolationLayerSchema, OmoTaskDagSettingsSchema, OmoTaskSettingsSchema, OmoTaskDagSettingsLayerSchema, OmoTaskWaitLayerSchema, OmoTaskTeamSettingsLayerSchema, OmoTaskWarningsLayerSchema, OmoTaskSettingsLayerSchema;
 var init_task = __esm(() => {
   init_zod();
-  ResidencyMaxChildrenInputSchema = union([number2().int().nonnegative(), literal("unlimited")]);
+  ResidencyMaxChildrenInputSchema = union([
+    number2().int().nonnegative(),
+    literal("unlimited"),
+    literal("auto")
+  ]);
   OmoTaskWaitSchema = object({
     min_ms: number2().int().positive().default(5000),
     default_ms: number2().int().positive().default(60000),

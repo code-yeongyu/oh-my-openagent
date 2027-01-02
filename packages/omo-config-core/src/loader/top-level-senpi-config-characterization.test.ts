@@ -82,7 +82,7 @@ const EXPECTED_CONFIG = {
     host_engine_policy: "upgrade",
     host_shard_prewarm: "intent",
     max_depth: 1,
-    residency_max_children: "unlimited",
+    residency_max_children: "auto",
     resume_children: true,
     resident_idle_timeout_ms: 900000,
     team: {

@@ -118,6 +118,7 @@ export function createTaskRecordStore(
         // The held target is never replaced or unlinked. Publish the complete terminal record at
         // a separate path through the SAME atomic writer, so readers never see a partial marker.
         atomicReplace(spawnFailurePath(path), JSON.stringify(toStorableTaskRecord(failed)), platform, options)
+        closeAppendFd(taskEventLogPath(stateDir, parseTaskId(record.task_id)), appendFds)
         cache.delete(path)
         return failed
       })
@@ -141,7 +142,12 @@ export function createTaskRecordStore(
       return listRecords(stateDir, cache)
     },
     appendEvent(taskId, event) {
-      return appendTaskEvent(stateDir, parseTaskId(taskId), event, appendFds)
+      const parsedTaskId = parseTaskId(taskId)
+      const logPath = appendTaskEvent(stateDir, parsedTaskId, event, appendFds)
+      const record =
+        cache.get(taskPath(stateDir, parsedTaskId))?.record ?? readCached(taskPath(stateDir, parsedTaskId), cache)
+      if (record !== null && isFinishedLogRecord(record)) closeAppendFd(logPath, appendFds)
+      return logPath
     },
     transition(taskId, transition) {
       const parsedTaskId = parseTaskId(taskId)
@@ -151,8 +157,14 @@ export function createTaskRecordStore(
         if (record === null) throw new Error(`Task record not found: ${taskId}`)
         const result = transitionTaskRecord(record, transition)
         if (result.applied) writeRecord(recordWritePath(path), result.record, "replace", platform, options)
-        appendTaskEvent(stateDir, parsedTaskId, { type: result.audit.type, payload: result.audit }, appendFds)
+        const logPath = appendTaskEvent(
+          stateDir,
+          parsedTaskId,
+          { type: result.audit.type, payload: result.audit },
+          appendFds,
+        )
         cacheSet(path)
+        if (isFinishedLogRecord(result.record)) closeAppendFd(logPath, appendFds)
         return result
       })
     },
@@ -214,6 +226,17 @@ export function createTaskRecordStore(
         .toSorted()
     },
   }
+}
+
+function isFinishedLogRecord(record: TaskRecord): boolean {
+  return (
+    record.residency_state !== "resident" ||
+    record.status === "completed" ||
+    record.status === "error" ||
+    record.status === "cancelled" ||
+    record.status === "interrupted" ||
+    record.status === "lost"
+  )
 }
 
 function removeRecord(

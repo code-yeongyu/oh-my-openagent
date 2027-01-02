@@ -8,7 +8,7 @@ import { isRevivalCandidate, isUnboundedResidency, residentsOf, selectRevivalBat
 import { claimantAlive, nowIso, reconciliationActive, TERMINAL_STATUSES, type LifecycleContext } from "./context"
 import { destroyResidentTask } from "./destroy"
 import { AgentLimitReached } from "./errors"
-import { parkHandlelessResident } from "./park-terminal-resident"
+import { parkHandlelessResident, parkTerminalResident } from "./park-terminal-resident"
 import { suspendHandle } from "./shutdown"
 import type { AdmissionResult } from "./types"
 
@@ -17,11 +17,16 @@ import type { AdmissionResult } from "./types"
  * parent session. Under the cap -> admit. At the cap -> LRU-evict the OLDEST terminal, idle resident
  * via the destruction port, which parks rather than destroys a queued continuation. If nothing is evictable -> reject with
  * AgentLimitReached naming the residents so the caller can explain why. An unbounded cap
- * ("unlimited" or 0) admits every child and never evicts.
+ * ("unlimited" or 0) admits every child and never evicts. "auto" also admits every child, and first parks the
+ * oldest finished ones above AUTO_RESIDENT_TARGET, so they stay readable and a later send reopens them.
  */
 export async function admitResident(context: LifecycleContext, parentSessionId: string): Promise<AdmissionResult> {
   const residents = residentsFor(context, parentSessionId)
   const maxChildren = context.config.residency_max_children
+  if (maxChildren === "auto") {
+    await parkFinishedAboveTarget(context, residents)
+    return { kind: "admitted" }
+  }
   if (isUnboundedResidency(maxChildren) || residents.length < maxChildren) return { kind: "admitted" }
 
   const victim = lruEvictable(context, residents)
@@ -42,6 +47,24 @@ export async function admitResident(context: LifecycleContext, parentSessionId: 
 
   await destroyResidentTask(context, victim.task_id, "evict")
   return { kind: "evicted", evicted_task_id: victim.task_id }
+}
+
+const AUTO_RESIDENT_TARGET = 16
+
+async function parkFinishedAboveTarget(context: LifecycleContext, residents: readonly TaskRecord[]): Promise<void> {
+  let excess = residents.length + 1 - AUTO_RESIDENT_TARGET
+  for (const record of finishedOldestFirst(context, residents)) {
+    if (excess <= 0) return
+    try {
+      // A stopped child never revives, so it is destroyed like any evicted one; the rest are parked.
+      if (record.killed === true || record.status === "cancelled" || record.status === "lost") {
+        await destroyResidentTask(context, record.task_id, "evict")
+        excess -= 1
+      } else if (await parkTerminalResident(context, record.task_id, "capacity")) excess -= 1
+    } catch (error) {
+      log("senpi-task finished resident could not be unloaded", { taskId: record.task_id, error: String(error) })
+    }
+  }
 }
 
 function residentsFor(context: LifecycleContext, parentSessionId: string): readonly TaskRecord[] {
@@ -142,9 +165,13 @@ export function startIdleResidentReclaimer(
 // first terminal resident with no in-flight send is the LRU victim; a durable queue forces parking. EVERY terminal status (including
 // lost and cancelled) is reclaimable: a lost child is unreachable and must never pin a slot.
 function lruEvictable(context: LifecycleContext, residents: readonly TaskRecord[]): TaskRecord | undefined {
+  return finishedOldestFirst(context, residents)[0]
+}
+
+function finishedOldestFirst(context: LifecycleContext, residents: readonly TaskRecord[]): readonly TaskRecord[] {
   return [...residents]
     .filter((record) => TERMINAL_STATUSES.has(record.status) && !blocksFinishedTeardown(context, record.task_id))
-    .toSorted((left, right) => left.updated_at.localeCompare(right.updated_at))[0]
+    .toSorted((left, right) => left.updated_at.localeCompare(right.updated_at))
 }
 
 // --- Reconciliation batch admission (session-resume revival) -----------------------------

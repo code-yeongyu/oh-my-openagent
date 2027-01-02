@@ -5,6 +5,7 @@ import { checkReviveGeneration, isColdRevivalCandidate } from "./revive-policy"
 import { nowIso, type LifecycleContext } from "./context"
 import { reviveClaimed } from "./reconcile-reclamation"
 import { claimResidencySlot } from "./residency"
+import { isUnboundedResidency } from "./revival-selection"
 import { newestSessionPath } from "./session-path"
 import type { DetachedRevivalResult, DetachedRevivalRollbackResult } from "./port"
 
@@ -104,7 +105,7 @@ export async function reviveDetachedTerminal(
       .records.filter(
         (record) => record.parent_session_id === observed.parent_session_id && record.residency_state === "resident",
       ).length
-    if (limit !== "unlimited" && limit !== 0 && residents >= limit) return refused("residency_capacity")
+    if (!isUnboundedResidency(limit) && residents >= limit) return refused("residency_capacity")
     const claimed = claimResidencySlot(
       context,
       taskId,

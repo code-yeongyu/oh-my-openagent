@@ -12,9 +12,12 @@ export type SuspendedResidency = Extract<ResidencyState, "persisted_only" | "rpc
 // `interrupted` is terminal by status, but stays revivable for in-flight session recovery.
 const REVIVABLE_STATUSES = new Set(["pending", "running", "interrupted"])
 
-// Both the "unlimited" literal and a 0 cap mean unbounded residency (omo.json accepts either).
-export function isUnboundedResidency(maxChildren: number | "unlimited"): maxChildren is "unlimited" | 0 {
-  return maxChildren === "unlimited" || maxChildren === 0
+export type ResidencyMaxChildren = number | "unlimited" | "auto"
+
+// Residency that never refuses a child: "unlimited", its numeric spelling 0, and "auto", which only parks finished
+// children at admission (residency.ts).
+export function isUnboundedResidency(maxChildren: ResidencyMaxChildren): maxChildren is "unlimited" | "auto" | 0 {
+  return maxChildren === "unlimited" || maxChildren === "auto" || maxChildren === 0
 }
 
 export function isSuspendedResidency(state: ResidencyState): state is SuspendedResidency {
@@ -49,7 +52,7 @@ export type RevivalSelection = {
 export function selectRevivalBatch(
   records: readonly TaskRecord[],
   parentSessionId: string,
-  maxChildren: number | "unlimited",
+  maxChildren: ResidencyMaxChildren,
   excludeTaskIds?: ReadonlySet<string>,
 ): RevivalSelection {
   const candidates = byRevivalPriority(

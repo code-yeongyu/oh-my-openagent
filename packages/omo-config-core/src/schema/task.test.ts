@@ -74,9 +74,9 @@ describe("OmoTaskSettingsSchema zero-as-unlimited concurrency", () => {
     expect(parsed.residency_max_children).toBe(0)
   })
 
-  test("#given any parallelism #when settings resolve without a residency override #then residency is unlimited", () => {
-    expect(resolveOmoTaskSettings({}, () => 14).residency_max_children).toBe("unlimited")
-    expect(resolveOmoTaskSettings({}, () => 2).residency_max_children).toBe("unlimited")
+  test("#given any parallelism #when settings resolve without a residency override #then residency is auto", () => {
+    expect(resolveOmoTaskSettings({}, () => 14).residency_max_children).toBe("auto")
+    expect(resolveOmoTaskSettings({}, () => 2).residency_max_children).toBe("auto")
   })
 
   test("#given an explicit zero residency cap #when settings resolve #then the parallelism default never overrides it", () => {
