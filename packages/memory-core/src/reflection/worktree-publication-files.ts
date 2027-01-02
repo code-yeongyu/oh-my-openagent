@@ -34,6 +34,10 @@ export async function sameBytes(root: string, path: string, expected: string | u
   if (!(await inspect(root, path))) return expected === undefined
   return expected !== undefined && hashBytes(readFileSync(join(root, path))) === expected
 }
+/** A Windows file number can exceed what a Number holds exactly. Rounded, two different files would look like one. */
+export function sameFile(left: { dev: bigint; ino: bigint }, right: { dev: bigint; ino: bigint }) {
+  return left.dev === right.dev && left.ino === right.ino
+}
 export class PublicationConflict extends Error {}
 
 export async function changes(tree: PublicationTarget, head: string, commit: string) {
@@ -69,7 +73,7 @@ export async function changes(tree: PublicationTarget, head: string, commit: str
 export async function inspect(root: string, path: string) {
   await assertSafeParents(root, path)
   try {
-    const stat = await lstat(join(root, path))
+    const stat = await lstat(join(root, path), { bigint: true })
     if (!stat.isFile()) {
       const cause = stat.isSymbolicLink() ? "symlink" : stat.isDirectory() ? "directory" : "non-regular file"
       throw new PublicationConflict(

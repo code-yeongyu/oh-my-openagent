@@ -86,7 +86,7 @@ export async function withPreparedFiles<T>(
         const file = join(scratch, randomUUID())
         await writeFile(file, data, { flag: "wx", mode: 0o600 })
         tree.afterPublicationWrite?.()
-        await chmod(file, original ? original.mode & 0o777 : mode & 0o700)
+        await chmod(file, original ? Number(original.mode) & 0o777 : mode & 0o700)
         tree.afterPublicationWrite?.()
         return { hash: hashBytes(data), file, oid }
       }

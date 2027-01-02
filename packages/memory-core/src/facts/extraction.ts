@@ -181,9 +181,11 @@ export function parseFactsExtractionRecord(value: unknown, index: number): Facts
   const name = nonEmpty(value.person.name)
   if (name === undefined || !Array.isArray(value.person.aliases))
     throw invalid(index, "person requires name and aliases")
-  const aliases = value.person.aliases.map(nonEmpty)
-  if (aliases.some((alias) => alias === undefined)) throw invalid(index, "person aliases must be non-empty strings")
-  return { scope: "person", person: { name, aliases: aliases as string[] }, text, date, ...withReceipt }
+  const given: readonly unknown[] = value.person.aliases
+  if (!given.every((alias) => typeof alias === "string")) throw invalid(index, "person aliases must be strings")
+  // A model without an alias to give may send a blank one.
+  const aliases = given.flatMap((alias) => nonEmpty(alias) ?? [])
+  return { scope: "person", person: { name, aliases }, text, date, ...withReceipt }
 }
 
 // Only null-like tokens that cannot be a name. A short word such as "Na" is a real surname, so a
