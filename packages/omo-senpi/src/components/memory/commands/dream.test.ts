@@ -19,6 +19,16 @@ afterEach(async () => {
   await Promise.all(tempDirs.splice(0).map((dir) => removeTree(dir, { maxRetries: 10, retryDelay: 200 })))
 })
 
+test.each(["agreements.ops", "system/agreements.md"])("rejects a dream targeting %s", async (path) => {
+  // given
+  const { pi, ctx, requests } = await harness()
+  // when
+  const result = await invoke(pi, "dream", "--auto --to " + path, ctx)
+  // then
+  expect(result).toContain("/agreements")
+  expect(requests).toHaveLength(0)
+})
+
 async function harness() {
   const { root, identity } = await tempIdentity()
   tempDirs.push(root)

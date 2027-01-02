@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { readFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -13,7 +13,7 @@ afterEach(() => {
 })
 
 /** A real session with the child's own guard file loaded, the way the reflection child gets it. */
-async function guardedSession(options: { readonly foreignTool?: string } = {}) {
+async function guardedSession(options: { readonly foreignTool?: string; readonly kind?: "dream" | "reflection" } = {}) {
   const senpi = await import("@code-yeongyu/senpi")
   const root = mkdtempSync(join(tmpdir(), "omo-child-reads-"))
   roots.push(root)
@@ -28,7 +28,7 @@ async function guardedSession(options: { readonly foreignTool?: string } = {}) {
     inputs: inputs.map((file) => at(file)),
     commitMessage: at("run", "commit-message.txt"),
     baseSha: "0".repeat(40),
-    kind: "reflection",
+    kind: options.kind ?? "reflection",
   })
   const agentDir = at("agent")
   const settingsManager = senpi.SettingsManager.inMemory({})
@@ -63,9 +63,9 @@ async function guardedSession(options: { readonly foreignTool?: string } = {}) {
     sessionManager: senpi.SessionManager.inMemory(at("memory")),
   })
   await session.bindExtensions({ mode: "print" })
-  session.setActiveToolsByName(["read", "grep", "find", "ls"])
+  session.setActiveToolsByName(["read", "grep", "find", "ls", "write", "edit", "revert_file", "delete_file"])
   const answer = (tool: string, params: Record<string, unknown>) =>
-    session.executeTool(tool, params, { signal: AbortSignal.timeout(15_000) }).then(
+    session.executeTool(tool, params).then(
       (result) => JSON.stringify(result.content),
       (error: unknown) => `refused: ${String(error)}`,
     )
@@ -136,6 +136,33 @@ test.skipIf(process.platform === "win32")(
         expect(listing).not.toContain("link")
       }
       expect(await answer("grep", { pattern: "marker in home" })).not.toContain("link")
+    } finally {
+      await close()
+    }
+  },
+)
+
+test.each(["dream", "reflection"] as const)(
+  "a %s cannot change either agreement file or list the log",
+  async (kind) => {
+    // given
+    const { at, answer, close } = await guardedSession({ kind })
+    try {
+      mkdirSync(at("memory/system"))
+      for (const path of ["agreements.ops", "system/agreements.md"]) {
+        // when
+        expect(await answer("write", { path, content: "created" })).toContain("/agreements")
+        expect(await answer("write", { path: path + "/note.md", content: "nested" })).toContain("/agreements")
+        writeFileSync(at("memory", path), "untouched")
+        // then
+        for (const tool of ["delete_file", "revert_file"]) expect(await answer(tool, { path })).toContain("/agreements")
+        expect(await answer("edit", { path, edits: [{ oldText: "untouched", newText: "changed" }] })).toContain(
+          "/agreements",
+        )
+        expect(readFileSync(at("memory", path), "utf8")).toBe("untouched")
+      }
+      expect(await answer("read", { path: "agreements.ops" })).not.toContain("untouched")
+      expect(await answer("ls", { path: "." })).not.toContain("agreements.ops")
     } finally {
       await close()
     }

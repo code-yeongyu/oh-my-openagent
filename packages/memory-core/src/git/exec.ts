@@ -4,6 +4,7 @@ import { GitAbortedError, GitNotFoundError, GitTimeoutError } from "./errors"
 import { memoryGitEnvironment, withMemoryHooksPath, withNoOptionalLocks } from "./exec-environment"
 import { holdGitActivityShared } from "./git-activity-lock"
 import { resolveHooksDir } from "./git-dir"
+import { gitArgs } from "./repo-arguments"
 import { recordGitTimeout } from "./timeout-diagnostics"
 import { createWin32GitResolver, type GitCommandRunner, type GitLaunch, runWin32Git } from "./win32-git-launch"
 import type { IsFile } from "./win32-executable"
@@ -14,6 +15,7 @@ export interface GitExecOptions {
   env?: NodeJS.ProcessEnv
   /** The index this one command uses (GIT_INDEX_FILE). Set here, never through env: an index in env is dropped (#12368). */
   indexFile?: string
+  beforeSpawn?: () => Promise<void>
   stdin?: string | Buffer
   /** Stops the git process (SIGTERM, so git removes its own lock and temp files) and rejects. */
   signal?: AbortSignal
@@ -75,6 +77,7 @@ async function runGitCommand(
 ): Promise<GitExecResult> {
   const activity = await holdGitActivityShared(options.cwd)
   try {
+    await options.beforeSpawn?.()
     return await spawnGitCommand(executable, argv, options, environment, activity?.fd, platform !== "win32", launch)
   } finally {
     await activity?.release()
@@ -246,7 +249,7 @@ function spawnGitCommand(
 // Any index-reading command (`status`, `add`, `diff`), not only commit, starts the builtin fsmonitor
 // daemon when a user's config enables it; the daemon then outlives git, holds the activity fd and
 // keeps the repo busy (#10391). Command-line `-c` outranks every config file and reaches hooks too.
-const NO_FSMONITOR = ["-c", "core.fsmonitor=false"] as const
+const NO_FSMONITOR = /* @__PURE__ */ gitArgs("-c", "core.fsmonitor=false")
 
 export function createNodeGitExec(runtime: NodeGitExecRuntime = {}): GitExec {
   const platform = runtime.platform ?? process.platform

@@ -237,7 +237,8 @@ export function composeOmoSenpiExtension(
     }
 
     for (const component of components) {
-      if (pi.getFlag(componentDisabledFlag(component.name)) === true) {
+      // Memory handles its own flag so a resumed session can record the switch.
+      if (component.name !== "memory" && pi.getFlag(componentDisabledFlag(component.name)) === true) {
         logger.info("omo-senpi component disabled by flag", { component: component.name })
         continue
       }

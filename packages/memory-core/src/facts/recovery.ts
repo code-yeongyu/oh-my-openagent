@@ -1,14 +1,14 @@
 import { readFile } from "../fs/resilient"
 import { join } from "node:path"
 
-import { agreementItemsOf, readAgreementsAt, readAgreementsWorktree } from "../agreements/ledger-file"
+import { settleLedger } from "../agreements/publication"
 import { AGREEMENTS_PATH } from "../agreements/types"
 import { StrandedWorktreeSwapError, type GitCommitAuthor, type GitMemoryRepo, type MemoryCommit } from "../git"
 import { PROVENANCE_STRIPPED_TRAILER, strippedLegacyUserHeader } from "../tools/claim-frontmatter"
 import type { FactsApplyRecovery } from "./mutation-plan"
-import { FactsMutationTransaction, FactsOwnershipLostError } from "./recovery-mutation"
+import { FactsMutationTransaction } from "./recovery-mutation"
 import { captureOwnedFactsState, sameFactsOwnedState } from "./recovery-ownership"
-import { upgradeAgreementRecovery, type AgreementRecoveryInput } from "./agreement-recovery"
+import { recoverReleased } from "./agreement-recovery"
 
 export type FactsRecoveryResult =
   | { readonly outcome: "committed"; readonly sha: string; readonly affectedPaths: readonly string[] }
@@ -23,8 +23,15 @@ export async function applyFactsRecovery(
   recovery: FactsApplyRecovery,
   recordCount: number,
   author: GitCommitAuthor,
-  agreementInput?: AgreementRecoveryInput,
 ): Promise<FactsRecoveryResult> {
+  await settleLedger(repo.dir)
+  const released = recovery.paths.find((entry) => entry.path === AGREEMENTS_PATH)
+  if (released) {
+    const result = await recoverReleased(repo, recovery, released, author)
+    if ("outcome" in result) return result
+    await settleLedger(repo.dir)
+    recovery = result
+  }
   let observed
   try {
     observed = await captureOwnedFactsState(repo, recovery)
@@ -35,57 +42,30 @@ export async function applyFactsRecovery(
   if (observed === undefined) return { outcome: "parent_dirty" }
   const boundary = await captureOwnedFactsState(repo, recovery)
   if (boundary === undefined || !sameFactsOwnedState(observed, boundary)) return { outcome: "parent_dirty" }
-  const effective = await upgradeAgreementRecovery(repo, recovery, agreementInput)
-  let transaction = new FactsMutationTransaction(repo, recovery, boundary)
+  const transaction = new FactsMutationTransaction(repo, recovery, boundary)
   try {
     await transaction.restorePreState()
-    if (effective !== recovery) {
-      // Publish only after removing old partial writes. A restart then sees either the old
-      // envelope's pre-state or the new envelope's pre/post-state, never an unowned third image.
-      await agreementInput?.publishRecovery?.(effective)
-      transaction = new FactsMutationTransaction(
-        repo,
-        effective,
-        new Map(effective.paths.map((entry) => [entry.path, entry.pre])),
-      )
-    }
     await transaction.applyPostState()
     const result = await repo.commitPrepared(
-      effective.paths.map((entry) => entry.path),
-      commitMessage(
-        effective.batchId,
-        recordCount,
-        await strippedHeaderPaths(repo, effective),
-        await evictedAgreementIds(repo, effective),
-      ),
+      recovery.paths.map((entry) => entry.path),
+      commitMessage(recovery.batchId, recordCount, await strippedHeaderPaths(repo, recovery)),
       author,
     )
     return { outcome: "committed", sha: result.sha, affectedPaths: recovery.paths.map((entry) => entry.path) }
   } catch (error) {
     await transaction.rollback()
-    if (error instanceof FactsOwnershipLostError)
+    if (error instanceof Error && error.name === "FactsOwnershipLostError") {
+      const recoveryPath = "recoveryPath" in error ? error.recoveryPath : undefined
       return {
         outcome: "parent_dirty",
-        ...(error.recoveryPath === undefined ? {} : { detail: `Foreign entry retained at ${error.recoveryPath}` }),
+        ...(recoveryPath === undefined ? {} : { detail: `Foreign entry retained at ${recoveryPath}` }),
       }
+    }
     throw error
   }
 }
 
-// The facts lane removes an agreement only by evicting it at the cap; each removal is named in the commit.
-async function evictedAgreementIds(repo: GitMemoryRepo, recovery: FactsApplyRecovery): Promise<readonly string[]> {
-  if (!recovery.paths.some((entry) => entry.path === AGREEMENTS_PATH)) return []
-  const after = new Set(agreementItemsOf(await readAgreementsWorktree(repo.dir)).map((item) => item.id))
-  const before = agreementItemsOf(await readAgreementsAt(repo, recovery.headBeforeApply))
-  return before.filter((item) => !after.has(item.id)).map((item) => item.id)
-}
-
-function commitMessage(
-  batchId: string,
-  count: number,
-  stripped: readonly string[],
-  evicted: readonly string[],
-): string {
+function commitMessage(batchId: string, count: number, stripped: readonly string[]): string {
   return [
     `chore(facts): extract ${count} ${count === 1 ? "fact" : "facts"}`,
     "",
@@ -93,7 +73,6 @@ function commitMessage(
     "Omo-Writer: facts-extractor",
     `Omo-Facts-Batch: ${batchId}`,
     ...stripped.map((path) => `${PROVENANCE_STRIPPED_TRAILER}: ${path}`),
-    ...evicted.map((id) => `Omo-Agreement-Evicted: ${id}`),
   ].join("\n")
 }
 

@@ -45,14 +45,18 @@ export interface ReservationRunLedger {
   readonly commonConfigPath: string
   readonly commonConfigSnapshot: string | null
   readonly finalizePhase?: "validated" | "integrated" | "settled"
+  readonly proposalTipSha?: string
+  readonly validationRules?: string
   readonly validatedTipSha?: string
   readonly validatedChangedPaths?: readonly string[]
   readonly integrationSha?: string
   readonly finalizeOutcome?: ReflectionOutcome
   readonly finalizeReason?: string
   readonly finalizeDetail?: string
+  readonly emptiedPaths?: readonly string[]
   readonly droppedCount?: number
   readonly dropReason?: string
+  readonly droppedPaths?: readonly string[]
   readonly finalizedAt?: string
   /** Cleanup left a worktree or branch behind; the reflection orphan sweep reclaims it later. */
   readonly cleanupIncomplete?: boolean
@@ -161,6 +165,8 @@ export function parseReservationRunLedger(value: unknown): ReservationRunLedger 
     throw new Error("Invalid finalization phase")
   }
   for (const field of [
+    "proposalTipSha",
+    "validationRules",
     "validatedTipSha",
     "integrationSha",
     "finalizeReason",
@@ -170,12 +176,11 @@ export function parseReservationRunLedger(value: unknown): ReservationRunLedger 
   ] as const) {
     if (value[field] !== undefined && typeof value[field] !== "string") throw new Error(`Invalid ${field}`)
   }
-  if (
-    value.validatedChangedPaths !== undefined &&
-    (!Array.isArray(value.validatedChangedPaths) ||
-      !value.validatedChangedPaths.every((path) => typeof path === "string"))
-  ) {
-    throw new Error("Invalid validated changed paths")
+  for (const field of ["validatedChangedPaths", "emptiedPaths", "droppedPaths"] as const) {
+    const paths = value[field]
+    if (paths !== undefined && (!Array.isArray(paths) || !paths.every((path) => typeof path === "string"))) {
+      throw new Error(field === "validatedChangedPaths" ? "Invalid validated changed paths" : `Invalid ${field}`)
+    }
   }
   if (value.finalizeOutcome !== undefined && !isReflectionOutcome(value.finalizeOutcome)) {
     throw new Error("Invalid finalization outcome")

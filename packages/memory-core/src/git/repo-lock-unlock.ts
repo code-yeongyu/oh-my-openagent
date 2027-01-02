@@ -1,3 +1,4 @@
+import { isPublicationLock, resolveCommonGitDir } from "./git-dir"
 import { hostname } from "node:os"
 import { join, resolve } from "node:path"
 
@@ -79,10 +80,11 @@ export async function inspectStrandedGitLock(
   ownWriterNonce?: string,
 ): Promise<UnlockInspection> {
   const target = resolve(lockPath)
-  const present = await presentLockFiles(join(resolve(repoDir), ".git"))
+  const git = resolveCommonGitDir(resolve(repoDir))
+  const present = await presentLockFiles(git)
   if (!present.has(target)) {
     const status = await lstat(target).catch(() => undefined)
-    return status === undefined && target.startsWith(join(resolve(repoDir), ".git")) && target.endsWith(".lock")
+    return status === undefined && target.startsWith(git) && target.endsWith(".lock")
       ? { kind: "missing" }
       : { kind: "not-a-git-lock" }
   }
@@ -95,7 +97,11 @@ export async function inspectStrandedGitLock(
   ])
   // An unknown writer refuses up front: the unlock must hold the writer lock, which it cannot take
   // over an unreadable or foreign record, so offering a confirm would only end in a refusal.
-  const visiblyLive = (holders?.length ?? 0) > 0 || (repoUsers?.length ?? 0) > 0 || writer.kind !== "none"
+  const visiblyLive =
+    isPublicationLock(repoDir, target) ||
+    (holders?.length ?? 0) > 0 ||
+    (repoUsers?.length ?? 0) > 0 ||
+    writer.kind !== "none"
   return {
     kind: "found",
     lockPath: target,
