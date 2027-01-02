@@ -317,7 +317,8 @@ function runScenario(name, scenario, args, senpiBin) {
       const applied = profileNotices[0]
       checks.notice_lists_skipped =
         applied?.content.includes("skipped: anthropic-subscription/claude-opus-5-6") === true
-      checks.notice_mentions_retry_chains = applied?.content.includes("retry chains") === true
+      checks.notice_explains_runtime_fallback =
+        /mid-session fallback follows (?:this profile|senpi's retry chains)/.test(applied?.content ?? "")
     }
     if (name === "unset" || name === "unset-skips-gateway") {
       checks.default_profile = profileNotices[0]?.details?.profile === "daily-normal"
