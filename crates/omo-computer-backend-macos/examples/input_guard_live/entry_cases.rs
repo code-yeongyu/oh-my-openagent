@@ -131,10 +131,28 @@ fn entries(scene: &Scene, by_person: Option<Duration>) -> Result<Vec<Try>, Strin
     Ok(hits)
 }
 
-/// The window the user chose stays in front and is not left again.
-fn stays(one: &Try, window: &str) -> bool {
-    one.fronts.last().is_some_and(|front| front == window)
-        && one.fronts.iter().filter(|front| *front == window).count() == 1
+/// What the user is left with, as `enter` promises it. His click decides, and nothing takes him back to where he
+/// was. One that came within the same milliseconds as the switch may leave the agent's window in front instead of
+/// the one he clicked, which costs him a click; then the agent must have given up. Nothing moves after that.
+fn keeps_promise(one: &Try, scene: &Scene) -> bool {
+    let [front] = one.fronts.as_slice() else {
+        return false;
+    };
+    let gave_up = one.entered == Err(EngineCode::UserIntervened);
+    let is_clicked = *front == scene.clicked;
+    let is_overtaken = *front == scene.target && gave_up;
+    // A click on the wanted window itself is a choice too, when macOS brings it later than it tells of the click.
+    let is_wanted = scene.clicked == scene.target;
+    (is_clicked || is_overtaken) && (gave_up || (is_wanted && one.entered == Ok(())))
+}
+
+/// Whether the scene clicks another window than the case is about.
+fn is_unlike(how: &str, scene: &Scene) -> bool {
+    match how {
+        "landed" => scene.clicked == scene.target,
+        "wanted" => scene.clicked != scene.target,
+        _ => true,
+    }
 }
 
 /// `landed`: a sibling window of the target. `wanted`: the target itself.
@@ -145,11 +163,9 @@ pub fn click_during_entry(
     scene: &[&str],
 ) -> Result<(), String> {
     let scene = Scene::read(scene)?;
-    let is_wanted = match how {
-        "landed" => false,
-        "wanted" => true,
-        _ => return Err("landed or wanted".into()),
-    };
+    if is_unlike(how, &scene) {
+        return Err("landed on the sibling, or wanted on the target".into());
+    }
     let person = Duration::from_secs(seconds.parse().map_err(|_| "how long?")?);
     let case = format!("click-{how}-{by}");
     let hits = entries(&scene, (by == "person").then_some(person))?;
@@ -160,20 +176,12 @@ pub fn click_during_entry(
         );
         return Ok(());
     }
-    let is_right = |one: &Try| {
-        let answer = if is_wanted {
-            one.entered == Ok(())
-        } else {
-            one.entered == Err(EngineCode::UserIntervened)
-        };
-        answer && stays(one, &scene.clicked)
-    };
     let facts: Vec<_> = hits
         .iter()
         .map(|one| format!("{:?} fronts={:?}", one.entered, one.fronts))
         .collect();
     let result = ensure(
-        hits.iter().all(is_right),
+        hits.iter().all(|one| keeps_promise(one, &scene)),
         format!("input={by} clicked={} {}", scene.clicked, facts.join("; ")),
     );
     row(&case, &result);
