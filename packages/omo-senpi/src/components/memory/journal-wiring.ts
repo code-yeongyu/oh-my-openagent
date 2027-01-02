@@ -21,6 +21,7 @@ import {
 } from "@oh-my-opencode/memory-core"
 
 import type { ComponentLogger, SenpiExtensionAPI } from "../../extension/types"
+import { isMemoryOffEntry, isMemorySessionBinding, MEMORY_BINDING_CUSTOM_TYPE } from "./binding"
 import { createJournalResidency } from "./journal-residency"
 import { EXCLUDED_CUSTOM_TYPES } from "./recall-session-read"
 
@@ -65,7 +66,7 @@ export function createMemoryJournalWiring(options: MemoryJournalWiringOptions): 
     const surface = await readBranchSurface(eventCtx)
     if (surface === undefined) return NOOP_APPEND
     try {
-      return await journalFor(surface.sessionId).reconcile(projectSessionEntries(surface.entries), signal)
+      return await journalFor(surface.sessionId).reconcile(surface.projections, signal)
     } catch (error: unknown) {
       // A contended journal lock is best-effort bookkeeping: the next settle or session_start
       // reconcile is idempotent (keyed by source_line_id), so degrade instead of surfacing an
@@ -94,7 +95,7 @@ export function createMemoryJournalWiring(options: MemoryJournalWiringOptions): 
 
 interface BranchSurface {
   readonly sessionId: string
-  readonly entries: readonly unknown[]
+  readonly projections: readonly TranscriptProjection[]
 }
 
 export async function readBranchSurface(eventCtx: unknown): Promise<BranchSurface | undefined> {
@@ -109,10 +110,11 @@ export async function readBranchSurface(eventCtx: unknown): Promise<BranchSurfac
   if (!Array.isArray(entries) || typeof sessionId !== "string" || sessionId.length === 0) {
     return undefined
   }
-  return { sessionId, entries }
+  return { sessionId, projections: projectSessionEntries(entries, true) }
 }
 
 interface SessionMessage {
+  readonly previous: string | undefined
   readonly id: string | undefined
   readonly role: string
   readonly body: Record<string, unknown>
@@ -146,21 +148,38 @@ function sentAt(messageTime: unknown, entryTime: unknown): string | undefined {
 }
 
 // Every delivered message occupies a turn, including image-only input, bash output and tool results.
-export function sessionMessages(entries: readonly unknown[]): SessionMessage[] {
+export function sessionMessages(entries: readonly unknown[], journal = false): SessionMessage[] {
   const messages: SessionMessage[] = []
+  let enabled: boolean | undefined
+  let last: SessionMessage | undefined
   for (const entry of entries) {
-    if (!isRecord(entry) || (entry.type !== "message" && entry.type !== "custom_message")) continue
+    if (!isRecord(entry)) continue
+    if (journal && entry.type === "custom" && entry.customType === MEMORY_BINDING_CUSTOM_TYPE) {
+      const on = isMemorySessionBinding(entry.data)
+      if (!on && !isMemoryOffEntry(entry)) continue
+      // Retain the recovery scan only if the branch has no record at all. An edit can precede its record.
+      const edited = last?.id !== undefined && Reflect.get(Object(entry.data), "message") === last.id ? last : undefined
+      if (enabled === undefined) messages.length = 0
+      if (edited !== undefined) {
+        if (messages.at(-1) === edited) messages.pop()
+        if (on) messages.push(edited)
+      }
+      enabled = on
+      continue
+    }
+    if (entry.type !== "message" && entry.type !== "custom_message") continue
     const body = entry.type === "custom_message" ? entry : isRecord(entry.message) ? entry.message : {}
     if (EXCLUDED_CUSTOM_TYPES.has(stringOf(body.customType) ?? "")) continue
     const role = entry.type === "custom_message" ? "custom" : (stringOf(body.role) ?? "unknown")
-    messages.push({ id: stringOf(entry.id), role, body, entry })
+    last = { id: stringOf(entry.id), previous: last?.id, role, body, entry }
+    if (enabled !== false) messages.push(last)
   }
   return messages
 }
 
-export function projectSessionEntries(entries: readonly unknown[]): TranscriptProjection[] {
+export function projectSessionEntries(entries: readonly unknown[], journal = false): TranscriptProjection[] {
   const toolResults = new Map<string, { readonly resultText: string; readonly resultOk: boolean }>()
-  const messages = sessionMessages(entries)
+  const messages = sessionMessages(entries, journal)
   for (const message of messages) {
     if (message.role !== "toolResult" || message.id === undefined) continue
     const toolCallId = stringOf(message.body.toolCallId)
@@ -172,9 +191,9 @@ export function projectSessionEntries(entries: readonly unknown[]): TranscriptPr
   }
 
   const projections: TranscriptProjection[] = []
-  for (const [index, message] of messages.entries()) {
+  for (const message of messages) {
     if (message.id === undefined) continue
-    const previous = messages[index - 1]?.id
+    const previous = message.previous
     if (message.role === "user") {
       const timestamp = sentAt(message.body.timestamp, message.entry.timestamp)
       projections.push({

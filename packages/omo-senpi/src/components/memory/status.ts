@@ -4,7 +4,6 @@ import { join } from "node:path"
 import {
   GitMemoryRepo,
   createLockRecord,
-  measureSystemProjection,
   memoryWriterLockPath,
   readReflectionParkFile,
   withLock,
@@ -225,7 +224,7 @@ async function readStreak(context: MemoryIdentityContext): Promise<number> {
 }
 
 /**
- * Pressure checks can reuse HEAD until a file expires. Only cache revisions with no pending expiry;
+ * A clock rollback can make expired content visible again. Cache only revisions without expiries;
  * pinned prompts have their own cache keyed by the pin's expiry slot.
  *
  * A failed read is NOT cached and NOT swallowed. Reporting zero for a repository whose size is merely
@@ -238,9 +237,10 @@ export async function estimateSystemTokensCached(
 ): Promise<number> {
   const cached = cache.get(head)
   if (cached !== undefined) return cached
-  const { totalBytes, hasPendingExpiry } = await committedSystemProjection(repo, head)
+  const { committedSystemProjection } = await import("#omo-memory-commands-runtime")
+  const { totalBytes, hasExpiry } = await committedSystemProjection(repo, head)
   const estimate = Math.floor(totalBytes / 4)
-  if (!hasPendingExpiry) cache.set(head, estimate)
+  if (!hasExpiry) cache.set(head, estimate)
   return estimate
 }
 
@@ -258,27 +258,14 @@ export async function systemPressureReached(
   )
 }
 
-export async function estimateSystemTokens(repo: GitRepoForStatus, head: string, asOfMs?: number): Promise<number> {
-  return Math.floor((await committedSystemProjection(repo, head, asOfMs)).totalBytes / 4)
-}
-
-export async function committedSystemProjection(
-  repo: Pick<GitRepoForStatus, "lsTreeBlobs" | "readBlobs">,
+export async function estimateSystemTokens(
+  repo: GitRepoForStatus,
   head: string,
   asOfMs?: number,
-) {
-  const files = (await repo.lsTreeBlobs(head)).filter(({ path }) => isSystemMarkdown(path))
-  const contents = await repo.readBlobs(files.map(({ oid }) => oid))
-  const sources = files.map(({ path, oid }) => {
-    const content = contents.get(oid)
-    if (content === undefined) throw new Error(`memory blob ${oid} is missing`)
-    return { path, content }
-  })
-  return measureSystemProjection(sources, asOfMs)
-}
-
-export function isSystemMarkdown(path: string): boolean {
-  return path.startsWith("system/") && path.endsWith(".md")
+  agreementNow?: number,
+): Promise<number> {
+  const { committedSystemProjection } = await import("#omo-memory-commands-runtime")
+  return Math.floor((await committedSystemProjection(repo, head, asOfMs, agreementNow)).totalBytes / 4)
 }
 
 export function formatRelativeAge(committedAt: number, now: number): string | null {

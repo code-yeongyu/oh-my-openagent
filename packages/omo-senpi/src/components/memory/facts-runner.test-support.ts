@@ -108,6 +108,7 @@ export async function enqueue(
       kind: "user",
       text,
       captured_at: "2026-08-10T00:00:00.000Z",
+      sent_at: "2026-08-10T00:00:00.000Z",
       source_line_id: `${messageId}:user`,
       source_message_id: messageId,
     },

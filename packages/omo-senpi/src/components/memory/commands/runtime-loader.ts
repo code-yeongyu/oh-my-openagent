@@ -42,7 +42,10 @@ export const loadMemoryCommandsRuntime: () => Promise<
     DreamSelectionRuntimeModule &
     MemoryRetentionRuntimeModule &
     ReflectionLockRuntimeModule &
-    Pick<typeof CommandsRuntime, "resolveFinalizationDecision" | "setAsideStaleQueue">
+    Pick<
+      typeof CommandsRuntime,
+      "checkpointNoChanges" | "resolveFinalizationDecision" | "setAsideStaleQueue" | "validateChildEdits"
+    >
 > = createMemoryCommandsRuntimeLoader(() => import("#omo-memory-commands-runtime"))
 
 export function memoryCommandsRuntimeLoadFailure(command: string): string {

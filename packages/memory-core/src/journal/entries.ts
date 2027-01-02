@@ -27,6 +27,7 @@ type UserInput = {
 
 export type TextTranscriptEntry = (UserInput | { readonly kind: "assistant" | "reasoning" | "error" }) & {
   readonly text: string
+  readonly sent_at?: string
   readonly captured_at: string
   readonly source_line_id: string
   readonly source_message_id: string
