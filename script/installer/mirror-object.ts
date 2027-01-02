@@ -1,10 +1,20 @@
+import { withRetry } from "./mirror-retry"
 import type { R2Store } from "./r2-store"
 
-export async function sha256Object(
+// 82 read-backs of files up to 272 MB took 23 s at most (v5.1.209 to v5.1.213).
+const READ_MS = 60_000
+
+/** The SHA-256 and size of one object. A read that fails or hangs is done again from the start; the caller compares. */
+export function sha256Object(
   store: Pick<R2Store, "stream">,
   key: string,
-  deadline: AbortSignal = AbortSignal.timeout(5 * 60_000),
+  limit: () => AbortSignal = () => AbortSignal.timeout(READ_MS),
+  sleep?: (ms: number) => Promise<unknown>,
 ): Promise<{ readonly sha256: string; readonly size: number }> {
+  return withRetry(`read ${key}`, () => readOnce(store, key, limit()), sleep)
+}
+
+async function readOnce(store: Pick<R2Store, "stream">, key: string, deadline: AbortSignal) {
   const hasher = new Bun.CryptoHasher("sha256")
   let size = 0
   try {
