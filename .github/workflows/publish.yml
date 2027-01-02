@@ -279,7 +279,7 @@ jobs:
             (
               cd "$group"
               key=${group^^}
-              echo 'dc01e626a47bb889022f1dea950f13887f4b81efad6f79cdc5ef4002acdcbe71  upload/release-npm-publish.sh' | sha256sum -c -
+              echo 'b969d20ebcec01ef2602df99f43c1e882520bd4307ece920259262787c33fe07  upload/release-npm-publish.sh' | sha256sum -c -
               source 'upload/release-npm-publish.sh'
               MANIFEST="${!key}" UPLOAD_GROUP="$group" release_verify --all
             )
@@ -2447,6 +2447,10 @@ jobs:
               exit 1
             fi
 
+            # Five minutes are common. After that somebody should know which package it is, not only that one is missing.
+            if [ "$attempt" -eq 20 ]; then
+              echo "::warning::npm does not serve yet: ${PENDING[*]} (${VERSION}). Waiting goes on. An owner may have to approve it under \"Staged Packages\" on npmjs.com."
+            fi
             echo "Waiting for platform package registry propagation (attempt ${attempt}/${ATTEMPTS}; ${#PENDING[@]} pending)"
             sleep "$DELAY"
           done
@@ -2869,7 +2873,7 @@ jobs:
           PUBLISH_LAZYCODEX: ${{ inputs.publish_lazycodex }}
         run: |
           set -euo pipefail
-          echo 'dc01e626a47bb889022f1dea950f13887f4b81efad6f79cdc5ef4002acdcbe71  upload/release-npm-publish.sh' | sha256sum -c -
+          echo 'b969d20ebcec01ef2602df99f43c1e882520bd4307ece920259262787c33fe07  upload/release-npm-publish.sh' | sha256sum -c -
           source 'upload/release-npm-publish.sh'
           release_prepare_upload
           release_npm_publish --packed oh-my-opencode "$VERSION" "${DIST_TAG:-latest}"
@@ -2973,7 +2977,7 @@ jobs:
           DIST_TAG: ${{ needs.release-metadata.outputs.dist_tag }}
         run: |
           set -euo pipefail
-          echo 'dc01e626a47bb889022f1dea950f13887f4b81efad6f79cdc5ef4002acdcbe71  upload/release-npm-publish.sh' | sha256sum -c -
+          echo 'b969d20ebcec01ef2602df99f43c1e882520bd4307ece920259262787c33fe07  upload/release-npm-publish.sh' | sha256sum -c -
           source 'upload/release-npm-publish.sh'
           release_prepare_upload
           release_npm_publish --packed oh-my-openagent "$VERSION" "${DIST_TAG:-latest}"
@@ -4429,7 +4433,7 @@ jobs:
           PLATFORM_INTEGRITY: ${{ (inputs.skip_platform || inputs.lazycodex_only) && '[]' || needs.publish-platform.outputs.integrity }}
         run: |
           set -euo pipefail
-          echo 'dc01e626a47bb889022f1dea950f13887f4b81efad6f79cdc5ef4002acdcbe71  readback/release-npm-publish.sh' | sha256sum -c -
+          echo 'b969d20ebcec01ef2602df99f43c1e882520bd4307ece920259262787c33fe07  readback/release-npm-publish.sh' | sha256sum -c -
           source 'readback/release-npm-publish.sh'
           release_readback
       - name: Require the stable registry check

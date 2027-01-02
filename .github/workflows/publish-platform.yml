@@ -2541,7 +2541,7 @@ jobs:
           UPLOAD_GROUP: platform
         run: |
           set -euo pipefail
-          echo 'dc01e626a47bb889022f1dea950f13887f4b81efad6f79cdc5ef4002acdcbe71  upload/release-npm-publish.sh' | sha256sum -c -
+          echo 'b969d20ebcec01ef2602df99f43c1e882520bd4307ece920259262787c33fe07  upload/release-npm-publish.sh' | sha256sum -c -
           source 'upload/release-npm-publish.sh'
           release_prepare_upload
           missing=false
@@ -2621,7 +2621,7 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
-          echo 'dc01e626a47bb889022f1dea950f13887f4b81efad6f79cdc5ef4002acdcbe71  upload/release-npm-publish.sh' | sha256sum -c -
+          echo 'b969d20ebcec01ef2602df99f43c1e882520bd4307ece920259262787c33fe07  upload/release-npm-publish.sh' | sha256sum -c -
           source 'upload/release-npm-publish.sh'
           if [ "${DRY_RUN:-}" = true ]; then
             release_verify --all

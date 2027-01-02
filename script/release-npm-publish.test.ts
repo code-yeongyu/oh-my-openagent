@@ -380,6 +380,33 @@ tar -czf "$RUNNER_TEMP/npm-upload/omo-ai-1.2.3-0.beta.1.tgz" package/package.jso
     expect(result.calls).toEqual([])
   })
 
+  const refuse = (message: string) => `
+npm() {
+  case "$1" in
+    --version) echo 11.18.0 ;;
+    view) ;;
+    publish)
+      echo "$*" >> "$RECORD"
+      if [[ "$*" == *lazycodex* ]]; then echo 'npm error 409 Conflict - ${message}' >&2; return 1; fi ;;
+  esac
+}`
+
+  test("#given npm already holds a version it does not serve yet #then the batch goes on and its SHA-512 is still recorded", () => {
+    const recorded = 'grep -q \'"name":"lazycodex-ai","version":"1.2.3","integrity":"sha512-\' "$GITHUB_OUTPUT"'
+    const held = transfer("main", refuse('Cannot publish over previously staged version "1.2.3".'), "", "", recorded)
+    expect(held.status, held.stderr).toBe(0)
+    expect(held.calls).toHaveLength(3)
+  })
+
+  test.each([
+    'Cannot publish over previously staged version "1.2.4".',
+    "You cannot publish over the previously published versions: 1.2.3.",
+  ])("#given npm refuses with '%s' #then the upload stops", (message) => {
+    const refused = transfer("main", refuse(message))
+    expect(refused.status).not.toBe(0)
+    expect(refused.calls).toHaveLength(2)
+  })
+
   test("#then an inconclusive registry lookup prevents the upload", () => {
     const result = transfer("main", "curl() { echo 503; }")
     expect(result.status).not.toBe(0)

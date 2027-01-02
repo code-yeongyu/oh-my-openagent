@@ -75,6 +75,13 @@ release_npm_publish() {
       rm -f "$log"
       return 0
     fi
+    # npm took this version earlier and doesn't serve it yet (v5.1.214): it can't be sent again. The job that waits for npm
+    # and the comparison with this tarball's SHA-512 decide, so only a batch with an integrity record may go on here.
+    if [ -n "${upload_name:-}" ] && grep -qF "Cannot publish over previously staged version \"$upload_version\"" "$log"; then
+      echo "::warning::npm already holds $upload_name@$upload_version and doesn't serve it yet; continuing with the wait for npm. An owner may have to approve it under \"Staged Packages\"."
+      rm -f "$log"
+      return 0
+    fi
     grep -q "TLOG_CREATE_ENTRY_ERROR" "$log" || break
     tlog=true
   done
