@@ -1,4 +1,5 @@
-// #17427: daemon-operations.js, stop --all --wait. One inventory row.
+// #17427: sdk-daemon.js, stop --all --wait. One inventory row before
+// the directory-wide confirmation modeled by omo-native-wait.
 // inventoryValid includes list exit, shape and required non-TUI ownership
 // fields. A missing socket here is null; malformed addresses fail validation.
 // The non-wait path is outside this model.
@@ -51,7 +52,7 @@ export function request(result: Stop) {
 }
 
 // Collapse elapsed time to a budget of at most two samples. A slow call
-// can consume the remaining budget; a sample begun on time still counts.
+// can consume the remaining budget; a late sample cannot prove release.
 // Invalid includes incomplete JSON or a command exit other than 0 or 3.
 /** @fair */
 export function poll(status: Status, generation: boolean, claims: boolean, pastDeadline: boolean) {

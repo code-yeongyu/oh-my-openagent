@@ -66,6 +66,19 @@
       "description": "Stop-all wait target selection, refusal, ownership evidence and bounded polling"
     },
     {
+      "id": "omo-native-wait",
+      "spec": "specs/tla/omo-native-wait.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/sdk-daemon.js",
+        "packages/omo-native/bin/lib/daemon-wait.js",
+        "packages/omo-native/bin/lib/daemon-stop-port.js",
+        "packages/omo-native/bin/lib/engine-host-call.js",
+        "packages/omo-native/bin/lib/waiting-host-call.js",
+        "packages/omo-native/test/daemon-wait-*.test.ts"
+      ],
+      "description": "Stop-all final inventory after a restart and child closure on expiry"
+    },
+    {
       "id": "workpool-ack-reconcile",
       "spec": "specs/tla/workpool-ack-reconcile.tla.ts",
       "watch": [

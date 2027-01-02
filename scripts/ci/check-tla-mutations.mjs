@@ -128,6 +128,11 @@ const faults = {
     ["reported = timer", 'reported = "term"', "expiryReportsOriginal", "expire"],
     ["if (!started) return", "if (!started || windows) return", "completes", "exitWithOpenPipe", "liveness-violation"],
   ],
+  "omo-native-wait": [
+    ['phase = "sweep"', 'phase = "ok"', "noStaleSuccess", "settle"],
+    ['phase = "ending"', 'phase = "failure"', "noRunningChild", "settle"],
+    ['phase = back ? "failure" : "ok"', 'phase = "ok"', "noStaleSuccess", "settle"],
+  ],
   "omo-native-drain": [
     ["if (!complete || (!tui", "if ((!tui", "inventoryBeforeDispatch", "list"],
     ["!socket && (online || generation || claims)", "!socket && online", "inventoryBeforeDispatch", "list"],
