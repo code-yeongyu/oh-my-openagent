@@ -1,6 +1,7 @@
 import { AGREEMENTS_PATH } from "../agreements/types"
 import type { GitMemoryRepo, GitPathState } from "../git"
 import { parsePorcelainPath } from "../git"
+import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import { StrandedWorktreeSwapError } from "../git/worktree-swap-debris"
 import type { FactsApplyRecovery } from "./mutation-plan"
 
@@ -79,7 +80,14 @@ async function planHasLanded(repo: GitMemoryRepo, recovery: FactsApplyRecovery):
     if (planned.code !== 0 || (old !== undefined && old.code !== 0)) return false
     const before = new Set(old?.stdout.split("\n"))
     const missing = new Set(planned.stdout.split("\n").filter((line) => !before.has(line)))
-    const since = await repo.git.result(["log", "--format=%H", `${recovery.headBeforeApply}..HEAD`, "--", path])
+    const since = await repo.git.result([
+      ...STABLE_LOG_OUTPUT,
+      "log",
+      "--format=%H",
+      `${recovery.headBeforeApply}..HEAD`,
+      "--",
+      path,
+    ])
     if (since.code !== 0) return false
     for (const sha of since.stdout.split("\n").filter(Boolean)) {
       const held = await repo.git.result(["show", `${sha}:${path}`])
