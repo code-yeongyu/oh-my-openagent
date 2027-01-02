@@ -225,6 +225,28 @@ describe("a device with more than one engine", () => {
     expect(sent).not.toContain("open_session")
   })
 
+  test("#given a device with twenty engines #when a session is looked for #then all are asked before any has answered", async () => {
+    const keys = ["old", ...Array.from({ length: 19 }, (_, index) => "engine-" + index)]
+    const all = Promise.withResolvers<void>()
+    const surface = engines({ old: found({ found: { open: false, sessionPath: "/repo/session.jsonl" } }) }, [
+      { keys, primary: "old" },
+    ])
+    let asked = 0
+    const remote: RemoteThreadSurface = {
+      ...surface,
+      sessions: {
+        ...surface.sessions,
+        endpointCommand: async (device, rpc, options) => {
+          if (options?.endpoint === undefined) return await surface.sessions.endpointCommand(device, rpc, options)
+          if (++asked === 19) all.resolve()
+          await all.promise
+          return options.endpoint === "engine-18" ? HOLDS : UNKNOWN
+        },
+      },
+    }
+    expect(await reopenParkedRow(remote, row())).toMatchObject({ row: { session_id: "located-key" } })
+  })
+
   test("#given every engine answers unknown #when it is reopened #then it is not found", async () => {
     expect(await reopenParkedRow(engines({}, [both]), row())).toMatchObject({
       result: { error: { code: "not_found" } },

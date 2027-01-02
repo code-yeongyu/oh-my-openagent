@@ -122,7 +122,7 @@ test("#given a missing selected operator #then open fails without paths or raw e
 
 const sdk = join(import.meta.dir, "../../omo-senpi/plugin/runtime/remote-sdk/sdk.js")
 test("#given the shipped plugin #then plain Node attaches through the same bundle as omo-ai/remote", () =>
-  withContractHost({ auth: true, history: [] }, async (host) => {
+  withContractHost({ auth: true, history: [], silent: ["prompt"] }, async (host) => {
     expect(readFileSync(sdk).equals(readFileSync(join(import.meta.dir, "../bin/lib/remote-sdk.generated.js")))).toBe(
       true,
     )
@@ -136,6 +136,9 @@ test("#given the shipped plugin #then plain Node attaches through the same bundl
         "-e",
         `
       import { registerHooks } from "node:module"
+      import { Socket } from "node:net"
+      const sockets = [], { connect } = Socket.prototype
+      Socket.prototype.connect = function(...to) { sockets.push(this); return connect.apply(this, to) }
       let loaded = false
       registerHooks({resolve(name,context,next){
         if(name==="#omo-thread-client-runtime") loaded=true
@@ -152,6 +155,12 @@ test("#given the shipped plugin #then plain Node attaches through the same bundl
       const page = await result.value.read({before:"missing"})
       if(page.code !== "invalid_arguments") throw Error(JSON.stringify(page))
       await result.value.detach()
+      // The bundle and its sidecar each have their own error classes: the mark has to pass from one to the other.
+      const again = (await client.attach("local/dur-selected")).value
+      const asked = again.command({type:"prompt",message:"once"})
+      sockets.at(-1).end()
+      const lost = await asked
+      if(lost.uncertain !== true) throw Error(JSON.stringify(lost))
       client.close()
     `,
       ],

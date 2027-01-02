@@ -446,7 +446,7 @@ export function createRelayTransport(
     // The row as a caller addresses it (its thread id, else <device id>/<listing key>); locate reads the thread id itself.
     const thread = rowKey(listed)
     const details = { device: listed.device, thread }
-    const looked = await holderLookup(remote, listed)
+    const looked = await holderLookup(remote, listed, true)
     if (!("view" in looked)) return looked
     const { view, retirement } = looked
     // omo#15268: the holder's engine retired it (a close from any device): it takes no delivery, here as there.

@@ -115,6 +115,8 @@ jobs:
         run: echo "## Release-state projection — $STATUS (pending work=${WORK:-none}, stale=${STALE:-false})" >> "$GITHUB_STEP_SUMMARY"
 
   writer:
+    # #17615: such a run planned nothing and only asks for a fresh one. Its green must not read like a landing.
+    name: "${{ needs.generate.outputs.stale == 'true' && 'writer: dev moved, nothing landed, requeued' || 'writer' }}"
     needs: generate
     if: needs.generate.outputs.work == 'true' || needs.generate.outputs.stale == 'true'
     runs-on: ubuntu-24.04
@@ -179,7 +181,9 @@ jobs:
         if: needs.generate.outputs.stale == 'true' || steps.verify.outputs.stale == 'true' || steps.write.outputs.stale == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run refresh-release-state.yml --repo "$GITHUB_REPOSITORY" --ref dev
+        run: |
+          gh workflow run refresh-release-state.yml --repo "$GITHUB_REPOSITORY" --ref dev
+          echo "::warning title=release-state-requeued::dev moved during this run, so it landed nothing. A fresh run was requested."
       - name: Write job summary
         if: always()
         env:

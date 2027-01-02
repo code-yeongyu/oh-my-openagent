@@ -168,6 +168,14 @@ describe("facts extraction JSONL validation", () => {
     expect(parsed).toEqual(placeholders.map(() => project()))
   })
 
+  test("#given a person without an alias #when the model sends blank ones #then the fact is kept and real aliases stay", () => {
+    const parse = (aliases: unknown) =>
+      parseFactsExtractionRecord({ ...person(), person: { name: "Mina", aliases } }, 0)
+    expect<unknown>(parse([""])).toEqual({ ...person(), person: { name: "Mina", aliases: [] } })
+    expect<unknown>(parse([" ", " Min "])).toEqual({ ...person(), person: { name: "Mina", aliases: ["Min"] } })
+    expect(() => parse([null])).toThrow("person aliases must be strings")
+  })
+
   test("#given a project record whose person carries a real name #when validated #then it is still refused", () => {
     // given: a two-letter name such as the Korean surname Na is a real person, never a placeholder.
     const values = [

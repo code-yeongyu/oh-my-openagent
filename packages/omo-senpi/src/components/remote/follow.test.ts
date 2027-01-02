@@ -1039,3 +1039,17 @@ describe("sessions.follow rows: the text a person reads, and a session closing u
     expect(await settling).toMatchObject({ kind: "ok", value: { outcome: "ended", status: "closed" } })
   })
 })
+
+test("#given a stalled first get_state #when 30 seconds pass #then follow releases the buffered turn", async () => {
+  const clock = fakeClock()
+  const { owner, withheld } = await startModeOwner("ack-no-final", worldWith(IDLE))
+  const client = clientOn(owner.stateDir, clock)
+  const events = reader(client.sessions.follow(THREAD))
+  await withheld("final_state")
+  expect(await events.next("snapshot")).toMatchObject({ kind: "waiting", state: "idle" })
+  pushRecords(owner, turnRecords("run-1", "answer", 1))
+  await client.devices.list()
+  clock.advance(30_000)
+  expect(await events.next("running")).toMatchObject({ kind: "waiting", state: "turn_running" })
+  expect(await events.next("answer")).toEqual({ kind: "text", delta: "answer" })
+})

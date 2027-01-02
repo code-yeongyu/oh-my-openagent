@@ -4,7 +4,7 @@
 
 import { isAbsolute } from "node:path"
 
-import { tidyWindowsSignIn } from "@oh-my-opencode/account-core"
+import { type CredentialStore, tidyWindowsSignIn } from "@oh-my-opencode/account-core"
 import { isOmoDeviceServiceEnabled, type OmoDeviceServiceConfigView } from "@oh-my-opencode/omo-config-core"
 
 import type { ComponentLogger } from "../../extension/types"
@@ -12,6 +12,8 @@ import { loadSenpiOmoConfig } from "../config-resolution"
 import { type RegistrantStartOptions, startRegistrantAtStart } from "./registrant-start"
 import { skipsDeviceService } from "./start-eligibility"
 import { type BootstrapReport, runBootstrapWorker } from "./runner"
+import type { TermsDialog, TermsTiming } from "./terms-dialog"
+import { showTermsNotice } from "./terms-notice"
 
 export interface ProcessLatch {
   claimed: boolean
@@ -24,6 +26,8 @@ export interface DeviceServiceRuntimeOptions extends RegistrantStartOptions {
   readonly loadConfig?: (options: { readonly cwd: string }) => { readonly config: OmoDeviceServiceConfigView }
   readonly run?: (omoBin: string) => Promise<BootstrapReport | undefined>
   readonly tidySignIn?: (api: string) => Promise<void>
+  readonly credentialStore?: CredentialStore
+  readonly termsTiming?: TermsTiming & { readonly requestTimeoutMs?: number }
 }
 
 type Notify = (message: string, type?: "info" | "warning" | "error") => void
@@ -114,6 +118,7 @@ export async function startAtSession(
   eventCtx: unknown,
   logger: ComponentLogger,
   options: DeviceServiceRuntimeOptions = {},
+  terms?: TermsDialog,
 ): Promise<void> {
   void tidySignInAtStart(logger, options)
   startRegistrantAtStart(eventCtx, logger, {
@@ -121,5 +126,17 @@ export async function startAtSession(
     env: options.env ?? process.env,
     loadConfig: options.loadConfig ?? loadSenpiOmoConfig,
   })
-  if (isRecord(eventCtx) && eventCtx.mode === "tui") await bootstrapAtStart(eventCtx, logger, options)
+  if (!isRecord(eventCtx) || eventCtx.mode !== "tui") return
+  const env = options.env ?? process.env
+  await Promise.all([
+    bootstrapAtStart(eventCtx, logger, options),
+    terms &&
+      showTermsNotice(terms, {
+        origin: env.OMO_SERVICE_API_URL ?? DEFAULT_SERVICE_API,
+        env,
+        cwd: typeof eventCtx.cwd === "string" ? eventCtx.cwd : process.cwd(),
+        store: options.credentialStore,
+        timing: options.termsTiming,
+      }),
+  ])
 }

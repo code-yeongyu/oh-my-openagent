@@ -38,6 +38,7 @@ export {
   SESSION_ROW_STATES,
   type SessionRowState,
 } from "@oh-my-opencode/device-service-core/device-service"
+export { AttachClosedError } from "../../../../device-service-core/src/wire"
 export { connectLocalService } from "./local-service"
 // The device-service wire types a surface names in its own signatures (a command's result, an attach, the connection), so
 // a surface takes them from here, not from device-service-core (guard S3).
