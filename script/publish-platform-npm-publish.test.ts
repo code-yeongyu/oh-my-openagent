@@ -362,6 +362,24 @@ describe("platform publish step", () => {
   })
 })
 
+test("all twelve platform packages ship only bin, without pack or publish hooks", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/publish-platform.yml", import.meta.url), "utf8")
+  const platforms = /^ +PLATFORMS: (.+)$/m.exec(workflow)?.[1]?.split(" ") ?? []
+  expect(new Set(platforms).size).toBe(12)
+  for (const platform of platforms) {
+    const manifest = JSON.parse(
+      readFileSync(new URL(`../packages/oh-my-opencode-${platform}/package.json`, import.meta.url), "utf8"),
+    )
+    expect(manifest.name).toBe("oh-my-opencode-" + platform)
+    expect(manifest.files).toEqual(["bin"])
+    expect(
+      Object.keys(manifest.scripts ?? {}).filter((name) =>
+        /^(?:prepublishOnly|(?:pre|post)?(?:pack|prepare|publish|install))$/.test(name),
+      ),
+    ).toEqual([])
+  }
+})
+
 test("every file a release hands on is kept for seven days, so that failed jobs can be run again", () => {
   for (const name of ["publish", "publish-platform"]) {
     const text = readFileSync(new URL("../.github/workflows/" + name + ".yml", import.meta.url), "utf8")

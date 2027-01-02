@@ -527,6 +527,43 @@ describe("release job permissions and caches", () => {
     })
   })
 
+  test("#then every npm package install in a release job disables lifecycle scripts", () => {
+    const installs: string[] = []
+    for (const [file, workflow] of releaseWorkflows) {
+      for (const [name, job] of Object.entries(workflow.jobs)) {
+        for (const step of releaseSteps.parse(job.steps ?? [])) {
+          for (const { bare } of commandsOf(step.run ?? "")) {
+            if (!/^npm\s(?:.*\s)?ci(?:\s|$)/.test(bare)) continue
+            installs.push(file + "/" + name)
+            expect(bare.split(/\s+/), file + "/" + name).toContain("--ignore-scripts")
+          }
+        }
+      }
+    }
+    expect(installs.sort()).toEqual([
+      "ci.yml/omo-ai-payload-check",
+      "ci.yml/senpi-eq",
+      "publish.yml/pack-main",
+      "publish.yml/pack-main-early",
+      "publish.yml/release-build",
+    ])
+  })
+
+  test("#then every job that builds or uploads npm packages turns lifecycle scripts off, and none with a publishing identity builds", () => {
+    const builders: string[] = []
+    for (const [file, workflow] of releaseWorkflows) {
+      for (const [name, job] of Object.entries(workflow.jobs)) {
+        const commands = releaseSteps.parse(job.steps ?? []).flatMap((step) => commandsOf(step.run ?? ""))
+        if (!commands.some(({ bare }) => /^bun\s+run\b.*\bbuild\b/.test(bare))) continue
+        if (!/pack|publish/.test(name)) continue
+        builders.push(file + "/" + name)
+        expect(canRequestOidc(workflow, job), file + "/" + name).toBe(false)
+        expect(job.env, file + "/" + name).toMatchObject({ npm_config_ignore_scripts: "true" })
+      }
+    }
+    expect(builders.sort()).toEqual(["publish.yml/dry-pack", "publish.yml/pack-main", "publish.yml/pack-main-early"])
+  })
+
   test("#then every npm upload with a publishing identity disables lifecycle scripts", () => {
     const uploads: string[] = []
     for (const [file, workflow] of releaseWorkflows) {
