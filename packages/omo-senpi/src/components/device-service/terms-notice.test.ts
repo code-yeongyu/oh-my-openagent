@@ -22,7 +22,12 @@ test("Accept sends exactly the displayed version once for the signed-in account"
   const auth = `Bearer ${grant.accessToken}`
   expect(h.calls).toEqual([
     { method: "GET", path, auth, body: "" },
-    { method: "PUT", path, auth, body: JSON.stringify({ version: terms.currentVersion }) },
+    {
+      method: "PUT",
+      path,
+      auth,
+      body: JSON.stringify({ version: terms.currentVersion }),
+    },
   ])
   expect(h.notices).toEqual([expect.stringContaining("accepted")])
 })
@@ -78,16 +83,20 @@ test.each(["\t", "\x1b[B"])("Enter cannot confirm a choice that was not on scree
   expect(h.calls.map((call) => call.method)).toEqual(["GET"])
 })
 
-test("only deliberate keys accept: no printable character followed by Enter does", async () => {
-  for (let code = 0x20; code < 0x7f; code++) {
-    const key = String.fromCharCode(code)
+// One test per key, so each start has the whole test limit and never shares the process latch with the next key.
+test.each(Array.from({ length: 0x7f - 0x20 }, (_, index) => String.fromCharCode(0x20 + index)))(
+  "only deliberate keys accept: the printable character %j followed by Enter does not",
+  async (key) => {
+    // given
     const h = await harness()
+    // when the whole start has finished
     await h.start([key, "\r"])
     await h.flush()
-    expect({ key, calls: h.calls.map((call) => call.method) }).toEqual({ key, calls: ["GET"] })
-    Reflect.deleteProperty(globalThis, Symbol.for("omo.account.terms-notice"))
-  }
-})
+    // then
+    expect(h.questions).toHaveLength(1)
+    expect(h.calls.map((call) => call.method)).toEqual(["GET"])
+  },
+)
 
 test.each<[string, string]>([
   ["Enter", "\r"],
@@ -220,7 +229,11 @@ test.each(["Later", "Accept", "moved again"])("a 400 requires a fresh choice, at
     Response.json({ ...terms, currentVersion: next }),
     choice === "moved again"
       ? refusal("invalid_request")
-      : Response.json({ ...accepted, currentVersion: next, acceptedVersion: next }),
+      : Response.json({
+          ...accepted,
+          currentVersion: next,
+          acceptedVersion: next,
+        }),
   ]
   const h = await harness(() => replies.shift() ?? Response.json(terms))
   await h.start(async () => (h.questions.length === 2 && choice === "Later" ? ["\r"] : accept))
@@ -254,7 +267,8 @@ test.each([401, 403, 503, "invalid JSON", "invalid fields"] as const)(
   },
 )
 
-test("startup returns before a hanging GET times out silently", async () => {
+test("startup returns before a hanging GET, and its end by shutdown is silent", async () => {
+  // given a GET that the service never answers
   const pending = Promise.withResolvers<Response>()
   const arrived = Promise.withResolvers<string>()
   const h = await harness((request) => {
@@ -262,15 +276,31 @@ test("startup returns before a hanging GET times out silently", async () => {
     return pending.promise
   })
   try {
+    // when
     expect(await h.start()).toEqual([undefined])
     const finished = h.flush()
     expect(await arrived.promise).toBe("GET")
-    expect(h.calls).toHaveLength(1)
+    await h.pi.dispatch("session_shutdown", { reason: "quit" })
     await finished
+    // then
+    expect(h.calls).toHaveLength(1)
     expect([h.questions, h.notices]).toEqual([[], []])
   } finally {
     pending.resolve(Response.json(terms))
   }
+})
+
+test("a GET that outlasts its budget ends the check silently, whenever the budget runs out", async () => {
+  // given a GET that is never answered and a budget that can run out before or after it is sent
+  const h = await harness(() => new Promise<Response>(() => undefined), {
+    requestTimeoutMs: 1,
+  })
+  // when the whole start has finished
+  await h.start(accept)
+  await h.flush()
+  // then nothing was asked, accepted or said
+  expect(h.calls.filter((call) => call.method !== "GET")).toEqual([])
+  expect([h.questions, h.notices]).toEqual([[], []])
 })
 
 test.each(["session_before_switch", "session_shutdown", "session_parked"])(
@@ -291,7 +321,11 @@ test.each(["session_before_switch", "session_shutdown", "session_parked"])(
 test("a replacement sign-in cannot accept the first account's Terms", async () => {
   const h = await harness()
   await h.start(async () => {
-    await h.store.write({ ...grant, ...privateKeys, device: { ...grant.device, id: "other" } })
+    await h.store.write({
+      ...grant,
+      ...privateKeys,
+      device: { ...grant.device, id: "other" },
+    })
     return accept
   })
   await h.flush()
@@ -341,7 +375,11 @@ test("a rejected version already accepted on another device needs no further cho
 
 test("an insecure URL and a lookalike hostname both fall back to the public links", async () => {
   const h = await harness(() =>
-    Response.json({ ...terms, termsUrl: "http://omo.dev/foo", privacyUrl: "https://omo.dev.example.org/foo" }),
+    Response.json({
+      ...terms,
+      termsUrl: "http://omo.dev/foo",
+      privacyUrl: "https://omo.dev.example.org/foo",
+    }),
   )
   await h.start()
   await h.flush()
@@ -487,7 +525,10 @@ test("an Accept is sent even when the session switches while it is on its way", 
 test("the summary is shown as the service sends it, cleaned and bounded", async () => {
   // given
   const h = await harness(() =>
-    Response.json({ ...terms, summary: `First\x1b[2J line.\n\u202eSecond line. ${"x".repeat(600)}` }),
+    Response.json({
+      ...terms,
+      summary: `First\x1b[2J line.\n\u202eSecond line. ${"x".repeat(600)}`,
+    }),
   )
   // when
   await h.start()

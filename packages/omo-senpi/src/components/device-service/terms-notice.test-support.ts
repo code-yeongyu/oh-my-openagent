@@ -15,9 +15,15 @@ export const terms = {
   termsUrl: "https://omo.dev/terms",
   privacyUrl: "https://omo.dev/privacy",
 }
-export const accepted = { ...terms, mustAsk: false, acceptedVersion: terms.currentVersion }
+export const accepted = {
+  ...terms,
+  mustAsk: false,
+  acceptedVersion: terms.currentVersion,
+}
 
 export const accept = ["\x1b[B", "\r"]
+/** The limit each test runs under (bun test --timeout 20000). */
+const TEST_LIMIT_MS = 20_000
 /** A number moves the clock by that many milliseconds before the next key. */
 export type Keys = readonly (string | number)[] | (() => Promise<readonly (string | number)[]>)
 type Factory = Parameters<TermsDialog["ui"]["custom"]>[0]
@@ -34,12 +40,19 @@ export async function harness(
     /** Milliseconds the clock moves before each key; deliberate presses by default. */
     gap?: number
     focus?: () => unknown
+    /** The request budget. By default the test's own limit, so no answer is cut off on a slow machine. */
+    requestTimeoutMs?: number
   } = {},
 ) {
   onTestFinished(() => {
     Reflect.deleteProperty(globalThis, Symbol.for("omo.account.terms-notice"))
   })
-  const calls: { method: string; path: string; auth: string | null; body: string }[] = []
+  const calls: {
+    method: string
+    path: string
+    auth: string | null
+    body: string
+  }[] = []
   const questions: string[] = []
   const editor = { text: "", idle: true }
   const closed: boolean[] = []
@@ -69,10 +82,18 @@ export async function harness(
       env: { ...options.env, OMO_SERVICE_API_URL: api },
       credentialStore: store,
       tidySignIn: async () => undefined,
-      termsTiming: { now: () => clock.now, requestTimeoutMs: 50, focusPollMs: 5 },
+      termsTiming: {
+        now: () => clock.now,
+        requestTimeoutMs: options.requestTimeoutMs ?? TEST_LIMIT_MS,
+        focusPollMs: 5,
+      },
     }).register(pi, {
       config: pi,
-      logger: { info() {}, warn: (message) => notices.push(message), error: (message) => notices.push(message) },
+      logger: {
+        info() {},
+        warn: (message) => notices.push(message),
+        error: (message) => notices.push(message),
+      },
       deferStartupWork: (_label, work) => deferred.push(work),
     })
     return pi
@@ -131,8 +152,10 @@ export async function harness(
         ...context,
       },
     )
+  // Runs every deferred start to its end: the check, the question, the answer and the notice. Work that a start
+  // defers while an earlier one runs is run too, so "nothing happened" is read only after everything finished.
   const flush = async () => {
-    for (const work of deferred.splice(0)) await work()
+    for (let work = deferred.shift(); work !== undefined; work = deferred.shift()) await work()
   }
   return {
     calls,
