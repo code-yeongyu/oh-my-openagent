@@ -62,7 +62,7 @@ export async function recoverUnpublishedWorktreeTip(
   if (!existsSync(worktree.dir)) return false
   const refused = ledger.finalizeOutcome === "no_changes" && (ledger.droppedCount ?? 0) > 0
   // A disabled automatic run goes straight to the landed-or-stale decision.
-  const disabled = context.automaticDream?.disabled(ledger)
+  const disabled = context.automaticRun?.disabled(ledger)
   if (disabled === "hold") return "hold"
   if (!refused && !disabled) {
     const runtime = await loadRunRuntime(context)
@@ -254,7 +254,7 @@ export async function abandonReservationRun(
   return claimedValue(claimed)
 }
 
-export async function loadRunRuntime(context: Pick<RunFinalizationContext, "automaticDream">) {
+export async function loadRunRuntime(context: Pick<RunFinalizationContext, "automaticRun">) {
   const runtime = await loadMemoryCommandsRuntime().catch(() => undefined)
   if (
     typeof runtime?.resolveFinalizationDecision === "function" &&
@@ -263,7 +263,7 @@ export async function loadRunRuntime(context: Pick<RunFinalizationContext, "auto
     typeof runtime.checkpointNoChanges === "function"
   )
     return runtime
-  context.automaticDream?.warnHeld("The memory runtime could not load. Check your installation.")
+  context.automaticRun?.warnHeld("The memory runtime could not load. Check your installation.")
   return undefined
 }
 

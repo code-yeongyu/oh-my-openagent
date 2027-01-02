@@ -31,7 +31,7 @@ async function switchAt(stop: number, crash: boolean) {
     identity,
     reservation: store,
     now: Date.now,
-    automaticDream: runtime.runner.automaticDream,
+    automaticRun: runtime.runner.automaticRun,
     launch: (run: { runId: string }) => launched.push(run.runId),
     withWriterLock: async <T>(operation: () => Promise<T>) => {
       saving = true

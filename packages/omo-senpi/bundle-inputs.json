@@ -1697,7 +1697,7 @@
     "packages/omo-senpi/src/components/memory/worker/retained-snapshot.ts",
     "packages/omo-senpi/src/components/memory/worker/run-artifacts.ts",
     "packages/omo-senpi/src/components/memory/worker/run-completion-record.ts",
-    "packages/omo-senpi/src/components/memory/worker/run-disabled-dream.ts",
+    "packages/omo-senpi/src/components/memory/worker/run-disabled.ts",
     "packages/omo-senpi/src/components/memory/worker/run-finalization-claim.ts",
     "packages/omo-senpi/src/components/memory/worker/run-finalization-git.ts",
     "packages/omo-senpi/src/components/memory/worker/run-finalization-settlement.ts",
