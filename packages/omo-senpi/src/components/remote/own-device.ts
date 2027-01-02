@@ -1,5 +1,6 @@
 import { createConnection, type Socket } from "node:net"
 import { LocalApiError } from "@oh-my-opencode/device-service-core/device-service"
+import { AttachClosedError } from "../../../../device-service-core/src/wire"
 import type { createLiveThreadSurface, LiveThreadSurfaceOptions } from "../thread/live-surface"
 import type { ThreadSocketConnect } from "../thread/live-surface-wire"
 import { engineErrorCode, NOT_LISTED } from "./codes"
@@ -19,11 +20,16 @@ export function ownDeviceOn(
     transcripts,
   }: { readonly liveSurface: typeof createLiveThreadSurface; readonly transcripts: FindTranscript },
   engine: { readonly agentDir: string; readonly socket?: string } | undefined,
-  ApiError: typeof LocalApiError,
+  // The SDK and its lazy sidecar have separate copies of the error classes. These are the SDK's.
+  {
+    LocalApiError: ApiError,
+    AttachClosedError: ClosedError,
+  }: { readonly LocalApiError: typeof LocalApiError; readonly AttachClosedError: typeof AttachClosedError },
 ) {
-  // The SDK and its lazy sidecar have separate copies of the API error class.
   const translate = (error: unknown): never => {
     if (error instanceof ApiError) throw error
+    if (error instanceof AttachClosedError)
+      throw new ClosedError("The engine could not complete the request.", { written: error.written })
     throw new ApiError(
       error instanceof LocalApiError ? error.code : "closed",
       (error instanceof LocalApiError ? engineErrorCode(error.reason) : undefined) ??

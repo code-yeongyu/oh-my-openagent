@@ -62,18 +62,47 @@ describe("dream idle timer matrix", () => {
     expect(f.launches).toHaveLength(1)
   })
 
-  test("#given an armed idle timer #when a session_compact event arrives #then the timer resets and the next settle re-arms", async () => {
+  test("#given an armed idle timer #when the idle conversation is compacted #then the full idle time starts over and one dream follows", async () => {
     const f = await fixture()
     await settle(f)
     const armed = f.scheduler.latest()
-    await f.pi.dispatch("session_compact", { type: "session_compact" }, f.eventCtx)
+    await f.pi.dispatch("session_compact", { type: "session_compact", accepted: true }, f.eventCtx)
     expect(armed.cancelled).toBe(true)
-    armed.fire()
-    await f.wiring.whenIdle()
-    expect(f.launches).toHaveLength(0)
-    await settle(f)
+    expect(f.scheduler.scheduled).toHaveLength(2)
+    expect(f.scheduler.latest().delayMs).toBe(IDLE_MS)
     await fireTimer(f)
     expect(f.launches).toHaveLength(1)
+    expect(f.scheduler.scheduled).toHaveLength(2)
+  })
+
+  test("#given an idle conversation compacted twice #when the idle time passes #then one dream follows", async () => {
+    const f = await fixture()
+    await settle(f)
+    for (let i = 0; i < 2; i++)
+      await f.pi.dispatch("session_compact", { type: "session_compact", accepted: true }, f.eventCtx)
+    expect(f.scheduler.scheduled.map((timer) => timer.cancelled)).toEqual([true, true, false])
+    await fireTimer(f)
+    expect(f.launches).toHaveLength(1)
+  })
+
+  test("#given an idle conversation was compacted #when a turn starts before the idle time has passed #then no dream is requested", async () => {
+    const f = await fixture()
+    await settle(f)
+    await f.pi.dispatch("session_compact", { type: "session_compact", accepted: true }, f.eventCtx)
+    await f.pi.dispatch("agent_start", { type: "agent_start" }, f.eventCtx)
+    expect(f.scheduler.scheduled.every((timer) => timer.cancelled)).toBe(true)
+    await fireTimer(f)
+    expect(f.launches).toHaveLength(0)
+  })
+
+  test("#given a turn in progress #when the conversation is compacted #then only the settled turn arms the timer", async () => {
+    const f = await fixture()
+    await settle(f)
+    await f.pi.dispatch("agent_start", { type: "agent_start" }, f.eventCtx)
+    await f.pi.dispatch("session_compact", { type: "session_compact", accepted: true }, f.eventCtx)
+    expect(f.scheduler.scheduled).toHaveLength(1)
+    await settle(f)
+    expect(f.scheduler.scheduled).toHaveLength(2)
   })
 
   test("#given an armed idle timer #when the session shuts down #then the timer is cancelled and a stale fire launches nothing", async () => {

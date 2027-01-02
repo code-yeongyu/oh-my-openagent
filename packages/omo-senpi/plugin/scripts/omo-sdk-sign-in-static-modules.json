@@ -282,6 +282,7 @@
     "packages/omo-senpi/src/components/remote/connection-of.ts",
     "packages/omo-senpi/src/components/remote/deadlines.ts",
     "packages/omo-senpi/src/components/remote/device-connection.ts",
+    "packages/omo-senpi/src/components/remote/engine-refusal.ts",
     "packages/omo-senpi/src/components/remote/factories.ts",
     "packages/omo-senpi/src/components/remote/follow.ts",
     "packages/omo-senpi/src/components/remote/index.ts",
