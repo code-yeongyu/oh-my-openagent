@@ -48,6 +48,7 @@ export { staleEntryCursor }
 export type EntryRead = { readonly max_bytes?: number; readonly cursor?: string; readonly window?: number }
 
 /** The window a read pages: a first read's `limit`, else the one its cursor carries (undefined: the default 60). */
+
 export function entryReadWindow(read: EntryRead): number | undefined {
   if (read.window !== undefined) return read.window
   const cursor = read.cursor === undefined ? null : decodeEntryCursor(read.cursor)
@@ -67,7 +68,7 @@ export function selectEntryPage(tail: ContextTail, read: EntryRead): EntryPageRe
     end = messages.findIndex((entry) => entry.id === cursor.before)
     if (floor === -1 || end < floor) return staleEntryCursor()
   }
-  const { selected } = takeWithinBudget(
+  const { selected, encodedBytes, omitted } = takeWithinBudget(
     messages.slice(floor, end).map((entry) => entry.message),
     read.max_bytes ?? THREAD_READ_DEFAULT_BYTES,
     "end",
@@ -84,5 +85,7 @@ export function selectEntryPage(tail: ContextTail, read: EntryRead): EntryPageRe
       truncated && before !== undefined && first !== undefined
         ? encodeEntryCursor({ revision, before, floor: first, ...(window === undefined ? {} : { window }) })
         : null,
+    source: "live_host",
+    ...(omitted.length > 0 && { omittedEntries: omitted.map((entry) => ({ ...entry, _omitted: true })) }),
   }
 }
