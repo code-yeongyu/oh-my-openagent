@@ -9,7 +9,7 @@ import { appendFile, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseArgs } from "node:util"
-import { sha256Object } from "./mirror-object"
+import { readVerifiedObject } from "./mirror-object"
 import { mirrorChannel } from "./mirror-channel"
 import { betasToPrune, MirrorPlanError, parseSha256Sums, planMirrorAssets, VERSION_PATTERN } from "./mirror-plan"
 import { withRetry } from "./mirror-retry"
@@ -112,11 +112,17 @@ async function main(): Promise<void> {
       log(`checking ${key}`)
       if (await store.exists(key)) {
         log(`comparing existing ${key} (${asset.size} B)`)
-        const stored = await sha256Object(store, key)
-        if (stored.sha256 !== asset.sha256)
-          throw new MirrorPlanError(
-            `${key} already holds different bytes (${stored.sha256}); refusing to overwrite an immutable object`,
-          )
+        await readVerifiedObject(
+          store,
+          key,
+          (stored) => {
+            if (stored.sha256 !== asset.sha256 || stored.size !== asset.size)
+              throw new MirrorPlanError(
+                `${key} already holds different bytes (${stored.sha256}/${stored.size}); refusing to overwrite an immutable object`,
+              )
+          },
+          { what: `read existing ${key}` },
+        )
         log(`kept ${asset.name} (already mirrored, sha256 matches)`)
         return
       }
@@ -134,10 +140,16 @@ async function main(): Promise<void> {
     await inBatches(plan, UPLOAD_CONCURRENCY, async (asset) => {
       const key = `releases/v${version}/${asset.name}`
       log(`reading back ${key}`)
-      const stored = await sha256Object(store, key)
-      if (stored.sha256 !== asset.sha256 || stored.size !== asset.size) {
-        throw new MirrorPlanError(`read-back mismatch for ${asset.name}: ${stored.sha256}/${stored.size}`)
-      }
+      const stored = await readVerifiedObject(
+        store,
+        key,
+        (candidate) => {
+          if (candidate.sha256 !== asset.sha256 || candidate.size !== asset.size) {
+            throw new MirrorPlanError(`read-back mismatch for ${asset.name}: ${candidate.sha256}/${candidate.size}`)
+          }
+        },
+        { what: `read back ${key}` },
+      )
       log(`verified ${key} (${stored.size} B)`)
     })
     log(`read back and re-hashed all ${plan.length} objects from R2`)
