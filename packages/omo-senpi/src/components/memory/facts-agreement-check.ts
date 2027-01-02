@@ -142,7 +142,10 @@ function confirmation(answer: string | undefined, text: string, previous: Transc
     if (!matter) return { verdict: "no_target" } as const
     const named = new Set(matterWords(matter))
     const mentions = (turn: string) => matterWords(turn).some((word) => named.has(word))
-    const namedMatter = mentions(text) || (previous && "text" in previous && mentions(previous.text))
+    const namedMatter =
+      mentions(text) ||
+      (previous?.kind === "user" && previous.origin === "person" && mentions(previous.text)) ||
+      (question && mentions(question))
     return { verdict: namedMatter ? "yes" : "no_target" } as const
   } catch {
     return

@@ -1,6 +1,12 @@
 import * as fs from "@oh-my-opencode/memory-core/fs"
 import { expect, spyOn, test } from "bun:test"
-import { buildDefaultSeedFiles, GitMemoryRepo, projectTranscriptEntries, readLedger } from "@oh-my-opencode/memory-core"
+import {
+  buildDefaultSeedFiles,
+  GitMemoryRepo,
+  pickAgreementQuestions,
+  projectTranscriptEntries,
+  readLedger,
+} from "@oh-my-opencode/memory-core"
 import type { ChildSpec, ChildSessionListener } from "@oh-my-opencode/senpi-task"
 import type { FactsAgreementTool } from "./facts-agreement-tool"
 import type { FactsRecordTool } from "./facts-record-tool"
@@ -17,7 +23,7 @@ async function split(
   answer: string,
   about?: string,
   quote = instruction,
-  previous?: string,
+  previous?: string | { person: string },
   first?: string,
   learner?: "fallback" | "unknown",
 ) {
@@ -28,7 +34,12 @@ async function split(
     conversationId: "s",
     entries: [
       ...(previous
-        ? projectTranscriptEntries({ kind: "assistant", messageId: "before", textBlocks: [previous] }, sent_at)
+        ? projectTranscriptEntries(
+            typeof previous === "string"
+              ? { kind: "assistant", messageId: "before", textBlocks: [previous] }
+              : { kind: "user", origin: "person", messageId: "before", text: previous.person, sent_at },
+            sent_at,
+          )
         : []),
       ...projectTranscriptEntries(
         {
@@ -293,21 +304,73 @@ test.each([
   },
 )
 
-test("#given a matter in the previous turn #when the checker quotes it #then the original subject stays", async () => {
+test("an assistant statement alone leaves one open question about the subject", async () => {
   // given
-  const previous = "Should I always fold the receipts?"
+  const quote = "Stop asking from now on. Save that in memory too."
+  const matter = "Connecting mail"
   const answer = JSON.stringify({
     work_instruction: "yes",
-    limits_complete: "yes",
+    limits_complete: "none",
     holds_again: "yes",
-    words: "always fold",
-    matter: "receipts",
+    words: quote,
+    matter,
   })
   // when
-  const { ledger } = await split("none", answer, "expense receipts", "Yes", previous)
+  const { ledger } = await split("none", answer, matter, quote, "Connecting mail.")
   // then
-  expect(ledger.rows).toMatchObject([{ text: 'Yes [about "expense receipts"]' }])
+  expect(ledger.rows).toEqual([])
+  expect(ledger.ops).toMatchObject([{ op: "refuse", why: "no_target" }])
+  expect(pickAgreementQuestions(ledger.ops, 3, Date.parse(sent_at))?.questions).toMatchObject([
+    { quote, why: "no_target" },
+  ])
 })
+
+test.each([
+  {
+    previous: "Should I always fold the receipts?",
+    quote: "Yes",
+    words: "always fold",
+    matter: "receipts",
+    about: "expense receipts",
+  },
+  {
+    previous: "Should I always fold the receipts?",
+    quote: "Sure.",
+    words: "always fold",
+    matter: "receipts",
+    about: "expense receipts",
+  },
+  {
+    previous: "I switched the backups to Coldbox.",
+    quote: "Never put photos on that service again.",
+    words: "Never put photos",
+    matter: "Coldbox, photos",
+    about: "Coldbox",
+  },
+  {
+    previous: { person: "I need the expense receipts." },
+    quote: "Always fold those.",
+    words: "Always fold",
+    matter: "receipts",
+    about: "expense receipts",
+  },
+])(
+  "#given a grounded subject #when the person says $quote #then the original subject stays",
+  async ({ previous, quote, words, matter, about }) => {
+    // given
+    const answer = JSON.stringify({
+      work_instruction: "yes",
+      limits_complete: "yes",
+      holds_again: "yes",
+      words,
+      matter,
+    })
+    // when
+    const { ledger } = await split("none", answer, about, quote, previous)
+    // then
+    expect(ledger.rows).toMatchObject([{ text: quote + ' [about "' + about + '"]' }])
+  },
+)
 
 test.each([
   {

@@ -235,9 +235,9 @@ it.each(["", "ends:[],", "ends:[],rulesVersion:-1,"])(
     // given
     const repo = await repoWith({
       [AGREEMENTS_PATH]:
-        '---\ndescription: Rules\n---\n- [global] Stop [about "docs"] <!-- id: 1c520b6155 -->\n- [global] Stop [about "docs!"] <!-- id: 1c520b6155 -->\n',
+        '---\ndescription: Rules\n---\n- [global] Stop [about "docs"] <!-- id: 1c520b6155 -->\n- [global] Stop [about "C#"] <!-- id: 1c520b6155 -->\n',
       "agreements.ops":
-        ["docs", "docs!"]
+        ["docs", "C#"]
           .map((target, i) =>
             JSON.stringify({
               op: "add",

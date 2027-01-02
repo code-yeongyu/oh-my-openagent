@@ -274,7 +274,7 @@ test("#given a small and an oversized entry #when real children extract both #th
   expect(admitOversizedFacts(oversized.payload, { contextWindow: required - 1, maxTokens: 8192 })).toBe(false)
 })
 
-test.each([{ sizes: [96600] }, { sizes: [105000] }, { sizes: [49000, 49000] }])(
+test.each([{ sizes: [97300] }, { sizes: [105000] }, { sizes: [49000, 49000] }])(
   "#given a tight model window #when extracting %j bytes #then only fitting requests leave the queue",
   async ({ sizes }) => {
     // given
@@ -296,7 +296,7 @@ test.each([{ sizes: [96600] }, { sizes: [105000] }, { sizes: [49000, 49000] }])(
     const payloads = prompts.map((prompt) => JSON.parse(prompt.slice(prompt.indexOf("{"))) as FactsPayload)
     expect(payloads.every((payload) => childRequestFits(payload, model))).toBe(true)
     const parked = sizes[0] === 105000
-    const factsOnly = sizes[0] === 96600
+    const factsOnly = sizes[0] === 97300
     expect(payloads.map((p) => p.entries.length)).toEqual(
       parked ? [] : factsOnly ? [1] : Array(2 * sizes.length).fill(1),
     )
