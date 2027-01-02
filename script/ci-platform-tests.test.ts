@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { readFile } from "node:fs/promises"
 import { checkCoverage, runRelated } from "./ci-platform-tests.mjs"
 
 const junit = '<testsuites tests="1" skipped="0" failures="0">'
@@ -44,4 +45,28 @@ test("#given a Node test and a Bun test #then each receives its own file as an a
     ["bun", "./src/changed.test.ts"],
     ["node", "./node.test.mjs"],
   ])
+})
+
+test("#given Bun tests #when the related leg runs them #then each system keeps the time limit of its full suite", async () => {
+  const limits = {
+    linux: /--timeout (\d+)/.exec((await import("../package.json")).scripts.test)?.[1],
+    darwin: /--timeout (\d+)/.exec((await import("../package.json")).scripts.test)?.[1],
+    win32: /\$WindowsTestTimeoutMs = "(\d+)"/.exec(
+      await readFile(new URL("../.github/scripts/windows-ci-telemetry.ps1", import.meta.url), "utf8"),
+    )?.[1],
+  }
+  for (const platform of ["linux", "darwin", "win32"] as const) {
+    const limit = limits[platform]
+    let args: string[] = []
+    runRelated(files, {
+      dir: "tmp",
+      platform,
+      run: (_command: string, given: string[]) => {
+        args = given
+      },
+      read: (file: string) => (file.endsWith(".json") ? JSON.stringify(timings) : file.endsWith(".xml") ? junit : ""),
+    })
+    expect(limit).toBeDefined()
+    expect(args).toContain("--timeout=" + limit)
+  }
 })
