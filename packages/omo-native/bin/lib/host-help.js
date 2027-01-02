@@ -71,19 +71,21 @@ export function hostHelp(args) {
       family === "host"
         ? [
             usage(family, host, verb),
-            "host stop --all --force targets all proven generations of ONE endpoint (default or --socket).",
+            "host stop --all --force checks generations of ONE endpoint (default or --socket).",
             "It does not walk other endpoints. Use omo daemon status --include-workers to list them.",
           ]
         : [
             `usage: omo daemon stop ${daemon.stop[0]}`,
             "Windows, macOS and Linux: omo daemon stop --all --force [--wait] [--json] confirms a hard stop across this agent directory.",
-            "First list all hosts with omo daemon status --include-workers. Only verified generations are stopped.",
+            "First list all hosts with omo daemon status --include-workers.",
+            "With --wait, a live host in the final inventory, even a new one, means exit 3.",
             "Without --wait, signalled does not mean exited. Terminal endpoints are never targeted.",
             "On POSIX, --drain lets work finish and cannot be combined with --force.",
           ]
     return [
       ...scope,
-      "Force can interrupt other clients' work. Unproven owners remain. Clients can restart work.",
+      "Force can interrupt other clients' work. Clients can restart work.",
+      "The engine checks registration and start time before signalling. A PID can be reused between those steps.",
     ].join("\n")
   }
   if (family === "daemon")

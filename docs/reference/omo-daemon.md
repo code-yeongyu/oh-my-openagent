@@ -32,8 +32,12 @@ With `stop --all --wait`, `--timeout <seconds>` sets the per-endpoint observatio
 window (600 seconds when omitted), but can never shorten the engine's shutdown
 budget. A smaller value is raised to that budget: currently 97 seconds by default,
 including SIGTERM, SIGKILL and reap waits, and longer when
-`SENPI_RPC_CHILD_STALLED_STOP_MAX_MS` is raised. A normal stop returns as soon as its
-generations and claims end; the budget is a deadline, not a fixed delay.
+`SENPI_RPC_CHILD_STALLED_STOP_MAX_MS` is raised. The CLI bounds the initial
+inventory separately. Each host's stop and polls share its allowance. The last
+inventory uses the time left for the last host. An explicit SDK `deadline_ms`
+with `wait: true` covers the entire call, starting with discovery. If an engine
+call stalls, the launcher ends that CLI child and reports a timeout. The stop
+may already have reached the host.
 
 Bare `omo` never ensures the operator daemon on `rpc.sock`. Only `run` and `handoff` can
 bring it into existence (per-session hosts are started by the task
@@ -73,12 +77,18 @@ never escalates to a forced stop. The SDK equivalent is
 the endpoints in `value.endpoints`. On a partial failure, inspect
 `error.partial.endpoints` for signalled, exited and untouched hosts.
 
-The engine checks the registered identity and process start time for each
-generation at each endpoint. It skips unproven generations. Terminal endpoints
-and unrelated applications are not targets. Without `--wait`, `signalled` does
-not mean the processes exited. `--wait` checks that the endpoint no longer
-answers and that no live generations or claims remain. A refusal, partial stop
-or unconfirmed exit returns a nonzero code. Add `--json` for per-endpoint results.
+Before signalling a generation, the engine checks its registration and process
+start time. It skips terminal endpoints and generations it cannot verify.
+The check and signal are separate: the OS could reuse a PID between them.
+Without `--wait`, `signalled` does not mean the processes exited.
+
+After the individual exit checks, `--wait` reads the whole inventory again.
+If a host answers, has live generations or holds live claims, the command
+names it and exits 3. This includes a replacement at the same socket and a
+new host that appeared during the wait. The final check sends no more stops:
+those hosts may belong to work that started after the request. A refusal,
+partial stop or unconfirmed exit also returns a nonzero code. Add `--json`
+for per-endpoint results.
 Check inventory again for unproven or denied processes. Do not kill by PID alone.
 Stopping a host does not delete retained sessions or prevent another client from
 starting a host and resuming work.
@@ -396,8 +406,9 @@ may keep working for minutes. Follow these steps in order:
    remaining lines are host supervisors and hosts, which step 2 stops.
 2. **Drain every endpoint and wait:** `omo daemon stop --drain --all --wait --timeout
    600`, and require exit 0. It waits until every generation of every endpoint is
-   `alive: false` and every endpoint's `claims_live` is 0. Reachability is not
-   evidence: a draining host refuses new connections while it still owns work.
+   `alive: false` and every endpoint's `claims_live` is 0. A draining host can
+   refuse connections while it still owns work. The final inventory also
+   checks for hosts that still answer or have come back.
    Before sending any stop, the command checks the host inventory. If it is
    incomplete or a live host has no usable socket, the command exits 3 without
    stopping any hosts. Inspect `omo daemon status --json` before retrying.
