@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, setDefaultTimeout } from "bun:test"
+import { afterEach, describe, expect, it } from "bun:test"
 import { realpathSync } from "node:fs"
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -16,19 +16,18 @@ const HUMAN_LINE =
   "- [global] Never filter the message monitor output. <!-- id: 3f9a1c0b2e; by: human; n: 2; since: 2026-10-14; last: 2026-10-20; status: active -->"
 const roots: string[] = []
 
-if (process.platform === "win32") setDefaultTimeout(30_000)
-
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => removeTree(root, { maxRetries: 10, retryDelay: 200 })))
 })
 
-async function fixture() {
+async function fixture(...rows: string[]) {
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-agreements-guard-")))
   roots.push(root)
   const repo = new GitMemoryRepo({ dir: join(root, "repo"), agentId: AUTHOR.agentId })
   await repo.init({ authorName: AUTHOR.authorName })
   await mkdir(join(repo.dir, "system"), { recursive: true })
-  await writeFile(join(repo.dir, AGREEMENTS_PATH), renderMemoryFile({ description: "Agreements" }, `${HUMAN_LINE}\n`))
+  const body = [...(rows.length ? rows : [HUMAN_LINE]), ""].join("\n")
+  await writeFile(join(repo.dir, AGREEMENTS_PATH), renderMemoryFile({ description: "Agreements" }, body))
   await repo.commitWrite([AGREEMENTS_PATH], "seed agreements", AUTHOR)
   const lock: MemoryToolLock = async (_domain, operation) => operation()
   return { repo, lock, head: await repo.head() }
@@ -54,7 +53,7 @@ describe("memory tools cannot change agreements the person wrote (security contr
     })
 
     // then
-    await expect(write).rejects.toThrow(/written by your person/)
+    await expect(write).rejects.toThrow("/agreements")
     expect(await repo.head()).toBe(head)
     expect(await readFile(join(repo.dir, AGREEMENTS_PATH), "utf8")).toContain(HUMAN_LINE)
   })
@@ -76,28 +75,15 @@ describe("memory tools cannot change agreements the person wrote (security contr
     })
 
     // then
-    await expect(patch).rejects.toThrow(/only \/agreements add may write/)
+    await expect(patch).rejects.toThrow("/agreements")
     expect(await repo.head()).toBe(head)
   })
 
   it("#given a flagged agent agreement at HEAD #when the memory tool lowers its count, clears its flag, or deletes it #then each write is refused and HEAD is unchanged", async () => {
     // given
-    const { repo, lock } = await fixture()
     const flagged =
       "- [global] Run bun test before claiming done <!-- id: 7b1d000000; by: agent; n: 3; status: needs-human -->"
-    await runMemoryTool({
-      repo,
-      lock,
-      params: {
-        command: "insert",
-        reason: "seed flagged",
-        file_path: AGREEMENTS_PATH,
-        insert_line: 2,
-        insert_text: flagged,
-        author: AUTHOR,
-      },
-    })
-    const head = await repo.head()
+    const { repo, lock, head } = await fixture(HUMAN_LINE, flagged)
     const edit = (new_string: string) =>
       runMemoryTool({
         repo,
@@ -113,30 +99,17 @@ describe("memory tools cannot change agreements the person wrote (security contr
       })
 
     // when / then
-    await expect(edit(flagged.replace("n: 3", "n: 1"))).rejects.toThrow(/cannot lower that count/)
-    await expect(edit(flagged.replace("needs-human", "active"))).rejects.toThrow(/only they can clear it/)
-    await expect(edit("- [global] Prefer short commit subjects")).rejects.toThrow(/only they can drop it/)
+    await expect(edit(flagged.replace("n: 3", "n: 1"))).rejects.toThrow("/agreements")
+    await expect(edit(flagged.replace("needs-human", "active"))).rejects.toThrow("/agreements")
+    await expect(edit("- [global] Prefer short commit subjects")).rejects.toThrow("/agreements")
     expect(await repo.head()).toBe(head)
   })
 
   it("#given a counted but unflagged agent agreement #when the memory tool deletes it (to re-add it later at zero) #then the delete is refused and HEAD is unchanged", async () => {
     // given
-    const { repo, lock } = await fixture()
     const counted =
       "- [global] Run bun test before claiming done <!-- id: 7b1d000000; by: agent; n: 2; status: active -->"
-    await runMemoryTool({
-      repo,
-      lock,
-      params: {
-        command: "insert",
-        reason: "seed counted",
-        file_path: AGREEMENTS_PATH,
-        insert_line: 2,
-        insert_text: counted,
-        author: AUTHOR,
-      },
-    })
-    const head = await repo.head()
+    const { repo, lock, head } = await fixture(HUMAN_LINE, counted)
 
     // when
     const remove = runMemoryTool({
@@ -153,23 +126,15 @@ describe("memory tools cannot change agreements the person wrote (security contr
     })
 
     // then
-    await expect(remove).rejects.toThrow(/restart that count/)
+    await expect(remove).rejects.toThrow("/agreements")
     expect(await repo.head()).toBe(head)
   })
 
   it("#given a ledger holding only a flagged agent agreement #when apply_patch deletes the whole file #then the delete is refused and HEAD is unchanged", async () => {
     // given
-    const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-agreements-wipe-")))
-    roots.push(root)
-    const repo = new GitMemoryRepo({ dir: join(root, "repo"), agentId: AUTHOR.agentId })
-    await repo.init({ authorName: AUTHOR.authorName })
-    await mkdir(join(repo.dir, "system"), { recursive: true })
     const flagged =
       "- [global] Run bun test before claiming done <!-- id: 7b1d000000; by: agent; n: 3; status: needs-human -->"
-    await writeFile(join(repo.dir, AGREEMENTS_PATH), renderMemoryFile({ description: "Agreements" }, `${flagged}\n`))
-    await repo.commitWrite([AGREEMENTS_PATH], "seed flagged", AUTHOR)
-    const lock: MemoryToolLock = async (_domain, operation) => operation()
-    const head = await repo.head()
+    const { repo, lock, head } = await fixture(flagged)
 
     // when
     const wipe = runMemoryApplyPatch({
@@ -183,29 +148,70 @@ describe("memory tools cannot change agreements the person wrote (security contr
     })
 
     // then
-    await expect(wipe).rejects.toThrow(/only they can drop it/)
+    await expect(wipe).rejects.toThrow("/agreements")
     expect(await repo.head()).toBe(head)
   })
 
-  it("#given a human agreement at HEAD #when the memory tool appends a bare agent line #then the write commits", async () => {
+  it("refuses a directory deletion covering the picture", async () => {
     // given
     const { repo, lock, head } = await fixture()
-
     // when
-    await runMemoryTool({
+    const remove = runMemoryTool({
       repo,
       lock,
-      params: {
-        command: "insert",
-        reason: "learned",
-        file_path: AGREEMENTS_PATH,
-        insert_line: 2,
-        insert_text: "- [project] Run bun test before claiming done",
-        author: AUTHOR,
-      },
+      params: { command: "delete", file_path: "system", reason: "remove directory", author: AUTHOR },
     })
-
     // then
-    expect(await repo.head()).not.toBe(head)
+    await expect(remove).rejects.toThrow("/agreements")
+    expect(await repo.head()).toBe(head)
+    expect(await repo.status()).toBe("")
+    expect(await readFile(join(repo.dir, AGREEMENTS_PATH), "utf8")).toContain(HUMAN_LINE)
   })
+
+  it.each([AGREEMENTS_PATH, "agreements.ops"])(
+    "protects %s from both tools and rolls back the whole patch",
+    async (path) => {
+      // given
+      const { repo, lock } = await fixture()
+      const log = join(repo.dir, "agreements.ops")
+      await writeFile(log, "{}\n")
+      await repo.commitWrite(["agreements.ops"], "log", AUTHOR)
+      const head = await repo.head()
+      // when
+      const insert = runMemoryTool({
+        repo,
+        lock,
+        params: {
+          command: "insert",
+          file_path: path,
+          insert_line: 2,
+          insert_text: "- [project] Run tests",
+          reason: "insert",
+          author: AUTHOR,
+        },
+      })
+      await expect(insert).rejects.toThrow("/agreements")
+      const patch = runMemoryApplyPatch({
+        repo,
+        lock,
+        params: {
+          input: [
+            "*** Begin Patch",
+            "*** Add File: other.md",
+            "+other",
+            "*** Delete File: " + path,
+            "*** End Patch",
+          ].join("\n"),
+          reason: "remove",
+          author: AUTHOR,
+        },
+      })
+      // then
+      await expect(patch).rejects.toThrow("/agreements")
+      expect(await repo.head()).toBe(head)
+      expect(await repo.status()).toBe("")
+      expect(await readFile(log, "utf8")).toBe("{}\n")
+      expect(await readFile(join(repo.dir, AGREEMENTS_PATH), "utf8")).toContain(HUMAN_LINE)
+    },
+  )
 })

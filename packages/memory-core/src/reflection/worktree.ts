@@ -2,6 +2,7 @@ import { existsSync } from "../fs/resilient"
 import { mkdir, readFile, rm } from "../fs/resilient"
 import { basename, isAbsolute, join, resolve } from "node:path"
 import { GitMemoryRepo, createNodeGitExec, rememberObjectReads, type GitExec } from "../git"
+import { listedWorktreePaths, resolveGitPath } from "../git/git-dir"
 import { describeDroppedEntries, pathsOutsideTarget, validateCompletion } from "./completion-validation"
 import { preflightReflectionDescriptions, type DescriptionPreflightWarn } from "./description-preflight"
 import { cleanupReflectionWorktree, integrateValidatedReflection } from "./worktree-integration"
@@ -12,6 +13,7 @@ import type { ReflectionOutcome } from "./machine"
 export type { ReflectionOutcome }
 
 export interface ReflectionWorktree {
+  readonly afterPublicationWrite?: () => void
   readonly parent: GitMemoryRepo
   readonly dir: string
   readonly branch: string
@@ -75,8 +77,7 @@ export async function createReflectionWorktree(
     const gitFilePath = join(dir, ".git")
     const gitFileSnapshot = await readFile(gitFilePath, "utf8")
     const commonDirResult = await git(exec, repo.dir, ["rev-parse", "--git-common-dir"])
-    const rawCommonDir = commonDirResult.stdout.trim()
-    const commonDir = isAbsolute(rawCommonDir) ? rawCommonDir : resolve(repo.dir, rawCommonDir)
+    const commonDir = resolveGitPath(repo.dir, commonDirResult.stdout)
     const commonConfigPath = join(commonDir, "config")
     const commonConfigSnapshot = await readOptional(commonConfigPath)
     return {
@@ -108,14 +109,28 @@ export async function discardReflectionWorktree(
 export async function finalizeReflectionWorktree(
   worktree: ReflectionWorktree,
   options: ReflectionFinalizeOptions,
+  retries = 2,
+  proposalTipSha?: string,
 ): Promise<ReflectionFinalizeResult> {
   worktree = { ...worktree, exec: rememberObjectReads(worktree.exec) }
   let status: ReflectionOutcome = "failed"
   let detail: string | undefined
 
   try {
-    await preflightReflectionDescriptions(worktree, worktree.baseSha, worktree.exec, options.warn)
-    const validation = await validateCompletion(worktree, worktree.baseSha, worktree.exec)
+    let refused = false
+    const validation = await validateCompletion(worktree, worktree.baseSha, worktree.exec, {
+      proposalTipSha,
+      onProposal: async (tip) => {
+        proposalTipSha = tip
+      },
+      onAgreementRefusal: async () => {
+        refused = true
+      },
+      prepareReflection: async () => {
+        await preflightReflectionDescriptions(worktree, worktree.baseSha, worktree.exec, options.warn)
+        return undefined
+      },
+    })
     const droppedNote =
       "dropped" in validation && validation.dropped?.length ? describeDroppedEntries(validation.dropped) : undefined
     if (validation.status !== "valid") {
@@ -126,17 +141,24 @@ export async function finalizeReflectionWorktree(
       options.allowedPaths !== undefined &&
       pathsOutsideTarget(validation, options.allowedPaths).length > 0
     ) {
-      detail = `Dream document maintenance changed paths outside its target: ${validation.changedPaths.join(", ")}`
+      detail = [
+        `Dream document maintenance changed paths outside its target: ${validation.changedPaths.join(", ")}`,
+        droppedNote,
+      ]
+        .filter(Boolean)
+        .join(" ")
     } else {
       const integrated = await integrateValidatedReflection(worktree, {
         mode: options.mode === "auto" ? "auto" : "integration",
         runId: options.mode === "auto" ? (options.runId ?? worktree.branch) : worktree.branch,
         summary: options.mode === "auto" ? options.summary : "external integration",
-        validated: validation,
+        validated: refused ? validation : { ...validation, messageTip: proposalTipSha },
         withWriterLock: options.withWriterLock,
       })
+      if (integrated.reason === "agreement_log_changed" && retries > 0)
+        return finalizeReflectionWorktree(worktree, options, retries - 1, proposalTipSha)
       status = integrated.outcome
-      detail = [integrated.detail, droppedNote].filter(Boolean).join("; ") || undefined
+      detail = [...new Set([integrated.detail, droppedNote])].filter(Boolean).join("; ") || undefined
     }
   } catch (error) {
     detail = errorMessage(error)
@@ -170,7 +192,7 @@ async function removeWorktreeAndBranch(
   const listed = await run(exec, repo.dir, ["worktree", "list", "--porcelain"])
   const branchRef = await run(exec, repo.dir, ["show-ref", "--verify", `refs/heads/${branch}`])
   return {
-    worktreeRemoved: !existsSync(dir) && !listed.stdout.split(/\r?\n/).includes(`worktree ${resolve(dir)}`),
+    worktreeRemoved: !existsSync(dir) && !listedWorktreePaths(listed.stdout).has(resolve(dir)),
     branchRemoved: branchRef.code !== 0,
   }
 }
@@ -204,4 +226,9 @@ function sanitizeRunId(runId: string): string {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/** A retained original may still be open in another process even after settlement. */
+export function keptNotesFolder(runId: string) {
+  return ".git/omo-kept/" + sanitizeRunId(runId)
 }

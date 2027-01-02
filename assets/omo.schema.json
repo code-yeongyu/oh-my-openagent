@@ -1930,7 +1930,7 @@
           "default": {
             "enabled": true,
             "needs_human_threshold": 3,
-            "max_items": 64
+            "max_items": 128
           },
           "type": "object",
           "properties": {
@@ -1945,7 +1945,7 @@
               "maximum": 9007199254740991
             },
             "max_items": {
-              "default": 64,
+              "default": 128,
               "type": "integer",
               "minimum": 8,
               "maximum": 256

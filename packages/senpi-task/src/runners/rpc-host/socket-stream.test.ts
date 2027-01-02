@@ -173,3 +173,23 @@ describe.skipIf(process.platform === "win32")("openRpcSocketStream on a challeng
     })
   })
 })
+
+test("#given an endless request #when aborted #then its timer is disarmed immediately and the connection stays usable", async () => {
+  await withContractHost({ silent: ["get_state"] }, async (host) => {
+    const timers = new Set<() => void>()
+    const { stream } = await open(host, {
+      schedule: (fire) => {
+        timers.add(fire)
+        return () => timers.delete(fire)
+      },
+    })
+    const stop = new AbortController()
+    const request = stream.request({ type: "get_state", sessionId: "rpc-1" }, Infinity, stop.signal)
+    expect(timers.size).toBe(1)
+    stop.abort()
+    expect(timers.size).toBe(0)
+    await expect(request).rejects.toBe(stop.signal.reason)
+    expect((await stream.request({ type: "list_sessions" })).success).toBe(true)
+    stream.close()
+  })
+})

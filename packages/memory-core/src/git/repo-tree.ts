@@ -35,7 +35,13 @@ export function parseLsTreeBlobs(stdout: string): GitTreeBlobEntry[] {
 
 /** `<oid> <type> <size>\n<content>\n` records; `<oid> missing` records carry no content. */
 export function parseCatFileBatch(output: Buffer): Map<string, string> {
-  const blobs = new Map<string, string>()
+  const contents = new Map<string, string>()
+  for (const [oid, bytes] of parseCatFileBytes(output)) contents.set(oid, bytes.toString("utf8"))
+  return contents
+}
+
+export function parseCatFileBytes(output: Buffer): Map<string, Buffer> {
+  const blobs = new Map<string, Buffer>()
   let offset = 0
   while (offset < output.length) {
     const newline = output.indexOf(0x0a, offset)
@@ -48,7 +54,7 @@ export function parseCatFileBatch(output: Buffer): Map<string, string> {
     if (oid === undefined || !Number.isSafeInteger(size) || size < 0 || offset + size > output.length) {
       throw new Error(`git cat-file --batch output is malformed at "${header}"`)
     }
-    if (type === "blob") blobs.set(oid, output.toString("utf8", offset, offset + size))
+    if (type === "blob") blobs.set(oid, output.subarray(offset, offset + size))
     offset += size + 1
   }
   return blobs

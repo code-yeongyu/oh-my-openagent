@@ -20,6 +20,9 @@ packages/shared-skills/skills/programming/scripts/go/templates/* text eol=lf
 # script/build-brand-logo.ts embeds .github/assets/omo-icon-light.svg in SENPI_BRAND; a CRLF checkout must not change it.
 *.svg text eol=lf
 
+# The captured dream patches must apply byte for byte to LF notes on every checkout.
+packages/memory-core/src/reflection/__fixtures__/lossy-dream/handoff/*.diff -text
+
 # The vendored sync-format copy and its fixtures are checked byte for byte against a hash manifest
 # (memory-core sync/crypto/vendor-integrity.test.ts): no line-ending conversion on any platform.
 packages/memory-core/src/sync/crypto/vendor/** -text

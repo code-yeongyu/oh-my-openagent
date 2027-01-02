@@ -224,7 +224,11 @@ async function recordProcesses(item: Hermetic): Promise<void> {
   }
 }
 
-async function expectEvidencePreserved(item: Hermetic, before: Map<string, string>): Promise<void> {
+async function expectEvidencePreserved(
+  item: Hermetic,
+  before: Map<string, string>,
+  childTip: string | undefined,
+): Promise<void> {
   const after = await snapshotRun(item)
   for (const name of EVIDENCE) {
     if (!before.has(name)) continue
@@ -238,7 +242,9 @@ async function expectEvidencePreserved(item: Hermetic, before: Map<string, strin
     Object.fromEntries(
       Object.entries(JSON.parse(text) as Record<string, unknown>).filter(([key]) => !FINALIZATION_FIELDS.has(key)),
     )
-  expect(identity(ledgerAfter)).toEqual(identity(ledgerBefore))
+  const checkpoint =
+    childTip === undefined ? {} : { proposalTipSha: childTip, validationRules: "reflection-agreements-v1" }
+  expect(identity(ledgerAfter)).toEqual({ ...identity(ledgerBefore), ...checkpoint })
 }
 
 interface Row {
@@ -388,6 +394,18 @@ describe("memory run crash recovery at every kill point", () => {
         ? await json(join(item.paths.reflection, "active.lock"))
         : undefined
       const before = await snapshotRun(item)
+      // These stops leave validation for recovery. Read the child's commit before cleanup removes its worktree.
+      let childTip: string | undefined
+      if (row.point === "after-validate" || row.killed === "supervisor-and-launcher") {
+        const ledger = await json(join(runDir(item), "ledger.json"))
+        if (typeof ledger.worktreeDir !== "string") throw new Error("Child worktree missing")
+        childTip = execFileSync("git", ["-C", ledger.worktreeDir, "rev-parse", "HEAD"], {
+          env: item.env,
+          encoding: "utf8",
+        }).trim()
+        expect(ledger.proposalTipSha).toBe(row.point === "after-validate" ? childTip : undefined)
+        expect(ledger.validationRules).toBeUndefined()
+      }
 
       // when
       await reconcile(item)
@@ -413,7 +431,7 @@ describe("memory run crash recovery at every kill point", () => {
       expect(await terminalEvents(item)).toEqual([...row.events])
       expect(omoRunCommits(item)).toBe(row.commits)
       expect(existsSync(join(item.paths.reflection, "active.lock"))).toBe(false)
-      await expectEvidencePreserved(item, before)
+      await expectEvidencePreserved(item, before, childTip)
     })
   }
 

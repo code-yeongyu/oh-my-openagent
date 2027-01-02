@@ -3,9 +3,10 @@ import { realpathSync } from "node:fs"
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { GitMemoryRepo, createNodeGitExec } from "../git"
+import { createNodeGitExec } from "../git"
 import { describeDroppedEntries, validateCompletion } from "./completion-validation"
 import { createReflectionWorktree } from "./worktree"
+import { seededRepository } from "./completion-links.test-support"
 import { removeTree } from "../../../../test-support/remove-tree"
 
 const roots: string[] = []
@@ -22,8 +23,7 @@ afterEach(async () => {
 async function fixture(seedFiles: Record<string, string> = {}) {
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "reflection-partial-")))
   roots.push(root)
-  const repo = new GitMemoryRepo({ dir: join(root, "memory"), agentId: "agent-one" })
-  await repo.init({ seedFiles: Object.entries(seedFiles).map(([relativePath, content]) => ({ relativePath, content })) })
+  const repo = await seededRepository(join(root,"memory"),seedFiles)
   const worktree = await createReflectionWorktree(repo, "run-1", join(root, "worktrees"))
   return { worktree }
 }

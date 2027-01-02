@@ -18,6 +18,7 @@ import {
   createMemoryBinding,
   isMemorySessionBinding,
   latestMemoryBinding,
+  activeMemoryBinding,
   type MemorySessionBinding,
 } from "./binding"
 import { logBindReconcileFailure } from "./bind-reconcile-log"
@@ -38,6 +39,9 @@ export type SessionSurface = {
    * transcript each turn (senpi#3110, #15434).
    */
   readonly readLatestBinding: () => Promise<MemorySessionBinding | undefined>
+  /** Whether memory is on where the conversation stands now; undefined if the host can't read its history. */
+  readonly memoryOn: () => Promise<boolean | undefined>
+  readonly readEntry: (id: string) => Promise<unknown>
   readonly id: string
   readonly ui?: SessionUi
   readonly hasUI?: boolean
@@ -79,6 +83,67 @@ export type SessionBinder = (
   options: { readonly existing: SessionState | undefined; readonly verifyRepository: boolean },
 ) => Promise<void>
 
+type MemorySwitch = Pick<SessionState, "enabled"> & { readonly context?: Pick<MemoryIdentityContext, "binding"> }
+
+/** Records the switch on the branch the conversation stands on. `message` was written there before this record. */
+async function markMemorySwitch(
+  pi: MemoryExtensionAPI,
+  surface: SessionSurface,
+  state: MemorySwitch,
+  at: number,
+  message?: string,
+): Promise<void> {
+  const binding = state.context?.binding
+  if (state.enabled && binding === undefined) return
+  const on = await surface.memoryOn()
+  if (on === undefined || on === state.enabled) return
+  const data = { ...(state.enabled ? binding : { enabled: false, at }), ...(message === undefined ? {} : { message }) }
+  pi.appendEntry(MEMORY_BINDING_CUSTOM_TYPE, data, { startupBookkeeping: true })
+}
+
+export function markMemoryOff(pi: MemoryExtensionAPI, surface: SessionSurface, now: () => number): Promise<void> {
+  return markMemorySwitch(pi, surface, { enabled: false }, now())
+}
+
+/** A move can leave the branch with the record. The host may reset the position afterwards, so the next turn looks again. */
+export function followMemorySwitch(
+  pi: MemoryExtensionAPI,
+  now: () => number,
+  stateOf: (sessionId: string) => MemorySwitch | undefined,
+): void {
+  const registeredAt = now()
+  const moved = new Set<string>()
+  pi.on("session_tree", async (payload, eventCtx) => {
+    const surface = readSessionSurface(eventCtx)
+    const state = stateOf(surface.id)
+    if (state === undefined) return
+    moved.add(surface.id)
+    // Other handlers of this event may already have added entries of their own: the event names the message.
+    const leafId = isRecord(payload) && typeof payload.newLeafId === "string" ? payload.newLeafId : undefined
+    const leaf = leafId === undefined ? undefined : await surface.readEntry(leafId)
+    // A label given with the edit is written after the message and names it.
+    const id = isRecord(leaf) && leaf.type === "label" && typeof leaf.targetId === "string" ? leaf.targetId : leafId
+    const entry = id === undefined || id === leafId ? leaf : await surface.readEntry(id)
+    // One process can hold an off and an on part: with memory on, only what came after this binding can be such a copy.
+    const since = (state.enabled ? state.context?.binding.boundAt : undefined) ?? registeredAt
+    // An edit writes its copy before this event. An entry from before this run is only the target of a move.
+    const edited =
+      isRecord(entry) && entry.type === "message" && Date.parse(String(entry.timestamp)) > since ? id : undefined
+    await markMemorySwitch(pi, surface, state, now(), edited)
+  })
+  pi.on(
+    "before_agent_start",
+    async (payload, eventCtx) => {
+      if (isRecord(payload) && payload.preview === true) return undefined
+      const surface = readSessionSurface(eventCtx)
+      const state = stateOf(surface.id)
+      if (state !== undefined && moved.delete(surface.id)) await markMemorySwitch(pi, surface, state, now())
+      return undefined
+    },
+    { previewSafe: true },
+  )
+}
+
 export function createSessionBinder(deps: SessionBinderDeps): SessionBinder {
   const { pi, ctx, env, now, cwd, loadConfig, sessions, wiring, syncRunner } = deps
   return async (
@@ -95,7 +160,7 @@ export function createSessionBinder(deps: SessionBinderDeps): SessionBinder {
       ...(surface.ui === undefined ? {} : { ui: surface.ui }),
     }
     sessions.set(surface.id, state)
-    if (!state.enabled) return
+    if (!state.enabled) return markMemoryOff(pi, surface, now)
 
     // The identity belongs to the SESSION's workspace, not to whatever directory the host
     // process happens to sit in: one shared host serves sessions from many workspaces (#8556).
@@ -184,7 +249,13 @@ export function releaseSession(state: SessionState | undefined, syncRunner?: Syn
 }
 
 export function readSessionSurface(value: unknown): SessionSurface {
-  if (!isRecord(value)) return { readLatestBinding: async () => undefined, id: "unknown-session" }
+  if (!isRecord(value))
+    return {
+      readLatestBinding: async () => undefined,
+      memoryOn: async () => undefined,
+      readEntry: async () => undefined,
+      id: "unknown-session",
+    }
   const manager = isRecord(value.sessionManager) ? value.sessionManager : undefined
   const getSessionId = manager?.getSessionId
   const reduceHistory = manager?.reduceHistory
@@ -194,9 +265,20 @@ export function readSessionSurface(value: unknown): SessionSurface {
     const latest: unknown = await Reflect.apply(reduceHistory, manager, [latestMemoryBinding])
     return isMemorySessionBinding(latest) ? latest : undefined
   }
+  const memoryOn = async (): Promise<boolean | undefined> => {
+    if (typeof reduceHistory !== "function") return undefined
+    const branch: unknown = typeof manager?.getLeafId === "function" ? manager.getLeafId() : undefined
+    if (branch === null) return false
+    const args = typeof branch === "string" ? [activeMemoryBinding, { branch }] : [activeMemoryBinding]
+    return isMemorySessionBinding(await Reflect.apply(reduceHistory, manager, args))
+  }
+  const readEntry = async (entryId: string): Promise<unknown> =>
+    typeof manager?.getEntry === "function" ? manager.getEntry(entryId) : undefined
   const ui = isSessionUi(value.ui) ? value.ui : undefined
   return {
     readLatestBinding,
+    memoryOn,
+    readEntry,
     id: typeof id === "string" && id.length > 0 ? id : "unknown-session",
     ...(ui === undefined ? {} : { ui }),
     ...(typeof value.hasUI === "boolean" ? { hasUI: value.hasUI } : {}),

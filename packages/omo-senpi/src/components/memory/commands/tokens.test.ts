@@ -2,7 +2,14 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { AGREEMENTS_PATH, GitMemoryRepo, compileMemoryBlock, renderMemoryFile } from "@oh-my-opencode/memory-core"
+import {
+  AGREEMENTS_LOG_PATH,
+  line,
+  AGREEMENTS_PATH,
+  GitMemoryRepo,
+  compileMemoryBlock,
+  renderMemoryFile,
+} from "@oh-my-opencode/memory-core"
 
 import { estimateSystemTokens as estimateCommittedTokens } from "../status"
 import { estimateSystemTokens } from "./tokens"
@@ -109,4 +116,21 @@ describe("estimateSystemTokens", () => {
     expect(estimate.files[0]?.tokens).toBe(19)
     expect(estimate.totalTokens).toBe(19)
   })
+})
+
+test("a committed log without a picture contributes its compiled bytes on disk and at HEAD", async () => {
+  // given
+  const agentId = "estimate"
+  const repo = new GitMemoryRepo({ dir: await tempRepo(), agentId })
+  const content = line({ op: "add", t: 1, id: "1234567890", text: "Check", scope: "global" }) + "\n"
+  await repo.init({ seedFiles: [{ relativePath: AGREEMENTS_LOG_PATH, content }] })
+  // when
+  const block = await compileMemoryBlock(repo, { agentId })
+  const estimate = await estimateSystemTokens(repo.dir)
+  const committed = await estimateCommittedTokens(repo, "HEAD")
+  // then
+  const bytes = Buffer.byteLength(block.match(/<agreements>[\s\S]*?<\/agreements>/)?.[0] ?? "")
+  expect(bytes).toBeGreaterThan(0)
+  expect(estimate.files).toEqual([{ path: AGREEMENTS_PATH, bytes, tokens: Math.ceil(bytes / 4) }])
+  expect(committed).toBe(Math.floor(bytes / 4))
 })

@@ -18,6 +18,7 @@ import { fireDream } from "./dream-trigger-fire"
 import { CHILD_CONFINEMENT_LOADED_FILENAME } from "./worker/child-write-confinement"
 import { writeRunJsonAtomic } from "./worker/run-artifacts"
 import { finalizeRecordedOutcome } from "./worker/run-finalization"
+import { validateChildEdits } from "./worker/run-finalization-git"
 import type { ReservationRunLedger } from "./worker/reservation-run-ledger"
 
 export function note(size: number): string {
@@ -54,7 +55,7 @@ export async function budgetFixture() {
         throw error
       },
     })
-  async function finish(edit?: (dir: string) => Promise<void>) {
+  async function finish(edit?: (dir: string, validatedTip: () => Promise<string>) => Promise<void>) {
     const active = (await store.readState()).active
     if (!active) throw new Error("expected an active dream")
     const { runId } = active
@@ -93,8 +94,13 @@ export async function budgetFixture() {
       childExit: { code: 0, signal: null },
       timedOut: false,
     })
-    await edit?.(worktree.dir)
-    return finalizeRecordedOutcome({ identity, reservation: store, now }, dir, ledger)
+    const context = { identity, reservation: store, now }
+    await edit?.(worktree.dir, async () => {
+      const validation = await validateChildEdits(context, dir, ledger, worktree)
+      if (validation.status !== "valid") throw new Error(`Expected a valid dream, got ${validation.status}`)
+      return validation.tipSha
+    })
+    return finalizeRecordedOutcome(context, dir, ledger)
   }
   async function commit(path: string, text: string) {
     await writeFile(join(paths.repo, path), text)
