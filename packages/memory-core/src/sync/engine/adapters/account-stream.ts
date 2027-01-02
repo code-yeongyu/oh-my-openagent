@@ -38,6 +38,7 @@ class AccountStream {
   private readonly members = new Map<StreamHandlers, EventStreamOptions>()
   private readonly abort = new AbortController()
   private last: Notice | undefined
+  private interrupted = false
   private checking = false
   private pending = false
   private timer?: ReturnType<typeof setInterval>
@@ -68,12 +69,16 @@ class AccountStream {
 
   private deliver(next: Notice, cause?: string) {
     const previous = this.last
+    // Startup already pulls. Only a gap, a holder change or an actual state
+    // notice needs another pull, including when watch events were coalesced.
+    const changed = previous?.owner === next.owner ? previous.revision !== next.revision : next.revision > 0
+    const catchUp = this.interrupted || (previous !== undefined && previous.owner !== next.owner)
+    this.interrupted = false
     this.last = next
     for (const member of this.members.keys()) {
       if (previous?.owner !== next.owner || previous.up !== next.up || !next.up) member.onConnected(next.up, cause)
       if (next.head > 0 && (previous?.owner !== next.owner || previous.head !== next.head)) member.onAdvanced(next.head)
-      if (next.revision > 0 && (previous?.owner !== next.owner || previous.revision !== next.revision))
-        member.onStateChanged()
+      if (changed || catchUp) member.onStateChanged()
     }
   }
 
@@ -88,6 +93,7 @@ class AccountStream {
     this.checking = true
     void this.elect()
       .catch(() => {
+        this.interrupted = true
         this.last = undefined
         for (const member of this.members.keys()) member.onConnected(false, "stream coordination unavailable")
       })
@@ -169,7 +175,8 @@ class AccountStream {
         headers: () => (this.members.values().next().value ?? first).headers(),
       },
       {
-        onConnected: (up, cause) => publish({ up, revision: notice.revision + Number(up) }, cause),
+        onConnected: (up, cause) =>
+          publish({ up, revision: notice.revision + Number(up && this.last !== undefined) }, cause),
         onAdvanced: (head) => publish({ head }),
         onStateChanged: () => publish({ revision: notice.revision + 1 }),
       },

@@ -57,7 +57,7 @@ test("#given five memories #when the service allows two streams #then one reques
     expect(requests).toBe(1)
     await delivered.promise
     expect(heads.size).toBe(5)
-    expect([...states.values()]).toEqual([2, 2, 2, 2, 2])
+    expect([...states.values()]).toEqual([1, 1, 1, 1, 1])
   } finally {
     for (const stop of stops) stop()
     await server.stop(true)
