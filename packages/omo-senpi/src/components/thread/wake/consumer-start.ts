@@ -68,7 +68,7 @@ export async function startDeliveryConsumer(input: ConsumerStartInput): Promise<
   input.onConsumer?.(consumer)
   let started: ConsumerStart
   try {
-    started = await consumer.start()
+    started = await consumer.start("deferSettlement")
   } catch (error) {
     consumer.stop()
     port.close?.()
@@ -101,7 +101,10 @@ export async function startDeliveryConsumer(input: ConsumerStartInput): Promise<
     input.onClosed?.()
   })
   try {
+    // List once after subscribing. Inbound records already have their own admission and wake path.
+    const sessions = await consumer.settleExpiredIntake()
     await runPendingSweep({
+      sessions,
       store: input.store,
       admitIntake,
       wake: input.wake,
@@ -121,7 +124,7 @@ export async function startDeliveryConsumer(input: ConsumerStartInput): Promise<
     // The rows the sweep settled (refused, or closed under them) leave their marks drained: the service is told now, so
     // a settled mark is not handed back at the next start (#14273). A report that fails is retried at the next drain.
     await consumer
-      .reportDrained()
+      .reportMarks()
       .catch((error: unknown) =>
         input.log(
           `thread wake: drained marks not reported after the sweep: ${error instanceof Error ? error.message : String(error)}`,

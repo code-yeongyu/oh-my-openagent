@@ -1,8 +1,10 @@
 import type { IntakeAdmission } from "../gateway/drain"
+import type { OpenIntakeSession } from "../gateway/session-wait-types"
 import type { GatewayStore } from "../gateway/store"
 import { settleClosedIntake } from "./closed-intake"
 
 export type PendingSweepOptions = {
+  readonly sessions: readonly OpenIntakeSession[]
   readonly store: GatewayStore
   readonly admitIntake: (device: string) => Promise<IntakeAdmission>
   readonly wake: (durableId: string) => Promise<void>
@@ -36,7 +38,7 @@ export async function runPendingSweep(options: PendingSweepOptions): Promise<voi
     }
     return answer
   }
-  for (const session of await store.intakeMarks.openSessions()) {
+  for (const session of options.sessions) {
     const { closed_at: closedAt, retired_at: retiredAt } = options.closure(session.durable_id)
     if (
       (closedAt !== undefined || retiredAt !== undefined) &&

@@ -12,6 +12,7 @@ import { parentPort } from "node:worker_threads"
 import { CONNECTION_LOST_CODE, connectionLost, isSqliteIoError, watchWalFiles } from "./connection-lost"
 import { OPEN_STATES, WAKE_LEASE_MS } from "./constants"
 import { lockWaitExceeded } from "./lock-wait"
+import { OPEN_INTAKE_SQL } from "./open-intake-sql"
 import { gatewayDatabasePath, gatewayRootDirectory, gatewayWakeMarkerPath } from "./paths"
 import { isClaimantDead, processStartTime } from "./process-identity"
 import { GatewaySchemaVersionError } from "./schema"
@@ -719,7 +720,6 @@ function sessionWorkOf(ctx: ops.StoreContext, request: WaitKey): SessionWork {
 
 type MarkNow = { readonly now: number }
 
-const MARK_DEVICE = "json_extract(envelope, '$.provenance.device')"
 /** The intake rows of one (sender device, session) pair: their ledger id is `device:<attested device>/<sender's id>`. */
 const MARK_PAIR_ROWS = `target_durable_id = ? AND ledger_id IS NOT NULL AND substr(ledger_id, 1, length(?)) = ?`
 const markPairParams = (pair: IntakePair): readonly string[] => {
@@ -810,8 +810,7 @@ async function drainedMark(
 async function openIntakeSessions(ctx: ops.StoreContext): Promise<OpenIntakeSession[]> {
   const rows = ctx.sql.all(
     ["target_durable_id", "device", "state", "admitted_by", "ledger_id"],
-    `SELECT target_durable_id, ${MARK_DEVICE} AS device, state, admitted_by, ledger_id FROM deliveries
-     WHERE state IN ${OPEN_STATES}`,
+    OPEN_INTAKE_SQL,
     [],
     "target_durable_id",
   )

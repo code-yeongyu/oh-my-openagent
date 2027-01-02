@@ -20,6 +20,10 @@ import { continuationSteerMutations } from "./ulw-loop-continuation-steer-mutati
 
 // #17383: Change one transition at a time. Require both the property and the action that exposes the fault.
 const faults = {
+  "consumer-start-scan": [
+    ['phase = "sweeping";', 'scans += 1; phase = "sweeping";', "oneScanPerStart", "settleListed"],
+    ['phase !== "down" && phase !== "listing"', 'phase === "up"', "noSessionIsMissed", "sweepListed"],
+  ],
   ...computerDesktopMutations,
   "omo-native-bundled-shell": bundledShellMutations,
   "bundled-shell-session-loss": sessionLossMutations,

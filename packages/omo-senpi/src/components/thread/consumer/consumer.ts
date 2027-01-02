@@ -1,4 +1,5 @@
 import { GatewayMigrationError } from "../gateway/store-ops"
+import type { OpenIntakeSession } from "../gateway/session-wait-types"
 import type { GatewayStore } from "../gateway/store"
 import type { IntakeOutcome, IntakeRecord } from "../gateway/types"
 import { findDiskSessions } from "../address-book"
@@ -33,7 +34,7 @@ export type DeliveryConsumerOptions = {
 }
 
 export type DeliveryConsumer = {
-  readonly start: () => Promise<ConsumerStart>
+  readonly start: (mode?: "deferSettlement") => Promise<ConsumerStart>
   /** From this start's acknowledgement until the consumer stops: the service hands this consumer its deliveries. */
   readonly serving: () => boolean
   /** One `delivery.drained` report per marked pair whose intake rows are all applied (the newest answered command id). */
@@ -96,14 +97,17 @@ function intakeRefusal(refusal: Extract<IntakeOutcome, { kind: "refused" }>): Re
  * answered from the row; only after the answer does the consumer ask whether the sender is still admitted, and only a
  * yes wakes the session. A no settles the row refused. The pending list is reported after every declaration.
  */
-export function createDeliveryConsumer(options: DeliveryConsumerOptions): DeliveryConsumer {
+export function createDeliveryConsumer(options: DeliveryConsumerOptions): DeliveryConsumer & {
+  readonly settleExpiredIntake: () => Promise<readonly OpenIntakeSession[]>
+  readonly reportMarks: () => Promise<void>
+} {
   const { store, port } = options
-  const follow = new Set<Promise<void>>()
+  const follow = new Set<Promise<unknown>>()
   let marksKept = true
   let serving = false
   let unsubscribe: (() => void)[] = []
 
-  const track = (work: Promise<void>): void => {
+  const track = (work: Promise<unknown>): void => {
     const settled = work.catch((error: unknown) => options.onError?.(error))
     follow.add(settled)
     void settled.finally(() => follow.delete(settled))
@@ -144,11 +148,13 @@ export function createDeliveryConsumer(options: DeliveryConsumerOptions): Delive
       Math.max(ms, 0),
     )
   }
-  const settleExpiredIntake = async (): Promise<void> => {
+  const settleExpiredIntake = async (): Promise<readonly OpenIntakeSession[]> => {
     const pass = ++generation
     passes++
     try {
-      await settlePass(pass)
+      const sessions = await store.intakeMarks.openSessions()
+      await settlePass(pass, sessions)
+      return sessions
     } catch (error) {
       // The older passes deferred to this one, so a failure here with nothing armed would leave no timer: retry later.
       if (pass === generation && cancelDeadline === undefined) arm(SETTLE_RETRY_MS)
@@ -157,10 +163,10 @@ export function createDeliveryConsumer(options: DeliveryConsumerOptions): Delive
       passes--
     }
   }
-  const settlePass = async (pass: number): Promise<void> => {
+  const settlePass = async (pass: number, sessions: readonly OpenIntakeSession[]): Promise<void> => {
     const now = store.now()
     let next = Number.POSITIVE_INFINITY
-    for (const session of await store.intakeMarks.openSessions()) {
+    for (const session of sessions) {
       const expired: { readonly sender: string; readonly delivery_id: string }[] = []
       for (const row of await store.list({ target_durable_id: session.durable_id, states: ["queued"] })) {
         if (row.state !== "queued" || row.ledger_id?.startsWith(`${row.sender}/`) !== true) continue
@@ -189,6 +195,9 @@ export function createDeliveryConsumer(options: DeliveryConsumerOptions): Delive
 
   const reportDrained = async (): Promise<void> => {
     await settleExpiredIntake()
+    await reportMarks()
+  }
+  const reportMarks = async (): Promise<void> => {
     // The refusal notices are best-effort and each may wait on a slow peer, so they run beside the drained report,
     // never ahead of it: startup and the service's marks do not wait on another device (#14623 review M3).
     const send = port.notice
@@ -378,7 +387,9 @@ export function createDeliveryConsumer(options: DeliveryConsumerOptions): Delive
 
   return {
     serving: () => serving,
-    start: async () => {
+    settleExpiredIntake,
+    reportMarks,
+    start: async (mode) => {
       try {
         await store.identity()
       } catch (error) {
@@ -413,7 +424,7 @@ export function createDeliveryConsumer(options: DeliveryConsumerOptions): Delive
       }
       serving = true
       await reportPending()
-      track(settleExpiredIntake())
+      if (mode !== "deferSettlement") track(settleExpiredIntake())
       return "serving"
     },
     reportDrained,

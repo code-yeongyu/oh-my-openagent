@@ -618,3 +618,32 @@ describe("the wake's process scope", () => {
     await running?.stop()
   })
 })
+
+test("#given repeated short connections #when each drops #then retries back off to a cap and reset after stable service", async () => {
+  const agentDir = tempDir("omo-wake-runtime-")
+  const store = openStore(agentDir)
+  let now = 0
+  let service = createFakeDeliveryService({ admitted: true })
+  const delays: number[] = []
+  let retry: (() => void) | undefined
+  const running = start(agentDir, {
+    store: { ...store, now: () => now },
+    deliveries: async () => service.port,
+    schedule: (run, ms) => {
+      delays.push(ms)
+      retry = run
+      return () => undefined
+    },
+  })
+  await running?.ready
+  for (const lifetime of [1, 1, 1, 1, 1, 1, 301]) {
+    now += lifetime * 1_000
+    service.drop()
+    await service.port.closed
+    service = createFakeDeliveryService({ admitted: true })
+    retry?.()
+    await running?.admitIntake("device-b")
+  }
+  await running?.stop()
+  expect(delays).toEqual([20_000, 40_000, 80_000, 160_000, 300_000, 300_000, 20_000])
+})
