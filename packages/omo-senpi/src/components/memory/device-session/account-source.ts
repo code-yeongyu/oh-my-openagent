@@ -14,6 +14,8 @@ import {
   KeychainApprovalPendingError,
   quietNotice,
   serviceOrigin,
+  SessionEnded,
+  signInHint,
   SignInError,
 } from "@oh-my-opencode/account-core"
 import { randomUUID } from "node:crypto"
@@ -87,9 +89,20 @@ const base64url = (base64: string): string => Buffer.from(base64, "base64").toSt
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
+/** A non-2xx account read, carrying its status so a 401 is told apart from a passing failure. */
+class AccountReadRefused extends Error {
+  constructor(
+    readonly status: number,
+    what: string,
+  ) {
+    super(`memory sync: the ${what} read failed (${status})`)
+    this.name = "AccountReadRefused"
+  }
+}
+
 async function accountIdOf(api: string, token: string, doFetch: typeof fetch): Promise<string> {
   const response = await doFetch(`${api}/v1/me`, { headers: syncRequestHeaders(token) })
-  if (!response.ok) throw new Error(`memory sync: the account read failed (${response.status})`)
+  if (!response.ok) throw new AccountReadRefused(response.status, "account")
   const body: unknown = await response.json()
   const account = isRecord(body) ? body["account"] : undefined
   const id = isRecord(account) ? account["id"] : undefined
@@ -100,7 +113,7 @@ async function accountIdOf(api: string, token: string, doFetch: typeof fetch): P
 /** The service device this token authenticates: the one row the device list marks current. */
 async function currentDeviceOf(api: string, token: string, doFetch: typeof fetch): Promise<string | null> {
   const response = await doFetch(`${api}/v1/devices`, { headers: syncRequestHeaders(token) })
-  if (!response.ok) throw new Error(`memory sync: the device read failed (${response.status})`)
+  if (!response.ok) throw new AccountReadRefused(response.status, "device")
   return currentServiceDevice(await response.json())
 }
 
@@ -147,6 +160,12 @@ export function createCliAccountSource(options: {
     }
   // The generation whose credential was last offered to the device service: one re-adopt per sign-in, not per resolve.
   let offered: string | undefined
+  // #18141: the stored sign-in the service refused even after one refresh, keyed by its tokens.
+  // While the stored sign-in is that one, resolve asks the service nothing and says nothing more;
+  // a new sign-in carries different tokens and resolves normally, without a restart.
+  let endedSignIn: string | undefined
+  const signInKey = (current: Credentials): string =>
+    [current.credentialGeneration ?? "", current.device.id, current.accessToken, current.refreshToken].join("\u0000")
   // A keychain waiting for its approval dialog is not a signed-out device: sync defers this pass and retries.
   return async () => {
     try {
@@ -205,14 +224,57 @@ export function createCliAccountSource(options: {
     const generation = initial.credentialGeneration
     const sameGeneration = (current: Credentials): boolean =>
       sameKeys(current, initial) && current.credentialGeneration === generation
+    if (endedSignIn !== undefined && endedSignIn === signInKey(initial)) return null
+    const readAccount = async (token: string): Promise<string | null> => {
+      const account = await accountIdOf(api, token, doFetch)
+      // The token must authenticate the captured device; another generation's reply is discarded, never persisted.
+      return (await currentDeviceOf(api, token, doFetch)) === initial.device.id ? account : null
+    }
+    // #18141: a 401 is a definite answer for this token, so it is answered by ONE refresh. A new
+    // token refused as well, a refresh the service ends, or no new token at all ends the sign-in:
+    // one line for the person, then nothing is asked until the stored sign-in changes. A failure
+    // that can pass (no network, 5xx, 429) keeps throwing into the caller's growing pause.
+    const endSignIn = async (): Promise<null> => {
+      const stored = await session.update(async (current) =>
+        current !== null && sameGeneration(current) ? current : null,
+      )
+      if (stored !== null) endedSignIn = signInKey(stored)
+      active?.abort.abort()
+      active = undefined
+      options.logger?.warn(
+        `memory sync: the account service refused this sign-in, so memory sync is off. ${signInHint("again")}`,
+      )
+      return null
+    }
     let accountId: string
     try {
       const token = await session.accessToken(sameGeneration)
-      accountId = await accountIdOf(api, token, doFetch)
-      // The token must authenticate the captured device; another generation's reply is discarded, never persisted.
-      if ((await currentDeviceOf(api, token, doFetch)) !== initial.device.id) return null
+      try {
+        const read = await readAccount(token)
+        if (read === null) return null
+        accountId = read
+      } catch (error) {
+        if (!(error instanceof AccountReadRefused) || error.status !== 401) throw error
+        let refreshed: string
+        try {
+          refreshed = await session.refreshAccessToken(sameGeneration, token)
+        } catch (refreshError) {
+          if (refreshError instanceof SessionEnded) return endSignIn()
+          throw refreshError
+        }
+        if (refreshed === token) return endSignIn()
+        try {
+          const read = await readAccount(refreshed)
+          if (read === null) return null
+          accountId = read
+        } catch (retryError) {
+          if (retryError instanceof AccountReadRefused && retryError.status === 401) return endSignIn()
+          throw retryError
+        }
+      }
     } catch (error) {
       if (error instanceof CredentialIdentityChanged) return null
+      if (error instanceof SessionEnded) return endSignIn()
       throw error
     }
     credentials = await session.update(async (current) => {
