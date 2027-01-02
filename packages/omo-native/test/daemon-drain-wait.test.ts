@@ -22,8 +22,8 @@ async function drainWithStatus(status: (elapsed: number) => EngineResult) {
   const live = endpoint(join(agentDir, "rpc.sock"), { claimsLive: 1 })
   const stdout = capture()
   let clock = 0
-  const engine = scriptedEngine((args) => {
-    if (args.includes("--all")) return { exitCode: 0, stdout: JSON.stringify({ endpoints: [live] }) }
+  const engine = scriptedEngine((args, call) => {
+    if (args.includes("--all")) return { exitCode: 0, stdout: JSON.stringify({ endpoints: call === 1 ? [live] : [] }) }
     if (args[1] === "stop") return { exitCode: 0, stdout: JSON.stringify({ action: "drained" }) }
     return status(clock)
   })
@@ -84,9 +84,9 @@ describe("omo daemon drain wait ownership evidence", () => {
       }),
       generations: [],
     }
-    const engine = scriptedEngine((args) =>
+    const engine = scriptedEngine((args, call) =>
       args.includes("--all")
-        ? { exitCode: 0, stdout: JSON.stringify({ endpoints: [drained] }) }
+        ? { exitCode: 0, stdout: JSON.stringify({ endpoints: call === 1 ? [drained] : [] }) }
         : { exitCode: 3, stdout: JSON.stringify({ action: "refuse", reason: "drain_unsupported" }) },
     )
     const stdout = capture()
@@ -122,7 +122,7 @@ describe("omo daemon drain wait ownership evidence", () => {
     }
     let polls = 0
     const engine = scriptedEngine((args) => {
-      if (args.includes("--all")) return { exitCode: 0, stdout: JSON.stringify({ endpoints: [live] }) }
+      if (args.includes("--all")) return { exitCode: 0, stdout: JSON.stringify({ endpoints: polls < 2 ? [live] : [] }) }
       if (args[1] === "stop") {
         return { exitCode: 3, stdout: JSON.stringify({ action: "refuse", reason: "drain_unsupported" }) }
       }
@@ -174,7 +174,8 @@ describe("omo daemon drain wait ownership evidence", () => {
     }
     let polls = 0
     const engine = scriptedEngine((args) => {
-      if (args.includes("--all")) return { exitCode: 3, stdout: JSON.stringify({ endpoints: [claimed] }) }
+      if (args.includes("--all"))
+        return { exitCode: 3, stdout: JSON.stringify({ endpoints: polls < 2 ? [claimed] : [] }) }
       if (args[1] === "stop") {
         return { exitCode: 3, stdout: JSON.stringify({ action: "refuse", reason: "unknown_owner" }) }
       }

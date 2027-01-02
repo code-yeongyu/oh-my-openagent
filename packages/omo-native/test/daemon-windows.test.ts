@@ -215,6 +215,7 @@ describe("Windows daemon inventory and confirmed hard stop", () => {
     let polls = 0
     const r = await run([...force, "--wait", "--json"], [host], (args) => {
       if (args[1] === "stop") return reply(stopped([old, current]))
+      if (args.includes("--all")) return reply({ endpoints: polls < 3 ? [host] : [] }, 3)
       polls++
       if (polls === 1) return reply({ ...host, reachable: false, generations: [old] }, 3)
       if (polls === 2) return reply({ ...host, reachable: false, generations: [], claims_live: 1 }, 3)
@@ -276,6 +277,7 @@ describe("Windows daemon inventory and confirmed hard stop", () => {
     let polls = 0
     const r = await run([...force, "--wait", "--json"], [host], (args) => {
       if (args[1] === "stop") return reply(stopped([]))
+      if (args.includes("--all")) return reply({ endpoints: polls === 1 ? [] : [host] }, 3)
       polls++
       return reply({ ...host, reachable: false, generations: [], claims_live: 0 }, 3)
     })
@@ -288,7 +290,9 @@ describe("Windows daemon inventory and confirmed hard stop", () => {
     const r = await run([...force, "--wait", "--json"], [host], (args) =>
       args[1] === "stop"
         ? reply(stopped([old]))
-        : reply({ ...host, reachable: false, generations: [], claims_live: 0 }, 3),
+        : args.includes("--all")
+          ? reply({ endpoints: [] }, 3)
+          : reply({ ...host, reachable: false, generations: [], claims_live: 0 }, 3),
     )
     expect(r.code).toBe(0)
     expect(JSON.parse(r.out).endpoints[0]).toMatchObject({ socket: one, state: "exited" })

@@ -198,7 +198,8 @@ describe("omo daemon endpoint lifecycle", () => {
     })
     let polls = 0
     const engine = scriptedEngine((args) => {
-      if (args.includes("--all")) return { exitCode: 0, stdout: JSON.stringify({ endpoints: [initial] }) }
+      if (args.includes("--all"))
+        return { exitCode: 0, stdout: JSON.stringify({ endpoints: polls < 3 ? [initial] : [] }) }
       if (args[1] === "stop") return { exitCode: 0, stdout: JSON.stringify({ action: "drained" }) }
       polls += 1
       if (polls < 3) {

@@ -9,6 +9,7 @@ const engineRpcProtocol = import.meta.resolve("@code-yeongyu/senpi/rpc-protocol"
 async function stop({ releaseAt = Infinity, timeout = "30", env = {}, reachable = true } = {}) {
   let clock = 0
   let pauses = 0
+  let stopped = false
   let output = ""
   const live = {
     socket: "/tmp/omo-stop-budget.sock",
@@ -19,8 +20,14 @@ async function stop({ releaseAt = Infinity, timeout = "30", env = {}, reachable 
   }
   const engine = {
     run(args) {
-      if (args.includes("--all")) return { exitCode: 0, stdout: JSON.stringify({ endpoints: [live] }) }
-      if (args[1] === "stop") return { exitCode: 0, stdout: JSON.stringify({ action: "stopped" }) }
+      if (args.includes("--all")) {
+        const endpoints = stopped && clock >= releaseAt ? [] : [live]
+        return { exitCode: 0, stdout: JSON.stringify({ endpoints }) }
+      }
+      if (args[1] === "stop") {
+        stopped = true
+        return { exitCode: 0, stdout: JSON.stringify({ action: "stopped" }) }
+      }
       return {
         exitCode: 0,
         stdout: JSON.stringify({

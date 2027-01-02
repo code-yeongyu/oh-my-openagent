@@ -316,9 +316,21 @@ export async function runCompiledLauncher(
   }
   if (command === "daemon") {
     const { runDaemonCommand } = await import("./bin/lib/daemon.js")
+    const { waitingHostCall } = await import("./bin/lib/waiting-host-call.js")
     const { compiledRollbackMigration } = await import("./compiled-rollback")
     const outcome = await runDaemonCommand(args.slice(1), {
-      engine,
+      engine: {
+        ...engine,
+        runWaiting(
+          engineArgs: string[],
+          options: {
+            env: Record<string, string | undefined>
+            wait: Parameters<typeof waitingHostCall>[2]
+          },
+        ) {
+          return waitingHostCall(engineArgs, adoptedTrustLaunchEnvironment(options.env), options.wait)
+        },
+      },
       migration: compiledRollbackMigration(),
       pluginRoot: join(execDir, "plugin"),
       agentDir: canonicalAgentDir(),

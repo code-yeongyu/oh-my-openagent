@@ -1,5 +1,6 @@
 import { confirmableForceStop, forceResult, forceStop } from "./daemon-force-stop.js"
 import { hasOwners, inventoryIssue, ownershipEvidence } from "./daemon-inventory.js"
+import { finalInventory, stopBudget } from "./daemon-wait.js"
 
 function failure(code, message, endpoints = []) {
   return {
@@ -23,9 +24,10 @@ function answer(endpoints) {
     : failure("foreign_live_owner", "Not all hosts could be stopped.", endpoints)
 }
 
-function normalStop(host, row, input) {
+async function normalStop(host, row, input) {
   const { socket } = row
-  const { exitCode, body } = host.stop({ socket, ...(input.drain && { drain: true }) })
+  const { exitCode, body, timedOut } = await host.stop({ socket, ...(input.drain && { drain: true }) })
+  if (timedOut) return { socket, outcome: "timeout", summary: "stop call timed out" }
   const reason = body?.action === "refuse" ? body.reason : body?.action
   if (!input.wait) {
     if (exitCode !== 0 || body?.action === "refuse") {
@@ -51,14 +53,13 @@ function timeoutSummary(status) {
   return `still live (pid ${pid}, ${status.sessions?.total ?? 0} sessions, ${status.claims_live} claims)`
 }
 
-async function waitForExit(ports, row, input, signal, until) {
-  const { clock, host } = ports
-  const deadline = until ?? clock.now() + (input.deadline_ms ?? 600_000)
+async function waitForExit(clock, row, input, signal, budget) {
   let polls = 0
   let latest
-  while (!signal?.aborted && clock.now() <= deadline) {
-    const { body, exitCode } = host.status({ socket: row.socket })
+  while (!signal?.aborted && budget.remaining() > 0) {
+    const { body, exitCode, timedOut } = await budget.host.status({ socket: row.socket })
     polls++
+    if (timedOut) return { ...row, outcome: "timeout", polls, summary: "status call timed out" }
     latest = (exitCode === 0 || exitCode === 3) && ownershipEvidence(body) ? body : undefined
     if (latest) {
       if (input.force) {
@@ -68,7 +69,7 @@ async function waitForExit(ports, row, input, signal, until) {
         return { socket: row.socket, outcome: "drained", polls }
       }
     }
-    const remaining = deadline - clock.now()
+    const remaining = budget.remaining()
     if (remaining <= 0 || signal?.aborted) break
     await clock.sleep(Math.min(250, remaining), signal)
   }
@@ -84,16 +85,14 @@ async function stopAll(ports, input, signal) {
   ) {
     return failure("invalid_arguments", "Choose drain or force and a positive deadline.")
   }
-  const { host } = ports
   const endpoints = []
   const cancelled = () => failure("cancelled", "Stopped waiting for hosts.", endpoints)
   if (signal?.aborted) return cancelled()
-  // An explicit SDK deadline bounds the whole call. The legacy CLI grants
-  // each host its own stop budget, including the supervisor's shutdown grace.
-  const until =
-    ports.perHostBudget || input.deadline_ms === undefined ? undefined : ports.clock.now() + input.deadline_ms
-  const { body, exitCode } = host.status({ all: true, include_workers: true })
+  const budget = stopBudget(ports, input, signal)
+  let current = budget.begin()
+  const { body, exitCode, timedOut } = await current.host.status({ all: true, include_workers: true })
   if (signal?.aborted) return cancelled()
+  if (timedOut) return failure("timeout", "Host inventory timed out.")
   // Only the old, unawaited CLI invocation supported a pre-inventory engine.
   if (ports.legacy && !input.force && !input.wait && (exitCode === 2 || !Array.isArray(body?.endpoints))) {
     const legacy = ports.legacy(input)
@@ -101,31 +100,44 @@ async function stopAll(ports, input, signal) {
   }
   const problem = inventoryIssue(exitCode, body?.endpoints, input.force)
   if (problem) return failure("foreign_live_owner", problem)
+  const pending = []
   for (const row of body.endpoints) {
     if (signal?.aborted) return cancelled()
-    if (until !== undefined && ports.clock.now() >= until)
-      return failure("timeout", "Host stop deadline passed.", endpoints)
+    if (!input.wait && budget.expired()) return failure("timeout", "Host stop deadline passed.", endpoints)
     if (input.force) {
-      endpoints.push(forceStop(host, row))
+      current = budget.begin()
+      const result = await forceStop(current.host, row)
+      if (input.wait && (result.stopped?.length || confirmableForceStop(result))) {
+        pending.push({ index: endpoints.length, available: current.remaining() })
+      }
+      endpoints.push(result)
       continue
     }
     if (row.endpoint_kind === "tui" || !row.socket || (!row.reachable && !hasOwners(row))) continue
-    const request = normalStop(host, row, input)
+    current = budget.begin()
+    const request = await normalStop(current.host, row, input)
     endpoints.push(
-      input.wait && request.outcome === "requested" ? await waitForExit(ports, request, input, signal, until) : request,
+      input.wait && request.outcome === "requested"
+        ? await waitForExit(ports.clock, request, input, signal, current)
+        : request,
     )
   }
   // On a hard stop dispatch to *every* endpoint before waiting on any. A clean
   // stop-all ledger is confirmed even when a generation exited before the stop.
-  if (input.force && input.wait) {
-    for (const [index, row] of endpoints.entries()) {
-      if (signal?.aborted) return cancelled()
-      if (row.stopped?.length || confirmableForceStop(row)) {
-        endpoints[index] = await waitForExit(ports, row, input, signal, until)
-      }
-    }
+  for (const { index, available } of pending) {
+    if (signal?.aborted) return cancelled()
+    current = budget.begin(available)
+    endpoints[index] = await waitForExit(ports.clock, endpoints[index], input, signal, current)
   }
-  return signal?.aborted ? cancelled() : answer(endpoints)
+  if (signal?.aborted) return cancelled()
+  if (
+    !input.wait ||
+    !endpoints.some((row) => row.outcome !== "terminal") ||
+    endpoints.some((row) => !completed.has(row.outcome))
+  )
+    return answer(endpoints)
+  const checked = await finalInventory(current.host, endpoints)
+  return signal?.aborted ? cancelled() : answer(checked)
 }
 
 /** @returns {Required<Pick<import("./daemon-contract").NamespaceCore<"daemon">, "stopAll">>} */

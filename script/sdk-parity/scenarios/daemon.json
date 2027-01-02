@@ -764,6 +764,7 @@
             "all": true,
             "include_workers": true
           },
+          "count": 2,
           "result": {
             "endpoints": [
               {
@@ -797,6 +798,18 @@
           }
         },
         {
+          "port": "host",
+          "op": "status",
+          "args": {
+            "all": true,
+            "include_workers": true
+          },
+          "count": 2,
+          "result": {
+            "endpoints": []
+          }
+        },
+        {
           "port": "clock",
           "op": "sleep",
           "count": 0
@@ -819,6 +832,7 @@
             "all": true,
             "include_workers": true
           },
+          "count": 2,
           "result": {
             "endpoints": [
               {
@@ -847,6 +861,18 @@
             "socket": "/agent/rpc/rpc.sock"
           },
           "count": 2
+        },
+        {
+          "port": "host",
+          "op": "status",
+          "args": {
+            "all": true,
+            "include_workers": true
+          },
+          "count": 2,
+          "result": {
+            "endpoints": []
+          }
         },
         {
           "port": "clock",

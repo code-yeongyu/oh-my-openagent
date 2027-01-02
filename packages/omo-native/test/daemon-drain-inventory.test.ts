@@ -21,8 +21,8 @@ async function stopAll(status: EngineResult, wait = true) {
   roots.push(root)
   const stdout = capture()
   const stderr = capture()
-  const engine = scriptedEngine((args) => {
-    if (args.includes("--all")) return status
+  const engine = scriptedEngine((args, call) => {
+    if (args.includes("--all")) return call === 1 ? status : inventory(3, dead, { endpoint_kind: "tui" })
     if (args[1] === "status") return { exitCode: 3, stdout: JSON.stringify({ ...dead, socket: host.socket }) }
     if (args.includes("--socket")) {
       return { exitCode: 3, stdout: JSON.stringify({ action: "refuse", reason: "drain_unsupported" }) }

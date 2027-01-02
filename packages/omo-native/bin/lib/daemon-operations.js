@@ -179,6 +179,7 @@ function forceSummary(row) {
   const parts = [
     row.state,
     row.reason,
+    row.summary !== row.reason ? row.summary : undefined,
     row.detail,
     pids(row.exited ? "exited PIDs" : "signalled PIDs", row.stopped),
     pids("unproven", row.unproven),
@@ -191,7 +192,7 @@ function forceSummary(row) {
   return `${row.socket ?? "no endpoint address"}: ${parts.filter(Boolean).join("; ")}`
 }
 
-function stopSummary(row, wait) {
+function stopSummary(row) {
   switch (row.outcome) {
     case "requested":
       return `${row.socket}: requested (not awaited)`
@@ -202,7 +203,7 @@ function stopSummary(row, wait) {
     case "timeout":
       return `${row.socket}: TIMEOUT: ${row.summary}`
     case "refused":
-      return `${row.socket}: refused${wait ? "" : ` (${row.reason})`}`
+      return `${row.socket ?? "no endpoint address"}: refused${row.reason ? ` (${row.reason})` : ""}`
   }
 }
 
@@ -216,6 +217,7 @@ export async function runStopAll(options) {
       env,
       agentDir,
       (text) => stderr.write(text),
+      engine.runWaiting,
     ),
     clock: { now, sleep: pause },
     perHostBudget: true,
@@ -238,7 +240,7 @@ export async function runStopAll(options) {
     if (options.json) stdout.write(`${JSON.stringify({ endpoints })}\n`)
     else stdout.write(`${endpoints.map(forceSummary).join("\n") || "No engine hosts to stop."}\n`)
   } else {
-    for (const row of ledger.endpoints) stdout.write(`${stopSummary(row, wait)}\n`)
+    for (const row of ledger.endpoints) stdout.write(`${stopSummary(row)}\n`)
   }
   return result.kind === "ok" ? DAEMON_EXIT.ok : DAEMON_EXIT.notRunning
 }

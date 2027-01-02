@@ -121,7 +121,10 @@ describe("omo daemon lifecycle over a mixed fixture", () => {
     const f = fixture()
     let stopped = false
     const engine = scriptedEngine((args) => {
-      if (statusAll(args)) return { exitCode: 0, stdout: JSON.stringify({ endpoints: f.endpoints }) }
+      if (statusAll(args)) {
+        const endpoints = stopped ? [f.liveTui, f.deadTui] : f.endpoints
+        return { exitCode: 0, stdout: JSON.stringify({ endpoints }) }
+      }
       if (args[1] === "stop") {
         stopped = true
         return { exitCode: 0, stdout: JSON.stringify({ action: "drain", pid: 11 }) }

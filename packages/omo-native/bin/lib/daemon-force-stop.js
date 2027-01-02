@@ -11,7 +11,7 @@ export function confirmableForceStop(row) {
   return row.action === "stopped_all" && row.exitCode === 0 && row.unproven?.length === 0 && !row.denied?.length
 }
 
-export function forceStop(host, row) {
+export async function forceStop(host, row) {
   const { socket } = row
   const ownership = endpointOwnership(row)
   if (ownership === "stale" || ownership === "terminal") return { socket, outcome: ownership }
@@ -22,7 +22,8 @@ export function forceStop(host, row) {
   if (!socket || !live.length || !live.every(validGeneration)) {
     return { socket, outcome: "unproven", reason: "unknown_owner", unproven: live }
   }
-  const { exitCode, body } = host.stop({ socket, all: true, force: true })
+  const { exitCode, body, timedOut } = await host.stop({ socket, all: true, force: true })
+  if (timedOut) return { socket, outcome: "timeout", summary: "stop call timed out" }
   const { action, reason, detail, probe, registration, diagnosis, inventory, stopped, unproven, denied } = body ?? {}
   const facts = { socket, action, reason, detail, probe, registration, diagnosis, inventory, exitCode }
   if (action === "refuse" && stopped === undefined) return { ...facts, outcome: "refused" }
