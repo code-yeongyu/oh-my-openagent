@@ -16,11 +16,11 @@ export const a = "reference/a.md",
 export const before = note("Friday handoff.\nKeep.")
 export const after = note("Keep.")
 async function prepareSave(
-  op: "rename" | "cut" | "delete" | "append" | "append-three" = "cut",
+  op: "rename" | "cut" | "mixed" | "delete" | "append" | "append-three" = "cut",
   kind: "dream" | "reflection" = "dream",
   crlf = false,
 ) {
-  const transfer = kind === "dream" && (op === "cut" || op === "delete")
+  const transfer = kind === "dream" && (op === "cut" || op === "mixed" || op === "delete")
   const archive = note("Handoff history.")
   const tree = await linkFixture({
     [a]: before,
@@ -41,10 +41,10 @@ async function prepareSave(
   else if (op === "delete") await git(tree.dir, "rm", "-q", a)
   else if (op === "append-three") {
     for (const path of [a, b, z]) await put(tree.dir, path, before + "Extra.\n")
-  } else await put(tree.dir, a, op === "cut" ? after : before + "Extra.\n")
+  } else await put(tree.dir, a, op === "cut" ? after : op === "mixed" ? after + "Extra.\n" : before + "Extra.\n")
   // Both original copies count. Move the cut lines to z so b stays outside
   // the publication plan and the editor can still change it independently.
-  if (transfer) await put(tree.dir, z, archive + (op === "cut" ? "Friday handoff.\n" : "Friday handoff.\nKeep.\n"))
+  if (transfer) await put(tree.dir, z, archive + (op !== "delete" ? "Friday handoff.\n" : "Friday handoff.\nKeep.\n"))
   await commitAll(tree.dir, "Tidy")
   const validated = await validateCompletion(tree, tree.baseSha, tree.exec, { kind })
   if (validated.status !== "valid") throw new Error(JSON.stringify(validated))

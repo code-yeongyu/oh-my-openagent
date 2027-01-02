@@ -2,7 +2,7 @@ import { linkOrCopy } from "../locks/publish"
 import { randomUUID } from "node:crypto"
 import { union } from "./worktree-publication-prepare"
 import { dirname, join } from "node:path"
-import { existsSync, mkdir, readFile, rename, unlink, writeFile } from "../fs/resilient"
+import { existsSync, mkdir, readFile, rename, writeFile } from "../fs/resilient"
 import { assertSafeParents, errorCode } from "../git/path-state-files"
 import {
   inspect,
@@ -46,24 +46,11 @@ export async function restoreVacancies(tree: PublicationTarget, kept: string, pl
       // A copied placement has its own inode. A new path already carrying all
       // the lines needs no more additions. The cut still requires exact bytes.
       const live = dest && !placed ? await readFile(join(tree.parent.dir, path)) : undefined
-      if (!before) {
-        if (placed || (live && union(await readFile(source), live) === live)) await finish(tree, kept, path, pass)
-        else await unlink(source)
-      } else {
-        const returned = placed
-          ? "linked"
-          : live?.equals(await readFile(source))
-            ? "copied"
-            : await offer(tree, path, source)
-        if (!returned) await finish(tree, kept, path, pass)
-        // Remove only an extra link. An editor may still be writing into an original that has no other name.
-        else if (returned === "copied" || ((await inspect(moving, path))?.nlink ?? 0n) < 2n)
-          await finish(tree, kept, path, pass, kept + ".returned-" + randomUUID() + "-" + pass)
-        else {
-          await unlink(source)
-          tree.afterPublicationWrite?.()
-        }
-      }
+      const settled = before
+        ? !placed && !live?.equals(await readFile(source)) && !(await offer(tree, path, source))
+        : placed || (live && union(await readFile(source), live) === live)
+      // Never delete here. An editor may still be writing into the file, whatever its path holds by now.
+      await finish(tree, kept, path, pass, settled ? undefined : kept + ".returned-" + randomUUID() + "-" + pass)
     }
   }
 }
