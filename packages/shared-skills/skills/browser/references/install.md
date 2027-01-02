@@ -7,7 +7,8 @@
 | State | Meaning | Next |
 |---|---|---|
 | `ready` | CLI, daemon and a connected browser | start a session |
-| `no-cli` / `no-daemon` / `no-extension` | something is missing | `node "<skill-root>/scripts/browser-install.mjs" [--browser=<id>]` prepares everything it can for **the browser the user uses**, then prints the **single** step only the user can do (relaunch that browser and click **Enable**); relay it verbatim, wait, re-run the doctor |
+| `no-cli` / `no-extension` | the CLI is missing, or the daemon runs but sees no browser with the extension enabled | `node "<skill-root>/scripts/browser-install.mjs" [--browser=<id>]` prepares everything it can for **the browser the user uses**, then prints the **single** next step; for `no-extension` that is the one only the user can do (relaunch that browser and click **Enable**). Relay it verbatim, wait, re-run the doctor |
+| `no-daemon` | the daemon is not running; `daemon.startBlocked` (doctor or `browser-install.mjs --json`) means the host forbids it from detaching (Windows Job Object breakaway) | start the daemon: run `browser-install.mjs` (it starts it through `bsk status`); if `startBlocked` is set or the daemon still does not run, run `bsk daemon start --foreground` in a persistent background session that outlives the command. Re-run the doctor. Never ask the user to enable the extension while the daemon is down; that step comes only from `no-extension` |
 | `choose-browser` | the signals do not single out one browser (Safari/Firefox default, an idle default while another browser runs, several in use) | nothing was installed; take the browser from memory or ask the user, then `browser-install.mjs --browser=<id>` |
 | `no-browser-support` | no Chromium-family profile on this machine | say so and stop |
 | `outdated-extension` | the only connected extension is BrowserSkill 0.4.0, which leaves a "BrowserSkill" tab group in the user's browser after every task | start no session; relay the doctor's remedy (update the extension to 0.4.1 or later, delete saved "BrowserSkill" groups by hand), then re-run the doctor |
@@ -125,3 +126,13 @@ The daemon exits about ten minutes after the last browser disconnects and is not
 service, so a reboot also stops it. Both heal on the next call — `connectBrowserSkill()` starts it
 unless `BSK_AUTO_START=0` (sandboxes that reap background processes keep the daemon on the host
 and share `BSK_HOME`; see upstream's sandboxed-agents guide).
+
+On Windows, an agent host whose Job Object forbids breakaway makes a detached start fail.
+`browser-install.mjs`, which starts the daemon, reports that as `daemon.startBlocked`; the doctor does
+not start the daemon, so it reports it only when the error it sees names the refusal. Retrying
+`bsk status` or `bsk daemon start` cannot help: run `bsk daemon start --foreground` in a persistent
+background session of the host and check it with `bsk status` from a separate call.
+
+The doctor also lists the daemon's open `sessions`. Each keeps an Agent Window open. One your task did
+not start may be stale or another agent's live session: stop it with `bsk session stop <id>` only when
+you know nothing uses it (the daemon stops sessions idle for five minutes on its own).

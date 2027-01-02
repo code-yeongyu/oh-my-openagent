@@ -35,5 +35,8 @@ if (process.argv.includes("--json")) {
   console.log(
     `browsers connected: ${summary.browsersConnected.map((b) => `${b.name} ${b.version} [${b.instanceId}]${b.extensionVersion ? ` extension ${b.extensionVersion}` : ""}`).join(", ") || "none"}`,
   )
+  console.log(
+    `sessions open: ${summary.sessions.map((s) => `${s.sessionId} (browser ${s.browserInstanceId}, window ${s.agentWindowId ?? "-"}${s.createdAtMs === null ? "" : `, since ${new Date(s.createdAtMs).toISOString()}`})`).join(", ") || "none"}`,
+  )
   console.log(`\n${summary.remedy}`)
 }
