@@ -245,7 +245,11 @@ export class FactsExtractorRunner {
     if (runDir === undefined) return { status: "active" }
     const runId = basename(runDir)
     const payload: FactsPayload = { ...envelope, entries: batch }
-    if (isAborted()) return { status: "skipped" }
+    if (isAborted()) {
+      // Reservation already published "launched". No child owns the run yet.
+      await this.abandonCancelledRun(runDir, runId)
+      return { status: "skipped" }
+    }
     try {
       const cancelled = await launchFactsInProcess({
         runId,
