@@ -11,6 +11,7 @@ type Published = ScriptOmoSdk["sync"]
 type Root = OmoSdk["sync"]
 
 const pinned: readonly true[] = [
+  true satisfies Equal<ScriptOmoSdk["daemon"]["stopAll"], OmoSdk["daemon"]["stopAll"]>,
   true satisfies Equal<Published["status"], Root["status"]>,
   true satisfies Equal<Published["disable"], Root["disable"]>,
   true satisfies Equal<Published["approve"], Root["approve"]>,

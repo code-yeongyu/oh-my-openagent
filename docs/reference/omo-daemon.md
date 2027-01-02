@@ -22,6 +22,7 @@ omo daemon status [--json] [--include-workers]   # every endpoint, then a machin
 omo daemon gc [--json] [--prune-store-index]     # remove dead endpoint state and its owner sidecars
 omo daemon stop [--drain]      # the operator endpoint only
 omo daemon stop --all          # every discovered endpoint
+omo daemon stop --all --force --wait  # interrupt busy hosts across this agent directory
 omo daemon stop --drain --all --wait --timeout 600
 omo daemon handoff             # upgrade-gated handoff across every live endpoint
 omo daemon rollback-prepare [--store <dir>]... [--allow-missing-index] [--dry-run] [--json]
@@ -31,8 +32,12 @@ With `stop --all --wait`, `--timeout <seconds>` sets the per-endpoint observatio
 window (600 seconds when omitted), but can never shorten the engine's shutdown
 budget. A smaller value is raised to that budget: currently 97 seconds by default,
 including SIGTERM, SIGKILL and reap waits, and longer when
-`SENPI_RPC_CHILD_STALLED_STOP_MAX_MS` is raised. A normal stop returns as soon as its
-generations and claims end; the budget is a deadline, not a fixed delay.
+`SENPI_RPC_CHILD_STALLED_STOP_MAX_MS` is raised. The CLI bounds the first
+and the last inventory separately. Each host's stop and polls share its
+allowance. An explicit SDK `deadline_ms`
+with `wait: true` covers the entire call, starting with discovery. If an engine
+call stalls, the launcher ends that CLI child and reports a timeout. The stop
+may already have reached the host.
 
 Bare `omo` never ensures the operator daemon on `rpc.sock`. Only `run` and `handoff` can
 bring it into existence (per-session hosts are started by the task
@@ -42,6 +47,60 @@ by default, on the first prompt, at session start or only at the first spawn per
 never built. `--persistent` is still accepted and does nothing; `--foreground` exits 2,
 because the engine host always detaches. There is no `attach` subcommand any more: a terminal
 no longer runs its session on a host, so to continue a host session in a terminal, adopt it.
+
+## When OmO Desktop cannot connect on Windows
+
+Use the same account and agent directory as OmO Desktop. Neither command needs
+the app, opens a thread or starts a host. First inspect what is running:
+
+```powershell
+omo daemon status --include-workers
+```
+
+Add `--json` to see endpoint addresses, generations, worker and retained session
+counts, and live claims. A stale entry is retained state, not a running process.
+An unreachable host may still have live processes. `unproven` means the owner
+could not be identified, for example because its process start time is missing.
+`registered` is a snapshot, not authorization to signal a process.
+
+**This can interrupt other clients' work.** Close clients that might restart it.
+If you intend to stop even busy hosts across this agent directory, confirm with
+both `--all` and `--force`:
+
+```powershell
+omo daemon stop --all --force --wait
+```
+
+The same explicit `--all --force` works on macOS and Linux. A refused drain
+never escalates to a forced stop. The SDK equivalent is
+`daemon.stopAll({ force: true, wait: true })`. Its `kind: "ok"` answer lists
+the endpoints in `value.endpoints`. On a partial failure, inspect
+`error.partial.endpoints` for signalled, exited and untouched hosts.
+
+Before signalling a generation, the engine checks its registration and process
+start time. It skips terminal endpoints and generations it cannot verify.
+The check and signal are separate: the OS could reuse a PID between them.
+Without `--wait`, `signalled` does not mean the processes exited.
+
+After the individual exit checks, `--wait` reads the whole inventory again,
+even if a host refused or timed out. If this last read fails too, the output has
+an extra line without an address: other hosts were not checked.
+If a host answers, has live generations or holds live claims, the command
+names it and exits 3. This includes a replacement at the same socket and a
+new host that appeared during the wait. The final check sends no more stops:
+those hosts may belong to work that started after the request. A script that
+needs every host gone should close what starts them and run the same command
+again until it exits 0. A refusal, partial stop or unconfirmed exit also
+returns a nonzero code. Add `--json` for per-endpoint results.
+Check inventory again for unproven or denied processes. Do not kill by PID alone.
+Stopping a host does not delete retained sessions or prevent another client from
+starting a host and resuming work.
+
+In contrast, `omo host stop --all --force` covers all proven generations of
+**one** endpoint, the default or the one selected by `--socket`. It does not
+enumerate the others. On Windows the daemon commands above are the supported
+inventory and stop paths; `run`, `handoff`, `adopt`, `gc` and `rollback-prepare`
+remain unavailable.
 
 ## Per-session hosts
 
@@ -350,8 +409,10 @@ may keep working for minutes. Follow these steps in order:
    remaining lines are host supervisors and hosts, which step 2 stops.
 2. **Drain every endpoint and wait:** `omo daemon stop --drain --all --wait --timeout
    600`, and require exit 0. It waits until every generation of every endpoint is
-   `alive: false` and every endpoint's `claims_live` is 0. Reachability is not
-   evidence: a draining host refuses new connections while it still owns work.
+   `alive: false` and every endpoint's `claims_live` is 0. A draining host can
+   refuse connections while it still owns work. The final inventory also
+   checks for hosts that still answer or have come back. If it names one, close
+   what started it and repeat this step.
    Before sending any stop, the command checks the host inventory. If it is
    incomplete or a live host has no usable socket, the command exits 3 without
    stopping any hosts. Inspect `omo daemon status --json` before retrying.
@@ -554,7 +615,7 @@ error), its output passes through untouched.
 | 0 | done — the engine's `action` says which of start / reuse / handoff |
 | 2 | usage: no subcommand, an unknown one, or `--foreground` (the engine is not called) |
 | 3 | `adopt`: no running host holds the session; `status`: no endpoint answers (`daemon: not running`); `stop --all`: an endpoint refused or, with `--wait`, the inventory check failed or a host was still live or unknown at the timeout; `handoff`: an endpoint refused; `rollback-prepare`: refused before writing |
-| 4 | unsupported platform: win32 has no unix socket to share (the engine is not called); `adopt`: the host refused the hand-over (`turn_active`, `attached`, `session_busy`, ...) or the session is already a terminal session |
+| 4 | unsupported daemon operation on Windows; `adopt`: the host refused the hand-over (`turn_active`, `attached`, `session_busy`, ...) or the session is already a terminal session |
 | 5 | the engine refused — read its line; the launch spec may be missing; `adopt`: the host could not write the hand-over (`release_failed`) |
 
 ## Troubleshooting

@@ -99,14 +99,9 @@ describe("host calls never hand down an inherited herdr hint marker (#10448)", (
       })
   }
 
-  // `omo daemon` refuses to start a task host on win32 by design (no unix socket, bin/lib/daemon.js),
-  // so no engine is ever launched there and this case only applies on POSIX (#10523).
-  test.skipIf(process.platform === "win32")(
-    "#given a user-set HERDR_AGENT and a matching inherited marker #when `omo daemon status` starts the engine #then it keeps the user's value and gets no marker",
-    () => {
-      keepsUserValueWithoutMarker(["daemon", "status"])
-    },
-  )
+  test("#given a user-set HERDR_AGENT and a matching inherited marker #when `omo daemon status` starts the engine #then it keeps the user's value and gets no marker", () => {
+    keepsUserValueWithoutMarker(["daemon", "status"])
+  })
 
   test("#given a user-set HERDR_AGENT and a matching inherited marker #when `omo host status --all` starts the engine #then it keeps the user's value and gets no marker", () => {
     keepsUserValueWithoutMarker(["host", "status", "--all"])

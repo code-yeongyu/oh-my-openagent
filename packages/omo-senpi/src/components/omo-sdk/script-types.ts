@@ -1,12 +1,13 @@
+import type { DaemonApi } from "./daemon-types"
 import type { Endpoint } from "./contract/endpoint"
 import type { ShippedOmoSdk } from "./shipped-types"
 import type { SyncApi } from "./sync-types"
 
-// What omo-ai/sdk publishes for a script (#15641): the shipped surface and the sync namespace, as plain types that resolve
+// What omo-ai/sdk publishes for a script (#15641): the shipped surface, sync and daemon.stopAll, as plain types that resolve
 // from omo-ai alone. The rest of the root joins when its rows have plain types too. script-types.test.ts pins both
 // against the types the runtime entry is built from.
 
-export type ScriptOmoSdk = ShippedOmoSdk & { readonly sync: SyncApi }
+export type ScriptOmoSdk = ShippedOmoSdk & { readonly sync: SyncApi; readonly daemon: DaemonApi }
 
 export type ScriptOmoSdkOptions = {
   /** The account service origin; else `OMO_SERVICE_API_URL` from `env`, else the production API. */
@@ -15,7 +16,7 @@ export type ScriptOmoSdkOptions = {
   readonly accounts?: string
   readonly env?: Readonly<Record<string, string | undefined>>
   readonly cwd?: string
-  /** The agent state the thread calls read; absent, the canonical one the omo launcher uses. */
+  /** The agent directory for thread and daemon calls; absent, the canonical one the omo launcher uses. */
   readonly agentDir?: string
   /** The OS account the thread calls act as (a POSIX uid, or a Windows account SID); absent, this process's. */
   readonly uid?: number | string

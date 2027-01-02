@@ -17,17 +17,17 @@ function fixture() {
   return result
 }
 
-function drainWithStatus(status: (elapsed: number) => EngineResult) {
+async function drainWithStatus(status: (elapsed: number) => EngineResult) {
   const { pluginRoot, agentDir } = fixture()
   const live = endpoint(join(agentDir, "rpc.sock"), { claimsLive: 1 })
   const stdout = capture()
   let clock = 0
-  const engine = scriptedEngine((args) => {
-    if (args.includes("--all")) return { exitCode: 0, stdout: JSON.stringify({ endpoints: [live] }) }
+  const engine = scriptedEngine((args, call) => {
+    if (args.includes("--all")) return { exitCode: 0, stdout: JSON.stringify({ endpoints: call === 1 ? [live] : [] }) }
     if (args[1] === "stop") return { exitCode: 0, stdout: JSON.stringify({ action: "drained" }) }
     return status(clock)
   })
-  const exitCode = runDaemonCommand(["stop", "--drain", "--all", "--wait", "--timeout", "120"], {
+  const exitCode = await runDaemonCommand(["stop", "--drain", "--all", "--wait", "--timeout", "120"], {
     engine,
     agentDir,
     pluginRoot,
@@ -44,8 +44,8 @@ function drainWithStatus(status: (elapsed: number) => EngineResult) {
 }
 
 describe("omo daemon drain wait ownership evidence", () => {
-  test("#given a failed poll #when an unreachable host later confirms release #then wait retries before succeeding", () => {
-    const result = drainWithStatus((elapsed) =>
+  test("#given a failed poll #when an unreachable host later confirms release #then wait retries before succeeding", async () => {
+    const result = await drainWithStatus((elapsed) =>
       elapsed === 0
         ? { exitCode: 1 }
         : { exitCode: 3, stdout: JSON.stringify({ generations: [{ alive: false }], claims_live: 0 }) },
@@ -66,8 +66,8 @@ describe("omo daemon drain wait ownership evidence", () => {
     ["invalid claims", { exitCode: 0, stdout: '{"generations":[],"claims_live":"0"}' }],
     ["failed command", { exitCode: 1, stdout: '{"generations":[],"claims_live":0}' }],
   ] as const) {
-    test(`#given ${reason} #when every drain poll lacks evidence #then the deadline reports unknown status`, () => {
-      const result = drainWithStatus(() => observation)
+    test(`#given ${reason} #when every drain poll lacks evidence #then the deadline reports unknown status`, async () => {
+      const result = await drainWithStatus(() => observation)
 
       expect(result.exitCode).toBe(3)
       expect(result.elapsed).toBeGreaterThanOrEqual(120_000)
@@ -75,7 +75,7 @@ describe("omo daemon drain wait ownership evidence", () => {
     })
   }
 
-  test("#given an endpoint with no live generation or claim #when drain is already unsupported #then it is already drained", () => {
+  test("#given an endpoint with no live generation or claim #when drain is already unsupported #then it is already drained", async () => {
     const { pluginRoot, agentDir } = fixture()
     const drained = {
       ...endpoint(join(agentDir, "rpc", "shards", "p-aaaaaaaaaaaaaaaa.sock"), {
@@ -84,14 +84,14 @@ describe("omo daemon drain wait ownership evidence", () => {
       }),
       generations: [],
     }
-    const engine = scriptedEngine((args) =>
+    const engine = scriptedEngine((args, call) =>
       args.includes("--all")
-        ? { exitCode: 0, stdout: JSON.stringify({ endpoints: [drained] }) }
+        ? { exitCode: 0, stdout: JSON.stringify({ endpoints: call === 1 ? [drained] : [] }) }
         : { exitCode: 3, stdout: JSON.stringify({ action: "refuse", reason: "drain_unsupported" }) },
     )
     const stdout = capture()
 
-    const exitCode = runDaemonCommand(["stop", "--drain", "--all", "--wait"], {
+    const exitCode = await runDaemonCommand(["stop", "--drain", "--all", "--wait"], {
       engine,
       pluginRoot,
       agentDir,
@@ -110,7 +110,7 @@ describe("omo daemon drain wait ownership evidence", () => {
     expect(engine.calls.filter((call) => call.args[1] === "status" && call.args.includes("--socket"))).toHaveLength(0)
   })
 
-  test("#given an already-draining live endpoint #when wait repeats stop #then the refusal becomes a wait-only continuation", () => {
+  test("#given an already-draining live endpoint #when wait repeats stop #then the refusal becomes a wait-only continuation", async () => {
     const { pluginRoot, agentDir } = fixture()
     const live = {
       ...endpoint(join(agentDir, "rpc", "shards", "p-aaaaaaaaaaaaaaaa.sock"), {
@@ -122,7 +122,7 @@ describe("omo daemon drain wait ownership evidence", () => {
     }
     let polls = 0
     const engine = scriptedEngine((args) => {
-      if (args.includes("--all")) return { exitCode: 0, stdout: JSON.stringify({ endpoints: [live] }) }
+      if (args.includes("--all")) return { exitCode: 0, stdout: JSON.stringify({ endpoints: polls < 2 ? [live] : [] }) }
       if (args[1] === "stop") {
         return { exitCode: 3, stdout: JSON.stringify({ action: "refuse", reason: "drain_unsupported" }) }
       }
@@ -142,7 +142,7 @@ describe("omo daemon drain wait ownership evidence", () => {
     const stdout = capture()
     let clock = 0
 
-    const exitCode = runDaemonCommand(["stop", "--drain", "--all", "--wait", "--timeout", "2"], {
+    const exitCode = await runDaemonCommand(["stop", "--drain", "--all", "--wait", "--timeout", "2"], {
       engine,
       pluginRoot,
       agentDir,
@@ -161,7 +161,7 @@ describe("omo daemon drain wait ownership evidence", () => {
     expect(stdout.text()).toContain("drained (2 polls)")
   })
 
-  test("#given a claims-only endpoint #when stop refuses #then wait continues until the claim is released", () => {
+  test("#given a claims-only endpoint #when stop refuses #then wait continues until the claim is released", async () => {
     const { pluginRoot, agentDir } = fixture()
     const claimed = {
       ...endpoint(join(agentDir, "rpc", "shards", "p-aaaaaaaaaaaaaaaa.sock"), {
@@ -174,7 +174,8 @@ describe("omo daemon drain wait ownership evidence", () => {
     }
     let polls = 0
     const engine = scriptedEngine((args) => {
-      if (args.includes("--all")) return { exitCode: 3, stdout: JSON.stringify({ endpoints: [claimed] }) }
+      if (args.includes("--all"))
+        return { exitCode: 3, stdout: JSON.stringify({ endpoints: polls < 2 ? [claimed] : [] }) }
       if (args[1] === "stop") {
         return { exitCode: 3, stdout: JSON.stringify({ action: "refuse", reason: "unknown_owner" }) }
       }
@@ -187,7 +188,7 @@ describe("omo daemon drain wait ownership evidence", () => {
     const stdout = capture()
     let clock = 0
 
-    const exitCode = runDaemonCommand(["stop", "--drain", "--all", "--wait", "--timeout", "2"], {
+    const exitCode = await runDaemonCommand(["stop", "--drain", "--all", "--wait", "--timeout", "2"], {
       engine,
       pluginRoot,
       agentDir,

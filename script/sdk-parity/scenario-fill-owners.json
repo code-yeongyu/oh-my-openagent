@@ -8,6 +8,7 @@
     "config.explain": "config file-system port",
     "config.modelSwaps": "config file-system port",
     "config.revert": "config file-system port",
+    "daemon.stopAll": "C1a stopAll",
     "devices.enroll": "A1c",
     "devices.rename": "A1c",
     "devices.resolve": "T1a",

@@ -146,12 +146,6 @@
       "issue": "new"
     },
     {
-      "id": "daemon.stopAll",
-      "gap": "no SDK call",
-      "slice": "C1a",
-      "issue": "new"
-    },
-    {
       "id": "daemon.warm",
       "gap": "partial: `warmDaemon`",
       "slice": "C1a",

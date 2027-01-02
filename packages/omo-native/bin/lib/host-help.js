@@ -10,8 +10,8 @@ const daemon = {
   ],
   status: ["[--include-workers] [--json]", "report who is serving and which sessions exist"],
   stop: [
-    "[--drain] [--all] [--wait] [--timeout <seconds>] [--json]",
-    "end the daemon; --drain lets in-flight work finish first",
+    "[--drain] [--all [--force]] [--wait] [--timeout <seconds>] [--json]",
+    "end the daemon; --all --force [--wait] interrupts other clients' work across hosts, not terminals (also on Windows)",
   ],
   handoff: ["[--no-upgrade] [--json]", "hand the socket to this build, keeping live sessions"],
   gc: [
@@ -28,7 +28,7 @@ const host = {
   handoff:
     "[--socket <path>] [--launch-spec <file>] [--when idle --operation <id> --if-instance <id> --if-generation <n> --target-build <id>]",
   status: "[--socket <path>] [--all] [--include-workers]",
-  stop: "[--socket <path>] [--drain] [--force]",
+  stop: "[--socket <path>] [--drain | --all] [--force] [--json]",
   "shard-path": "--kind <p|i> --owner <id> [--root <dir>]",
   gc: "[--agent-dir <dir>]",
   session: "<open|close|unload|model|prompt|steer|abort|read|state|list|wait> [options]",
@@ -66,6 +66,28 @@ export function hostHelp(args) {
   if (!options.includes("--help") && !options.includes("-h")) return undefined
   const table = family === "daemon" ? daemon : host
   const verb = options.find((arg) => Object.hasOwn(table, arg))
+  if (verb === "stop") {
+    const scope =
+      family === "host"
+        ? [
+            usage(family, host, verb),
+            "host stop --all --force checks generations of ONE endpoint (default or --socket).",
+            "It does not walk other endpoints. Use omo daemon status --include-workers to list them.",
+          ]
+        : [
+            `usage: omo daemon stop ${daemon.stop[0]}`,
+            "Windows, macOS and Linux: omo daemon stop --all --force [--wait] [--json] confirms a hard stop across this agent directory.",
+            "First list all hosts with omo daemon status --include-workers.",
+            "With --wait, a live host in the final inventory, even a new one, means exit 3: run the command again.",
+            "Without --wait, signalled does not mean exited. Terminal endpoints are never targeted.",
+            "On POSIX, --drain lets work finish and cannot be combined with --force.",
+          ]
+    return [
+      ...scope,
+      "Force can interrupt other clients' work. Clients can restart work.",
+      "The engine checks registration and start time before signalling. A PID can be reused between those steps.",
+    ].join("\n")
+  }
   if (family === "daemon")
     return verb === undefined ? daemonUsage : `usage: omo daemon ${verb} ${daemon[verb].join("  ")}`
   return usage(family, host, verb)
