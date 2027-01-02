@@ -40,6 +40,7 @@ export const pullReviewOps = (gh: GitHub) => ({
       repo: repoField,
       number: numberField,
       event: s.enum(["approve", "request_changes", "comment"]),
+      commitId: s.optional(s.string({ description: "SHA of the commit reviewed (default: latest PR head)." })),
       body: s.optional(s.string()),
       comments: s.optional(
         s.array(
@@ -60,7 +61,7 @@ export const pullReviewOps = (gh: GitHub) => ({
       ),
     }),
     annotations: writes,
-    run: async ({ repo, number, event, body, comments }) => {
+    run: async ({ repo, number, event, commitId, body, comments }) => {
       const lineComments = comments ?? [];
       const needsBody =
         event === "request_changes" ||
@@ -78,6 +79,7 @@ export const pullReviewOps = (gh: GitHub) => ({
         {
           body: {
             event: event.toUpperCase(),
+            ...(commitId === undefined ? {} : { commit_id: commitId }),
             ...(body === undefined ? {} : { body }),
             ...(lineComments.length === 0
               ? {}

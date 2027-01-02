@@ -164,9 +164,11 @@ describe("review feedback", () => {
       ),
     ]);
     const ops = pullReviewOps(gh);
+    const reviewedSha = "a".repeat(40);
     await ops.review.invoke({
       number: 7,
       event: "comment",
+      commitId: reviewedSha,
       comments: [
         { path: "src/a.ts", line: 12, body: "rename this" },
         { path: "src/b.ts", line: 9, startLine: 4, side: "LEFT", body: "why" },
@@ -174,6 +176,7 @@ describe("review feedback", () => {
     });
     expect(seen[0]?.body).toEqual({
       event: "COMMENT",
+      commit_id: reviewedSha,
       comments: [
         { path: "src/a.ts", line: 12, side: "RIGHT", body: "rename this" },
         { path: "src/b.ts", line: 9, side: "LEFT", body: "why", start_line: 4 },
