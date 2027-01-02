@@ -1,5 +1,6 @@
 import type { PluginInput } from "@opencode-ai/plugin"
 import type { ToolContext } from "@opencode-ai/plugin/tool"
+import { extractErrorMessage } from "../../features/background-agent/error-classifier"
 import { isAmbiguousPromptDispatchFailure, log, promptSyncWithModelSuggestionRetry } from "../../shared"
 import { extractLatestAssistantText } from "./assistant-message-extractor"
 import { MULTIMODAL_LOOKER_AGENT } from "./constants"
@@ -58,6 +59,7 @@ Original error: ${createResult.error}`
 
   log(`[look_at] Sending prompt with ${fileParts.length} file(s) to session ${sessionID}`)
   let shouldWaitForStatus = true
+  let promptFailure: string | undefined
   try {
     await promptSyncWithModelSuggestionRetry(
       ctx.client,
@@ -83,6 +85,7 @@ Original error: ${createResult.error}`
   } catch (promptError) {
     log("[look_at] Prompt dispatch failed; checking child session evidence:", promptError)
     shouldWaitForStatus = isAmbiguousPromptDispatchFailure(promptError)
+    promptFailure = extractErrorMessage(promptError)
   }
 
   let observedMessages: unknown[] | undefined
@@ -115,6 +118,10 @@ Original error: ${createResult.error}`
   const responseText = observedText ?? extractLatestAssistantText(messages)
   if (!responseText) {
     log("[look_at] No assistant message found")
+    if (promptFailure) {
+      const model = agentModel ? ` (${agentModel.providerID}/${agentModel.modelID})` : ""
+      return `Error: multimodal-looker failed${model}: ${promptFailure}`
+    }
     return "Error: No response from multimodal-looker agent"
   }
 
