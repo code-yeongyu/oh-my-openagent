@@ -1,5 +1,6 @@
 import { join } from "node:path"
 import { mkdtemp, rm, writeFile } from "../fs/resilient"
+import type { GitExecResult } from "../git"
 import { describeFrontmatterViolation } from "../memfs/frontmatter-validation"
 import type { ReflectionWorktree } from "./worktree"
 import { gitOrThrow, retryOnIndexLock, runGit, type IndexLockRetry } from "./worktree-integration-git"
@@ -26,28 +27,28 @@ export async function listUnmerged(worktree: ReflectionWorktree): Promise<Map<st
   return unmerged
 }
 
-/** Writes and stages every unmerged note, or returns false without writing when one of them does not resolve. */
+/** Writes every unmerged note and returns git's answer to staging them, or null without writing when one does not resolve. */
 export async function stageInsertions(
   worktree: ReflectionWorktree,
   unmerged: ReadonlyMap<string, Stages>,
   retry: IndexLockRetry,
-): Promise<boolean> {
+): Promise<GitExecResult | null> {
   const { exec } = worktree
   const dir = worktree.parent.dir
   const resolved = new Map<string, string>()
   const scratch = await mkdtemp(join(dir, ".git", "omo-reflection-merge-"))
   try {
     for (const [path, { base, parent, run }] of unmerged) {
-      if (base === undefined || parent === undefined || run === undefined) return false
+      if (base === undefined || parent === undefined || run === undefined) return null
       const content = await mergeInsertions(worktree, scratch, [parent, base, run])
-      if (content === null || describeFrontmatterViolation(content) !== null) return false
+      if (content === null || describeFrontmatterViolation(content) !== null) return null
       resolved.set(path, content)
     }
   } finally {
     await rm(scratch, { recursive: true, force: true })
   }
   for (const [path, content] of resolved) await writeFile(join(dir, path), content)
-  return (await retryOnIndexLock(retry, () => runGit(exec, dir, ["add", "--", ...resolved.keys()]))).code === 0
+  return retryOnIndexLock(retry, () => runGit(exec, dir, ["add", "--", ...resolved.keys()]))
 }
 
 async function mergeInsertions(

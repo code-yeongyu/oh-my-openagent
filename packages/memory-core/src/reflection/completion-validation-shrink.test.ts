@@ -217,7 +217,9 @@ describe("reflection completion refuses a rewrite that loses most of a note (#16
       })
 
       expect(result.outcome).toBe("merged")
-      expect(await readFile(join(parentDir, LEDGER), "utf8")).toContain(`${appended}\n`)
+      const merged = await readFile(join(parentDir, LEDGER), "utf8")
+      expect(merged).toContain(`${appended}\n`)
+      expect(merged).toContain("- merged\n")
     })
   }
 })

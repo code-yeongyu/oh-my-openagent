@@ -63,6 +63,23 @@ async function installCommitMsgHook(parent: Parent, lines: readonly string[]): P
   chmodSync(hook, 0o755)
 }
 
+/** The worktree with `act` run right before its first `git add`, which is where a resolved note is staged. */
+function beforeFirstAdd(worktree: ReflectionWorktree, act: () => Promise<void>): ReflectionWorktree {
+  let added = false
+  return {
+    ...worktree,
+    exec: {
+      run: async (argv, options) => {
+        if (argv[0] === "add" && !added) {
+          added = true
+          await act()
+        }
+        return worktree.exec.run(argv, options)
+      },
+    },
+  }
+}
+
 async function git(cwd: string, argv: readonly string[]) {
   return exec.run(argv, { cwd, timeoutMs: 30_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } })
 }
@@ -135,6 +152,49 @@ describe("reflection integration under a held index.lock (#11993)", () => {
     )
   })
 
+  it("#given the parent added lines to the run's note and staging the resolved note meets a lock held past its own retries #when integrating #then the run is tried again and lands both changes", async () => {
+    const parent = await parentFixture()
+    const { worktree, validated } = await validatedRun(parent, "run-1", "memory.md")
+    await writeFile(join(parent.parentDir, "memory.md"), "base\nparent\n")
+    await parent.repo.commitWrite(["memory.md"], "save", { agentId: "agent-one", authorName: "Writer" })
+    let waits = 0
+    const locked = beforeFirstAdd(worktree, () => writeFile(parent.lockPath, ""))
+
+    const result = await integrate(locked, "run-1", validated, async () => {
+      waits += 1
+      // Two waits belong to staging, so the lock outlives it and only the restore sees it released.
+      if (waits === 3) await rm(parent.lockPath, { force: true })
+    })
+
+    expect(result).toMatchObject({ outcome: "merged" })
+    expect(await parentState(parent.parentDir)).toEqual({ status: "", mergeHead: false })
+    expect(await Bun.file(join(parent.parentDir, "memory.md")).text()).toBe(
+      "---\ndescription: learned\n---\nlearned\nparent\n",
+    )
+  })
+
+  it("#given staging the resolved note dies and a held lock keeps the parent from being restored #when the same run integrates again #then it lands both changes", async () => {
+    const parent = await parentFixture()
+    const { worktree, validated } = await validatedRun(parent, "run-1", "memory.md")
+    await writeFile(join(parent.parentDir, "memory.md"), "base\nparent\n")
+    await parent.repo.commitWrite(["memory.md"], "save", { agentId: "agent-one", authorName: "Writer" })
+    const dying = beforeFirstAdd(worktree, async () => {
+      await writeFile(parent.lockPath, "")
+      throw new Error("git was killed")
+    })
+
+    await expect(integrate(dying, "run-1", validated, async () => undefined)).rejects.toThrow("git was killed")
+    expect((await parentState(parent.parentDir)).mergeHead).toBe(true)
+    await rm(parent.lockPath, { force: true })
+    const result = await integrate(worktree, "run-1", validated, async () => undefined)
+
+    expect(result).toMatchObject({ outcome: "merged" })
+    expect(await parentState(parent.parentDir)).toEqual({ status: "", mergeHead: false })
+    expect(await Bun.file(join(parent.parentDir, "memory.md")).text()).toBe(
+      "---\ndescription: learned\n---\nlearned\nparent\n",
+    )
+  })
+
   it("#given the parent added lines to the run's note and a hook refuses the resolved merge #when integrating #then the detail is the hook's reason, not a conflict", async () => {
     const parent = await parentFixture()
     const { worktree, validated } = await validatedRun(parent, "run-1", "memory.md")
@@ -144,7 +204,7 @@ describe("reflection integration under a held index.lock (#11993)", () => {
 
     const result = await integrate(worktree, "run-1", validated, async () => undefined)
 
-    expect(result).toMatchObject({ detail: "refused by a hook" })
+    expect(result).toMatchObject({ outcome: "merge_conflict", detail: "refused by a hook" })
     expect(await parentState(parent.parentDir)).toEqual({ status: "", mergeHead: false })
     expect(await Bun.file(join(parent.parentDir, "memory.md")).text()).toBe("base\nparent\n")
   })

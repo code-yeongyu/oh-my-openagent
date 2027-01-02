@@ -61,21 +61,23 @@ export async function mergeValidatedTip(worktree: ReflectionWorktree, request: M
   for (let attempt = 1; ; attempt += 1) {
     let merge = await runGit(exec, dir, [...NO_AUTO_MAINTENANCE, "merge", "--no-ff", request.tipSha, ...message])
     const unmerged = merge.code === 0 ? new Map() : await listUnmerged(worktree)
+    // A throw leaves the run unsettled: its next integration aborts what is left of this merge first.
     const staged =
-      unmerged.size > 0 &&
-      (await stageInsertions(worktree, unmerged, request.retry).catch(async (error: unknown) => {
-        await restoreParent(worktree, startHead, request.retry)
-        throw error
-      }))
-    if (staged) {
-      merge = await runGit(exec, dir, [...NO_AUTO_MAINTENANCE, "commit", ...message])
+      unmerged.size === 0
+        ? null
+        : await stageInsertions(worktree, unmerged, request.retry).catch(async (error: unknown) => {
+            await restoreParent(worktree, startHead, request.retry)
+            throw error
+          })
+    if (staged !== null) {
+      merge = staged.code === 0 ? await runGit(exec, dir, [...NO_AUTO_MAINTENANCE, "commit", ...message]) : staged
     }
     if (merge.code === 0 || (await isAncestor(exec, dir, request.tipSha, "HEAD"))) {
       return { outcome: "merged", integrationSha: await head(worktree) }
     }
     const stderr = merge.stderr.trim()
     const detail =
-      unmerged.size > 0 && !staged
+      unmerged.size > 0 && staged === null
         ? describeConflict([...unmerged.keys()], stderr)
         : stderr || "Reflection merge failed"
     const landedMergeHead = await optionalRevision(exec, dir, "MERGE_HEAD")
