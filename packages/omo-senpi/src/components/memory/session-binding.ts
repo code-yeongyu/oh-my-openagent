@@ -41,8 +41,7 @@ export type SessionSurface = {
   readonly readLatestBinding: () => Promise<MemorySessionBinding | undefined>
   /** Whether memory is on where the conversation stands now; undefined if the host can't read its history. */
   readonly memoryOn: () => Promise<boolean | undefined>
-  /** The entry the conversation stands on. */
-  readonly readLeaf: () => Promise<unknown>
+  readonly readEntry: (id: string) => Promise<unknown>
   readonly id: string
   readonly ui?: SessionUi
   readonly hasUI?: boolean
@@ -114,18 +113,23 @@ export function followMemorySwitch(
 ): void {
   const registeredAt = now()
   const moved = new Set<string>()
-  pi.on("session_tree", async (_payload, eventCtx) => {
+  pi.on("session_tree", async (payload, eventCtx) => {
     const surface = readSessionSurface(eventCtx)
     const state = stateOf(surface.id)
     if (state === undefined) return
     moved.add(surface.id)
-    const leaf = await surface.readLeaf()
+    // Other handlers of this event may already have added entries of their own: the event names the message.
+    const leafId = isRecord(payload) && typeof payload.newLeafId === "string" ? payload.newLeafId : undefined
+    const leaf = leafId === undefined ? undefined : await surface.readEntry(leafId)
+    // A label given with the edit is written after the message and names it.
+    const id = isRecord(leaf) && leaf.type === "label" && typeof leaf.targetId === "string" ? leaf.targetId : leafId
+    const entry = id === undefined || id === leafId ? leaf : await surface.readEntry(id)
     // One process can hold an off and an on part: with memory on, only what came after this binding can be such a copy.
     const since = (state.enabled ? state.context?.binding.boundAt : undefined) ?? registeredAt
     // An edit writes its copy before this event. An entry from before this run is only the target of a move.
     const edited =
-      isRecord(leaf) && leaf.type === "message" && Date.parse(String(leaf.timestamp)) > since ? leaf.id : undefined
-    await markMemorySwitch(pi, surface, state, now(), typeof edited === "string" ? edited : undefined)
+      isRecord(entry) && entry.type === "message" && Date.parse(String(entry.timestamp)) > since ? id : undefined
+    await markMemorySwitch(pi, surface, state, now(), edited)
   })
   pi.on(
     "before_agent_start",
@@ -249,7 +253,7 @@ export function readSessionSurface(value: unknown): SessionSurface {
     return {
       readLatestBinding: async () => undefined,
       memoryOn: async () => undefined,
-      readLeaf: async () => undefined,
+      readEntry: async () => undefined,
       id: "unknown-session",
     }
   const manager = isRecord(value.sessionManager) ? value.sessionManager : undefined
@@ -268,13 +272,13 @@ export function readSessionSurface(value: unknown): SessionSurface {
     const args = typeof branch === "string" ? [activeMemoryBinding, { branch }] : [activeMemoryBinding]
     return isMemorySessionBinding(await Reflect.apply(reduceHistory, manager, args))
   }
-  const readLeaf = async (): Promise<unknown> =>
-    typeof manager?.getLeafEntry === "function" ? manager.getLeafEntry() : undefined
+  const readEntry = async (entryId: string): Promise<unknown> =>
+    typeof manager?.getEntry === "function" ? manager.getEntry(entryId) : undefined
   const ui = isSessionUi(value.ui) ? value.ui : undefined
   return {
     readLatestBinding,
     memoryOn,
-    readLeaf,
+    readEntry,
     id: typeof id === "string" && id.length > 0 ? id : "unknown-session",
     ...(ui === undefined ? {} : { ui }),
     ...(typeof value.hasUI === "boolean" ? { hasUI: value.hasUI } : {}),
