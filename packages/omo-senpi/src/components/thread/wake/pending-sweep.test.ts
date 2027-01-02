@@ -44,6 +44,7 @@ async function sweep(
 ): Promise<string[]> {
   const woken: string[] = []
   await runPendingSweep({
+    sessions: await h.store().intakeMarks.openSessions(),
     store: h.store(),
     admitIntake: async (device) => admit(device),
     wake: async (durableId) => {

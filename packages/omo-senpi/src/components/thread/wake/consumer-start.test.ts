@@ -226,3 +226,43 @@ describe("startDeliveryConsumer", () => {
     started?.consumer.stop()
   })
 })
+
+test("#given a new session gets work after the startup listing #when the sweep runs #then both sessions wake from one listing", async () => {
+  const h = (harness = createGatewayHarness())
+  const service = createFakeDeliveryService({ admitted: true })
+  const base = input(h, async () => service.port)
+  const late = "dur-late"
+  writeSessionFile(base.sessionsDirectory, late, { cwd: process.cwd() })
+  expect((await base.store.intake(request(h, "early"))).kind).toBe("queued")
+  let listings = 0
+  const woken: string[] = []
+  const started = await startDeliveryConsumer({
+    ...base,
+    store: {
+      ...base.store,
+      intakeMarks: {
+        ...base.store.intakeMarks,
+        openSessions: async () => {
+          listings++
+          return base.store.intakeMarks.openSessions()
+        },
+      },
+    },
+    wake: async (id) => {
+      woken.push(id)
+      if (id !== TARGET) return
+      const reply = await service.inbound({
+        command_id: "c-late",
+        sender_device: "device-b",
+        durable_id: late,
+        record: { ...request(h, "late").record, sessionId: late, type: "admit_external_message" },
+      })
+      expect(reply.data.kind).toBe("queued")
+    },
+    schedule: () => () => undefined,
+  })
+  await started?.consumer.idle()
+  started?.close()
+  expect(woken).toEqual([TARGET, late])
+  expect(listings).toBe(1)
+})
