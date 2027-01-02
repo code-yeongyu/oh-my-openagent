@@ -360,11 +360,25 @@ export function createAttachment(core: ClientCore, attached: RemoteAttach, threa
     events.end()
   })
 
-  const command: AttachHandle["command"] = async (rpc, opts) =>
-    refusedForThePerson(rpc, dialogs.current()) ??
-    withinDeadline(core.timers, opts, DEADLINES.drive, true, async () =>
-      ok(await attached.command(rpc, { waitMs: opts?.deadlineMs })),
+  const command: AttachHandle["command"] = async (rpc, opts) => {
+    const refused = refusedForThePerson(rpc, dialogs.current())
+    if (refused) return refused
+    let commandId: string | undefined
+    const result = await withinDeadline(core.timers, opts, DEADLINES.drive, true, async () =>
+      ok(
+        await attached.command(rpc, {
+          waitMs: opts?.deadlineMs,
+          signal: opts?.signal,
+          onCommandId: (id) => {
+            commandId = id
+          },
+        }),
+      ),
     )
+    return result.kind === "error" && result.code === "timeout" && commandId !== undefined
+      ? { ...result, command_id: commandId }
+      : result
+  }
 
   const handle: AttachHandle = {
     get snapshot(): SnapshotBody {
@@ -375,7 +389,7 @@ export function createAttachment(core: ClientCore, attached: RemoteAttach, threa
     command,
     read: (page, opts) =>
       withinDeadline(core.timers, opts, DEADLINES.observeRead, false, async () =>
-        attached.read({ ...page, waitMs: opts?.deadlineMs }).then(ok, readFailureFromError),
+        attached.read({ ...page, waitMs: opts?.deadlineMs, signal: opts?.signal }).then(ok, readFailureFromError),
       ),
     // The endpoint server is the caller's (RemoteClientDeps.serveAttach): it is a net server, and `omo remote`'s
     // local-only graph reaches no network but the local API transport (#13440).

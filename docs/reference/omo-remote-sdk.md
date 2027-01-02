@@ -62,9 +62,14 @@ Every member settles with data and never throws:
 Every member takes an optional last argument `{ signal?: AbortSignal, deadlineMs?: number }`. An abort answers
 `cancelled`; a member that runs past its deadline answers `timeout`.
 
-The `command` and `read` of an attach take it too. A command waits 125 s by default, on this device and on another one. Nothing
+The `command` and `read` of an attach take it too. A zero, negative or `NaN` deadline returns `timeout` before sending
+anything, without `uncertain`. If the connection drops after a command was written, the failure carries `uncertain: true`.
+A command refused before writing and a `read` never carry that mark. A relay command timeout includes its `command_id`.
+The first `get_state` in `sessions.follow` waits at most 30 s.
+
+A command waits 125 s by default, on this device and on another one. Nothing
 is reported while it waits, but the attach's `events` go on. The engine answers a `prompt` only once it has taken it, after it
-shortened a long conversation, which can take minutes: name a longer `deadlineMs` there, or `Infinity`. On another device the
+shortened a long conversation, which can take minutes: name a longer `deadlineMs` there, or `Infinity` (about 24.8 days, the runtime timer limit). On another device the
 relay ends a command after 30 minutes and a read after 30 s at the latest. A read of this device's own session waits 30 s by
 default, or as long as you say.
 

@@ -24,6 +24,7 @@ import { createRelayTransport, type RelayTransportOptions } from "../thread/remo
 import { replyData } from "../thread/remote/remote-ops"
 import { stampThisDevice } from "../thread/remote/this-device"
 import { type ClientCore, ok, type Outcome, type RemoteClient } from "./client"
+import { engineRefusal } from "./engine-refusal"
 import { nextActionFor, readFailureFromError, remoteFailure } from "./codes"
 import { localSelfRow } from "./device-connection"
 import { DEADLINES, withinDeadline } from "./deadlines"
@@ -769,7 +770,13 @@ export function sessionMembers(core: ClientCore): SessionMembers {
             : remoteFailure("internal_error", "The device answered no session.", nextActionFor("internal_error"))
         }
         const outcome = await createRelaySessionHost(legOf(svc).remote, device.value.id).open(asked)
-        if (outcome.kind === "error") return modelUnavailable(fromThread(outcome.error), request.model)
+        if (outcome.kind === "error") {
+          const reason = outcome.error.details?.["reason"]
+          const engineRefusedOpen =
+            outcome.error.code === "unsupported" && typeof reason === "string" && !outcome.error.details?.["feature"]
+          if (engineRefusedOpen) return engineRefusal(reason === "engine_failed" ? "" : reason, device.value.id)
+          return modelUnavailable(fromThread(outcome.error), request.model)
+        }
         return ok({
           device: device.value,
           key: outcome.thread.sessionId,

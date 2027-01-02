@@ -1770,3 +1770,56 @@ test("#given a registry that never holds still #when a session is not found #the
     })
   })
 })
+
+async function openRefusals(error: string) {
+  const { owner } = await onWorld()
+  const client = clientOn(owner.stateDir, fakeClock(), undefined, {
+    connect: async (options) => {
+      const svc = await connectDeviceService(options)
+      return {
+        ...svc,
+        endpointCommand: async (device, rpc, opts) => ({
+          ...(await svc.endpointCommand(device, rpc, opts)),
+          response: { type: "response", command: "open_session", success: false, error },
+        }),
+      }
+    },
+  })
+  const local = wireFailure({ sent: true, answer: { success: false, error } }, "local", "opened a session")
+  const relay = failureOf(await client.sessions.open({ device: PEER }))
+  return [local, relay]
+}
+
+test("#given empty engine refusal text #when opening locally and over the relay #then both keep its reason with an empty diagnostic", async () => {
+  for (const failure of await openRefusals("")) {
+    expect(failure).toMatchObject({ code: "internal_error", details: { reason: "open_failed", engine_error: "" } })
+    expect(failure.next_action).not.toMatch(/update/i)
+  }
+})
+
+test.each([
+  ["open_failed: EPERM: operation not permitted, rename 'a' -> 'b'", "internal_error"],
+  ["open_failed: EBUSY: resource busy or locked", "internal_error"],
+  ["open_failed: Failed to load model registry", "internal_error"],
+  ["open_failed: \n\u001b" + "x".repeat(1024), "internal_error"],
+  ["unknown_type", "unsupported"],
+  ["method_unclassified", "unsupported"],
+  ["unsupported", "unsupported"],
+  ["open_failed: model_unavailable: missing", "model_not_found"],
+  ["host_stopping", "device_unavailable"],
+  ["unknown_session", "not_found"],
+])(
+  "#given engine refusal %# #when opening locally and via relay #then both preserve its cause",
+  async (error, code) => {
+    for (const failure of await openRefusals(error)) {
+      expect(failure).toMatchObject({ code })
+      expect(/update/i.test(failure.next_action)).toBe(code === "unsupported")
+      if (code === "internal_error") {
+        expect(failure.details?.["reason"]).toBe("open_failed")
+        expect(failure.details?.["engine_error"]).toBe(
+          error.replace("\n", "\\u000a").replace("\u001b", "\\u001b").slice(0, 512),
+        )
+      }
+    }
+  },
+)
