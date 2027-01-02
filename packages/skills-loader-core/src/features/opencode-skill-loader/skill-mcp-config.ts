@@ -2,15 +2,14 @@ import { join } from "path"
 import { lstatSync } from "node:fs"
 import { createRequire } from "node:module"
 import type * as YamlNS from "js-yaml"
-const requireYaml = createRequire(import.meta.url)
-let cachedYaml: typeof YamlNS | undefined
-function getYaml(): typeof YamlNS {
-  if (cachedYaml === undefined) cachedYaml = requireYaml("js-yaml") as typeof YamlNS
-  return cachedYaml
-}
 import type { SkillMcpConfig } from "../../types"
 import { readSkillFileChecked } from "./checked-skill-read"
 import { reportSkillLoadError, type SkillProvenance, type SkillDiagnosticSink } from "./skill-provenance"
+
+function getYaml(): typeof YamlNS {
+  // Keep the literal require visible to Bun's bundler and defer evaluation until a skill needs YAML.
+  return typeof require === "function" ? require("js-yaml") : createRequire(import.meta.url)("js-yaml")
+}
 
 export function parseSkillMcpConfigFromFrontmatter(content: string): SkillMcpConfig | undefined {
   const frontmatterMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---/)
