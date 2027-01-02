@@ -16,7 +16,7 @@ import {
   sanitizedAuthErrorDetail,
 } from "./request-auth"
 import { registerProjectModelProfileRpc, type ProjectModelProfileSession } from "./project-model-profile-rpc"
-import { resolveModelProfile, type ModelProfileResolution } from "./resolve"
+import { resolveModelProfile, resolveModelProfileRoute, type ModelProfileResolution } from "./resolve"
 
 /**
  * Applies the active `model_profile` to the MAIN session model at session start.
@@ -34,9 +34,8 @@ import { resolveModelProfile, type ModelProfileResolution } from "./resolve"
  * stored login that no longer refreshes drops its provider and a model whose headers do not
  * resolve drops only itself. The walk continues with the survivors.
  *
- * In-tier fallback is start-time only. Mid-session failures follow senpi's `retry.fallbackChains`
- * (keyed by model family); wiring those to the tier is a named follow-up, and the applied notice
- * says so.
+ * The session records the ordered route separately from the first model it can serve.
+ * Senpi uses it for retries and restores the configured head at an eligible turn boundary.
  */
 
 export const MODEL_PROFILE_APPLIED_TYPE = "omo-model-profile:applied"
@@ -54,6 +53,7 @@ type SessionModelApi = {
 
 type SessionRegistry = ProbeRegistry & {
   getAvailable(): readonly unknown[]
+  getAll?(): readonly unknown[]
   find(provider: string, modelId: string): unknown
   getProviderAuthStatus?(provider: string): unknown
 }
@@ -163,9 +163,9 @@ function extractCwd(pi: SenpiExtensionAPI, eventCtx: unknown): string {
   return process.cwd()
 }
 
-function availableSelectors(registry: SessionRegistry): string[] {
+function modelSelectors(models: readonly unknown[]): string[] {
   const selectors: string[] = []
-  for (const model of registry.getAvailable()) {
+  for (const model of models) {
     if (!isRecord(model)) continue
     const provider = model["provider"]
     const id = model["id"]
@@ -223,7 +223,7 @@ async function resolveWithRequestAuth(
   state: ProbeState = newProbeState(),
 ): Promise<ProbedResolution> {
   // An excluded model is never a candidate, a literal pin included: exclude_models wins everywhere.
-  const available = availableSelectors(registry).filter((selector) => !isExcludedModel(selector, excludeModels))
+  const available = modelSelectors(registry.getAvailable()).filter((selector) => !isExcludedModel(selector, excludeModels))
   const customProviders = customModelProviders(agentDir)
   const { excludedProviders, excludedSelectors, failures } = state
   const resolve = () =>
@@ -277,6 +277,34 @@ function logRetiredProfileOnce(ctx: ComponentContext, logged: Set<string>, name:
   )
 }
 
+/** Runtime contract also used by local hosts forwarding the lead's resolved route. */
+export const SESSION_MODEL_ROUTE_APPLY = "omo.session.model_route.apply"
+
+function routeSetter(eventCtx: unknown) {
+  if (!isRecord(eventCtx) || !isRecord(eventCtx.sessionSettings)) return undefined
+  const { sessionSettings } = eventCtx
+  if (typeof sessionSettings.applyModelRoute !== "function") return undefined
+  const apply = sessionSettings.applyModelRoute
+  return async (route: unknown, initial?: { provider: string; id: string }) =>
+    await Reflect.apply(apply, sessionSettings, [route, initial]) === true
+}
+
+function compileRoute(
+  config: ReturnType<typeof loadSenpiOmoConfig>["config"],
+  registry: SessionRegistry,
+  eventCtx: unknown,
+  resolution: Extract<ModelProfileResolution, { kind: "resolved" }>,
+) {
+  const models = resolveModelProfileRoute({
+    profiles: config.model_profiles,
+    active: resolution.profile.id,
+    availableModels: modelSelectors(registry.getAll?.() ?? registry.getAvailable()),
+    customProviders: customModelProviders(extractAgentDir(eventCtx)),
+  }).filter(({ provider, modelId }) => !isExcludedModel(`${provider}/${modelId}`, config.exclude_models))
+    .map(({ provider, modelId: id, reasoning }) => ({ provider, id, thinkingLevel: asSenpiThinkingLevel(reasoning) }))
+  return { profileId: resolution.profile.id, models }
+}
+
 export function createModelProfileComponent(options: ModelProfileComponentOptions = {}): OmoSenpiComponent {
   const loadConfig = options.loadConfig ?? loadSenpiOmoConfig
   return {
@@ -288,7 +316,30 @@ export function createModelProfileComponent(options: ModelProfileComponentOption
       const loggedRetiredProfiles = new Set<string>()
       let rpcSession: ProjectModelProfileSession | undefined
       registerProjectModelProfileRpc(pi, () => rpcSession)
+      let sessionContext: unknown
+      pi.rpc?.handle?.(SESSION_MODEL_ROUTE_APPLY, async (data) => {
+        if (!isRecord(data)) return false
+        const eventCtx = sessionContext
+        const apply = routeSetter(eventCtx)
+        if (!apply) return false
+        if (isRecord(data.route) && data.route.inherited === true) return await apply(data.route)
+        if (typeof data.profileId !== "string") return false
+        const registry = extractRegistry(eventCtx)
+        if (!registry) return false
+        const config = loadConfig({ cwd: extractCwd(pi, eventCtx) }).config
+        const { resolution } = await resolveWithRequestAuth(
+          ctx, registry, extractAgentDir(eventCtx), config.model_profiles, data.profileId, config.exclude_models,
+        )
+        if (resolution.kind !== "resolved" || resolution.profile.source === "pin") return false
+        return await apply({
+          ...compileRoute(config, registry, eventCtx, resolution),
+          explicit: true,
+          ...(data.revertPolicy === "never" || data.revertPolicy === "cooldown-expiry" || data.revertPolicy === "turn"
+            ? { revertPolicy: data.revertPolicy } : {}),
+        }, { provider: resolution.provider, id: resolution.modelId })
+      })
       pi.on("session_start", async (payload, eventCtx) => {
+        sessionContext = eventCtx
         rpcSession = { cwd: extractCwd(pi, eventCtx), isProjectTrusted: () => readProjectTrust(eventCtx) }
         if (isTuiSession(eventCtx) || !isFreshSessionWithoutExplicitModel(payload)) return
         const sessionId = extractSessionId(eventCtx) ?? ""
@@ -326,7 +377,7 @@ export function createModelProfileComponent(options: ModelProfileComponentOption
           )
         const { resolution, model, failures } =
           explicit === undefined ? await resolveDefaultModelProfile(resolveFor) : await resolveFor(explicit)
-        const content = noticeContent(resolution, failures, mode)
+        let content = noticeContent(resolution, failures, mode)
 
         if (resolution.kind !== "resolved") {
           const customType = resolution.kind === "unknown" ? MODEL_PROFILE_UNKNOWN_TYPE : MODEL_PROFILE_UNAVAILABLE_TYPE
@@ -350,9 +401,17 @@ export function createModelProfileComponent(options: ModelProfileComponentOption
           ctx.logger.warn(message)
           return
         }
-        await api.setSessionModel(model)
-        const thinkingLevel = asSenpiThinkingLevel(resolution.reasoning)
-        if (thinkingLevel !== undefined) api.setSessionThinkingLevel?.(thinkingLevel)
+        const apply = resolution.profile.source === "pin" ? undefined : routeSetter(eventCtx)
+        if (apply) {
+          const route = compileRoute(config, registry, eventCtx, resolution)
+          const applied = await apply(route, { provider: resolution.provider, id: resolution.modelId })
+          if (!applied) return
+          content = noticeContent(resolution, failures, mode, true)
+        } else {
+          await api.setSessionModel(model)
+          const thinkingLevel = asSenpiThinkingLevel(resolution.reasoning)
+          if (thinkingLevel !== undefined) api.setSessionThinkingLevel?.(thinkingLevel)
+        }
         const selectedModel = `${resolution.provider}/${resolution.modelId}`
         recordOutcome(pi, MODEL_PROFILE_APPLIED_TYPE, content, {
           profile: resolution.profile.id,

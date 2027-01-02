@@ -203,6 +203,33 @@ function appliedContent(pi: ProfileExtensionAPI): string {
 }
 
 describe("createModelProfileComponent", () => {
+  test("passes the configured route and the available startup model separately", async () => {
+    const models = [{ provider: "local", id: "second" }, { provider: "local", id: "last" }]
+    const { pi } = harness({
+      model_profile: "work",
+      model_profiles: { work: { models: ["local/first:high", "local/second:medium", "local/last:low"] } },
+    }, models)
+    const applied = spyOn({
+      async applyModelRoute(_route: unknown, _initial: unknown) { return true },
+    }, "applyModelRoute")
+
+    await pi.dispatch("session_start", { type: "session_start", ...STARTUP }, {
+      mode: "rpc",
+      modelRegistry: registry(models),
+      sessionSettings: { applyModelRoute: applied },
+    })
+
+    expect(applied).toHaveBeenCalledWith({
+      profileId: "work",
+      models: [
+        { provider: "local", id: "first", thinkingLevel: "high" },
+        { provider: "local", id: "second", thinkingLevel: "medium" },
+        { provider: "local", id: "last", thinkingLevel: "low" },
+      ],
+    }, { provider: "local", id: "second" })
+    expect(pi.sessionModels).toEqual([])
+  })
+
   test("#given a TUI session #when it starts #then no profile applies, set or unset", async () => {
     for (const config of [
       {},

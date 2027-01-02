@@ -280,3 +280,24 @@ export function resolveModelProfile(input: ResolveModelProfileInput): ModelProfi
   }
   return { kind: "unavailable", profile: definition.profile, chain: definition.models.map(formatRung) }
 }
+
+/** Resolve each profile rung in preference order, keeping a named head even without a connected provider. */
+export function resolveModelProfileRoute(input: ResolveModelProfileInput): RungMatch[] {
+  const catalog = new Set(input.availableModels)
+  const profiles = mergeModelProfiles(input.profiles, catalog)
+  if (!Object.hasOwn(profiles, input.active)) return []
+  const definition = profiles[input.active]
+  return definition.models.flatMap((rung) => {
+    if (rung.providers.length === 0) {
+      const match = matchProfileRung(rung, catalog, definition, input.customProviders ?? [])
+      return match === undefined ? [] : [match]
+    }
+    const declared = definition.profile.source === "builtin"
+      ? (input.customProviders ?? []).filter(({ modelIds }) => modelIds.includes(rung.model)).map(({ provider }) => provider)
+      : []
+    return [...new Set([...rung.providers, ...declared])].map((provider) =>
+      matchProfileRung({ ...rung, providers: [provider] }, catalog, definition, []) ??
+        { provider, modelId: rung.model, reasoning: rung.reasoning },
+    )
+  })
+}
