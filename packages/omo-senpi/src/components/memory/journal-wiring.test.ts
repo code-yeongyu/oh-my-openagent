@@ -21,6 +21,7 @@ import {
 
 import { composeOmoSenpiExtension } from "../../extension/compose"
 import { createMemoryComponent } from "./index"
+import { followMemorySwitch } from "./session-binding"
 import { componentContext, loadedMemoryConfig, memorySettings, MemoryFakeExtensionAPI } from "./memory.test-support"
 import { SessionManager } from "../../senpi-test-runtime"
 import { assistantMessage } from "./session-window.test-support"
@@ -166,6 +167,81 @@ describe("memory journal wiring", () => {
     manager.dispose()
     // then
     expect(entries).toEqual([])
+  })
+
+  // The conversation is on, goes back to an earlier point, and the person says one more thing there.
+  test.each([
+    { name: "off, back before the record", enabled: false, to: "start", kept: false },
+    { name: "off, back, restarted", enabled: false, to: "start", restart: true, kept: false },
+    { name: "off, back before the first message", enabled: false, to: "root", kept: false },
+    { name: "off, an earlier message edited", enabled: false, to: "start", edit: true, kept: false },
+    { name: "off, the position reset after the event", enabled: false, to: "start", reset: true, kept: false },
+    { name: "on, back into the part that was off", enabled: true, to: "off", kept: true },
+    { name: "on, a message of the off part edited", enabled: true, to: "off", edit: true, kept: true },
+    { name: "on, back before the first message", enabled: true, to: "root", kept: true },
+  ])("the memory switch follows a move ($name)", async ({ enabled, to, restart, edit, reset, kept }) => {
+    // given
+    const { root, paths } = fixture()
+    const manager = SessionManager.create(root, join(root, "sessions"))
+    const bind = () =>
+      manager.appendCustomEntry(
+        MEMORY_BINDING_CUSTOM_TYPE,
+        createMemoryBinding({ identity: "agent-test", repoPath: paths.repo, boundAt: Date.now() }),
+      )
+    const say = (content: string) => {
+      manager.appendMessage({ role: "user", content, timestamp: Date.now() })
+      return manager.appendMessage(assistantMessage("OK"))
+    }
+    bind()
+    const start = say("Sort the clay.")
+    await startDisabled(manager)
+    const off = say("Use cedar shelves.")
+    if (enabled) bind()
+    say("Label the kilns.")
+    const connect = async () => {
+      const pi = new MemoryFakeExtensionAPI()
+      const append = pi.appendEntry.bind(pi)
+      pi.appendEntry = (type, data, options) => {
+        append(type, data, options)
+        manager.appendCustomEntry(type, data)
+      }
+      // The engine stamps entries with the real clock. This run started before the edit below.
+      const startedAt = () => Date.now() - 1
+      if (enabled) {
+        const binding = createMemoryBinding({ identity: "agent-test", repoPath: paths.repo, boundAt: Date.now() })
+        followMemorySwitch(pi, startedAt, () => ({ enabled, context: { binding } }))
+      } else {
+        createMemoryComponent({
+          now: startedAt,
+          loadConfig: () => loadedMemoryConfig(memorySettings({ enabled })),
+          resolveCwd: () => manager.getCwd(),
+        }).register(pi, componentContext())
+        await pi.dispatch("session_start", {}, { sessionManager: manager })
+      }
+      return pi
+    }
+    let pi = await connect()
+    // when
+    const target = to === "off" ? off : start
+    if (to === "root") manager.resetLeaf()
+    else manager.branch(target)
+    const copy = edit
+      ? manager.appendMessage({ role: "user", content: "Glaze twice.", timestamp: Date.now() })
+      : undefined
+    await pi.dispatch("session_tree", { newLeafId: copy ?? null }, { sessionManager: manager })
+    if (reset) manager.branch(target)
+    if (restart) pi = await connect()
+    await pi.dispatch("before_agent_start", {}, { sessionManager: manager })
+    if (edit) manager.appendMessage(assistantMessage("OK"))
+    else say("Glaze twice.")
+    if (!enabled) bind()
+    const wiring = createMemoryJournalWiring({ identityPaths: paths })
+    await wiring.reconcileSession({ sessionManager: manager })
+    const rows = await wiring.journalFor(manager.getSessionId()).readEntries()
+    manager.dispose()
+    // then
+    const said = rows.flatMap((row) => (row.kind === "user" ? [row.text] : []))
+    expect(said).toEqual([...(to === "root" ? [] : ["Sort the clay."]), ...(kept ? ["Glaze twice."] : [])])
   })
 
   test.each(["rules", "facts", "reflection", "dream"])("only enabled messages reach the %s payload", async (path) => {

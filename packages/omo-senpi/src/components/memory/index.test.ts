@@ -104,7 +104,7 @@ describe("createMemoryComponent", () => {
         commands: pi.commands,
         renderers: pi.entryRenderers,
       }).toEqual({
-        handlers: scenario.flags["omo-senpi-disabled"] ? [] : ["session_start"],
+        handlers: scenario.flags["omo-senpi-disabled"] ? [] : ["session_start", "session_tree", "before_agent_start"],
         tools: [],
         commands: [],
         renderers: [],
@@ -226,7 +226,7 @@ describe("createMemoryComponent", () => {
     })
     const beforeAgentStartHandlers = pi.handlers.filter((registration) => registration.event === "before_agent_start")
 
-    expect(beforeAgentStartHandlers).toHaveLength(4)
+    expect(beforeAgentStartHandlers).toHaveLength(5)
     expect(beforeAgentStartHandlers.every((registration) => registration.options?.previewSafe === true)).toBe(true)
     await pi.dispatch("before_agent_start", { type: "before_agent_start", preview: true }, resumed)
     expect(pi.entries).toEqual([])
