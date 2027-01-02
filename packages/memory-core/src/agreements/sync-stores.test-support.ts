@@ -2,11 +2,11 @@ import { expect, onTestFinished } from "bun:test"
 import { GitMemoryRepo } from "../git"
 import { makeDevice } from "../sync/engine/engine-harness.test-support"
 import { FakeSyncServer } from "../sync/engine/fake-server.test-support"
-export async function syncStores() {
+export async function syncStores(afterwards: (dispose: () => Promise<void>) => void = onTestFinished) {
   const server = new FakeSyncServer()
   const open = async (name: string) => {
     const device = await makeDevice(server, name, undefined, { realStore: true })
-    onTestFinished(() => device.dispose())
+    afterwards(() => device.dispose())
     const repo = new GitMemoryRepo({ dir: device.repo.root, agentId: name })
     return { device, repo }
   }

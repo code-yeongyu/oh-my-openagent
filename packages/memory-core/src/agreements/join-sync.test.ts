@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { decode, encode } from "./row-fields"
@@ -25,8 +25,8 @@ const released = [
   "",
 ].join("\n")
 
-async function stores(seed = true) {
-  const stores = await syncStores()
+async function stores(seed = true, ...afterwards: Parameters<typeof syncStores>) {
+  const stores = await syncStores(...afterwards)
   if (seed) {
     await stores.write(AGREEMENTS_PATH, released)
     await stores.a.commitWrite([AGREEMENTS_PATH], "released ledger", author)
@@ -35,49 +35,67 @@ async function stores(seed = true) {
   return stores
 }
 
-test("3.9 v5.1.206 and v5.1.207 concurrent migration and 3.6 concurrent add, drop, retire, breach and ack converge", async () => {
-  // given
-  const { a, b, sync } = await stores()
-  for (const repo of [a, b]) {
-    const ledger = await readLedger(repo)
-    expect(ledger.picture).toBe(released)
-    expect(ledger.log).toBeUndefined()
-    expect(ledger.rows.map((row) => row.n)).toEqual([1, 0])
-  }
-  // when
-  const add = { op: "add", scope: "global", text: "New" } as const
-  await changeLedger(a, author, (ops) => decideCommand(ops, add, t))
-  await changeLedger(b, author, (ops) => decideCommand(ops, add, t))
-  await changeLedger(a, author, (ops) => decideCommand(ops, { op: "drop", id: second }, t + 1))
-  await changeLedger(b, author, (ops) => decideCommand(ops, { op: "retire", id: second }, t + 2))
-  await changeLedger(a, author, (ops) => decideCommand(ops, { op: "ack", id }, t + 3))
-  await changeLedger(b, author, (ops) =>
-    decideMessage(
-      ops,
-      {
-        op: "breach",
-        id,
-        sentAt: t + 2,
-        source: { sessionId: "s", messageId: "new" },
-      },
-      { threshold: 1, limit: 128 },
-    ),
-  )
-  await sync()
-  // then
-  const left = await readLedger(a)
-  const right = await readLedger(b)
-  expect(right.log).toBe(left.log)
-  expect(right.rows).toEqual(left.rows)
-  expect(right.retired).toEqual(left.retired)
-  expect(left.ops.filter((op) => op.op === "seen")).toHaveLength(2)
-  expect(left.ops).toContainEqual({ op: "used", ev: "a".repeat(64) })
-  expect(new Set(right.ops)).toEqual(new Set(left.ops))
-  expect(left.rows.find((row) => row.text === "New")?.ids).toHaveLength(2)
-  expect(left.rows.find((row) => row.id === id)?.n).toBe(1)
-  expect(left.retired.map((row) => row.id)).toEqual([second])
-  await changeLedger(a, author, (ops) => decideCommand(ops, { op: "ack", id }, t + 4))
-  expect((await readLedger(a)).ops.filter((op) => op.op === "seen")).toHaveLength(2)
+describe("3.9 v5.1.206 and v5.1.207 concurrent migration and 3.6 concurrent add, drop, retire, breach and ack", () => {
+  // One history in steps. Each step has its own time limit, because every ledger write takes seconds on a slow Windows machine.
+  let devices: Awaited<ReturnType<typeof stores>>
+  const cleanups: (() => Promise<void>)[] = []
+  afterAll(async () => {
+    for (const dispose of cleanups) await dispose()
+  })
+  beforeAll(async () => {
+    devices = await stores(true, (dispose) => cleanups.push(dispose))
+  })
+  beforeAll(async () => {
+    const { a, b } = devices
+    for (const repo of [a, b]) {
+      const ledger = await readLedger(repo)
+      expect(ledger.picture).toBe(released)
+      expect(ledger.log).toBeUndefined()
+      expect(ledger.rows.map((row) => row.n)).toEqual([1, 0])
+    }
+    const add = { op: "add", scope: "global", text: "New" } as const
+    await changeLedger(a, author, (ops) => decideCommand(ops, add, t))
+    await changeLedger(b, author, (ops) => decideCommand(ops, add, t))
+  })
+  beforeAll(async () => {
+    const { a, b } = devices
+    await changeLedger(a, author, (ops) => decideCommand(ops, { op: "drop", id: second }, t + 1))
+    await changeLedger(b, author, (ops) => decideCommand(ops, { op: "retire", id: second }, t + 2))
+  })
+  beforeAll(async () => {
+    const { a, b } = devices
+    await changeLedger(a, author, (ops) => decideCommand(ops, { op: "ack", id }, t + 3))
+    await changeLedger(b, author, (ops) =>
+      decideMessage(
+        ops,
+        {
+          op: "breach",
+          id,
+          sentAt: t + 2,
+          source: { sessionId: "s", messageId: "new" },
+        },
+        { threshold: 1, limit: 128 },
+      ),
+    )
+  })
+  beforeAll(() => devices.sync())
+
+  test("converge after a sync", async () => {
+    const { a, b } = devices
+    const left = await readLedger(a)
+    const right = await readLedger(b)
+    expect(right.log).toBe(left.log)
+    expect(right.rows).toEqual(left.rows)
+    expect(right.retired).toEqual(left.retired)
+    expect(left.ops.filter((op) => op.op === "seen")).toHaveLength(2)
+    expect(left.ops).toContainEqual({ op: "used", ev: "a".repeat(64) })
+    expect(new Set(right.ops)).toEqual(new Set(left.ops))
+    expect(left.rows.find((row) => row.text === "New")?.ids).toHaveLength(2)
+    expect(left.rows.find((row) => row.id === id)?.n).toBe(1)
+    expect(left.retired.map((row) => row.id)).toEqual([second])
+    await changeLedger(a, author, (ops) => decideCommand(ops, { op: "ack", id }, t + 4))
+    expect((await readLedger(a)).ops.filter((op) => op.op === "seen")).toHaveLength(2)
+  })
 })
 
 test("S3 a real sync between the picture and log writes keeps both devices' operations", async () => {
