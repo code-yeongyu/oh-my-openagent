@@ -66,6 +66,8 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
     "--tools",
     REFLECTION_CHILD_TOOLS,
     ...(input.loadExtensions === true ? [] : ["--no-extensions"]),
+    // senpi's built-in MCP support stays under --no-extensions and starts every configured server (#18487).
+    "--no-mcp",
     // Explicit, so it loads under --no-extensions too: writes stay inside MEMORY_DIR (#17576).
     "--extension",
     writeConfinement,

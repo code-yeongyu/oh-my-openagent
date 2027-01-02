@@ -182,6 +182,7 @@ describe("SenpiSubprocessRunner integration", () => {
       "--tools",
       "read,grep,find,ls,edit,write,revert_file,delete_file",
       "--no-extensions",
+      "--no-mcp",
       "--extension",
       join(spawn?.paths.sessionDir ?? "", CHILD_WRITE_CONFINEMENT_FILENAME),
       "--no-skills",

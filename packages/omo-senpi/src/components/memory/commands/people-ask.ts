@@ -90,6 +90,7 @@ export function createPeopleAskRunner(options: PeopleAskOptions): PeopleAskRunne
       "--tools",
       "none",
       "--no-extensions",
+      "--no-mcp",
       "--no-skills",
       "--no-prompt-templates",
       "--no-context-files",
