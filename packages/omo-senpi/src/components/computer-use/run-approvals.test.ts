@@ -30,7 +30,7 @@ const report = {
 /** A user who answers when the test says so, and an engine that notes what it was allowed when input arrived. */
 function subject(rule: string | object | undefined = undefined, preset = "full-access", hasUI = true) {
   const rules: { computer?: unknown } = rule === undefined ? {} : { computer: rule }
-  const asked: { answer: (yes: boolean) => void; signal: AbortSignal }[] = []
+  const asked: { answer: (yes: boolean) => void; signal: AbortSignal; body: string }[] = []
   let onAsked = () => {}
   let allowed: ConsentDecisions["permissions"] | undefined
   const inputs: string[] = []
@@ -51,9 +51,9 @@ function subject(rule: string | object | undefined = undefined, preset = "full-a
         hasUI,
         ui: {
           notify: () => {},
-          confirm: (_title: string, _body: string, options?: { signal?: AbortSignal }) =>
+          confirm: (_title: string, body: string, options?: { signal?: AbortSignal }) =>
             new Promise<boolean>((answer) => {
-              asked.push({ answer, signal: options?.signal ?? never })
+              asked.push({ answer, signal: options?.signal ?? never, body })
               onAsked()
             }),
         },
@@ -377,6 +377,33 @@ describe("where looking and input both ask", () => {
     const user = subject({ read: "deny", exec: "ask" })
     await user.answered(true)
     expect(await user.call(look)).toMatchObject(refused("denied_by_rule"))
+  })
+})
+
+describe("what a question says", () => {
+  /** The question for looking or for input under these rules, and what the engine may do once the user said yes. */
+  async function underRules(rule: object, input: object) {
+    const user = subject(rule)
+    const shown = user.question()
+    const call = user.call(input)
+    await shown
+    user.asked[0]?.answer(true)
+    await call
+    return { body: user.asked[0]?.body ?? "", exec: user.allowed() }
+  }
+
+  test("the question for looking denies clicks only where the rules deny them", async () => {
+    const answers = []
+    for (const exec of ["allow", "ask", "deny"]) answers.push(await underRules({ read: "ask", exec }, look))
+    expect(answers.map(({ exec }) => exec)).toEqual(["allow", "ask", "deny"])
+    expect(answers.map(({ body }) => body.includes("cannot click"))).toEqual([false, false, true])
+    expect(new Set(answers.map(({ body }) => body)).size).toBe(3)
+  })
+
+  test("the question for input promises a look only where the rules allow one", async () => {
+    const bodies = []
+    for (const read of ["allow", "ask", "deny"]) bodies.push((await underRules({ read, exec: "ask" }, type)).body)
+    expect(bodies.map((body) => body.includes("cannot look"))).toEqual([false, false, true])
   })
 })
 

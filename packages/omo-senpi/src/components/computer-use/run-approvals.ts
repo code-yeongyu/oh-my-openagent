@@ -8,15 +8,34 @@ import { STOP_EXPLAINED } from "./user-stop"
 
 type Tier = keyof ComputerRules
 
-const QUESTIONS: Readonly<Record<Tier, UserQuestion>> = {
-  read: {
-    title: "Let the agent look at your screen?",
-    body: "It can read the windows and take pictures of the screen until this task ends. It cannot click or type.",
-  },
-  exec: {
-    title: "Let the agent use apps on this computer?",
-    body: "It can look at your screen, click, type and open apps until this task ends. The next task asks again. Your stop key ends it at any time.",
-  },
+/** What a yes to looking means for input, which has a rule of its own. */
+const INPUT_BESIDE_LOOKING: Readonly<Record<ComputerRules["exec"], string>> = {
+  allow: "Your rules also let it click, type and open apps without asking.",
+  ask: "It asks again before it clicks, types or opens an app.",
+  deny: "It cannot click or type.",
+}
+
+/** What the user reads. It says what the agent may do after a yes, and the rules decide that together with the answer. */
+function questionFor(tier: Tier, rules: ComputerRules): UserQuestion {
+  switch (tier) {
+    case "read":
+      return {
+        title: "Let the agent look at your screen?",
+        body: `It can read the windows and take pictures of the screen until this task ends. ${INPUT_BESIDE_LOOKING[rules.exec]}`,
+      }
+    case "exec": {
+      const may =
+        rules.read === "deny"
+          ? "It can click, type and open apps until this task ends. It cannot look at your screen."
+          : "It can look at your screen, click, type and open apps until this task ends."
+      return {
+        title: "Let the agent use apps on this computer?",
+        body: `${may} The next task asks again. Your stop key ends it at any time.`,
+      }
+    }
+    default:
+      return tier satisfies never
+  }
 }
 
 const REFUSED: Readonly<Record<Refusal | "denied_by_rule", string>> = {
@@ -69,8 +88,8 @@ export class RunApprovals {
     this.#rules = rules
     this.#ends = ends
     this.#questions = {
-      read: new RunQuestion((signal) => ask(QUESTIONS.read, signal)),
-      exec: new RunQuestion((signal) => ask(QUESTIONS.exec, signal)),
+      read: new RunQuestion((signal) => ask(questionFor("read", rules()), signal)),
+      exec: new RunQuestion((signal) => ask(questionFor("exec", rules()), signal)),
     }
   }
 

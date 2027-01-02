@@ -20,7 +20,10 @@ const realScheduler: ControlTimeoutScheduler = (onTimeout, timeoutMs) => {
   return () => clearTimeout(timer)
 }
 
-/** One yes or no from the user. No answer in time, an abort and a dialog that fails are all a no. */
+/**
+ * One yes or no from the user. No answer in time, an abort and a dialog that fails in any way are all a no. Work that
+ * has ended opens no dialog.
+ */
 export function askUser(
   confirm: Confirm,
   { title, body }: UserQuestion,
@@ -30,6 +33,8 @@ export function askUser(
     scheduleTimeout = realScheduler,
   }: { readonly signal: AbortSignal; readonly timeoutMs: number; readonly scheduleTimeout?: ControlTimeoutScheduler },
 ): Promise<boolean> {
+  // An abort that came before is not told again, so the dialog would stay until its deadline.
+  if (signal.aborted) return Promise.resolve(false)
   return new Promise<boolean>((resolve) => {
     let settled = false
     const settle = (approved: boolean): void => {
@@ -44,7 +49,7 @@ export function askUser(
     signal.addEventListener("abort", onAbort, { once: true })
     // The host's own timeout is passed through too, so an RPC client's pending dialog is cleared and
     // a desktop client can show the deadline; the local timer still bounds a host that ignores it.
-    Promise.resolve(confirm(title, body, { signal, timeout: timeoutMs })).then(
+    Promise.try(() => confirm(title, body, { signal, timeout: timeoutMs })).then(
       (approved) => settle(approved === true),
       () => settle(false),
     )
