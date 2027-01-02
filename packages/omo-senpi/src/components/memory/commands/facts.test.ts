@@ -79,10 +79,10 @@ function factsDeps(identity: MemoryCommandIdentity | undefined): FactsFakeDeps {
   return Object.assign(deps, { retryTriggers })
 }
 
-async function invokeFacts(deps: FactsFakeDeps, args: string): Promise<string> {
+async function invokeFacts(deps: FactsFakeDeps, args: string, ctx = fakeCommandContext()): Promise<string> {
   const pi = new MemoryFakeExtensionAPI()
   registerFactsCommand(pi, deps)
-  return invoke(pi, "facts", args, fakeCommandContext())
+  return invoke(pi, "facts", args, ctx)
 }
 
 describe("/facts", () => {
@@ -123,15 +123,17 @@ describe("/facts", () => {
     // given
     const identity = await seededIdentity()
     const store = await seedFailures(identity)
+    const deps = factsDeps(identity)
 
     // when
-    const text = await invokeFacts(factsDeps(identity), "retry --conversation conv-a")
+    const text = await invokeFacts(deps, "retry --conversation conv-a")
 
     // then
     const remaining = await store.readFailures()
     expect(remaining.entries.map((record) => record.conversationId)).toEqual(["conv-b"])
     expect(text).toContain("conv-a")
     expect(text).toContain("1 record")
+    expect(deps.retryTriggers).toEqual(["reconcile"])
   })
 
   test("#given queue files and watermarks #when retrying #then every queue artifact is byte-identical", async () => {
@@ -218,6 +220,37 @@ describe("/facts", () => {
     expect(reread).toContain("parked: 1")
     expect(reread).toContain("conv-a")
   })
+
+  test.each([
+    "retry --conversation",
+    "retry --conversation=",
+    "retry --conversation conv-a --conversation conv-b",
+    "retry --conversaton conv-a",
+    "retry --dry-run",
+    "retry --limit 1",
+    "retry extra",
+    "retry --conversation conv-a extra",
+  ])(
+    "#given invalid retry args %s #when retrying #then the command refuses, records stay, and reconcile is not triggered",
+    async (args) => {
+      // given
+      const identity = await seededIdentity()
+      const store = await seedFailures(identity)
+      const deps = factsDeps(identity)
+      const ctx = fakeCommandContext()
+      const before = (await store.readFailures()).entries
+
+      // when
+      const text = await invokeFacts(deps, args, ctx)
+
+      // then
+      expect(text.length).toBeGreaterThan(0)
+      expect(ctx.ui.notifications.at(-1)?.level).toBe("error")
+      expect(text).not.toContain("cleared")
+      expect((await store.readFailures()).entries).toEqual(before)
+      expect(deps.retryTriggers).toEqual([])
+    },
+  )
 
   test("#given no records for the requested conversation #when retrying #then it is a no-op with a clear message", async () => {
     // given
