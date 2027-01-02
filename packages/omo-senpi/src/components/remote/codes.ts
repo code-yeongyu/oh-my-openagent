@@ -96,11 +96,14 @@ const ENGINE_CODES: ReadonlyMap<string, Mapped> = new Map<string, Mapped>([
 ])
 
 /** `model_unavailable` becomes `model_ambiguous` when the host names candidates (B1). */
-export const engineCode = (code: string, candidates?: readonly string[]): Mapped =>
+export const engineCode = (code: string, candidates?: readonly string[], original?: string): Mapped =>
   code === "model_unavailable" && candidates !== undefined && candidates.length > 0
     ? { code: "model_ambiguous", details: { candidates } }
     : (ENGINE_CODES.get(code) ??
-      (isRemoteCode(code) ? { code } : { code: "unsupported", details: { engine_code: code } }))
+      (isRemoteCode(code) ? { code } :
+      ["unknown_type", "method_unclassified", "unsupported"].includes(code) ? { code: "unsupported", details: { engine_code: code } } :
+      original !== undefined && original.startsWith("open_failed:") ? { code: "unsupported", details: { engine_code: code } } :
+      isRemoteCode(code.split(":")[0]) ? { code: code.split(":")[0] as RemoteCode } : { code: "unsupported", details: { engine_code: code } })))
 
 // Each next action names an SDK operation, never a CLI verb: the CLI renderer adds the verb (B1, R7).
 const NEXT_ACTION: Partial<Record<RemoteCode, string>> = {

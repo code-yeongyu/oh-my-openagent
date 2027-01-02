@@ -11,7 +11,7 @@ describe("the remote code list", () => {
     expect(new Set(REMOTE_CODES).size).toBe(REMOTE_CODES.length)
   })
 
-  test("#given the thread taxonomy #then the list is it, names unchanged, plus exactly the new codes", () => {
+  test("#given the thread taxonomy %then the list is it, names unchanged, plus exactly the new codes", () => {
     expect(REMOTE_CODES.slice(0, THREAD_ERROR_CODES.length)).toEqual([...THREAD_ERROR_CODES])
     // #12766 and #13927: the thread taxonomy gained chain_count_limit and gateway_schema_too_new, and #13469 turn_active, so the remote list carries all three; #14130 added delivered_unconfirmed.
     // The pair loop guard got its own truthful code (pair_loop_guard) in place of overloaded.
@@ -40,7 +40,7 @@ describe("the remote code list", () => {
     ])
   })
 
-  test("#given a device that did not answer #then host_not_answering, not device_unavailable", () => {
+  test("#given a device that did not answer %then host_not_answering, not device_unavailable", () => {
     const failure = failureFromError(new LocalApiError("host_not_answering", "no answer"), false)
     expect(failure.code).toBe("host_not_answering")
   })
@@ -52,7 +52,7 @@ describe("the local API mapping", () => {
     ["closed", "device_unavailable"],
     ["plan_required", "relay_requires_paid_plan"],
     ["session_not_found", "not_found"],
-  ] as const)("#given %s #then it answers %s", (local, remote) => {
+  ] as const)("%given %s %then it answers %s", (local, remote) => {
     expect(failureFromError(new LocalApiError(local, "x"), false).code).toBe(remote)
   })
 
@@ -66,7 +66,7 @@ describe("the local API mapping", () => {
     expect(exitCodeOf(failure)).toBe(3)
   })
 
-  test("#given request_timeout #then a read is a plain timeout, a mutator or a command an uncertain one with its command id", () => {
+  test("#given request_timeout %then a read is a plain timeout, a mutator or a command an uncertain one with its command id", () => {
     expect(failureFromError(new LocalApiError("request_timeout", "x"), false)).toMatchObject({ code: "timeout" })
     expect(failureFromError(new LocalApiError("request_timeout", "x"), false).uncertain).toBeUndefined()
     expect(failureFromError(new LocalApiError("request_timeout", "x"), true).uncertain).toBe(true)
@@ -77,7 +77,7 @@ describe("the local API mapping", () => {
     })
   })
 
-  test("#given a thrown error that is not the local API's #then it is device_unavailable, as data", () => {
+  test("#given a thrown error that is not the local API's %then it is device_unavailable, as data", () => {
     expect(failureFromError(new Error("socket hang up"), false)).toMatchObject({
       kind: "error",
       code: "device_unavailable",
@@ -86,7 +86,7 @@ describe("the local API mapping", () => {
 })
 
 describe("the engine mapping (R-05 restored)", () => {
-  test("#given the engine's model and level codes #then they keep the model and thinking codes, never invalid_arguments", () => {
+  test("#given the engine's model and level codes %then they keep the model and thinking codes, never invalid_arguments", () => {
     expect(engineCode("model_unavailable").code).toBe("model_not_found")
     expect(engineCode("model_unavailable", ["anthropic/a", "openai/a"])).toEqual({
       code: "model_ambiguous",
@@ -95,24 +95,24 @@ describe("the engine mapping (R-05 restored)", () => {
     expect(engineCode("invalid_level").code).toBe("thinking_level_unsupported")
   })
 
-  test("#given an engine code that is already a remote code #then it keeps its name", () => {
+  test("#given an engine code that is already a remote code %then it keeps its name", () => {
     for (const code of ["not_found", "model_not_found", "turn_conflict", "not_resumable"] as const)
       expect(engineCode(code)).toEqual({ code })
   })
 
-  test("#given a wire code that names an Object prototype member #then unsupported naming it, never the member", () => {
+  test("#given a wire code that names an Object prototype member %then unsupported naming it, never the member", () => {
     for (const code of ["toString", "constructor", "__proto__", "hasOwnProperty"])
       expect(engineCode(code)).toEqual({ code: "unsupported", details: { engine_code: code } })
   })
 
-  test("#given an engine code the remote list does not have #then unsupported naming it", () => {
+  test("#given an engine code the remote list does not have %then unsupported naming it", () => {
     expect(engineCode("some_new_engine_code")).toEqual({
       code: "unsupported",
       details: { engine_code: "some_new_engine_code" },
     })
   })
 
-  test("#given worktree_failed, not_running and handle_lost #then unsupported{worktree}, not_resumable and not_found{handle}", () => {
+  test("#given worktree_failed, not_running and handle_lost %then unsupported{worktree}, not_resumable and not_found{handle}", () => {
     expect(engineCode("worktree_failed")).toEqual({ code: "unsupported", details: { feature: "worktree" } })
     expect(engineCode("not_running").code).toBe("not_resumable")
     expect(engineCode("handle_lost")).toEqual({ code: "not_found", details: { kind: "handle" } })
@@ -130,11 +130,11 @@ describe("exit codes", () => {
     ["timeout", 124],
     ["cancelled", 130],
     ["not_found", 1],
-  ] as const)("#given %s #then exit %i", (code, exit) => {
+  ] as const)("#given %s %then exit %i", (code, exit) => {
     expect(exitCodeOf(remoteFailure(code, "m", "n"))).toBe(exit)
   })
 
-  test("#given no failure #then exit 0", () => {
+  test("#given no failure %then exit 0", () => {
     expect(exitCodeOf(undefined)).toBe(0)
   })
 })

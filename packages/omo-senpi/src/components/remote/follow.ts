@@ -81,7 +81,7 @@ async function watchSession(
         details: { reason: outcome.reason },
       })
     if (outcome.kind === "refused") {
-      const mapped = engineCode(outcome.reason)
+      const mapped = engineCode(outcome.reason, undefined, outcome.reason)
       return remoteFailure(mapped.code, `The engine refused get_state: ${outcome.reason}.`, RETRY_WAIT, {
         ...(mapped.details === undefined ? {} : { details: mapped.details }),
       })

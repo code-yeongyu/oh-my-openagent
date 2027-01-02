@@ -377,7 +377,7 @@ function createAttachment(core: ClientCore, attached: RemoteAttach, thread: Thre
             details: { reason: outcome.reason },
           },
         )
-      const mapped = engineCode(outcome.reason)
+      const mapped = engineCode(outcome.reason, undefined, outcome.reason)
       return remoteFailure(
         mapped.code,
         `The device refused the answer: ${outcome.reason}.`,

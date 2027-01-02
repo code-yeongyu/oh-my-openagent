@@ -83,7 +83,7 @@ function engineRefusal(text: string, self: string): RemoteFailure {
       { details: { kind: "session", device: self, reason: text } },
     )
   const known = parts.find((part) => engineCode(part).details?.["engine_code"] === undefined)
-  const mapped = engineCode(known ?? parts[0] ?? text)
+  const mapped = engineCode(known ?? parts[0] ?? text, undefined, text)
   return remoteFailure(mapped.code, `This device's engine refused it (${text}).`, nextActionFor(mapped.code), {
     details: { ...mapped.details, device: self, reason: text },
   })
