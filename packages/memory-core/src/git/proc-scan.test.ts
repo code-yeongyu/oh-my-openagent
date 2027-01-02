@@ -10,7 +10,7 @@ import { scanProcCwdUsers } from "./repo-in-use"
 // Platform contract (omo #10199 r5 LOW 4 / LOW 5 / HIGH 1): the Linux /proc scans fail closed.
 // A /proc that lists no processes (present but not mounted, a sandbox) or that does not list this
 // very process is UNAVAILABLE, never "no holders"; a per-entry error other than "it vanished" is
-// INDETERMINATE. No real host can produce an unmounted /proc on demand, so these drive the scan
+// INDETERMINATE unless another process matches. No real host can produce an unmounted /proc on demand, so these drive the scan
 // over a synthetic proc tree with the same shape: <pid>/fd/<n> and <pid>/cwd symlinks.
 
 const roots: string[] = []
@@ -59,12 +59,15 @@ describe("/proc fd holder scan fails closed", () => {
     expect(await scanProcFdHolders(lock, view(proc))).toEqual({ kind: "unavailable" })
   })
 
-  test("#given an fd entry that cannot be read as a link #then the scan is indeterminate", async () => {
+  test("#given an fd entry that cannot be read as a link #then only a scan without a holder is indeterminate", async () => {
     const { proc, lock } = await sandbox()
     await processEntry(proc, SELF)
     await processEntry(proc, OTHER)
     await writeFile(join(proc, String(OTHER), "fd", "3"), "", "utf8")
     expect(await scanProcFdHolders(lock, view(proc))).toEqual({ kind: "indeterminate" })
+
+    await processEntry(proc, OTHER + 1, { "4": lock })
+    expect(await scanProcFdHolders(lock, view(proc))).toEqual({ kind: "holders", pids: [OTHER + 1] })
   })
 
   test("#given a listed process holding the lock and one holding nothing relevant #then exactly the holder is reported", async () => {
@@ -97,11 +100,14 @@ describe("/proc cwd scan finds live processes working in the repository", () => 
     expect(await scanProcCwdUsers(repo, view(proc))).toEqual({ kind: "unavailable" })
   })
 
-  test("#given a cwd entry that cannot be read as a link #then the cwd scan is indeterminate", async () => {
+  test("#given a cwd entry that cannot be read as a link #then only a scan without a repository user is indeterminate", async () => {
     const { proc, repo } = await sandbox()
     await processEntry(proc, SELF)
     await processEntry(proc, OTHER)
     await writeFile(join(proc, String(OTHER), "cwd"), "", "utf8")
     expect(await scanProcCwdUsers(repo, view(proc))).toEqual({ kind: "indeterminate" })
+
+    await processEntry(proc, OTHER + 1, {}, repo)
+    expect(await scanProcCwdUsers(repo, view(proc))).toEqual({ kind: "holders", pids: [OTHER + 1] })
   })
 })

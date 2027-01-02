@@ -2,10 +2,8 @@ import { join } from "node:path"
 
 import { readdir, stat } from "../fs/resilient"
 
-// One fail-closed reading of a Linux /proc, shared by the open-fd holder scan and the
-// working-directory scan. `holders` is a definite answer; `indeterminate` means a process that
-// could matter could not be inspected (counts as held); `unavailable` means this /proc cannot
-// answer at all and the caller falls back to another source or fails closed.
+// A nonempty list proves use even when some processes could not be inspected. Only a complete
+// scan can report an empty list. An unavailable process table lets callers try another source.
 export type ProcScan =
   | { readonly kind: "holders"; readonly pids: readonly number[] }
   | { readonly kind: "indeterminate" }
@@ -28,9 +26,8 @@ export function errnoCode(error: unknown): string | undefined {
 }
 
 // The conservative rule for entries this process cannot read, e.g. another user's processes. A
-// SAME-uid process that cannot be inspected (hidepid, SELinux, ptrace_scope) makes the whole scan
-// indeterminate -> held, because a same-uid git process is exactly the realistic creator and
-// holder of a lock inside this user's memory repo. Another uid's unreadable entry is safe to
+// SAME-uid process that cannot be inspected makes a scan without matches indeterminate because
+// it could hold a lock in this user's memory repo. Another uid's unreadable entry is safe to
 // skip: it is the same blind spot non-root lsof has on the same machine (lsof reads the same
 // /proc with the same euid), a foreign-uid process cannot have created a lock inside this user's
 // memory home (it has no write permission there), and a foreign read-only open survives an unlink
@@ -68,7 +65,8 @@ export async function scanEveryProcess(
   const pids = await listProcPids(view)
   if (pids === null) return { kind: "unavailable" }
   const verdicts = await Promise.all(pids.map(async (pid) => ({ pid, verdict: await inspect(pid) })))
-  if (verdicts.some(({ verdict }) => verdict === "indeterminate")) return { kind: "indeterminate" }
   const holders = verdicts.filter(({ verdict }) => verdict === "match").map(({ pid }) => pid)
+  if (holders.length === 0 && verdicts.some(({ verdict }) => verdict === "indeterminate"))
+    return { kind: "indeterminate" }
   return { kind: "holders", pids: holders.sort((a, b) => a - b) }
 }

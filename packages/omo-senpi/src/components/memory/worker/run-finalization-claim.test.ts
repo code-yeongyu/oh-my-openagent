@@ -61,4 +61,23 @@ describe("per-run finalization claim", () => {
     })
     expect(operations).toBe(1)
   })
+
+  test("#given a lock error thrown by another bundled copy #when a run is finalized #then the run counts as busy", async () => {
+    // given
+    const root = await mkdtemp(join(tmpdir(), "run-finalization-claim-"))
+    roots.push(root)
+    const identity: MemoryIdentity = {
+      id: "agent-test",
+      safeSlug: "agent-test",
+      paths: buildIdentityPaths(root, "agent-test"),
+    }
+    const runDir = join(identity.paths.reflection, "runs", "run-1")
+    await mkdir(runDir, { recursive: true })
+    // Copies up to 5.1.213 mark the error with its name only.
+    const foreign = Object.assign(new Error("Lock is held"), { name: "LockContentionError" })
+    // when
+    const claimed = await withRunFinalizationClaim(identity, runDir, "run-1", () => Promise.reject(foreign))
+    // then
+    expect(claimed).toEqual({ status: "busy" })
+  })
 })

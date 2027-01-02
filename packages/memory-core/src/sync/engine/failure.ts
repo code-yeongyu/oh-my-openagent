@@ -176,7 +176,7 @@ export function describeOversizedItems(
 }
 
 export function describeSyncFailure(error: unknown, stage: SyncStage): SyncFailure {
-  if (error instanceof StrandedGitLockError) {
+  if (StrandedGitLockError.is(error)) {
     return {
       kind: "stranded_lock",
       paths: error.paths,
