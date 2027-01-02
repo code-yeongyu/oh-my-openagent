@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { spawn } from "node:child_process"
 import { createHash } from "node:crypto"
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { once } from "node:events"
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
+import { createInterface } from "node:readline"
 import { acquireClaudeCode, tarballUrl } from "./acquire"
 import { cachedExecutablePath, type ClaudeCodePin } from "./executable-path"
 
@@ -73,6 +76,64 @@ describe("acquireClaudeCode", () => {
     expect(result.path).toBeNull()
     expect("error" in result && result.error).toContain("failed its integrity check")
     expect(existsSync(cachedExecutablePath(cacheRoot, pinFor(good), "darwin"))).toBe(false)
+  })
+
+  test("#given two sessions on an empty cache #when both download at once #then both get the one installed executable and no partial file stays", async () => {
+    const bytes = await packageTarball({ "package/claude": "real" })
+    const pin = pinFor(bytes)
+    const cacheRoot = temp()
+    const target = cachedExecutablePath(cacheRoot, pin, "darwin")
+    const requests: string[] = []
+    const acquire = () => acquireClaudeCode({ pin, cacheRoot, platform: "darwin", fetch: serving(bytes, requests) })
+    const results = await Promise.all([acquire(), acquire()])
+    expect(requests).toHaveLength(2)
+    expect(results.map((result) => result.path)).toEqual([target, target])
+    expect(readFileSync(target, "utf8")).toBe("real")
+    expect(readdirSync(dirname(target))).toEqual(["claude"])
+  })
+
+  test.skipIf(process.platform !== "win32")(
+    "#given another session installed and started Claude Code during the download #when Windows refuses to replace it #then the running copy is used",
+    async () => {
+      const bytes = await packageTarball({ "package/claude.exe": "MZ" })
+      const pin = pinFor(bytes)
+      const cacheRoot = temp()
+      const target = cachedExecutablePath(cacheRoot, pin, "win32")
+      mkdirSync(dirname(target), { recursive: true })
+      let stop = async () => {}
+      const installedMeanwhile = (async () => {
+        copyFileSync(process.execPath, target)
+        const child = spawn(target, ["-e", 'process.stdin.resume(); console.log("ready")'], {
+          windowsHide: true,
+          timeout: 15_000,
+        })
+        const closed = once(child, "close")
+        stop = async () => {
+          child.kill()
+          await closed
+        }
+        expect((await createInterface({ input: child.stdout })[Symbol.asyncIterator]().next()).value).toBe("ready")
+        return new Response(bytes)
+      }) as unknown as typeof globalThis.fetch
+      try {
+        const result = await acquireClaudeCode({ pin, cacheRoot, platform: "win32", fetch: installedMeanwhile })
+        expect(result).toEqual({ path: target, downloaded: false })
+        expect(readdirSync(dirname(target))).toEqual(["claude.exe"])
+      } finally {
+        await stop()
+      }
+    },
+  )
+
+  test("#given the executable cannot be put in place and no session installed one #when acquired #then the failure is reported", async () => {
+    const bytes = await packageTarball({ "package/claude": "real" })
+    const pin = pinFor(bytes)
+    const cacheRoot = temp()
+    const target = cachedExecutablePath(cacheRoot, pin, "darwin")
+    mkdirSync(join(target, "blocking"), { recursive: true })
+    const acquired = acquireClaudeCode({ pin, cacheRoot, platform: "darwin", fetch: serving(bytes, []) })
+    await expect(acquired).rejects.toThrow()
+    expect(readdirSync(dirname(target))).toEqual(["claude"])
   })
 
   test("#given no network #when acquired #then the error names the offline cause and the alternatives", async () => {

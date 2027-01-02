@@ -20,6 +20,9 @@ With `OMO_HOME` set, each of these lives under `<OMO_HOME>` instead of `~/.omo`:
 - `binary-runtime/<version>/`: the runtime a compiled `omo` provisions on its first start and then runs from. Two
   installs of the same version with different omo homes never share a runtime, and pruning one cannot remove the
   other's.
+- `binary-runtime/claude-code/`: the Claude Code executable a compiled `omo` downloads for the `anthropic-subscription`
+  lane, shared by every runtime beside it. Starting a session removes the copies no remaining runtime pins, and removes
+  nothing when a runtime's pin cannot be read.
 - `agent/`: the engine's agent dir (settings, auth, models, sessions, the gateway store).
 - `omo.json` / `omo.jsonc`: the user config layer, plus the config-migration journal, lock and backups.
 - `account-state/` and `session-locks/`: omo account sign-in state. `omo account show`, sign-in and sign-out read and

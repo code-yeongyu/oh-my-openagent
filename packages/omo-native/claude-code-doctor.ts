@@ -1,8 +1,7 @@
 import { existsSync } from "node:fs"
-import { join } from "node:path"
 import { finding } from "./bin/lib/diagnostics-findings.js"
 import type { DiagnosticFinding } from "./bin/lib/diagnostics-contract"
-import { cachedExecutablePath } from "../omo-senpi/src/components/claude-code/executable-path"
+import { cachedExecutablePath, claudeCodeCacheRoot } from "../omo-senpi/src/components/claude-code/executable-path"
 import { findOnPath } from "../omo-senpi/src/components/claude-code/find-on-path"
 import { readClaudeCodePin } from "../omo-senpi/src/components/claude-code/index"
 
@@ -25,7 +24,7 @@ export function claudeCodeFindings(input: {
   const onPath = (input.which ?? ((command: string) => findOnPath(command, input.env)))("claude")
   if (onPath !== null)
     return [finding("claude-code", "notice", `Claude Code: ${onPath} (on PATH)`, { source: "path", path: onPath })]
-  const cached = cachedExecutablePath(join(input.runtimeDir, "claude-code"), pin, input.platform ?? process.platform)
+  const cached = cachedExecutablePath(claudeCodeCacheRoot(input.runtimeDir), pin, input.platform ?? process.platform)
   if (existsSync(cached))
     return [
       finding("claude-code", "ok", `Claude Code ${version}: ${cached}`, { source: "cache", path: cached, version }),

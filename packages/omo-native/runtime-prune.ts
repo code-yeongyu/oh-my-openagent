@@ -157,7 +157,7 @@ function removeWindowsLauncher(directory: string): boolean {
 }
 
 // A link in the runtime root is removed itself; nothing in its target is looked at or deleted.
-function isRealDirectory(directory: string): boolean {
+export function isRealDirectory(directory: string): boolean {
   return lstatSync(directory, { throwIfNoEntry: false })?.isDirectory() === true
 }
 
