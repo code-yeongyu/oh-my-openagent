@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { copyFile, open, readFile, rename, rm, writeHandleAll } from "../fs/resilient"
-import { isAbsolute, resolve } from "node:path"
+import { resolveGitPath } from "./git-dir"
 import type { GitExec, GitExecResult } from "./exec"
 import type { GitIndexIdentity } from "./path-state"
 import { errorCode } from "./path-state-files"
@@ -16,8 +16,7 @@ export async function writeIndexIfIdentity(options: {
   readonly next: GitIndexIdentity | null
   readonly capture: () => Promise<GitIndexIdentity | null>
 }): Promise<boolean> {
-  const rawIndexPath = (await git(options, ["rev-parse", "--git-path", "index"])).stdout.trim()
-  const indexPath = isAbsolute(rawIndexPath) ? rawIndexPath : resolve(options.dir, rawIndexPath)
+  const indexPath = resolveGitPath(options.dir, (await git(options, ["rev-parse", "--git-path", "index"])).stdout)
   const lockPath = `${indexPath}.lock`
   const temporary = `${indexPath}.omo-${process.pid}-${randomUUID()}`
   let lock

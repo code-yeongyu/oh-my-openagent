@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { rm } from "../fs/resilient"
 import type { GitExec } from "../git"
+import { resolveGitPath } from "../git/git-dir"
+import { gitArgs } from "../git/repo-arguments"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import { redactSecretLikeMaterial } from "../sync/redact"
 
@@ -29,7 +31,7 @@ export function describeDroppedEntries(dropped: readonly DroppedEntry[]): string
 }
 
 /** JSON keeps any path (a ' | ', a newline) intact on read-back; the values are redacted before they are written. */
-const trailerLine = (entry: DroppedEntry): string =>
+export const trailerLine = (entry: DroppedEntry): string =>
   `${DROPPED_TRAILER}: ${JSON.stringify({ path: redactSecretLikeMaterial(entry.path), reason: redactSecretLikeMaterial(entry.reason) })}`
 
 function parseTrailerValue(value: string): DroppedEntry | undefined {
@@ -163,7 +165,10 @@ export async function squashWithoutPaths(
     inBase.set(record.slice(record.indexOf("\t") + 1), record)
   }
   const entries = [...restore].map((path) => inBase.get(path) ?? `0 ${"0".repeat(baseSha.length)}\t${path}`)
-  const indexFile = join((await must(run, ["rev-parse", "--absolute-git-dir"])).trim(), `omo-squash-${randomUUID()}`)
+  const indexFile = join(
+    resolveGitPath(dir, await must(run, ["rev-parse", "--absolute-git-dir"])),
+    `omo-squash-${randomUUID()}`,
+  )
   const staged = literalPathspecRunner(exec, dir, indexFile)
   let tree: string
   try {
@@ -180,7 +185,7 @@ export async function squashWithoutPaths(
   const message = [`${redactSecretLikeMaterial(subject)} (kept valid entries)`, "", ...record.map(trailerLine)].join(
     "\n",
   )
-  const identityArgs = ["-c", `user.name=${name}`, "-c", `user.email=${email}`]
+  const identityArgs = gitArgs("-c", `user.name=${name}`, "-c", `user.email=${email}`)
   const baseTree = (await must(run, ["rev-parse", "--verify", `${baseSha}^{tree}`])).trim()
   const squashed =
     record.length === 0 && tree === baseTree

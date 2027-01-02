@@ -7,7 +7,6 @@ import { parseCatFileBatch } from "../git/repo-tree"
 import { FRONTMATTER_RE } from "../memfs/frontmatter-scalar"
 import { describeFrontmatterViolation } from "../memfs/frontmatter-validation"
 import { isMemoryContentPath } from "../memfs/paths"
-import { SOUL_PATHS } from "../soul/paths"
 import { redactSecretLikeMaterial } from "../sync/redact"
 import { commitCount, readDroppedTrailers, type DroppedEntry } from "./completion-repair"
 import type { ReflectionWorktree } from "./worktree"
@@ -26,6 +25,7 @@ export type CompletionValidation =
       status: "valid"
       tipSha: string
       changedPaths: readonly string[]
+      dream?: { proposalTipSha: string; restoredPaths: readonly string[] }
       dropped?: readonly DroppedEntry[]
       linkRepairs?: readonly string[]
     }
@@ -62,6 +62,12 @@ export interface CompletionValidationOptions {
    * and so is everything under `notes/facts/` (#16207).
    */
   readonly kind?: "reflection" | "dream"
+  /** Existing notes the parent restored before committing a dream's file edits. */
+  readonly restoredPaths?: readonly string[]
+  /** Save the proposal before any repair can hide an overlap with another writer. */
+  readonly proposalTipSha?: string
+  readonly child?: { agentId: string; message: string; messagePaths: readonly string[] }
+  readonly onDreamProposal?: (tipSha: string) => Promise<void>
 }
 
 export async function validateCompletion(
@@ -79,6 +85,10 @@ export async function validateCompletion(
       return { status: "failed", detail: "Git administration files were modified" }
     }
 
+    if (options.kind === "dream") {
+      const { calculateDream } = await import("#memory-completion-links")
+      return await calculateDream({ ...worktree, exec }, recordedBase, options)
+    }
     const status = await git(exec, worktree.dir, ["status", "--porcelain"])
     if (status.stdout.trim()) return { status: "dirty_uncommitted", detail: status.stdout }
 
@@ -90,7 +100,9 @@ export async function validateCompletion(
     if (based.code !== 0) {
       return { status: "failed", detail: "Reflection branch is not based on the recorded launch SHA" }
     }
-    if (tipSha === recordedBase) return { status: "no_changes", tipSha, changedPaths: [] }
+    if (tipSha === recordedBase) {
+      return { status: "no_changes", tipSha, changedPaths: [] }
+    }
 
     // A tip that is provably the gate's own earlier link repair is set aside, so the run is screened alone and the
     // repair is recomputed on the screened tip; the screen never sees, drops or squashes the repair.
@@ -98,7 +110,7 @@ export async function validateCompletion(
     const { applyLinkRepair, recognizeLinkRepair } = await import("#memory-completion-links")
     const prior = await recognizeLinkRepair(exec, worktree.dir, recordedBase, tipSha)
     if (prior !== undefined) await git(exec, worktree.dir, ["reset", "-q", "--hard", prior.runTip])
-    const screened = await screenEntries(exec, worktree, recordedBase, prior?.runTip ?? tipSha, options)
+    const screened = await screenEntries(exec, worktree, recordedBase, prior?.runTip ?? tipSha)
     if (screened.status !== "valid") return screened
     const dropped = (screened.dropped ?? []).map((entry) => entry.path)
     const repair = await applyLinkRepair(exec, worktree.dir, recordedBase, screened.tipSha, dropped, prior)
@@ -134,8 +146,7 @@ const MAX_REPAIR_ROUNDS = 3
  * fails is discarded, so the rewrite is never merged. The squashed commit carries one
  * `Omo-Completion-Dropped` trailer per dropped entry, so validating the branch again reports them and keeps them
  * out, also when a stopped repair left some of them in the worktree and a recovery committed them again. Each round collects
- * every per-entry failure (secret-like content or name, invalid frontmatter, a protected note, most of a note lost or,
- * in a dream, any line of it; a removed note that a note left as it was still links to); when there are any,
+ * every per-entry failure (secret-like content or name, invalid frontmatter, a protected note, most of a note lost; a removed note that a note left as it was still links to); when there are any,
  * the branch is rewritten without those entries and screened again. Structural refusals (a path
  * escaping the repository, no changed paths) still fail the whole run.
  */
@@ -144,16 +155,9 @@ async function screenEntries(
   worktree: ReflectionWorktree,
   recordedBase: string,
   startTip: string,
-  options: CompletionValidationOptions,
 ): Promise<CompletionValidation> {
-  const {
-    findLinkedRemovals,
-    findLostLines,
-    findProtectedNotes,
-    findSecretLikeFailures,
-    findShrunkNotes,
-    squashWithoutPaths,
-  } = await import("#memory-completion-links")
+  const { findLinkedRemovals, findProtectedNotes, findSecretLikeFailures, findShrunkNotes, squashWithoutPaths } =
+    await import("#memory-completion-links")
   const dir = worktree.dir
   const dropped = new Map<string, string>()
   // A retry can start on a repair commit: what that repair left out still counts, and is reported again.
@@ -193,8 +197,12 @@ async function screenEntries(
     }
     const secrets = await findSecretLikeFailures((argv, stdin) => run(exec, dir, argv, stdin), recordedBase, tipSha)
     const invalid = await findFrontmatterFailures(exec, dir, recordedBase, tipSha, changedPaths)
-    const kind = options.kind ?? "reflection"
-    const kept = await findProtectedNotes((argv, stdin) => git(exec, dir, argv, stdin), recordedBase, tipSha, kind)
+    const kept = await findProtectedNotes(
+      (argv, stdin) => git(exec, dir, argv, stdin),
+      recordedBase,
+      tipSha,
+      "reflection",
+    )
     for (const [path, reason] of kept) invalid.set(path, reason)
     for (const path of changedPaths) {
       const reason = dropped.get(path)
@@ -202,11 +210,8 @@ async function screenEntries(
     }
     // Checked on the notes that will land: an entry about to be dropped is out of the branch in the next round.
     if (secrets.length === 0 && invalid.size === 0) {
-      const shrunk =
-        kind === "dream"
-          ? await findLostLines((argv, stdin) => git(exec, dir, argv, stdin), recordedBase, tipSha, SOUL_PATHS)
-          : await findShrunkNotes((argv) => git(exec, dir, argv), recordedBase, tipSha)
-      for (const [path, reason] of shrunk) invalid.set(path, reason)
+      const losses = await findShrunkNotes((argv) => git(exec, dir, argv), recordedBase, tipSha)
+      for (const [path, reason] of losses) invalid.set(path, reason)
     }
     // A note that is taken out keeps its old links, and so does the agreements ledger, which no run may change: a
     // note they lead to stays as well, in this same round.
@@ -253,22 +258,23 @@ export async function listReflectionChangedPaths(
  * the base are the normalizer's job, not the reflection's, so a body-only edit
  * of one still passes.
  */
-async function findFrontmatterFailures(
+export async function findFrontmatterFailures(
   exec: GitExec,
   dir: string,
   baseSha: string,
   tipSha: string,
   changedPaths: readonly string[],
+  bodies?: { before: ReadonlyMap<string, string>; after: ReadonlyMap<string, string> },
 ): Promise<Map<string, string>> {
   const failures = new Map<string, string>()
   const paths = changedPaths.filter(isMemoryContentPath)
-  const tip = await textsAt(exec, dir, tipSha, new Set(paths))
+  const tip = bodies?.after ?? (await textsAt(exec, dir, tipSha, new Set(paths)))
   for (const path of paths) {
     const tipContent = tip.get(path)
     if (tipContent === undefined) continue
     const violation = describeFrontmatterViolation(tipContent)
     if (violation === null) continue
-    const baseContent = await showOptional(exec, dir, baseSha, path)
+    const baseContent = bodies ? (bodies.before.get(path) ?? null) : await showOptional(exec, dir, baseSha, path)
     if (baseContent !== null && frontmatterBlock(baseContent) === frontmatterBlock(tipContent)) continue
     failures.set(path, `invalid frontmatter: ${redactSecretLikeMaterial(violation)}`)
   }
@@ -318,7 +324,7 @@ async function showOptional(exec: GitExec, dir: string, revision: string, path: 
   return result.code === 0 ? result.stdout : null
 }
 
-function isConfinedRepoPath(root: string, path: string): boolean {
+export function isConfinedRepoPath(root: string, path: string): boolean {
   if (!path || isAbsolute(path) || path.includes("\0")) return false
   const destination = resolve(root, path)
   const rel = relative(resolve(root), destination)

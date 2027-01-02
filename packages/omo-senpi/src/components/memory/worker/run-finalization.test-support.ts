@@ -25,8 +25,7 @@ export async function cleanupFinalizationFixtures(): Promise<void> {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
 }
 
-/** A targeted dream run instead of the default reflection: extra seed notes, the model's own commits, its target. */
-export interface TargetedDreamSetup {
+interface RunSetup {
   readonly seedFiles: Readonly<Record<string, string>>
   readonly preparedRepo?: string
   /** Absent for a dream over the whole memory. */
@@ -38,8 +37,11 @@ export interface TargetedDreamSetup {
   readonly checkedBy?: "reflection"
 }
 
+export type TargetedDreamSetup = RunSetup
+type Setup = RunSetup | (RunSetup & { readonly kind: "reflection" })
+
 /** A run whose child has ended and that nothing has checked yet: reserved, its worktree committed, its outcome recorded. */
-export async function recordedRun(dream?: TargetedDreamSetup, origin?: DreamOrigin) {
+export async function recordedRun(setup?: Setup, origin?: DreamOrigin) {
   const root = await mkdtemp(join(tmpdir(), "run-finalization-"))
   roots.push(root)
   const identity: MemoryIdentity = {
@@ -48,12 +50,12 @@ export async function recordedRun(dream?: TargetedDreamSetup, origin?: DreamOrig
     paths: buildIdentityPaths(root, "agent-test"),
   }
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
-  if (dream?.preparedRepo !== undefined) await cp(dream.preparedRepo, repo.dir, { recursive: true })
+  if (setup?.preparedRepo !== undefined) await cp(setup.preparedRepo, repo.dir, { recursive: true })
   else {
     await repo.init({
       seedFiles: [
         { relativePath: "system/base.md", content: "---\ndescription: Base\n---\nbase\n" },
-        ...Object.entries(dream?.seedFiles ?? {}).map(([relativePath, content]) => ({ relativePath, content })),
+        ...Object.entries(setup?.seedFiles ?? {}).map(([relativePath, content]) => ({ relativePath, content })),
       ],
     })
   }
@@ -67,7 +69,7 @@ export async function recordedRun(dream?: TargetedDreamSetup, origin?: DreamOrig
   })
   const snapshot = await journal.captureReflectionSnapshot()
   if (snapshot === null) throw new Error("expected snapshot")
-  const dreamOrigin = origin ?? (dream?.automatic === true ? ("idle" as const) : undefined)
+  const dreamOrigin = origin ?? (setup?.automatic === true ? ("idle" as const) : undefined)
   const reserved = await store.tryReserve({
     ...(dreamOrigin ? { trigger: "dream" as const, origin: dreamOrigin } : { trigger: "step-count" as const }),
     conversationIds: ["conversation-a"],
@@ -75,7 +77,7 @@ export async function recordedRun(dream?: TargetedDreamSetup, origin?: DreamOrig
   })
   if (reserved.status !== "active") throw new Error("Expected an active reservation")
   const worktree = await createReflectionWorktree(repo, reserved.run.runId, identity.paths.worktrees)
-  if (dream === undefined) {
+  if (setup === undefined) {
     await mkdir(join(worktree.dir, "system"), { recursive: true })
     await writeFile(join(worktree.dir, "system", "learned.md"), "---\ndescription: Learned\n---\nlearned\n")
     const childRepo = new GitMemoryRepo({ dir: worktree.dir, agentId: identity.id })
@@ -84,7 +86,7 @@ export async function recordedRun(dream?: TargetedDreamSetup, origin?: DreamOrig
       authorName: "Reflection Agent",
     })
   } else {
-    await dream.commit(worktree.dir)
+    await setup.commit(worktree.dir)
   }
   const runDir = join(identity.paths.reflection, "runs", reserved.run.runId)
   await mkdir(runDir, { recursive: true })
@@ -96,13 +98,13 @@ export async function recordedRun(dream?: TargetedDreamSetup, origin?: DreamOrig
     category: "quick",
     conversationIds: ["conversation-a"],
     model: "fixture/model",
-    ...(dream === undefined
+    ...(setup === undefined || "kind" in setup
       ? { kind: "reflection" as const, trigger: "step-count" as const }
       : {
           kind: "dream" as const,
           trigger: "dream" as const,
-          origin: dream.automatic === true ? ("idle" as const) : ("manual" as const),
-          ...(dream.targetDoc === undefined ? {} : { targetDoc: dream.targetDoc }),
+          origin: dreamOrigin ?? ("manual" as const),
+          ...(setup.targetDoc === undefined ? {} : { targetDoc: setup.targetDoc }),
         }),
     startedAt: "2026-08-11T10:00:00.000Z",
     hardDeadlineAt: 1,
@@ -130,14 +132,14 @@ export async function recordedRun(dream?: TargetedDreamSetup, origin?: DreamOrig
 }
 
 /** A settled reflection run: committed worktree, published outcome, and (by default) a landed merge. */
-export async function finalizationFixture(integrate = true, dream?: TargetedDreamSetup, origin?: DreamOrigin) {
-  const run = await recordedRun(dream, origin)
-  const { worktree } = run
+export async function finalizationFixture(integrate = true, setup?: Setup, origin?: DreamOrigin) {
+  const run = await recordedRun(setup, origin)
+  const { worktree, ledger } = run
   const validation = await validateCompletion(worktree, worktree.baseSha, worktree.exec, {
-    kind: dream === undefined || dream.checkedBy === "reflection" ? "reflection" : "dream",
+    kind: setup?.checkedBy ?? ledger.kind,
   })
   // A dream whose every note is put back is a result too: the finalization under test settles it.
-  if (validation.status !== "valid" && (dream === undefined || validation.status !== "no_changes")) {
+  if (validation.status !== "valid" && (ledger.kind !== "dream" || validation.status !== "no_changes")) {
     throw new Error(`expected valid worktree: ${validation.status}`)
   }
   if (integrate) {

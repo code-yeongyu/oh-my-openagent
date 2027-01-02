@@ -1,0 +1,51 @@
+--- before/people/min.md
++++ after/people/min.md
+@@ -1,7 +1,7 @@
+ ---
+ description: Min's handoff preferences
+ ---
+-Min reviews release reports before publication.
++Min reviews release reports before publication and wants the full handoff log beforehand.
+ 묻지 마
+ 배포하지마세요
+ Min checks both the release date and the name of the approver on every report.
+--- before/reference/index.md
++++ after/reference/index.md
+@@ -1,5 +1,4 @@
+ ---
+ description: Release shortcuts
+ ---
+-[[reference/old]]
+ [[reference/release]]
+--- before/reference/old.md
++++ after/reference/old.md
+@@ -1,4 +0,0 @@
+----
+-description: Old release guide now being merged into release.md
+----
+-Verify both release branches before sending the final report.
+--- before/reference/project.md
++++ after/reference/project.md
+@@ -2,4 +2,3 @@
+ description: Project status and a line that belongs on Min's card
+ ---
+ The release is ready for review on Friday.
+-Min wants a copy of the entire handoff log before the release is published.
+--- before/reference/release.md
++++ after/reference/release.md
+@@ -2,3 +2,4 @@
+ description: Current release guide
+ ---
+ Include the build number on every handoff.
++Verify both release branches before sending the final report.
+--- before/system/work.md
++++ after/system/work.md
+@@ -1,7 +1,7 @@
+ ---
+ description: Release work and spending limits
+ ---
+-Follow [the release guide](../reference/old.md) before sending a report.
++Follow [the release guide](../reference/release.md) before sending a report.
+ 돈은 절대 쓰지 마
+ ## Ask before publishing any report.
+ Review [the external guide](https://example.org/Release).

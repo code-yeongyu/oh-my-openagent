@@ -38,17 +38,24 @@ export { formatStaleLockFixLines, reclaimDeadOwnerLocks, runStaleLockReaper } fr
 // and dream budget history. Both stay out of the startup bundle.
 export {
   applyLinkRepair,
+  calculateDream,
+  installed,
+  publicationMarker,
+  resumePublication,
+  resumeRepository,
+  healStrandedMerge,
+  mergeValidatedTip,
   dreamBudget,
   findLinkedRemovals,
-  findLostLines,
   findProtectedNotes,
   findSecretLikeFailures,
   findShrunkNotes,
+  isStaleDream,
   recognizeLinkRepair,
   squashWithoutPaths,
 } from "@oh-my-opencode/memory-core/completion-links"
 export { estimateSystemTokens } from "./tokens"
-export { resolveFinalizationDecision } from "../worker/run-finalization-git"
+export { checkpointNoChanges, resolveFinalizationDecision, validateChildEdits } from "../worker/run-finalization-git"
 export { setAsideStaleQueue } from "../worker/run-reconciliation-stale-queue"
 export { validateSystemBudget, writeSystemTokenEstimate } from "../worker/system-budget"
 export { deliverDreamBudgetNotice } from "../dream-budget-delivery"
