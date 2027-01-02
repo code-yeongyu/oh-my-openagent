@@ -24,7 +24,7 @@ import { createRelayTransport, type RelayTransportOptions } from "../thread/remo
 import { replyData } from "../thread/remote/remote-ops"
 import { stampThisDevice } from "../thread/remote/this-device"
 import { type ClientCore, ok, type Outcome, type RemoteClient } from "./client"
-import { engineRefusal } from "./local-wire"
+import { engineRefusal } from "./engine-refusal"
 import { nextActionFor, readFailureFromError, remoteFailure } from "./codes"
 import { localSelfRow } from "./device-connection"
 import { DEADLINES, withinDeadline } from "./deadlines"
