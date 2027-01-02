@@ -2206,7 +2206,7 @@ class TaskManagerImpl implements TaskManager {
     const record = this.#tryLoad(taskId)
     if (live === undefined || record === null || record === undefined) return { ok: false }
     const epoch = nextRunEpoch(record)
-    if (!this.#concurrency.tryAcquire(live.model, taskId, epoch)) return { ok: false }
+    if (!this.#acquireReviveLease(record, live.model, epoch)) return { ok: false }
     let released = false
     const release = (): void => {
       if (released) return
@@ -2223,11 +2223,32 @@ class TaskManagerImpl implements TaskManager {
     }
   }
 
+  // A turn the host marked interrupted never settled through outcome tracking, so the lease its
+  // run took is still held when the child reopens. That lease belongs to the interrupted epoch:
+  // it ends here, before the resumed run reserves its own, and only that exact epoch is touched.
+  // A held lease is re-keyed to the new epoch in one step so no queued waiter can take the slot
+  // the resumed run is already using; a parked one is released outright. Releasing is idempotent,
+  // so a late outcome of the interrupted run cannot double-release or touch the new lease.
+  #acquireReviveLease(record: TaskRecord, model: string, epoch: number): boolean {
+    if (record.status === "interrupted") {
+      const interruptedEpoch = record.notification.run_epoch
+      if (interruptedEpoch !== epoch) {
+        const state = this.#concurrency.leaseState(record.task_id, interruptedEpoch)
+        if (state === "held" && this.#concurrency.admission(record.task_id, interruptedEpoch)?.model === model) {
+          if (this.#concurrency.transferLease(record.task_id, interruptedEpoch, epoch)) return true
+        } else if (state !== undefined) {
+          this.#concurrency.releaseLease(record.task_id, interruptedEpoch)
+        }
+      }
+    }
+    return this.#concurrency.tryAcquire(model, record.task_id, epoch)
+  }
+
   #reserveForDetachedRevive(
     record: TaskRecord,
   ): { readonly ok: false } | { readonly ok: true; commit(): void; release(): void } {
     const epoch = nextRunEpoch(record)
-    if (!this.#concurrency.tryAcquire(record.model, record.task_id, epoch)) return { ok: false }
+    if (!this.#acquireReviveLease(record, record.model, epoch)) return { ok: false }
     let released = false
     const release = (): void => {
       if (released) return
@@ -2252,7 +2273,7 @@ class TaskManagerImpl implements TaskManager {
   #reserveForReattach(record: TaskRecord): { readonly ok: false } | { readonly ok: true; release(): void } {
     if (isTerminalRecord(record)) return { ok: true, release: () => undefined }
     const epoch = nextRunEpoch(record)
-    if (!this.#concurrency.tryAcquire(record.model, record.task_id, epoch)) return { ok: false }
+    if (!this.#acquireReviveLease(record, record.model, epoch)) return { ok: false }
     return { ok: true, release: () => this.#concurrency.releaseLease(record.task_id, epoch) }
   }
 
