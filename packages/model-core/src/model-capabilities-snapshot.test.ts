@@ -6,7 +6,7 @@ import {
 } from "./model-capabilities-snapshot"
 
 describe("model-capabilities-snapshot", () => {
-  test("builds a normalized snapshot from models.dev provider data", () => {
+  test("builds a normalized snapshot from models.dev provider data with provider-scoped keys", () => {
     const raw = {
       openai: {
         models: {
@@ -32,8 +32,9 @@ describe("model-capabilities-snapshot", () => {
     const snapshot = buildModelCapabilitiesSnapshotFromModelsDev(raw)
 
     expect(snapshot.sourceUrl).toBe("https://models.dev/api.json")
-    expect(snapshot.models["gpt-5.4"]).toEqual({
-      id: "gpt-5.4",
+    // Keys are now provider-scoped
+    expect(snapshot.models["openai/gpt-5.4"]).toEqual({
+      id: "openai/gpt-5.4",
       family: "gpt",
       reasoning: true,
       temperature: false,
@@ -74,12 +75,13 @@ describe("model-capabilities-snapshot", () => {
 
     const snapshot = buildModelCapabilitiesSnapshotFromModelsDev(raw)
 
-    expect(snapshot.models["claude-sonnet-4-6"]).toEqual({
-      id: "claude-sonnet-4-6",
+    // Keys are provider-scoped, entry.id matches the key
+    expect(snapshot.models["anthropic/claude-sonnet-4-6"]).toEqual({
+      id: "anthropic/claude-sonnet-4-6",
       reasoning: true,
     })
-    expect(snapshot.models["gpt-5.4"]).toEqual({
-      id: "GPT-5.4",
+    expect(snapshot.models["openai/gpt-5.4"]).toEqual({
+      id: "openai/gpt-5.4",
       modalities: {
         input: ["text"],
       },
@@ -87,7 +89,7 @@ describe("model-capabilities-snapshot", () => {
     expect(snapshot.models["bad-model"]).toBeUndefined()
   })
 
-  test("fetches snapshot using injected fetch implementation", async () => {
+  test("fetches snapshot using injected fetch implementation with provider-scoped keys", async () => {
     const sourceUrl = "https://fixture.local/models.json"
     const fetchImpl = async () =>
       new Response(
@@ -112,6 +114,7 @@ describe("model-capabilities-snapshot", () => {
     const snapshot = await fetchModelCapabilitiesSnapshot({ sourceUrl, fetchImpl })
 
     expect(snapshot.sourceUrl).toBe(sourceUrl)
-    expect(snapshot.models["gpt-5.4"]?.limit?.output).toBe(128_000)
+    // Provider-scoped key
+    expect(snapshot.models["openai/gpt-5.4"]?.limit?.output).toBe(128_000)
   })
 })

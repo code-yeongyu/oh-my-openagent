@@ -110,7 +110,7 @@ export function buildModelCapabilitiesSnapshotFromModelsDev(raw: unknown): Model
   const models: Record<string, ModelCapabilitiesSnapshotEntry> = {}
   const providers = isRecord(raw) ? raw : {}
 
-  for (const providerValue of Object.values(providers)) {
+  for (const [providerName, providerValue] of Object.entries(providers)) {
     if (!isRecord(providerValue)) {
       continue
     }
@@ -126,9 +126,14 @@ export function buildModelCapabilitiesSnapshotFromModelsDev(raw: unknown): Model
         continue
       }
 
-      models[normalizedEntry.id.toLowerCase()] = mergeSnapshotEntries(
-        models[normalizedEntry.id.toLowerCase()],
-        normalizedEntry,
+      // Key by provider/modelid to scope entries by provider
+      // This ensures that when two providers have models with the same name (e.g., claude-sonnet-4.6),
+      // each provider's entry is preserved separately
+      const key = `${providerName.toLowerCase()}/${rawModelID.toLowerCase()}`
+
+      models[key] = mergeSnapshotEntries(
+        models[key],
+        { ...normalizedEntry, id: key },
       )
     }
   }
