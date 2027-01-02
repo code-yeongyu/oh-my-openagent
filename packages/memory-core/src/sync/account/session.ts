@@ -116,6 +116,7 @@ export async function openAccountSession(options: AccountSessionOptions): Promis
       transport:
         options.transport ??
         createHttpTransport({
+          streamScope: { pinDir: options.pinDir, account: options.account, device: options.serviceDeviceId },
           baseUrl: options.baseUrl,
           token: options.token,
           ...(options.fetch === undefined ? {} : { fetch: options.fetch }),

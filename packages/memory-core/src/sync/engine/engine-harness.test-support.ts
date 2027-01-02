@@ -190,6 +190,7 @@ export interface AccountLink {
 }
 
 export interface DeviceOptions {
+  readonly subscribe?: Transport["subscribe"]
   readonly batchBytes?: number
   readonly tempRoot?: string
   /** Start from a copy of another device's memory dir (its .git and journal included). */
@@ -254,7 +255,10 @@ async function setupDevice(
     const engine = new SyncEngine({
       repo,
       store,
-      transport: lockGuarded(link.server.transport(`device:${name}`), lock),
+      transport: lockGuarded(
+        { ...link.server.transport(`device:${name}`), ...(options.subscribe ? { subscribe: options.subscribe } : {}) },
+        lock,
+      ),
       verifier,
       sealer: new FakeSealer(link.account, bound.space),
       space: bound.space,
