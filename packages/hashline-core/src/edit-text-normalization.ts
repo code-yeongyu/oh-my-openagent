@@ -60,7 +60,7 @@ export function restoreLeadingIndent(templateLine: string, line: string): string
 
 export function stripInsertAnchorEcho(anchorLine: string, newLines: string[]): string[] {
   if (newLines.length === 0) return newLines
-  if (equalsIgnoringWhitespace(newLines[0], anchorLine)) {
+  if (newLines[0] === anchorLine) {
     return newLines.slice(1)
   }
   return newLines
@@ -68,7 +68,7 @@ export function stripInsertAnchorEcho(anchorLine: string, newLines: string[]): s
 
 export function stripInsertBeforeEcho(anchorLine: string, newLines: string[]): string[] {
   if (newLines.length <= 1) return newLines
-  if (equalsIgnoringWhitespace(newLines[newLines.length - 1], anchorLine)) {
+  if (newLines[newLines.length - 1] === anchorLine) {
     return newLines.slice(0, -1)
   }
   return newLines
