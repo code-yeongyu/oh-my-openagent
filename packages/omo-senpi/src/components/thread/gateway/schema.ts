@@ -60,9 +60,6 @@ export const TURN_RESERVATION_COLUMNS = [
   ["session_meta", "turn_epoch_issued"],
 ] as const
 
-/** The v23 promised-turn indexes (#18164), named so a fixture rewinding past v20 drops them before the column. */
-export const RESERVED_TURN_INDEXES = ["deliveries_reserved_turn", "deliveries_open_reserved_turn"] as const
-
 export const GATEWAY_MIGRATIONS: readonly (readonly string[])[] = [
   [
     `CREATE TABLE deliveries (
@@ -494,16 +491,6 @@ export const GATEWAY_MIGRATIONS: readonly (readonly string[])[] = [
     "CREATE INDEX IF NOT EXISTS rate_buckets_updated ON rate_buckets (updated_at)",
     "CREATE INDEX IF NOT EXISTS session_meta_idle ON session_meta (durable_id) WHERE incarnation IS NULL",
   ],
-
-  // v23 (#18164): promised-turn lookups read the last entry of a partial covering index instead of every delivery the
-  // session ever got. `deliveries_reserved_turn` serves the next promise over all states; the open-only twin serves the
-  // drain's floor, so a terminal promise above every open one cannot make that lookup walk history either. Both are
-  // partial on a promised id, so rows that never promised a turn carry no entry. Indexes only: an older binary on the
-  // same store keeps its queries and SQLite maintains these for its writes.
-  [
-    "CREATE INDEX IF NOT EXISTS deliveries_reserved_turn ON deliveries (target_durable_id, reserved_turn_epoch) WHERE reserved_turn_epoch IS NOT NULL",
-    "CREATE INDEX IF NOT EXISTS deliveries_open_reserved_turn ON deliveries (target_durable_id, reserved_turn_epoch, state) WHERE state IN ('queued', 'admitting', 'admitted') AND reserved_turn_epoch IS NOT NULL",
-  ],
 ]
 
 /**
@@ -523,12 +510,11 @@ export const GATEWAY_TABLE_REBUILDS: ReadonlyMap<number, string> = new Map([
  * v15 widens `deliveries.mode_effective` with `start`, which a v14 reader reports as the lane name it is; v16 adds the
  * nullable `collapse_key`, which v14 writers leave NULL (no collapse). v17 adds nullable creation columns and a table
  * older code never reads. v20 adds nullable reservation columns: an older drain admits a reserved follow-up the old way.
- * v21-v23 add indexes only, which older code never reads and SQLite maintains for its writes.
  * Only a binary that reads the floor relies on it (#14622 review M6): binaries released before it, schema 14 included,
  * refuse every store newer than their own schema whatever floor it carries.
  */
 const GATEWAY_READER_FLOORS: readonly number[] = [
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14, 14, 14, 14, 14,
 ]
 
 export const GATEWAY_READER_FLOOR_KEY = "reader_floor"

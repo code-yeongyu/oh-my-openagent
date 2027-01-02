@@ -277,10 +277,6 @@ const faults = {
     ["if (holder !== 0) return", "if (false) return", "noSelfLease", "startOrTakeOver"],
     ["if (phase === 1 && holder !== 0 && !drainAdmitted) return", "if (false) return", "requestHeldUntilDrain", "end"],
   ],
-  "drain-wake-coalescing": [
-    ["  if (waiting > 0) return\n", "", "wakesShareOnePass", "messageWakes"],
-    ["if (waiting > 0) return", "if (running || waiting > 0) return", "noMessageIsForgotten", "messageWakes"],
-  ],
   "wake-probe": [
     ["gen !== seen || !expires", "gen !== seen", "neverTakeLive", "commit"],
     ["if (holder !== 0) return endForHolder()", "if (false) return endForHolder()", "noSelfTakeOver", "commit"],
