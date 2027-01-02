@@ -96,7 +96,7 @@ export function engineRefusal(text: string, self: string, data?: unknown): Remot
         (MISSING_METHOD.has(part) || NO_SESSION.has(part) || engineCode(part).details?.["engine_code"] === undefined),
     ) ?? (parts[0] && parts[0].length <= CODE_LENGTH ? engineErrorCode(parts[0]) : undefined)
   if (!knownCode || knownCode === "open_failed")
-    return remoteFailure("open_failed", "The engine refused the request.", nextActionFor("internal_error"), {
+    return remoteFailure("internal_error", "The engine refused the request.", nextActionFor("internal_error"), {
       details: {
         ...told,
         device: self,

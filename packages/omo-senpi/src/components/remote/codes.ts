@@ -13,7 +13,6 @@ import type { RemoteFailure } from "./types"
  */
 export const REMOTE_CODES = [
   ...THREAD_ERROR_CODES,
-  "open_failed",
   "timeout",
   "session_ended",
   "sender_not_allowed",

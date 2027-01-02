@@ -1790,18 +1790,18 @@ async function openRefusals(error: string) {
   return [local, relay]
 }
 
-test("#given empty engine refusal text #when opening locally and over the relay #then both return open_failed with an empty diagnostic", async () => {
+test("#given empty engine refusal text #when opening locally and over the relay #then both keep its reason with an empty diagnostic", async () => {
   for (const failure of await openRefusals("")) {
-    expect(failure).toMatchObject({ code: "open_failed", details: { reason: "open_failed", engine_error: "" } })
+    expect(failure).toMatchObject({ code: "internal_error", details: { reason: "open_failed", engine_error: "" } })
     expect(failure.next_action).not.toMatch(/update/i)
   }
 })
 
 test.each([
-  ["open_failed: EPERM: operation not permitted, rename 'a' -> 'b'", "open_failed"],
-  ["open_failed: EBUSY: resource busy or locked", "open_failed"],
-  ["open_failed: Failed to load model registry", "open_failed"],
-  ["open_failed: \n\u001b" + "x".repeat(1024), "open_failed"],
+  ["open_failed: EPERM: operation not permitted, rename 'a' -> 'b'", "internal_error"],
+  ["open_failed: EBUSY: resource busy or locked", "internal_error"],
+  ["open_failed: Failed to load model registry", "internal_error"],
+  ["open_failed: \n\u001b" + "x".repeat(1024), "internal_error"],
   ["unknown_type", "unsupported"],
   ["method_unclassified", "unsupported"],
   ["unsupported", "unsupported"],
@@ -1814,7 +1814,7 @@ test.each([
     for (const failure of await openRefusals(error)) {
       expect(failure).toMatchObject({ code })
       expect(/update/i.test(failure.next_action)).toBe(code === "unsupported")
-      if (code === "open_failed") {
+      if (code === "internal_error") {
         expect(failure.details?.["reason"]).toBe("open_failed")
         expect(failure.details?.["engine_error"]).toBe(
           error.replace("\n", "\\u000a").replace("\u001b", "\\u001b").slice(0, 512),
