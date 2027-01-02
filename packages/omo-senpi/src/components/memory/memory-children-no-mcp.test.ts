@@ -78,6 +78,8 @@ async function host() {
 
 async function run(args: readonly string[], cwd: string, env: NodeJS.ProcessEnv): Promise<string> {
   const child = spawn(process.execPath, [senpiCli, ...args], { cwd, env, stdio: ["ignore", "pipe", "pipe"] })
+  // A run that hangs ends with its test.
+  cleanups.push(() => void child.kill("SIGKILL"))
   let output = ""
   for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk: Buffer) => (output += chunk.toString()))
   await once(child, "close")
