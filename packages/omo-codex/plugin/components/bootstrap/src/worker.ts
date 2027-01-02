@@ -4,6 +4,11 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { readState, writeState } from "../../../scripts/auto-update-state.mjs"
+import {
+  needsCommentChecker,
+  runCommentCheckerProvision,
+  type CommentCheckerProvisionSeams,
+} from "./comment-checker.ts"
 import { bootstrapLocks, resolveBootstrapStatePath, resolveCodexHome } from "./environment.ts"
 import { runSgProvision } from "./provision.ts"
 import type { SgProvisionSeams } from "./provision.ts"
@@ -145,6 +150,7 @@ export function parseBootstrapState(raw: Record<string, unknown>): BootstrapStat
 }
 
 export interface DefaultWorkerStepsSeams {
+  readonly commentChecker?: CommentCheckerProvisionSeams
   readonly sg?: SgProvisionSeams
 }
 
@@ -153,6 +159,10 @@ export function defaultWorkerSteps(seams: DefaultWorkerStepsSeams = {}): readonl
     {
       name: "setup",
       run: (context) => runWorkerSetup(context),
+    },
+    {
+      name: "comment-checker",
+      run: (context) => runCommentCheckerProvision(context, seams.commentChecker),
     },
     {
       name: "sg",
@@ -184,7 +194,12 @@ export async function runBootstrapWorker(options: RunBootstrapWorkerOptions = {}
     const marker = await readBootstrapState(statePath)
     // TOCTOU re-check under lock: another worker may have completed between
     // the hook's unlocked read and this acquisition.
-    if (!flags.once && pluginVersion !== undefined && marker.completedForVersion === pluginVersion) {
+    const completed = pluginVersion !== undefined && marker.completedForVersion === pluginVersion
+    if (
+      completed &&
+      !flags.once &&
+      (flags.only !== undefined || !needsCommentChecker(pluginRoot, pluginData, marker))
+    ) {
       await appendBootstrapLog(pluginData, now, "worker-skipped", {
         reason: "already-completed",
         version: pluginVersion,
@@ -205,7 +220,12 @@ export async function runBootstrapWorker(options: RunBootstrapWorkerOptions = {}
     }
     await appendBootstrapLog(pluginData, now, "worker-started", { version: pluginVersion ?? "unknown" })
 
-    const degraded: BootstrapDegradedEntry[] = []
+    // Older installations can have a completed marker without ever provisioning the checker.
+    const only = completed && !flags.once ? "comment-checker" : flags.only
+    const degraded: BootstrapDegradedEntry[] =
+      completed && only === "comment-checker"
+        ? (marker.degraded ?? []).filter((entry) => entry.component !== "comment-checker")
+        : []
     if (pluginVersion === undefined) {
       degraded.push({
         component: "bootstrap",
@@ -214,13 +234,15 @@ export async function runBootstrapWorker(options: RunBootstrapWorkerOptions = {}
       })
     }
     for (const step of steps) {
-      if (flags.only !== undefined && step.name !== flags.only) continue
+      if (only !== undefined && step.name !== only) continue
       degraded.push(...(await runStep(step, context)))
     }
 
     const status: BootstrapRunStatus = degraded.length === 0 ? "success" : "degraded"
     const state: BootstrapState = {
-      ...(pluginVersion === undefined ? {} : { completedForVersion: pluginVersion }),
+      ...(pluginVersion === undefined || (only === "comment-checker" && !completed)
+        ? {}
+        : { completedForVersion: pluginVersion }),
       degraded,
       lastAttemptAt: now,
       lastStatus: status,
