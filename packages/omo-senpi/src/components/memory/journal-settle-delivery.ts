@@ -2,7 +2,7 @@ import type { TranscriptProjection } from "@oh-my-opencode/memory-core"
 
 import type { SenpiExtensionAPI } from "../../extension/types"
 import type { MemoryIdentityContext } from "./context"
-import { projectSessionEntries, readBranchSurface } from "./journal-wiring"
+import { readBranchSurface } from "./journal-wiring"
 import { sessionIdFrom } from "./wiring-context"
 
 interface JournalSettleDeliveryInput {
@@ -23,7 +23,7 @@ export function registerJournalSettleDelivery(pi: SenpiExtensionAPI, input: Jour
       if (sessionId === undefined || input.resolveContext(sessionId) === undefined) return
       input.activeSession.current = sessionId
       const branch = await readBranchSurface(eventCtx)
-      await input.deliver?.(sessionId, branch === undefined ? [] : projectSessionEntries(branch.entries))
+      await input.deliver?.(sessionId, branch?.projections ?? [])
     },
     { hookLabel: "onSettled.journal.delivery", settleDelivery: true },
   )

@@ -29,6 +29,7 @@ const current = initial + newer + "\r\nunknown\r\n"
 const latest = note("New rules")
 const plan = "Release planning starts Monday."
 const kept = note(plan + "\nBring the revised budget.")
+const logMoveWrites = 9
 
 async function fixture(kind: "dream" | "reflection", duplicate = false) {
   const item = await recordedRun({
@@ -137,56 +138,64 @@ for (const kind of ["dream", "reflection"] as const) {
     })
   }
 
-  test(`#given a ${kind} moving the log #when interrupted at every write #then recovery keeps the refusal and no copy`, async () => {
-    for (let stop = 1; ; stop++) {
-      const { child, commit, finish, load, ctx, worktree, runDir, repo } = await fixture(kind)
-      await rename(child(log), child("archive.ops"))
-      await commit()
-      let writes = 0
-      const interrupt = () => {
-        if (++writes === stop) throw new Error("Interrupted")
-      }
-      const exec: GitExec = {
-        async run(argv, options) {
-          const result = await worktree.exec.run(argv, options)
-          if (
-            argv.some((arg) =>
-              [
-                "reset",
-                "checkout",
-                "rm",
-                "restore",
-                "add",
-                "read-tree",
-                "write-tree",
-                "update-index",
-                "hash-object",
-                "commit-tree",
-                "commit",
-              ].includes(arg),
-            )
-          ) {
-            if (argv.includes("read-tree") || argv.includes("update-index") || argv.includes("reset"))
-              expect((await load()).droppedPaths).toContain(picture)
-            interrupt()
-          }
-          return result
-        },
-      }
-      const result = await validateChildEdits(ctx, runDir, await load(), {
-        ...worktree,
-        exec,
-        afterPublicationWrite: interrupt,
-      })
-      if (writes < stop) {
-        expect(result.status).toBe("valid")
-        expect(writes).toBeGreaterThan(3)
-        break
-      }
+  // Each write is a case of its own: all of them in one test outlast its time limit on a slow machine.
+  const interruptedAt = async (stop: number) => {
+    const { child, commit, finish, load, ctx, worktree, runDir, repo } = await fixture(kind)
+    await rename(child(log), child("archive.ops"))
+    await commit()
+    let writes = 0
+    const interrupt = () => {
+      if (++writes === stop) throw new Error("Interrupted")
+    }
+    const exec: GitExec = {
+      async run(argv, options) {
+        const result = await worktree.exec.run(argv, options)
+        if (
+          argv.some((arg) =>
+            [
+              "reset",
+              "checkout",
+              "rm",
+              "restore",
+              "add",
+              "read-tree",
+              "write-tree",
+              "update-index",
+              "hash-object",
+              "commit-tree",
+              "commit",
+            ].includes(arg),
+          )
+        ) {
+          if (argv.includes("read-tree") || argv.includes("update-index") || argv.includes("reset"))
+            expect((await load()).droppedPaths).toContain(picture)
+          interrupt()
+        }
+        return result
+      },
+    }
+    const result = await validateChildEdits(ctx, runDir, await load(), {
+      ...worktree,
+      exec,
+      afterPublicationWrite: interrupt,
+    })
+    return { result, writes, finish, repo }
+  }
+
+  for (let stop = 1; stop <= logMoveWrites; stop++) {
+    test(`#given a ${kind} moving the log #when interrupted at write ${stop} #then recovery keeps the refusal and no copy`, async () => {
+      const { result, writes, finish, repo } = await interruptedAt(stop)
+      expect(writes).toBe(stop)
       expect(result).toMatchObject({ status: "failed", detail: "Interrupted" })
       await finish()
       expect(await Bun.file(join(repo.dir, "archive.ops")).exists()).toBe(false)
-    }
+    })
+  }
+
+  test(`#given a ${kind} moving the log #when nothing interrupts it #then every write has its own case above`, async () => {
+    const { result, writes } = await interruptedAt(Number.POSITIVE_INFINITY)
+    expect(result.status).toBe("valid")
+    expect(writes).toBe(logMoveWrites)
   })
 }
 
