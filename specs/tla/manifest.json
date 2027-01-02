@@ -361,6 +361,15 @@
       "description": "Incremental bounded session window: appended entries, newest-leaf re-read, branch switch, compaction and overtaken reads"
     },
     {
+      "id": "account-stream-holder",
+      "spec": "specs/tla/account-stream-holder.tla.ts",
+      "watch": [
+        "packages/memory-core/src/sync/engine/adapters/account-stream.ts",
+        "packages/memory-core/src/sync/account/session.ts"
+      ],
+      "description": "One account stream per device and catch-up after holder exit"
+    },
+    {
       "id": "memory-subscription-stream",
       "spec": "specs/tla/memory-subscription-stream.tla.ts",
       "watch": [

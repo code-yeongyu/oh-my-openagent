@@ -40,7 +40,8 @@ export class SyncEngine {
   readonly journal: SyncJournal
   cyclesRun = 0
   private loaded = false
-  private needsInitialPull = true
+  private pullRevision = 0
+  private pulledRevision = -1
   /** The step the running cycle is in, named by its failure (#13635). */
   private stage: SyncStage = "load"
   private activeProgress: CycleProgress | null = null
@@ -130,7 +131,7 @@ export class SyncEngine {
 
   start(): void {
     this.stopped = false
-    this.needsInitialPull = true
+    this.pullRevision++
     this.unsubscribe = this.deps.transport.subscribe({
       onAdvanced: (head) => {
         this.eventHead = Math.max(this.eventHead, head)
@@ -139,6 +140,7 @@ export class SyncEngine {
       },
       onConnected: (connected, cause) => this.stream.changed(connected, cause),
       onStateChanged: () => {
+        this.pullRevision++
         this.settleNext = true
         this.request()
       },
@@ -351,12 +353,12 @@ export class SyncEngine {
       memories += done.memories
       if (this.gap !== null) this.gap.applied += done.memories
     }
-    // A new subscription can miss edits made while stopped. Only its own first pull can enable the fast path (#14476).
-    const subscription = this.unsubscribe
+    // A restart or a state wake can race a pull. Only clear the revision this pull actually covered.
+    const revision = this.pullRevision
     await inbound(
-      this.needsInitialPull || !this.stream.up || before.cycle !== null || this.eventHead > this.appliedMirror,
+      this.pulledRevision !== revision || !this.stream.up || before.cycle !== null || this.eventHead > this.appliedMirror,
     )
-    if (this.unsubscribe === subscription && refused === 0) this.needsInitialPull = false
+    if (refused === 0) this.pulledRevision = revision
     const settleFirst = this.settleNext
     this.settleNext = false
     this.stage = "push"

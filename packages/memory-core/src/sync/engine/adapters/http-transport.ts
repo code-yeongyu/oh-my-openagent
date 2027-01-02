@@ -8,6 +8,7 @@
 // http-event-stream.ts.
 
 import { syncRequestHeaders } from "../../contract-version"
+import { subscribeAccount, type StreamScope } from "./account-stream"
 import { streamLoop } from "./http-event-stream"
 import type {
   AppendRequest,
@@ -58,6 +59,7 @@ export interface HttpTransportOptions {
   readonly token: () => string | Promise<string>
   readonly fetch?: typeof fetch
   /** How long the event stream waits after a 426 before it reconnects; tests shorten it. */
+  readonly streamScope?: StreamScope
   readonly floorRetryMs?: number
 }
 
@@ -198,32 +200,34 @@ export function createHttpTransport(options: HttpTransportOptions): Transport {
     },
     subscribe(handlers: StreamHandlers) {
       const abort = new AbortController()
-      void streamLoop(
-        {
-          url: `${options.baseUrl}/v1/me/events`,
-          headers: async () => syncRequestHeaders(await bearer(options)),
-          fetch: doFetch,
-          ...(options.floorRetryMs === undefined ? {} : { floorRetryMs: options.floorRetryMs }),
+      const stream = {
+        url: `${options.baseUrl}/v1/me/events`,
+        headers: async () => syncRequestHeaders(await bearer(options)),
+        fetch: doFetch,
+        ...(options.floorRetryMs === undefined ? {} : { floorRetryMs: options.floorRetryMs }),
+      }
+      const listener: StreamHandlers = {
+        ...handlers,
+        // A fresh stream starts at the current cursor. The inline capability refresh (#14496) also tells us
+        // about batches that landed between the last pull and the stream opening.
+        onConnected: (up, cause) => {
+          if (up) {
+            void readState()
+              .then(({ head }) => {
+                if (!abort.signal.aborted && Number.isSafeInteger(head.seq) && head.seq > 0)
+                  handlers.onAdvanced(head.seq)
+              })
+              .catch(() => undefined)
+          }
+          handlers.onConnected(up, cause)
         },
-        {
-          ...handlers,
-          // A fresh stream starts at the current cursor. The inline capability refresh (#14496) also tells us
-          // about batches that landed between the last pull and the stream opening.
-          onConnected: (up, cause) => {
-            if (up) {
-              void readState()
-                .then(({ head }) => {
-                  if (!abort.signal.aborted && Number.isSafeInteger(head.seq) && head.seq > 0)
-                    handlers.onAdvanced(head.seq)
-                })
-                .catch(() => undefined)
-            }
-            handlers.onConnected(up, cause)
-          },
-        },
-        abort.signal,
-      )
-      return () => abort.abort()
+      }
+      const stop = options.streamScope ? subscribeAccount(options.streamScope, stream, listener) : undefined
+      if (!stop) void streamLoop(stream, listener, abort.signal)
+      return () => {
+        abort.abort()
+        stop?.()
+      }
     },
   }
 }

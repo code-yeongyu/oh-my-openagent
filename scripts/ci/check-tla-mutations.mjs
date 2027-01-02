@@ -338,6 +338,16 @@ const faults = {
       "hookReadFinish",
     ],
   ],
+  "account-stream-holder": [
+    ['  if (holder !== "none") return\n', "", "oneStreamPerDevice", "takeOver"],
+    ["  streams += 1\n  seenA = server\n  seenB = server", "  streams += 1", "nobodyMissesWhileHeld", "takeOver"],
+    [
+      '  if (holder === "none") return\n  seenA = server\n  seenB = server',
+      '  if (holder === "a") seenA = server\n  if (holder === "b") seenB = server',
+      "nobodyMissesWhileHeld",
+      "changeArrives",
+    ],
+  ],
   "memory-subscription-stream": [
     [
       "need || !connected || advertised > applied",
