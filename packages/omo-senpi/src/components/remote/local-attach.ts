@@ -210,12 +210,27 @@ export function createLocalAttach(
         await connection.request({ type: "attach_session", sessionId: routing, durableSessionId: target.durableId }),
         "attach_session",
       )
+      // The engine writes a snapshot's marker only to a connection that subscribed (get-snapshot.js). This subscription
+      // asks for nothing else and ends with the snapshot; an engine that refuses it gives a snapshot without a border.
+      const subscribed = await connection.request({
+        type: "subscribe_sessions",
+        sessions: { ids: [routing] },
+        mirror: ["snapshot_marker"],
+        observe: true,
+      })
       const reply = await connection.request({ type: "get_snapshot", sessionId: routing, observe: true })
-      return snapshotOf(
+      const taken = snapshotOf(
         reply["success"] === true
           ? dataOf(reply, "get_snapshot")
           : dataOf(await connection.request({ type: "get_state", sessionId: routing }), "get_state"),
       )
+      if (subscribed["success"] === true)
+        await connection.request({
+          type: "unsubscribe_sessions",
+          subscriptionId: dataOf(subscribed, "subscribe_sessions")["subscriptionId"],
+          observe: true,
+        })
+      return taken
     })().catch((error: unknown) => {
       connection.close()
       throw error
@@ -223,9 +238,8 @@ export function createLocalAttach(
     // The records written after the snapshot's marker (all of them on an engine without get_snapshot) follow it, in order.
     deliver({ kind: "snapshot", snapshot })
     snapshotted = true
-    // The engine writes a snapshot's marker, by the id its answer carries, before what the snapshot does not hold yet
-    // (get-snapshot.js); it writes none to a connection that did not subscribe. Any other marker belongs to a snapshot
-    // the client asked for itself (`command`) and goes on as a record.
+    // The engine writes a snapshot's marker, by the id its answer carries, before what the snapshot does not hold yet.
+    // Any other marker belongs to a snapshot the client asked for itself (`command`) and goes on as a record.
     const own = early.findIndex(
       (line) => line["type"] === "snapshot_marker" && line["markerId"] === snapshot.cursor.marker_id,
     )
