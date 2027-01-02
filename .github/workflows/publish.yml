@@ -2670,7 +2670,10 @@ jobs:
           trap 'rm -rf "$dir"' EXIT
           gh release download "v${VERSION}" --pattern omo-keychain-darwin-universal --pattern SHA256SUMS --dir "$dir"
           test -f "$dir/omo-keychain-darwin-universal"
-          (cd "$dir" && shasum -a 256 -c --ignore-missing SHA256SUMS)
+          # Not in a subshell: macOS bash 3.2 goes on after one that failed.
+          pushd "$dir" >/dev/null
+          shasum -a 256 -c --ignore-missing SHA256SUMS
+          popd >/dev/null
           mkdir -p packages/omo-native/bin/darwin
           install -m 0755 "$dir/omo-keychain-darwin-universal" packages/omo-native/bin/darwin/omo-keychain
 
@@ -3568,7 +3571,7 @@ jobs:
           ls -la .omo/release-binaries/
           # The release owns two checksum assets: one for 12 omo launchers plus the
           # keychain helper, and one for the six separately downloadable desktop engines.
-          (cd .omo/release-binaries && shasum -a 256 omo-* > SHA256SUMS)
+          (cd .omo/release-binaries && shasum -a 256 omo-* > SHA256SUMS) || exit 1
           bun script/desktop-engine-release.ts checksums .omo/release-binaries
           node .github/scripts/upload-release-files.mjs "v${VERSION}" .omo/release-binaries/omo-* \
             .omo/release-binaries/SHA256SUMS \
@@ -3616,15 +3619,14 @@ jobs:
           if [ -d .omo/release-binaries ]; then
             diff -u <(cd .omo/release-binaries && for NAME in *; do if [ -f "$NAME" ]; then printf '%s\n' "$NAME"; fi; done | sort) <(printf '%s\n' "$RELEASED")
           fi
-          (
-            cd "$VERIFY_DIR"
-            # Every asset is listed in exactly one checksum file, and every listed digest matches.
-            diff -u <({ awk '{print $2}' SHA256SUMS senpi-desktop-engine-checksums.txt; printf '%s\n' SHA256SUMS senpi-desktop-engine-checksums.txt; } | sort) \
-              <(printf '%s\n' "$RELEASED")
-            shasum -a 256 -c SHA256SUMS
-            shasum -a 256 -c senpi-desktop-engine-checksums.txt
-            printf '{"keychainHandoff":1}\n' | cmp - omo-runtime-capabilities.json
-          )
+          # Not in a subshell: macOS bash 3.2 goes on after one that failed.
+          cd "$VERIFY_DIR"
+          # Every asset is listed in exactly one checksum file, and every listed digest matches.
+          diff -u <({ awk '{print $2}' SHA256SUMS senpi-desktop-engine-checksums.txt; printf '%s\n' SHA256SUMS senpi-desktop-engine-checksums.txt; } | sort) \
+            <(printf '%s\n' "$RELEASED")
+          shasum -a 256 -c SHA256SUMS
+          shasum -a 256 -c senpi-desktop-engine-checksums.txt
+          printf '{"keychainHandoff":1}\n' | cmp - omo-runtime-capabilities.json
           echo "Verified $(grep -c . <<<"$RELEASED") release assets for v${VERSION}"
 
 

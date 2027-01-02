@@ -2232,7 +2232,7 @@ jobs:
           for platform in darwin-arm64 darwin-x64 darwin-x64-baseline; do
             test -f ".omo/release-binaries/omo-${platform}"
           done
-          (cd .omo/release-binaries && shasum -a 256 -c SHA256SUMS)
+          (cd .omo/release-binaries && shasum -a 256 -c SHA256SUMS) || exit 1
           # upload-artifact drops the mode bits.
           chmod +x .omo/release-binaries/omo-darwin-* .omo/desktop-engine-assets/senpi-desktop-engine-* \
             .omo/desktop-engine-assets/engine-trust-helper-*/omo-engine-trust-helper \
