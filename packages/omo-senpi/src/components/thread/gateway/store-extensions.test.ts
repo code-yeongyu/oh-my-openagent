@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite"
 import { afterEach, describe, expect, test } from "bun:test"
 import { gatewayDatabasePath } from "./paths"
-import { GATEWAY_MIGRATIONS, RESERVED_TURN_INDEXES, TURN_RESERVATION_COLUMNS } from "./schema"
+import { GATEWAY_MIGRATIONS, TURN_RESERVATION_COLUMNS } from "./schema"
 import type { StoreExtensionRegistration } from "./store-extensions"
 import { createGatewayHarness, type GatewayHarness } from "./testing/harness"
 
@@ -33,7 +33,6 @@ function rewindSubsessionLedger(db: Database): void {
 
 /** Undoes v19 (#15871) by hand: the promised turn id of a follow-up and each session's issued turn id. */
 function rewindTurnReservations(db: Database): void {
-  for (const index of RESERVED_TURN_INDEXES) db.exec(`DROP INDEX IF EXISTS ${index}`)
   for (const [table, column] of TURN_RESERVATION_COLUMNS) db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`)
 }
 
