@@ -26,6 +26,17 @@ describe("spawnProcess", () => {
 		expect(result.exitCode).toBe(2);
 		expect(result.stderr).toBe(`${"x".repeat(maxOutputBytes)}\n[stderr truncated after 16 bytes]`);
 	});
+
+	it("#given a checker that exits before reading its input #when the input does not fit the pipe #then the exit code is returned", async () => {
+		// given
+		const input = "x".repeat(10_000_000);
+
+		// when
+		const result = await spawnProcess(process.execPath, ["-e", "process.exit(3)"], input);
+
+		// then
+		expect(result.exitCode).toBe(3);
+	});
 });
 
 describe("resolveCommentCheckerBinary", () => {
