@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.211] - 2027-01-01
+
+### Changed
+
+- omo now runs on senpi 2027.1.1-4. What you may notice:
+  - If a page refuses `webfetch`, the agent tries a browser before it calls the page unreadable. It uses a browser that is signed in as you only for a page you asked for, or if you agree.
+  - New and off by default: after a model declines a request, omo can take what came in since its last accepted reply out of the conversation, so that you can go on. Nothing is sent again by itself. To switch it on, put `{ "retry": { "policyRefusalRecovery": true } }` into `~/.omo/agent/settings.json`, or add it to the `retry` settings you already have there. ([#18444](https://github.com/code-yeongyu/oh-my-openagent/pull/18444))
+- If the model declines during a dream or another automatic memory run, omo now counts that run as failed and tries it again later. Until now it skipped those conversations for good. A conversation that fails six times in a row waits six hours before the next try. If six runs in a row fail across all conversations, omo pauses automatic memory and checks every six hours whether it works again. ([#18444](https://github.com/code-yeongyu/oh-my-openagent/pull/18444))
+
+### Fixed
+
+- A command that starts a server with `&` comes back within about a second, also when the server keeps printing. The server runs on, and the result says that its output stops there. ([#18444](https://github.com/code-yeongyu/oh-my-openagent/pull/18444))
+- `omo -p` ends with exit code 1 and names the reason when the model declines the request. ([#18444](https://github.com/code-yeongyu/oh-my-openagent/pull/18444))
+- A message you send while omo is working no longer stays in the queue after it was delivered. ([#18444](https://github.com/code-yeongyu/oh-my-openagent/pull/18444))
+
+## [5.1.210] - 2027-01-01
+
+### Fixed
+
+- `explore`, `plan-consultant` and `plan-reviewer` can now run their read-only `gh` and `curl` requests on a Claude subscription model, where every request used to be refused. Their restricted tool is named `gh_curl` instead of `bash`; a `bash` entry in these agents' `tools` or `disallowed_tools`, and your `bash` permission rules, still apply to it. ([#18371](https://github.com/code-yeongyu/oh-my-openagent/pull/18371))
+- A hook of your own whose matcher says `Bash` no longer matches this tool; it is now named `gh_curl`. ([#18371](https://github.com/code-yeongyu/oh-my-openagent/pull/18371))
+
+### Changed
+
+- Memory now keeps who sent each message it reads: a person, another agent, or unknown. An approval typed by another agent no longer counts as the person's own when a memory is saved. Older records stay readable and count as unknown. ([#18328](https://github.com/code-yeongyu/oh-my-openagent/pull/18328))
+
+## [5.1.209] - 2027-01-01
+
+### Fixed
+
+- omo now runs on senpi 2027.1.1-3. What you may notice:
+  - Signing in to Claude works again after omo's memory helper has run.
+  - A message that reaches a session while it holds back is delivered once, in order, when you go on. ([#18395](https://github.com/code-yeongyu/oh-my-openagent/pull/18395))
+
+### Changed
+
+- The model list no longer offers Kimi K2.6 through OpenGateway. If a session used it, omo picks another model when you open the session again. ([#18395](https://github.com/code-yeongyu/oh-my-openagent/pull/18395))
+
 ## [5.1.208] - 2027-01-01
 
 The computer engine's macOS backend gains a background pointer route that clicks one window of an app on the current Space without bringing it to the front. A window on another Space is refused. It is not registered yet, so nothing uses it. ([#17656](https://github.com/code-yeongyu/oh-my-openagent/pull/17656))
