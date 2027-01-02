@@ -233,4 +233,40 @@ describe("BackgroundManager.cancelTask cleanup", () => {
     expect(concurrencyManager.getCount(concurrencyKey)).toBe(1)
     expect(manager.getTask(pendingTask.id)?.status).toBe("running")
   })
+
+  test("#given a launch waiting for a slot #when the last queued task is cancelled and another is launched #then the new task still starts", async () => {
+    // given
+    const manager = createBackgroundManager({ defaultConcurrency: 1 })
+    const concurrencyManager = getConcurrencyManager(manager)
+    const concurrencyKey = "test-provider/test-model"
+    await concurrencyManager.acquire(concurrencyKey)
+
+    const started: string[] = []
+    Reflect.set(manager, "startTask", async ({ task }: { task: BackgroundTask; input: LaunchInput }) => {
+      started.push(task.description)
+      task.status = "running"
+    })
+    const launch = (description: string) =>
+      manager.launch({
+        agent: "test-agent",
+        description,
+        model: { providerID: "test-provider", modelID: "test-model" },
+        parentMessageId: "parent-message-id",
+        parentSessionId: "parent-session-queue-drop",
+        prompt: "test prompt",
+      })
+    await launch("waiting for the slot")
+    const lastQueued = await launch("cancelled")
+
+    // when
+    await manager.cancelTask(lastQueued.id, { skipNotification: true, source: "test" })
+    await launch("launched after the cancel")
+    concurrencyManager.release(concurrencyKey)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    concurrencyManager.release(concurrencyKey)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+
+    // then
+    expect(started).toEqual(["waiting for the slot", "launched after the cancel"])
+  })
 })

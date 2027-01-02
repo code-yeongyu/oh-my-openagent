@@ -684,11 +684,12 @@ export class BackgroundManager {
     this.processingKeys.add(key)
 
     try {
-      const queue = this.queuesByKey.get(key)
-      while (queue && queue.length > 0) {
-        const item = queue.shift()
+      while (true) {
+        // Look the queue up again on every pass: while this loop waits for a slot, cancelling or
+        // pruning the last queued task drops the array, and the next launch creates a new one.
+        const item = this.queuesByKey.get(key)?.shift()
         if (!item) {
-          continue
+          break
         }
 
         let acquired = false
