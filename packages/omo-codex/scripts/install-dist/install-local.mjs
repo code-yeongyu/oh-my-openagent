@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:2cdb592a4bc4c9f0d8b626d784a1be06e2a9510ca609d9eb31ad918c26ef206a:a7edfc03e3bf89156261db00632c2b2c8b06d31ec9e1726a4c5285b00f2863e0
+// omo-codex-install:fcdfe17f10467b6bd6425e048f9dc895226f0cefa1fb0f5cc44d5fcb3a75226a:b2fb42936f7269b5b752b02dc48375a25e8e726012db0d1642c7981bcfc3e1d0
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -6643,7 +6643,7 @@ var init_harness = __esm(() => {
 var OMO_MEMORY_AGREEMENTS_DEFAULTS, OmoMemoryAgreementsSchema, OmoMemoryAgreementsLayerSchema;
 var init_memory_agreements = __esm(() => {
   init_zod();
-  OMO_MEMORY_AGREEMENTS_DEFAULTS = { enabled: true, needs_human_threshold: 3, max_items: 64 };
+  OMO_MEMORY_AGREEMENTS_DEFAULTS = { enabled: true, needs_human_threshold: 3, max_items: 128 };
   OmoMemoryAgreementsSchema = object({
     enabled: boolean2().default(OMO_MEMORY_AGREEMENTS_DEFAULTS.enabled),
     needs_human_threshold: number2().int().min(1).default(OMO_MEMORY_AGREEMENTS_DEFAULTS.needs_human_threshold),
@@ -22781,7 +22781,7 @@ var package_default;
 var init_package = __esm(() => {
   package_default = {
     name: "@oh-my-opencode/omo-codex",
-    version: "5.1.207",
+    version: "5.1.213",
     type: "module",
     private: true,
     description: "Codex harness adapter for oh-my-openagent. Vendored Codex plugin namespace (omo) + TypeScript installer + telemetry.",

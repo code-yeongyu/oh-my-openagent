@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "716ce3a4f32a46ed293dd95fd3ee86536dd8d9d95d9ca0466974aa763df1c702",
+  "workflowSha256": "68598e2f46905695caba48e62d66ba41b58aa440fae5fc886f675ccd8200d6b0",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
@@ -235,6 +235,7 @@
       "Remove stale self-package test copies",
       "Run root test shard 1a with Windows telemetry",
       "Run root test shard 1b with Windows telemetry",
+      "Run root test shard 1c with Windows telemetry",
       "Upload Windows post-test telemetry",
       "Upload Windows shard record",
       "Collect timed-out git evidence",
@@ -250,6 +251,23 @@
       "Remove stale self-package test copies",
       "Run root test shard 1a with Windows telemetry",
       "Run root test shard 1b with Windows telemetry",
+      "Run root test shard 1c with Windows telemetry",
+      "Upload Windows post-test telemetry",
+      "Upload Windows shard record",
+      "Collect timed-out git evidence",
+      "Upload timed-out git evidence",
+      "Check that this leg ran its tests",
+      "Write job summary"
+    ],
+    "test-windows-1 (c)": [
+      "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+      "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+      "Install dependencies",
+      "Remove stale self-package test copies",
+      "Run root test shard 1a with Windows telemetry",
+      "Run root test shard 1b with Windows telemetry",
+      "Run root test shard 1c with Windows telemetry",
       "Upload Windows post-test telemetry",
       "Upload Windows shard record",
       "Collect timed-out git evidence",
@@ -653,16 +671,26 @@
     },
     {
       "job": "test-windows-1 (a)",
-      "reason": "Part a runs only shard 1a; part b runs shard 1b.",
+      "reason": "Part a runs only shard 1a. The other two parts run in parallel jobs.",
       "steps": [
-        "Run root test shard 1b with Windows telemetry"
+        "Run root test shard 1b with Windows telemetry",
+        "Run root test shard 1c with Windows telemetry"
       ]
     },
     {
       "job": "test-windows-1 (b)",
-      "reason": "Part b runs only shard 1b; part a runs shard 1a.",
+      "reason": "Part b runs only shard 1b. The other two parts run in parallel jobs.",
       "steps": [
-        "Run root test shard 1a with Windows telemetry"
+        "Run root test shard 1a with Windows telemetry",
+        "Run root test shard 1c with Windows telemetry"
+      ]
+    },
+    {
+      "job": "test-windows-1 (c)",
+      "reason": "Part c runs only shard 1c. The other two parts run in parallel jobs.",
+      "steps": [
+        "Run root test shard 1a with Windows telemetry",
+        "Run root test shard 1b with Windows telemetry"
       ]
     },
     {
@@ -724,6 +752,9 @@
       ],
       "test-windows-1 (b)": [
         "Run root test shard 1b with Windows telemetry"
+      ],
+      "test-windows-1 (c)": [
+        "Run root test shard 1c with Windows telemetry"
       ],
       "test-windows-2 (a)": [
         "Run root test shard 2a with Windows telemetry"

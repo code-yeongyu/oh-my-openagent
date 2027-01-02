@@ -14,6 +14,7 @@ import type {
   SyncRpcOperation,
   SyncRpcOptions,
 } from "./sync-rpc-ports"
+import { onDeviceList } from "./sync-rpc-keys"
 import { serviceRefusal } from "./sync-service-refusal"
 
 export const unavailable = (code?: SyncUnavailableCode): SyncRpcProblem => ({
@@ -227,6 +228,11 @@ export async function runSyncRpcOperation(
         }),
     }
     if (record.kind === "enable") {
+      if (await onDeviceList(ports)) {
+        record.enable = { kind: "refused", reason: "This account's memory keys are on its device list." }
+        return
+      }
+      auth.admit(() => undefined)
       const result = await options.runtime.enableSync(input)
       auth.admit(() => undefined)
       switch (result.kind) {

@@ -61,7 +61,7 @@ export function userText(entry: unknown): string | undefined {
 }
 
 /** The text of a real user turn, possibly empty (an image-only message); undefined for anything that is not a user turn. */
-export function userTurnText(entry: unknown): string | undefined {
+function userTurnText(entry: unknown): string | undefined {
   if (!isRecord(entry)) return undefined
   if (entry.type === "custom_message" || entry.type === "custom") return undefined
   if (entry.type !== "message") return undefined

@@ -1,4 +1,9 @@
-import { createNodeGitExec, type GitExec, type GitMemoryRepo } from "@oh-my-opencode/memory-core"
+import {
+  AGREEMENTS_LOG_EXCLUDE,
+  createNodeGitExec,
+  type GitExec,
+  type GitMemoryRepo,
+} from "@oh-my-opencode/memory-core"
 
 export const HISTORY_MAX_COMMITS = 500
 export const HISTORY_RECENT_DIFFS = 50
@@ -99,6 +104,9 @@ async function readDiffs(repo: GitMemoryRepo, exec: GitExec): Promise<ReadonlyMa
     "--first-parent",
     `--format=${RECORD_SEPARATOR}%H`,
     "-p",
+    "--",
+    ".",
+    AGREEMENTS_LOG_EXCLUDE,
   ])
   const diffs = new Map<string, string>()
   for (const chunk of raw.split(RECORD_SEPARATOR)) {

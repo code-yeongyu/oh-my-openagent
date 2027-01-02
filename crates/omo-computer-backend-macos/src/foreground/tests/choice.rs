@@ -55,6 +55,18 @@ fn a_click_on_a_sibling_ends_the_entry_and_is_not_undone() {
     }
 }
 
+/// The reads of the entry take a while, and the user may click during the first of them.
+#[test]
+fn a_click_while_the_entry_looks_for_its_window_is_a_choice() {
+    let mut desk = FakeDesk::new();
+    desk.at_moment = Some((Moment::Listing, User::Clicks(SIBLING)));
+    let mut lease = lease(desk);
+    let refused = lease.enter("10").err().expect("the user chose");
+    assert_eq!(refused.code, EngineCode::UserIntervened);
+    assert_eq!(lease.desk.key[&TARGET_PID], SIBLING);
+    assert_eq!(lease.desk.activations, [], "nothing moved");
+}
+
 #[test]
 fn a_click_on_a_sibling_between_the_arrival_and_its_proof_is_no_arrival() {
     let mut desk = FakeDesk::new();

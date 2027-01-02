@@ -48,9 +48,11 @@ pub struct Slide {
     space: u64,
 }
 
-/// A moment inside one look at the desktop, once the target is in reach.
+/// A moment inside one look at the desktop; the last two come once the target is in reach.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Moment {
+    /// The entry looks for its window and has read nothing else.
+    Listing,
     /// The entry read who is in front and has not changed anything.
     Origin,
     /// The Space is read, the key window is not.
@@ -259,6 +261,12 @@ impl Desk for FakeDesk {
     }
 
     fn windows(&mut self) -> Option<Vec<CgWindow>> {
+        if matches!(self.at_moment, Some((Moment::Listing, _))) {
+            if let Some((_, user)) = self.at_moment.take() {
+                self.now += 1;
+                self.act(user);
+            }
+        }
         let mut windows = self.windows.clone();
         for window in &mut windows {
             window.on_screen = self.visible(window.number);

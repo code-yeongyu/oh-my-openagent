@@ -37,7 +37,8 @@ import {
   registerReflectionParkedRenderer,
   type ReflectionCompletionApi,
 } from "./worker"
-import { branchEntryCount, isRecord, sessionIdFrom } from "./wiring-context"
+import { checkMemoryLoss } from "./size-loss-notice"
+import { branchEntryCount, isRecord, readUi, sessionIdFrom } from "./wiring-context"
 import { registerMemoryWriteListener } from "./wiring-memory-write"
 import type { MemoryWiringOptions } from "./wiring-types"
 import type { MemoryIdentityContext } from "./context"
@@ -141,6 +142,10 @@ export function registerMemoryStatic(input: {
       : { recordPin: (record) => entryApi.appendEntry(PROJECTION_PIN_ENTRY_TYPE, record) }),
     onRepin: (sessionId, reason) => options.logger?.info("omo-senpi memory projection repinned", { sessionId, reason }),
     resolveCompileWarnTokens: () => loadCommandSettings().settings.compile_warn_tokens,
+    resolveAgreementThreshold: (identity) => {
+      const settings = loadCommandSettings().settings
+      return settings.agents[identity]?.agreements?.needs_human_threshold ?? settings.agreements.needs_human_threshold
+    },
     resolveProjectionLimits: (identity) => projectionLimits(loadCommandSettings().settings, identity),
     resolveNudgeTurns: (repo, sessionId, identity) => nudgeWiring.nudgeTurns(repo, sessionId, identity),
     onNoticeInputFailed: (notice, sessionId, error) => {
@@ -155,8 +160,17 @@ export function registerMemoryStatic(input: {
   promptPrebuild.current = (context) => promptHandler.prebuild(context)
   pi.on(
     "before_agent_start",
-    (payload, eventCtx) => {
-      if (!isPreview(payload)) lastEventCtx.current = eventCtx
+    async (payload, eventCtx) => {
+      if (!isPreview(payload)) {
+        lastEventCtx.current = eventCtx
+        const id = sessionIdFrom(eventCtx)
+        const context = id && (!unattended.has(id) || input.hasUserActivity(id)) && resolveContext(id)
+        const ui = isRecord(eventCtx) && eventCtx.hasUI === true && readUi(eventCtx)
+        if (ui && context && !context.oneShot)
+          await checkMemoryLoss(context, (message) => ui.notify(message, "warning")).catch((error) =>
+            ctx.logger.warn("Memory size check failed", { error }),
+          )
+      }
       return promptHandler(payload, eventCtx)
     },
     { previewSafe: true },

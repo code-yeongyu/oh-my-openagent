@@ -1,5 +1,5 @@
 import { join } from "node:path"
-import { getDesktopEngineHost } from "@oh-my-opencode/senpi-desktop-engine"
+import { getDesktopEngineHost } from "@oh-my-opencode/senpi-desktop-engine/locator"
 
 /** Hosts whose compiled payload ships the engine trust helper (omo#10762); Linux reads its trust store from files. */
 const ENGINE_TRUST_HELPER_HOSTS: readonly string[] = ["darwin-arm64", "darwin-x64", "win32-x64", "win32-arm64"]

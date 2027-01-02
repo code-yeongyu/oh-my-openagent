@@ -8,7 +8,7 @@ import {
 } from "./desktopSyncProtocol"
 
 type OperationRequest = {
-  readonly op: "service" | "keyring" | "genesisRun" | "phraseGenesisRun" | RecoverOp
+  readonly op: "service" | "keyring" | "keys" | "genesisRun" | "phraseGenesisRun" | RecoverOp
   readonly data: unknown
 }
 
