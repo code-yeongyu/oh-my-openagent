@@ -1,11 +1,14 @@
 //! Display-only motion in global desktop points, using caller-supplied
 //! monotonic milliseconds for deterministic animation and suppression tests.
 
+use std::time::Duration;
+
 const GLIDE_MS: f64 = 180.0;
 const IDLE_MS: f64 = 1000.0;
 const FADE_MS: f64 = 180.0;
+const FRAME_INTERVAL: Duration = Duration::from_nanos(16_666_667);
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Frame {
     pub x: f64,
     pub y: f64,
@@ -54,6 +57,26 @@ impl Motion {
                 (1.0 - (elapsed - IDLE_MS).max(0.0) / FADE_MS).max(0.0)
             },
         })
+    }
+
+    /// Time until the next visual change, or `None` when the overlay is hidden
+    /// and settled so the helper can park on IPC instead of polling at 60 Hz.
+    pub fn next_delay(&self, now_ms: f64) -> Option<Duration> {
+        let from = self.from?;
+        if self.capture.is_some() {
+            return None;
+        }
+        let elapsed = (now_ms - self.input_ms).max(0.0);
+        if elapsed < GLIDE_MS && (from.0 != self.to.0 || from.1 != self.to.1) {
+            return Some(FRAME_INTERVAL);
+        }
+        if elapsed < IDLE_MS {
+            return Some(Duration::from_secs_f64((IDLE_MS - elapsed) / 1000.0));
+        }
+        if elapsed < IDLE_MS + FADE_MS {
+            return Some(FRAME_INTERVAL);
+        }
+        None
     }
 }
 
