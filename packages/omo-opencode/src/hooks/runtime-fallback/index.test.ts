@@ -989,8 +989,43 @@ describe("runtime-fallback", () => {
     })
   })
 
-  describe("disabled hook", () => {
-    test("should not process events when disabled", async () => {
+  describe("runtime model fallback disabled", () => {
+    test("bounds native transport retries and shows the connection error", async () => {
+      const abort = mock(async () => ({}))
+      const promptAsync = mock(async () => ({}))
+      const hook = createRuntimeFallbackHook(createMockPluginInput({ session: { abort, promptAsync } }), {
+        config: createMockConfig({ enabled: false }),
+      })
+      const sessionID = "test-session-network-with-legacy-fallback"
+      const emitNetworkRetry = (attempt: number) => hook.event({
+        event: {
+          type: "session.status",
+          properties: { sessionID, status: { type: "retry", attempt, message: "fetch failed: ECONNRESET" } },
+        },
+      })
+
+      try {
+        await emitNetworkRetry(1)
+        await emitNetworkRetry(3)
+        expect(abort).not.toHaveBeenCalled()
+        await emitNetworkRetry(4)
+        await emitNetworkRetry(4)
+        expect(abort).toHaveBeenCalledTimes(1)
+        expect(promptAsync).not.toHaveBeenCalled()
+        expect(toastCalls).toContainEqual({
+          title: "Network retries exhausted",
+          message: "Check your connection and retry the request.",
+          variant: "error",
+        })
+        await hook.event({ event: { type: "session.idle", properties: { sessionID } } })
+        await emitNetworkRetry(4)
+        expect(abort).toHaveBeenCalledTimes(2)
+      } finally {
+        hook.dispose()
+      }
+    })
+
+    test("ignores provider fallback events when disabled", async () => {
       const hook = createRuntimeFallbackHook(createMockPluginInput(), {
         config: createMockConfig({ enabled: false }),
       })

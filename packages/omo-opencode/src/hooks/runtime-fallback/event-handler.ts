@@ -330,9 +330,21 @@ export function createEventHandler(deps: HookDeps, helpers: AutoRetryHelpers) {
   }
 
   return async ({ event }: { event: { type: string; properties?: unknown } }) => {
-    if (!config.enabled) return
-
     const props = event.properties as Record<string, unknown> | undefined
+    if (event.type === "session.status") {
+      await sessionStatusHandler(props)
+      return
+    }
+    if (!config.enabled) {
+      if (event.type === "session.idle" || event.type === "session.deleted" || event.type === "session.stop") {
+        const sessionID = resolveSessionEventID(props)
+        if (sessionID) {
+          sessionStatusRetryKeys.delete(sessionID)
+          sessionLastAccess.delete(sessionID)
+        }
+      }
+      return
+    }
 
     if (event.type === "session.created") {
       handleSessionCreated(props)
@@ -352,10 +364,6 @@ export function createEventHandler(deps: HookDeps, helpers: AutoRetryHelpers) {
     }
     if (event.type === "session.idle") {
       handleSessionIdle(props)
-      return
-    }
-    if (event.type === "session.status") {
-      await sessionStatusHandler(props)
       return
     }
     if (event.type === "session.error") {

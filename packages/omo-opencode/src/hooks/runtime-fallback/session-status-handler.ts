@@ -77,6 +77,8 @@ export function createSessionStatusHandler(
       await helpers.abortSessionRequest(sessionID, TRANSPORT_EXHAUSTED)
       return
     }
+    if (!deps.config.enabled) return
+
     const retrySignal = extractAutoRetrySignal({ status: retryMessage, message: retryMessage })
     if (!retrySignal) {
       // Fallback: status.type is already "retry", so check the message against
