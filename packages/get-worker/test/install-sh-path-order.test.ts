@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -109,6 +110,35 @@ afterEach(() => {
 })
 
 describe("install.sh puts its PATH block last so a new terminal runs the installed omo", () => {
+  test.each([
+    ["missing end", BEGIN],
+    ["edited end", `${BEGIN}\n${END} `],
+    ["nested blocks", `${BEGIN}\nexport KEEP=1\n${BEGIN}\n${END}\n${END}`],
+    ["stray end", END],
+  ])("preserves the entire profile and reports no edit for %s", (_case, markers) => {
+    // given
+    const home = mkdtempSync(join(tmpdir(), "omo-installer-profile-"))
+    roots.push(home)
+    const profile = join(home, ".zshrc")
+    const before = `export BEFORE=1\n${markers}\nexport AFTER=1\n`
+    file(profile, before)
+
+    // when
+    const script = 'export HOME="$PWD" ZDOTDIR="$PWD" TMPDIR="$PWD" SHELL=/bin/zsh; source "$1"; ensure_path /new/bin'
+    const result = spawnSync("bash", ["-c", script, "test", installer.replaceAll("\\", "/")], {
+      cwd: home,
+      encoding: "utf8",
+      env: { PATH: process.env.PATH },
+    })
+
+    // then
+    expect(result.status).toBe(0)
+    expect(readFileSync(profile, "utf8")).toBe(before)
+    expect(result.stdout).toBe("")
+    expect(result.stderr).toContain(".zshrc")
+    expect(readdirSync(home)).toEqual([".zshrc"])
+  })
+
   test("a same-build rerun moves an earlier top block below a later bun prepend, once", () => {
     const f = fixture()
     file(f.launcher, readFileSync(f.build, "utf8"), true)
