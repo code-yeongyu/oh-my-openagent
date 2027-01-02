@@ -177,9 +177,16 @@ describe("memory journal wiring", () => {
     { name: "off, an earlier message edited", enabled: false, to: "start", edit: true, kept: false },
     { name: "off, the position reset after the event", enabled: false, to: "start", reset: true, kept: false },
     { name: "on, back into the part that was off", enabled: true, to: "off", kept: true },
+    {
+      name: "on, back to an answer given while off in the same run",
+      enabled: true,
+      to: "off",
+      sameRun: true,
+      kept: true,
+    },
     { name: "on, a message of the off part edited", enabled: true, to: "off", edit: true, kept: true },
     { name: "on, back before the first message", enabled: true, to: "root", kept: true },
-  ])("the memory switch follows a move ($name)", async ({ enabled, to, restart, edit, reset, kept }) => {
+  ])("the memory switch follows a move ($name)", async ({ enabled, to, restart, edit, reset, sameRun, kept }) => {
     // given
     const { root, paths } = fixture()
     const manager = SessionManager.create(root, join(root, "sessions"))
@@ -206,9 +213,10 @@ describe("memory journal wiring", () => {
         manager.appendCustomEntry(type, data)
       }
       // The engine stamps entries with the real clock. This run started before the edit below.
-      const startedAt = () => Date.now() - 1
+      const startedAt = () => (sameRun ? 0 : Date.now() - 1)
       if (enabled) {
-        const binding = createMemoryBinding({ identity: "agent-test", repoPath: paths.repo, boundAt: Date.now() })
+        const boundAt = sameRun ? Date.now() : startedAt()
+        const binding = createMemoryBinding({ identity: "agent-test", repoPath: paths.repo, boundAt })
         followMemorySwitch(pi, startedAt, () => ({ enabled, context: { binding } }))
       } else {
         createMemoryComponent({
@@ -242,6 +250,7 @@ describe("memory journal wiring", () => {
     // then
     const said = rows.flatMap((row) => (row.kind === "user" ? [row.text] : []))
     expect(said).toEqual([...(to === "root" ? [] : ["Sort the clay."]), ...(kept ? ["Glaze twice."] : [])])
+    if (sameRun) expect(rows.map((row) => row.source_message_id)).not.toContain(off)
   })
 
   test.each(["rules", "facts", "reflection", "dream"])("only enabled messages reach the %s payload", async (path) => {

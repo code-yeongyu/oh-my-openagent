@@ -120,11 +120,11 @@ export function followMemorySwitch(
     if (state === undefined) return
     moved.add(surface.id)
     const leaf = await surface.readLeaf()
+    // One process can hold an off and an on part: with memory on, only what came after this binding can be such a copy.
+    const since = (state.enabled ? state.context?.binding.boundAt : undefined) ?? registeredAt
     // An edit writes its copy before this event. An entry from before this run is only the target of a move.
     const edited =
-      isRecord(leaf) && leaf.type === "message" && Date.parse(String(leaf.timestamp)) > registeredAt
-        ? leaf.id
-        : undefined
+      isRecord(leaf) && leaf.type === "message" && Date.parse(String(leaf.timestamp)) > since ? leaf.id : undefined
     await markMemorySwitch(pi, surface, state, now(), typeof edited === "string" ? edited : undefined)
   })
   pi.on(
