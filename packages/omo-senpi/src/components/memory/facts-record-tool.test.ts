@@ -227,6 +227,161 @@ describe("facts record tool", () => {
     }
   })
 
+  // #18238: on the oversized path the first correctable refusal must not fail the run; one source-preserving
+  // correction clears it, and anything else stays fail-closed.
+  test("#given a correction handler #when a project fact carries a person and is resent as a person fact #then it records without a failure", async () => {
+    // given
+    const root = await mkdtemp(join(tmpdir(), "facts-record-tool-"))
+    try {
+      const path = join(root, "extraction.jsonl")
+      await Bun.write(path, "")
+      const failures: string[] = []
+      const events: string[] = []
+      const tool = createFactsRecordTool({
+        exchanges: [],
+        extractionPath: path,
+        onFailure: (reason) => failures.push(reason),
+        correction: {
+          onRefused: () => events.push("refused"),
+          onCorrected: () => events.push("corrected"),
+        },
+      })
+      const refusedCall = {
+        scope: "project" as const,
+        person: { name: "Ada", aliases: [] },
+        text: "Ada prefers plain text.",
+        date: "2026-12-01",
+        source: "agent" as const,
+      }
+
+      // when
+      const refused = await tool.execute("refused", refusedCall)
+      const corrected = await tool.execute("corrected", { ...refusedCall, scope: "person" as const })
+
+      // then
+      expect(refused.isError).toBe(true)
+      expect(refused.terminate).toBeUndefined()
+      expect(corrected.isError).toBeUndefined()
+      expect(failures).toEqual([])
+      expect(events).toEqual(["refused", "corrected"])
+      expect(await readFile(path, "utf8")).toBe(
+        '{"scope":"person","person":{"name":"Ada","aliases":[]},"text":"Ada prefers plain text.","date":"2026-12-01","receipt":{"source":"agent"}}\n',
+      )
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test("#given a refused fact tied to Ada #when the correction changes, removes or extends the person #then nothing is saved and the run fails closed", async () => {
+    // given: the same text, date and source, so only the person identity differs from the refused call.
+    type Params = Parameters<ReturnType<typeof createFactsRecordTool>["execute"]>[1]
+    const refusedCall: Params = {
+      scope: "project",
+      person: { name: "Ada", aliases: [] },
+      text: "Ada prefers plain text.",
+      date: "2026-12-01",
+      source: "agent",
+    }
+    const attempts: readonly (readonly [string, Params, Params])[] = [
+      ["person changed to Bo", refusedCall, { ...refusedCall, scope: "person", person: { name: "Bo", aliases: [] } }],
+      [
+        "person removed",
+        refusedCall,
+        { scope: "project", text: refusedCall.text, date: refusedCall.date, source: "agent" },
+      ],
+      ["alias added", refusedCall, { ...refusedCall, scope: "person", person: { name: "Ada", aliases: ["Addie"] } }],
+      [
+        "person changed to Bo with a new date and source",
+        refusedCall,
+        {
+          ...refusedCall,
+          scope: "person",
+          person: { name: "Bo", aliases: [] },
+          date: "2026-12-02",
+          source: "inferred",
+        },
+      ],
+      [
+        "person added to a person-less refusal",
+        { scope: "person", text: refusedCall.text, date: refusedCall.date, source: "agent" },
+        { ...refusedCall, scope: "person" },
+      ],
+    ]
+
+    for (const [_label, refused, attempt] of attempts) {
+      const root = await mkdtemp(join(tmpdir(), "facts-record-tool-"))
+      try {
+        const path = join(root, "extraction.jsonl")
+        await Bun.write(path, "")
+        const failures: string[] = []
+        const events: string[] = []
+        const tool = createFactsRecordTool({
+          exchanges: [],
+          extractionPath: path,
+          onFailure: (reason) => failures.push(reason),
+          correction: {
+            onRefused: () => events.push("refused"),
+            onCorrected: () => events.push("corrected"),
+          },
+        })
+
+        // when
+        const refusal = await tool.execute("refused", refused)
+        const correction = await tool.execute("correction", attempt)
+
+        // then: no save in the wrong place, the pending correction never clears, and the run ends.
+        expect(refusal.isError).toBe(true)
+        expect(correction.isError).toBe(true)
+        expect(correction.terminate).toBe(true)
+        expect(failures).toHaveLength(1)
+        expect(events).toEqual(["refused"])
+        expect(await readFile(path, "utf8")).toBe("")
+      } finally {
+        await rm(root, { recursive: true, force: true })
+      }
+    }
+  })
+
+  test("#given a correction handler #when a second distinct call is refused #then the run fails closed", async () => {
+    // given
+    const root = await mkdtemp(join(tmpdir(), "facts-record-tool-"))
+    try {
+      const path = join(root, "extraction.jsonl")
+      await Bun.write(path, "")
+      const failures: string[] = []
+      const tool = createFactsRecordTool({
+        exchanges: [],
+        extractionPath: path,
+        onFailure: (reason) => failures.push(reason),
+        correction: { onRefused: () => undefined, onCorrected: () => undefined },
+      })
+
+      // when
+      await tool.execute("refused", {
+        scope: "project",
+        person: { name: "Ada", aliases: [] },
+        text: "Ada prefers plain text.",
+        date: "2026-12-01",
+        source: "agent",
+      })
+      const second = await tool.execute("second", {
+        scope: "project",
+        person: { name: "Bo", aliases: [] },
+        text: "Bo prefers plain text.",
+        date: "2026-12-01",
+        source: "agent",
+      })
+
+      // then
+      expect(second.isError).toBe(true)
+      expect(second.terminate).toBe(true)
+      expect(failures).toHaveLength(1)
+      expect(await readFile(path, "utf8")).toBe("")
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   test("#given an inactive facts run #when a late call arrives #then it returns an error without appending", async () => {
     // given
     const root = await mkdtemp(join(tmpdir(), "facts-record-tool-"))

@@ -68,6 +68,17 @@ type FactsRecordToolInput = {
   readonly maxCalls?: number
   readonly onCall?: () => void
   readonly onFailure?: (reason: string) => void
+  /**
+   * One source-preserving correction for a validation refusal (#18238): the first refused call is reported
+   * here instead of `onFailure`, and only a recorded fact with the same text, date, source and person
+   * identity (name and aliases) clears it, so its scope may change only to match that person. Changing,
+   * adding or removing the person, any further refusal, or finishing with the correction still pending
+   * stays a failure and saves nothing for that call.
+   */
+  readonly correction?: {
+    readonly onRefused: (reason: string) => void
+    readonly onCorrected: () => void
+  }
   readonly state?: { readonly cancelled: boolean }
 }
 
@@ -80,6 +91,12 @@ export function createFactsRecordTool(input: FactsRecordToolInput): FactsRecordT
   // A model that resends a call the validator already refused will resend it until the deadline
   // (#10918). The second identical refusal ends the run instead; the facts recorded so far commit.
   const refused = new Set<string>()
+  // The one correction an oversized run may make (#18238), keyed by the refused fact's text, date and source
+  // and tied to its person identity, so only fixing the scope to match that person clears it; a correction
+  // that swaps, adds or drops the person would save the fact in the wrong place. `correctionUsed` keeps it
+  // to one per run.
+  let pendingCorrection: { readonly key: string; readonly identity: string; readonly text: string } | undefined
+  let correctionUsed = false
   const reject = (reason: string): FactsRecordToolResult => {
     input.onFailure?.(reason)
     return errorResult(reason)
@@ -105,6 +122,21 @@ export function createFactsRecordTool(input: FactsRecordToolInput): FactsRecordT
         const { source, user_quote: userQuote, ...fact } = params
         const receipt = resolveClaimReceipt({ source, userQuote }, input.exchanges)
         const record = parseFactsExtractionRecord({ ...fact, receipt }, count)
+        // Same fact text under another person (or none) is the refused fact routed elsewhere, whatever
+        // date or source it now carries: refuse it before it saves, and end the run fail-closed.
+        if (
+          pendingCorrection !== undefined &&
+          pendingCorrection.text === params.text.trim() &&
+          pendingCorrection.identity !== recordIdentity(record)
+        ) {
+          ended = true
+          return {
+            ...reject(
+              "the correction changed, added or removed the refused fact's person, so the facts run ends here without saving it",
+            ),
+            terminate: true,
+          }
+        }
         const line = `${JSON.stringify(record)}\n`
         const lineBytes = Buffer.byteLength(line, "utf8")
         if (input.maxBytes !== undefined && bytes + lineBytes > input.maxBytes) {
@@ -115,6 +147,10 @@ export function createFactsRecordTool(input: FactsRecordToolInput): FactsRecordT
         bytes += lineBytes
         const recordNumber = count
         await appendFile(input.extractionPath, line, "utf8")
+        if (pendingCorrection !== undefined && pendingCorrection.key === correctionKey(params)) {
+          pendingCorrection = undefined
+          input.correction?.onCorrected()
+        }
         return {
           content: [{ type: "text", text: `Fact recorded (${recordNumber}).` }],
           details: undefined,
@@ -125,6 +161,22 @@ export function createFactsRecordTool(input: FactsRecordToolInput): FactsRecordT
         const call = canonicalCall(params)
         if (!refused.has(call)) {
           refused.add(call)
+          const identity = correctionIdentity(params)
+          if (input.correction !== undefined && !correctionUsed && identity !== undefined) {
+            correctionUsed = true
+            pendingCorrection = { key: correctionKey(params), identity, text: params.text.trim() }
+            input.correction.onRefused(reason)
+            return errorResult(
+              `${reason}. Fix this call, keeping its text, date, source and person (name and aliases); only the scope may change to match that person, and the same call will not be accepted`,
+            )
+          }
+          if (input.correction !== undefined) {
+            ended = true
+            return {
+              ...reject(`${reason}. This run allows one correction, so the facts run ends here`),
+              terminate: true,
+            }
+          }
           return reject(`${reason}. Fix this call or skip this fact; the same call will not be accepted`)
         }
         ended = true
@@ -204,6 +256,62 @@ function errorResult(reason: string): FactsRecordToolResult {
     details: undefined,
     isError: true,
   }
+}
+
+/**
+ * The person identity a correction must preserve, when the refusal is one a correction can fix without
+ * changing the fact itself: its text and date already parse and its person, if any, is unambiguous (#18238).
+ * A partial person (aliases with no name) or a malformed one has no identity to tie the correction to, so
+ * it is not correctable and the refusal fails closed instead.
+ */
+function correctionIdentity(params: FactsRecordParams): string | undefined {
+  if (typeof params.text !== "string" || params.text.trim().length === 0) return undefined
+  if (
+    typeof params.date !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(params.date) ||
+    new Date(`${params.date}T00:00:00.000Z`).toISOString().slice(0, 10) !== params.date
+  ) {
+    return undefined
+  }
+  return personIdentity(params.person)
+}
+
+/** A parsed record's person identity; a project record carries none, so scope follows the identity. */
+function recordIdentity(record: ReturnType<typeof parseFactsExtractionRecord>): string {
+  return personIdentity(record.scope === "person" ? record.person : undefined) ?? ""
+}
+
+/**
+ * Name and aliases as one identity, folded the way person routing folds aliases (NFKC, case, surrounding
+ * space), with empty aliases dropped. The name stays distinct from the aliases: swapping them would mint
+ * a different person. `undefined` when the shape carries no unambiguous identity.
+ */
+function personIdentity(person: unknown): string | undefined {
+  if (person === undefined) return canonicalCall({ name: "", aliases: [] })
+  if (person === null || typeof person !== "object" || Array.isArray(person)) return undefined
+  const { name, aliases } = person as { readonly name?: unknown; readonly aliases?: unknown }
+  if (name !== undefined && typeof name !== "string") return undefined
+  if (aliases !== undefined && (!Array.isArray(aliases) || aliases.some((alias) => typeof alias !== "string"))) {
+    return undefined
+  }
+  const foldedName = foldName(name ?? "")
+  const foldedAliases = [...new Set((aliases ?? []).map(foldName).filter((alias) => alias.length > 0))].sort()
+  if (foldedName.length === 0 && foldedAliases.length > 0) return undefined
+  return canonicalCall({ name: foldedName, aliases: foldedAliases })
+}
+
+function foldName(value: string): string {
+  return value.normalize("NFKC").toLowerCase().trim()
+}
+
+/** What a correction must preserve besides the person: the fact's text (as stored, trimmed), date and source. */
+function correctionKey(params: FactsRecordParams): string {
+  return canonicalCall({
+    text: typeof params.text === "string" ? params.text.trim() : params.text,
+    date: params.date,
+    source: params.source ?? "inferred",
+    user_quote: params.user_quote ?? "",
+  })
 }
 
 /** A call's arguments with every object's keys sorted, so a resend that only reorders keys is the same call (#10929). */

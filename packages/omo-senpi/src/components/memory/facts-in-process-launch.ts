@@ -129,7 +129,12 @@ async function launchCandidate(
     exchanges,
     ...(guard === undefined
       ? {}
-      : { maxBytes: FACTS_RECORD_BYTES, maxRecords: FACTS_RECORD_LIMIT, onFailure: guard.fail }),
+      : {
+          maxBytes: FACTS_RECORD_BYTES,
+          maxRecords: FACTS_RECORD_LIMIT,
+          onFailure: guard.fail,
+          correction: { onRefused: guard.noteCorrectionRefused, onCorrected: guard.noteCorrectionRecorded },
+        }),
     ...(input.recordLimits === undefined ? {} : input.recordLimits),
   })
   const known = typeof input.payload === "string" ? undefined : input.payload.agreements
