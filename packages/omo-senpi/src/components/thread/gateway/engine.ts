@@ -268,10 +268,11 @@ export function createGatewayEngine(options: GatewayEngineOptions): GatewayEngin
       // A live drain pass that finds a queued row always reports one (admitted, refused or held), so a
       // reply naming nothing while this row is still queued means no drain ran: the session has no
       // registered control endpoint, and nothing starts it before the session's next run (#12486).
+      // Conversely, a row that has already left `queued` (e.g. `admitting`) was claimed by a live drain
+      // even if the wake RPC timed out before replying (#17644).
       const drained =
-        reply !== undefined &&
-        reply.unroutable === undefined &&
-        (view.row.state !== "queued" || (reply.admitted ?? []).length > 0)
+        view.row.state !== "queued" ||
+        (reply !== undefined && reply.unroutable === undefined && (reply.admitted ?? []).length > 0)
       return await settle(resultFromRow(view.row, view.queue_position, endpoint.kind, false, !drained))
     } catch (error) {
       await store
