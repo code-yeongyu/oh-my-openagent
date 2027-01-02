@@ -1,6 +1,6 @@
 // Entry of `omo-ai/remote` (#13413), bundled by script/build-remote-sdk.ts into bin/lib/remote-sdk.generated.js. Its
 // declarations are remote-sdk-api.ts's; the engine leg loads lazily from the thread client.
-import { LocalApiError, remoteClientForPerson } from "../omo-senpi/src/components/remote/index.ts"
+import { AttachClosedError, LocalApiError, remoteClientForPerson } from "../omo-senpi/src/components/remote/index.ts"
 import type { OpenRemote } from "./remote-sdk-api.ts"
 import { version } from "./package.json" with { type: "json" }
 
@@ -15,7 +15,8 @@ export {
 
 /** @public */
 export const openRemote: OpenRemote = ({ stateDir, engine } = {}) => {
-  const load = async () => (await import("#omo-thread-client-runtime")).createOwnDevice(engine, LocalApiError)
+  const load = async () =>
+    (await import("#omo-thread-client-runtime")).createOwnDevice(engine, { LocalApiError, AttachClosedError })
   let device: ReturnType<typeof load> | undefined
   const local = () => (device ??= load())
   return remoteClientForPerson({

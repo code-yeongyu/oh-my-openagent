@@ -1,3 +1,4 @@
+import { AttachClosedError } from "../../../../device-service-core/src/wire"
 import { randomUUID } from "node:crypto"
 import type { Socket } from "node:net"
 import {
@@ -52,7 +53,7 @@ function engineFailure(error: unknown): unknown {
 function requestFailure(error: unknown): unknown {
   if (!(error instanceof RpcStreamError)) return error
   if (error.code === "request_timeout") return new LocalApiError("request_timeout", error.message)
-  return new LocalApiError("closed", "the operator endpoint closed")
+  return new AttachClosedError("the operator endpoint closed", { written: error.written })
 }
 
 const isObject = (value: unknown): value is JsonObject =>
@@ -61,7 +62,7 @@ const text = (value: unknown): string | undefined => (typeof value === "string" 
 
 // Every reply is a parsed JSON line, so it is a JsonObject; the RPC host auth reads it as its own RpcObject.
 type Connection = {
-  readonly request: (command: RpcObject, timeoutMs?: number) => Promise<JsonObject>
+  readonly request: (command: RpcObject, timeoutMs?: number, signal?: AbortSignal) => Promise<JsonObject>
   readonly close: () => void
 }
 
@@ -88,8 +89,8 @@ async function connectEndpoint(
     throw engineFailure(error)
   })
   return {
-    request: (command, timeoutMs) =>
-      stream.request(command, timeoutMs).then(
+    request: (command, timeoutMs, signal) =>
+      stream.request(command, timeoutMs, signal).then(
         (reply) => (isObject(reply) ? reply : {}),
         (error: unknown) => {
           throw requestFailure(error)
@@ -262,6 +263,7 @@ export function createLocalAttach(
               ...(page.before === undefined ? {} : { before: page.before }),
             },
             page.waitMs,
+            page.signal,
           ),
           "get_entries",
         )
@@ -274,7 +276,11 @@ export function createLocalAttach(
       // The engine answers a prompt only after it shortened a long conversation, so a command waits as on the relay leg.
       command: async (rpc, options): Promise<CommandResult> => {
         live()
-        const response = await connection.request({ ...rpc, sessionId: session() }, options?.waitMs ?? DEADLINES.drive)
+        const response = await connection.request(
+          { ...rpc, sessionId: session() },
+          options?.waitMs ?? DEADLINES.drive,
+          options?.signal,
+        )
         return {
           outcome: {
             type: "event",

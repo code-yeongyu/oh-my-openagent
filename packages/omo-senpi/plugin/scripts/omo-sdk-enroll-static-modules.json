@@ -130,6 +130,7 @@
     "packages/device-service-core/src/strict-ed25519/strict-ed25519.ts",
     "packages/device-service-core/src/timers.ts",
     "packages/device-service-core/src/unsettled-command.ts",
+    "packages/device-service-core/src/wire.ts",
     "packages/memory-core/src/fs/resilient.ts",
     "packages/memory-core/src/fs/retry.ts",
     "packages/memory-core/src/git/win32-executable.ts",
