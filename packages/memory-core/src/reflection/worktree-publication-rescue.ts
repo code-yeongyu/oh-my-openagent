@@ -5,6 +5,7 @@ import {
   hashBytes,
   inspect,
   offer,
+  sameFile,
   type PreparedChange,
   type PublicationTarget,
   type Version,
@@ -43,8 +44,8 @@ export async function rescue(
     const placed = await inspect(dir, copy)
     if (placed) {
       if (!existsSync(source)) continue
-      const ours = await stat(source)
-      if (placed.dev !== ours.dev || placed.ino !== ours.ino) {
+      const ours = await stat(source, { bigint: true })
+      if (!sameFile(placed, ours)) {
         if (!existsSync(identity)) continue
         const saved = JSON.parse(await readFile(identity, "utf8"))
         const actual = await lstat(join(dir, copy), { bigint: true })

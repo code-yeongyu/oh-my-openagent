@@ -107,7 +107,7 @@ async function settled(tree: ReflectionWorktree, marker: StrandedReflectionMerge
     if (!(await matches(tree, dir, path, oid))) return false
     if (checkMode && oid) {
       const file = await inspect(dir, path)
-      if (!file || Boolean(file.mode & 0o100) !== (mode === "100755")) uncertain = true
+      if (!file || Boolean(file.mode & 0o100n) !== (mode === "100755")) uncertain = true
     }
   }
   if (uncertain || (await optionalRevision(tree.exec, dir, "HEAD")) !== head) return undefined
