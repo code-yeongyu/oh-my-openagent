@@ -1,2 +1,0 @@
-// omo:X7FjsQf4cTplp3QpB0P7vEhBSTwd4XQYpZC-1Smd-rs:jgFFzt-Kd4S8Labs5LgdNNla6Beu-uNMeulccKWhNAY
-var t=/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu,e=/\p{Cc}/u;function r(e,{keepLineFeeds:r=!1}={}){return e.replace(t,t=>{if(r&&"\n"===t)return t;let e=t.codePointAt(0)??0;return e>65535?`\\u{${e.toString(16)}}`:`\\u${e.toString(16).padStart(4,"0")}`})}function n(t){return e.test(t)}export{r as ie,n as xd};
