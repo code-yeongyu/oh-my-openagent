@@ -163,6 +163,13 @@ export interface SenpiExtensionAPI {
   /** Feature-detected: senpi runtimes before 2026.10.7 have no eval-handle capability slot. */
   provideEvalHandleHost?(host: EvalHandleHost): void
   registerMessageRenderer?(customType: string, renderer: unknown): void
+  /**
+   * Answers a waiting `ask-user` question from an extension.
+   * This allows extensions to directly provide an answer without key-injection workarounds.
+   * @param questionId The ID of the question to answer
+   * @param answer The answer to provide
+   */
+  answerUserQuestion(questionId: string, answer: unknown): Promise<void>
   /** `options.startupBookkeeping` (senpi#3329): older hosts ignore the third argument. */
   appendEntry?(customType: string, data?: unknown, options?: { readonly startupBookkeeping?: boolean }): void
   registerMcpServer?(name: string, config: Record<string, unknown>): void

@@ -1,7 +1,7 @@
 /// <reference types="bun-types" />
 
 import { afterEach, describe, expect, mock, test } from "bun:test"
-import { rm } from "node:fs/promises"
+import { mkdir, rm } from "node:fs/promises"
 
 import type { BackgroundTask } from "../../background-agent/types"
 import { deleteTeam, type DeleteTeamBackgroundManager } from "./delete-team"
@@ -199,5 +199,146 @@ describe("deleteTeam cancels only this team's background tasks", () => {
     expect(cancelTaskMock).toHaveBeenCalledTimes(1)
     const cancelledTaskId = cancelTaskMock.mock.calls[0]?.[0]
     expect(cancelledTaskId).toBe("team-task-a")
+  })
+})
+
+describe("deleteTeam worktree preservation during force delete", () => {
+  const temporaryDirectories: string[] = []
+
+  afterEach(async () => {
+    await Promise.all(
+      temporaryDirectories.splice(0).map(async (directoryPath) => {
+        await rm(directoryPath, { recursive: true, force: true })
+      }),
+    )
+  })
+
+  test("keeps worktree when cancelTask returns false for a member task", async () => {
+    // given
+    const fixture = await createFixture()
+    temporaryDirectories.push(fixture.baseDir)
+    await updateMemberStatuses(fixture.teamRunId, fixture.config, {
+      "member-a": "running",
+      "member-b": "running",
+    })
+    await mkdir(fixture.worktreePaths[0], { recursive: true })
+    await mkdir(fixture.worktreePaths[1], { recursive: true })
+
+    const getTasksByParentSessionMock = mock(() => [
+      createBackgroundTask({
+        id: "team-task-a",
+        sessionId: "session-a",
+        parentMessageId: `team-create:${fixture.teamRunId}:member-a`,
+      }),
+    ])
+    const cancelTaskMock = mock(async (taskId: string) => taskId === "team-task-a" ? false : true)
+    const bgMgr = {
+      getTasksByParentSession: getTasksByParentSessionMock,
+      cancelTask: cancelTaskMock,
+    } satisfies DeleteTeamBackgroundManager
+
+    // when
+    const result = await deleteTeam(fixture.teamRunId, fixture.config, undefined, bgMgr, { force: true })
+
+    // then
+    expect(cancelTaskMock).toHaveBeenCalledTimes(1)
+    expect(cancelTaskMock).toHaveBeenCalledWith("team-task-a", expect.any(Object))
+    expect(result.keptWorktrees).toHaveLength(1)
+    expect(result.keptWorktrees[0].worktreePath).toBe(fixture.worktreePaths[0])
+  })
+
+  test("keeps worktree when member has no tasks but status is still active", async () => {
+    // given
+    const fixture = await createFixture()
+    temporaryDirectories.push(fixture.baseDir)
+    await updateMemberStatuses(fixture.teamRunId, fixture.config, {
+      "member-a": "running",
+      "member-b": "running",
+    })
+    await mkdir(fixture.worktreePaths[0], { recursive: true })
+    await mkdir(fixture.worktreePaths[1], { recursive: true })
+
+    const getTasksByParentSessionMock = mock(() => [])
+    const cancelTaskMock = mock(async () => true)
+    const bgMgr = {
+      getTasksByParentSession: getTasksByParentSessionMock,
+      cancelTask: cancelTaskMock,
+    } satisfies DeleteTeamBackgroundManager
+
+    // when
+    const result = await deleteTeam(fixture.teamRunId, fixture.config, undefined, bgMgr, { force: true })
+
+    // then
+    expect(cancelTaskMock).not.toHaveBeenCalled()
+    expect(result.keptWorktrees).toHaveLength(2)
+    expect(result.keptWorktrees.map(k => k.worktreePath)).toEqual(expect.arrayContaining(fixture.worktreePaths))
+  })
+
+  test("removes worktree when all cancelTask calls succeed", async () => {
+    // given
+    const fixture = await createFixture()
+    temporaryDirectories.push(fixture.baseDir)
+    await updateMemberStatuses(fixture.teamRunId, fixture.config, {
+      "member-a": "running",
+      "member-b": "running",
+    })
+    await mkdir(fixture.worktreePaths[0], { recursive: true })
+    await mkdir(fixture.worktreePaths[1], { recursive: true })
+
+    const getTasksByParentSessionMock = mock(() => [
+      createBackgroundTask({
+        id: "team-task-a",
+        sessionId: "session-a",
+        parentMessageId: `team-create:${fixture.teamRunId}:member-a`,
+      }),
+      createBackgroundTask({
+        id: "team-task-b",
+        sessionId: "session-b",
+        parentMessageId: `team-create:${fixture.teamRunId}:member-b`,
+      }),
+    ])
+    const cancelTaskMock = mock(async () => true)
+    const bgMgr = {
+      getTasksByParentSession: getTasksByParentSessionMock,
+      cancelTask: cancelTaskMock,
+    } satisfies DeleteTeamBackgroundManager
+
+    // when
+    const result = await deleteTeam(fixture.teamRunId, fixture.config, undefined, bgMgr, { force: true })
+
+    // then
+    expect(cancelTaskMock).toHaveBeenCalledTimes(2)
+    expect(result.keptWorktrees).toHaveLength(0)
+    expect(result.removedWorktrees).toHaveLength(3) // 2 member worktrees + 1 runtime state dir
+  })
+
+  test("reports cancellation refusal reason when cancelTask throws", async () => {
+    // given
+    const fixture = await createFixture()
+    temporaryDirectories.push(fixture.baseDir)
+    await updateMemberStatuses(fixture.teamRunId, fixture.config, {
+      "member-a": "running",
+    })
+    await mkdir(fixture.worktreePaths[0], { recursive: true })
+
+    const getTasksByParentSessionMock = mock(() => [
+      createBackgroundTask({
+        id: "team-task-a",
+        sessionId: "session-a",
+        parentMessageId: `team-create:${fixture.teamRunId}:member-a`,
+      }),
+    ])
+    const cancelTaskMock = mock(async () => { throw new Error("cancel failed") })
+    const bgMgr = {
+      getTasksByParentSession: getTasksByParentSessionMock,
+      cancelTask: cancelTaskMock,
+    } satisfies DeleteTeamBackgroundManager
+
+    // when
+    const result = await deleteTeam(fixture.teamRunId, fixture.config, undefined, bgMgr, { force: true })
+
+    // then
+    expect(result.keptWorktrees).toHaveLength(1)
+    expect(result.keptWorktrees[0].reason).toContain("threw")
   })
 })

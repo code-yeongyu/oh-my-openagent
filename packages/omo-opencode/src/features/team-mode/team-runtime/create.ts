@@ -38,6 +38,11 @@ type CreateTeamRunOptions = {
   parentMessageID?: string
 }
 
+export type KeptWorktree = {
+  worktreePath: string
+  reason: string
+}
+
 export class TeamRunCreateError extends Error {
   constructor(
     message: string,
@@ -45,7 +50,11 @@ export class TeamRunCreateError extends Error {
       cancelledTaskIds: string[]
       removedLayout: boolean
       removedWorktrees: string[]
+<<<<<<< HEAD
       keptWorktrees: string[]
+=======
+      keptWorktrees: KeptWorktree[]
+>>>>>>> 463fda268a (fix(HAZ-357): preserve member worktree when cancelTask fails in team delete/rollback)
       errors: string[]
     },
     cause: Error,
