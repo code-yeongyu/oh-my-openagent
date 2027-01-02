@@ -963,6 +963,7 @@
             "all": true,
             "include_workers": true
           },
+          "count": 2,
           "result": {
             "endpoints": [
               {
@@ -986,6 +987,28 @@
           "result": {
             "action": "refuse",
             "reason": "sessions_live"
+          }
+        },
+        {
+          "port": "host",
+          "op": "status",
+          "args": {
+            "all": true,
+            "include_workers": true
+          },
+          "count": 2,
+          "result": {
+            "endpoints": [
+              {
+                "socket": "/agent/rpc/rpc.sock",
+                "reachable": true,
+                "generations": [
+                  {
+                    "alive": true
+                  }
+                ]
+              }
+            ]
           }
         },
         {
