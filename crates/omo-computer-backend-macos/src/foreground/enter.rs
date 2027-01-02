@@ -39,6 +39,8 @@ pub fn enter<D: Desk + ?Sized>(
     visits: SpaceVisits,
     window: &str,
 ) -> BackendResult<Visit> {
+    // Before the first read: the reads take a while, and a click during them is the user's choice as well.
+    let since = desk.now_ms();
     let number: Option<u32> = window.parse().ok();
     let window = desk
         .windows()
@@ -47,7 +49,6 @@ pub fn enter<D: Desk + ?Sized>(
         .find(|w| Some(w.number) == number)
         .ok_or(Refusal::bare(EngineCode::WindowNotFound))?;
     let at = origin::locate(desk, window.number).ok_or(UNSUPPORTED)?;
-    let since = desk.now_ms();
     let before = origin::read(desk)?;
     let hidden = before.spaces.get(&at.0) != Some(&at.1);
     match visits {
