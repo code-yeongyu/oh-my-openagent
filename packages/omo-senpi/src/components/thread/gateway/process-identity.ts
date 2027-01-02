@@ -73,3 +73,11 @@ export function sameProcess(left: ProcessIdentity, right: ProcessIdentity): bool
     left.instance_id === right.instance_id
   )
 }
+
+export function sameOsProcess(left: ProcessIdentity, right: ProcessIdentity): boolean {
+  return (
+    left.pid === right.pid &&
+    left.process_start_time === right.process_start_time &&
+    left.runtime_instance === right.runtime_instance
+  )
+}

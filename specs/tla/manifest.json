@@ -884,6 +884,26 @@
         "packages/memory-core/src/journal/lock-directory-guard.test.ts"
       ],
       "description": "Memory journal lock: directory flock guard keeps two new writers exclusive, crash releases the guard, and stale reclaim never removes a live new lock even beside an old contender"
+    },
+    {
+      "id": "claim-transcript-scan",
+      "spec": "specs/tla/claim-transcript-scan.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/gateway/transcript-scan.ts",
+        "packages/omo-senpi/src/components/thread/gateway/store-ops.ts",
+        "packages/omo-senpi/src/components/thread/gateway/claim-transcript-scan.test.ts"
+      ],
+      "description": "Incremental transcript scan skips unchanged files, scans only appended tails, and rescans from start on truncate or inode replacement"
+    },
+    {
+      "id": "claim-settlement",
+      "spec": "specs/tla/claim-settlement.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/gateway/process-identity.ts",
+        "packages/omo-senpi/src/components/thread/gateway/store-ops.ts",
+        "packages/omo-senpi/src/components/thread/gateway/claim-settlement-reload.test.ts"
+      ],
+      "description": "Held claims never expire before Resume, same-process reloads reconcile own claims, and folded_delivery_ids prevent double delivery after crash"
     }
   ]
 }

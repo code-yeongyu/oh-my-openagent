@@ -21,7 +21,6 @@ import {
   mkdirSync,
   openSync,
   readdirSync,
-  readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -37,8 +36,6 @@ import {
   QUEUED_TTL_MS,
   RETENTION_SWEEP_BATCH,
   ROOT_LIFETIME_MS,
-  SESSION_CONTROL_DELIVERY_TYPE,
-  SESSION_RELEASED_ENTRY_TYPE,
   OPEN_STATES,
 } from "./constants"
 import { pairLoopGuardMessage } from "../errors"
@@ -47,7 +44,13 @@ import { backlogRefusal } from "./backlog"
 import { findDiskSessions } from "../address-book"
 import { readLegacyMailbox } from "./legacy-mailbox"
 import { gatewayDatabasePath, gatewayInboxDirectory, gatewayRootDirectory } from "./paths"
-import { isClaimantDead, sameProcess } from "./process-identity"
+import { isClaimantDead, sameOsProcess, sameProcess } from "./process-identity"
+import {
+  createTranscriptScanCache,
+  scanTranscript,
+  type TranscriptFacts,
+  type TranscriptScanCache,
+} from "./transcript-scan"
 import { deleteExpiredReceipt, sweepRetentionIfDue } from "./store-retention"
 import { resultFromRow } from "./result"
 import { isProvenance } from "./provenance-record"
@@ -93,6 +96,7 @@ export type StoreContext = {
   readonly sql: Sql
   readonly config: GatewayStoreConfig
   readonly self: ProcessIdentity
+  readonly transcriptScans?: TranscriptScanCache
   readonly stats: { writes: number; marker_unlinks: number; transactions: number }
   readonly emit: (event: GatewayStoreEvent) => void
   readonly hook: (name: "beforeDbCommit" | "afterDbCommit") => Promise<void>
@@ -912,50 +916,20 @@ function collapseEarlier(
   return { superseded: earlier.map((row) => row.delivery_id) }
 }
 
-function transcriptText(sessionPath: string | null, cache: Map<string, string>): string {
-  if (sessionPath === null) return ""
-  let text = cache.get(sessionPath)
-  if (text === undefined) {
-    try {
-      text = readFileSync(sessionPath, "utf8")
-    } catch (error) {
-      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error
-      text = ""
-    }
-    cache.set(sessionPath, text)
+const fallbackTranscriptScans = new WeakMap<StoreContext, TranscriptScanCache>()
+
+function transcriptScanCache(ctx: StoreContext): TranscriptScanCache {
+  if (ctx.transcriptScans !== undefined) return ctx.transcriptScans
+  let cache = fallbackTranscriptScans.get(ctx)
+  if (cache === undefined) {
+    cache = createTranscriptScanCache()
+    fallbackTranscriptScans.set(ctx, cache)
   }
-  return text
+  return cache
 }
 
-/**
- * When each host generation last handed this session file to another runtime: senpi's
- * `release_session` appends a `custom` entry `session_released { host_instance, released_at }`
- * before it tears the runtime down, and that runtime writes nothing afterwards. Keyed by
- * `host_instance` (the same id the host stamps into every session's `pi.sessionContext`), so a
- * release lets go only the claims of the runtime that released, never a concurrent one's.
- */
-function releasesByRuntime(sessionPath: string | null, cache: Map<string, string>): ReadonlyMap<string, number> {
-  const latest = new Map<string, number>()
-  for (const line of transcriptText(sessionPath, cache).split("\n")) {
-    if (!line.includes(SESSION_RELEASED_ENTRY_TYPE)) continue
-    let entry: unknown
-    try {
-      entry = JSON.parse(line)
-    } catch {
-      continue
-    }
-    const record = entry as {
-      type?: unknown
-      customType?: unknown
-      data?: { host_instance?: unknown; released_at?: unknown }
-    }
-    if (record.type !== "custom" || record.customType !== SESSION_RELEASED_ENTRY_TYPE) continue
-    const instance = record.data?.host_instance
-    const at = typeof record.data?.released_at === "string" ? Date.parse(record.data.released_at) : Number.NaN
-    if (typeof instance !== "string" || instance.length === 0 || !Number.isFinite(at)) continue
-    latest.set(instance, Math.max(at, latest.get(instance) ?? at))
-  }
-  return latest
+function transcriptFacts(ctx: StoreContext, sessionPath: string | null): TranscriptFacts {
+  return scanTranscript(transcriptScanCache(ctx), sessionPath)
 }
 
 function releasedByClaimant(
@@ -968,25 +942,8 @@ function releasedByClaimant(
   return releasedAt !== undefined && claimedAt <= releasedAt
 }
 
-function sessionHasToken(sessionPath: string | null, deliveryId: string, cache: Map<string, string>): boolean {
-  for (const line of transcriptText(sessionPath, cache).split("\n")) {
-    if (!line.includes(deliveryId)) continue
-    let entry: unknown
-    try {
-      entry = JSON.parse(line)
-    } catch {
-      continue
-    }
-    if (typeof entry !== "object" || entry === null) continue
-    const record = entry as { type?: unknown; customType?: unknown; details?: { delivery_id?: unknown } }
-    if (
-      record.type === "custom_message" &&
-      record.customType === SESSION_CONTROL_DELIVERY_TYPE &&
-      record.details?.delivery_id === deliveryId
-    )
-      return true
-  }
-  return false
+function sessionHasToken(ctx: StoreContext, sessionPath: string | null, deliveryId: string): boolean {
+  return transcriptFacts(ctx, sessionPath).deliveredIds.has(deliveryId)
 }
 
 /**
@@ -1000,7 +957,7 @@ async function expiredDeadClaims(ctx: StoreContext, target: string, now: number)
   const dead = new Map<string, boolean>()
   for (const row of selectRows(
     ctx,
-    "target_durable_id = ? AND state IN ('admitting', 'admitted') AND admitted_by IS NOT NULL AND expires_at <= ?",
+    "target_durable_id = ? AND state IN ('admitting', 'admitted') AND admitted_by IS NOT NULL AND (admission_kind IS NULL OR admission_kind != 'held') AND expires_at <= ?",
     [target, now],
   )) {
     if (row.admitted_by === null) continue
@@ -1055,13 +1012,16 @@ export function openClaims(
   now: number,
 ): { readonly open: boolean; readonly expired_targets: readonly string[] } {
   const open =
-    ctx.sql.one(["n"], "SELECT 1 AS n FROM deliveries WHERE state IN ('admitting', 'admitted') LIMIT 1", []) !==
-    undefined
+    ctx.sql.one(
+      ["n"],
+      "SELECT 1 AS n FROM deliveries WHERE state IN ('admitting', 'admitted') AND (admission_kind IS NULL OR admission_kind != 'held') LIMIT 1",
+      [],
+    ) !== undefined
   if (!open) return { open, expired_targets: [] }
   const expired = ctx.sql
     .all(
       ["target_durable_id"],
-      "SELECT DISTINCT target_durable_id FROM deliveries WHERE state IN ('admitting', 'admitted') AND admitted_by IS NOT NULL AND expires_at <= ? LIMIT ?",
+      "SELECT DISTINCT target_durable_id FROM deliveries WHERE state IN ('admitting', 'admitted') AND admitted_by IS NOT NULL AND (admission_kind IS NULL OR admission_kind != 'held') AND expires_at <= ? LIMIT ?",
       [now, RETENTION_SWEEP_BATCH],
     )
     .map((row) => String(row.target_durable_id))
@@ -1225,11 +1185,7 @@ export async function claimRefusalNotice(
 }
 
 /** A read can reconcile a pending delivery and refresh an existing session receipt. It never creates a delivery. */
-export async function receiptOutcome(
-  ctx: StoreContext,
-  request: ReceiptOutcomeRequest,
-  transcripts: Map<string, string> = new Map(),
-): Promise<ReceiptOutcome> {
+export async function receiptOutcome(ctx: StoreContext, request: ReceiptOutcomeRequest): Promise<ReceiptOutcome> {
   const key = request.principal.startsWith("device:")
     ? `${request.principal}/${request.delivery_id}`
     : request.delivery_id
@@ -1246,7 +1202,7 @@ export async function receiptOutcome(
     // still authoritative application evidence; absence proves neither expiry nor admission.
     if (request.principal.startsWith("device:") && request.session_path !== undefined) {
       try {
-        if (sessionHasToken(request.session_path, key, transcripts)) return { kind: "applied" }
+        if (sessionHasToken(ctx, request.session_path, key)) return { kind: "applied" }
       } catch {
         return { kind: "outcome_unavailable" }
       }
@@ -1280,7 +1236,7 @@ export async function receiptOutcome(
   let written = false
   if (paths.length === 1) {
     try {
-      written = sessionHasToken(paths[0]?.session_path ?? null, engineKey(before), transcripts)
+      written = sessionHasToken(ctx, paths[0]?.session_path ?? null, engineKey(before))
     } catch {
       return { kind: "outcome_unavailable" }
     }
@@ -1310,11 +1266,10 @@ export async function receiptOutcomes(
   ctx: StoreContext,
   requests: readonly ReceiptOutcomeRequest[],
 ): Promise<readonly ReceiptOutcome[]> {
-  const transcripts = new Map<string, string>()
   const outcomes: ReceiptOutcome[] = []
   for (const request of requests) {
     // Reconciling a previous item may have ended the batch's checked read snapshot.
-    const read = () => receiptOutcome(ctx, request, transcripts)
+    const read = () => receiptOutcome(ctx, request)
     const checked = readSnapshots.has(ctx.sql) || ctx.afterCommit !== undefined
     outcomes.push(await (checked ? read() : inCheckedSnapshot(ctx, read)))
   }
@@ -1335,17 +1290,30 @@ export async function receiptOutcomes(
 export async function reconcile(ctx: StoreContext, request: ReconcileRequest): Promise<ReconcileOutcome> {
   const target = request.target_durable_id
   const own = (row: DeliveryRow): boolean =>
-    row.admitted_by !== null && request.self !== null && sameProcess(row.admitted_by, request.self)
-  const verdicts = new Map<string, { readonly fingerprint: string; readonly to: DeliveryState | "dual" | "expired" }>()
-  const transcripts = new Map<string, string>()
+    row.admitted_by !== null && request.self !== null && sameOsProcess(row.admitted_by, request.self)
+  const verdicts = new Map<
+    string,
+    { readonly fingerprint: string; readonly to: DeliveryState | "dual" | "expired" | "keep" }
+  >()
+  const ownWritten = new Set<string>()
+  const emittedBeforeLock = new Set(request.ledger.emitted)
+  const pendingBeforeLock = new Set(request.ledger.pending)
   const deadClaimants = new Map<string, boolean>()
-  let releases: ReadonlyMap<string, number> | undefined
-  const releaseIndex = (): ReadonlyMap<string, number> => {
-    releases ??= releasesByRuntime(request.session_path, transcripts)
-    return releases
+  let facts: TranscriptFacts | undefined
+  const loadFacts = (): TranscriptFacts => {
+    facts ??= transcriptFacts(ctx, request.session_path)
+    return facts
   }
+  const releaseIndex = (): ReadonlyMap<string, number> => loadFacts().releases
   for (const row of selectRows(ctx, "target_durable_id = ? AND state IN ('admitting', 'admitted')", [target])) {
-    if (row.admitted_by === null || own(row)) continue
+    if (row.admitted_by === null) continue
+    if (own(row)) {
+      const key = engineKey(row)
+      if (!emittedBeforeLock.has(key) && !pendingBeforeLock.has(key) && loadFacts().deliveredIds.has(key)) {
+        ownWritten.add(row.delivery_id)
+      }
+      continue
+    }
     const key = JSON.stringify(row.admitted_by)
     let dead = deadClaimants.get(key)
     if (dead === undefined) {
@@ -1355,18 +1323,22 @@ export async function reconcile(ctx: StoreContext, request: ReconcileRequest): P
     const letGo = dead || releasedByClaimant(row.admitted_by, row.claimed_at, releaseIndex)
     const to = !letGo
       ? "dual"
-      : sessionHasToken(request.session_path, engineKey(row), transcripts)
+      : loadFacts().deliveredIds.has(engineKey(row))
         ? "applied"
-        : row.expires_at <= request.now
-          ? "expired"
-          : "queued"
+        : row.admission_kind === "held"
+          ? request.self === null
+            ? "keep"
+            : "queued"
+          : row.expires_at <= request.now
+            ? "expired"
+            : "queued"
     verdicts.set(row.delivery_id, { fingerprint: claimFingerprint(row), to })
   }
   // A row taken in from another device may already be in the transcript under its ledger key: the same delivery reached
   // the session live (design 5.7, A2.15). It is settled applied before any claim, so the drain never admits it twice.
   const alreadyWritten = new Set<string>()
   for (const row of selectRows(ctx, "target_durable_id = ? AND state = 'queued' AND ledger_id IS NOT NULL", [target])) {
-    if (sessionHasToken(request.session_path, engineKey(row), transcripts)) alreadyWritten.add(row.delivery_id)
+    if (loadFacts().deliveredIds.has(engineKey(row))) alreadyWritten.add(row.delivery_id)
   }
 
   if (ctx.config.test_hooks.announceBarrier === true) ctx.emit({ kind: "barrier", op: "reconcile" })
@@ -1390,7 +1362,7 @@ export async function reconcile(ctx: StoreContext, request: ReconcileRequest): P
       }
       if (own(row)) {
         const key = engineKey(row)
-        to = emitted.has(key) ? "applied" : pending.has(key) ? "admitted" : "queued"
+        to = emitted.has(key) || ownWritten.has(row.delivery_id) ? "applied" : pending.has(key) ? "admitted" : "queued"
       } else if (row.admitted_by === null) {
         to = "queued"
       } else {
@@ -1399,6 +1371,7 @@ export async function reconcile(ctx: StoreContext, request: ReconcileRequest): P
           dual.push(row.delivery_id)
           continue
         }
+        if (verdict.to === "keep") continue
         if (verdict.to === "expired") {
           transition(ctx, row, "refused", request.now, { reason: "expired" })
           transitions.push({ delivery_id: row.delivery_id, from: row.state, to: "refused" })
