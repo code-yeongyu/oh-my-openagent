@@ -55,6 +55,7 @@ export function noticeContent(
   resolution: ModelProfileResolution,
   authFailures: readonly AuthFailure[],
   mode: string | undefined,
+  managed = false,
 ): string {
   switch (resolution.kind) {
     case "resolved": {
@@ -63,7 +64,7 @@ export function noticeContent(
       const skipped = resolution.skipped.length > 0 ? ` (skipped: ${resolution.skipped.join(", ")})` : ""
       const auth = authFailures.length > 0 ? `; ${authFailureNote(authFailures, mode)}` : ""
       const caution = resolution.profile.caution !== undefined ? ` **${resolution.profile.caution}**` : ""
-      return `OmO Native: model profile ${profileLabel(resolution.profile)} selected ${model}${reasoning}${skipped}${auth}; ${MID_SESSION_NOTE}${caution}`
+      return `OmO Native: model profile ${profileLabel(resolution.profile)} selected ${model}${reasoning}${skipped}${auth}; ${managed ? "mid-session fallback follows this profile" : MID_SESSION_NOTE}${caution}`
     }
     case "unavailable":
       if (authFailures.length > 0) {
