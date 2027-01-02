@@ -3,6 +3,11 @@ import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 import {
   InFlightReads,
+  publicationNotice,
+  publicationPending,
+  createLockRecord,
+  memoryWriterLockPath,
+  withLock,
   MemoryBlockCache,
   migrateMemoryHooks,
   useMemoryHookMigration,
@@ -146,6 +151,15 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
     onLiveCompletion: reflectionLive.onLiveReflectionCompleted,
   })
   const { resolveContext, journalWiringFor, factsWiringFor, runtimeFor } = runtimeWiring
+
+  const notices = new WeakMap<MemoryIdentityContext, string>()
+  function reportPublication(identity: MemoryIdentityContext, eventCtx: unknown) {
+    const notice = publicationNotice(identity.identityPaths.repo)
+    const ui = readUi(eventCtx)
+    if (!ui || notices.get(identity) === notice) return
+    if (notice) ui.notify(notice, "warning")
+    notices.set(identity, notice)
+  }
 
   // The identity-wide recovery pass walks every run directory the identity kept, so it can outlast the settle
   // budget. Awaited on the turn end it cost every turn that budget and was cancelled before it could record
@@ -402,12 +416,22 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
           observer?.phase("onSettled.status.sync")
           if (resolveContext(sessionId) !== identity) return
           await reflectionLive.onSettled(sessionId, eventCtx, observer?.signal)
+          if (identity) reportPublication(identity, eventCtx)
         },
         onMemoryWrite: reflectionLive.syncRpc,
       })
     },
 
     async afterBind(pi, sessionId, identity, eventCtx): Promise<void> {
+      const { repo, locks } = identity.identityPaths
+      reportPublication(identity, eventCtx)
+      if (publicationPending(repo)) {
+        const record = await createLockRecord("finish interrupted memory save")
+        await withLock(memoryWriterLockPath(locks), record, async () => {}, { waitTimeoutMs: 5000 }).catch((error) => {
+          options.logger?.warn("Memory save is still pending", { error: String(error) })
+        })
+        reportPublication(identity, eventCtx)
+      }
       // Off the prompt path: a NEW session's first prompt shares this compile of HEAD, or reads what it persisted.
       // A resumed session is pinned to its recorded revision, which may not be HEAD; it gets no prebuild.
       if (branchEntryCount(eventCtx) === 0)

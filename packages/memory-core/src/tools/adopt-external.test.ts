@@ -66,6 +66,19 @@ describe("adopting edits another writer left in the memory repo (#15411)", () =>
     expect(await repo.status()).toBe("")
   })
 
+  it.each(["agreements.ops", "system/agreements.md"])("leaves an external edit of %s for recovery", async (path) => {
+    // given
+    const repo = await seededRepo()
+    const head = await repo.head()
+    await writeFile(join(repo.dir, path), "pending\n")
+    // when
+    const result = adoptExternalEdits({ repo, lock, author: AUTHOR })
+    // then
+    await expect(result).rejects.toThrow("/agreements")
+    expect(await repo.head()).toBe(head)
+    expect(await readFile(join(repo.dir, path), "utf8")).toBe("pending\n")
+  })
+
   it("#given a clean repo #when adopted #then nothing is committed", async () => {
     // given
     const repo = await seededRepo()

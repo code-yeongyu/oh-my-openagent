@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test"
 import { spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import { existsSync, realpathSync } from "node:fs"
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { link, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { hostname, tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -113,6 +113,30 @@ describe("the dead-owner reclaim authorization is scoped to one acquisition of o
     30_000,
   )
 
+  test.skipIf(process.platform === "win32").each(["another program", "the save"])(
+    "#given an unfinished save and index.lock of %s #when the dead writer's successor sweeps #then only the save's own lock stays",
+    async (owner) => {
+      // #given
+      const paths = await identityWithDeadWriter("authz-pending-save")
+      const gitDir = join(paths.repo, ".git")
+      const prepared = join(gitDir, "omo-index-1")
+      await writeFile(prepared, "prepared")
+      await writeFile(join(gitDir, "omo-reflection-publication"), JSON.stringify({ prepared: "omo-index-1" }))
+      const index = join(gitDir, "index.lock")
+      if (owner === "the save") await link(prepared, index)
+      else await strandIndexLock(paths.repo)
+      const head = join(gitDir, "HEAD.lock")
+      await writeFile(head, "")
+
+      // #when
+      const report = await withWriterLock(paths, () => sweepStrandedGitLockFiles(paths.repo, 50))
+
+      // #then
+      expect(report.removed).toContain(head)
+      expect(existsSync(index)).toBe(owner === "the save")
+    },
+  )
+
   test.skipIf(process.platform === "win32")(
     "#given a takeover of identity A's writer lock held #when identity B's repo is swept under B's ordinary acquisition #then B's stranded lock is kept and A's is reclaimed",
     async () => {
@@ -144,4 +168,23 @@ describe("the dead-owner reclaim authorization is scoped to one acquisition of o
     },
     30_000,
   )
+})
+
+test("#given a remounted exclusive lock #when the writer's successor sweeps #then the unproven lock stays", async () => {
+  // given
+  const paths = await identityWithDeadWriter("remounted")
+  const gitDir = join(paths.repo, ".git")
+  const index = join(gitDir, "index.lock")
+  await writeFile(index, "")
+  await writeFile(
+    join(gitDir, "omo-reflection-publication"),
+    JSON.stringify({ prepared: "omo-index-1", exclusive: { dev: "1", ino: "0", birth: "1" } }),
+  )
+  // when
+  const report = await withWriterLock(paths, () =>
+    sweepStrandedGitLockFiles(paths.repo, 0, { findRepoUsers: async () => [], findHolders: async () => [] }),
+  )
+  // then
+  expect(report.removed).toEqual([])
+  expect(existsSync(index)).toBe(true)
 })

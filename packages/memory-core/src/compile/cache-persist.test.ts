@@ -261,12 +261,7 @@ describe("MemoryBlockCache persisted blocks", () => {
       get(target, property, receiver) {
         const value = Reflect.get(target, property, receiver)
         if (typeof value !== "function") return value
-        if (property === "show") {
-          return (...args: unknown[]) =>
-            args[1] === "system/agreements.md"
-              ? Promise.reject(new GitTimeoutError(["show"], 1))
-              : value.apply(target, args)
-        }
+        if (property === "lsTreeBlobs") return () => Promise.reject(new GitTimeoutError(["ls-tree"], 1))
         return value.bind(target)
       },
     })
@@ -281,7 +276,9 @@ describe("MemoryBlockCache persisted blocks", () => {
     await settle(relaunched)
 
     // then
-    expect(fallback).not.toBe(full)
+    expect(full).toContain("Reply in English.")
+    expect(fallback).not.toContain("Reply in English.")
+    expect(fallback).toContain("prefers short answers")
     expect(storedAfterDegraded).toEqual([])
     expect(recompiled).toBe(full)
     const storedAfterRelaunch = await storeFiles(dir)

@@ -65,7 +65,7 @@ export interface ProjectionPins {
    */
   peek(
     input: Omit<ProjectionAdvanceInput, "record">,
-  ): Promise<{ readonly revision: string | null; readonly asOfMs: number }>
+  ): Promise<{ readonly revision: string | null; readonly asOfMs: number; readonly nowMs: number }>
   /** Records that expiry instants up to `throughMs` were announced to the session. */
   noticeExpiries(input: {
     readonly sessionId: string
@@ -108,9 +108,10 @@ export function createProjectionPins(options: ProjectionPinsOptions = {}): Proje
     },
     async peek({ repo, sessionId, branch, head }) {
       const { state, reason } = await resolve(repo, sessionId, branch, head)
+      const nowMs = now()
       return state === undefined || reason !== undefined
-        ? { revision: head, asOfMs: now() }
-        : { revision: state.revision, asOfMs: state.pinnedAtMs }
+        ? { revision: head, asOfMs: nowMs, nowMs }
+        : { revision: state.revision, asOfMs: state.pinnedAtMs, nowMs }
     },
     noticeExpiries({ sessionId, throughMs, record }): void {
       const cached = live.get(sessionId)

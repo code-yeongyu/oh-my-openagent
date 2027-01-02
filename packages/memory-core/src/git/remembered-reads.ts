@@ -1,22 +1,8 @@
 import type { GitExec, GitExecOptions, GitExecResult } from "./exec"
 
-const ID = "[0-9a-f]{40}"
-const RANGE = `${ID}\\.\\.${ID}`
-/**
- * Reads whose answer depends only on the objects their arguments name by full id, spelled as the callers spell them.
- * Anything else runs every time: above all a read of `HEAD`, of the index or of the worktree.
- */
-const OBJECT_READS = [
-  `ls-tree -r -z --full-tree ${ID}`,
-  `diff --name-status -M -z ${RANGE} --`,
-  `diff --no-renames --name-only -z ${RANGE} --`,
-  `diff --raw --no-abbrev --no-renames -z ${RANGE} --`,
-  `merge-base --is-ancestor ${ID} ${ID}`,
-  `rev-list --reverse ${RANGE}`,
-  `rev-parse --verify ${ID}\\^\\{tree\\}`,
-  `-c log.showSignature=false -c log.follow=false log --format=%B ${RANGE}`,
-].map((shape) => new RegExp(`^${shape}$`))
-const IDS_ONLY = new RegExp(`^(?:${ID}\\n)+$`)
+class ObjectReader implements GitExec {
+  constructor(readonly run: GitExec["run"]) {}
+}
 
 /** The records of `git cat-file --batch` output, one for each requested id, as git printed them. */
 function batchRecords(output: Buffer, count: number): Buffer[] | undefined {
@@ -40,6 +26,26 @@ function batchRecords(output: Buffer, count: number): Buffer[] | undefined {
  * on Windows. Blobs asked for by id in a batch are read once each, whichever step asks first.
  */
 export function rememberObjectReads(exec: GitExec): GitExec {
+  if (exec instanceof ObjectReader) return exec
+
+  const ID = "[0-9a-f]{40}"
+  const RANGE = `${ID}\\.\\.${ID}`
+  /**
+   * Reads whose answer depends only on the objects their arguments name by full id, spelled as the callers spell them.
+   * Anything else runs every time: above all a read of `HEAD`, of the index or of the worktree.
+   */
+  const OBJECT_READS = [
+    `ls-tree -r -z --full-tree ${ID}`,
+    `diff --name-status -M -z ${RANGE} --`,
+    `diff --no-renames --name-only -z ${RANGE} --`,
+    `diff --raw --no-abbrev --no-renames -z ${RANGE} --`,
+    `merge-base --is-ancestor ${ID} ${ID}`,
+    `rev-list --reverse ${RANGE}`,
+    `rev-parse --verify ${ID}\\^\\{tree\\}`,
+    `-c log.showSignature=false -c log.follow=false log --format=%B ${RANGE}`,
+  ].map((shape) => new RegExp(`^${shape}$`))
+  const IDS_ONLY = new RegExp(`^(?:${ID}\\n)+$`)
+
   const answers = new Map<string, Promise<GitExecResult>>()
   const objects = new Map<string, Buffer>()
 
@@ -63,25 +69,27 @@ export function rememberObjectReads(exec: GitExec): GitExec {
     return { code: 0, stdout: stdoutBytes.toString("utf8"), stderr: "", stdoutBytes }
   }
 
-  return {
-    run(argv, options) {
-      if (options.indexFile !== undefined || argv.some((argument) => argument.includes(" ")))
-        return exec.run(argv, options)
-      const command = argv.join(" ")
-      if (command === "cat-file --batch" && typeof options.stdin === "string" && IDS_ONLY.test(options.stdin)) {
-        return batch(options.stdin.split("\n").filter(Boolean), options)
-      }
-      if (options.stdin !== undefined || !OBJECT_READS.some((shape) => shape.test(command)))
-        return exec.run(argv, options)
-      const key = `${options.cwd}\0${command}`
-      let answer = answers.get(key)
-      if (answer === undefined) {
-        answer = exec.run(argv, options)
-        answers.set(key, answer)
-        // A read that could not run (a timeout) is asked again.
-        answer.catch(() => answers.delete(key))
-      }
-      return answer
-    },
-  }
+  return new ObjectReader((argv, options) => {
+    if (options.indexFile !== undefined || argv.some((argument) => argument.includes(" ")))
+      return exec.run(argv, options)
+    const command = argv.join(" ")
+    if (command === "cat-file --batch" && typeof options.stdin === "string" && IDS_ONLY.test(options.stdin)) {
+      return batch(options.stdin.split("\n").filter(Boolean), options)
+    }
+    if (options.stdin !== undefined || !OBJECT_READS.some((shape) => shape.test(command)))
+      return exec.run(argv, options)
+    const key = `${options.cwd}\0${command}`
+    let answer = answers.get(key)
+    if (answer === undefined) {
+      answer = exec.run(argv, options)
+      answers.set(key, answer)
+      answer.then(
+        ({ code }) => {
+          if (code !== 0) answers.delete(key)
+        },
+        () => answers.delete(key),
+      )
+    }
+    return answer
+  })
 }

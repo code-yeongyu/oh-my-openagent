@@ -7,12 +7,10 @@ import { join } from "node:path"
 
 import {
   findFactsBatchReceipt,
-  MemorySecretError,
   type FactsFailureReason,
   type FactsPayload,
   type GitMemoryRepo,
   type MemoryIdentity,
-  type StrandedWorktreeSwapError,
 } from "@oh-my-opencode/memory-core"
 
 import type { ComponentLogger } from "../../extension/types"
@@ -101,8 +99,8 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
   } catch (error) {
     // Another process still works in the repository. A final record would drop the stored recovery, the only thing
     // that can finish or undo this run's staged write; without one, reconciliation tries the run again.
-    if ((error as Partial<StrandedWorktreeSwapError>).waiting) throw error
-    if (error instanceof MemorySecretError) {
+    if (error instanceof Error && "waiting" in error && error.waiting) throw error
+    if (error instanceof Error && error.name === "MemorySecretError") {
       await fail("secret_like_content", error.message)
       return { status: "failed", runId }
     }
