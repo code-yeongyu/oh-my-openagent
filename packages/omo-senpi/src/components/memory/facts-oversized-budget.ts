@@ -1,5 +1,6 @@
 import { loadFactsPersona, serializeFactsPayload, type FactsPayload } from "@oh-my-opencode/memory-core"
 
+import { factsAgreementContract } from "./facts-agreement-tool"
 import { FACTS_RECORD_TOOL_NAME, factsRecordContract } from "./facts-record-tool"
 
 // A bounded exception for one indivisible entry; ordinary batching stays at 128 KiB.
@@ -9,6 +10,8 @@ export const FACTS_REQUEST_LIMIT = 8
 export const FACTS_RECORD_BYTES = 128 * 1024
 export const FACTS_RECORD_LIMIT = 256
 const CONTEXT_FRAMING_RESERVE = 8192
+// Runtime message timestamps and provider framing added after admission.
+const NORMALIZATION_BYTES = 128
 
 export type FactsModelCapacity = { readonly contextWindow: number; readonly maxTokens: number }
 
@@ -31,8 +34,11 @@ export function factsContextFits(context: unknown, model: FactsModelCapacity): b
 }
 
 export function admitOversizedFacts(payload: FactsPayload, model: unknown): boolean {
+  return payload.entries.length === 1 && childRequestFits(payload, model) === true
+}
+
+export function childRequestFits(payload: FactsPayload, model: unknown) {
   if (
-    payload.entries.length !== 1 ||
     model === null ||
     typeof model !== "object" ||
     !("contextWindow" in model) ||
@@ -40,17 +46,17 @@ export function admitOversizedFacts(payload: FactsPayload, model: unknown): bool
     !("maxTokens" in model) ||
     typeof model.maxTokens !== "number"
   )
-    return false
-  const text = serializeFactsPayload(payload)
+    return undefined
+  const text = serializeFactsPayload({ ...payload, agreementEventVersion: 1 })
   return (
     Buffer.byteLength(text, "utf8") <= FACTS_OVERSIZED_BYTES &&
     factsContextFits(
       {
         systemPrompt: loadFactsPersona(),
         messages: [{ role: "user", content: [{ type: "text", text: factsPrompt(text) }] }],
-        tools: [factsRecordContract],
+        tools: payload.agreements === undefined ? [factsRecordContract] : [factsRecordContract, factsAgreementContract],
       },
-      { contextWindow: model.contextWindow, maxTokens: model.maxTokens },
+      { contextWindow: model.contextWindow - NORMALIZATION_BYTES, maxTokens: model.maxTokens },
     )
   )
 }

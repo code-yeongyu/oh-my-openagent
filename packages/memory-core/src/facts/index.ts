@@ -2,10 +2,10 @@ export { loadFactsPersona } from "./assets/assets"
 export { FactsQueue, type FactsEnqueueRequest, type FactsEnqueueResult, type FactsQueueOptions } from "./queue"
 export {
   applyFactsBatch,
+  applyFactsUnderLock,
   FactsExtractionValidationError,
   parseFactsExtractionJsonl,
   parseFactsExtractionRecord,
-  validateFactsRecovery,
   type ApplyFactsBatchOptions,
   type ApplyFactsBatchResult,
   type FactsBatch,
@@ -50,15 +50,8 @@ export {
   type FactsLaunchSelection,
   type FactsSkipReason,
 } from "./failures-selection"
-export {
-  FactsPlanParentDirtyError,
-  factsRecordsHash,
-  planFactsMutation,
-  type FactsApplyRecovery,
-  type FactsRecoveryPath,
-} from "./mutation-plan"
-export { applyFactsRecovery, findFactsBatchReceipt, type FactsRecoveryResult } from "./recovery"
-export { isUnappliedStaleFactsRecovery } from "./recovery-ownership"
+export { factsRecordsHash, planFactsMutation, type FactsApplyRecovery, type FactsRecoveryPath } from "./mutation-plan"
+export { findFactsBatchReceipt, type FactsRecoveryResult } from "./recovery"
 export {
   normalizeObservationText,
   planFactsRouting,

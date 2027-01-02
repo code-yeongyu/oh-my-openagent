@@ -10,8 +10,9 @@
 // full walk exactly (reach(rev) = reach(base) + base..rev, and the max over a union is the max of maxes).
 
 import { randomUUID } from "node:crypto"
-import { isAbsolute, join } from "node:path"
+import { join } from "node:path"
 import { readFile, rename, rm, writeFile } from "../fs/resilient"
+import { resolveGitPath } from "./git-dir"
 import type { GitRevisionRunner } from "./repo-revision-reads"
 import { STABLE_LOG_OUTPUT } from "./stable-log-output"
 
@@ -133,8 +134,8 @@ export class PathCommitTimes {
   }
 
   private async storePath(): Promise<string> {
-    const common = (await this.git.run(["rev-parse", "--git-common-dir"])).stdout.trim()
-    return join(isAbsolute(common) ? common : join(this.dir, common), STORE_NAME)
+    const common = (await this.git.run(["rev-parse", "--git-common-dir"])).stdout
+    return join(resolveGitPath(this.dir, common), STORE_NAME)
   }
 
   /** A missing, unreadable or malformed store, or one with any invalid entry, is treated as absent. */

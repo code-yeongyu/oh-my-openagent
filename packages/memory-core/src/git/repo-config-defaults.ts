@@ -1,3 +1,4 @@
+import { publicationPending } from "./git-dir"
 // Local config every memory repository carries. Line endings are pinned because a memory note is
 // stored and checked out byte for byte: Git for Windows defaults to core.autocrlf=true, which turned
 // LF into CRLF on checkout and CRLF into LF on commit (#11109).
@@ -40,6 +41,7 @@ export async function ensureRepoConfigDefaults(
   // The single guard for the whole repair: a rejected git call (spawn error, timeout, abort) counts as incomplete.
   if (
     (await configGet("core.autocrlf")) !== "false" &&
+    !publicationPending(port.dir) &&
     (await restoreConvertedCheckouts(port.dir, run).catch(() => false))
   ) {
     await port.configSet("core.autocrlf", "false")

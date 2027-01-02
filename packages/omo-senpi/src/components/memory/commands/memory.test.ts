@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
 import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
@@ -9,10 +9,6 @@ import { removeTree } from "../../../../../../test-support/remove-tree"
 
 const tempDirs: string[] = []
 const WINDOWS_CLEANUP_RACE_CODES = new Set(["EBUSY", "ENOTEMPTY", "EPERM"])
-
-// These cases create real git repositories and inspect their working trees. Match the 60s process
-// test ceiling established for loaded CI runners rather than relying on Bun's 5s default.
-setDefaultTimeout(60_000)
 
 async function removeTempDir(dir: string): Promise<void> {
   try {
@@ -37,6 +33,7 @@ afterEach(async () => {
 })
 
 const SEEDS = [
+  { relativePath: "agreements.ops", content: "{}\n" },
   { relativePath: "system/persona.md", content: "---\ndescription: Persona\n---\nI am the test persona.\n" },
   {
     relativePath: "system/projects/index.md",
@@ -67,6 +64,7 @@ describe("/memory", () => {
     expect(text).toContain("I am the test persona.")
     expect(text).toContain("### system/projects/index.md - Project index")
     expect(text).toContain("- external/notes.md")
+    expect(text).not.toContain("agreements.ops")
     expect(text).toContain("- skills/commit/SKILL.md")
     expect(text).not.toContain("Uncommitted")
     expect(ctx.ui.notifications.at(-1)?.message).toBe(text)

@@ -1,16 +1,13 @@
-import { describeAgreementsToolViolation } from "../agreements/guard"
-import { readAgreementsAt, readAgreementsWorktree } from "../agreements/ledger-file"
-import { AGREEMENTS_PATH } from "../agreements/types"
 import type { GitMemoryRepo } from "../git"
+import { AGREEMENT_WRITE_REFUSAL, isAgreementFile } from "../memfs/agreement-paths"
 
+// Check the complete write set as well as the individual tool arguments.
+// A directory removal, for example, can include the picture.
 export async function refuseAgreementsViolation(
   repo: GitMemoryRepo,
   paths: readonly string[],
 ): Promise<string | undefined> {
-  if (!paths.includes(AGREEMENTS_PATH)) return undefined
-  const head = await repo.head()
-  const before = head === null ? undefined : await readAgreementsAt(repo, head)
-  const violation = describeAgreementsToolViolation(before, await readAgreementsWorktree(repo.dir))
-  if (violation !== undefined) await repo.restorePaths(paths)
-  return violation
+  if (!paths.some(isAgreementFile)) return undefined
+  await repo.restorePaths(paths)
+  return AGREEMENT_WRITE_REFUSAL
 }

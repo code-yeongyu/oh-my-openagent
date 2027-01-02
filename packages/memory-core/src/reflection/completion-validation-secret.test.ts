@@ -3,10 +3,11 @@ import { realpathSync } from "node:fs"
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { GitMemoryRepo, createNodeGitExec } from "../git"
+import { createNodeGitExec } from "../git"
 import { disableFixtureAutoMaintenance } from "../git/test-repo-config.test-support"
 import { validateCompletion } from "./completion-validation"
 import { createReflectionWorktree, type ReflectionWorktree } from "./worktree"
+import { seededRepository } from "./completion-links.test-support"
 import { removeTree } from "../../../../test-support/remove-tree"
 
 const roots: string[] = []
@@ -24,10 +25,7 @@ afterEach(async () => {
 async function fixture(seedFiles: Record<string, string> = {}) {
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "reflection-secret-")))
   roots.push(root)
-  const repo = new GitMemoryRepo({ dir: join(root, "memory"), agentId: AUTHOR.agentId })
-  await repo.init({
-    seedFiles: Object.entries(seedFiles).map(([relativePath, content]) => ({ relativePath, content })),
-  })
+  const repo = await seededRepository(join(root, "memory"), seedFiles)
   // Configure the shared repo BEFORE the worktree exists: the completion gate snapshots the common git config at creation
   // and refuses any later change as tampering with git administration files.
   disableFixtureAutoMaintenance(repo.dir)

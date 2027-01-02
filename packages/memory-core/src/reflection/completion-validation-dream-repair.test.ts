@@ -1,17 +1,7 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { existsSync } from "node:fs"
-import { join } from "node:path"
 import type { GitExec } from "../git"
 import { applyEdits, dream, note, records, screen } from "./completion-dream.test-support"
-import {
-  cleanupLinkFixtures,
-  commitAll,
-  git,
-  LINK_TEST_TIMEOUT_MS,
-  linkFixture,
-  PEM,
-  read,
-} from "./completion-links.test-support"
+import { cleanupLinkFixtures, git, LINK_TEST_TIMEOUT_MS, linkFixture, PEM } from "./completion-links.test-support"
 import { pathsOutsideTarget, validateCompletion, type CompletionValidation } from "./completion-validation"
 
 setDefaultTimeout(LINK_TEST_TIMEOUT_MS)
@@ -49,10 +39,8 @@ function subcommand(argv: readonly string[]): string {
   while (argv[index] === "-c") index += 2
   return argv[index] ?? ""
 }
-const CHANGES_THE_BRANCH = new Set(
-  "reset checkout rm add commit read-tree update-index write-tree commit-tree update-ref".split(" "),
-)
-const endsARepair = (argv: readonly string[]): boolean => subcommand(argv) === "reset" && argv.includes("--hard")
+const WRITES_SNAPSHOT = new Set("read-tree update-index write-tree hash-object commit-tree".split(" "))
+const endsARepair = (argv: readonly string[]): boolean => subcommand(argv) === "update-index"
 const droppedPaths = (result: CompletionValidation): string[] =>
   ("dropped" in result ? (result.dropped ?? []) : []).map((entry) => entry.path).sort()
 
@@ -74,10 +62,10 @@ function stopAfter(exec: GitExec, counts: (argv: readonly string[]) => boolean, 
 
 describe("the repair of a dream always ends with a whole result", () => {
   test("#given a refused header, a loss and a rename the old index links to #when checked #then one result keeps every sentence and every link", async () => {
-    const { tree, putBack, changed } = await dream(before, edits)
+    const { saved, putBack, changed } = await dream(before, edits)
     expect(putBack).toEqual([CARD, GUIDE, INDEX, RULES])
     expect(changed).toEqual(["notes/other.md", HANDBOOK])
-    expect(await read(tree.dir, GUIDE)).toBe(guide)
+    expect(await saved(GUIDE)).toBe(guide)
   })
 
   test("#given that dream in two commits with a key in a note #when checked #then the rounds suffice and the result is still whole", async () => {
@@ -90,11 +78,10 @@ describe("the repair of a dream always ends with a whole result", () => {
     const tree = await linkFixture(before)
     await applyEdits(tree.dir, edits)
     const proposal = await git(tree.dir, "rev-parse", "HEAD^{tree}")
-    // Every repair commit gets the proposal's tree again, so each round finds what the round before took out.
+    // Simulate an index that never records the repair.
     const neverRepaired: GitExec = {
       run: (argv, options) => {
-        const at = argv.indexOf("commit-tree")
-        return tree.exec.run(at < 0 ? argv : argv.map((arg, index) => (index === at + 1 ? proposal : arg)), options)
+        return tree.exec.run(argv[0] === "write-tree" ? ["rev-parse", proposal] : argv, options)
       },
     }
     const result = await validateCompletion(tree, tree.baseSha, neverRepaired, { kind: "dream" })
@@ -109,86 +96,53 @@ describe("the repair of a dream always ends with a whole result", () => {
   test("#given a move into a refused card #when the check stops after each repair and starts again #then the sentence still stands in its old note", async () => {
     const tree = await linkFixture(before)
     await applyEdits(tree.dir, edits)
-    for (const repairs of [1, 1]) {
+    for (const repairs of [1, 2]) {
       const { exec } = stopAfter(tree.exec, endsARepair, repairs)
       const stopped = await validateCompletion(tree, tree.baseSha, exec, { kind: "dream" })
       expect(stopped).toMatchObject({ status: "failed", detail: "stopped" })
     }
     const result = await validateCompletion(tree, tree.baseSha, tree.exec, { kind: "dream" })
     expect(result.status).toBe("valid")
-    expect(await read(tree.dir, RULES)).toBe(before[RULES])
+    if (result.status !== "valid") throw new Error(JSON.stringify(result))
+    expect(await git(tree.dir, "show", result.tipSha + ":" + RULES)).toBe(before[RULES].trim())
     expect(droppedPaths(result)).toEqual([CARD, GUIDE, INDEX, RULES])
     const whole = await dream(before, edits)
-    expect(await git(tree.dir, "rev-parse", "HEAD^{tree}")).toBe(await git(whole.tree.dir, "rev-parse", "HEAD^{tree}"))
+    expect(await git(tree.dir, "rev-parse", result.tipSha + "^{tree}")).toBe(
+      await git(whole.tree.dir, "rev-parse", whole.result.tipSha + "^{tree}"),
+    )
   })
-})
 
-describe("the repair of a dream that deletes a fact note for an archive that only names it", () => {
-  const fact = "notes/facts/2023-01.md"
-  const notes = { [fact]: note("Day 9: the return to the harbour shop cost 7.00, without postage.") }
-  const proposal = { [fact]: null, "ARCHIVE.md": note("- 2023-01 (notes/facts/2023-01.md)") }
-  const changesTheBranch = (argv: readonly string[]): boolean => CHANGES_THE_BRANCH.has(subcommand(argv))
-  /**
-   * The steps of the repair after which the check is killed, in parts that each fit a test: every step takes a
-   * repository of its own and two checks, and a git process costs tens of milliseconds on Windows. The first test
-   * proves that the parts are all the steps there are.
-   */
-  const PARTS = [
-    [1, 2],
-    [3, 4],
-    [5, 6],
-  ]
-
-  test("#given that dream #when the check runs with one step more than the tests below kill it after #then it is not killed, and its repair has exactly their steps", async () => {
+  test("#given a dream that deletes a fact note for an archive that only names it #when the check dies after any step of its repair and the run is recovered #then the result is that of an undisturbed check", async () => {
+    const fact = "notes/facts/2023-01.md"
+    const notes = { [fact]: note("Day 9: the return to the harbour shop cost 7.00, without postage.") }
+    const proposal = { [fact]: null, "ARCHIVE.md": note("- 2023-01 (notes/facts/2023-01.md)") }
     expect((await dream(notes, proposal)).putBack).toEqual(["ARCHIVE.md", fact])
 
-    const tree = await linkFixture(notes)
-    await applyEdits(tree.dir, proposal)
-    const calls: boolean[] = []
-    const recording: GitExec = {
-      run: (argv, options) => {
-        calls.push(changesTheBranch(argv))
-        return tree.exec.run(argv, options)
-      },
+    for (let steps = 1; ; steps += 1) {
+      const tree = await linkFixture(notes)
+      await applyEdits(tree.dir, proposal)
+      const dying = stopAfter(tree.exec, (argv) => WRITES_SNAPSHOT.has(subcommand(argv)), steps)
+      await validateCompletion(tree, tree.baseSha, dying.exec, { kind: "dream" })
+      if (!dying.died()) break
+      expect(await git(tree.dir, "status", "--porcelain")).toBe("")
+      const result = await validateCompletion(tree, tree.baseSha, tree.exec, { kind: "dream" })
+
+      expect({ steps, status: result.status, dropped: droppedPaths(result) }).toEqual({
+        steps,
+        status: "no_changes",
+        dropped: ["ARCHIVE.md", fact],
+      })
+      if (result.status !== "no_changes") throw new Error(JSON.stringify(result))
+      expect(await git(tree.dir, "show", result.tipSha + ":" + fact)).toBe(notes[fact].trim())
+      expect(await git(tree.dir, "ls-tree", result.tipSha, "--", "ARCHIVE.md")).toBe("")
     }
-    const beyond = stopAfter(recording, changesTheBranch, PARTS.flat().length + 1)
-    await validateCompletion(tree, tree.baseSha, beyond.exec, { kind: "dream" })
-
-    // A check that is killed after a step notices at its next git call: a step counts when one follows.
-    const steps = calls.filter((changes, index) => changes && index < calls.length - 1).length
-    expect(PARTS.flat()).toEqual(Array.from({ length: steps }, (_, index) => index + 1))
-    expect(beyond.died()).toBe(false)
   })
-
-  for (const part of PARTS) {
-    test(`#given that dream #when the check dies after step ${part.join(" or ")} of its repair and the run is recovered #then the result is that of an undisturbed check`, async () => {
-      for (const steps of part) {
-        const tree = await linkFixture(notes)
-        await applyEdits(tree.dir, proposal)
-        const dying = stopAfter(tree.exec, changesTheBranch, steps)
-        await validateCompletion(tree, tree.baseSha, dying.exec, { kind: "dream" })
-        expect({ steps, died: dying.died() }).toEqual({ steps, died: true })
-        // The worker commits what a stopped run left in its worktree before it checks the run again.
-        if (await git(tree.dir, "status", "--porcelain")) await commitAll(tree.dir, "chore(dream): update memory")
-
-        const result = await validateCompletion(tree, tree.baseSha, tree.exec, { kind: "dream" })
-
-        expect({ steps, status: result.status, dropped: droppedPaths(result) }).toEqual({
-          steps,
-          status: "no_changes",
-          dropped: ["ARCHIVE.md", fact],
-        })
-        expect(await read(tree.dir, fact)).toBe(notes[fact])
-        expect(existsSync(join(tree.dir, "ARCHIVE.md"))).toBe(false)
-      }
-    })
-  }
 })
 
 describe("renamed notes and the links to them", () => {
   test("#given a rename that drops one line #when checked #then the old note comes back, the new one stays, and the link stays on the old note", async () => {
     const steps = records("step", 6)
-    const { tree, putBack, changed } = await screen(
+    const { saved, putBack, changed } = await screen(
       { [GUIDE]: note(steps.join("\n")), "notes/user.md": note("Read [[reference/guide]] before a release.") },
       {
         [GUIDE]: null,
@@ -198,17 +152,17 @@ describe("renamed notes and the links to them", () => {
     )
     expect(putBack).toEqual(["notes/user.md", GUIDE])
     expect(changed).toEqual([HANDBOOK])
-    expect(existsSync(join(tree.dir, HANDBOOK))).toBe(true)
+    expect(await saved(HANDBOOK)).toBe(note(steps.slice(1).join("\n")))
   })
 
   test("#given a note that is put back with a link to a note the dream renamed #when checked #then the old destination stays", async () => {
-    const { tree, putBack } = await dream(
+    const { saved, putBack } = await dream(
       { [GUIDE]: guide, [INDEX]: index },
       { [GUIDE]: null, [HANDBOOK]: guide, [INDEX]: edits[INDEX] },
     )
     expect(putBack).toEqual([GUIDE, INDEX])
-    expect(await read(tree.dir, GUIDE)).toBe(guide)
-    expect(await read(tree.dir, HANDBOOK)).toBe(guide)
+    expect(await saved(GUIDE)).toBe(guide)
+    expect(await saved(HANDBOOK)).toBe(guide)
   })
 
   test.each([
@@ -221,12 +175,12 @@ describe("renamed notes and the links to them", () => {
   ])(
     "#given %s that links to a note the dream renames #when checked #then it is not rewritten and its link still leads somewhere",
     async (_, path, text) => {
-      const { tree, result, putBack } = await screen(
+      const { saved, result, putBack } = await screen(
         { [GUIDE]: guide, [path]: text },
         { [GUIDE]: null, [HANDBOOK]: guide },
       )
-      expect(await read(tree.dir, path)).toBe(text)
-      expect(await read(tree.dir, GUIDE)).toBe(guide)
+      expect(await saved(path)).toBe(text)
+      expect(await saved(GUIDE)).toBe(guide)
       expect(putBack).toEqual([GUIDE])
       expect(result.changedPaths).toEqual([HANDBOOK])
     },

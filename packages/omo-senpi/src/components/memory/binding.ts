@@ -47,3 +47,20 @@ export function isMemorySessionBinding(value: unknown): value is MemorySessionBi
     typeof Reflect.get(value, "boundAt") === "number"
   )
 }
+
+export function isMemoryOffEntry(entry: SessionEntryLike): boolean {
+  return (
+    entry.type === "custom" &&
+    entry.customType === MEMORY_BINDING_CUSTOM_TYPE &&
+    entry.data !== null &&
+    typeof entry.data === "object" &&
+    Reflect.get(entry.data, "enabled") === false
+  )
+}
+
+// An off marker ends capture but does not release the session's recorded identity.
+export const activeMemoryBinding = {
+  ...latestMemoryBinding,
+  add: (latest: MemorySessionBinding | undefined, entry: SessionEntryLike) =>
+    isMemoryOffEntry(entry) ? undefined : latestMemoryBinding.add(latest, entry),
+}
