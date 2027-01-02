@@ -137,3 +137,50 @@ export function getRuntimeFallbackRetryableSignal(error: unknown): boolean | und
 
   return undefined
 }
+
+const TRANSPORT_FAILURE = [
+  /\b(?:ECONN(?:RESET|REFUSED|ABORTED)|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|EPIPE|EHOST(?:DOWN|UNREACH)|ENET(?:DOWN|UNREACH|RESET)|UND_ERR_(?:SOCKET|CLOSED|(?:CONNECT|HEADERS|BODY)_TIMEOUT))\b/i,
+  /\b(?:providerconnectionerror|apiconnection(?:timeout)?error|networkerror|failedtoopensocket)\b/i,
+  /socket hang up|fetch failed|failed to fetch|unable to connect|network error|connection error|connection (?:reset|lost|refused|closed)|socket (?:connection (?:was )?closed|disconnected)|DNS (?:lookup|resolution) failed/i,
+  /(?:request|connection|connect|network|socket|TLS handshake) (?:timed? out|timeout)|TLS handshake (?:failed|error)|^(?:error:\s*)?timeout(?:error)?[.!]?$/i,
+  /unexpected (?:EOF|end of stream)|premature (?:stream )?close|^WebSocket (?:closed (?!100[89]\b)|error$|connect timeout)/i,
+  /^(?:The connection to the provider(?: for .+)? dropped before the reply finished|The request to the provider(?: for .+)? timed out|The provider(?: for .+)? refused the connection|Could not (?:connect to|find the network address of) the provider\b|The reply ended before it was complete)/i,
+]
+const PROVIDER_RESPONSE = [
+  /^(?:error:\s*)?(?:[45]\d\d)\b|\b(?:HTTP(?: error)?|status(?: code)?|error code)[:\s]+[45]\d\d\b/i,
+  /\b(?:quota(?:_exceeded)?|billing|credits?|rate[ _-]?limit(?:ed|_error)?|too many requests|usage[ _-]limit|overload(?:ed)?|capacity|unauthorized|forbidden|auth(?:entication)?(?:_error)?|sign in|api[ _-]key)\b/i,
+  /\b(?:provider not configured|server[ _-]error|internal[ _-]error|bad gateway|gateway timeout|(?:service|provider|model) [^.\n]{0,30}(?:unavailable|not found|not supported)|certificate|x509|self.signed)\b/i,
+]
+const PROVIDER_ERROR_NAME = /quota|billing|auth|ratelimit|overload|model(?:notfound|unavailable)|contentfilter|loadapikey/i
+
+/** A connection failure without an HTTP response or stronger provider verdict. */
+export function isPureNetworkFailure(error: unknown): boolean {
+  const name = getRuntimeFallbackErrorName(error) ?? ""
+  if (PROVIDER_ERROR_NAME.test(name.replace(/[_-]/g, ""))) return false
+  const root = isRecord(error) ? error : undefined
+  const data = getNestedRecord(root, "data")
+  const cause = getNestedRecord(root, "cause")
+  const records = [
+    root,
+    data,
+    getNestedRecord(root, "error"),
+    getNestedRecord(data, "error"),
+    cause,
+    getNestedRecord(data, "cause"),
+    getNestedRecord(cause, "data"),
+    getNestedRecord(cause, "cause"),
+  ]
+  const details = [getRuntimeFallbackErrorMessage(error)]
+  for (const record of records) {
+    const responseStatus = getRecordValue(record, "statusCode") ?? getRecordValue(record, "status")
+    if (typeof responseStatus === "number" && responseStatus >= 400) return false
+    for (const key of ["message", "code", "name"]) {
+      const detail = getRecordValue(record, key)
+      if (typeof detail === "string") details.push(detail.trim())
+    }
+  }
+  return (
+    !PROVIDER_RESPONSE.some((pattern) => details.some((detail) => pattern.test(detail))) &&
+    TRANSPORT_FAILURE.some((pattern) => details.some((detail) => pattern.test(detail)))
+  )
+}

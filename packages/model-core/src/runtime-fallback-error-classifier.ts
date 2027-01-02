@@ -15,6 +15,7 @@ import {
   getRuntimeFallbackErrorName,
   getRuntimeFallbackRetryableSignal,
   getRuntimeFallbackStatusCode,
+  isPureNetworkFailure,
 } from "./runtime-fallback-error-shape"
 import { RUNTIME_FALLBACK_RETRYABLE_ERROR_PATTERNS } from "./runtime-fallback-retryable-patterns"
 
@@ -182,6 +183,8 @@ export function isRuntimeFallbackRetryableError(
   if (errorType === "missing_api_key" || errorType === "model_not_found" || errorType === "quota_exceeded") {
     return true
   }
+
+  if (isPureNetworkFailure(error)) return false
 
   if (statusCode && retryOnErrors.includes(statusCode)) {
     return true

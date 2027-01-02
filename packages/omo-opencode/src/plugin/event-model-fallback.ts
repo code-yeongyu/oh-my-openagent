@@ -124,7 +124,7 @@ export function createModelFallbackEventHandler(args: {
 
     const errorName = extractErrorName(assistantError)
     const errorMessage = extractErrorMessage(assistantError)
-    if (!shouldRetryError({ name: errorName, message: errorMessage })) return false
+    if (!shouldRetryError({ name: errorName, message: errorMessage, cause: assistantError })) return false
 
     const agentName = resolveFallbackAgentName({
       currentAgent: params.agent ?? getSessionAgent(params.sessionID),
@@ -215,8 +215,10 @@ export function createModelFallbackEventHandler(args: {
     errorName?: string
     props?: Record<string, unknown>
   }): Promise<void> => {
-    if (!shouldHandleModelFallback() || !shouldRetryError({ name: params.errorName, message: params.errorMessage }))
-      return
+    if (
+      !shouldHandleModelFallback() ||
+      !shouldRetryError({ name: params.errorName, message: params.errorMessage, cause: params.props?.error })
+    ) return
 
     const agentName = resolveFallbackAgentName({
       currentAgent: getSessionAgent(params.sessionID),

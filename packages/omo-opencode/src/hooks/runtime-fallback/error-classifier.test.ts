@@ -84,7 +84,7 @@ describe("runtime-fallback error classifier", () => {
     expect(retryable).toBe(true)
   })
 
-  test("treats retryable AI SDK errors without configured status codes as retryable", () => {
+  test("keeps retryable AI SDK connection failures on the current model", () => {
     //#given
     const error = {
       data: {
@@ -100,7 +100,7 @@ describe("runtime-fallback error classifier", () => {
     const retryable = isRetryableError(error, [429, 503, 529])
 
     //#then
-    expect(retryable).toBe(true)
+    expect(retryable).toBe(false)
   })
 
   test("isRetryableError REJECTS isRetryable=true when status code is 401 Unauthorized", () => {
@@ -158,7 +158,7 @@ describe("runtime-fallback error classifier", () => {
     expect(retryable).toBe(true)
   })
 
-  test("isRetryableError HONORS isRetryable=true when no status code is present (pure network error)", () => {
+  test("isRetryableError HONORS isRetryable=true when no provider status or transport evidence is present", () => {
     //#given
     const error = { error: { isRetryable: true } }
 

@@ -171,7 +171,7 @@ describe("runtime fallback error classifier", () => {
       },
       {
         error: { error: { isRetryable: true, message: "connection reset before response body arrived" } },
-        expected: true,
+        expected: false,
       },
     ] as const
 

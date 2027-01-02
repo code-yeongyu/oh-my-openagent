@@ -2,6 +2,7 @@ import type { FallbackEntry } from "./model-requirements"
 import type { ProviderCache } from "./provider-cache"
 import * as connectedProvidersCache from "./connected-providers-cache"
 import { classifyRuntimeFallbackError, isTerminalQuotaError } from "./runtime-fallback-error-classifier"
+import { isPureNetworkFailure } from "./runtime-fallback-error-shape"
 
 /**
  * Error names that indicate a retryable model error.
@@ -11,7 +12,6 @@ const RETRYABLE_ERROR_NAMES = new Set([
   "providermodelnotfounderror",
   "ratelimiterror",
   "modelunavailableerror",
-  "providerconnectionerror",
   "authenticationerror",
 ])
 
@@ -54,8 +54,6 @@ const RETRYABLE_MESSAGE_PATTERNS = [
   "model_not_supported",
   "model not supported",
   "model is not supported",
-  "connection error",
-  "network error",
   "timeout",
   "service unavailable",
   "internal_server_error",
@@ -101,6 +99,7 @@ function hasProviderAutoRetrySignal(message: string): boolean {
 export interface ErrorInfo {
   name?: string
   message?: string
+  cause?: unknown
   /** HTTP status code from the provider response (e.g., 429 for rate limit) */
   statusCode?: number
 }
@@ -123,6 +122,8 @@ export function isRetryableModelError(error: ErrorInfo): boolean {
   if (classifyRuntimeFallbackError(error) === "quota_exceeded") {
     return true
   }
+
+  if (isPureNetworkFailure(error)) return false
 
   if (errorNameLower !== undefined && RETRYABLE_ERROR_NAMES.has(errorNameLower)) {
     return true

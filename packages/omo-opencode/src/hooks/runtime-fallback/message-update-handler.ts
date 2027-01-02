@@ -1,3 +1,4 @@
+import { isPureNetworkFailure } from "@oh-my-opencode/model-core"
 import type { HookDeps } from "./types"
 import type { AutoRetryHelpers } from "./auto-retry"
 import { HOOK_NAME } from "./constants"
@@ -68,7 +69,8 @@ export function createMessageUpdateHandler(deps: HookDeps, helpers: AutoRetryHel
     const retrySignalFromParts = partsText
       ? extractAutoRetrySignal({ message: partsText, status: partsText, summary: partsText })?.signal
       : undefined
-    const retrySignal = retrySignalResult?.signal ?? retrySignalFromParts
+    const signal = retrySignalResult?.signal ?? retrySignalFromParts
+    const retrySignal = isPureNetworkFailure({ message: signal, cause: info?.error }) ? undefined : signal
     const errorContentResult = containsErrorContent(parts)
     const error =
       info?.error ??

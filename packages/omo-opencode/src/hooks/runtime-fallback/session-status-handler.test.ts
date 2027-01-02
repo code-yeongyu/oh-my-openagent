@@ -94,6 +94,36 @@ describe("createSessionStatusHandler", () => {
     expect(statusFallbackPatterns).toBe(canonicalPatterns)
   })
 
+  it("#given OpenCode is retrying a dropped connection #then the fallback hook leaves the current request alone", async () => {
+    const deps = createDeps()
+    const abortCalls: string[] = []
+    const retryCalls: Array<{ sessionID: string; model: string; source: string }> = []
+    const helpers = createHelpers(abortCalls, retryCalls)
+    const cleared: string[] = []
+    helpers.clearSessionFallbackTimeout = (sessionID) => { cleared.push(sessionID) }
+    const handler = createSessionStatusHandler(deps, helpers, deps.sessionStatusRetryKeys)
+    const sessionID = "session-status-network"
+    SessionCategoryRegistry.register(sessionID, "test")
+    const status = (attempt: number) => ({
+      sessionID,
+      model: "test-provider/primary",
+      status: { type: "retry", attempt, message: "fetch failed: ECONNRESET, retrying in 2 seconds" },
+    })
+    try {
+      for (const attempt of [1, 2, 3]) await handler(status(attempt))
+      expect(cleared).toEqual([sessionID, sessionID, sessionID])
+      expect(abortCalls).toEqual([])
+      expect(retryCalls).toEqual([])
+      expect(deps.sessionStates.size).toBe(0)
+      await handler(status(4))
+      await handler(status(4))
+      expect(abortCalls).toEqual([sessionID])
+      expect(retryCalls).toEqual([])
+    } finally {
+      SessionCategoryRegistry.remove(sessionID)
+    }
+  })
+
   it("#given a free usage retry status #when the handler receives it #then it dispatches the fallback immediately", async () => {
     // given
     SessionCategoryRegistry.clear()

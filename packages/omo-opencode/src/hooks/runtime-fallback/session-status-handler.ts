@@ -1,3 +1,4 @@
+import { isPureNetworkFailure } from "@oh-my-opencode/model-core"
 import type { FallbackState, HookDeps } from "./types"
 import type { AutoRetryHelpers } from "./auto-retry"
 import { HOOK_NAME, RETRYABLE_ERROR_PATTERNS } from "./constants"
@@ -11,6 +12,9 @@ import { dispatchFallbackRetry } from "./fallback-retry-dispatcher"
 import { resolveSessionEventID } from "../../shared/event-session-id"
 import { normalizeModelToCanonicalString } from "./normalize-model"
 import { isCompactionInFlight } from "../../shared/compaction-in-flight"
+
+const MAX_NATIVE_TRANSPORT_RETRIES = 3
+const TRANSPORT_EXHAUSTED = "transport-retry-exhausted"
 
 export function createSessionStatusHandler(
   deps: HookDeps,
@@ -47,6 +51,32 @@ export function createSessionStatusHandler(
     if (!sessionID || status?.type !== "retry") return
 
     const retryMessage = typeof status.message === "string" ? status.message : ""
+    if (isPureNetworkFailure(retryMessage)) {
+      if (isCompactionInFlight(sessionID)) return
+      helpers.clearSessionFallbackTimeout(sessionID)
+      const attempt = status.attempt
+      if (typeof attempt !== "number" || attempt <= MAX_NATIVE_TRANSPORT_RETRIES) return
+
+      const seen = sessionStatusRetryKeys.get(sessionID) ?? new Set<string>()
+      if (seen.has(TRANSPORT_EXHAUSTED)) return
+      seen.add(TRANSPORT_EXHAUSTED)
+      sessionStatusRetryKeys.set(sessionID, seen)
+      sessionLastAccess.set(sessionID, Date.now())
+      sessionRetryInFlight.delete(sessionID)
+      deps.sessionAwaitingFallbackResult.delete(sessionID)
+
+      log(`[${HOOK_NAME}] Network retry budget exhausted`, { sessionID, attempt, retryMessage })
+      void deps.ctx.client.tui.showToast({
+        body: {
+          title: "Network retries exhausted",
+          message: "Check your connection and retry the request.",
+          variant: "error",
+          duration: 5000,
+        },
+      }).catch(() => {})
+      await helpers.abortSessionRequest(sessionID, TRANSPORT_EXHAUSTED)
+      return
+    }
     const retrySignal = extractAutoRetrySignal({ status: retryMessage, message: retryMessage })
     if (!retrySignal) {
       // Fallback: status.type is already "retry", so check the message against

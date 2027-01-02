@@ -78,6 +78,26 @@ function plan(): ResolvedChildPlan {
 // opening, the record still named the CLOSED session. The next rung's child session reconciles the
 // shared records from inside the daemon, took the closed session for an orphan, and stole the task.
 describe("runtime fallback of a daemon-session child", () => {
+  test("#given the engine ends on a transport error #then the manager keeps the model and publishes the error", async () => {
+    const runner = new HostSessionRunner()
+    const { manager } = makeManager({
+      inProcess: runner,
+      planner: () => ({ kind: "resolved", plan: plan() }),
+    })
+    const task = await manager.start(baseSpec({ name: "transient-network" }))
+    if (task.kind !== "started") throw new Error("expected a task")
+
+    const handle = runner.handles.get(task.task_id)
+    if (handle === undefined) throw new Error("expected the first rung's handle")
+    const message = "fetch failed: ECONNRESET"
+    handle.settle({ status: "error", failure: { kind: "child-turn-failed", message } })
+
+    const finished = await manager.waitFor(task.task_id, { signal: AbortSignal.timeout(2_000) })
+    expect(finished).toMatchObject({ status: "error", model: FIRST, error_message: message })
+    expect(finished.failure_kind).toBeUndefined()
+    expect(runner.handles.get(task.task_id)).toBe(handle)
+  })
+
   test("#given the next rung waits for capacity #when the first rung's turn fails #then the record no longer names the closed session", async () => {
     const runner = new HostSessionRunner()
     const { manager, store } = makeManager({

@@ -1,3 +1,4 @@
+import { isPureNetworkFailure } from "@oh-my-opencode/model-core"
 import type { HookDeps, RuntimeFallbackTimeout } from "./types"
 import type { AutoRetryHelpers } from "./auto-retry"
 import { HOOK_NAME, DEFAULT_FIRST_PROMPT_WATCHDOG_MS } from "./constants"
@@ -59,6 +60,12 @@ export function observeEventForWatchdog(
 ): void {
   const props = isRecord(event.properties) ? event.properties : undefined
   if (!props) return
+
+  if (event.type === "session.status" && isRecord(props.status) && props.status.type === "retry") {
+    const sessionID = resolveSessionEventID(props)
+    if (sessionID && isPureNetworkFailure(props.status.message)) watchdog.onAssistantProgress(sessionID)
+    return
+  }
 
   if (event.type.startsWith(SESSION_NEXT_EVENT_PREFIX)) {
     const sessionID = resolveSessionEventID(props) ?? resolveMessageEventSessionID(props)

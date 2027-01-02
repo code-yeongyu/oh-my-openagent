@@ -1,3 +1,5 @@
+import { isPureNetworkFailure } from "@oh-my-opencode/model-core"
+
 import type { ModelRefusal, ModelRefusalReason, TaskRecord, TaskRunStats } from "../state"
 import { splitModelDecorators } from "../senpi/model-decorators"
 import type { TaskRecordStore } from "../store"
@@ -34,7 +36,7 @@ const REASON_LABELS: Readonly<Record<ModelRefusalReason, string>> = {
 type Outcome = {
   readonly status: string
   readonly killed?: boolean
-  readonly failure?: { readonly kind: string }
+  readonly failure?: { readonly kind: string; readonly message?: string }
 }
 
 /** The model itself failed the turn: not a kill, not a host or session failure. */
@@ -48,7 +50,7 @@ export function isModelTurnFailure(outcome: Outcome): boolean {
 
 /** A model turn failure the manager may walk past: no tool call ran, so the next designated model can take the same prompt. */
 export function isChainWalkable(outcome: Outcome, runStats: TaskRunStats | undefined): boolean {
-  return isModelTurnFailure(outcome) && (runStats?.tool_calls ?? 0) === 0
+  return isModelTurnFailure(outcome) && (runStats?.tool_calls ?? 0) === 0 && !isPureNetworkFailure(outcome.failure)
 }
 
 function reasonOfFailure(message: string, modelId?: string): ModelRefusalReason {
@@ -178,7 +180,7 @@ export function terminalFailureFields(
   const message = terminalFailureMessage(record, failure.message)
   const final = refusalOf(record, failure.message, record.updated_at)
   const candidates = runtimeFallbackCandidates(record, failure.message, limits)
-  if (!modelFailure || final.reason === "error" || candidates.remaining.length > 0) {
+  if (!modelFailure || isPureNetworkFailure(failure) || final.reason === "error" || candidates.remaining.length > 0) {
     return {
       error_message: message,
       ...(failure.kind === "child-unresponsive" || failure.kind === "async_work_pending"
