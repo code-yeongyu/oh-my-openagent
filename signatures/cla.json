@@ -5367,6 +5367,14 @@
       "created_at": "2026-12-30T14:31:52Z",
       "repoId": 1108837393,
       "pullRequestNo": 18272
+    },
+    {
+      "name": "katamana",
+      "id": 84660765,
+      "comment_id": 8301718739,
+      "created_at": "2027-01-02T07:24:37Z",
+      "repoId": 1108837393,
+      "pullRequestNo": 18495
     }
   ]
 }
