@@ -347,6 +347,7 @@ ${readback}
   })
   return {
     status: result.status,
+    stdout: result.stdout,
     stderr: result.stderr,
     calls: readFileSync(join(root, "calls"), "utf8").split("\n").filter(Boolean),
   }
@@ -391,11 +392,12 @@ npm() {
   esac
 }`
 
-  test("#given npm already holds a version it does not serve yet #then the batch goes on and its SHA-512 is still recorded", () => {
-    const recorded = 'grep -q \'"name":"lazycodex-ai","version":"1.2.3","integrity":"sha512-\' "$GITHUB_OUTPUT"'
-    const held = transfer("main", refuse('Cannot publish over previously staged version "1.2.3".'), "", "", recorded)
-    expect(held.status, held.stderr).toBe(0)
-    expect(held.calls).toHaveLength(3)
+  test("#given npm holds a version it does not serve #then the batch stops there and says what to do", () => {
+    const held = transfer("main", refuse('Cannot publish over previously staged version "1.2.3".'))
+    expect(held.status).not.toBe(0)
+    expect(held.calls).toHaveLength(2)
+    expect(held.stdout).toContain("npm holds lazycodex-ai@1.2.3")
+    expect(held.stdout).toContain("https://registry.npmjs.org/lazycodex-ai/1.2.3")
   })
 
   test.each([
@@ -405,6 +407,7 @@ npm() {
     const refused = transfer("main", refuse(message))
     expect(refused.status).not.toBe(0)
     expect(refused.calls).toHaveLength(2)
+    expect(refused.stdout).not.toContain("npm holds")
   })
 
   test("#then an inconclusive registry lookup prevents the upload", () => {

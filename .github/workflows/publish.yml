@@ -279,7 +279,7 @@ jobs:
             (
               cd "$group"
               key=${group^^}
-              echo 'b969d20ebcec01ef2602df99f43c1e882520bd4307ece920259262787c33fe07  upload/release-npm-publish.sh' | sha256sum -c -
+              echo '6629d82edb1f47d17e9ee81b0740ee21db055dd59007275baca6a4b5181d7eab  upload/release-npm-publish.sh' | sha256sum -c -
               source 'upload/release-npm-publish.sh'
               MANIFEST="${!key}" UPLOAD_GROUP="$group" release_verify --all
             )
@@ -2382,7 +2382,7 @@ jobs:
   # Registry propagation and hosted package preparation can overlap.
   platform-ready:
     runs-on: ${{ needs.release-pool.outputs.small }}
-    timeout-minutes: 150
+    timeout-minutes: 105
     permissions: {}
     needs: [release-pool, gate-reuse, preflight-trust, release-metadata, tag-prepared-source, publish-platform]
     if: >-
@@ -2406,9 +2406,11 @@ jobs:
 
           PLATFORMS=(darwin-arm64 darwin-x64 darwin-x64-baseline linux-x64 linux-x64-baseline linux-arm64 linux-x64-musl linux-x64-musl-baseline linux-arm64-musl windows-x64 windows-x64-baseline windows-arm64)
           # npm serves a published package late: 12-16 minutes on beta.84 (#8691), and v5.1.214 still missed one of twelve
-          # after 30 minutes. 360 pauses of 15 s are 90 minutes; the questions come on top, and the job's limit holds both.
-          ATTEMPTS="${PROPAGATION_ATTEMPTS:-360}"
+          # after an hour. The clock decides, not the number of questions, because a slow answer takes up to 15 s.
+          LIMIT="${PROPAGATION_SECONDS:-5400}"
           DELAY="${PROPAGATION_DELAY:-15}"
+          SECONDS=0
+          NAMED=false
 
           PENDING=()
           for platform in "${PLATFORMS[@]}"; do
@@ -2419,7 +2421,7 @@ jobs:
           # path lags the write: a version can 404 for a short while after a successful publish.
           # A single probe therefore proves nothing, so re-probe only what is still pending and
           # fail once the window closes - a genuinely unpublished package still blocks the release.
-          for attempt in $(seq 1 "$ATTEMPTS"); do
+          while true; do
             STILL_PENDING=()
             for pkg in "${PENDING[@]}"; do
               STATUS="$(curl -sS --max-time 15 -H 'Cache-Control: no-cache, no-store' -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/${pkg}/${VERSION}" || echo 000)"
@@ -2439,8 +2441,8 @@ jobs:
 
             PENDING=("${STILL_PENDING[@]}")
 
-            if [ "$attempt" -ge "$ATTEMPTS" ]; then
-              echo "::error::Missing platform package(s); refusing to publish wrappers. Still absent after ${ATTEMPTS} attempts:"
+            if [ "$SECONDS" -ge "$LIMIT" ]; then
+              echo "::error::Missing platform package(s); refusing to publish wrappers. Still absent after ${SECONDS} s:"
               for pkg in "${PENDING[@]}"; do
                 echo "::error::  ${pkg}@${VERSION}"
               done
@@ -2448,10 +2450,11 @@ jobs:
             fi
 
             # Five minutes are common. After that somebody should know which package it is, not only that one is missing.
-            if [ "$attempt" -eq 20 ]; then
+            if [ "$NAMED" = false ] && [ "$SECONDS" -ge 300 ]; then
+              NAMED=true
               echo "::warning::npm does not serve yet: ${PENDING[*]} (${VERSION}). Waiting goes on. An owner may have to approve it under \"Staged Packages\" on npmjs.com."
             fi
-            echo "Waiting for platform package registry propagation (attempt ${attempt}/${ATTEMPTS}; ${#PENDING[@]} pending)"
+            echo "Waiting for platform package registry propagation (${SECONDS} of ${LIMIT} s; ${#PENDING[@]} pending)"
             sleep "$DELAY"
           done
 
@@ -2873,7 +2876,7 @@ jobs:
           PUBLISH_LAZYCODEX: ${{ inputs.publish_lazycodex }}
         run: |
           set -euo pipefail
-          echo 'b969d20ebcec01ef2602df99f43c1e882520bd4307ece920259262787c33fe07  upload/release-npm-publish.sh' | sha256sum -c -
+          echo '6629d82edb1f47d17e9ee81b0740ee21db055dd59007275baca6a4b5181d7eab  upload/release-npm-publish.sh' | sha256sum -c -
           source 'upload/release-npm-publish.sh'
           release_prepare_upload
           release_npm_publish --packed oh-my-opencode "$VERSION" "${DIST_TAG:-latest}"
@@ -2977,7 +2980,7 @@ jobs:
           DIST_TAG: ${{ needs.release-metadata.outputs.dist_tag }}
         run: |
           set -euo pipefail
-          echo 'b969d20ebcec01ef2602df99f43c1e882520bd4307ece920259262787c33fe07  upload/release-npm-publish.sh' | sha256sum -c -
+          echo '6629d82edb1f47d17e9ee81b0740ee21db055dd59007275baca6a4b5181d7eab  upload/release-npm-publish.sh' | sha256sum -c -
           source 'upload/release-npm-publish.sh'
           release_prepare_upload
           release_npm_publish --packed oh-my-openagent "$VERSION" "${DIST_TAG:-latest}"
@@ -4433,7 +4436,7 @@ jobs:
           PLATFORM_INTEGRITY: ${{ (inputs.skip_platform || inputs.lazycodex_only) && '[]' || needs.publish-platform.outputs.integrity }}
         run: |
           set -euo pipefail
-          echo 'b969d20ebcec01ef2602df99f43c1e882520bd4307ece920259262787c33fe07  readback/release-npm-publish.sh' | sha256sum -c -
+          echo '6629d82edb1f47d17e9ee81b0740ee21db055dd59007275baca6a4b5181d7eab  readback/release-npm-publish.sh' | sha256sum -c -
           source 'readback/release-npm-publish.sh'
           release_readback
       - name: Require the stable registry check

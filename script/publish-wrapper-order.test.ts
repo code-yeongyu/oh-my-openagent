@@ -5,11 +5,13 @@
 // npm serves it, from the checked-in wrapper directory, and the registry wait must cover the wrapper too.
 
 import { describe, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { load } from "js-yaml"
 
 import { evaluate } from "../test-support/github-expression"
 import { type Workflow, upstreamOf } from "./fixtures/publish-workflow-graph"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 const workflow = load(readFileSync(new URL("../.github/workflows/publish.yml", import.meta.url), "utf8")) as Workflow
 
@@ -198,12 +200,38 @@ describe("oh-my-openagent wrapper publish order", () => {
 })
 
 // v5.1.214: npm still missed one of the twelve packages when a limit of 30 minutes ended both the wait and its job.
-test("the wait for the platform packages covers 90 minutes and ends before its job does", () => {
-  const job = workflow.jobs["platform-ready"] as { "timeout-minutes"?: number; steps?: { run?: string }[] }
-  const run = job.steps?.find((step) => step.run?.includes("PROPAGATION_ATTEMPTS"))?.run ?? ""
-  const attempts = Number(/PROPAGATION_ATTEMPTS:-(\d+)/.exec(run)?.[1])
-  const pause = Number(/PROPAGATION_DELAY:-(\d+)/.exec(run)?.[1])
-  expect((attempts * pause) / 60).toBeGreaterThanOrEqual(90)
-  // A question that fails takes up to 15 s on top of the pause; one package may be late all the time.
-  expect(job["timeout-minutes"]).toBeGreaterThan((attempts * (pause + 2)) / 60 + 15)
+describe.skipIf(POSIX_WORKFLOW_ONLY)("the wait for the platform packages", () => {
+  const job = workflow.jobs["platform-ready"] as { "timeout-minutes"?: number }
+  const wait = steps("platform-ready").find((step) => runs(step, "PROPAGATION_SECONDS"))?.run ?? ""
+
+  /** Runs the step on a clock of its own: each question takes `answer` s, each pause its length. */
+  function run(answer: number, late: number) {
+    const clock = `
+sleep() { SECONDS=$((SECONDS + $1)); }
+curl() { case "$*" in *linux-x64-baseline/*) if [ "$SECONDS" -ge ${late} ]; then echo 200; else echo 404; fi ;; *) echo 200 ;; esac; }
+`
+    const question = 'STATUS="$(curl'
+    expect(wait.split(question)).toHaveLength(2)
+    const body = wait.split(question).join(`SECONDS=$((SECONDS + ${answer})); ${question}`)
+    const result = spawnSync("bash", ["-c", clock + body], {
+      encoding: "utf8",
+      env: { ...process.env, VERSION: "1.2.3" },
+    })
+    return { status: result.status, out: result.stdout + result.stderr }
+  }
+
+  test("#given a package that is an hour late #then it names it once and goes on when npm serves it", () => {
+    const { status, out } = run(0, 3600)
+    expect(status, out).toBe(0)
+    expect(out.match(/::warning::npm does not serve yet: oh-my-opencode-linux-x64-baseline /g)).toHaveLength(1)
+  })
+
+  test("#given a package npm never serves and answers that take 15 s #then it stops in time and names it", () => {
+    const { status, out } = run(15, 1e9)
+    expect(status).toBe(1)
+    const seconds = Number(/Still absent after (\d+) s/.exec(out)?.[1])
+    expect(seconds).toBeGreaterThanOrEqual(90 * 60)
+    expect(seconds).toBeLessThan((job["timeout-minutes"] ?? 0) * 60 - 5 * 60)
+    expect(out).toContain("::error::  oh-my-opencode-linux-x64-baseline@1.2.3")
+  })
 })
