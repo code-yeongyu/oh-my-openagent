@@ -107,6 +107,8 @@ diagnostics go to stderr.
 | 11 | The unlocked store refused to delete the sign-in: `{"keychain":"delete-refused","osStatus":<code>}` (`osStatus` when the store reported one); remove the `omo-cli` item by hand (Keychain Access on macOS) |
 | 12 | The account has not accepted the current Terms: `{"terms":"not_accepted"}`. The sign-in is kept; accept the Terms on your OmO account page, then retry |
 
+When you start `omo` in a terminal, it may ask you to review updated Terms. It shows the summary the service sends and links to the Terms of Service and the Privacy Policy. Pause, press Down or Tab, then Enter to **Accept** for the account shown on all its devices. Every other key keeps **Later**, and `omo` asks again at the next start.
+
 `omo account show` prints one JSON object and does not refresh the sign-in. A signed-in object includes `refreshState`:
 
 - `ok` means the stored sign-in has no refresh fence.

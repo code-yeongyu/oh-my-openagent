@@ -74,6 +74,7 @@ function compose(cwd: string) {
     pi,
     engine,
     coordinator,
+    storeOptions: { fsync: false },
     logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
   })
   const dispose = async () => {
