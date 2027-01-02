@@ -112,7 +112,7 @@ async function queueReflection(item: Fixture): Promise<string> {
 async function run(
   dream: TargetedDreamSetup,
   before?: (item: Fixture) => Promise<void>,
-  ports?: Pick<RunFinalizationContext, "automaticDream" | "launch">,
+  ports?: Pick<RunFinalizationContext, "automaticRun" | "launch">,
 ) {
   const item: Fixture =
     dream.checkedBy === undefined ? await recordedRun(dream) : await finalizationFixture(false, dream)
@@ -125,7 +125,7 @@ async function run(
 async function settle(
   item: Fixture,
   before?: (item: Fixture) => Promise<void>,
-  ports?: Pick<RunFinalizationContext, "automaticDream" | "launch">,
+  ports?: Pick<RunFinalizationContext, "automaticRun" | "launch">,
 ) {
   const context = {
     identity: item.identity,
@@ -309,7 +309,7 @@ describe("a dream that would lose text, dropped because dreams are off", () => {
       const { item, parent, result, paths, context } = await run(
         { seedFiles: { [GUIDE]: guide }, automatic: true, commit: edits({ [GUIDE]: note("Build first.") }) },
         undefined,
-        { automaticDream: { disabled: () => (++checks === 1 ? false : policy), warnHeld() {}, logDisabled() {} } },
+        { automaticRun: { disabled: () => (++checks === 1 ? false : policy), warnHeld() {}, logDisabled() {} } },
       )
       if (stopped === true) expect(result).toMatchObject({ outcome: "no_changes", reason: "stale_dream" })
       else expect(result).toBeUndefined()
@@ -355,7 +355,7 @@ describe("a dream that would lose text, dropped because dreams are off", () => {
         },
         {
           launch: (next) => void launched.push(next.runId),
-          automaticDream: { disabled: () => true, warnHeld() {}, logDisabled() {} },
+          automaticRun: { disabled: () => true, warnHeld() {}, logDisabled() {} },
         },
       )
 

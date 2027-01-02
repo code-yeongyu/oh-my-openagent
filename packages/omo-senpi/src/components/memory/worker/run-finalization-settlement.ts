@@ -27,7 +27,7 @@ export async function settleReservationRun(
   const current = parseReservationRunLedger(await readRunJson<unknown>(ledgerPath))
   if (current.runId !== inputLedger.runId) throw new Error("Finalization ledger run id changed")
   const finalizedAt = current.finalizedAt ?? new Date(context.now()).toISOString()
-  const discarded = decision.reason === "stale_dream"
+  const discarded = decision.reason === "stale_dream" || decision.reason === "reflection_off"
   const outdated = decision.reason === "outdated_dream"
   const allEntriesDropped = decision.outcome === "no_changes" && (decision.droppedCount ?? 0) > 0
   await updateRunLedger(ledgerPath, {

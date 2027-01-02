@@ -9,14 +9,15 @@ import { createMemoryIdentityContext } from "../context"
 import { createIdentityRuntime } from "../identity-runtime"
 import { componentContext, loadedMemoryConfig, memorySettings } from "../memory.test-support"
 
-export async function pending(origin: DreamOrigin, landed = false) {
-  const item = await finalizationFixture(landed, undefined, origin)
+export async function pending(origin: DreamOrigin | "reflection", landed = false) {
+  const reflection = origin === "reflection"
+  const item = await finalizationFixture(landed, undefined, reflection ? undefined : origin)
   const { identity, runDir, validation } = item
   await updateRunLedger(join(runDir, "ledger.json"), {
     startedAt: new Date().toISOString(),
-    kind: "dream",
-    trigger: "dream",
-    origin,
+    ...(reflection
+      ? { kind: "reflection" as const, trigger: "step-count" as const }
+      : { kind: "dream" as const, trigger: "dream" as const, origin }),
     ...(origin === "shutdown"
       ? {}
       : {
@@ -70,7 +71,7 @@ export async function pending(origin: DreamOrigin, landed = false) {
     },
   )
   const disable = () => {
-    settings.agents[identity.id] = { dream: { enabled: false } }
+    settings.agents[identity.id] = { [reflection ? "reflection" : "dream"]: { enabled: false } }
   }
   return {
     ...item,
