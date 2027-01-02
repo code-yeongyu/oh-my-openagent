@@ -201,7 +201,7 @@ function stopSummary(row) {
     case "drained":
       return `${row.socket}: drained (${row.polls} polls)`
     case "timeout":
-      return `${row.socket}: TIMEOUT: ${row.summary}`
+      return `${row.socket ?? "no endpoint address"}: TIMEOUT: ${row.summary}`
     case "refused":
       return `${row.socket ?? "no endpoint address"}: refused${row.reason ? ` (${row.reason})` : ""}`
   }

@@ -47,7 +47,14 @@ for (const phase of ["inventory", "stop", "poll", "sweep"]) {
     expect(events.at(-1)).toBe(phase)
     if (phase !== "inventory") {
       expect(result).toMatchObject({
-        error: { partial: { endpoints: [{ socket: first.socket, outcome: "timeout" }] } },
+        error: {
+          partial: {
+            endpoints: [
+              { socket: first.socket, outcome: "timeout" },
+              ...(phase === "sweep" ? [] : [{ socket: null, outcome: "timeout", reason: "final inventory timed out" }]),
+            ],
+          },
+        },
       })
     }
   })
@@ -136,21 +143,31 @@ for (const force of [true, false]) {
   }
 }
 
-test("#given a refused host #when the final inventory fails #then the refusal keeps its own reason", async () => {
-  let stopped = false
-  const daemon = stopWithClock((verb, socket) => {
-    if (!socket) return { endpoints: stopped ? [null] : [first] }
-    if (verb === "status") return first
-    stopped = true
-    return { action: "refuse", reason: "foreign_live_owner" }
+for (const late of [false, true]) {
+  test(`#given a refused host #when the final inventory ${late ? "is late" : "is unreadable"} #then both failures are reported`, async () => {
+    let stopped = false
+    const daemon = stopWithClock((verb, socket, advance) => {
+      if (!socket) {
+        if (stopped && late) advance(51)
+        return { endpoints: stopped && !late ? [null] : [first] }
+      }
+      if (verb === "status") return first
+      stopped = true
+      return { action: "refuse", reason: "foreign_live_owner" }
+    }, true)
+    expect(await daemon.stopAll({ force: true, wait: true, deadline_ms: 50 })).toMatchObject({
+      kind: "error",
+      error: {
+        partial: {
+          endpoints: [
+            { socket: first.socket, outcome: "refused", reason: "foreign_live_owner" },
+            { socket: null, outcome: late ? "timeout" : "refused", summary: expect.stringContaining("inventory") },
+          ],
+        },
+      },
+    })
   })
-  expect(await daemon.stopAll({ force: true, wait: true })).toMatchObject({
-    kind: "error",
-    error: {
-      partial: { endpoints: [{ socket: first.socket, outcome: "refused", reason: "foreign_live_owner" }] },
-    },
-  })
-})
+}
 
 test("#given an incomplete final inventory #then prior socket polls cannot certify exit", async () => {
   let stopped = false

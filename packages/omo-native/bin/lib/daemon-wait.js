@@ -41,9 +41,12 @@ export async function finalInventory(host, endpoints, succeeded) {
   const problem = timedOut ? "final inventory timed out" : inventoryIssue(exitCode, body?.endpoints, true)
   if (problem) {
     const outcome = timedOut ? "timeout" : "refused"
-    return endpoints.map((row) =>
+    const result = endpoints.map((row) =>
       row.outcome === "terminal" || !succeeded(row) ? row : unconfirmed(row, outcome, problem),
     )
+    // An earlier failure says nothing about the other hosts: report this one too.
+    if (!endpoints.every(succeeded)) result.push({ socket: null, outcome, reason: problem, summary: problem })
+    return result
   }
   const result = [...endpoints]
   for (const row of body.endpoints) {

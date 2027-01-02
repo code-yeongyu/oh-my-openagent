@@ -83,7 +83,8 @@ The check and signal are separate: the OS could reuse a PID between them.
 Without `--wait`, `signalled` does not mean the processes exited.
 
 After the individual exit checks, `--wait` reads the whole inventory again,
-even if a host refused or timed out.
+even if a host refused or timed out. If this last read fails too, the output has
+an extra line without an address: other hosts were not checked.
 If a host answers, has live generations or holds live claims, the command
 names it and exits 3. This includes a replacement at the same socket and a
 new host that appeared during the wait. The final check sends no more stops:
