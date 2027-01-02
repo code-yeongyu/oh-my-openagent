@@ -119,8 +119,11 @@ export function followMemorySwitch(
     if (state === undefined) return
     moved.add(surface.id)
     // Other handlers of this event may already have added entries of their own: the event names the message.
-    const id = isRecord(payload) && typeof payload.newLeafId === "string" ? payload.newLeafId : undefined
-    const entry = id === undefined ? undefined : await surface.readEntry(id)
+    const leafId = isRecord(payload) && typeof payload.newLeafId === "string" ? payload.newLeafId : undefined
+    const leaf = leafId === undefined ? undefined : await surface.readEntry(leafId)
+    // A label given with the edit is written after the message and names it.
+    const id = isRecord(leaf) && leaf.type === "label" && typeof leaf.targetId === "string" ? leaf.targetId : leafId
+    const entry = id === undefined || id === leafId ? leaf : await surface.readEntry(id)
     // One process can hold an off and an on part: with memory on, only what came after this binding can be such a copy.
     const since = (state.enabled ? state.context?.binding.boundAt : undefined) ?? registeredAt
     // An edit writes its copy before this event. An entry from before this run is only the target of a move.

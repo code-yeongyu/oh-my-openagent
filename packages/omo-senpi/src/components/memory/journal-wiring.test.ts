@@ -175,6 +175,14 @@ describe("memory journal wiring", () => {
     { name: "off, back, restarted", enabled: false, to: "start", restart: true, kept: false },
     { name: "off, back before the first message", enabled: false, to: "root", kept: false },
     { name: "off, an earlier message edited", enabled: false, to: "start", edit: true, kept: false },
+    {
+      name: "off, an earlier message edited with a label",
+      enabled: false,
+      to: "start",
+      edit: true,
+      label: true,
+      kept: false,
+    },
     { name: "off, the position reset after the event", enabled: false, to: "start", reset: true, kept: false },
     { name: "on, back into the part that was off", enabled: true, to: "off", kept: true },
     {
@@ -185,79 +193,91 @@ describe("memory journal wiring", () => {
       kept: true,
     },
     { name: "on, a message of the off part edited", enabled: true, to: "off", edit: true, kept: true },
+    {
+      name: "on, a message of the off part edited with a label",
+      enabled: true,
+      to: "off",
+      edit: true,
+      label: true,
+      kept: true,
+    },
     { name: "on, back before the first message", enabled: true, to: "root", kept: true },
-  ])("the memory switch follows a move ($name)", async ({ enabled, to, restart, edit, reset, sameRun, kept }) => {
-    // given
-    const { root, paths } = fixture()
-    const manager = SessionManager.create(root, join(root, "sessions"))
-    const bind = () =>
-      manager.appendCustomEntry(
-        MEMORY_BINDING_CUSTOM_TYPE,
-        createMemoryBinding({ identity: "agent-test", repoPath: paths.repo, boundAt: Date.now() }),
+  ])(
+    "the memory switch follows a move ($name)",
+    async ({ enabled, to, restart, edit, label, reset, sameRun, kept }) => {
+      // given
+      const { root, paths } = fixture()
+      const manager = SessionManager.create(root, join(root, "sessions"))
+      const bind = () =>
+        manager.appendCustomEntry(
+          MEMORY_BINDING_CUSTOM_TYPE,
+          createMemoryBinding({ identity: "agent-test", repoPath: paths.repo, boundAt: Date.now() }),
+        )
+      const say = (content: string) => {
+        manager.appendMessage({ role: "user", content, timestamp: Date.now() })
+        return manager.appendMessage(assistantMessage("OK"))
+      }
+      bind()
+      const start = say("Sort the clay.")
+      await startDisabled(manager)
+      const off = say("Use cedar shelves.")
+      if (enabled) bind()
+      say("Label the kilns.")
+      const connect = async () => {
+        const pi = new MemoryFakeExtensionAPI()
+        const append = pi.appendEntry.bind(pi)
+        pi.appendEntry = (type, data, options) => {
+          append(type, data, options)
+          manager.appendCustomEntry(type, data)
+        }
+        // The engine stamps entries with the real clock. This run started before the edit below.
+        const startedAt = () => (sameRun ? 0 : Date.now() - 1)
+        if (enabled) {
+          const boundAt = sameRun ? Date.now() : startedAt()
+          const binding = createMemoryBinding({ identity: "agent-test", repoPath: paths.repo, boundAt })
+          followMemorySwitch(pi, startedAt, () => ({ enabled, context: { binding } }))
+        } else {
+          createMemoryComponent({
+            now: startedAt,
+            loadConfig: () => loadedMemoryConfig(memorySettings({ enabled })),
+            resolveCwd: () => manager.getCwd(),
+          }).register(pi, componentContext())
+          await pi.dispatch("session_start", {}, { sessionManager: manager })
+        }
+        return pi
+      }
+      let pi = await connect()
+      // when
+      const target = to === "off" ? off : start
+      if (to === "root") manager.resetLeaf()
+      else manager.branch(target)
+      const copy = edit
+        ? manager.appendMessage({ role: "user", content: "Glaze twice.", timestamp: Date.now() })
+        : undefined
+      const named = copy !== undefined && label ? manager.appendLabelChange(copy, "kept") : copy
+      // As in the program: another handler of the event has already added an entry of its own.
+      manager.appendCustomEntry("omo-memory:projection-pin", { invalidated: true })
+      await pi.dispatch(
+        "session_tree",
+        { newLeafId: named ?? (to === "root" ? null : target) },
+        { sessionManager: manager },
       )
-    const say = (content: string) => {
-      manager.appendMessage({ role: "user", content, timestamp: Date.now() })
-      return manager.appendMessage(assistantMessage("OK"))
-    }
-    bind()
-    const start = say("Sort the clay.")
-    await startDisabled(manager)
-    const off = say("Use cedar shelves.")
-    if (enabled) bind()
-    say("Label the kilns.")
-    const connect = async () => {
-      const pi = new MemoryFakeExtensionAPI()
-      const append = pi.appendEntry.bind(pi)
-      pi.appendEntry = (type, data, options) => {
-        append(type, data, options)
-        manager.appendCustomEntry(type, data)
-      }
-      // The engine stamps entries with the real clock. This run started before the edit below.
-      const startedAt = () => (sameRun ? 0 : Date.now() - 1)
-      if (enabled) {
-        const boundAt = sameRun ? Date.now() : startedAt()
-        const binding = createMemoryBinding({ identity: "agent-test", repoPath: paths.repo, boundAt })
-        followMemorySwitch(pi, startedAt, () => ({ enabled, context: { binding } }))
-      } else {
-        createMemoryComponent({
-          now: startedAt,
-          loadConfig: () => loadedMemoryConfig(memorySettings({ enabled })),
-          resolveCwd: () => manager.getCwd(),
-        }).register(pi, componentContext())
-        await pi.dispatch("session_start", {}, { sessionManager: manager })
-      }
-      return pi
-    }
-    let pi = await connect()
-    // when
-    const target = to === "off" ? off : start
-    if (to === "root") manager.resetLeaf()
-    else manager.branch(target)
-    const copy = edit
-      ? manager.appendMessage({ role: "user", content: "Glaze twice.", timestamp: Date.now() })
-      : undefined
-    // As in the program: another handler of the event has already added an entry of its own.
-    manager.appendCustomEntry("omo-memory:projection-pin", { invalidated: true })
-    await pi.dispatch(
-      "session_tree",
-      { newLeafId: copy ?? (to === "root" ? null : target) },
-      { sessionManager: manager },
-    )
-    if (reset) manager.branch(target)
-    if (restart) pi = await connect()
-    await pi.dispatch("before_agent_start", {}, { sessionManager: manager })
-    if (edit) manager.appendMessage(assistantMessage("OK"))
-    else say("Glaze twice.")
-    if (!enabled) bind()
-    const wiring = createMemoryJournalWiring({ identityPaths: paths })
-    await wiring.reconcileSession({ sessionManager: manager })
-    const rows = await wiring.journalFor(manager.getSessionId()).readEntries()
-    manager.dispose()
-    // then
-    const said = rows.flatMap((row) => (row.kind === "user" ? [row.text] : []))
-    expect(said).toEqual([...(to === "root" ? [] : ["Sort the clay."]), ...(kept ? ["Glaze twice."] : [])])
-    if (sameRun) expect(rows.map((row) => row.source_message_id)).not.toContain(off)
-  })
+      if (reset) manager.branch(target)
+      if (restart) pi = await connect()
+      await pi.dispatch("before_agent_start", {}, { sessionManager: manager })
+      if (edit) manager.appendMessage(assistantMessage("OK"))
+      else say("Glaze twice.")
+      if (!enabled) bind()
+      const wiring = createMemoryJournalWiring({ identityPaths: paths })
+      await wiring.reconcileSession({ sessionManager: manager })
+      const rows = await wiring.journalFor(manager.getSessionId()).readEntries()
+      manager.dispose()
+      // then
+      const said = rows.flatMap((row) => (row.kind === "user" ? [row.text] : []))
+      expect(said).toEqual([...(to === "root" ? [] : ["Sort the clay."]), ...(kept ? ["Glaze twice."] : [])])
+      if (sameRun) expect(rows.map((row) => row.source_message_id)).not.toContain(off)
+    },
+  )
 
   test.each(["rules", "facts", "reflection", "dream"])("only enabled messages reach the %s payload", async (path) => {
     // given
