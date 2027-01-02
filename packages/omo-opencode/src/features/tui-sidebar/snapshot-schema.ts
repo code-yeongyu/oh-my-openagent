@@ -13,6 +13,7 @@ const BACKGROUND_TASK_STATUS_VALUES = [
   "error",
   "cancelled",
   "interrupt",
+  "stop_unconfirmed",
 ] as const satisfies readonly BackgroundTaskStatus[]
 
 const AgentRowSchema = z.object({

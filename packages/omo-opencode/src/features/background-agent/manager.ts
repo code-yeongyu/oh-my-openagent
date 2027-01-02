@@ -316,13 +316,15 @@ export class BackgroundManager {
 
   private async abortSessionWithLogging(sessionID: string, reason: string): Promise<boolean> {
     try {
-      const aborted = await abortWithTimeout(this.client, sessionID)
-      if (!aborted) {
+      const result = await abortWithTimeout(this.client, sessionID)
+      // result is false for timed_out, true for aborted
+      // "failed" status comes from the SDK error path in abortWithTimeout
+      if (result === false) {
         log(`[background-agent] Session abort did not complete during ${reason}:`, {
           sessionID,
         })
       }
-      return aborted
+      return result
     } catch (error) {
       log(`[background-agent] Failed to abort session during ${reason}:`, {
         sessionID,
@@ -2994,7 +2996,7 @@ The task was re-queued on a fallback model after a retryable failure.
         resolvedModel: parentPromptContext.model,
       })
 
-      const isTaskFailure = task.status === "error" || task.status === "cancelled" || task.status === "interrupt"
+      const isTaskFailure = task.status === "error" || task.status === "cancelled" || task.status === "interrupt" || task.status === "stop_unconfirmed"
       const shouldReply = allComplete || isTaskFailure
 
       const shouldDeferNotification = await this.isSessionActive(task.parentSessionId)
