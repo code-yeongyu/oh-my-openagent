@@ -47,8 +47,8 @@ function normalize(payload) {
 
 const pause = Number(process.env.RELEASE_JOBS_RETRY_PAUSE_SECONDS ?? 2)
 let last = ""
-// A hanging answer must end the attempt: the guard reads this before every shipped build.
-const answerMs = Number(process.env.GITHUB_ANSWER_TIMEOUT_SECONDS ?? 60) * 1000
+// A hanging answer must end the attempt. A rerun reads two lists, three attempts each, in a job of five minutes.
+const answerMs = Number(process.env.GITHUB_ANSWER_TIMEOUT_SECONDS ?? 30) * 1000
 let complete = false
 for (let attempt = 1; attempt <= 3 && !complete; attempt += 1) {
   // One attempt of a release is about 150 kB, and the history holds every attempt: Node's default of 1 MiB is too small.

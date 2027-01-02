@@ -1,6 +1,16 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -71,7 +81,7 @@ function fixtureEnv(root: string) {
   })
 }
 
-function prepareFixture(root: string, published = false) {
+function prepareFixture(root: string, published = false, platform = PLATFORM) {
   const dir = join(root, "prepare")
   const payload = join(dir, "payload")
   const download = publishSteps("pack-platform").find((step) => step.uses?.startsWith("actions/download-artifact"))
@@ -88,21 +98,25 @@ function prepareFixture(root: string, published = false) {
   expect(download?.with).toMatchObject({ pattern: "binary-*", "merge-multiple": false, path: "payloads" })
   mkdirSync(join(dir, ".github/scripts"), { recursive: true })
   copyFileSync(join(workspace, helper), join(dir, helper))
-  const archive = join(dir, "payloads", `binary-${PLATFORM}`)
+  const archive = join(dir, "payloads", `binary-${platform}`)
   mkdirSync(archive, { recursive: true })
   mkdirSync(join(payload, "bin"), { recursive: true })
   writeFileSync(join(payload, "bin", "oh-my-opencode.js"), "#!/usr/bin/env node\n")
-  writeFileSync(join(payload, "package.json"), JSON.stringify({ name: `oh-my-opencode-${PLATFORM}`, version: VERSION }))
-  const checkoutDir = join(dir, "packages", "oh-my-opencode-" + PLATFORM)
+  writeFileSync(join(payload, "package.json"), JSON.stringify({ name: `oh-my-opencode-${platform}`, version: VERSION }))
+  const checkoutDir = join(dir, "packages", "oh-my-opencode-" + platform)
   cpSync(payload, checkoutDir, { recursive: true })
   writeFileSync(join(payload, "package.json"), JSON.stringify({ name: "archive-only" }))
-  const tar = spawnSync(
-    "tar",
-    ["-czf", join(archive, `binary-${PLATFORM}.tar.gz`), "-C", payload, "bin", "package.json"],
-    {
-      encoding: "utf8",
-    },
-  )
+  writeFileSync(join(payload, "extra"), "archive-only")
+  writeFileSync(join(payload, "bin", "extra"), "archive-only")
+  const contents = ["bin", "package.json", "extra"]
+  const tar = platform.startsWith("windows-")
+    ? spawnSync("zip", ["-qr", join(archive, `binary-${platform}.zip`), ...contents], {
+        cwd: payload,
+        encoding: "utf8",
+      })
+    : spawnSync("tar", ["-czf", join(archive, `binary-${platform}.tar.gz`), "-C", payload, ...contents], {
+        encoding: "utf8",
+      })
   if (tar.status !== 0) throw new Error(`artifact archive failed: ${tar.stderr}`)
   const pack = stepRun("pack-platform", "Pack smoked platform packages")
   const result = spawnSync("bash", ["-eo", "pipefail", "-c", pack], {
@@ -110,7 +124,7 @@ function prepareFixture(root: string, published = false) {
     env: {
       ...fixtureEnv(root),
       DRY_RUN: String(!published),
-      PLATFORMS: PLATFORM,
+      PLATFORMS: platform,
       DARWIN_SMOKE_RESULT: "success",
       ARM64_SMOKE_RESULT: "success",
       OPERATOR_DARWIN: "",
@@ -362,9 +376,29 @@ describe("platform publish step", () => {
   })
 })
 
+test.skipIf(POSIX_WORKFLOW_ONLY).each([PLATFORM, "windows-arm64"])(
+  "#given a %s archive with a foreign manifest and extra files #then the package holds only the checkout's files",
+  (platform) => {
+    const root = scratchRoot()
+    roots.push(root)
+    const { artifact } = prepareFixture(root, false, platform)
+    const tarball = readdirSync(artifact).find((name) => name.endsWith(".tgz")) ?? ""
+    const read = (...args: string[]) => spawnSync("tar", [...args], { cwd: artifact, encoding: "utf8" }).stdout
+    expect(read("-tzf", tarball).trim().split("\n").sort()).toEqual([
+      "package/bin/oh-my-opencode.js",
+      "package/package.json",
+    ])
+    expect(JSON.parse(read("-xOzf", tarball, "package/package.json"))).toMatchObject({
+      name: "oh-my-opencode-" + platform,
+      version: VERSION,
+    })
+  },
+)
+
 test("all twelve platform packages ship only bin, without pack or publish hooks", () => {
   const workflow = readFileSync(new URL("../.github/workflows/publish-platform.yml", import.meta.url), "utf8")
   const platforms = /^ +PLATFORMS: (.+)$/m.exec(workflow)?.[1]?.split(" ") ?? []
+  expect(platforms).toHaveLength(12)
   expect(new Set(platforms).size).toBe(12)
   for (const platform of platforms) {
     const manifest = JSON.parse(

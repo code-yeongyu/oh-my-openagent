@@ -3542,18 +3542,18 @@ jobs:
         run: |
           set -euo pipefail
           declare -A allowed=([omo-keychain-darwin-universal]=1 [omo-runtime-capabilities.json]=1)
-          # Partial reruns skip binaries already present on the release. Restore
-          # those original bytes before rebuilding the complete checksum set.
           for TARGET in darwin-arm64 darwin-x64 darwin-x64-baseline linux-x64 linux-x64-baseline linux-arm64 linux-x64-musl linux-x64-musl-baseline linux-arm64-musl windows-x64 windows-x64-baseline windows-arm64; do
             NAME="omo-${TARGET}"
             if [[ "$TARGET" == windows-* ]]; then NAME="${NAME}.exe"; fi
             allowed[$NAME]=1
           done
-          # Any other asset an earlier run built (e.g. omo-runtime-capabilities.json) is known only from
-          # what that run published: restore every SHA256SUMS entry this run did not build (RULING-77).
+          # A file this run did not build comes from the release only with the checksum an earlier run published for it
+          # (RULING-77). The list is read first: a failed read stops here and never counts as "no checksums yet".
           PRIOR="$(mktemp -d)"
           trap 'rm -rf "$PRIOR"' EXIT
-          if gh release download "v${VERSION}" --pattern SHA256SUMS --dir "$PRIOR"; then
+          PUBLIC="$(gh release view "v${VERSION}" --json assets --jq '.assets[] | select(.state == "uploaded") | .name')"
+          if grep -qxF SHA256SUMS <<<"$PUBLIC"; then
+            gh release download "v${VERSION}" --pattern SHA256SUMS --dir "$PRIOR"
             while read -r SUM NAME; do
               [[ "$SUM" =~ ^[0-9a-f]{64}$ && "$NAME" =~ ^omo-[a-zA-Z0-9.-]+$ ]] && [[ -v "allowed[$NAME]" ]] || exit 1
               if [ ! -f ".omo/release-binaries/$NAME" ]; then
@@ -3561,18 +3561,9 @@ jobs:
                 echo "$SUM  .omo/release-binaries/$NAME" | shasum -a 256 -c -
               fi
             done < "$PRIOR/SHA256SUMS"
-          else
-            echo "v${VERSION} has no SHA256SUMS yet: nothing beyond the canonical assets to restore"
-          fi
-          if [ ! -f .omo/release-binaries/omo-keychain-darwin-universal ]; then
-            [ ! -f "$PRIOR/SHA256SUMS" ] || { echo "::error::Missing prior checksum for the keychain helper"; exit 1; }
-            gh release download "v${VERSION}" --pattern omo-keychain-darwin-universal --dir .omo/release-binaries
           fi
           for NAME in "${!allowed[@]}"; do
-            if [ "$NAME" != omo-runtime-capabilities.json ] && [ ! -f ".omo/release-binaries/$NAME" ]; then
-              [ ! -f "$PRIOR/SHA256SUMS" ] || { echo "::error::Missing prior checksum for $NAME"; exit 1; }
-              gh release download "v${VERSION}" --pattern "$NAME" --dir .omo/release-binaries
-            fi
+            [ -f ".omo/release-binaries/$NAME" ] || { echo "::error::This run did not build $NAME and v${VERSION} has no checksum for it. Use 'Re-run failed jobs' of the run that built it; if that run's files are gone, a new version."; exit 1; }
           done
           ls -la .omo/release-binaries/
           # The release owns two checksum assets: one for 12 omo launchers plus the

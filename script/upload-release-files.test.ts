@@ -23,6 +23,8 @@ type World = {
   meanwhile?: Asset[]
   /** Uploads that end after their first file, like a 503 in the middle. */
   broken?: number
+  /** Uploads that never end after their first file. */
+  hanging?: number
   /** gh reports success although only the first file arrived. */
   lost?: boolean
   /** An answer of GitHub by address, instead of the real one. */
@@ -69,6 +71,7 @@ if (args[0] === "api") {
   names.forEach((name, index) => {
     if (index && world.broken) { world.broken -= 1; stop("HTTP 503") }
     if (index && world.lost) return
+    if (index && world.hanging) { world.hanging -= 1; save(); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30000) }
     const bytes = fs.readFileSync(name, "utf8")
     const digest = "sha256:" + crypto.createHash("sha256").update(bytes).digest("hex")
     world.assets.push({ id: 1000 + world.calls.length * 10 + index, name: path.basename(name), state: "uploaded", digest, bytes })
@@ -98,6 +101,7 @@ function upload(world: World, local: Record<string, string> = files) {
       GITHUB_REPOSITORY: "code-yeongyu/oh-my-openagent",
       GITHUB_ANSWER_TIMEOUT_SECONDS: "2",
       PUBLIC_FILE_TIMEOUT_SECONDS: "2",
+      UPLOAD_TIMEOUT_SECONDS: "2",
     },
   })
   const after: { assets: Asset[]; calls: string[] } = JSON.parse(readFileSync(join(root, "world.json"), "utf8"))
@@ -193,6 +197,13 @@ describe.skipIf(process.platform === "win32")("upload-release-files.mjs", () => 
   test("a file that gh only says it uploaded is uploaded again", () => {
     const run = upload({ assets: [], lost: true })
     expect(run.status, run.stderr).toBe(0)
+    expect(bytesOf(run.assets)).toEqual(files)
+  })
+
+  test("an upload that hangs is ended, and what it left out is uploaded again", () => {
+    const run = upload({ assets: [], hanging: 1 })
+    expect(run.status, run.stderr).toBe(0)
+    expect(run.uploads).toHaveLength(2)
     expect(bytesOf(run.assets)).toEqual(files)
   })
 

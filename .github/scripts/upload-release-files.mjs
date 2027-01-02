@@ -13,6 +13,8 @@ if (!tag || !files.length) throw Error("Usage: upload-release-files.mjs <tag> <f
 const releases = "repos/" + process.env.GITHUB_REPOSITORY + "/releases/"
 // A hanging answer must not hold the release. A public file is a few hundred MB.
 const answerMs = Number(process.env.GITHUB_ANSWER_TIMEOUT_SECONDS ?? 60) * 1000
+// An upload takes about a minute and the job has 30: three attempts and their comparisons fit.
+const uploadMs = Number(process.env.UPLOAD_TIMEOUT_SECONDS ?? 420) * 1000
 const downloadMs = Number(process.env.PUBLIC_FILE_TIMEOUT_SECONDS ?? 300) * 1000
 
 function github(...args) {
@@ -94,7 +96,7 @@ try {
     if (attempt > 3) throw Error("Still missing after three uploads, run this job again: " + missing.join(", "))
     for (const id of leftovers) github("-X", "DELETE", releases + "assets/" + id)
     // Without --clobber gh refuses a name that was taken in the meantime. The next comparison decides about that file.
-    const upload = spawnSync("gh", ["release", "upload", tag, ...missing], { stdio: "inherit" })
+    const upload = spawnSync("gh", ["release", "upload", tag, ...missing], { stdio: "inherit", timeout: uploadMs })
     if (upload.status !== 0)
       console.error("::warning::Upload " + attempt + " did not finish; reading the release again")
   }
