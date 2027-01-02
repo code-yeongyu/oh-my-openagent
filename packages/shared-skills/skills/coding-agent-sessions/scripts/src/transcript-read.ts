@@ -1,6 +1,7 @@
 // A bounded slice of one JSONL transcript: the first or last `maxBytes` bytes, cut to whole lines, each event with
 // its byte offset. A 500 MB transcript costs the same as a small one. Given the `path` of a row, nothing else is
-// read; given a `session` id, the selected sources are scanned first to find its file.
+// read; given a `session` id, the selected sources are scanned first to find its file. An agy DB is sliced step by
+// step as JSON lines, see `sliceAgyDb`.
 import { existsSync } from "node:fs"
 import { open } from "node:fs/promises"
 import { type Json, parseJson } from "./json.ts"
@@ -8,6 +9,7 @@ import { resolveOne, type ScopeInput } from "./ops.ts"
 import { fail, ok, type Ok, type OpError } from "./results.ts"
 import { childCounts, type SessionRow, toRow } from "./rows.ts"
 import type { Runtime } from "./runtime.ts"
+import { isAgyDbPath, sliceAgyDb } from "./sources/agy-db.ts"
 
 const DEFAULT_SLICE_BYTES = 32_768
 const MAX_SLICE_BYTES = 1_048_576
@@ -26,7 +28,8 @@ export type ReadResult =
       readonly session: SessionRow | null
       readonly path: string
       readonly from: "head" | "tail"
-      readonly range: { readonly start_byte: number; readonly end_byte: number; readonly file_bytes: number }
+      /** A cut agy DB slice has no known size: `file_bytes` is null, and a tail's offsets count back from the end. */
+      readonly range: { readonly start_byte: number; readonly end_byte: number; readonly file_bytes: number | null }
       readonly events: readonly SliceEvent[]
       readonly truncated: boolean
     }>
@@ -54,9 +57,9 @@ function sliceEvents(
   from: "head" | "tail",
 ): { readonly events: SliceEvent[]; readonly end: number; readonly first: number } {
   const { bytes, start, size } = window
-  let cursor = from === "tail" && start > 0 ? bytes.indexOf(10) + 1 : 0
-  if (from === "tail" && start > 0 && cursor === 0)
-    return { events: [], end: start + bytes.length, first: start + bytes.length }
+  const partialTail = from === "tail" && start > 0
+  let cursor = partialTail ? bytes.indexOf(10) + 1 : 0
+  if (partialTail && cursor === 0) return { events: [], end: start + bytes.length, first: start + bytes.length }
   const first = start + cursor
   const events: SliceEvent[] = []
   const decoder = new TextDecoder("utf-8", { fatal: false })
@@ -88,12 +91,12 @@ async function locate(input: ReadInput, runtime: Runtime): Promise<Target | OpEr
         `no file at ${input.path}`,
         "Take path from a current sessions.list or sessions.search row.",
       )
-    if (!input.path.endsWith(".jsonl")) return notJsonl(input.path)
+    if (!input.path.endsWith(".jsonl") && !isAgyDbPath(input.path)) return notJsonl(input.path)
     return { path: input.path, session: null }
   }
   const found = await resolveOne({ ...input, session: input.session ?? "" }, runtime)
   if ("kind" in found) return found
-  if (!found.path.endsWith(".jsonl")) return notJsonl(found.path)
+  if (!found.path.endsWith(".jsonl") && !isAgyDbPath(found.path)) return notJsonl(found.path)
   return { path: found.path, session: toRow(found, childCounts([found])) }
 }
 
@@ -116,6 +119,11 @@ export async function transcriptRead(input: ReadInput, runtime: Runtime): Promis
   const target = await locate(input, runtime)
   if ("kind" in target) return target
   const from = input.from ?? "tail"
+  if (isAgyDbPath(target.path)) {
+    const slice = sliceAgyDb(target.path, from, maxBytes)
+    if ("kind" in slice) return slice
+    return ok({ session: target.session, path: target.path, from, ...slice })
+  }
   const window = await readWindow(target.path, from, maxBytes)
   const { events, end, first } = sliceEvents(window, from)
   return ok({

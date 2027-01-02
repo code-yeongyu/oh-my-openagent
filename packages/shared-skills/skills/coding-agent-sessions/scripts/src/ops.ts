@@ -140,7 +140,8 @@ export async function sessionsGet(input: GetInput, runtime: Runtime): Promise<Ge
     )
   const scanned = await scanScope(input, runtime)
   if (scanned.kind === "error") return scanned
-  return ok(await getPayload(scanned.sessions, ids))
+  const payload = await getPayload(scanned.sessions, ids)
+  return "kind" in payload ? payload : ok(payload)
 }
 
 export async function resolveOne(

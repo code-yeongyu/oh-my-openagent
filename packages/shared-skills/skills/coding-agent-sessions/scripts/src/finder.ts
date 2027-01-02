@@ -14,6 +14,8 @@ import {
 import { parseStamp } from "./time.ts"
 import { userText } from "./transcript.ts"
 import type { Session } from "./types.ts"
+import { isAgyDbPath, readAgyDb } from "./sources/agy-db.ts"
+import type { OpError } from "./results.ts"
 
 export type SessionFilter = {
   readonly startMs: number | undefined
@@ -112,8 +114,9 @@ export type SessionDetail = {
 }
 export type GetPayload = { readonly count: number; readonly results: readonly SessionDetail[] }
 
-/** Every event of a JSONL transcript; a non-JSONL session gets its first and last prompt as synthetic user events. */
-async function events(item: Session): Promise<readonly Json[]> {
+/** JSONL or agy DB events; other non-JSONL stores expose their prompt edges as synthetic user events. */
+async function events(item: Session): Promise<readonly Json[] | OpError> {
+  if (item.platform === "agy" && isAgyDbPath(item.path)) return readAgyDb(item.path)
   if (item.path.endsWith(".jsonl")) {
     const rows: Json[] = []
     for await (const row of iterJsonl(item.path)) rows.push(row)
@@ -147,12 +150,13 @@ function promptEdges(item: Session, rows: readonly Json[]): { readonly first: st
 }
 
 /** Sessions whose id equals or starts with one of `ids`, each with its events and its children oldest first. */
-export async function getPayload(sessions: readonly Session[], ids: readonly string[]): Promise<GetPayload> {
+export async function getPayload(sessions: readonly Session[], ids: readonly string[]): Promise<GetPayload | OpError> {
   const counts = childCounts(sessions)
   const results: SessionDetail[] = []
   for (const item of sessions) {
     if (!ids.some((id) => item.id === id || item.id.startsWith(id))) continue
     const rows = await events(item)
+    if ("kind" in rows) return rows
     const { first, last } = promptEdges(item, rows)
     const row = toRow({ ...item, firstUserMessage: first, lastUserMessage: last }, counts)
     const children = [...sessions]

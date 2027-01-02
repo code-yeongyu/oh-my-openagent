@@ -106,7 +106,7 @@ describe("transcript.read", () => {
     const contents = result.events.map((event) => JSON.stringify(event.record))
     expect(contents.at(-1)).toContain("prompt number 39")
     expect(result.truncated).toBe(true)
-    expect(result.range.end_byte).toBe(result.range.file_bytes)
+    expect(result.range.file_bytes).toBe(result.range.end_byte)
     const file = await Bun.file(result.path).bytes()
     for (const event of result.events)
       expect(file[event.byte - 1] === undefined || file[event.byte - 1] === 10).toBe(true)
