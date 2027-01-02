@@ -2,7 +2,14 @@ import { LocalApiError, type RemoteAttach } from "@oh-my-opencode/device-service
 import { idShaped } from "@oh-my-opencode/thread-address-core"
 import { type Attachment, createAttachment } from "./attach"
 import { type ClientCore, ok, type RemoteClient } from "./client"
-import { engineErrorCode, failureFromError, incompleteEngineListing, nextActionFor, remoteFailure } from "./codes"
+import {
+  engineErrorCode,
+  failureFromError,
+  incompleteEngineListing,
+  nextActionFor,
+  remoteFailure,
+  NOT_LISTED,
+} from "./codes"
 import { DEADLINES, withinDeadline } from "./deadlines"
 import { attachAddressed } from "./port/device-service"
 import { budget, listingIncomplete, resolveRemoteDevice } from "./resolve"
@@ -112,7 +119,12 @@ function attachLocal(core: ClientCore, { device, session }: LocalSession, opts: 
     handleOf(device, session),
     (attach) =>
       withinDeadline(core.timers, { ...opts, signal }, DEADLINES.attachOpen, false, () =>
-        attach(open).catch((error: unknown) => engineAttachFailure(error, device)),
+        attach(open).catch(async (error: unknown) => {
+          if (!(error instanceof LocalApiError && error.code === "session_not_found"))
+            return engineAttachFailure(error, device)
+          const local = await core.localSessions()
+          return local?.missing(device, session, error.reason !== NOT_LISTED) ?? engineAttachFailure(error, device)
+        }),
       ),
     opening,
   )

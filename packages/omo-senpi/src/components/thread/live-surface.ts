@@ -1,8 +1,11 @@
 import { preparesMutation } from "../call-budget/call-deadline"
 import { ownDeviceOn } from "../remote/admin"
 import { createConnection } from "node:net"
+import { findTranscript } from "./wake/find-transcript"
+import { reopenParkedRow } from "./remote/reopen-parked"
+import type { RemoteThreadSurface } from "./remote/ports"
 import { existsSync, readFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { join, resolve } from "node:path"
 import { resolveThreadSocket } from "./live-surface-paths"
 import type { SenpiExtensionAPI } from "../../extension/types"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
@@ -212,8 +215,26 @@ export function createLiveThreadSurface(
 /** This device's own sessions for `openRemote()`, on this surface. */
 export const createOwnDevice = (
   engine: Parameters<typeof ownDeviceOn>[1],
-  ApiError: Parameters<typeof ownDeviceOn>[2],
-) => ownDeviceOn(createLiveThreadSurface, engine, ApiError)
+  errors: Parameters<typeof ownDeviceOn>[2],
+) => {
+  const sessions = join(engine?.agentDir ?? resolveAgentHome({ env: process.env }), "sessions")
+  const transcripts = (durableId: string) => findTranscript(sessions, durableId)
+  return {
+    ...ownDeviceOn({ liveSurface: createLiveThreadSurface, transcripts }, engine, errors),
+    // The holder finds the session by its durable id. The other fields of a listing row only describe it.
+    reopenParked: (remote: RemoteThreadSurface, device: string, durable_id: string) =>
+      reopenParkedRow(remote, {
+        device,
+        session_id: durable_id,
+        durable_id,
+        title: "",
+        project: "",
+        path: "",
+        state: "ended",
+        updated_ms: 0,
+      }),
+  }
+}
 export { createServiceAliasRegistry } from "./remote/alias-registry"
 export { remoteClient, remoteSessionsPort } from "../remote/index"
 export { createCliRemoteSurface } from "./remote/cli-remote-surface"

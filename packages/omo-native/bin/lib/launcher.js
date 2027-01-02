@@ -22,6 +22,7 @@ import { packageRoot, releaseBanner, updateTarget } from "./package-paths.js"
 import { isSelfUpdate } from "./update-args.js"
 import { readSetupSuggestionCache, spawnSetupSuggestionRefresh } from "./setup-detect-cache.js"
 import { refuseRetiredCommand } from "./retired-command.js"
+import { useShippedShell } from "./windows-shell.js"
 
 // A memory-sync launch reaches the engine through this entry, which claims before senpi's CLI loads (#11997).
 const ENGINE_BOOT_ENTRY = join(packageRoot, "bin", "lib", "engine-boot.js")
@@ -44,6 +45,7 @@ async function bootsWithMemorySyncClaim(args, env) {
 
 async function spawnSenpi(args, withExtension, captureStdout = false, operatorAgentDir = undefined) {
   const senpi = preparedSenpi()
+  await useShippedShell(loadEngine)
   const finalArgs = withExtension ? ["--extension", join(packageRoot, "plugin"), ...args] : args
   const engineEnv = senpiEnvironment(senpi.packageRoot)
   const env = operatorAgentDir === undefined ? engineEnv : withPinnedColdStart(engineEnv, operatorAgentDir)
@@ -153,6 +155,7 @@ export async function runLauncher(args = process.argv.slice(2)) {
     return
   }
   if (command === "thread") {
+    await useShippedShell(loadEngine)
     const [{ runThreadCommand }, { engineHostCall }] = await Promise.all([
       import("./thread.js"),
       import("./engine-host-call.js"),
@@ -173,6 +176,7 @@ export async function runLauncher(args = process.argv.slice(2)) {
   // The daemon is the engine's to run; omo only supplies the launch spec, the task settings from
   // the omo config (daemon-config.js), and an exit code the caller can branch on.
   if (command === "daemon") {
+    await useShippedShell(loadEngine)
     const [{ runDaemonCommand }, { engineHostCall, waitingEngineHostCall }] = await Promise.all([
       import("./daemon.js"),
       import("./engine-host-call.js"),
@@ -260,6 +264,12 @@ export async function runLauncher(args = process.argv.slice(2)) {
     }
   }
   await spawnSenpi(args, true)
+}
+
+/** The engine's module; an install without one is reported in omo's own words first. */
+async function loadEngine() {
+  preparedSenpi()
+  return import("@code-yeongyu/senpi")
 }
 
 async function observeProductHost(socket, timeout, options) {

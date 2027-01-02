@@ -6,6 +6,7 @@
 
 import {
   adoptExternalEdits,
+  isAgreementLog,
   createLockRecord,
   memoryWriterLockPath,
   parseMemoryFile,
@@ -25,6 +26,7 @@ import {
   type MemoryCommandDeps,
   type MemoryCommandIdentity,
 } from "./types"
+import { visibleStatus } from "./memfs-shared"
 import { LAZY_MEMORY_COMMANDS, type MemoryCommandPort } from "./metadata"
 
 function isSystemMarkdown(path: string): boolean {
@@ -109,7 +111,9 @@ export function registerMemoryCommand(pi: MemoryCommandPort, deps: MemoryCommand
 
       const porcelain = (await repo.status()).split(/\r?\n/).filter((line) => line.trim().length > 0)
       const paths = await repo.lsTree(head)
-      const externalPaths = paths.filter((path) => !isSystemMarkdown(path) && !isSkillPath(path))
+      const externalPaths = paths.filter(
+        (path) => !isAgreementLog(path) && !isSystemMarkdown(path) && !isSkillPath(path),
+      )
 
       const lines = [
         `# Memory: ${identity.identity}`,
@@ -122,7 +126,7 @@ export function registerMemoryCommand(pi: MemoryCommandPort, deps: MemoryCommand
       ]
 
       if (porcelain.length > 0) {
-        lines.push("", "## Uncommitted changes", ...porcelain)
+        lines.push("", "## Uncommitted changes", ...porcelain.filter(visibleStatus))
       }
 
       return respond(ctx, lines.join("\n"))

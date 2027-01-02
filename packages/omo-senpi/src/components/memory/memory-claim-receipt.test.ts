@@ -17,6 +17,8 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rmEfaultTolerant(root)))
 })
 
+const typedInput = { type: "message", inputAttribution: "user", inputUnchanged: true } as const
+
 // The #10488 transcript: the user asked for a review, the agent suggested removals.
 const TRANSCRIPT = [
   {
@@ -25,7 +27,7 @@ const TRANSCRIPT = [
     data: { version: 1, sessionId: "s", priorUserTurns: 2, sessionBaselineTurns: 0 },
   },
   {
-    type: "message",
+    ...typedInput,
     message: {
       role: "user",
       content: [{ type: "text", text: "Review the site plugins and tell me which look unused." }],
@@ -35,7 +37,7 @@ const TRANSCRIPT = [
     type: "message",
     message: { role: "assistant", content: [{ type: "text", text: "I suggest removing plugins X and Y." }] },
   },
-  { type: "message", message: { role: "user", content: [{ type: "text", text: "Yes delete it." }] } },
+  { ...typedInput, message: { role: "user", content: [{ type: "text", text: "Yes delete it." }] } },
 ]
 
 async function dispatchMemoryCall(
@@ -110,7 +112,7 @@ describe("memory tool claim receipts", () => {
     const branch = [
       TRANSCRIPT[0],
       { type: "message", message: { role: "assistant", content: [{ type: "text", text: "Want a summary first?" }] } },
-      { type: "message", message: { role: "user", content: [{ type: "text", text: "ok" }] } },
+      { ...typedInput, message: { role: "user", content: [{ type: "text", text: "ok" }] } },
       {
         type: "message",
         message: { role: "assistant", content: [{ type: "text", text: "I suggest removing plugins X and Y." }] },
@@ -127,7 +129,7 @@ describe("memory tool claim receipts", () => {
         type: "message",
         message: { role: "assistant", content: [{ type: "text", text: "Proposal A: remove plugin X." }] },
       },
-      { type: "message", message: { role: "user", content: [{ type: "text", text: "ok" }] } },
+      { ...typedInput, message: { role: "user", content: [{ type: "text", text: "ok" }] } },
       {
         type: "message",
         message: { role: "assistant", content: [{ type: "text", text: "Proposal B: also remove plugin Y." }] },
@@ -148,8 +150,8 @@ describe("memory tool claim receipts", () => {
         type: "message",
         message: { role: "assistant", content: [{ type: "text", text: "Proposal A: remove plugin X." }] },
       },
-      { type: "message", message: { role: "user", content: [{ type: "image", data: "", mimeType: "image/png" }] } },
-      { type: "message", message: { role: "user", content: [{ type: "text", text: "ok" }] } },
+      { ...typedInput, message: { role: "user", content: [{ type: "image", data: "", mimeType: "image/png" }] } },
+      { ...typedInput, message: { role: "user", content: [{ type: "text", text: "ok" }] } },
     ]
     const provenance = await dispatchMemoryCall({ reason: "save", source: "user", user_quote: "ok" }, branch)
     expect(provenance["claim"]).toEqual({ source: "agent", downgraded: true })
@@ -162,7 +164,7 @@ describe("memory tool claim receipts", () => {
         type: "message",
         message: { role: "assistant", content: [{ type: "text", text: "Proposal A: remove plugin X." }] },
       },
-      { type: "message", message: { role: "user", content: [{ type: "text", text: "ok" }] } },
+      { ...typedInput, message: { role: "user", content: [{ type: "text", text: "ok" }] } },
     ]
     const provenance = await dispatchMemoryCall({ reason: "save", source: "user", user_quote: "ok" }, branch)
     expect(provenance["claim"]).toEqual({

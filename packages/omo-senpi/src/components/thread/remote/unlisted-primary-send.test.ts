@@ -12,12 +12,14 @@ function scenario(
   keys: readonly string[],
   writeOutcome?: RemoteCommandOutcome,
   liveListing = false,
+  ended = false,
 ) {
   const key = "reopened-key"
   const a = account({
     live: liveListing ? [B_ROW.session_id, key] : [key],
     relayKeys: new Map([["dur-on-b", key]]),
     unlistedReason: "route_unlisted",
+    rowState: ended ? "ended" : undefined,
     promptOutcome: writeOutcome,
     admitOutcome: writeOutcome,
   })
@@ -80,6 +82,14 @@ for (const api of ["sdk", "tool"] as const)
       },
     )
 
+    // #18385: the list lags behind a reopen made elsewhere, and the first engine truthfully only has the file.
+    test("a row that reads ended is delivered where a second engine runs it", async () => {
+      const w = scenario(api, "disk-only", ["disk-only", "owner"], undefined, false, true)
+      expect(await w.send()).toMatchObject({ kind: "ok", thread: "dur-on-b", delivery: { kind: "new_turn" } })
+      expect(w.lookups).toStrictEqual(["primary", "disk-only", "owner"])
+      expect(w.accepted).toHaveLength(1)
+    })
+
     test("no listed owner prevents delivery", async () => {
       const w = scenario(api, "no_primary_endpoint", [])
       expect(await w.send()).toMatchObject({ kind: "error" })
@@ -90,7 +100,7 @@ for (const api of ["sdk", "tool"] as const)
     test.each([undefined, "denied"])("discovery stops at an authorization refusal: %s", async (endpoint) => {
       const w = scenario(api, endpoint === undefined ? "capability_missing" : "route_unlisted", ["denied", "owner"])
       expect(await w.send()).toMatchObject({ kind: "error", error: { code: "scope_denied" } })
-      expect(w.lookups).toStrictEqual(endpoint === undefined ? ["primary"] : ["primary", endpoint])
+      expect(w.lookups).toStrictEqual(endpoint === undefined ? ["primary"] : ["primary", endpoint, "owner"])
       expect(w.ownerWrites()).toEqual([])
     })
 

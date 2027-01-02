@@ -51,6 +51,8 @@ export type ContractHostOptions = {
    * already holds them, as the engine takes it before it writes the marker and the answer (get-snapshot.js).
    */
   readonly beforeSnapshot?: readonly Frame[]
+  /** Records written between the marker and the snapshot's answer: the snapshot does not hold them. */
+  readonly afterMarker?: readonly Frame[]
   /** The session's status in a `subscribe_sessions` snapshot ("idle" by default). */
   readonly subscribeStatus?: string
   /** Records written right behind the `subscribe_sessions` answer, before the client could read its snapshot. */
@@ -459,8 +461,8 @@ export async function withContractHost(
             continue
           }
           // senpi modes/rpc/get-snapshot.js: the newest `tail` entries (100 by default), history_truncated when older ones
-          // remain, next_before the oldest one sent; connection-handler.js writes the marker on every routed connection
-          // (each of this host's is), after what the snapshot already holds and before the answer.
+          // remain, next_before the oldest one sent; connection-handler.js writes the marker to a connection that
+          // subscribed, after what the snapshot already holds and before the answer.
           if (frame.type === "get_snapshot") {
             const tail = frame.tail ?? 100
             if (!(typeof tail === "number" && Number.isSafeInteger(tail) && tail >= 0)) {
@@ -473,7 +475,10 @@ export async function withContractHost(
             const markerId = randomUUID()
             for (const record of options.beforeSnapshot ?? [])
               client.write(`${JSON.stringify({ ...record, sessionId: "rpc-1" })}\n`)
-            client.write(`${JSON.stringify({ type: "snapshot_marker", markerId, sessionId: "rpc-1" })}\n`)
+            if (subscribers.has(client))
+              client.write(`${JSON.stringify({ type: "snapshot_marker", markerId, sessionId: "rpc-1" })}\n`)
+            for (const record of options.afterMarker ?? [])
+              client.write(`${JSON.stringify({ sessionId: "rpc-1", ...record })}\n`)
             respond(frame, {
               state: { sessionId: "rpc-1", isStreaming: false, pendingDialogs: [] },
               entries,

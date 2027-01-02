@@ -446,7 +446,7 @@ export function createRelayTransport(
     // The row as a caller addresses it (its thread id, else <device id>/<listing key>); locate reads the thread id itself.
     const thread = rowKey(listed)
     const details = { device: listed.device, thread }
-    const looked = await holderLookup(remote, listed)
+    const looked = await holderLookup(remote, listed, true)
     if (!("view" in looked)) return looked
     const { view, retirement } = looked
     // omo#15268: the holder's engine retired it (a close from any device): it takes no delivery, here as there.
@@ -465,7 +465,7 @@ export function createRelayTransport(
       const wakeable = parked !== undefined ? view === "on_disk" : listed.state === "ended"
       if (wakeable && (await remote.sessions.canWake?.()) === true) return { row: listed, ended: true }
       // omo#14799: with no wake path, the parked session is reopened on its device and sent to there.
-      const reopened = await reopenParkedRow(remote, listed, view)
+      const reopened = await reopenParkedRow(remote, listed)
       if ("row" in reopened) return { row: reopened.row, ended: false }
       if (reopened.result.kind === "error") return reopened.result
       return fail("relay.reopen_no_row", { device: listed.device, thread }, details)

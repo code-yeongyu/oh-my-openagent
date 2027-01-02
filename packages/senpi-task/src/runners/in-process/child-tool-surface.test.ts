@@ -4,6 +4,9 @@ import { Type } from "typebox"
 import type { CreateAgentSessionOptions, SessionManager, ToolDefinition } from "@code-yeongyu/senpi"
 
 import { DEFAULT_CATEGORIES } from "../../category"
+import { BUILTIN_AGENTS, CURATED_READONLY_AGENT_NAMES } from "../../agents/builtin"
+import { agentToolPolicy } from "../../agents/agent-tool-policy"
+import { mapOmoConfigAgents } from "../../agents/omo-config-agents"
 import { childEffectiveToolNames, escalatingHostTools } from "../../kernel-tools/nested-host-scope"
 import { resolveKernelToolGrant } from "../../kernel-tools/resolve"
 import { fakeKernelTools } from "./__fixtures__/kernel-tools-fakes"
@@ -126,5 +129,56 @@ describe("child tool surface is one list", () => {
 
     expect(escalating).toContain("synthetic_write")
     expect(resolved).toMatchObject({ kind: "denied", code: "tools_unavailable" })
+  })
+})
+
+describe("curated agents' restricted tool under its old and new name (#18356)", () => {
+  const parent = [tool("bash"), tool("gh_curl"), tool("web_search")]
+
+  for (const agent of CURATED_READONLY_AGENT_NAMES) {
+    test.each([
+      ["no override", {}, true],
+      ["tools allowing bash", { tools: { read: true, bash: true } }, true],
+      ["tools allowing gh_curl", { tools: { read: true, gh_curl: true } }, true],
+      ["tools allowing neither", { tools: { read: true } }, false],
+      ["tools denying bash", { tools: { read: true, gh_curl: true, bash: false } }, false],
+      ["disallowed_tools naming bash", { disallowed_tools: ["bash"] }, false],
+      ["disallowed_tools naming gh_curl", { disallowed_tools: ["gh_curl"] }, false],
+    ])(
+      `#given ${agent} with %s in user settings #when its tools are installed #then gh_curl follows the policy and the shell stays excluded`,
+      (_name, config, expected) => {
+        // given / when
+        const definition = { ...BUILTIN_AGENTS[agent], ...mapOmoConfigAgents({ agents: { [agent]: config } })[agent] }
+        const options = buildChildSessionOptions({
+          spec: { ...spec(agentToolPolicy(definition)), agentType: agent },
+          sessionManager: {} as SessionManager,
+          sharedParentTools: parent,
+          uiOnlyToolNames: [],
+        })
+
+        // then
+        const installed = runnerInstalled(options)
+        expect(installed.includes("gh_curl")).toBe(expected)
+        expect(installed).not.toContain("bash")
+        expect(options.excludeTools).toContain("bash")
+        if (agentToolPolicy(definition).toolDenylist?.includes("bash"))
+          expect(options.excludeTools).toContain("gh_curl")
+      },
+    )
+  }
+
+  test("#given a parent tool that happens to be named gh_curl #when a curated child is built #then only omo's restricted tool carries that name", () => {
+    // given / when
+    const options = buildChildSessionOptions({
+      spec: { ...spec(), agentType: "explore" },
+      sessionManager: {} as SessionManager,
+      sharedParentTools: parent,
+      uiOnlyToolNames: [],
+    })
+
+    // then
+    const named = (options.customTools ?? []).filter((entry) => entry.name === "gh_curl")
+    expect(named).toHaveLength(1)
+    expect(named).not.toContain(parent[1])
   })
 })

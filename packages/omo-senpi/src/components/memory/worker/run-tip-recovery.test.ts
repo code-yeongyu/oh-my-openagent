@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync } from "node:fs"
-import { writeFile } from "node:fs/promises"
+import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import { readMemoryReceipts } from "@oh-my-opencode/memory-core"
+import { deliverDreamBudgetMiss, readMemoryReceipts } from "@oh-my-opencode/memory-core"
 
+import { estimateSystemTokens } from "../commands/tokens"
+import { readReflectionCompletion } from "./completion-records"
 import { readRunJson, writeRunJsonAtomic } from "./run-artifacts"
 import type { ReservationRunLedger } from "./reservation-run-ledger"
 import { reconcileReflectionRuns } from "./run-reconciliation"
@@ -30,11 +32,17 @@ const CLEAN_EXIT = {
 
 type Item = Awaited<ReturnType<typeof fixture>>
 
-async function deadSupervisorRun(childExit: unknown): Promise<Item> {
-  const item = await fixture()
-  await commitOrphanWorktree(item)
+async function deadSupervisorRun(childExit: unknown, refused?: "dream" | "reflection"): Promise<Item> {
+  const item = await fixture(refused === "dream" ? "dream" : "step-count")
+  if (refused === undefined) await commitOrphanWorktree(item)
+  else {
+    const text =
+      refused === "dream" ? "---\ndescription: Base\n---\n" : "---\ndescription: One\ndescription: Two\n---\nbase\n"
+    await writeFile(join(item.worktree.dir, "system/base.md"), text)
+  }
   await writeRunJsonAtomic(join(item.runDir, "ledger.json"), {
     ...item.ledger,
+    ...(refused === "dream" ? { origin: "pressure", systemTokenBudget: 2, systemTokenTarget: 1 } : {}),
     attempt: 1,
     startedAt: STARTED_AT,
     launching: false,
@@ -92,6 +100,75 @@ describe("tip recovery after a dead supervisor", () => {
     expect(existsSync(join(item.identity.paths.repo, "system", "orphan.md"))).toBe(true)
     expect(await events(item)).toEqual(["recovered", "merged"])
   }, 30_000)
+
+  test.each(["before", "during"])(
+    "#given a clean automatic dream exit #when dreams turn off %s recovery validation #then discard it without a budget miss",
+    async (when) => {
+      let checks = 0
+      const { identity, repo, ledger, store, runDir } = await deadSupervisorRun(CLEAN_EXIT, "dream")
+      const disabled: string[] = []
+      await reconcileReflectionRuns({
+        identity,
+        reservation: store,
+        now: () => HARD_DEADLINE_AT + 60_000,
+        getPidLiveness: () => "dead",
+        automaticDream: {
+          disabled: () => when === "before" || ++checks > 1,
+          warnHeld: () => {
+            throw new Error("Unexpected hold")
+          },
+          logDisabled: (id) => disabled.push(id),
+        },
+      })
+      expect(await readRunJson(join(runDir, "final.json"))).toMatchObject({
+        outcome: "no_changes",
+        reason: "stale_dream",
+      })
+      expect(await repo.head()).toBe(ledger.baseSha)
+      expect((await store.readState()).active).toBeUndefined()
+      expect(disabled).toEqual([ledger.runId])
+      expect((await readMemoryReceipts(identity.paths.runtime, {})).receipts).toContainEqual(
+        expect.objectContaining({ runId: ledger.runId, event: "no_changes", reason: "stale_dream" }),
+      )
+      const misses: unknown[] = []
+      await deliverDreamBudgetMiss(identity.paths, (miss) => {
+        misses.push(miss)
+      })
+      expect(misses).toHaveLength(0)
+    },
+  )
+
+  test.each(["dream", "reflection"] as const)(
+    "#given a clean %s exit with every edit refused #when the supervisor stops before saving the outcome #then recovery reports the refusal",
+    async (kind) => {
+      // given
+      const item = await deadSupervisorRun(CLEAN_EXIT, kind)
+      const { identity, repo, ledger, store } = item
+      const path = "system/base.md"
+      const original = await readFile(join(repo.dir, path), "utf8")
+      const { totalTokens } = await estimateSystemTokens(repo.dir)
+      if (kind === "dream") expect(totalTokens).toBeGreaterThan(2)
+
+      // when
+      const results = await reconcile(item)
+
+      // then
+      expect(results).toEqual([{ runId: ledger.runId, outcome: "no_changes" }])
+      expect(await repo.head()).toBe(ledger.baseSha)
+      expect(await readFile(join(repo.dir, path), "utf8")).toBe(original)
+      expect((await store.readState()).active).toBeUndefined()
+      const completion = await readReflectionCompletion(join(identity.paths.reflection, "completions"), ledger.runId)
+      expect(completion).toMatchObject({ outcome: "no_changes", droppedCount: 1, droppedPaths: [path] })
+      if (kind === "dream") {
+        expect(completion?.reason).toBe("budget_not_met")
+        const misses: unknown[] = []
+        await deliverDreamBudgetMiss(identity.paths, (miss) => {
+          misses.push(miss)
+        })
+        expect(misses).toMatchObject([{ totalTokens, targetTokens: 1, at: CLEAN_EXIT.finishedAt }])
+      }
+    },
+  )
 
   test.each([
     ["no exit record", undefined],

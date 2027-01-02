@@ -6,6 +6,7 @@ import type { SyncOperationAuthority } from "../operation-authority"
 import type { GenesisBridge } from "../genesis/bridge.ts"
 import type { RevocationView } from "./revocation-view.ts"
 import type { RecoverySessionBridge } from "../recovery/ports.ts"
+import type { SyncKeyOperations } from "./key-operations.ts"
 export type { SyncOperationAuthority } from "../operation-authority"
 
 /** Public selected-account identity. Credentials and private key material have no fields here. */
@@ -20,6 +21,8 @@ export interface DesktopSyncDescriptor {
    * in-app intent). A desktop that advertises `phraseRecover` without it predates that guard; absent means not guarded.
    */
   readonly ceremonyIntent?: "enforced"
+  /** Whether this process serves the key operations of the signed device list; absent means no. */
+  readonly deviceListKeys?: "supported"
   readonly rpId: string | null
   readonly userName: string | null
   readonly serviceOrigin: string
@@ -57,11 +60,13 @@ export interface DesktopSyncOperation {
    * advertise `phraseRecover`. `report` receives the closed code of a reply that did not decode, never the reply.
    */
   readonly recovery?: (report: (code: "bridge_result_invalid") => void) => RecoverySessionBridge
+  /** The device-list key operations, bound to this operation's handle; absent where the descriptor does not advertise them. */
+  readonly keys?: SyncKeyOperations
   devices(): Promise<readonly SyncDevice[]>
   close(): Promise<void>
 }
 
-export interface DesktopSyncAccount extends Omit<DesktopSyncOperation, "close" | "genesis" | "recovery"> {
+export interface DesktopSyncAccount extends Omit<DesktopSyncOperation, "close" | "genesis" | "recovery" | "keys"> {
   readonly kind: "desktop"
   readonly descriptor: DesktopSyncDescriptor
   readonly signal: AbortSignal

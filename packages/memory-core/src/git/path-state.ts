@@ -67,6 +67,11 @@ export class GitPathStateStore {
     const normalized = normalizeGitPath(path)
     return this.hashBlob([...(write ? ["-w"] : []), `--path=${normalized}`, "--stdin"], content)
   }
+  async readBlobBytes(oid: string): Promise<Buffer> {
+    assertOid(oid)
+    const data = await this.git(["cat-file", "blob", oid])
+    return data.stdoutBytes ?? Buffer.from(data.stdout)
+  }
   async readBlob(oid: string): Promise<string> {
     assertOid(oid)
     return (await this.git(["cat-file", "blob", oid])).stdout
@@ -99,7 +104,7 @@ export class GitPathStateStore {
   async writeWorktree(path: string, identity: GitWorktreeFileIdentity): Promise<void> {
     const normalized = normalizeGitPath(path)
     assertWorktreeIdentity(identity)
-    await writeWorktreeFile(this.dir, normalized, await this.readBlob(identity.oid), identity.mode, false)
+    await writeWorktreeFile(this.dir, normalized, await this.readBlobBytes(identity.oid), identity.mode, false)
   }
   async writeWorktreeIfIdentity(
     path: string,
@@ -112,7 +117,7 @@ export class GitPathStateStore {
       if ((await this.captureWorktree(normalized)).kind !== "missing") return false
       if (next.kind === "missing") return true
       assertWorktreeIdentity(next)
-      return writeWorktreeFile(this.dir, normalized, await this.readBlob(next.oid), next.mode, true)
+      return writeWorktreeFile(this.dir, normalized, await this.readBlobBytes(next.oid), next.mode, true)
     }
     const moved = await moveWorktreeFile(this.dir, normalized)
     if (moved === undefined) return false
@@ -139,7 +144,13 @@ export class GitPathStateStore {
         return removed === true
       }
       assertWorktreeIdentity(next)
-      const published = await writeWorktreeFile(this.dir, normalized, await this.readBlob(next.oid), next.mode, true)
+      const published = await writeWorktreeFile(
+        this.dir,
+        normalized,
+        await this.readBlobBytes(next.oid),
+        next.mode,
+        true,
+      )
       await discardMovedWorktreeFile(moved)
       return published
     } catch (error) {

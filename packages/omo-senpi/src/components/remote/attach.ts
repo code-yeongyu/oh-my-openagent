@@ -116,6 +116,17 @@ export function pendingRequestOf(request: JsonObject, requestId: string): Pendin
         return label === undefined ? [] : [label]
       })
     : undefined
+  const ids = request["optionIds"]
+  // Ids that repeat, or do not match the options one to one, tell no choice from another.
+  const optionIds =
+    Array.isArray(ids) &&
+    new Set(ids).size === ids.length &&
+    Array.isArray(choices) &&
+    ids.length === choices.length &&
+    ids.length === options?.length
+      ? ids.flatMap((id) => text(id) ?? [])
+      : []
+  const placeholder = text(request["placeholder"])
   const message = text(first === undefined ? request["message"] : first["question"])
   const toolCallId = text(request["toolCallId"])
   const deadline = request["deadlineAtMs"]
@@ -125,6 +136,8 @@ export function pendingRequestOf(request: JsonObject, requestId: string): Pendin
     title: text(first === undefined ? request["title"] : first["header"]) ?? "",
     ...(message === undefined ? {} : { message }),
     ...(options === undefined || options.length === 0 ? {} : { options }),
+    ...(optionIds.length === 0 || optionIds.length !== options?.length ? {} : { option_ids: optionIds }),
+    ...(placeholder === undefined ? {} : { placeholder }),
     ...(request["secret"] === true ? { secret: true } : {}),
     ...(toolCallId === undefined ? {} : { tool_call_id: toolCallId }),
     ...(typeof deadline === "number" ? { deadline_at_ms: deadline } : {}),
@@ -347,9 +360,25 @@ export function createAttachment(core: ClientCore, attached: RemoteAttach, threa
     events.end()
   })
 
-  const command: AttachHandle["command"] = async (rpc) =>
-    refusedForThePerson(rpc, dialogs.current()) ??
-    withinDeadline(core.timers, undefined, DEADLINES.drive, true, async () => ok(await attached.command(rpc)))
+  const command: AttachHandle["command"] = async (rpc, opts) => {
+    const refused = refusedForThePerson(rpc, dialogs.current())
+    if (refused) return refused
+    let commandId: string | undefined
+    const result = await withinDeadline(core.timers, opts, DEADLINES.drive, true, async () =>
+      ok(
+        await attached.command(rpc, {
+          waitMs: opts?.deadlineMs,
+          signal: opts?.signal,
+          onCommandId: (id) => {
+            commandId = id
+          },
+        }),
+      ),
+    )
+    return result.kind === "error" && result.code === "timeout" && commandId !== undefined
+      ? { ...result, command_id: commandId }
+      : result
+  }
 
   const handle: AttachHandle = {
     get snapshot(): SnapshotBody {
@@ -358,9 +387,9 @@ export function createAttachment(core: ClientCore, attached: RemoteAttach, threa
     },
     events: events.stream,
     command,
-    read: (page) =>
-      withinDeadline(core.timers, undefined, DEADLINES.observeRead, false, async () =>
-        attached.read(page).then(ok, readFailureFromError),
+    read: (page, opts) =>
+      withinDeadline(core.timers, opts, DEADLINES.observeRead, false, async () =>
+        attached.read({ ...page, waitMs: opts?.deadlineMs, signal: opts?.signal }).then(ok, readFailureFromError),
       ),
     // The endpoint server is the caller's (RemoteClientDeps.serveAttach): it is a net server, and `omo remote`'s
     // local-only graph reaches no network but the local API transport (#13440).

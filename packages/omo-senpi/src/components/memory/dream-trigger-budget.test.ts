@@ -2,12 +2,7 @@ import { expect, spyOn, test } from "bun:test"
 import { readFile, readdir, writeFile, symlink, lstat } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import * as fs from "@oh-my-opencode/memory-core/fs"
-import {
-  createNodeGitExec,
-  deliverDreamBudgetMiss,
-  GitMemoryRepo,
-  recordDreamBudgetMiss,
-} from "@oh-my-opencode/memory-core"
+import { createNodeGitExec, deliverDreamBudgetMiss, recordDreamBudgetMiss } from "@oh-my-opencode/memory-core"
 import { fixture, NOW_MS } from "./dream-trigger.test-support"
 import { budgetFixture, note } from "./dream-trigger-budget.test-support"
 
@@ -111,20 +106,21 @@ test("#given delayed finalization #when recording the miss #then its time is the
 test("#given a reachable tip without a receipt #when recovery sees newer HEAD #then that tree stays eligible", async () => {
   // given
   const f = await budgetFixture()
+  const dream = note(100) + "Test the installer.\n"
+  const newer = dream + "Review the release notes.\n"
   await f.check()
   // when
-  const result = await f.finish(async (dir) => {
-    const child = new GitMemoryRepo({ dir, agentId: "test" })
-    await writeFile(join(dir, "system/100.md"), note(110))
-    await child.commitWrite(["system/100.md"], "update note", { agentId: "test", authorName: "Test" })
-    const tip = await child.head()
-    if (!tip) throw new Error("Missing tip")
+  const result = await f.finish(async (dir, validatedTip) => {
+    await writeFile(join(dir, "system/100.md"), dream)
+    const tip = await validatedTip()
     const merge = await createNodeGitExec().run(["merge", "--ff-only", tip], { cwd: f.paths.repo, timeoutMs: 5000 })
     if (merge.code) throw new Error(merge.stderr)
-    await f.commit("system/100.md", note(120))
+    await f.commit("system/100.md", newer)
   })
   // then
   expect(result?.outcome).toBe("merged")
+  expect(result?.reason).toBeUndefined()
+  expect(await f.repo.show("HEAD", "system/100.md")).toBe(newer)
   f.advance(2)
   expect(await f.check()).toMatchObject({ fired: true })
   expect(fs.existsSync(f.history)).toBe(false)
@@ -133,17 +129,19 @@ test("#given a reachable tip without a receipt #when recovery sees newer HEAD #t
 test("#given a concurrent system writer #when the dream merges cleanly #then the combined tree stays eligible", async () => {
   // given
   const f = await budgetFixture()
+  const dream = note(100) + "Test the installer.\n"
+  const writer = note(200) + "Watch the release queue.\n"
   await f.check()
   // when
   const result = await f.finish(async (dir) => {
-    await writeFile(join(dir, "system/100.md"), note(119))
-    await f.commit("system/200.md", note(219))
+    await writeFile(join(dir, "system/100.md"), dream)
+    await f.commit("system/200.md", writer)
   })
   // then
   expect(result?.outcome).toBe("merged")
   expect(result?.reason).toBeUndefined()
-  expect(await f.repo.show("HEAD", "system/100.md")).toBe(note(119))
-  expect(await f.repo.show("HEAD", "system/200.md")).toBe(note(219))
+  expect(await f.repo.show("HEAD", "system/100.md")).toBe(dream)
+  expect(await f.repo.show("HEAD", "system/200.md")).toBe(writer)
   expect(fs.existsSync(f.history)).toBe(false)
   expect((await f.pressure()).status).toBe("active")
 })

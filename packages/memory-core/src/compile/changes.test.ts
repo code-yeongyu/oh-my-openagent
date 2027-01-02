@@ -48,6 +48,8 @@ describe("projectedChangesBetween", () => {
     await commitFile(dir, repo, "system/persona.md", "second", "edit persona")
     await commitFile(dir, repo, "reference/old.md", "changed body", "edit external body")
     await commitFile(dir, repo, "skills/demo/SKILL.md", "skill", "add skill")
+    await writeFile(join(dir, "agreements.ops"), "{}\n")
+    await repo.commitWrite(["agreements.ops"], "add log", AUTHOR)
     await unlink(join(dir, "reference/old.md"))
     await repo.commitWrite(["reference/old.md"], "remove old", AUTHOR)
 

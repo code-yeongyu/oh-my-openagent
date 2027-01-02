@@ -4,7 +4,8 @@ import { createJsonlLines } from "@oh-my-opencode/senpi-task/rpc-socket-client"
 
 import type { ThreadSocketConnect } from "../thread/live-surface-wire"
 import { isHostTimeout, isIdentityRefusal } from "../thread/tools/session-error"
-import { engineErrorCode, engineCode, nextActionFor, remoteFailure } from "./codes"
+import { remoteFailure } from "./codes"
+import { engineRefusal, field } from "./engine-refusal"
 import type { RemoteFailure } from "./types"
 
 /**
@@ -13,7 +14,7 @@ import type { RemoteFailure } from "./types"
  */
 export type WireProbe = {
   sent: boolean
-  answer?: { readonly success: boolean; readonly error: string }
+  answer?: { readonly success: boolean; readonly error: string; readonly data?: unknown }
   /** The engine's first refusal of any frame naming a session (a read included): it maps, never "unreachable". */
   refused?: string
 }
@@ -26,8 +27,6 @@ const framesOf = (text: string): unknown[] =>
       return []
     }
   })
-const field = (frame: unknown, name: string): unknown =>
-  typeof frame === "object" && frame !== null ? Reflect.get(frame, name) : undefined
 
 /** Every socket of the call records the frames of `watched` types it writes and the engine's answer to them. */
 export const probing =
@@ -57,39 +56,13 @@ export const probing =
         const error = field(frame, "errorCode") ?? field(frame, "error")
         const text = typeof error === "string" ? error : ""
         const success = field(frame, "success") === true
-        if (probe.answer === undefined && ids.has(field(frame, "id"))) probe.answer = { success, error: text }
+        if (probe.answer === undefined && ids.has(field(frame, "id")))
+          probe.answer = { success, error: text, data: field(frame, "errorData") }
         if (probe.refused === undefined && !success && sessionFrames.has(field(frame, "id"))) probe.refused = text
       }
     })
     return socket
   }
-
-// The engine's words for a session it does not hold.
-const NO_SESSION: ReadonlySet<string> = new Set(["unknown_session", "session_not_found", "session_not_attached"])
-
-/**
- * The engine's refusal of a frame, mapped as on the relay leg: its code comes first or after `open_failed:`
- * (`open_failed: model_unavailable: ...`), and the first part the shared engine mapping knows decides it.
- */
-function engineRefusal(text: string, self: string): RemoteFailure {
-  const parts = text.split(/:\s*/)
-  if (parts[0] === "open_failed" && parts.length > 1) parts.shift()
-  const knownCode =
-    parts.find((part) => NO_SESSION.has(part) || engineCode(part).details?.["engine_code"] === undefined) ??
-    engineErrorCode(parts[0]) ??
-    "unsupported"
-  if (parts.some((part) => NO_SESSION.has(part)))
-    return remoteFailure(
-      "not_found",
-      `Device ${self} holds no session by that handle.`,
-      "Call sessions.list or sessions.resolve for the session's current handle.",
-      { details: { kind: "session", device: self, reason: knownCode } },
-    )
-  const mapped = engineCode(knownCode)
-  return remoteFailure(mapped.code, `This device's engine refused it (${knownCode}).`, nextActionFor(mapped.code), {
-    details: { ...mapped.details, device: self, reason: knownCode },
-  })
-}
 
 function transportReason(error: unknown) {
   if (isIdentityRefusal(error)) return "identity_unproven"
@@ -117,7 +90,7 @@ function transportReason(error: unknown) {
  */
 export function wireFailure(probe: WireProbe, self: string, what: string, error?: unknown): RemoteFailure {
   const reason = probe.sent ? "no_reply" : transportReason(error)
-  if (probe.answer?.success === false) return engineRefusal(probe.answer.error, self)
+  if (probe.answer?.success === false) return engineRefusal(probe.answer.error, self, probe.answer.data)
   if (probe.refused !== undefined) return engineRefusal(probe.refused, self)
   if (!probe.sent)
     return remoteFailure(

@@ -178,7 +178,7 @@ describe("root test CI partition", () => {
     const job = windowsShard2Job()
 
     expect(windowsShard1Job()).toContain(
-      '-TestArguments @("--config=bunfig.root-shard-1b.toml", "test", "packages/omo-opencode", "packages/memory-core")',
+      '-TestArguments @("--config=bunfig.root-shard-1b.windows.toml", "test", "packages/omo-opencode", "packages/memory-core")',
     )
     expect(linuxTestJobs()).toContain("run: bun test --timeout 20000 packages/omo-opencode\n")
     expect(job).toContain(
@@ -302,11 +302,16 @@ describe("root test CI partition", () => {
   })
 
   test("#given Windows hook tests read process platform #when root tests run #then bun is not launched under Git Bash", () => {
-    for (const job of [windowsShard1Job(), windowsShard2Job()]) {
-      for (const part of ["a", "b"]) {
+    for (const [shard, job, parts] of [
+      [1, windowsShard1Job(), ["a", "b", "c"]],
+      [2, windowsShard2Job(), ["a", "b"]],
+    ] as const) {
+      expect(workflowJobs[`test-windows-${shard}`]?.strategy?.matrix?.part).toEqual(parts)
+      for (const part of parts) {
+        expect(job).toContain(`steps.root-tests-windows-${shard}${part}.outcome`)
         expect(job).toMatch(
           new RegExp(
-            `id: root-tests-windows-[12]${part}\\n        if: matrix.part == '${part}'\\n        shell: pwsh\\n`,
+            `id: root-tests-windows-${shard}${part}\\n        if: matrix.part == '${part}'\\n        shell: pwsh\\n`,
           ),
         )
       }
@@ -358,7 +363,7 @@ describe("root test CI partition", () => {
 
     expect([...job.matchAll(/& \.github\/scripts\/windows-ci-telemetry\.ps1/g)]).toHaveLength(4)
     const shard1 = telemetryInvocations("test-windows-1")
-    expect([...shard1.keys()].sort()).toEqual(["shard-1a", "shard-1b"])
+    expect([...shard1.keys()].sort()).toEqual(["shard-1a", "shard-1b", "shard-1c"])
     for (const call of shard1.values()) expect(call).toMatch(/-TimingRecord\b/)
     const shard2 = telemetryInvocations("test-windows-2")
     expect([...shard2.keys()].sort()).toEqual(["shard-2-quarantine", "shard-2-rpc-host", "shard-2a", "shard-2b"])

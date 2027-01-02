@@ -172,3 +172,36 @@ describe("deliverReflectionCompletion", () => {
     },
   )
 })
+
+test("#given an offline third outdated dream #when newer attempts fill the summary #then the person gets one notice", async () => {
+  const root = await mkdtemp(join(tmpdir(), "stale-delivery-"))
+  roots.push(root)
+  for (let i = 1; i <= 12; i++) {
+    await recordReflectionCompletion(
+      root,
+      failedRecord({
+        runId: "stale-" + i,
+        reason: i === 2 || i === 12 ? "stale_dream" : "outdated_dream",
+        outcome: "no_changes",
+        staleDreamCount: i === 2 || i === 12 ? 3 : i,
+        finishedAt: new Date(1000 * i).toISOString(),
+      }),
+    )
+  }
+  const seen: string[] = []
+  const live = {
+    sessionId: "new",
+    api: {
+      appendEntry(type: string, data: unknown) {
+        if (type !== REFLECTION_COMPLETION_ENTRY_TYPE) return
+        const record = data as ReflectionCompletionRecord
+        const theme = { fg: (_: string, text: string) => text, bg: (_: string, text: string) => text }
+        if (renderReflectionCompletionEntry({ data: record } as never, { expanded: false }, theme as never))
+          seen.push(record.runId)
+      },
+      registerEntryRenderer() {},
+    },
+  }
+  for (let i = 0; i < 2; i++) await consumePendingReflectionCompletions(root, "agent-test", live, 13000)
+  expect(seen).toEqual(["stale-3"])
+})

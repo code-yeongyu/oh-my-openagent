@@ -3,7 +3,7 @@ import type { FactsApplyRecovery } from "./mutation-plan"
 import type { FactsOwnedState } from "./recovery-ownership"
 import { sameIdentity } from "./recovery-ownership"
 
-export class FactsOwnershipLostError extends Error {
+class FactsOwnershipLostError extends Error {
   override readonly name = "FactsOwnershipLostError"
   constructor(
     message: string,

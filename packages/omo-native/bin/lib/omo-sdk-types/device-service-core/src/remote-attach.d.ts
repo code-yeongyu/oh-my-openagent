@@ -44,10 +44,14 @@ export type RemoteAttach = {
     readonly detached: Promise<AttachEnd>;
     /** Every event of this attach in order, replayed from the latest snapshot for a listener added later. */
     readonly onEvent: (listener: (event: RemoteAttachEvent) => void) => () => void;
-    /** One page of older history; entries too large to fetch are marked `too_large`. */
+    /**
+     * One page of older history; entries too large to fetch are marked `too_large`. On a relay the wait is capped at 30 s.
+     */
     readonly read: (options?: {
         readonly before?: string;
         readonly tail?: number;
+        readonly waitMs?: number | undefined;
+        readonly signal?: AbortSignal | undefined;
     }) => Promise<ReadPage>;
     /**
      * Sends one engine RPC record, unchanged, to the attached session's host on this connection's delegated channel
@@ -59,6 +63,8 @@ export type RemoteAttach = {
      */
     readonly command: (rpc: CommandRpc, options?: CommandMark & {
         readonly waitMs?: number;
+        readonly signal?: AbortSignal;
+        readonly onCommandId?: (id: string) => void;
     }) => Promise<CommandResult>;
     /** The frames the host's engine writes unasked on the delegated channel (dialog requests, session events). */
     readonly onFrame: (listener: (frame: JsonObject) => void) => () => void;

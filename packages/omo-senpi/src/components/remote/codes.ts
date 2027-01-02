@@ -1,4 +1,9 @@
-import { LocalApiError, type ClientErrorCode, type ErrorCode } from "../../../../device-service-core/src/wire"
+import {
+  AttachClosedError,
+  LocalApiError,
+  type ClientErrorCode,
+  type ErrorCode,
+} from "../../../../device-service-core/src/wire"
 import { THREAD_ERROR_CODES } from "../thread/errors"
 import type { RemoteFailure } from "./types"
 
@@ -36,8 +41,9 @@ export const incompleteEngineListing = (device?: string) =>
     details: { reason: "listing_incomplete", ...(device === undefined ? {} : { device }) },
   })
 
+/** An engine's own code. None comes near 64 characters; the reference names that bound. */
 export const engineErrorCode = (value: unknown): string | undefined =>
-  typeof value === "string" && /^[a-z][a-z0-9_]*$/.test(value) ? value : undefined
+  typeof value === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(value) ? value : undefined
 
 type LocalApiCode = ErrorCode | ClientErrorCode
 type Mapped = { readonly code: RemoteCode; readonly details?: Readonly<Record<string, unknown>> }
@@ -92,6 +98,12 @@ const LOCAL_API_CODES: Readonly<Record<LocalApiCode, Mapped>> = {
   internal: { code: "internal_error" },
 }
 
+/** Why an own-device attach found no session: no engine listed it. Any other reason is a refusal after one did. */
+export const NOT_LISTED = "not_listed"
+
+/** What an engine that is shutting down or being replaced refuses with. */
+export const LEAVING_ENGINE = ["host_stopping", "host_draining"] as const
+
 // The engine's own failure codes that are renamed on the way up (B1 mappings, R-05 restored). Every other engine code
 // keeps its name when it is already a remote code.
 // A Map, not an object literal: a wire code naming an Object prototype member must never resolve to that member.
@@ -100,6 +112,8 @@ const ENGINE_CODES: ReadonlyMap<string, Mapped> = new Map<string, Mapped>([
   ["invalid_level", { code: "thinking_level_unsupported" }],
   ["worktree_failed", { code: "unsupported", details: { feature: "worktree" } }],
   ["not_running", { code: "not_resumable" }],
+  // An engine that is shutting down or being replaced: the next one serves the session.
+  ...LEAVING_ENGINE.map((reason) => [reason, { code: "device_unavailable", details: { reason } }] as const),
   ["handle_lost", { code: "not_found", details: { kind: "handle" } }],
 ])
 
@@ -173,7 +187,9 @@ export const failureFromError = (error: unknown, mutating: boolean): RemoteFailu
     )
   }
   const mapped = LOCAL_API_CODES[error.code]
-  const uncertain = mapped.code === "timeout" && (mutating || error.command_id !== undefined)
+  const uncertain =
+    (mapped.code === "timeout" && (mutating || error.command_id !== undefined)) ||
+    (mutating && error instanceof AttachClosedError && error.written)
   return remoteFailure(mapped.code, `${error.code}: ${error.reason}`, nextActionFor(mapped.code), {
     ...(uncertain ? { uncertain: true } : {}),
     ...(error.command_id === undefined ? {} : { command_id: error.command_id }),

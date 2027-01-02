@@ -21,7 +21,9 @@ describe("palace history collector", () => {
       "feat(reflection): capture learned thing",
     )
 
+    await commitPalaceFile(fixture, "agreements.ops", "hidden log\n", "update rules")
     const history = await collectHistory(fixture.repo)
+    expect(JSON.stringify(history.commits)).not.toMatch(/agreements\.ops|hidden log/)
 
     expect(history.commits.length).toBeGreaterThanOrEqual(2)
     const reflection = history.commits.find((commit) => commit.subject.startsWith("feat(reflection)"))
@@ -33,7 +35,7 @@ describe("palace history collector", () => {
       perDiffBytes: HISTORY_PER_DIFF_CAP,
       totalDiffBytes: HISTORY_TOTAL_PAYLOAD_CAP,
     })
-  }, 30_000)
+  })
 
   test("#given merge and chore reflection subjects #when matched against the reflection pattern #then only reflection-scoped commits match", () => {
     expect(REFLECTION_COMMIT_PATTERN.test("feat(reflection): learn")).toBe(true)

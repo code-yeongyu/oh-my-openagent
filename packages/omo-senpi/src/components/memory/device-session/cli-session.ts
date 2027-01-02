@@ -5,7 +5,7 @@ import {
   forgetDeviceService,
   handDeviceKeys,
 } from "@oh-my-opencode/device-service-core"
-import { resolveMemoryRoot, syncPinDir } from "@oh-my-opencode/memory-core"
+import { resolveMemoryRoot, syncPinDir } from "@oh-my-opencode/memory-core/sync-device-retire"
 import {
   type CredentialStore,
   createCredentialStore,
