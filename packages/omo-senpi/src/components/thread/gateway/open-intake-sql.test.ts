@@ -1,8 +1,11 @@
 import { expect, test } from "bun:test"
 import { Database } from "bun:sqlite"
+import { mkdirSync } from "node:fs"
+import { dirname } from "node:path"
 
 import { OPEN_INTAKE_SQL } from "./open-intake-sql"
 import { gatewayDatabasePath } from "./paths"
+import { GATEWAY_MIGRATIONS, gatewayReaderFloor, RESERVED_TURN_INDEXES } from "./schema"
 import { Sql, type SqliteConnection } from "./sql"
 import { createGatewayHarness } from "./testing/harness"
 
@@ -48,3 +51,36 @@ test("#given five open deliveries #when history grows from 200 to 20,000 #then o
     await h.dispose()
   }
 })
+
+for (const layout of ["promised turns", "open sessions"]) {
+  test(`#given a v23 store with only the ${layout} indexes #when upgraded #then both sets of indexes are present`, async () => {
+    const h = createGatewayHarness()
+    try {
+      const path = gatewayDatabasePath(h.agentDir)
+      mkdirSync(dirname(path), { recursive: true })
+      const seed = new Database(path)
+      try {
+        for (const step of GATEWAY_MIGRATIONS.slice(0, 23)) for (const statement of step) seed.exec(statement)
+        if (layout === "open sessions") {
+          for (const name of RESERVED_TURN_INDEXES) seed.exec(`DROP INDEX ${name}`)
+          seed.exec("CREATE INDEX deliveries_open_sessions ON deliveries (target_durable_id, state) WHERE state IN ('queued', 'admitting', 'admitted')")
+        }
+        seed.exec("PRAGMA user_version = 23")
+      } finally {
+        seed.close()
+      }
+      expect(await h.store().intakeMarks.openSessions()).toEqual([])
+      const db = new Database(path)
+      try {
+        expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: GATEWAY_MIGRATIONS.length })
+        expect(gatewayReaderFloor(24)).toBe(14)
+        const indexes = db.query("SELECT name FROM pragma_index_list('deliveries')").all()
+        for (const name of [...RESERVED_TURN_INDEXES, "deliveries_open_sessions"]) expect(indexes).toContainEqual({ name })
+      } finally {
+        db.close()
+      }
+    } finally {
+      await h.dispose()
+    }
+  })
+}
