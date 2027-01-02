@@ -15,7 +15,7 @@ use super::windows::{desk, user_in_front, wall_ms, Events};
 
 /// How many tries with a click inside the entry a case needs.
 pub const ENOUGH: usize = 3;
-pub const TRIES: u32 = 24;
+pub const TRIES: u32 = 40;
 pub const SAMPLE_EVERY: Duration = Duration::from_millis(5);
 const WATCHED_AFTER: Duration = Duration::from_secs(1);
 
