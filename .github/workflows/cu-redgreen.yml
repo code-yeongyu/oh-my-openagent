@@ -1,0 +1,26 @@
+# The newest commit's tests must fail on its parent and pass on it. Test branch only, never for dev. Linux only.
+name: CU red then green
+on:
+  push:
+    branches: ["ci/cu1225-redgreen"]
+permissions:
+  contents: read
+jobs:
+  redgreen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - run: |
+          set +e; set -uo pipefail
+          t=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml); rustup toolchain install "$t" --profile minimal -c clippy -c rustfmt; rustup default "$t"
+          git checkout -q --detach HEAD^^
+          cargo test --locked -p omo-computer-backend-macos > red.log 2>&1; echo "RED exit=$? $(grep -E '^test .*FAILED' red.log | tr '\n' ';')"
+          git checkout -q --detach "$GITHUB_SHA^"
+          cargo test --locked -p omo-computer-backend-macos > green.log 2>&1; g=$?; echo "GREEN exit=$g $(grep -E '^test result' green.log | head -1) $(grep -E '^error|FAILED' green.log | head -5 | tr '\n' ';')"
+          cargo clippy --locked -p omo-computer-backend-macos --all-targets -- -D warnings > clippy.log 2>&1; c=$?; echo "CLIPPY exit=$c $(grep -E '^error' clippy.log | head -3 | tr '\n' ';')"
+          cargo fmt -p omo-computer-backend-macos -- --check > fmt.log 2>&1; echo "FMT exit=$? $(grep -c '^Diff' fmt.log) $(grep '^Diff' fmt.log | grep -E 'foreground/(enter|tests/(kit|choice))' | head -3)"
+          [ $g = 0 ] && [ $c = 0 ]
