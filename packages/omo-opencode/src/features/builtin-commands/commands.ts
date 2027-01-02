@@ -2,6 +2,7 @@ import type { CommandDefinition } from "../claude-code-command-loader"
 import { isAgentRegistered } from "../claude-code-session-state"
 import type { BuiltinCommandName, BuiltinCommands } from "./types"
 import { GOAL_TEMPLATE } from "./templates/goal"
+import { SWARM_TEMPLATE } from "./templates/swarm"
 import { STOP_CONTINUATION_TEMPLATE } from "./templates/stop-continuation"
 import { REFACTOR_TEMPLATE, REFACTOR_TEAM_MODE_ADDENDUM } from "./templates/refactor"
 import { ULW_EXECUTE_TEMPLATE } from "./templates/ulw-execute"
@@ -38,6 +39,18 @@ function createBuiltinCommandDefinitions(
   )
 
   return {
+    swarm: {
+      description:
+        "(builtin) Launch a Captain swarm: propose plan and hard limits (spend, crew memory, allowed models) for approval, probe a pilot slice on large sweeps, then run crew waves with atomic issues, Drive handoffs, and blind verification",
+      template: `<command-instruction>
+${SWARM_TEMPLATE}
+</command-instruction>
+
+<user-task>
+$ARGUMENTS
+</user-task>`,
+      argumentHint: "<goal> [--spend <usd>] [--crew-memory-gb <n>] [--models <provider/model,...>] [--verify <bar>]",
+    },
     goal: {
       description: "(builtin) Set, show, pause, resume, or clear the active thread goal",
       template: `<command-instruction>

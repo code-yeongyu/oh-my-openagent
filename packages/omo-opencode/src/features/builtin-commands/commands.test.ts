@@ -192,3 +192,37 @@ describe("loadBuiltinCommands - team mode gating for refactor", () => {
     expect(commands.refactor.template).toContain("refactor-squad")
   })
 })
+
+describe("loadBuiltinCommands - swarm", () => {
+  test("should include swarm command by default", () => {
+    //#given - no disabled commands
+
+    //#when
+    const commands = loadBuiltinCommands()
+
+    //#then
+    expect(commands.swarm).toBeDefined()
+    expect(commands.swarm.name).toBe("swarm")
+  })
+
+  test("should exclude swarm when disabled", () => {
+    //#given
+    const disabledCommands: BuiltinCommandName[] = ["swarm"]
+
+    //#when
+    const commands = loadBuiltinCommands(disabledCommands)
+
+    //#then
+    expect(commands.swarm).toBeUndefined()
+  })
+
+  test("should preserve the $ARGUMENTS substitution token the runtime expands", () => {
+    //#given - no disabled commands
+
+    //#when
+    const commands = loadBuiltinCommands()
+
+    //#then
+    expect(commands.swarm.template).toContain("$ARGUMENTS")
+  })
+})

@@ -59,6 +59,7 @@
       "items": {
         "type": "string",
         "enum": [
+          "swarm",
           "goal",
           "refactor",
           "ulw-execute",
@@ -8677,6 +8678,85 @@
           "type": "number",
           "minimum": 1,
           "maximum": 1000
+        }
+      },
+      "additionalProperties": false
+    },
+    "swarm": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "base_dir": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "default_spend_cap_usd": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "default_crew_memory_gb": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "default_allowed_models": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "probe_first": {
+          "default": true,
+          "type": "boolean"
+        },
+        "pilot_threshold_issues": {
+          "default": 20,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "wake_coalesce_ms": {
+          "default": 3000,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60000
+        },
+        "crew_vm_memory_gb": {
+          "default": 8,
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "max_concurrent_crews": {
+          "default": 32,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 512
+        },
+        "codemode_max_parallel": {
+          "default": 16,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 128
+        },
+        "cloud_enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "cloud_base_url": {
+          "type": "string"
+        },
+        "cloud_api_key": {
+          "type": "string"
+        },
+        "cloud_org_id": {
+          "type": "string"
+        },
+        "cloud_captain_id": {
+          "type": "string"
         }
       },
       "additionalProperties": false

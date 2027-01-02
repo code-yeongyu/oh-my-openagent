@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 export const BuiltinCommandNameSchema = z.enum([
+  "swarm",
   "goal",
   "refactor",
   "ulw-execute",
