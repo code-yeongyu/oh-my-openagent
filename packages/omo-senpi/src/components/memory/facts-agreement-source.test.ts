@@ -163,6 +163,32 @@ test("#given a new rule with a stray id #when resent concurrently without it #th
   ).toEqual([rule])
 })
 
+test("#given a model that fills every optional field #when it records a rule #then the unused ones are dropped", async () => {
+  const { tool, extractionPath } = await fixture()
+  const rule = params("u1")
+  expect((await tool.execute("filled", { ...rule, id: "", reason: "" })).isError).not.toBe(true)
+  expect(JSON.parse(await readFile(extractionPath, "utf8"))).toEqual(rule)
+})
+
+test.each(["", null, "The person said so"])(
+  "a field the action has no use for (%j) never costs the record",
+  (extra) => {
+    const { applies, text, ...shared } = params("u1")
+    const records = [
+      { kept: { ...shared, applies, text }, unused: ["id", "reason"] },
+      { kept: { ...shared, action: "reaffirm", id: known.id }, unused: ["applies", "reason"] },
+      { kept: { ...shared, action: "propose-retire", id: known.id, reason: "Obsolete" }, unused: ["applies", "text"] },
+    ]
+    for (const { kept, unused } of records) {
+      const sent = { ...kept, ...Object.fromEntries(unused.map((field) => [field, extra])) }
+      expect<unknown>(parseAgreementRecordsJsonl(JSON.stringify(sent))).toEqual([kept])
+    }
+    expect(() => parseAgreementRecordsJsonl(JSON.stringify({ ...params("u1"), other: extra }))).toThrow(
+      /unexpected field: other/,
+    )
+  },
+)
+
 test("#given a breach #when a resend changes only applies #then it records one event and keeps stronger text", async () => {
   const { tool, extractionPath } = await fixture([known])
   const { date, source } = params("u1")
