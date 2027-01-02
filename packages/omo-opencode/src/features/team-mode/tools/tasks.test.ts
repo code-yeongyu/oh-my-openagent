@@ -43,6 +43,13 @@ const loadRuntimeStateMock = mock(async (): Promise<RuntimeState> => ({
       status: "running",
       pendingInjectedMessageIds: [],
     },
+    {
+      name: "member-b",
+      sessionId: "member-session-b",
+      agentType: "general-purpose",
+      status: "running",
+      pendingInjectedMessageIds: [],
+    },
   ],
   shutdownRequests: [],
   bounds: {
@@ -133,13 +140,13 @@ describe("team task tools", () => {
     )
     const inProgress = JSON.parse(
       await updateTool.execute(
-        { teamRunId: "team-run-1", taskId: "1", status: "in_progress", owner: "member-a" },
+        { teamRunId: "team-run-1", taskId: "1", status: "in_progress" },
         createContext("member-session-a"),
       ),
     )
     const completed = JSON.parse(
       await updateTool.execute(
-        { teamRunId: "team-run-1", taskId: "1", status: "completed", owner: "member-a" },
+        { teamRunId: "team-run-1", taskId: "1", status: "completed" },
         createContext("member-session-a"),
       ),
     )
@@ -167,22 +174,37 @@ describe("team task tools", () => {
     expect(getTaskMock).toHaveBeenCalledWith("team-run-1", "1", config)
   })
 
-  test("cross-owner update rejected", async () => {
+  test("team_task_update does not expose owner arg", () => {
     // given
     const config = createConfig()
-    updateTaskStatusMock.mockImplementationOnce(async () => {
-      throw new Error("CrossOwnerUpdateError")
-    })
     const updateTool = createTeamTaskUpdateTool(config, mockClient, deps)
 
-    // when
-    const result = updateTool.execute(
-      { teamRunId: "team-run-1", taskId: "1", status: "in_progress", owner: "member-b" },
-      createContext("member-session-a"),
-    )
-
     // then
-    expect(result).rejects.toThrow("CrossOwnerUpdateError")
+    expect("owner" in updateTool.args).toBe(false)
+  })
+
+  test("cross-owner update always passes caller identity regardless of owner arg", async () => {
+    // given
+    const config = createConfig()
+    const updateTool = createTeamTaskUpdateTool(config, mockClient, deps)
+    const cases = [
+      Object.assign({ teamRunId: "team-run-1", taskId: "1", status: "completed" as const }, { owner: "member-a" }),
+      { teamRunId: "team-run-1", taskId: "1", status: "completed" as const },
+      Object.assign({ teamRunId: "team-run-1", taskId: "1", status: "completed" as const }, { owner: "member-b" }),
+    ]
+
+    for (const args of cases) {
+      updateTaskStatusMock.mockClear()
+      updateTaskStatusMock.mockImplementationOnce(async () => {
+        throw new Error("cross-owner updates are not allowed")
+      })
+
+      // when / then
+      await expect(updateTool.execute(args, createContext("member-session-b"))).rejects.toThrow(
+        "cross-owner updates are not allowed",
+      )
+      expect(updateTaskStatusMock).toHaveBeenCalledWith("team-run-1", "1", "completed", "member-b", config)
+    }
   })
 
   test("blockedBy enforcement", async () => {

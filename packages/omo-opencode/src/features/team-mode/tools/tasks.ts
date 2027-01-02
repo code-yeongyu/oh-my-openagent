@@ -32,7 +32,6 @@ type TeamTaskUpdateArgs = {
   teamRunId: string
   taskId: string
   status: "pending" | "claimed" | "in_progress" | "completed" | "deleted"
-  owner?: string
 }
 
 type TeamTaskGetArgs = {
@@ -141,7 +140,6 @@ export function createTeamTaskUpdateTool(
       teamRunId: tool.schema.string().describe("Team run ID"),
       taskId: tool.schema.string().describe("Task ID"),
       status: tool.schema.enum(["pending", "claimed", "in_progress", "completed", "deleted"]).describe("Task status"),
-      owner: tool.schema.string().optional().describe("Task owner"),
     },
     execute: async (args: TeamTaskUpdateArgs, ctx?: TeamTaskToolContext): Promise<string> => {
       const senderName = await resolveSenderName(args.teamRunId, config, ctx?.sessionID, deps)
@@ -149,7 +147,7 @@ export function createTeamTaskUpdateTool(
       const updatedTask =
         args.status === "claimed"
           ? await deps.claimTask(args.teamRunId, args.taskId, senderName, config)
-          : await deps.updateTaskStatus(args.teamRunId, args.taskId, args.status, args.owner ?? senderName, config)
+          : await deps.updateTaskStatus(args.teamRunId, args.taskId, args.status, senderName, config)
 
       return JSON.stringify({ task: updatedTask })
     },
