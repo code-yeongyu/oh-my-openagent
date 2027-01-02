@@ -22,11 +22,12 @@ const SYNC_START_FAILED = "sync-start-failed"
 
 /** What a start pass reports while it runs: why it defers, and the stage a stuck pass is named by. */
 export interface StartPassHooks {
-  readonly signal: AbortSignal
-  bindAccount(account: AbortSignal): () => void
+  readonly waitSignal: AbortSignal
   /** `wake` aborts when what the pass waits for is gone (the waiting account signed out, #13624): retry at once. */
   deferred(message: string, wake?: AbortSignal): void
   stage(name: string): void
+  /** True once the pass was replaced at its deadline: it must not open or start an engine. */
+  replaced(): boolean
   /** True while a replaced start of this repo, in this process, is still running and may hold the engine lease. */
   ownStartInFlight(): boolean
 }
@@ -49,7 +50,7 @@ export function abandonedStartsOf(registry: Map<string, AbandonedStarts>, repo: 
 
 export interface HeldStart<T> {
   users: number
-  retire(): void
+  cancelWait(): void
   readonly ready: Promise<T | null>
   /** True when this pass ended waiting for its own retry (a deferral, a failure, a stuck start): that retry relaunches it. */
   readonly retryPending: () => boolean
@@ -96,14 +97,14 @@ export function launchStart<T>(
   let nextQuietMs = 0
   let failures = state.failures
   let stage = "account read"
-  const passLifetime = new AbortController()
-  let starting = true
+  const wait = new AbortController()
   let cancelRetry: (() => void) | undefined
+  let replaced = false
   let wake: AbortSignal | undefined
   // A new backoff step says why sync waits; at the cap every pass is silent but one reminder per 15 minutes.
   // A pass already replaced at its deadline says nothing more: the fresh pass owns the repo's retry state.
   const waiting = (line: string, stillLine: string, code: string): void => {
-    if (passLifetime.signal.aborted) return
+    if (replaced) return
     retrying = true
     if (state.retryMs !== state.previousRetryMs) {
       logger.warn(line, { identity, code, retryMs: state.retryMs })
@@ -116,25 +117,8 @@ export function launchStart<T>(
   }
   const pass = launch
     .start({
-      signal: passLifetime.signal,
-      bindAccount: (account) => {
-        const end = (): void => {
-          if (starting) {
-            retrying = true
-            wake = account
-          }
-          passLifetime.abort()
-        }
-        const unbind = (): void => {
-          account.removeEventListener("abort", end)
-          passLifetime.signal.removeEventListener("abort", unbind)
-        }
-        account.addEventListener("abort", end, { once: true })
-        passLifetime.signal.addEventListener("abort", unbind, { once: true })
-        return unbind
-      },
+      waitSignal: wait.signal,
       deferred: (message, signal) => {
-        if (passLifetime.signal.aborted) return
         wake = signal
         waiting(
           `memory sync is waiting: ${message} Sync retries on its own.`,
@@ -145,10 +129,11 @@ export function launchStart<T>(
       stage: (name) => {
         stage = name
       },
+      replaced: () => replaced,
       ownStartInFlight: () => abandoned.atOpen > 0,
     })
     .catch((error: unknown) => {
-      if (!passLifetime.signal.aborted) failures += 1
+      if (!replaced) failures += 1
       waiting(
         `memory sync failed to start: ${String(error)}. Sync retries on its own.`,
         `memory sync still cannot start: ${String(error)}`,
@@ -174,8 +159,8 @@ export function launchStart<T>(
       `memory sync start is still stuck at the ${stage}`,
       SYNC_START_FAILED,
     )
-    // End the work, but keep the retry that waiting() just scheduled for this holder.
-    passLifetime.abort()
+    replaced = true
+    wait.abort()
     const atOpen = stage === "engine open"
     abandoned.inFlight += 1
     if (atOpen) abandoned.atOpen += 1
@@ -192,15 +177,11 @@ export function launchStart<T>(
       })
     return null
   })
-  const held: HeldStart<T> = {
-    users,
-    ready,
-    retryPending: () => retrying,
-    retire() {
-      cancelRetry?.()
-      passLifetime.abort()
-    },
+  const cancelWait = (): void => {
+    cancelRetry?.()
+    wait.abort()
   }
+  const held: HeldStart<T> = { users, ready, retryPending: () => retrying, cancelWait }
   const relaunch = (): void => {
     if (!launch.current(held)) return
     // A start that never settles must not pile up passes: past the limit the next one waits for a replaced one to end.
@@ -224,7 +205,6 @@ export function launchStart<T>(
   }
   // The next pass starts after the backoff, or as soon as a deferral's wake signal aborts.
   void ready.then(() => {
-    starting = false
     if (!retrying || !launch.current(held)) return
     cancelRetry = (): void => {
       launch.timers.clearTimeout(timer)
@@ -232,7 +212,7 @@ export function launchStart<T>(
       cancelRetry = undefined
     }
     const retry = (): void => {
-      held.retire()
+      cancelWait()
       relaunch()
     }
     const timer = launch.timers.setTimeout(retry, state.retryMs)

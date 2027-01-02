@@ -90,9 +90,7 @@ export interface SyncSpaceInputs {
 }
 
 export interface SyncSessionRequest {
-  readonly signal?: AbortSignal
-  readonly bindAccount?: StartPassHooks["bindAccount"]
-  /** Only retries of the same start can reuse an account lookup. */
+  readonly waitSignal?: AbortSignal
   readonly retryGroup?: object
   readonly identity: string
   readonly paths: MemoryIdentityPaths
@@ -228,7 +226,6 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
   // Closes a running engine and keeps its repo held but idle, so the sessions bound to it release normally and
   // the next bind starts fresh.
   const closeIdle = async (repo: string, held: Held, running: Running): Promise<void> => {
-    held.retire()
     repos.set(repo, { ...held, ready: Promise.resolve(null), retryPending: () => false })
     running.unwatch()
     await trackClose(repo, running.device.close())
@@ -307,16 +304,17 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
       )
 
   const start = async (
-    request: SyncSessionRequest,
+    identity: string,
+    paths: MemoryIdentityPaths,
+    space: SyncSpaceInputs,
     hooks: StartPassHooks,
+    retryGroup: object,
   ): Promise<Running | SyncUnavailableStatus | SyncConfigInvalidStatus | null> => {
-    const { identity, paths } = request
     let resolved: SyncSessionResolution
     hooks.stage("account read")
     try {
-      resolved = await resolveSession(request)
+      resolved = await resolveSession({ identity, paths, space, waitSignal: hooks.waitSignal, retryGroup })
     } catch (error) {
-      if (hooks.signal.aborted) return null
       if (isSyncSessionDeferred(error)) {
         hooks.deferred(error.message, error.wake)
         return null
@@ -337,7 +335,6 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
       })
       return { kind: SYNC_UNAVAILABLE, reason: error.message }
     }
-    if (hooks.signal.aborted) return null
     if (resolved === null) {
       sayIdle(paths.repo, SYNC_IDLE_NO_DEVICE_SESSION, { identity })
       return null
@@ -350,6 +347,7 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
     const session = resolved
     if (session.deviceName !== undefined) nameLookups.set(identity, session.deviceName)
     hooks.stage("engine open")
+    if (hooks.replaced()) return null
     if (options.open === undefined) {
       // A missing or unloadable sidecar is an install defect, not a sync failure: report it as a
       // typed status and keep the session running without sync.
@@ -357,7 +355,6 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
         () => null,
         (error: unknown) => String(error),
       )
-      if (hooks.signal.aborted) return null
       if (loaded !== null) {
         logger.warn("memory sync unavailable: the sync engine sidecar could not be loaded", {
           identity,
@@ -386,10 +383,6 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
             onServiceRefused: () => recheckThenReport(identity, paths.repo, true),
           }),
     })
-    if (hooks.signal.aborted) {
-      await device?.close()
-      return null
-    }
     if (device === null) {
       // The lease may be held by this process's own replaced start, which is still finishing: retry, never idle.
       if (hooks.ownStartInFlight()) {
@@ -397,6 +390,11 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
         return null
       }
       sayIdle(paths.repo, "memory sync idle: another OmO process on this device is syncing this memory", { identity })
+      return null
+    }
+    // A pass replaced at its deadline that opens its engine late never starts it: the fresh pass owns the repo.
+    if (hooks.replaced()) {
+      await device.close()
       return null
     }
     device.engine.start()
@@ -427,8 +425,7 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
         {
           logger,
           identity,
-          start: (hooks) =>
-            start({ identity, paths, space, signal: hooks.signal, bindAccount: hooks.bindAccount, retryGroup }, hooks),
+          start: (hooks) => start(identity, paths, space, hooks, retryGroup),
           running: (outcome) => "device" in outcome,
           discard: async (outcome) => {
             if (!("device" in outcome)) return
@@ -454,7 +451,7 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
     const pending = closing.get(repo)
     if (pending !== undefined) await awaitPreviousClose(pending, held.identity)
     if (repos.get(repo) !== held) return
-    held.retire()
+    held.cancelWait()
     const resumed = launch(held.identity, held.paths, held.space, held.users)
     repos.set(repo, resumed)
     if ((await resumed.ready) !== null) options.onStatusChange?.(repo)
@@ -481,7 +478,7 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
       held.users -= 1
       if (held.users > 0) return
       repos.delete(repo)
-      held.retire()
+      held.cancelWait()
       idleSaid.delete(repo)
       const done = trackClose(
         repo,

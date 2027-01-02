@@ -82,62 +82,61 @@ export function createDeviceSessionResolver(options: {
   // Only a retry can reuse the account id without another keychain prompt. Never share a watch between passes.
   const waiting = new WeakMap<object, { id: string; account: AbortSignal; stop?: () => void }>()
   return async (request) => {
-    const { paths, space, signal } = request
-    if (signal?.aborted) return null
-    const group = request.retryGroup ?? paths
+    const { paths, space, waitSignal, retryGroup } = request
+    const group = retryGroup ?? paths
     const previous = waiting.get(group)
-    previous?.stop?.()
-    waiting.delete(group)
 
-    const ensureCommit = async (runtime: DeviceSessionRuntime, id: string, account: AbortSignal): Promise<void> => {
-      if (runtime.repoHasCommit(paths.repo)) return
-      const ended = signal ? AbortSignal.any([signal, account]) : account
+    // A retry can time out or throw before it arms its own watch. Keep the account until Git is ready.
+    const waitForCommit = async (runtime: DeviceSessionRuntime, id: string, account: AbortSignal): Promise<boolean> => {
+      const ready = (): boolean => runtime.repoHasCommit(paths.repo)
+      waiting.set(group, { id, account })
       const joined = options.joinedRepo
-      if (joined && (await joined.joined(id)) && !ended.aborted) await joined.create(request).catch(() => undefined)
-      if (ended.aborted || runtime.repoHasCommit(paths.repo)) return
+      if (joined && (await joined.joined(id)) && !waitSignal?.aborted && !account.aborted)
+        await joined.create(request).catch(() => undefined)
+      if (waitSignal?.aborted) return false
+      if (ready()) {
+        waiting.delete(group)
+        return true
+      }
+      if (account.aborted) throw new SyncSessionDeferredError(REPO_NOT_CREATED, undefined, account)
 
       const committed = new AbortController()
-      const ready = (): boolean => runtime.repoHasCommit(paths.repo)
       const stop = watchFirstCommit(paths.repo, () => committed.abort(), ready)
       if (ready()) committed.abort()
       const wake = AbortSignal.any([account, committed.signal])
       const finish = (): void => {
-        signal?.removeEventListener("abort", finish)
+        waitSignal?.removeEventListener("abort", finish)
         wake.removeEventListener("abort", finish)
         stop()
       }
-      if (wake.aborted || signal?.aborted) finish()
+      if (wake.aborted || waitSignal?.aborted) finish()
       else {
-        waiting.set(group, signal ? { id, account } : { id, account, stop: finish })
+        if (!waitSignal) waiting.set(group, { id, account, stop: finish })
         wake.addEventListener("abort", finish, { once: true })
-        signal?.addEventListener("abort", finish, { once: true })
+        waitSignal?.addEventListener("abort", finish, { once: true })
       }
       throw new SyncSessionDeferredError(REPO_NOT_CREATED, undefined, wake)
     }
-    if (previous && !previous.account.aborted) {
-      const unbind = request.bindAccount?.(previous.account)
-      const runtime = await options.loadRuntime()
-      if (signal?.aborted) return null
-      if (!previous.account.aborted) await ensureCommit(runtime, previous.id, previous.account)
-      if (signal?.aborted) return null
-      unbind?.()
-      if (previous.account.aborted) throw new SyncSessionDeferredError(REPO_NOT_CREATED, undefined, previous.account)
+    if (waitSignal?.aborted) return null
+    previous?.stop?.()
+    if (previous) {
+      if (!previous.account.aborted) {
+        const runtime = await options.loadRuntime()
+        if (waitSignal?.aborted) return null
+        if (!runtime.repoHasCommit(paths.repo) && !(await waitForCommit(runtime, previous.id, previous.account)))
+          return null
+        if (waitSignal?.aborted) return null
+      }
+      waiting.delete(group)
     }
     const account = await options.source()
-    if (signal?.aborted || account === null) return null
+    if (account === null) return null
     if (account.kind === "unavailable") return { idle: account.reason }
-    if (account.signal.aborted) {
-      if (account.kind === "desktop") return null
-      throw new SyncSessionDeferredError(REPO_NOT_CREATED, undefined, account.signal)
-    }
-    request.bindAccount?.(account.signal)
-    const cancelled = (): boolean => !!signal?.aborted || account.signal.aborted
     const runtime = await options.loadRuntime()
-    if (cancelled()) return null
-    if (account.kind === "desktop" && (!(await account.isCurrent()) || cancelled())) return null
+    if (account.kind === "desktop" && (account.signal.aborted || !(await account.isCurrent()))) return null
     const accountId = account.kind === "desktop" ? account.descriptor.accountId : account.accountId
-    await ensureCommit(runtime, accountId, account.signal)
-    if (cancelled()) return null
+    if (waitSignal?.aborted) return null
+    if (!runtime.repoHasCommit(paths.repo) && !(await waitForCommit(runtime, accountId, account.signal))) return null
     const resolved = runtime.resolveSpace(new runtime.GitSpaceConfig(paths.repo), {
       profile: space.profile,
       remotes: runtime.listRemotes(space.projectDir),
@@ -156,7 +155,7 @@ export function createDeviceSessionResolver(options: {
         pinDir: options.pinDir,
         spaceId: Uint8Array.from(Buffer.from(resolved.spaceId, "hex")),
       })
-      if (cancelled() || !(await account.isCurrent()) || cancelled()) return null
+      if (account.signal.aborted || !(await account.isCurrent())) return null
       if (!opened.ok) return { idle: opened.reason }
       return {
         ...opened.session,
@@ -173,40 +172,29 @@ export function createDeviceSessionResolver(options: {
         },
       }
     }
-    // The engine also uses this callback during its final flush, after the start pass has ended.
-    let opening = true
     const token = async (): Promise<string> => {
       try {
-        if (opening) signal?.throwIfAborted()
         const accessToken = await account.accessToken()
-        if (opening) signal?.throwIfAborted()
-        const current = await account.isCurrent()
-        if (opening) signal?.throwIfAborted()
-        if (!current) {
+        if (!(await account.isCurrent())) {
           for (const notify of [...ended]) notify()
           throw new Error("memory sync: the account identity changed")
         }
         return accessToken
       } catch (error) {
-        if (opening && cancelled()) throw error
-        if ((await account.signedOut()) && !(opening && cancelled())) for (const notify of [...ended]) notify()
+        if (await account.signedOut()) for (const notify of [...ended]) notify()
         throw error
       }
     }
-    const keyring = await account.keyring(runtime.deviceKeyringFromMaterial)
-    if (cancelled()) return null
     const opened = await runtime.openAccountSession({
       baseUrl: account.api,
       token,
       account: account.accountId,
       serviceDeviceId: account.serviceDeviceId,
-      keyring,
+      keyring: await account.keyring(runtime.deviceKeyringFromMaterial),
       pinDir: options.pinDir,
       spaceId: Uint8Array.from(Buffer.from(resolved.spaceId, "hex")),
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     })
-    if (cancelled()) return null
-    opening = false
     if (!opened.ok) return { idle: opened.reason }
     return {
       ...opened.session,
@@ -214,11 +202,7 @@ export function createDeviceSessionResolver(options: {
       turnedOff: () => runtime.isDeviceSyncOff(options.pinDir, account.accountId, account.serviceDeviceId),
       onEnded: (notify) => {
         ended.add(notify)
-        account.signal.addEventListener("abort", notify, { once: true })
-        return () => {
-          account.signal.removeEventListener("abort", notify)
-          ended.delete(notify)
-        }
+        return () => ended.delete(notify)
       },
     }
   }

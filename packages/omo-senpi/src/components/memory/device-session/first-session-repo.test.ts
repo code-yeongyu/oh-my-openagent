@@ -8,7 +8,15 @@ import { join } from "node:path"
 
 import { buildIdentityPaths } from "@oh-my-opencode/memory-core"
 import type { DeviceKeyring } from "@oh-my-opencode/memory-core/keyring"
-import { GitSpaceConfig, listRemotes, repoHasCommit, resolveSpace } from "@oh-my-opencode/memory-core/sync-engine"
+import {
+  openDeviceSync,
+  type DeviceSync,
+  type SyncSession,
+  GitSpaceConfig,
+  listRemotes,
+  repoHasCommit,
+  resolveSpace,
+} from "@oh-my-opencode/memory-core/sync-engine"
 
 import {
   createSyncRunner,
@@ -518,6 +526,80 @@ describe("an account change while sync waits for the memory repository (#13624)"
   })
 })
 
+describe("first commit boundary (#18345)", () => {
+  for (const timing of ["queued", "synchronous"]) {
+    test(`#given a committed repository #when account abort is ${timing} in subscribe #then release frees the lease`, async () => {
+      const { paths, projectDir } = await freshDevice()
+      git(projectDir, "init", "-q", "-b", "main", paths.repo)
+      firstCommit(paths.repo)
+      const account = new AbortController()
+      let subscriptions = 0
+      let watches = 0
+      const offline = async (): Promise<never> => {
+        throw new Error("offline")
+      }
+      const session: SyncSession = {
+        space: "01".repeat(16),
+        verifier: { verifyEntry: offline, verifySnapshot: offline },
+        sealer: { seal: offline, limitBytes: 1024, recordBytes: () => 0 },
+        transport: {
+          pull: offline,
+          download: offline,
+          reserve: offline,
+          upload: offline,
+          append: offline,
+          subscribe: () => {
+            subscriptions++
+            if (timing === "queued") queueMicrotask(() => account.abort())
+            else account.abort()
+            return () => subscriptions--
+          },
+        },
+      }
+      const devices: DeviceSync[] = []
+      const runner = createSyncRunner({
+        logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+        resolveSession: createDeviceSessionResolver({
+          source: async () => (account.signal.aborted ? null : signedInCli(account.signal)),
+          pinDir: join(projectDir, "pins"),
+          loadRuntime: async () => ({
+            ...realSpaceRuntime([]),
+            openAccountSession: async () => ({ ok: true, session }),
+          }),
+        }),
+        open: async (options) => {
+          const device = await openDeviceSync({ ...options, clock: { now: () => 0, after: () => () => undefined } })
+          if (device) devices.push(device)
+          return device
+        },
+        watchHead: () => {
+          watches++
+          return () => watches--
+        },
+      })
+      try {
+        await runner.acquire("agent", paths, { enabled: true })
+        await runner.release(paths.repo)
+        const next = await openDeviceSync({
+          repoDir: paths.repo,
+          stateDir: join(paths.runtime, "sync-device"),
+          locksDir: paths.locks,
+          session,
+        })
+        await next?.close()
+        expect({ aborted: account.signal.aborted, subscriptions, watches, reopened: !!next }).toEqual({
+          aborted: true,
+          subscriptions: 0,
+          watches: 0,
+          reopened: true,
+        })
+      } finally {
+        if (subscriptions) await devices[0]?.close()
+      }
+    })
+  }
+})
+
 describe("last release while waiting for the first commit (#18345)", () => {
   async function fixture(hasLog: boolean, ...responses: Array<Promise<void> | null>) {
     const { paths, projectDir } = await freshDevice()
@@ -536,7 +618,12 @@ describe("last release while waiting for the first commit (#18345)", () => {
     let reads = 0
     const opened: string[] = []
     const account = signedInCli()
+    const retryWork = {
+      load: async () => realSpaceRuntime(opened),
+      create: async (): Promise<void> => undefined,
+    }
     const resolve = createDeviceSessionResolver({
+      joinedRepo: { joined: async () => true, create: () => retryWork.create() },
       pinDir: join(projectDir, "pins"),
       source: async () => {
         const response = responses[reads++]
@@ -545,7 +632,7 @@ describe("last release while waiting for the first commit (#18345)", () => {
         return account
       },
       loadRuntime: async () => ({
-        ...realSpaceRuntime(opened),
+        ...(await retryWork.load()),
         repoHasCommit: (path) => {
           checks++
           return repoHasCommit(path)
@@ -590,6 +677,7 @@ describe("last release while waiting for the first commit (#18345)", () => {
       },
     })
     return {
+      retryWork,
       acquire: () => runner.acquire("agent", paths, { enabled: true }),
       release: () => runner.release(repo),
       state: () => ({ watches, timers: timers.size, reads }),
@@ -616,6 +704,39 @@ describe("last release while waiting for the first commit (#18345)", () => {
         return { watches, timers: timers.size, laterChecks: checks - before, signedOut: account.signal.aborted }
       },
     }
+  }
+
+  for (const interruption of ["creation deadline", "runtime error"]) {
+    test(`#given a cached account #when a retry hits a ${interruption} #then the next wait reuses the account`, async () => {
+      const sync = await fixture(true)
+      await sync.acquire()
+      const work = { ...sync.retryWork }
+      const pending = Promise.withResolvers<void>()
+      if (interruption === "creation deadline") {
+        const started = Promise.withResolvers<void>()
+        sync.retryWork.create = () => {
+          started.resolve()
+          return pending.promise
+        }
+        const retry = sync.fireTimer()
+        await started.promise
+        await sync.fireTimer()
+        await retry
+      } else {
+        sync.retryWork.load = async () => {
+          throw new Error("runtime unavailable")
+        }
+        await sync.fireTimer()
+      }
+      Object.assign(sync.retryWork, work)
+      await sync.fireTimer()
+      pending.resolve()
+      await sync.done(1)
+      const state = sync.state()
+      await sync.release()
+      expect(sync.afterWrite()).toEqual({ watches: 0, timers: 0, laterChecks: 0, signedOut: false })
+      expect(state).toEqual({ watches: 1, timers: 1, reads: 1 })
+    })
   }
 
   for (const hasLog of [true, false]) {
