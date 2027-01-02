@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.214] - 2027-01-02
+
+### Fixed
+
+- omo saves a new working rule again with every model. In 5.1.213 a rule was lost if the model also filled in fields it didn't need. The same goes for a fact about a person with a blank alias. ([#18500](https://github.com/code-yeongyu/oh-my-openagent/pull/18500))
+
 ## [5.1.213] - 2027-01-02
 
 ### Fixed
