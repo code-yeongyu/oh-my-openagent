@@ -4,6 +4,7 @@ import { existsSync, mkdir, rm } from "@oh-my-opencode/memory-core/fs"
 
 import {
   GitMemoryRepo,
+  LockContentionError,
   buildDefaultSeedFiles,
   createLockRecord,
   getProcessStartIdentity,
