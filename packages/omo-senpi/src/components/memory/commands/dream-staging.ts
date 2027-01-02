@@ -62,9 +62,13 @@ export async function stageDreamTranscript(
 
   const capturedAtById = new Map(normalized.map((item) => [String(item.value.id), item.capturedAt]))
   const projections = projectSessionEntries(normalized.map((item) => item.value))
-  const entries = projections.flatMap((projection) =>
-    projectTranscriptEntries(projection, capturedAtById.get(projection.messageId) ?? fallbackCapturedAt),
-  )
+  const entries = projections.flatMap((projection) => {
+    const capturedAt = capturedAtById.get(projection.messageId) ?? fallbackCapturedAt
+    if (projection.kind !== "user") return projectTranscriptEntries(projection, capturedAt)
+    const { sender: _sender, ...input } = projection
+    const origin = input.origin === "agent" ? "agent" : "unknown"
+    return projectTranscriptEntries({ ...input, origin }, capturedAt)
+  })
   if (entries.length === 0) {
     throw new TypeError("--from senpi session JSONL contains no stageable user or assistant messages")
   }

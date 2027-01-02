@@ -8,6 +8,7 @@ import { incompleteEngineListing, nextActionFor, remoteFailure } from "./codes"
 import { probing, wireFailure, type WireProbe } from "./local-wire"
 import { localOwner } from "./local-owner"
 import { type FindTranscript, parked, refusedAfterListing, transcriptOf } from "./local-transcript"
+import { runsElsewhere } from "./running-folder"
 import { named } from "./sessions-list"
 import { localSessionRow } from "./sessions-local-list"
 import { sessionDetail } from "./session-detail"
@@ -15,7 +16,6 @@ import type {
   DeviceRow,
   InterruptResult,
   ReadPage,
-  RemoteFailure,
   SendReceipt,
   SendRequest,
   SessionDetail,
@@ -25,7 +25,13 @@ import type {
 
 type HostOn = (connect: ThreadSocketConnect) => Promise<ThreadHost>
 /** A session of this device as a resolved handle names it: its device, its handle's part, its listing row if listed. */
-type LocalTarget = { readonly device: string; readonly session: string; readonly row?: SessionRow }
+type LocalTarget = {
+  readonly device: string
+  readonly session: string
+  readonly row?: SessionRow
+  /** The folder the caller opened it for. A message goes nowhere else. */
+  readonly workspace?: string
+}
 type Found = {
   readonly host: ThreadHost
   readonly session: ThreadHostSession
@@ -193,7 +199,11 @@ export function localSessionMembers(hostOn: HostOn, ownDevice = false, transcrip
       request: SendRequest,
       clientMessageId: string,
     ): Promise<Outcome<SendReceipt>> =>
-      run<SendReceipt>(target, "delivered the message", async ({ port, routing, durable }) => {
+      run<SendReceipt>(target, "delivered the message", async ({ port, routing, durable, session }) => {
+        // It may have closed since it was opened, and run in another folder by now.
+        const elsewhere =
+          target.workspace === undefined ? undefined : await runsElsewhere(durable, session.cwd, target.workspace)
+        if (elsewhere !== undefined) return elsewhere
         // The prompt's client message id, the receipt's delivery_id (senpi stamps it on the turn that answers it). The
         // host's port spreads its options onto the prompt record, so the id rides beside streamingBehavior.
         const stamped = (streamingBehavior: "steer" | "followUp", expectedTurnId?: string) => ({

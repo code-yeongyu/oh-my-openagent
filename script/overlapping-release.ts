@@ -54,8 +54,14 @@ function isAncestor(git: Git, ancestor: string, descendant: string): boolean {
 
 function firstParentWalkStart(git: Git, pin: string, base: string): string {
   if (pin === base) return pin
-  const descendants = git("rev-list", "--first-parent", "--ancestry-path", `${pin}..${base}`).trim()
-  const oldest = descendants.split("\n").filter(Boolean).at(-1)
+  // Trace ancestry through every parent before selecting dev's first-parent entry point. Combining the
+  // flags hides pins behind side-branch commits or merges of dev back into the source branch.
+  const descendants = new Set(git("rev-list", "--ancestry-path", `${pin}..${base}`).trim().split("\n"))
+  const oldest = git("rev-list", "--first-parent", `${pin}..${base}`)
+    .trim()
+    .split("\n")
+    .filter((rev) => rev !== "" && descendants.has(rev))
+    .at(-1)
   if (oldest === undefined) return pin
   const [firstParent] = git("show", "-s", "--format=%P", oldest).trim().split(" ")
   return firstParent === pin ? pin : oldest
@@ -236,6 +242,35 @@ export function projectRelease(git: Git, stamp: string, base: string, tag: strin
     start = earlier
   }
   const blobs = readBlobs([...trees.values()].flatMap((notes) => [...notes.values()]))
+  // Entry at a merge can hide an earlier revert. Missing pin history is a removal only if
+  // the heading once stood on dev's first-parent line; unlanded tags are not proof.
+  const headings = (text: string) =>
+    new Set(
+      [...text.matchAll(/^## \[(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\] - \d{4}-\d{2}-\d{2}$/gm)].map((m) => `v${m[1]}`),
+    )
+  const sourceLog = target.cut.source.get("CHANGELOG.md")
+  const retained = headings(blobs.get(tree(base).get("CHANGELOG.md") ?? "") ?? "")
+  const missing = [...headings(blobs.get(sourceLog ?? "") ?? "")].filter((name) => !retained.has(name))
+  if (missing.length) {
+    const published = new Set(git("for-each-ref", "--format=%(refname:strip=2)", "refs/tags").trim().split("\n"))
+    for (const name of missing) {
+      if (!published.has(name)) continue
+      const escaped = name.slice(1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+      const landed = git(
+        "log",
+        "--first-parent",
+        "--diff-merges=first-parent",
+        "--no-renames",
+        "--format=%H",
+        "-1",
+        `-G^## \\[${escaped}\\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$`,
+        base,
+        "--",
+        "CHANGELOG.md",
+      ).trim()
+      if (landed) throw new Error(`unrestored release-state revert of ${name} on ${base}`)
+    }
+  }
   const projection = projectNotes(target.cut, tree(start), history, blobs)
   const baseVersion = version(git, base)
   const older = Bun.semver.order(tag.slice(1), baseVersion) < 0

@@ -14,6 +14,7 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { stockLinkTarget } from "./bun-bin-shim.test-support"
+import { FAKE_ENGINE_MODULE } from "./fake-engine.fixture"
 
 export const SOURCE_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)))
 const roots: string[] = []
@@ -99,7 +100,7 @@ export function createFixture(label = "", layout: "bun-global" | "npm-global" = 
       exports: { ".": "./dist/index.js", "./runtime-manifest.json": "./dist/bundle/runtime-manifest.json" },
     }),
   )
-  writeFileSync(join(senpiRoot, "dist", "index.js"), "export const fixture = true\n")
+  writeFileSync(join(senpiRoot, "dist", "index.js"), FAKE_ENGINE_MODULE)
   const captureFile = join(root, "capture.json")
   writeFileSync(
     join(senpiRoot, "dist", "bundle", "cli.js"),

@@ -2,7 +2,7 @@
 
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { z } from "zod"
@@ -661,5 +661,174 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml pins LazyCodex-only releases t
     const log = readFileSync(calls, "utf8")
     expect(log).toContain(`waited ${pin} push`)
     expect(log).not.toContain("node")
+  })
+})
+
+// Release admission runs the actual guard and workflow against real merge and squash histories.
+describe.skipIf(POSIX_WORKFLOW_ONLY)("source history Senpi pin", () => {
+  function runGuard(f: Fixture, inputs: Record<string, string>, gitMode: "missing" | "slow" | "real" = "real") {
+    const bin = join(f.root, "bin")
+    mkdirSync(bin)
+    symlinkSync(process.execPath, join(bin, "bun"))
+    if (gitMode === "real") {
+      const path = Bun.which("git")
+      if (!path) throw new Error("fixture requires git")
+      symlinkSync(path, join(bin, "git"))
+    } else if (gitMode === "slow") {
+      writeFileSync(join(bin, "git"), '#!/bin/sh\nif [ "$1" = fetch ]; then exec /bin/sleep 5; fi\necho false\n', {
+        mode: 0o755,
+      })
+      writeFileSync(join(f.work, "bunfig.toml"), 'preload = ["./clock.js"]\n')
+      writeFileSync(
+        join(f.work, "clock.js"),
+        `
+        const timeout = AbortSignal.timeout.bind(AbortSignal)
+        AbortSignal.timeout = ms => timeout(ms === 120_000 ? 100 : ms)
+      `,
+      )
+    }
+    const step = job("release-metadata").steps.find((item) => item.name === "Log and guard the shipped Senpi pin")
+    if (!step?.run) throw new Error("missing pin guard step")
+    return run(f, `export PATH="$BIN"\n${step.run}`, { ...inputs, BIN: bin })
+  }
+
+  test.each([
+    ["missing", "git command not found"],
+    ["failed", "source history fetch failed"],
+    ["slow", "source history fetch exceeded 120 seconds"],
+  ] as const)("#given %s Git #when fetching #then refuse with the specific cause", (scenario, reason) => {
+    const f = createFixture()
+    symlinkSync(import.meta.dir, join(f.work, "script"), "dir")
+    const source = scenario === "failed" ? "1".repeat(40) : f.pin
+    const result = runGuard(f, { PIN_GUARD_SOURCE_SHA: source }, scenario === "failed" ? "real" : scenario)
+    expect(result.status, result.text).toBe(1)
+    expect(result.text).toContain(`::error::pin guard: ${reason}; release refused`)
+  })
+
+  test.each([
+    ["later dev merge", "cut", 0],
+    ["empty contained pin", "empty", 1],
+    ["rollback after contained pin", "rollback", 1],
+    ["deliberate lower pin merged later", "lower", 0],
+    ["skewed dates put an ancestor ahead of its descendant", "skew", 0],
+    ["rollback after squash pin", "squash", 1],
+    ["body-only mention", "mention", 0],
+    ["no pins", "none", 0],
+    ["an initialized submodule has an unreachable remote", "submodule", 0],
+    ["incomplete history", "shallow", 1],
+  ] as const)("#given %s #when releasing #then only source history decides", (_name, scenario, status) => {
+    const f = createFixture()
+    const manifest = (version: string) => JSON.stringify({ devDependencies: { "@code-yeongyu/senpi": version } })
+    const cut = commit(f, f.seed, "package.json", manifest("2026.12.30-2"), "cut")
+    git(f, f.seed, ["switch", "-qc", "pin"])
+    commit(f, f.seed, "package.json", manifest("2026.12.30-3"), "engine bump")
+    git(f, f.seed, ["switch", "-q", "dev"])
+    const title = "chore(deps): pin Senpi 2026.12.30-3"
+    git(f, f.seed, ["merge", "-q", "--no-ff", "pin", "-m", `Merge pull request #12 from owner/pin\n\n${title}`])
+    const merged = git(f, f.seed, ["rev-parse", "HEAD"])
+    const rollback = commit(f, f.seed, "package.json", manifest("2026.12.30-2"), "rollback")
+    git(f, f.seed, ["switch", "-qc", "lower", merged])
+    commit(f, f.seed, "package.json", manifest("2026.12.30-2"), "deliberate step back")
+    git(f, f.seed, ["switch", "-q", "--detach", merged])
+    git(f, f.seed, [
+      "merge",
+      "-q",
+      "--no-ff",
+      "lower",
+      "-m",
+      "Merge pull request #13 from owner/lower\n\nchore(deps): pin Senpi 2026.12.30-2",
+    ])
+    const lower = git(f, f.seed, ["rev-parse", "HEAD"])
+    git(f, f.seed, ["switch", "-q", "--detach", cut])
+    git(f, f.seed, ["merge", "-q", "--squash", "pin"])
+    git(f, f.seed, ["commit", "-q", "-m", `${title} (#12)`])
+    const squash = commit(f, f.seed, "package.json", manifest("2026.12.30-2"), "rollback squash pin")
+    git(f, f.seed, ["switch", "-q", "--detach", cut])
+    const mention = commit(
+      f,
+      f.seed,
+      "note",
+      "note",
+      `docs: investigate\n\n${title}\nMerge pull request #99 from owner/pin`,
+    )
+    git(f, f.seed, ["switch", "-qc", "empty", cut])
+    git(f, f.seed, ["commit", "-q", "--allow-empty", "-m", "empty pin"])
+    git(f, f.seed, ["switch", "-q", "--detach", cut])
+    git(f, f.seed, ["merge", "-q", "--no-ff", "empty", "-m", `Merge pull request #16931 from owner/empty\n\n${title}`])
+    const empty = git(f, f.seed, ["rev-parse", "HEAD"])
+    let skew = lower
+    if (scenario === "skew") {
+      const dated = (parents: string[], date: string, message: string) => {
+        const result = spawnSync(
+          "git",
+          [
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "user.name=t",
+            "commit-tree",
+            `${lower}^{tree}`,
+            ...parents.flatMap((parent) => ["-p", parent]),
+            "-m",
+            message,
+          ],
+          {
+            cwd: f.seed,
+            encoding: "utf8",
+            env: env(f, f.seed, { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }),
+          },
+        )
+        expect(result.status, result.stderr).toBe(0)
+        return result.stdout.trim()
+      }
+      const descendant = dated([merged], "2000-01-01T00:00:00Z", "pin Senpi 2026.12.30-2 (#13)")
+      skew = dated([merged, descendant], "2040-01-01T00:00:00Z", "join release branch")
+    }
+    let submodule = cut
+    if (scenario === "submodule") {
+      git(f, f.seed, ["switch", "-q", "--detach", cut])
+      commit(
+        f,
+        f.seed,
+        ".gitmodules",
+        `[submodule "dep"]\n\tpath = dep\n\turl = file://${f.root}/unreachable\n`,
+        "submodule metadata",
+      )
+      git(f, f.seed, ["update-index", "--add", "--cacheinfo", `160000,${cut},dep`])
+      git(f, f.seed, ["commit", "-qm", "submodule link"])
+      submodule = git(f, f.seed, ["rev-parse", "HEAD"])
+    }
+    const source = { cut, empty, rollback, lower, skew, squash, mention, submodule, none: cut, shallow: merged }[
+      scenario
+    ]
+    git(f, f.seed, ["push", "-q", "origin", `${merged}:refs/heads/dev`, `${source}:refs/tags/v9.9.9`])
+    git(f, f.root, ["--git-dir", f.origin, "config", "uploadpack.allowFilter", "true"])
+    removeTreeSync(f.work)
+    git(f, f.root, ["clone", "-q", "--depth", "1", "--branch", "v9.9.9", `file://${f.origin}`, f.work])
+    symlinkSync(import.meta.dir, join(f.work, "script"), "dir")
+    const inputs = {
+      PIN_GUARD_SOURCE_SHA: source,
+      // The old guard consumes the latest dev title even when the source predates it.
+      PIN_GUARD_LAST_PIN_TITLE: title,
+    }
+    if (scenario !== "shallow") git(f, f.work, ["fetch", "-q", "--unshallow", "origin", source])
+    const direct = run(f, "bun script/senpi-pin-guard.ts release", inputs)
+    expect(direct.status, direct.text).toBe(status)
+    if (scenario === "shallow") return
+    // Start shallow again to exercise the workflow's history fetch as well as the CLI.
+    git(f, f.work, ["fetch", "-q", "--depth", "1", "origin", source])
+    if (scenario === "submodule") {
+      git(f, f.work, ["clone", "-q", f.origin, "dep"])
+      git(f, join(f.work, "dep"), ["remote", "set-url", "origin", `file://${f.root}/unreachable`])
+      git(f, f.work, ["submodule", "init"])
+      git(f, f.work, ["config", "fetch.recurseSubmodules", "true"])
+    }
+    const result = runGuard(f, inputs)
+    expect(result.status, result.text).toBe(status)
+    if (status === 1) expect(result.text).toContain("older than")
+    if (scenario === "submodule") {
+      const recursive = run(f, 'git fetch --no-tags --filter=tree:0 origin "$PIN_GUARD_SOURCE_SHA"', inputs)
+      expect(recursive.status, recursive.text).not.toBe(0)
+    }
   })
 })

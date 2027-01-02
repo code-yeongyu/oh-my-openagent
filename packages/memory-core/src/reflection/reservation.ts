@@ -72,6 +72,8 @@ export interface ReflectionReservationLockOptions {
 export interface ReflectionCompletionOptions extends ReflectionReservationLockOptions {
   readonly failure?: ReflectionFailureSignal
   readonly allEntriesDropped?: boolean
+  /** A dream left notes as they were because it would have lost text: the commit the notes stand at afterwards. */
+  readonly notesPutBackAt?: string
   /** A declined launch clears its active reservation, leaving pending work for a healthy launcher. */
   readonly deferPending?: true
   /** Release without consuming transcripts or changing health, then promote the queue. */
@@ -243,7 +245,7 @@ export class ReflectionReservationStore {
         const succeeded = outcome === "merged" || outcome === "no_changes"
         if (!succeeded && current.active?.request.trigger !== "manual" && current.active?.request.trigger !== "dream") {
           for (const id of current.active?.request.conversationIds ?? [])
-            await journals.get(id)?.recordReflectionFailure()
+            await journals.get(id)?.recordReflectionFailure(outcome !== "parent_dirty")
         }
         for (const captured of transition.finalize) {
           const journal = journals.get(captured.conversationId)
@@ -257,6 +259,7 @@ export class ReflectionReservationStore {
           await writeJsonAtomic(join(this.options.identity.paths.runtime, "dream", "state.json"), {
             last_dream_at: this.now().toISOString(),
             lastRunId: runId,
+            ...(options?.notesPutBackAt === undefined ? {} : { put_back_at: options.notesPutBackAt }),
           })
         }
         const park = await this.parkFile.transition(current.active, runId, outcome, options)

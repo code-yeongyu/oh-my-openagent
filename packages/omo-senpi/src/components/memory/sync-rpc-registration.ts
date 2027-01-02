@@ -3,6 +3,7 @@ import { z } from "zod"
 import { syncRpcHandlerFailure, syncRpcUntrusted, type SyncRpcVerb } from "./sync-rpc-contract"
 import { createSyncRpcCoordinator } from "./sync-rpc-coordinator"
 import { syncErrorFields } from "./sync-rpc-operation"
+import { deviceListFeature, runSyncKeys } from "./sync-rpc-keys"
 import { recoverFeature } from "./sync-rpc-recover"
 import type { SyncRpcContext, SyncRpcOptions } from "./sync-rpc-ports"
 
@@ -16,6 +17,12 @@ const acknowledgeRequest = z
     credentialId: z.string().min(1).optional(),
   })
   .strict()
+const listDevice = z.object({ device_id: z.string().min(1).max(256), sealing_key: z.string().length(43) }).strict()
+const keysRequest = z.discriminatedUnion("action", [
+  z.object({ action: z.enum(["enable", "refresh", "pairing_code", "confirm_pairing"]) }).strict(),
+  z.object({ action: z.literal("add"), device: listDevice }).strict(),
+  z.object({ action: z.literal("remove"), deviceId: z.string().min(1).max(256) }).strict(),
+])
 const FEATURES = ["enable-method", "phrase-genesis", "acknowledge", "disable"] as const
 const WITHOUT_PHRASE = FEATURES.filter((f) => f !== "phrase-genesis")
 
@@ -75,6 +82,11 @@ export function createSyncRpcDispatcher(options: SyncRpcOptions) {
           if (!parsed.success) return { kind: "refused", reason: "Invalid recover request." }
           return await coordinator.recover(context, parsed.data)
         }
+        if (verb === "keys") {
+          const parsed = keysRequest.safeParse(data)
+          if (!parsed.success) return { kind: "refused", reason: "Invalid keys request." }
+          return await coordinator.read(context, (ports, account) => runSyncKeys(ports, account, parsed.data))
+        }
         if (verb === "acknowledge") {
           const parsed = acknowledgeRequest.safeParse(data)
           if (!parsed.success) return { kind: "refused", reason: "Invalid acknowledge request." }
@@ -86,7 +98,13 @@ export function createSyncRpcDispatcher(options: SyncRpcOptions) {
           case "features": {
             // Phrase genesis is listed only while the service accepts phrase keys for this account (#14432).
             const base = (await phraseGenesisOffered(coordinator, context, options)) ? FEATURES : WITHOUT_PHRASE
-            return { features: (await recoverFeature(options)) ? [...base, "recover"] : base }
+            return {
+              features: [
+                ...base,
+                ...((await recoverFeature(options)) ? ["recover"] : []),
+                ...((await deviceListFeature(options)) ? ["device-list"] : []),
+              ],
+            }
           }
           case "status":
             return await coordinator.status(context)

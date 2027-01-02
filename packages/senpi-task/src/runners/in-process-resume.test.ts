@@ -159,14 +159,14 @@ describe("InProcessRunner resume", () => {
     // Current curated restrictions also constrain an older recorded member-scoped grant.
     expect(resumeNames).not.toContain("task_create")
     expect(resumeNames).not.toContain("task_send")
-    // the curated read-only bash override is reinstalled over the parent's builtin bash
-    const resumeBash = (resumeOptions?.customTools ?? []).filter((tool) => tool.name === "bash")
-    expect(resumeBash).toHaveLength(1)
-    expect(resumeBash[0]?.description).toContain("read-only")
-    expect(resumeBash[0]).not.toBe(parentBash)
+    // the restricted gh_curl tool is reinstalled for the recorded bash entry, and the parent's bash stays out
+    const resumeRestricted = (resumeOptions?.customTools ?? []).filter((tool) => tool.name === "gh_curl")
+    expect(resumeRestricted).toHaveLength(1)
+    expect(resumeRestricted[0]?.description).toContain("read-only")
+    expect(resumeOptions?.customTools).not.toContain(parentBash)
     // the allowlist and the denylist are re-applied through the same fields as start
-    expect(resumeOptions?.tools).toEqual(["read", "bash"])
-    expect(resumeOptions?.excludeTools).toEqual(["grep"])
+    expect(resumeOptions?.tools).toEqual(["read", "gh_curl"])
+    expect(resumeOptions?.excludeTools).toEqual(["grep", "bash"])
     // a denied tool stays absent from the effective surface AFTER resume
     const effective = resumeNames.filter((name) => !(resumeOptions?.excludeTools ?? []).includes(name))
     expect(effective).not.toContain("grep")

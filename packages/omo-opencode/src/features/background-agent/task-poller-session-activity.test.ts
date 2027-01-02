@@ -113,7 +113,6 @@ describe("checkAndInterruptStaleTasks persisted session activity", () => {
     })
 
     //#when - the persisted timestamp confirms the child session is truly stale
-    let settled: { task: BackgroundTask; errorMessage: string } | undefined
     await checkAndInterruptStaleTasks({
       tasks: [task],
       client: mockClient,
@@ -122,17 +121,14 @@ describe("checkAndInterruptStaleTasks persisted session activity", () => {
       notifyParentSession: mockNotify,
       sessionStatuses: { "ses-1": { type: "busy" } },
       getSessionActivity: async () => ({ type: "activity", activity: stalePersistedActivity }),
-      settleStaleTask: (staleTask, errorMessage) => {
-        settled = { task: staleTask, errorMessage }
-      },
     })
 
-    //#then - the stale decision is reported and the stale age reflects persisted activity
-    expect(settled?.task).toBe(task)
-    expect(settled?.errorMessage).toContain("Stale timeout")
-    expect(settled?.errorMessage).toContain("10min")
+    //#then - cancellation still happens, but the stale age reflects persisted activity
+    expect(task.status).toBe("cancelled")
+    expect(task.error).toContain("Stale timeout")
+    expect(task.error).toContain("10min")
     expect(task.progress?.lastUpdate).toEqual(stalePersistedActivity)
-    expect(mockNotify).not.toHaveBeenCalled()
+    expect(mockNotify).toHaveBeenCalledWith(task)
   })
 
   test("keeps a busy task running when persisted session activity lookup is unavailable", async () => {
