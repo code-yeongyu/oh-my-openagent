@@ -112,7 +112,7 @@ describe("tip recovery after a dead supervisor", () => {
         reservation: store,
         now: () => HARD_DEADLINE_AT + 60_000,
         getPidLiveness: () => "dead",
-        automaticDream: {
+        automaticRun: {
           disabled: () => when === "before" || ++checks > 1,
           warnHeld: () => {
             throw new Error("Unexpected hold")

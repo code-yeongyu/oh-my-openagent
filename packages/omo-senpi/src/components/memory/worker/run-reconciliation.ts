@@ -28,7 +28,7 @@ import { sweepStrandedRunTemporaries } from "./run-temporaries"
 export type ReflectionRunReconcileResult = Pick<ReservationRunResult, "runId" | "outcome">
 
 export interface ReflectionRunReconciliationOptions {
-  readonly automaticDream?: RunFinalizationContext["automaticDream"]
+  readonly automaticRun?: RunFinalizationContext["automaticRun"]
   readonly identity: MemoryIdentity
   readonly reservation: ReservationStatePort
   /** Cancels observation only; never turns a live run into a terminal outcome. */

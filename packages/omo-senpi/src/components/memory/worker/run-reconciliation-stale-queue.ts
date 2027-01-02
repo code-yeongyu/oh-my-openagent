@@ -5,6 +5,7 @@ import type { ReservedRun } from "@oh-my-opencode/memory-core"
 
 import { emitMemoryReceipt } from "../receipts-port"
 import { readRunJson } from "./run-artifacts"
+import { disabledReason } from "./run-disabled"
 import { isLauncherDead, launcherIsLocal } from "./run-liveness"
 import type { ReconcileContext } from "./run-reconciliation"
 import { parseReservationRunLedger } from "./reservation-run-ledger"
@@ -30,7 +31,7 @@ export async function setAsideStaleQueue(context: ReconcileContext): Promise<"ho
   let disabled: boolean | "hold" | undefined
   const setAside = await context.reservation.setAsidePending?.(
     async ({ active, pending }, pendingWrittenAt) => {
-      disabled = pending && context.automaticDream?.disabled(pending.request)
+      disabled = pending && context.automaticRun?.disabled(pending.request)
       if (disabled) return disabled === true
       const now = context.now()
       if (active === undefined)
@@ -50,7 +51,7 @@ export async function setAsideStaleQueue(context: ReconcileContext): Promise<"ho
     context.deferOnSchedulerContention ? { waitTimeoutMs: 0 } : undefined,
   )
   if (setAside === undefined) return disabled === "hold" ? "hold" : undefined
-  if (disabled) context.automaticDream?.logDisabled(setAside.runId)
+  if (disabled) context.automaticRun?.logDisabled(setAside.runId, setAside.request.trigger)
   const { trigger, origin } = setAside.request
   await emitMemoryReceipt(
     context.identity.paths.runtime,
@@ -60,7 +61,7 @@ export async function setAsideStaleQueue(context: ReconcileContext): Promise<"ho
       trigger: origin ?? trigger,
       event: "abandoned",
       generation: new Date(context.now()).toISOString(),
-      reason: disabled ? "stale_dream" : "queue_stale",
+      reason: disabled ? disabledReason(trigger) : "queue_stale",
     },
     context.receipts,
     context.warn,

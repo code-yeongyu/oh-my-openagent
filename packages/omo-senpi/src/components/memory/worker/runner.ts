@@ -228,7 +228,7 @@ export class SenpiSubprocessRunner implements ReflectionRunner {
   }
 
   private readonly warnedHold = createOncePerSessionGuard()
-  readonly automaticDream = {
+  readonly automaticRun = {
     warnHeld: (reason: string) => {
       const live = this.options.liveSession?.()
       if (!this.warnedHold(live?.sessionId ?? "")) return
@@ -237,7 +237,8 @@ export class SenpiSubprocessRunner implements ReflectionRunner {
       else console.warn(message)
     },
     disabled: (request: Pick<ReservedRun["request"], "trigger" | "origin">) => {
-      if (request.trigger !== "dream" || request.origin === "manual") return false
+      if (request.trigger === "manual" || request.origin === "manual") return false
+      const kind = request.trigger === "dream" ? "dream" : "reflection"
       try {
         const loaded = this.loadConfig({ cwd: this.options.cwd ?? process.cwd() })
         const broken =
@@ -245,19 +246,24 @@ export class SenpiSubprocessRunner implements ReflectionRunner {
           loaded.diagnostics.some(
             (d) =>
               "issuePaths" in d &&
-              d.issuePaths?.some((path) => /(^|\.)memory\.(agents\.[^.]+\.)?dream(\.|$)/.test(path)),
+              d.issuePaths?.some(
+                (path) => /(?:^|\.)memory\.(?:agents\.[^.]+\.)?(dream|reflection)(?:\.|$)/.exec(path)?.[1] === kind,
+              ),
           )
-        if (!broken)
-          return !resolveDreamTriggerSettings(resolveMemorySettings(loaded.config.memory), this.options.identity.id)
-            .enabled
+        if (!broken) {
+          const settings = resolveMemorySettings(loaded.config.memory)
+          const resolve = kind === "dream" ? resolveDreamTriggerSettings : resolveAgentReflectionSettings
+          return !resolve(settings, this.options.identity.id).enabled
+        }
       } catch (error) {
-        this.options.logger?.warn("Could not read the dream setting", { error: errorMessage(error) })
+        this.options.logger?.warn(`Could not read the ${kind} setting`, { error: errorMessage(error) })
       }
-      this.automaticDream.warnHeld("Check your omo.json or omo.jsonc file and memory.dream.enabled.")
+      this.automaticRun.warnHeld(`Check your omo.json or omo.jsonc file and memory.${kind}.enabled.`)
       return "hold" as const
     },
-    logDisabled: (runId: string) => {
-      const message = "Discarded an unfinished automatic dream because memory.dream.enabled is false"
+    logDisabled: (runId: string, trigger: ReservedRun["request"]["trigger"]) => {
+      const kind = trigger === "dream" ? "dream" : "reflection"
+      const message = `Discarded an unfinished automatic ${kind} because memory.${kind}.enabled is false`
       if (this.options.logger) this.options.logger.info(message, { runId })
       else console.info(message, { runId })
     },
@@ -267,7 +273,7 @@ export class SenpiSubprocessRunner implements ReflectionRunner {
     return {
       identity: this.options.identity,
       reservation: this.options.reservation,
-      automaticDream: this.automaticDream,
+      automaticRun: this.automaticRun,
       now: () => this.now().getTime(),
       ...(this.options.withWriterLock === undefined ? {} : { withWriterLock: this.options.withWriterLock }),
     }
