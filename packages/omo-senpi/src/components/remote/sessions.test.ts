@@ -859,7 +859,10 @@ test("#given an open of a parked session whose answer got lost #when it is repea
   const request = { device: PEER, session: ENGINE_ID, idempotency_key: "reopen-1" }
   expect(failureOf(await client.sessions.open(request))).toMatchObject({ uncertain: true })
   for (let repeat = 0; repeat < 2; repeat++)
-    expect(await client.sessions.open(request)).toMatchObject({ kind: "ok", value: { thread: handleOf(PEER, NEW_KEY) } })
+    expect(await client.sessions.open(request)).toMatchObject({
+      kind: "ok",
+      value: { thread: handleOf(PEER, NEW_KEY) },
+    })
   expect(asked).toBe(2)
 })
 

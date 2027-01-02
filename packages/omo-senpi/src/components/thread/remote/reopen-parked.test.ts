@@ -228,7 +228,9 @@ describe("a device with more than one engine", () => {
   test("#given a device with twenty engines #when a session is looked for #then all are asked before any has answered", async () => {
     const keys = ["old", ...Array.from({ length: 19 }, (_, index) => "engine-" + index)]
     const all = Promise.withResolvers<void>()
-    const surface = engines({ old: found({ found: { open: false, sessionPath: "/repo/session.jsonl" } }) }, [{ keys, primary: "old" }])
+    const surface = engines({ old: found({ found: { open: false, sessionPath: "/repo/session.jsonl" } }) }, [
+      { keys, primary: "old" },
+    ])
     let asked = 0
     const remote: RemoteThreadSurface = {
       ...surface,
