@@ -7,7 +7,7 @@ import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { hostSocketOf } from "../thread/gateway/registration"
 import { isThreadSocket } from "../thread/live-surface-paths"
 import type { DeviceServiceRuntimeOptions } from "./runtime"
-import { absolutePath, skipsDeviceService } from "./start-eligibility"
+import { absolutePath, skipsDeviceService, claimTermsDialog } from "./start-eligibility"
 
 // The device service at engine start (#12051, #12379): every interactive omo start makes sure this device's OmO device
 // service is installed, connected and holding the signed-in device (the TUI bootstrap), and every tui or rpc engine
@@ -78,18 +78,26 @@ export function createDeviceServiceComponent(options: DeviceServiceComponentOpti
             }),
           )
       }
-      pi.on("session_start", (_payload, eventCtx) => {
+      let notice: ReturnType<typeof claimTermsDialog>
+      const dismiss = () => notice?.controller.abort()
+      pi.on("agent_settled", () => notice?.onSettled?.())
+      pi.on("session_before_switch", dismiss)
+      pi.on("session_parked", dismiss)
+      pi.on("session_shutdown", dismiss)
+      pi.on("session_start", (payload, eventCtx) => {
+        dismiss()
         // senpi's run mode: the TUI and RPC engines (the desktop's) publish endpoints; print, json and app-server do not.
         const mode = Reflect.get(Object(eventCtx), "mode")
         if (mode !== "tui" && mode !== "rpc") return undefined
         // Bare engines still register a resolved agent directory even when they cannot bootstrap.
         const canRegister = absolutePath(Reflect.get(Object(eventCtx), "agentDir"))
-        const canBootstrap =
-          mode === "tui" && Reflect.get(Object(eventCtx), "hasUI") === true && absolutePath(env.OMO_BIN)
-        if (!canRegister && !canBootstrap) return undefined
+        const terminal = mode === "tui" && Reflect.get(Object(eventCtx), "hasUI") === true
+        const terms = terminal ? claimTermsDialog(pi, env, payload, eventCtx) : undefined
+        notice = terms
+        if (!canRegister && !(terminal && absolutePath(env.OMO_BIN)) && !terms) return undefined
         deferUntilAfterFirstPaint(ctx, "device service start", () =>
           loadRuntime().then((runtime) =>
-            runtime.startAtSession(eventCtx, ctx.logger, { scope: processScope, ...options }),
+            runtime.startAtSession(eventCtx, ctx.logger, { scope: processScope, ...options }, terms),
           ),
         )
         return undefined
