@@ -1,0 +1,14 @@
+<!doctype html><meta charset=utf-8><title>macqa fields</title><body style="font:18px -apple-system;margin:30px"><h1>Fields</h1>
+<p><label>Name <input id=Name></label>
+<p><label>Quantity <input id=Quantity type=number></label>
+<p><label>Day <input id=Day type=date></label>
+<p><label>Clock <input id=Clock type=time></label>
+<p><label>Find <input id=Find type=search></label>
+<script>
+// What the page itself holds and which field has its cursor, whatever accessibility says of them.
+const fields = [...document.querySelectorAll("input")]
+let press = null
+addEventListener("mousedown", (e) => (press = `${e.target.id || e.target.tagName} ${e.clientX},${e.clientY}`), true)
+const tell = () => fetch("/values" + location.search, { method: "POST", body: JSON.stringify({ at: document.activeElement?.id || null, press, seen: `${innerWidth}x${innerHeight} focus=${document.hasFocus()} ${document.visibilityState}`, values: Object.fromEntries(fields.map((f) => [f.id, f.value])) }) })
+setInterval(tell, 100)
+</script>

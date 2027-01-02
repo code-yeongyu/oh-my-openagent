@@ -1,0 +1,47 @@
+# The kit of the real-Mac run, rehearsed without a person. Test branch only, never for dev.
+name: CU rehearsal
+on:
+  push:
+    branches: ["ci/cu1225-rehearse"]
+permissions:
+  contents: read
+jobs:
+  rows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 110
+    env:
+      OMO_COMPUTER_QA_SESSION: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5.0"
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Build
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal
+          rustup default "$toolchain"
+          zsh macqa-kit/build.sh "$PWD" "$RUNNER_TEMP/bin"
+      - name: Rows
+        run: |
+          set +e; set -uo pipefail
+          cd macqa-kit; H=$(hostname)
+          caffeinate -dis bun kit.mjs preflight --host "$H" --bin "$RUNNER_TEMP/bin"; echo "PREFLIGHT exit=$?"
+          caffeinate -dis bun kit.mjs run 15 --host "$H" --bin "$RUNNER_TEMP/bin" --out "$RUNNER_TEMP/results" --no-person; echo "ROWS exit=$?" || true
+          caffeinate -dis bun kit.mjs run 8c --host "$H" --bin "$RUNNER_TEMP/bin" --out "$RUNNER_TEMP/results" --no-person; echo "ROWS exit=$?" || true
+          caffeinate -dis bun kit.mjs run 2 --host "$H" --bin "$RUNNER_TEMP/bin" --out "$RUNNER_TEMP/results" --no-person; echo "ROWS exit=$?" || true
+          caffeinate -dis bun kit.mjs run 3 --host "$H" --bin "$RUNNER_TEMP/bin" --out "$RUNNER_TEMP/results" --no-person; echo "ROWS exit=$?" || true
+          bun kit.mjs report --bin "$RUNNER_TEMP/bin" --out "$RUNNER_TEMP/results" | sed 's/^/REPORT /'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rehearsal-${{ matrix.os }}
+          path: ${{ runner.temp }}/results
+          retention-days: 14
