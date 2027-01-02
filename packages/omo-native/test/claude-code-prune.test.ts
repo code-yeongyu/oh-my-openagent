@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { spawn } from "node:child_process"
 import { once } from "node:events"
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { createInterface } from "node:readline"
 import { removeTree } from "../../../test-support/remove-tree"
 import { pruneClaudeCode } from "../claude-code-prune"
+import { pruneRuntimesAtLaunch } from "../launch-prune"
 
 const PACKAGE = "@anthropic-ai/claude-agent-sdk-win32-x64"
 let root: string
@@ -56,17 +57,52 @@ describe("pruneClaudeCode", () => {
     for (const kept of ["0.3.353", "0.3.354", "0.3.355"]) expect(existsSync(executable(kept))).toBe(true)
   })
 
-  test("#given a runtime whose pin cannot be read #when pruning #then nothing is removed", () => {
-    // given
-    provision("5.1.213", "0.3.355")
-    provision("5.1.212", "0.3.354")
-    writeFileSync(join(root, "5.1.212", "claude-code-pin.json"), "{")
-    download("0.3.354", "0.3.355")
+  test.each(["{", "{}"])(
+    "#given a runtime whose pin file holds %s #when pruning #then nothing is removed",
+    (content) => {
+      // given
+      provision("5.1.213", "0.3.355")
+      provision("5.1.212", "0.3.354")
+      writeFileSync(join(root, "5.1.212", "claude-code-pin.json"), content)
+      download("0.3.354", "0.3.355")
+      // when
+      const failed = pruneClaudeCode(join(root, "5.1.213"))
+      // then
+      expect(failed).toEqual([])
+      expect(existsSync(executable("0.3.354"))).toBe(true)
+    },
+  )
+
+  test.each(["claude-code", join("claude-code", PACKAGE.replace("/", "+"))])(
+    "#given %s is a link out of the omo home #when pruning #then nothing behind it is removed",
+    (linked) => {
+      // given: a junction on Windows (no privilege needed), a plain directory symlink elsewhere
+      provision("5.1.213", "0.3.355")
+      download("0.3.352")
+      const outside = mkdtempSync(join(tmpdir(), "omo-claude-code-prune-outside-"))
+      try {
+        renameSync(join(root, linked), join(outside, "moved"))
+        symlinkSync(join(outside, "moved"), join(root, linked), "junction")
+        // when
+        const failed = pruneClaudeCode(join(root, "5.1.213"))
+        // then
+        expect(failed).toEqual([])
+        expect(existsSync(executable("0.3.352"))).toBe(true)
+      } finally {
+        removeTree(outside)
+      }
+    },
+  )
+
+  test("#given an unpinned copy #when a launch prunes its runtimes #then the copy goes too", async () => {
+    // given: a version that is no release, so the launch leaves the session host unit alone
+    provision("dev-build", "0.3.355")
+    download("0.3.352", "0.3.355")
     // when
-    const failed = pruneClaudeCode(join(root, "5.1.213"))
+    await pruneRuntimesAtLaunch({ root, version: "dev-build", launcher: join(root, "omo") })
     // then
-    expect(failed).toEqual([])
-    expect(existsSync(executable("0.3.354"))).toBe(true)
+    expect(existsSync(executable("0.3.352"))).toBe(false)
+    expect(existsSync(executable("0.3.355"))).toBe(true)
   })
 
   test("#given nothing was downloaded #when pruning #then it reports nothing", () => {
@@ -83,10 +119,11 @@ describe("pruneClaudeCode", () => {
       copyFileSync(process.execPath, executable("0.3.352"))
       const child = spawn(executable("0.3.352"), ["-e", 'process.stdin.resume(); console.log("ready")'], {
         windowsHide: true,
+        timeout: 15_000,
       })
       const closed = once(child, "close")
       try {
-        await createInterface({ input: child.stdout })[Symbol.asyncIterator]().next()
+        expect((await createInterface({ input: child.stdout })[Symbol.asyncIterator]().next()).value).toBe("ready")
         // when
         const failed = pruneClaudeCode(join(root, "5.1.213"))
         // then

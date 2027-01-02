@@ -103,13 +103,16 @@ describe("acquireClaudeCode", () => {
       let stop = async () => {}
       const installedMeanwhile = (async () => {
         copyFileSync(process.execPath, target)
-        const child = spawn(target, ["-e", 'process.stdin.resume(); console.log("ready")'], { windowsHide: true })
+        const child = spawn(target, ["-e", 'process.stdin.resume(); console.log("ready")'], {
+          windowsHide: true,
+          timeout: 15_000,
+        })
         const closed = once(child, "close")
         stop = async () => {
           child.kill()
           await closed
         }
-        await createInterface({ input: child.stdout })[Symbol.asyncIterator]().next()
+        expect((await createInterface({ input: child.stdout })[Symbol.asyncIterator]().next()).value).toBe("ready")
         return new Response(bytes)
       }) as unknown as typeof globalThis.fetch
       try {
@@ -121,6 +124,17 @@ describe("acquireClaudeCode", () => {
       }
     },
   )
+
+  test("#given the executable cannot be put in place and no session installed one #when acquired #then the failure is reported", async () => {
+    const bytes = await packageTarball({ "package/claude": "real" })
+    const pin = pinFor(bytes)
+    const cacheRoot = temp()
+    const target = cachedExecutablePath(cacheRoot, pin, "darwin")
+    mkdirSync(join(target, "blocking"), { recursive: true })
+    const acquired = acquireClaudeCode({ pin, cacheRoot, platform: "darwin", fetch: serving(bytes, []) })
+    await expect(acquired).rejects.toThrow()
+    expect(readdirSync(dirname(target))).toEqual(["claude"])
+  })
 
   test("#given no network #when acquired #then the error names the offline cause and the alternatives", async () => {
     const bytes = await packageTarball({ "package/claude": "real" })

@@ -1,8 +1,8 @@
-import { readdirSync, rmSync } from "node:fs"
+import { existsSync, readdirSync, rmSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { cachedExecutablePath, claudeCodeCacheRoot } from "../omo-senpi/src/components/claude-code/executable-path"
-import { readClaudeCodePin } from "../omo-senpi/src/components/claude-code/index"
-import { isBusy, type RuntimePruneResult } from "./runtime-prune"
+import { CLAUDE_CODE_PIN_FILE, readClaudeCodePin } from "../omo-senpi/src/components/claude-code/index"
+import { isRealDirectory, type RuntimePruneResult } from "./runtime-prune"
 
 /**
  * Removes the shared Claude Code copies that no runtime beside `runtimeDir` pins. The runtime prune keeps every
@@ -19,6 +19,7 @@ export function pruneClaudeCode(runtimeDir: string): RuntimePruneResult["failed"
     for (const entry of readdirSync(root)) {
       const pin = readClaudeCodePin(join(root, entry))
       if (pin !== undefined) pinned.add(dirname(cachedExecutablePath(cacheRoot, pin, process.platform)))
+      else if (existsSync(join(root, entry, CLAUDE_CODE_PIN_FILE))) return []
     }
   } catch {
     // Without every pin there is no telling which copies are unused.
@@ -33,16 +34,19 @@ export function pruneClaudeCode(runtimeDir: string): RuntimePruneResult["failed"
         rmSync(directory, { recursive: true, force: true })
       } catch (error) {
         // Windows refuses to delete a running executable; a later launch retries.
-        if (!(process.platform === "win32" && isBusy(error))) failed.push({ version, reason: errorMessage(error) })
+        const code = (error as NodeJS.ErrnoException).code
+        if (process.platform === "win32" && (code === "EBUSY" || code === "EPERM")) continue
+        failed.push({ version, reason: errorMessage(error) })
       }
     }
   }
   return failed
 }
 
+// Nothing behind a link is listed, so nothing outside the omo home is deleted.
 function entriesOf(directory: string): string[] {
   try {
-    return readdirSync(directory)
+    return isRealDirectory(directory) ? readdirSync(directory) : []
   } catch {
     return []
   }
