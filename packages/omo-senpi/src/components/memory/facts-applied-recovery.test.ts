@@ -233,7 +233,12 @@ describe("facts/applied recovery envelopes", () => {
       const path = join(repo.dir, relative)
       const author = { agentId: identity.id, authorName: "Owner" }
       const before = await readFile(path, "utf8")
-      await writeFile(path, before + `- ${text}\n${next === "another line" ? "- typed by hand\n" : ""}`)
+      const planned = JSON.parse(
+        await readFile(join(identity.paths.facts, "applied", batchId, "ledger.json"), "utf8"),
+      ).applyRecovery.paths.find((entry: { path: string }) => entry.path === relative)
+      const written = await repo.pathState.readBlob(planned.post.index.oid)
+      expect(written).toContain(text)
+      await writeFile(path, written + (next === "another line" ? "- typed by hand\n" : ""))
       await repo.commitWrite([relative], "adopt", author)
       if (next === "another note")
         await applyFactsWithRetriesUnderLock({
@@ -252,6 +257,43 @@ describe("facts/applied recovery envelopes", () => {
       expect((await readFile(path, "utf8")).split(text)).toHaveLength(next === "its removal" ? 1 : 2)
       expect(await batchCommits(repo, batchId)).toBe(0)
       expect(await repo.status()).toBe("")
+    },
+  )
+
+  test.each(["one of its notes", "a longer note that begins the same", "words the file already held"])(
+    "#given a write stopped in the middle #when another commit holds %s #then the note that is missing is still written",
+    async (held) => {
+      // given
+      const { root, identity, repo } = await memory()
+      const apply = (texts: readonly string[], batchId = randomUUID()) =>
+        applyFactsWithRetriesUnderLock({
+          identity,
+          batchId,
+          records: texts.map((text) => ({ ...PROJECT, text })),
+          people: PEOPLE,
+        })
+      const first = held === "words the file already held" ? "Uses bun" : "The press moved"
+      const missing = held === "one of its notes" ? "Deploys on Friday" : first
+      await apply([held === "words the file already held" ? "Uses bun for tests" : "The kiln opens at nine"])
+      const preCommit = await installRejectingHook(repo.dir)
+      const batchId = randomUUID()
+      await expect(apply([first, "Deploys on Friday"], batchId)).rejects.toThrow()
+      await rm(preCommit)
+      await apply([
+        held === "one of its notes"
+          ? first
+          : held.startsWith("a longer")
+            ? "The press moved to hall two"
+            : "The van is blue",
+      ])
+      // when
+      await runChild(root)
+      // then
+      expect(await batchCommits(repo, batchId)).toBe(1)
+      const lines = (await readFile(join(repo.dir, "notes/facts/2026-10.md"), "utf8")).split("\n")
+      const withText = (text: string) => lines.filter((line) => new RegExp(`${text}(?! (to|for))`).test(line))
+      expect(withText(missing)).toHaveLength(1)
+      expect(withText("Deploys on Friday")).toHaveLength(1)
     },
   )
 

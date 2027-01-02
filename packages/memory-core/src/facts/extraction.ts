@@ -120,14 +120,7 @@ export async function applyFactsUnderLock(
       return sha
         ? { outcome: "committed", sha, affectedPaths: ledgerPaths }
         : { outcome: "no_facts", affectedPaths: [] }
-    if (
-      !recovery ||
-      (await isUnappliedStaleFactsRecovery(
-        repo,
-        recovery,
-        options.replanAfterOtherCommits ? batch.records.map(({ text }) => text) : undefined,
-      ))
-    ) {
+    if (!recovery || (await isUnappliedStaleFactsRecovery(repo, recovery, options.replanAfterOtherCommits))) {
       recovery = await planFactsMutation(repo, batch, options.people, options.onAliasTie)
       if (!recovery.paths.length) return { outcome: "no_facts", affectedPaths: [] }
       await options.publishRecovery?.(recovery)

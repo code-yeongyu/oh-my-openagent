@@ -37,14 +37,14 @@ export async function captureOwnedFactsState(
  * A stored recovery planned on an older HEAD that has written nothing yet: every path still holds its pre-state.
  * Its plan is stale (routing and content were read at the old HEAD) but discarding it loses no write, so the caller
  * re-plans instead of failing closed for good (#15417). A path at its post-state or anywhere else keeps the recovery.
- * With `texts`, the batch's notes, a path that another commit has changed since and that is clean counts as well: a
- * batch without a queue has no other way to be planned again. Once a commit has held one of these notes, the write
- * has landed, even if somebody removed the note later.
+ * With `afterOtherCommits`, a path that another commit has changed since and that is clean counts as well: a batch
+ * without a queue has no other way to be planned again. If commits since then have held every line of the plan, the
+ * write has landed, even if somebody removed a note later.
  */
 export async function isUnappliedStaleFactsRecovery(
   repo: GitMemoryRepo,
   recovery: FactsApplyRecovery,
-  texts?: readonly string[],
+  afterOtherCommits = false,
 ): Promise<boolean> {
   if (recovery.paths.some((entry) => entry.path === AGREEMENTS_PATH)) return false
   if ((await repo.head()) === recovery.headBeforeApply) return false
@@ -58,7 +58,7 @@ export async function isUnappliedStaleFactsRecovery(
     )
   })
   if (moved.length === 0) return true
-  if (texts === undefined) return false
+  if (!afterOtherCommits) return false
   if (moved.some((entry) => sameIdentity(current.get(entry.path)?.index, entry.post.index))) return false
   const status = await repo.statusAfterSwapRecovery().catch((error: unknown) => {
     if (StrandedWorktreeSwapError.is(error)) return undefined
@@ -67,12 +67,23 @@ export async function isUnappliedStaleFactsRecovery(
   if (status === undefined) return false
   const dirty = new Set(status.split(/\r?\n/).filter(Boolean).map(parsePorcelainPath))
   if (dirty.has(null) || moved.some((entry) => dirty.has(entry.path))) return false
-  for (const { path } of moved) {
+  return !(await planHasLanded(repo, recovery))
+}
+
+async function planHasLanded(repo: GitMemoryRepo, recovery: FactsApplyRecovery): Promise<boolean> {
+  for (const { path, pre, post } of recovery.paths) {
+    const planned = await repo.git.result(["cat-file", "blob", post.index.oid])
+    const old = pre.index === null ? undefined : await repo.git.result(["cat-file", "blob", pre.index.oid])
+    // Git prunes the objects of an old plan. Without them nobody can tell, and a note twice is better than none.
+    if (planned.code !== 0 || (old !== undefined && old.code !== 0)) return false
+    const before = new Set(old?.stdout.split("\n"))
+    const missing = new Set(planned.stdout.split("\n").filter((line) => !before.has(line)))
     const since = await repo.git.run(["log", "--format=%H", `${recovery.headBeforeApply}..HEAD`, "--", path])
     for (const sha of since.stdout.split("\n").filter(Boolean)) {
       const held = await repo.git.result(["show", `${sha}:${path}`])
-      if (held.code === 0 && texts.some((text) => held.stdout.includes(text))) return false
+      if (held.code === 0) for (const line of held.stdout.split("\n")) missing.delete(line)
     }
+    if (missing.size > 0) return false
   }
   return true
 }
