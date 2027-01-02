@@ -1,7 +1,8 @@
 // Entry of the `omo doctor` bundle (script/build-reflection-lock.ts): the shared lock decision, the reaper,
 // and the runtime size measure the size cap acts on (#10144).
-// Every export here is consumed by packages/omo-native/bin/lib/doctor-reflection-lock.js and doctor-memory-runtime.js
-// through the generated reflection-lock.generated.js, which knip cannot trace back to this file, so each one is tagged @public.
+// Native doctor and SDK callers load reflection-lock.generated.js, which knip cannot trace back to this file.
+/** @public */
+export { resumeRepository } from "./worktree-publication"
 /** @public */
 export { classifyReflectionLockHolder } from "./stale-holder"
 /** @public */

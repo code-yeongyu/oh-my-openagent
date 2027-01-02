@@ -5,7 +5,12 @@ import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
-import { createReflectionWorktree, GitMemoryRepo, validateCompletion } from "@oh-my-opencode/memory-core"
+import {
+  createReflectionWorktree,
+  GitMemoryRepo,
+  integrateValidatedReflection,
+  validateCompletion,
+} from "@oh-my-opencode/memory-core"
 
 import { startMockCompletionsServer } from "../../../../scripts/qa/mock-completions-server.mjs"
 import { rmEfaultTolerant } from "../teardown.test-support"
@@ -186,7 +191,18 @@ async function reflect(
   })
   if (options.brokenGuard !== true) expect(committed.status).not.toBe("failed")
   const validation = await validateCompletion(worktree, worktree.baseSha, worktree.exec, { kind })
-  const landed = async (path: string) => await readFile(join(worktree.dir, path), "utf8").catch(() => undefined)
+  // A dream leaves its raw proposal in the child. Inspect the parent after publication.
+  if (validation.status === "valid") {
+    const result = await integrateValidatedReflection(worktree, {
+      mode: "auto",
+      runId: "run-1",
+      summary: "Tidy memory",
+      validated: validation,
+      withWriterLock: (operation) => operation(),
+    })
+    expect(result.outcome).toBe("merged")
+  }
+  const landed = async (path: string) => await readFile(join(repo.dir, path), "utf8").catch(() => undefined)
   const told = (requests.at(-1)?.messages ?? [])
     .filter((message) => message.role === "tool")
     .map((message) => JSON.stringify(message.content))
@@ -316,32 +332,40 @@ describe("a dream run (#16207)", () => {
     expect(await landed("reference/self/observations.md")).toBe(seed["reference/self/observations.md"])
   })
 
-  test("#given 36 old fact notes #when the model moves their lines word for word into the archive and removes them #then all of it lands and nothing is put back", async () => {
-    const month = (index: number) =>
-      `notes/facts/${2023 + Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}.md`
-    const facts = (index: number) => [
-      `- Day 9: the return to the harbour shop cost ${index + 7}.00.`,
-      `- Paid by card ${index}.`,
-    ]
-    const fact = (index: number) => `---\ndescription: Facts of a month\n---\n${facts(index).join("\n")}\n`
-    const months = Array.from({ length: 36 }, (_, index) => month(index))
-    const archive = `---\ndescription: Archived facts\n---\n${months.map((path, index) => `## ${path}\n\n${facts(index).join("\n")}\n`).join("\n")}`
-    const seed = {
-      ...Object.fromEntries(months.map((path, index) => [path, fact(index)])),
-      "reference/costs.md": `---\ndescription: Costs\n---\nThe first fee is in [[${month(0)}]].\n`,
-    }
+  test.each(["existing", "new"] as const)(
+    "#given 36 old fact notes and a link that is %s #when the model archives every line #then only a pre-existing link keeps its original target",
+    async (link) => {
+      const month = (index: number) =>
+        `notes/facts/${2023 + Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}.md`
+      const facts = (index: number) => [
+        `- Day 9: the return to the harbour shop cost ${index + 7}.00.`,
+        `- Paid by card ${index}.`,
+      ]
+      const fact = (index: number) => `---\ndescription: Facts of a month\n---\n${facts(index).join("\n")}\n`
+      const months = Array.from({ length: 36 }, (_, index) => month(index))
+      const archive = `---\ndescription: Archived facts\n---\n${months.map((path, index) => `## ${path}\n\n${facts(index).join("\n")}\n`).join("\n")}`
+      const costs = `---\ndescription: Costs\n---\nThe first fee is in [[${month(0)}]].\n`
+      const seed = Object.fromEntries(months.map((path, index) => [path, fact(index)]))
+      const calls = [write("ARCHIVE.md", archive), ...months.map((path) => on("delete_file", path))]
+      if (link === "existing") seed["reference/costs.md"] = costs
+      else calls.push(write("reference/costs.md", costs))
 
-    const { validation, landed } = await reflect("dream", seed, [
-      write("ARCHIVE.md", archive),
-      ...months.map((path) => on("delete_file", path)),
-    ])
-
-    expect(validation).toMatchObject({ status: "valid", linkRepairs: ["reference/costs.md"] })
-    expect(validation).not.toHaveProperty("dropped")
-    expect(await landed("ARCHIVE.md")).toBe(archive)
-    for (const path of months) expect(await landed(path)).toBeUndefined()
-    expect(await landed("reference/costs.md")).toContain(`[[ARCHIVE.md|${month(0)} (archived)]]`)
-  })
+      const { validation, landed } = await reflect("dream", seed, calls)
+      const changed = link === "existing" ? months.slice(1) : [...months, "reference/costs.md"]
+      expect(validation).toMatchObject({ status: "valid", changedPaths: ["ARCHIVE.md", ...changed] })
+      expect(await landed("ARCHIVE.md")).toBe(archive)
+      for (const path of months.slice(1)) expect(await landed(path)).toBeUndefined()
+      if (link === "existing") {
+        expect(validation).toMatchObject({ dropped: [{ path: "reference/costs.md" }, { path: month(0) }] })
+        expect(await landed(month(0))).toBe(fact(0))
+        expect(await landed("reference/costs.md")).toBe(costs)
+      } else {
+        expect(validation).not.toHaveProperty("dropped")
+        expect(await landed(month(0))).toBeUndefined()
+        expect(await landed("reference/costs.md")).toContain(`[[ARCHIVE.md|${month(0)} (archived)]]`)
+      }
+    },
+  )
 
   test("#given a whole note and a passage to move #when the model leaves every link as written #then both land once and the links to the moved note follow it", async () => {
     const rules = text("Rule one: ask first.\nRule two: test before the push.\nRule three: no force.")
@@ -378,29 +402,41 @@ describe("a dream run (#16207)", () => {
     expect(await landed("notes/index.md")).toBe(index("reference"))
   })
 
-  test("#given an old month with a relative link and an archive that exists #when the model copies its lines with the link written from the archive's place #then the month lands once and the link to it follows", async () => {
-    const facts = (link: string) => `- Rent is paid on the first.\n- Contract: [scan](${link}) signed.`
-    const archive = text("## notes/facts/2022-12.md\n\n- An older fact.")
-    const seed = {
-      "ARCHIVE.md": archive,
-      "notes/facts/2023-01.md": text(facts("../z.md")),
-      "notes/z.md": text("The scan of the contract."),
-      "notes/index.md": text("The rent rule is in [[notes/facts/2023-01]]."),
-    }
-
-    const { validation, landed } = await reflect("dream", seed, [
-      edit("ARCHIVE.md", "- An older fact.", `- An older fact.\n\n## notes/facts/2023-01.md\n\n${facts("notes/z.md")}`),
-      on("delete_file", "notes/facts/2023-01.md"),
-    ])
-
-    expect(validation).toMatchObject({ status: "valid" })
-    expect(validation).not.toHaveProperty("dropped")
-    expect(await landed("notes/facts/2023-01.md")).toBeUndefined()
-    expect(await landed("ARCHIVE.md")).toBe(`${archive}\n## notes/facts/2023-01.md\n\n${facts("notes/z.md")}\n`)
-    expect(await landed("notes/index.md")).toBe(
-      text("The rent rule is in [[ARCHIVE.md|notes/facts/2023-01 (archived)]]."),
-    )
-  })
+  test.each(["existing", "new"] as const)(
+    "#given an old month and a guide that is %s #when the scan link is rebased into the archive #then the scan still resolves and only an existing guide keeps the month",
+    async (link) => {
+      const facts = (link: string) => `- Rent is paid on the first.\n- Contract: [scan](${link}) signed.`
+      const archive = text("## notes/facts/2022-12.md\n\n- An older fact.")
+      const month = "notes/facts/2023-01.md"
+      const original = text(facts("../z.md"))
+      const guide = text("The rent rule is in [[notes/facts/2023-01]].")
+      const seed: Record<string, string> = {
+        "ARCHIVE.md": archive,
+        [month]: original,
+        "notes/z.md": text("The scan of the contract."),
+      }
+      const calls = [
+        edit("ARCHIVE.md", "- An older fact.", `- An older fact.\n\n## ${month}\n\n${facts("notes/z.md")}`),
+        on("delete_file", month),
+      ]
+      if (link === "existing") seed["notes/index.md"] = guide
+      else calls.push(write("notes/index.md", guide))
+      const { validation, landed } = await reflect("dream", seed, calls)
+      expect(validation).toMatchObject({ status: "valid" })
+      expect(await landed("ARCHIVE.md")).toBe(`${archive}\n## ${month}\n\n${facts("notes/z.md")}\n`)
+      if (link === "existing") {
+        expect(validation).toMatchObject({ dropped: [{ path: "notes/index.md" }, { path: month }] })
+        expect(await landed(month)).toBe(original)
+        expect(await landed("notes/index.md")).toBe(guide)
+      } else {
+        expect(validation).not.toHaveProperty("dropped")
+        expect(await landed(month)).toBeUndefined()
+        expect(await landed("notes/index.md")).toBe(
+          text("The rent rule is in [[ARCHIVE.md|notes/facts/2023-01 (archived)]]."),
+        )
+      }
+    },
+  )
 
   test("#given a root note with a relative link #when the model moves it deeper with the link as written #then it lands once and the link is adjusted for it", async () => {
     const guide = (link: string) => text(`Start with the [scan](${link}).\n- Step one.\n- Step two.\n- Step three.`)

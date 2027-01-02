@@ -1,3 +1,4 @@
+import { parseCatFileBytes } from "../git/repo-tree"
 import type { GitExecResult } from "../git"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import { redactSecretLikeMaterial, scanSecretLikeMaterial } from "../sync/redact"
@@ -54,8 +55,12 @@ export async function findSecretLikeFailures(
   return failures
 }
 
-async function findCommitSecretFailures(run: CompletionGitRun, commit: string): Promise<SecretLikeFailure[]> {
-  const records = await listCommitFileVersions(run, commit)
+export async function findCommitSecretFailures(
+  run: CompletionGitRun,
+  commit: string,
+  base?: string,
+): Promise<SecretLikeFailure[]> {
+  const records = await listCommitFileVersions(run, commit, base)
   const failures: SecretLikeFailure[] = []
   const flagged = new Set<string>()
   const flag = (path: string, detail: string): void => {
@@ -99,7 +104,7 @@ async function findCommitSecretFailures(run: CompletionGitRun, commit: string): 
  * type changes (`T`) whose destination blob is a new file version too - a symlink target is a
  * blob and can carry an evaded credential.
  */
-async function listCommitFileVersions(run: CompletionGitRun, commit: string): Promise<DiffTreeRecord[]> {
+async function listCommitFileVersions(run: CompletionGitRun, commit: string, base?: string): Promise<DiffTreeRecord[]> {
   const result = await run([
     ...STABLE_LOG_OUTPUT,
     "diff-tree",
@@ -110,6 +115,7 @@ async function listCommitFileVersions(run: CompletionGitRun, commit: string): Pr
     "--diff-filter=AMT",
     "--raw",
     "-z",
+    ...(base ? [base] : []),
     commit,
   ])
   if (result.code !== 0) throw new Error(result.stderr.trim() || "git diff-tree failed")
@@ -139,21 +145,7 @@ async function readBlobContents(run: CompletionGitRun, oids: readonly string[]):
 function parseBlobBodies(output: Buffer): Map<string, string> {
   const blobs = new Map<string, string>()
   const utf8 = new TextDecoder("utf-8", { fatal: true })
-  let offset = 0
-  while (offset < output.length) {
-    const newline = output.indexOf(0x0a, offset)
-    if (newline === -1) throw new Error("git cat-file --batch output ended inside a record header")
-    const header = output.toString("utf8", offset, newline)
-    offset = newline + 1
-    const [oid, type, sizeText] = header.split(" ")
-    if (sizeText === undefined) continue
-    const size = Number.parseInt(sizeText, 10)
-    if (oid === undefined || !Number.isSafeInteger(size) || size < 0 || offset + size > output.length) {
-      throw new Error(`git cat-file --batch output is malformed at "${header}"`)
-    }
-    if (type === "blob") blobs.set(oid, decodeBlob(utf8, output.subarray(offset, offset + size)))
-    offset += size + 1
-  }
+  for (const [id, bytes] of parseCatFileBytes(output)) blobs.set(id, decodeBlob(utf8, bytes))
   return blobs
 }
 

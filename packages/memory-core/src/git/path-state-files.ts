@@ -18,7 +18,7 @@ import { GitPathStateError } from "./path-state"
 export async function writeWorktreeFile(
   root: string,
   path: string,
-  content: string,
+  content: string | Buffer,
   mode: number,
   exclusive: boolean,
 ): Promise<boolean> {
@@ -232,7 +232,7 @@ async function assertReplaceableTarget(path: string): Promise<void> {
   }
 }
 
-async function syncDirectory(path: string): Promise<void> {
+export async function syncDirectory(path: string): Promise<void> {
   try {
     const directory = await open(path, "r")
     try {

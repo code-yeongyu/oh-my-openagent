@@ -15,6 +15,7 @@ import type {
   SnapshotBody,
 } from "./local-api/protocol.ts"
 import { realTimers, withDeadline, type Timers } from "./timers.ts"
+import { AttachClosedError } from "./wire.ts"
 import { UnsettledCommandError } from "./unsettled-command.ts"
 
 /** How an attach ended: a service-reported reason, the connection closing, or this client's own detach. */
@@ -55,13 +56,13 @@ export type RemoteAttach = {
   /** Every event of this attach in order, replayed from the latest snapshot for a listener added later. */
   readonly onEvent: (listener: (event: RemoteAttachEvent) => void) => () => void
   /**
-   * One page of older history; entries too large to fetch are marked `too_large`. `waitMs` is for a session on this
-   * device's own engine. The relay ends a read after 30 s itself, so it is not looked at here.
+   * One page of older history; entries too large to fetch are marked `too_large`. On a relay the wait is capped at 30 s.
    */
   readonly read: (options?: {
     readonly before?: string
     readonly tail?: number
     readonly waitMs?: number | undefined
+    readonly signal?: AbortSignal | undefined
   }) => Promise<ReadPage>
   /**
    * Sends one engine RPC record, unchanged, to the attached session's host on this connection's delegated channel
@@ -71,7 +72,14 @@ export type RemoteAttach = {
    * state arrives within `waitMs`, or when the attach ended and no final state followed within ENDED_COMMAND_WAIT_MS: a
    * command that ends its own session (close_session, unload_session) settles with its state after the attach ends.
    */
-  readonly command: (rpc: CommandRpc, options?: CommandMark & { readonly waitMs?: number }) => Promise<CommandResult>
+  readonly command: (
+    rpc: CommandRpc,
+    options?: CommandMark & {
+      readonly waitMs?: number
+      readonly signal?: AbortSignal
+      readonly onCommandId?: (id: string) => void
+    },
+  ) => Promise<CommandResult>
   /** The frames the host's engine writes unasked on the delegated channel (dialog requests, session events). */
   readonly onFrame: (listener: (frame: JsonObject) => void) => () => void
   /** A delegated reply or frame that was lost, or the channel closing, with the reason. */
@@ -244,20 +252,30 @@ export function openAttach(
         onChannelLoss: (listener) => delegated.onLoss(listener),
         command: (rpc, options = {}) =>
           new Promise<CommandResult>((resolve, reject) => {
-            if (ended) return reject(new Error("the attach has ended"))
-            const { waitMs = ATTACH_COMMAND_WAIT_MS, accepts } = options
+            if (ended) return reject(new AttachClosedError("the attach has ended", { written: false }))
+            const { waitMs = ATTACH_COMMAND_WAIT_MS, accepts, signal } = options
+            if (signal?.aborted) return reject(new LocalApiError("aborted", "command cancelled"))
             // Minted here, before sending, so a state that arrives ahead of the answer is not missed.
             const commandId = randomBytes(16).toString("base64url")
             let progress: CommandStateEvent["state"] | undefined
+            // Once commandTo starts, a lost connection cannot prove the command stayed local.
+            const closed = (reason: string) => new AttachClosedError(reason, { written: true, command_id: commandId })
             const settle = (): void => {
+              signal?.removeEventListener("abort", abort)
               stopState()
               cancelWait()
               commands.delete(end)
               if (ended && commands.size === 0) release()
             }
+            const abort = () => {
+              settle()
+              delegated.forget(commandId)
+              reject(new LocalApiError("aborted", "command cancelled"))
+            }
             const end = (reason: AttachEnd): void => {
               settle()
-              reject(new Error(`the attach ended before the command settled: ${reason}`))
+              delegated.forget(commandId)
+              reject(closed(`the attach ended before the command settled: ${reason}`))
             }
             const stopState = client.onEvent((event) => {
               if (event.kind !== "session.command_state" || event.command_id !== commandId) return
@@ -278,6 +296,8 @@ export function openAttach(
               reject(new UnsettledCommandError(commandId, waitMs, progress))
             })
             commands.add(end)
+            signal?.addEventListener("abort", abort, { once: true })
+            options.onCommandId?.(commandId)
             client
               .commandTo(
                 { attach },
@@ -288,7 +308,8 @@ export function openAttach(
               )
               .catch((error: unknown) => {
                 settle()
-                reject(error)
+                delegated.forget(commandId)
+                reject(error instanceof LocalApiError && error.code === "closed" ? closed(error.reason) : error)
               })
           }),
         read: (options = {}) => {
@@ -297,10 +318,10 @@ export function openAttach(
             client.read(attach, {
               ...(options.before === undefined ? {} : { before_entry_id: options.before }),
               ...(options.tail === undefined ? {} : { tail: options.tail }),
-              signal: controller.signal,
+              signal: options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal,
             }),
             timers,
-            ATTACH_READ_WAIT_MS,
+            Math.min(options.waitMs ?? ATTACH_READ_WAIT_MS, ATTACH_READ_WAIT_MS),
             () => {
               controller.abort()
               return new LocalApiError("request_timeout", "session read timed out")

@@ -1,17 +1,10 @@
 import { existsSync } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
-import {
-  createLockRecord,
-  memoryWriterLockPath,
-  withLock,
-  preflightReflectionDescriptions,
-  validateCompletion,
-} from "@oh-my-opencode/memory-core"
+import { createLockRecord, memoryWriterLockPath, withLock } from "@oh-my-opencode/memory-core"
 
 import { loadMemoryCommandsRuntime } from "../commands/runtime-loader"
 import { emitMemoryReceipt, runReceipt } from "../receipts-port"
-import { commitReflectionChildEdits } from "./child-edits-commit"
 import {
   CHILD_EXIT_FILENAME,
   readRunJson,
@@ -53,34 +46,43 @@ export async function finalizeRecordedOutcome(
 }
 
 /**
- * A supervisor that died after its child exited never published `outcome.json`. Recovery trusts the
- * child's tip only when the bootstrap durably recorded that this attempt's child exited 0, by
- * itself, before the hard deadline, and the tip passes the same validation a successful child's tip
- * passes. The outcome then carries that recorded exit, marked `recoveredFromWorktree`, so the normal
- * validate, merge and settle path takes it. Anything less returns false and writes nothing.
+ * Recover only this attempt's clean exit before the deadline. A validated tip can
+ * land, and a refusal can settle even when it left no tip. An empty worktree
+ * without a refusal still gives no evidence of completed work.
  */
 export async function recoverUnpublishedWorktreeTip(
   context: RunFinalizationContext,
   runDir: string,
   ledger: ReservationRunLedger,
-): Promise<boolean> {
+): Promise<boolean | "hold"> {
   if (existsSync(join(runDir, "outcome.json"))) return false
   const exit = await readCleanChildExit(runDir, ledger)
   if (exit === undefined) return false
   const worktree = worktreeFromLedger(context.identity, ledger)
   if (!existsSync(worktree.dir)) return false
-  const committed = await commitReflectionChildEdits(worktree, {
-    runDir,
-    agentId: context.identity.id,
-    kind: ledger.kind === "dream" ? "dream" : "reflection",
-    targetDoc: ledger.targetDoc,
-  })
-  if (committed.status === "failed") return false
-  await preflightReflectionDescriptions(worktree, ledger.baseSha, worktree.exec, context.warn)
-  const validation = await validateCompletion(worktree, ledger.baseSha, worktree.exec, {
-    kind: ledger.kind,
-  })
-  if (validation.status !== "valid") return false
+  const refused = ledger.finalizeOutcome === "no_changes" && (ledger.droppedCount ?? 0) > 0
+  // A disabled automatic run goes straight to the landed-or-stale decision.
+  const disabled = context.automaticDream?.disabled(ledger)
+  if (disabled === "hold") return "hold"
+  if (!refused && !disabled) {
+    const runtime = await loadRunRuntime(context)
+    if (!runtime) return "hold"
+    const validation = await runtime.validateChildEdits(context, runDir, ledger, worktree)
+    if (validation.status === "no_changes") {
+      if (!validation.dropped?.length) return false
+      // Only reflection validation can erase the proposal. Dreams keep it for the publication veto.
+      if (ledger.kind === "reflection") {
+        await runtime.checkpointNoChanges(
+          context,
+          join(runDir, "ledger.json"),
+          ledger,
+          worktree,
+          validation,
+          exit.finishedAt,
+        )
+      }
+    } else if (validation.status !== "valid") return false
+  }
   const outcome: RunOutcome = {
     version: 1,
     runId: ledger.runId,
@@ -153,8 +155,10 @@ export async function failReservationRun(
         await cleanupAndRecord(context, current, runDir)
         return settleReservationRun(context, runDir, current, decision)
       }
-      if (options.recoverWorktreeTip === true && (await recoverUnpublishedWorktreeTip(context, runDir, current))) {
-        return finalizeClaimedOutcome(context, runDir, current.runId)
+      if (options.recoverWorktreeTip) {
+        const recovered = await recoverUnpublishedWorktreeTip(context, runDir, current)
+        if (recovered === "hold") return
+        if (recovered) return finalizeClaimedOutcome(context, runDir, current.runId)
       }
       const described = await describeUnpublishedFailure(runDir, detail)
       const decision: DurableFinalizationDecision = {
@@ -252,7 +256,12 @@ export async function abandonReservationRun(
 
 export async function loadRunRuntime(context: Pick<RunFinalizationContext, "automaticDream">) {
   const runtime = await loadMemoryCommandsRuntime().catch(() => undefined)
-  if (typeof runtime?.resolveFinalizationDecision === "function" && typeof runtime.setAsideStaleQueue === "function")
+  if (
+    typeof runtime?.resolveFinalizationDecision === "function" &&
+    typeof runtime.setAsideStaleQueue === "function" &&
+    typeof runtime.validateChildEdits === "function" &&
+    typeof runtime.checkpointNoChanges === "function"
+  )
     return runtime
   context.automaticDream?.warnHeld("The memory runtime could not load. Check your installation.")
   return undefined

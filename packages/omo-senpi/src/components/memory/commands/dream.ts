@@ -2,7 +2,7 @@
 
 import { isAbsolute, relative, sep } from "node:path"
 
-import { validateMemoryPath } from "@oh-my-opencode/memory-core"
+import { AGREEMENT_WRITE_REFUSAL, validateMemoryPath } from "@oh-my-opencode/memory-core"
 
 import { selectRecentDreamConversations } from "../dream-selector"
 import { resolveDreamTriggerSettings } from "../dream-trigger-gates"
@@ -105,7 +105,8 @@ function resolveTargetDoc(repoDir: string, value: string | true | undefined): st
   let absolute: string
   try {
     absolute = validateMemoryPath(repoDir, raw, { fieldName: "--to", toolPath: false })
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message.includes(AGREEMENT_WRITE_REFUSAL)) throw new TypeError(error.message)
     throw new TypeError("--to must be a memory-repo-relative document path without traversal")
   }
   const path = relative(repoDir, absolute).split(sep).join("/")

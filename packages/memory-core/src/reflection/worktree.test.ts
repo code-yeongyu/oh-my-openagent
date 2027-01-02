@@ -10,6 +10,7 @@ import {
   finalizeReflectionWorktree,
   type ReflectionWorktree,
 } from "./worktree"
+import { seededRepository } from "./completion-links.test-support"
 import { removeTree } from "../../../../test-support/remove-tree"
 
 const roots: string[] = []
@@ -19,8 +20,7 @@ async function fixture() {
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "reflection-worktree-")))
   roots.push(root)
   const parentDir = join(root, "memory")
-  const repo = new GitMemoryRepo({ dir: parentDir, agentId: "agent-one" })
-  await repo.init({ seedFiles: [{ relativePath: "memory.md", content: "base\n" }] })
+  const repo = await seededRepository(parentDir, { "memory.md": "base\n" })
   return { root, parentDir, repo, worktreesDir: join(root, "worktrees") }
 }
 

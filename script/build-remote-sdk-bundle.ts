@@ -26,6 +26,18 @@ export async function bundle(packages: string, output: SdkOutput): Promise<strin
     minify: true,
     external: [...(output.external ?? [])],
     define: { ...output.define },
+    // The SDK's memory writer can finish a pending save without loading the Senpi UI.
+    plugins: [
+      {
+        name: "native-memory-recovery",
+        setup(build) {
+          build.onResolve({ filter: /^#memory-completion-links$/ }, () => ({
+            path: "./reflection-lock.generated.js",
+            external: true,
+          }))
+        },
+      },
+    ],
   })
   if (!result.success) throw new Error(`${output.name} bundle failed`, { cause: result.logs })
   const built = result.outputs[0]

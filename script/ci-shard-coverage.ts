@@ -74,14 +74,16 @@ function verify(group: Group, dir: string): Map<string, number> {
   return compare(group, discoverTestFiles(suite.config, suite.filters), records)
 }
 
-// The artifact directory names carry run ids, so each record is found by its file name, exactly once.
+// Each matrix part uploads its own artifact. Some parts contain more than one invocation.
 function verifyWindows(group: WindowsSplit, dir: string): void {
   const records = new Map<string, Map<string, number>>()
   for (const name of WINDOWS_SPLITS[group].records) {
     const found = [...new Bun.Glob(`**/${name}.timings.json`).scanSync({ cwd: dir })]
     if (found.length !== 1)
       throw new Error(`${group}: expected one ${name}.timings.json under ${dir}, found ${found.length}`)
-    records.set(name, readTimings(join(dir, found[0] ?? "")))
+    const files = readTimings(join(dir, found[0] ?? ""))
+    console.log(`${name}: ${files.size} files`)
+    records.set(name, files)
   }
   compare(group, discoverSuite(WINDOWS_SPLITS[group].suite), records)
 }

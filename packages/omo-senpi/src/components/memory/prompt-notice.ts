@@ -1,5 +1,6 @@
-import type { AgreementItem, MemoryExpiry } from "@oh-my-opencode/memory-core"
+import { renderAgreementRefusal, type MemoryExpiry } from "@oh-my-opencode/memory-core"
 
+import type { AgreementNoticeRecord } from "./agreement-notice"
 import { renderExpiredLine } from "./projection-expiry"
 import { renderProjectedChangesLine, type ProjectionTurn } from "./projection-pin"
 
@@ -13,7 +14,7 @@ export interface MemoryNoticeInputs {
   readonly soulNotice: { readonly sha: string } | undefined
   readonly turn: ProjectionTurn
   readonly expired: readonly MemoryExpiry[]
-  readonly flaggedAgreements: readonly AgreementItem[]
+  readonly agreementNotices: readonly AgreementNoticeRecord[]
 }
 
 /**
@@ -21,7 +22,7 @@ export interface MemoryNoticeInputs {
  * memory is, that recall arrives on its own) live in the compiled block. No line means no notice.
  */
 export function renderMemoryNotice(inputs: MemoryNoticeInputs): string | undefined {
-  const { compactedMessageCount, nudgeTurns, soulNotice, turn, expired, flaggedAgreements } = inputs
+  const { compactedMessageCount, nudgeTurns, soulNotice, turn, expired, agreementNotices } = inputs
   const lines = [
     ...(compactedMessageCount === 0
       ? []
@@ -36,9 +37,12 @@ export function renderMemoryNotice(inputs: MemoryNoticeInputs): string | undefin
       : [`- ${MEMORY_SOUL_METADATA_TOKEN} reflection ${soulNotice.sha.slice(0, 7)} since your last run`]),
     ...(turn.changes === undefined ? [] : [renderProjectedChangesLine(turn.changes, turn.revision, turn.sources)]),
     ...(expired.length === 0 ? [] : [renderExpiredLine(expired)]),
-    ...flaggedAgreements.map(
-      (item) =>
-        `- ${MEMORY_AGREEMENT_METADATA_TOKEN} (recorded x${item.n}): "${item.text}" If the task conflicts with this entry, stop and ask your person.`,
+    ...agreementNotices.map((item) =>
+      "details" in item
+        ? '- "' + item.text + '" ' + item.details
+        : "maxItems" in item
+          ? "- " + renderAgreementRefusal(item)
+          : `- ${MEMORY_AGREEMENT_METADATA_TOKEN} (recorded x${item.n}): "${item.text}" If the task conflicts with this entry, stop and ask your person.`,
     ),
   ]
   if (lines.length === 0) return undefined

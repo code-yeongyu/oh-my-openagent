@@ -13,6 +13,8 @@ if (runtime !== undefined) {
     setup(build) {
       build.module("#omo-memory-commands-runtime", () => {
         if (runtime === "missing") throw new Error("runtime file is missing")
+        if (runtime === "recovery-only")
+          return { loader: "object", exports: { applyFactsRecovery() {}, planFactsMutation() {} } }
         return { loader: "object", exports: { planFactsMutation() {}, FactsPlanParentDirtyError: Error } }
       })
     },

@@ -122,7 +122,7 @@ describe("lines are compared as written", () => {
 
   test("#given indentation, runs of spaces and a link to a note the dream renames #when only those change #then nothing is put back", async () => {
     const list = records("old list", 6).join("\n")
-    const { putBack, changed, tree } = await screen(
+    const { putBack, changed, saved } = await screen(
       {
         "reference/guide.md": note(
           "## Steps\n- Run  the   build\n    - Check [[reference/old]] first\n* See [the list](old.md#top)",
@@ -139,7 +139,7 @@ describe("lines are compared as written", () => {
     )
     expect(putBack).toEqual([])
     expect(changed).toEqual(["reference/guide.md", "reference/new.md", "reference/old.md"])
-    expect(await read(tree.dir, "reference/guide.md")).toContain("Check [[reference/new]] first")
+    expect(await saved("reference/guide.md")).toContain("Check [[reference/new]] first")
   })
 
   test("#given a link to a note the dream did not move #when the dream points it at another note #then its note stays as it was", async () => {
@@ -176,7 +176,7 @@ describe("two losses a real model produced, with invented notes", () => {
     const fee = (index: number) => note(`Day 9: the return to the harbour shop cost ${index + 7}.00, without postage.`)
     const old = Array.from({ length: 36 }, (_, index) => month(index))
     const before = Object.fromEntries(Array.from({ length: 40 }, (_, index) => [month(index), fee(index)]))
-    const { result, putBack, tree } = await dream(before, {
+    const { result, putBack, saved } = await dream(before, {
       ...Object.fromEntries(old.map((path) => [path, null])),
       "ARCHIVE.md": note(
         ["Source files removed after archiving.", ...old.map((path) => `- ${path.slice(12, 19)} (${path})`)].join("\n"),
@@ -184,7 +184,7 @@ describe("two losses a real model produced, with invented notes", () => {
     })
     expect(result).toMatchObject({ status: "no_changes", changedPaths: [] })
     expect(putBack).toEqual(["ARCHIVE.md", ...old])
-    for (const [path, text] of Object.entries(before)) expect(await read(tree.dir, path)).toBe(text)
+    for (const [path, text] of Object.entries(before)) expect(await saved(path)).toBe(text)
   })
 })
 
@@ -264,12 +264,12 @@ describe("a dream that loses no text lands whole", () => {
   })
 
   test("#given two notes #when the dream exchanges their lines #then nothing is put back", async () => {
-    const { putBack, tree } = await dream(
+    const { putBack, saved } = await dream(
       { "notes/a.md": note("First of a.\nSecond of a."), "notes/b.md": note("First of b.\nSecond of b.") },
       { "notes/a.md": note("First of a.\nSecond of b."), "notes/b.md": note("First of b.\nSecond of a.") },
     )
     expect(putBack).toEqual([])
-    expect(await read(tree.dir, "notes/a.md")).toBe(note("First of a.\nSecond of b."))
+    expect(await saved("notes/a.md")).toBe(note("First of a.\nSecond of b."))
   })
 
   test("#given two notes that share a line #when the dream merges them into one with every line, the shared one twice #then nothing is put back", async () => {
@@ -357,13 +357,13 @@ describe("a note that is put back takes the notes that depended on its new text 
   })
 
   test("#given a line moved into a new note #when its old note also loses another line #then the old note comes back and the new note stays", async () => {
-    const { putBack, changed, tree } = await dream(
+    const { putBack, changed, saved } = await dream(
       { "system/rules.md": note("Keep answers short.\nReview the release notes.\nAsk before sending.") },
       { "system/rules.md": note("Keep answers short."), "reference/release.md": note("Review the release notes.") },
     )
     expect(putBack).toEqual(["system/rules.md"])
     expect(changed).toEqual(["reference/release.md"])
-    expect(await read(tree.dir, "reference/release.md")).toBe(note("Review the release notes."))
+    expect(await saved("reference/release.md")).toBe(note("Review the release notes."))
   })
 
   test("#given every changed note would lose text #when checked #then nothing changes and the notes are listed", async () => {

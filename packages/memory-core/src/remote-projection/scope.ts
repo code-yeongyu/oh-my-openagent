@@ -1,3 +1,4 @@
+import { isAgreementLog } from "../memfs/agreement-paths"
 // A scope is a named allow-list of memory paths projected onto a remote target (#15569).
 // An entry is a repository-relative file path, or a directory prefix ending in "/".
 
@@ -24,6 +25,7 @@ export function scopeProblem(scope: MemoryScope): ScopeProblem | undefined {
     const body = entry.endsWith("/") ? entry.slice(0, -1) : entry
     if (
       body === "" ||
+      isAgreementLog(body) ||
       !body.split("/").every((segment) => SEGMENT.test(segment) && segment !== "." && segment !== "..")
     )
       return "invalid_path"
@@ -44,6 +46,7 @@ export function namesPersonalRecord(entry: string): boolean {
 }
 
 export function inScope(scope: MemoryScope, path: string): boolean {
+  if (isAgreementLog(path)) return false
   return scope.paths.some((entry) => {
     if (!entryMatches(entry, path)) return false
     return !isPersonalRecord(path) || namesPersonalRecord(entry)
