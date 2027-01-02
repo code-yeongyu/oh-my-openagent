@@ -69,6 +69,27 @@ describe("executeHookCommand", () => {
     delete process.env.__OMO_TEST_FULL_ENV_VAR
   })
 
+  test("#given a character split over two writes #when the hook prints it #then it arrives whole", async () => {
+    // when
+    const result = await executeHookCommand(
+      nodeCommand(
+        tempDirectory,
+        `const bytes = Buffer.from("\\ud55c")
+         process.stdout.write(bytes.subarray(0, 1))
+         process.stderr.write(bytes.subarray(0, 1))
+         setTimeout(() => {
+           process.stdout.write(bytes.subarray(1))
+           process.stderr.write(bytes.subarray(1))
+         }, 200)`,
+      ),
+      "",
+      tempDirectory,
+    )
+
+    // then
+    expect(result).toEqual({ exitCode: 0, stdout: "\ud55c", stderr: "\ud55c" })
+  })
+
   test("#given command ignores normal completion #when timeout expires #then returns timeout instead of hanging", async () => {
     // given
     const command = nodeCommand(tempDirectory, "setTimeout(() => {}, 1000)")
