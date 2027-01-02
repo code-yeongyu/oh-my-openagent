@@ -116,6 +116,67 @@ test("#given the original was just put back #when an editor replaces the file be
   }
 })
 
+/** A killed process throws nothing and tidies nothing: its scratch files stay. */
+function killed(run: Promise<unknown>, rm: { mockRestore(): void }) {
+  return expect(run)
+    .rejects.toThrow("killed")
+    .finally(() => rm.mockRestore())
+}
+
+test("#given omo was killed while a note with added and removed lines was set aside #when another program replaces the note during recovery #then the original stays", async () => {
+  // given
+  const { root, run } = await setup("mixed")
+  const rm = spyOn(fs, "rm")
+  const first = run({
+    afterPublicationWrite() {
+      if (!moving(root, "run-1") || existsSync(join(root, a))) return
+      rm.mockImplementation(async () => {})
+      throw Error("killed")
+    },
+  })
+  await killed(first, rm)
+  const kept = join(root, ".git/omo-kept/run-1")
+  const aside = readdirSync(kept, { recursive: true, encoding: "utf8" }).find((path) => /\.moving-2.*a\.md$/.test(path))
+  writeFileSync(join(kept, aside ?? ""), "Written by the editor", { flag: "r+" })
+  // when
+  let replaced = false
+  await run({
+    afterPublicationWrite() {
+      if (replaced || !moving(root, "run-1") || !existsSync(join(root, a))) return
+      replaced = true
+      writeFileSync(join(root, "mine.tmp"), "Another program's version")
+      renameSync(join(root, "mine.tmp"), join(root, a))
+    },
+  })
+  // then
+  expect(replaced).toBe(true)
+  expect(saved(root, "Written by the editor")).toBe(true)
+  expect(saved(root, "Another program's version")).toBe(true)
+})
+
+test("#given omo was killed right after placing a new note #when it was edited and then replaced #then the edited text stays", async () => {
+  // given
+  const { root, run } = await setup("rename")
+  const added = join(root, "reference/z.md")
+  const rm = spyOn(fs, "rm")
+  const first = run({
+    afterPublicationWrite() {
+      if (!existsSync(added)) return
+      rm.mockImplementation(async () => {})
+      throw Error("killed")
+    },
+  })
+  await killed(first, rm)
+  // when
+  writeFileSync(added, "Written by the editor", { flag: "r+" })
+  writeFileSync(join(root, "mine.tmp"), "Another program's version")
+  renameSync(join(root, "mine.tmp"), added)
+  await run()
+  // then
+  expect(saved(root, "Written by the editor")).toBe(true)
+  expect(readFileSync(added, "utf8")).toBe("Another program's version")
+})
+
 test("#given the path of a rescued original holds somebody else's file #when resuming #then the original gets a path of its own", async () => {
   // given
   const { root, run, recover } = await setupLock(false, "move")
