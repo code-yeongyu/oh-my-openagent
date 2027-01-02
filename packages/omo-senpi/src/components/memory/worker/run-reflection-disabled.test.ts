@@ -1,28 +1,33 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
+import { TranscriptJournal } from "@oh-my-opencode/memory-core"
 import { pending } from "./run-dream-disabled.test-support"
 import { branchExists, cleanupFinalizationFixtures } from "./run-finalization.test-support"
 
 afterEach(cleanupFinalizationFixtures)
 
 async function queue(item: Awaited<ReturnType<typeof pending>>, trigger: "step-count" | "compaction" | "manual") {
-  const snapshot = await item.journal.captureReflectionSnapshot()
+  // A conversation of its own: the run before this one must not be the reason that it isn't launched.
+  const journal = new TranscriptJournal({ journalDir: join(item.identity.paths.transcripts, "conversation-b") })
+  await journal.reconcile([{ kind: "assistant", messageId: "assistant-b", textBlocks: ["remember this, too"] }])
+  if (trigger === "compaction") await journal.setPendingCompaction(true)
+  const snapshot = await journal.captureReflectionSnapshot()
   if (!snapshot) throw new Error("No snapshot")
   const queued = await item.runtime.store.tryReserve({
     trigger,
-    conversationIds: ["conversation-a"],
-    snapshots: [{ conversationId: "conversation-a", snapshot }],
+    conversationIds: ["conversation-b"],
+    snapshots: [{ conversationId: "conversation-b", snapshot }],
   })
   if (queued.status !== "pending") throw new Error("Expected a waiting run")
-  return queued.run
+  return { journal, run: queued.run }
 }
 
 for (const trigger of ["step-count", "compaction", "manual"] as const) {
   const byHand = trigger === "manual"
   test(`#given a waiting ${trigger} reflection #when reflection is switched off #then it ${byHand ? "still runs" : "is not launched and its conversation stays unread"}`, async () => {
     const item = await pending("reflection")
-    const queued = await queue(item, trigger)
+    const { journal, run: queued } = await queue(item, trigger)
     const launch = spyOn(item.runtime.runner, "launch").mockRejectedValue(new Error("Stop at dispatch"))
     try {
       item.disable()
@@ -30,7 +35,7 @@ for (const trigger of ["step-count", "compaction", "manual"] as const) {
       await item.runtime.settled()
       expect(launch.mock.calls.map(([run]) => run.runId)).toEqual(byHand ? [queued.runId] : [])
       expect((await item.store.readState()).pending).toBeUndefined()
-      expect(await item.journal.captureReflectionSnapshot()).not.toBeNull()
+      expect(await journal.captureReflectionSnapshot()).not.toBeNull()
     } finally {
       launch.mockRestore()
     }
