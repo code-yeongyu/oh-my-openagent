@@ -1,17 +1,13 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
 import { stdin as processStdin, stdout as processStdout } from "node:process";
 
 import { codexEvidenceRetentionDays } from "../../../shared/src/config-loader.ts";
+import { readFileTail } from "../../../shared/src/file-tail.ts";
 import { runStopHook } from "./codex-hook.js";
 import { runEvidenceRetentionHook } from "./evidence-retention-hook.js";
 import type { ReadonlyFileSystem } from "./types.js";
 
-const nodeFileSystem: ReadonlyFileSystem = {
-	readFileSync(path, encoding) {
-		return readFileSync(path, encoding);
-	},
-};
+const nodeFileSystem: ReadonlyFileSystem = { readTailSync: readFileTail };
 
 const command = process.argv[2];
 const subcommand = process.argv[3];

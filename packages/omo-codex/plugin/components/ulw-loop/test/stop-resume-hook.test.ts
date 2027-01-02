@@ -139,6 +139,16 @@ describe("runStopResumeHook", () => {
 		expect(runStopResumeHook(stopPayload())).toBe("");
 	});
 
+	it("#given a context-pressure marker only before the transcript tail #when the hook runs #then resumes the goal", () => {
+		writeGoals([pendingGoal()]);
+		writeFileSync(
+			join(workDir, "transcript.jsonl"),
+			`note: context compacted mid-run\n${"old transcript padding\n".repeat(32_000)}`,
+		);
+
+		expect(JSON.parse(runStopResumeHook(stopPayload())).decision).toBe("block");
+	});
+
 	it("#given no ulw-loop state #when the hook runs #then no-ops", () => {
 		expect(runStopResumeHook(stopPayload())).toBe("");
 	});

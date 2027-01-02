@@ -3,12 +3,14 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writ
 import { stdin as processStdin, stdout as processStdout } from "node:process";
 
 import { runSubagentStopHook } from "./codex-hook.js";
+import { readFileTail } from "./file-tail.js";
 import type { HookFileSystem } from "./types.js";
 
 const nodeFileSystem: HookFileSystem = {
 	existsSync,
 	mkdirSync,
 	readFileSync,
+	readTailSync: readFileTail,
 	renameSync,
 	rmSync,
 	statSync,

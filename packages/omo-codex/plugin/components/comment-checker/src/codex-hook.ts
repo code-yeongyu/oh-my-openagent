@@ -1,8 +1,9 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { stdin as processStdin, stdout as processStdout } from "node:process";
 
+import { readFileTail } from "../../../shared/src/file-tail.ts";
 import {
 	type CommentCheckRequest,
 	extractCommentCheckRequests,
@@ -37,6 +38,7 @@ export const COMMENT_CHECKER_MISSING_NOTICE =
 
 const DEFAULT_MAX_HOOK_FEEDBACK_CHARS = 8000;
 const CONTEXT_PRESSURE_MAX_HOOK_FEEDBACK_CHARS = 1200;
+const CONTEXT_PRESSURE_SEARCH_BYTES = 512_000;
 const CONTEXT_PRESSURE_MARKERS = [
 	"context compacted",
 	"context_length_exceeded",
@@ -186,7 +188,7 @@ function hookFeedbackLimit(transcriptPath: string | null): number {
 function isContextPressureTranscript(transcriptPath: string | null): boolean {
 	if (transcriptPath === null) return false;
 	try {
-		return hasContextPressureMarker(readFileSync(transcriptPath, "utf8"));
+		return hasContextPressureMarker(readFileTail(transcriptPath, CONTEXT_PRESSURE_SEARCH_BYTES));
 	} catch (error) {
 		if (error instanceof Error) return false;
 		throw error;

@@ -17,6 +17,7 @@ import { platform } from "node:process";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { runSubagentStopHook } from "../src/codex-hook.js";
+import { readFileTail } from "../src/file-tail.js";
 import type { FileStat, HookFileSystem, SubagentStopInput } from "../src/types.js";
 
 const cleanupRoots: string[] = [];
@@ -249,6 +250,19 @@ describe("lazycodex executor SubagentStop verifier", () => {
 		// then
 		expect(output).toBe("");
 	});
+
+	it("#given context pressure appears only before the transcript tail #when hook runs #then still asks for evidence", () => {
+		// given
+		const cwd = createWorkspace();
+		const transcriptPath = join(cwd, "transcript.jsonl");
+		writeFileSync(transcriptPath, `context_length_exceeded\n${"old transcript padding\n".repeat(32_000)}`);
+
+		// when
+		const output = runSubagentStopHook(createInput(cwd, { transcript_path: transcriptPath }), nodeFileSystem);
+
+		// then
+		expect(parseBlockOutput(output).decision).toBe("block");
+	});
 });
 
 describe("receipt content and freshness", () => {
@@ -355,6 +369,7 @@ function createMemoryReceipt(
 		lstatSync: statAt,
 		mkdirSync: () => undefined,
 		readFileSync: (path) => fileAt(path).content,
+		readTailSync: (path, maxBytes) => fileAt(path).content.slice(-maxBytes),
 		realpathSync: (path) => resolve(path),
 		renameSync: (oldPath, newPath) => {
 			files.set(newPath, fileAt(oldPath));
@@ -388,6 +403,7 @@ const nodeFileSystem = {
 	mkdirSync,
 	readFileSync,
 	realpathSync,
+	readTailSync: readFileTail,
 	renameSync,
 	rmSync,
 	statSync,

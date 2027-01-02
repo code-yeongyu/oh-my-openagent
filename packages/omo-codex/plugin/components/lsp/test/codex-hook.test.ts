@@ -345,6 +345,31 @@ describe("codex PostToolUse hook", () => {
 		expect(parsed.reason).toContain("[Truncated hook output");
 		expect(parsed.hookSpecificOutput.additionalContext).toBe(parsed.reason);
 	});
+
+	it("#given a context-window marker only before the transcript tail and large diagnostics #when the hook blocks #then it keeps the normal feedback cap", async () => {
+		const root = mkdtempSync(path.join(tmpdir(), "codex-lsp-context-pressure-"));
+		tempDirs.push(root);
+		const transcriptPath = path.join(root, "transcript.jsonl");
+		writeFileSync(transcriptPath, `context_length_exceeded\n${"old transcript padding\n".repeat(32_000)}`);
+
+		const output = await runLspPostToolUseHook(
+			{
+				tool_name: "apply_patch",
+				tool_input: {
+					command:
+						"*** Begin Patch\n*** Update File: src/broken.ts\n@@\n+const value: string = 1;\n*** End Patch\n",
+				},
+				tool_response: "Success. Updated files.",
+				transcript_path: transcriptPath,
+			},
+			async () => `error[typescript] (2322) at 1:1: Type mismatch.\n${"x".repeat(10_000)}`,
+		);
+
+		const parsed: unknown = JSON.parse(output);
+		if (!isPostToolUseHookOutput(parsed)) throw new TypeError("Expected PostToolUse hook output");
+
+		expect(parsed.reason.length).toBe(8000);
+	});
 });
 
 interface PostToolUseHookOutput {

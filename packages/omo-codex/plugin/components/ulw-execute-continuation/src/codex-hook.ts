@@ -60,6 +60,7 @@ function hasAllowedExternalBlockerMarker(lastAssistantMessage: string | undefine
 	return lines.slice(markerLineIndex + 1).some((line) => line.trim() !== "");
 }
 
+const CONTEXT_PRESSURE_SEARCH_BYTES = 512_000;
 const CONTEXT_PRESSURE_MARKERS = [
 	"context compacted",
 	"context_length_exceeded",
@@ -72,7 +73,7 @@ const CONTEXT_PRESSURE_MARKERS = [
 
 function transcriptHasContextPressureMarker(transcriptPath: string, fs: ReadonlyFileSystem): boolean {
 	try {
-		const transcript = fs.readFileSync(transcriptPath, "utf8").toLowerCase();
+		const transcript = fs.readTailSync(transcriptPath, CONTEXT_PRESSURE_SEARCH_BYTES).toLowerCase();
 		return CONTEXT_PRESSURE_MARKERS.some((marker) => transcript.includes(marker));
 	} catch (error) {
 		if (error instanceof Error) return false;

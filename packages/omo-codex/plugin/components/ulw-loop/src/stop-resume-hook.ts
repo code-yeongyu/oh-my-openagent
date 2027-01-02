@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve, sep } from "node:path";
 
+import { readFileTail } from "./file-tail.js";
 import { readLedgerAt } from "./ledger.js";
 import { normalizeUlwLoopSessionId, ulwLoopDir, ulwLoopStateLockPath } from "./paths.js";
 import { readUlwLoopPlanSync } from "./plan-io.js";
@@ -12,6 +13,7 @@ import type { UlwLoopItem, UlwLoopPlan } from "./types.js";
 // this handler. Mid-turn stalls are out of scope by design.
 
 const RESUME_CAP = 2;
+const CONTEXT_PRESSURE_SEARCH_BYTES = 512_000;
 
 // Mirrors ulw-execute-continuation's context-pressure bail-out: injecting a
 // resume directive into an already-overflowing context makes things worse.
@@ -165,7 +167,7 @@ function boulderContinuationWillFire(cwd: string, sessionId: string): boolean {
 
 function transcriptShowsContextPressure(transcriptPath: string): boolean {
 	try {
-		const transcript = readFileSync(transcriptPath, "utf8").toLowerCase();
+		const transcript = readFileTail(transcriptPath, CONTEXT_PRESSURE_SEARCH_BYTES).toLowerCase();
 		return CONTEXT_PRESSURE_MARKERS.some((marker) => transcript.includes(marker));
 	} catch (error) {
 		if (error instanceof Error) return false;

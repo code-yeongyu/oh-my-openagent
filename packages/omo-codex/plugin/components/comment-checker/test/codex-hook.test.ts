@@ -483,6 +483,25 @@ describe("runCommentCheckerPostToolUse", () => {
 		expect(parsed.reason).toContain("comment-checker found issues in src/example.ts");
 		expect(parsed.reason).toContain("[Truncated hook output");
 	});
+
+	it("#given a context-window marker only before the transcript tail and a long checker warning #when hook blocks #then it keeps the normal feedback cap", async () => {
+		const root = mkdtempSync(path.join(tmpdir(), "codex-comment-checker-context-pressure-"));
+		tempDirs.push(root);
+		const transcriptPath = path.join(root, "transcript.jsonl");
+		writeFileSync(transcriptPath, `context_length_exceeded\n${"old transcript padding\n".repeat(32_000)}`);
+
+		const output = await runCommentCheckerPostToolUse(postToolUseInput({ transcript_path: transcriptPath }), {
+			run: async () => ({
+				status: "warning",
+				message: `comment warning: explain less\n${"x".repeat(10_000)}`,
+			}),
+		});
+
+		const parsed: unknown = JSON.parse(output);
+		if (!isBlockingOutput(parsed)) throw new TypeError("Expected blocking output");
+
+		expect(parsed.reason.length).toBe(8000);
+	});
 });
 
 describe("runCodexHookCli", () => {

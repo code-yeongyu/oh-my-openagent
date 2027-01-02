@@ -1,4 +1,8 @@
-import { readFileSync } from "node:fs";
+import { readFileTail } from "../../../shared/src/file-tail.ts";
+
+// Several times the text of the largest context window, since records also hold images and repeated output. A rule that only
+// appears earlier than this is injected once more and then remembered in the session state.
+const RULE_SEARCH_BYTES = 32 * 1024 * 1024;
 
 export interface TranscriptSearchOptions {
 	readonly latestCompactedReplacementOnly?: boolean;
@@ -6,7 +10,7 @@ export interface TranscriptSearchOptions {
 
 export function readTranscriptSearchText(transcriptPath: string, options: TranscriptSearchOptions = {}): string | null {
 	try {
-		const rawTranscript = readFileSync(transcriptPath, "utf8");
+		const rawTranscript = readFileTail(transcriptPath, RULE_SEARCH_BYTES);
 		if (options.latestCompactedReplacementOnly === true) {
 			return latestCompactedReplacementSearchText(rawTranscript);
 		}
