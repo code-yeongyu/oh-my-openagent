@@ -1,7 +1,26 @@
 import type { Outcome } from "./scenario-run"
 import type { GateInput } from "./gate"
+import { parseDeclarations } from "./declared-change"
 import type { Row } from "./schema"
 import { readFields, schemaDifferences } from "./tool-check"
+
+// An additive input change (#15345) is admitted only by a declaration naming the exact field the tool schema moved at;
+// the kind's own check (declared-change.ts) verifies the widening and the outcome difference. One registered tool may
+// serve multiple rows: every row seeing that very same tool field must recognize its declaration.
+const declaredWidening = (moved: readonly string[], declarations: ReturnType<typeof parseDeclarations>): boolean => {
+  if (moved.length !== 1) return false
+  const line = moved[0] ?? ""
+  const variants = /^(.+): (\d+) variants in the tool and (\d+) in the SDK$/.exec(line)
+  const enumValues = /^(.+): enum is (.+) in the tool and (.+) in the SDK$/.exec(line)
+  const path = variants?.[1] ?? enumValues?.[1]
+  if (path === undefined) return false
+  if (variants !== null && Number(variants[3]) <= Number(variants[2])) return false
+  return declarations.declarations.some(
+    (declaration) =>
+      declaration.kind === "input-enum-widened" &&
+      (declaration.args[0] === path || declaration.args[0] + "[]" === path),
+  )
+}
 export type ThreadProjectionProof = {
   rows: readonly string[]
   marks: readonly string[]
@@ -40,6 +59,7 @@ export function checkUnresolvedSurfaces(
   failures: string[],
   initialization: boolean,
 ) {
+  const declarations = parseDeclarations(input.body)
   for (const row of input.head.rows) {
     if (!unresolved.has(row.id)) continue
     const proved = input.threadProjection?.failures.length === 0 && input.threadProjection.rows.includes(row.id)
@@ -59,6 +79,7 @@ export function checkUnresolvedSurfaces(
       })
       const moved = a !== undefined && b !== undefined ? schemaDifferences(a, b, entry.name) : []
       if (!proved && moved.length > 0) {
+        if (declaredWidening(moved, declarations)) continue
         failures.push(
           `${row.id}: tool ${entry.name} changed its input schema under an unresolved gap (${moved[0]}); add the SDK call ${row.sdk}`,
         )
