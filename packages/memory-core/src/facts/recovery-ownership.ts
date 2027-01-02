@@ -37,13 +37,14 @@ export async function captureOwnedFactsState(
  * A stored recovery planned on an older HEAD that has written nothing yet: every path still holds its pre-state.
  * Its plan is stale (routing and content were read at the old HEAD) but discarding it loses no write, so the caller
  * re-plans instead of failing closed for good (#15417). A path at its post-state or anywhere else keeps the recovery.
- * With `afterOtherCommits`, a path that another commit has changed since and that is clean counts as well: a batch
- * without a queue has no other way to be planned again.
+ * With `texts`, the batch's notes, a path that another commit has changed since and that is clean counts as well: a
+ * batch without a queue has no other way to be planned again. Once a commit has held one of these notes, the write
+ * has landed, even if somebody removed the note later.
  */
 export async function isUnappliedStaleFactsRecovery(
   repo: GitMemoryRepo,
   recovery: FactsApplyRecovery,
-  afterOtherCommits = false,
+  texts?: readonly string[],
 ): Promise<boolean> {
   if (recovery.paths.some((entry) => entry.path === AGREEMENTS_PATH)) return false
   if ((await repo.head()) === recovery.headBeforeApply) return false
@@ -57,7 +58,7 @@ export async function isUnappliedStaleFactsRecovery(
     )
   })
   if (moved.length === 0) return true
-  if (!afterOtherCommits) return false
+  if (texts === undefined) return false
   if (moved.some((entry) => sameIdentity(current.get(entry.path)?.index, entry.post.index))) return false
   const status = await repo.statusAfterSwapRecovery().catch((error: unknown) => {
     if (StrandedWorktreeSwapError.is(error)) return undefined
@@ -65,7 +66,15 @@ export async function isUnappliedStaleFactsRecovery(
   })
   if (status === undefined) return false
   const dirty = new Set(status.split(/\r?\n/).filter(Boolean).map(parsePorcelainPath))
-  return !dirty.has(null) && moved.every((entry) => !dirty.has(entry.path))
+  if (dirty.has(null) || moved.some((entry) => dirty.has(entry.path))) return false
+  for (const { path } of moved) {
+    const since = await repo.git.run(["log", "--format=%H", `${recovery.headBeforeApply}..HEAD`, "--", path])
+    for (const sha of since.stdout.split("\n").filter(Boolean)) {
+      const held = await repo.git.result(["show", `${sha}:${path}`])
+      if (held.code === 0 && texts.some((text) => held.stdout.includes(text))) return false
+    }
+  }
+  return true
 }
 
 export function sameFactsOwnedState(left: FactsOwnedState, right: FactsOwnedState): boolean {

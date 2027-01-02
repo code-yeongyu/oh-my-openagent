@@ -217,6 +217,58 @@ describe("facts/applied recovery envelopes", () => {
     expect(await repo.status()).toBe("")
   })
 
+  test.each(["another line", "another note", "its removal"])(
+    "#given a write stopped in the middle and adopted by hand with %s #when maintenance runs #then it is not written again",
+    async (next) => {
+      // given
+      const { root, identity, repo } = await memory()
+      await applyFactsWithRetriesUnderLock({ identity, batchId: randomUUID(), records: [PROJECT], people: PEOPLE })
+      const preCommit = await installRejectingHook(repo.dir)
+      const batchId = randomUUID()
+      const text = "The press moved to hall two."
+      const records = [{ ...PROJECT, text }]
+      await expect(applyFactsWithRetriesUnderLock({ identity, batchId, records, people: PEOPLE })).rejects.toThrow()
+      await rm(preCommit)
+      const relative = "notes/facts/2026-10.md"
+      const path = join(repo.dir, relative)
+      const author = { agentId: identity.id, authorName: "Owner" }
+      const before = await readFile(path, "utf8")
+      await writeFile(path, before + `- ${text}\n${next === "another line" ? "- typed by hand\n" : ""}`)
+      await repo.commitWrite([relative], "adopt", author)
+      if (next === "another note")
+        await applyFactsWithRetriesUnderLock({
+          identity,
+          batchId: randomUUID(),
+          records: [{ ...PROJECT, text: "The van is blue." }],
+          people: PEOPLE,
+        })
+      if (next === "its removal") {
+        await writeFile(path, before + "- typed by hand\n")
+        await repo.commitWrite([relative], "remove the note", author)
+      }
+      // when
+      await runChild(root)
+      // then
+      expect((await readFile(path, "utf8")).split(text)).toHaveLength(next === "its removal" ? 1 : 2)
+      expect(await batchCommits(repo, batchId)).toBe(0)
+      expect(await repo.status()).toBe("")
+    },
+  )
+
+  test("#given a half-written batch whose lazy part lacks a function #when maintenance runs #then the plan stays", async () => {
+    // given
+    const { root, identity, repo } = await memory()
+    const batchId = await halfWrittenBatch(identity, repo)
+    const failure = new TypeError("e is not a function")
+    // when
+    const pending = await reconcileAppliedFactsBatches({ identity, withWriterLock: () => Promise.reject(failure) })
+    // then
+    expect(pending).toBe(false)
+    expect(existsSync(join(identity.paths.facts, "applied", batchId, "ledger.json"))).toBe(true)
+    expect(await runChild(root)).toEqual({ code: 0, output: "" })
+    expect(await batchCommits(repo, batchId)).toBe(1)
+  })
+
   test("#given a half-written batch #when its month file has an edit nobody committed #then the edit stays as it is", async () => {
     // given
     const { root, identity, repo } = await memory()
