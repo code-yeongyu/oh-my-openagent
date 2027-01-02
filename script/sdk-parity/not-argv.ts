@@ -40,10 +40,6 @@ export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
     tokens: ["-ww", "-axo"],
     reason: "arguments of the ps child process the diagnostics core reads the process table with",
   },
-  "packages/omo-native/bin/lib/reflection-lock.generated.js": {
-    tokens: ["--batch", "-c"],
-    reason: "arguments of the git child process the memory core runs",
-  },
   "packages/account-core/src/keychain-helper/owner-marker.ts": {
     tokens: ["-a", "-s"],
     reason: "arguments of the macOS security child process",

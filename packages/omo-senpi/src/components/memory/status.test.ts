@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -6,6 +6,9 @@ import { rmSyncEfaultTolerant } from "./teardown.test-support"
 
 import {
   AGREEMENTS_PATH,
+  AGREEMENTS_LOG_PATH,
+  draw,
+  line,
   GitMemoryRepo,
   acquireLock,
   buildIdentityPaths,
@@ -1121,6 +1124,52 @@ describe("estimateSystemTokensCached", () => {
     } as GitRepoForStatus & { calls: number }
     return repo
   }
+
+  test("pressure restores a log-only rule one millisecond before its end after a later redraw", async () => {
+    // given
+    const end = Date.parse("2028-03-01T00:00Z")
+    const op = { op: "add", t: 1, id: "1111111111", text: "Check [until 2028-02-29]", scope: "global" } as const
+    const picture = draw(undefined, [op], 3, end)
+    expect(picture).not.toContain(op.text)
+    const repo = countingRepo(committedFiles({ [AGREEMENTS_PATH]: picture, [AGREEMENTS_LOG_PATH]: line(op) + "\n" }))
+    const cache = new Map<string, number>()
+    const clock = spyOn(Date, "now").mockReturnValue(end)
+    try {
+      // when
+      const expired = await estimateSystemTokensCached(repo, "head", cache)
+      clock.mockReturnValue(end - 1)
+      // then
+      expect(await estimateSystemTokensCached(repo, "head", cache)).toBeGreaterThan(expired)
+      expect(await estimateSystemTokensCached(repo, "head", new Map())).toBeGreaterThan(expired)
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  test("pressure recovers an ended agreement when the clock rolls back", async () => {
+    // given
+    const repo = countingRepo(
+      committedFiles({
+        [AGREEMENTS_LOG_PATH]:
+          line({ op: "add", t: 1, id: "1111111111", text: "Check [until 2028-02-29]", scope: "global" }) + "\n",
+      }),
+    )
+    const cache = new Map<string, number>()
+    const end = Date.parse("2028-03-01T00:00Z")
+    const clock = spyOn(Date, "now").mockReturnValue(end - 1)
+    try {
+      // when
+      const before = await estimateSystemTokensCached(repo, "head", cache)
+      clock.mockReturnValue(end)
+      const after = await estimateSystemTokensCached(repo, "head", cache)
+      clock.mockReturnValue(end - 1)
+      // then
+      expect(after).toBeLessThan(before)
+      expect(await estimateSystemTokensCached(repo, "head", cache)).toBe(before)
+    } finally {
+      clock.mockRestore()
+    }
+  })
 
   test("#given the same commit twice #when the estimate is requested #then the second answer is the first one and nothing is re-read", async () => {
     // given - a commit is immutable, so re-reading it can only produce the number already known

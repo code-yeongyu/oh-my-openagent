@@ -196,6 +196,7 @@ export interface DeviceOptions {
   readonly memoryFrom?: string
   /** Use the production item store over the #10203 device (Loro) instead of the line-set fake. */
   readonly realStore?: boolean
+  readonly separateGitDir?: boolean
   readonly onStatusChange?: () => void
   readonly onServiceRefused?: () => void
   readonly log?: SyncLog
@@ -235,6 +236,7 @@ async function setupDevice(
   await mkdir(stateDir, { recursive: true })
   if (options.memoryFrom === undefined) await mkdir(root, { recursive: true })
   else await cp(options.memoryFrom, root, { recursive: true })
+  if (options.separateGitDir) await git(root, "init", "--separate-git-dir", join(base, "git"), "-b", "main")
   const repo = await gitRepo(root, options.memoryFrom !== undefined)
   const clock = new ManualClock()
   let bound: { readonly space: string; readonly legacySpace?: string } = { space: options.space ?? FAKE_SPACE }
@@ -246,7 +248,7 @@ async function setupDevice(
         ? createDeviceItemStore({
             stateDir,
             memoryRoot: root,
-            syncDir: join(root, ".git", "omo-sync"),
+            syncDir: join(repo.gitDir, "omo-sync"),
             machineId: `machine-${name}`,
           })
         : new FakeItemStore(stateDir, name)
@@ -290,7 +292,7 @@ async function setupDevice(
       if (moveTo !== undefined) bound = moveTo
       if (switchTo !== undefined) link = switchTo
       // Production opens the journal dir before the engine loads (open.ts): a restart does too.
-      await mkdir(join(root, ".git", "omo-sync"), { recursive: true })
+      await mkdir(join(repo.gitDir, "omo-sync"), { recursive: true })
       Object.assign(device, build(f))
     },
     async syncCommits() {
@@ -298,7 +300,7 @@ async function setupDevice(
       return out.split("\n").filter((l) => l !== "")
     },
     async renderJournals() {
-      return readdir(join(root, ".git", "omo-sync", "renders")).catch(() => [] as string[])
+      return readdir(join(repo.gitDir, "omo-sync", "renders")).catch(() => [] as string[])
     },
     async workingFiles() {
       const names = await readdir(root, { recursive: true, withFileTypes: true })
@@ -313,7 +315,7 @@ async function setupDevice(
       return names.filter((n) => String(n).includes(".omo-sync-tmp-"))
     },
     async retiredJournals() {
-      return (await readdir(join(root, ".git"))).filter((n) => n.startsWith("omo-sync.retired-"))
+      return (await readdir(repo.gitDir)).filter((n) => n.startsWith("omo-sync.retired-"))
     },
     async dispose() {
       // A cycle still running (a test that timed out mid-cycle) must settle before its directory goes (#13680).

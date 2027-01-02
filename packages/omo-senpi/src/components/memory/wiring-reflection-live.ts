@@ -23,7 +23,7 @@ import {
   type ReflectionLiveSession,
 } from "./worker"
 import { describeReflectionLauncher } from "./worker/launcher-identity"
-import { guardedStatus, readUi } from "./wiring-context"
+import { guardedStatus, isRecord, readUi } from "./wiring-context"
 import type { MemoryWiringOptions, StatusUi } from "./wiring-types"
 
 export interface MemoryReflectionLiveWiring {
@@ -160,6 +160,7 @@ export function createMemoryReflectionLiveWiring(
               ...(ui === undefined ? {} : { ui }),
               ...(options.logger === undefined ? {} : { logger: options.logger }),
             }
+      const bound = liveSession.current
       const initialStatus = refreshInitialStatus(options, sessionId, identity, ui, requestPressureDream)
       if (initialStatus !== undefined) track(initialStatus)
       if (liveSession.current !== undefined) {
@@ -184,6 +185,21 @@ export function createMemoryReflectionLiveWiring(
         }
       }
       await rpcBridge.current?.sync()
+      if (ui && !identity.oneShot && !(isRecord(eventCtx) && eventCtx.hasUI === false)) {
+        const current = () => activeSession.current === sessionId && liveSession.current === bound
+        track(
+          new Promise<void>((resolve) => setImmediate(resolve)).then(async () => {
+            if (!current()) return
+            try {
+              const { notifyRetainedCopies } = await import("#omo-memory-memfs-runtime")
+              const terminal = isRecord(eventCtx) && eventCtx.mode === "tui"
+              await notifyRetainedCopies(identity.identityPaths.repo, ui, current, terminal)
+            } catch (error) {
+              options.logger?.warn("Could not show saved memory copies", { error: describe(error) })
+            }
+          }),
+        )
+      }
     },
     onReflectionLaunched,
     onLiveReflectionCompleted,

@@ -216,19 +216,61 @@ describe("device service clock seam", () => {
     expect(timedOut).toMatchObject({ code: "request_timeout", progress: last, delivered })
   })
 
+  test.each(["already detached", "connection lost during commandTo"])(
+    "#given %s #when the command fails closed #then only a call to commandTo counts as written",
+    async (scenario) => {
+      const { owner } = await startMode("ack-no-final")
+      const calls: (string | undefined)[] = []
+      const service = await connectDeviceService({
+        version: "5.1.70",
+        stateDir: owner.stateDir,
+        connect: async (options) => {
+          const client = await connectLocalApi(options)
+          return {
+            ...client,
+            commandTo: async (_target, _rpc, commandId) => {
+              calls.push(commandId)
+              throw new LocalApiError("closed", "connection lost")
+            },
+          }
+        },
+      })
+      services.push(service)
+      const attached = await service.attach(PEER, SESSION_ID)
+      await attached.snapshot
+      if (scenario === "already detached") await attached.detach()
+      const failure = await attached.command({ type: "prompt", message: "once" }).catch((error: unknown) => error)
+      if (!(failure instanceof LocalApiError)) throw Error("expected a closed connection")
+      expect(failure.code).toBe("closed")
+      if (scenario === "already detached") {
+        expect(calls).toHaveLength(0)
+        expect(failure).toMatchObject({ written: false })
+        expect(failure.command_id).toBeUndefined()
+      } else {
+        expect(calls).toEqual([expect.any(String)])
+        expect(failure).toMatchObject({ written: true, command_id: calls[0] })
+      }
+    },
+  )
+
   test("a command in flight when its attach ends waits 30 s on the given timers", async () => {
     const clock = fakeClock()
     const { owner, withheld } = await startMode("ack-no-final")
     const service = await serviceOn(owner, clock)
     const attach = await service.attach(PEER, SESSION_ID)
     await attach.snapshot
-    const commanding = outcomeOf(attach.command({ type: "get_state" }))
+    const commanding = attach.command({ type: "get_state" }).catch((error: unknown) => error)
     await withheld("final_state")
     await attach.detach()
     clock.advance(29_999)
     // The drain bound and the command's own 120 s wait; the drain fires first.
     expect(clock.armed()).toBe(2)
     clock.advance(1)
-    expect(await commanding).toBe("the attach ended before the command settled: detached")
+    expect(await commanding).toMatchObject({
+      code: "closed",
+      reason: "the attach ended before the command settled: detached",
+      command_id: expect.any(String),
+      written: true,
+    })
   })
 })

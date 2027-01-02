@@ -50,9 +50,9 @@ function lineSignals(text, code, testFile) {
 
 const automation = /^(?:scripts\/|script\/(?!.*\.test\.)|\.agents\/skills\/[^/]+\/scripts\/)/
 const windowsScript =
-  /^(?:bunfig\.(?:win2\.parallel\.windows(?:-rest)?|windows-senpi-(?:rest|memory))\.toml|\.github\/scripts\/windows-ci-telemetry\.ps1|script\/(?:bun-panic-retry\.ts|qa\/(?:npm-invocation\.integration|python-kernel-warmup)\.mjs))$/
+  /^(?:bunfig\.(?:root-shard-1b\.windows|win2\.parallel\.windows(?:-rest)?|windows-senpi-(?:rest|memory))\.toml|\.github\/scripts\/windows-ci-telemetry\.ps1|script\/(?:bun-panic-retry\.ts|qa\/(?:npm-invocation\.integration|python-kernel-warmup)\.mjs))$/
 const macScript =
-  /^(?:bunfig\.win2\.parallel\.rest\.toml|\.github\/scripts\/(?:ci-keychain-upgrade|ensure-pwsh|ci-root-shard-2|ci-senpi-(?:posix|pair))\.sh)$/
+  /^(?:bunfig\.(?:root-shard-1b|win2\.parallel\.rest)\.toml|\.github\/scripts\/(?:ci-keychain-upgrade|ensure-pwsh|ci-root-shard-2|ci-senpi-(?:posix|pair))\.sh)$/
 const ignored = /^(?:docs\/|packages\/web\/|changes\/|\.github\/)|\.mdx?$/i
 const manifest =
   /(?:^|\/)(?:manifest\.json|package(?:-lock)?\.json|Cargo\.(?:toml|lock)|tsconfig[^/]*\.json|bunfig[^/]*\.toml)$/

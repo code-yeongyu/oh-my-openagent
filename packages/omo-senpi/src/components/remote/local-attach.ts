@@ -1,3 +1,4 @@
+import { AttachClosedError } from "../../../../device-service-core/src/wire"
 import { randomUUID } from "node:crypto"
 import type { Socket } from "node:net"
 import {
@@ -52,7 +53,7 @@ function engineFailure(error: unknown): unknown {
 function requestFailure(error: unknown): unknown {
   if (!(error instanceof RpcStreamError)) return error
   if (error.code === "request_timeout") return new LocalApiError("request_timeout", error.message)
-  return new LocalApiError("closed", "the operator endpoint closed")
+  return new AttachClosedError("the operator endpoint closed", { written: error.written })
 }
 
 const isObject = (value: unknown): value is JsonObject =>
@@ -61,7 +62,7 @@ const text = (value: unknown): string | undefined => (typeof value === "string" 
 
 // Every reply is a parsed JSON line, so it is a JsonObject; the RPC host auth reads it as its own RpcObject.
 type Connection = {
-  readonly request: (command: RpcObject, timeoutMs?: number) => Promise<JsonObject>
+  readonly request: (command: RpcObject, timeoutMs?: number, signal?: AbortSignal) => Promise<JsonObject>
   readonly close: () => void
 }
 
@@ -88,8 +89,8 @@ async function connectEndpoint(
     throw engineFailure(error)
   })
   return {
-    request: (command, timeoutMs) =>
-      stream.request(command, timeoutMs).then(
+    request: (command, timeoutMs, signal) =>
+      stream.request(command, timeoutMs, signal).then(
         (reply) => (isObject(reply) ? reply : {}),
         (error: unknown) => {
           throw requestFailure(error)
@@ -209,12 +210,27 @@ export function createLocalAttach(
         await connection.request({ type: "attach_session", sessionId: routing, durableSessionId: target.durableId }),
         "attach_session",
       )
+      // The engine writes a snapshot's marker only to a connection that subscribed (get-snapshot.js). This subscription
+      // asks for nothing else and ends with the snapshot; an engine that refuses it gives a snapshot without a border.
+      const subscribed = await connection.request({
+        type: "subscribe_sessions",
+        sessions: { ids: [routing] },
+        mirror: ["snapshot_marker"],
+        observe: true,
+      })
       const reply = await connection.request({ type: "get_snapshot", sessionId: routing, observe: true })
-      return snapshotOf(
+      const taken = snapshotOf(
         reply["success"] === true
           ? dataOf(reply, "get_snapshot")
           : dataOf(await connection.request({ type: "get_state", sessionId: routing }), "get_state"),
       )
+      if (subscribed["success"] === true)
+        await connection.request({
+          type: "unsubscribe_sessions",
+          subscriptionId: dataOf(subscribed, "subscribe_sessions")["subscriptionId"],
+          observe: true,
+        })
+      return taken
     })().catch((error: unknown) => {
       connection.close()
       throw error
@@ -222,9 +238,8 @@ export function createLocalAttach(
     // The records written after the snapshot's marker (all of them on an engine without get_snapshot) follow it, in order.
     deliver({ kind: "snapshot", snapshot })
     snapshotted = true
-    // The engine writes a snapshot's marker, by the id its answer carries, before what the snapshot does not hold yet
-    // (get-snapshot.js); it writes none to a connection that did not subscribe. Any other marker belongs to a snapshot
-    // the client asked for itself (`command`) and goes on as a record.
+    // The engine writes a snapshot's marker, by the id its answer carries, before what the snapshot does not hold yet.
+    // Any other marker belongs to a snapshot the client asked for itself (`command`) and goes on as a record.
     const own = early.findIndex(
       (line) => line["type"] === "snapshot_marker" && line["markerId"] === snapshot.cursor.marker_id,
     )
@@ -262,6 +277,7 @@ export function createLocalAttach(
               ...(page.before === undefined ? {} : { before: page.before }),
             },
             page.waitMs,
+            page.signal,
           ),
           "get_entries",
         )
@@ -274,7 +290,11 @@ export function createLocalAttach(
       // The engine answers a prompt only after it shortened a long conversation, so a command waits as on the relay leg.
       command: async (rpc, options): Promise<CommandResult> => {
         live()
-        const response = await connection.request({ ...rpc, sessionId: session() }, options?.waitMs ?? DEADLINES.drive)
+        const response = await connection.request(
+          { ...rpc, sessionId: session() },
+          options?.waitMs ?? DEADLINES.drive,
+          options?.signal,
+        )
         return {
           outcome: {
             type: "event",

@@ -13,6 +13,7 @@ import * as remote from "./index"
 describe("remote module barrel", () => {
   test("#given the barrel #when its runtime exports are listed #then they are exactly the public values", () => {
     expect(Object.keys(remote).sort()).toEqual([
+      "AttachClosedError",
       "DEFAULT_THREAD_DELIVERY",
       "LocalApiError",
       "REMOTE_CODES",

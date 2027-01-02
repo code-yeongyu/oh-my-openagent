@@ -3,7 +3,7 @@
 // <memory_notice>, that it no longer holds. Expiry instants are announced through a watermark kept in the pin record,
 // so a resumed or restarted session does not announce the same instant again.
 
-import type { MemoryExpiry } from "@oh-my-opencode/memory-core"
+import { AGREEMENTS_LOG_FILE, type MemoryExpiry } from "@oh-my-opencode/memory-core"
 
 export const MEMORY_EXPIRED_METADATA_TOKEN = "Expired since this prompt was pinned"
 const MAX_LISTED_PATHS = 20
@@ -14,7 +14,10 @@ export function newlyExpired(
   window: { readonly pinnedAtMs: number; readonly noticedThroughMs: number; readonly nowMs: number },
 ): MemoryExpiry[] {
   const after = Math.max(window.pinnedAtMs, window.noticedThroughMs)
-  return expiries.filter((expiry) => expiry.expiresAtMs > after && expiry.expiresAtMs <= window.nowMs)
+  // Agreements leave even a pinned prompt at their end. No late notice is needed.
+  return expiries.filter(
+    (expiry) => expiry.path !== AGREEMENTS_LOG_FILE && expiry.expiresAtMs > after && expiry.expiresAtMs <= window.nowMs,
+  )
 }
 
 export function renderExpiredLine(expired: readonly MemoryExpiry[]): string {

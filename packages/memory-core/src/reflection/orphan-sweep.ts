@@ -8,6 +8,7 @@
 import { existsSync, readdir, rm } from "../fs/resilient"
 import { basename, isAbsolute, join, relative, resolve } from "node:path"
 import { createNodeGitExec, type GitExec, type GitMemoryRepo } from "../git"
+import { listedWorktreePath } from "../git/git-dir"
 import { discardReflectionWorktree } from "./worktree"
 
 const GIT_TIMEOUT_MS = 30_000
@@ -174,9 +175,10 @@ function parseRegisteredWorktrees(porcelain: string): RegisteredReflectionWorktr
     branch = undefined
   }
   for (const line of porcelain.split(/\r?\n/)) {
-    if (line.startsWith("worktree ")) {
+    const listed = listedWorktreePath(line)
+    if (listed !== undefined) {
       flush()
-      dir = resolve(line.slice("worktree ".length).trim())
+      dir = listed
     } else if (line.startsWith("branch refs/heads/")) {
       branch = line.slice("branch refs/heads/".length).trim()
     }

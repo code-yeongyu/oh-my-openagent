@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:678a21e74a5654e834b0d9163b06a2302f2648b188ba73b01ced5fe3973a747a:bae92f9273282afbf296555e4049f3f518dbd794073b2e900637faad327c9c05
+// omo-codex-install:f25714469dde1cb46d8347a5233c5d9224e73b85f9b65de9faee45ddcc2c8d23:246fae0de070e900144200beee8710b3d6838d5defd537bb155b4f7ddc8cb343
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -6528,8 +6528,7 @@ var init_computer = __esm(() => {
     run_sandbox: _enum(["vm", "quickjs"]).describe("Where `run` code executes (default: vm; reserved: every run uses vm until the QuickJS cell lands)"),
     intervention: _enum(["continue", "pause"]).describe("What a background action does while the user uses the target app (default: continue)"),
     macos_key_priming: _enum(["on", "off"]).describe("macOS background keys first make the target window key (default: off)"),
-    trace: boolean2().describe("Per-request timing traces (default: false)"),
-    previous_tool: boolean2().describe("Use the computer tool where this release would use computer use in eval cells (default: false; takes effect in a new session)")
+    trace: boolean2().describe("Per-request timing traces (default: false)")
   }).partial().strict().describe("Experimental computer use in OmO Native: screenshots, windows, accessibility trees and native mouse and keyboard input. Every key is optional; defaults depend on the host.");
   OmoComputerSettingsSchema = OmoComputerSettingsLayerSchema;
   COMPUTER_HARNESS_SUPPORT = {
@@ -6549,8 +6548,7 @@ var init_computer = __esm(() => {
     "computer.run_sandbox": ["native"],
     "computer.intervention": ["native"],
     "computer.macos_key_priming": ["native"],
-    "computer.trace": ["native"],
-    "computer.previous_tool": ["native"]
+    "computer.trace": ["native"]
   };
 });
 
@@ -6643,7 +6641,7 @@ var init_harness = __esm(() => {
 var OMO_MEMORY_AGREEMENTS_DEFAULTS, OmoMemoryAgreementsSchema, OmoMemoryAgreementsLayerSchema;
 var init_memory_agreements = __esm(() => {
   init_zod();
-  OMO_MEMORY_AGREEMENTS_DEFAULTS = { enabled: true, needs_human_threshold: 3, max_items: 64 };
+  OMO_MEMORY_AGREEMENTS_DEFAULTS = { enabled: true, needs_human_threshold: 3, max_items: 128 };
   OmoMemoryAgreementsSchema = object({
     enabled: boolean2().default(OMO_MEMORY_AGREEMENTS_DEFAULTS.enabled),
     needs_human_threshold: number2().int().min(1).default(OMO_MEMORY_AGREEMENTS_DEFAULTS.needs_human_threshold),
@@ -22781,7 +22779,7 @@ var package_default;
 var init_package = __esm(() => {
   package_default = {
     name: "@oh-my-opencode/omo-codex",
-    version: "5.1.211",
+    version: "5.1.212",
     type: "module",
     private: true,
     description: "Codex harness adapter for oh-my-openagent. Vendored Codex plugin namespace (omo) + TypeScript installer + telemetry.",

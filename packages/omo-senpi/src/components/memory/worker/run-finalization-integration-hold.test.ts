@@ -6,6 +6,7 @@ import { join } from "node:path"
 import { REFLECTION_ORPHAN_GRACE_MS } from "@oh-my-opencode/memory-core"
 
 import { REFLECTION_COMPLETION_ENTRY_TYPE, type ReflectionLiveSession } from "./completion"
+import { pending } from "./run-dream-disabled.test-support"
 import { finalizeRecordedOutcome } from "./run-finalization"
 import {
   branchExists,
@@ -142,4 +143,39 @@ describe("reflection integration held by a dirty parent (#15414)", () => {
     expect(results).toEqual([{ runId: "run-1", outcome: "parent_dirty" }])
     await expectHeld(item)
   })
+})
+
+for (const overlaps of [false, true]) {
+  test(`#given an idle dream and an unsaved ${overlaps ? "overlapping" : "unrelated"} edit #when the person saves it #then retry the held tip against that save and release the slot`, async () => {
+    const item = await pending("idle")
+    const path = overlaps ? "system/learned.md" : DIRTY
+    const text = "---\ndescription: Draft\n---\nmine\n"
+    await writeFile(join(item.repo.dir, path), text)
+    const first = await reconcileReflectionRuns(context(item, BASE))
+    expect(first).toEqual([{ runId: "run-1", outcome: "parent_dirty" }])
+    await expectHeld(item)
+    const active = (await item.store.readState()).active
+    if (!active) throw new Error("Expected a held reservation")
+    await item.repo.commitWrite([path], "my edit", { agentId: item.identity.id, authorName: "Author" })
+    const second = await reconcileReflectionRuns(context(item, BASE + 1))
+    expect(second).toEqual([{ runId: "run-1", outcome: overlaps ? "no_changes" : "merged" }])
+    if (overlaps) expect((await item.final()).reason).toBe("outdated_dream")
+    expect(await readFile(join(item.repo.dir, path), "utf8")).toBe(text)
+    expect(await runReceiptCount(item.repo.dir)).toBe(overlaps ? 0 : 1)
+    expect((await item.store.readState()).active).toBeUndefined()
+    expect((await item.store.tryReserve(active.request)).status).toBe("active")
+  })
+}
+
+test("#given a saved conflict and a draft #when a dream would be outdated #then wait for the draft first", async () => {
+  const item = await pending("idle")
+  const path = "system/learned.md"
+  await writeFile(join(item.repo.dir, path), "mine\n")
+  await item.repo.commitWrite([path], "my version", { agentId: item.identity.id, authorName: "Author" })
+  await writeFile(join(item.repo.dir, DIRTY), "unfinished\n")
+  expect(await reconcileReflectionRuns(context(item, BASE))).toEqual([{ runId: "run-1", outcome: "parent_dirty" }])
+  await expectHeld(item)
+  await rm(join(item.repo.dir, DIRTY))
+  await reconcileReflectionRuns(context(item, BASE + 1))
+  expect((await item.final()).reason).toBe("outdated_dream")
 })

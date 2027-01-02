@@ -1,4 +1,9 @@
-import { LocalApiError, type ClientErrorCode, type ErrorCode } from "../../../../device-service-core/src/wire"
+import {
+  AttachClosedError,
+  LocalApiError,
+  type ClientErrorCode,
+  type ErrorCode,
+} from "../../../../device-service-core/src/wire"
 import { THREAD_ERROR_CODES } from "../thread/errors"
 import type { RemoteFailure } from "./types"
 
@@ -36,8 +41,9 @@ export const incompleteEngineListing = (device?: string) =>
     details: { reason: "listing_incomplete", ...(device === undefined ? {} : { device }) },
   })
 
+/** An engine's own code. None comes near 64 characters; the reference names that bound. */
 export const engineErrorCode = (value: unknown): string | undefined =>
-  typeof value === "string" && /^[a-z][a-z0-9_]*$/.test(value) ? value : undefined
+  typeof value === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(value) ? value : undefined
 
 type LocalApiCode = ErrorCode | ClientErrorCode
 type Mapped = { readonly code: RemoteCode; readonly details?: Readonly<Record<string, unknown>> }
@@ -181,7 +187,9 @@ export const failureFromError = (error: unknown, mutating: boolean): RemoteFailu
     )
   }
   const mapped = LOCAL_API_CODES[error.code]
-  const uncertain = mapped.code === "timeout" && (mutating || error.command_id !== undefined)
+  const uncertain =
+    (mapped.code === "timeout" && (mutating || error.command_id !== undefined)) ||
+    (mutating && error instanceof AttachClosedError && error.written)
   return remoteFailure(mapped.code, `${error.code}: ${error.reason}`, nextActionFor(mapped.code), {
     ...(uncertain ? { uncertain: true } : {}),
     ...(error.command_id === undefined ? {} : { command_id: error.command_id }),

@@ -8,6 +8,7 @@ import { rmSyncEfaultTolerant } from "./teardown.test-support"
 import {
   buildIdentityPaths,
   FactsQueue,
+  ReflectionReservationStore,
   serializeFactsPayload,
   resolveClaimReceipt,
   type FactsPayload,
@@ -18,6 +19,13 @@ import {
   type TranscriptEntry,
 } from "@oh-my-opencode/memory-core"
 
+import { composeOmoSenpiExtension } from "../../extension/compose"
+import { createMemoryComponent } from "./index"
+import { followMemorySwitch } from "./session-binding"
+import { componentContext, loadedMemoryConfig, memorySettings, MemoryFakeExtensionAPI } from "./memory.test-support"
+import { SessionManager } from "../../senpi-test-runtime"
+import { assistantMessage } from "./session-window.test-support"
+import { createMemoryBinding, MEMORY_BINDING_CUSTOM_TYPE } from "./binding"
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import { stageDreamTranscript } from "./commands/dream-staging"
 import { pendingConsentExchange } from "./consent-exchange"
@@ -131,6 +139,281 @@ function sessionCtx(entries: readonly Record<string, unknown>[], sessionId = "se
 }
 
 describe("memory journal wiring", () => {
+  const pottery = "For all pottery catalogs from now on, alphabetize the glaze colors"
+  async function startDisabled(manager: SessionManager, bootEnabled = false, flag = false) {
+    const pi = new MemoryFakeExtensionAPI()
+    let reads = 0
+    const component = createMemoryComponent({
+      loadConfig: () => loadedMemoryConfig(memorySettings({ enabled: flag || (bootEnabled && reads++ === 0) })),
+      resolveCwd: () => manager.getCwd(),
+    })
+    if (flag) {
+      pi.setFlag("omo-senpi-memory-disabled", true)
+      await composeOmoSenpiExtension([component])(pi)
+    } else component.register(pi, componentContext())
+    await pi.dispatch("session_start", {}, { sessionManager: manager })
+    for (const entry of pi.entries) manager.appendCustomEntry(entry.customType, entry.data)
+    return pi.entries
+  }
+
+  test("a conversation without memory gets no marker", async () => {
+    // given
+    const { root } = fixture()
+    const manager = SessionManager.create(root, join(root, "sessions"))
+    manager.appendMessage({ role: "user", content: pottery, timestamp: 1 })
+    manager.appendMessage(assistantMessage("Done."))
+    // when
+    const entries = await startDisabled(manager, true)
+    manager.dispose()
+    // then
+    expect(entries).toEqual([])
+  })
+
+  // The conversation is on, goes back to an earlier point, and the person says one more thing there.
+  test.each([
+    { name: "off, back before the record", enabled: false, to: "start", kept: false },
+    { name: "off, back, restarted", enabled: false, to: "start", restart: true, kept: false },
+    { name: "off, back before the first message", enabled: false, to: "root", kept: false },
+    { name: "off, an earlier message edited", enabled: false, to: "start", edit: true, kept: false },
+    {
+      name: "off, an earlier message edited with a label",
+      enabled: false,
+      to: "start",
+      edit: true,
+      label: true,
+      kept: false,
+    },
+    { name: "off, the position reset after the event", enabled: false, to: "start", reset: true, kept: false },
+    { name: "on, back into the part that was off", enabled: true, to: "off", kept: true },
+    {
+      name: "on, back to an answer given while off in the same run",
+      enabled: true,
+      to: "off",
+      sameRun: true,
+      kept: true,
+    },
+    { name: "on, a message of the off part edited", enabled: true, to: "off", edit: true, kept: true },
+    {
+      name: "on, a message of the off part edited with a label",
+      enabled: true,
+      to: "off",
+      edit: true,
+      label: true,
+      kept: true,
+    },
+    { name: "on, back before the first message", enabled: true, to: "root", kept: true },
+  ])(
+    "the memory switch follows a move ($name)",
+    async ({ enabled, to, restart, edit, label, reset, sameRun, kept }) => {
+      // given
+      const { root, paths } = fixture()
+      const manager = SessionManager.create(root, join(root, "sessions"))
+      const bind = () =>
+        manager.appendCustomEntry(
+          MEMORY_BINDING_CUSTOM_TYPE,
+          createMemoryBinding({ identity: "agent-test", repoPath: paths.repo, boundAt: Date.now() }),
+        )
+      const say = (content: string) => {
+        manager.appendMessage({ role: "user", content, timestamp: Date.now() })
+        return manager.appendMessage(assistantMessage("OK"))
+      }
+      bind()
+      const start = say("Sort the clay.")
+      await startDisabled(manager)
+      const off = say("Use cedar shelves.")
+      if (enabled) bind()
+      say("Label the kilns.")
+      const connect = async () => {
+        const pi = new MemoryFakeExtensionAPI()
+        const append = pi.appendEntry.bind(pi)
+        pi.appendEntry = (type, data, options) => {
+          append(type, data, options)
+          manager.appendCustomEntry(type, data)
+        }
+        // The engine stamps entries with the real clock. This run started before the edit below.
+        const startedAt = () => (sameRun ? 0 : Date.now() - 1)
+        if (enabled) {
+          const boundAt = sameRun ? Date.now() : startedAt()
+          const binding = createMemoryBinding({ identity: "agent-test", repoPath: paths.repo, boundAt })
+          followMemorySwitch(pi, startedAt, () => ({ enabled, context: { binding } }))
+        } else {
+          createMemoryComponent({
+            now: startedAt,
+            loadConfig: () => loadedMemoryConfig(memorySettings({ enabled })),
+            resolveCwd: () => manager.getCwd(),
+          }).register(pi, componentContext())
+          await pi.dispatch("session_start", {}, { sessionManager: manager })
+        }
+        return pi
+      }
+      let pi = await connect()
+      // when
+      const target = to === "off" ? off : start
+      if (to === "root") manager.resetLeaf()
+      else manager.branch(target)
+      const copy = edit
+        ? manager.appendMessage({ role: "user", content: "Glaze twice.", timestamp: Date.now() })
+        : undefined
+      const named = copy !== undefined && label ? manager.appendLabelChange(copy, "kept") : copy
+      // As in the program: another handler of the event has already added an entry of its own.
+      manager.appendCustomEntry("omo-memory:projection-pin", { invalidated: true })
+      await pi.dispatch(
+        "session_tree",
+        { newLeafId: named ?? (to === "root" ? null : target) },
+        { sessionManager: manager },
+      )
+      if (reset) manager.branch(target)
+      if (restart) pi = await connect()
+      await pi.dispatch("before_agent_start", {}, { sessionManager: manager })
+      if (edit) manager.appendMessage(assistantMessage("OK"))
+      else say("Glaze twice.")
+      if (!enabled) bind()
+      const wiring = createMemoryJournalWiring({ identityPaths: paths })
+      await wiring.reconcileSession({ sessionManager: manager })
+      const rows = await wiring.journalFor(manager.getSessionId()).readEntries()
+      manager.dispose()
+      // then
+      const said = rows.flatMap((row) => (row.kind === "user" ? [row.text] : []))
+      expect(said).toEqual([...(to === "root" ? [] : ["Sort the clay."]), ...(kept ? ["Glaze twice."] : [])])
+      if (sameRun) expect(rows.map((row) => row.source_message_id)).not.toContain(off)
+    },
+  )
+
+  test.each(["rules", "facts", "reflection", "dream"])("only enabled messages reach the %s payload", async (path) => {
+    // given
+    const { root, paths } = fixture()
+    const manager = SessionManager.create(root, join(root, "sessions"))
+    const bind = () =>
+      manager.appendCustomEntry(
+        MEMORY_BINDING_CUSTOM_TYPE,
+        createMemoryBinding({ identity: "agent-test", repoPath: paths.repo, boundAt: Date.now() }),
+      )
+    const say = (content: string) => {
+      manager.appendMessage({ role: "user", content, timestamp: Date.now() })
+      manager.appendMessage(assistantMessage("OK"))
+    }
+    bind()
+    say(pottery)
+    await startDisabled(manager, path === "facts")
+    say("Use cedar shelves.")
+    bind()
+    say("Label the kilns.")
+    const file = manager.getSessionFile()
+    manager.dispose()
+    if (!file) throw Error("Missing session file")
+    // when
+    const sessionManager = SessionManager.open(file)
+    const sessionId = sessionManager.getSessionId()
+    const wiring = createMemoryJournalWiring({ identityPaths: paths })
+    await wiring.reconcileSession({ sessionManager })
+    sessionManager.dispose()
+    const journal = wiring.journalFor(sessionId)
+    let payload: string
+    if (path === "rules" || path === "facts") {
+      const queue = new FactsQueue({ identityPaths: paths })
+      await queue.enqueue({
+        identity: "agent-test",
+        sessionId,
+        conversationId: sessionId,
+        entries: await journal.readEntries(),
+      })
+      const entries = await queue.listPending()
+      payload =
+        path === "facts"
+          ? JSON.stringify(entries)
+          : serializeFactsPayload({
+              version: 1,
+              identity: "agent-test",
+              today: "2026-12-02",
+              knownPeople: [],
+              primaryHuman: { slug: "human", aliases: [] },
+              agreements: [],
+              entries,
+            })
+    } else {
+      const store = new ReflectionReservationStore({
+        identity: { id: "agent-test", safeSlug: "agent-test", paths },
+        config: { stepCount: 1, onCompaction: true },
+        getJournal: async () => journal,
+      })
+      const snapshot = await journal.captureReflectionSnapshot()
+      if (!snapshot) throw Error("Missing snapshot")
+      const result = await store.tryReserve({
+        ...(path === "dream" ? { trigger: "dream" as const, origin: "idle" as const } : { trigger: "manual" as const }),
+        conversationIds: [sessionId],
+        snapshots: [{ conversationId: sessionId, snapshot }],
+      })
+      if (result.status !== "active") throw Error(result.status)
+      payload = JSON.stringify(result.run.request)
+    }
+    // then
+    expect(payload).toContain(pottery)
+    expect(payload).toContain("Label the kilns.")
+    expect(payload).not.toContain("Use cedar shelves.")
+  })
+
+  test.each(["enable", "repeat", "crash", "fork", "resume", "unbound", "on-off-on", "on-flag-off-on"])(
+    "the journal keeps eligible messages in order (%s)",
+    async (scenario) => {
+      // given
+      const { root, paths } = fixture()
+      const writer = SessionManager.create(root, join(root, "sessions"))
+      const bind = () =>
+        writer.appendCustomEntry(
+          MEMORY_BINDING_CUSTOM_TYPE,
+          createMemoryBinding({ identity: "agent-test", repoPath: paths.repo, boundAt: Date.now() }),
+        )
+      const off = scenario === "enable" || scenario === "repeat"
+      if (!off && scenario !== "unbound") bind()
+      const first = writer.appendMessage({ role: "user", content: pottery, timestamp: Date.UTC(2026, 11, 1) })
+      let answer = writer.appendMessage(assistantMessage("Which colors?"))
+      const before = answer
+      if (scenario === "on-off-on" || scenario === "on-flag-off-on") {
+        const markers = await startDisabled(writer, true, scenario === "on-flag-off-on")
+        expect(markers).toMatchObject([
+          { customType: MEMORY_BINDING_CUSTOM_TYPE, data: { enabled: false }, options: { startupBookkeeping: true } },
+        ])
+        writer.appendMessage({ role: "user", content: "Use cedar shelves.", timestamp: Date.now() })
+        answer = writer.appendMessage(assistantMessage("OK"))
+        expect(await startDisabled(writer)).toEqual([])
+      }
+      if (scenario === "fork") await writer.createBranchedSession(answer)
+      if (scenario !== "unbound" && scenario !== "crash") bind()
+      const second = writer.appendMessage({
+        role: "user",
+        content: scenario === "repeat" ? pottery : "Continue.",
+        timestamp: Date.UTC(2026, 11, 2),
+      })
+      const last = writer.appendMessage(assistantMessage("Done."))
+      const file = writer.getSessionFile()
+      writer.dispose()
+      if (!file) throw Error("Missing session file")
+
+      // when
+      const sessionManager = SessionManager.open(file)
+      try {
+        if (scenario === "crash")
+          sessionManager.appendCustomEntry(
+            MEMORY_BINDING_CUSTOM_TYPE,
+            createMemoryBinding({ identity: "agent-test", repoPath: paths.repo, boundAt: Date.now() }),
+          )
+        const wiring = createMemoryJournalWiring({ identityPaths: paths })
+        await wiring.reconcileSession({ sessionManager })
+        await wiring.reconcileSession({ sessionManager })
+        const rows = await wiring.journalFor(sessionManager.getSessionId()).readEntries()
+        // then
+        expect(rows.map((row) => row.source_message_id)).toEqual(off ? [second, last] : [first, before, second, last])
+        expect(rows.at(-2)).toMatchObject({ previous_message_id: answer, sent_at: "2026-12-02T00:00:00.000Z" })
+        if (scenario === "repeat")
+          expect(rows.filter((row) => row.kind === "user" && row.text === pottery)).toMatchObject([
+            { source_message_id: second, sent_at: "2026-12-02T00:00:00.000Z" },
+          ])
+      } finally {
+        sessionManager.dispose()
+      }
+    },
+  )
+
   const ok = { ...userEntry("u", [{ type: "text", text: "ok" }]), parentId: "a" }
   const typed = { ...ok, inputSource: "interactive", inputAttribution: "user", inputUnchanged: true }
   const custom = (customType: string, display = false) => ({
@@ -506,6 +789,7 @@ describe("memory journal wiring", () => {
     expect(results).toEqual([{ appended: 7, skipped: 0 }])
     const journal = wiring.journalFor("session-alpha")
     const rows = await journal.readEntries()
+    expect(rows[0]).toMatchObject({ sent_at: "1970-01-01T00:00:00.001Z" })
     expect(rows.map((row) => row.kind)).toEqual([
       "user",
       "assistant",

@@ -1,6 +1,6 @@
 import * as z from "zod"
 
-export const OMO_MEMORY_AGREEMENTS_DEFAULTS = { enabled: true, needs_human_threshold: 3, max_items: 64 } as const
+export const OMO_MEMORY_AGREEMENTS_DEFAULTS = { enabled: true, needs_human_threshold: 3, max_items: 128 } as const
 
 export const OmoMemoryAgreementsSchema = z
   .object({
