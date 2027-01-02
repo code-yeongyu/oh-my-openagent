@@ -589,7 +589,9 @@ describe("facts/applied recovery across two bundled copies of memory-core", () =
     expect(existsSync(envelope)).toBe(false)
   })
 
-  test("#given a dead writer and a stranded git lock #when the startup copy takes the writer lock over and the onboarding copy reconciles #then the git lock is removed and the batch commits", async () => {
+  // Windows cannot tell whether anything still uses the lock, so there it stays and the batch waits.
+  const recovers = process.platform !== "win32"
+  test(`#given a dead writer and a stranded git lock #when the startup copy takes the writer lock over and the onboarding copy reconciles #then ${recovers ? "the git lock is removed and the batch commits" : "the git lock stays and the batch waits"}`, async () => {
     // given
     const { root, identity, repo } = await memory()
     const startup = await separateMemoryCore(root)
@@ -612,8 +614,13 @@ describe("facts/applied recovery across two bundled copies of memory-core", () =
     })
 
     // then
-    expect(pending).toBe(false)
-    expect(existsSync(headLock)).toBe(false)
+    expect(pending).toBe(!recovers)
+    expect(existsSync(headLock)).toBe(!recovers)
+    if (!recovers) {
+      expect(existsSync(join(envelope, "ledger.json"))).toBe(true)
+      expect(await batchCommits(repo, batchId)).toBe(0)
+      return
+    }
     expect(await batchCommits(repo, batchId)).toBe(1)
     expect(existsSync(envelope)).toBe(false)
     expect(await repo.status()).toBe("")
