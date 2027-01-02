@@ -41,7 +41,10 @@ export type TargetedDreamSetup = RunSetup
 type Setup = RunSetup | (RunSetup & { readonly kind: "reflection" })
 
 /** A run whose child has ended and that nothing has checked yet: reserved, its worktree committed, its outcome recorded. */
-export async function recordedRun(setup?: Setup, origin?: DreamOrigin) {
+export async function recordedRun(
+  setup?: Setup | (Omit<RunSetup, "commit"> & { kind: "dream" | "reflection" }),
+  origin?: DreamOrigin,
+) {
   const root = await mkdtemp(join(tmpdir(), "run-finalization-"))
   roots.push(root)
   const identity: MemoryIdentity = {
@@ -85,7 +88,7 @@ export async function recordedRun(setup?: Setup, origin?: DreamOrigin) {
       agentId: identity.id,
       authorName: "Reflection Agent",
     })
-  } else {
+  } else if ("commit" in setup) {
     await setup.commit(worktree.dir)
   }
   const runDir = join(identity.paths.reflection, "runs", reserved.run.runId)
@@ -98,7 +101,7 @@ export async function recordedRun(setup?: Setup, origin?: DreamOrigin) {
     category: "quick",
     conversationIds: ["conversation-a"],
     model: "fixture/model",
-    ...(setup === undefined || "kind" in setup
+    ...(setup === undefined || ("kind" in setup && setup.kind === "reflection")
       ? { kind: "reflection" as const, trigger: "step-count" as const }
       : {
           kind: "dream" as const,

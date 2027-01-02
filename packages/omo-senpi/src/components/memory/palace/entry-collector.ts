@@ -1,7 +1,13 @@
 import { readFile, stat } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
-import { createNodeGitExec, parseMemoryFile, type GitExec, type GitMemoryRepo } from "@oh-my-opencode/memory-core"
+import {
+  isAgreementLog,
+  createNodeGitExec,
+  parseMemoryFile,
+  type GitExec,
+  type GitMemoryRepo,
+} from "@oh-my-opencode/memory-core"
 
 export const UNCOMMITTED_LABEL = "uncommitted - not active in system prompt"
 
@@ -146,7 +152,7 @@ function isSystemMarkdown(path: string): boolean {
 }
 
 function isExternal(path: string): boolean {
-  return !path.startsWith(SYSTEM_PREFIX) && !path.startsWith(SKILLS_PREFIX)
+  return !isAgreementLog(path) && !path.startsWith(SYSTEM_PREFIX) && !path.startsWith(SKILLS_PREFIX)
 }
 
 function isBinaryText(text: string): boolean {

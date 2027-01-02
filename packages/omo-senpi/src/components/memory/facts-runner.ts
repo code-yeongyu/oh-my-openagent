@@ -185,23 +185,24 @@ export class FactsExtractorRunner {
     const repo = new GitMemoryRepo({ dir: this.options.identity.paths.repo, agentId: this.options.identity.id })
     if (!existsSync(join(repo.dir, ".git"))) await repo.init({ seedFiles: buildDefaultSeedFiles() })
     const people = await readFactsPeoplePayload(repo.dir)
-    const agreements = await readFactsAgreementsPayload(
-      this.options.identity.paths,
-      resolveFactsAgreements(loaded.config, this.options.identity.id),
-    )
-    const envelope = {
+    const base = {
       version: 1,
       agreementEventVersion: 1,
       identity: this.options.identity.id,
       today: this.now().toISOString().slice(0, 10),
       ...people,
-      ...agreements.payload,
     } as const
-    const capped = selectCappedFactsBatch({ entries, envelope, now: this.now() })
-    // A missing child runtime must leave the queue retryable before a run is reserved.
+    const now = this.now()
     const { findModelReference } = await import("#omo-task-runtime")
-    const oversizedModel =
-      capped.oversized.length === 0 ? undefined : findModelReference(childModelRegistry, resolution.model)
+    const model = () => findModelReference(childModelRegistry, resolution.model)
+    const agreements = await readFactsAgreementsPayload(
+      repo,
+      resolveFactsAgreements(loaded.config, this.options.identity.id),
+      { envelope: base, entries, model, now },
+    )
+    const envelope = { ...base, ...agreements.payload }
+    const capped = selectCappedFactsBatch({ entries, envelope, now })
+    const oversizedModel = capped.oversized.length === 0 ? undefined : model()
     const admitted = capped.envelopeOversized
       ? []
       : capped.oversized.filter((entry) => admitOversizedFacts({ ...envelope, entries: [entry] }, oversizedModel))

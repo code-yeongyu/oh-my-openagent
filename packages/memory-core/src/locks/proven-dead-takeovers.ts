@@ -11,7 +11,9 @@ import type { LockRecord } from "./lock-record"
 // acquisition of the same lock, or any other lock, never inherits it.
 type ProvenDeadTakeover = { readonly previous: LockRecord; readonly takeoverNonce: string }
 
-const provenDeadTakeovers = new Map<string, ProvenDeadTakeover>()
+const key = Symbol.for("omo.memory.proven-dead-takeovers")
+const shared = globalThis as typeof globalThis & { [key]?: Map<string, ProvenDeadTakeover> }
+const provenDeadTakeovers = (shared[key] ??= new Map())
 
 export function recordProvenDeadTakeover(lockPath: string, previousOwner: LockRecord, takeoverNonce: string): void {
   provenDeadTakeovers.set(lockPath, { previous: previousOwner, takeoverNonce })

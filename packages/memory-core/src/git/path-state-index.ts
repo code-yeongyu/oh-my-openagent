@@ -4,6 +4,7 @@ import { resolveGitPath } from "./git-dir"
 import type { GitExec, GitExecResult } from "./exec"
 import type { GitIndexIdentity } from "./path-state"
 import { errorCode } from "./path-state-files"
+import { withStrandedGitLockRecovery } from "./repo-lock-sweep"
 import { commandError } from "./repo-arguments"
 
 const GIT_TIMEOUT_MS = 30_000
@@ -19,13 +20,14 @@ export async function writeIndexIfIdentity(options: {
   const indexPath = resolveGitPath(options.dir, (await git(options, ["rev-parse", "--git-path", "index"])).stdout)
   const lockPath = `${indexPath}.lock`
   const temporary = `${indexPath}.omo-${process.pid}-${randomUUID()}`
-  let lock
-  try {
-    lock = await open(lockPath, "wx")
-  } catch (error) {
-    if (errorCode(error) === "EEXIST") return false
-    throw error
-  }
+  const lock = await withStrandedGitLockRecovery(options.dir, async () => {
+    try {
+      return await open(lockPath, "wx")
+    } catch (error) {
+      if (errorCode(error) === "EEXIST") throw new Error(`Unable to create '${lockPath}'`, { cause: error })
+      throw error
+    }
+  })
   let published = false
   try {
     if (!sameIdentity(await options.capture(), options.expected)) return false

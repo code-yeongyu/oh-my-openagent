@@ -1,3 +1,4 @@
+import { agreementDrop } from "@oh-my-opencode/memory-core"
 import type { EntryRenderer } from "@code-yeongyu/senpi"
 import { buildNoticeBox, type NoticeSpec } from "@oh-my-opencode/senpi-task/notice-box"
 import { normalizeRendererText, stripTerminalControls } from "@oh-my-opencode/senpi-task/renderer-text"
@@ -42,21 +43,31 @@ export const renderReflectionCompletionEntry: EntryRenderer<ReflectionCompletion
   if (record.reason === "outdated_dream" && record.staleDreamCount === 3)
     return notice({
       title: "I couldn’t safely combine the tidy-up with your changes. I’ll try again later.",
-      why: "",
+      why: record.droppedPaths?.includes(agreementDrop.path) ? agreementDrop.reason : "",
       tone: "accent",
     })
-  const droppedCount = record.droppedCount ?? 0
+  const refusedRules = record.droppedPaths?.includes(agreementDrop.path)
+  const droppedCount = (record.droppedCount ?? 0) - (refusedRules ? 1 : 0)
+  if (refusedRules && droppedCount === 0) {
+    if (record.outcome !== "merged") return notice({ title: agreementDrop.reason, why: "", tone: "warning" })
+    const spec = reflectionNoticeSpec(record)
+    return notice({ ...spec, extra: [...(spec.extra ?? []), { text: agreementDrop.reason, tone: "warning" }] })
+  }
   const merged = record.outcome === "merged"
   // A note a tidy-up left as it was is told calmly; an entry the gate refused for another reason stays a warning.
   const calm = record.dropReason === "lost_text"
+  const rules = refusedRules ? " " + agreementDrop.reason : ""
   const drop =
     droppedCount === 0
       ? undefined
       : calm
-        ? { title: "Notes left as they were", why: leftAsTheyWere(droppedCount, merged) + (keptNotes(record) ?? "") }
+        ? {
+            title: "Notes left as they were",
+            why: leftAsTheyWere(droppedCount, merged) + (keptNotes(record, droppedCount) ?? "") + rules,
+          }
         : {
             title: `Reflection dropped ${droppedCount} memory ${droppedCount === 1 ? "entry" : "entries"}`,
-            why: dropWhy(record.dropReason),
+            why: dropWhy(record.dropReason) + rules,
           }
   if (!merged) {
     return drop && buildNoticeBox({ ...drop, tone: calm ? "accent" : "warning" }, options, theme)
@@ -75,12 +86,13 @@ function leftAsTheyWere(count: number, restTidied: boolean): string {
   return `${notes} because the tidy-up would have lost text${restTidied ? ". The rest was tidied" : ""}.`
 }
 
-function keptNotes(record: ReflectionCompletionEntry): string | undefined {
+function keptNotes(record: ReflectionCompletionEntry, count: number): string | undefined {
   if (record.trigger !== "dream" || !record.droppedPaths?.length) return undefined
   const paths = record.droppedPaths
-    .slice(0, Math.min(3, record.droppedCount ?? 0))
+    .filter((path) => path !== agreementDrop.path)
+    .slice(0, Math.min(3, count))
     .map((path) => normalizeRendererText(path))
-  const other = (record.droppedCount ?? 0) - paths.length
+  const other = count - paths.length
   return ` Kept ${paths.join(", ")}${other > 0 ? ` and ${other} more` : ""} unchanged. To remove text, delete it yourself or ask the agent outside a dream.`
 }
 

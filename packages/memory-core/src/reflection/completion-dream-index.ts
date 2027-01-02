@@ -1,10 +1,10 @@
 import { parseCatFileBatch } from "../git/repo-tree"
 import { dirname } from "node:path"
-import { commitTree, privateTree, type TreeGit } from "../git/private-tree"
+import { commitTree, privateTree, type TreeGit } from "../git/private-index"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import { redactSecretLikeMaterial } from "../sync/redact"
 import type { ReflectionWorktree } from "./worktree"
-import { trailerLine, type DroppedEntry } from "./completion-repair"
+import { agreementDrop, trailerLine, type DroppedEntry } from "./completion-repair"
 
 export function dreamGit(tree: ReflectionWorktree): TreeGit {
   return async (argv, options = {}) => {
@@ -67,13 +67,15 @@ export async function finalTip(
   proposal: string,
   tree: string,
   dropped: readonly DroppedEntry[],
+  kind: "reflection" | "dream",
   agentId?: string,
 ) {
   const [stamp, subject] = (await run([...STABLE_LOG_OUTPUT, "show", "-s", "--format=%aI%x00%s", proposal]))
     .trim()
     .split("\0")
+  const refused = dropped.some((entry) => entry.path === agreementDrop.path)
   const message = [
-    redactSecretLikeMaterial(subject || "chore(dream): update memory"),
+    !subject || refused ? `chore(${kind}): update memory` : redactSecretLikeMaterial(subject),
     "",
     ...(agentId ? ["Agent-ID: " + agentId] : []),
     ...dropped.map(trailerLine),

@@ -59,7 +59,7 @@ export class GitMemoryRepo {
   readonly dir: string
   readonly agentId: string
   readonly pathState: GitPathStateStore
-  private readonly git: GitCommand
+  readonly git: GitCommand
   private readonly hookInstaller: (dir: string) => void | Promise<void>
   private readonly reads: GitRevisionReads
   private readonly commitTimes: PathCommitTimes
@@ -102,9 +102,13 @@ export class GitMemoryRepo {
     )
   }
 
-  async cleanCheck(): Promise<void> {
+  async prepareWrite(): Promise<void> {
     await this.hookInstaller(this.dir)
     await settlePendingRollback(this)
+  }
+
+  async cleanCheck(): Promise<void> {
+    await this.prepareWrite()
     const porcelain = await this.statusAfterSwapRecovery()
     if (!porcelain.trim()) return
     throw new DirtyRepoError(porcelain, describeDirtyMarkdownEncodingIssues(this.dir, porcelain))

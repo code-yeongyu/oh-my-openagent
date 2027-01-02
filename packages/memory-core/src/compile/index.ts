@@ -1,6 +1,7 @@
 export * from "./cache"
 export * from "./changes"
 export * from "./compile"
+export { expirySlot } from "./expiry-slot"
 export * from "./external-projection"
 export * from "./in-flight-reads"
 export * from "./render"

@@ -1,3 +1,4 @@
+import { AGREEMENTS_LOG_FILE, AGREEMENTS_PATH, AGREEMENT_WRITE_REFUSAL } from "@oh-my-opencode/memory-core"
 import { realpathSync, writeFile } from "@oh-my-opencode/memory-core/fs"
 import { basename, dirname, join } from "node:path"
 
@@ -39,6 +40,9 @@ export function writeChildWriteConfinement(
 ): Promise<void> {
   const roots = {
     memoryDir: input.memoryDir,
+    log: AGREEMENTS_LOG_FILE,
+    picture: AGREEMENTS_PATH,
+    refusal: AGREEMENT_WRITE_REFUSAL,
     root: realpathSync.native(input.memoryDir),
     loaded: join(realpathSync.native(dirname(input.commitMessage)), CHILD_CONFINEMENT_LOADED_FILENAME),
     inputs: [...input.inputs, input.commitMessage].map((path) =>
@@ -66,6 +70,7 @@ function allowed(target) {
 }
 
 function readable(target) {
+  if (under(target, ROOTS.log)) return false
   return target === ROOTS.root || insideTree(ROOTS.root, target) || ROOTS.inputs.includes(target)
 }
 
@@ -87,7 +92,13 @@ function excluded(canonicalPath) {
 }
 
 const FACTS = "notes/facts/"
-const NEVER_DELETED = ["system/agreements.md", "system/boundaries.md"]
+function under(target, file) {
+  const path = repositoryPath(target).toLowerCase()
+  return path === file || path.startsWith(file + "/")
+}
+function reserved(target) {
+  return under(target, ROOTS.log) || under(target, ROOTS.picture)
+}
 const READ_ONLY = /^---\\r?\\n(?:(?!---).*\\r?\\n)*?read_only:[ \\t]*["']?true["']?[ \\t]*\\r?\\n/
 
 function exists(target) {
@@ -109,6 +120,7 @@ function protection(action, target) {
   if (target === ROOTS.commitMessage) {
     return action === "delete" ? "The commit message file cannot be deleted or moved; overwrite it with \`write\`." : undefined
   }
+  if (reserved(target)) return ROOTS.refusal
   const path = repositoryPath(target)
   if (!ROOTS.dream && path.toLowerCase().startsWith(FACTS)) {
     return path + ": only the facts writer and dreams change " + FACTS + ". Put what you learned into another note."
@@ -120,7 +132,7 @@ function protection(action, target) {
       " already exists, and \`write\` only creates new files. Change it with \`edit\`, take your changes back with \`revert_file\`, or remove it with \`delete_file\`."
     )
   }
-  if (action === "delete" && NEVER_DELETED.includes(path.toLowerCase())) return path + " may not be deleted or moved."
+  if (action === "delete" && path.toLowerCase() === "system/boundaries.md") return path + " may not be deleted or moved."
   if (lstatSync(target).isFile() && READ_ONLY.test(readFileSync(target, "utf8"))) return path + " is marked read_only: true and stays as it is."
   return undefined
 }
@@ -281,6 +293,7 @@ function launchContent(target) {
 }
 
 function revertFile(target) {
+  if (reserved(target)) throw new Error(ROOTS.refusal)
   if (target === ROOTS.commitMessage) throw new Error("The commit message file is not part of the memory repository.")
   const content = launchContent(target)
   if (content !== undefined) {

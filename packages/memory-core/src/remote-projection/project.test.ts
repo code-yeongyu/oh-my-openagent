@@ -140,3 +140,14 @@ describe("remove", () => {
     expect(target.pathsUnder(ROOT)).toEqual([])
   })
 })
+
+it("rejects even explicit scope entries for the operation log before contacting a target", async () => {
+  // given
+  const memory = await hub({ "agreements.ops": "{}\n" })
+  const target = new FakeTarget()
+  // when
+  const result = await project(target, { hub: memory, scope: { name: "work", paths: ["agreements.ops"] } })
+  // then
+  expect(result).toMatchObject({ kind: "refused", code: "invalid_scope" })
+  expect(target.calls).toEqual([])
+})

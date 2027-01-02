@@ -1,3 +1,4 @@
+import { isAgreementFile } from "../memfs/agreement-paths"
 import { parseCatFileBatch } from "../git/repo-tree"
 import { FRONTMATTER_RE } from "../memfs/frontmatter-scalar"
 import { noteLines } from "./completion-note-text"
@@ -19,7 +20,8 @@ export async function markdownTree(git: Git, revision: string): Promise<Map<stri
     const tab = record.indexOf("\t")
     const [mode, , oid] = record.slice(0, tab).split(" ")
     const path = record.slice(tab + 1)
-    if ((mode === "100644" || mode === "100755") && oid && path.endsWith(".md")) tree.set(path, oid)
+    if ((mode === "100644" || mode === "100755") && oid && path.endsWith(".md") && !isAgreementFile(path))
+      tree.set(path, oid)
   }
   return tree
 }
@@ -29,8 +31,8 @@ export async function markdownTree(git: Git, revision: string): Promise<Map<stri
  * than before the dream: when a count falls, the old notes that hold the line less often go back, and that is repeated
  * until nothing falls. Lines are compared as written (`noteLines`), in every note, whatever folder it is in. A line of
  * a person's notes has to stay in that person's notes or in a note of nobody, and a line of a soul file (`soulPaths`,
- * from the caller: the SDK bundles this module) in that file. Once a note went back, a new note that repeats no old
- * line goes too, unless a note that stays links to it: what it says about the dream no longer holds.
+ * from the caller: the SDK bundles this module) in that file. After a dream puts notes back, a new note that repeats no
+ * old line goes too, unless a note that stays links to it. A reflection can still add independent notes.
  */
 export async function findLostLines(
   git: Git,
@@ -39,6 +41,7 @@ export async function findLostLines(
   soulPaths: readonly string[],
   alreadyRestored = false,
   moves?: ReadonlyMap<string, string>,
+  kind: "dream" | "reflection" = "dream",
 ): Promise<Map<string, string>> {
   const base = await markdownTree(git, baseSha)
   const tip = await markdownTree(git, tipSha)
@@ -102,9 +105,9 @@ export async function findLostLines(
     for (const path of ordered) {
       if (dropped.has(path)) continue
       const lost = balance.losses(path, soulPaths.includes(path))
-      if (lost) putBack(path, `the dream would lose ${lost} line${lost === 1 ? "" : "s"}`)
+      if (lost) putBack(path, `the ${kind} would lose ${lost} line${lost === 1 ? "" : "s"}`)
     }
-    if (previous === dropped.size && (alreadyRestored || dropped.size > 0)) {
+    if (kind === "dream" && previous === dropped.size && (alreadyRestored || dropped.size > 0)) {
       for (const path of newNotesWithoutOldLines())
         putBack(path, "the dream put notes back, and this new note repeats no line of an old one")
     }

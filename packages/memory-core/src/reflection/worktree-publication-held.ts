@@ -1,34 +1,20 @@
 import { cannotLink } from "../locks/publish"
 import { dirname, join } from "node:path"
 import { randomUUID } from "node:crypto"
-import { existsSync, link, open, rename, stat, unlink, writeFile } from "../fs/resilient"
+import { existsSync, link, rename, unlink } from "../fs/resilient"
+import { prepareRecord, sync } from "../git/publication-record"
 import { syncDirectory } from "../git/path-state-files"
-import { commitTree } from "../git/private-tree"
+import { commitTree } from "../git/private-index"
 import { replaceEntries } from "./completion-dream-index"
 import type { PublicationTarget } from "./worktree-publication-files"
 import type { Kept } from "./worktree-publication-rescue"
 import type { RecordOnDisk } from "./worktree-publication-index"
 
-export async function sync(path: string, inherit?: string) {
-  const file = await open(path, "r+")
-  try {
-    // A same-size edit may arrive after read-tree. Keep Git checking entries
-    // from the original index timestamp second, even on a coarse filesystem.
-    if (inherit) {
-      const seconds = Math.floor((await stat(inherit)).mtimeMs / 1000)
-      await file.utimes(seconds, seconds)
-    }
-    await file.sync()
-  } finally {
-    await file.close()
-  }
-}
+export { sync }
 
 export async function saveRecord(tree: PublicationTarget, marker: string, record: RecordOnDisk) {
   const temporary = marker + "." + randomUUID()
-  await writeFile(temporary, JSON.stringify(record), { flag: "wx" })
-  tree.afterPublicationWrite?.()
-  await sync(temporary)
+  await prepareRecord(temporary, record, () => tree.afterPublicationWrite?.())
   if (record.child || record.exclusive || record.blocked) await rename(temporary, marker)
   else {
     try {

@@ -6,8 +6,7 @@ import {
   type ValidatedReflectionTip,
 } from "@oh-my-opencode/memory-core"
 import { writeFile } from "@oh-my-opencode/memory-core/fs"
-import { estimateSystemTokens } from "../commands/tokens"
-import { committedSystemProjection, isSystemMarkdown } from "../status"
+import { committedSystemProjection, estimateSystemTokens, isSystemMarkdown } from "../commands/tokens"
 import type { ReservationRunLedger } from "./reservation-run-ledger"
 import type { DurableFinalizationDecision, RunFinalizationContext } from "./run-finalization-types"
 

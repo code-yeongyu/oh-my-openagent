@@ -3,7 +3,9 @@ import { dirname, join } from "node:path"
 import { existsSync, rm, writeFile } from "../fs/resilient"
 import { NO_AUTO_MAINTENANCE } from "../git/no-auto-maintenance"
 import { describeDirtyParent } from "../git/porcelain"
-import { commitTree } from "../git/private-tree"
+import { commitTree } from "../git/private-index"
+import { containsParentOperation } from "./completion-agreements"
+import { agreementDrop } from "./completion-repair"
 import type { ReflectionWorktree } from "./worktree"
 import { clearOwnedMerge, holdsExactlyTip, recordStrandedMerge, singleMergeHead } from "./worktree-integration-heal"
 import {
@@ -74,6 +76,8 @@ export async function mergeValidatedTip(
     if (preview.code !== 0) return { outcome: "failed", detail: preview.stderr.trim() }
     const merged = preview.stdout.trim()
     if (head !== tree.baseSha) {
+      if (await containsParentOperation(tree, head, tipSha, merged, request.validated.messageTip))
+        return { outcome: "failed", reason: "agreement_log_changed", detail: agreementDrop.reason }
       const { isStaleDream } = await import("#memory-completion-links")
       if (await isStaleDream(tree, tipSha, dream, head, merged)) return conflict("Memory changed during reflection")
     }

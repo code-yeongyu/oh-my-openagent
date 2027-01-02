@@ -1,3 +1,4 @@
+import { isAgreementFile } from "../memfs/agreement-paths"
 import { gitArgs } from "../git/repo-arguments"
 import { parseCatFileBatch } from "../git/repo-tree"
 import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
@@ -21,6 +22,7 @@ async function edits(git: Git, base: string, tip: string) {
   const notes = []
   for (let index = 0; index + 1 < fields.length; index += 2) {
     const path = fields[index + 1] ?? ""
+    if (isAgreementFile(path)) continue
     paths.add(path)
     if (!path.endsWith(".md")) continue
     const [from, to, old, next] = (fields[index] ?? "").slice(1).split(" ")
@@ -82,13 +84,17 @@ export async function isStaleDream(
   const original = dream?.proposalTipSha
   if (original && original !== tip) {
     if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(original) || !(await isAncestor(exec, dir, base, original))) return true
+    // Keep intermediate ordinary edits visible, even if the ledger screen
+    // had to build a new tree without the refused paths.
     const before = await edits(git, base, original)
     for (const path of before.paths) proposal.paths.add(path)
     for (const note of before.notes) proposal.notes.push(note)
   }
   // Empty notes can be restored before the first commit. Older checkpoints can also
   // lack the proposal SHA. Treat the whole original note as removed in those cases.
-  const missing = new Set((dream?.restoredPaths ?? []).filter((path) => !proposal.paths.has(path)))
+  const missing = new Set(
+    (dream?.restoredPaths ?? []).filter((path) => !isAgreementFile(path) && !proposal.paths.has(path)),
+  )
   if (missing.size) {
     const baseFiles = await markdownTree(git, base)
     for (const path of missing) {
@@ -106,11 +112,12 @@ export async function isStaleDream(
   for (const line of planned.removed) if (touched.removed.has(line) || touched.added.has(line)) return true
   for (const line of planned.added) if (touched.removed.has(line)) return true
 
-  if (!dream) return false
-  // Identical path, mode and blob deltas preserve all per-file checks. Re-run the
-  // checks that depend on other files against the exact tree that would land.
-  const delta = async (from: string, to: string) => (await git(["diff", ...RAW, `${from}..${to}`, "--"])).stdout
-  if ((await delta(base, tip)) !== (await delta(head, merged))) return true
-  if ((await findLostLines(git, head, merged, SOUL_PATHS, dream.restoredPaths.length > 0)).size) return true
+  if (dream) {
+    // Identical path, mode and blob deltas preserve all per-file checks. Re-run the
+    // checks that depend on other files against the exact tree that would land.
+    const delta = async (from: string, to: string) => (await git(["diff", ...RAW, `${from}..${to}`, "--"])).stdout
+    if ((await delta(base, tip)) !== (await delta(head, merged))) return true
+    if ((await findLostLines(git, head, merged, SOUL_PATHS, dream.restoredPaths.length > 0)).size) return true
+  }
   return wouldBreakLinks(head, merged, writer.paths, proposal.paths)
 }

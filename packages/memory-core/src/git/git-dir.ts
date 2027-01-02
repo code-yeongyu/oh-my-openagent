@@ -1,3 +1,5 @@
+import { memoryGitEnvironment } from "./exec-environment"
+import { spawnGitSync } from "./git-sync-spawn"
 import { existsSync, lstatSync, readFileSync, statSync } from "../fs/resilient"
 import path, { dirname, join } from "node:path"
 
@@ -142,4 +144,10 @@ export function publicationNotice(dir: string) {
   const kept = read("omo-kept-notice")
   if (kept) messages.push(...new Set(kept.split("\n")))
   return messages.join("\n")
+}
+
+export function gitPath(cwd: string, name: string) {
+  const result = spawnGitSync(["rev-parse", "--git-path", name], { cwd, env: memoryGitEnvironment(process.env) })
+  if (result.status !== 0) throw new Error("Cannot resolve Git path for " + name)
+  return resolveGitPath(cwd, result.stdout)
 }
