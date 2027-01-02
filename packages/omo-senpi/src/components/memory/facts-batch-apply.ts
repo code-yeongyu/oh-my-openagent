@@ -172,7 +172,7 @@ export async function applyFactsWithRetries(
     try {
       return await options.withWriterLock(async () => applyClaimed(options), attempt)
     } catch (error) {
-      if (!(error instanceof LockContentionError)) throw error
+      if (!LockContentionError.is(error)) throw error
       if (attempt === WRITER_ATTEMPTS) {
         options.logger?.warn("facts extractor memory-write lock exhausted", { runId: options.ledger.runId })
         return undefined

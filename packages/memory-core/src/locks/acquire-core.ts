@@ -15,8 +15,16 @@ export type AcquireLockOptions = {
 
 const INCOMPLETE_LOCK_GRACE_MS = 5_000
 
+// The lock can be taken through one bundled copy of memory-core and the error caught in another (#18340).
+const LOCK_CONTENTION = Symbol.for("omo.memory.lock-contention")
+
 export class LockContentionError extends Error {
+  readonly [LOCK_CONTENTION] = true
   readonly retriable = true
+
+  static is(error: unknown): error is LockContentionError {
+    return error instanceof Error && LOCK_CONTENTION in error
+  }
 
   constructor(
     readonly lockPath: string,

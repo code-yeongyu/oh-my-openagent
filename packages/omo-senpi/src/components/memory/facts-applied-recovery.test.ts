@@ -17,6 +17,7 @@ import {
 
 import { createMemoryIdentityContext } from "./context"
 import { applyMemoryFacts } from "./facts-apply-runtime"
+import { reconcileAppliedFactsBatches } from "./facts-applied-reconcile"
 import { applyFactsWithRetriesUnderLock, withFactsWriterLock } from "./facts-batch-apply"
 import { remainingTestTime, useTestTimeout } from "../../../../../test-support/test-deadline"
 
@@ -43,6 +44,30 @@ async function memory(): Promise<{
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
   await repo.init({ seedFiles: buildDefaultSeedFiles() })
   return { root, identity, repo }
+}
+
+// The startup bundle and the onboarding sidecar each carry their own copy of memory-core (#18340).
+async function separateMemoryCore(root: string): Promise<typeof import("@oh-my-opencode/memory-core")> {
+  const built = await Bun.build({
+    entrypoints: [Bun.resolveSync("@oh-my-opencode/memory-core", import.meta.dir)],
+    target: "bun",
+    outdir: join(root, "startup-copy"),
+  })
+  const entry = built.outputs[0]
+  if (!built.success || entry === undefined) throw new AggregateError(built.logs, "memory-core copy did not build")
+  const copy: typeof import("@oh-my-opencode/memory-core") = await import(entry.path)
+  expect(copy.GitMemoryRepo).not.toBe(GitMemoryRepo)
+  return copy
+}
+
+async function halfWrittenBatch(identity: MemoryIdentity, repo: GitMemoryRepo): Promise<string> {
+  const preCommit = await installRejectingHook(repo.dir)
+  const batchId = randomUUID()
+  await expect(
+    applyFactsWithRetriesUnderLock({ identity, batchId, records: [PROJECT], people: PEOPLE }),
+  ).rejects.toThrow()
+  await rm(preCommit)
+  return batchId
 }
 
 async function batchCommits(repo: GitMemoryRepo, batchId: string): Promise<number> {
@@ -239,4 +264,67 @@ describe("facts/applied recovery envelopes", () => {
     expect(await repo.head()).toBe(head)
     expect(existsSync(join(identity.paths.facts, "applied"))).toBe(false)
   }, 60_000)
+})
+
+// Lock state that crosses from the startup copy of memory-core to the onboarding copy (#18340).
+describe("facts/applied recovery across two bundled copies of memory-core", () => {
+  test("#given the memory-write lock is held through the startup copy #when the onboarding copy reconciles #then it tries three times and keeps the batch for a later run", async () => {
+    // given
+    const { root, identity, repo } = await memory()
+    const startup = await separateMemoryCore(root)
+    const batchId = await halfWrittenBatch(identity, repo)
+    const envelope = join(identity.paths.facts, "applied", batchId)
+    const writer = startup.memoryWriterLockPath(identity.paths.locks)
+    const attempts: number[] = []
+    const reconcile = () =>
+      reconcileAppliedFactsBatches({
+        identity,
+        async withWriterLock(operation, attempt) {
+          attempts.push(attempt)
+          return startup.withLock(writer, await startup.createLockRecord("memory-write"), operation)
+        },
+      })
+
+    // when
+    const pending = await startup.withLock(writer, await startup.createLockRecord("memory-write"), reconcile)
+
+    // then
+    expect(attempts).toEqual([1, 2, 3])
+    expect(pending).toBe(true)
+    expect(existsSync(join(envelope, "ledger.json"))).toBe(true)
+    expect(await batchCommits(repo, batchId)).toBe(0)
+    expect(await reconcile()).toBe(false)
+    expect(await batchCommits(repo, batchId)).toBe(1)
+    expect(existsSync(envelope)).toBe(false)
+  })
+
+  test("#given a dead writer and a stranded git lock #when the startup copy takes the writer lock over and the onboarding copy reconciles #then the git lock is removed and the batch commits", async () => {
+    // given
+    const { root, identity, repo } = await memory()
+    const startup = await separateMemoryCore(root)
+    const batchId = await halfWrittenBatch(identity, repo)
+    const envelope = join(identity.paths.facts, "applied", batchId)
+    const writer = startup.memoryWriterLockPath(identity.paths.locks)
+    const exited = Bun.spawn([process.execPath, "-e", ""])
+    expect(await exited.exited).toBe(0)
+    const dead = { ...(await startup.createLockRecord("memory-write")), pid: exited.pid, process_start: "unavailable" }
+    await writeFile(writer, JSON.stringify(dead))
+    const headLock = join(repo.dir, ".git", "HEAD.lock")
+    await writeFile(headLock, "")
+
+    // when
+    const pending = await reconcileAppliedFactsBatches({
+      identity,
+      async withWriterLock(operation) {
+        return startup.withLock(writer, await startup.createLockRecord("memory-write"), operation)
+      },
+    })
+
+    // then
+    expect(pending).toBe(false)
+    expect(existsSync(headLock)).toBe(false)
+    expect(await batchCommits(repo, batchId)).toBe(1)
+    expect(existsSync(envelope)).toBe(false)
+    expect(await repo.status()).toBe("")
+  })
 })
