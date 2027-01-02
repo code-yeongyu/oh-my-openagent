@@ -15,9 +15,10 @@ function failure(code, message, endpoints = []) {
 }
 
 const completed = new Set(["stale", "terminal", "requested", "already_drained", "drained", "signalled", "exited"])
+const succeeded = (row) => completed.has(row.outcome)
 
 function answer(endpoints) {
-  const incomplete = endpoints.find((row) => !completed.has(row.outcome))
+  const incomplete = endpoints.find((row) => !succeeded(row))
   if (!incomplete) return { kind: "ok", value: { endpoints } }
   return endpoints.some((row) => row.outcome === "timeout")
     ? failure("timeout", "Host exit was not confirmed before the deadline.", endpoints)
@@ -130,13 +131,9 @@ async function stopAll(ports, input, signal) {
     endpoints[index] = await waitForExit(ports.clock, endpoints[index], input, signal, current)
   }
   if (signal?.aborted) return cancelled()
-  if (
-    !input.wait ||
-    !endpoints.some((row) => row.outcome !== "terminal") ||
-    endpoints.some((row) => !completed.has(row.outcome))
-  )
-    return answer(endpoints)
-  const checked = await finalInventory(current.host, endpoints)
+  if (!input.wait || !endpoints.some((row) => row.outcome !== "terminal")) return answer(endpoints)
+  // Look again after a refusal or timeout too: a host that started meanwhile must be named.
+  const checked = await finalInventory(budget.begin().host, endpoints, succeeded)
   return signal?.aborted ? cancelled() : answer(checked)
 }
 

@@ -35,12 +35,15 @@ function unconfirmed(row, outcome, reason) {
 
 // A socket is the target, not a PID. Never signal a replacement or a new
 // endpoint based on this read. A successful answer describes this snapshot.
-export async function finalInventory(host, endpoints) {
+// An earlier failure keeps its own facts: this read can only add to it.
+export async function finalInventory(host, endpoints, succeeded) {
   const { body, exitCode, timedOut } = await host.status({ all: true, include_workers: true })
   const problem = timedOut ? "final inventory timed out" : inventoryIssue(exitCode, body?.endpoints, true)
   if (problem) {
     const outcome = timedOut ? "timeout" : "refused"
-    return endpoints.map((row) => (row.outcome === "terminal" ? row : unconfirmed(row, outcome, problem)))
+    return endpoints.map((row) =>
+      row.outcome === "terminal" || !succeeded(row) ? row : unconfirmed(row, outcome, problem),
+    )
   }
   const result = [...endpoints]
   for (const row of body.endpoints) {
@@ -50,7 +53,7 @@ export async function finalInventory(host, endpoints) {
     const pid = row.generations.find((g) => g.alive)?.pid ?? row.pid
     const reason = `live at final inventory${pid ? ` (pid ${pid})` : ""}; run the stop again`
     if (index < 0) result.push({ socket: row.socket, outcome: "refused", reason })
-    else result[index] = unconfirmed(result[index], "refused", reason)
+    else if (succeeded(result[index])) result[index] = unconfirmed(result[index], "refused", reason)
   }
   return result
 }

@@ -32,9 +32,9 @@ With `stop --all --wait`, `--timeout <seconds>` sets the per-endpoint observatio
 window (600 seconds when omitted), but can never shorten the engine's shutdown
 budget. A smaller value is raised to that budget: currently 97 seconds by default,
 including SIGTERM, SIGKILL and reap waits, and longer when
-`SENPI_RPC_CHILD_STALLED_STOP_MAX_MS` is raised. The CLI bounds the initial
-inventory separately. Each host's stop and polls share its allowance. The last
-inventory uses the time left for the last host. An explicit SDK `deadline_ms`
+`SENPI_RPC_CHILD_STALLED_STOP_MAX_MS` is raised. The CLI bounds the first
+and the last inventory separately. Each host's stop and polls share its
+allowance. An explicit SDK `deadline_ms`
 with `wait: true` covers the entire call, starting with discovery. If an engine
 call stalls, the launcher ends that CLI child and reports a timeout. The stop
 may already have reached the host.
@@ -82,7 +82,8 @@ start time. It skips terminal endpoints and generations it cannot verify.
 The check and signal are separate: the OS could reuse a PID between them.
 Without `--wait`, `signalled` does not mean the processes exited.
 
-After the individual exit checks, `--wait` reads the whole inventory again.
+After the individual exit checks, `--wait` reads the whole inventory again,
+even if a host refused or timed out.
 If a host answers, has live generations or holds live claims, the command
 names it and exits 3. This includes a replacement at the same socket and a
 new host that appeared during the wait. The final check sends no more stops:

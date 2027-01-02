@@ -6,7 +6,7 @@ import { endpoint } from "./daemon-test-support"
 const first = endpoint("first.sock")
 const second = endpoint("second.sock", { pid: 102 })
 const gone = (socket: string) => endpoint(socket, { reachable: false, generations: [] })
-const inventory = { endpoints: [first, second] }
+const arrived = endpoint("arrived.sock", { pid: 303 })
 
 function stopWithClock(
   run: (verb: string, target: string | undefined, advance: (ms: number) => void) => unknown,
@@ -55,8 +55,13 @@ for (const phase of ["inventory", "stop", "poll", "sweep"]) {
 
 for (const force of [true, false]) {
   test(`#given a stuck stop with force=${force} #then the next host keeps its own CLI budget`, async () => {
+    let listed = false
     const daemon = stopWithClock((verb, socket, advance) => {
-      if (!socket) return inventory
+      if (!socket) {
+        const endpoints = listed ? [first, gone(second.socket)] : [first, second]
+        listed = true
+        return { endpoints }
+      }
       if (verb === "status") return gone(socket)
       if (socket === first.socket) advance(51)
       return { action: "stopped_all", stopped: second.generations, unproven: [] }
@@ -99,6 +104,43 @@ test("#given a new live host at the final inventory #then name it without sendin
     },
   })
   expect(stops).toEqual([first.socket])
+})
+
+for (const force of [true, false]) {
+  for (const failed of ["refused", "timeout"] as const) {
+    test(`#given force=${force} and a ${failed} host #when another host starts #then both are named`, async () => {
+      const stops: string[] = []
+      const daemon = stopWithClock((verb, socket, advance) => {
+        if (!socket) return { endpoints: stops.length ? [first, arrived] : [first] }
+        if (verb === "status") return first
+        stops.push(socket)
+        if (failed === "timeout") advance(51)
+        return { action: "refuse", reason: "foreign_live_owner" }
+      }, true)
+
+      const result = await daemon.stopAll({ force, wait: true, deadline_ms: 50 })
+      expect(result).toMatchObject({ kind: "error" })
+      expect(result.error.partial.endpoints).toMatchObject([
+        { socket: first.socket, outcome: failed },
+        { socket: arrived.socket, outcome: "refused", reason: "live at final inventory (pid 303); run the stop again" },
+      ])
+      expect(stops).toEqual([first.socket])
+    })
+  }
+}
+
+test("#given a refused host #when the final inventory fails #then the refusal keeps its own reason", async () => {
+  let stopped = false
+  const daemon = stopWithClock((verb, socket) => {
+    if (!socket) return { endpoints: stopped ? [null] : [first] }
+    if (verb === "status") return first
+    stopped = true
+    return { action: "refuse", reason: "foreign_live_owner" }
+  })
+  const result = await daemon.stopAll({ force: true, wait: true })
+  expect(result.error.partial.endpoints).toMatchObject([
+    { socket: first.socket, outcome: "refused", reason: "foreign_live_owner" },
+  ])
 })
 
 test("#given an incomplete final inventory #then prior socket polls cannot certify exit", async () => {
