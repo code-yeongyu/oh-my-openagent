@@ -265,6 +265,8 @@ describe("macos-signing-canary.yml", () => {
     expect(Object.keys(canary).filter((name) => /secrets\./.test(JSON.stringify(canaryJob(name))))).toEqual(["sign"])
     const sign = canaryJob("sign")
     expect(sign["runs-on"]).toMatch(/^ubuntu-/)
+    const required = sign.steps.find((step) => step.run?.includes("rcodesign-sign-and-notarize.sh"))
+    expect(required?.env?.MACOS_SIGNING_REQUIRED).toBe("true")
     for (const step of sign.steps) {
       if (step.uses) expect(step.uses).toMatch(/@[0-9a-f]{40}( |$)/)
       expect(step.run ?? "").not.toMatch(/\bbun (install|test|run build)\b/)
@@ -280,7 +282,7 @@ describe("macos-signing-canary.yml", () => {
       names.indexOf("Check signatures, requirement and Gatekeeper on macOS"),
     )
     const check = verify.steps.find((step) => step.name === "Check signatures, requirement and Gatekeeper on macOS")
-    expect(check?.run).toContain("source=Notarized Developer ID")
+    expect(check?.run).toContain('bash .github/scripts/await-gatekeeper.sh "${files[@]}"')
     expect(check?.run).toContain("keychain-helper-release.ts verify")
   })
 })

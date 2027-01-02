@@ -49,14 +49,43 @@ describe("release and platform publish workflows", () => {
         jobs: z.record(
           z.string(),
           z
-            .object({ strategy: z.object({ matrix: z.object({ platform: z.array(z.string()) }).partial() }).partial() })
+            .object({
+              strategy: z
+                .object({
+                  matrix: z
+                    .object({
+                      platform: z.array(z.string()),
+                      include: z.array(z.object({ platform: z.string().optional() })),
+                    })
+                    .partial(),
+                })
+                .partial(),
+              steps: z.array(z.object({ env: z.object({ PLATFORMS: z.string().optional() }).optional() })),
+            })
             .partial(),
         ),
       })
       .parse(load(publishPlatformWorkflow)).jobs
     const platformsOf = (...names: string[]) =>
-      names.flatMap((name) => platformJobs[name]?.strategy?.matrix?.platform ?? []).sort()
-    const matrixLists = [platformsOf("build", "build-darwin"), platformsOf("publish")].filter((list) => list.length > 0)
+      names
+        .flatMap((name) => {
+          const matrix = platformJobs[name]?.strategy?.matrix
+          return matrix?.platform ?? matrix?.include?.flatMap((leg) => leg.platform ?? []) ?? []
+        })
+        .sort()
+    const packLists =
+      platformJobs["pack-platform"]?.steps?.flatMap((step) => step.env?.PLATFORMS?.split(/\s+/) ?? []) ?? []
+    const upload = spawnSync("bash", ["-e", "-c", "source .github/scripts/release-npm-publish.sh; release_packages"], {
+      cwd: new URL("..", import.meta.url),
+      env: { ...process.env, UPLOAD_GROUP: "platform" },
+      encoding: "utf8",
+      timeout: SUBPROCESS_SPAWN_TIMEOUT_MS,
+    })
+    expect(upload.status, upload.stderr).toBe(0)
+    expect(upload.stdout.trim().split(/\s+/).sort()).toEqual(
+      buildBinariesPlatforms.map((name) => `oh-my-opencode-${name}`),
+    )
+    const platformLists = [platformsOf("build", "build-darwin"), packLists.sort()].filter((list) => list.length > 0)
 
     // The release stamp's version-bump loop lives in the stamp procedure publish.yml loads (#15513).
     const publishWorkflow =
@@ -70,10 +99,10 @@ describe("release and platform publish workflows", () => {
     // #when / #then
     expect(publishIds, "PLATFORM_PACKAGE_IDS must list windows-arm64").toContain("windows-arm64")
     expect(buildBinariesPlatforms, "build-binaries PLATFORMS must list windows-arm64").toContain("windows-arm64")
-    expect(matrixLists.length, "publish-platform.yml must define both build and publish matrices").toBe(2)
-    for (const matrixList of matrixLists) {
-      expect(matrixList, "every publish-platform matrix must list windows-arm64").toContain("windows-arm64")
-      expect(matrixList, "publish-platform matrix must match build-binaries PLATFORMS exactly").toEqual(
+    expect(platformLists.length, "publish-platform.yml must define both build and pack lists").toBe(2)
+    for (const matrixList of platformLists) {
+      expect(matrixList, "every publish-platform list must list windows-arm64").toContain("windows-arm64")
+      expect(matrixList, "publish-platform list must match build-binaries PLATFORMS exactly").toEqual(
         buildBinariesPlatforms,
       )
     }
@@ -130,7 +159,7 @@ describe("release binary asset lane in the platform publish workflow", () => {
         jobs: z.object({
           "desktop-engine": z.object({ steps: stepsSchema }),
           build: z.object({
-            // The darwin legs are build-darwin (#16569), which shares these steps; build itself needs only the engines.
+            // The darwin legs are build-darwin (#16569), which shares these steps; the non-Darwin build waits for the engines.
             needs: z.tuple([z.literal("desktop-engine")]),
             steps: stepsSchema,
           }),
@@ -159,11 +188,11 @@ describe("release binary asset lane in the platform publish workflow", () => {
     // Then toolchain, triple, artifact transport and staging preserve the Cargo output path.
     expect(install.value.run).toContain("rust-toolchain.toml")
     expect(install.value.run).toContain('rustup toolchain install "$toolchain"')
-    expect(install.value.run).toContain('rustup target add "${{ matrix.rust_target }}"')
+    expect(install.value.run).toContain(`rustup target add "\${{ matrix.rust_target }}"`)
     expect(install.index).toBeLessThan(cargo.index)
-    expect(cargo.value.run).toContain('--target "${{ matrix.rust_target }}"')
+    expect(cargo.value.run).toContain(`--target "\${{ matrix.rust_target }}"`)
     expect(cargo.index).toBeLessThan(asset.index)
-    expect(asset.value.run).toContain("target/${{ matrix.rust_target }}/release/${{ matrix.binary }}")
+    expect(asset.value.run).toContain(`target/\${{ matrix.rust_target }}/release/\${{ matrix.binary }}`)
     expect(resolve.index).toBeLessThan(download.index)
     expect(download.index).toBeLessThan(stage.index)
     expect(stage.index).toBeLessThan(compile.index)
@@ -195,7 +224,7 @@ describe("release binary asset lane in the platform publish workflow", () => {
     const hosts = releaseEngineLegs(workflow).map((leg) => leg.host)
     expect(hosts).toEqual([...DESKTOP_ENGINE_RELEASE_HOSTS])
     expect(new Set(hosts).size).toBe(6)
-    expect(engineJob).toContain("name: desktop-engine-${{ matrix.host }}")
+    expect(engineJob).toContain(`name: desktop-engine-\${{ matrix.host }}`)
     // The darwin engines reach the same artifact names only after signing.
     for (const leg of darwinChainEngineLegs(workflow))
       expect(signEngine).toContain(`name: desktop-engine-${leg.host}\n`)
@@ -227,7 +256,7 @@ describe("release binary asset lane in the platform publish workflow", () => {
         const stage = runBlock(
           workflow,
           "      - name: Stage target-specific Rust engine for compiled payload\n",
-          "      - name: Download keychain helper\n",
+          "      - name: Download signed Darwin addons\n",
         )
         const source = "target/x86_64-apple-darwin/release/senpi-desktop-engine"
         const asset = "senpi-desktop-engine-darwin-x64"
@@ -262,7 +291,7 @@ describe("release binary asset lane in the platform publish workflow", () => {
           workflow,
           "      - name: Check release assets\n",
           "      - name: Resolve desktop engine availability\n",
-        ).replaceAll("${{ matrix.platform }}", "darwin-x64-baseline")
+        ).replaceAll(`\${{ matrix.platform }}`, "darwin-x64-baseline")
         const gh = join(root, "gh")
         writeFileSync(
           gh,
@@ -291,7 +320,7 @@ describe("release binary asset lane in the platform publish workflow", () => {
         expect(missing.status, missing.stderr).toBe(0)
         expect(readFileSync(output, "utf8")).toContain("binary_exists=false")
 
-        // When the shared engine is also present, the release bytes are reused.
+        // When the release page already lists both assets, the hosted leg still builds and smokes.
         writeFileSync(names, "omo-darwin-x64-baseline\nsenpi-desktop-engine-darwin-x64\n")
         writeFileSync(output, "")
         const complete = spawnSync("bash", ["-e", "-c", check], {
@@ -301,7 +330,7 @@ describe("release binary asset lane in the platform publish workflow", () => {
           timeout: SUBPROCESS_SPAWN_TIMEOUT_MS,
         })
         expect(complete.status, complete.stderr).toBe(0)
-        expect(readFileSync(output, "utf8")).toContain("binary_exists=true")
+        expect(readFileSync(output, "utf8")).toContain("binary_exists=false")
       } finally {
         removeTreeSync(root, { maxRetries: 10, retryDelay: 200 })
       }
@@ -340,7 +369,7 @@ describe("release binary asset lane in the platform publish workflow", () => {
         const gh = join(root, "gh")
         writeFileSync(
           gh,
-          '#!/bin/bash\n[ "$1" = release ] && [ "$2" = download ] || exit 1\ncp "$ASSET_SOURCE_DIR"/* "${@: -1}/"\n',
+          `#!/bin/bash\n[ "$1" = release ] && [ "$2" = download ] || exit 1\ncp "$ASSET_SOURCE_DIR"/* "\${@: -1}/"\n`,
         )
         chmodSync(gh, 0o755)
         if (spawnSync("bash", ["-c", "command -v shasum"], { timeout: SUBPROCESS_SPAWN_TIMEOUT_MS }).status !== 0) {

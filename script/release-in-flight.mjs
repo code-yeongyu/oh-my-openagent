@@ -20,7 +20,11 @@ const DISPATCH_ONLY_EVENTS = new Set(["workflow_run", "schedule"])
 
 export function findReleaseInFlight(runs, selfRunId) {
   const releases = runs.filter(
-    (run) => run.id !== selfRunId && !DISPATCH_ONLY_EVENTS.has(run.event) && IN_FLIGHT_STATUSES.has(run.status),
+    (run) =>
+      run.id !== selfRunId &&
+      run.path !== ".github/workflows/release-probe.yml" &&
+      !DISPATCH_ONLY_EVENTS.has(run.event) &&
+      IN_FLIGHT_STATUSES.has(run.status),
   )
   return releases.reduce((oldest, run) => (oldest === null || run.id < oldest.id ? run : oldest), null)
 }

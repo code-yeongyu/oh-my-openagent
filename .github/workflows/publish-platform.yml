@@ -3,7 +3,30 @@ run-name: "platform packages ${{ inputs.version }}"
 
 on:
   workflow_call:
+    outputs:
+      asset_ids:
+        value: ${{ jobs.shipped-runner-guard.outputs.ids }}
+      asset_records:
+        value: ${{ jobs.shipped-runner-guard.outputs.records }}
+      keychain_id:
+        value: ${{ jobs.sign-keychain-helper.outputs.keychain_id || jobs.operator-darwin.outputs.keychain_id }}
+      keychain_sha256:
+        value: ${{ jobs.sign-keychain-helper.outputs.keychain_sha256 || jobs.operator-darwin.outputs.keychain_sha256 }}
+      darwin_attested:
+        description: Result of the hosted Darwin attestation job
+        value: ${{ jobs.attest-darwin.outputs.verified }}
+      integrity:
+        description: Packed npm integrity records for the caller's final registry check
+        value: ${{ jobs.publish.outputs.integrity }}
     inputs:
+      release_pool:
+        required: false
+        type: string
+        default: ""
+      dry_run:
+        required: false
+        type: boolean
+        default: false
       version:
         required: true
         type: string
@@ -32,7 +55,7 @@ on:
         required: false
         type: string
         default: ""
-    # The callers pass only these (#9919). Missing material ad-hoc signs unless vars.MACOS_SIGNING_REQUIRED is true.
+    # The callers pass only these (#9919). Missing signing material fails the release signing jobs.
     secrets:
       CSC_LINK:
         required: false
@@ -60,7 +83,7 @@ on:
         required: true
         type: string
       dry_run:
-        description: "A direct run never publishes, whatever this says; publish.yml publishes"
+        description: "Build and smoke-test every platform package; skip the npm publish"
         required: false
         type: boolean
         default: false
@@ -75,6 +98,58 @@ env:
   GIT_HTTP_LOW_SPEED_TIME: "60"
 
 jobs:
+  shipped-runner-guard:
+    needs: [desktop-engine, darwin-helpers, sign-capture-helpers, sign-keychain-helper, desktop-engine-darwin, sign-desktop-engine-darwin, build, build-darwin, sign-darwin, sign-darwin-addons, operator-darwin]
+    if: >-
+      always() && !cancelled() &&
+      github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      records: ${{ steps.assets.outputs.records }}
+      ids: ${{ steps.assets.outputs.ids }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts/shipped-runner-guard.mjs
+            .github/scripts/read-release-jobs.mjs
+            .github/scripts/release-artifacts.mjs
+          sparse-checkout-cone-mode: false
+      - name: Check release runner assignments
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPERATOR_DARWIN: ${{ inputs.operator_darwin_artifacts }}
+        run: |
+          set -euo pipefail
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          prior=()
+          if (( GITHUB_RUN_ATTEMPT > 1 )); then
+            node .github/scripts/read-release-jobs.mjs "$run/jobs?filter=all&per_page=100" > "$RUNNER_TEMP/attempts.json"
+            prior=("$RUNNER_TEMP/attempts.json")
+          fi
+          node .github/scripts/read-release-jobs.mjs "$run/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" |
+            node .github/scripts/shipped-runner-guard.mjs platform "${prior[@]}"
+      - name: Collect release asset IDs and digests
+        id: assets
+        env:
+          PRODUCERS: ${{ toJSON(needs) }}
+          OPERATOR_DARWIN: ${{ inputs.operator_darwin_artifacts }}
+        run: node .github/scripts/release-artifacts.mjs collect
+      - name: Write job summary
+        if: always()
+        run: echo "## Hosted release runners (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
+
+  release-pool:
+    if: github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && inputs.release_pool == ''
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/release-pool.yml
 
   desktop-engine:
     if: github.repository == 'code-yeongyu/oh-my-openagent'
@@ -84,6 +159,11 @@ jobs:
       contents: read
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    outputs:
+      asset-desktop-engine-linux-arm64: ${{ steps.assets.outputs.asset-desktop-engine-linux-arm64 }}
+      asset-desktop-engine-linux-x64: ${{ steps.assets.outputs.asset-desktop-engine-linux-x64 }}
+      asset-desktop-engine-win32-x64: ${{ steps.assets.outputs.asset-desktop-engine-win32-x64 }}
+      asset-desktop-engine-win32-arm64: ${{ steps.assets.outputs.asset-desktop-engine-win32-arm64 }}
     defaults:
       run:
         shell: bash
@@ -185,6 +265,7 @@ jobs:
           chmod 755 "$HELPER_DIR/omo-engine-trust-helper${EXE}"
 
       - name: Upload desktop engine artifact
+        id: shipped
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-engine-${{ matrix.host }}
@@ -193,8 +274,14 @@ jobs:
             .omo/desktop-engine-assets/engine-trust-helper-*/omo-engine-trust-helper*
             .omo/desktop-engine-assets/git-job-helper-*/omo-git-job-helper*
             .omo/desktop-engine-assets/memory-file-helper-*/omo-memory-file-helper*
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
+
+      - name: Record release asset IDs and digests
+        id: assets
+        run: |
+          set -euo pipefail
+          node .github/scripts/release-artifacts.mjs record asset-desktop-engine-${{ matrix.host }} "${{ steps.shipped.outputs.artifact-id }}" desktop-engine-${{ matrix.host }} .omo/desktop-engine-assets
 
       - name: Write job summary
         if: always()
@@ -209,10 +296,16 @@ jobs:
           JOB_SUMMARY_NEXT: Check the Rust target build or signed asset staging output.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
-  # A job's timeout-minutes counts only once it has started, so an instabox-macos job waiting for a VM could hang the
-  # release. The hosted watcher measures each macOS job's deadline from its queue entry (#16569).
+  # A job's timeout-minutes counts only once it has started, so darwin-smoke, the one job on instabox-macos, could hang the
+  # release while it waits for a VM (#16569: the vendor is short on macOS capacity). This hosted watcher fails the run
+  # loudly when it has not started within INSTABOX_START_TIMEOUT_MINUTES. A refusal, not a fallback.
   instabox-start-watch:
-    if: github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''
+    needs: [release-pool]
+    if: >-
+      !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent' &&
+      github.event_name == 'workflow_dispatch' && inputs.operator_darwin_artifacts == '' &&
+      (needs.release-pool.result == 'success' ||
+       (needs.release-pool.result == 'skipped' && (inputs.release_pool == 'instabox' || inputs.release_pool == 'hosted')))
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     permissions:
@@ -221,6 +314,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           sparse-checkout: |
             .github/scripts/instabox-start-watch.mjs
             .github/scripts/write-job-summary.sh
@@ -229,7 +323,7 @@ jobs:
       - name: Fail the release if an InstaBox macOS job does not start
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node .github/scripts/instabox-start-watch.mjs --on-expire=fail --expect=3
+        run: node .github/scripts/instabox-start-watch.mjs --on-expire=fail --expect=1
 
       - name: Write job summary
         if: always()
@@ -238,30 +332,27 @@ jobs:
           JOB_SUMMARY_TITLE: InstaBox macOS start watch
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Waits for this release's three instabox-macos jobs (darwin-helpers, desktop-engine-darwin, darwin-smoke) to get a runner.
-            - Fails and cancels the run when one has not started within 10 minutes of being queued; nothing falls back to hosted macOS.
-          JOB_SUMMARY_NEXT: The error names the jobs that did not start; retry the release once InstaBox macOS capacity is back.
+            - Watches darwin-smoke and cancels the run if it waits more than 10 minutes for a runner.
+          JOB_SUMMARY_NEXT: Check the start time of darwin-smoke.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   # =============================================================================
-  # Darwin chain (#16569): native compiles on keyless InstaBox macOS, every Developer ID signature and notarization
-  # on a minimal hosted Ubuntu job (rcodesign, proven equivalent by macos-signing-canary.yml), each artifact handed on
-  # by name + sha256. Each signature is made as soon as its input exists:
-  #   darwin-helpers (macOS) -> sign-capture-helpers ---> desktop-engine-darwin (macOS) -> sign-desktop-engine-darwin
-  #                          \-> sign-keychain-helper ---------------------------------------------------------\
-  #   build-darwin (InstaBox Linux, cross-compiled) <------------------------------------------------------------+
-  #     -> sign-darwin (notarizes the three binaries in one submission) -> darwin-smoke (macOS, keyless)
-  # The macOS jobs run one after another, so a release holds at most one InstaBox macOS VM at a time.
+  # Hosted macOS builds the helpers and then the engines. Hosted Ubuntu signs each output,
+  # signs the locked native addons and cross-compiles the three Darwin programs.
+  # darwin-smoke runs the signed programs on macOS before the platform packages ship.
   # =============================================================================
   darwin-helpers:
-    if: github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''
+    if: github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && inputs.operator_darwin_artifacts == ''
     # Keyless: compiles the two Darwin helpers that later builds embed, and nothing else. workflow_call/dispatch only.
-    runs-on: instabox-macos
+    runs-on: macos-26
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     timeout-minutes: 30
     permissions:
       contents: read
     outputs:
       sha256: ${{ steps.pack.outputs.sha256 }}
+      keychain: ${{ steps.pack.outputs.keychain }}
     defaults:
       run:
         shell: bash
@@ -274,6 +365,12 @@ jobs:
         with:
           bun-version: "1.5.0"
           no-cache: true
+
+      - &darwin-xcode
+        name: Check the Darwin toolchain
+        run: |
+          set -euo pipefail
+          xcodebuild -version | grep -Fx 'Xcode 26.6'
 
       # The capture helper is embedded into the engine by include_bytes!, so it must be signed before the engine is
       # built (build.rs, B9/#9651). One thin binary per engine host, compiled as the release always has.
@@ -300,6 +397,7 @@ jobs:
         id: pack
         run: |
           set -euo pipefail
+          echo "keychain=$(shasum -a 256 .omo/darwin-helpers/omo-keychain | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           tar -cf darwin-helpers-unsigned.tar -C .omo/darwin-helpers .
           echo "sha256=$(shasum -a 256 darwin-helpers-unsigned.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
@@ -308,7 +406,7 @@ jobs:
         with:
           name: darwin-helpers-unsigned
           path: darwin-helpers-unsigned.tar
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Write job summary
@@ -342,7 +440,10 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
+            /bun.lock
+            .github/scripts/darwin-addons.ts
             .github/scripts/darwin-signature-verify.ts
+            .github/scripts/release-artifacts.mjs
             .github/scripts/install-rcodesign.sh
             .github/scripts/omo-bun-executable.entitlements
             .github/scripts/rcodesign-sign-and-notarize.sh
@@ -377,6 +478,7 @@ jobs:
           EXPECTED: ${{ needs.darwin-helpers.outputs.sha256 }}
         run: |
           set -euo pipefail
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
           echo "${EXPECTED}  .omo/unsigned/darwin-helpers-unsigned.tar" | sha256sum -c -
           mkdir -p .omo/helpers
           tar -xpf .omo/unsigned/darwin-helpers-unsigned.tar -C .omo/helpers
@@ -390,7 +492,7 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          MACOS_SIGNING_REQUIRED: ${{ vars.MACOS_SIGNING_REQUIRED }}
+          MACOS_SIGNING_REQUIRED: "true"
         run: |
           set -euo pipefail
           bash .github/scripts/rcodesign-sign-and-notarize.sh --sign-only \
@@ -399,7 +501,6 @@ jobs:
             .omo/helpers/capture-helper-darwin-x64/senpi-desktop-capture-helper
 
       - name: Verify capture helper signatures
-        if: vars.MACOS_SIGNING_REQUIRED == 'true'
         run: |
           bun .github/scripts/darwin-signature-verify.ts --summary "$GITHUB_STEP_SUMMARY" \
             --identifier ai.sisyphuslabs.senpi-desktop-engine .omo/helpers/capture-helper-darwin-*/senpi-desktop-capture-helper
@@ -416,7 +517,7 @@ jobs:
         with:
           name: darwin-capture-helpers
           path: darwin-capture-helpers.tar
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Write job summary
@@ -438,6 +539,11 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
+    outputs:
+      asset-release-binary-omo-keychain: ${{ steps.assets.outputs.asset-release-binary-omo-keychain }}
+      keychain_id: ${{ steps.keychain.outputs.artifact-id }}
+      keychain_sha256: ${{ steps.archive.outputs.sha256 }}
+      sha256: ${{ steps.digest.outputs.sha256 }}
     defaults:
       run:
         shell: bash
@@ -475,21 +581,37 @@ jobs:
           tar -czf .omo/keychain-helper/omo-keychain.tar.gz -C .omo/helpers omo-keychain
           cp .omo/helpers/omo-keychain .omo/release-binaries/omo-keychain-darwin-universal
 
+      - name: Record keychain archive digest
+        id: archive
+        run: echo "sha256=$(sha256sum .omo/keychain-helper/omo-keychain.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Record signed keychain helper digest
+        id: digest
+        run: echo "sha256=$(sha256sum .omo/release-binaries/omo-keychain-darwin-universal | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
       - name: Upload keychain helper artifact
+        id: keychain
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: keychain-helper
           path: .omo/keychain-helper/omo-keychain.tar.gz
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Upload keychain helper release asset artifact
+        id: release-binary-omo-keychain
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-binary-omo-keychain
           path: .omo/release-binaries/omo-keychain-darwin-universal
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
+
+      - name: Record release asset IDs and digests
+        id: assets
+        run: |
+          set -euo pipefail
+          node .github/scripts/release-artifacts.mjs record asset-release-binary-omo-keychain "${{ steps.release-binary-omo-keychain.outputs.artifact-id }}" release-binary-omo-keychain .omo/release-binaries
 
       - name: Write job summary
         if: always()
@@ -503,17 +625,78 @@ jobs:
           JOB_SUMMARY_NEXT: Check the digest step first, then the rcodesign signing/notary log, then the Linux verify step.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
+  sign-darwin-addons:
+    if: github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && inputs.operator_darwin_artifacts == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - *sign-checkout
+      - *sign-bun
+      - *sign-rcodesign
+
+      - name: Read Darwin addons from the locked npm archives
+        run: bun .github/scripts/darwin-addons.ts .omo/addons
+
+      - name: Sign Darwin addons
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          MACOS_SIGNING_REQUIRED: "true"
+        run: |
+          set -euo pipefail
+          sign=(bash .github/scripts/rcodesign-sign-and-notarize.sh --sign-only --identifier)
+          "${sign[@]}" ai.sisyphuslabs.omo.senpi-grep .omo/addons/native/prebuilds/*/senpi_grep.*.node
+          "${sign[@]}" ai.sisyphuslabs.omo.senpi-pty .omo/addons/native/prebuilds/*/senpi_pty.*.node
+          "${sign[@]}" ai.sisyphuslabs.omo.darwin-platform .omo/addons/native/darwin/prebuilds/*/darwin-platform.node
+
+      - name: Verify and pack signed Darwin addons
+        id: pack
+        run: |
+          set -euo pipefail
+          verify=(bun .github/scripts/darwin-signature-verify.ts --summary "$GITHUB_STEP_SUMMARY" --identifier)
+          "${verify[@]}" ai.sisyphuslabs.omo.senpi-grep .omo/addons/native/prebuilds/*/senpi_grep.*.node
+          "${verify[@]}" ai.sisyphuslabs.omo.senpi-pty .omo/addons/native/prebuilds/*/senpi_pty.*.node
+          "${verify[@]}" ai.sisyphuslabs.omo.darwin-platform .omo/addons/native/darwin/prebuilds/*/darwin-platform.node
+          tar -cf darwin-addons.tar -C .omo/addons native
+          echo "sha256=$(sha256sum darwin-addons.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload signed Darwin addons
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: darwin-addons
+          path: darwin-addons.tar
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Write job summary
+        if: always()
+        run: echo "Darwin native addon signing (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
+
   desktop-engine-darwin:
     needs: sign-capture-helpers
-    if: github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''
+    if: github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && inputs.operator_darwin_artifacts == ''
     # Keyless: builds both Darwin engines (arm64 natively, x86_64 cross-compiled and run under Rosetta) and both engine
-    # trust helpers on one InstaBox macOS VM, embedding the signed capture helper.
-    runs-on: instabox-macos
+    # trust helpers on one hosted macOS runner, embedding the signed capture helper.
+    runs-on: macos-26
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     timeout-minutes: 60
     permissions:
       contents: read
     outputs:
       sha256: ${{ steps.pack.outputs.sha256 }}
+      x64: ${{ steps.pack.outputs.x64 }}
+      arm64: ${{ steps.pack.outputs.arm64 }}
     defaults:
       run:
         shell: bash
@@ -526,6 +709,8 @@ jobs:
         with:
           bun-version: "1.5.0"
           no-cache: true
+
+      - *darwin-xcode
 
       - name: Install pinned Rust toolchain and targets
         run: |
@@ -601,6 +786,8 @@ jobs:
         id: pack
         run: |
           set -euo pipefail
+          echo "arm64=$(shasum -a 256 .omo/desktop-engine-assets/senpi-desktop-engine-darwin-arm64 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "x64=$(shasum -a 256 .omo/desktop-engine-assets/senpi-desktop-engine-darwin-x64 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           tar -cf desktop-engine-darwin-unsigned.tar -C .omo/desktop-engine-assets \
             senpi-desktop-engine-darwin-arm64 senpi-desktop-engine-darwin-x64 \
             engine-trust-helper-darwin-arm64 engine-trust-helper-darwin-x64 \
@@ -612,7 +799,7 @@ jobs:
         with:
           name: unsigned-desktop-engine-darwin
           path: desktop-engine-darwin-unsigned.tar
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Write job summary
@@ -634,6 +821,10 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
+    outputs:
+      asset-desktop-engine-darwin-arm64: ${{ steps.assets.outputs.asset-desktop-engine-darwin-arm64 }}
+      asset-desktop-engine-darwin-x64: ${{ steps.assets.outputs.asset-desktop-engine-darwin-x64 }}
+      sha256sums: ${{ steps.digest.outputs.sha256sums }}
     defaults:
       run:
         shell: bash
@@ -653,6 +844,7 @@ jobs:
           EXPECTED: ${{ needs.desktop-engine-darwin.outputs.sha256 }}
         run: |
           set -euo pipefail
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
           echo "${EXPECTED}  .omo/unsigned/desktop-engine-darwin-unsigned.tar" | sha256sum -c -
           mkdir -p .omo/desktop-engine-assets
           tar -xpf .omo/unsigned/desktop-engine-darwin-unsigned.tar -C .omo/desktop-engine-assets
@@ -666,7 +858,7 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          MACOS_SIGNING_REQUIRED: ${{ vars.MACOS_SIGNING_REQUIRED }}
+          MACOS_SIGNING_REQUIRED: "true"
         run: |
           set -euo pipefail
           cd .omo/desktop-engine-assets
@@ -681,7 +873,6 @@ jobs:
             senpi-desktop-engine-darwin-arm64 senpi-desktop-engine-darwin-x64
 
       - name: Verify engine signatures and notarization
-        if: vars.MACOS_SIGNING_REQUIRED == 'true'
         run: |
           set -euo pipefail
           cd .omo/desktop-engine-assets
@@ -693,6 +884,7 @@ jobs:
       # Same artifact names and layout as the other desktop-engine legs and operator-darwin, so the build legs and
       # publish.yml consume them unchanged.
       - name: Stage per-host artifacts
+        id: digest
         run: |
           set -euo pipefail
           for host in darwin-arm64 darwin-x64; do
@@ -703,23 +895,37 @@ jobs:
             install -m 0755 ".omo/desktop-engine-assets/memory-file-helper-${host}/omo-memory-file-helper" \
               ".omo/out/desktop-engine-${host}/memory-file-helper-${host}/omo-memory-file-helper"
           done
-          (cd .omo/out && sha256sum desktop-engine-*/senpi-desktop-engine-* desktop-engine-*/engine-trust-helper-*/omo-engine-trust-helper desktop-engine-*/memory-file-helper-*/omo-memory-file-helper)
+          cd .omo/out
+          {
+            echo "sha256sums<<EOF"
+            sha256sum desktop-engine-*/senpi-desktop-engine-* desktop-engine-*/engine-trust-helper-*/omo-engine-trust-helper desktop-engine-*/memory-file-helper-*/omo-memory-file-helper
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Upload desktop-engine-darwin-arm64
+        id: desktop-engine-darwin-arm64
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: desktop-engine-darwin-arm64
           path: .omo/out/desktop-engine-darwin-arm64/
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Upload desktop-engine-darwin-x64
+        id: desktop-engine-darwin-x64
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: desktop-engine-darwin-x64
           path: .omo/out/desktop-engine-darwin-x64/
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
+
+      - name: Record release asset IDs and digests
+        id: assets
+        run: |
+          set -euo pipefail
+          node .github/scripts/release-artifacts.mjs record asset-desktop-engine-darwin-arm64 "${{ steps.desktop-engine-darwin-arm64.outputs.artifact-id }}" desktop-engine-darwin-arm64 .omo/out/desktop-engine-darwin-arm64
+          node .github/scripts/release-artifacts.mjs record asset-desktop-engine-darwin-x64 "${{ steps.desktop-engine-darwin-x64.outputs.artifact-id }}" desktop-engine-darwin-x64 .omo/out/desktop-engine-darwin-x64
 
       - name: Write job summary
         if: always()
@@ -748,6 +954,15 @@ jobs:
     permissions:
       # Draft releases are listed only to tokens with push access; nothing here writes.
       contents: write
+    outputs:
+      asset-desktop-engine-darwin-arm64: ${{ steps.assets.outputs.asset-desktop-engine-darwin-arm64 }}
+      asset-desktop-engine-darwin-x64: ${{ steps.assets.outputs.asset-desktop-engine-darwin-x64 }}
+      asset-release-binary-omo-keychain: ${{ steps.assets.outputs.asset-release-binary-omo-keychain }}
+      asset-release-binary-darwin-arm64: ${{ steps.assets.outputs.asset-release-binary-darwin-arm64 }}
+      asset-release-binary-darwin-x64: ${{ steps.assets.outputs.asset-release-binary-darwin-x64 }}
+      asset-release-binary-darwin-x64-baseline: ${{ steps.assets.outputs.asset-release-binary-darwin-x64-baseline }}
+      keychain_id: ${{ steps.keychain.outputs.artifact-id }}
+      keychain_sha256: ${{ steps.archive.outputs.sha256 }}
     defaults:
       run:
         shell: bash
@@ -887,6 +1102,7 @@ jobs:
           for PLATFORM in darwin-arm64 darwin-x64 darwin-x64-baseline; do
             mkdir -p ".omo/operator-darwin/release-binary-${PLATFORM}"
             install -m 0755 "$D/omo-${PLATFORM}" ".omo/operator-darwin/release-binary-${PLATFORM}/"
+            printf '{"keychainHandoff":1}\n' > ".omo/operator-darwin/release-binary-${PLATFORM}/omo-runtime-capabilities.json"
           done
           mkdir -p .omo/operator-darwin/keychain .omo/operator-darwin/keychain-helper .omo/operator-darwin/release-binary-omo-keychain
           install -m 0755 "$D/omo-keychain-darwin-universal" .omo/operator-darwin/keychain/omo-keychain
@@ -894,60 +1110,82 @@ jobs:
           install -m 0755 "$D/omo-keychain-darwin-universal" .omo/operator-darwin/release-binary-omo-keychain/
 
       - name: Upload desktop-engine-darwin-arm64
+        id: desktop-engine-darwin-arm64
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-engine-darwin-arm64
           path: .omo/operator-darwin/desktop-engine-darwin-arm64/
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Upload desktop-engine-darwin-x64
+        id: desktop-engine-darwin-x64
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-engine-darwin-x64
           path: .omo/operator-darwin/desktop-engine-darwin-x64/
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
+      - name: Record keychain archive digest
+        id: archive
+        run: echo "sha256=$(sha256sum .omo/operator-darwin/keychain-helper/omo-keychain.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
       - name: Upload keychain-helper
+        id: keychain
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: keychain-helper
           path: .omo/operator-darwin/keychain-helper/omo-keychain.tar.gz
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Upload release-binary-omo-keychain
+        id: release-binary-omo-keychain
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-binary-omo-keychain
           path: .omo/operator-darwin/release-binary-omo-keychain/omo-keychain-darwin-universal
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       - name: Upload release-binary-darwin-arm64
+        id: release-binary-darwin-arm64
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-binary-darwin-arm64
-          path: .omo/operator-darwin/release-binary-darwin-arm64/omo-darwin-arm64
-          retention-days: 1
+          path: .omo/operator-darwin/release-binary-darwin-arm64/
+          retention-days: 7
           if-no-files-found: error
 
       - name: Upload release-binary-darwin-x64
+        id: release-binary-darwin-x64
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-binary-darwin-x64
-          path: .omo/operator-darwin/release-binary-darwin-x64/omo-darwin-x64
-          retention-days: 1
+          path: .omo/operator-darwin/release-binary-darwin-x64/
+          retention-days: 7
           if-no-files-found: error
 
       - name: Upload release-binary-darwin-x64-baseline
+        id: release-binary-darwin-x64-baseline
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-binary-darwin-x64-baseline
-          path: .omo/operator-darwin/release-binary-darwin-x64-baseline/omo-darwin-x64-baseline
-          retention-days: 1
+          path: .omo/operator-darwin/release-binary-darwin-x64-baseline/
+          retention-days: 7
           if-no-files-found: error
+
+      - name: Record release asset IDs and digests
+        id: assets
+        run: |
+          set -euo pipefail
+          node .github/scripts/release-artifacts.mjs record asset-desktop-engine-darwin-arm64 "${{ steps.desktop-engine-darwin-arm64.outputs.artifact-id }}" desktop-engine-darwin-arm64 .omo/operator-darwin/desktop-engine-darwin-arm64
+          node .github/scripts/release-artifacts.mjs record asset-desktop-engine-darwin-x64 "${{ steps.desktop-engine-darwin-x64.outputs.artifact-id }}" desktop-engine-darwin-x64 .omo/operator-darwin/desktop-engine-darwin-x64
+          node .github/scripts/release-artifacts.mjs record asset-release-binary-omo-keychain "${{ steps.release-binary-omo-keychain.outputs.artifact-id }}" release-binary-omo-keychain .omo/operator-darwin/release-binary-omo-keychain
+          node .github/scripts/release-artifacts.mjs record asset-release-binary-darwin-arm64 "${{ steps.release-binary-darwin-arm64.outputs.artifact-id }}" release-binary-darwin-arm64 .omo/operator-darwin/release-binary-darwin-arm64
+          node .github/scripts/release-artifacts.mjs record asset-release-binary-darwin-x64 "${{ steps.release-binary-darwin-x64.outputs.artifact-id }}" release-binary-darwin-x64 .omo/operator-darwin/release-binary-darwin-x64
+          node .github/scripts/release-artifacts.mjs record asset-release-binary-darwin-x64-baseline "${{ steps.release-binary-darwin-x64-baseline.outputs.artifact-id }}" release-binary-darwin-x64-baseline .omo/operator-darwin/release-binary-darwin-x64-baseline
 
       - name: Write job summary
         if: always()
@@ -970,21 +1208,40 @@ jobs:
   build:
     needs: [desktop-engine]
     if: >-
+      github.event_name == 'workflow_dispatch' &&
       always() && !cancelled() &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
       needs.desktop-engine.result == 'success'
-    # Linux legs run on InstaBox CI: a fresh Ubuntu 24.04 machine per job with Docker and the tools of GitHub's
-    # ubuntu-24.04 image, deleted after it (https://instabox.sh/docs/use-cases/ci), so a release never waits in the shared
-    # hosted pool. Windows x64 stays hosted: InstaBox has no Windows runner. No build leg holds a signing key (#16569); the
-    # darwin legs are build-darwin below, which reuses these steps.
+    # Every leg builds on a GitHub-hosted runner, so no program that ships comes from a machine we run. No build leg holds
+    # a signing key (#16569); the darwin legs are build-darwin below, which reuses these steps.
     # The hosted npm publisher needs OIDC for provenance. Build legs must not inherit that permission.
     permissions:
       contents: read
     # windows-arm64 is cross-compiled like the darwin legs (bun --compile --target=bun-windows-arm64; prebuilds come from
-    # npm pack) and has no runner that can exec it, so it builds on InstaBox too: it was the hosted tail of the run
-    # (8.2 min queue in dry run 49262690442, #16412). The x64 Windows legs exec their binary, so they stay hosted.
-    runs-on: ${{ (matrix.platform == 'windows-x64' || matrix.platform == 'windows-x64-baseline') && 'windows-latest' || 'instabox-large' }}
+    # npm pack) and has no runner that can exec it. The x64 Windows legs exec their binary, so they run on Windows.
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
+    env:
+      ENGINE_RECORDS: ${{ toJSON(needs.desktop-engine.outputs) }}
+    outputs:
+      asset-release-binary-linux-x64: ${{ steps.assets.outputs.asset-release-binary-linux-x64 }}
+      asset-release-binary-linux-x64-baseline: ${{ steps.assets.outputs.asset-release-binary-linux-x64-baseline }}
+      asset-release-binary-linux-arm64: ${{ steps.assets.outputs.asset-release-binary-linux-arm64 }}
+      asset-release-binary-linux-x64-musl: ${{ steps.assets.outputs.asset-release-binary-linux-x64-musl }}
+      asset-release-binary-linux-x64-musl-baseline: ${{ steps.assets.outputs.asset-release-binary-linux-x64-musl-baseline }}
+      asset-release-binary-linux-arm64-musl: ${{ steps.assets.outputs.asset-release-binary-linux-arm64-musl }}
+      asset-release-binary-windows-x64: ${{ steps.assets.outputs.asset-release-binary-windows-x64 }}
+      asset-release-binary-windows-x64-baseline: ${{ steps.assets.outputs.asset-release-binary-windows-x64-baseline }}
+      asset-release-binary-windows-arm64: ${{ steps.assets.outputs.asset-release-binary-windows-arm64 }}
+      payload-linux-x64: ${{ steps.payload.outputs.payload-linux-x64 }}
+      payload-linux-x64-baseline: ${{ steps.payload.outputs.payload-linux-x64-baseline }}
+      payload-linux-arm64: ${{ steps.payload.outputs.payload-linux-arm64 }}
+      payload-linux-x64-musl: ${{ steps.payload.outputs.payload-linux-x64-musl }}
+      payload-linux-x64-musl-baseline: ${{ steps.payload.outputs.payload-linux-x64-musl-baseline }}
+      payload-linux-arm64-musl: ${{ steps.payload.outputs.payload-linux-arm64-musl }}
+      payload-windows-x64: ${{ steps.payload.outputs.payload-windows-x64 }}
+      payload-windows-x64-baseline: ${{ steps.payload.outputs.payload-windows-x64-baseline }}
+      payload-windows-arm64: ${{ steps.payload.outputs.payload-windows-arm64 }}
     defaults:
       run:
         shell: bash
@@ -992,9 +1249,20 @@ jobs:
       fail-fast: false
       max-parallel: 9
       matrix:
-        platform: [linux-x64, linux-x64-baseline, linux-arm64, linux-x64-musl, linux-x64-musl-baseline, linux-arm64-musl, windows-x64, windows-x64-baseline, windows-arm64]
+        include:
+          - { platform: linux-x64, runner: ubuntu-24.04 }
+          - { platform: linux-x64-baseline, runner: ubuntu-24.04 }
+          - { platform: linux-arm64, runner: ubuntu-24.04 }
+          - { platform: linux-x64-musl, runner: ubuntu-24.04 }
+          - { platform: linux-x64-musl-baseline, runner: ubuntu-24.04 }
+          - { platform: linux-arm64-musl, runner: ubuntu-24.04 }
+          - { platform: windows-x64, runner: windows-latest }
+          - { platform: windows-x64-baseline, runner: windows-latest }
+          - { platform: windows-arm64, runner: ubuntu-24.04 }
     steps: &build-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python for packaged eval
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -1009,7 +1277,8 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
 
-      - name: Validate release inputs
+      - &validate-release-inputs
+        name: Validate release inputs
         id: validate
         env:
           INPUT_VERSION: ${{ inputs.version }}
@@ -1034,14 +1303,15 @@ jobs:
       - name: Check if already published
         id: check
         env:
+          DRY_RUN: ${{ inputs.dry_run }}
           VERSION: ${{ steps.validate.outputs.version }}
         run: |
           # Only the oh-my-opencode-<platform> family is published: the oh-my-openagent wrapper resolves its
           # platform binary through its oh-my-opencode payload, so oh-my-openagent-<platform> gets no new versions.
-          OC_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/oh-my-opencode-${{ matrix.platform }}/${VERSION}")
+          OC_STATUS=$(curl -s --max-time 30 -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/oh-my-opencode-${{ matrix.platform }}/${VERSION}")
           echo "oh-my-opencode-${{ matrix.platform }}@${VERSION}: ${OC_STATUS}"
 
-          if [ "$OC_STATUS" = "200" ]; then
+          if [ "$OC_STATUS" = "200" ] && [ "$DRY_RUN" != true ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "✓ oh-my-opencode-${{ matrix.platform }}@${VERSION} already published"
           else
@@ -1090,8 +1360,6 @@ jobs:
       - name: Check release assets
         id: release-assets
         env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.validate.outputs.version }}
           OMO_AI_VERSION: ${{ inputs.omo_ai_version }}
           OPERATOR_DARWIN_ARTIFACTS: ${{ inputs.operator_darwin_artifacts }}
         run: |
@@ -1108,28 +1376,9 @@ jobs:
             echo "✓ omo-${PLATFORM} comes from verified operator-built artifacts ${OPERATOR_DARWIN_ARTIFACTS}"
             exit 0
           fi
-          BINARY="omo-${PLATFORM}"
-          if [[ "$PLATFORM" == windows-* ]]; then
-            BINARY="omo-${PLATFORM}.exe"
-          fi
-          ENGINE_ASSET="$(bun script/release-desktop-engine-target.ts --target "$PLATFORM" | jq -r '.asset // empty')"
-
-          # The binary lane has its own idempotency key: the release asset on
-          # the GitHub release. An available target with a missing engine must
-          # rebuild even when its omo executable is already present.
-          if ASSET_NAMES="$(gh release view "v${VERSION}" --json assets --jq '.assets[].name' 2>/dev/null)"; then
-            if grep -Fxq "$BINARY" <<<"$ASSET_NAMES" &&
-               { [ -z "$ENGINE_ASSET" ] || grep -Fxq "$ENGINE_ASSET" <<<"$ASSET_NAMES"; }; then
-              echo "binary_exists=true" >> "$GITHUB_OUTPUT"
-              echo "✓ release assets ${BINARY} and ${ENGINE_ASSET:-unavailable engine} already exist on v${VERSION}"
-            else
-              echo "binary_exists=false" >> "$GITHUB_OUTPUT"
-              echo "→ release asset ${BINARY} or ${ENGINE_ASSET:-unavailable engine} missing on v${VERSION}; building release binary"
-            fi
-          else
-            echo "binary_exists=false" >> "$GITHUB_OUTPUT"
-            echo "→ release v${VERSION} not found or lists no assets; building release binary"
-          fi
+          # Hosted legs always build and smoke their own CLI; an existing release-page file must not skip checks.
+          echo "binary_exists=false" >> "$GITHUB_OUTPUT"
+          echo "→ hosted leg ${PLATFORM} builds its release binary"
 
       - name: Resolve desktop engine availability
         id: desktop-engine-target
@@ -1159,12 +1408,35 @@ jobs:
             echo "source=$(jq -r '.source // empty' <<<"$TARGET_INFO")"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Select the desktop engine record
+        if: steps.desktop-engine-target.outputs.host != ''
+        id: engine
+        env:
+          HOST: ${{ steps.desktop-engine-target.outputs.host }}
+        run: |
+          set -euo pipefail
+          record=$(jq -ce --arg name "desktop-engine-$HOST" '.["asset-"+$name] | fromjson | select(.name == $name)' <<< "$ENGINE_RECORDS")
+          id=$(jq -er '.id | select(test("^[1-9][0-9]*$"))' <<< "$record")
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "records=[$record]" >> "$GITHUB_OUTPUT"
+
       - name: Download desktop engine for compiled payload
         if: steps.desktop-engine-target.outputs.host != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: desktop-engine-${{ steps.desktop-engine-target.outputs.host }}
-          path: .omo/desktop-engine-assets
+          artifact-ids: ${{ steps.engine.outputs.id || '0' }}
+          merge-multiple: true
+          path: .omo/desktop-engine-${{ steps.desktop-engine-target.outputs.host }}
+
+      - name: Verify the desktop engine and helpers
+        if: steps.desktop-engine-target.outputs.host != ''
+        env:
+          RECORDS: ${{ steps.engine.outputs.records }}
+          HOST: ${{ steps.desktop-engine-target.outputs.host }}
+        run: |
+          set -euo pipefail
+          node .github/scripts/release-artifacts.mjs verify ".omo/desktop-engine-$HOST"
+          mv ".omo/desktop-engine-$HOST" .omo/desktop-engine-assets
 
       # The memory file helper ships wherever the engine does and travels in its artifact.
       - name: Stage memory file helper for compiled payload
@@ -1233,11 +1505,30 @@ jobs:
           cp ".omo/desktop-engine-assets/$ENGINE_ASSET" "$ENGINE_SOURCE"
           chmod +x "$ENGINE_SOURCE"
 
+      - name: Download signed Darwin addons
+        if: startsWith(matrix.platform, 'darwin-') && steps.release-assets.outputs.binary_exists != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: darwin-addons
+          path: .omo/signed
+
+      - name: Stage signed Darwin addons
+        if: startsWith(matrix.platform, 'darwin-') && steps.release-assets.outputs.binary_exists != 'true'
+        env:
+          EXPECTED: ${{ env.DARWIN_ADDONS_SHA256 }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          echo "${EXPECTED}  .omo/signed/darwin-addons.tar" | sha256sum -c -
+          mkdir .omo/addons
+          tar -xf .omo/signed/darwin-addons.tar -C .omo/addons
+
       - name: Download keychain helper
         if: startsWith(matrix.platform, 'darwin-') && (steps.release-assets.outputs.binary_exists != 'true' || steps.check.outputs.skip != 'true')
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: keychain-helper
+          artifact-ids: ${{ env.KEYCHAIN_ID || '0' }}
+          merge-multiple: true
           path: .omo/keychain-helper
 
       # build-omo-binary embeds packages/omo-native/bin/darwin/omo-keychain into every darwin binary (at
@@ -1250,6 +1541,8 @@ jobs:
           PACKAGE_SKIP: ${{ steps.check.outputs.skip }}
         run: |
           set -euo pipefail
+          [[ "$KEYCHAIN_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  %s\n' "$KEYCHAIN_SHA256" .omo/keychain-helper/omo-keychain.tar.gz | shasum -a 256 -c -
           mkdir -p packages/omo-native/bin/darwin
           tar -xzpf .omo/keychain-helper/omo-keychain.tar.gz -C packages/omo-native/bin/darwin
           test -x packages/omo-native/bin/darwin/omo-keychain
@@ -1264,6 +1557,9 @@ jobs:
           OMO_VERSION: ${{ steps.validate.outputs.version }}
           OMO_AI_VERSION: ${{ inputs.omo_ai_version }}
         run: |
+          if [[ "${{ matrix.platform }}" == darwin-* ]]; then
+            export OMO_SIGNED_DARWIN_ADDONS="$PWD/.omo/addons"
+          fi
           bun run script/build-omo-binary.ts \
             --target "${{ matrix.platform }}" \
             --omo-version "$OMO_VERSION" \
@@ -1455,6 +1751,17 @@ jobs:
           echo "Compressed artifact:"
           ls -lh binary-${PLATFORM}.*
 
+      - name: Record platform archive digest
+        id: payload
+        if: steps.check.outputs.skip != 'true'
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          sum=$(sha256sum "binary-$PLATFORM".* | cut -d' ' -f1)
+          [[ "$sum" =~ ^[0-9a-f]{64}$ ]]
+          echo "payload-$PLATFORM=$sum" >> "$GITHUB_OUTPUT"
+
       - name: Upload artifact
         if: steps.check.outputs.skip != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1463,7 +1770,7 @@ jobs:
           path: |
             binary-${{ matrix.platform }}.tar.gz
             binary-${{ matrix.platform }}.zip
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
 
       # Darwin binaries leave unsigned, under a name publish.yml's release-binary-* download never matches; sign-darwin
@@ -1473,16 +1780,26 @@ jobs:
         if: steps.release-assets.outputs.binary_exists != 'true' && startsWith(matrix.platform, 'darwin-')
         env:
           PLATFORM: ${{ matrix.platform }}
-        run: echo "${PLATFORM}=$(sha256sum ".omo/release-binaries/omo-${PLATFORM}" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "${PLATFORM}=$(sha256sum ".omo/release-binaries/omo-${PLATFORM}" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "capabilities-${PLATFORM}=$(sha256sum ".omo/release-binaries/omo-runtime-capabilities.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Upload release binary artifact
+        id: shipped
         if: steps.release-assets.outputs.binary_exists != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ startsWith(matrix.platform, 'darwin-') && 'unsigned-' || '' }}release-binary-${{ matrix.platform }}
           path: .omo/release-binaries/omo-*
-          retention-days: 1
+          retention-days: 7
           if-no-files-found: error
+
+      - name: Record release asset IDs and digests
+        id: assets
+        if: steps.release-assets.outputs.binary_exists != 'true' && !startsWith(matrix.platform, 'darwin-')
+        run: |
+          set -euo pipefail
+          node .github/scripts/release-artifacts.mjs record asset-release-binary-${{ matrix.platform }} "${{ steps.shipped.outputs.artifact-id }}" release-binary-${{ matrix.platform }} .omo/release-binaries
 
       - name: Write job summary
         if: always()
@@ -1499,26 +1816,38 @@ jobs:
 
   # The darwin legs of the build above, with the same steps (YAML anchor), as their own job so they start as soon as
   # their signed engines and keychain helper exist and sign-darwin starts as soon as they finish, never waiting for
-  # the hosted Windows legs. Bun cross-compiles them on InstaBox Linux, as it does linux-arm64.
+  # the hosted Windows legs. Bun cross-compiles them on hosted Ubuntu.
   build-darwin:
-    needs: [sign-desktop-engine-darwin, sign-keychain-helper, operator-darwin]
+    needs: [sign-desktop-engine-darwin, sign-keychain-helper, sign-darwin-addons, operator-darwin]
     # With operator-built darwin artifacts (#13921) the signing chain is skipped and operator-darwin must pass.
     if: >-
+      github.event_name == 'workflow_dispatch' &&
       always() && !cancelled() &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
       ((inputs.operator_darwin_artifacts == '' && needs.sign-desktop-engine-darwin.result == 'success' &&
-        needs.sign-keychain-helper.result == 'success') ||
+        needs.sign-keychain-helper.result == 'success' && needs.sign-darwin-addons.result == 'success') ||
        (inputs.operator_darwin_artifacts != '' && needs.operator-darwin.result == 'success'))
     permissions:
       contents: read
-    runs-on: instabox-large
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     # One output per leg (distinct keys, so matrix legs do not overwrite each other): the sha256 of the unsigned
     # release binary that sign-darwin must receive. Empty when the leg built none (the asset already exists).
     outputs:
+      payload-darwin-arm64: ${{ steps.payload.outputs.payload-darwin-arm64 }}
+      payload-darwin-x64: ${{ steps.payload.outputs.payload-darwin-x64 }}
+      payload-darwin-x64-baseline: ${{ steps.payload.outputs.payload-darwin-x64-baseline }}
       darwin-arm64: ${{ steps.unsigned-digest.outputs.darwin-arm64 }}
       darwin-x64: ${{ steps.unsigned-digest.outputs.darwin-x64 }}
       darwin-x64-baseline: ${{ steps.unsigned-digest.outputs.darwin-x64-baseline }}
+      capabilities-darwin-arm64: ${{ steps.unsigned-digest.outputs.capabilities-darwin-arm64 }}
+      capabilities-darwin-x64: ${{ steps.unsigned-digest.outputs.capabilities-darwin-x64 }}
+      capabilities-darwin-x64-baseline: ${{ steps.unsigned-digest.outputs.capabilities-darwin-x64-baseline }}
+    env:
+      DARWIN_ADDONS_SHA256: ${{ needs.sign-darwin-addons.outputs.sha256 }}
+      ENGINE_RECORDS: ${{ inputs.operator_darwin_artifacts && toJSON(needs.operator-darwin.outputs) || toJSON(needs.sign-desktop-engine-darwin.outputs) }}
+      KEYCHAIN_ID: ${{ needs.sign-keychain-helper.outputs.keychain_id || needs.operator-darwin.outputs.keychain_id }}
+      KEYCHAIN_SHA256: ${{ needs.sign-keychain-helper.outputs.keychain_sha256 || needs.operator-darwin.outputs.keychain_sha256 }}
     defaults:
       run:
         shell: bash
@@ -1541,6 +1870,9 @@ jobs:
     permissions:
       contents: read
     outputs:
+      asset-release-binary-darwin-arm64: ${{ steps.assets.outputs.asset-release-binary-darwin-arm64 }}
+      asset-release-binary-darwin-x64: ${{ steps.assets.outputs.asset-release-binary-darwin-x64 }}
+      asset-release-binary-darwin-x64-baseline: ${{ steps.assets.outputs.asset-release-binary-darwin-x64-baseline }}
       sha256sums: ${{ steps.digest.outputs.sha256sums }}
     defaults:
       run:
@@ -1569,26 +1901,29 @@ jobs:
           for pair in "darwin-arm64:${DARWIN_ARM64}" "darwin-x64:${DARWIN_X64}" "darwin-x64-baseline:${DARWIN_X64_BASELINE}"; do
             platform="${pair%%:*}"; expected="${pair#*:}"
             file=".omo/release-binaries/omo-${platform}"
-            if [ -z "$expected" ]; then
-              # The leg built nothing because the release already carries this asset; an unexpected file is refused.
-              [ ! -e "$file" ] || { echo "::error::omo-${platform} arrived without a digest from build-darwin" >&2; exit 1; }
-              echo "omo-${platform}: already on the release, nothing to sign"
-              continue
-            fi
+            [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || {
+              echo "::error::build-darwin produced no digest for omo-${platform}" >&2
+              exit 1
+            }
             echo "${expected}  ${file}" | sha256sum -c -
             files+=("$file")
           done
+          capability=".omo/release-binaries/omo-runtime-capabilities.json"
+          if [ ! -f "$capability" ] || [ -L "$capability" ]; then
+            echo "::error::Missing regular omo-runtime-capabilities.json from build-darwin" >&2
+            exit 1
+          fi
+          printf '{"keychainHandoff":1}\n' | cmp - "$capability"
           echo "files=${files[*]}" >> "$GITHUB_OUTPUT"
 
       - name: Sign and notarize darwin release binaries
-        if: steps.inputs.outputs.files != ''
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          MACOS_SIGNING_REQUIRED: ${{ vars.MACOS_SIGNING_REQUIRED }}
+          MACOS_SIGNING_REQUIRED: "true"
           FILES: ${{ steps.inputs.outputs.files }}
         run: |
           set -euo pipefail
@@ -1600,7 +1935,6 @@ jobs:
             "${files[@]}"
 
       - name: Verify darwin release binary signatures and notarization
-        if: steps.inputs.outputs.files != '' && vars.MACOS_SIGNING_REQUIRED == 'true'
         env:
           FILES: ${{ steps.inputs.outputs.files }}
         run: |
@@ -1611,7 +1945,6 @@ jobs:
 
       - name: Record signed digests
         id: digest
-        if: steps.inputs.outputs.files != ''
         run: |
           set -euo pipefail
           (cd .omo/release-binaries && sha256sum omo-darwin-* > SHA256SUMS)
@@ -1623,31 +1956,54 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Upload release-binary-darwin-arm64
+        id: release-binary-darwin-arm64
         if: hashFiles('.omo/release-binaries/omo-darwin-arm64') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-binary-darwin-arm64
-          path: .omo/release-binaries/omo-darwin-arm64
-          retention-days: 1
+          path: |
+            .omo/release-binaries/omo-darwin-arm64
+            .omo/release-binaries/omo-runtime-capabilities.json
+          retention-days: 7
           if-no-files-found: error
 
       - name: Upload release-binary-darwin-x64
+        id: release-binary-darwin-x64
         if: hashFiles('.omo/release-binaries/omo-darwin-x64') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-binary-darwin-x64
-          path: .omo/release-binaries/omo-darwin-x64
-          retention-days: 1
+          path: |
+            .omo/release-binaries/omo-darwin-x64
+            .omo/release-binaries/omo-runtime-capabilities.json
+          retention-days: 7
           if-no-files-found: error
 
       - name: Upload release-binary-darwin-x64-baseline
+        id: release-binary-darwin-x64-baseline
         if: hashFiles('.omo/release-binaries/omo-darwin-x64-baseline') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-binary-darwin-x64-baseline
-          path: .omo/release-binaries/omo-darwin-x64-baseline
-          retention-days: 1
+          path: |
+            .omo/release-binaries/omo-darwin-x64-baseline
+            .omo/release-binaries/omo-runtime-capabilities.json
+          retention-days: 7
           if-no-files-found: error
+
+      - name: Record release asset IDs and digests
+        id: assets
+        run: |
+          set -euo pipefail
+          if [ -f ".omo/release-binaries/omo-darwin-arm64" ]; then
+            node .github/scripts/release-artifacts.mjs record asset-release-binary-darwin-arm64 "${{ steps.release-binary-darwin-arm64.outputs.artifact-id }}" release-binary-darwin-arm64 .omo/release-binaries
+          fi
+          if [ -f ".omo/release-binaries/omo-darwin-x64" ]; then
+            node .github/scripts/release-artifacts.mjs record asset-release-binary-darwin-x64 "${{ steps.release-binary-darwin-x64.outputs.artifact-id }}" release-binary-darwin-x64 .omo/release-binaries
+          fi
+          if [ -f ".omo/release-binaries/omo-darwin-x64-baseline" ]; then
+            node .github/scripts/release-artifacts.mjs record asset-release-binary-darwin-x64-baseline "${{ steps.release-binary-darwin-x64-baseline.outputs.artifact-id }}" release-binary-darwin-x64-baseline .omo/release-binaries
+          fi
 
       - name: Write job summary
         if: always()
@@ -1661,6 +2017,159 @@ jobs:
           JOB_SUMMARY_NEXT: Check the digest step first, then the rcodesign signing/notary log, then the Linux verify step.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
+  attest-darwin:
+    needs: [shipped-runner-guard, darwin-helpers, desktop-engine-darwin, build-darwin, sign-keychain-helper, sign-desktop-engine-darwin, sign-darwin]
+    if: >-
+      always() && !cancelled() &&
+      needs.shipped-runner-guard.result == 'success' &&
+      github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' &&
+      inputs.operator_darwin_artifacts == '' && needs.sign-darwin.result == 'success' &&
+      needs.sign-keychain-helper.result == 'success' && needs.sign-desktop-engine-darwin.result == 'success' &&
+      needs.darwin-helpers.result == 'success' && needs.desktop-engine-darwin.result == 'success' &&
+      needs.build-darwin.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      verified: ${{ steps.downloads.outcome }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download unsigned and signed Darwin artifacts by producer
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{darwin-helpers-unsigned,unsigned-desktop-engine-darwin,unsigned-release-binary-darwin-*,release-binary-darwin-*,release-binary-omo-keychain,desktop-engine-darwin-*}"
+          path: inputs
+          merge-multiple: false
+
+      - name: Check every Darwin input against producer job outputs
+        id: checked
+        shell: bash
+        env:
+          HELPERS: ${{ needs.darwin-helpers.outputs.sha256 }}
+          KEYCHAIN: ${{ needs.darwin-helpers.outputs.keychain }}
+          ENGINES: ${{ needs.desktop-engine-darwin.outputs.sha256 }}
+          ENGINE_ARM64: ${{ needs.desktop-engine-darwin.outputs.arm64 }}
+          ENGINE_X64: ${{ needs.desktop-engine-darwin.outputs.x64 }}
+          CLI_ARM64: ${{ needs.build-darwin.outputs.darwin-arm64 }}
+          CLI_X64: ${{ needs.build-darwin.outputs.darwin-x64 }}
+          CLI_BASELINE: ${{ needs.build-darwin.outputs.darwin-x64-baseline }}
+          CAPABILITIES_ARM64: ${{ needs.build-darwin.outputs.capabilities-darwin-arm64 }}
+          CAPABILITIES_X64: ${{ needs.build-darwin.outputs.capabilities-darwin-x64 }}
+          CAPABILITIES_BASELINE: ${{ needs.build-darwin.outputs.capabilities-darwin-x64-baseline }}
+          SIGNED_KEYCHAIN: ${{ needs.sign-keychain-helper.outputs.sha256 }}
+          SIGNED_ENGINES: ${{ needs.sign-desktop-engine-darwin.outputs.sha256sums }}
+          SIGNED_CLI: ${{ needs.sign-darwin.outputs.sha256sums }}
+        run: |
+          python3 -I - <<'PY'
+          import hashlib, os, shutil, tarfile
+          from pathlib import Path
+
+          inputs = Path("inputs")
+          remaining = {p for p in inputs.rglob("*") if not p.is_dir()}
+          unsigned, signed = [], []
+
+          def sha256(path):
+              if not path.is_file() or path.is_symlink():
+                  raise SystemExit(f"Missing regular file: {path}")
+              digest = hashlib.sha256()
+              with path.open("rb") as stream:
+                  for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                      digest.update(chunk)
+              remaining.discard(path)
+              return digest.hexdigest()
+
+          def check(path, digest):
+              if sha256(path) != digest:
+                  raise SystemExit(f"Digest mismatch: {path}")
+              return path
+
+          def unpack(archive, name, digest):
+              # Copy a single regular member to a fixed path. Never extract archive paths or links.
+              path = Path("unsigned") / Path(name).name
+              with tarfile.open(archive) as tar:
+                  member = tar.getmember(name)
+                  if not member.isfile():
+                      raise SystemExit(f"Expected a regular member: {name}")
+                  with tar.extractfile(member) as source, path.open("xb") as dest:
+                      shutil.copyfileobj(source, dest)
+              unsigned.append(check(path, digest))
+
+          def verify_set(key, files):
+              # Compare the complete output with checksums computed over fixed filenames.
+              sums = [sha256(path) + "  " + name for name, path in files.items()]
+              if sorted(sums) != sorted(os.environ[key].splitlines()):
+                  raise SystemExit(f"Digest or inventory mismatch: {key}")
+
+          expected_capabilities = b'{"keychainHandoff":1}\n'
+
+          def check_capabilities(directory, digest):
+              path = directory / "omo-runtime-capabilities.json"
+              if not path.is_file() or path.is_symlink():
+                  raise SystemExit(f"Missing regular file: {path}")
+              if path.read_bytes() != expected_capabilities:
+                  raise SystemExit(f"Unexpected capability bytes: {path}")
+              if sha256(path) != digest:
+                  raise SystemExit(f"Digest mismatch: {path}")
+              remaining.discard(path)
+
+          Path("unsigned").mkdir()
+          helpers = check(inputs / "darwin-helpers-unsigned/darwin-helpers-unsigned.tar", os.environ["HELPERS"])
+          unpack(helpers, "./omo-keychain", os.environ["KEYCHAIN"])
+          signed.append(check(inputs / "release-binary-omo-keychain/omo-keychain-darwin-universal", os.environ["SIGNED_KEYCHAIN"]))
+
+          engines = check(inputs / "unsigned-desktop-engine-darwin/desktop-engine-darwin-unsigned.tar", os.environ["ENGINES"])
+          files = {}
+          for arch in ("arm64", "x64"):
+              host = "darwin-" + arch
+              name = "senpi-desktop-engine-" + host
+              unpack(engines, name, os.environ["ENGINE_" + arch.upper()])
+              folder = "desktop-engine-" + host
+              for file in (name, f"engine-trust-helper-{host}/omo-engine-trust-helper", f"memory-file-helper-{host}/omo-memory-file-helper"):
+                  files[f"{folder}/{file}"] = inputs / folder / file
+              signed.append(inputs / folder / name)
+          verify_set("SIGNED_ENGINES", files)
+
+          files = {}
+          for arch, key, capabilities_key in (
+              ("arm64", "CLI_ARM64", "CAPABILITIES_ARM64"),
+              ("x64", "CLI_X64", "CAPABILITIES_X64"),
+              ("x64-baseline", "CLI_BASELINE", "CAPABILITIES_BASELINE"),
+          ):
+              name = "omo-darwin-" + arch
+              unsigned_dir = inputs / ("unsigned-release-binary-darwin-" + arch)
+              signed_dir = inputs / ("release-binary-darwin-" + arch)
+              unsigned.append(check(unsigned_dir / name, os.environ[key]))
+              check_capabilities(unsigned_dir, os.environ[capabilities_key])
+              files[name] = signed_dir / name
+              check_capabilities(signed_dir, os.environ[capabilities_key])
+              signed.append(files[name])
+          verify_set("SIGNED_CLI", files)
+          if remaining:
+              raise SystemExit(f"Unexpected Darwin inputs: {sorted(remaining)}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              for key, paths in (("unsigned", unsigned), ("signed", signed)):
+                  print(key + "<<EOF", *paths, "EOF", sep="\n", file=output)
+          PY
+
+      - name: Attest unsigned Darwin programs
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ steps.checked.outputs.unsigned }}
+          create-storage-record: false
+
+      - name: Attest signed Darwin downloads
+        id: downloads
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ steps.checked.outputs.signed }}
+          create-storage-record: false
+
+      - name: Write job summary
+        if: always()
+        run: echo "Darwin program attestations (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
+
   # Keyless macOS check of what sign-darwin and sign-desktop-engine-darwin produced, before anything is published:
   # codesign --verify --strict and Gatekeeper (source=Notarized Developer ID) on every signed darwin binary and engine,
   # the native darwin-arm64 release-binary smoke the build leg cannot run on Linux, and the signed engines' selftests.
@@ -1668,7 +2177,7 @@ jobs:
     needs: [sign-darwin, sign-desktop-engine-darwin]
     if: >-
       always() && !cancelled() &&
-      github.repository == 'code-yeongyu/oh-my-openagent' &&
+      github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' &&
       inputs.operator_darwin_artifacts == '' &&
       needs.sign-darwin.result == 'success' && needs.sign-desktop-engine-darwin.result == 'success'
     runs-on: instabox-macos
@@ -1712,10 +2221,18 @@ jobs:
           EXPECTED: ${{ needs.sign-darwin.outputs.sha256sums }}
         run: |
           set -euo pipefail
-          if [ -n "$EXPECTED" ]; then
-            printf '%s\n' "$EXPECTED" > .omo/release-binaries/SHA256SUMS
-            (cd .omo/release-binaries && shasum -a 256 -c SHA256SUMS)
-          fi
+          [ -n "$EXPECTED" ] || { echo "::error::sign-darwin produced no signed binary checksums" >&2; exit 1; }
+          printf '%s\n' "$EXPECTED" > .omo/release-binaries/SHA256SUMS
+          actual_inventory="$(awk '{print $2}' .omo/release-binaries/SHA256SUMS | sort)"
+          expected_inventory="$(printf '%s\n' omo-darwin-arm64 omo-darwin-x64 omo-darwin-x64-baseline | sort)"
+          [ "$actual_inventory" = "$expected_inventory" ] || {
+            echo "::error::signed Darwin CLI inventory differs from the three release targets" >&2
+            exit 1
+          }
+          for platform in darwin-arm64 darwin-x64 darwin-x64-baseline; do
+            test -f ".omo/release-binaries/omo-${platform}"
+          done
+          (cd .omo/release-binaries && shasum -a 256 -c SHA256SUMS) || exit 1
           # upload-artifact drops the mode bits.
           chmod +x .omo/release-binaries/omo-darwin-* .omo/desktop-engine-assets/senpi-desktop-engine-* \
             .omo/desktop-engine-assets/engine-trust-helper-*/omo-engine-trust-helper \
@@ -1725,18 +2242,32 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
+          files=()
           for file in .omo/release-binaries/omo-darwin-* .omo/desktop-engine-assets/senpi-desktop-engine-*; do
             codesign --verify --strict --verbose=2 "$file"
             codesign -dv --verbose=2 "$file" 2>&1 | grep -E '^(Identifier|TeamIdentifier|Timestamp|Runtime Version)='
-            if [ "${MACOS_SIGNING_REQUIRED:-}" = true ]; then
-              assessment="$(spctl --assess -vvv --type open --context context:primary-signature "$file" 2>&1 || true)"
-              echo "$assessment"
-              grep -q "source=Notarized Developer ID" <<<"$assessment" \
-                || { echo "::error::Gatekeeper does not accept ${file} as notarized Developer ID" >&2; exit 1; }
-            fi
+            files+=("$file")
           done
+          # The notarization ticket can reach Gatekeeper minutes after the signing job.
+          if [ "${MACOS_SIGNING_REQUIRED:-}" != true ] || ((${#files[@]} == 0)); then
+            echo "::error::No signed Darwin files were available for Gatekeeper verification" >&2
+            exit 1
+          fi
+          for platform in darwin-arm64 darwin-x64 darwin-x64-baseline; do
+            [ -f ".omo/release-binaries/omo-${platform}" ] || {
+              echo "::error::No signed Darwin CLI binary for ${platform}" >&2
+              exit 1
+            }
+          done
+          for host in darwin-arm64 darwin-x64; do
+            [ -f ".omo/desktop-engine-assets/senpi-desktop-engine-${host}" ] || {
+              echo "::error::No signed Darwin engine for ${host}" >&2
+              exit 1
+            }
+          done
+          bash .github/scripts/await-gatekeeper.sh "${files[@]}"
         env:
-          MACOS_SIGNING_REQUIRED: ${{ vars.MACOS_SIGNING_REQUIRED }}
+          MACOS_SIGNING_REQUIRED: "true"
 
       # The selftests of the signed engines and memory file helpers, and the signed engine trust helpers under their Developer ID hardened runtime,
       # decoded by the production decoder (natively on arm64, under Rosetta on x64).
@@ -1759,7 +2290,6 @@ jobs:
           done
 
       - name: Smoke the signed darwin-arm64 release binary
-        if: hashFiles('.omo/release-binaries/omo-darwin-arm64') != ''
         timeout-minutes: 20
         env:
           OMO_AI_VERSION: ${{ inputs.omo_ai_version }}
@@ -1782,12 +2312,25 @@ jobs:
           esac
           test -f "${HOME}/.omo/binary-runtime/${OMO_AI_VERSION}/omo" \
             || { echo "first-run provisioning did not materialize the runtime"; exit 1; }
+          bun .github/scripts/darwin-runtime-verify.ts "${HOME}/.omo/binary-runtime/${OMO_AI_VERSION}"
           helper="${HOME}/.omo/binary-runtime/${OMO_AI_VERSION}/omo-keychain"
           test -x "$helper" || { echo "first-run provisioning did not materialize an executable ${helper}"; exit 1; }
           bun script/keychain-helper-release.ts verify "$helper"
           # Round-trip the binary through a real pty.
           script -q /dev/null "$BIN" --version | tr -d '\r' | grep -F "$EXPECTED_VERSION_LINE"
           bun script/qa/omo-native-eval-smoke.mjs --binary "$BIN"
+
+      - name: Check the unpacked x64 Darwin runtimes
+        env:
+          OMO_AI_VERSION: ${{ inputs.omo_ai_version }}
+        run: |
+          set -euo pipefail
+          for bin in .omo/release-binaries/omo-darwin-x64 .omo/release-binaries/omo-darwin-x64-baseline; do
+            test -f "$bin"
+            root="$(mktemp -d)"
+            HOME="$root" OMO_HOME="$root/.omo" OMO_CODING_AGENT_DIR="$root/agent" arch -x86_64 "$bin" --version
+            bun .github/scripts/darwin-runtime-verify.ts "$root/.omo/binary-runtime/$OMO_AI_VERSION"
+          done
 
       - name: Write job summary
         if: always()
@@ -1801,213 +2344,307 @@ jobs:
           JOB_SUMMARY_NEXT: A codesign or Gatekeeper failure points at sign-darwin or sign-desktop-engine-darwin; a smoke failure at the build.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
-  publish:
-    needs: [build, build-darwin, smoke-linux-arm64, darwin-smoke]
-    # Only publish.yml publishes, with the release commit it prepared. A direct dispatch has no such input: with or
-    # without dry_run it builds and smoke-tests every package and publishes nothing.
+  # Keep independent smoke gates. Only packages whose payload and smoke are ready enter the manifest.
+  pack-platform:
+    needs: [shipped-runner-guard, sign-keychain-helper, operator-darwin, release-pool, build, build-darwin, smoke-linux-arm64, darwin-smoke, attest-darwin]
     if: >-
-      always() && !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent' &&
-      !inputs.dry_run && inputs.prepared_release_sha != ''
-    # Pin until this release/deploy path is proven on Ubuntu 26.04: #9946.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+      needs.shipped-runner-guard.result == 'success' &&
+      always() && !cancelled() &&
+      github.repository == 'code-yeongyu/oh-my-openagent' &&
+      github.event_name == 'workflow_dispatch' &&
+      (needs.release-pool.result == 'success' ||
+       (needs.release-pool.result == 'skipped' && (inputs.release_pool == 'instabox' || inputs.release_pool == 'hosted')))
     permissions:
       contents: read
-      id-token: write
-    strategy:
-      fail-fast: false
-      # Each matrix leg is an independent OIDC-provenance npm publish with no shared
-      # state; the build matrix above already runs all 12 legs concurrently. All 12 publish
-      # at once (#15779): at 6 the publish matrix alone spanned 6.2 min of the 5.1.88 release,
-      # and twelve single-package publishes are far below npm's publish rate limits.
-      max-parallel: 12
-      matrix:
-        platform: [darwin-arm64, darwin-x64, darwin-x64-baseline, linux-x64, linux-x64-baseline, linux-arm64, linux-x64-musl, linux-x64-musl-baseline, linux-arm64-musl, windows-x64, windows-x64-baseline, windows-arm64]
+    env:
+      npm_config_ignore_scripts: "true"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      manifest: ${{ steps.artifact.outcome == 'success' && steps.pack.outputs.manifest || '' }}
     steps:
-      # Pin the publish helper and the package manifest to the release commit.
-      - name: Check out the release helper scripts
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Require a GitHub-hosted runner
+        run: test "${{ runner.environment }}" = github-hosted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.prepared_release_sha || github.sha }}
           persist-credentials: false
           sparse-checkout: |
             .github/scripts/release-npm-publish.sh
-            packages/oh-my-opencode-${{ matrix.platform }}/package.json
+            script/build-binaries.ts
+            packages/oh-my-opencode-*/package.json
+            packages/oh-my-opencode-*/bin/.gitkeep
           sparse-checkout-cone-mode: false
-
-      - name: Require the linux-arm64 smoke for arm64 legs
-        env:
-          ARM64_SMOKE_RESULT: ${{ needs.smoke-linux-arm64.result }}
-          PLATFORM: ${{ matrix.platform }}
-        run: |
-          case "$PLATFORM" in
-            linux-arm64*)
-              if [ "$ARM64_SMOKE_RESULT" != "success" ]; then
-                echo "::error::$PLATFORM is not published: the linux-arm64 release-binary smoke finished with '$ARM64_SMOKE_RESULT'"
-                exit 1
-              fi
-              echo "$PLATFORM: linux-arm64 release-binary smoke passed"
-              ;;
-            *)
-              echo "$PLATFORM: smoked in its own build leg"
-              ;;
-          esac
-
-      # darwin binaries are built on InstaBox and signed on a hosted job; only darwin-smoke runs them on a Mac, so a
-      # darwin leg publishes only when that smoke passed (#16569). An operator-supplied darwin set skips the build.
-      - name: Require the darwin smoke for darwin legs
-        if: startsWith(matrix.platform, 'darwin-') && inputs.operator_darwin_artifacts == ''
-        env:
-          DARWIN_SMOKE_RESULT: ${{ needs.darwin-smoke.result }}
-          PLATFORM: ${{ matrix.platform }}
-        run: |
-          if [ "$DARWIN_SMOKE_RESULT" != "success" ]; then
-            echo "::error::$PLATFORM is not published: the signed darwin smoke finished with '$DARWIN_SMOKE_RESULT'"
-            exit 1
-          fi
-          echo "$PLATFORM: signed darwin smoke passed"
-
-      - name: Validate release inputs
-        id: validate
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-          INPUT_DIST_TAG: ${{ inputs.dist_tag }}
-        run: |
-          VERSION="$INPUT_VERSION"
-          DIST_TAG="$INPUT_DIST_TAG"
-
-          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]; then
-            echo "::error::Invalid version: $VERSION"
-            exit 1
-          fi
-
-          if [ -n "$DIST_TAG" ] && ! [[ "$DIST_TAG" =~ ^[a-z][a-z0-9-]*$ ]]; then
-            echo "::error::Invalid dist_tag: $DIST_TAG"
-            exit 1
-          fi
-
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "dist_tag=$DIST_TAG" >> "$GITHUB_OUTPUT"
-
-      - name: Check if already published
-        id: check
-        env:
-          VERSION: ${{ steps.validate.outputs.version }}
-        run: |
-          OC_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/oh-my-opencode-${{ matrix.platform }}/${VERSION}")
-
-          if [ "$OC_STATUS" = "200" ]; then
-            echo "skip_all=true" >> "$GITHUB_OUTPUT"
-            echo "✓ oh-my-opencode-${{ matrix.platform }}@${VERSION} already published"
-          else
-            echo "skip_all=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Download artifact
-        id: download
-        if: steps.check.outputs.skip_all != 'true'
-        # A missing payload is decided by the next step with a clear reason, not by an opaque download error.
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          name: binary-${{ matrix.platform }}
-          path: payload
-
-      - name: Require this platform's smoked payload
-        if: steps.check.outputs.skip_all != 'true'
-        env:
-          PLATFORM: ${{ matrix.platform }}
-        run: |
-          if [ -f "payload/binary-$PLATFORM.tar.gz" ] || [ -f "payload/binary-$PLATFORM.zip" ]; then
-            echo "$PLATFORM: payload present, its release-binary smoke passed in this run"
-          else
-            echo "::error::$PLATFORM is not published: its npm payload was never uploaded, because this platform's release-binary smoke did not pass in this run"
-            exit 1
-          fi
-
-      - name: Extract artifact
-        if: steps.check.outputs.skip_all != 'true' && steps.download.outcome == 'success'
-        env:
-          PLATFORM: ${{ matrix.platform }}
-          VERSION: ${{ steps.validate.outputs.version }}
-        run: |
-          set -euo pipefail
-          package="packages/oh-my-opencode-$PLATFORM"
-          stage=$(mktemp -d)
-          trap 'rm -rf "$stage"' EXIT
-          if [[ "$PLATFORM" == windows-* ]]; then
-            unzip "payload/binary-$PLATFORM.zip" 'bin/*' -d "$stage"
-          else
-            tar -xzf "payload/binary-$PLATFORM.tar.gz" -C "$stage" bin/
-          fi
-          test -s "$stage/bin/oh-my-opencode.js"
-          test -z "$(find "$stage/bin" ! -type f ! -type d -print -quit)"
-          mv "$stage/bin" "$package/bin"
-          cd "$package"
-          jq --arg v "$VERSION" '.version = $v' package.json > tmp.json && mv tmp.json package.json
-
+          bun-version: "1.5.0"
+          no-cache: true
+      - name: Generate platform launchers from the release checkout
+        run: bun script/build-binaries.ts
+      - *validate-release-inputs
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.check.outputs.skip_all != 'true' && steps.download.outcome == 'success'
         with:
           node-version: "24"
           package-manager-cache: false
-          registry-url: "https://registry.npmjs.org"
-
-      - name: Upgrade npm for trusted publishing (>=11.5.1)
-        if: steps.check.outputs.skip_all != 'true' && steps.download.outcome == 'success'
-        run: npm install -g npm@11.18.0
-
-      - name: Strip token auth from .npmrc to force OIDC
-        if: steps.check.outputs.skip_all != 'true' && steps.download.outcome == 'success'
-        run: |
-          for f in .npmrc "$HOME/.npmrc"; do
-            if [ -f "$f" ]; then
-              sed -i.bak '/_authToken/d' "$f"
-              rm -f "$f.bak"
-              echo "Cleaned $f"
-            fi
-          done
-
-      # A failed publish must fail the job (no continue-on-error), or `gh run rerun --failed` never retries it and
-      # publish-main only finds the gap at its registry check. release_npm_publish retries a Sigstore transparency-log
-      # failure (a 5xx, or the 409 of a re-sent entry) with a fresh provenance signature; nothing is ever published
-      # unsigned (#16573).
-      - name: Publish oh-my-opencode-${{ matrix.platform }}
-        if: steps.check.outputs.skip_all != 'true' && steps.download.outcome == 'success'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: binary-*
+          merge-multiple: false
+          path: payloads
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.sign-keychain-helper.outputs.keychain_id || needs.operator-darwin.outputs.keychain_id || '0' }}
+          path: signed
+          merge-multiple: true
+      - name: Verify the signed archive
         env:
-          DIST_TAG: ${{ steps.validate.outputs.dist_tag }}
+          KEYCHAIN_SHA256: ${{ needs.sign-keychain-helper.outputs.keychain_sha256 || needs.operator-darwin.outputs.keychain_sha256 }}
         run: |
-          cd "packages/oh-my-opencode-${{ matrix.platform }}"
-          source "$GITHUB_WORKSPACE/.github/scripts/release-npm-publish.sh"
-          export NPM_CONFIG_PROVENANCE=true
-          release_npm_publish --ignore-scripts --access public --loglevel verbose --provenance --tag "${DIST_TAG:-latest}"
-        timeout-minutes: 15
+          set -euo pipefail
+          [[ "$KEYCHAIN_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  %s\n' "$KEYCHAIN_SHA256" signed/omo-keychain.tar.gz | shasum -a 256 -c -
+      - name: Verify platform archive digests
+        env:
+          BUILD_DIGESTS: ${{ toJSON(needs.build.outputs) }}
+          DARWIN_DIGESTS: ${{ toJSON(needs.build-darwin.outputs) }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for archive in payloads/binary-*/*; do
+            platform=$(basename "$(dirname "$archive")")
+            platform=${platform#binary-}
+            records=$BUILD_DIGESTS
+            if [[ "$platform" == darwin-* ]]; then records=$DARWIN_DIGESTS; fi
+            sum=$(jq -er --arg key "payload-$platform" '.[$key]' <<< "$records")
+            [[ "$sum" =~ ^[0-9a-f]{64}$ ]]
+            echo "$sum  $archive" | sha256sum -c -
+          done
+      - name: Pack smoked platform packages
+        id: pack
+        env:
+          PLATFORMS: darwin-arm64 darwin-x64 darwin-x64-baseline linux-x64 linux-x64-baseline linux-arm64 linux-x64-musl linux-x64-musl-baseline linux-arm64-musl windows-x64 windows-x64-baseline windows-arm64
+          VERSION: ${{ steps.validate.outputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          ARM64_SMOKE_RESULT: ${{ needs.smoke-linux-arm64.result }}
+          DARWIN_ATTEST_RESULT: ${{ needs.attest-darwin.result }}
+          DARWIN_SMOKE_RESULT: ${{ needs.darwin-smoke.result }}
+          OPERATOR_DARWIN: ${{ inputs.operator_darwin_artifacts }}
+        run: |
+          set -euo pipefail
+          source .github/scripts/release-npm-publish.sh
+          blocked=false
+          for platform in $PLATFORMS; do
+            name="oh-my-opencode-$platform"
+            if [ "$DRY_RUN" != true ]; then
+              status=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/$name/$VERSION")
+              case "$status" in
+                200) echo "$name@$VERSION already published"; continue ;;
+                404) ;;
+                *) echo "::error::Registry lookup failed for $name@$VERSION (HTTP $status)"; exit 1 ;;
+              esac
+            fi
+            if [[ "$platform" == linux-arm64* && "$ARM64_SMOKE_RESULT" != success ]]; then
+              echo "::error::$platform is not published: the linux-arm64 release-binary smoke finished with '$ARM64_SMOKE_RESULT'"
+              blocked=true
+              continue
+            fi
+            if [[ "$platform" == darwin-* && -z "$OPERATOR_DARWIN" && "$DARWIN_SMOKE_RESULT" != success ]]; then
+              echo "::error::$platform is not published: the signed darwin smoke finished with '$DARWIN_SMOKE_RESULT'"
+              blocked=true
+              continue
+            fi
+            if [[ "$platform" == darwin-* && -z "$OPERATOR_DARWIN" && "$DARWIN_ATTEST_RESULT" != success ]]; then
+              echo "::error::$platform is not published: Darwin attestation finished with '$DARWIN_ATTEST_RESULT'"
+              blocked=true
+              continue
+            fi
+            archive="payloads/binary-$platform/binary-$platform.tar.gz"
+            if [[ "$platform" == windows-* ]]; then archive="payloads/binary-$platform/binary-$platform.zip"; fi
+            if [ ! -f "$archive" ]; then
+              echo "::error::$platform is not published: its payload is missing or its release-binary smoke did not pass in this run"
+              blocked=true
+              continue
+            fi
+            dir="packages/$name"
+            launcher="bin/oh-my-opencode.js"
+            test -s "$dir/$launcher"
+            if [[ "$platform" == windows-* ]]; then
+              unzip -p "$archive" "$launcher" | cmp - "$dir/$launcher"
+            else
+              tar -xOf "$archive" "$launcher" | cmp - "$dir/$launcher"
+            fi
+            if [[ "$platform" == darwin-* ]]; then
+              tar -xOf signed/omo-keychain.tar.gz omo-keychain > "$dir/bin/omo-keychain"
+              test -s "$dir/bin/omo-keychain"
+              chmod 755 "$dir/bin/omo-keychain"
+              tar -xOf "$archive" bin/omo-keychain | cmp - "$dir/bin/omo-keychain"
+            fi
+            jq --arg v "$VERSION" '.version = $v' "$dir/package.json" > stamped.json
+            mv stamped.json "$dir/package.json"
+            (cd "$dir" && release_pack "$name" "$VERSION")
+          done
+          release_manifest
+          mv "$RUNNER_TEMP/npm-upload" platform-upload
+          # A partial manifest still reaches the uploader. Fail this job too so reruns rebuild the missing legs.
+          test "$blocked" = false
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: artifact
+        if: ${{ !cancelled() && steps.pack.outputs.manifest != '' }}
+        with:
+          name: npm-platform-upload
+          path: platform-upload
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+      - name: Write job summary
+        if: always()
+        run: |
+          echo "## Platform package preparation (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "Only smoked payloads enter the SHA-256 manifest. Check any missing platform in the pack log." >> "$GITHUB_STEP_SUMMARY"
 
+  publish:
+    outputs:
+      integrity: ${{ steps.upload.outputs.integrity }}
+    needs: [shipped-runner-guard, pack-platform, darwin-smoke, attest-darwin]
+    if: >-
+      needs.shipped-runner-guard.result == 'success' &&
+      always() && !cancelled() &&
+      github.repository == 'code-yeongyu/oh-my-openagent' &&
+      github.event_name == 'workflow_dispatch' && !inputs.dry_run &&
+      inputs.prepared_release_sha != '' &&
+      (needs.pack-platform.result == 'success' || needs.pack-platform.outputs.manifest != '') &&
+      (inputs.operator_darwin_artifacts != '' || needs.attest-darwin.result == 'success')
+    permissions:
+      id-token: write
+    env:
+      npm_config_ignore_scripts: "true"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - &upload-node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - &download-platform
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-platform-upload
+          path: ./upload
+      - name: Publish oh-my-opencode platform packages
+        id: upload
+        env:
+          MANIFEST: ${{ needs.pack-platform.outputs.manifest }}
+          DIST_TAG: ${{ inputs.dist_tag }}
+          VERSION: ${{ inputs.version }}
+          UPLOAD_GROUP: platform
+        run: |
+          set -euo pipefail
+          echo '6629d82edb1f47d17e9ee81b0740ee21db055dd59007275baca6a4b5181d7eab  upload/release-npm-publish.sh' | sha256sum -c -
+          source 'upload/release-npm-publish.sh'
+          release_prepare_upload
+          missing=false
+          for name in $(release_packages); do
+            status=0
+            release_npm_publish --packed "$name" "$VERSION" "${DIST_TAG:-latest}" || status=$?
+            case "$status" in
+              0) ;;
+              42) missing=true ;;
+              *) exit "$status" ;;
+            esac
+          done
+          test "$missing" = false
+          release_finish_upload
       - name: Write job summary
         if: always()
         env:
           JOB_SUMMARY_DIST_TAG: ${{ inputs.dist_tag || 'latest' }}
         run: |
           {
-            echo "## Platform publish (${{ matrix.platform }})"
-            echo
-            echo "| Field | Value |"
-            echo "| --- | --- |"
-            echo "| Result | \`${{ job.status }}\` |"
-            echo "| Workflow | \`${{ github.workflow }}\` |"
-            echo "| Platform | \`${{ matrix.platform }}\` |"
-            echo "| Dist tag | \`$JOB_SUMMARY_DIST_TAG\` |"
-            echo
-            echo "### What this job checks"
-            echo
-            echo "- Rechecks whether platform packages are already published."
-            echo "- Downloads the matching build artifact only when needed."
-            echo "- Publishes the oh-my-opencode platform package with trusted publishing."
-            echo
-            echo "### If this fails"
-            echo
-            echo "Check artifact download status, npm trusted publishing, and the package-specific publish log."
+            echo "## Platform publish (${{ job.status }})"
+            echo "Dist tag: \`$JOB_SUMMARY_DIST_TAG\`"
+            echo "Check the checksum and npm provenance logs for the failed package."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # A direct dispatch has no parent registry wait. The reusable path returns its records to publish.yml.
+  standalone-ready:
+    needs: [release-pool, publish]
+    if: >-
+      !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent' &&
+      github.event_name == 'workflow_dispatch' && inputs.release_pool == '' &&
+      !inputs.dry_run && needs.publish.result == 'success'
+    runs-on: ${{ needs.release-pool.outputs.small }}
+    permissions:
+      contents: read
+    timeout-minutes: 105
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: script/wait-registry-versions.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Wait for standalone uploads
+        env:
+          PLATFORM_INTEGRITY: ${{ needs.publish.outputs.integrity }}
+          REGISTRY_WAIT_BUDGET_SECONDS: "5400"
+        run: |
+          set -euo pipefail
+          specs=$(jq -r '.[] | .name + "@" + .version' <<< "$PLATFORM_INTEGRITY")
+          if [ -n "$specs" ]; then
+            mapfile -t packages <<< "$specs"
+            node script/wait-registry-versions.mjs "${packages[@]}"
+          fi
+      - name: Write job summary
+        if: always()
+        run: echo "Standalone platform registry readiness (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
+
+  verify-platform-upload:
+    needs: [pack-platform, darwin-smoke, standalone-ready, publish]
+    if: >-
+      always() && !cancelled() &&
+      github.repository == 'code-yeongyu/oh-my-openagent' &&
+      github.event_name == 'workflow_dispatch' && (inputs.dry_run || (inputs.release_pool == '' && needs.publish.result == 'success')) &&
+      (needs.pack-platform.result == 'success' || needs.pack-platform.outputs.manifest != '')
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *upload-node
+      - *download-platform
+      - name: Verify platform packages without publishing
+        env:
+          MANIFEST: ${{ needs.pack-platform.outputs.manifest }}
+          DIST_TAG: ${{ inputs.dist_tag }}
+          VERSION: ${{ inputs.version }}
+          UPLOAD_GROUP: platform
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          echo '6629d82edb1f47d17e9ee81b0740ee21db055dd59007275baca6a4b5181d7eab  upload/release-npm-publish.sh' | sha256sum -c -
+          source 'upload/release-npm-publish.sh'
+          if [ "${DRY_RUN:-}" = true ]; then
+            release_verify --all
+          else
+            release_verify
+          fi
+      - name: Check standalone npm integrity
+        if: inputs.dry_run != true
+        env:
+          READBACK_GROUPS: platform
+          VERSION: ${{ inputs.version }}
+          MAIN_INTEGRITY: '[]'
+          WRAPPER_INTEGRITY: '[]'
+          PLATFORM_INTEGRITY: ${{ needs.publish.outputs.integrity }}
+        run: |
+          set -euo pipefail
+          source 'upload/release-npm-publish.sh'
+          release_readback
+      - name: Write job summary
+        if: always()
+        run: |
+          echo "## Platform upload verification (${{ job.status }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "Verified the platform handoff without a publishing identity." >> "$GITHUB_STEP_SUMMARY"
 
   # =============================================================================
   # Job 3: Smoke linux-arm64 release binaries on a native arm64 runner
@@ -2024,11 +2661,11 @@ jobs:
     if: always() && !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
-    permissions:
-      contents: read
     defaults:
       run:
         shell: bash
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -2041,44 +2678,21 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Check release assets
-        id: release-assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
-        run: |
-          for LEG in linux-arm64 linux-arm64-musl; do
-            if ASSET_NAMES="$(gh release view "v${VERSION}" --json assets --jq '.assets[].name' 2>/dev/null)"; then
-              if grep -Fxq "omo-${LEG}" <<<"$ASSET_NAMES"; then
-                echo "${LEG//-/_}_exists=true" >> "$GITHUB_OUTPUT"
-                echo "✓ release asset omo-${LEG} already exists on v${VERSION}"
-                continue
-              fi
-            fi
-            echo "${LEG//-/_}_exists=false" >> "$GITHUB_OUTPUT"
-            echo "→ release asset omo-${LEG} missing on v${VERSION}; smoking it"
-          done
-
       - name: Download linux-arm64 release binary artifact
-        if: steps.release-assets.outputs.linux_arm64_exists != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-binary-linux-arm64
           path: .omo/release-binaries
 
       - name: Download linux-arm64-musl release binary artifact
-        if: steps.release-assets.outputs.linux_arm64_musl_exists != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-binary-linux-arm64-musl
           path: .omo/release-binaries
 
       - name: Smoke linux-arm64 binaries
-        if: steps.release-assets.outputs.linux_arm64_exists != 'true' || steps.release-assets.outputs.linux_arm64_musl_exists != 'true'
         env:
           OMO_AI_VERSION: ${{ inputs.omo_ai_version }}
-          GLIBC_EXISTS: ${{ steps.release-assets.outputs.linux_arm64_exists }}
-          MUSL_EXISTS: ${{ steps.release-assets.outputs.linux_arm64_musl_exists }}
         run: |
           set -euo pipefail
           ENGINE_PIN="$(jq -r '.dependencies["@code-yeongyu/senpi"]' packages/omo-native/package.json)"
@@ -2099,30 +2713,26 @@ jobs:
             export OMO_CODING_AGENT_DIR="${SMOKE_ROOT}/agent"
           }
 
-          if [ "$GLIBC_EXISTS" != "true" ]; then
-            # Native arm64 exec (glibc).
-            chmod +x .omo/release-binaries/omo-linux-arm64
-            isolate
-            actual="$(.omo/release-binaries/omo-linux-arm64 --version)"
-            case "$actual" in
-              "${EXPECTED_VERSION_LINE}"*")") ;;
-              *)
-                echo "version mismatch for omo-linux-arm64: expected '${EXPECTED_VERSION_LINE}...)', got '${actual}'"
-                exit 1
-                ;;
-            esac
-            test -f "${HOME}/.omo/binary-runtime/${OMO_AI_VERSION}/omo"
-            bun script/qa/omo-native-eval-smoke.mjs .omo/release-binaries/omo-linux-arm64
-          fi
+          # Native arm64 exec (glibc).
+          chmod +x .omo/release-binaries/omo-linux-arm64
+          isolate
+          actual="$(.omo/release-binaries/omo-linux-arm64 --version)"
+          case "$actual" in
+            "${EXPECTED_VERSION_LINE}"*")") ;;
+            *)
+              echo "version mismatch for omo-linux-arm64: expected '${EXPECTED_VERSION_LINE}...)', got '${actual}'"
+              exit 1
+              ;;
+          esac
+          test -f "${HOME}/.omo/binary-runtime/${OMO_AI_VERSION}/omo"
+          bun script/qa/omo-native-eval-smoke.mjs .omo/release-binaries/omo-linux-arm64
 
-          if [ "$MUSL_EXISTS" != "true" ]; then
-            # alpine container for the musl binary.
-            docker run --rm -v "${PWD}:/work" -w /work -e HOME=/tmp/omo-smoke-home \
-              alpine:3.21 sh -c "apk add --no-cache libstdc++ >/dev/null && chmod +x .omo/release-binaries/omo-linux-arm64-musl && .omo/release-binaries/omo-linux-arm64-musl --version" \
-              | grep -F "$EXPECTED_VERSION_LINE"
-            docker run --rm --init -v "${PWD}/..:/workspace" -w "/workspace/$(basename "$PWD")" \
-              alpine:3.21 sh -c "apk add --no-cache libstdc++ python3 nodejs procps >/dev/null && node script/qa/omo-native-eval-smoke.mjs .omo/release-binaries/omo-linux-arm64-musl"
-          fi
+          # alpine container for the musl binary.
+          docker run --rm -v "${PWD}:/work" -w /work -e HOME=/tmp/omo-smoke-home \
+            alpine:3.21 sh -c "apk add --no-cache libstdc++ >/dev/null && chmod +x .omo/release-binaries/omo-linux-arm64-musl && .omo/release-binaries/omo-linux-arm64-musl --version" \
+            | grep -F "$EXPECTED_VERSION_LINE"
+          docker run --rm --init -v "${PWD}/..:/workspace" -w "/workspace/$(basename "$PWD")" \
+            alpine:3.21 sh -c "apk add --no-cache libstdc++ python3 nodejs procps >/dev/null && node script/qa/omo-native-eval-smoke.mjs .omo/release-binaries/omo-linux-arm64-musl"
 
       - name: Write job summary
         if: always()

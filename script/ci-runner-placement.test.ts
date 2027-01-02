@@ -5,7 +5,7 @@
 //
 // 1. Fork safety: no event a fork can cause (a fork pull request, a fork's own push/dispatch/schedule, and every
 //    workflow_run / pull_request_target / issues / issue_comment run) resolves any job to a dedicated runner.
-// 2. Routine public jobs stay hosted. Dedicated Linux is reserved for release CI and release builds.
+// 2. Routine public jobs stay hosted. Dedicated Linux is reserved for release CI and keyless release work.
 // 3. Keys stay on minimal hosted jobs: a job that reads a repository secret (signing, publish, deploy, write tokens)
 //    runs on a literal GitHub-hosted `ubuntu-*` label and has no install, build or test step. The few that cannot are
 //    listed with the reason; KEY_JOB_PENDING is the shrink-only list the release lane (#16569) empties.
@@ -135,12 +135,21 @@ function events(trigger: string): Event[] {
     case "workflow_dispatch":
     case "schedule":
       return [
-        { name: trigger, trusted: true, switchTrusted: true, github: base(trigger, REPOSITORY) },
+        {
+          name: trigger,
+          trusted: true,
+          switchTrusted: true,
+          github: base(trigger, REPOSITORY, { ref_type: "branch", ref_name: "dev" }),
+        },
         {
           name: `${trigger} on release-ci/`,
           trusted: true,
           switchTrusted: true,
-          github: base(trigger, REPOSITORY, { ref: `refs/heads/release-ci/${"a".repeat(40)}-1-1` }),
+          github: base(trigger, REPOSITORY, {
+            ref: `refs/heads/release-ci/${"a".repeat(40)}-1-1`,
+            ref_type: "branch",
+            ref_name: `release-ci/${"a".repeat(40)}-1-1`,
+          }),
         },
         { name: `a fork's own ${trigger}`, trusted: false, switchTrusted: false, github: base(trigger, FORK) },
       ]
@@ -193,13 +202,30 @@ const WITHIN_CAP: Json = { macos_cap: { outputs: { within_cap: "true" } } }
 const CAP_REACHED: Json = { macos_cap: { outputs: { within_cap: "false" } } }
 
 /** needs.<job>.outputs for each variant of ci.yml's selection flags; runner outputs are evaluated from the workflow. */
-function needsVariants(workflow: Workflow, github: Json, vars: Json = {}, steps: Json = WITHIN_CAP): unknown[] {
+function needsVariants(workflow: Workflow, github: Json, vars: Json = {}, steps: Json = WITHIN_CAP) {
   return ["true", "false"].map((flag) => {
+    const pool = flag === "true" ? "instabox" : "hosted"
+    const releaseSteps = {
+      choose: {
+        outputs: {
+          small: pool === "instabox" ? "instabox-small" : "ubuntu-24.04",
+          large: pool === "instabox" ? "instabox-large" : "ubuntu-24.04",
+        },
+      },
+    }
     const outputs = (name: string) => {
-      const declared = workflow.jobs?.[name]?.["outputs"]
+      const job = workflow.jobs?.[name]
+      const declared =
+        job?.uses === "./.github/workflows/release-pool.yml"
+          ? workflows.get("release-pool.yml")?.jobs?.select?.outputs
+          : job?.outputs
       const values: Json = {}
       if (isRecord(declared))
         for (const [key, expression] of Object.entries(declared)) {
+          if (name === "release-pool" && ["small", "large"].includes(key)) {
+            values[key] = evaluate(expression, { github, steps: releaseSteps })
+            continue
+          }
           if (!/_runner$/.test(key)) continue
           values[key] = evaluate(expression, {
             github,
@@ -209,7 +235,8 @@ function needsVariants(workflow: Workflow, github: Json, vars: Json = {}, steps:
         }
       return new Proxy(values, { get: (target, key) => (key in target ? Reflect.get(target, key) : flag) })
     }
-    return new Proxy({}, { get: (_target, name) => ({ result: "success", outputs: outputs(String(name)) }) })
+    const needs = new Proxy({}, { get: (_target, name) => ({ result: "success", outputs: outputs(String(name)) }) })
+    return { needs, inputs: { release_pool: pool } }
   })
 }
 
@@ -261,6 +288,7 @@ function topLevelConjuncts(condition: string): string[] {
     else if (quoted) continue
     else if (char === "(") depth += 1
     else if (char === ")") depth -= 1
+    else if (depth === 0 && char === "|" && body[index + 1] === "|") return [body.trim()]
     else if (depth === 0 && char === "&" && body[index + 1] === "&") {
       parts.push(body.slice(start, index))
       start = index + 2
@@ -282,10 +310,10 @@ function resolve(
 ): string[] {
   const found = new Set<string>()
   if (skipped(workflow, job, github, trusted)) return []
-  for (const needs of needsVariants(workflow, github, vars, steps)) {
-    for (const matrix of matrixLegs(job, { github, needs })) {
+  for (const { needs, inputs } of needsVariants(workflow, github, vars, steps)) {
+    for (const matrix of matrixLegs(job, { github, needs, inputs })) {
       const runsOn = job["runs-on"]
-      const value = isExpression(runsOn) ? evaluate(runsOn, { github, needs, matrix, vars }) : runsOn
+      const value = isExpression(runsOn) ? evaluate(runsOn, { github, needs, matrix, vars, inputs }) : runsOn
       const parsed = typeof value === "string" && value.startsWith("[") ? JSON.parse(value) : value
       for (const label of labelsOf(parsed)) found.add(label)
     }
@@ -308,7 +336,9 @@ function placements(workflows: Map<string, Workflow>, vars: Json = {}): Placemen
     for (const [name, job] of Object.entries(workflow.jobs ?? {})) {
       if (job["uses"] !== undefined) continue
       for (const trigger of triggers(workflow))
-        for (const event of events(trigger))
+        for (const event of events(
+          file === "release-pool.yml" && trigger === "workflow_call" ? "workflow_dispatch" : trigger,
+        ))
           for (const label of resolve(workflow, job, event.github, event.trusted, vars))
             out.push({ id: `${file}/${name}`, event, label })
     }
@@ -330,9 +360,10 @@ const MACOS =
   "macOS: hosted; the OMO_MACOS_RUNNER switch covers ci.yml's compute legs only, where the start watchdog runs (#16412)"
 const RELEASE_LANE =
   "release path: placed by the omo-release lane (#16569); hosted keeps npm provenance (OIDC) and publish keys"
-const DARWIN_REBUILD = "Darwin provenance requires GitHub-hosted runners throughout the rebuild"
-const RELEASE_KEYLESS =
-  "keyless half of a release job split from its key job (#16569): publish.yml also runs on workflow_run, which a fork's CI run can start, so the file names no dedicated runner"
+const RELEASE_PACK = "release builds, npm packaging and checksums run on fresh GitHub-hosted runners (#18204)"
+const RELEASE_FALLBACK = "keyless release work uses hosted Ubuntu if the InstaBox probe misses its deadline (#18204)"
+const RELEASE_SELECTOR = "the hosted selector can choose fallback even when no InstaBox runner starts (#18204)"
+const RELEASE_DRY_RUN = "exercise the hosted upload checks without publishing credentials (#18204)"
 const PR_EVENT_SIGNAL =
   "no checkout and no compute (two echo steps) on every pull request event, labels included; a machine start per event buys nothing"
 const FORK_DATA_BOOKKEEPING =
@@ -475,12 +506,23 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "git-job-helper.yml/windows-helper windows-latest": WINDOWS,
   "pr-automation-signal.yml/signal ubuntu-latest": PR_EVENT_SIGNAL,
   "pr-automation.yml/automation ubuntu-26.04": FORK_DATA_BOOKKEEPING,
+  "publish-platform.yml/attest-darwin ubuntu-24.04": RELEASE_LANE,
   "publish-platform.yml/build windows-latest": WINDOWS,
+  "publish-platform.yml/build ubuntu-24.04": RELEASE_FALLBACK,
+  "publish-platform.yml/build-darwin ubuntu-24.04": RELEASE_PACK,
+  "publish-platform.yml/darwin-helpers macos-26": RELEASE_PACK,
+  "publish-platform.yml/desktop-engine-darwin macos-26": RELEASE_PACK,
+  "publish-platform.yml/instabox-start-watch ubuntu-24.04": RELEASE_LANE,
+  "publish.yml/shipped-runner-guard ubuntu-24.04": RELEASE_LANE,
+  "publish-platform.yml/shipped-runner-guard ubuntu-24.04": RELEASE_LANE,
+  "publish-platform.yml/pack-platform ubuntu-24.04": RELEASE_PACK,
+  "publish-platform.yml/standalone-ready ubuntu-24.04": RELEASE_FALLBACK,
+  "release-pool.yml/select ubuntu-24.04": RELEASE_SELECTOR,
+  "publish-platform.yml/verify-platform-upload ubuntu-24.04": RELEASE_DRY_RUN,
   "publish-platform.yml/desktop-engine ubuntu-22.04": PINNED_UBUNTU_2204,
   "publish-platform.yml/desktop-engine ubuntu-22.04-arm": ARM64,
   "publish-platform.yml/desktop-engine windows-11-arm": WINDOWS,
   "publish-platform.yml/desktop-engine windows-latest": WINDOWS,
-  "publish-platform.yml/instabox-start-watch ubuntu-24.04": RELEASE_LANE,
   "publish-platform.yml/operator-darwin ubuntu-24.04": RELEASE_LANE,
   "publish-platform.yml/publish ubuntu-24.04": RELEASE_LANE,
   "publish-platform.yml/smoke-linux-arm64 ubuntu-24.04-arm": ARM64,
@@ -488,27 +530,34 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "publish.yml/beta-from-green-dev ubuntu-24.04": RELEASE_LANE,
   "publish.yml/beta-pick ubuntu-24.04": RELEASE_LANE,
   "publish.yml/dispatch-provenance-safe-publish ubuntu-24.04": RELEASE_LANE,
+  "publish.yml/dry-pack ubuntu-24.04": RELEASE_PACK,
+  "publish.yml/dry-verify ubuntu-24.04": RELEASE_DRY_RUN,
   "publish.yml/emergency-verify ubuntu-24.04": RELEASE_LANE,
+  "publish.yml/omo-ai-readiness ubuntu-24.04": RELEASE_FALLBACK,
+  "publish.yml/pack-main ubuntu-24.04": RELEASE_PACK,
+  "publish.yml/pack-main-early ubuntu-24.04": RELEASE_PACK,
+  "publish.yml/platform-ready ubuntu-24.04": RELEASE_FALLBACK,
+  "publish.yml/wrapper-ready ubuntu-24.04": RELEASE_FALLBACK,
   "publish.yml/gate-reuse ubuntu-24.04": RELEASE_LANE,
-  "publish.yml/generate-release-state ubuntu-24.04": RELEASE_KEYLESS,
-  "publish.yml/release-build ubuntu-24.04": RELEASE_KEYLESS,
+  "publish.yml/generate-release-state ubuntu-24.04": RELEASE_PACK,
+  "publish.yml/release-build ubuntu-24.04": RELEASE_PACK,
   "publish.yml/land-release-state ubuntu-24.04": RELEASE_LANE,
   "publish.yml/landing-alert ubuntu-24.04": RELEASE_LANE,
   "publish.yml/pin-ci ubuntu-24.04": RELEASE_LANE,
   "publish.yml/publish-main ubuntu-24.04": RELEASE_LANE,
-  "publish.yml/post-publish-verify ubuntu-24.04": RELEASE_KEYLESS,
+  "publish.yml/post-publish-verify ubuntu-24.04": RELEASE_FALLBACK,
   "publish.yml/publish-wrapper ubuntu-24.04": RELEASE_LANE,
-  "publish.yml/registry-wait ubuntu-24.04": RELEASE_LANE,
+  "publish.yml/registry-wait ubuntu-24.04": RELEASE_FALLBACK,
   "publish.yml/release-announce-recovery ubuntu-24.04": RELEASE_LANE,
   "publish.yml/release-metadata ubuntu-24.04": RELEASE_LANE,
   "publish.yml/tag-prepared-source ubuntu-24.04": RELEASE_LANE,
   "publish.yml/unpin-ci ubuntu-24.04": RELEASE_LANE,
   "publish.yml/verify-exact-pinned-stamp ubuntu-24.04": RELEASE_LANE,
-  "rebuild-darwin-hosted.yml/attest ubuntu-24.04": DARWIN_REBUILD,
-  "rebuild-darwin-hosted.yml/build ubuntu-24.04": DARWIN_REBUILD,
-  "rebuild-darwin-hosted.yml/engine macos-26": DARWIN_REBUILD,
-  "rebuild-darwin-hosted.yml/helpers macos-26": DARWIN_REBUILD,
-  "rebuild-darwin-hosted.yml/validate ubuntu-24.04": DARWIN_REBUILD,
+  "rebuild-darwin-hosted.yml/attest ubuntu-24.04": RELEASE_PACK,
+  "rebuild-darwin-hosted.yml/build ubuntu-24.04": RELEASE_PACK,
+  "rebuild-darwin-hosted.yml/engine macos-26": RELEASE_PACK,
+  "rebuild-darwin-hosted.yml/helpers macos-26": RELEASE_PACK,
+  "rebuild-darwin-hosted.yml/validate ubuntu-24.04": RELEASE_PACK,
   "windows-flake-soak.yml/soak windows-latest": WINDOWS,
 }
 
@@ -599,7 +648,11 @@ describe("runner placement (#16412)", () => {
     const paid = all.filter(
       ({ id, event, label }) =>
         /^instabox-(small|medium|large)$/.test(label) &&
-        !id.startsWith("publish-platform.yml/") &&
+        !(
+          (/^publish(?:-platform)?\.yml\//.test(id) || id === "release-probe.yml/release-probe") &&
+          event.github.repository === REPOSITORY &&
+          event.github.event_name === "workflow_dispatch"
+        ) &&
         !(id.startsWith("ci.yml/") && event.name === "workflow_dispatch on release-ci/"),
     )
     expect([...new Set(paid.map(({ id }) => id))]).toEqual([])
@@ -610,9 +663,9 @@ describe("runner placement (#16412)", () => {
     expect(unknown.map(({ id, event, label }) => `${id} [${event.name}] -> ${label}`)).toEqual([])
   })
 
-  test("#then no fork pull request reaches a dedicated runner (security)", () => {
+  test("#then no pull request reaches a dedicated runner (security)", () => {
     const leaks = all.filter(
-      ({ event, label }) => !event.trusted && event.github["event_name"] === "pull_request" && DEDICATED.test(label),
+      ({ event, label }) => event.github["event_name"] === "pull_request" && DEDICATED.test(label),
     )
     expect(leaks.map(({ id, event, label }) => `${id} [${event.name}] -> ${label}`)).toEqual([])
   })
@@ -626,9 +679,46 @@ describe("runner placement (#16412)", () => {
     expect(leaks.map(({ id, event, label }) => `${id} [${event.name}] -> ${label}`)).toEqual([])
   })
 
-  test("#then a workflow a fork can start through workflow_run, pull_request_target or issue events names no dedicated runner", () => {
+  test("#then release jobs can select dedicated runners only on a dispatch in this repository", () => {
+    for (const file of ["publish.yml", "publish-platform.yml", "release-probe.yml"]) {
+      const workflow = workflows.get(file)
+      if (!workflow) throw new Error(file + " missing")
+      for (const [name, job] of Object.entries(workflow.jobs ?? {})) {
+        if (
+          !/instabox|self-hosted|e2b|blacksmith|needs\.release-pool\.outputs\./i.test(
+            JSON.stringify([job["runs-on"], job.strategy]),
+          )
+        )
+          continue
+        const guards = topLevelConjuncts(String(job["if"] ?? ""))
+        expect(guards, file + "/" + name).toContain(`github.repository == '${REPOSITORY}'`)
+        expect(guards, file + "/" + name).toContain("github.event_name == 'workflow_dispatch'")
+        for (const event of ["pull_request", ...UNTRUSTED_ONLY, "schedule", "push", "workflow_dispatch"].flatMap(
+          events,
+        )) {
+          if (event.trusted && event.github.event_name === "workflow_dispatch") continue
+          expect(resolve(workflow, job, event.github, event.trusted), file + "/" + name + " " + event.name).toEqual([])
+        }
+      }
+    }
+  })
+
+  test("#given a skipped prerequisite and a top-level OR #then always() can bypass the release guard", () => {
+    const guard = `github.repository == '${REPOSITORY}' && github.event_name == 'workflow_dispatch'`
+    const prerequisite = { if: guard, "runs-on": "ubuntu-24.04" }
+    const workflow = { jobs: { prerequisite } }
+    const job = { needs: "prerequisite", "runs-on": "instabox-small" }
+    const fork = pr(FORK, "someone")
+    expect(resolve(workflow, { ...job, if: `always() && ${guard}` }, fork, false)).toEqual([])
+    expect(resolve(workflow, { ...job, if: `${guard} || always()` }, fork, false)).toEqual(["instabox-small"])
+  })
+
+  test("#then other workflows a fork can start through workflow_run, pull_request_target or issue events name no dedicated runner", () => {
     const offenders = [...workflows]
-      .filter(([, workflow]) => triggers(workflow).some((trigger) => UNTRUSTED_ONLY.includes(trigger)))
+      .filter(
+        ([file, workflow]) =>
+          file !== "publish.yml" && triggers(workflow).some((trigger) => UNTRUSTED_ONLY.includes(trigger)),
+      )
       .filter(([file]) => /instabox|self-hosted|e2b|blacksmith/.test(readFileSync(new URL(file, DIR), "utf8")))
       .map(([file]) => file)
     expect(offenders).toEqual([])
@@ -659,7 +749,7 @@ describe("runner placement (#16412)", () => {
     expect({ unlisted, stale }).toEqual({ unlisted: [], stale: [] })
   })
 
-  test("#then every runner expression that can pick InstaBox for a pull request carries the one trust predicate", () => {
+  test("#then only the release dispatch expression can pick InstaBox in a pull request workflow", () => {
     const offenders: string[] = []
     for (const [file, workflow] of workflows) {
       if (!triggers(workflow).includes("pull_request")) continue
@@ -669,7 +759,7 @@ describe("runner placement (#16412)", () => {
           offenders.push(`${file}/${name}`)
       }
       for (const [key, expression] of Object.entries(workflow.jobs?.["ci-mode"]?.["outputs"] ?? {}))
-        if (/_runner$/.test(key) && /instabox-(?:small|medium|large)/.test(String(expression)))
+        if (/_runner$/.test(key) && /instabox-/.test(String(expression)))
           if (!String(expression).includes(RELEASE_CI)) offenders.push(`${file}/ci-mode.outputs.${key}`)
     }
     expect(offenders).toEqual([])
@@ -761,6 +851,10 @@ describe("macOS and Windows runner switches (#16412, #16742)", () => {
       expect({ vars, changed: changed(vars, (key) => untrusted.has(key)) }).toEqual({ vars, changed: [] })
   })
 
+  test("#then even a formerly allowed switch changes no runner for any event", () => {
+    for (const vars of variants) expect(changed(vars, () => true)).toEqual([])
+  })
+
   test("#then a value off the allow-list changes nothing anywhere", () => {
     for (const bogus of ["self-hosted", "ubuntu-latest", "instabox-large", "macos-latest; echo"])
       expect(changed({ OMO_MACOS_RUNNER: bogus, OMO_WINDOWS_RUNNER: bogus }, () => true)).toEqual([])
@@ -787,20 +881,16 @@ describe("macOS and Windows runner switches (#16412, #16742)", () => {
   test.each([
     ["instabox-macos", ["macos-combined-1", "macos-combined-2", "macos-combined-3", "native-binary-parity"]],
     ["blacksmith-6vcpu-macos-15", ["macos-combined-1", "native-binary-parity"]],
-  ] as const)(
-    "#given OMO_MACOS_RUNNER=%s #then ci.yml's macOS legs honor the team PR switch and keep pushes off InstaBox",
-    (label, jobs) => {
+  ] as const)("#given OMO_MACOS_RUNNER=%s #then pushes and team PRs stay on hosted macOS", (label, jobs) => {
+    for (const github of [push, ownPr, agentPr])
       for (const name of jobs) {
-        const labels = labelsOfJob(name, push, { OMO_MACOS_RUNNER: label })
-        if (label === "instabox-macos") expect(labels).not.toContain(label)
-        else expect(labels).toContain(label)
+        const labels = labelsOfJob(name, github, { OMO_MACOS_RUNNER: label })
+        expect(labels).not.toContain(label)
+        expect(labels).toContain(name === "native-binary-parity" ? "macos-15" : "macos-latest")
       }
-      for (const github of [ownPr, agentPr])
-        for (const name of jobs) expect(labelsOfJob(name, github, { OMO_MACOS_RUNNER: label })).toContain(label)
-    },
-  )
+  })
 
-  test("#given OMO_WINDOWS_RUNNER #then ci.yml's Windows legs take it for a push and for our own pull request", () => {
+  test("#given OMO_WINDOWS_RUNNER #then ci.yml's Windows legs stay hosted for a push and for our own pull request", () => {
     const label = "blacksmith-8vcpu-windows-2025"
     for (const github of [push, ownPr, agentPr])
       for (const name of [
@@ -811,21 +901,21 @@ describe("macOS and Windows runner switches (#16412, #16742)", () => {
         "native-binary-parity",
       ]) {
         const labels = labelsOfJob(name, github, { OMO_WINDOWS_RUNNER: label })
-        expect(labels).toContain(label)
-        expect(labels).not.toContain("windows-latest")
+        expect(labels).not.toContain(label)
+        expect(labels).toContain("windows-latest")
       }
   })
 
-  test("#given instabox-macos #then a re-run (run_attempt > 1) routes macOS to hosted, and a Blacksmith label stays", () => {
+  test("#given instabox-macos #then a re-run (run_attempt > 1) routes macOS to hosted, even with a Blacksmith override", () => {
     const rerun = { ...ownPr, run_attempt: "2" }
     expect(labelsOfJob("macos-combined-1", rerun, { OMO_MACOS_RUNNER: "instabox-macos" })).toEqual(["macos-latest"])
     expect(labelsOfJob("native-binary-parity", rerun, { OMO_MACOS_RUNNER: "instabox-macos" })).toContain("macos-15")
     expect(labelsOfJob("macos-combined-1", rerun, { OMO_MACOS_RUNNER: "blacksmith-6vcpu-macos-15" })).toEqual([
-      "blacksmith-6vcpu-macos-15",
+      "macos-latest",
     ])
   })
 
-  test("#given instabox-macos #when the spend cap is reached or unknown #then every macOS leg is hosted, and a Blacksmith label stays (#16672, #16742)", () => {
+  test("#given instabox-macos #when the spend cap is reached or unknown #then every macOS leg is hosted, even with a Blacksmith override (#16672, #16742)", () => {
     const instabox = { OMO_MACOS_RUNNER: "instabox-macos" }
     const unknown: Json = {}
     for (const steps of [CAP_REACHED, unknown])
@@ -838,7 +928,7 @@ describe("macOS and Windows runner switches (#16412, #16742)", () => {
       }
     expect(
       labelsOfJob("macos-combined-1", push, { OMO_MACOS_RUNNER: "blacksmith-6vcpu-macos-15" }, CAP_REACHED),
-    ).toEqual(["blacksmith-6vcpu-macos-15"])
+    ).toEqual(["macos-latest"])
   })
 
   test("#then a release's own CI keeps instabox-macos whatever the switch or the spend cap says (#16569)", () => {

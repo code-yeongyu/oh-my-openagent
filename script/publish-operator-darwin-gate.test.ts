@@ -57,8 +57,8 @@ const GH_STUB = [
   "gh() {",
   '  printf "%s\\n" "$*" >> "$GH_CALLS"',
   '  [ -n "$PERMISSION_API_DOWN" ] && return 1',
-  '  local login="${2#*/collaborators/}"; login="${login%/permission}"',
-  '  local entry; for entry in $ROLES; do [ "${entry%%=*}" = "$login" ] && { printf "%s\\n" "${entry#*=}"; return 0; }; done',
+  `  local login="\${2#*/collaborators/}"; login="\${login%/permission}"`,
+  `  local entry; for entry in $ROLES; do [ "\${entry%%=*}" = "$login" ] && { printf "%s\\n" "\${entry#*=}"; return 0; }; done`,
   '  printf "none\\n"',
   "}",
   "",
@@ -88,7 +88,7 @@ function gate(dispatch: Gate) {
     script,
     GH_STUB +
       stepRun(publish, "gate-reuse", "Refuse inadmissible operator darwin artifacts").replaceAll(
-        "${{ github.repository }}",
+        `\${{ github.repository }}`,
         "o/r",
       ),
   )
@@ -189,9 +189,9 @@ describe("operator darwin wiring", () => {
 
   test("publish-platform receives the input and the prepared sha from the provenance run only", () => {
     expect(job(publish, "publish-platform").with).toMatchObject({
-      operator_darwin_artifacts: "${{ inputs.operator_darwin_artifacts }}",
-      operator_darwin_manifest_sha256: "${{ inputs.operator_darwin_manifest_sha256 }}",
-      prepared_release_sha: "${{ inputs.prepared_release_sha }}",
+      operator_darwin_artifacts: `\${{ inputs.operator_darwin_artifacts }}`,
+      operator_darwin_manifest_sha256: `\${{ inputs.operator_darwin_manifest_sha256 }}`,
+      prepared_release_sha: `\${{ inputs.prepared_release_sha }}`,
     })
     expect(Object.keys(platform.on.workflow_call?.inputs ?? {})).toEqual(
       expect.arrayContaining(["operator_darwin_artifacts", "operator_darwin_manifest_sha256", "prepared_release_sha"]),
@@ -210,9 +210,11 @@ describe("operator darwin wiring", () => {
       "darwin-helpers",
       "sign-capture-helpers",
       "sign-keychain-helper",
+      "sign-darwin-addons",
       "desktop-engine-darwin",
       "sign-desktop-engine-darwin",
       "sign-darwin",
+      "attest-darwin",
       "darwin-smoke",
     ])
       expect({ name, if: job(platform, name).if }).toEqual({
@@ -228,13 +230,18 @@ describe("operator darwin wiring", () => {
   test("build-darwin waits for the verified operator artifacts or the signed darwin chain, never a Mac", () => {
     const build = job(platform, "build-darwin")
     expect(build.needs).toEqual(
-      expect.arrayContaining(["sign-desktop-engine-darwin", "sign-keychain-helper", "operator-darwin"]),
+      expect.arrayContaining([
+        "sign-desktop-engine-darwin",
+        "sign-keychain-helper",
+        "sign-darwin-addons",
+        "operator-darwin",
+      ]),
     )
     expect(build.if).toContain("inputs.operator_darwin_artifacts != '' && needs.operator-darwin.result == 'success'")
     expect(build.if).toContain(
       "inputs.operator_darwin_artifacts == '' && needs.sign-desktop-engine-darwin.result == 'success'",
     )
-    expect(build["runs-on"]).toBe("instabox-large")
+    expect(build["runs-on"]).toBe("ubuntu-24.04")
     expect(job(platform, "build").needs).toEqual(["desktop-engine"])
   })
 
@@ -264,9 +271,9 @@ describe("operator darwin wiring", () => {
     })
     const verify = steps.find((step) => step.name === "Verify operator darwin artifacts")
     expect(verify?.env).toMatchObject({
-      MANIFEST_SHA256: "${{ inputs.operator_darwin_manifest_sha256 }}",
-      ACTOR: "${{ github.actor }}",
-      TRIGGERING_ACTOR: "${{ github.triggering_actor }}",
+      MANIFEST_SHA256: `\${{ inputs.operator_darwin_manifest_sha256 }}`,
+      ACTOR: `\${{ github.actor }}`,
+      TRIGGERING_ACTOR: `\${{ github.triggering_actor }}`,
     })
     for (const flag of [
       '--manifest-sha256 "$MANIFEST_SHA256"',
@@ -279,7 +286,7 @@ describe("operator darwin wiring", () => {
   test.skipIf(POSIX_WORKFLOW_ONLY)(
     "a darwin build leg with the input takes its release binary from the operator artifacts",
     () => {
-      const run = stepRun(platform, "build", "Check release assets").replaceAll("${{ matrix.platform }}", "darwin-x64")
+      const run = stepRun(platform, "build", "Check release assets").replaceAll(`\${{ matrix.platform }}`, "darwin-x64")
       const root = mkdtempSync(join(tmpdir(), "operator-darwin-assets-"))
       scratch.push(root)
       const output = join(root, "output")

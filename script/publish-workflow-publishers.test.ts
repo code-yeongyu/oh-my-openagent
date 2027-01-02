@@ -21,6 +21,7 @@ describe("publish workflow publisher detector", () => {
     ["the retried npm publish", run("release_npm_publish --access public --provenance --tag latest")],
     ["a GitHub release create", run('gh release create "v${VERSION}" --title "v${VERSION}" --notes-file n.md')],
     ["a GitHub release asset upload", run('gh release upload "v${VERSION}" dist/* \\\n  --clobber')],
+    ["the release file upload", run('node .github/scripts/upload-release-files.mjs "v${VERSION}" dist/*')],
     ["a GitHub release delete", run("gh release delete next --yes 2>/dev/null || true")],
     ["a git push", run("git push origin HEAD:main")],
     ["a pull request create", run('gh pr create --base dev --head "$B" --title t --body b')],

@@ -10,7 +10,7 @@ import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 import { runBlock, sliceWorkflowSection } from "./release-workflow-test-steps"
 
-// The capture helper is embedded into the engine by include_bytes! (build.rs), so it is compiled keyless on InstaBox
+// The capture helper is embedded into the engine by include_bytes! (build.rs), so it is compiled keyless on hosted
 // macOS (darwin-helpers), signed with rcodesign on hosted Ubuntu (sign-capture-helpers), and only then embedded by
 // desktop-engine-darwin (#16569).
 const workflow = readFileSync(new URL("../.github/workflows/publish-platform.yml", import.meta.url), "utf8").replace(
@@ -44,7 +44,7 @@ describe("embedded macOS capture helper release workflow", () => {
   test("compiles both Darwin architectures with the development helper flags, keyless", () => {
     const run = runBlock(helpers, compileMarker, "      - name: Build universal keychain helper\n")
 
-    expect(helpers).toContain("    runs-on: instabox-macos\n")
+    expect(helpers).toContain("    runs-on: macos-26\n")
     expect(helpers).not.toMatch(/secrets\./)
     expect(run).toContain("for pair in darwin-arm64:arm64 darwin-x64:x86_64; do")
     expect(run).toContain('/usr/bin/clang -arch "$arch"')
@@ -71,7 +71,7 @@ describe("embedded macOS capture helper release workflow", () => {
 
     expect(signHelpers).toContain("    runs-on: ubuntu-24.04\n")
     for (const name of material) expect(step).toContain(`${name}: \${{ secrets.${name} }}`)
-    expect(step).toContain("MACOS_SIGNING_REQUIRED: ${{ vars.MACOS_SIGNING_REQUIRED }}")
+    expect(step).toContain(`MACOS_SIGNING_REQUIRED: "true"`)
     expect(run).toContain("set -euo pipefail")
     expect(run).toMatch(
       /rcodesign-sign-and-notarize\.sh --sign-only \\\n\s*--identifier ai\.sisyphuslabs\.senpi-desktop-engine \\\n/,

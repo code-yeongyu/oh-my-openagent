@@ -55,7 +55,16 @@ describe("release notes are checked on the stamp (#16569)", () => {
   test("#then no package is published unless that check succeeded", () => {
     const github = { repository: "code-yeongyu/oh-my-openagent", event_name: "workflow_dispatch" }
     const inputs = { prepared_release_sha: "a".repeat(40), skip_platform: false, lazycodex_only: false }
-    const ready = ["gate-reuse", "preflight-trust", "release-metadata", "prepare-release-state", "tag-prepared-source"]
+    const ready = [
+      "shipped-runner-guard",
+      "gate-reuse",
+      "preflight-trust",
+      "release-metadata",
+      "prepare-release-state",
+      "tag-prepared-source",
+      "release-pool",
+      "verify-release-notes",
+    ]
     for (const result of ["success", "failure", "skipped", "cancelled"]) {
       const needs = {
         ...Object.fromEntries(ready.map((name) => [name, { result: "success" }])),
@@ -66,7 +75,7 @@ describe("release notes are checked on the stamp (#16569)", () => {
         evaluate(job("publish-platform").if, { github, inputs: { ...inputs, prepared_release_sha: "" }, needs }),
       ).toBe(false)
     }
-    expect(job("publish-main").if).toContain("needs.publish-platform.result == 'success'")
+    expect(job("publish-platform").if).toContain("needs.verify-release-notes.result == 'success'")
   })
 })
 

@@ -70,6 +70,13 @@ describe("findReleaseInFlight (#16953 case 5)", () => {
     expect(findReleaseInFlight([sweep, release], SELF)).toEqual(release)
   })
 
+  test("#given a queued probe even after cancellation failed #then only a publish run blocks the beta", () => {
+    const probe = { ...run({ id: 1, status: "queued" }), path: ".github/workflows/release-probe.yml" }
+    const publish = { ...run({ id: 2 }), path: ".github/workflows/publish.yml" }
+    expect(findReleaseInFlight([probe], SELF)).toBeNull()
+    expect(findReleaseInFlight([probe, publish], SELF)).toEqual(publish)
+  })
+
   test("#given several releases in flight #then the oldest run is named", () => {
     const older = run({ id: 49661483150, status: "queued", display_title: "release patch" })
     const newer = run({ id: 49687764080 })

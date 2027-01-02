@@ -1,5 +1,6 @@
 export type WorkflowRunSummary = {
   id: number
+  path?: string
   status: string
   conclusion: string | null
   event: string

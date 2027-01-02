@@ -1,6 +1,7 @@
 /// <reference types="bun-types" />
 
 import { describe, expect, test } from "bun:test"
+import { createHash } from "node:crypto"
 import { spawnSync } from "node:child_process"
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -44,18 +45,21 @@ describe("keychain helper release workflows (#11262)", () => {
     const tarball = stepAt(steps, "Upload keychain helper artifact")
     const asset = stepAt(steps, "Upload keychain helper release asset artifact")
 
-    expect(helpers?.["runs-on"]).toBe("instabox-macos")
+    expect(helpers?.["runs-on"]).toBe("macos-26")
     expect(JSON.stringify(helpers)).not.toContain("secrets.")
     expect(job?.["runs-on"]).toBe("ubuntu-24.04")
     expect(job?.needs).toBe("darwin-helpers")
     // Skipped only when verified operator-built darwin artifacts replace it (#13921).
-    for (const gated of [helpers, job])
-      expect(gated?.if).toBe(
-        "github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''",
-      )
+    expect(helpers?.if).toBe(
+      "github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && inputs.operator_darwin_artifacts == ''",
+    )
+    expect(job?.if).toBe(
+      "github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''",
+    )
     expect(workflow.jobs["build-darwin"]?.needs).toEqual([
       "sign-desktop-engine-darwin",
       "sign-keychain-helper",
+      "sign-darwin-addons",
       "operator-darwin",
     ])
     expect([check.index, sign.index, verify.index, pack.index, tarball.index, asset.index]).toEqual(
@@ -97,7 +101,7 @@ describe("keychain helper release workflows (#11262)", () => {
           runBlock(
             platformWorkflow,
             "      - name: Package keychain helper artifacts\n",
-            "      - name: Upload keychain helper artifact\n",
+            "      - name: Record keychain archive digest\n",
           ),
           root,
           {},
@@ -136,7 +140,17 @@ describe("keychain helper release workflows (#11262)", () => {
       expect(stage.index).toBeLessThan(compress.index)
       expect(download.value.if).toBe(darwinGate)
       expect(stage.value.if).toBe(darwinGate)
-      expect(download.value.with).toEqual({ name: "keychain-helper", path: ".omo/keychain-helper" })
+      expect(platformWorkflow).toContain(
+        `KEYCHAIN_ID: \${{ needs.sign-keychain-helper.outputs.keychain_id || needs.operator-darwin.outputs.keychain_id }}`,
+      )
+      expect(platformWorkflow).toContain(
+        `KEYCHAIN_SHA256: \${{ needs.sign-keychain-helper.outputs.keychain_sha256 || needs.operator-darwin.outputs.keychain_sha256 }}`,
+      )
+      expect(download.value.with).toEqual({
+        "artifact-ids": `\${{ env.KEYCHAIN_ID || '0' }}`,
+        "merge-multiple": true,
+        path: ".omo/keychain-helper",
+      })
 
       const script = runBlock(
         platformWorkflow,
@@ -146,7 +160,13 @@ describe("keychain helper release workflows (#11262)", () => {
       for (const packageSkip of ["false", "true"]) {
         withRoot("omo-keychain-stage-", (root) => {
           helperTarball(root)
-          const result = bash(script, root, { PLATFORM: "darwin-arm64", PACKAGE_SKIP: packageSkip })
+          const result = bash(script, root, {
+            PLATFORM: "darwin-arm64",
+            PACKAGE_SKIP: packageSkip,
+            KEYCHAIN_SHA256: createHash("sha256")
+              .update(readFileSync(join(root, ".omo/keychain-helper/omo-keychain.tar.gz")))
+              .digest("hex"),
+          })
           expect(result.status, String(result.stderr)).toBe(0)
           expect(mode(join(root, KEYCHAIN_HELPER_SOURCE))).toBe(0o755)
           const packaged = join(root, "packages/oh-my-opencode-darwin-arm64/bin/omo-keychain")
@@ -164,8 +184,8 @@ describe("keychain helper release workflows (#11262)", () => {
   test("darwin-smoke checks the signed binary's provisioned helper against its requirement", () => {
     const smoke =
       stepAt(jobSteps(platformWorkflow, "darwin-smoke"), "Smoke the signed darwin-arm64 release binary").value.run ?? ""
-    const provisioned = smoke.indexOf('test -f "${HOME}/.omo/binary-runtime/${OMO_AI_VERSION}/omo"')
-    const helper = smoke.indexOf('helper="${HOME}/.omo/binary-runtime/${OMO_AI_VERSION}/omo-keychain"')
+    const provisioned = smoke.indexOf(`test -f "\${HOME}/.omo/binary-runtime/\${OMO_AI_VERSION}/omo"`)
+    const helper = smoke.indexOf(`helper="\${HOME}/.omo/binary-runtime/\${OMO_AI_VERSION}/omo-keychain"`)
     const verify = smoke.indexOf('bun script/keychain-helper-release.ts verify "$helper"')
     expect(provisioned).toBeGreaterThan(smoke.indexOf('actual="$("$BIN" --version)"'))
     expect(helper).toBeGreaterThan(provisioned)

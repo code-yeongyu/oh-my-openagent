@@ -163,26 +163,7 @@ if [ "$status" != "Accepted" ]; then
   exit 1
 fi
 
-# Apple's ticket reaches Gatekeeper a little after notarytool reports Accepted, so a
-# fresh binary can read "Unnotarized Developer ID" for a few minutes. Only that answer
-# is polled; any other assessment fails at once, and nothing is re-signed or resubmitted.
-gatekeeper_timeout="${GATEKEEPER_TIMEOUT_SECONDS:-600}"
-for file in "${files[@]}"; do
-  gatekeeper_deadline=$(( $(date +%s) + gatekeeper_timeout ))
-  attempt=1
-  while :; do
-    assessment="$(spctl --assess -vvv --type open --context context:primary-signature "$file" 2>&1 || true)"
-    echo "$assessment"
-    if grep -q "source=Notarized Developer ID" <<<"$assessment"; then
-      echo "Gatekeeper accepts ${file} as notarized (attempt ${attempt})"
-      break
-    fi
-    if ! grep -q "source=Unnotarized Developer ID" <<<"$assessment" || [ "$(date +%s)" -ge "$gatekeeper_deadline" ]; then
-      echo "::error::Gatekeeper does not accept ${file} as notarized" >&2
-      exit 1
-    fi
-    echo "Gatekeeper has not seen the notarization ticket for ${file} yet (attempt ${attempt}); retrying" >&2
-    attempt=$((attempt + 1))
-    sleep "${GATEKEEPER_POLL_SECONDS:-20}"
-  done
-done
+# The submission was accepted a moment ago, so the ticket itself may still be on its way.
+window="${GATEKEEPER_TIMEOUT_SECONDS:-600}"
+GATEKEEPER_TIMEOUT_SECONDS="$window" GATEKEEPER_TICKET_SECONDS="$window" \
+  bash "$(dirname "${BASH_SOURCE[0]}")/await-gatekeeper.sh" "${files[@]}"

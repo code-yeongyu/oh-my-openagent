@@ -53,7 +53,7 @@ export interface Publishers {
 export interface PreTagWriter {
   /** Why writing before tag-prepared-source is safe for this job. */
   readonly reason: string
-  /** The condition, in the job's or each writing step's `if`, that keeps every write off the child run. */
+  /** The condition that restricts each pre-tag write to its intended release path. */
   readonly guard: string
 }
 
@@ -63,7 +63,7 @@ export interface PreTagWriter {
  */
 export const PRE_TAG_WRITERS: Readonly<Record<string, PreTagWriter>> = {
   "prepare-release-state": {
-    reason: "pushes the stamp's release/v<version> branch on the parent run only (#14818); a child run's generation sets needs_push=false",
+    reason: "pushes the stamp's release/v<version> branch on the parent run only (#14818)",
     guard: "needs.generate-release-state.outputs.needs_push == 'true'",
   },
   "dispatch-provenance-safe-publish": {
@@ -90,6 +90,10 @@ export const PRE_TAG_WRITERS: Readonly<Record<string, PreTagWriter>> = {
     reason: "gives the promoted release the Latest badge, mirrors its existing tag to master and announces it (#16562)",
     guard: "inputs.promote_version != ''",
   },
+  "release-pool": {
+    reason: "dispatches only the isolated runner probe and cancels only its own probe ID (#18204)",
+    guard: "github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && inputs.promote_version == ''",
+  },
   "unpin-ci": {
     reason: "cancels the run and deletes the ref pin-ci created once gate-reuse is done; it publishes nothing",
     guard: "inputs.prepared_release_sha == ''",
@@ -105,6 +109,7 @@ const PUBLISH_FORMS: readonly RegExp[] = [
   /\brelease_npm_publish\b/,
   /\bnpm\s+dist-tag\s+(?:add|rm)\b/,
   /\.github\/scripts\/npm-dist-tag-move\.sh\b/,
+  /\.github\/scripts\/upload-release-files\.mjs\b/,
   /\bgh\s+release\s+(?:create|upload|edit|delete)\b/,
   /\bgit\s+push\b/,
   /\bgh\s+pr\s+(?:create|merge|edit|close)\b/,

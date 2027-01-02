@@ -173,8 +173,98 @@ export async function github(
   throw new Error(`GitHub ${init.method ?? "GET"} ${path}: retry budget exhausted`)
 }
 
+// Dispatch once. A queued job has no execution timeout, so it must live outside the release run.
+async function selectReleasePool({ env, fetchImpl, now, sleep }) {
+  const windowMs = 180_000
+  const deadline = now() + windowMs
+  let status = "unavailable"
+  const hosted = (reason) => ({ pool: "hosted", reason, status })
+  const request = async (path, method, body, budget = 10_000) => {
+    const observe = !path.endsWith("/cancel")
+    if (observe) status = "unavailable"
+    const response = await fetchImpl(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/actions/${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${env.GITHUB_TOKEN}`,
+        accept: "application/vnd.github+json",
+        "content-type": "application/json",
+        "x-github-api-version": "2022-11-28",
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(Math.max(1, Math.min(10_000, budget))),
+    })
+    if (observe) status = response.status
+    if (!response.ok) throw new Error(`Probe API returned HTTP ${response.status}`)
+    if (response.status !== 202 && response.status !== 204) return response.json()
+  }
+
+  let id
+  try {
+    const run = await request("workflows/release-probe.yml/dispatches", "POST", {
+      ref: env.GITHUB_REF_NAME,
+      return_run_details: true,
+    })
+    id = run?.workflow_run_id
+  } catch {
+    return hosted("probe dispatch unavailable")
+  }
+  if (!Number.isSafeInteger(id) || id <= 0 || String(id) === env.GITHUB_RUN_ID) return hosted("no usable probe run ID")
+
+  const expired = `probe ${id} did not start within three minutes`
+  let reason = expired
+  while (now() < deadline) {
+    try {
+      const { jobs } = await request(`runs/${id}/jobs`, "GET", undefined, deadline - now())
+      if (now() > deadline) break
+      const probe = jobs.find((job) => job.name === "release-probe")
+      reason = expired
+      if (probe) {
+        const startLimit = Math.min(deadline, Date.parse(probe.created_at) + windowMs)
+        if (
+          (probe.status === "in_progress" || (probe.status === "completed" && probe.conclusion)) &&
+          hasStarted(probe) &&
+          Number.isFinite(startLimit) &&
+          Number.isFinite(Date.parse(probe.steps[0].started_at))
+        ) {
+          if (probe.status === "completed" && probe.conclusion !== "success")
+            return hosted(`probe ${id} did not succeed`)
+          if (Date.parse(probe.steps[0].started_at) <= startLimit)
+            return { pool: "instabox", reason: `probe ${id} started within three minutes`, status }
+          if (probe.status === "completed") return hosted(reason)
+        }
+      }
+    } catch {
+      reason = `could not read probe ${id} within three minutes`
+    }
+    const remaining = deadline - now()
+    if (remaining > 0) await sleep(Math.min(5000, remaining))
+  }
+  try {
+    await request(`runs/${id}/cancel`, "POST")
+  } catch {
+    reason += ", cancellation unconfirmed"
+  }
+  return hosted(reason)
+}
+
+export async function releasePool({
+  env = process.env,
+  fetchImpl = (url, init) => fetch(url, init),
+  now,
+  sleep,
+  writeOutput,
+  writeSummary,
+  log = console.log,
+}) {
+  const { pool, reason, status } = await selectReleasePool({ env, fetchImpl, now, sleep })
+  writeOutput(`pool=${pool}`)
+  for (const size of ["small", "large"])
+    writeOutput(`${size}=${pool === "instabox" ? "instabox-" + size : "ubuntu-24.04"}`)
+  log(`Release Linux pool: ${pool} (${reason}, last HTTP ${status}).`)
+  writeSummary(`Release Linux pool: **${pool}** (${reason}).`)
+}
+
 async function main() {
-  const { mode, expect, labels } = parseArgs(process.argv.slice(2))
   const { GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: run, GITHUB_RUN_ATTEMPT: attempt = "1" } = process.env
   const listJobs = async () => {
     const jobs = []
@@ -184,11 +274,7 @@ async function main() {
       if (body.jobs.length < 100) return jobs
     }
   }
-  process.exitCode = await watch({
-    mode,
-    expect,
-    labels,
-    self: process.env.RUNNER_NAME,
+  const effects = {
     now: () => Date.now(),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     listJobs,
@@ -198,7 +284,12 @@ async function main() {
     writeSummary: (markdown) => {
       if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${markdown}\n`)
     },
-  })
+  }
+  if (process.argv[2] === "--release-pool") {
+    await releasePool(effects)
+    return
+  }
+  process.exitCode = await watch({ ...effects, ...parseArgs(process.argv.slice(2)), self: process.env.RUNNER_NAME })
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main()

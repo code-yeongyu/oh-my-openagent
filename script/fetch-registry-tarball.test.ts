@@ -70,7 +70,14 @@ describe("fetch-registry-tarball", () => {
 
   test("#given a tarball whose bytes differ from dist.integrity #when fetched #then it refuses them", async () => {
     const { fetchImpl } = registry({ body: new TextEncoder().encode("truncated") })
-    const result = await fetchRegistryTarball({ spec: SPEC, budgetMs: 0, delayMs: 0, fetchImpl, ...virtualClock() })
+    const result = await fetchRegistryTarball({
+      spec: SPEC,
+      budgetMs: 600_000,
+      delayMs: 15_000,
+      fetchImpl,
+      ...virtualClock(),
+    })
+    expect(result.probes).toBe(1)
     expect(result.ok).toBe(false)
     if (result.ok) throw new Error("unreachable")
     expect(result.url).toBe(TARBALL_URL)

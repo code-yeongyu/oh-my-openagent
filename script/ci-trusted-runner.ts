@@ -10,18 +10,11 @@ type InstaboxSize = "small" | "medium" | "large"
 
 /** The runs-on value of a Linux job that reserves dedicated capacity for a release dispatch. */
 export function releaseRunner(size: InstaboxSize): string {
-  return `\${{ ${RELEASE_CI} && 'instabox-${size}' || '${HOSTED_FALLBACK}' }}`
+  return `\${{ ${RELEASE_CI} && github.event.inputs.hosted_linux != 'true' && 'instabox-${size}' || '${HOSTED_FALLBACK}' }}`
 }
 
-// macOS and Windows runner switches (#16412, #16742). The repository variables OMO_MACOS_RUNNER and OMO_WINDOWS_RUNNER
-// name a dedicated runner for those legs; unset (the default), or set to anything off the allow-lists below, the legs
-// keep their GitHub-hosted labels. Only a run started by us may use them: a push, dispatch or schedule of this
-// repository, or a pull request whose head branch lives here AND that one of TRUSTED_AUTHORS opened (#16742's rule:
-// `author_association` describes a relationship, not an identity). Every other pull request, forks included, stays
-// hosted. Workflows inline these exact texts; script/ci-runner-placement.test.ts holds every copy to them.
-
-// doribot-ai is the agent account that opens this repository's own pull requests; fork pull requests stay hosted
-// whatever their author, because TRUSTED_EVENT requires the head branch to live here.
+// Former opt-in labels and predicates. Policy tests exercise these inputs to ensure
+// even previously trusted authors cannot opt a pull request into a paid runner.
 const TRUSTED_AUTHORS = ["code-yeongyu", "sisyphus-dev-ai", "doribot-ai"] as const
 
 export const TRUSTED_AUTHOR_EVENT = `${TRUSTED_EVENT} && (github.event_name != 'pull_request' || contains(fromJSON('${JSON.stringify(TRUSTED_AUTHORS)}'), github.event.pull_request.user.login))`

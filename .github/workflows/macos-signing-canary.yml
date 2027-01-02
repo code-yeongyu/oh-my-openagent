@@ -166,17 +166,16 @@ jobs:
       - name: Check signatures, requirement and Gatekeeper on macOS
         run: |
           set -euo pipefail
+          files=()
           for file in .omo/canary/omo-darwin-* .omo/canary/senpi-desktop-engine-* .omo/canary/omo-keychain-darwin-universal; do
             codesign --verify --strict --verbose=2 "$file"
             codesign -dv --verbose=2 "$file" 2>&1 | grep -E '^(Identifier|Format|CodeDirectory|Authority|TeamIdentifier|Timestamp|Runtime Version)='
             codesign -d -r- "$file" 2>&1 | grep '^designated =>'
             # A downloaded copy is quarantined; Gatekeeper must accept it from Apple's ticket alone.
             xattr -w com.apple.quarantine "0081;$(printf '%x' "$(date +%s)");canary;" "$file"
-            assessment="$(spctl --assess -vvv --type open --context context:primary-signature "$file" 2>&1 || true)"
-            echo "$assessment"
-            grep -q "source=Notarized Developer ID" <<<"$assessment" \
-              || { echo "::error::Gatekeeper does not accept ${file} as notarized Developer ID" >&2; exit 1; }
+            files+=("$file")
           done
+          bash .github/scripts/await-gatekeeper.sh "${files[@]}"
           codesign -d --entitlements - --xml .omo/canary/omo-darwin-arm64 | plutil -p - | grep -q 'com.apple.security.cs.allow-jit' \
             || { echo "::error::omo-darwin-arm64 lost its entitlements" >&2; exit 1; }
           bun script/keychain-helper-release.ts verify .omo/canary/omo-keychain-darwin-universal

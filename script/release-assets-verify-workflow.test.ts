@@ -89,6 +89,8 @@ function fakeGh(bin: string): void {
     join(bin, "gh"),
     [
       "#!/bin/bash",
+      // The asks the restore may make: the list of the uploaded files, then one file by name.
+      'if [ "$1 $2" = "release view" ]; then [ -z "${UNREADABLE:-}" ] && ls "$RELEASE_DIR"; exit; fi',
       '[ "$1" = release ] && [ "$2" = download ] || exit 1',
       'shift 3; dir=""; pattern=""',
       'while [ "$#" -gt 0 ]; do case "$1" in --pattern) pattern="$2"; shift 2 ;; --dir) dir="$2"; shift 2 ;; *) exit 2 ;; esac; done',
@@ -313,20 +315,44 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("partial-rerun restore uses what the earlie
     TEST_TIMEOUT_MS,
   )
 
+  test("refuses a restored launcher whose digest differs from the original checksum set", () => {
+    const published = withCapabilities()
+    const built: Files = { ...published }
+    delete built["omo-linux-x64"]
+    delete built.SHA256SUMS
+    published["omo-linux-x64"] = "different"
+    const run = runStep(restoreStep, published, built)
+    expect(run.status, run.stderr).not.toBe(0)
+    expect(run.stdout).toContain("FAILED")
+  })
+
   test(
-    "a first run (no SHA256SUMS on the release yet) restores only canonical assets",
+    "a file this run did not build is not taken over without a published checksum",
     () => {
-      const published = release()
-      delete published.SHA256SUMS
+      const published = withCapabilities()
       const built: Files = { ...published }
-      delete built["omo-linux-x64"]
-      const run = runStep(restoreStep, published, built)
-      expect(run.status, run.stderr).toBe(0)
-      expect(run.built).toContain("omo-linux-x64")
-      expect(run.built).not.toContain(CAPABILITIES)
+      delete published.SHA256SUMS
+      expect(runStep(restoreStep, published, built).status).toBe(0)
+      expect(runStep(restoreStep, {}, built).status).toBe(0)
+      for (const missing of ["omo-linux-x64", "omo-keychain-darwin-universal", CAPABILITIES]) {
+        const { [missing]: _, ...partial } = built
+        const run = runStep(restoreStep, published, partial)
+        expect(run.status).not.toBe(0)
+        expect(run.stdout).toContain(missing)
+        expect(run.built).not.toContain(missing)
+      }
     },
     TEST_TIMEOUT_MS,
   )
+
+  test("a release that cannot be read stops the run, even when this run built everything", () => {
+    process.env.UNREADABLE = "1"
+    try {
+      expect(runStep(restoreStep, withCapabilities(), withCapabilities()).status).not.toBe(0)
+    } finally {
+      delete process.env.UNREADABLE
+    }
+  })
 })
 
 test("no step infers the release contents from source text", () => {

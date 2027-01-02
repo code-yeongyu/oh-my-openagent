@@ -331,6 +331,17 @@ gh() {
     },
   )
 
+  test("#given a queued probe #then the beta guard passes the workflow path to the release classifier", () => {
+    const result = runStep(
+      step("beta-from-green-dev", "in-flight").run,
+      inFlightEnv,
+      runsStub({ queued: [{ ...v5130, status: "queued", path: ".github/workflows/release-probe.yml" }] }),
+      REPO_ROOT,
+    )
+    expect(result.status, result.text).toBe(0)
+    expect(result.outputs.blocked).toBe("false")
+  })
+
   test("#given only this trigger run is in flight #when the trigger fires #then the beta dispatch goes ahead", () => {
     const self = { ...v5130, id: 49687834700, event: "workflow_run", display_title: "beta trigger x" }
     const result = runStep(

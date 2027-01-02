@@ -28,6 +28,7 @@ interface Step {
 }
 
 interface Job {
+  concurrency?: { group: string; "cancel-in-progress": boolean }
   needs?: string[]
   if?: string
   uses?: string
@@ -65,16 +66,9 @@ function namedStepAnywhere(name: string): Step {
   return found[0] as Step
 }
 
-function mapOmoAiVersion(rootVersion: string): string {
-  const prereleaseIndex = rootVersion.indexOf("-")
-  return prereleaseIndex === -1
-    ? rootVersion
-    : `${rootVersion.slice(0, prereleaseIndex)}-0.${rootVersion.slice(prereleaseIndex + 1)}`
-}
-
 describe("omo-ai publish workflow shape", () => {
   test("requires tarball readiness before live install", () => {
-    const readinessRun = namedStep("move-omo-ai-beta", "Wait for omo-ai registry readiness").run ?? ""
+    const readinessRun = namedStep("omo-ai-readiness", "Wait for omo-ai registry readiness").run ?? ""
     expect(readinessRun).toContain('npm view --prefer-online "omo-ai@$OMO_AI_VERSION" dist.tarball')
     expect(readinessRun).toContain(
       'curl --fail --silent --location --connect-timeout 10 --max-time 15 --head --output /dev/null "$TARBALL_URL"',
@@ -99,10 +93,10 @@ describe("omo-ai publish workflow shape", () => {
     const preflightRun = namedStep("preflight-trust", "Verify trusted publisher for release packages").run ?? ""
 
     expect(preflightRun).toContain("ALL_PACKAGES=(oh-my-opencode oh-my-openagent)")
-    expect(preflightRun).toContain('if [ "${SKIP_OMO_AI}" != "true" ]; then')
+    expect(preflightRun).toContain(`if [ "\${SKIP_OMO_AI}" != "true" ]; then`)
     expect(preflightRun).toContain("ALL_PACKAGES+=(omo-ai)")
     expect(preflightRun).toContain("docs/reference/omo-ai-publishing.md")
-    expect(preflightRun).toContain('node script/preflight-trust.mjs "${ALL_PACKAGES[@]}"')
+    expect(preflightRun).toContain(`node script/preflight-trust.mjs "\${ALL_PACKAGES[@]}"`)
     const versionRun = namedStep("release-metadata", "Calculate version").run ?? ""
     expect(versionRun).toContain("DIST_TAG=$(printf '%s\\n' \"$METADATA\" | awk -F= '$1 == \"dist_tag\" { print $2 }')")
     expect(resolveReleaseVersion("5.0.0", false).distTag).toBe("")
@@ -125,8 +119,15 @@ describe("omo-ai publish workflow shape", () => {
   })
 
   test("skips only omo-ai publication and waits, while the installer channel still follows the release", () => {
-    const publishOmoAi = namedStep("publish-main", "Publish omo-ai")
-    expect(publishOmoAi.if).toContain("inputs.skip_omo_ai != true")
+    const packOmoAi = namedStep("pack-main", "Pack omo-ai")
+    expect(packOmoAi.if).toContain("inputs.skip_omo_ai != true")
+    expect(packOmoAi.run).toContain('release_pack omo-ai "$OMO_AI_VERSION"')
+    expect(job("publish-main").if).toContain("needs.pack-main.result == 'success'")
+    expect(namedStep("publish-main", "Upload main packages").env).toMatchObject({
+      MANIFEST: `\${{ needs.pack-main.outputs.manifest || needs.pack-main-early.outputs.manifest }}`,
+      SKIP_OMO_AI: `\${{ inputs.skip_omo_ai }}`,
+      OMO_AI_DIST_TAG: `\${{ needs.release-metadata.outputs.omo_ai_dist_tag }}`,
+    })
 
     const registry = namedStep("registry-wait", "Wait for every published package on the registry").run ?? ""
     expect(registry).toContain("SKIP_OMO_AI")
@@ -138,13 +139,15 @@ describe("omo-ai publish workflow shape", () => {
     )
     expect(job("installer-mirror").if).not.toContain("skip_omo_ai")
     expect(job("installer-mirror-beta").if).toContain("inputs.skip_omo_ai != true")
-    expect(job("promote").steps?.find((step) => step.id === "move")?.env?.SKIP_OMO_AI).toBe("${{ inputs.skip_omo_ai }}")
+    expect(job("promote").steps?.find((step) => step.id === "move")?.env?.SKIP_OMO_AI).toBe(
+      `\${{ inputs.skip_omo_ai }}`,
+    )
 
     const dispatchRun =
       namedStep("dispatch-provenance-safe-publish", "Tag prepared source and dispatch provenance-safe publish").run ??
       ""
     expect(dispatchRun).toContain("accepts_skip_omo_ai")
-    expect(dispatchRun).toContain('source_args+=(-f "skip_omo_ai=${SKIP_OMO_AI:-false}")')
+    expect(dispatchRun).toContain(`source_args+=(-f "skip_omo_ai=\${SKIP_OMO_AI:-false}")`)
   })
 
   test("pins the release-notes deny list and its fail-closed flag on both notes steps", () => {
@@ -153,7 +156,7 @@ describe("omo-ai publish workflow shape", () => {
       namedStepAnywhere("Render the release notes"),
     ]
     for (const step of notesSteps) {
-      expect(step.env?.RELEASE_NOTES_PRIVATE_NAMES).toBe("${{ secrets.RELEASE_NOTES_PRIVATE_NAMES }}")
+      expect(step.env?.RELEASE_NOTES_PRIVATE_NAMES).toBe(`\${{ secrets.RELEASE_NOTES_PRIVATE_NAMES }}`)
       expect(step.env?.CI_RELEASE_NOTES_REQUIRE_DENY).toBe("1")
     }
   })
@@ -186,7 +189,7 @@ curl() { printf '%s\\n' "$@" >> "$CALLS"; printf '404'; }`
     const registry = namedStep("registry-wait", "Wait for every published package on the registry")
     const metadata = namedStep("release-metadata", "Calculate omo-ai metadata")
     for (const step of [preflight, registry, metadata, guard]) {
-      expect(step.env?.SKIP_OMO_AI).toBe("${{ inputs.skip_omo_ai }}")
+      expect(step.env?.SKIP_OMO_AI).toBe(`\${{ inputs.skip_omo_ai }}`)
     }
     expect(runWorkflowStep(roots, guard.run ?? "", env).status).toBe(0)
     const trust = runWorkflowStep(roots, preflight.run ?? "", env, record)
@@ -294,9 +297,9 @@ describe("beta follows latest on a stable release (#12987)", () => {
     expect(steps("publish-main").map((step) => step.name)).not.toContain("Move omo-ai beta up to the stable release")
     // The npm token stays in move-omo-ai-beta, which installs nothing; post-publish-verify, which installs the published
     // packages, guards the dist-tags after it (#16569).
-    const names = steps("move-omo-ai-beta").map((step) => step.name)
-    const moveIndex = names.indexOf("Move omo-ai beta up to the stable release")
-    expect(moveIndex).toBe(names.indexOf("Wait for omo-ai registry readiness") + 1)
+    expect(job("move-omo-ai-beta").needs).toContain("omo-ai-readiness")
+    expect(job("move-omo-ai-beta").if).toContain("needs.omo-ai-readiness.result == 'success'")
+    expect(JSON.stringify(job("omo-ai-readiness"))).not.toContain("NODE_AUTH_TOKEN")
     expect(steps("post-publish-verify").map((step) => step.name)).toContain("Guard omo-ai dist-tags")
     expect(steps("post-publish-verify").map((step) => step.name)).not.toContain(
       "Move omo-ai beta up to the stable release",
@@ -334,12 +337,12 @@ describe("beta follows latest on a stable release (#12987)", () => {
   test("#given a pending stable release #when a trigger and a sweep arrive #then only beta selectors compete for the same pending slot (#16694)", () => {
     const group = workflow.concurrency
     if (typeof group !== "string") throw new Error("expected workflow-wide concurrency")
-    const key = (event: string, channel: string, ref = "refs/heads/dev") => {
+    const key = (event: string, channel: string, ref = "refs/heads/dev", dry_run = false, template = group) => {
       const context = JSON.parse(
-        JSON.stringify({ github: { workflow: "publish", event_name: event, ref }, inputs: { channel } }),
+        JSON.stringify({ github: { workflow: "publish", event_name: event, ref }, inputs: { channel, dry_run } }),
         data.reviver,
       )
-      return group.replace(/\$\{\{([^}]+)\}\}/g, (_, expression: string) => {
+      return template.replace(/\$\{\{([^}]+)\}\}/g, (_, expression: string) => {
         const { tokens } = new Lexer(expression).lex()
         const tree = new Parser(tokens, ["github", "inputs"], []).parse()
         return new Evaluator(tree, context).evaluate().coerceString()
@@ -359,6 +362,22 @@ describe("beta follows latest on a stable release (#12987)", () => {
     pending.set(key("schedule", ""), "sweep")
     pending.set(key("workflow_run", ""), "B2")
     expect([...pending.values()]).toEqual(["stable", "B2"])
+
+    // A dry dispatch competes neither for a real ref nor for the stamp writer's pending slot.
+    for (const ref of ["refs/heads/dev", "refs/heads/feature", "refs/tags/v5.1.160"]) {
+      expect(key("workflow_dispatch", "beta", ref)).toBe("publish-" + ref)
+      expect(key("workflow_dispatch", "beta", ref, true)).toBe("publish-dry-" + ref)
+    }
+    const stamp = job("prepare-release-state").concurrency
+    expect(stamp?.["cancel-in-progress"]).toBe(false)
+    expect(key("workflow_dispatch", "stable", undefined, false, stamp?.group)).toBe("publish-cut-to-tag")
+    expect(key("workflow_dispatch", "stable", undefined, true, stamp?.group)).toBe("publish-dry-cut-to-tag")
+    expect(job("dispatch-provenance-safe-publish").concurrency?.group).toBe("publish-cut-to-tag")
+    expect(job("dispatch-provenance-safe-publish").if).toContain("inputs.dry_run != true")
+    expect(workflow.jobs?.["release-probe"]).toBeUndefined()
+    for (const name of ["release-pool", "dry-pack", "dry-verify"]) {
+      expect(job(name).concurrency).toBeUndefined()
+    }
   })
 
   test.skipIf(POSIX_WORKFLOW_ONLY).each([
