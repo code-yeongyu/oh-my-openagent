@@ -183,77 +183,64 @@ async function deviceLookup(
 ): Promise<HolderLookup | ReturnType<typeof endpointOutcomeFailure>> {
   // find_session looks a session up by its durable id; a row without one cannot be looked up.
   if (thread === "") return { view: "unknown" }
-  const { outcome } = await findSession(remote, device, thread, listedLive)
-  if (outcome.kind !== "ok") {
-    // An authoritative refusal (access ended or refused, or one not known to allow another engine) is the answer; it is
-    // checked first because isNonAnswer counts every refusal but an unsupported lookup.
-    if (terminalRefusal(outcome)) return endpointOutcomeFailure(outcome, device)
-    return { view: isNonAnswer(outcome) ? "silent" : "unknown" }
+  
+  const { outcome: primaryOutcome } = await findSession(remote, device, thread, listedLive)
+  
+  // If the primary outcome is OK, we have a result from the primary engine
+  if (primaryOutcome.kind === "ok") {
+    const data = replyData(primaryOutcome.response)
+    const found = recordOf(data["found"])
+    if (found !== undefined) {
+      const retirement = engineRetirementOf(found["retirement"])
+      return { view: found["open"] === true ? "running" : "on_disk", ...(retirement === undefined ? {} : { retirement }) }
+    }
+    return { view: data["unknown"] === true ? "absent" : "unknown" }
   }
-  const data = replyData(outcome.response)
-  const found = recordOf(data["found"])
-  if (found === undefined) return { view: data["unknown"] === true ? "absent" : "unknown" }
-  const retirement = engineRetirementOf(found["retirement"])
-  return { view: found["open"] === true ? "running" : "on_disk", ...(retirement === undefined ? {} : { retirement }) }
+  
+  // Primary failed or returned non-ok: check if we need to list other engines
+  const unlisted =
+    primaryOutcome.kind === "refused" && (primaryOutcome.reason === "no_primary_endpoint" || primaryOutcome.reason === "route_unlisted")
+  
+  // After a live row loses its route, finding its file on the primary does not establish that it
+  // is parked: the primary's open flag only covers its own registry.
+  const seekOwner = unlisted || (listedLive && diskOnly(primaryOutcome))
+  
+  if ((!seekOwner && !isNonAnswer(primaryOutcome)) || remote.sessions.endpointKeys === undefined) {
+    // If we don't need to seek owner or primary gave a non-answer, return the primary outcome
+    if (terminalRefusal(primaryOutcome)) return endpointOutcomeFailure(primaryOutcome, device)
+    return { view: isNonAnswer(primaryOutcome) ? "silent" : "unknown" }
+  }
+  
+  // List all engines and check each one
+  let listed: { readonly keys: readonly string[]; readonly primary?: string }
+  try {
+    listed = await remote.sessions.endpointKeys(device)
+  } catch {
+    // Listing its engines failed: the device answers only through its primary, whose refusal is the answer.
+    if (terminalRefusal(primaryOutcome)) return endpointOutcomeFailure(primaryOutcome, device)
+    return { view: isNonAnswer(primaryOutcome) ? "silent" : "unknown" }
+  }
+  
+  const deadline = Date.now() + FALLBACK_TOTAL_MS
+  let uncertain = false
+  let disk = diskOnly(primaryOutcome) ? primaryOutcome : undefined
+  
+  for (const endpoint of listed.keys) {
+    // Skip a primary that answered. An unlisted route reached no engine; a freshly listed primary
+    // may itself be the owner that just came back.
+    if (!unlisted && endpoint === listed.primary) continue
+    const remaining = commandWaitMs(deadline - Date.now())
+    if (remaining <= 0) break
+    const outcome = await remote.sessions.endpointCommand(device, { type: "find_session", durableSessionId: thread }, { endpoint, waitMs: remaining })
+    if (terminalRefusal(outcome)) return { outcome, listed: true, uncertain: false }
+    if (isFound(outcome)) {
+      // Engines sharing an agent dir see the same file. Only its owner sees it open.
+      if (seekOwner && diskOnly(outcome)) disk ??= outcome
+      else return { outcome, listed: true, uncertain: false }
+    }
+    if (isNonAnswer(outcome)) uncertain = true
+  }
+  
+  return { outcome: disk ?? primaryOutcome, listed: true, uncertain }
 }
 
-/**
- * The session file an open of `row`'s closed session takes on its own device (#14170). A listing row never names it: its
- * `path` is the session's working folder (or `"unknown"`), which the far engine opens as a directory (EISDIR). The file is
- * the one this surface's own close was told (`session_file`), else the one its holder names for the durable id
- * (`find_session`, senpi#6429); a holder that cannot say is a typed refusal naming why.
- */
-export async function sessionFileOf(
-  remote: RemoteThreadSurface,
-  row: RemoteSessionRow,
-): Promise<
-  { readonly path: string; readonly cwd?: string; readonly retired?: true } | { readonly result: ThreadToolResult }
-> {
-  if (row.session_file !== undefined && row.session_file !== "") return { path: row.session_file }
-  const thread = row.durable_id ?? ""
-  const details = { device: row.device, thread }
-  if (thread === "")
-    return refusal(
-      "not_found",
-      `Device ${row.device} lists this thread with neither a session file nor a thread id, so it cannot be opened again.`,
-      "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) and open the thread by the id it lists.",
-      details,
-    )
-  const { outcome, listed, uncertain } = await findSession(remote, row.device, thread)
-  if (lacksFindSession(outcome) && outcome.kind === "refused")
-    return refusal(
-      "unsupported",
-      uncertain
-        ? `Device ${row.device} could not be asked completely: an engine it lists did not answer the find_session lookup (a timeout or an error), so the session file of closed thread ${thread} could not be found. Retry.`
-        : listed
-          ? `No engine on device ${row.device} that it lists can find the session file of closed thread ${thread} by its id (find_session): its primary engine is older than that lookup (for example an older desktop app runtime running its default host), so the thread cannot be opened from here.`
-          : `Device ${row.device} could not list its engines to try another, so only its primary engine could be asked, and that engine does not serve the find_session lookup; the session file of closed thread ${thread} cannot be found from here.`,
-      uncertain
-        ? "Retry; if it repeats, open the thread on that device."
-        : "On that device, restart its default engine host with the current omo (omo daemon status there shows which engine runs it) or update omo there; or open the thread on that device.",
-      { ...details, reason: escapeForDisplay(outcome.reason) },
-    )
-  if (outcome.kind !== "ok") return { result: endpointOutcomeFailure(outcome, row.device) }
-  const data = replyData(outcome.response)
-  const found = recordOf(data["found"])
-  const path = found?.["sessionPath"]
-  // The folder the file records: a reopen names it, so b's engine opens it without probing the path (#14296).
-  const cwd = found?.["cwd"]
-  // A file its engine retired opens only by an explicit reopen (`reopenRetired`, senpi#7581), which a reopen is.
-  const retired = engineRetirementOf(found?.["retirement"]) === undefined ? {} : { retired: true as const }
-  if (typeof path === "string" && path !== "")
-    return typeof cwd === "string" && isAbsolute(cwd) ? { path, cwd, ...retired } : { path, ...retired }
-  if (data["ambiguous"] === true)
-    return refusal(
-      "ambiguous_target",
-      `Device ${row.device} holds more than one session file for thread ${thread}; none was opened.`,
-      "Open the thread on that device, where its files can be told apart.",
-      details,
-    )
-  return refusal(
-    "not_found",
-    `Device ${row.device} holds no session file for thread ${thread}.`,
-    "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) to find where the thread lives now.",
-    details,
-  )
-}
