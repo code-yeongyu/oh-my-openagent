@@ -8,8 +8,6 @@ export const field = (frame: unknown, name: string): unknown =>
 // The engine's words for a session it does not hold.
 const NO_SESSION: ReadonlySet<string> = new Set(["unknown_session", "session_not_found", "session_not_attached"])
 
-/** No code of the engine comes near it. */
-const CODE_LENGTH = 64
 const DIAGNOSTIC_LENGTH = 512
 const MISSING_METHOD = new Set(["unknown_type", "method_unclassified", "unsupported"])
 
@@ -20,9 +18,7 @@ const MISSING_METHOD = new Set(["unknown_type", "method_unclassified", "unsuppor
  * code; a newer engine may send ones this client does not know. Anything with spaces, paths or capitals stays here.
  */
 export function engineRefusal(text: string, self: string, data?: unknown): RemoteFailure {
-  const [why, act] = [field(data, "reason"), field(data, "action")].map((value) =>
-    typeof value === "string" && value.length <= CODE_LENGTH ? engineErrorCode(value) : undefined,
-  )
+  const [why, act] = [field(data, "reason"), field(data, "action")].map(engineErrorCode)
   const told = {
     ...(why === undefined ? {} : { engine_reason: why }),
     ...(act === undefined ? {} : { engine_action: act }),
@@ -33,7 +29,7 @@ export function engineRefusal(text: string, self: string, data?: unknown): Remot
       (part) =>
         part !== "open_failed" &&
         (MISSING_METHOD.has(part) || NO_SESSION.has(part) || engineCode(part).details?.["engine_code"] === undefined),
-    ) ?? (parts[0] && parts[0].length <= CODE_LENGTH ? engineErrorCode(parts[0]) : undefined)
+    ) ?? engineErrorCode(parts[0])
   if (!knownCode || knownCode === "open_failed")
     return remoteFailure("internal_error", "The engine refused the request.", nextActionFor("internal_error"), {
       details: {
