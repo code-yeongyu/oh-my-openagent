@@ -10,8 +10,6 @@
         ".github/scripts/darwin-signature-verify.ts",
         // run by path from publish-platform.yml's instabox-start-watch job (#16569); knip's workflow plugin only defers it
         ".github/scripts/instabox-start-watch.mjs",
-        // run by path from publish.yml's release job; knip's workflow plugin only defers it
-        ".github/scripts/keep-public-release-files.mjs",
         // invoked by the notarization ticket verification workflow step
         ".github/scripts/notarization-ticket.ts",
         ".github/scripts/read-release-jobs.mjs",
@@ -19,6 +17,8 @@
         ".github/scripts/rebuild-darwin-addons.ts",
         ".github/scripts/release-artifacts.mjs",
         ".github/scripts/shipped-runner-guard.mjs",
+        // run by path from publish.yml's release job; knip's workflow plugin only defers it
+        ".github/scripts/upload-release-files.mjs",
       ],
       "ignoreFiles": [
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs

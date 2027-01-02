@@ -3579,13 +3579,12 @@ jobs:
           # keychain helper, and one for the six separately downloadable desktop engines.
           (cd .omo/release-binaries && shasum -a 256 omo-* > SHA256SUMS)
           bun script/desktop-engine-release.ts checksums .omo/release-binaries
-          node .github/scripts/keep-public-release-files.mjs "v${VERSION}" .omo/release-binaries
-          gh release upload "v${VERSION}" .omo/release-binaries/omo-* \
+          node .github/scripts/upload-release-files.mjs "v${VERSION}" .omo/release-binaries/omo-* \
             .omo/release-binaries/SHA256SUMS \
             .omo/release-binaries/senpi-desktop-engine-darwin-* \
             .omo/release-binaries/senpi-desktop-engine-linux-* \
             .omo/release-binaries/senpi-desktop-engine-win32-* \
-            .omo/release-binaries/senpi-desktop-engine-checksums.txt --clobber
+            .omo/release-binaries/senpi-desktop-engine-checksums.txt
 
 
       - name: Verify uploaded assets
