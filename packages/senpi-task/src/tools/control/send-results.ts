@@ -35,20 +35,24 @@ export function mapRedispatchOutcome(
         reason: outcome.reason,
       })
     case "capacity_deferred":
-      return toolResult(outcome.reason, { kind: "capacity_deferred", task_id: outcome.task_id, reason: outcome.reason })
+      return toolErrorResult(outcome.reason, {
+        kind: "capacity_deferred",
+        task_id: outcome.task_id,
+        reason: outcome.reason,
+      })
     case "not_found":
       return notFound(manager, outcome.reason, scope)
   }
 }
 
 export function invalidArguments(reason: string): SendToolResult {
-  return toolResult(reason, { kind: "invalid_arguments", reason })
+  return toolErrorResult(reason, { kind: "invalid_arguments", reason })
 }
 export function notFound(manager: SendManager, reason: string, scope: SendToolScope): SendToolResult {
   const known = knownTaskNames(manager, scope.callerSessionId)
   const listText = known.length > 0 ? ` Known tasks in this session: ${known.join(", ")}.` : ""
   const hint = scope.allScope ? "" : ` ${OTHER_SESSION_HINT}`
-  return toolResult(`${reason}${listText}${hint}`, { kind: "not_found", reason, known_tasks: known })
+  return toolErrorResult(`${reason}${listText}${hint}`, { kind: "not_found", reason, known_tasks: known })
 }
 
 function knownTaskNames(manager: SendManager, callerSessionId: string | undefined): readonly string[] {
@@ -61,7 +65,7 @@ function knownTaskNames(manager: SendManager, callerSessionId: string | undefine
 export function mapSendOutcome(outcome: Awaited<ReturnType<SendManager["sendToTask"]>>): SendToolResult {
   switch (outcome.kind) {
     case "unresponsive":
-      return toolResult(outcome.reason, outcome)
+      return toolErrorResult(outcome.reason, outcome)
     case "uncertain":
       return toolResult(`${outcome.reason} Effect id: ${outcome.effect_id}`, outcome)
     case "failed":
@@ -96,7 +100,11 @@ export function mapSendOutcome(outcome: Awaited<ReturnType<SendManager["sendToTa
         suggestion: outcome.suggestion,
       })
     case "capacity_deferred":
-      return toolResult(outcome.reason, { kind: "capacity_deferred", task_id: outcome.task_id, reason: outcome.reason })
+      return toolErrorResult(outcome.reason, {
+        kind: "capacity_deferred",
+        task_id: outcome.task_id,
+        reason: outcome.reason,
+      })
     case "held":
       return toolResult(
         `Held for ${outcome.task_id}: its run is stopped, and the message is delivered when the run resumes.`,
@@ -114,7 +122,7 @@ export function mapSendOutcome(outcome: Awaited<ReturnType<SendManager["sendToTa
         queue_position: outcome.queue_position,
       })
     case "not_continuable":
-      return toolResult(`${outcome.reason} ${outcome.suggestion}`, {
+      return toolErrorResult(`${outcome.reason} ${outcome.suggestion}`, {
         kind: "not_continuable",
         task_id: outcome.task_id,
         reason: outcome.reason,
@@ -123,7 +131,7 @@ export function mapSendOutcome(outcome: Awaited<ReturnType<SendManager["sendToTa
     case "stale": {
       // task_send never names a run, so only a handle-fenced caller reaches this; keep the tool's result shapes.
       const suggestion = "Fetch the task's current run before sending."
-      return toolResult(`${outcome.reason} ${suggestion}`, {
+      return toolErrorResult(`${outcome.reason} ${suggestion}`, {
         kind: "not_continuable",
         task_id: outcome.task_id,
         reason: outcome.reason,
@@ -131,13 +139,13 @@ export function mapSendOutcome(outcome: Awaited<ReturnType<SendManager["sendToTa
       })
     }
     case "one_shot_agent":
-      return toolResult(outcome.message, {
+      return toolErrorResult(outcome.message, {
         kind: "one_shot_agent",
         task_id: outcome.task_id,
         agent: outcome.agent,
         message: outcome.message,
       })
     case "not_found":
-      return toolResult(outcome.reason, { kind: "not_found", reason: outcome.reason, known_tasks: [] })
+      return toolErrorResult(outcome.reason, { kind: "not_found", reason: outcome.reason, known_tasks: [] })
   }
 }

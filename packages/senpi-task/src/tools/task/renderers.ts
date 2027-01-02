@@ -126,13 +126,19 @@ function taskDowngradeToken(details: TaskToolDetails): string | undefined {
   return `tier:${tier}`
 }
 
+function taskResultLabel(details: TaskToolDetails): string {
+  return details.started === undefined || details.total === undefined
+    ? "task"
+    : `${details.started} of ${details.total} tasks started.`
+}
+
 function taskResultLine(details: TaskToolDetails, mode: string | undefined): string {
   const taskId = optionalRendererText(details.task_id)
   const reason = optionalRendererText(details.reason)
   const summary = runStatsCardSummary(details.run_stats)
   return (
     joinRendererTokens([
-      "task",
+      taskResultLabel(details),
       taskTargetToken(details),
       taskDowngradeToken(details),
       fallbackCountToken(details),
@@ -162,7 +168,7 @@ function taskItemResultLine(item: TaskToolItemDetail): string {
 
 function taskResultLineForWidth(details: TaskToolDetails, mode: string | undefined, width: number): string {
   const requiredWithoutTarget = [
-    "task",
+    taskResultLabel(details),
     taskDowngradeToken(details),
     fallbackCountToken(details),
     mode,
@@ -174,7 +180,7 @@ function taskResultLineForWidth(details: TaskToolDetails, mode: string | undefin
     width - requiredWithoutTarget.reduce((total, token) => total + rendererVisibleWidth(token), 0) - requiredSpaces,
   )
   const required = [
-    "task",
+    taskResultLabel(details),
     compactTargetToken(details, targetWidth),
     taskDowngradeToken(details),
     fallbackCountToken(details),

@@ -1,5 +1,6 @@
 import type { AgentToolResult, AgentToolUpdateCallback } from "@code-yeongyu/senpi"
 
+import { toolErrorResult as result } from "../control/tool-result"
 import { loadSenpiBarrel } from "../../lazy/senpi-barrel"
 import { executeBatch } from "./execute-batch"
 import { runSpawn } from "./execute-single"
@@ -25,10 +26,6 @@ type TaskExecute = (
   onUpdate: AgentToolUpdateCallback<TaskToolDetails> | undefined,
   ctx: TaskToolContext,
 ) => Promise<AgentToolResult<TaskToolDetails>>
-
-function result(text: string, details: TaskToolDetails): AgentToolResult<TaskToolDetails> {
-  return { content: [{ type: "text", text }], details }
-}
 
 function invalidArguments(message: string): AgentToolResult<TaskToolDetails> {
   return result(message, { task_id: "", status: "invalid_arguments", mode: "spawn", reason: message })
@@ -57,7 +54,7 @@ function deliveredKernelTools(detail: TaskKernelToolsDetail, details: TaskToolDe
 }
 
 export function buildTaskExecute(deps: TaskToolDeps, options: ForegroundWaitOptions = {}): TaskExecute {
-  return async (_toolCallId, params, signal, onUpdate, ctx) => {
+  const execute: TaskExecute = async (_toolCallId, params, signal, onUpdate, ctx) => {
     const shape = validateBatchShape(params)
     if (shape.kind === "error") return invalidArguments(shape.error.message)
 
@@ -167,5 +164,20 @@ export function buildTaskExecute(deps: TaskToolDeps, options: ForegroundWaitOpti
       },
     })
     return withKernelTools(batchResult)
+  }
+  return async (...args) => {
+    const output = await execute(...args)
+    const tasks = args[1].tasks
+    if (tasks === undefined || output.details.started !== undefined) return output
+    const started = Reflect.get(output, "isError") === true ? 0 : 1
+    return {
+      ...output,
+      content: output.content.map((part, index) =>
+        index === 0 && part.type === "text"
+          ? { ...part, text: `${started} of ${tasks.length} tasks started.\n${part.text}` }
+          : part,
+      ),
+      details: { started, total: tasks.length, ...output.details },
+    }
   }
 }

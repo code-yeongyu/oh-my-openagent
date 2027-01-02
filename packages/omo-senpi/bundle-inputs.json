@@ -3196,6 +3196,7 @@
     "packages/senpi-task/src/tools/task/execute-spec.ts",
     "packages/senpi-task/src/tools/task/execute.ts",
     "packages/senpi-task/src/tools/task/foreground-wait.ts",
+    "packages/senpi-task/src/tools/task/held-start-result.ts",
     "packages/senpi-task/src/tools/task/index.ts",
     "packages/senpi-task/src/tools/task/invocation-gate.ts",
     "packages/senpi-task/src/tools/task/kernel-tools.ts",

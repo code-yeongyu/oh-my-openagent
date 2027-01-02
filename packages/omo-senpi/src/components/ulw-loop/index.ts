@@ -263,12 +263,42 @@ function deliverContinuation(pi: SenpiExtensionAPI, ctx: ComponentContext): void
 // The continuation prompt asks for the plan's status, so an eval cell that only talks to the plan is no work of the turn.
 // A plan call that changes something shows in the status itself.
 function didWork(value: unknown): boolean {
-  if (!isRecord(value) || value["isError"] === true) return false
+  if (!isRecord(value)) return false
+  if (value["isError"] === true) {
+    // Returned task refusals counted as attempts before they carried engine error marks (#18403).
+    // Preserve that continuation budget; thrown failures still do not count.
+    return returnedTaskAttempt(value["toolName"], value["details"])
+  }
   if (value["toolName"] !== "eval") return true
   const code = isRecord(value["input"]) ? value["input"]["code"] : undefined
   if (typeof code !== "string" || !code.includes("agentToolkit")) return true
   const calls = isRecord(value["details"]) ? value["details"]["toolCalls"] : undefined
-  return Array.isArray(calls) && calls.some((call) => isRecord(call) && call["ok"] !== false)
+  return (
+    Array.isArray(calls) &&
+    calls.some((call) => isRecord(call) && (call["ok"] !== false || returnedTaskAttempt(call["name"], call["details"])))
+  )
+}
+
+function returnedTaskAttempt(name: unknown, details: unknown): boolean {
+  if (!isRecord(details)) return false
+  if (name === "task") return details["mode"] === "spawn"
+  const kind = details["kind"]
+  if (typeof kind !== "string") return false
+  if (name === "task_output") return kind === "invalid_arguments"
+  if (name === "task_cancel") return ["invalid_arguments", "noop", "not_found"].includes(kind)
+  return (
+    name === "task_send" &&
+    [
+      "capacity_deferred",
+      "invalid_arguments",
+      "not_found",
+      "unresponsive",
+      "not_continuable",
+      "one_shot_agent",
+      "shutdown_failed",
+      "aborted",
+    ].includes(kind)
+  )
 }
 
 /** For the person at the session; a one-shot run has no one to continue it. */

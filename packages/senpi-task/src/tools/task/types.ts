@@ -154,6 +154,8 @@ export type TaskToolItemDetail = {
 }
 
 export type TaskToolDetails = {
+  readonly started?: number
+  readonly total?: number
   readonly pause_seq?: number
   readonly task_id: string
   readonly run_epoch?: number
