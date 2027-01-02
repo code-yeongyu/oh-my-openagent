@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs"
 import { dirname, join } from "node:path"
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
 import type { ClaudeCodeAcquired, ClaudeCodeDownloadProgress } from "./acquire"
-import { cachedExecutablePath, type ClaudeCodePin } from "./executable-path"
+import { cachedExecutablePath, claudeCodeCacheRoot, type ClaudeCodePin } from "./executable-path"
 import { findOnPath } from "./find-on-path"
 
 export const CLAUDE_CODE_PROVIDER = "anthropic-subscription"
@@ -55,7 +55,7 @@ export function applyCachedClaudeCode(
   if (env.CLAUDE_CODE_EXECUTABLE) return
   const pin = readClaudeCodePin(runtimeDir)
   if (pin === undefined || which("claude") !== null) return
-  const cached = cachedExecutablePath(join(runtimeDir, "claude-code"), pin, platform)
+  const cached = cachedExecutablePath(claudeCodeCacheRoot(runtimeDir), pin, platform)
   if (existsSync(cached) && statSync(cached).size > 0) env.CLAUDE_CODE_EXECUTABLE = cached
 }
 
@@ -124,7 +124,7 @@ export function createClaudeCodeComponent(options: ClaudeCodeComponentOptions = 
           .then(({ acquireClaudeCode }) =>
             acquireClaudeCode({
               pin,
-              cacheRoot: join(runtimeDir, "claude-code"),
+              cacheRoot: claudeCodeCacheRoot(runtimeDir),
               platform: options.platform,
               fetch: options.fetch,
               onDownloadStart: (message) => turn?.ui?.notify?.(message, "info"),

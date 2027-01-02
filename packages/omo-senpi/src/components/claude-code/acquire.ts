@@ -58,7 +58,8 @@ export async function acquireClaudeCode(options: {
 }): Promise<ClaudeCodeAcquired> {
   const platform = options.platform ?? process.platform
   const target = cachedExecutablePath(options.cacheRoot, options.pin, platform)
-  if (existsSync(target) && statSync(target).size > 0) return { path: target, downloaded: false }
+  const installed = () => existsSync(target) && statSync(target).size > 0
+  if (installed()) return { path: target, downloaded: false }
   options.onDownloadStart?.(
     `Downloading Claude Code ${options.pin.claudeCodeVersion ?? options.pin.version} (${options.pin.name}), needed once for the anthropic-subscription lane...`,
   )
@@ -93,6 +94,10 @@ export async function acquireClaudeCode(options: {
     writeFileSync(staged, new Uint8Array(await entry.arrayBuffer()))
     chmodSync(staged, 0o755)
     renameSync(staged, target)
+  } catch (error) {
+    // Another session installed it first and runs it: Windows refuses to replace a running executable.
+    if (!installed()) throw error
+    return { path: target, downloaded: false }
   } finally {
     rmSync(staged, { force: true })
   }

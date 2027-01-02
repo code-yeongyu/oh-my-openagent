@@ -1,3 +1,5 @@
+import { join } from "node:path"
+import { pruneClaudeCode } from "./claude-code-prune"
 import { runtimeGate } from "./release-version"
 import { sessionHostRuntimeVersions } from "./remote-cold-wake"
 import { refreshSessionHostUnit } from "./remote-entry"
@@ -35,5 +37,7 @@ export async function pruneRuntimesAtLaunch(launch: {
   }
   if (unitKnown)
     reportRuntimePrune(pruneProvisionedRuntimes({ root: launch.root, current: launch.version, keep: unitRuntimes }))
+  for (const { version, reason } of pruneClaudeCode(join(launch.root, launch.version)))
+    process.stderr.write(`omo: could not remove the unused Claude Code package ${version}: ${reason}\n`)
   removeReplacedLauncher(launch.launcher)
 }

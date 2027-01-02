@@ -27,8 +27,12 @@ async function harness(options: {
   packageDirEnv?: boolean
   onLoadAcquire?: () => unknown
   gateFetch?: Promise<void>
+  /** The directory that holds every provisioned runtime, and the omo version this one belongs to. */
+  runtimes?: string
+  version?: string
 }) {
-  const runtimeDir = temp()
+  const runtimeDir = join(options.runtimes ?? temp(), options.version ?? "5.1.212")
+  mkdirSync(runtimeDir)
   const bytes = await new Bun.Archive({ "package/claude": "#!/bin/sh\n" }, { compress: "gzip" }).bytes()
   if (options.pin) {
     writeFileSync(
@@ -106,7 +110,7 @@ describe("claude-code component", () => {
     await h.turn("anthropic-subscription")
     expect(loads).toBe(1)
     expect(h.env.CLAUDE_CODE_EXECUTABLE).toBe(
-      join(h.runtimeDir, "claude-code", "@anthropic-ai+claude-agent-sdk-darwin-arm64", "0.3.284", "claude"),
+      join(h.runtimeDir, "..", "claude-code", "@anthropic-ai+claude-agent-sdk-darwin-arm64", "0.3.284", "claude"),
     )
   })
 
@@ -122,7 +126,7 @@ describe("claude-code component", () => {
     await h.turn("anthropic-subscription")
     expect(loads).toBe(2)
     expect(h.env.CLAUDE_CODE_EXECUTABLE).toBe(
-      join(h.runtimeDir, "claude-code", "@anthropic-ai+claude-agent-sdk-darwin-arm64", "0.3.284", "claude"),
+      join(h.runtimeDir, "..", "claude-code", "@anthropic-ai+claude-agent-sdk-darwin-arm64", "0.3.284", "claude"),
     )
   })
 
@@ -130,7 +134,7 @@ describe("claude-code component", () => {
     const h = await harness({ pin: true })
     await h.turn("anthropic-subscription")
     expect(h.env.CLAUDE_CODE_EXECUTABLE).toBe(
-      join(h.runtimeDir, "claude-code", "@anthropic-ai+claude-agent-sdk-darwin-arm64", "0.3.284", "claude"),
+      join(h.runtimeDir, "..", "claude-code", "@anthropic-ai+claude-agent-sdk-darwin-arm64", "0.3.284", "claude"),
     )
     expect(h.requests).toHaveLength(1)
     expect(h.notices).toHaveLength(1)
@@ -138,11 +142,23 @@ describe("claude-code component", () => {
     expect(h.requests).toHaveLength(1)
   })
 
+  test("#given an older omo version downloaded the pinned Claude Code #when a newer version with the same pin runs a turn #then it is reused without a download", async () => {
+    const runtimes = temp()
+    const older = await harness({ pin: true, runtimes, version: "5.1.212" })
+    await older.turn("anthropic-subscription")
+    expect(older.requests).toHaveLength(1)
+    const newer = await harness({ pin: true, runtimes, version: "5.1.213" })
+    await newer.turn("anthropic-subscription")
+    expect(newer.requests).toEqual([])
+    expect(newer.notices).toEqual([])
+    expect(newer.env.CLAUDE_CODE_EXECUTABLE).toBe(older.env.CLAUDE_CODE_EXECUTABLE)
+  })
+
   test("#given a user prompt #when its input event fires, before senpi's auth check #then the executable is acquired there with a progress line", async () => {
     const h = await harness({ pin: true })
     await h.input("anthropic-subscription")
     expect(h.env.CLAUDE_CODE_EXECUTABLE).toBe(
-      join(h.runtimeDir, "claude-code", "@anthropic-ai+claude-agent-sdk-darwin-arm64", "0.3.284", "claude"),
+      join(h.runtimeDir, "..", "claude-code", "@anthropic-ai+claude-agent-sdk-darwin-arm64", "0.3.284", "claude"),
     )
     expect(h.statuses.at(0)).toMatch(/^Downloading Claude Code 2\.1\.284: \d+% of \d+ MB$/)
     expect(h.statuses.at(-1)).toBeUndefined()
@@ -160,7 +176,7 @@ describe("claude-code component", () => {
     const h = await harness({ pin: true, packageDirEnv: true })
     await h.input("anthropic-subscription")
     expect(h.env.CLAUDE_CODE_EXECUTABLE).toBe(
-      join(h.runtimeDir, "claude-code", "@anthropic-ai+claude-agent-sdk-darwin-arm64", "0.3.284", "claude"),
+      join(h.runtimeDir, "..", "claude-code", "@anthropic-ai+claude-agent-sdk-darwin-arm64", "0.3.284", "claude"),
     )
   })
 
@@ -175,7 +191,7 @@ describe("claude-code component", () => {
     const h = await harness({ pin: true })
     await h.loginStart("anthropic-subscription")
     expect(h.env.CLAUDE_CODE_EXECUTABLE).toBe(
-      join(h.runtimeDir, "claude-code", "@anthropic-ai+claude-agent-sdk-darwin-arm64", "0.3.284", "claude"),
+      join(h.runtimeDir, "..", "claude-code", "@anthropic-ai+claude-agent-sdk-darwin-arm64", "0.3.284", "claude"),
     )
     expect(h.requests).toHaveLength(1)
     expect(h.progress.some((line) => /^Downloading Claude Code 2\.1\.284: \d+% of \d+ MB$/.test(line))).toBe(true)
@@ -202,7 +218,7 @@ describe("claude-code component", () => {
     await h.loginStart("anthropic-subscription")
     expect(h.requests).toHaveLength(1)
     expect(h.env.CLAUDE_CODE_EXECUTABLE).toBe(
-      join(h.runtimeDir, "claude-code", "@anthropic-ai+claude-agent-sdk-darwin-arm64", "0.3.284", "claude"),
+      join(h.runtimeDir, "..", "claude-code", "@anthropic-ai+claude-agent-sdk-darwin-arm64", "0.3.284", "claude"),
     )
   })
 
@@ -224,7 +240,8 @@ describe("claude-code component", () => {
 
 describe("applyCachedClaudeCode", () => {
   function runtimeWithCache(): { runtimeDir: string; cached: string } {
-    const runtimeDir = temp()
+    const runtimeDir = join(temp(), "5.1.213")
+    mkdirSync(runtimeDir)
     writeFileSync(
       join(runtimeDir, CLAUDE_CODE_PIN_FILE),
       JSON.stringify({
@@ -233,13 +250,13 @@ describe("applyCachedClaudeCode", () => {
         integrity: "sha512-x",
       }),
     )
-    const dir = join(runtimeDir, "claude-code", "@anthropic-ai+claude-agent-sdk-darwin-arm64", "0.3.284")
+    const dir = join(runtimeDir, "..", "claude-code", "@anthropic-ai+claude-agent-sdk-darwin-arm64", "0.3.284")
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, "claude"), "#!/bin/sh\n")
     return { runtimeDir, cached: join(dir, "claude") }
   }
 
-  test("#given an executable downloaded by an earlier session #when the compiled launcher starts #then the engine is pointed at it", () => {
+  test("#given an executable downloaded by an earlier session or omo version #when the compiled launcher starts #then the engine is pointed at it", () => {
     const { runtimeDir, cached } = runtimeWithCache()
     const env: NodeJS.ProcessEnv = {}
     applyCachedClaudeCode(env, runtimeDir, "darwin", () => null)
