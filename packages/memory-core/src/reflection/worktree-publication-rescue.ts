@@ -43,7 +43,7 @@ export async function rescue(
     const placed = await inspect(dir, copy)
     if (placed) {
       if (!existsSync(source)) continue
-      const ours = await stat(source)
+      const ours = await stat(source, { bigint: true })
       if (placed.dev !== ours.dev || placed.ino !== ours.ino) {
         if (!existsSync(identity)) continue
         const saved = JSON.parse(await readFile(identity, "utf8"))

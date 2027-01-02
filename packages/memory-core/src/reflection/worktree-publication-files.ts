@@ -69,7 +69,8 @@ export async function changes(tree: PublicationTarget, head: string, commit: str
 export async function inspect(root: string, path: string) {
   await assertSafeParents(root, path)
   try {
-    const stat = await lstat(join(root, path))
+    // A Windows file number can exceed what a Number holds exactly. Two files would then look like one.
+    const stat = await lstat(join(root, path), { bigint: true })
     if (!stat.isFile()) {
       const cause = stat.isSymbolicLink() ? "symlink" : stat.isDirectory() ? "directory" : "non-regular file"
       throw new PublicationConflict(

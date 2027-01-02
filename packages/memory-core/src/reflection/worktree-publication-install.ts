@@ -55,7 +55,8 @@ export async function restoreVacancies(tree: PublicationTarget, kept: string, pl
             ? "copied"
             : await offer(tree, path, source)
         if (!returned) await finish(tree, kept, path, pass)
-        else if (returned === "copied")
+        // Remove only an extra link. An editor may still be writing into an original that has no other name.
+        else if (returned === "copied" || ((await inspect(moving, path))?.nlink ?? 0n) < 2n)
           await finish(tree, kept, path, pass, kept + ".returned-" + randomUUID() + "-" + pass)
         else {
           await unlink(source)
