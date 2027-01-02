@@ -60,7 +60,14 @@ async function switchAt(stop: number, crash: boolean) {
   } finally {
     tree.mockRestore()
   }
-  if (!head) return trace
+  if (!head) {
+    // A run that is put off or dropped ends without a save and without an error. Say so here.
+    if (!trace.includes(true) || !trace.includes(false)) {
+      const end = await item.final().catch((error: unknown) => String(error))
+      throw Error("Incomplete save trace " + JSON.stringify({ trace, saving, end }))
+    }
+    return trace
+  }
   const landed = head !== ledger.baseSha
   const launch = spyOn(runtime.runner, "launch").mockImplementation(async (run) => {
     launched.push(run.runId)
@@ -94,7 +101,7 @@ async function switchAt(stop: number, crash: boolean) {
 let writes: boolean[]
 beforeAll(async () => {
   const trace = await switchAt(0, false)
-  if (!Array.isArray(trace) || !trace.includes(true) || !trace.includes(false)) throw Error("Incomplete save trace")
+  if (!Array.isArray(trace)) throw Error("Expected a trace")
   writes = trace
 })
 
