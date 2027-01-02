@@ -119,11 +119,18 @@ for (const force of [true, false]) {
       }, true)
 
       const result = await daemon.stopAll({ force, wait: true, deadline_ms: 50 })
-      expect(result).toMatchObject({ kind: "error" })
-      expect(result.error.partial.endpoints).toMatchObject([
-        { socket: first.socket, outcome: failed },
-        { socket: arrived.socket, outcome: "refused", reason: "live at final inventory (pid 303); run the stop again" },
-      ])
+      const named = { outcome: "refused", reason: "live at final inventory (pid 303); run the stop again" }
+      expect(result).toMatchObject({
+        kind: "error",
+        error: {
+          partial: {
+            endpoints: [
+              { socket: first.socket, outcome: failed },
+              { socket: arrived.socket, ...named },
+            ],
+          },
+        },
+      })
       expect(stops).toEqual([first.socket])
     })
   }
@@ -137,10 +144,12 @@ test("#given a refused host #when the final inventory fails #then the refusal ke
     stopped = true
     return { action: "refuse", reason: "foreign_live_owner" }
   })
-  const result = await daemon.stopAll({ force: true, wait: true })
-  expect(result.error.partial.endpoints).toMatchObject([
-    { socket: first.socket, outcome: "refused", reason: "foreign_live_owner" },
-  ])
+  expect(await daemon.stopAll({ force: true, wait: true })).toMatchObject({
+    kind: "error",
+    error: {
+      partial: { endpoints: [{ socket: first.socket, outcome: "refused", reason: "foreign_live_owner" }] },
+    },
+  })
 })
 
 test("#given an incomplete final inventory #then prior socket polls cannot certify exit", async () => {
