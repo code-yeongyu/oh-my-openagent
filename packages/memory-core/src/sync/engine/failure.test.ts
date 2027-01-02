@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 
 import { GitCommandError } from "../../git/errors"
+import { StrandedGitLockError } from "../../git/repo-lock-sweep"
 import { SyncFormatError } from "../crypto/vendor/sync-format/jcs"
 import { SyncCommitError } from "./adapters/git-sync-repo"
 import { OwnershipUnprovenError } from "./account-journal"
@@ -161,4 +162,17 @@ test("#given the ownership proof failed #when its cause is an expired sign-in #t
     kind: "offline",
     reason: expect.stringContaining("which account"),
   })
+})
+
+test("a Git lock kept by another bundled copy still names the unlock command", () => {
+  // given
+  const lock = "/memory/.git/HEAD.lock"
+  const kept = new StrandedGitLockError([{ path: lock, reason: "repo-in-use" }])
+  const foreign = Object.assign(new Error(kept.message), kept)
+  expect(foreign).not.toBeInstanceOf(StrandedGitLockError)
+  // when
+  const shown = describeSyncFailure(foreign, "apply")
+  // then
+  expect(shown).toMatchObject({ kind: "stranded_lock", paths: [lock] })
+  expect(shown.action).toContain(`/memory unlock ${lock}`)
 })

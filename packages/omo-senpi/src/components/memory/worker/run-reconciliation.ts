@@ -152,7 +152,7 @@ export async function reconcileReflectionRuns(
     options.onPassComplete?.({ unsettledRuns, keptCompletionTemporaries })
     return results
   } catch (error) {
-    if (context.deferOnSchedulerContention && error instanceof LockContentionError) return []
+    if (context.deferOnSchedulerContention && LockContentionError.is(error)) return []
     throw error
   }
 }

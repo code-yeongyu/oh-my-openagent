@@ -4,6 +4,7 @@ import { existsSync, mkdir, rm } from "@oh-my-opencode/memory-core/fs"
 
 import {
   GitMemoryRepo,
+  LockContentionError,
   buildDefaultSeedFiles,
   createLockRecord,
   getProcessStartIdentity,
@@ -113,6 +114,7 @@ export async function applyFactsWithRetriesUnderLock(options: {
       repo,
       records: [...options.records],
       people: options.people,
+      replanAfterOtherCommits: true,
       identity: options.identity,
       ...(options.logger === undefined ? {} : { logger: options.logger }),
       withWriterLock: (operation, attempt) =>
@@ -148,6 +150,7 @@ type ClaimedApplyOptions = Extraction & {
   readonly ledger: FactsRunLedger
   readonly repo: GitMemoryRepo
   readonly recheck?: () => Promise<Extraction>
+  readonly replanAfterOtherCommits?: boolean
   readonly agreementsPolicy?: AgreementsPolicy
   readonly people: FactsPeopleRouting
   readonly identity: MemoryIdentity
@@ -165,7 +168,7 @@ export async function applyFactsWithRetries(
     try {
       return await options.withWriterLock(async () => applyClaimed(options), attempt)
     } catch (error) {
-      if (!(error instanceof Error) || error.name !== "LockContentionError") throw error
+      if (!LockContentionError.is(error)) throw error
       if (attempt === WRITER_ATTEMPTS) {
         options.logger?.warn("facts extractor memory-write lock exhausted", { runId: options.ledger.runId })
         return undefined
@@ -205,6 +208,7 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
     { agentId: identity.id, authorName: "Facts Extractor" },
     {
       people,
+      ...(options.replanAfterOtherCommits && { replanAfterOtherCommits: true }),
       ...(ledger.applyRecovery && { recovery: ledger.applyRecovery }),
       ...(options.agreementsPolicy && { agreements: options.agreementsPolicy }),
       onAliasTie: (tie) =>

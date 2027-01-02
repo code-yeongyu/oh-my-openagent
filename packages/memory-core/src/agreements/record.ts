@@ -7,10 +7,22 @@ export class AgreementRecordValidationError extends Error {
   override readonly name = "AgreementRecordValidationError"
 }
 
+/** The optional fields each action has no use for. Models send them along, often empty, and mean nothing by it. */
+const UNUSED_FIELDS = new Map<unknown, readonly string[]>([
+  ["new", ["id", "reason"]],
+  ["reaffirm", ["applies", "reason"]],
+  ["propose-retire", ["applies", "text"]],
+])
+
+function meaningfulFields(record: Record<string, unknown>): Record<string, unknown> {
+  const unused = UNUSED_FIELDS.get(record.action) ?? []
+  return Object.fromEntries(Object.entries(record).filter(([key]) => !unused.includes(key)))
+}
+
 export function parseAgreementRecord(value: unknown, index: number, released = false): AgreementExtractionRecord {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     throw invalid(index, "record must be an object")
-  const record: Record<string, unknown> = { ...value }
+  const record = meaningfulFields({ ...value })
   const date = validDate(record.date)
   if (date === undefined) throw invalid(index, "date must be YYYY-MM-DD")
   const source = record.source === undefined ? undefined : parseSource(record.source, index)
