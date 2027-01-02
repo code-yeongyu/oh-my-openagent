@@ -5,6 +5,7 @@ import { extractSessionIdFromMetadata } from "./subagent-session-id"
 import { handleDirectWorkToolAfter } from "./tool-execute-after-direct-work"
 import { handleSubagentCompletionAfter } from "./tool-execute-after-subagent-completion"
 import { didToolMakeProgress, isTangibleProgressTool, recordToolProgress } from "./tool-progress"
+import { isWriteOrEditToolName } from "./write-edit-tool-policy"
 import type { PendingTaskRef, SessionState } from "./types"
 import type { ToolExecuteAfterInput, ToolExecuteAfterOutput } from "./types"
 
@@ -42,7 +43,9 @@ export function createToolExecuteAfterHandler(input: {
       recordToolProgress(getState(toolInput.sessionID))
     }
 
-    if (!(await resolveIsCallerOrchestrator(toolInput.sessionID))) {
+    const metadataSessionId = extractSessionIdFromMetadata(toolOutput.metadata)
+    const needsCaller = isWriteOrEditToolName(toolInput.tool) || toolInput.tool === "task" || !!metadataSessionId
+    if (!needsCaller || !(await resolveIsCallerOrchestrator(toolInput.sessionID))) {
       clearPendingCall()
       return
     }
@@ -56,12 +59,6 @@ export function createToolExecuteAfterHandler(input: {
         toolOutput,
       })
     ) {
-      return
-    }
-
-    const metadataSessionId = extractSessionIdFromMetadata(toolOutput.metadata)
-    const isPluginToolWithSession = toolInput.tool !== "task" && !!metadataSessionId
-    if (toolInput.tool !== "task" && !isPluginToolWithSession) {
       return
     }
 

@@ -93,13 +93,16 @@ export function createToolExecuteBeforeHandler(input: {
   }
 
   return async (toolInput, toolOutput): Promise<void> => {
+    const directWork = isWriteOrEditToolName(toolInput.tool)
+    if (!directWork && toolInput.tool !== "task") return
+
     if (!(await resolveIsCallerOrchestrator(toolInput.sessionID))) {
       return
     }
 
     // Check Write/Edit tools for orchestrator - inject strong warning
     // Warn-only policy: Atlas guides orchestrators toward delegation but doesn't block, allowing flexibility for urgent fixes
-    if (isWriteOrEditToolName(toolInput.tool)) {
+    if (directWork) {
       const filePath = (toolOutput.args.filePath ?? toolOutput.args.path ?? toolOutput.args.file) as string | undefined
       if (!filePath || !toolInput.callID) {
         return
