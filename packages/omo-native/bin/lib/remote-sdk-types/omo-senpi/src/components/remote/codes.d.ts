@@ -9,6 +9,7 @@ export declare const REMOTE_CODES: readonly ["invalid_arguments", "caller_contex
 export type RemoteCode = (typeof REMOTE_CODES)[number];
 export declare const remoteFailure: (code: RemoteCode, message: string, next_action: string, extra?: Omit<RemoteFailure, "kind" | "code" | "message" | "next_action">) => RemoteFailure;
 export declare const incompleteEngineListing: (device?: string) => RemoteFailure;
+/** An engine's own code. None comes near 64 characters; the reference names that bound. */
 export declare const engineErrorCode: (value: unknown) => string | undefined;
 type Mapped = {
     readonly code: RemoteCode;
