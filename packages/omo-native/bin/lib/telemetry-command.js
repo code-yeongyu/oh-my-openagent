@@ -4,7 +4,18 @@
  * and `false` there is a hard off no project file or profile turns back on. The edit keeps the file's own text.
  */
 
-import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs"
+import {
+  closeSync,
+  existsSync,
+  fchmodSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
 import { userInfo } from "node:os"
 import { join } from "node:path"
 import { omoHomeDir } from "./agent-dir.js"
@@ -42,7 +53,15 @@ function writeSwitch(path, enabled) {
   const next = setJsoncMember(text, ["telemetry"], "enabled", enabled)
   mkdirSync(join(path, ".."), { recursive: true })
   const temporary = `${path}.${process.pid}.tmp`
-  writeFileSync(temporary, next, { mode: existed ? statSync(path).mode & 0o777 : 0o600, flag: "wx" })
+  const mode = existed ? statSync(path).mode & 0o777 : 0o600
+  const file = openSync(temporary, "wx", mode)
+  try {
+    writeFileSync(file, next)
+    // The open mode is masked by the umask (#16632). Changed through the descriptor, a file swapped in at this path keeps its own mode.
+    fchmodSync(file, mode)
+  } finally {
+    closeSync(file)
+  }
   renameSync(temporary, path)
 }
 

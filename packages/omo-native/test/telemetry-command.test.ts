@@ -1,7 +1,18 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import * as nodeFs from "node:fs"
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 
 import { isTelemetrySwitchedOffInUserConfig } from "../../omo-config-core/src/loader/telemetry-switch"
 import { runTelemetryCommand } from "../bin/lib/telemetry-command.js"
@@ -13,7 +24,9 @@ function home(config?: string): string {
   homes.push(dir)
   if (config !== undefined) {
     mkdirSync(join(dir, ".omo"), { recursive: true })
-    writeFileSync(join(dir, ".omo", "omo.jsonc"), config, { mode: 0o640 })
+    writeFileSync(join(dir, ".omo", "omo.jsonc"), config)
+    // writeFileSync's mode goes through the umask; chmod sets 0640 on every host (#16632).
+    chmodSync(join(dir, ".omo", "omo.jsonc"), 0o640)
   }
   return dir
 }
@@ -59,6 +72,57 @@ describe("omo telemetry", () => {
     expect(statSync(join(dir, ".omo", "omo.jsonc")).mode & 0o777).toBe(modeOf(0o640))
     expect(isTelemetrySwitchedOffInUserConfig({ HOME: dir })).toBe(true)
   })
+
+  test("#given a group-writable config and a umask that clears group write #when off runs #then the mode stays exactly as it was", () => {
+    // given
+    const dir = home(`{\n  "telemetry": { "enabled": true }\n}\n`)
+    chmodSync(join(dir, ".omo", "omo.jsonc"), 0o664)
+    const previous = process.umask(0o022)
+
+    // when
+    let result: ReturnType<typeof run>
+    try {
+      result = run(["off"], dir)
+    } finally {
+      process.umask(previous)
+    }
+
+    // then
+    expect(result.code).toBe(0)
+    expect(statSync(join(dir, ".omo", "omo.jsonc")).mode & 0o777).toBe(modeOf(0o664))
+  })
+
+  test.skipIf(process.platform === "win32")(
+    "#given the temporary file is swapped for a link #when off runs #then the link's target keeps its mode",
+    () => {
+      // given
+      const dir = home('{ "telemetry": { "enabled": true } }')
+      const outside = join(dir, "outside")
+      writeFileSync(outside, "outside")
+      chmodSync(outside, 0o600)
+      const write = nodeFs.writeFileSync
+      let swaps = 0
+      const spy = spyOn(nodeFs, "writeFileSync").mockImplementation((...args) => {
+        write(...args)
+        for (const name of readdirSync(join(dir, ".omo")).filter((entry) => entry.endsWith(".tmp"))) {
+          rmSync(join(dir, ".omo", name))
+          symlinkSync(outside, join(dir, ".omo", name))
+          swaps++
+        }
+      })
+
+      // when
+      try {
+        run(["off"], dir)
+      } finally {
+        spy.mockRestore()
+      }
+
+      // then
+      expect(swaps).toBe(1)
+      expect(statSync(outside).mode & 0o777).toBe(0o600)
+    },
+  )
 
   test("#given the switch off #when on runs #then the switch is cleared for every reader", () => {
     const dir = home('{ "telemetry": { "enabled": false } }')
