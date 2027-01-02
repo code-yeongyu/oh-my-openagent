@@ -519,7 +519,7 @@ describe("an account change while sync waits for the memory repository (#13624)"
 })
 
 describe("last release while waiting for the first commit (#18345)", () => {
-  async function fixture(hasLog: boolean, firstRead?: Promise<void>) {
+  async function fixture(hasLog: boolean, ...responses: Array<Promise<void> | null>) {
     const { paths, projectDir } = await freshDevice()
     const { repo } = paths
     git(projectDir, "init", "-q", "-b", "main", repo)
@@ -534,15 +534,18 @@ describe("last release while waiting for the first commit (#18345)", () => {
     let watches = 0
     let checks = 0
     let reads = 0
+    const opened: string[] = []
     const account = signedInCli()
     const resolve = createDeviceSessionResolver({
       pinDir: join(projectDir, "pins"),
       source: async () => {
-        if (++reads === 1) await firstRead
+        const response = responses[reads++]
+        if (response === null) return null
+        if (response) await response
         return account
       },
       loadRuntime: async () => ({
-        ...realSpaceRuntime([]),
+        ...realSpaceRuntime(opened),
         repoHasCommit: (path) => {
           checks++
           return repoHasCommit(path)
@@ -570,7 +573,7 @@ describe("last release while waiting for the first commit (#18345)", () => {
           },
         ),
     })
-    const firstDone = Promise.withResolvers<void>()
+    const done = Array.from({ length: responses.length + 1 }, () => Promise.withResolvers<void>())
     const runner = createSyncRunner({
       logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
       timers: {
@@ -581,16 +584,24 @@ describe("last release while waiting for the first commit (#18345)", () => {
         clearTimeout: (handle) => timers.delete(handle as unknown as number),
       },
       resolveSession: (request) => {
-        const first = reads === 0
+        const pending = done[reads]
         const result = resolve(request)
-        return first ? result.finally(firstDone.resolve) : result
+        return pending ? result.finally(pending.resolve) : result
       },
     })
     return {
       acquire: () => runner.acquire("agent", paths, { enabled: true }),
       release: () => runner.release(repo),
       state: () => ({ watches, timers: timers.size, reads }),
-      firstDone: firstDone.promise,
+      done: (index: number) => done[index]?.promise,
+      resume: () => runner.resumeIdle(),
+      settled: () => runner.status(repo),
+      commit: async () => {
+        firstCommit(repo)
+        for (const fire of [...events]) fire()
+        await runner.status(repo)
+        expect(opened).toHaveLength(1)
+      },
       fireTimer: () => {
         const run = timers.values().next().value
         if (!run) throw new Error("expected a pending timer")
@@ -632,9 +643,79 @@ describe("last release while waiting for the first commit (#18345)", () => {
     await Promise.all([acquiring, releasing])
     await sync.acquire()
     read.resolve()
-    await sync.firstDone
+    await sync.done(0)
     expect(sync.state()).toEqual({ watches: 1, timers: 1, reads: 2 })
     expect(sync.afterWrite().laterChecks).toBe(1)
+    await sync.release()
+    expect(sync.afterWrite()).toEqual({ watches: 0, timers: 0, laterChecks: 0, signedOut: false })
+  })
+
+  for (const order of ["before resume", "after resume", "after second resume", "after release"]) {
+    test(`#given a timed out read and idle retry #when the old read finishes ${order} #then it cannot leave a watch`, async () => {
+      const read = Promise.withResolvers<void>()
+      const twice = order === "after second resume"
+      const sync = await fixture(true, read.promise, null, ...(twice ? [null] : []))
+      const acquiring = sync.acquire()
+      await sync.fireTimer()
+      await acquiring
+      await sync.fireTimer()
+      expect(sync.state()).toEqual({ watches: 0, timers: 0, reads: 2 })
+      const finish = async () => {
+        read.resolve()
+        await sync.done(0)
+      }
+      if (order === "before resume") {
+        await finish()
+        expect(sync.state().watches).toBe(0)
+      }
+      await Promise.all([sync.resume(), sync.resume()])
+      if (twice) {
+        expect(sync.state()).toEqual({ watches: 0, timers: 0, reads: 3 })
+        await sync.resume()
+      }
+      expect(sync.state()).toEqual({ watches: 1, timers: 1, reads: twice ? 4 : 3 })
+      if (order === "after resume" || twice) await finish()
+      await sync.release()
+      if (order === "after release") await finish()
+      expect(sync.afterWrite()).toEqual({ watches: 0, timers: 0, laterChecks: 0, signedOut: false })
+    })
+  }
+
+  test("#given a retry watching the branch #when the timed out read completes #then the first commit wakes the retry", async () => {
+    const read = Promise.withResolvers<void>()
+    const sync = await fixture(true, read.promise)
+    const acquiring = sync.acquire()
+    await sync.fireTimer()
+    await acquiring
+    await sync.fireTimer()
+    expect(sync.state()).toEqual({ watches: 1, timers: 1, reads: 2 })
+    read.resolve()
+    await sync.done(0)
+    await sync.commit()
+    await sync.release()
+    expect(sync.afterWrite()).toEqual({ watches: 0, timers: 0, laterChecks: 0, signedOut: false })
+  })
+
+  test("#given two timed out reads #when both finish #then only the next pass can watch and wake", async () => {
+    const first = Promise.withResolvers<void>()
+    const second = Promise.withResolvers<void>()
+    const sync = await fixture(true, first.promise, second.promise)
+    const acquiring = sync.acquire()
+    await sync.fireTimer()
+    await acquiring
+    const retry = sync.fireTimer()
+    await sync.fireTimer()
+    await retry
+    second.resolve()
+    await sync.done(1)
+    first.resolve()
+    await sync.done(0)
+    expect(sync.state()).toEqual({ watches: 0, timers: 1, reads: 2 })
+    await sync.fireTimer()
+    await sync.done(2)
+    await sync.settled()
+    expect(sync.state()).toEqual({ watches: 1, timers: 1, reads: 3 })
+    await sync.commit()
     await sync.release()
     expect(sync.afterWrite()).toEqual({ watches: 0, timers: 0, laterChecks: 0, signedOut: false })
   })
