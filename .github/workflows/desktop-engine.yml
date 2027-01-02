@@ -55,10 +55,10 @@ jobs:
       matrix:
         # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
         include: >-
-          ${{ fromJSON(github.event_name == 'pull_request' && '[{"os": "ubuntu-22.04", "rust_target": "x86_64-unknown-linux-gnu"},
-          {"os": "ubuntu-22.04-arm", "rust_target": "aarch64-unknown-linux-gnu"}]' || '[{"os": "macos-15", "rust_target": "aarch64-apple-darwin"},
-          {"os": "ubuntu-22.04", "rust_target": "x86_64-unknown-linux-gnu"},
-          {"os": "ubuntu-22.04-arm", "rust_target": "aarch64-unknown-linux-gnu"},
+          ${{ fromJSON(github.event_name == 'pull_request' && '[{"os": "ubuntu-24.04", "rust_target": "x86_64-unknown-linux-gnu"},
+          {"os": "ubuntu-24.04-arm", "rust_target": "aarch64-unknown-linux-gnu"}]' || '[{"os": "macos-15", "rust_target": "aarch64-apple-darwin"},
+          {"os": "ubuntu-24.04", "rust_target": "x86_64-unknown-linux-gnu"},
+          {"os": "ubuntu-24.04-arm", "rust_target": "aarch64-unknown-linux-gnu"},
           {"os": "windows-latest", "rust_target": "x86_64-pc-windows-msvc"},
           {"os": "windows-11-arm", "rust_target": "aarch64-pc-windows-msvc"}]') }}
     runs-on: ${{ matrix.os }}
@@ -84,7 +84,7 @@ jobs:
       - name: Setup Rust
         shell: bash
         run: |
-          # ubuntu-22.04 ships Python 3.10, which has no tomllib.
+          # ubuntu-24.04 ships Python 3.12, which has tomllib.
           toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
           rustup toolchain install "$toolchain" --profile minimal --component clippy
           rustup default "$toolchain"

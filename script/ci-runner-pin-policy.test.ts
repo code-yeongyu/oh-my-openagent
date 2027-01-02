@@ -110,7 +110,7 @@ describe("Ubuntu runner pin policy (#9928)", () => {
     expect(floats({ "runs-on": "ubuntu-latest" })).toBe(true)
     expect(floats({ "runs-on": "ubuntu-24.04" })).toBe(false)
     expect(floats({ ...os(["ubuntu-latest"]), "runs-on": "${{ matrix.os }}" })).toBe(true)
-    expect(floats({ ...os(["ubuntu-22.04", "macos-14"]), "runs-on": "${{ matrix.os }}" })).toBe(false)
+    expect(floats({ ...os(["ubuntu-24.04", "macos-14"]), "runs-on": "${{ matrix.os }}" })).toBe(false)
     expect(
       floats({
         ...os(["ubuntu-latest"]),
@@ -132,8 +132,8 @@ describe("Ubuntu runner pin policy (#9928)", () => {
     ).jobs["desktop-engine"]
     if (publishPlatform === undefined) throw new Error("publish-platform.yml has no desktop-engine job")
     expect(matrixValues(publishPlatform, "runner")).toEqual([
-      "ubuntu-22.04",
-      "ubuntu-22.04-arm",
+      "ubuntu-24.04",
+      "ubuntu-24.04-arm",
       "windows-latest",
       "windows-11-arm",
     ])

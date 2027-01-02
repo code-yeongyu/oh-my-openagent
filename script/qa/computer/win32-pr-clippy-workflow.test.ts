@@ -19,7 +19,7 @@ function asStringArray(value: unknown): string[] {
 }
 
 describe("computer-engine win32 PR clippy (#17559)", () => {
-  test("triggers on crates/omo-computer-backend-win32/** PRs and runs cross-target Windows clippy on ubuntu-22.04", () => {
+  test("triggers on crates/omo-computer-backend-win32/** PRs and runs cross-target Windows clippy on ubuntu-24.04", () => {
     const raw = readFileSync(resolve(REPO_ROOT, ".github/workflows/computer-engine.yml"), "utf8")
     const doc = asRecord(Bun.YAML.parse(raw))
 
@@ -41,7 +41,7 @@ describe("computer-engine win32 PR clippy (#17559)", () => {
     expect(String(winStep?.["run"])).toContain(
       "cargo clippy -p omo-computer-engine --all-targets --target x86_64-pc-windows-msvc --locked -- -D warnings",
     )
-    expect(winStep?.["if"]).toBe("matrix.os == 'ubuntu-22.04'")
+    expect(winStep?.["if"]).toBe("matrix.os == 'ubuntu-24.04'")
     expect(String(winStep?.["run"])).toContain("rustup target add x86_64-pc-windows-msvc")
   })
 })
