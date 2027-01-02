@@ -38,6 +38,20 @@ function virtualClock() {
 const never = <T>(): Promise<T> => new Promise<T>(() => {})
 // Lets the call reach the wait it is blocked on before the test moves the clock or aborts.
 const settled = () => new Promise((resolve) => setImmediate(resolve))
+// Waits until the fake package manager has been spawned at least once, with a hard bound so the test cannot hang.
+const awaitSpawned = (spawns: string[]) =>
+  new Promise<void>((resolve, reject) => {
+    const deadline = setTimeout(() => reject(new Error("spawn never arrived")), 2000)
+    const poll = () => {
+      if (spawns.length > 0) {
+        clearTimeout(deadline)
+        resolve()
+      } else {
+        setImmediate(poll)
+      }
+    }
+    poll()
+  })
 
 // Every write through the setup file port is recorded; reads go to the real file system.
 function recordingFs(writes: string[]): SetupFs {
@@ -223,7 +237,7 @@ describe("install.update ends on a stop before and while the package manager run
         },
         options,
       )
-      await settled()
+      await awaitSpawned(spawns)
       expect(spawns).toEqual(["npm"])
       trigger()
       expect(await answer).toMatchObject({
