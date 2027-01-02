@@ -264,7 +264,7 @@ test("a busy writer skips this answer and the next answer finishes before displa
   expect(next.questions).toHaveLength(1)
 })
 
-for (const retry of ["answer", "session start", "second process", "already saved day"]) {
+for (const retry of ["answer", "session start", "second process", "later receipt"]) {
   test("a failed save retries without display at the next " + retry, async () => {
     // given
     const { turn, repo } = await setup()
@@ -300,7 +300,7 @@ for (const retry of ["answer", "session start", "second process", "already saved
       expect(await new Response(child.stdout).text()).toBe("")
       expect((await readLedger(repo)).ops.filter((o) => o.op === "asked")).toMatchObject([{ at: now }])
     }
-    if (retry === "already saved day") {
+    if (retry === "later receipt") {
       const ids = (await readLedger(repo)).refused.map((q) => q.id)
       await changeLedger(repo, author, () => ({
         outcome: "ignored",
@@ -314,8 +314,7 @@ for (const retry of ["answer", "session start", "second process", "already saved
     })
     // then
     expect(next.questions).toEqual([])
-    expect((await readLedger(repo)).ops.filter((o) => o.op === "asked").map((o) => o.at)).toEqual([
-      retry === "already saved day" ? now + 75 : now,
-    ])
+    const times = (await readLedger(repo)).ops.filter((o) => o.op === "asked").map((o) => o.at)
+    expect(times.sort()).toEqual(retry === "later receipt" ? [now, now + 75] : [now])
   })
 }

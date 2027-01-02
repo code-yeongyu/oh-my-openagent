@@ -125,8 +125,12 @@ async function save(
       const additions: Op[] = []
       receipt = pending.get(repo.dir)
       for (const { line: batch } of receipt ? [...local, receipt] : local) {
-        // Several synced batches can cover one local display. Preserve its original time if any ID is missing.
-        if (batch.ids.every((id) => known.some((row) => row.day === batch.day && row.ids.includes(id)))) continue
+        if (
+          batch.ids.every((id) =>
+            known.some((row) => row.day === batch.day && row.at === batch.at && row.ids.includes(id)),
+          )
+        )
+          continue
         additions.push(batch)
         known.push(batch)
       }
