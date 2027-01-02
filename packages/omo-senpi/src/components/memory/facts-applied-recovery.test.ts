@@ -297,6 +297,46 @@ describe("facts/applied recovery envelopes", () => {
     },
   )
 
+  test.each(["project", "person"])(
+    "#given a write over two files stopped in the middle #when only the %s note was adopted #then the other one is still written",
+    async (landed) => {
+      // given
+      const { root, identity, repo } = await memory()
+      const preCommit = await installRejectingHook(repo.dir)
+      const batchId = randomUUID()
+      const person = {
+        scope: "person" as const,
+        text: "Mina reviews the glaze orders.",
+        date: PROJECT.date,
+        person: { name: "Mina", aliases: [] },
+      }
+      await expect(
+        applyFactsWithRetriesUnderLock({ identity, batchId, records: [PROJECT, person], people: PEOPLE }),
+      ).rejects.toThrow()
+      await rm(preCommit)
+      const ledger = JSON.parse(await readFile(join(identity.paths.facts, "applied", batchId, "ledger.json"), "utf8"))
+      const planned: { path: string; text: string }[] = await Promise.all(
+        ledger.applyRecovery.paths.map(async (entry: { path: string; post: { index: { oid: string } } }) => ({
+          path: entry.path,
+          text: await repo.pathState.readBlob(entry.post.index.oid),
+        })),
+      )
+      const holding = (text: string) => planned.find((file) => file.text.includes(text))
+      const adopted = holding(landed === "project" ? PROJECT.text : person.text)
+      const other = landed === "project" ? person.text : PROJECT.text
+      if (adopted === undefined || adopted === holding(other)) throw new Error("the batch must span two files")
+      await mkdir(join(repo.dir, adopted.path, ".."), { recursive: true })
+      await writeFile(join(repo.dir, adopted.path), adopted.text)
+      await repo.commitWrite([adopted.path], "adopt", { agentId: identity.id, authorName: "Owner" })
+      // when
+      await runChild(root)
+      // then
+      const path = holding(other)?.path ?? ""
+      expect((await readFile(join(repo.dir, path), "utf8")).split(other)).toHaveLength(2)
+      expect(await repo.status()).toBe("")
+    },
+  )
+
   test("#given a half-written batch whose lazy part lacks a function #when maintenance runs #then the plan stays", async () => {
     // given
     const { root, identity, repo } = await memory()

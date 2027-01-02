@@ -59,7 +59,6 @@ export async function isUnappliedStaleFactsRecovery(
   })
   if (moved.length === 0) return true
   if (!afterOtherCommits) return false
-  if (moved.some((entry) => sameIdentity(current.get(entry.path)?.index, entry.post.index))) return false
   const status = await repo.statusAfterSwapRecovery().catch((error: unknown) => {
     if (StrandedWorktreeSwapError.is(error)) return undefined
     throw error
