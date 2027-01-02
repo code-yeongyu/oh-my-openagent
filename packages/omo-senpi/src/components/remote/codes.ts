@@ -1,4 +1,9 @@
-import { LocalApiError, type ClientErrorCode, type ErrorCode } from "../../../../device-service-core/src/wire"
+import {
+  AttachClosedError,
+  LocalApiError,
+  type ClientErrorCode,
+  type ErrorCode,
+} from "../../../../device-service-core/src/wire"
 import { THREAD_ERROR_CODES } from "../thread/errors"
 import type { RemoteFailure } from "./types"
 
@@ -8,6 +13,7 @@ import type { RemoteFailure } from "./types"
  */
 export const REMOTE_CODES = [
   ...THREAD_ERROR_CODES,
+  "open_failed",
   "timeout",
   "session_ended",
   "sender_not_allowed",
@@ -181,7 +187,9 @@ export const failureFromError = (error: unknown, mutating: boolean): RemoteFailu
     )
   }
   const mapped = LOCAL_API_CODES[error.code]
-  const uncertain = mapped.code === "timeout" && (mutating || error.command_id !== undefined)
+  const uncertain =
+    (mapped.code === "timeout" && (mutating || error.command_id !== undefined)) ||
+    (mutating && error instanceof AttachClosedError && error.written)
   return remoteFailure(mapped.code, `${error.code}: ${error.reason}`, nextActionFor(mapped.code), {
     ...(uncertain ? { uncertain: true } : {}),
     ...(error.command_id === undefined ? {} : { command_id: error.command_id }),

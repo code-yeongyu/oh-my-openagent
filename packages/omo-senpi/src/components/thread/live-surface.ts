@@ -215,12 +215,12 @@ export function createLiveThreadSurface(
 /** This device's own sessions for `openRemote()`, on this surface. */
 export const createOwnDevice = (
   engine: Parameters<typeof ownDeviceOn>[1],
-  ApiError: Parameters<typeof ownDeviceOn>[2],
+  errors: Parameters<typeof ownDeviceOn>[2],
 ) => {
   const sessions = join(engine?.agentDir ?? resolveAgentHome({ env: process.env }), "sessions")
   const transcripts = (durableId: string) => findTranscript(sessions, durableId)
   return {
-    ...ownDeviceOn({ liveSurface: createLiveThreadSurface, transcripts }, engine, ApiError),
+    ...ownDeviceOn({ liveSurface: createLiveThreadSurface, transcripts }, engine, errors),
     // The holder finds the session by its durable id. The other fields of a listing row only describe it.
     reopenParked: (remote: RemoteThreadSurface, device: string, durable_id: string) =>
       reopenParkedRow(remote, {

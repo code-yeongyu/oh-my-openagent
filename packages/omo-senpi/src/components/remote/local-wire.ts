@@ -4,6 +4,7 @@ import { createJsonlLines } from "@oh-my-opencode/senpi-task/rpc-socket-client"
 
 import type { ThreadSocketConnect } from "../thread/live-surface-wire"
 import { isHostTimeout, isIdentityRefusal } from "../thread/tools/session-error"
+import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 import { engineErrorCode, engineCode, nextActionFor, remoteFailure } from "./codes"
 import type { RemoteFailure } from "./types"
 
@@ -70,6 +71,8 @@ const NO_SESSION: ReadonlySet<string> = new Set(["unknown_session", "session_not
 
 /** No code of the engine comes near it. */
 const CODE_LENGTH = 64
+const DIAGNOSTIC_LENGTH = 512
+const MISSING_METHOD = new Set(["unknown_type", "method_unclassified", "unsupported"])
 
 /**
  * The engine's refusal of a frame, mapped as on the relay leg: its code comes first or after `open_failed:`
@@ -77,7 +80,7 @@ const CODE_LENGTH = 64
  * `errorData` tells what to do about it. Its reason and action go on as the engine names them when they have the form of a
  * code; a newer engine may send ones this client does not know. Anything with spaces, paths or capitals stays here.
  */
-function engineRefusal(text: string, self: string, data?: unknown): RemoteFailure {
+export function engineRefusal(text: string, self: string, data?: unknown): RemoteFailure {
   const [why, act] = [field(data, "reason"), field(data, "action")].map((value) =>
     typeof value === "string" && value.length <= CODE_LENGTH ? engineErrorCode(value) : undefined,
   )
@@ -86,11 +89,21 @@ function engineRefusal(text: string, self: string, data?: unknown): RemoteFailur
     ...(act === undefined ? {} : { engine_action: act }),
   }
   const parts = text.split(/:\s*/)
-  if (parts[0] === "open_failed" && parts.length > 1) parts.shift()
   const knownCode =
-    parts.find((part) => NO_SESSION.has(part) || engineCode(part).details?.["engine_code"] === undefined) ??
-    engineErrorCode(parts[0]) ??
-    "unsupported"
+    parts.find(
+      (part) =>
+        part !== "open_failed" &&
+        (MISSING_METHOD.has(part) || NO_SESSION.has(part) || engineCode(part).details?.["engine_code"] === undefined),
+    ) ?? (parts[0] && parts[0].length <= CODE_LENGTH ? engineErrorCode(parts[0]) : undefined)
+  if (!knownCode || knownCode === "open_failed")
+    return remoteFailure("open_failed", "The engine refused the request.", nextActionFor("internal_error"), {
+      details: {
+        ...told,
+        device: self,
+        reason: "open_failed",
+        engine_error: escapeForDisplay(text.slice(0, DIAGNOSTIC_LENGTH)).slice(0, DIAGNOSTIC_LENGTH),
+      },
+    })
   if (parts.some((part) => NO_SESSION.has(part)))
     return remoteFailure(
       "not_found",
@@ -99,9 +112,14 @@ function engineRefusal(text: string, self: string, data?: unknown): RemoteFailur
       { details: { ...told, kind: "session", device: self, reason: knownCode } },
     )
   const mapped = engineCode(knownCode)
-  return remoteFailure(mapped.code, `This device's engine refused it (${knownCode}).`, nextActionFor(mapped.code), {
-    details: { ...told, ...mapped.details, device: self, reason: knownCode },
-  })
+  return remoteFailure(
+    mapped.code,
+    `The engine refused it (${knownCode}).`,
+    nextActionFor(mapped.code === "unsupported" && !MISSING_METHOD.has(knownCode) ? "internal_error" : mapped.code),
+    {
+      details: { ...told, ...mapped.details, device: self, reason: knownCode },
+    },
+  )
 }
 
 function transportReason(error: unknown) {

@@ -26,6 +26,7 @@ describe("the remote code list", () => {
     expect(exitCodeOf(remoteFailure("signed_out", "signed out", "sign in"))).toBe(3)
     expect(exitCodeOf(remoteFailure("gateway_schema_too_new", "refused", "update omo"))).toBe(1)
     expect(REMOTE_CODES.slice(THREAD_ERROR_CODES.length)).toEqual([
+      "open_failed",
       "timeout",
       "session_ended",
       "sender_not_allowed",

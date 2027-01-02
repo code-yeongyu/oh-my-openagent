@@ -2,7 +2,7 @@ import { outcomeOf } from "../thread/remote/outcome"
 import { type Attachment, eventStream, pendingRequestOf, raiserOnly } from "./attach"
 import { type ClientCore, ok, type Outcome, type RemoteClient } from "./client"
 import { engineCode, nextActionFor, remoteFailure } from "./codes"
-import { DEADLINES } from "./deadlines"
+import { BOUNDS, DEADLINES } from "./deadlines"
 import { canonicalizeThreadHandle } from "./seams"
 import { answerEvents, expectSend, fallbackFor, SEND_TAIL, type TranscriptFallback } from "./send-transcript"
 import type {
@@ -76,7 +76,7 @@ async function watchSession(
   // A read that fails, or that the host answers without the engine's reply, delivers nothing and says why; the records
   // still flow either way.
   const readFresh = async (): Promise<RemoteFailure | undefined> => {
-    const sent = await handle.command(record)
+    const sent = await handle.command(record, { deadlineMs: BOUNDS.request, signal })
     if (sent.kind === "error") return sent
     const outcome = outcomeOf(sent.value)
     if (outcome.kind === "uncertain")
