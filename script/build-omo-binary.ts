@@ -114,7 +114,7 @@ export const MAX_BINARY_BYTES = 275 * 1024 * 1024
 export const BINARY_HEADROOM_WARN_BYTES = 5 * 1024 * 1024
 
 export interface NativePrebuild {
-  readonly fileStem: "senpi_pty" | "senpi_grep"
+  readonly fileStem: (typeof NATIVE_FILE_STEMS)[number]
   readonly packageName: string
   readonly pin: string
   readonly host: string
@@ -148,13 +148,10 @@ const nativeFixtureSchema = z.object({
   prebuilds: z.object({
     senpi_pty: z.object({
       packageName: z.literal("@code-yeongyu/senpi-pty"),
-      pinSource: z.literal("ptyPin"),
-      pin: z.string().min(1),
       targets: nativeFixtureTargets,
     }),
     senpi_grep: z.object({
       packageName: z.literal("@code-yeongyu/senpi"),
-      pinSource: z.literal("enginePin"),
       targets: nativeFixtureTargets,
     }),
   }),
@@ -192,12 +189,14 @@ const TARGET_DEFINITIONS: readonly (readonly [string, ReleaseBinaryTarget["os"],
   ["windows-arm64", "windows", "bun-windows-arm64"],
 ]
 
-/** Validates the per-package fixture and resolves each available addon's pin. */
+const NATIVE_FILE_STEMS = ["senpi_pty", "senpi_grep"] as const
+
+/** Validates the per-package fixture. The engine and its native packages are published in lockstep at one version. */
 export function loadReleaseBinaryTargets(input: unknown, enginePin = ENGINE_PIN): readonly ReleaseBinaryTarget[] {
   const fixture = nativeFixtureSchema.parse(input)
   return TARGET_DEFINITIONS.map(([target, os, bunTarget]) => {
     const nativePrebuilds: NativePrebuild[] = []
-    for (const fileStem of ["senpi_pty", "senpi_grep"] as const) {
+    for (const fileStem of NATIVE_FILE_STEMS) {
       const prebuild = fixture.prebuilds[fileStem]
       const entry = prebuild.targets[target]
       if (entry === undefined) {
@@ -210,7 +209,7 @@ export function loadReleaseBinaryTargets(input: unknown, enginePin = ENGINE_PIN)
       nativePrebuilds.push({
         fileStem,
         packageName: prebuild.packageName,
-        pin: prebuild.pinSource === "enginePin" ? enginePin : prebuild.pin,
+        pin: enginePin,
         host: entry.prebuildHost,
       })
     }
@@ -546,7 +545,7 @@ function stagePluginPayload(stageDir: string, staged: Set<string>): void {
   }
 }
 
-function nativePrebuildRelPath(entry: NativePrebuild): string {
+function nativePrebuildRelPath(entry: Pick<NativePrebuild, "fileStem" | "host">): string {
   return `native/prebuilds/${entry.host}/${entry.fileStem}.${entry.host}.node`
 }
 
@@ -557,6 +556,32 @@ function resolveNativePackageDir(packageName: string): string | undefined {
   return (
     packageDir ?? (packageName === "@code-yeongyu/senpi-pty" ? resolvePackageDir("@earendil-works/pi-pty") : undefined)
   )
+}
+
+/**
+ * Fails when an installed package ships an addon for a host the fixture does not promise. Without this, a host that
+ * upstream starts to ship stays out of the binary and the engine silently runs without the addon.
+ */
+export function assertNativeFixtureCoversShippedPrebuilds(
+  input: unknown,
+  resolvePackage: (packageName: string) => string | undefined = resolveNativePackageDir,
+): void {
+  const { prebuilds } = nativeFixtureSchema.parse(input)
+  for (const fileStem of NATIVE_FILE_STEMS) {
+    const { packageName, targets } = prebuilds[fileStem]
+    const packageDir = resolvePackage(packageName)
+    // Staging takes a promised addon from the registry when the installed package has none.
+    if (packageDir === undefined || !existsSync(join(packageDir, "native", "prebuilds"))) continue
+    const promised = new Set(Object.values(targets).map((entry) => (entry.available ? entry.prebuildHost : null)))
+    const unpromised = readdirSync(join(packageDir, "native", "prebuilds"))
+      .filter((host) => existsSync(join(packageDir, nativePrebuildRelPath({ fileStem, host }))) && !promised.has(host))
+      .sort()
+    if (unpromised.length > 0) {
+      throw new Error(
+        `release-binary-native-fixture.json: ${fileStem} does not list hosts the installed ${packageName} ships: ${unpromised.join(", ")}`,
+      )
+    }
+  }
 }
 
 /** Stages exactly the promised addon, preferring the installed package over npm. */
@@ -622,6 +647,7 @@ export function stageSidecarPayload(
   buildInfo?: OmoBuildInfo,
   desktopEngineSourceRoot?: string,
 ): string[] {
+  assertNativeFixtureCoversShippedPrebuilds(nativeFixture)
   mkdirSync(stageDir, { recursive: true })
   const staged = new Set<string>()
   // The compiled desktop engine is a required input that only needs a stat and a copy: check it before the plugin

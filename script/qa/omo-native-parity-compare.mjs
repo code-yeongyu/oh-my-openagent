@@ -6,6 +6,8 @@
 export const AST_GREP_MCP_TOOLS = ["mcp__ast_grep_rewrite", "mcp__ast_grep_scan", "mcp__ast_grep_search"]
 export const AST_GREP_REGISTERED = "ast-grep MCP tools registered: "
 const AST_GREP_QUERY = "ast grep structural search"
+// Printed only when stdout is a terminal: without the PTY addon bash runs through pipes and still succeeds.
+export const TERMINAL_PROOF = "terminal-42"
 
 // Eval-cell source for the probe. It runs inside the session under test, so it can only poll.
 // The step runs with on_timeout "error", so eval never detaches the cell (an RPC session otherwise
@@ -43,7 +45,7 @@ export const PARITY_STEPS = [
     tool: "eval",
     arguments: {
       language: "js",
-      code: "const r = await tool.bash({ command: 'echo parity-$((6*7))' }); print(r.text)",
+      code: "const r = await tool.bash({ command: 'test -t 1 && echo terminal-$((6*7))' }); print(r.text)",
       summary: "parity bash",
     },
   },
@@ -174,6 +176,7 @@ export function binaryOnlyFailures(label, run) {
     if (result === undefined) failures.push(`${label}: ${id} returned no result`)
     else if (result.isError) failures.push(`${label}: ${id} failed "${result.text.slice(0, 200)}"`)
   }
+  failures.push(...terminalFailures(label, run))
   for (const warning of run.extensionFailures) failures.push(`${label}: ${warning}`)
   return failures
 }
@@ -198,7 +201,7 @@ export function compareRuns(binary, npm) {
     ["binary", binary],
     ["npm", npm],
   ])
-    differences.push(...memoryReceiptFailures(side, run))
+    differences.push(...memoryReceiptFailures(side, run), ...terminalFailures(side, run))
   for (const step of PARITY_STEPS) {
     const left = binary.results[step.id]
     const right = npm.results[step.id]
@@ -221,6 +224,13 @@ export function compareRuns(binary, npm) {
     for (const warning of run.extensionFailures) differences.push(`${side}: ${warning}`)
   }
   return differences
+}
+
+// Two sides that both lost the terminal give the same output, so parity alone does not show it.
+function terminalFailures(side, run) {
+  const bash = run.results["pty-bash"]
+  if (bash === undefined || bash.isError || bash.text.includes(TERMINAL_PROOF)) return []
+  return [`pty-bash: ${side} ran bash without a terminal "${bash.text.slice(0, 200)}"`]
 }
 
 // A memory write must succeed on every distribution, and the stored note must carry the claim receipt header; two sides
