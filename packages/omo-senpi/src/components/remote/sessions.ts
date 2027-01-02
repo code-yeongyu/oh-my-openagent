@@ -716,8 +716,10 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     keepNewest(opens, key, entry)
     const settled = await entry.result
     entry.settled = true
-    // An open of an existing session creates none, so a retry after a first prompt that did not go out is safe too.
-    if (settled.kind === "error" && (!settled.partial || request.session) && !settled.uncertain) opens.delete(key)
+    // An open of an existing session creates none, so a repeat always looks again. The key itself keeps its first prompt
+    // from going out twice.
+    if (settled.kind === "error" && (request.session !== undefined || (!settled.partial && !settled.uncertain)))
+      opens.delete(key)
     return settled
   }
 

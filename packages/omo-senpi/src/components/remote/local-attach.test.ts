@@ -251,10 +251,10 @@ describe("a session on this device (local watch)", () => {
     })
   })
 
-  // The engine marks a snapshot only for a connection that subscribed, so the attach's own comes without a marker.
+  // An engine that refuses the subscription writes no marker for the attach's own snapshot.
   test.each([
     ["marked", {}],
-    ["came without a marker", { unmarkedSnapshot: true }],
+    ["came without a marker", { subscribeRefusal: "unsupported" }],
   ])(
     "#given an attach whose own snapshot %s #when its client asks for one of its own #then that snapshot's marker is a record, in order",
     async (_, options) => {

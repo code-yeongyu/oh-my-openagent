@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { connectDeviceService } from "@oh-my-opencode/device-service-core/device-service"
-import { mkdtempSync, rmSync, writeFileSync, realpathSync } from "node:fs"
+import { chmodSync, mkdtempSync, rmSync, writeFileSync, realpathSync } from "node:fs"
 import { Socket } from "node:net"
 import { tmpdir, userInfo } from "node:os"
 import { join } from "node:path"
@@ -21,6 +21,7 @@ import { createLocalSessions } from "./local-sessions"
 import type { FindTranscript } from "./local-transcript"
 import { sameFolder } from "./running-folder"
 import { canonicalizeThreadHandle, handleOf } from "./seams"
+import { threadToolFailure } from "../thread/errors"
 import { clientMessageIdOf } from "../thread/remote/client-message-id"
 import { personIdentity } from "./sessions"
 import {
@@ -840,6 +841,31 @@ test("#given a session another device parked #when opened by its durable id #the
   expect(asked).toEqual([{ device: PEER, durable: ENGINE_ID }])
 })
 
+test("#given an open of a parked session whose answer got lost #when it is repeated under the same key #then its device is asked again", async () => {
+  const owner = await startOwner(world())
+  let asked = 0
+  const client = clientOn(owner.stateDir, fakeClock(), undefined, {
+    reopenParked: async (_remote, device) =>
+      ++asked === 1
+        ? { result: { kind: "error", error: threadToolFailure("idempotency_uncertain", "lost", "look again") } }
+        : {
+            row: {
+              ...openedRow(world().listing.revisions.flatMap((revision) => revision.rows)),
+              device,
+              session_id: NEW_KEY,
+            },
+          },
+  })
+  const request = { device: PEER, session: ENGINE_ID, idempotency_key: "reopen-1" }
+  expect(failureOf(await client.sessions.open(request))).toMatchObject({ uncertain: true })
+  for (let repeat = 0; repeat < 2; repeat++)
+    expect(await client.sessions.open(request)).toMatchObject({
+      kind: "ok",
+      value: { thread: handleOf(PEER, NEW_KEY) },
+    })
+  expect(asked).toBe(2)
+})
+
 describe("an open on this device", () => {
   // The two-device proofs' field failures: the account listing (devices()) leaves out this device, which only
   // thisDevice() names, and the relay cannot route to the device that asks. A session here is served by this device's
@@ -1127,6 +1153,29 @@ describe("an open on this device", () => {
       for (const dir of [own, other]) rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "#given a session whose own folder cannot be read #when it is opened with a folder #then the caller hears that, not that it runs elsewhere",
+    async () => {
+      const [locked, other] = [mkdtempSync(join(tmpdir(), "locked-")), mkdtempSync(join(tmpdir(), "other-"))]
+      emptyDirs.push(locked, other)
+      const cwd = join(locked, "own")
+      const local = createLocalSessions(
+        async () =>
+          ({
+            listSessions: async () => [{ sessionId: "rpc-1", durableSessionId: "dur-1", cwd }],
+          }) as unknown as ThreadHost,
+      )
+      chmodSync(locked, 0)
+      try {
+        expect(await local.reopen("local", "dur-1", other)).toMatchObject({
+          details: { reason: "permission_denied", path: cwd, errno: "EACCES" },
+        })
+      } finally {
+        chmodSync(locked, 0o700)
+      }
+    },
+  )
 
   test("#given a session that closes and is opened in another folder after the reopen #when it is opened with a folder and a first message #then the message is refused, not sent there", async () => {
     const [own, other] = [mkdtempSync(join(tmpdir(), "own-")), mkdtempSync(join(tmpdir(), "other-"))]

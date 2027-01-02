@@ -41,8 +41,9 @@ export const incompleteEngineListing = (device?: string) =>
     details: { reason: "listing_incomplete", ...(device === undefined ? {} : { device }) },
   })
 
+/** An engine's own code. None comes near 64 characters; the reference names that bound. */
 export const engineErrorCode = (value: unknown): string | undefined =>
-  typeof value === "string" && /^[a-z][a-z0-9_]*$/.test(value) ? value : undefined
+  typeof value === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(value) ? value : undefined
 
 type LocalApiCode = ErrorCode | ClientErrorCode
 type Mapped = { readonly code: RemoteCode; readonly details?: Readonly<Record<string, unknown>> }
