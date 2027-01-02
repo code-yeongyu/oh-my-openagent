@@ -323,6 +323,8 @@ describe("reflection finalization crash recovery", () => {
       const body = "P".repeat(400)
       const item = await fixture(false, {
         targetDoc: path,
+        // The run below is finalized as a reflection, so it is first checked as one.
+        checkedBy: "reflection",
         seedFiles: { [path]: renderMemoryFile({ description: "Before", extra: { expires } }, body) },
         commit: async (dir) => {
           await writeFile(

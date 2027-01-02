@@ -95,7 +95,7 @@ export async function persistedMessages(eventCtx: unknown): Promise<readonly Per
   // getEntries(): it returns every branch, including ones the session navigated away from.
   const read = ["getFullBranch", "getBranch"].map((name) => manager[name]).find((fn) => typeof fn === "function")
   if (typeof read !== "function") return undefined
-  const entries: unknown = await Reflect.apply(read, manager, [])
+  const entries: unknown = await Reflect.apply(read, manager, [undefined, { withoutImages: true }])
   if (!Array.isArray(entries)) return undefined
   return entries.flatMap((entry: unknown) =>
     isRecord(entry) && entry["type"] === "message" && isRecord(entry["message"])

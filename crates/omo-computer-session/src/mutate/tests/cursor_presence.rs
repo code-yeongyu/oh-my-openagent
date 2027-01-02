@@ -240,7 +240,7 @@ fn teardown_clears_the_feed_and_reopen_gets_the_next_host_colour() {
         other_feed.latest().expect("other intent").colour,
         colours[1]
     );
-    session.close();
+    session.close().expect("nothing is down");
     assert!(session.cursor_reports().is_none());
     assert!(
         prior.latest().is_none(),

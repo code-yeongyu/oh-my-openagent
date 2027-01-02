@@ -63,7 +63,7 @@ fn refuses_deaf(supervisor: &Supervisor, now: u64) {
 fn a_deaf_arm_refuses_deaf_under_a_host_relay_policy() {
     let mut supervisor = host_relay_policy();
     supervisor.heartbeat(0);
-    supervisor.arm(deaf(), Some(DeafReason::Xi2RawUnavailable), 0);
+    supervisor.arm(deaf(), Some(DeafReason::Xi2RawUnavailable), 0, &mut NoHolds);
     refuses_deaf(&supervisor, 0);
     supervisor.observe(10, &mut deaf, &mut NoHolds);
     supervisor.heartbeat(10);
@@ -73,7 +73,7 @@ fn a_deaf_arm_refuses_deaf_under_a_host_relay_policy() {
 #[test]
 fn a_deaf_rearm_refuses_deaf_under_a_host_relay_policy() {
     let mut supervisor = host_relay_policy();
-    supervisor.arm(Ok(Box::new(Lost)), None, 0);
+    supervisor.arm(Ok(Box::new(Lost)), None, 0, &mut NoHolds);
     supervisor.observe(0, &mut deaf, &mut NoHolds);
     let at = RE_ARM_LADDER_MS[0];
     supervisor.heartbeat(at);
@@ -86,9 +86,9 @@ fn a_deaf_rearm_refuses_deaf_under_a_host_relay_policy() {
 fn a_refusal_other_than_deaf_keeps_todays_slot() {
     let mut supervisor = host_relay_policy();
     supervisor.heartbeat(0);
-    supervisor.arm(gone(), None, 0);
+    supervisor.arm(gone(), None, 0, &mut NoHolds);
     assert_eq!(supervisor.view(0).admit(), RELAY, "absent");
-    supervisor.arm(Ok(Box::new(Lost)), None, 0);
+    supervisor.arm(Ok(Box::new(Lost)), None, 0, &mut NoHolds);
     supervisor.observe(0, &mut gone, &mut NoHolds);
     let at = RE_ARM_LADDER_MS[0];
     supervisor.observe(at, &mut gone, &mut NoHolds);
@@ -99,7 +99,7 @@ fn a_refusal_other_than_deaf_keeps_todays_slot() {
 #[test]
 fn a_deaf_arm_still_admits_a_read() {
     let mut supervisor = host_relay_policy();
-    supervisor.arm(deaf(), Some(DeafReason::Xi2RawUnavailable), 0);
+    supervisor.arm(deaf(), Some(DeafReason::Xi2RawUnavailable), 0, &mut NoHolds);
     let self_set = SelfSet::default();
     let tables = Tables {
         self_set: &self_set,
@@ -118,13 +118,13 @@ fn a_deaf_arm_still_admits_a_read() {
 #[test]
 fn only_a_missing_seat_reads_absent() {
     let mut supervisor = host_relay_policy();
-    supervisor.arm(gone(), None, 0);
+    supervisor.arm(gone(), None, 0, &mut NoHolds);
     assert_eq!(supervisor.view(0).global, GlobalListener::None, "no seat");
-    supervisor.arm(Ok(Box::new(Lost)), None, 0);
+    supervisor.arm(Ok(Box::new(Lost)), None, 0, &mut NoHolds);
     supervisor.observe(5, &mut gone, &mut NoHolds);
     let stale = GlobalListener::Stale { since_ms: 5 };
     assert_eq!(supervisor.view(5).global, stale, "a lost listener");
-    supervisor.arm(Ok(Box::new(DeafThenLost::default())), None, 0);
+    supervisor.arm(Ok(Box::new(DeafThenLost::default())), None, 0, &mut NoHolds);
     supervisor.observe(5, &mut gone, &mut NoHolds);
     supervisor.observe(6, &mut gone, &mut NoHolds);
     let deaf = GlobalListener::Deaf { reason: None };
@@ -136,7 +136,7 @@ fn only_a_missing_seat_reads_absent() {
 #[test]
 fn a_failed_rearm_inside_the_ladder_reads_stale_not_deaf() {
     let mut supervisor = host_relay_policy();
-    supervisor.arm(Ok(Box::new(Lost)), None, 0);
+    supervisor.arm(Ok(Box::new(Lost)), None, 0, &mut NoHolds);
     supervisor.observe(0, &mut gone, &mut NoHolds);
     let (rungs, last) = RE_ARM_LADDER_MS.split_at(RE_ARM_LADDER_MS.len() - 1);
     let mut at = 0;

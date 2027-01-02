@@ -5511,7 +5511,7 @@
     "authorization": "sha256:01274dd5010dcac7",
     "content-type": "application/json",
     "host": "<model-server-host>",
-    "user-agent": "pi (linux <host:release>; x64)",
+    "user-agent": "senpi (linux <host:release>; x64)",
     "x-stainless-arch": "x64",
     "x-stainless-lang": "js",
     "x-stainless-os": "Linux",
@@ -5527,7 +5527,7 @@
     "authorization": "sha256:01274dd5010dcac7",
     "content-type": "application/json",
     "host": "<model-server-host>",
-    "user-agent": "pi (linux <host:release>; x64)",
+    "user-agent": "senpi (linux <host:release>; x64)",
     "x-stainless-arch": "x64",
     "x-stainless-lang": "js",
     "x-stainless-os": "Linux",
@@ -5543,7 +5543,7 @@
     "authorization": "sha256:01274dd5010dcac7",
     "content-type": "application/json",
     "host": "<model-server-host>",
-    "user-agent": "pi (linux <host:release>; x64)",
+    "user-agent": "senpi (linux <host:release>; x64)",
     "x-stainless-arch": "x64",
     "x-stainless-lang": "js",
     "x-stainless-os": "Linux",
@@ -5769,7 +5769,8 @@
         ],
         "timestamp": "<ts:message.timestamp:7>"
        },
-       "inputSource": "rpc"
+       "inputSource": "rpc",
+       "inputAttribution": "agent"
       }
      },
      {
@@ -9363,7 +9364,7 @@
     {
      "type": "session",
      "version": 3,
-     "engineVersion": "2026.12.29-5",
+     "engineVersion": "2027.1.1-4",
      "id": "<uuid:1>",
      "timestamp": "<ts:entries.timestamp:1>",
      "cwd": "<sandbox>/work"
@@ -9476,7 +9477,8 @@
       ],
       "timestamp": "<ts:message.timestamp:1>"
      },
-     "inputSource": "rpc"
+     "inputSource": "rpc",
+     "inputAttribution": "agent"
     },
     {
      "type": "custom_message",

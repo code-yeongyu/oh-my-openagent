@@ -11,7 +11,7 @@ export interface AgreementsMutation {
 
 export type AgreementEvent =
   | { readonly kind: "evicted"; readonly date: string; readonly item: AgreementItem; readonly forText: string }
-  | { readonly kind: "refused"; readonly date: string; readonly text: string }
+  | { readonly kind: "refused"; readonly date: string; readonly text: string; readonly eventKey?: string }
   | { readonly kind: "stale-reaffirm"; readonly date: string; readonly id: string }
 
 export function applyAgreementRecords(
@@ -45,7 +45,8 @@ export function applyAgreementRecords(
     }
     return true
   }
-  const bump = (at: number, date: string, text: string | undefined): void => {
+  const recordBreach = (at: number, record: Extract<AgreementExtractionRecord, { action: "reaffirm" }>): void => {
+    const { date, text } = record
     const found = items[at]
     if (found === undefined) return
     const n = found.n + 1
@@ -58,47 +59,51 @@ export function applyAgreementRecords(
     if (record.action === "reaffirm") {
       const at = items.findIndex((item) => item.id === record.id)
       if (at < 0) events.push({ kind: "stale-reaffirm", date: record.date, id: record.id })
-      else if (claim(record.id, record)) bump(at, record.date, record.text)
+      else if (claim(record.id, record)) recordBreach(at, record)
       continue
     }
     const at = findAgreement(items, record.text)
     if (at >= 0) {
       const found = items[at]
-      if (found !== undefined && claim(found.id, record)) bump(at, record.date, undefined)
+      // Keep the receipt so replay after a drop cannot recreate the rule.
+      if (found !== undefined) claim(found.id, record)
       continue
     }
     if (known.has(agreementEventKey(agreementId(record.text), record))) continue
-    const status = 1 >= policy.needsHumanThreshold ? "needs-human" : "active"
     const created: AgreementItem = {
       id: agreementId(record.text),
       scope: record.applies,
       by: "agent",
       text: record.text,
-      n: 1,
+      n: 0,
       since: record.date,
       last: record.date,
-      status,
+      status: "active",
     }
     if (items.length >= policy.maxItems) {
       const victim = evictionCandidate(items.filter((item) => committed.has(item.id)))
       if (victim === undefined) {
-        events.push({ kind: "refused", date: record.date, text: record.text })
+        events.push({
+          kind: "refused",
+          date: record.date,
+          text: record.text,
+          ...(record.source && { eventKey: agreementEventKey(created.id, record) }),
+        })
         continue
       }
       items = items.filter((item) => item.id !== victim.id)
       events.push({ kind: "evicted", date: record.date, item: victim, forText: record.text })
     }
-    if (status === "needs-human") flagged.add(created.id)
     claim(created.id, record)
     items.push(created)
   }
   return { items: sortAgreements(items), newlyFlagged: [...flagged], events, receipts: [...receipts] }
 }
 
-/** At the cap only a committed agent item that was never reaffirmed and is not flagged may go: the oldest one. */
+// Old ledgers started at one. Receipts omit the action, so one may also be a real breach.
 function evictionCandidate(items: readonly AgreementItem[]): AgreementItem | undefined {
   return items
-    .filter((item) => item.by === "agent" && item.status === "active" && item.n <= 1)
+    .filter((item) => item.by === "agent" && item.status === "active" && item.n === 0)
     .sort((a, b) => (a.last ?? a.since ?? "").localeCompare(b.last ?? b.since ?? "") || a.id.localeCompare(b.id))[0]
 }
 

@@ -4,7 +4,7 @@
 // omo-task.js/omo-member.js blobs makes it 89-90% of each blob's module graph, so every fresh
 // process that loads those blobs (notably spawned rpc children at boot) pays the full barrel
 // evaluation cost before any task runs. All senpi-task value imports are function-scoped, so the
-// barrel is only actually needed once a child session, a curated bash execution, or a skill
+// barrel is only actually needed once a child session, a curated gh/curl request, or a skill
 // discovery runs. This module converts that static edge into a memoized first-use load:
 //
 // - Async entry points on the child-spawn/execute paths await loadSenpiBarrel() before touching

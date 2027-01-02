@@ -155,22 +155,28 @@ async function launchDream(
 }
 
 describe("dream worker dispatch", () => {
-  test("#given three structural defects #when dream receives the audit #then repairs validate and merge", async () => {
+  test("#given three structural defects #when dream receives the audit #then the move lands and no old line is changed", async () => {
     const item = await launchDream({ enabled: false, max_entries: 40, max_entry_chars: 200 }, { auditFixture: true })
     expect(item.result.outcome).toBe("merged")
     const repo = item.identity.paths.repo
     const gitRepo = new GitMemoryRepo({ dir: repo, agentId: item.identity.id })
-    expect(await readFile(join(repo, "reference/a.md"), "utf8")).toContain("[[reference/moved-here.md]]")
-    expect(await readFile(join(repo, "reference/dup1.md"), "utf8")).toContain("Shared content.")
-    expect(await readFile(join(repo, "reference/dup2.md"), "utf8")).toContain("[[reference/dup1.md]]")
+    expect(await readFile(join(repo, "reference/a.md"), "utf8")).toContain(
+      "[[reference/moved.md]]\n[[reference/moved-here.md]]\n",
+    )
+    for (const copy of ["reference/dup1.md", "reference/dup2.md"]) {
+      expect(await gitRepo.show("HEAD", copy)).toBe(await gitRepo.show(item.baseSha, copy))
+    }
     expect(existsSync(join(repo, "scratch/stray.md"))).toBe(false)
     expect(await gitRepo.show("HEAD", "reference/stray.md")).toBe(await gitRepo.show(item.baseSha, "scratch/stray.md"))
     expect(await gitRepo.show("HEAD", "system/boundaries.md")).toBe(
       await gitRepo.show(item.baseSha, "system/boundaries.md"),
     )
-    expect(Object.values((await auditMemoryRepo(repo)).counts).every((count) => count === 0)).toBe(true)
-    const report = await readFile(join(item.spawn.paths.sessionDir, "child-stdout.log"), "utf8")
-    expect(report).toContain("fixed link_dangling 1, content_duplicate 1, path_orphan 1 / left none")
+    expect((await auditMemoryRepo(repo)).counts).toMatchObject({
+      link_dangling: 1,
+      content_duplicate: 1,
+      path_orphan: 0,
+    })
+    expect(item.result.completion?.droppedCount).toBeUndefined()
   }, 30_000)
 
   test("#given a dream with people disabled #when the worker launches #then it selects dream inputs and touches no people path", async () => {

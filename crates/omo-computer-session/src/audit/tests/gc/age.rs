@@ -2,6 +2,8 @@ use std::fs::{self, File};
 use std::time::{Duration, UNIX_EPOCH};
 
 use super::{foreign, names, seed, HOUR};
+use omo_computer_core::settings::ScreenshotGc;
+
 use crate::audit::gc::{artifact_name, ArtifactStore, GcLimits, SweepTrigger};
 
 #[test]
@@ -156,4 +158,21 @@ fn artifact_sweep_io_error_warns_capture_succeeds() {
         "one warn line: {:?}",
         sweep.warnings
     );
+}
+
+#[test]
+fn the_users_interval_sweeps_between_two_pictures() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut store = ArtifactStore::new(dir.path().to_owned(), GcLimits::default());
+    store.keep_for(Some(&ScreenshotGc {
+        enabled: None,
+        stale_ms: Some(HOUR),
+        scan_interval_ms: Some(1_000),
+    }));
+    seed(dir.path(), &artifact_name("old", "png"), 10, 0);
+    let now = 2 * HOUR;
+    assert_eq!(store.tick(now), None, "the first tick starts the clock");
+    assert_eq!(store.tick(now + 999), None);
+    let report = store.tick(now + 1_000).expect("due");
+    assert_eq!((report.trigger, report.removed), (SweepTrigger::Timer, 1));
 }

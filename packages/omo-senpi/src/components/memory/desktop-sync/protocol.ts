@@ -9,7 +9,7 @@ export const desktopSyncRequest = z.union([
   z.object({ op: z.enum(["operationCancel", "operationEnd"]), handle: token }).strict(),
   z
     .object({
-      op: z.enum(["service", "keyring", "genesisRun", "phraseGenesisRun", ...RECOVER_OPS]),
+      op: z.enum(["service", "keyring", "keys", "genesisRun", "phraseGenesisRun", ...RECOVER_OPS]),
       handle: token,
       data: z.unknown(),
     })

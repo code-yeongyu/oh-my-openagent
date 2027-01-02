@@ -86,4 +86,5 @@ pub(super) static ROWS: &[ErrorRow] = &[
     e!(AxUnsupported, PerformUnsupported => AxUnavailable, NDS, Yes, INSPECT, "win.click(x, y)"),
     e!(AxUnsupported, AxEventsUnsupported => AxUnavailable, NDS, Yes, INSPECT, "win.screenshot()"),
     e!(AxFailed, _ => AxUnavailable, NDS, Yes, INSPECT, "win.click(x, y)"),
+    e!(AxFailed, AxAnswersApplication => AxUnavailable, NDAU, Yes, ASK, "computer.diagnose()"),
 ];

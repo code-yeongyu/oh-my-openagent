@@ -5,6 +5,7 @@ import { cpSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
+import { FAKE_ENGINE_MODULE } from "./fake-engine.fixture"
 
 const SOURCE_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)))
 const PINNED_ENGINE = "2026.8.9"
@@ -54,7 +55,7 @@ export function createInstall(
       exports: { ".": "./dist/index.js", "./runtime-manifest.json": "./dist/bundle/runtime-manifest.json" },
     }),
   )
-  writeFile(join(engine, "dist", "index.js"), "export const fixture = true\n")
+  writeFile(join(engine, "dist", "index.js"), FAKE_ENGINE_MODULE)
   writeFile(join(engine, "dist", "bundle", "cli.js"), "process.exit(0)\n")
   writeFile(join(engine, "dist", "bundle", "runtime-manifest.json"), "{}\n")
   for (const artifact of ARTIFACTS) {

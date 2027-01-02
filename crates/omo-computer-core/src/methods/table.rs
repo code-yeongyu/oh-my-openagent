@@ -9,20 +9,20 @@ use crate::hello::Hello;
 use crate::listing::{AppInfo, ElementInfo, Surface};
 use crate::observation::{Frame, Observation};
 use crate::params::{
-    AdvanceClockParams, AppsGetParams, AppsOpenParams, AppsQuitParams, AppsReleaseParams, AxPerformParams, AxRefParams,
-    AxSetValueParams, AxTargetParams, AxTypeTextParams, CancelParams, CaptureParams, ClickParams,
-    ClipboardWriteParams, ControlGrantParams, DragParams, DrillParams, ElementAtParams,
-    CursorTraceParams, EmptyParams, HoldKeysParams, HoldMouseParams, KeyChordParams, KeyDownParams, KeyUpParams,
-    MenuItemsParams, MenuSelectParams, MouseDownParams, MouseUpParams, MoveParams, ObserveParams,
-    OpenSystemSurfaceParams, PasteParams, PressParams, RaiseWindowParams, ScrollParams,
-    SelectTextParams, SessionOpenParams, StopPathResumeParams, StopPathStartParams,
-    StopPathStopParams, SurfaceParams, TypeParams, TypeTextParams, WaitForParams,
-    WindowFrameParams, WindowParams, WindowsParams, ZoomParams,
+    AdvanceClockParams, AppsGetParams, AppsOpenParams, AppsQuitParams, AppsReleaseParams,
+    AxPerformParams, AxRefParams, AxSetValueParams, AxTargetParams, AxTypeTextParams, CancelParams,
+    CaptureParams, ClickParams, ClipboardWriteParams, ControlGrantParams, CursorTraceParams,
+    DragParams, DrillParams, ElementAtParams, EmptyParams, HoldKeysParams, HoldMouseParams,
+    KeyChordParams, KeyDownParams, KeyUpParams, MenuItemsParams, MenuSelectParams, MouseDownParams,
+    MouseUpParams, MoveParams, ObserveParams, OpenSystemSurfaceParams, PasteParams, PressParams,
+    RaiseWindowParams, ScrollParams, SelectTextParams, SessionOpenParams, StopPathResumeParams,
+    StopPathStartParams, StopPathStopParams, SurfaceParams, TypeParams, TypeTextParams,
+    WaitForParams, WindowFrameParams, WindowParams, WindowsParams, ZoomParams,
 };
 use crate::results::{
-    AppHandle, AxNode, AxSnapshotText, AxTypeTextReply, CapabilitiesReply, CaptureReply, ClipboardContent,
-    ControlState, CursorTrace, Diagnosis, DisplayInfo, ExecReply, MenuItems, ObserveReply, PointerPosition,
-    SessionOpened, StopPathStatus, WaitResult, WindowsReply,
+    AppHandle, AxNode, AxSnapshotText, AxTypeTextReply, CapabilitiesReply, CaptureReply,
+    ClipboardContent, ControlState, CursorTrace, Diagnosis, DisplayInfo, ExecReply, MenuItems,
+    ObserveReply, PointerPosition, SessionOpened, StopPathStatus, WaitResult, WindowsReply,
 };
 
 macro_rules! method_table {
@@ -131,6 +131,7 @@ method_table! {
     ControlRevoke = "control.revoke", Exec, AUTHORITY, EmptyParams => ();
     ControlAcquire = "control.acquire", Exec, AUTHORITY, EmptyParams => ControlState;
     ControlRelease = "control.release", Read, SESSION, EmptyParams => ();
+    ControlUserMessage = "control.userMessage", Exec, AUTHORITY, EmptyParams => ();
     DisplayRelease = "display.release", Exec, SESSION, EmptyParams => ();
     DisplayResume = "display.resume", Exec, SESSION, EmptyParams => ();
     PreviewSubscribe = "preview.subscribe", Read, SESSION, EmptyParams => ();

@@ -30,6 +30,7 @@ export interface BuildExtensionOptions {
   computerUseOutputPath?: string
   gatewayStoreWorkerOutputPath?: string
   threadSdkOutputPath?: string
+  remoteSdkOutputPath?: string
 }
 export function buildExtension(options?: BuildExtensionOptions): Promise<{
   mainInputs: string[]
@@ -72,7 +73,7 @@ export interface CheckExtensionCurrentOptions extends BuildExtensionOptions {
 export function checkExtensionCurrent(
   options?: CheckExtensionCurrentOptions,
 ): Promise<
-  | { ok: true; output: string; gatewayStoreWorkerOutput: string; threadSdkOutput: string }
+  | { ok: true; output: string; gatewayStoreWorkerOutput: string; threadSdkOutput: string; remoteSdkOutput: string }
   | { ok: false; reason: "missing-output" | "stale-output" | "untracked-output" | "ignored-output"; output: string }
 >
 export const GATEWAY_STORE_WORKER_NAME: "gateway-store-worker.mjs"

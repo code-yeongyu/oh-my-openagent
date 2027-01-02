@@ -42,24 +42,7 @@ export async function localSessionRows(
   self: DeviceRow,
   onEndpoint?: (rows: () => readonly SessionRow[]) => void,
 ): Promise<LocalListing> {
-  const rowOf = (session: ThreadHostSession): SessionRow => {
-    const durable = session.durableSessionId ?? session.sessionId
-    const name = text(session.name) ?? ""
-    return {
-      thread: handleOf(self.id, durable),
-      durable_id: durable,
-      name,
-      title: name,
-      device: self,
-      project: session.cwd,
-      path: session.sessionPath ?? "",
-      state: session.status === "closing" || session.status === "closed" ? "ended" : "running",
-      archived: session.archived === true,
-      ...(session.model === undefined ? {} : { model: `${session.model.provider}/${session.model.id}` }),
-      updated_ms: updatedMs(session),
-      source: "live",
-    }
-  }
+  const rowOf = (session: ThreadHostSession) => localSessionRow(session, self)
   try {
     const host = await hostOn((path) => createConnection(path))
     if (host.listView === undefined) return { rows: (await host.listSessions()).map(rowOf), complete: true }
@@ -73,5 +56,24 @@ export async function localSessionRows(
     }
   } catch (error) {
     return { rows: [], complete: runsNothing(error) }
+  }
+}
+
+export const localSessionRow = (session: ThreadHostSession, self: DeviceRow): SessionRow => {
+  const durable = session.durableSessionId ?? session.sessionId
+  const name = text(session.name) ?? ""
+  return {
+    thread: handleOf(self.id, durable),
+    durable_id: durable,
+    name,
+    title: name,
+    device: self,
+    project: session.cwd,
+    path: session.sessionPath ?? "",
+    state: session.status === "closing" || session.status === "closed" ? "ended" : "running",
+    archived: session.archived === true,
+    ...(session.model === undefined ? {} : { model: `${session.model.provider}/${session.model.id}` }),
+    updated_ms: updatedMs(session),
+    source: "live",
   }
 }

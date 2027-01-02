@@ -240,6 +240,8 @@ export type ThreadHost = {
   ) => Promise<ThreadCloseAnswer>
   /** Every endpoint at once; absent on a single-endpoint host, whose `listSessions` is the view. */
   readonly listView?: (request?: ThreadHostViewRequest) => Promise<ThreadHostView>
+  /** The endpoints `listView` would ask, read from this device's registry with no endpoint dialled. */
+  readonly endpoints?: () => Promise<readonly { readonly socket: string; readonly kind: EndpointKind }[]>
   /** Fresh identity validation on exactly one published endpoint, without enumeration. */
   readonly listTarget?: (
     durableId: string,

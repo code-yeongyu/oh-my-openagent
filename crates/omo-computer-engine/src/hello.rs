@@ -10,10 +10,14 @@ use omo_computer_session::lock::LOCK_FILE;
 const GENERATION: u64 = 1;
 
 /// # Errors
-/// The per-user directory that holds the interaction lock cannot be named.
+/// The user has no home directory to keep the engine's state in.
 pub fn current() -> Result<Hello, RootsUnavailable> {
-    let roots = paths::resolve(|name| std::env::var(name).ok())?;
-    let lock = roots.runtime.join(LOCK_FILE);
+    let lock = match paths::resolve(|name| std::env::var(name).ok()) {
+        Ok(roots) => roots.runtime.join(LOCK_FILE),
+        // An engine that can take no lock shares none with another.
+        Err(RootsUnavailable::NoRuntimeDir { state }) => state,
+        Err(error) => return Err(error),
+    };
     Ok(Hello::new(
         env!("CARGO_PKG_VERSION"),
         option_env!("OMO_COMPUTER_BUILD_SHA").unwrap_or("unknown"),

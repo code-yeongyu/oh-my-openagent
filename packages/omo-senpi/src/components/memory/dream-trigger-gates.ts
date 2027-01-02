@@ -9,8 +9,8 @@ export const DREAM_VOLUME_GATE_BYTES = 8192
 
 /**
  * Pressure dreams keep their own short spacing instead of `min_hours_between` (#15054): an idle dream that
- * ended `no_changes` must not hold the corrective trim back for a day, yet a trim that keeps missing its
- * target must not relaunch on every settled turn either.
+ * ended `no_changes` must not hold pressure back for a day. A pressure miss blocks the same system tree
+ * even after this spacing elapses.
  */
 const PRESSURE_DREAM_SPACING_MS = 3_600_000
 
@@ -46,7 +46,8 @@ export function resolveDreamTriggerSettings(settings: OmoMemorySettings, agentNa
   }
 }
 
-export type DreamGateRejection = "disabled" | "shutdown_disabled" | "too_soon" | "insufficient_volume"
+export type DreamGateRejection =
+  "unchanged_system" | "unchanged_notes" | "disabled" | "shutdown_disabled" | "too_soon" | "insufficient_volume"
 
 export type DreamGateDecision =
   { readonly allowed: true } | { readonly allowed: false; readonly rejection: DreamGateRejection }
@@ -55,6 +56,8 @@ export type DreamGateDecision =
 export interface DreamGateProbe {
   readonly nowMs: number
   readonly lastDreamAtMs: () => Promise<number | null>
+  /** The last dream left notes as they were (it would have lost text) and the notes are the same since. */
+  readonly notesUnchangedSincePutBack: () => Promise<boolean>
   readonly unreflectedBytes: () => Promise<number>
 }
 
@@ -62,7 +65,8 @@ export interface DreamGateProbe {
  * The single dream gate evaluation. Manual bypasses every automatic gate. Pressure applies
  * dream.enabled and its own one-hour spacing, but not min_hours_between or transcript volume. Idle and
  * shutdown additionally require unreflected volume strictly greater than 8192 bytes, while
- * shutdown also requires shutdown_launch.
+ * shutdown also requires shutdown_launch. After a dream that left notes as they were, every automatic origin
+ * also waits for a change in the notes, on top of its spacing.
  */
 export async function evaluateDreamGates(
   origin: DreamOrigin,
@@ -74,9 +78,10 @@ export async function evaluateDreamGates(
   if (origin === "shutdown" && !settings.shutdownLaunch) return { allowed: false, rejection: "shutdown_disabled" }
   const lastDreamAtMs = await probe.lastDreamAtMs()
   const spacingMs = origin === "pressure" ? PRESSURE_DREAM_SPACING_MS : settings.minHoursBetween * 3_600_000
-  if (lastDreamAtMs !== null && probe.nowMs - lastDreamAtMs <= spacingMs) {
+  if (lastDreamAtMs !== null && lastDreamAtMs <= probe.nowMs && probe.nowMs - lastDreamAtMs <= spacingMs) {
     return { allowed: false, rejection: "too_soon" }
   }
+  if (await probe.notesUnchangedSincePutBack()) return { allowed: false, rejection: "unchanged_notes" }
   if (origin !== "pressure" && (await probe.unreflectedBytes()) <= DREAM_VOLUME_GATE_BYTES) {
     return { allowed: false, rejection: "insufficient_volume" }
   }
@@ -85,6 +90,14 @@ export async function evaluateDreamGates(
 
 /** Reads the todo 13 dream ledger (runtime/dream/state.json); absent or malformed means never. */
 export async function readLastDreamAtMs(runtimeDir: string): Promise<number | null> {
+  const state = await readDreamState(runtimeDir)
+  if (typeof state?.last_dream_at !== "string") return null
+  const parsedMs = Date.parse(state.last_dream_at)
+  return Number.isFinite(parsedMs) ? parsedMs : null
+}
+
+/** The dream ledger as written, or null when it is absent or malformed. */
+export async function readDreamState(runtimeDir: string): Promise<Record<string, unknown> | null> {
   let raw: string
   try {
     raw = await readFile(join(runtimeDir, "dream", "state.json"), "utf8")
@@ -94,9 +107,7 @@ export async function readLastDreamAtMs(runtimeDir: string): Promise<number | nu
   }
   try {
     const parsed: unknown = JSON.parse(raw)
-    if (!isRecord(parsed) || typeof parsed.last_dream_at !== "string") return null
-    const parsedMs = Date.parse(parsed.last_dream_at)
-    return Number.isFinite(parsedMs) ? parsedMs : null
+    return isRecord(parsed) ? parsed : null
   } catch (error) {
     if (error instanceof SyntaxError) return null
     throw error

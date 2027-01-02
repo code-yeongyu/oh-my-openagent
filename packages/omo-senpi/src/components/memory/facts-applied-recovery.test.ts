@@ -57,9 +57,12 @@ async function installRejectingHook(repoPath: string): Promise<string> {
   return preCommit
 }
 
-function runChild(root: string): Promise<{ readonly code: number | null; readonly output: string }> {
+function runChild(root: string, runtime?: string): Promise<{ readonly code: number | null; readonly output: string }> {
   return new Promise((resolveRun, rejectRun) => {
-    const child = spawn(process.execPath, [CHILD, root], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true })
+    const child = spawn(process.execPath, [CHILD, root, ...(runtime === undefined ? [] : [runtime])], {
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    })
     let output = ""
     child.stdout.on("data", (chunk: Buffer) => {
       output += chunk.toString()
@@ -117,6 +120,30 @@ describe("facts/applied recovery envelopes", () => {
     expect(existsSync(envelope)).toBe(false)
     expect(await readdir(join(identity.paths.facts, "applied"))).toEqual([])
   }, 60_000)
+
+  test.each(["missing", "outdated"])(
+    "#given a half-written batch and a %s lazy runtime #when memory is reconciled #then it waits, and a working runtime finishes it",
+    async (runtime) => {
+      useTestTimeout(60_000)
+      const { root, identity, repo } = await memory()
+      const preCommit = await installRejectingHook(repo.dir)
+      const batchId = randomUUID()
+      await expect(
+        applyFactsWithRetriesUnderLock({ identity, batchId, records: [PROJECT], people: PEOPLE }),
+      ).rejects.toThrow()
+      await rm(preCommit)
+      const envelope = join(identity.paths.facts, "applied", batchId)
+
+      await runChild(root, runtime)
+      expect(existsSync(envelope)).toBe(true)
+      expect(await batchCommits(repo, batchId)).toBe(0)
+
+      expect(await runChild(root)).toEqual({ code: 0, output: "" })
+      expect(await batchCommits(repo, batchId)).toBe(1)
+      expect(existsSync(envelope)).toBe(false)
+      expect(await repo.status()).toBe("")
+    },
+  )
 
   test("#given a kept envelope #when a same-batchId retry finds the memory-write lock busy #then the envelope and its recovery survive for maintenance to finish", async () => {
     useTestTimeout(60_000)

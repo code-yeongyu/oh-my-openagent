@@ -1,14 +1,13 @@
 import { expect, onTestFinished, test } from "bun:test"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import type { FactsPayload, TranscriptEntry } from "@oh-my-opencode/memory-core"
-import { validateAgreementSource } from "@oh-my-opencode/memory-core"
+import { validateAgreementSource, type FactsPayload } from "@oh-my-opencode/memory-core"
 
 import { createFactsAgreementTool } from "./facts-agreement-tool"
 
-const message = (kind: "user" | "assistant", id: string): TranscriptEntry => ({
+const message = <K extends "user" | "assistant">(kind: K, id: string) => ({
   kind,
   text: "Use the fixture convention",
   captured_at: "2026-10-01T00:00:00.000Z",
@@ -29,9 +28,19 @@ const payload: FactsPayload = {
       sessionId: "session-a",
       conversationId: "session-a",
       enqueuedAt: "2026-10-01T00:00:00.000Z",
-      range: { start_message_id: "u1", end_message_id: "a1", start_line: 0, end_snapshot_line: 2 },
-      lead: message("user", "lead"),
-      entries: [message("user", "u1"), message("assistant", "a1")],
+      range: { start_message_id: "u1", end_message_id: "a1", start_line: 0, end_snapshot_line: 9 },
+      lead: { ...message("user", "lead"), origin: "person" },
+      entries: [
+        { ...message("user", "u1"), origin: "person" },
+        { ...message("user", "agent"), origin: "agent" },
+        { ...message("user", "unknown"), origin: "unknown" },
+        message("user", "legacy"),
+        { ...message("user", "empty"), origin: "person", text: "" },
+        { ...message("user", "blank"), origin: "person", text: " \n " },
+        { ...message("user", "relay"), origin: "person", text: "<hc>ok" },
+        { ...message("user", "outside"), origin: "person", sender: { id: "external" } },
+        message("assistant", "a1"),
+      ],
     },
   ],
 }
@@ -43,11 +52,18 @@ const params = (messageId: string, sessionId = "session-a") => ({
   source: { sessionId, messageId },
 })
 
-async function fixture() {
+const known = { id: "123456789a", scope: "global", text: "Wait for approval", by: "agent", n: 0 } as const
+
+async function fixture(agreements: FactsPayload["agreements"] = [], onFailure?: (reason: string) => void) {
   const root = await mkdtemp(join(tmpdir(), "agreement-source-"))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const extractionPath = join(root, "agreements.jsonl")
-  const input = { extractionPath, knownIds: new Set<string>(), payload }
+  const input = {
+    extractionPath,
+    knownIds: new Set(agreements.map((item) => item.id)),
+    payload: { ...payload, agreements },
+    onFailure,
+  }
   return { tool: createFactsAgreementTool(input), extractionPath }
 }
 
@@ -60,6 +76,27 @@ test("record_agreement binds only a user message in the actual payload", async (
   })
 })
 
+test("only the person can supply a rule or a breach and a refused source leaves the run active", async () => {
+  // given
+  const failures: string[] = []
+  const { tool, extractionPath } = await fixture([known], (reason) => failures.push(reason))
+  // when
+  for (const id of ["agent", "unknown", "legacy", "relay", "outside", "empty", "blank"]) {
+    const rule = params(id)
+    const breach = { action: "reaffirm", id: known.id, date: rule.date, source: rule.source } as const
+    for (const call of [rule, breach]) {
+      const response = await tool.execute(id, call)
+      expect(response.isError).toBe(true)
+      expect(JSON.stringify(response.content)).toMatch(/person/i)
+    }
+  }
+  const accepted = await tool.execute("typed", params("u1"))
+  // then
+  expect(accepted.isError).not.toBe(true)
+  expect(failures).toEqual([])
+  expect(JSON.parse(await readFile(extractionPath, "utf8"))).toEqual(params("u1"))
+})
+
 test("assistant messages, lead context and foreign sessions cannot supply event identity", async () => {
   const { tool } = await fixture()
   for (const candidate of [params("a1"), params("lead"), params("missing"), params("u1", "foreign")]) {
@@ -67,9 +104,105 @@ test("assistant messages, lead context and foreign sessions cannot supply event 
   }
 })
 
+test("the same source check applies to a proposed retirement", () => {
+  // given
+  const retirement = (id: string) => ({ action: "propose-retire", source: params(id).source })
+  // when / then
+  expect(() => validateAgreementSource(retirement("agent"), payload)).toThrow()
+  expect(() => validateAgreementSource(retirement("outside"), payload)).toThrow()
+  expect(() => validateAgreementSource(retirement("u1"), payload)).not.toThrow()
+})
+
 test("source validation identifies the actual failing record index", () => {
   expect(() => validateAgreementSource(params("missing"), payload, 2)).toThrow(/record 3:/)
   const { source: _source, ...unsourced } = params("u1")
   expect(() => validateAgreementSource(unsourced, { ...payload, agreementEventVersion: 1 }, 1)).toThrow(/record 2:/)
-  expect(() => validateAgreementSource(unsourced, payload)).not.toThrow()
+  expect(() => validateAgreementSource(unsourced, payload)).toThrow(/record 1:/)
+})
+
+test("#given a new rule with a stray id #when resent concurrently without it #then only the canonical record is written", async () => {
+  const { tool, extractionPath } = await fixture([known])
+  const rule = params("u1")
+  const results = await Promise.all([
+    tool.execute("first", { ...rule, id: "0000000000" }),
+    tool.execute("retry", { ...rule, source: { messageId: "u1", sessionId: "session-a" } }),
+    tool.execute("empty", { ...rule, id: "" }),
+  ])
+  expect(results.every((r) => !r.isError)).toBe(true)
+  expect(
+    (await readFile(extractionPath, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line)),
+  ).toEqual([rule])
+})
+
+test("#given a breach #when a resend changes only applies #then it records one event and keeps stronger text", async () => {
+  const { tool, extractionPath } = await fixture([known])
+  const { date, source } = params("u1")
+  const breach = { action: "reaffirm", id: known.id, date, source, text: "Always wait for explicit approval" } as const
+  expect((await tool.execute("first", { ...breach, applies: "project" })).isError).not.toBe(true)
+  expect((await tool.execute("retry", { ...breach, applies: "global" })).isError).not.toBe(true)
+  expect(JSON.parse(await readFile(extractionPath, "utf8"))).toEqual(breach)
+})
+
+for (const action of ["new", "reaffirm"] as const) {
+  test(`#given a new call naming an existing rule #when clarified as ${action} #then only the clarification is written`, async () => {
+    const failures: string[] = []
+    const { tool, extractionPath } = await fixture([known], (reason) => failures.push(reason))
+    const rule = params("u1")
+    const ambiguous = await tool.execute("ambiguous", { ...rule, id: known.id })
+    expect(ambiguous.isError).toBe(true)
+    const reply = JSON.stringify(ambiguous.content)
+    expect(reply).toContain(known.id)
+    expect(reply).toContain(known.text)
+    expect(failures).toEqual([])
+    const corrected = action === "new" ? rule : { action, id: known.id, source: rule.source, date: rule.date }
+    expect((await tool.execute("corrected", corrected)).isError).not.toBe(true)
+    expect(JSON.parse(await readFile(extractionPath, "utf8"))).toEqual(corrected)
+  })
+}
+
+test("#given a rejected source #when only ignored arguments and key order change #then the same refusal ends the loop", async () => {
+  const { tool } = await fixture()
+  const rule = params("lead")
+  const first = await tool.execute("first", { ...rule, id: "stray" })
+  expect(first.isError).toBe(true)
+  expect(first.terminate).not.toBe(true)
+  const resend = await tool.execute("second", {
+    source: { messageId: "lead", sessionId: "session-a" },
+    text: rule.text,
+    date: rule.date,
+    applies: rule.applies,
+    action: rule.action,
+  })
+  expect(resend.isError).toBe(true)
+  expect(resend.terminate).toBe(true)
+})
+
+test("#given a failed append #when the same rule is retried #then a failed write does not stand in for the rule", async () => {
+  const { tool, extractionPath } = await fixture()
+  await mkdir(extractionPath)
+  expect((await tool.execute("first", { ...params("u1"), id: "" })).isError).toBe(true)
+  await rm(extractionPath, { recursive: true })
+  expect((await tool.execute("retry", { ...params("u1"), id: "" })).isError).not.toBe(true)
+  expect(JSON.parse(await readFile(extractionPath, "utf8"))).toEqual(params("u1"))
+})
+
+test("#given one open slot #when two distinct rules arrive in a batch #then only the first is accepted", async () => {
+  // given
+  const existing = Array.from({ length: 63 }, (_, i) => ({
+    ...known,
+    id: String(i).padStart(10, "0"),
+    text: `Rule ${i}`,
+    n: 1,
+  }))
+  const { tool, extractionPath } = await fixture(existing)
+  // when
+  const first = await tool.execute("first", params("u1"))
+  const second = await tool.execute("second", { ...params("u1"), text: "Always check the release gate" })
+  // then
+  expect(first.isError).not.toBe(true)
+  expect(second.isError).toBe(true)
+  expect(JSON.parse(await readFile(extractionPath, "utf8"))).toEqual(params("u1"))
 })

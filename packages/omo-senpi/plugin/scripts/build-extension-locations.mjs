@@ -64,8 +64,10 @@ const sdkRuntimeRootPath = process.env.OMO_SENPI_PLUGIN_OUTPUT ?? pluginRoot
 // The `omo thread` CLI and connector scripts import this SDK without an agent session; it points
 // the gateway store at the worker sidecar in `extensions/` (two levels up from its own file).
 export const THREAD_SDK_RELATIVE_PATH = join("runtime", "thread-sdk", "sdk.js")
+export const REMOTE_SDK_RELATIVE_PATH = join("runtime", "remote-sdk", "sdk.js")
 export const threadSdkEntryPath = join(packageRoot, "src", "extension", "thread-sdk.ts")
 const threadSdkOutputPath = join(process.env.OMO_SENPI_PLUGIN_OUTPUT ?? pluginRoot, THREAD_SDK_RELATIVE_PATH)
+const remoteSdkOutputPath = join(process.env.OMO_SENPI_PLUGIN_OUTPUT ?? pluginRoot, REMOTE_SDK_RELATIVE_PATH)
 export const advisorRuntimeEntryPath = join(packageRoot, "src", "components", "init-deep-advisor", "runtime.ts")
 const advisorRuntimeOutputPath =
   process.env.OMO_SENPI_PLUGIN_OUTPUT === undefined
@@ -244,6 +246,7 @@ export const extensionBuildPaths = {
   bunshinTsOutputPath,
   sdkRuntimeRootPath,
   threadSdkOutputPath,
+  remoteSdkOutputPath,
   advisorRuntimeOutputPath,
   sidePanelRuntimeOutputPath,
   onboardingScanRuntimeOutputPath,

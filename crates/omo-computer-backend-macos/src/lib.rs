@@ -9,5 +9,8 @@ pub mod capture;
 pub mod displays;
 pub mod foreground;
 pub mod guard;
+// `keys` and `pointer` are called by nothing yet: the backend that registers them comes later.
+pub mod keys;
 pub mod permissions;
+pub mod pointer;
 pub mod presence;

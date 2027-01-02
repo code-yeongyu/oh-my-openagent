@@ -16,7 +16,7 @@ import { describe } from "./facts-run-storage"
 
 /** Artifacts a terminal run no longer needs. Everything else (ledger, sentinel, outcome,
  * extraction, child logs) is diagnosis material and stays. */
-const DISPOSABLE = ["facts-payload.json", ".sandbox-tmp"] as const
+const DISPOSABLE = ["facts-payload.json", "facts-leads.json", ".sandbox-tmp"] as const
 
 /** Retention pruning renames a run dir to this prefix before deleting it outside the runs lock. */
 export const PRUNE_TOMBSTONE_PREFIX = ".prune-"

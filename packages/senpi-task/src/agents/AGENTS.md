@@ -5,7 +5,8 @@
 ## Builtin agents
 
 - `explore`, `plan-consultant` and `plan-reviewer` are the curated read-only agents (`CURATED_READONLY_AGENT_NAMES`). They run in-process even if `execution_mode` is overridden.
-- Their `bash` tool is replaced by `runners/in-process/curated-readonly-bash.ts`, which allows only validated read-only `gh` and `curl` calls and uses no shell. Do not give these agents a real shell.
+- They have no shell. In its place `runners/in-process/curated-readonly-bash.ts` gives them `gh_curl`, which allows only validated read-only `gh` and `curl` calls and uses no shell. Do not give these agents a real shell.
+- Never name that tool after an engine or provider built-in such as `bash`: the engine's Claude subscription and Cursor adapters would serve the built-in instead, under the built-in's schema (#18356). `bash` in these agents' `tools` or `disallowed_tools`, in settings or in a saved task record, still means `gh_curl`, and its calls stay in the `bash` permission class.
 - `omo-native-code-reviewer`, `omo-native-qa-executor` and `omo-native-gate-reviewer` serve the ulw-loop final gate. They may `write`, for their reports, and they resolve their model through ordered `categories` instead of an agent fallback chain.
 - Neither group can be a team member; `team/member-validator.ts` rejects both. Delegate to them with `task`.
 - `builtin/fallback-chains.ts` mirrors `packages/model-core/src/agent-model-requirements.ts` by hand. omo-senpi's builtin-agent-chain-parity test enforces the match, with the Senpi-only provider differences listed in the file header.

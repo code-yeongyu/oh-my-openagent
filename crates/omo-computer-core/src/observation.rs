@@ -35,6 +35,22 @@ pub struct FrameArtifact {
     pub ttl_ms: u64,
 }
 
+/// The encoded pixels of a frame, base64.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FrameImage {
+    pub mime: ImageMime,
+    pub data: String,
+}
+
+/// Why a captured frame carries neither its pixels nor a file of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageWithheld {
+    ScreenLocked,
+    SecureInput,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Frame {
@@ -46,6 +62,11 @@ pub struct Frame {
     pub coordinate_height: u32,
     pub scale: f64,
     pub cursor: CursorMode,
+    /// Absent when the pixels went to `path` or are withheld.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<FrameImage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_withheld: Option<ImageWithheld>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

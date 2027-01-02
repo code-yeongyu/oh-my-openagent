@@ -35,10 +35,10 @@ function sessionManagerOf(eventCtx: unknown): Rec | undefined {
   return isRecord(eventCtx) && isRecord(eventCtx["sessionManager"]) ? eventCtx["sessionManager"] : undefined
 }
 
-function callManager(eventCtx: unknown, method: "getSessionId" | "getBranch"): unknown {
+function callManager(eventCtx: unknown, method: "getSessionId" | "getBranch", args: readonly unknown[] = []): unknown {
   const manager = sessionManagerOf(eventCtx)
   const fn = manager?.[method]
-  return manager !== undefined && typeof fn === "function" ? Reflect.apply(fn, manager, []) : undefined
+  return manager !== undefined && typeof fn === "function" ? Reflect.apply(fn, manager, args) : undefined
 }
 
 function lastAssistantIndex(branch: readonly unknown[]): number {
@@ -110,7 +110,7 @@ export function createClaimReceiptComponent(
         const ended = state.agentEnd
         state.agentEnd = undefined
         if (readAgentEndOutcome(ended).blockedBy !== null) return undefined
-        const branch: unknown = await callManager(eventCtx, "getBranch")
+        const branch: unknown = await callManager(eventCtx, "getBranch", [undefined, { withoutImages: true }])
         if (!Array.isArray(branch)) return undefined
         const answerAt = lastAssistantIndex(branch)
         const answerEntry: unknown = branch[answerAt]

@@ -203,7 +203,7 @@ export async function runCliInstaller(args: InstallArgs, version: string): Promi
       for (const line of nativeInstallFailureLines(outcome.failure)) printError(line)
       return 1
     }
-    printSuccess(nativeInstallSuccessLine(outcome.verified))
+    printSuccess(nativeInstallSuccessLine(outcome))
     console.log()
   }
 

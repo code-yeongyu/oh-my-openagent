@@ -4,7 +4,7 @@
 use omo_computer_core::backend::launcher::LAUNCH_NEEDS_USER;
 use omo_computer_core::backend::{Refusal, Route};
 use omo_computer_core::error::{EngineCode, Reason};
-use omo_computer_core::listing::{AppInfo, WindowInfo};
+use omo_computer_core::listing::{AppInfo, Placement, WindowInfo};
 use omo_computer_core::methods::Method;
 use omo_computer_core::observation::Observation;
 use omo_computer_core::params::{AppsGetParams, ReportMode};
@@ -34,6 +34,15 @@ fn with(mut refused: Refused, member: &str, value: Value) -> Refused {
         fields.insert(member.to_owned(), value);
     }
     refused
+}
+
+/// macOS lists windows an app keeps and draws nowhere, without a title and on no Space. The user knows none
+/// of them. One that is minimized or on another Space is theirs.
+const fn is_a_choice(row: &WindowInfo) -> bool {
+    row.is_on_screen
+        || row.minimized
+        || !row.title.is_empty()
+        || !matches!(row.placement, Placement::Unknown)
 }
 
 impl Session {
@@ -74,7 +83,10 @@ impl Session {
             }
         }
         match self.take(&request, fitting) {
-            Ok(app) => Ok(AppHandle { launch, ..app }),
+            Ok(app) => {
+                self.prepare_cursor();
+                Ok(AppHandle { launch, ..app })
+            }
             Err(error) => Err(match &launch {
                 Some(report) => with(error, "report", json!(report)),
                 None => error,
@@ -146,6 +158,8 @@ impl Session {
             if rows.is_empty() {
                 return Err(WINDOW_NOT_FOUND.into());
             }
+        } else {
+            rows.retain(is_a_choice);
         }
         Ok(rows)
     }

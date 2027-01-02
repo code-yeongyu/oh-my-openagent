@@ -45,6 +45,9 @@ impl MarkerStore for FailingMarker {
     fn commit(&mut self) -> io::Result<()> {
         Err(io::Error::other("disk full"))
     }
+    fn clear(&mut self) -> io::Result<()> {
+        Err(io::Error::other("read-only"))
+    }
     fn path(&self) -> Option<&Path> {
         None
     }
@@ -130,4 +133,24 @@ fn a_marker_at_start_latches_and_the_first_reason_stays() {
     supervisor.stop(SuspendReason::Api, &mut NoHolds);
     assert_eq!(supervisor.latch(), Some(SuspendReason::StopMarker));
     assert_eq!(supervisor.status(0).reason.as_deref(), Some("stop_marker"));
+}
+
+#[test]
+fn a_resumed_stop_is_gone_with_its_marker_and_keeps_the_stop_epoch() {
+    let exits = Exits::default();
+    let mut supervisor = local(Box::new(MemoryMarker::default()), &exits);
+    supervisor.stop(SuspendReason::Hotkey, &mut NoHolds);
+    supervisor.resume().expect("resumed");
+    assert_eq!(supervisor.latch(), None);
+    assert_eq!(supervisor.marker().read(), MarkerState::Absent);
+    assert_eq!(supervisor.stop_epoch(), 1);
+}
+
+#[test]
+fn a_marker_that_cannot_be_taken_away_keeps_the_stop() {
+    let exits = Exits::default();
+    let mut supervisor = local(Box::new(FailingMarker), &exits);
+    supervisor.stop(SuspendReason::Hotkey, &mut NoHolds);
+    assert!(supervisor.resume().is_err());
+    assert_eq!(supervisor.latch(), Some(SuspendReason::Hotkey));
 }

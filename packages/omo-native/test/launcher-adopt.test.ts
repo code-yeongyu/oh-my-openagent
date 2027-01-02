@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
+import { FAKE_ENGINE_MODULE } from "./fake-engine.fixture"
 
 /**
  * The JS launcher's `omo daemon adopt` end to end: the real `bin/omo.js` releases the session
@@ -44,7 +45,7 @@ function createFixture() {
       exports: { ".": "./dist/index.js", "./runtime-manifest.json": "./dist/bundle/runtime-manifest.json" },
     }),
   )
-  writeFile(join(senpiRoot, "dist", "index.js"), "export const fixture = true\n")
+  writeFile(join(senpiRoot, "dist", "index.js"), FAKE_ENGINE_MODULE)
   writeFile(join(senpiRoot, "dist", "bundle", "runtime-manifest.json"), "{}\n")
   writeFile(
     join(senpiRoot, "dist", "bundle", "cli.js"),
