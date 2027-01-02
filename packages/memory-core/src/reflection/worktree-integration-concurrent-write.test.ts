@@ -94,13 +94,13 @@ describe("reflection integration after a concurrent write to the same note (#120
     expect(await merged.probe()).toEqual({ status: "integrated", evidence: "receipt", integrationSha: merged.head })
   })
 
-  it("#given a dream rewrote the line the parent appended after #when integrating #then the rewrite and the append both land", async () => {
+  it("#given a reflection rewrote the line the parent appended after #when integrating #then the rewrite and the append both land", async () => {
     // A note can hold conflict markers of its own; they are content, not a conflict of this merge.
     const start = `${HEADER}<<<<<<< old\n=======\n>>>>>>> old\n`
 
     const merged = await integrateAfterParentMoved({
-      kind: "dream",
-      path: "notes/facts/2026-11.md",
+      kind: "reflection",
+      path: "notes/releases.md",
       base: `${start}- first fact\n- last fact\n`,
       run: `${start}- first fact\n- last fact, corrected\n`,
       parent: `${start}- first fact\n- last fact\n- parent fact\n`,
@@ -109,6 +109,21 @@ describe("reflection integration after a concurrent write to the same note (#120
     expect(merged.result.outcome).toBe("merged")
     expect(merged.note).toBe(`${start}- first fact\n- last fact, corrected\n- parent fact\n`)
     expect(merged.status).toBe("")
+  })
+
+  it("#given a dream added a line to a facts note #when a facts extraction appended to it meanwhile #then both lines land", async () => {
+    const base = `${HEADER}- base fact\n`
+
+    const merged = await integrateAfterParentMoved({
+      kind: "dream",
+      path: "notes/facts/2026-11.md",
+      base,
+      run: `${base}- dream fact\n`,
+      parent: `${base}- parent fact\n`,
+    })
+
+    expect(merged.result.outcome).toBe("merged")
+    expect(merged.note).toBe(`${base}- parent fact\n- dream fact\n`)
   })
 
   it.each([
