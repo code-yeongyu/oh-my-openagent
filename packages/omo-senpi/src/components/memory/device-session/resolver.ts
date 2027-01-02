@@ -115,9 +115,10 @@ export function createDeviceSessionResolver(options: {
       else stopped.addEventListener("abort", stopWatch, { once: true })
       // Direct resolver callers have no pass signal and stop their own previous watch on the next call.
       awaitingRepo.set(group, { account, lifetime, signal, stopWatch: waitSignal ? undefined : stopWatch })
-      // Publication can race the initial arm. Require a readable commit so an early log cannot cause a retry loop.
+      // Git can publish during any watch attempt, including a retry that fails to arm.
+      // Require a readable commit so an early log cannot cause a retry loop.
       // The backoff timer remains the fallback (#13702).
-      if (!retry && ready()) committed.abort()
+      if (ready()) committed.abort()
       throw new SyncSessionDeferredError(REPO_NOT_CREATED, undefined, signal)
     }
     // The account was resolved on the pass that deferred; while the repository is still missing and that account is

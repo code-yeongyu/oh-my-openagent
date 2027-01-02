@@ -558,12 +558,19 @@ describe("first commit boundary (#18345)", () => {
     "retry load",
     "retry join",
     "retry create",
+    "retry watch setup",
+    "retry watch refusal",
   ]) {
     test(`#given release during ${stage} #when the commit is readable #then the engine starts and flushes once`, async () => {
       const { paths, projectDir } = await freshDevice()
       git(projectDir, "init", "-q", "-b", "main", paths.repo)
       const committed = ["account", "runtime", "desktop"].includes(stage)
       if (committed) firstCommit(paths.repo)
+      const rearming = stage.startsWith("retry watch")
+      if (rearming) mkdirSync(join(paths.repo, ".git", "logs"), { recursive: true })
+      const lateChecks = new Set<() => void>()
+      let directoryEvent: (() => void) | undefined
+      let refusals = 0
       const paused = Promise.withResolvers<void>()
       const resume = Promise.withResolvers<void>()
       const pause = async (at: string) => {
@@ -626,8 +633,12 @@ describe("first commit boundary (#18345)", () => {
             return {
               ...realSpaceRuntime([]),
               repoHasCommit: (repo) => {
-                checks++
-                return repoHasCommit(repo)
+                const readable = repoHasCommit(repo)
+                if (++checks === 5 && rearming) {
+                  // Publish after the retry's second observation but before it can install a new watch.
+                  firstCommit(repo)
+                }
+                return readable
               },
               openAccountSession: async () => {
                 opened++
@@ -643,6 +654,27 @@ describe("first commit boundary (#18345)", () => {
             create: async () => pause(pass + " create"),
           },
           watchFirstCommit: (_repo, notify, ready) => {
+            if (rearming)
+              return watchPathCreated(
+                join(paths.repo, ".git", "logs", "HEAD"),
+                notify,
+                (_dir, _options, event) => {
+                  if (pass === "retry" && stage === "retry watch refusal") throw new Error("watch refused")
+                  directoryEvent = event
+                  return Object.assign(new EventEmitter(), { close: () => undefined }) as unknown as FSWatcher
+                },
+                () => refusals++,
+                {
+                  ready,
+                  fireIfPresent: true,
+                  nextTarget: () => join(paths.repo, ".git", "refs", "heads", "main"),
+                  setTimeout: (run) => {
+                    lateChecks.add(run)
+                    return run
+                  },
+                  clearTimeout: (handle) => lateChecks.delete(handle as () => void),
+                },
+              )
             wake = () => {
               if (ready()) notify()
             }
@@ -672,10 +704,21 @@ describe("first commit boundary (#18345)", () => {
         if (stage === "file wake") {
           firstCommit(paths.repo)
           wake?.()
+        } else if (rearming) {
+          const oldEvent = directoryEvent
+          pending.values().next().value?.()
+          await runner.status(paths.repo)
+          // Events from before the new watch can only reach the old callback. Neither timer advances.
+          oldEvent?.()
+          await runner.status(paths.repo)
+          expect(repoHasCommit(paths.repo)).toBe(true)
+          expect(refusals).toBe(stage === "retry watch refusal" ? 1 : 0)
         } else pending.values().next().value?.()
       }
-      await paused.promise
-      if (!committed && stage !== "file wake") firstCommit(paths.repo)
+      if (!rearming) {
+        await paused.promise
+        if (!committed && stage !== "file wake") firstCommit(paths.repo)
+      }
       const releasing = runner.release(paths.repo)
       resume.resolve()
       await Promise.all([acquiring, releasing])
@@ -702,7 +745,10 @@ describe("first commit boundary (#18345)", () => {
         timers: 0,
         watching: false,
       })
-      if (stage === "file wake") expect({ reads, loads, checks }).toEqual({ reads: 2, loads: 2, checks: 6 })
+      if (rearming) {
+        expect(lateChecks.size).toBe(0)
+        expect({ reads, loads, checks }).toEqual({ reads: 2, loads: 3, checks: 8 })
+      } else if (stage === "file wake") expect({ reads, loads, checks }).toEqual({ reads: 2, loads: 2, checks: 6 })
       else if (stage.startsWith("retry")) expect({ reads, loads, checks }).toEqual({ reads: 2, loads: 3, checks: 7 })
       else expect({ reads, loads, checks }).toEqual({ reads: 1, loads: 1, checks: 2 })
     })
