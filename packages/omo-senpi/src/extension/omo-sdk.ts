@@ -14,10 +14,22 @@ export const SDK_VERSION = typeof OMO_SENPI_PACKAGE_VERSION === "undefined" ? "d
  * sidecar, so the root's thread store runs on that sidecar as the shipped thread SDK's does. Resolved when a root is
  * built, never when the entry loads. The directory is joined as a path: a literal `new URL("...", import.meta.url)` is
  * an asset reference to the bundler, which would emit it as a second output.
+ * 
+ * FIX: When bundled, resolve relative to the agent directory instead of the bundle's module URL.
  */
 export function createOmoSdk(options: PublicOmoSdkOptions = {}): OmoSdk {
   if (options.threads?.workerModuleUrl !== undefined) return createRoot(options)
-  const workerModuleUrl = storeWorkerAnchor(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "extensions"))
+  
+  // FIX: When the SDK is bundled (import.meta.url points outside the omo-senpi package),
+  // resolve workerModuleUrl relative to the agent directory instead of the bundle location
+  const isBundled = import.meta.url.startsWith("file:") && 
+    !import.meta.url.includes("omo-senpi") &&
+    !import.meta.url.includes("packages/omo-senpi")
+  
+  const workerModuleUrl = isBundled
+    ? undefined  // Let the root use agentDir-based resolution
+    : storeWorkerAnchor(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "extensions"))
+  
   return createRoot(
     workerModuleUrl === undefined ? options : { ...options, threads: { ...options.threads, workerModuleUrl } },
   )
